@@ -31,17 +31,19 @@ WORKDIR /src/rust
 # Gates use RELEASE_LTO=thin RELEASE_CODEGEN_UNITS=16; benchmarks keep the fat/1 defaults.
 ARG RELEASE_LTO=fat
 ARG RELEASE_CODEGEN_UNITS=1
+# Reproducible build: fixed path prefixes (never target-cpu=native), cargo --locked, rust/rust-toolchain.toml pins rustc.
+ENV RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup"
 ENV CARGO_BUILD_JOBS=2 OPENSSL_STATIC=1 OPENSSL_DIR=/usr CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_LTO=${RELEASE_LTO} CARGO_PROFILE_RELEASE_CODEGEN_UNITS=${RELEASE_CODEGEN_UNITS}
 COPY rust/vendor /src/rust/vendor
 COPY --from=planner /recipe.json /recipe.json
-RUN cargo chef cook --release --recipe-path /recipe.json -p cadence-server -p cadence-history --features jemalloc-default,cadence-history/jemalloc-default
+RUN cargo chef cook --locked --release --recipe-path /recipe.json -p cadence-server -p cadence-history --features jemalloc-default,cadence-history/jemalloc-default
 COPY rust /src/rust
 ARG PROFILE=0
 ARG HEAP_PROFILE=0
 # PROFILE=1 (perf runs only): frame pointers + symbols (no line tables: the line-tables LTO build killed the runner), same opt level.
-RUN if [ "$PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none RUSTFLAGS="-C force-frame-pointers=yes"; fi; \
+RUN if [ "$PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none RUSTFLAGS="$RUSTFLAGS -C force-frame-pointers=yes"; fi; \
     HF=""; if [ "$HEAP_PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none; HF=",cadence-history/heap-profile"; fi; \
-    cargo build --release -p cadence-server -p cadence-history --features jemalloc-default,cadence-history/jemalloc-default$HF \
+    rustc -vV > /rustc-vV.txt && cargo build --locked --release -p cadence-server -p cadence-history --features jemalloc-default,cadence-history/jemalloc-default$HF \
     && sha256sum target/release/cadence-server target/release/cadence-history > /cadence-server.sha256
 
 # Exportable binaries (same paths as the builder stage): `buildx build --target binaries --output type=local,dest=DIR`
@@ -50,6 +52,7 @@ FROM scratch AS binaries
 COPY --from=builder /src/rust/target/release/cadence-server /src/rust/target/release/cadence-server
 COPY --from=builder /src/rust/target/release/cadence-history /src/rust/target/release/cadence-history
 COPY --from=builder /cadence-server.sha256 /cadence-server.sha256
+COPY --from=builder /rustc-vV.txt /rustc-vV.txt
 
 FROM ${GO_IMAGE} AS final
 USER root

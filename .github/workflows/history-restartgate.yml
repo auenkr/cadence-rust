@@ -97,7 +97,10 @@ jobs:
           if [[ "$HISTORY_JEMALLOC" == true ]]; then
             features=(--features cadence-history/jemalloc-default)
           fi
-          cargo build --release --manifest-path rust/Cargo.toml -p cadence-server -p cadence-history "${features[@]}" > out/cargo-build.log 2>&1
+          export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust/rust-toolchain.toml)
+          export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/build --remap-path-prefix=$HOME/.cargo=/cargo"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal >/dev/null 2>&1; rustc -vV > out/rustc-vV.txt
+          cargo build --locked --release --manifest-path rust/Cargo.toml -p cadence-server -p cadence-history "${features[@]}" > out/cargo-build.log 2>&1
           result=$?
           echo "$result" > out/cargo-build.exit
           tail -40 out/cargo-build.log
