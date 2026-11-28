@@ -163,8 +163,9 @@ def main():
     try:
         for rep in range(args.repetitions):
             if three:
-                base = ["go", "control", "rust"]
-                order = base[rep % 3:] + base[:rep % 3]
+                # BENCH_AA_ARM=1 adds a fourth arm "aa": the candidate image again (A/A noise in the same job).
+                base = ["go", "control", "rust"] + (["aa"] if os.environ.get("BENCH_AA_ARM") in ("1", "true") else [])
+                order = base[rep % len(base):] + base[:rep % len(base)]
             else:
                 order = ["go", "rust"] if rep % 2 == 0 else ["rust", "go"]
             for arm in order:
@@ -172,7 +173,7 @@ def main():
                 run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
                     f"down-{rep:02d}-{arm}", env=base_env)
                 arm_env = dict(base_env)
-                if arm in ("rust", "control"):
+                if arm in ("rust", "control", "aa"):
                     for svc in rust_services:
                         arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = args.control_image if arm == "control" else "cadence-rust:ci"
                 (OUT / f"compose-{rep:02d}-{arm}.yaml").write_text(

@@ -79,7 +79,7 @@ on:
         description: 'Build Rust History with jemalloc heap profiling and attach jeprof --text of the peak dump (1 = on)'
         default: '0'
       control_ref:
-        description: Enables three-arm mode (Go, Rust control built from this ref, Rust candidate = dispatched ref), same job/runner, interleaved. Empty = two-arm. Use 'origin/master' for A/B.
+        description: Enables three-arm mode (Go, Rust control built from this ref, Rust candidate = dispatched ref), same job/runner, interleaved. Empty = two-arm. Use 'origin/master' for A/B. Suffix '+aa' adds a 4th arm (candidate again, A/A).
         default: ''
       sticky:
         description: Enable SDK worker sticky execution in both benchmark arms
@@ -183,7 +183,7 @@ jobs:
           CONTROL_REF: ${{ inputs.control_ref }}
         run: |
           git fetch origin '+refs/heads/*:refs/remotes/origin/*' >/dev/null 2>&1 || true
-          git worktree add /tmp/control "$CONTROL_REF"
+          git worktree add /tmp/control "${CONTROL_REF%+aa}"
           git -C /tmp/control submodule update --init --recursive
           (cd /tmp/control && scripts/go-overlay.sh)
           same=1; for d in rust go go-overlay; do [ "$(git rev-parse HEAD:$d)" = "$(git -C /tmp/control rev-parse HEAD:$d)" ] || same=0; done
@@ -314,6 +314,7 @@ jobs:
           PAYLOAD_BYTES: ${{ inputs.payload_bytes || 1024 }}
           BENCH_SQL_SLOW_MS: ''  # input removed: GitHub caps workflow_dispatch at 25 inputs
           BENCH_TRACE_DECISION: ${{ inputs.trace_decision }}
+          BENCH_AA_ARM: ${{ endsWith(inputs.control_ref, '+aa') }}
           BENCH_DYNAMIC_CONFIG_EXTRA: ${{ inputs.dynamic_config_extra }}
           TARGET_RATE: ${{ inputs.target_rate }}
         run: |
