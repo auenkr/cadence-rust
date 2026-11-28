@@ -34,6 +34,7 @@ ARG RELEASE_CODEGEN_UNITS=1
 # Reproducible build: fixed path prefixes (never target-cpu=native), cargo --locked, rust/rust-toolchain.toml pins rustc.
 ENV RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup"
 ENV CARGO_BUILD_JOBS=2 OPENSSL_STATIC=1 OPENSSL_DIR=/usr CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_LTO=${RELEASE_LTO} CARGO_PROFILE_RELEASE_CODEGEN_UNITS=${RELEASE_CODEGEN_UNITS}
+COPY rust/rust-toolchain.toml /src/rust/rust-toolchain.toml
 COPY rust/vendor /src/rust/vendor
 COPY --from=planner /recipe.json /recipe.json
 RUN cargo chef cook --locked --release --recipe-path /recipe.json -p cadence-server -p cadence-history --features jemalloc-default,cadence-history/jemalloc-default
