@@ -1,5 +1,8 @@
 name: Repro build hash check
 on:
+  push:
+    branches: [repro-build-hash]
+    paths: [".github/workflows/repro-build-hash.yml"]
   workflow_dispatch:
     inputs:
       copies:
@@ -67,3 +70,4 @@ jobs:
           name: repro-native-${{ matrix.n }}
           path: out/
           retention-days: 3
+# run 1
