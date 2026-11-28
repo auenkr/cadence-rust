@@ -1,0 +1,75 @@
+name: Repro build hash check
+on:
+  push:
+    branches: [repro-build-hash]
+    paths: [".github/workflows/repro-build-hash.yml"]
+  workflow_dispatch:
+    inputs:
+      copies:
+        description: Parallel builds (matrix size 1-8 is fixed at 4 per kind)
+        default: "4"
+concurrency:
+  group: repro-build-hash-${{ github.run_id }}
+  cancel-in-progress: true
+jobs:
+  docker:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: docker/setup-buildx-action@v3.10.0
+      - name: Build benchmark-profile binaries (fresh, no layer cache)
+        run: |
+          mkdir -p out
+          { echo "cpu: $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"; echo "head: $(git rev-parse HEAD)"; } | tee out/info.txt
+          docker buildx build -f rust/Dockerfile --target binaries --output type=local,dest=/tmp/rustbin . > out/build.log 2>&1 || { tail -60 out/build.log; exit 1; }
+          cp /tmp/rustbin/rustc-vV.txt out/; cat out/rustc-vV.txt
+          cd /tmp/rustbin/src/rust/target/release && sha256sum cadence-server cadence-history | tee -a $GITHUB_WORKSPACE/out/sha256.txt
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: repro-docker-${{ matrix.n }}
+          path: out/
+          retention-days: 3
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - name: Build release (fat LTO, cgu=1, fresh target)
+        env:
+          CARGO_PROFILE_RELEASE_LTO: fat
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+          CARGO_TARGET_DIR: ${{ github.workspace }}/cadence-target
+        run: |
+          mkdir -p out
+          export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust/rust-toolchain.toml)
+          export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/build --remap-path-prefix=$HOME/.cargo=/cargo"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal >/dev/null 2>&1
+          { echo "cpu: $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"; echo "head: $(git rev-parse HEAD)"; } | tee out/info.txt
+          rustc -vV | tee out/rustc-vV.txt
+          cargo build --locked --release --manifest-path rust/Cargo.toml -p cadence-server -p cadence-history -j2 > out/build.log 2>&1 || { tail -60 out/build.log; exit 1; }
+          sha256sum cadence-target/release/cadence-server cadence-target/release/cadence-history | tee out/sha256.txt
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: repro-native-${{ matrix.n }}
+          path: out/
+          retention-days: 3
+# run 1
+# run 2
+# run 3
