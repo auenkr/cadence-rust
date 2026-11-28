@@ -2088,3 +2088,7 @@ During handoff merged documentation-only tips `origin/frontend-core2`
 - c1 unpaced p90 gap root cause: per-shard transferProcessorMaxPollRPS=20 limiter (same as Go); Rust is faster so it hits the limit (evidence/perf-c1-hop-trace-20261128.md). Product decision, not parity.
 - Final validation on 50bdf2041: 23/23 gates + rust-ci + 8 benchmark runs green. Report: memory/benchmark-results-50bdf2041-20261128.md.
 - Open: MySQL c16 p95 +19/+36% (A/A noise 16.6%, needs repeats on several runners); history-shape CPU parity (1.01x); Intel-runner binary hash differs; JSON history batch decode; unaudited read paths (GetWorkflowExecution deser, mutableState Load, cache eviction, Cassandra/SQL paging); History throttled-log call sites; visibility sampled metric/log + wrapper order; gocql protocol version/reconnect/session refresh; Rust Worker service (kept Go by decision); council round 13.
+
+## 2026-11-28 follow-up (still paused)
+- verify-c16-histcpu: MySQL c16 p95 gap = cross-runner noise (new Rust never slower than old in same job, 6 runners). History-shape CPU: not a regression by the pre-set rule (+3%/+9.4% on two 9V74, −1% on 7763); Rust/Go CPU 0.76–0.84 in-job. Watch item.
+- repro-build-hash: toolchain pinned (1.100.1), path remap, --locked. 20/21 builds identical; Xeon 8573C docker build still differs (suspect C build script CPU probing). Does not affect Go vs Rust comparisons.
