@@ -451,8 +451,8 @@ async fn handle_call(w: Arc<Mutex<OwnedWriteHalf>>, id: u32, call: Call, state: 
     // and answered as the former JoinError was.
     use futures_util::FutureExt as _;
     let mut work = std::pin::pin!(std::panic::AssertUnwindSafe(work).catch_unwind());
-    let joined = |r: std::thread::Result<Outcome>| match r {
-        Ok(o) => Ok(o),
+    let joined = |r: std::thread::Result<Result<Outcome, String>>| match r {
+        Ok(o) => o,
         Err(p) => {
             let msg = p
                 .downcast_ref::<&str>()
