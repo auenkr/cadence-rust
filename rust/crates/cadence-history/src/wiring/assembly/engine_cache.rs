@@ -145,8 +145,9 @@ impl EngineCore {
     }
 
     /// Arms a [`WriteCancelGuard`] for a task-bearing persistence write about to be issued.
-    pub(super) fn write_cancel_guard(&self, transfer: &[pc::TransferTask], timer: &[pc::TimerTask]) -> WriteCancelGuard {
-        WriteCancelGuard { engine_slot: self.engine_slot.clone(), transfer: transfer.to_vec(), timer: timer.to_vec(), armed: true }
+    /// Borrows the task lists (no copy per write): they outlive the guard in every caller.
+    pub(super) fn write_cancel_guard<'a>(&'a self, transfer: &'a [pc::TransferTask], timer: &'a [pc::TimerTask]) -> WriteCancelGuard<'a> {
+        WriteCancelGuard { engine_slot: &self.engine_slot, transfer, timer, armed: true }
     }
 }
 
@@ -157,25 +158,25 @@ impl EngineCore {
 /// without this guard a write that landed in Cassandra would never reach the cached queue reader and
 /// its decision task would be skipped. Dropping while armed = outcome unknown -> notify with
 /// `persistence_error = true`.
-pub(super) struct WriteCancelGuard {
-    engine_slot: Arc<std::sync::OnceLock<std::sync::Weak<crate::engine::runtime::HistoryEngine>>>,
-    transfer: Vec<pc::TransferTask>,
-    timer: Vec<pc::TimerTask>,
+pub(super) struct WriteCancelGuard<'a> {
+    engine_slot: &'a std::sync::OnceLock<std::sync::Weak<crate::engine::runtime::HistoryEngine>>,
+    transfer: &'a [pc::TransferTask],
+    timer: &'a [pc::TimerTask],
     armed: bool,
 }
 
-impl WriteCancelGuard {
+impl WriteCancelGuard<'_> {
     /// The write future completed (success or error): the normal notify path takes over.
     pub(super) fn disarm(&mut self) {
         self.armed = false;
     }
 }
 
-impl Drop for WriteCancelGuard {
+impl Drop for WriteCancelGuard<'_> {
     fn drop(&mut self) {
         if self.armed {
             tracing::warn!("task write future dropped before completion; notifying queues with persistence error");
-            notify_tasks_via(&self.engine_slot, &self.transfer, &self.timer, true);
+            notify_tasks_via(self.engine_slot, self.transfer, self.timer, true);
         }
     }
 }

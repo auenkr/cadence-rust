@@ -445,13 +445,33 @@ async fn handle_call(w: Arc<Mutex<OwnedWriteHalf>>, id: u32, call: Call, state: 
                 .await
         }
     };
-    let res = match tokio::time::timeout(remaining, tokio::spawn(work)).await {
-        Ok(Ok(r)) => Ok(r),
-        Ok(Err(e)) => Ok(Err(format!("history handler task failed: {e}"))),
+    // This call already runs on its own spawned task (see `connection`), so the dispatch is polled in place
+    // instead of being spawned a second time: on ttl expiry the timeout is answered and the dispatch is then
+    // driven to completion on this task, exactly as the former detached task kept running. A panic is caught
+    // and answered as the former JoinError was.
+    use futures_util::FutureExt as _;
+    let mut work = std::pin::pin!(std::panic::AssertUnwindSafe(work).catch_unwind());
+    let joined = |r: std::thread::Result<Outcome>| match r {
+        Ok(o) => Ok(o),
+        Err(p) => {
+            let msg = p
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| p.downcast_ref::<String>().cloned())
+                .unwrap_or_default();
+            Err(format!("history handler task failed: task panicked with message {msg:?}"))
+        }
+    };
+    let res = match tokio::time::timeout(remaining, work.as_mut()).await {
+        Ok(r) => Ok(joined(r)),
         Err(t) => Err(t),
     };
     let outcome = match res {
-        Err(_) => return send_error(&w, id, 1, &call.trace, "Request timed out").await,
+        Err(_) => {
+            let sent = send_error(&w, id, 1, &call.trace, "Request timed out").await;
+            let _ = work.await;
+            return sent;
+        }
         Ok(Err(m)) => return send_error(&w, id, 6, &call.trace, &m).await,
         Ok(Ok(o)) => o,
     };
