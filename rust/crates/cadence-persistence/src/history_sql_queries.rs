@@ -224,6 +224,48 @@ pub fn workflow_state_map_statement(
     operation: WorkflowMapOperation,
     key_count: usize,
 ) -> String {
+    // Hot path (every workflow write): statements that don't depend on
+    // `key_count` are built once per process and cloned.
+    if operation == WorkflowMapOperation::DeleteKeys {
+        return build_workflow_state_map_statement(dialect, map, operation, key_count);
+    }
+    static CACHE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    const DIALECTS: [Dialect; 2] = [Dialect::MySql, Dialect::Postgres];
+    const MAPS: [WorkflowStateMap; 5] = [
+        WorkflowStateMap::Activity,
+        WorkflowStateMap::Timer,
+        WorkflowStateMap::ChildExecution,
+        WorkflowStateMap::RequestCancel,
+        WorkflowStateMap::Signal,
+    ];
+    const OPS: [WorkflowMapOperation; 3] = [
+        WorkflowMapOperation::Upsert,
+        WorkflowMapOperation::Select,
+        WorkflowMapOperation::DeleteAll,
+    ];
+    let cache = CACHE.get_or_init(|| {
+        let mut v = Vec::with_capacity(30);
+        for d in DIALECTS {
+            for m in MAPS {
+                for o in OPS {
+                    v.push(build_workflow_state_map_statement(d, m, o, 0));
+                }
+            }
+        }
+        v
+    });
+    let di = DIALECTS.iter().position(|d| *d == dialect).unwrap_or(0);
+    let mi = MAPS.iter().position(|m| *m == map).unwrap_or(0);
+    let oi = OPS.iter().position(|o| *o == operation).unwrap_or(0);
+    cache[(di * MAPS.len() + mi) * OPS.len() + oi].clone()
+}
+
+fn build_workflow_state_map_statement(
+    dialect: Dialect,
+    map: WorkflowStateMap,
+    operation: WorkflowMapOperation,
+    key_count: usize,
+) -> String {
     let (table, key, extra) = match map {
         WorkflowStateMap::Activity => (
             "activity_info_maps",
@@ -423,5 +465,30 @@ mod tests {
         assert!(Dialect::Postgres
             .statement(Statement::RangeDeleteReplicationTasks)
             .ends_with("task_id <= $2"));
+    }
+
+    #[test]
+    fn cached_workflow_state_map_statements_match_builder() {
+        for d in [Dialect::MySql, Dialect::Postgres] {
+            for m in [
+                WorkflowStateMap::Activity,
+                WorkflowStateMap::Timer,
+                WorkflowStateMap::ChildExecution,
+                WorkflowStateMap::RequestCancel,
+                WorkflowStateMap::Signal,
+            ] {
+                for o in [
+                    WorkflowMapOperation::Upsert,
+                    WorkflowMapOperation::Select,
+                    WorkflowMapOperation::DeleteAll,
+                    WorkflowMapOperation::DeleteKeys,
+                ] {
+                    assert_eq!(
+                        workflow_state_map_statement(d, m, o, 3),
+                        build_workflow_state_map_statement(d, m, o, if o == WorkflowMapOperation::DeleteKeys { 3 } else { 0 })
+                    );
+                }
+            }
+        }
     }
 }
