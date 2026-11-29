@@ -51,7 +51,7 @@ RUN if [ -n "$JE_LG_VADDR" ]; then export je_cv_lg_vaddr=$JE_LG_VADDR; fi; \
     HF=""; if [ "$HEAP_PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none; HF=",cadence-history/heap-profile"; fi; \
     rustc -vV > /rustc-vV.txt && cargo build --locked --release -p cadence-server -p cadence-history --features jemalloc-default,cadence-history/jemalloc-default$HF \
     && sha256sum target/release/cadence-server target/release/cadence-history > /cadence-server.sha256 \
-    && (cat target/release/build/tikv-jemalloc-sys-*/out/build/include/jemalloc/internal/jemalloc_internal_defs.h > /jemalloc-defs.h 2>/dev/null || true)
+    && (find target/release/build -path "*tikv-jemalloc-sys*" -name jemalloc_internal_defs.h -exec cat {} + > /jemalloc-defs.h 2>/dev/null; true)
 
 # Exportable binaries (same paths as the builder stage): `buildx build --target binaries --output type=local,dest=DIR`
 # with a gha layer cache, then `--build-context builder=DIR` for the final image (GO_IMAGE stays in the local daemon).

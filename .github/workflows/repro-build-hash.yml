@@ -36,7 +36,7 @@ jobs:
           docker buildx build -f rust/Dockerfile --build-arg JE_LG_VADDR=${{ matrix.vaddr }} --target binaries --output type=local,dest=/tmp/rustbin . > out/build.log 2>&1 || { tail -60 out/build.log; exit 1; }
           cp /tmp/rustbin/rustc-vV.txt /tmp/rustbin/jemalloc-defs.h out/; cat out/rustc-vV.txt; grep -n LG_VADDR out/jemalloc-defs.h || true
           echo "vaddr_arg: '${{ matrix.vaddr }}'" >> out/info.txt
-          cp /tmp/rustbin/src/rust/target/release/cadence-server out/  # keep for diffing (~small, stripped)
+          gzip -c /tmp/rustbin/src/rust/target/release/cadence-server > out/cadence-server.gz  # kept for diffing
           cd /tmp/rustbin/src/rust/target/release && sha256sum cadence-server cadence-history | tee -a $GITHUB_WORKSPACE/out/sha256.txt
       - uses: actions/upload-artifact@v5
         if: always()
@@ -79,3 +79,4 @@ jobs:
 # run 1
 # run 2
 # run 3
+# run 4
