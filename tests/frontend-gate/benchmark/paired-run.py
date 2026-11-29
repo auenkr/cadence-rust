@@ -113,11 +113,11 @@ def main():
               if os.environ.get("BENCH_TRACE_DECISION") == "true" else "")
            if (name == "history" or os.environ.get("BENCH_TRACE_DECISION") == "true") and (os.environ.get("BENCH_MEM_REPORT") == "1" or os.environ.get("BENCH_HEAP_PROFILE") == "1" or os.environ.get("BENCH_SQL_SLOW_MS") or os.environ.get("BENCH_TRACE_DECISION") == "true") else "")
         for name in ("frontend", "matching", "history", "worker")))
-    if os.environ.get("BENCH_DYNAMIC_CONFIG_EXTRA"):
-        # Diagnostic: identical dynamic config for every arm; extra top-level keys replace base keys.
+    def dyn_files(extra, tag):
+        # Diagnostic: dynamic config for an arm; extra top-level keys replace base keys.
         base = subprocess.check_output(["docker", "run", "--rm", "--entrypoint", "cat", "cadence-go:ci",
                                         "/etc/cadence/dynamicconfig/development.yaml"], text=True)
-        extra = os.environ["BENCH_DYNAMIC_CONFIG_EXTRA"].replace("\\n", "\n")
+        extra = extra.replace("\\n", "\n")
         keys = {l.split(":", 1)[0] for l in extra.splitlines() if l and not l[0].isspace() and not l.startswith("-")}
         kept, skip = [], False
         for l in base.splitlines():
@@ -125,13 +125,25 @@ def main():
                 skip = l.split(":", 1)[0] in keys
             if not skip:
                 kept.append(l)
-        dyn = OUT / "development.yaml"
+        dyn = OUT / f"development{tag}.yaml"
         dyn.write_text("\n".join(kept).rstrip("\n") + "\n" + extra + "\n")
-        dyn_override = OUT / "dynamic-config-override.yaml"
+        dyn_override = OUT / f"dynamic-config-override{tag}.yaml"
         dyn_override.write_text("services:\n" + "".join(
             f"  {name}:\n    volumes:\n      - {dyn.resolve()}:/etc/cadence/dynamicconfig/development.yaml:ro\n"
             for name in ("frontend", "matching", "history", "worker")))
-        compose_files = (str(COMPOSE), str(override), str(dyn_override))
+        return (str(COMPOSE), str(override), str(dyn_override))
+
+    raw_extra = os.environ.get("BENCH_DYNAMIC_CONFIG_EXTRA", "")
+    # 'ARMS|arm=<yaml>|arm=<yaml>' gives each arm (go/control/rust/aa) its own extra config;
+    # arms not listed use the image defaults. Plain text applies to every arm.
+    arm_compose = {}
+    if raw_extra.startswith("ARMS|"):
+        for part in raw_extra[5:].split("|"):
+            arm_name, _, arm_extra = part.partition("=")
+            arm_compose[arm_name.strip()] = dyn_files(arm_extra, "-" + arm_name.strip())
+        compose_files = (str(COMPOSE), str(override))
+    elif raw_extra:
+        compose_files = dyn_files(raw_extra, "")
     else:
         compose_files = (str(COMPOSE), str(override))
     env["COMPOSE_FILE"] = os.pathsep.join(compose_files)
@@ -173,6 +185,8 @@ def main():
                 run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
                     f"down-{rep:02d}-{arm}", env=base_env)
                 arm_env = dict(base_env)
+                if arm in arm_compose:
+                    arm_env["COMPOSE_FILE"] = os.pathsep.join(arm_compose[arm])
                 if arm in ("rust", "control", "aa"):
                     for svc in rust_services:
                         arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = args.control_image if arm == "control" else "cadence-rust:ci"
