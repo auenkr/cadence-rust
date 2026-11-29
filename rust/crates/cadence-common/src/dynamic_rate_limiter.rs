@@ -172,7 +172,8 @@ mod tests {
         (cell, DynamicRateLimiter::new(Box::new(move || *c.lock().unwrap())))
     }
 
-    /// History transferProcessorMaxPollRPS default: 20 rps, burst 20 (Go x/time/rate).
+    /// Go history transferProcessorMaxPollRPS default: 20 rps, burst 20 (Go x/time/rate).
+    /// (Rust default is 40; see docs/rust-vs-go-differences.md.)
     #[test]
     fn history_default_20rps_burst_20_table() {
         // (offset_ms, allows attempted, expected allowed count)

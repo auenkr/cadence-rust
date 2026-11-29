@@ -47,6 +47,11 @@ The Docker Hub publish workflow publishes per-service images under the `auenkr` 
 - `sdk-matching-benchmark` — paired Go/Rust fixed-arrival service and cluster benchmarks.
 - `docker-hub-publish` — builds and publishes per-service Docker Hub images.
 
+## Differences from Go
+
+The Rust port keeps Go behaviour and defaults, except for the deliberate deviations listed in
+[docs/rust-vs-go-differences.md](docs/rust-vs-go-differences.md).
+
 ## Benchmarks
 
 The [2026-11-26 benchmark report](memory/benchmark-results-5f6504e05-20261126.md) compares Go and Rust (Frontend, Matching and History) on GitHub-hosted runners:
