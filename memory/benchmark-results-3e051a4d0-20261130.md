@@ -56,5 +56,59 @@ The last column is the Rust arm's throughput vs the 50bdf2041 report (different 
 3. **Unpaced c1 p95:** at parity on PostgreSQL/Cassandra (−0.4/−0.5%), better on MySQL (−31.5%) on this runner. Root-cause counters: `evidence/fix-c1-root-cause-20261130.md`.
 4. **History shape** improved: 1.33× Go throughput (was 1.08×), CPU 0.76× (was 1.01×), p95 −24.5%.
 5. **Cassandra c16/c64** throughput +39/+50% vs the 50bdf2041 Rust arm (Go also higher on this runner: 86/93 vs 59/68).
+## 4. Memory usage (peak, MiB)
+
+Absolute peak cgroup anon memory per container (`peak_cgroup_anon_bytes` in each run's `resources-*.json`, sampled every 50 ms during the measured interval), median over reps. A/A = control arm (same Rust binary). Page cache (`file`) is excluded.
+
+| Setup | Conc | Service | Go | Rust | A/A |
+|--|--|--|--|--|--|
+| MySQL default (A, 9V74) [46340356808](https://github.com/auenkr/cadence-rust/actions/runs/46340356808) | c1 | frontend | 33 | 15 | 15 |
+| MySQL default (A, 9V74) [46340356808](https://github.com/auenkr/cadence-rust/actions/runs/46340356808) | c1 | matching | 31 | 18 | 19 |
+| MySQL default (A, 9V74) [46340356808](https://github.com/auenkr/cadence-rust/actions/runs/46340356808) | c1 | history | 74 | 67 | 68 |
+| MySQL default (A, 9V74) [46340356808](https://github.com/auenkr/cadence-rust/actions/runs/46340356808) | c16 | frontend | 37 | 17 | 16 |
+| MySQL default (A, 9V74) [46340356808](https://github.com/auenkr/cadence-rust/actions/runs/46340356808) | c16 | matching | 34 | 21 | 20 |
+| MySQL default (A, 9V74) [46340356808](https://github.com/auenkr/cadence-rust/actions/runs/46340356808) | c16 | history | 94 | 88 | 88 |
+| MySQL default (A, 9V74) [46340356808](https://github.com/auenkr/cadence-rust/actions/runs/46340356808) | c64 | frontend | 44 | 22 | 22 |
+| MySQL default (A, 9V74) [46340356808](https://github.com/auenkr/cadence-rust/actions/runs/46340356808) | c64 | matching | 34 | 22 | 22 |
+| MySQL default (A, 9V74) [46340356808](https://github.com/auenkr/cadence-rust/actions/runs/46340356808) | c64 | history | 101 | 105 | 98 |
+| MySQL RPS=1000 (B, 9V45) [46340360257](https://github.com/auenkr/cadence-rust/actions/runs/46340360257) | c1 | frontend | 32 | 15 | 15 |
+| MySQL RPS=1000 (B, 9V45) [46340360257](https://github.com/auenkr/cadence-rust/actions/runs/46340360257) | c1 | matching | 31 | 17 | 17 |
+| MySQL RPS=1000 (B, 9V45) [46340360257](https://github.com/auenkr/cadence-rust/actions/runs/46340360257) | c1 | history | 81 | 76 | 76 |
+| MySQL RPS=1000 (B, 9V45) [46340360257](https://github.com/auenkr/cadence-rust/actions/runs/46340360257) | c16 | frontend | 36 | 16 | 17 |
+| MySQL RPS=1000 (B, 9V45) [46340360257](https://github.com/auenkr/cadence-rust/actions/runs/46340360257) | c16 | matching | 32 | 19 | 19 |
+| MySQL RPS=1000 (B, 9V45) [46340360257](https://github.com/auenkr/cadence-rust/actions/runs/46340360257) | c16 | history | 94 | 95 | 94 |
+| MySQL RPS=1000 (B, 9V45) [46340360257](https://github.com/auenkr/cadence-rust/actions/runs/46340360257) | c64 | frontend | 43 | 21 | 22 |
+| MySQL RPS=1000 (B, 9V45) [46340360257](https://github.com/auenkr/cadence-rust/actions/runs/46340360257) | c64 | matching | 34 | 19 | 19 |
+| MySQL RPS=1000 (B, 9V45) [46340360257](https://github.com/auenkr/cadence-rust/actions/runs/46340360257) | c64 | history | 110 | 103 | 102 |
+| PostgreSQL (C, 9V45) [46340364463](https://github.com/auenkr/cadence-rust/actions/runs/46340364463) | c1 | frontend | 33 | 15 | 14 |
+| PostgreSQL (C, 9V45) [46340364463](https://github.com/auenkr/cadence-rust/actions/runs/46340364463) | c1 | matching | 30 | 28 | 18 |
+| PostgreSQL (C, 9V45) [46340364463](https://github.com/auenkr/cadence-rust/actions/runs/46340364463) | c1 | history | 71 | 68 | 68 |
+| PostgreSQL (C, 9V45) [46340364463](https://github.com/auenkr/cadence-rust/actions/runs/46340364463) | c16 | frontend | 37 | 17 | 17 |
+| PostgreSQL (C, 9V45) [46340364463](https://github.com/auenkr/cadence-rust/actions/runs/46340364463) | c16 | matching | 32 | 23 | 18 |
+| PostgreSQL (C, 9V45) [46340364463](https://github.com/auenkr/cadence-rust/actions/runs/46340364463) | c16 | history | 101 | 88 | 85 |
+| PostgreSQL (C, 9V45) [46340364463](https://github.com/auenkr/cadence-rust/actions/runs/46340364463) | c64 | frontend | 44 | 22 | 22 |
+| PostgreSQL (C, 9V45) [46340364463](https://github.com/auenkr/cadence-rust/actions/runs/46340364463) | c64 | matching | 34 | 23 | 19 |
+| PostgreSQL (C, 9V45) [46340364463](https://github.com/auenkr/cadence-rust/actions/runs/46340364463) | c64 | history | 107 | 102 | 101 |
+| Cassandra (D, 9V74) [46350046830](https://github.com/auenkr/cadence-rust/actions/runs/46350046830) | c1 | frontend | 38 | 16 | 16 |
+| Cassandra (D, 9V74) [46350046830](https://github.com/auenkr/cadence-rust/actions/runs/46350046830) | c1 | matching | 36 | 21 | 22 |
+| Cassandra (D, 9V74) [46350046830](https://github.com/auenkr/cadence-rust/actions/runs/46350046830) | c1 | history | 80 | 63 | 63 |
+| Cassandra (D, 9V74) [46350046830](https://github.com/auenkr/cadence-rust/actions/runs/46350046830) | c16 | frontend | 43 | 18 | 18 |
+| Cassandra (D, 9V74) [46350046830](https://github.com/auenkr/cadence-rust/actions/runs/46350046830) | c16 | matching | 39 | 23 | 22 |
+| Cassandra (D, 9V74) [46350046830](https://github.com/auenkr/cadence-rust/actions/runs/46350046830) | c16 | history | 94 | 86 | 89 |
+| Cassandra (D, 9V74) [46350046830](https://github.com/auenkr/cadence-rust/actions/runs/46350046830) | c64 | frontend | 49 | 24 | 23 |
+| Cassandra (D, 9V74) [46350046830](https://github.com/auenkr/cadence-rust/actions/runs/46350046830) | c64 | matching | 39 | 24 | 24 |
+| Cassandra (D, 9V74) [46350046830](https://github.com/auenkr/cadence-rust/actions/runs/46350046830) | c64 | history | 128 | 99 | 98 |
+| activities shape [46340371464](https://github.com/auenkr/cadence-rust/actions/runs/46340371464) | c16 | frontend | 40 | 18 | 18 |
+| activities shape [46340371464](https://github.com/auenkr/cadence-rust/actions/runs/46340371464) | c16 | matching | 31 | 20 | 20 |
+| activities shape [46340371464](https://github.com/auenkr/cadence-rust/actions/runs/46340371464) | c16 | history | 76 | 61 | 61 |
+| signal-timer shape [46340375063](https://github.com/auenkr/cadence-rust/actions/runs/46340375063) | c16 | frontend | 33 | 16 | 16 |
+| signal-timer shape [46340375063](https://github.com/auenkr/cadence-rust/actions/runs/46340375063) | c16 | matching | 30 | 18 | 18 |
+| signal-timer shape [46340375063](https://github.com/auenkr/cadence-rust/actions/runs/46340375063) | c16 | history | 50 | 34 | 35 |
+| child shape [46340378715](https://github.com/auenkr/cadence-rust/actions/runs/46340378715) | c16 | frontend | 36 | 17 | 17 |
+| child shape [46340378715](https://github.com/auenkr/cadence-rust/actions/runs/46340378715) | c16 | matching | 31 | 18 | 19 |
+| child shape [46340378715](https://github.com/auenkr/cadence-rust/actions/runs/46340378715) | c16 | history | 103 | 93 | 92 |
+| history shape [46340382070](https://github.com/auenkr/cadence-rust/actions/runs/46340382070) | c4 | frontend | 97 | 64 | 63 |
+| history shape [46340382070](https://github.com/auenkr/cadence-rust/actions/runs/46340382070) | c4 | matching | 36 | 33 | 32 |
+| history shape [46340382070](https://github.com/auenkr/cadence-rust/actions/runs/46340382070) | c4 | history | 61 | 52 | 54 |
 
 HTML view: `memory/benchmark-report-20261130.html`.
