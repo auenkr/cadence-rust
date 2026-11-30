@@ -2099,3 +2099,8 @@ During handoff merged documentation-only tips `origin/frontend-core2`
 - perf-long-history: profile = MySQL driver + kernel; prebuilt map SQL (~0.8%); no measurable gain. Rust History CPU 0.43–0.49x Go.
 - repro-build-8573c: jemalloc LG_VADDR pinned 48; 30/30 builds identical incl. 8573C.
 - Combined master 674f83b91: rust-ci, history-mixed-gate mysql + cassandra success (runs 46330046990, 46330056396, 46330059914).
+
+## 2026-11-30 pause (master 4457687c5)
+- Benchmark 3e051a4d0: memory/benchmark-results-3e051a4d0-20261130.md. Weak spot: MySQL RPS=1000 c16 (Rust 59.6 vs Go 73.8 wf/s) — open.
+- c1 root cause: limiter saturation (Rust ~19.7 permits/s/shard vs refill 20; Go ~17). Limiter identical to Go; at matched 22 wf/s Rust p95 is better. No code change merged (evidence fix-c1-root-cause-20261130.md); MySQL wait_timeout preset branch not merged.
+- Long history: multi-row state-map upserts like Go sqlx (-8.5% statements); latency/CPU unchanged within A/A noise. Open: Rust Matching persists ~8.5k tasks vs Go 288 (sync-match rate) — follow-up.

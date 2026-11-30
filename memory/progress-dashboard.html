@@ -150,6 +150,7 @@
 <tr><td>FE+Matching paired c64 p99</td><td colspan="2">Rust +798 ms</td></tr>
 <tr><td>Soak query "init" line</td><td colspan="2">open (deferred until after History)</td></tr>
 </tbody></table><p>See performance-status-20261119.md.</p></section>
+<section class="card" id="status-20261130-pause"><h2>Paused — 2026-11-30 (master 4457687c5)</h2><ul><li>Benchmark 3e051a4d0 done; weak spot MySQL RPS=1000 c16.</li><li>c1 gap = limiter saturation (Rust faster); limiter matches Go; no change.</li><li>Long history: multi-row upserts, -8.5% SQL statements, perf within noise.</li><li>Next: Matching sync-match rate (8.5k vs 288 DB tasks).</li></ul></section>
 <section class="card" id="status-20261128-pause"><h2>Paused — 2026-11-28 (master 36f6502a0)</h2><ul>
 <li>Fixed: Cassandra c16 gap (prepared statements; now +10 wf/s vs Go), Cassandra startup type check, stale Cargo.lock, gocql nil retry, 4 read-path divergences, visibility sampling.</li>
 <li>Confirmed equal to Go: rate limiter, WriteCancelGuard, task-write gate; 0 lost workflows on cold restart (all 3 DBs).</li>
