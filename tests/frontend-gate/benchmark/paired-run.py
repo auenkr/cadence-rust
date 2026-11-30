@@ -262,7 +262,7 @@ def main():
                         run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-before", check=False)
                     mysql_q = ["docker", "exec", database, "mysql", "-uroot", "-proot", "-N", "-B", "-e"]
                     if db_service == "mysql":
-                        run(mysql_q + ["TRUNCATE performance_schema.events_statements_summary_by_digest; FLUSH STATUS; UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_statements_history_long'; TRUNCATE performance_schema.events_statements_history_long"], f"mysqlq-{rep:02d}-{arm}-c{conc}-reset", check=False)
+                        run(mysql_q + ["TRUNCATE performance_schema.events_statements_summary_by_digest; FLUSH STATUS; UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_statements_history_long'; TRUNCATE performance_schema.events_statements_history_long; TRUNCATE performance_schema.table_io_waits_summary_by_index_usage"], f"mysqlq-{rep:02d}-{arm}-c{conc}-reset", check=False)
                     try:
                         run([str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
                              "-domain", "benchmark", "-label", arm,
@@ -285,6 +285,11 @@ def main():
                             run(mysql_q + ["SELECT COUNT(*), SUM(ROWS_SENT), LEFT(REGEXP_REPLACE(SQL_TEXT,'[[:space:]]+',' '),200) FROM performance_schema.events_statements_history_long "
                                            "WHERE EVENT_NAME='statement/sql/select' OR EVENT_NAME LIKE 'statement/com/Execute' OR SQL_TEXT LIKE 'SELECT%' GROUP BY 3 ORDER BY 1 DESC LIMIT 80"],
                                 f"mysqlsel-{rep:02d}-{arm}-c{conc}", check=False)
+                            run(mysql_q + ["SELECT OBJECT_NAME, IFNULL(INDEX_NAME,'-'), COUNT_FETCH, COUNT_INSERT, COUNT_UPDATE, COUNT_DELETE FROM performance_schema.table_io_waits_summary_by_index_usage "
+                                           "WHERE OBJECT_SCHEMA NOT IN ('mysql','performance_schema','sys') AND COUNT_STAR>0 ORDER BY COUNT_FETCH DESC"],
+                                f"mysqltab-{rep:02d}-{arm}-c{conc}", check=False)
+                            run(mysql_q + ["SELECT LEFT(REGEXP_REPLACE(SQL_TEXT,'[[:space:]]+',' '),200), SUM(COUNT_EXECUTE), SUM(SUM_ROWS_SENT) FROM performance_schema.prepared_statements_instances GROUP BY 1 ORDER BY 2 DESC LIMIT 80"],
+                                f"mysqlps-{rep:02d}-{arm}-c{conc}", check=False)
                         if monitor.wait(timeout=15) != 0:
                             raise RuntimeError(f"resource collector failed; see {collector_log}")
                         print(f"[progress] rep {rep + 1}/{args.repetitions} arm={arm} c{conc} done "
