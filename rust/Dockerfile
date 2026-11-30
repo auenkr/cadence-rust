@@ -33,19 +33,25 @@ ARG RELEASE_LTO=fat
 ARG RELEASE_CODEGEN_UNITS=1
 # Reproducible build: fixed path prefixes (never target-cpu=native), cargo --locked, rust/rust-toolchain.toml pins rustc.
 ENV RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup"
+# jemalloc's configure reads CPUID for the virtual-address width (LG_VADDR): 57 on 5-level-paging CPUs
+# (e.g. Xeon Platinum 8573C), 48 elsewhere, which changed the binary per runner. Pin the autoconf cache value
+# to 48 (x86_64 4-level paging; Linux only hands out addresses above 47 bits on explicit request).
+ARG JE_LG_VADDR=48
 ENV CARGO_BUILD_JOBS=2 OPENSSL_STATIC=1 OPENSSL_DIR=/usr CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_LTO=${RELEASE_LTO} CARGO_PROFILE_RELEASE_CODEGEN_UNITS=${RELEASE_CODEGEN_UNITS}
 COPY rust/rust-toolchain.toml /src/rust/rust-toolchain.toml
 COPY rust/vendor /src/rust/vendor
 COPY --from=planner /recipe.json /recipe.json
-RUN cargo chef cook --locked --release --recipe-path /recipe.json -p cadence-server -p cadence-history --features jemalloc-default,cadence-history/jemalloc-default
+RUN if [ -n "$JE_LG_VADDR" ]; then export je_cv_lg_vaddr=$JE_LG_VADDR; fi; cargo chef cook --locked --release --recipe-path /recipe.json -p cadence-server -p cadence-history --features jemalloc-default,cadence-history/jemalloc-default
 COPY rust /src/rust
 ARG PROFILE=0
 ARG HEAP_PROFILE=0
 # PROFILE=1 (perf runs only): frame pointers + symbols (no line tables: the line-tables LTO build killed the runner), same opt level.
-RUN if [ "$PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none RUSTFLAGS="$RUSTFLAGS -C force-frame-pointers=yes"; fi; \
+RUN if [ -n "$JE_LG_VADDR" ]; then export je_cv_lg_vaddr=$JE_LG_VADDR; fi; \
+    if [ "$PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none RUSTFLAGS="$RUSTFLAGS -C force-frame-pointers=yes"; fi; \
     HF=""; if [ "$HEAP_PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none; HF=",cadence-history/heap-profile"; fi; \
     rustc -vV > /rustc-vV.txt && cargo build --locked --release -p cadence-server -p cadence-history --features jemalloc-default,cadence-history/jemalloc-default$HF \
-    && sha256sum target/release/cadence-server target/release/cadence-history > /cadence-server.sha256
+    && sha256sum target/release/cadence-server target/release/cadence-history > /cadence-server.sha256 \
+    && (find target/release/build -path "*tikv-jemalloc-sys*" -name jemalloc_internal_defs.h -exec cat {} + > /jemalloc-defs.h 2>/dev/null; true)
 
 # Exportable binaries (same paths as the builder stage): `buildx build --target binaries --output type=local,dest=DIR`
 # with a gha layer cache, then `--build-context builder=DIR` for the final image (GO_IMAGE stays in the local daemon).
@@ -54,6 +60,7 @@ COPY --from=builder /src/rust/target/release/cadence-server /src/rust/target/rel
 COPY --from=builder /src/rust/target/release/cadence-history /src/rust/target/release/cadence-history
 COPY --from=builder /cadence-server.sha256 /cadence-server.sha256
 COPY --from=builder /rustc-vV.txt /rustc-vV.txt
+COPY --from=builder /jemalloc-defs.h /jemalloc-defs.h
 
 FROM ${GO_IMAGE} AS final
 USER root

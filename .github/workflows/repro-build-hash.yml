@@ -1,7 +1,7 @@
 name: Repro build hash check
 on:
   push:
-    branches: [repro-build-hash]
+    branches: [repro-build-hash, repro-build-8573c]
     paths: [".github/workflows/repro-build-hash.yml"]
   workflow_dispatch:
     inputs:
@@ -16,7 +16,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4]
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
+        vaddr: ["48"]
+        include:
+          - {n: 9, vaddr: ""}
+          - {n: 10, vaddr: ""}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -29,13 +33,15 @@ jobs:
         run: |
           mkdir -p out
           { echo "cpu: $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"; echo "head: $(git rev-parse HEAD)"; } | tee out/info.txt
-          docker buildx build -f rust/Dockerfile --target binaries --output type=local,dest=/tmp/rustbin . > out/build.log 2>&1 || { tail -60 out/build.log; exit 1; }
-          cp /tmp/rustbin/rustc-vV.txt out/; cat out/rustc-vV.txt
+          docker buildx build -f rust/Dockerfile --build-arg JE_LG_VADDR=${{ matrix.vaddr }} --target binaries --output type=local,dest=/tmp/rustbin . > out/build.log 2>&1 || { tail -60 out/build.log; exit 1; }
+          cp /tmp/rustbin/rustc-vV.txt /tmp/rustbin/jemalloc-defs.h out/; cat out/rustc-vV.txt; grep -n LG_VADDR out/jemalloc-defs.h || true
+          echo "vaddr_arg: '${{ matrix.vaddr }}'" >> out/info.txt
+          gzip -c /tmp/rustbin/src/rust/target/release/cadence-server > out/cadence-server.gz  # kept for diffing
           cd /tmp/rustbin/src/rust/target/release && sha256sum cadence-server cadence-history | tee -a $GITHUB_WORKSPACE/out/sha256.txt
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: repro-docker-${{ matrix.n }}
+          name: repro-docker-${{ matrix.n }}-v${{ matrix.vaddr || 'auto' }}
           path: out/
           retention-days: 3
   native:
@@ -73,3 +79,4 @@ jobs:
 # run 1
 # run 2
 # run 3
+# run 4
