@@ -127,6 +127,9 @@ fn now() -> i64 {
 struct Pending<T> {
     item: Mutex<Option<T>>,
     accepted: Notify,
+    /// When the dispatcher started waiting for a poller (Go: position in the
+    /// unbuffered taskC send queue).
+    since: tokio::time::Instant,
 }
 struct Rendezvous<T> {
     offers: Mutex<VecDeque<Arc<Pending<T>>>>,
@@ -161,6 +164,7 @@ impl<T> Rendezvous<T> {
         let pending = Arc::new(Pending {
             item: Mutex::new(Some(item)),
             accepted: Notify::new(),
+            since: tokio::time::Instant::now(),
         });
         let _guard = OfferGuard {
             channel: self,
@@ -201,6 +205,7 @@ impl<T> Rendezvous<T> {
         let pending = Arc::new(Pending {
             item: Mutex::new(Some(item)),
             accepted: Notify::new(),
+            since: tokio::time::Instant::now(),
         });
         let _guard = OfferGuard {
             channel: self,
@@ -243,6 +248,7 @@ impl<T> Rendezvous<T> {
         let pending = Arc::new(Pending {
             item: Mutex::new(Some(item)),
             accepted: Notify::new(),
+            since: tokio::time::Instant::now(),
         });
         let _guard = OfferGuard {
             channel: self,
@@ -269,6 +275,14 @@ impl<T> Rendezvous<T> {
         }
         offers.retain(|offer| !Arc::ptr_eq(offer, &pending));
         Some(Ok(acquired))
+    }
+    /// Enqueue time of the next task a poll would take.
+    fn oldest(&self) -> Option<tokio::time::Instant> {
+        self.offers
+            .lock()
+            .expect("Matching handoff lock")
+            .front()
+            .map(|pending| pending.since)
     }
     async fn poll(&self, mut stop: watch::Receiver<bool>) -> Option<T> {
         loop {
@@ -1106,6 +1120,19 @@ impl NativeTaskReader {
     }
     pub async fn poll(&self) -> Option<AllocatedTaskBytes> {
         self.inner.matcher.poll(self.inner.stop.subscribe()).await
+    }
+    /// Enqueue time of the oldest backlog task waiting for a poller of `group`.
+    pub fn oldest_waiting(&self, group: &[u8]) -> Option<tokio::time::Instant> {
+        let shared = self.inner.matcher.oldest();
+        let isolated = self
+            .inner
+            .isolated
+            .get(group)
+            .and_then(|channel| channel.oldest());
+        match (shared, isolated) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
     pub fn isolation_enabled(&self) -> bool {
         !self.inner.isolated.is_empty()

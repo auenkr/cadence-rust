@@ -43,6 +43,7 @@ struct Offer {
     group: GoString,
     task: NativeSyncTask,
     accepted: oneshot::Sender<()>,
+    since: Instant,
 }
 #[derive(Default)]
 struct State {
@@ -116,6 +117,19 @@ impl NativeSyncMatcher {
     }
     fn compatible(task: &GoString, poller: &GoString) -> bool {
         task.is_empty() || task == poller
+    }
+    /// Enqueue time of the offer a poll for `group` would take next.
+    pub fn oldest_offer(&self, group: &GoString) -> Option<Instant> {
+        let group = self.poll_group(group);
+        let state = self
+            .state
+            .lock()
+            .expect("Matching native sync matcher lock");
+        state
+            .offers
+            .iter()
+            .find(|offer| Self::compatible(&offer.group, &group))
+            .map(|offer| offer.since)
     }
     pub async fn poll(&self, group: &GoString) -> Option<NativeSyncTask> {
         let mut stop = self.stop.clone();
@@ -206,6 +220,7 @@ impl NativeSyncMatcher {
                     group: group.clone(),
                     task,
                     accepted,
+                    since: Instant::now(),
                 });
                 Some((id, receiver))
             } else {
