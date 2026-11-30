@@ -2104,3 +2104,8 @@ During handoff merged documentation-only tips `origin/frontend-core2`
 - Benchmark 3e051a4d0: memory/benchmark-results-3e051a4d0-20261130.md. Weak spot: MySQL RPS=1000 c16 (Rust 59.6 vs Go 73.8 wf/s) — open.
 - c1 root cause: limiter saturation (Rust ~19.7 permits/s/shard vs refill 20; Go ~17). Limiter identical to Go; at matched 22 wf/s Rust p95 is better. No code change merged (evidence fix-c1-root-cause-20261130.md); MySQL wait_timeout preset branch not merged.
 - Long history: multi-row state-map upserts like Go sqlx (-8.5% statements); latency/CPU unchanged within A/A noise. Open: Rust Matching persists ~8.5k tasks vs Go 288 (sync-match rate) — follow-up.
+
+## 2026-11-30 pause 2
+- Memory table (absolute MiB) added to benchmark-results-3e051a4d0; Rust FE ~50%, Matching ~40% less, History 0-25% less.
+- Child shape: no regression (Rust 1.37-1.51x on 5/6 runners; Go faster only on EPYC 9V45/9V74). evidence/child-shape-20261130.md
+- MySQL RPS=1000 c16 fixed: Matching handed tasks to pollers randomly (tokio::select) instead of oldest-first like Go's channel. c16 p95 -7..-11% vs master on 3 runners; gates green. evidence/fix-mysql-rps1000-c16-20261130.md. Not re-tested on EPYC 9V45.
