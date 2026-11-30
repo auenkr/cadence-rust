@@ -45,3 +45,32 @@ On 9V74, c16/c64 fix vs control is noisy (control better there, the other two ru
 
 Gates on 265bb2298: rust-ci 46356348461 success; history-mixed-gate mysql 46356351454 success, cassandra
 46356354519 success; history-restartgate mysql 46356357474 success.
+
+## Root cause of the c1 tail = limiter saturation from higher throughput (2026-11-30, follow-up)
+The limiter is the same as Go's: `quotas.NewDynamicRateLimiter(MaxPollRPS)`, x/time/rate bucket that starts full,
+burst=max(ceil(rps),1)=20, rps re-read every 5 s, Wait = reserve+sleep, cancel restores the token
+(`cadence-common/src/dynamic_rate_limiter.rs`, `queue_v2_adapters.rs` V2RateLimiter). One limiter per shard queue.
+The virtual queue `run` loop and its capacity-1 notify channel match Go's `notifyCh`.
+Arithmetic: 4 history shards × ~3 permits/workflow. Unpaced Rust 26.3 wf/s ≈ 19.7 permits/s per shard queue, right
+at the 20/s refill, so the bucket drains and some loads wait ~50 ms (→ p95 ≈ 100 ms). Go's 23 wf/s ≈ 17/s per queue
+stays under the limit. This explains 20.2% vs 7.7% permits waited.
+
+Confirmation at a matched rate (target_rate=22 ≈ Go's unpaced throughput; c1, mysql, 3 reps×500, trace on,
+same job Go / Rust cd8485ff7 / control master):
+| run | Go p50/p95 | Rust p50/p95 | control p50/p95 |
+|--|--|--|--|
+| 46367321890 | 44-47 / 55-60 | 28-31 / 33-48 | 29-30 / 39-42 |
+| 46367325745 | 42-43 / 51-53 | 30-31 / 33-35 | 31 / 34 |
+| 46367329716 (noisy runner) | 34 / 68-98 | 22-23 / 47-116 | 22-23 / 54-64 |
+At equal load, Rust p95 ≤ Go on 2/3 runners clearly and roughly ties on the noisy one. This agrees with
+perf-c1-matched-pooled60 (Rust p95/p99 lower than Go at 15 wf/s).
+Verdict: the unpaced c1 p90/p95 gap is Rust being faster and reaching Go's own default limit (pollRPS 20). It is not a
+timing bug. Closing it would need a config change (rejected in perf-c1-pollrps: 40 regresses MySQL c16/c64) or an
+artificial slowdown. Both are outside the no-logic/config-change rule, so the Rust limiter logic is left unchanged.
+
+## MySQL wait_timeout=28800 preset vs go-sql-driver
+mysql_async (vendor 0.37.1, conn/mod.rs `expired()`) uses wait_timeout only as the client-side idle expiry when
+`conn_ttl` is unset (our case; abs_conn_ttl = SetConnMaxLifetime). go-sql-driver never reads wait_timeout, and
+database/sql has no idle expiry by default. So 28800 (the MySQL server default) matches Go on default servers. Caveat:
+on a server with a lower wait_timeout, Rust no longer expires stale idle conns proactively (same as Go), but it has no
+ErrBadConn retry, so a stale pooled conn could surface one error where Go would silently retry.
