@@ -699,16 +699,47 @@ impl NativeTaskDispatcher {
         group: &GoString,
     ) -> Result<(Option<DeliveryTask>, bool), ClaimError> {
         if let Some(matcher) = self.sync_matcher.as_ref().filter(|_| self.reader.is_some()) {
-            tokio::select! {
-                task = matcher.poll(group) => task
-                    .map(|sync| {
-                        let forwarded = sync.forwarded;
-                        (Some(DeliveryTask { task: sync.task.clone(), sync: Some(sync), forwarded }), false)
-                    })
-                    .ok_or(ClaimError::Queue(NativeQueueError::Stopped)),
-                result = self.claim(group) => result.map(|(task, pending)| {
+            let sync = |task: Option<NativeSyncTask>| {
+                task.map(|sync| {
+                    let forwarded = sync.forwarded;
+                    (Some(DeliveryTask { task: sync.task.clone(), sync: Some(sync), forwarded }), false)
+                })
+                .ok_or(ClaimError::Queue(NativeQueueError::Stopped))
+            };
+            let backlog = |result: Result<(Option<AllocatedTaskBytes>, bool), ClaimError>| {
+                result.map(|(task, pending)| {
                     (task.map(|task| DeliveryTask { task, sync: None, forwarded: false }), pending)
-                }),
+                })
+            };
+            // Go sends sync-match and backlog tasks on one unbuffered taskC; a
+            // poller receives from the sender that has waited longest. When
+            // both are already waiting, take the older one instead of a random
+            // pick, so backlog tasks do not starve behind newer sync offers.
+            let backlog_since = self
+                .reader
+                .as_ref()
+                .and_then(|reader| reader.oldest_waiting(group.as_bytes()));
+            let backlog_first = match (backlog_since, matcher.oldest_offer(group)) {
+                (Some(backlog), Some(offer)) => Some(backlog <= offer),
+                (Some(_), None) => Some(true),
+                (None, Some(_)) => Some(false),
+                (None, None) => None,
+            };
+            match backlog_first {
+                Some(true) => tokio::select! {
+                    biased;
+                    result = self.claim(group) => backlog(result),
+                    task = matcher.poll(group) => sync(task),
+                },
+                Some(false) => tokio::select! {
+                    biased;
+                    task = matcher.poll(group) => sync(task),
+                    result = self.claim(group) => backlog(result),
+                },
+                None => tokio::select! {
+                    task = matcher.poll(group) => sync(task),
+                    result = self.claim(group) => backlog(result),
+                },
             }
         } else {
             self.claim(group).await.map(|(task, pending)| {
