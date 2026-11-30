@@ -408,9 +408,7 @@ impl Config {
             transfer_task_delete_batch_size: dc.prop::<i64>("history.transferTaskDeleteBatchSize", 4000i64),
             transfer_processor_failover_max_start_jitter_interval: dc.prop::<Duration>("history.transferProcessorFailoverMaxStartJitterInterval", Duration::from_nanos(0)),
             transfer_processor_failover_max_poll_rps: dc.prop::<i64>("history.transferProcessorFailoverMaxPollRPS", 1i64),
-            // Intentional deviation from Go (default 20): see docs/rust-vs-go-differences.md.
-            // At 20 the Rust v2 queue loop is rate-limited (~50ms waits) and c1 p95 plateaus at ~100ms.
-            transfer_processor_max_poll_rps: dc.prop::<i64>("history.transferProcessorMaxPollRPS", 40i64),
+            transfer_processor_max_poll_rps: dc.prop::<i64>("history.transferProcessorMaxPollRPS", 20i64),
             transfer_processor_complete_transfer_failure_retry_count: dc.prop::<i64>("history.transferProcessorCompleteTransferFailureRetryCount", 10i64),
             transfer_processor_max_poll_interval: dc.prop::<Duration>("history.transferProcessorMaxPollInterval", Duration::from_nanos(60_000_000_000)),
             transfer_processor_max_poll_interval_jitter_coefficient: dc.prop::<f64>("history.transferProcessorMaxPollIntervalJitterCoefficient", 0.15),
