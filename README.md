@@ -39,6 +39,34 @@ cargo build --release --manifest-path rust/Cargo.toml
 
 The Docker Hub publish workflow publishes per-service images under the `auenkr` namespace: `auenkr/cadence-rust-frontend`, `auenkr/cadence-rust-matching`, `auenkr/cadence-rust-history`, and `auenkr/cadence-go-worker`. Tags default to the short commit SHA; the workflow can also publish `latest`.
 
+### Switching from Go Cadence (or updating) to the Rust images
+
+The images use the same layout as the upstream `ubercadence/server:<version>-auto-setup` image (entrypoint, config template, environment variables, schema tools). The only change in your deployment is the image name; keep your existing environment variables, ports, database and volumes.
+
+| Service | Go image (before) | Rust image (after) |
+|--|--|--|
+| Frontend | `ubercadence/server:<version>-auto-setup` | `auenkr/cadence-rust-frontend:<tag>` |
+| Matching | `ubercadence/server:<version>-auto-setup` | `auenkr/cadence-rust-matching:<tag>` |
+| History | `ubercadence/server:<version>-auto-setup` | `auenkr/cadence-rust-history:<tag>` |
+| Worker | `ubercadence/server:<version>-auto-setup` | `auenkr/cadence-go-worker:<tag>` |
+
+`<tag>` is `latest` or a short commit SHA. Each image presets `SERVICES` for its service (override with `-e SERVICES=...`).
+
+To update to a newer build, change the tag (or `docker compose pull` with `latest`) and restart the services one at a time; persisted workflows continue.
+
+```yaml
+# docker-compose.yml
+services:
+  cadence-frontend:
+    image: auenkr/cadence-rust-frontend:latest   # was ubercadence/server:<version>-auto-setup
+  cadence-matching:
+    image: auenkr/cadence-rust-matching:latest
+  cadence-history:
+    image: auenkr/cadence-rust-history:latest
+  cadence-worker:
+    image: auenkr/cadence-go-worker:latest
+```
+
 ## CI and compatibility workflows
 
 - `rust-ci` — Rust formatting, Clippy, and workspace or selected-crate tests.
@@ -54,19 +82,28 @@ rejected candidates are tracked in [docs/rust-vs-go-differences.md](docs/rust-vs
 
 ## Benchmarks
 
-The [2026-11-26 benchmark report](memory/benchmark-results-5f6504e05-20261126.md) compares Go and Rust (Frontend, Matching and History) on GitHub-hosted runners:
+The [2026-11-30 benchmark report](memory/benchmark-results-3e051a4d0-20261130.md) ([HTML](memory/benchmark-report-20261130.html)) compares Go and Rust (Frontend, Matching and History in Rust, Worker in Go) in the same CI job on GitHub-hosted runners (4 vCPU). No workflow failed in any run.
 
-- **Throughput:** Rust handles 30–185% more workflows per second on MySQL and 28–38% more on PostgreSQL at concurrency 16 and 64.
-- **Latency:** Rust's p50 is 15–67% lower in every configuration.
-- **Workloads:** Rust gets 1.46× Go's throughput on activities, 1.40× on child workflows and 1.36× on long histories.
-- **Resources:** Rust uses about 40–55% less CPU, and about half the memory for Frontend and Matching.
-- **One workflow at a time, fixed rate:** Rust's p90 and p95 are 25–39% lower at every paced rate from 10 to 22 wf/s.
-- **Recovery:** Rust becomes stable faster after a kill or a full restart.
+| Setup | Concurrency | Throughput Go → Rust (wf/s) | p95 latency | CPU Rust/Go | Peak memory Go → Rust (MiB, FE+Matching+History) |
+|--|--|--|--|--|--|
+| MySQL | 1 | 18.9 → 23.3 (+23%) | −32% | 0.41× | 138 → 100 |
+| MySQL | 16 | 39.9 → 67.2 (+68%) | −45% | 0.62× | 165 → 126 |
+| MySQL | 64 | 23.3 → 64.7 (+178%) | −64% | 0.34× | 179 → 149 |
+| PostgreSQL | 16 | 85.6 → 122.7 (+43%) | −35% | 0.77× | 170 → 128 |
+| PostgreSQL | 64 | 77.1 → 115.6 (+50%) | −37% | 0.74× | 185 → 147 |
+| Cassandra | 16 | 86.3 → 92.8 (+8%) | −8% | 0.73× | 176 → 127 |
+| Cassandra | 64 | 93.2 → 118.7 (+27%) | −18% | 0.74× | 216 → 147 |
 
-Open gaps:
+| Workload (MySQL) | Rust throughput vs Go | p95 latency | Memory Go → Rust (MiB, FE / Matching / History) |
+|--|--|--|--|
+| Activities | 1.46× | −36% | 40/31/76 → 18/20/61 |
+| Signal and timer | 1.04× | −9% | 33/30/50 → 16/18/34 |
+| Child workflows | 1.37–1.51× (5 of 6 runners) | −25 to −33% | 36/31/103 → 17/18/93 |
+| Long history | 1.33× | −25% | 97/36/61 → 64/33/52 |
 
-- With one workflow at a time and no rate cap, Rust's p90 is 94 ms against Go's 53 ms, caused by queueing at History's 20 rps limiter.
-- On Cassandra, a full restart loses some workflows in Rust; the bug is being fixed.
+- **Memory:** Frontend uses about half of Go's memory, Matching about 40% less, History 0–25% less.
+- **Since that report:** Matching now hands pollers the oldest waiting task first, as Go does, which lowered p95 by 7–11% on MySQL with `transferProcessorMaxPollRPS=1000` at concurrency 16 (the one cell where Rust trailed Go). See [the evidence](memory/evidence/fix-mysql-rps1000-c16-20261130.md).
+- **One workflow at a time, unpaced:** Rust runs fast enough to reach History's default 20 permits/s per-shard limiter, which Go stays just under; at the same pace Rust's p95 is lower. See [the root-cause evidence](memory/evidence/fix-c1-root-cause-20261130.md).
 
 ## License
 
