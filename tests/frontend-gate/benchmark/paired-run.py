@@ -262,7 +262,7 @@ def main():
                         run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-before", check=False)
                     mysql_q = ["docker", "exec", database, "mysql", "-uroot", "-proot", "-N", "-B", "-e"]
                     if db_service == "mysql":
-                        run(mysql_q + ["TRUNCATE performance_schema.events_statements_summary_by_digest; FLUSH STATUS; UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_statements_history_long'; TRUNCATE performance_schema.events_statements_history_long; TRUNCATE performance_schema.table_io_waits_summary_by_index_usage"], f"mysqlq-{rep:02d}-{arm}-c{conc}-reset", check=False)
+                        run(mysql_q + ["TRUNCATE performance_schema.events_statements_summary_by_digest; FLUSH STATUS; UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_statements_history_long'; TRUNCATE performance_schema.events_statements_history_long; TRUNCATE performance_schema.table_io_waits_summary_by_index_usage; TRUNCATE performance_schema.events_statements_summary_by_host_by_event_name"], f"mysqlq-{rep:02d}-{arm}-c{conc}-reset", check=False)
                     try:
                         run([str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
                              "-domain", "benchmark", "-label", arm,
@@ -288,6 +288,10 @@ def main():
                             run(mysql_q + ["SELECT OBJECT_NAME, IFNULL(INDEX_NAME,'-'), COUNT_FETCH, COUNT_INSERT, COUNT_UPDATE, COUNT_DELETE FROM performance_schema.table_io_waits_summary_by_index_usage "
                                            "WHERE OBJECT_SCHEMA NOT IN ('mysql','performance_schema','sys') AND COUNT_STAR>0 ORDER BY COUNT_FETCH DESC"],
                                 f"mysqltab-{rep:02d}-{arm}-c{conc}", check=False)
+                            run(mysql_q + ["SELECT HOST, EVENT_NAME, COUNT_STAR, SUM_ROWS_SENT, SUM_ROWS_EXAMINED, SUM_NO_INDEX_USED FROM performance_schema.events_statements_summary_by_host_by_event_name WHERE COUNT_STAR>0 ORDER BY HOST, COUNT_STAR DESC"],
+                                f"mysqlhost-{rep:02d}-{arm}-c{conc}", check=False)
+                            run(["docker", "ps", "--format", "{{.Names}}"], f"names-{rep:02d}-{arm}-c{conc}", check=False)
+                            run(["bash", "-c", "for c in $(docker ps -q); do docker inspect -f '{{.Name}} {{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $c; done"], f"ips-{rep:02d}-{arm}-c{conc}", check=False)
                             run(mysql_q + ["SELECT LEFT(REGEXP_REPLACE(SQL_TEXT,'[[:space:]]+',' '),200), SUM(COUNT_EXECUTE), SUM(SUM_ROWS_SENT) FROM performance_schema.prepared_statements_instances GROUP BY 1 ORDER BY 2 DESC LIMIT 80"],
                                 f"mysqlps-{rep:02d}-{arm}-c{conc}", check=False)
                         if monitor.wait(timeout=15) != 0:
