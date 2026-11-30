@@ -45,14 +45,20 @@ def run(args, name, env=None, timeout=None, check=True):
 DIGEST_SQL = ("SELECT SCHEMA_NAME, COUNT_STAR, SUM_ROWS_SENT, SUM_ROWS_AFFECTED, SUM_ROWS_EXAMINED, "
               "ROUND(SUM_TIMER_WAIT/1e9,1), LEFT(REPLACE(DIGEST_TEXT, '\\n', ' '), 220) "
               "FROM performance_schema.events_statements_summary_by_digest "
-              "WHERE SCHEMA_NAME LIKE 'cadence%' ORDER BY COUNT_STAR DESC LIMIT 60; ")
+              "WHERE SCHEMA_NAME LIKE 'cadence%' ORDER BY COUNT_STAR DESC LIMIT 60; "
+              "SELECT COUNT(*), SUM(ROWS_SENT), SUM(ROWS_AFFECTED), EVENT_NAME, LEFT(REPLACE(SQL_TEXT, '\\n', ' '), 200) t "
+              "FROM performance_schema.events_statements_history_long GROUP BY EVENT_NAME, t ORDER BY 1 DESC LIMIT 80; ")
 STATUS_SQL = ("SHOW GLOBAL STATUS WHERE Variable_name IN ('Bytes_sent','Bytes_received','Questions','Com_stmt_prepare','Com_stmt_execute','Com_select','Com_insert','Com_update','Com_delete','Com_commit');")
 
 
 def sql_digest(database, name, reset):
     """Server-side SQL counters (same instrument for every arm; MySQL only, diagnostics)."""
     # Global status is cumulative: the reset snapshot is the baseline for the delta.
-    sql = ("TRUNCATE TABLE performance_schema.events_statements_summary_by_digest; " + STATUS_SQL
+    # Prepared-statement executions are not in the digest table: also sample the last
+    # 10000 statements (history_long) grouped by SQL text.
+    sql = ("UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_statements_history_long'; "
+           "TRUNCATE TABLE performance_schema.events_statements_history_long; "
+           "TRUNCATE TABLE performance_schema.events_statements_summary_by_digest; " + STATUS_SQL
            if reset else DIGEST_SQL + STATUS_SQL)
     run(["docker", "exec", "-e", "MYSQL_PWD=root", database, "mysql", "-uroot", "-B", "-e", sql], name, check=False)
 
