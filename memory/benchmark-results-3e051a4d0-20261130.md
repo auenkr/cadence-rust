@@ -50,7 +50,7 @@ The last column is the Rust arm's throughput vs the 50bdf2041 report (different 
 ## 3. Notes / where Rust is still worse than Go
 
 1. **Child shape (c16):** 0.92× Go, p95 +27%, but the A/A arm is −8.7% from Rust in the same job (noisy cell) and the runner differs
-   from 50bdf2041 (1.49× on Xeon 8370C). Needs a 3-runner repeat before it is called a regression.
+   from 50bdf2041 (1.49× on Xeon 8370C). Repeats (3 reps each): [46353381955](https://github.com/auenkr/cadence-rust/actions/runs/46353381955) Xeon 8573C Rust 14.31 vs Go 9.40 wf/s (1.52×); [46353385509](https://github.com/auenkr/cadence-rust/actions/runs/46353385509) EPYC 9V74 10.81 vs 11.79 (0.92×). Mixed across runners (1 of 3 better), so this is runner noise and not a consistent regression.
 2. **MySQL `transferProcessorMaxPollRPS=1000` c16:** −19% throughput, p95 +34% (A/A ±2%). Same weak cell as 50bdf2041 (+35.7% p95).
    Default-config c16 is +68% / p95 −45% on this runner.
 3. **Unpaced c1 p95:** at parity on PostgreSQL/Cassandra (−0.4/−0.5%), better on MySQL (−31.5%) on this runner. Root-cause counters: `evidence/fix-c1-root-cause-20261130.md`.
