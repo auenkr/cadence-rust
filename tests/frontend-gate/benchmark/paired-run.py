@@ -60,6 +60,13 @@ def sql_digest(database, name, reset):
            "TRUNCATE TABLE performance_schema.events_statements_history_long; "
            "TRUNCATE TABLE performance_schema.events_statements_summary_by_digest; " + STATUS_SQL
            if reset else DIGEST_SQL + STATUS_SQL)
+    if os.environ.get("PROFILE") == "2":
+        # Diagnostics only (both arms): general log grouped by normalized statement text.
+        sql += ("SET GLOBAL general_log=0; TRUNCATE TABLE mysql.general_log; SET GLOBAL log_output='TABLE'; SET GLOBAL general_log=1;"
+                if reset else
+                "SET GLOBAL general_log=0; SELECT COUNT(*), SUM(LENGTH(argument)), command_type, "
+                "LEFT(REGEXP_REPLACE(SUBSTRING_INDEX(SUBSTRING_INDEX(CONVERT(argument USING latin1), '_binary', 1), \"'\", 1), '[0-9]+', 'N'), 150) t "
+                "FROM mysql.general_log WHERE command_type IN ('Execute','Query') GROUP BY command_type, t ORDER BY 1 DESC LIMIT 80;")
     run(["docker", "exec", "-e", "MYSQL_PWD=root", database, "mysql", "-uroot", "-B", "-e", sql], name, check=False)
 
 
