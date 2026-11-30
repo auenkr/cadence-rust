@@ -2092,3 +2092,10 @@ During handoff merged documentation-only tips `origin/frontend-core2`
 ## 2026-11-28 follow-up (still paused)
 - verify-c16-histcpu: MySQL c16 p95 gap = cross-runner noise (new Rust never slower than old in same job, 6 runners). History-shape CPU: not a regression by the pre-set rule (+3%/+9.4% on two 9V74, −1% on 7763); Rust/Go CPU 0.76–0.84 in-job. Watch item.
 - repro-build-hash: toolchain pinned (1.100.1), path remap, --locked. 20/21 builds identical; Xeon 8573C docker build still differs (suspect C build script CPU probing). Does not affect Go vs Rust comparisons.
+
+## 2026-11-30 (paused, master 674f83b91)
+- perf-c1-pollrps: Rust default transferProcessorMaxPollRPS=40 fixes c1 but worsens c16/c64 p95 on 6/6 runners; kept Go's 20. docs/rust-vs-go-differences.md added (no active deviations). Harness: per-arm dynamic_config_extra.
+- perf-write-overhead: borrow task lists, TChannel no inner spawn; no measurable gain. gRPC spawn kept (tonic cancels on disconnect; Go doesn't).
+- perf-long-history: profile = MySQL driver + kernel; prebuilt map SQL (~0.8%); no measurable gain. Rust History CPU 0.43–0.49x Go.
+- repro-build-8573c: jemalloc LG_VADDR pinned 48; 30/30 builds identical incl. 8573C.
+- Combined master 674f83b91: rust-ci, history-mixed-gate mysql + cassandra success (runs 46330046990, 46330056396, 46330059914).
