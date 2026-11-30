@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Opt-in CPU profile (PROFILE=1): perf record Rust service PIDs during measurement; emit folded stacks, SVG, top-30."""
-import argparse, collections, subprocess, sys, time
+import argparse, os, collections, subprocess, sys, time
 from pathlib import Path
 
 p = argparse.ArgumentParser()
@@ -16,7 +16,7 @@ while todo:
     pid = todo.pop(); pids.add(pid)
     todo += subprocess.run(['pgrep', '-P', pid], capture_output=True, text=True).stdout.split()
 data = '/tmp/' + Path(a.output_prefix).name + '.perf.data'  # outside artifact dir (root-owned)
-rec = subprocess.Popen(['sudo', 'perf', 'record', '-F', '99', '-g', '-o', data, '-p', ','.join(sorted(pids))],
+rec = subprocess.Popen(['sudo', 'perf', 'record', '-F', os.environ.get('PERF_FREQ', '999'), '-g', '-o', data, '-p', ','.join(sorted(pids))],
                        stdout=subprocess.DEVNULL, stderr=open(a.output_prefix + '-perf.log', 'w'))
 while not Path(a.end).exists() and time.time() < deadline: time.sleep(0.5)
 subprocess.run(['sudo', 'kill', '-INT', str(rec.pid)]); subprocess.run(['sudo', 'pkill', '-INT', '-f', data])
