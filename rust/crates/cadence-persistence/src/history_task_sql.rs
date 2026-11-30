@@ -505,10 +505,14 @@ impl SqlHistoryTasks {
 
 /// Expand a single-row `INSERT ... VALUES(...)` into `rows` value tuples, renumbering
 /// Postgres `$n` placeholders (sqlx NamedExec batch expansion).
-fn multi_row_insert(single: &str, rows: usize) -> String {
+/// Expand a single-row `... VALUES(..)[ tail]` statement to `rows` tuples (Go sqlx
+/// NamedExec with a slice). Any tail after the tuple (e.g. `ON CONFLICT ...`) is kept.
+pub(crate) fn multi_row_insert(single: &str, rows: usize) -> String {
     let at = single.rfind("VALUES").expect("insert statement has VALUES");
-    let (head, tuple) = single.split_at(at + "VALUES".len());
-    let tuple = tuple.trim();
+    let (head, rest) = single.split_at(at + "VALUES".len());
+    let rest = rest.trim_start();
+    let close = rest.find(')').expect("insert tuple is closed") + 1;
+    let (tuple, tail) = rest.split_at(close);
     let width = tuple.matches('?').count() + tuple.matches('$').count();
     let mut out = String::with_capacity(single.len() * rows);
     out.push_str(head);
@@ -537,6 +541,7 @@ fn multi_row_insert(single: &str, rows: usize) -> String {
             out.push_str(tuple);
         }
     }
+    out.push_str(tail);
     out
 }
 
@@ -552,6 +557,14 @@ mod multi_row_tests {
         assert_eq!(
             multi_row_insert("INSERT INTO t(a,b) VALUES($1,$2)", 3),
             "INSERT INTO t(a,b) VALUES($1,$2),($3,$4),($5,$6)"
+        );
+        assert_eq!(
+            multi_row_insert("INSERT INTO t(a,b) VALUES($1,$2) ON CONFLICT (a) DO UPDATE SET (b) = (excluded.b)", 2),
+            "INSERT INTO t(a,b) VALUES($1,$2),($3,$4) ON CONFLICT (a) DO UPDATE SET (b) = (excluded.b)"
+        );
+        assert_eq!(
+            multi_row_insert("REPLACE INTO t(a,b) VALUES(?,?)", 1),
+            "REPLACE INTO t(a,b) VALUES(?,?)"
         );
     }
 }

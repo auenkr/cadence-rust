@@ -8,7 +8,7 @@ use crate::{
     history_sql_queries::{
         workflow_state_map_statement, Statement, WorkflowMapOperation, WorkflowStateMap,
     },
-    history_task_sql::SqlHistoryTasks,
+    history_task_sql::{multi_row_insert, SqlHistoryTasks},
     sql_execution_store::{
         decode_execution_info, snapshot_to_execution_row, validate_create_transition,
     },
@@ -268,24 +268,28 @@ impl SqlWorkflowStore {
                 k,
             )?;
         }
-        for (id, blob) in values {
-            let heartbeat = if map == WorkflowStateMap::Activity {
-                heartbeats.get(&id.integer()?)
-            } else {
-                None
-            };
-            let mut params = k.to_vec();
-            params.extend([id, Value::Bytes(blob.data), Value::Text(blob.encoding)]);
-            if map == WorkflowStateMap::Activity {
-                params.extend([
-                    Value::Bytes(heartbeat.map_or_else(Vec::new, |h| h.details.clone())),
-                    timestamp(heartbeat.map_or(0, |h| h.updated_time_unix_nanos))?,
-                ]);
+        // Go ReplaceInto*Maps: one NamedExec with all rows (a single multi-row statement).
+        if !values.is_empty() {
+            let rows = values.len();
+            let mut params = Vec::with_capacity(rows * (k.len() + 5));
+            for (id, blob) in values {
+                let heartbeat = if map == WorkflowStateMap::Activity {
+                    heartbeats.get(&id.integer()?)
+                } else {
+                    None
+                };
+                params.extend_from_slice(k);
+                params.extend([id, Value::Bytes(blob.data), Value::Text(blob.encoding)]);
+                if map == WorkflowStateMap::Activity {
+                    params.extend([
+                        Value::Bytes(heartbeat.map_or_else(Vec::new, |h| h.details.clone())),
+                        timestamp(heartbeat.map_or(0, |h| h.updated_time_unix_nanos))?,
+                    ]);
+                }
             }
-            tx.execute(
-                &workflow_state_map_statement(dialect, map, WorkflowMapOperation::Upsert, 0),
-                &params,
-            )?;
+            let single = workflow_state_map_statement(dialect, map, WorkflowMapOperation::Upsert, 0);
+            let query = if rows == 1 { single } else { multi_row_insert(&single, rows) };
+            tx.execute(&query, &params)?;
         }
         if !delete.is_empty() {
             let query = workflow_state_map_statement(
@@ -312,10 +316,19 @@ impl SqlWorkflowStore {
         if reset {
             tx.execute(dialect.statement(Statement::DeleteSignalRequested), k)?;
         }
-        for id in insert {
-            let mut params = k.to_vec();
-            params.push(Value::Text(id.clone()));
-            tx.execute(dialect.statement(Statement::InsertSignalRequested), &params)?;
+        // Go InsertIntoSignalsRequestedSets: one multi-row statement.
+        if !insert.is_empty() {
+            let mut params = Vec::with_capacity(insert.len() * (k.len() + 1));
+            for id in insert {
+                params.extend_from_slice(k);
+                params.push(Value::Text(id.clone()));
+            }
+            let single = dialect.statement(Statement::InsertSignalRequested);
+            if insert.len() == 1 {
+                tx.execute(single, &params)?;
+            } else {
+                tx.execute(&multi_row_insert(single, insert.len()), &params)?;
+            }
         }
         if !delete.is_empty() {
             let query = crate::history_sql_queries::delete_signal_requested_keys_statement(
