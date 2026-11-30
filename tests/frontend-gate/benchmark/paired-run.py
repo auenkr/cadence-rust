@@ -260,6 +260,9 @@ def main():
                     snap_name = f"cass-{rep:02d}-{arm}-c{conc}"
                     if db_service == "cassandra":
                         run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-before", check=False)
+                    mysql_q = ["docker", "exec", database, "mysql", "-uroot", "-proot", "-N", "-B", "-e"]
+                    if db_service == "mysql":
+                        run(mysql_q + ["TRUNCATE performance_schema.events_statements_summary_by_digest; FLUSH STATUS"], f"mysqlq-{rep:02d}-{arm}-c{conc}-reset", check=False)
                     try:
                         run([str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
                              "-domain", "benchmark", "-label", arm,
@@ -273,6 +276,12 @@ def main():
                             env=arm_env, timeout=1800)
                         if db_service == "cassandra":
                             run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-after", check=False)
+                        if db_service == "mysql":
+                            # DB round trips per arm: per-digest counts/rows/bytes since the reset above (diagnostic only).
+                            run(mysql_q + ["SELECT COUNT_STAR, SUM_ROWS_SENT, SUM_ROWS_AFFECTED, ROUND(SUM_TIMER_WAIT/1e9,1), LEFT(REPLACE(DIGEST_TEXT,'\\n',' '),160) "
+                                           "FROM performance_schema.events_statements_summary_by_digest ORDER BY COUNT_STAR DESC LIMIT 60; "
+                                           "SHOW GLOBAL STATUS WHERE Variable_name IN ('Questions','Com_select','Com_insert','Com_update','Com_delete','Com_commit','Com_begin','Com_stmt_execute','Com_stmt_prepare','Bytes_sent','Bytes_received','Connections')"],
+                                f"mysqlq-{rep:02d}-{arm}-c{conc}", check=False)
                         if monitor.wait(timeout=15) != 0:
                             raise RuntimeError(f"resource collector failed; see {collector_log}")
                         print(f"[progress] rep {rep + 1}/{args.repetitions} arm={arm} c{conc} done "
