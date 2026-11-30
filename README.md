@@ -49,8 +49,8 @@ The Docker Hub publish workflow publishes per-service images under the `auenkr` 
 
 ## Differences from Go
 
-The Rust port keeps Go behaviour and defaults, except for the deliberate deviations listed in
-[docs/rust-vs-go-differences.md](docs/rust-vs-go-differences.md).
+The Rust port keeps Go behaviour and defaults. Deliberate deviations (currently none) and
+rejected candidates are tracked in [docs/rust-vs-go-differences.md](docs/rust-vs-go-differences.md).
 
 ## Benchmarks
 

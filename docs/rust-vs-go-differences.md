@@ -1,11 +1,14 @@
 # Rust vs Go differences
 
-The Rust port is meant to match Go behaviour and defaults exactly. Every intentional deviation is
-listed here. Each one can be overridden through dynamic config, which restores the Go value.
+The Rust port matches Go behaviour and defaults. Intentional deviations are listed below; each can
+be overridden through dynamic config.
 
 | Key | Go value | Rust value | Reason | Evidence |
 |--|--|--|--|--|
-| `history.transferProcessorMaxPollRPS` | 20 | 40 | Rust's queue v2 poll loop runs every ~26 ms (~28 load permits/s per shard). At 20 rps it waits on the limiter for ~50 ms, so unpaced c1 p95 plateaus at ~100 ms (Go: ~59-73 ms). 40 is the smallest value tested where Rust c1 p90/p95 ≤ Go on MySQL and Cassandra, with no change to history CPU or c16/c64. Override with `history.transferProcessorMaxPollRPS: [{value: 20}]` to get Go's value. | [memory/evidence/perf-c1-pollrps-20261130.md](../memory/evidence/perf-c1-pollrps-20261130.md) |
+| _(none)_ | | | | |
 
-`history.timerProcessorMaxPollRPS` stays at Go's 20: the c1 latency plateau was explained by the
-transfer queue alone, so the timer default was not changed.
+## Investigated and rejected
+
+| Key | Go value | Tried | Why rejected | Evidence |
+|--|--|--|--|--|
+| `history.transferProcessorMaxPollRPS` | 20 | 30, 40, 50, 60, 100 | 40 fixes unpaced c1 p95 (MySQL 100→38 ms, Cassandra 100→59 ms, both ≤ Go), but makes MySQL c16 p95 +10-18% and c64 p95 +19-24% worse (same job, 3 runners each). No single default wins at every concurrency, so Rust keeps Go's 20. Operators running single-caller latency-sensitive workloads can raise it via dynamic config. | [memory/evidence/perf-c1-pollrps-20261130.md](../memory/evidence/perf-c1-pollrps-20261130.md) |
