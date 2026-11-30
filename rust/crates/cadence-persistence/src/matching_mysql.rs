@@ -1401,6 +1401,13 @@ fn mysql_async_options(config: &MySqlTaskStoreConfig) -> Result<mysql_async::Opt
         .pass(Some(config.password.clone()))
         .db_name(Some(config.database_name.clone()))
         .client_found_rows(true)
+        // go-sql-driver never queries session settings on connect (its
+        // maxAllowedPacket defaults to 64 MiB client-side). Pre-set them so
+        // mysql_async skips its per-connection `SELECT @@max_allowed_packet,
+        // @@wait_timeout` probe, matching Go's round trips per connection.
+        .max_allowed_packet(Some(64 << 20))
+        .wait_timeout(Some(28_800))
+        .prefer_socket(false)
         .init(vec![session_isolation_init(&config.connect_attributes)?]);
     let mut connect_timeout = None;
     let mut read_timeout = None;
