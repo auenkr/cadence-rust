@@ -1,0 +1,1282 @@
+{
+  "known_local_threads": 1376,
+  "local_cli_threads": 24,
+  "local_deleted": 1,
+  "local_children": 1351,
+  "local_providers": {
+    "codex": 707,
+    "claudeAgent": 668,
+    "opencode": 1
+  },
+  "native_linked_threads": 1318,
+  "matched_usage_threads": 1240,
+  "usage_first": "2026-10-22T17:04:48+00:00",
+  "usage_last": "2026-11-20T16:12:11+00:00",
+  "cache_mtime": "2026-11-20T16:13:07+00:00",
+  "rates_fetched": "2026-11-20T13:40:02+00:00",
+  "usage_covered_since": {
+    "claude": "2026-10-18T12:00:00+00:00",
+    "codex": "2026-10-18T12:00:00+00:00",
+    "grok": "2026-10-18T12:00:00+00:00",
+    "pi": "2026-10-18T12:00:00+00:00"
+  },
+  "malformed": 0,
+  "local_time": {
+    "breakdown": {
+      "all": {
+        "runs": 3493,
+        "timed": 3492,
+        "elapsed": 2697708.795997858
+      },
+      "status:completed": {
+        "runs": 3071,
+        "timed": 3071,
+        "elapsed": 1694001.4539990425
+      },
+      "phase:through Oct 30": {
+        "runs": 1626,
+        "timed": 1626,
+        "elapsed": 898649.2939968109
+      },
+      "provider:claudeAgent": {
+        "runs": 2385,
+        "timed": 2385,
+        "elapsed": 1323934.6320018768
+      },
+      "provider:codex": {
+        "runs": 1103,
+        "timed": 1102,
+        "elapsed": 1373237.9149961472
+      },
+      "status:interrupted": {
+        "runs": 111,
+        "timed": 111,
+        "elapsed": 368270.686999321
+      },
+      "status:cancelled": {
+        "runs": 168,
+        "timed": 168,
+        "elapsed": 431492.691999197
+      },
+      "status:failed": {
+        "runs": 136,
+        "timed": 136,
+        "elapsed": 200797.05800056458
+      },
+      "status:rolled_back": {
+        "runs": 6,
+        "timed": 6,
+        "elapsed": 3146.904999732971
+      },
+      "provider:opencode": {
+        "runs": 5,
+        "timed": 5,
+        "elapsed": 536.2489998340607
+      },
+      "phase:Oct 31\u2013Nov 3": {
+        "runs": 399,
+        "timed": 399,
+        "elapsed": 732921.790002346
+      },
+      "phase:Nov 4 onward": {
+        "runs": 1468,
+        "timed": 1467,
+        "elapsed": 1066137.711998701
+      },
+      "status:running": {
+        "runs": 1,
+        "timed": 0,
+        "elapsed": 0.0
+      }
+    },
+    "first": "2026-10-22T17:04:43+00:00",
+    "last": "2026-11-21T02:13:06+00:00",
+    "union": 1254603.3410012722,
+    "phase_union": {
+      "through Oct 30": 378429.6830005646,
+      "Oct 31\u2013Nov 3": 332404.53800058365,
+      "Nov 4 onward": 549425.6660001278
+    },
+    "p50": 59.818000078201294,
+    "p90": 1561.5940001010895
+  },
+  "local_turns": 4815,
+  "local_turn_usage": {
+    "complete": 4509,
+    "unavailable": 76,
+    "absent": 60,
+    "partial": 170
+  },
+  "arm_threads": 220,
+  "arm_children": 187,
+  "arm_total_runs": 614,
+  "arm_thread_status": {
+    "completed": 154,
+    "interrupted": 20,
+    "cancelled": 7,
+    "failed": 24,
+    "idle": 15
+  },
+  "arm_time": {
+    "breakdown": {
+      "all": {
+        "runs": 529,
+        "timed": 529,
+        "elapsed": 541483.1700000763
+      },
+      "status:completed": {
+        "runs": 347,
+        "timed": 347,
+        "elapsed": 177773.4059996605
+      },
+      "phase:through Oct 30": {
+        "runs": 490,
+        "timed": 490,
+        "elapsed": 536875.041000843
+      },
+      "provider:opencode": {
+        "runs": 134,
+        "timed": 134,
+        "elapsed": 87647.4069993496
+      },
+      "status:cancelled": {
+        "runs": 76,
+        "timed": 76,
+        "elapsed": 69962.60600066185
+      },
+      "status:failed": {
+        "runs": 70,
+        "timed": 70,
+        "elapsed": 92669.49500060081
+      },
+      "phase:Nov 4 onward": {
+        "runs": 38,
+        "timed": 38,
+        "elapsed": 4585.686999320984
+      },
+      "provider:claudeAgent": {
+        "runs": 72,
+        "timed": 72,
+        "elapsed": 60886.3649995327
+      },
+      "provider:codex": {
+        "runs": 323,
+        "timed": 323,
+        "elapsed": 392949.398001194
+      },
+      "status:interrupted": {
+        "runs": 36,
+        "timed": 36,
+        "elapsed": 201077.66299915314
+      },
+      "phase:Oct 31\u2013Nov 3": {
+        "runs": 1,
+        "timed": 1,
+        "elapsed": 22.441999912261963
+      }
+    },
+    "first": "2026-10-14T05:30:18+00:00",
+    "last": "2026-11-18T15:27:15+00:00",
+    "union": 340185.6989994049,
+    "phase_union": {
+      "through Oct 30": 335577.57000017166,
+      "Nov 4 onward": 4585.686999320984,
+      "Oct 31\u2013Nov 3": 22.441999912261963
+    },
+    "p50": 91.42199993133545,
+    "p90": 2023.731999874115
+  },
+  "groups": {
+    "model": {
+      "gpt-6.1-sol": {
+        "records": 9732,
+        "uncached": 19220995,
+        "cached": 1070910848,
+        "cache_write": 0,
+        "output": 2750036,
+        "reasoning": 654339,
+        "usd": 173.03343479999916,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          38.44198999999997,
+          107.09108479999965,
+          0.0,
+          27.50035999999984,
+          0.0
+        ],
+        "sessions": 48,
+        "reported": 0
+      },
+      "claude-sonnet-5-5": {
+        "records": 23206,
+        "uncached": 48725,
+        "cached": 1946229671,
+        "cache_write": 91703854,
+        "output": 14025989,
+        "reasoning": 0,
+        "usd": 645.1917305999996,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.09745000000000356,
+          194.6229671000011,
+          94.33998750000023,
+          140.25988999999976,
+          215.8714360000004
+        ],
+        "sessions": 407,
+        "reported": 0
+      },
+      "claude-opus-5-5": {
+        "records": 4801,
+        "uncached": 11316,
+        "cached": 408232018,
+        "cache_write": 17887041,
+        "output": 2225336,
+        "reasoning": 0,
+        "usd": 268.75677659999985,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.045264000000002434,
+          81.64640360000001,
+          0.8965650000000001,
+          44.50672000000013,
+          141.66182400000048
+        ],
+        "sessions": 64,
+        "reported": 0
+      },
+      "claude-haiku-5-5": {
+        "records": 4742,
+        "uncached": 9764,
+        "cached": 501912357,
+        "cache_write": 14753665,
+        "output": 5329524,
+        "reasoning": 0,
+        "usd": 34.88348113500002,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.0029628000000000584,
+          19.477112410000007,
+          0.9715951250000001,
+          8.492045999999972,
+          5.939764799999979
+        ],
+        "sessions": 115,
+        "reported": 0
+      },
+      "gpt-6-luna": {
+        "records": 25272,
+        "uncached": 59014783,
+        "cached": 2099009280,
+        "cache_write": 0,
+        "output": 8146453,
+        "reasoning": 3336696,
+        "usd": 30.96479760000036,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          5.901478299999965,
+          20.990092800000156,
+          0.0,
+          4.073226499999949,
+          0.0
+        ],
+        "sessions": 529,
+        "reported": 0
+      },
+      "gpt-6.1-terra": {
+        "records": 1727,
+        "uncached": 5813277,
+        "cached": 68315008,
+        "cache_write": 0,
+        "output": 561020,
+        "reasoning": 59668,
+        "usd": 12.034127400000035,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          5.813277000000011,
+          3.4157503999999927,
+          0.0,
+          2.805099999999993,
+          0.0
+        ],
+        "sessions": 99,
+        "reported": 0
+      },
+      "gpt-6.2-sol": {
+        "records": 816,
+        "uncached": 1716903,
+        "cached": 76515072,
+        "cache_write": 0,
+        "output": 164757,
+        "reasoning": 25098,
+        "usd": 12.732883199999986,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          3.433805999999998,
+          7.651507199999995,
+          0.0,
+          1.647569999999999,
+          0.0
+        ],
+        "sessions": 4,
+        "reported": 0
+      }
+    },
+    "provider": {
+      "codex": {
+        "records": 37547,
+        "uncached": 85765958,
+        "cached": 3314750208,
+        "cache_write": 0,
+        "output": 11622266,
+        "reasoning": 4075801,
+        "usd": 228.76524300000017,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          53.59055130000006,
+          139.14843520000073,
+          0.0,
+          36.026256500000144,
+          0.0
+        ],
+        "sessions": 678,
+        "reported": 0
+      },
+      "claude": {
+        "records": 32749,
+        "uncached": 69805,
+        "cached": 2856374046,
+        "cache_write": 124344560,
+        "output": 21580849,
+        "reasoning": 0,
+        "usd": 948.8319883349985,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.14567680000003316,
+          295.7464831100012,
+          96.20814762500038,
+          193.2586560000003,
+          363.4730248000015
+        ],
+        "sessions": 581,
+        "reported": 0
+      }
+    },
+    "phase": {
+      "through Oct 30": {
+        "records": 28692,
+        "uncached": 50408558,
+        "cached": 2390797819,
+        "cache_write": 27830982,
+        "output": 13951808,
+        "reasoning": 1949025,
+        "usd": 293.4208186549999,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          35.540781099990696,
+          145.28658512999982,
+          19.996709625000022,
+          60.43419400000018,
+          32.1625488
+        ],
+        "sessions": 805,
+        "reported": 0
+      },
+      "Nov 4 onward": {
+        "records": 23240,
+        "uncached": 10695064,
+        "cached": 1971679834,
+        "cache_write": 65730115,
+        "output": 11696410,
+        "reasoning": 410372,
+        "usd": 671.7182991399973,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          11.128281099999786,
+          214.81865354000183,
+          22.86549,
+          129.16216649999896,
+          293.74370799999986
+        ],
+        "sessions": 356,
+        "reported": 0
+      },
+      "Oct 31\u2013Nov 3": {
+        "records": 18364,
+        "uncached": 24732141,
+        "cached": 1808646601,
+        "cache_write": 30783463,
+        "output": 7554897,
+        "reasoning": 1716404,
+        "usd": 212.45811354000003,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          7.067165899999382,
+          74.78967964000006,
+          53.34594800000012,
+          39.68855200000021,
+          37.56676799999988
+        ],
+        "sessions": 106,
+        "reported": 0
+      }
+    },
+    "day": {
+      "2026-10-22": {
+        "records": 232,
+        "uncached": 123230,
+        "cached": 9046217,
+        "cache_write": 148805,
+        "output": 36803,
+        "reasoning": 803,
+        "usd": 2.1143317000000006,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.24646000000000035,
+          0.9046217000000003,
+          0.0,
+          0.36802999999999986,
+          0.5952199999999997
+        ],
+        "sessions": 5,
+        "reported": 0
+      },
+      "2026-10-23": {
+        "records": 3439,
+        "uncached": 1311148,
+        "cached": 353934579,
+        "cache_write": 6324018,
+        "output": 2150577,
+        "reasoning": 80433,
+        "usd": 59.997193610000046,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          2.6186150000002693,
+          28.065190210000004,
+          0.0,
+          13.354689000000006,
+          15.958699399999995
+        ],
+        "sessions": 62,
+        "reported": 0
+      },
+      "2026-11-14": {
+        "records": 3040,
+        "uncached": 740003,
+        "cached": 260906776,
+        "cache_write": 6760509,
+        "output": 1298730,
+        "reasoning": 24195,
+        "usd": 75.77556775999999,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          1.3642730999999988,
+          29.37399366000002,
+          0.0,
+          14.767036999999945,
+          30.27026399999995
+        ],
+        "sessions": 45,
+        "reported": 0
+      },
+      "2026-11-04": {
+        "records": 4049,
+        "uncached": 4613422,
+        "cached": 319973989,
+        "cache_write": 5131680,
+        "output": 1711967,
+        "reasoning": 241558,
+        "usd": 67.18045270000005,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          2.796002399999964,
+          23.965212299999973,
+          0.0,
+          13.442005999999942,
+          26.97723200000003
+        ],
+        "sessions": 74,
+        "reported": 0
+      },
+      "2026-11-13": {
+        "records": 1872,
+        "uncached": 403952,
+        "cached": 163043556,
+        "cache_write": 6065267,
+        "output": 904462,
+        "reasoning": 5448,
+        "usd": 55.26979820000011,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.8087480000000017,
+          17.898971200000027,
+          2.0074850000000004,
+          9.956190000000023,
+          24.598403999999974
+        ],
+        "sessions": 30,
+        "reported": 0
+      },
+      "2026-11-11": {
+        "records": 2959,
+        "uncached": 913221,
+        "cached": 258568239,
+        "cache_write": 9355205,
+        "output": 1626041,
+        "reasoning": 30314,
+        "usd": 82.81620102,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.10189069999999922,
+          24.150657319999983,
+          0.0,
+          16.24295300000004,
+          42.32069999999993
+        ],
+        "sessions": 36,
+        "reported": 0
+      },
+      "2026-11-20": {
+        "records": 1673,
+        "uncached": 1718725,
+        "cached": 149934211,
+        "cache_write": 2721936,
+        "output": 507694,
+        "reasoning": 25098,
+        "usd": 52.170235700000006,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          3.440173999999998,
+          20.82998170000006,
+          0.0,
+          7.876259999999999,
+          20.023819999999986
+        ],
+        "sessions": 17,
+        "reported": 0
+      },
+      "2026-11-03": {
+        "records": 2933,
+        "uncached": 179046,
+        "cached": 262293112,
+        "cache_write": 8438170,
+        "output": 1712561,
+        "reasoning": 156,
+        "usd": 85.22939144000004,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.35613500000000564,
+          28.902754940000015,
+          0.0,
+          18.79494150000001,
+          37.1755599999999
+        ],
+        "sessions": 42,
+        "reported": 0
+      },
+      "2026-10-25": {
+        "records": 3324,
+        "uncached": 4230273,
+        "cached": 302406653,
+        "cache_write": 3599143,
+        "output": 1239259,
+        "reasoning": 260736,
+        "usd": 35.742866500000034,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          2.466059300000078,
+          17.10406370000006,
+          8.9978575,
+          7.1748859999999866,
+          0.0
+        ],
+        "sessions": 69,
+        "reported": 0
+      },
+      "2026-11-07": {
+        "records": 970,
+        "uncached": 2014,
+        "cached": 83155736,
+        "cache_write": 2884303,
+        "output": 600199,
+        "reasoning": 0,
+        "usd": 28.07964309999999,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.004536000000000079,
+          9.311271100000004,
+          0.0,
+          6.472980000000004,
+          12.290855999999993
+        ],
+        "sessions": 27,
+        "reported": 0
+      },
+      "2026-10-30": {
+        "records": 3364,
+        "uncached": 11064480,
+        "cached": 230269455,
+        "cache_write": 306398,
+        "output": 1218077,
+        "reasoning": 471594,
+        "usd": 19.006791160000045,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          4.525900799999989,
+          11.108272859999925,
+          0.7659950000000004,
+          2.6066224999999945,
+          0.0
+        ],
+        "sessions": 139,
+        "reported": 0
+      },
+      "2026-11-19": {
+        "records": 1704,
+        "uncached": 104779,
+        "cached": 134750470,
+        "cache_write": 6237569,
+        "output": 771158,
+        "reasoning": 754,
+        "usd": 92.35621919999988,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.2170339999999997,
+          26.86131320000002,
+          0.0,
+          15.377319999999994,
+          49.90055199999995
+        ],
+        "sessions": 37,
+        "reported": 0
+      },
+      "2026-10-27": {
+        "records": 4379,
+        "uncached": 10016512,
+        "cached": 316293072,
+        "cache_write": 1607455,
+        "output": 1525287,
+        "reasoning": 378659,
+        "usd": 36.37152824000004,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          5.210536899999875,
+          19.667019840000037,
+          4.0186375000000005,
+          7.475333999999992,
+          0.0
+        ],
+        "sessions": 148,
+        "reported": 0
+      },
+      "2026-11-05": {
+        "records": 2696,
+        "uncached": 850531,
+        "cached": 233481483,
+        "cache_write": 14367502,
+        "output": 2005039,
+        "reasoning": 23241,
+        "usd": 90.05480530000003,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          1.7010619999999856,
+          23.348148300000013,
+          20.858005000000013,
+          20.050389999999933,
+          24.09720000000001
+        ],
+        "sessions": 39,
+        "reported": 0
+      },
+      "2026-11-06": {
+        "records": 687,
+        "uncached": 58701,
+        "cached": 61504388,
+        "cache_write": 3110803,
+        "output": 501224,
+        "reasoning": 718,
+        "usd": 25.81908096000001,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.00931670000000002,
+          7.11062426000001,
+          0.0,
+          5.353632000000001,
+          13.345507999999981
+        ],
+        "sessions": 16,
+        "reported": 0
+      },
+      "2026-11-12": {
+        "records": 2154,
+        "uncached": 4500,
+        "cached": 199122515,
+        "cache_write": 6337311,
+        "output": 1311819,
+        "reasoning": 0,
+        "usd": 65.2738076000001,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.010327999999999674,
+          22.3939376,
+          0.0,
+          14.269410000000015,
+          28.600132000000023
+        ],
+        "sessions": 35,
+        "reported": 0
+      },
+      "2026-10-24": {
+        "records": 7129,
+        "uncached": 4865895,
+        "cached": 696021747,
+        "cache_write": 14013352,
+        "output": 5276645,
+        "reasoning": 311828,
+        "usd": 64.76634204500003,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          2.609280700000405,
+          30.997301569999912,
+          1.686507875,
+          13.86462250000001,
+          15.608629400000043
+        ],
+        "sessions": 146,
+        "reported": 0
+      },
+      "2026-11-18": {
+        "records": 399,
+        "uncached": 62318,
+        "cached": 30237793,
+        "cache_write": 1425705,
+        "output": 187196,
+        "reasoning": 681,
+        "usd": 21.086621020000006,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.009500000000000019,
+          5.982648519999992,
+          0.0,
+          3.6888324999999984,
+          11.40563999999999
+        ],
+        "sessions": 11,
+        "reported": 0
+      },
+      "2026-10-31": {
+        "records": 11009,
+        "uncached": 20448947,
+        "cached": 1206291543,
+        "cache_write": 7238208,
+        "output": 3974907,
+        "reasoning": 1577087,
+        "usd": 43.394704639999965,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          3.0180157000000687,
+          19.762335939999986,
+          15.45710050000001,
+          5.157252500000002,
+          0.0
+        ],
+        "sessions": 27,
+        "reported": 0
+      },
+      "2026-11-02": {
+        "records": 1703,
+        "uncached": 2351361,
+        "cached": 117116077,
+        "cache_write": 7028703,
+        "output": 422959,
+        "reasoning": 45573,
+        "usd": 32.3711815,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          2.292636600000003,
+          9.239818900000003,
+          17.327252499999993,
+          3.1202654999999995,
+          0.391208
+        ],
+        "sessions": 27,
+        "reported": 0
+      },
+      "2026-11-01": {
+        "records": 2719,
+        "uncached": 1752787,
+        "cached": 222945869,
+        "cache_write": 8078382,
+        "output": 1444470,
+        "reasoning": 93588,
+        "usd": 51.462835960000014,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          1.4003785999999119,
+          16.88476985999995,
+          20.561595000000015,
+          12.616092499999999,
+          0.0
+        ],
+        "sessions": 21,
+        "reported": 0
+      },
+      "2026-10-26": {
+        "records": 1482,
+        "uncached": 3944722,
+        "cached": 116158080,
+        "cache_write": 0,
+        "output": 412257,
+        "reasoning": 132713,
+        "usd": 11.39814119999998,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          2.336701600000002,
+          7.7474495999999915,
+          0.0,
+          1.3139900000000035,
+          0.0
+        ],
+        "sessions": 51,
+        "reported": 0
+      },
+      "2026-10-28": {
+        "records": 2429,
+        "uncached": 5979766,
+        "cached": 180673520,
+        "cache_write": 1831811,
+        "output": 1241105,
+        "reasoning": 163792,
+        "usd": 34.13099765999994,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          5.788612099999894,
+          14.74325380999999,
+          4.527711750000002,
+          9.07142000000001,
+          0.0
+        ],
+        "sessions": 100,
+        "reported": 0
+      },
+      "2026-10-29": {
+        "records": 2914,
+        "uncached": 8872532,
+        "cached": 185994496,
+        "cache_write": 0,
+        "output": 851798,
+        "reasoning": 148467,
+        "usd": 29.89262654000002,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          9.738614700000031,
+          14.94941184000004,
+          0.0,
+          5.204600000000008,
+          0.0
+        ],
+        "sessions": 112,
+        "reported": 0
+      },
+      "2026-11-09": {
+        "records": 375,
+        "uncached": 832123,
+        "cached": 25181241,
+        "cache_write": 186300,
+        "output": 134355,
+        "reasoning": 21249,
+        "usd": 3.5925340599999984,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.6254494999999995,
+          1.4729490600000001,
+          0.0,
+          0.7489355000000002,
+          0.7452
+        ],
+        "sessions": 12,
+        "reported": 0
+      },
+      "2026-11-15": {
+        "records": 647,
+        "uncached": 390737,
+        "cached": 50884860,
+        "cache_write": 1000903,
+        "output": 132101,
+        "reasoning": 37116,
+        "usd": 10.806789119999998,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.0398147,
+          1.932029920000001,
+          0.0,
+          0.8277205000000023,
+          8.007224000000003
+        ],
+        "sessions": 3,
+        "reported": 0
+      },
+      "2026-11-16": {
+        "records": 15,
+        "uncached": 38,
+        "cached": 934577,
+        "cache_write": 145122,
+        "output": 4425,
+        "reasoning": 0,
+        "usd": 1.4365433999999997,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          0.00015200000000000004,
+          0.1869154,
+          0.0,
+          0.08850000000000001,
+          1.1609759999999998
+        ],
+        "sessions": 1,
+        "reported": 0
+      }
+    },
+    "mapping": {
+      "native ID": {
+        "records": 68665,
+        "uncached": 84124681,
+        "cached": 6032103883,
+        "cache_write": 120555394,
+        "output": 32294081,
+        "reasoning": 4004095,
+        "usd": 1140.0753485350053,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          50.49851109997787,
+          420.4296840099949,
+          86.70875262500034,
+          220.05068800000015,
+          362.38771280000145
+        ],
+        "sessions": 1252,
+        "reported": 0
+      },
+      "workspace/child": {
+        "records": 1631,
+        "uncached": 1711082,
+        "cached": 139020371,
+        "cache_write": 3789166,
+        "output": 909034,
+        "reasoning": 71706,
+        "usd": 37.52188279999999,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          3.237717000000072,
+          14.46523429999999,
+          9.499394999999998,
+          9.234224499999986,
+          1.0853120000000003
+        ],
+        "sessions": 7,
+        "reported": 0
+      }
+    },
+    "role": {
+      "delegated": {
+        "records": 58087,
+        "uncached": 71803857,
+        "cached": 4902421719,
+        "cache_write": 96084283,
+        "output": 28534688,
+        "reasoning": 3622860,
+        "usd": 822.7655651050005,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          26.151477300004142,
+          290.08709362999906,
+          57.7338043750002,
+          173.27412899999945,
+          275.51906080000145
+        ],
+        "sessions": 1221,
+        "reported": 0
+      },
+      "project root or unclassified": {
+        "records": 10578,
+        "uncached": 12320824,
+        "cached": 1129682164,
+        "cache_write": 24471111,
+        "output": 3759393,
+        "reasoning": 381235,
+        "usd": 317.30978342999936,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          24.347033800002468,
+          130.34259037999965,
+          28.97494825000001,
+          46.776559000000056,
+          86.86865200000003
+        ],
+        "sessions": 31,
+        "reported": 0
+      },
+      "workspace or native child only": {
+        "records": 1631,
+        "uncached": 1711082,
+        "cached": 139020371,
+        "cache_write": 3789166,
+        "output": 909034,
+        "reasoning": 71706,
+        "usd": 37.52188279999999,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          3.237717000000072,
+          14.46523429999999,
+          9.499394999999998,
+          9.234224499999986,
+          1.0853120000000003
+        ],
+        "sessions": 7,
+        "reported": 0
+      }
+    },
+    "all": {
+      "total": {
+        "records": 70296,
+        "uncached": 85835763,
+        "cached": 6171124254,
+        "cache_write": 124344560,
+        "output": 33203115,
+        "reasoning": 4075801,
+        "usd": 1177.5972313350037,
+        "unpriced": 0,
+        "unpriced_tokens": 0,
+        "cost": [
+          53.73622809997612,
+          434.8949183099947,
+          96.20814762500038,
+          229.2849125000003,
+          363.4730248000015
+        ],
+        "sessions": 1259,
+        "reported": 0
+      }
+    }
+  },
+  "combined_time": {
+    "breakdown": {
+      "all": {
+        "runs": 4022,
+        "timed": 4021,
+        "elapsed": 3239191.9659979343
+      },
+      "status:completed": {
+        "runs": 3418,
+        "timed": 3418,
+        "elapsed": 1871774.859998703
+      },
+      "phase:through Oct 30": {
+        "runs": 2116,
+        "timed": 2116,
+        "elapsed": 1435524.334997654
+      },
+      "provider:claudeAgent": {
+        "runs": 2457,
+        "timed": 2457,
+        "elapsed": 1384820.9970014095
+      },
+      "provider:codex": {
+        "runs": 1426,
+        "timed": 1425,
+        "elapsed": 1766187.3129973412
+      },
+      "status:interrupted": {
+        "runs": 147,
+        "timed": 147,
+        "elapsed": 569348.3499984741
+      },
+      "status:cancelled": {
+        "runs": 244,
+        "timed": 244,
+        "elapsed": 501455.29799985886
+      },
+      "status:failed": {
+        "runs": 206,
+        "timed": 206,
+        "elapsed": 293466.5530011654
+      },
+      "status:rolled_back": {
+        "runs": 6,
+        "timed": 6,
+        "elapsed": 3146.904999732971
+      },
+      "provider:opencode": {
+        "runs": 139,
+        "timed": 139,
+        "elapsed": 88183.65599918365
+      },
+      "phase:Oct 31\u2013Nov 3": {
+        "runs": 400,
+        "timed": 400,
+        "elapsed": 732944.2320022583
+      },
+      "phase:Nov 4 onward": {
+        "runs": 1506,
+        "timed": 1505,
+        "elapsed": 1070723.398998022
+      },
+      "status:running": {
+        "runs": 1,
+        "timed": 0,
+        "elapsed": 0.0
+      }
+    },
+    "first": "2026-10-14T05:30:18+00:00",
+    "last": "2026-11-21T02:13:06+00:00",
+    "union": 1590544.2130012512,
+    "phase_union": {
+      "through Oct 30": 714007.2530007362,
+      "Oct 31\u2013Nov 3": 332404.53800058365,
+      "Nov 4 onward": 549788.9679999352
+    },
+    "p50": 62.42799997329712,
+    "p90": 1635.1239998340607
+  },
+  "local_request_time_fallback": 119,
+  "arm_request_time_fallback": 46,
+  "arm_usage_followup": {
+    "cutoff_utc": "2026-11-21T03:35:00Z",
+    "native_references_matched": 209,
+    "native_references_total": 214,
+    "model_cache": {
+      "gpt-6-luna": {
+        "records": 23314,
+        "uncached": 49359765,
+        "cached": 1994123648,
+        "cache_write": 0,
+        "output": 7339796,
+        "estimated_usd": 28.55
+      },
+      "gpt-6.1-sol": {
+        "records": 6864,
+        "uncached": 15563328,
+        "cached": 912404608,
+        "cache_write": 0,
+        "output": 2305386,
+        "estimated_usd": 145.42
+      },
+      "claude-haiku-5-5": {
+        "records": 460,
+        "uncached": 928,
+        "cached": 61954641,
+        "cache_write": 1162301,
+        "output": 478897,
+        "estimated_usd": 1.0
+      },
+      "claude-opus-5-5": {
+        "records": 33,
+        "uncached": 72,
+        "cached": 1888299,
+        "cache_write": 175356,
+        "output": 14809,
+        "estimated_usd": 1.55
+      },
+      "claude-sonnet-5-5": {
+        "records": 297,
+        "uncached": 598,
+        "cached": 25412759,
+        "cache_write": 779457,
+        "output": 146749,
+        "estimated_usd": 5.96
+      }
+    },
+    "model_cache_total": {
+      "records": 30968,
+      "uncached": 64924691,
+      "cached": 2995783955,
+      "cache_write": 2117114,
+      "output": 10285637,
+      "estimated_usd": 182.48
+    },
+    "opencode_database": {
+      "sessions": 48,
+      "input": 17173632,
+      "cached": 1409541911,
+      "cache_write": 0,
+      "output": 1560011,
+      "reasoning": 921514,
+      "reported_usd": 0.0
+    },
+    "opencode_timed_runs_by_model_from_initial_inventory": {
+      "opencode/cat-jam-free": 11,
+      "opencode/deepseek-v4.1-flash-free": 16,
+      "opencode/muse-spark-1.3-contributor-free": 25,
+      "openai/gpt-6-luna": 8,
+      "opencode/space-bunny-free": 3,
+      "opencode/exo-free": 1,
+      "cliproxy/gpt-6.1-sol": 23,
+      "opencode/beam-free": 18,
+      "openai/gpt-6.1-sol": 2,
+      "opencode/step-5-preview-free": 3,
+      "opencode/minimax-m3.1-flash-free": 4,
+      "openrouter/openrouter/free": 4,
+      "cliproxy/gpt-6-luna": 9,
+      "openrouter/poolside/laguna-s-2.1:free": 1,
+      "opencode/big-pickle": 1,
+      "openrouter/cohere/north-mini-code:free": 1,
+      "opencode/glm-5.3-flash-free": 3,
+      "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free": 1
+    },
+    "run_projection_subset": {
+      "threads": 208,
+      "runs": 602,
+      "completed": 376,
+      "failed": 72,
+      "interrupted": 41,
+      "cancelled": 113,
+      "elapsed_minutes": 10957,
+      "union_minutes": 6624,
+      "excluded_threads_by_title": 14
+    },
+    "scope_note": "ARM audit excluded all titles containing audit. Usage across hosts has not been deduplicated. OpenCode aggregate includes all matched sessions and cannot allocate tokens to individual free labels."
+  }
+}
