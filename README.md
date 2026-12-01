@@ -1,6 +1,25 @@
 # cadence-rust
 
-Cadence Rust is a Rust implementation of the Cadence workflow server (Frontend, Matching, and History) that existing Cadence SDKs and the Go Worker service can use unchanged, with the same Thrift/TChannel and gRPC APIs and persistence schemas for MySQL, PostgreSQL, and Cassandra.
+[![rust-ci](https://github.com/auenkr/cadence-rust/actions/workflows/rust-ci.yml/badge.svg?branch=master)](https://github.com/auenkr/cadence-rust/actions/workflows/rust-ci.yml)
+[![Release](https://img.shields.io/github/v/release/auenkr/cadence-rust)](https://github.com/auenkr/cadence-rust/releases)
+[![Docker Pulls](https://img.shields.io/docker/pulls/auenkr/cadence-rust-history)](https://hub.docker.com/r/auenkr/cadence-rust-history)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](#license)
+
+**A drop-in Rust implementation of the [Cadence](https://github.com/cadence-workflow/cadence) workflow server.** Frontend, Matching and History run in Rust; existing Cadence SDKs, the Go Worker service, Cadence Web and your existing database work unchanged. Switching is a change of Docker image name.
+
+- **Faster:** up to 2.8× the throughput of Go Cadence on MySQL, 1.5× on PostgreSQL, 1.3× on Cassandra, with lower p95 latency ([benchmarks](#benchmarks)).
+- **Lighter:** 23–69% less CPU; Frontend uses half the memory, Matching about 40% less.
+- **Compatible:** same Thrift/TChannel and gRPC APIs, same persistence schemas (MySQL, PostgreSQL, Cassandra), same dynamic config and defaults. Go behaviour is kept; deviations are tracked in [docs/rust-vs-go-differences.md](docs/rust-vs-go-differences.md) (currently none).
+- **Tested against Go:** every service is validated in mixed Go/Rust clusters with the official SDKs, including kill/restart recovery and soak runs, on every database ([evidence](memory/evidence/)).
+
+```sh
+docker pull auenkr/cadence-rust-frontend:latest
+docker pull auenkr/cadence-rust-matching:latest
+docker pull auenkr/cadence-rust-history:latest
+docker pull auenkr/cadence-go-worker:latest
+```
+
+See [switching from Go Cadence](#switching-from-go-cadence-or-updating-to-the-rust-images) for the one-line change per service.
 
 ## Status
 
