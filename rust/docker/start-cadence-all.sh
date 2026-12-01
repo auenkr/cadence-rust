@@ -1,0 +1,50 @@
+#!/bin/bash
+# All-in-one start for auenkr/server:<tag>-auto-setup (drop-in for ubercadence/server:<tag>-auto-setup).
+# Go runs every service in one process; the Rust services are separate binaries, so start one process
+# per group from the same generated config:
+#   history            -> cadence-history (Rust)      (runs --auto-setup schema setup first)
+#   frontend,matching  -> cadence-server-real (Rust)
+#   worker             -> cadence-server-go (Go Worker, not ported to Rust)
+# The container exits when any process exits, so Docker's restart policy can restart it.
+set -eu
+
+if [ -n "${CADENCE_CONFIG_FILE:-}" ]; then
+  cp "$CADENCE_CONFIG_FILE" /etc/cadence/config/docker.yaml
+else
+  dockerize -template "${CONFIG_TEMPLATE_PATH:-/etc/cadence/config_template.yaml}:/etc/cadence/config/docker.yaml"
+fi
+
+ARGS=(--root "$CADENCE_HOME" --env docker --config config start)
+want() { case ",${SERVICES}," in *,"$1",*) return 0 ;; esac; return 1; }
+pids=()
+
+if want history; then
+  cadence-history "${ARGS[@]}" --services=history &
+  pids+=($!)
+  # Schema setup runs inside history; the other services start once it is serving.
+  for _ in $(seq 1 300); do
+    (echo > "/dev/tcp/${HOST_IP:-127.0.0.1}/7934") 2>/dev/null && break
+    kill -0 "${pids[0]}" 2>/dev/null || { wait "${pids[0]}"; exit $?; }
+    sleep 1
+  done
+fi
+export CADENCE_AUTO_SETUP=false
+
+rs=()
+want frontend && rs+=(frontend)
+want matching && rs+=(matching)
+if [ ${#rs[@]} -gt 0 ]; then
+  cadence-server-real "${ARGS[@]}" --services="$(IFS=,; echo "${rs[*]}")" &
+  pids+=($!)
+fi
+if want worker; then
+  cadence-server-go "${ARGS[@]}" --services=worker &
+  pids+=($!)
+fi
+
+trap 'kill "${pids[@]}" 2>/dev/null' TERM INT
+wait -n
+code=$?
+kill "${pids[@]}" 2>/dev/null || true
+wait || true
+exit "$code"

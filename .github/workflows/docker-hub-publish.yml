@@ -4,6 +4,7 @@ name: Docker Hub publish (Rust Frontend/Matching/History + Go Worker)
 #   <namespace>/cadence-rust-matching:<tag>
 #   <namespace>/cadence-rust-history:<tag>
 #   <namespace>/cadence-go-worker:<tag>
+#   <namespace>/server:<tag>-auto-setup (+ master-auto-setup): all-in-one drop-in for ubercadence/server
 # Each image is the same layout as the upstream Go cadence-auto-setup image
 # (entrypoint, config template, schema tools); SERVICES is preset per service,
 # and can still be overridden with `-e SERVICES=...` at run time.
@@ -79,6 +80,18 @@ jobs:
           build_push cadence-rust:ci cadence-rust-matching matching
           build_push cadence-rust:ci cadence-rust-history  history
           build_push cadence-go:ci   cadence-go-worker     worker
+      - name: Build and push all-in-one auto-setup image (<ns>/server:<tag>-auto-setup)
+        run: |
+          set -eu
+          img="$NS/server:$TAG-auto-setup"
+          docker build -f rust/docker/Dockerfile.auto-setup -t "$img" .
+          docker push "$img"
+          echo "- \`$img\` (all-in-one, auto-setup)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ inputs.push_latest }}" = "true" ]; then
+            docker tag "$img" "$NS/server:master-auto-setup"
+            docker push "$NS/server:master-auto-setup"
+            echo "- \`$NS/server:master-auto-setup\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Logout
         if: always()
         run: docker logout || true

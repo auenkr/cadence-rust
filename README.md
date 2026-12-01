@@ -17,6 +17,9 @@ docker pull auenkr/cadence-rust-frontend:latest
 docker pull auenkr/cadence-rust-matching:latest
 docker pull auenkr/cadence-rust-history:latest
 docker pull auenkr/cadence-go-worker:latest
+
+# or everything in one container for local development
+docker pull auenkr/server:master-auto-setup
 ```
 
 See [switching from Go Cadence](#switching-from-go-cadence-or-updating-to-the-rust-images) for the one-line change per service.
@@ -56,7 +59,40 @@ Build the Rust server:
 cargo build --release --manifest-path rust/Cargo.toml
 ```
 
-The Docker Hub publish workflow publishes per-service images under the `auenkr` namespace: `auenkr/cadence-rust-frontend`, `auenkr/cadence-rust-matching`, `auenkr/cadence-rust-history`, and `auenkr/cadence-go-worker`. Tags default to the short commit SHA; the workflow can also publish `latest`.
+The Docker Hub publish workflow publishes per-service images under the `auenkr` namespace: `auenkr/cadence-rust-frontend`, `auenkr/cadence-rust-matching`, `auenkr/cadence-rust-history`, and `auenkr/cadence-go-worker`, plus the all-in-one `auenkr/server:<tag>-auto-setup` (and `master-auto-setup`). Tags default to the short commit SHA; the workflow can also publish `latest`.
+
+### Run locally (all-in-one, like `ubercadence/server:master-auto-setup`)
+
+`auenkr/server:master-auto-setup` is a drop-in for `ubercadence/server:master-auto-setup`: one container, same ports and environment variables, creates the schema and the `default` domain on start. Inside, History, Matching and Frontend run as Rust processes and the Worker runs the Go binary. Use it for local development; use the per-service images below for production.
+
+In an existing compose file, change only the image:
+
+```yaml
+services:
+  cassandra:
+    image: cassandra:4.1.1
+    environment: ["MAX_HEAP_SIZE=256M", "HEAP_NEWSIZE=128M"]
+    healthcheck:
+      test: ["CMD", "cqlsh", "-u cassandra", "-p cassandra", "-e describe keyspaces"]
+      interval: 15s
+      timeout: 30s
+      retries: 10
+  cadence:
+    image: auenkr/server:master-auto-setup   # was ubercadence/server:master-auto-setup
+    ports: ["7933:7933", "7934:7934", "7935:7935", "7939:7939", "7833:7833"]
+    environment:
+      - CASSANDRA_SEEDS=cassandra
+      - DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development.yaml
+    depends_on:
+      cassandra: { condition: service_healthy }
+  cadence-web:
+    image: ubercadence/web:latest
+    environment: ["CADENCE_GRPC_PEERS=cadence:7833"]
+    ports: ["8088:8088"]
+    depends_on: [cadence]
+```
+
+MySQL and PostgreSQL work the same way as with the Go image (`DB=mysql`/`postgres`, `MYSQL_SEEDS`/`POSTGRES_SEEDS`, user and password variables). Pin a build with `auenkr/server:<short-sha>-auto-setup`; update with `docker compose pull && docker compose up -d`.
 
 ### Switching from Go Cadence (or updating) to the Rust images
 

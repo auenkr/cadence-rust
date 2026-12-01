@@ -1,0 +1,14 @@
+# All-in-one Rust Cadence image: drop-in for ubercadence/server:<tag>-auto-setup.
+# Frontend/Matching/History run in Rust; the Worker runs the Go binary (not ported).
+# Build (context = repo root), after building cadence-go:ci and cadence-rust:ci (see rust/Dockerfile):
+#   docker build -f rust/docker/Dockerfile.auto-setup -t auenkr/server:master-auto-setup .
+ARG RUST_IMAGE=cadence-rust:ci
+ARG GO_IMAGE=cadence-go:ci
+FROM ${GO_IMAGE} AS go
+FROM ${RUST_IMAGE}
+COPY --from=go --chown=cadence:cadence /usr/local/bin/cadence-server /usr/local/bin/cadence-server-go
+COPY --chown=cadence:cadence --chmod=0755 rust/docker/start-cadence-all.sh /start-cadence.sh
+ENV SERVICES="history,matching,frontend,worker" \
+    CADENCE_AUTO_SETUP=true \
+    CADENCE_SETUP_OPTION_REPLICATION_FACTOR=1
+EXPOSE 7933 7934 7935 7939 7833
