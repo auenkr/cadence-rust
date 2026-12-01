@@ -3,7 +3,7 @@
 # Go runs every service in one process; the Rust services are separate binaries, so start one process
 # per group from the same generated config:
 #   history            -> cadence-history (Rust)      (runs --auto-setup schema setup first)
-#   frontend,matching  -> cadence-server-real (Rust)
+#   matching, frontend -> cadence-server-real (Rust), one process each
 #   worker             -> cadence-server-go (Go Worker, not ported to Rust)
 # The container exits when any process exits, so Docker's restart policy can restart it.
 set -eu
@@ -30,13 +30,13 @@ if want history; then
 fi
 export CADENCE_AUTO_SETUP=false
 
-rs=()
-want frontend && rs+=(frontend)
-want matching && rs+=(matching)
-if [ ${#rs[@]} -gt 0 ]; then
-  cadence-server-real "${ARGS[@]}" --services="$(IFS=,; echo "${rs[*]}")" &
-  pids+=($!)
-fi
+# One process per Rust service: Frontend and Matching in one process deadlock in Ringpop startup.
+for svc in matching frontend; do
+  if want "$svc"; then
+    cadence-server-real "${ARGS[@]}" --services="$svc" &
+    pids+=($!)
+  fi
+done
 if want worker; then
   cadence-server-go "${ARGS[@]}" --services=worker &
   pids+=($!)
