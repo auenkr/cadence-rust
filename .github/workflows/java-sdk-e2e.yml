@@ -84,7 +84,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
       - name: Build Java samples
         run: |
           git clone -q https://github.com/cadence-workflow/cadence-java-samples /tmp/js
