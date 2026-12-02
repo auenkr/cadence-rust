@@ -219,6 +219,23 @@ pub struct TaskInfoAdapter {
     typed: Option<Arc<dyn t::PersistenceTask>>,
 }
 
+/// Go `persistence.TransferTaskTransferTargetRunID` is the dummy run id stored for
+/// transfer tasks whose target run is unspecified; executors must see "" so the
+/// RPC targets the current run (signal/cancel by workflow id only).
+fn target_run_id(stored: &str) -> String {
+    if stored == "30000000-0000-f000-f000-000000000002" { String::new() } else { stored.to_string() }
+}
+
+#[cfg(test)]
+mod target_run_id_tests {
+    use super::target_run_id;
+    #[test]
+    fn dummy_target_run_id_maps_to_empty() {
+        assert_eq!(target_run_id("30000000-0000-f000-f000-000000000002"), "");
+        assert_eq!(target_run_id("abc"), "abc");
+    }
+}
+
 fn tl_kind(v: i32) -> t::TaskListKind {
     match v {
         1 => t::TaskListKind::Sticky,
@@ -239,14 +256,14 @@ fn typed_task(inner: &Arc<dyn q::PersistenceTask>) -> Option<Arc<dyn t::Persiste
             0 => Arc::new(t::DecisionTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), task_list: x.task_list.clone(), schedule_id: x.schedule_id, original_task_list: x.original_task_list.clone(), original_task_list_kind: tl_kind(x.original_task_list_kind) }) as Arc<dyn t::PersistenceTask>,
             1 => Arc::new(t::ActivityTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), task_list: x.task_list.clone(), schedule_id: x.schedule_id, original_task_list: x.original_task_list.clone(), original_task_list_kind: tl_kind(x.original_task_list_kind) }),
             2 => Arc::new(t::CloseExecutionTask { workflow_identifier: wf(), task_data: td() }),
-            3 => Arc::new(t::CancelExecutionTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), target_workflow_id: x.target_workflow_id.clone(), target_run_id: x.target_run_id.clone(), target_child_workflow_only: x.target_child_workflow_only, initiated_id: x.schedule_id }),
+            3 => Arc::new(t::CancelExecutionTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), target_workflow_id: x.target_workflow_id.clone(), target_run_id: target_run_id(&x.target_run_id), target_child_workflow_only: x.target_child_workflow_only, initiated_id: x.schedule_id }),
             4 => Arc::new(t::StartChildExecutionTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), target_workflow_id: x.target_workflow_id.clone(), initiated_id: x.schedule_id, task_list: x.task_list.clone() }),
-            5 => Arc::new(t::SignalExecutionTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), target_workflow_id: x.target_workflow_id.clone(), target_run_id: x.target_run_id.clone(), target_child_workflow_only: x.target_child_workflow_only, initiated_id: x.schedule_id }),
+            5 => Arc::new(t::SignalExecutionTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), target_workflow_id: x.target_workflow_id.clone(), target_run_id: target_run_id(&x.target_run_id), target_child_workflow_only: x.target_child_workflow_only, initiated_id: x.schedule_id }),
             6 => Arc::new(t::RecordWorkflowStartedTask { workflow_identifier: wf(), task_data: td() }),
             7 => Arc::new(t::ResetWorkflowTask { workflow_identifier: wf(), task_data: td() }),
             8 => Arc::new(t::UpsertWorkflowSearchAttributesTask { workflow_identifier: wf(), task_data: td(), task_list: x.task_list.clone() }),
             9 => Arc::new(t::RecordWorkflowClosedTask { workflow_identifier: wf(), task_data: td() }),
-            10 => Arc::new(t::RecordChildExecutionCompletedTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), target_workflow_id: x.target_workflow_id.clone(), target_run_id: x.target_run_id.clone() }),
+            10 => Arc::new(t::RecordChildExecutionCompletedTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), target_workflow_id: x.target_workflow_id.clone(), target_run_id: target_run_id(&x.target_run_id) }),
             11 => Arc::new(t::ApplyParentClosePolicyTask { workflow_identifier: wf(), task_data: td(), target_domain_ids: x.target_domain_ids.clone() }),
             _ => return None,
         });
