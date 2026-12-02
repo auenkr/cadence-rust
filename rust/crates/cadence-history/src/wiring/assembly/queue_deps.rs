@@ -454,10 +454,6 @@ impl TransferDependencies for TransferDepsImpl {
                 return Ok(());
             }
         }
-        // Go IsNopUpsertWorkflowRequest: a CadenceChangeVersion-only upsert is a no-op.
-        if record.search_attributes.contains_key("CadenceChangeVersion") {
-            return Ok(());
-        }
         // Go sql visibility store: UpsertWorkflowExecution returns the
         // *types.BadRequestError ErrVisibilityOperationNotSupported.
         self.env.visibility.upsert_row(to_row(&record, false)).await.map_err(|e| match e {
