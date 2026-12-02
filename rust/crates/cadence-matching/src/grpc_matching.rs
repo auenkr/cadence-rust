@@ -1687,6 +1687,8 @@ impl Matching {
                 let mut context = metric_context.clone();
                 context.task_list = list.name.clone();
                 self.metrics.sync_throttled(&context);
+                // Go Offer returns before forwarding when the child cannot acquire a token.
+                return Ok(None);
             }
             if outcome == crate::matching_registry::SyncMatchOutcome::Matched {
                 adaptive_scaler_trace(

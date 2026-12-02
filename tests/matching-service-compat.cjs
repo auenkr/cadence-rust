@@ -1775,9 +1775,8 @@ async function run() {
   const recoveredHistory = await call('WorkflowAPI', 'GetWorkflowExecutionHistory', { domain, workflowExecution: { workflowId: `idle-recovery-${id}`, runId: recovery.runId } });
   assert.equal(recoveredHistory.history.events.at(-1).workflowExecutionCompletedEventAttributes.result.data.toString(), 'idle-recovered');
   }
-  // Rate-limited dispatch: the worker-reported maxTasksPerSecond is applied to
-  // the shared limiter, so later backlog dispatches are paced. The first
-  // dispatch may still use the pre-report burst, so only assert the last poll.
+  // Install the worker-reported rate before scheduling any activities. Go and
+  // Rust can both acquire dispatch tokens before a task meets a poller.
   const pacedList = { name: `paced-${id}` };
   // The rate lives in the owner's in-memory limiter. If the two Rust members
   // disagree on the owner (or the ring moves between the poll and the describe),
@@ -1819,23 +1818,38 @@ async function run() {
     activityId: `paced-${index}`, activityType: { name: 'Echo' }, taskList: pacedList, input: payload(`paced-${index}`),
     scheduleToCloseTimeout: { seconds: '60' }, scheduleToStartTimeout: { seconds: '60' }, startToCloseTimeout: { seconds: '30' },
   } }));
-  await call('WorkerAPI', 'RespondDecisionTaskCompleted', { taskToken: pacedDecision.taskToken, identity: 'paced-probe', decisions: pacedSchedules });
-  const pacedLatency = [], pacedInputs = [];
-  for (let index = 0; index < pacedSchedules.length; index++) {
-    const begin = Date.now();
-    const task = await call('WorkerAPI', 'PollForActivityTask', {
-      domain, taskList: pacedList, identity: 'paced-probe', taskListMetadata: { maxTasksPerSecond: { value: 1 } },
-    });
-    pacedLatency.push(Date.now() - begin);
-    pacedInputs.push(task.input.data.toString());
-    await call('WorkerAPI', 'RespondActivityTaskCompleted', { taskToken: task.taskToken, result: payload('paced-ok'), identity: 'paced-probe' });
+  const pollPacedActivity = () => call('WorkerAPI', 'PollForActivityTask', {
+    domain, taskList: pacedList, identity: 'paced-probe', taskListMetadata: { maxTasksPerSecond: { value: 1 } },
+  });
+  const describePacedList = () => call('WorkflowAPI', 'DescribeTaskList', {
+    domain, taskList: pacedList, taskListType: 'TASK_LIST_TYPE_ACTIVITY', includeTaskListStatus: true,
+  });
+  const firstPacedPoll = pollPacedActivity();
+  // The poll stays pending while the probe verifies its rate and schedules work.
+  firstPacedPoll.catch(() => {});
+  const rateDeadline = performance.now() + 10000;
+  for (;;) {
+    const info = await describePacedList();
+    if (info.taskListStatus.ratePerSecond === 1) break;
+    assert(performance.now() < rateDeadline, 'paced activity poll did not install its dispatch rate');
+    await new Promise(resolve => setTimeout(resolve, 10));
   }
+  const pacedBegin = performance.now();
+  await call('WorkerAPI', 'RespondDecisionTaskCompleted', { taskToken: pacedDecision.taskToken, identity: 'paced-probe', decisions: pacedSchedules });
+  const pacedTasks = [await firstPacedPoll];
+  const pacedLatency = [performance.now() - pacedBegin];
+  for (let index = 1; index < pacedSchedules.length; index++) {
+    const begin = performance.now();
+    pacedTasks.push(await pollPacedActivity());
+    pacedLatency.push(performance.now() - begin);
+  }
+  const pacedInputs = pacedTasks.map(task => task.input.data.toString());
   // Dispatch order is not identity-FIFO; assert the delivered set and that the
   // cumulative pacing delayed the later backlog deliveries (the wait may land on any poll after the first).
   assert.deepEqual(pacedInputs.slice().sort(), ['paced-0', 'paced-1', 'paced-2']);
   if (pacedLatency.slice(1).reduce((a, b) => a + b, 0) < 500) {
     // Trace-only diagnostics for a failed pacing assertion: the assertion itself is unchanged.
-    const traced = await call('WorkflowAPI', 'DescribeTaskList', { domain, taskList: pacedList, taskListType: 'TASK_LIST_TYPE_ACTIVITY', includeTaskListStatus: true }).catch(error => ({ describeError: String(error) }));
+    const traced = await describePacedList().catch(error => ({ describeError: String(error) }));
     const owners = await observePacedOwners('after-paced-failure');
     fs.writeFileSync(path.join(work, 'paced-failure-trace.json'), JSON.stringify({ pacedLatency, pacedInputs, traced, owners }, null, 2) + '\n');
   }
@@ -1845,7 +1859,7 @@ async function run() {
   if (pacedOwnershipBefore && pacedOwnershipAtDescribe && pacedOwnerChanged(pacedOwnershipBefore, pacedOwnershipAtDescribe)) {
     throw new Error(`paced list owner changed between poll and describe: ${JSON.stringify({ beforePoll: pacedOwnershipBefore, beforeDescribe: pacedOwnershipAtDescribe })}`);
   }
-  const pacedDescribe = await call('WorkflowAPI', 'DescribeTaskList', { domain, taskList: pacedList, taskListType: 'TASK_LIST_TYPE_ACTIVITY', includeTaskListStatus: true });
+  const pacedDescribe = await describePacedList();
   if (pacedDescribe.taskListStatus.ratePerSecond !== 1 && pacedOwnershipBefore) {
     // A wrong rate with a changed owner is an ownership split, not a limiter bug.
     const pacedOwnershipAfter = await observePacedOwners('after-paced-describe');
@@ -1854,6 +1868,9 @@ async function run() {
     }
   }
   assert.equal(pacedDescribe.taskListStatus.ratePerSecond, 1, 'DescribeTaskList must report the reported backing rate');
+  for (const task of pacedTasks) {
+    await call('WorkerAPI', 'RespondActivityTaskCompleted', { taskToken: task.taskToken, result: payload('paced-ok'), identity: 'paced-probe' });
+  }
   if (process.env.CADENCE_MATCHING_CONFIGSTORE_POLL_MS) {
     // configstore lane: matching.longPollExpirationInterval was seeded into Go's cluster_config row
     // (2s); the default is 60s, so an empty direct poll with a 10s deadline only returns early
