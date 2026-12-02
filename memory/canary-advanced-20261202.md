@@ -14,8 +14,9 @@ filestore mount. The canary excludes only `workflow.CrossCluster.parent`;
 `workflow.searchAttributes`, `workflow.batch`, `workflow.archival.history`,
 and `workflow.archival.visibility` are explicitly checked for completed runs
 and zero failed, timed-out, terminated, or canceled runs. Artifacts retain the
-canary logs, service logs, summaries, archival files, and Rust binary SHA256 for
-three days.
+canary and service logs, summaries, and Rust binary SHA256 for three days. The
+filestore output stays on the runner and the canary checks archival through the
+visibility and history APIs.
 
 ## Evidence
 
