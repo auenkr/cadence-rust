@@ -20,12 +20,21 @@ concurrency:
   group: java-sdk-e2e-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: true
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      arms: ${{ steps.p.outputs.arms }}
+    steps:
+      - id: p
+        run: |
+          a="${{ inputs.arm }}"
+          case "$a" in go) echo 'arms=["go"]';; rust) echo 'arms=["rust"]';; *) echo 'arms=["go","rust"]';; esac >> $GITHUB_OUTPUT
   e2e:
-    if: github.event_name == 'push' || inputs.arm == 'both' || inputs.arm == matrix.arm
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        arm: [go, rust]
+        arm: ${{ fromJSON(needs.plan.outputs.arms) }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
