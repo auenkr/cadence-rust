@@ -28,3 +28,45 @@ Merged to master as 2f2a3d0db; master canary re-run 46896263153.
 
 Open question: replay needed the parent-domain name fallback although the history builder writes
 parent_workflow_domain_id; check whether it is lost on store/read.
+
+## PostgreSQL and Cassandra compatibility (2026-12-02)
+
+Workflow `canary.yml` supports `workflow_dispatch` database values `postgres` and `cassandra`.
+Both cases passed on Go and Rust images (head `3beb2804e78f36c9055b5312c8de86e6205ace37`):
+
+| Database | Run | Rust sanity | Go arm | Rust arm |
+| --- | --- | --- | --- | --- |
+| PostgreSQL 15 | https://github.com/auenkr/cadence-rust/actions/runs/46926632187 | 21 completed, 0 failed | success | success |
+| Cassandra 4.1 | https://github.com/auenkr/cadence-rust/actions/runs/46929873937 | 21 completed, 0 failed | success | success |
+
+The PostgreSQL Rust artifact confirms schema initialization under `/etc/cadence/schema/postgres/`
+and its `ps.txt` shows `postgres:15`. The Cassandra Rust artifact confirms schema initialization
+under `/etc/cadence/schema/cassandra/` and its `ps.txt` shows `cassandra:4.1`; initial missing
+`schema_version` messages are the expected first-run migration path, followed by successful schema
+updates. Both runs used the Rust binaries already measured in the MySQL canary:
+
+- `cadence-server`: `7383164d4ed5937d3566b217241be19e6596c23be63c4a1b1b584f5fbf00fdcf`
+- `cadence-history`: `a94f2536f3c3403b95b7beb85cdaa24e2b962be89eb584bc8afca1d10b1b91e3`
+
+Artifact directories downloaded locally for review: `~/canary-art/46926632187/{go,rust}` and
+`~/canary-art/46929873937/{go,rust}`. No Rust source changed, so no `rust-ci` dispatch was needed.
+
+The initial runs did not cap gate containers' CPU, swap, and PID count. The workflow is being
+updated to apply `--memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048` to both the
+database and Cadence containers (Cassandra also keeps `MAX_HEAP_SIZE=1G`). Repeat both database
+gates on the workflow-fix commit before considering these results final.
+
+## Database matrix (canary-db-matrix, merged 2026-12-02)
+
+`canary.yml` takes `database=mysql|postgres|cassandra` (Cassandra waits for CQL readiness).
+All at head 765dd9faa; Rust cadence-server sha256 7a217919972c92469b480494e6042f51e983962984931c12091ef13d7fc6aa5f,
+cadence-history sha256 c0be10472ced83218109744345ed22345996d6febdce99d605a3d226a1793cb0.
+
+| DB | Run | Go | Rust (sanity) |
+|---|---|---|---|
+| mysql | https://github.com/auenkr/cadence-rust/actions/runs/46957686026 | success | success, 21/0 |
+| postgres | https://github.com/auenkr/cadence-rust/actions/runs/46961244238 | success | success, 21/0 |
+| cassandra | https://github.com/auenkr/cadence-rust/actions/runs/46942389536 | success | success, 21/0 |
+
+Gotcha: canary.yml has a per-ref concurrency group with cancel-in-progress, so dispatch one
+database at a time per branch (a parallel postgres dispatch, 46957662081, was cancelled).
