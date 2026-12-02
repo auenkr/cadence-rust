@@ -5,8 +5,8 @@ name: Go canary suite (Go image vs Rust image)
 # so searchAttributes/batch/archival cases are excluded as upstream README says.
 on:
   push:
-    branches: [canary-suite]
-    paths: [.github/workflows/canary.yml]
+    branches: ['canary-*']
+    paths: [.github/workflows/canary.yml, 'rust/**']
   workflow_dispatch:
     inputs:
       minutes:
