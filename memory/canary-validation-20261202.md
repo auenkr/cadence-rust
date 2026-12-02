@@ -55,3 +55,18 @@ The initial runs did not cap gate containers' CPU, swap, and PID count. The work
 updated to apply `--memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048` to both the
 database and Cadence containers (Cassandra also keeps `MAX_HEAP_SIZE=1G`). Repeat both database
 gates on the workflow-fix commit before considering these results final.
+
+## Database matrix (canary-db-matrix, merged 2026-12-02)
+
+`canary.yml` takes `database=mysql|postgres|cassandra` (Cassandra waits for CQL readiness).
+All at head 765dd9faa; Rust cadence-server sha256 7a217919972c92469b480494e6042f51e983962984931c12091ef13d7fc6aa5f,
+cadence-history sha256 c0be10472ced83218109744345ed22345996d6febdce99d605a3d226a1793cb0.
+
+| DB | Run | Go | Rust (sanity) |
+|---|---|---|---|
+| mysql | https://github.com/auenkr/cadence-rust/actions/runs/46957686026 | success | success, 21/0 |
+| postgres | https://github.com/auenkr/cadence-rust/actions/runs/46961244238 | success | success, 21/0 |
+| cassandra | https://github.com/auenkr/cadence-rust/actions/runs/46942389536 | success | success, 21/0 |
+
+Gotcha: canary.yml has a per-ref concurrency group with cancel-in-progress, so dispatch one
+database at a time per branch (a parallel postgres dispatch, 46957662081, was cancelled).
