@@ -108,11 +108,14 @@ jobs:
           for i in $(seq 1 90); do
             docker exec elasticsearch curl -fsS http://localhost:9200 >/dev/null 2>&1 && break; sleep 2
           done
+          # development_es.yaml lacks system.workflowDeletionJitterRange (development.yaml sets 1);
+          # without it the history-archival DeleteHistoryEvent timer is jittered up to 60 min.
+          { cat go/config/dynamicconfig/development_es.yaml; echo; printf 'system.workflowDeletionJitterRange:\n  - value: 1\n'; } > "$GITHUB_WORKSPACE/out/dynamicconfig-canary.yaml"
           mkdir -p "$GITHUB_WORKSPACE/out/archival/history" "$GITHUB_WORKSPACE/out/archival/visibility"
           chmod -R a+rwX "$GITHUB_WORKSPACE/out/archival"
           docker run -d --name cadence --network cad --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 -p 7833:7833 \
             -e DB=mysql -e MYSQL_USER=root -e MYSQL_PWD=root -e MYSQL_SEEDS=db \
-            -e DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development_es.yaml \
+            -e DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/canary_es.yaml \
             -e ENABLE_ES=true -e ES_SEEDS=elasticsearch -e ES_VERSION=v7 -e KAFKA_SEEDS=kafka \
             -e HISTORY_ARCHIVAL_STATUS=enabled -e HISTORY_ARCHIVAL_ENABLE_READ=true \
             -e HISTORY_ARCHIVAL_FILE_MODE=0100644 -e HISTORY_ARCHIVAL_DIR_MODE=0040755 \
@@ -122,7 +125,8 @@ jobs:
             -e VISIBILITY_ARCHIVAL_FILE_MODE=0100644 -e VISIBILITY_ARCHIVAL_DIR_MODE=0040755 \
             -e DOMAIN_DEFAULTS_VISIBILITY_ARCHIVAL_STATUS=enabled \
             -e DOMAIN_DEFAULTS_VISIBILITY_ARCHIVAL_URI=file:///etc/cadence/archival/visibility \
-            -v "$GITHUB_WORKSPACE/out/archival:/etc/cadence/archival" "$IMG"
+            -v "$GITHUB_WORKSPACE/out/archival:/etc/cadence/archival" \
+            -v "$GITHUB_WORKSPACE/out/dynamicconfig-canary.yaml:/etc/cadence/dynamicconfig/canary_es.yaml:ro" "$IMG"
           for i in $(seq 1 120); do
             out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain default domain describe >/dev/null 2>&1 && break; sleep 5
           done
