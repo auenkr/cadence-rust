@@ -311,8 +311,11 @@ impl NativeMatchingEngine {
                         .try_sync_match_observed(&task, &source, deadline)
                         .await
                 };
-                if outcome == SyncMatchOutcome::Matched {
-                    return Ok(response_config(&entry));
+                match outcome {
+                    SyncMatchOutcome::Matched => return Ok(response_config(&entry)),
+                    // Go Offer returns before forwarding when the child cannot acquire a token.
+                    SyncMatchOutcome::Throttled => break,
+                    SyncMatchOutcome::Unmatched => (),
                 }
                 let name = crate::matching_handler_native::task_list_name(&current.name)?;
                 if task_source == 2 && (ancestor || forwarded) && name.is_root() {
@@ -738,6 +741,47 @@ mod tests {
             let remote: Arc<dyn NativeMatchingApi> = Arc::new(CaptureRemote(self.0.clone()));
             Box::pin(async move { Ok(Some(remote)) })
         }
+    }
+
+    #[tokio::test]
+    async fn throttled_activity_persists_on_child_without_forwarding() {
+        use cadence_persistence::matching_native_task_store::MatchingTaskStoreBytes;
+        let (_dir, engine, store) = fixture();
+        let domain_id = uuid::Uuid::from_u128(1);
+        let key = TaskListKeyBytes {
+            domain_id,
+            name: "/__cadence_sys/queue/1".into(),
+            task_type: 1,
+        };
+        let now = crate::grpc_matching::matching_now();
+        let child = engine.registry.get(key.clone(), 0, now).await.unwrap();
+        child.limiter.report_limit(0.0);
+        let capture = Arc::new(std::sync::Mutex::new(None));
+        engine
+            .add_activity_task(
+                matching::AddActivityTaskRequest {
+                    domain_id: domain_id.to_string().into(),
+                    source_domain_id: domain_id.to_string().into(),
+                    task_list: Some(api::TaskList {
+                        name: key.name.clone(),
+                        ..Default::default()
+                    }),
+                    workflow_execution: Some(api::WorkflowExecution {
+                        workflow_id: "workflow".into(),
+                        run_id: uuid::Uuid::from_u128(2).to_string().into(),
+                    }),
+                    schedule_id: 61,
+                    ..Default::default()
+                },
+                None,
+                &CaptureContext(capture.clone()),
+            )
+            .await
+            .unwrap();
+        assert!(capture.lock().unwrap().is_none());
+        let tasks = MatchingTaskStoreBytes::get_tasks(store.as_ref(), &key, 0, i64::MAX, 10).unwrap();
+        assert_eq!(tasks.len(), 1);
+        engine.registry.shutdown(now).await.unwrap();
     }
 
     #[tokio::test]
