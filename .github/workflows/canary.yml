@@ -97,7 +97,13 @@ jobs:
               docker run -d --name db --network cad --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 -e MYSQL_ROOT_PASSWORD=root mysql:8.0
               DBENV="-e DB=mysql -e MYSQL_USER=root -e MYSQL_PWD=root -e MYSQL_SEEDS=db" ;;
           esac
-          sleep $([ "${{ inputs.database || 'mysql' }}" = cassandra ] && echo 60 || echo 20)
+          if [ "${{ inputs.database || 'mysql' }}" = cassandra ]; then
+            # wait until CQL actually answers (a fixed sleep let the Go schema setup panic on a cold Cassandra)
+            for i in $(seq 1 60); do docker exec db cqlsh -e 'describe keyspaces' >/dev/null 2>&1 && break; sleep 5; done
+            docker exec db cqlsh -e 'describe keyspaces' >/dev/null
+          else
+            sleep 20
+          fi
           docker run -d --name cadence --network cad --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 -p 7833:7833 -p 7933:7933 $DBENV \
             -e DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development.yaml $IMG
           for i in $(seq 1 90); do
