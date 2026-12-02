@@ -72,6 +72,22 @@ case "$DB" in
   *) echo "auto-setup: unsupported DB=$DB" >&2; exit 1 ;;
 esac
 
+# Go auto-setup also installs the ES visibility index template and creates the index
+# (go/common/persistence/elasticsearch/admin.go setupDB.Setup) when advanced visibility is on.
+if [ "$(echo "${ENABLE_ES:-false}" | tr '[:upper:]' '[:lower:]')" = true ]; then
+  case "${ES_VERSION:-}" in v7) esdir=v7 ;; os2 | opensearch) esdir=os2 ;; *) esdir=v6 ;; esac
+  es="http://${ES_SEEDS:?ES_SEEDS required}:${ES_PORT:-9200}"
+  esidx="${VISIBILITY_NAME:-cadence-visibility-dev}"
+  case "$esidx" in cadence-visibility-*) ;; *) echo "invalid visibility index, must start with cadence-visibility- : $esidx" >&2; exit 1 ;; esac
+  escurl() { curl -fsS ${ES_USER:+-u "$ES_USER:${ES_PWD:-}"} "$@"; }
+  retry 60 escurl -o /dev/null "$es"
+  if ! escurl -o /dev/null -I "$es/$esidx" 2>/dev/null; then
+    retry 10 escurl -X PUT "$es/_template/cadence-visibility-template" -H 'Content-Type: application/json' \
+      --data-binary "@$SCHEMA_DIR/elasticsearch/$esdir/visibility/index_template.json"
+    retry 10 escurl -X PUT "$es/$esidx"
+  fi
+fi
+
 # Go auto-setup also creates the "default" domain. Register it through the CLI once
 # a local Frontend is serving (only when this container runs the frontend service).
 case ",${SERVICES:-history,matching,frontend,worker}," in
