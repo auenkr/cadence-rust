@@ -11,5 +11,5 @@ Attempt 1 artifacts: `gh run view 46921923160 --attempt 1 --log-failed`; artifac
 - Original master head: `3beb2804e78f36c9055b5312c8de86e6205ace37`.
 - Requested branch: `fix-matching-pg-probe-flake` (based on `origin/master`).
 - Workflow inputs to repeat: `lane=postgres`, `adaptive_retry_only=false`, `adaptive_trace=false`, `matching_gdb_diagnostic=false`.
-- Revalidation run URLs and conclusion: pending.
-- Branch head SHA: pending.
+- Revalidation runs (both still in progress at handoff): [46934962414](https://github.com/auenkr/cadence-rust/actions/runs/46934962414) and [46934964189](https://github.com/auenkr/cadence-rust/actions/runs/46934964189).
+- Branch head SHA: `2c48b5e535090c6e799c6399adaf050e6a7b420d`.
