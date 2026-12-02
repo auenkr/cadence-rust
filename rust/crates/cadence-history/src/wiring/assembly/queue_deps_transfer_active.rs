@@ -261,23 +261,21 @@ impl ActiveMutableState for EngineActiveMutableState {
     }
 
     fn request_cancel_info(&self, initiated_id: i64) -> Option<RequestCancelInfo> {
-        // The engine state does not track request cancel infos, read the loaded snapshot.
-        let kb = self.state.snapshot().request_cancel_infos.iter().find(|k| k.key == initiated_id)?;
-        let s = super::engine_state::decode(&kb.value).ok()?;
-        let i = cadence_persistence::sqlblobs::request_cancel_info_from_struct(&s).ok()?;
-        Some(RequestCancelInfo { version: i.version, cancel_request_id: i.cancel_request_id })
+        // Go mutableState.GetRequestCancelInfo reads the live pending map, not the load-time
+        // snapshot: a cached mutable state gains cancel infos from later decisions.
+        let g = self.state.inner.lock().unwrap();
+        g.pc_cancels.get(&initiated_id).map(|i| RequestCancelInfo { version: i.version, cancel_request_id: i.cancel_request_id.clone() })
     }
 
     fn signal_info(&self, initiated_id: i64) -> Option<SignalInfo> {
-        let kb = self.state.snapshot().signal_infos.iter().find(|k| k.key == initiated_id)?;
-        let s = super::engine_state::decode(&kb.value).ok()?;
-        let i = cadence_persistence::sqlblobs::signal_info_from_struct(&s).ok()?;
-        Some(SignalInfo {
+        // Go mutableState.GetSignalInfo reads the live pending map, not the load-time snapshot.
+        let g = self.state.inner.lock().unwrap();
+        g.pc_signals.get(&initiated_id).map(|i| SignalInfo {
             version: i.version,
-            signal_name: i.name,
-            signal_request_id: i.request_id,
-            input: i.input,
-            control: i.control,
+            signal_name: i.name.clone(),
+            signal_request_id: i.request_id.clone(),
+            input: i.input.clone(),
+            control: i.control.clone(),
         })
     }
 

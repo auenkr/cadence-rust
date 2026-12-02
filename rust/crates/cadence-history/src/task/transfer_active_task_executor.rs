@@ -413,11 +413,10 @@ impl TransferActiveTaskExecutor {
   ctx.release(result.clone().err());result
  }
  async fn process_cancel_execution_locked(&self,ctx:&dyn ActiveTransferContext,task:&CancelExecutionTask)->Result<()> {
-  let Some(ms)=ctx.load_mutable_state(task,&self.queue_scope(),&self.base.logger,task.initiated_id).await? else{eprintln!("DIAG cancel: no mutable state wf={}",task.workflow_id());return Ok(());};
-  if !ms.is_workflow_execution_running(){eprintln!("DIAG cancel: not running wf={}",task.workflow_id());return Ok(());}
+  let Some(ms)=ctx.load_mutable_state(task,&self.queue_scope(),&self.base.logger,task.initiated_id).await? else{return Ok(());};
+  if !ms.is_workflow_execution_running(){return Ok(());}
   let initiated_event_id=task.initiated_id;
-  let Some(request_cancel_info)=ms.request_cancel_info(initiated_event_id) else{eprintln!("DIAG cancel: no cancel_info wf={} initiated={}",task.workflow_id(),initiated_event_id);return Ok(());};
-  eprintln!("DIAG cancel: processing wf={} target_wf={} target_run={:?} child_only={}",task.workflow_id(),task.target_workflow_id,task.target_run_id,task.target_child_workflow_only);
+  let Some(request_cancel_info)=ms.request_cancel_info(initiated_event_id) else{return Ok(());};
   if !verify_task_version(&self.base.shard,&self.base.logger,task.domain_id(),request_cancel_info.version,task.get_version(),task)?{return Ok(());}
   // TODO: handle the case where target domain does not exist
   let target_domain_entry=self.base.shard.get_domain_cache().get_domain_by_id(&task.target_domain_id)?;
@@ -449,12 +448,11 @@ impl TransferActiveTaskExecutor {
   ctx.release(result.clone().err());result
  }
  async fn process_signal_execution_locked(&self,ctx:&dyn ActiveTransferContext,task:&SignalExecutionTask)->Result<()> {
-  let Some(ms)=ctx.load_mutable_state(task,&self.queue_scope(),&self.base.logger,task.initiated_id).await? else{eprintln!("DIAG signal: no mutable state wf={}",task.workflow_id());return Ok(());};
-  if !ms.is_workflow_execution_running(){eprintln!("DIAG signal: not running wf={}",task.workflow_id());return Ok(());}
+  let Some(ms)=ctx.load_mutable_state(task,&self.queue_scope(),&self.base.logger,task.initiated_id).await? else{return Ok(());};
+  if !ms.is_workflow_execution_running(){return Ok(());}
   let initiated_event_id=task.initiated_id;
   // TODO: here we should also RemoveSignalMutableState from target workflow
-  let Some(signal_info)=ms.signal_info(initiated_event_id) else{eprintln!("DIAG signal: no signal_info wf={} initiated={}",task.workflow_id(),initiated_event_id);return Ok(());};
-  eprintln!("DIAG signal: processing wf={} target_wf={} target_run={:?} child_only={}",task.workflow_id(),task.target_workflow_id,task.target_run_id,task.target_child_workflow_only);
+  let Some(signal_info)=ms.signal_info(initiated_event_id) else{return Ok(());};
   if !verify_task_version(&self.base.shard,&self.base.logger,task.domain_id(),signal_info.version,task.get_version(),task)?{return Ok(());}
   // TODO: handle the case where target domain does not exist
   let target_domain_entry=self.base.shard.get_domain_cache().get_domain_by_id(&task.target_domain_id)?;
@@ -977,10 +975,6 @@ impl Executor for TransferActiveTaskExecutor {
    else{Err(err_unknown_transfer_task())}
   };
   let result=tokio::time::timeout(TASK_DEFAULT_TIMEOUT,operation).await.unwrap_or(Err(TaskError::ContextDeadlineExceeded));
-  if info.as_any().downcast_ref::<CancelExecutionTask>().is_some()||info.as_any().downcast_ref::<SignalExecutionTask>().is_some(){
-   // diagnostic (canary signal/cancel investigation)
-   eprintln!("DIAG transfer external task wf={} run={} result={:?}",info.get_workflow_id(),info.get_run_id(),result);
-  }
   (response,result)
  }
  // Empty func for now
