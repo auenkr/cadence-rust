@@ -131,6 +131,9 @@ impl OwnedNdcMutableState {
         typed.next_event_id_in_db = 0;
         typed.condition = 0;
         typed.execution_info.last_first_event_id = crate::ndc::EMPTY_EVENT_ID;
+        // The state builder replays against `typed.task_gen_env` (parent-domain lookup on
+        // WorkflowExecutionStarted); keep it in sync with the rebuild context's domains.
+        typed.task_gen_env.domains = task_gen_env.domains.clone();
         Self {
             domain_id: typed.execution_info.domain_id.clone(),
             workflow_id: typed.execution_info.workflow_id.clone(),
