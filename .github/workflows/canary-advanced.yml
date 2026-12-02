@@ -115,11 +115,11 @@ jobs:
             -e DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development_es.yaml \
             -e ENABLE_ES=true -e ES_SEEDS=elasticsearch -e ES_VERSION=v7 -e KAFKA_SEEDS=kafka \
             -e HISTORY_ARCHIVAL_STATUS=enabled -e HISTORY_ARCHIVAL_ENABLE_READ=true \
-            -e HISTORY_ARCHIVAL_FILE_MODE=0100644 -e HISTORY_ARCHIVAL_DIR_MODE=0040000 \
+            -e HISTORY_ARCHIVAL_FILE_MODE=0100644 -e HISTORY_ARCHIVAL_DIR_MODE=0040755 \
             -e DOMAIN_DEFAULTS_HISTORY_ARCHIVAL_STATUS=enabled \
             -e DOMAIN_DEFAULTS_HISTORY_ARCHIVAL_URI=file:///etc/cadence/archival/history \
             -e VISIBILITY_ARCHIVAL_STATUS=enabled -e VISIBILITY_ARCHIVAL_ENABLE_READ=true \
-            -e VISIBILITY_ARCHIVAL_FILE_MODE=0100644 -e VISIBILITY_ARCHIVAL_DIR_MODE=0040000 \
+            -e VISIBILITY_ARCHIVAL_FILE_MODE=0100644 -e VISIBILITY_ARCHIVAL_DIR_MODE=0040755 \
             -e DOMAIN_DEFAULTS_VISIBILITY_ARCHIVAL_STATUS=enabled \
             -e DOMAIN_DEFAULTS_VISIBILITY_ARCHIVAL_URI=file:///etc/cadence/archival/visibility \
             -v "$GITHUB_WORKSPACE/out/archival:/etc/cadence/archival" "$IMG"
@@ -147,12 +147,13 @@ jobs:
       - name: Collect and summarize canary results
         if: always()
         run: |
+          set -o pipefail
           C() { out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain cadence-canary "$@"; }
           C workflow listall --print_json > out/closed.json 2> out/listall.log || true
           echo '== closed workflows by type/status ==' | tee out/summary.txt
           python3 - <<'PY' | tee -a out/summary.txt
           import collections, json
-          statuses = {0: "COMPLETED", 1: "FAILED", 2: "CANCELED", 3: "TERMINATED", 4: "CONTINUED_AS_NEW", 5: "TIMED_OUT"}
+          statuses = {0: "COMPLETED", 1: "FAILED", 2: "CANCELED", 3: "TERMINATED", 4: "CONTINUED_AS_NEW", 5: "TIMED_OUT", "COMPLETED": "COMPLETED", "FAILED": "FAILED", "CANCELED": "CANCELED", "TERMINATED": "TERMINATED", "CONTINUED_AS_NEW": "CONTINUED_AS_NEW", "TIMED_OUT": "TIMED_OUT"}
           try:
               rows = json.load(open("out/closed.json"))
           except Exception as exc:
@@ -172,9 +173,10 @@ jobs:
           cat out/summary.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Assert canary suite cases passed
         run: |
+          set -o pipefail
           python3 - <<'PY' | tee -a out/summary.txt "$GITHUB_STEP_SUMMARY"
           import collections, json, sys
-          statuses = {0: "COMPLETED", 1: "FAILED", 2: "CANCELED", 3: "TERMINATED", 4: "CONTINUED_AS_NEW", 5: "TIMED_OUT"}
+          statuses = {0: "COMPLETED", 1: "FAILED", 2: "CANCELED", 3: "TERMINATED", 4: "CONTINUED_AS_NEW", 5: "TIMED_OUT", "COMPLETED": "COMPLETED", "FAILED": "FAILED", "CANCELED": "CANCELED", "TERMINATED": "TERMINATED", "CONTINUED_AS_NEW": "CONTINUED_AS_NEW", "TIMED_OUT": "TIMED_OUT"}
           required = {"workflow.sanity", "workflow.searchAttributes", "workflow.batch", "workflow.archival.history", "workflow.archival.visibility"}
           rows = json.load(open("out/closed.json"))
           counts = collections.Counter((row.get("type", {}).get("name", "?"), statuses.get(row.get("closeStatus"), "?")) for row in rows)
