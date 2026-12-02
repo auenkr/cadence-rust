@@ -112,7 +112,7 @@ jobs:
           chmod -R a+rwX "$GITHUB_WORKSPACE/out/archival"
           docker run -d --name cadence --network cad --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 -p 7833:7833 \
             -e DB=mysql -e MYSQL_USER=root -e MYSQL_PWD=root -e MYSQL_SEEDS=db \
-            -e DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development.yaml \
+            -e DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development_es.yaml \
             -e ENABLE_ES=true -e ES_SEEDS=elasticsearch -e ES_VERSION=v7 -e KAFKA_SEEDS=kafka \
             -e HISTORY_ARCHIVAL_STATUS=enabled -e HISTORY_ARCHIVAL_ENABLE_READ=true \
             -e HISTORY_ARCHIVAL_FILE_MODE=0100644 -e HISTORY_ARCHIVAL_DIR_MODE=0040000 \
