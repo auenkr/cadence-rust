@@ -12,6 +12,13 @@ on:
       minutes:
         description: canary run time in minutes
         default: "12"
+      database:
+        description: database for the cluster (mysql, postgres, cassandra)
+        default: mysql
+      fresh_build:
+        description: ignore cached Rust binaries and rebuild them
+        type: boolean
+        default: false
 concurrency:
   group: canary-${{ github.ref }}
   cancel-in-progress: true
@@ -30,18 +37,45 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
+      - uses: docker/setup-buildx-action@v3
+      - uses: crazy-max/ghaction-github-runtime@v3
+      - name: Rust binary cache key (rust/ + IDL tree hashes)
+        id: binkey
+        if: matrix.arm == 'rust'
+        run: |
+          key="canary-bin-v1-$(git rev-parse HEAD:rust)-$(git rev-parse HEAD:go)-$(git rev-parse HEAD:go-overlay)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"; echo "$key"
+      - uses: actions/cache/restore@v4
+        id: bincache
+        if: ${{ matrix.arm == 'rust' && !inputs.fresh_build }}
+        with:
+          path: .rust-bin
+          key: ${{ steps.binkey.outputs.key }}
       - name: Build Go image
         run: |
           mkdir -p out /tmp/gobuild
           rsync -a --exclude .git go/ /tmp/gobuild/
+          # deterministic commit so the docker context (and layer cache) is stable across runs
           git -C /tmp/gobuild init -q && git -C /tmp/gobuild add -A >/dev/null
-          git -C /tmp/gobuild -c user.email=ci@example.com -c user.name=ci commit -qm ci
-          docker build -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci /tmp/gobuild > out/go-build.log 2>&1 || { tail -40 out/go-build.log; exit 1; }
+          GIT_AUTHOR_DATE=2000-01-01T00:00:00Z GIT_COMMITTER_DATE=2000-01-01T00:00:00Z git -C /tmp/gobuild -c user.email=ci@example.com -c user.name=ci commit -qm ci
+          docker buildx build --builder default --load -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci \
+            --cache-from type=gha,scope=canary-go-image --cache-to type=gha,mode=max,scope=canary-go-image /tmp/gobuild > out/go-build.log 2>&1 || { tail -40 out/go-build.log; exit 1; }
+      - name: Build Rust binaries (only on cache miss)
+        if: ${{ matrix.arm == 'rust' && steps.bincache.outputs.cache-hit != 'true' }}
+        run: |
+          docker buildx build -f rust/Dockerfile --target binaries --output type=local,dest=.rust-bin \
+            --cache-from type=gha,scope=canary-rust-bin --cache-to type=gha,mode=max,scope=canary-rust-bin . > out/rust-bin-build.log 2>&1 || { tail -40 out/rust-bin-build.log; exit 1; }
+      - uses: actions/cache/save@v4
+        if: ${{ matrix.arm == 'rust' && steps.bincache.outputs.cache-hit != 'true' && hashFiles('.rust-bin/cadence-server.sha256') != '' }}
+        with:
+          path: .rust-bin
+          key: ${{ steps.binkey.outputs.key }}
       - name: Build Rust image
         if: matrix.arm == 'rust'
         run: |
-          docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
+          docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=.rust-bin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
           docker run --rm --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 | tee out/rust-binary.sha256
+          { echo "### Rust binaries"; echo "cache-hit: \`${{ steps.bincache.outputs.cache-hit || 'false' }}\` key: \`${{ steps.binkey.outputs.key }}\`"; echo '```'; cat out/rust-binary.sha256; echo '```'; } >> $GITHUB_STEP_SUMMARY
           docker build -f rust/docker/Dockerfile.auto-setup -t cadence-rustall:ci . > out/rust-allinone-build.log 2>&1 || { tail -40 out/rust-allinone-build.log; exit 1; }
       - name: Build canary + CLI
         run: |
@@ -52,10 +86,19 @@ jobs:
         run: |
           IMG=cadence-go:ci; [ "${{ matrix.arm }}" = rust ] && IMG=cadence-rustall:ci
           docker network create cad
-          docker run -d --name mysql --network cad --memory 1800m -e MYSQL_ROOT_PASSWORD=root mysql:8.0
-          sleep 20
-          docker run -d --name cadence --network cad -p 7833:7833 -p 7933:7933 \
-            -e DB=mysql -e MYSQL_USER=root -e MYSQL_PWD=root -e MYSQL_SEEDS=mysql \
+          case "${{ inputs.database || 'mysql' }}" in
+            postgres)
+              docker run -d --name db --network cad --memory 1800m -e POSTGRES_PASSWORD=root postgres:15
+              DBENV="-e DB=postgres -e POSTGRES_USER=postgres -e POSTGRES_PWD=root -e POSTGRES_SEEDS=db" ;;
+            cassandra)
+              docker run -d --name db --network cad --memory 1800m -e MAX_HEAP_SIZE=1G -e HEAP_NEWSIZE=256M cassandra:4.1
+              DBENV="-e DB=cassandra -e KEYSPACE=cadence -e VISIBILITY_KEYSPACE=cadence_visibility -e CASSANDRA_SEEDS=db" ;;
+            *)
+              docker run -d --name db --network cad --memory 1800m -e MYSQL_ROOT_PASSWORD=root mysql:8.0
+              DBENV="-e DB=mysql -e MYSQL_USER=root -e MYSQL_PWD=root -e MYSQL_SEEDS=db" ;;
+          esac
+          sleep $([ "${{ inputs.database || 'mysql' }}" = cassandra ] && echo 60 || echo 20)
+          docker run -d --name cadence --network cad -p 7833:7833 -p 7933:7933 $DBENV \
             -e DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development.yaml $IMG
           for i in $(seq 1 90); do
             out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain default domain describe >/dev/null 2>&1 && break; sleep 5
