@@ -85,7 +85,7 @@ jobs:
           docker network create cad
           docker run -d --name db --network cad --memory 1400m --memory-swap 1400m --cpus 1 \
             -e MYSQL_ROOT_PASSWORD=root mysql:8.0
-          docker run -d --name kafka --network cad --memory 900m --memory-swap 900m --cpus 0.75 \
+          docker run -d --name kafka --network cad --memory 1400m --memory-swap 1400m --cpus 0.75 \
             -e KAFKA_CFG_NODE_ID=0 -e KAFKA_CFG_PROCESS_ROLES=controller,broker \
             -e KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@kafka:9093 \
             -e KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093 \
@@ -106,6 +106,7 @@ jobs:
             docker exec elasticsearch curl -fsS http://localhost:9200 >/dev/null 2>&1 && break; sleep 2
           done
           mkdir -p "$GITHUB_WORKSPACE/out/archival/history" "$GITHUB_WORKSPACE/out/archival/visibility"
+          chmod -R a+rwX "$GITHUB_WORKSPACE/out/archival"
           docker run -d --name cadence --network cad -p 7833:7833 \
             -e DB=mysql -e MYSQL_USER=root -e MYSQL_PWD=root -e MYSQL_SEEDS=db \
             -e DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development.yaml \
