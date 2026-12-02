@@ -459,19 +459,63 @@ mod tests {
         assert_eq!(u[0], 0x59);
     }
 
-    struct Rec(Mutex<Vec<String>>);
+    #[derive(Default)]
+    struct Rec(Mutex<Vec<(String, Vec<u8>)>>);
     #[async_trait::async_trait]
     impl MessageProducer for Rec {
-        async fn publish(&self, key: &str, _v: Vec<u8>) -> Result<(), PersistenceError> {
-            self.0.lock().unwrap().push(key.to_string());
+        async fn publish(&self, key: &str, value: Vec<u8>) -> Result<(), PersistenceError> {
+            self.0.lock().unwrap().push((key.to_string(), value));
             Ok(())
         }
     }
 
     #[tokio::test]
+    async fn es_upsert_publishes_custom_attribute_alongside_change_version() {
+        let producer = Arc::new(Rec::default());
+        let writer = EsVisibilityWriter::new(producer.clone());
+        let row = VisibilityWriteRow {
+            workflow_id: "wf".into(),
+            start_time: 1_796_241_178_929_688_969,
+            task_id: 47,
+            search_attributes: BTreeMap::from([
+                ("CadenceChangeVersion".into(), br#"["initial version-3"]"#.to_vec()),
+                ("CustomKeywordField".into(), br#""canaryTest""#.to_vec()),
+            ]),
+            ..Default::default()
+        };
+        let expected_fields = [
+            kv(START_TIME, field_int(row.start_time)),
+            kv(
+                "CadenceChangeVersion",
+                field_binary(&row.search_attributes["CadenceChangeVersion"]),
+            ),
+            kv(
+                "CustomKeywordField",
+                field_binary(&row.search_attributes["CustomKeywordField"]),
+            ),
+        ];
+        writer.upsert_row(row).await.unwrap();
+
+        let messages = producer.0.lock().unwrap();
+        assert_eq!(messages.len(), 1);
+        let (key, payload) = &messages[0];
+        assert_eq!(key, "wf");
+        assert_eq!(payload[0], 0x59);
+        let message = cadence_thrift::value::read_struct(&mut cadence_thrift::Reader::new(&payload[1..])).unwrap();
+        assert_eq!(message.get(50), Some(&Value::I64(47)));
+        assert_eq!(message.get(70), Some(&Value::I32(OP_UPSERT_SEARCH_ATTRIBUTES)));
+        let Some(Value::Map(fields)) = message.get(60) else {
+            panic!("missing visibility fields");
+        };
+        for expected in expected_fields {
+            assert!(fields.contains(&expected), "missing visibility field {expected:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn hybrid_falls_back_to_db_when_mode_unavailable() {
-        let db = Arc::new(Rec(Mutex::new(vec![])));
-        let es = Arc::new(Rec(Mutex::new(vec![])));
+        let db = Arc::new(Rec::default());
+        let es = Arc::new(Rec::default());
         let mut m: HashMap<String, Arc<dyn VisibilityWriter>> = HashMap::new();
         m.insert("db".into(), Arc::new(EsVisibilityWriter::new(db.clone())));
         let h = HybridVisibilityWriter::new(m.clone(), Arc::new(|| "es".to_string()));

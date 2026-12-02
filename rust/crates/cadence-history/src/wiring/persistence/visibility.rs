@@ -1,8 +1,8 @@
 //! SQL visibility writer: port of the write half of
 //! `go/common/persistence/sql/sql_visibility_store.go` and the MySQL/Postgres
 //! `InsertIntoVisibility` / `ReplaceIntoVisibility` templates.
-//! `UpsertWorkflowExecution` is unsupported in the Go SQL store
-//! (`ErrVisibilityOperationNotSupported`) and returns the same error here.
+//! SQL and Cassandra treat upserts containing `CadenceChangeVersion` as a no-op
+//! and return `ErrVisibilityOperationNotSupported` for other upserts.
 //! Memo serialization is the caller's job (`memo` + `encoding` are written verbatim).
 use cadence_persistence::history_contract::PersistenceError;
 use cadence_persistence::history_sql_backend::{timestamp, SqlBackend, SqlTx, Value};
@@ -44,8 +44,15 @@ pub struct VisibilityWriteRow {
     pub request_execution_status: i32,
     pub cluster_attribute_scope: String,
     pub cluster_attribute_name: String,
-    /// Advanced visibility only: custom search attributes (raw encoded values).
+    /// Search attributes (raw encoded values).
     pub search_attributes: std::collections::BTreeMap<String, Vec<u8>>,
+}
+
+impl VisibilityWriteRow {
+    /// Go `IsNopUpsertWorkflowRequest`, used by the SQL and Cassandra visibility stores.
+    fn is_noop_db_upsert(&self) -> bool {
+        self.search_attributes.contains_key("CadenceChangeVersion")
+    }
 }
 
 /// Visibility writes used by the transfer / timer executors (SQL, Cassandra or ES/Kafka store).
@@ -83,6 +90,12 @@ impl VisibilityWriter for SqlVisibilityWriter {
     }
     fn upsert(&self) -> Result<(), PersistenceError> {
         SqlVisibilityWriter::upsert(self)
+    }
+    async fn upsert_row(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+        if row.is_noop_db_upsert() {
+            return Ok(());
+        }
+        self.upsert()
     }
     async fn delete_async(&self, domain_id: String, run_id: String) -> Result<(), PersistenceError> {
         SqlVisibilityWriter::delete_async(self, domain_id, run_id).await
@@ -165,6 +178,12 @@ impl VisibilityWriter for CassandraVisibilityWriter {
     /// Go nosql store: `ErrVisibilityOperationNotSupported`.
     fn upsert(&self) -> Result<(), PersistenceError> {
         Err(PersistenceError::Internal(VISIBILITY_OPERATION_NOT_SUPPORTED.into()))
+    }
+    async fn upsert_row(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+        if row.is_noop_db_upsert() {
+            return Ok(());
+        }
+        self.upsert()
     }
     async fn delete_async(&self, domain_id: String, run_id: String) -> Result<(), PersistenceError> {
         let store = self.store.clone();
