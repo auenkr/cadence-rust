@@ -20,8 +20,8 @@ visibility and history APIs.
 
 ## Evidence
 
-The branch head is `bb4587a2d47e8ef7caefb6335be38728e9283a19` (evidence-only
-commit after the canary run's checked-out head).
+The branch head is `65567867f5060991729db37374b42236776f0d61` (evidence-only
+commits after the canary run's checked-out head).
 
 ### Initial diagnostic run
 
@@ -55,7 +55,8 @@ until the corrected run establishes the baseline.
 
 The corrected run dispatched at head `edd7c8b16b03437ed2fab9d21d8ddb312b5f3cd0`
 is in progress: [run 46933823126](https://github.com/auenkr/cadence-rust/actions/runs/46933823126).
-An additional `cadence-server` rust-ci dispatch at branch head is in progress:
+An additional `cadence-server` rust-ci dispatch succeeded at head
+`bb4587a2d47e8ef7caefb6335be38728e9283a19`:
 [run 46934008259](https://github.com/auenkr/cadence-rust/actions/runs/46934008259).
 The prior run was canceled by the setup correction and is not final evidence.
 
@@ -63,7 +64,7 @@ The prior run was canceled by the setup correction and is not final evidence.
 |---|---|---|---|---|
 | Go advanced canary | pending | pending | n/a | pending |
 | Rust advanced canary | pending | pending | pending | pending |
-| rust-ci crate check (only if Rust fix needed) | pending | pending | n/a | pending |
+| rust-ci `cadence-server` | [run 46934008259](https://github.com/auenkr/cadence-rust/actions/runs/46934008259) | `bb4587a2d47e8ef7caefb6335be38728e9283a19` | n/a | success |
 
 When Go fails an advanced case, preserve the baseline failure in this table and
 exclude that case only after inspecting the Go logs. For any Rust-only failure,
