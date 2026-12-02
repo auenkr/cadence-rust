@@ -19,6 +19,7 @@
 | [frontend-final-review-opus-20261114.md](frontend-final-review-opus-20261114.md) | Frontend final review findings. |
 | [matching-v7-final-acceptance-ledger-20261027.md](matching-v7-final-acceptance-ledger-20261027.md) | Matching v7 acceptance ledger and evidence pointers. |
 | [performance-status-20261119.md](performance-status-20261119.md) | Current performance investigation summary. |
+| [canary-validation-20261202.md](canary-validation-20261202.md) | Required gate: upstream Go canary suite vs Rust image (canary.yml), first results. |
 | [evidence/bench-rerun-20261121.md](evidence/bench-rerun-20261121.md) | Paired Go/Rust benchmark measurements and run links. |
 
 Service-specific notes remain at the top level and are grouped by filename prefix: `matching-*`, `frontend-*`/`fe-*`, `history-*`, and `ringpop-*`. Other notes cover persistence, transport, CI/infra, benchmarks, orchestration, and branch cleanup. Search by topic or use the detailed evidence reports linked from each note.

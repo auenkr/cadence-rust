@@ -1,0 +1,44 @@
+== closed workflows by type/status ==
+      1 
+      1 PressEntertoshownextpage,pressanyotherkeythenEntertoquit:
+     23 workflow.cancellation
+    161 workflow.cancellation.external
+     23 workflow.concurrent-execution
+     23 workflow.cron
+     23 workflow.echo
+     23 workflow.localactivity
+     23 workflow.query
+     21 workflow.reset
+     46 workflow.reset.base
+     22 workflow.retry
+     21 workflow.sanity
+     23 workflow.signal
+     69 workflow.signal.external
+     23 workflow.timeout
+     23 workflow.visibility
+COMPLETED       1 
+COMPLETED       1 PressEntertoshownextpage,pressanyotherkeythenEntertoquit:
+COMPLETED      23 workflow.cancellation
+COMPLETED      23 workflow.concurrent-execution
+COMPLETED      23 workflow.echo
+COMPLETED      23 workflow.localactivity
+COMPLETED      23 workflow.query
+COMPLETED      21 workflow.reset
+COMPLETED      41 workflow.reset.base
+COMPLETED      22 workflow.retry
+COMPLETED      21 workflow.sanity
+COMPLETED      23 workflow.signal
+COMPLETED      69 workflow.signal.external
+COMPLETED      23 workflow.timeout
+COMPLETED      23 workflow.visibility
+TERMINATED       1 
+TERMINATED       1 PressEntertoshownextpage,pressanyotherkeythenEntertoquit:
+TERMINATED       5 workflow.reset.base
+CANCELED       1 
+CANCELED       1 PressEntertoshownextpage,pressanyotherkeythenEntertoquit:
+CANCELED     161 workflow.cancellation.external
+CONTINUED_AS_NEW       1 
+CONTINUED_AS_NEW       1 PressEntertoshownextpage,pressanyotherkeythenEntertoquit:
+CONTINUED_AS_NEW      23 workflow.cron
+canary log error lines: 215
+sanity completed=21 not-completed=0
