@@ -1,0 +1,21 @@
+# Single all-in-one cadence container + MySQL. CADENCE_IMAGE: cadence-go:ci (Go) or the
+# rust/docker/Dockerfile.auto-setup image (Rust History/Matching/Frontend + Go Worker).
+services:
+  mysql:
+    image: mysql:8.0
+    environment: { MYSQL_ROOT_PASSWORD: root }
+    mem_limit: 1800m
+    memswap_limit: 1800m
+    cpus: 1.5
+    pids_limit: 2048
+    healthcheck: { test: ["CMD", "mysqladmin", "ping", "-proot", "-h", "127.0.0.1"], interval: 5s, retries: 40 }
+  cadence:
+    image: ${CADENCE_IMAGE}
+    ports: ["7933:7933", "7833:7833"]
+    environment:
+      DB: mysql
+      MYSQL_USER: root
+      MYSQL_PWD: root
+      MYSQL_SEEDS: mysql
+      DYNAMIC_CONFIG_FILE_PATH: dynamicconfig/development.yaml
+    depends_on: { mysql: { condition: service_healthy } }

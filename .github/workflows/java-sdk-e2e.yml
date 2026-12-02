@@ -1,0 +1,121 @@
+name: Java SDK e2e (cadence-java-samples vs Go / Rust all-in-one)
+# Single `cadence` container (+MySQL), image = cadence-go:ci (arm go) or the Rust all-in-one
+# (rust/docker/Dockerfile.auto-setup, arm rust). Java samples use gRPC 7833 (IGrpcServiceStubs default).
+on:
+  workflow_dispatch:
+    inputs:
+      java_samples_ref:
+        description: cadence-java-samples commit
+        default: c0d129c6509146db0db578fa288c928d2984d6f6
+      arm:
+        description: go | rust | both
+        type: choice
+        options: [both, go, rust]
+        default: both
+  push:
+    # TEMPORARY: remove before merging to master.
+    branches: [t3/java-sdk-cluster-e2e]
+    paths: [.github/workflows/java-sdk-e2e.yml, tests/java-sdk/**]
+concurrency:
+  group: java-sdk-e2e-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: true
+jobs:
+  e2e:
+    if: github.event_name == 'push' || inputs.arm == 'both' || inputs.arm == matrix.arm
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [go, rust]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      JREF: ${{ inputs.java_samples_ref || 'c0d129c6509146db0db578fa288c928d2984d6f6' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --recursive go && scripts/go-overlay.sh
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Build images
+        run: |
+          mkdir -p out
+          mkdir /tmp/gobuild
+          rsync -a --exclude .git go/ /tmp/gobuild/
+          git -C /tmp/gobuild init -q
+          git -C /tmp/gobuild add -A >/dev/null
+          git -C /tmp/gobuild -c user.email=ci@example.com -c user.name=ci commit -qm ci
+          docker build -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci /tmp/gobuild > out/go-build.log 2>&1 || { tail -40 out/go-build.log; exit 1; }
+          if [ "${{ matrix.arm }}" = rust ]; then
+            docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
+            docker build -f rust/docker/Dockerfile.auto-setup -t cadence-allinone:ci . > out/allinone-build.log 2>&1 || { tail -40 out/allinone-build.log; exit 1; }
+            echo CADENCE_IMAGE=cadence-allinone:ci >> $GITHUB_ENV
+            docker run --rm --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 | tee out/rust-binary.sha256
+          else
+            echo CADENCE_IMAGE=cadence-go:ci >> $GITHUB_ENV
+          fi
+          docker image ls --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep -E 'cadence-(go|rust|allinone)' | tee out/images.txt
+      - name: Build CLI
+        run: (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
+      - name: Start cluster
+        run: |
+          export COMPOSE_FILE=tests/java-sdk/docker-compose.mysql.yml
+          docker compose up -d > out/compose-up.log 2>&1 || { cat out/compose-up.log; exit 1; }
+          for i in $(seq 1 90); do (echo > /dev/tcp/127.0.0.1/7933) 2>/dev/null && (echo > /dev/tcp/127.0.0.1/7833) 2>/dev/null && break; sleep 5; done
+          docker compose ps | tee out/ps.txt
+      - name: Register domain
+        run: |
+          cli=$PWD/out/cadence-cli
+          for i in $(seq 1 40); do
+            $cli --address 127.0.0.1:7833 --transport grpc --domain samples-domain domain register --rd 1 && break; sleep 5
+          done
+          sleep 10
+          $cli --address 127.0.0.1:7833 --transport grpc --domain samples-domain domain describe | tee out/domain.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Build Java samples
+        run: |
+          git clone -q https://github.com/cadence-workflow/cadence-java-samples /tmp/js
+          git -C /tmp/js checkout -q "$JREF"
+          git -C /tmp/js log -1 --format='java-samples %H' | tee out/java-samples.txt
+          cat > /tmp/cp.gradle <<'G'
+          allprojects { tasks.register('printCp') { doLast { println 'CP=' + project.sourceSets.main.runtimeClasspath.asPath } } }
+          G
+          sed -i 's/^          //' /tmp/cp.gradle
+          cd /tmp/js
+          ./gradlew --no-daemon -q -I /tmp/cp.gradle classes printCp -x googleJavaFormat -x verifyGoogleJavaFormat -x licenseMain > /tmp/gradle.out 2> out.err || { cat /tmp/gradle.out out.err; exit 1; }
+          grep '^CP=' /tmp/gradle.out | sed 's/^CP=//' > $GITHUB_WORKSPACE/out/classpath.txt
+          tr ':' '\n' < $GITHUB_WORKSPACE/out/classpath.txt | grep -o 'cadence-client[^/]*jar' | tee $GITHUB_WORKSPACE/out/sdk-version.txt
+      - name: Run samples
+        run: tests/java-sdk/run-samples.sh /tmp/js out/cadence-cli out 2>&1 | tee out/summary.txt
+      - name: Collect logs
+        if: always()
+        run: |
+          mv out/cadence-cli /tmp/ 2>/dev/null || true
+          docker compose -f tests/java-sdk/docker-compose.mysql.yml logs --no-color > out/compose.log 2>&1 || true
+          tail -c 2000000 out/compose.log > out/compose.tail && mv out/compose.tail out/compose.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: java-sdk-e2e-${{ matrix.arm }}
+          path: out
+          retention-days: 3
+  compare:
+    needs: e2e
+    if: always() && (github.event_name == 'push' || inputs.arm == 'both')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: java-sdk-e2e-*, path: art }
+      - name: Diff event sequences
+        run: |
+          fail=()
+          for f in HelloSignal HelloChild; do
+            diff art/java-sdk-e2e-go/events-$f.txt art/java-sdk-e2e-rust/events-$f.txt > /tmp/$f.diff && echo "$f sequences identical ($(wc -l < art/java-sdk-e2e-go/events-$f.txt) events)" || { echo "$f DIFF"; cat /tmp/$f.diff; fail+=("$f"); }
+          done
+          echo "GATE SUMMARY failed: [${fail[*]:-}]"
+          [ ${#fail[@]} = 0 ]
