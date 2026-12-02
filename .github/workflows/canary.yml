@@ -4,6 +4,9 @@ name: Go canary suite (Go image vs Rust image)
 # History+Matching+Frontend image (Go Worker). Single cluster, MySQL, no ES/archival,
 # so searchAttributes/batch/archival cases are excluded as upstream README says.
 on:
+  push:
+    branches: [canary-suite]
+    paths: [.github/workflows/canary.yml]
   workflow_dispatch:
     inputs:
       minutes:
