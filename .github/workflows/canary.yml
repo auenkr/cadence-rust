@@ -1,0 +1,105 @@
+name: Go canary suite (Go image vs Rust image)
+# Runs upstream go/cmd/canary (mode all: worker + cron sanity every 30s) against
+# the auto-setup image. Arm go = upstream Go image (baseline), arm rust = Rust
+# History+Matching+Frontend image (Go Worker). Single cluster, MySQL, no ES/archival,
+# so searchAttributes/batch/archival cases are excluded as upstream README says.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: canary run time in minutes
+        default: "12"
+concurrency:
+  group: canary-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [go, rust]
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --recursive go && scripts/go-overlay.sh
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Build Go image
+        run: |
+          mkdir -p out /tmp/gobuild
+          rsync -a --exclude .git go/ /tmp/gobuild/
+          git -C /tmp/gobuild init -q && git -C /tmp/gobuild add -A >/dev/null
+          git -C /tmp/gobuild -c user.email=ci@example.com -c user.name=ci commit -qm ci
+          docker build -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci /tmp/gobuild > out/go-build.log 2>&1 || { tail -40 out/go-build.log; exit 1; }
+      - name: Build Rust image
+        if: matrix.arm == 'rust'
+        run: |
+          docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
+          docker run --rm --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 | tee out/rust-binary.sha256
+      - name: Build canary + CLI
+        run: |
+          cd go
+          go build -p 2 -o "$GITHUB_WORKSPACE/out/cadence-canary" ./cmd/canary
+          go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli
+      - name: Start MySQL + server
+        run: |
+          IMG=cadence-${{ matrix.arm }}:ci
+          docker network create cad
+          docker run -d --name mysql --network cad --memory 1800m -e MYSQL_ROOT_PASSWORD=root mysql:8.0
+          sleep 20
+          docker run -d --name cadence --network cad -p 7833:7833 -p 7933:7933 \
+            -e DB=mysql -e MYSQL_USER=root -e MYSQL_PWD=root -e MYSQL_SEEDS=mysql \
+            -e DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development.yaml $IMG
+          for i in $(seq 1 90); do
+            out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain default domain describe >/dev/null 2>&1 && break; sleep 5
+          done
+          docker ps | tee out/ps.txt
+      - name: Run canary
+        run: |
+          mkdir -p /tmp/cr/config/canary
+          cat > /tmp/cr/config/canary/development.yaml <<'EOF'
+          log:
+            stdout: true
+            level: info
+          canary:
+            domains: ["cadence-canary"]
+            excludes: ["workflow.searchAttributes", "workflow.batch", "workflow.archival.history", "workflow.archival.visibility"]
+          cadence:
+            service: "cadence-frontend"
+            address: "127.0.0.1:7833"
+          EOF
+          nohup out/cadence-canary --root /tmp/cr --config config/canary --env development start --mode all > out/canary.log 2>&1 &
+          sleep $(( ${{ inputs.minutes || 12 }} * 60 ))
+          pkill -f cadence-canary || true
+      - name: Collect results
+        if: always()
+        run: |
+          C() { out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain cadence-canary "$@"; }
+          C workflow list --more --pagesize 1000 > out/closed.txt 2>&1 || true
+          C workflow list --open --more --pagesize 1000 > out/open.txt 2>&1 || true
+          echo "== closed workflows by type/status ==" | tee out/summary.txt
+          awk -F'|' 'NR>1{gsub(/ /,"",$1);gsub(/ /,"",$NF); print $1}' out/closed.txt | sort | uniq -c | tee -a out/summary.txt
+          for st in COMPLETED FAILED TIMED_OUT TERMINATED CANCELED CONTINUED_AS_NEW; do
+            C workflow list --more --pagesize 1000 --status $st 2>/dev/null | awk -F'|' 'NR>1{print $1}' | sed 's/ //g' | sort | uniq -c | sed "s/^/$st /" | tee -a out/summary.txt || true
+          done
+          grep -c -i "error" out/canary.log | sed 's/^/canary log error lines: /' | tee -a out/summary.txt
+          grep -i "error" out/canary.log | head -100 > out/canary-errors.txt || true
+          docker logs cadence > out/server.log 2>&1 || true
+          cat out/summary.txt >> $GITHUB_STEP_SUMMARY
+      - name: Assert sanity workflows passed
+        run: |
+          C() { out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain cadence-canary "$@"; }
+          n() { C workflow list --more --pagesize 1000 --workflow_type workflow.sanity --status $1 2>/dev/null | grep -c 'workflow.sanity' || true; }
+          ok=$(n COMPLETED); bad=0
+          for st in FAILED TIMED_OUT TERMINATED CANCELED; do c=$(n $st); echo "sanity $st=$c"; bad=$((bad+c)); done
+          echo "sanity completed=$ok not-completed=$bad" | tee -a out/summary.txt $GITHUB_STEP_SUMMARY
+          test "$ok" -gt 0 && test "$bad" = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: canary-${{ matrix.arm }}
+          path: out
+          retention-days: 3
