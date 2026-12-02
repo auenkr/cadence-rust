@@ -102,6 +102,9 @@ jobs:
           for i in $(seq 1 90); do
             docker exec kafka bash -c '/opt/bitnami/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null 2>&1' && break; sleep 2
           done
+          for topic in cadence-visibility-dev cadence-visibility-dev-dlq; do
+            docker exec kafka bash -c "/opt/bitnami/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic $topic --partitions 1 --replication-factor 1"
+          done
           for i in $(seq 1 90); do
             docker exec elasticsearch curl -fsS http://localhost:9200 >/dev/null 2>&1 && break; sleep 2
           done
@@ -145,38 +148,57 @@ jobs:
         if: always()
         run: |
           C() { out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain cadence-canary "$@"; }
-          C workflow list --more --pagesize 1000 > out/closed.txt 2>&1 || true
-          C workflow list --open --more --pagesize 1000 > out/open.txt 2>&1 || true
+          C workflow listall --pagesize 1000 --print_json > out/closed.json 2> out/listall.log || true
           echo '== closed workflows by type/status ==' | tee out/summary.txt
-          awk -F'|' 'NR>1{gsub(/ /,"",$1); print $1}' out/closed.txt | sort | uniq -c | tee -a out/summary.txt
-          for wf in workflow.searchAttributes workflow.batch workflow.archival.history workflow.archival.visibility; do
-            for st in COMPLETED FAILED TIMED_OUT TERMINATED CANCELED; do
-              c=$(C workflow list --more --pagesize 1000 --workflow_type "$wf" --status "$st" 2>/dev/null | awk -F'|' 'NR>1{n++} END{print n+0}')
-              echo "$wf $st=$c" | tee -a out/summary.txt
-            done
-          done
+          python3 - <<'PY' | tee -a out/summary.txt
+          import collections, json
+          statuses = {0: "COMPLETED", 1: "FAILED", 2: "CANCELED", 3: "TERMINATED", 4: "CONTINUED_AS_NEW", 5: "TIMED_OUT"}
+          try:
+              rows = json.load(open("out/closed.json"))
+          except Exception as exc:
+              print(f"unable to parse workflow list JSON: {exc}")
+              rows = []
+          counts = collections.Counter((row.get("type", {}).get("name", "?"), statuses.get(row.get("closeStatus"), "?")) for row in rows)
+          for (wf, status), count in sorted(counts.items()):
+              print(f"{wf} {status}={count}")
+          PY
           grep -c -i error out/canary.log | sed 's/^/canary log error lines: /' | tee -a out/summary.txt || true
           grep -i error out/canary.log | head -100 > out/canary-errors.txt || true
           docker logs cadence > out/server.log 2>&1 || true
           docker logs kafka > out/kafka.log 2>&1 || true
           docker logs elasticsearch > out/elasticsearch.log 2>&1 || true
+          docker exec -u 0 cadence chmod -R a+rX /etc/cadence/archival || true
+          chmod -R a+rX out || true
           cat out/summary.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Assert canary suite cases passed
         run: |
-          C() { out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain cadence-canary "$@"; }
-          n() { C workflow list --more --pagesize 1000 --workflow_type "$1" --status "$2" 2>/dev/null | awk -F'|' 'NR>1{n++} END{print n+0}'; }
-          bad=0
-          for wf in workflow.sanity workflow.searchAttributes workflow.batch workflow.archival.history workflow.archival.visibility; do
-            ok=$(n "$wf" COMPLETED); echo "$wf completed=$ok" | tee -a out/summary.txt "$GITHUB_STEP_SUMMARY"
-            test "$ok" -gt 0 || bad=$((bad+1))
-            for st in FAILED TIMED_OUT TERMINATED CANCELED; do
-              c=$(n "$wf" "$st"); echo "$wf $st=$c" | tee -a out/summary.txt "$GITHUB_STEP_SUMMARY"; bad=$((bad+c))
-            done
-          done
-          test "$bad" = 0
+          python3 - <<'PY' | tee -a out/summary.txt "$GITHUB_STEP_SUMMARY"
+          import collections, json, sys
+          statuses = {0: "COMPLETED", 1: "FAILED", 2: "CANCELED", 3: "TERMINATED", 4: "CONTINUED_AS_NEW", 5: "TIMED_OUT"}
+          required = {"workflow.sanity", "workflow.searchAttributes", "workflow.batch", "workflow.archival.history", "workflow.archival.visibility"}
+          rows = json.load(open("out/closed.json"))
+          counts = collections.Counter((row.get("type", {}).get("name", "?"), statuses.get(row.get("closeStatus"), "?")) for row in rows)
+          bad = 0
+          for wf in sorted(required):
+              completed = counts[(wf, "COMPLETED")]
+              failures = sum(counts[(wf, state)] for state in ("FAILED", "TIMED_OUT", "TERMINATED", "CANCELED"))
+              print(f"{wf} completed={completed} not-completed={failures}")
+              bad += failures + (completed == 0)
+          sys.exit(0 if bad == 0 else 1)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: canary-advanced-${{ matrix.arm }}
-          path: out
+          path: |
+            out/canary.log
+            out/canary-errors.txt
+            out/summary.txt
+            out/closed.json
+            out/listall.log
+            out/server.log
+            out/kafka.log
+            out/elasticsearch.log
+            out/ps.txt
+            out/rust-binary.sha256
           retention-days: 3

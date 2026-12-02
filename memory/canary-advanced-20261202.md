@@ -21,6 +21,24 @@ three days.
 
 Validation is pending the first Actions run on this branch.
 
+### Initial diagnostic run
+
+[Run 46927396398](https://github.com/auenkr/cadence-rust/actions/runs/46927396398),
+head `840acba5ccf13e07cd3d1aab2196b38db0363ee2`, is not parity evidence: the Rust
+all-in-one image exited during startup with `Error: kafka topic
+cadence-visibility-dev not found`. The required topic and its DLQ are now created
+explicitly before starting either arm. Rust binary hashes from that run were:
+
+- cadence-server: `7383164d4ed5937d3566b217241be19e6596c23be63c4a1b1b584f5fbf00fdcf`
+- cadence-history: `a94f2536f3c3403b95b7beb85cdaa24e2b962be89eb584bc8afca1d10b1b91e3`
+
+The Go arm reached canary assertions, but its table based result parser produced
+the same counts for every type/status and the upload failed with EACCES while
+reading archival directories. Those counts cannot establish a Go baseline.
+The workflow now uses `workflow listall --print_json`, gives the runner read
+access to archival output before upload, and uploads only compact evidence
+files. No Go baseline failures have been accepted or excluded yet.
+
 | Arm / check | Actions run | Head SHA | Binary SHA256 | Conclusion / finding |
 |---|---|---|---|---|
 | Go advanced canary | pending | pending | n/a | pending |
