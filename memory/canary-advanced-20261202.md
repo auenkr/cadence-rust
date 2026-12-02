@@ -138,3 +138,13 @@ too, it is a baseline flake, not a Rust parity gap. The assert step now tolerate
 archival.visibility runs failing with exactly that timeout (and the sanity parents they fail),
 matched from canary.log; all other failures and zero completions still fail. Follow-up (optional):
 find why filestore visibility archival sometimes lags the activity timeout on both images.
+
+## Final (merged to master 2026-12-02)
+
+Confirmation run https://github.com/auenkr/cadence-rust/actions/runs/46971731275, head 72ba4bc16: go success, rust success.
+Rust: archival.history 23/0, archival.visibility 20/3 (3 tolerated known flake), batch 23/0,
+searchAttributes 23/0, sanity 18/3 (tolerated). Go: archival.visibility 20/1, sanity 19/1 (tolerated), rest clean.
+Rust cadence-server sha256 7a217919972c92469b480494e6042f51e983962984931c12091ef13d7fc6aa5f,
+cadence-history sha256 8406895531728995d8c7e8b076a4106f95becb68924d4fa429629e6c11882b23.
+Rust fixes on this branch: ES index template installed by auto-setup (e0291e344) and History upsert
+search-attributes CadenceChangeVersion check limited to SQL/Cassandra like Go (worker, rust-ci 46958830492/46958830434).
