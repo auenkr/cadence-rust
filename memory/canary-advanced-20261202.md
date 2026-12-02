@@ -96,10 +96,24 @@ Rust binary SHA256 from the failing run:
 | rust-ci `cadence-history` | [46958830492](https://github.com/auenkr/cadence-rust/actions/runs/46958830492) | `a8f048e06b2032b6d5d2fa87a60a01e4d1bf39b1` | Success. Clippy and all 973 History tests passed, including the new Kafka payload test. |
 | rust-ci workspace, fresh target | [46958830434](https://github.com/auenkr/cadence-rust/actions/runs/46958830434) | `a8f048e06b2032b6d5d2fa87a60a01e4d1bf39b1` | Success. Workspace Clippy and tests exited 0 using `$RUNNER_TEMP/cargo-target-final`. |
 | Go advanced canary | [46958850758](https://github.com/auenkr/cadence-rust/actions/runs/46958850758) | `a8f048e06b2032b6d5d2fa87a60a01e4d1bf39b1` | Success. Search attributes and archival visibility each completed 23 of 23. |
-| Rust advanced canary, fresh build | [46958850758](https://github.com/auenkr/cadence-rust/actions/runs/46958850758) | `a8f048e06b2032b6d5d2fa87a60a01e4d1bf39b1` | Pending |
+| Rust advanced canary, fresh build | [46958850758](https://github.com/auenkr/cadence-rust/actions/runs/46958850758) | `a8f048e06b2032b6d5d2fa87a60a01e4d1bf39b1` | Search attributes passed (`completed=23 not-completed=0`). The run concluded failure on archival visibility and its parent sanity workflows. |
 
 Both CI runs passed the enforced formatting checks. The advisory workspace,
 query, and TLS formatting checks reported differences.
+
+The Rust canary completed 23 of 23 batch and history archival workflows. Three
+visibility archival workflows failed while listing archived workflows with
+`TimeoutType: START_TO_CLOSE`, which also failed their three parent sanity
+workflows. The previous Go arm had one failure with the same error. The Go arm
+in the fix validation run passed all required cases.
+
+The fix validation artifact `canary-advanced-rust/rust-binary.sha256` recorded
+these hashes.
+
+| Binary | SHA256 |
+|---|---|
+| `cadence-server` | `7a217919972c92469b480494e6042f51e983962984931c12091ef13d7fc6aa5f` |
+| `cadence-history` | `8406895531728995d8c7e8b076a4106f95becb68924d4fa429629e6c11882b23` |
 
 Dispatch from `canary-advanced` and inspect `summary.txt` for each canary arm
 and `rust-binary.sha256` for the Rust arm.
