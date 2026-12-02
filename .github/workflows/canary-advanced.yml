@@ -1,0 +1,181 @@
+name: Advanced Go canary (Go vs Rust with ES and filestore archival)
+
+on:
+  push:
+    branches: [canary-advanced]
+    paths: [.github/workflows/canary-advanced.yml, 'rust/**']
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Canary run time in minutes
+        default: "12"
+      fresh_build:
+        description: Ignore cached Rust binaries and rebuild them
+        type: boolean
+        default: false
+
+concurrency:
+  group: canary-advanced-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [go, rust]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - uses: docker/setup-buildx-action@v3
+      - uses: crazy-max/ghaction-github-runtime@v3
+      - name: Rust binary cache key
+        id: binkey
+        if: matrix.arm == 'rust'
+        run: |
+          key="canary-bin-v1-$(git rev-parse HEAD:rust)-$(git rev-parse HEAD:go)-$(git rev-parse HEAD:go-overlay)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: bincache
+        if: ${{ matrix.arm == 'rust' && !inputs.fresh_build }}
+        with:
+          path: .rust-bin
+          key: ${{ steps.binkey.outputs.key }}
+      - name: Build Go image
+        run: |
+          mkdir -p out /tmp/gobuild
+          rsync -a --exclude .git go/ /tmp/gobuild/
+          git -C /tmp/gobuild init -q && git -C /tmp/gobuild add -A >/dev/null
+          GIT_AUTHOR_DATE=2000-01-01T00:00:00Z GIT_COMMITTER_DATE=2000-01-01T00:00:00Z git -C /tmp/gobuild -c user.email=ci@example.com -c user.name=ci commit -qm ci
+          docker buildx build --builder default --load -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci \
+            --cache-from type=gha,scope=canary-go-image --cache-to type=gha,mode=max,scope=canary-go-image /tmp/gobuild > out/go-build.log 2>&1 || { tail -40 out/go-build.log; exit 1; }
+      - name: Build Rust binaries (cache miss only)
+        if: ${{ matrix.arm == 'rust' && steps.bincache.outputs.cache-hit != 'true' }}
+        run: |
+          docker buildx build -f rust/Dockerfile --target binaries --output type=local,dest=.rust-bin \
+            --cache-from type=gha,scope=canary-rust-bin --cache-to type=gha,mode=max,scope=canary-rust-bin . > out/rust-bin-build.log 2>&1 || { tail -60 out/rust-bin-build.log; exit 1; }
+      - uses: actions/cache/save@v4
+        if: ${{ matrix.arm == 'rust' && steps.bincache.outputs.cache-hit != 'true' && hashFiles('.rust-bin/cadence-server.sha256') != '' }}
+        with:
+          path: .rust-bin
+          key: ${{ steps.binkey.outputs.key }}
+      - name: Build Rust all-in-one image
+        if: matrix.arm == 'rust'
+        run: |
+          docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=.rust-bin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . > out/rust-build.log 2>&1 || { tail -60 out/rust-build.log; exit 1; }
+          docker run --rm --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 | tee out/rust-binary.sha256
+          { echo '### Rust binaries'; echo '```'; cat out/rust-binary.sha256; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          docker build -f rust/docker/Dockerfile.auto-setup -t cadence-rustall:ci . > out/rust-allinone-build.log 2>&1 || { tail -40 out/rust-allinone-build.log; exit 1; }
+      - name: Build canary and CLI
+        run: |
+          mkdir -p out
+          (cd go && go build -p 2 -o "$GITHUB_WORKSPACE/out/cadence-canary" ./cmd/canary)
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
+      - name: Start database, Kafka, Elasticsearch and Cadence
+        run: |
+          IMG=cadence-go:ci; [ "${{ matrix.arm }}" = rust ] && IMG=cadence-rustall:ci
+          docker network create cad
+          docker run -d --name db --network cad --memory 1400m --memory-swap 1400m --cpus 1 \
+            -e MYSQL_ROOT_PASSWORD=root mysql:8.0
+          docker run -d --name kafka --network cad --memory 900m --memory-swap 900m --cpus 0.75 \
+            -e KAFKA_CFG_NODE_ID=0 -e KAFKA_CFG_PROCESS_ROLES=controller,broker \
+            -e KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@kafka:9093 \
+            -e KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093 \
+            -e KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092 \
+            -e KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT \
+            -e KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER -e KAFKA_CFG_INTER_BROKER_LISTENER_NAME=PLAINTEXT \
+            -e KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE=true bitnamilegacy/kafka:3.7
+          docker run -d --name elasticsearch --network cad --memory 1800m --memory-swap 1800m --cpus 1.25 \
+            -e discovery.type=single-node -e ES_JAVA_OPTS='-Xms512m -Xmx512m' \
+            docker.elastic.co/elasticsearch/elasticsearch-oss:7.9.3
+          for i in $(seq 1 90); do
+            docker exec db mysqladmin ping -uroot -proot >/dev/null 2>&1 && break; sleep 2
+          done
+          for i in $(seq 1 90); do
+            docker exec kafka bash -c '/opt/bitnami/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null 2>&1' && break; sleep 2
+          done
+          for i in $(seq 1 90); do
+            docker exec elasticsearch curl -fsS http://localhost:9200 >/dev/null 2>&1 && break; sleep 2
+          done
+          mkdir -p "$GITHUB_WORKSPACE/out/archival/history" "$GITHUB_WORKSPACE/out/archival/visibility"
+          docker run -d --name cadence --network cad -p 7833:7833 \
+            -e DB=mysql -e MYSQL_USER=root -e MYSQL_PWD=root -e MYSQL_SEEDS=db \
+            -e DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development.yaml \
+            -e ENABLE_ES=true -e ES_SEEDS=elasticsearch -e ES_VERSION=v7 -e KAFKA_SEEDS=kafka \
+            -e HISTORY_ARCHIVAL_STATUS=enabled -e HISTORY_ARCHIVAL_ENABLE_READ=true \
+            -e HISTORY_ARCHIVAL_FILE_MODE=0100644 -e HISTORY_ARCHIVAL_DIR_MODE=0040000 \
+            -e DOMAIN_DEFAULTS_HISTORY_ARCHIVAL_STATUS=enabled \
+            -e DOMAIN_DEFAULTS_HISTORY_ARCHIVAL_URI=file:///etc/cadence/archival/history \
+            -e VISIBILITY_ARCHIVAL_STATUS=enabled -e VISIBILITY_ARCHIVAL_ENABLE_READ=true \
+            -e VISIBILITY_ARCHIVAL_FILE_MODE=0100644 -e VISIBILITY_ARCHIVAL_DIR_MODE=0040000 \
+            -e DOMAIN_DEFAULTS_VISIBILITY_ARCHIVAL_STATUS=enabled \
+            -e DOMAIN_DEFAULTS_VISIBILITY_ARCHIVAL_URI=file:///etc/cadence/archival/visibility \
+            -v "$GITHUB_WORKSPACE/out/archival:/etc/cadence/archival" "$IMG"
+          for i in $(seq 1 120); do
+            out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain default domain describe >/dev/null 2>&1 && break; sleep 5
+          done
+          docker ps | tee out/ps.txt
+      - name: Run advanced canary cases
+        run: |
+          mkdir -p /tmp/cr/config/canary
+          cat > /tmp/cr/config/canary/development.yaml <<'EOF'
+          log:
+            stdout: true
+            level: info
+          canary:
+            domains: ["cadence-canary"]
+            excludes: ["workflow.CrossCluster.parent"]
+          cadence:
+            service: "cadence-frontend"
+            address: "127.0.0.1:7833"
+          EOF
+          nohup out/cadence-canary --root /tmp/cr --config config/canary --env development start --mode all > out/canary.log 2>&1 &
+          sleep $(( ${{ inputs.minutes || 12 }} * 60 ))
+          pkill -f cadence-canary || true
+      - name: Collect and summarize canary results
+        if: always()
+        run: |
+          C() { out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain cadence-canary "$@"; }
+          C workflow list --more --pagesize 1000 > out/closed.txt 2>&1 || true
+          C workflow list --open --more --pagesize 1000 > out/open.txt 2>&1 || true
+          echo '== closed workflows by type/status ==' | tee out/summary.txt
+          awk -F'|' 'NR>1{gsub(/ /,"",$1); print $1}' out/closed.txt | sort | uniq -c | tee -a out/summary.txt
+          for wf in workflow.searchAttributes workflow.batch workflow.archival.history workflow.archival.visibility; do
+            for st in COMPLETED FAILED TIMED_OUT TERMINATED CANCELED; do
+              c=$(C workflow list --more --pagesize 1000 --workflow_type "$wf" --status "$st" 2>/dev/null | awk -F'|' 'NR>1{n++} END{print n+0}')
+              echo "$wf $st=$c" | tee -a out/summary.txt
+            done
+          done
+          grep -c -i error out/canary.log | sed 's/^/canary log error lines: /' | tee -a out/summary.txt || true
+          grep -i error out/canary.log | head -100 > out/canary-errors.txt || true
+          docker logs cadence > out/server.log 2>&1 || true
+          docker logs kafka > out/kafka.log 2>&1 || true
+          docker logs elasticsearch > out/elasticsearch.log 2>&1 || true
+          cat out/summary.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Assert canary suite cases passed
+        run: |
+          C() { out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain cadence-canary "$@"; }
+          n() { C workflow list --more --pagesize 1000 --workflow_type "$1" --status "$2" 2>/dev/null | awk -F'|' 'NR>1{n++} END{print n+0}'; }
+          bad=0
+          for wf in workflow.sanity workflow.searchAttributes workflow.batch workflow.archival.history workflow.archival.visibility; do
+            ok=$(n "$wf" COMPLETED); echo "$wf completed=$ok" | tee -a out/summary.txt "$GITHUB_STEP_SUMMARY"
+            test "$ok" -gt 0 || bad=$((bad+1))
+            for st in FAILED TIMED_OUT TERMINATED CANCELED; do
+              c=$(n "$wf" "$st"); echo "$wf $st=$c" | tee -a out/summary.txt "$GITHUB_STEP_SUMMARY"; bad=$((bad+c))
+            done
+          done
+          test "$bad" = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: canary-advanced-${{ matrix.arm }}
+          path: out
+          retention-days: 3
