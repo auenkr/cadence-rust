@@ -1,0 +1,27 @@
+# Upstream go/docker/docker-compose-postgres.yml (cadence service only, plus resource limits); image is parameterized.
+services:
+  postgres:
+    image: postgres:17.4
+    mem_limit: 1800m
+    cpus: 1.5
+    environment:
+      POSTGRES_USER: cadence
+      POSTGRES_PASSWORD: cadence
+  cadence:
+    image: ${CADENCE_IMAGE}
+    ports:
+      - "7933:7933"
+      - "7934:7934"
+      - "7935:7935"
+      - "7939:7939"
+      - "7833:7833"
+    environment:
+      - "DB=postgres"
+      - "DB_PORT=5432"
+      - "POSTGRES_USER=cadence"
+      - "POSTGRES_PWD=cadence"
+      - "POSTGRES_SEEDS=postgres"
+      - "DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development.yaml"
+      - "ENABLE_METRICS_MIGRATION=true"
+    depends_on:
+      - postgres

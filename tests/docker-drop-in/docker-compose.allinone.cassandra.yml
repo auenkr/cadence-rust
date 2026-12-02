@@ -1,0 +1,30 @@
+# Upstream go/docker/docker-compose.yml (cadence service only, plus resource limits); image is parameterized.
+services:
+  cassandra:
+    image: cassandra:4.1.1
+    mem_limit: 1800m
+    cpus: 1.5
+    environment:
+      - "MAX_HEAP_SIZE=1G"
+      - "HEAP_NEWSIZE=256M"
+    healthcheck:
+      test: ["CMD", "cqlsh", "-u cassandra", "-p cassandra" ,"-e describe keyspaces"]
+      interval: 15s
+      timeout: 30s
+      retries: 10
+  cadence:
+    image: ${CADENCE_IMAGE}
+    ports:
+      - "7933:7933"
+      - "7934:7934"
+      - "7935:7935"
+      - "7939:7939"
+      - "7833:7833"
+    environment:
+      - "CASSANDRA_SEEDS=cassandra"
+      - "DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development.yaml"
+      - "LOG_LEVEL=debug"
+      - "ENABLE_METRICS_MIGRATION=true"
+    depends_on:
+      cassandra:
+        condition: service_healthy

@@ -1,0 +1,26 @@
+# Upstream go/docker/docker-compose-mysql.yml (cadence service only, plus resource limits); image is parameterized.
+services:
+  mysql:
+    platform: linux/amd64
+    image: mysql:8.0
+    mem_limit: 1800m
+    cpus: 1.5
+    environment:
+      - "MYSQL_ROOT_PASSWORD=root"
+  cadence:
+    image: ${CADENCE_IMAGE}
+    ports:
+      - "7933:7933"
+      - "7934:7934"
+      - "7935:7935"
+      - "7939:7939"
+      - "7833:7833"
+    environment:
+      - "DB=mysql"
+      - "MYSQL_USER=root"
+      - "MYSQL_PWD=root"
+      - "MYSQL_SEEDS=mysql"
+      - "DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development.yaml"
+      - "ENABLE_METRICS_MIGRATION=true"
+    depends_on:
+      - mysql
