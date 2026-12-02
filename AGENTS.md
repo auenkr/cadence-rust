@@ -86,6 +86,8 @@ Subagent count (behaviour, no fixed number in this file):
 - If the user later reduces the number (e.g. to 2), do not cancel the running ones: let them finish their work, and start new subagents only once fewer than the new number are running.
 - Keep following the parallel-limit rules above (one cargo job host-wide, load/RAM checks, commit every 30 minutes).
 
+Waiting on CI is not working (user requirement 2026-12-02): when a worker is only waiting on a GitHub Actions run, do not let the session idle. Start the next independent task with the free worker slot (or do it yourself if no slot is free), still within the user's worker limit. The waiting worker keeps its slot.
+
 Do not keep running subagents forever. Sometimes agents get stuck and in status it shows working since 16+hr.
 So after assigning Keep checking on subagents weather they are working correctly or not.
 
