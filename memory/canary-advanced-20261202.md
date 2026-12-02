@@ -19,7 +19,8 @@ three days.
 
 ## Evidence
 
-Validation is in progress on head `edd7c8b16b03437ed2fab9d21d8ddb312b5f3cd0`.
+The branch head is `bb4587a2d47e8ef7caefb6335be38728e9283a19` (evidence-only
+commit after the canary run's checked-out head).
 
 ### Initial diagnostic run
 
@@ -53,6 +54,8 @@ until the corrected run establishes the baseline.
 
 The corrected run dispatched at head `edd7c8b16b03437ed2fab9d21d8ddb312b5f3cd0`
 is in progress: [run 46933823126](https://github.com/auenkr/cadence-rust/actions/runs/46933823126).
+An additional `cadence-server` rust-ci dispatch at branch head is in progress:
+[run 46934008259](https://github.com/auenkr/cadence-rust/actions/runs/46934008259).
 The prior run was canceled by the setup correction and is not final evidence.
 
 | Arm / check | Actions run | Head SHA | Binary SHA256 | Conclusion / finding |
