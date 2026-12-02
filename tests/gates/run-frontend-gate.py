@@ -89,7 +89,8 @@ my_pass = os.environ.get(prefix + '_PASSWORD', 'cadence')
 
 keys = ['FRONTEND_PORT', 'MATCHING_PORT', 'HISTORY_PORT', 'WORKER_PORT', 'FRONTEND_PORT_GRPC', 'MATCHING_PORT_GRPC',
         'HISTORY_PORT_GRPC', 'FRONTEND_PORT_PPROF', 'MATCHING_PORT_PPROF', 'HISTORY_PORT_PPROF', 'WORKER_PORT_PPROF',
-        'RUST_MATCHING_PORT', 'RUST_MATCHING_PORT_GRPC', 'HISTORY2_PORT', 'HISTORY2_PORT_GRPC', 'HISTORY2_PORT_PPROF']
+        'RUST_MATCHING_PORT', 'RUST_MATCHING_PORT_GRPC', 'HISTORY2_PORT', 'HISTORY2_PORT_GRPC', 'HISTORY2_PORT_PPROF',
+        'FRONTEND_METRICS_PORT']
 socks = [socket.socket() for _ in keys]
 for s in socks:
     # Retry on collision with a port already in use (observed flake: EADDRINUSE).
@@ -213,7 +214,8 @@ rt = rt.replace('/tmp/cadence_archival/development', str(work / 'history-archive
 rt = rt.replace('/tmp/cadence_vis_archival/development', str(work / 'visibility-archive'))
 rt = rt.replace('/tmp/blobstore', str(work / 'blobstore'))
 rt = add_s3(add_gcs(rt))
-_ms = socket.socket(); _ms.bind(('127.0.0.1', 0)); prom_port = _ms.getsockname()[1]; _ms.close()
+# Keep the metrics listener out of the runner's ephemeral client port range.
+prom_port = ports['FRONTEND_METRICS_PORT']
 rt, n = re.subn(r'(?m)^(  frontend:\n(?:.*\n)*?    metrics:\n)      statsd:\n        hostPort: "127.0.0.1:8125"\n        prefix: "cadence"\n',
                 lambda m: m.group(1) + f'      prometheus:\n        timerType: histogram\n        listenAddress: "127.0.0.1:{prom_port}"\n', rt, count=1)
 assert n == 1, 'frontend metrics block not found'
@@ -628,8 +630,22 @@ try:
     # cadence_latency timer, cadence_latency_ns histogram, cadence_errors* counters).
     run('metrics-probe-start', [*cli_g, '--domain', dom_t, 'workflow', 'start', '--tl', 'metrics-probe-tl', '--wt', 'MetricsProbe', '--wid', 'metrics-probe-' + secrets.token_hex(3), '--et', '60', '--dt', '10'])
     try:
+        import http.client
+        import urllib.error
         import urllib.request
-        body =urllib.request.urlopen(f'http://127.0.0.1:{prom_port}/metrics', timeout=15).read().decode()
+
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(f'http://127.0.0.1:{prom_port}/metrics', timeout=3) as response:
+                    body = response.read().decode()
+                break
+            except urllib.error.HTTPError:
+                raise
+            except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.IncompleteRead) as error:
+                if attempt == 2:
+                    raise
+                print(f'Metrics scrape attempt {attempt + 1} failed: {error!r}', flush=True)
+                time.sleep(0.5)
         (work / 'frontend-metrics.prom').write_text(body)
         def has(prefix, *must):
             return any(l.startswith(prefix) and all(m in l for m in must) for l in body.splitlines())
