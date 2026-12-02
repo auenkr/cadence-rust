@@ -88,17 +88,17 @@ jobs:
           docker network create cad
           case "${{ inputs.database || 'mysql' }}" in
             postgres)
-              docker run -d --name db --network cad --memory 1800m -e POSTGRES_PASSWORD=root postgres:15
+              docker run -d --name db --network cad --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 -e POSTGRES_PASSWORD=root postgres:15
               DBENV="-e DB=postgres -e POSTGRES_USER=postgres -e POSTGRES_PWD=root -e POSTGRES_SEEDS=db" ;;
             cassandra)
-              docker run -d --name db --network cad --memory 1800m -e MAX_HEAP_SIZE=1G -e HEAP_NEWSIZE=256M cassandra:4.1
+              docker run -d --name db --network cad --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 -e MAX_HEAP_SIZE=1G -e HEAP_NEWSIZE=256M cassandra:4.1
               DBENV="-e DB=cassandra -e KEYSPACE=cadence -e VISIBILITY_KEYSPACE=cadence_visibility -e CASSANDRA_SEEDS=db" ;;
             *)
-              docker run -d --name db --network cad --memory 1800m -e MYSQL_ROOT_PASSWORD=root mysql:8.0
+              docker run -d --name db --network cad --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 -e MYSQL_ROOT_PASSWORD=root mysql:8.0
               DBENV="-e DB=mysql -e MYSQL_USER=root -e MYSQL_PWD=root -e MYSQL_SEEDS=db" ;;
           esac
           sleep $([ "${{ inputs.database || 'mysql' }}" = cassandra ] && echo 60 || echo 20)
-          docker run -d --name cadence --network cad -p 7833:7833 -p 7933:7933 $DBENV \
+          docker run -d --name cadence --network cad --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 -p 7833:7833 -p 7933:7933 $DBENV \
             -e DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/development.yaml $IMG
           for i in $(seq 1 90); do
             out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain default domain describe >/dev/null 2>&1 && break; sleep 5
