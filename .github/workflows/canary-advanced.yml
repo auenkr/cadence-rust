@@ -148,7 +148,7 @@ jobs:
         if: always()
         run: |
           C() { out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain cadence-canary "$@"; }
-          C workflow listall --pagesize 1000 --print_json > out/closed.json 2> out/listall.log || true
+          C workflow listall --print_json > out/closed.json 2> out/listall.log || true
           echo '== closed workflows by type/status ==' | tee out/summary.txt
           python3 - <<'PY' | tee -a out/summary.txt
           import collections, json
