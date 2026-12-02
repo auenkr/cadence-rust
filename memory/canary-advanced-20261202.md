@@ -20,9 +20,6 @@ visibility and history APIs.
 
 ## Evidence
 
-The branch head is `65567867f5060991729db37374b42236776f0d61` (evidence-only
-commits after the canary run's checked-out head).
-
 ### Initial diagnostic run
 
 [Run 46927396398](https://github.com/auenkr/cadence-rust/actions/runs/46927396398),
@@ -53,21 +50,62 @@ and `system.readVisibilityStoreName` point at ES; the advanced canary now uses
 that same config. These Go failures are therefore treated as setup artifacts
 until the corrected run establishes the baseline.
 
-The corrected run dispatched at head `edd7c8b16b03437ed2fab9d21d8ddb312b5f3cd0`
-is in progress: [run 46933823126](https://github.com/auenkr/cadence-rust/actions/runs/46933823126).
-An additional `cadence-server` rust-ci dispatch succeeded at head
-`bb4587a2d47e8ef7caefb6335be38728e9283a19`:
-[run 46934008259](https://github.com/auenkr/cadence-rust/actions/runs/46934008259).
-The prior run was canceled by the setup correction and is not final evidence.
+The `cadence-server` rust-ci dispatch succeeded at head
+`bb4587a2d47e8ef7caefb6335be38728e9283a19`.
+[Run 46934008259](https://github.com/auenkr/cadence-rust/actions/runs/46934008259)
 
-| Arm / check | Actions run | Head SHA | Binary SHA256 | Conclusion / finding |
-|---|---|---|---|---|
-| Go advanced canary | pending | pending | n/a | pending |
-| Rust advanced canary | pending | pending | pending | pending |
-| rust-ci `cadence-server` | [run 46934008259](https://github.com/auenkr/cadence-rust/actions/runs/46934008259) | `bb4587a2d47e8ef7caefb6335be38728e9283a19` | n/a | success |
+### Search attribute upsert investigation
 
-When Go fails an advanced case, preserve the baseline failure in this table and
-exclude that case only after inspecting the Go logs. For any Rust-only failure,
-compare the relevant Rust path with the upstream Go implementation, fix Rust
-parity, dispatch `.github/workflows/rust-ci.yml` for the affected crate, then
-rerun both advanced-canary arms. Do not merge this branch to master.
+The advanced canary failed at head `a85cb7330b74956b6ccf4367cb8770f21462fc81`.
+The Go arm completed 23 of 23 search attribute workflows and had one failed
+archival visibility workflow. The Rust arm completed zero of 23 search attribute
+workflows because `ListWorkflowExecutions` returned zero executions while each
+workflow was open. Its batch and archival checks passed.
+[Run 46953593308](https://github.com/auenkr/cadence-rust/actions/runs/46953593308)
+
+The Rust Elasticsearch log recorded creation of `cadence-visibility-dev` with
+`cadence-visibility-template`. The installed Go v7 template maps `RunID` and
+`Attr.CustomKeywordField` as keywords and `StartTime` as a long. The Go Worker
+indexes both arms, decoding custom attribute JSON from binary Kafka fields
+into `Attr`. Rust Frontend lists across open and closed executions and uses
+the canary's nanosecond `StartTime` bounds and the default `StartTime` and
+`RunID` descending sort. The Rust `closed.json` contained both `CadenceChangeVersion`
+and `CustomKeywordField` on all 23 failed search attribute executions.
+
+Rust History used to discard visibility upserts that included
+`CadenceChangeVersion` before selecting a write store. The upsert transfer task
+reads the complete search attribute map, so this check also discarded
+`CustomKeywordField`. The Go SQL and Cassandra stores use
+`IsNopUpsertWorkflowRequest` locally. The Go Elasticsearch store publishes the
+whole map. Fix commit `a8f048e06b2032b6d5d2fa87a60a01e4d1bf39b1` moves the
+no-op check into the Rust SQL and Cassandra writers. The regression test
+decodes the Elasticsearch upsert message and checks both search attributes,
+the nanosecond start time, and the task version.
+
+Rust binary SHA256 from the failing run:
+
+| Binary | SHA256 |
+|---|---|
+| `cadence-server` | `7a217919972c92469b480494e6042f51e983962984931c12091ef13d7fc6aa5f` |
+| `cadence-history` | `c0be10472ced83218109744345ed22345996d6febdce99d605a3d226a1793cb0` |
+
+### Fix validation
+
+| Check | Actions run | Head SHA | Conclusion |
+|---|---|---|---|
+| rust-ci `cadence-history` | [46958830492](https://github.com/auenkr/cadence-rust/actions/runs/46958830492) | `a8f048e06b2032b6d5d2fa87a60a01e4d1bf39b1` | Success. Clippy and all 973 History tests passed, including the new Kafka payload test. |
+| rust-ci workspace, fresh target | [46958830434](https://github.com/auenkr/cadence-rust/actions/runs/46958830434) | `a8f048e06b2032b6d5d2fa87a60a01e4d1bf39b1` | Success. Workspace Clippy and tests exited 0 using `$RUNNER_TEMP/cargo-target-final`. |
+| Go advanced canary | [46958850758](https://github.com/auenkr/cadence-rust/actions/runs/46958850758) | `a8f048e06b2032b6d5d2fa87a60a01e4d1bf39b1` | Success. Search attributes and archival visibility each completed 23 of 23. |
+| Rust advanced canary, fresh build | [46958850758](https://github.com/auenkr/cadence-rust/actions/runs/46958850758) | `a8f048e06b2032b6d5d2fa87a60a01e4d1bf39b1` | Pending |
+
+Both CI runs passed the enforced formatting checks. The advisory workspace,
+query, and TLS formatting checks reported differences.
+
+Dispatch from `canary-advanced` and inspect `summary.txt` for each canary arm
+and `rust-binary.sha256` for the Rust arm.
+
+```bash
+scripts/ci/gh-run.sh go rust-ci.yml canary-advanced package=cadence-history
+scripts/ci/gh-run.sh go rust-ci.yml canary-advanced clean_target=true
+scripts/ci/gh-run.sh go canary-advanced.yml canary-advanced fresh_build=true
+```
