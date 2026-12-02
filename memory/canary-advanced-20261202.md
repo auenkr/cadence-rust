@@ -19,7 +19,7 @@ three days.
 
 ## Evidence
 
-Validation is pending the first Actions run on this branch.
+Validation is in progress on head `edd7c8b16b03437ed2fab9d21d8ddb312b5f3cd0`.
 
 ### Initial diagnostic run
 
@@ -38,6 +38,22 @@ reading archival directories. Those counts cannot establish a Go baseline.
 The workflow now uses `workflow listall --print_json`, gives the runner read
 access to archival output before upload, and uploads only compact evidence
 files. No Go baseline failures have been accepted or excluded yet.
+
+### Harness corrections
+
+The first usable-result attempt also exposed that `workflow listall` does not
+accept `--pagesize` (that flag belongs to `workflow list`). Removed the flag.
+The Go canary logs additionally showed `Operation is not supported` from search
+attribute upserts and batcher operations while the server was started with the
+default dynamic config. The upstream ES compose setup selects
+`dynamicconfig/development_es.yaml`, whose `system.writeVisibilityStoreName`
+and `system.readVisibilityStoreName` point at ES; the advanced canary now uses
+that same config. These Go failures are therefore treated as setup artifacts
+until the corrected run establishes the baseline.
+
+The corrected run dispatched at head `edd7c8b16b03437ed2fab9d21d8ddb312b5f3cd0`
+is in progress: [run 46933823126](https://github.com/auenkr/cadence-rust/actions/runs/46933823126).
+The prior run was canceled by the setup correction and is not final evidence.
 
 | Arm / check | Actions run | Head SHA | Binary SHA256 | Conclusion / finding |
 |---|---|---|---|---|
