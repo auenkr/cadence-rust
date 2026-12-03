@@ -13,6 +13,7 @@ use crate::execution::mutable_state_methods_common::{
     TaskGenEnv, CLOSE_STATUS_NONE, WORKFLOW_STATE_COMPLETED, WORKFLOW_STATE_CREATED, WORKFLOW_STATE_RUNNING,
     WORKFLOW_STATE_ZOMBIE,
 };
+use crate::engine::deps::WORKFLOW_STATE_CORRUPTED;
 use crate::execution::workflow::{TransactionPolicy, WorkflowState};
 use crate::ndc::{NdcActivityInfo, NdcError, NdcExecutionInfo, NdcMutableState, NdcResult, SyncActivityRequest};
 use crate::execution::context::{TransactionState, WorkflowEvents, WorkflowExecutionKey};
@@ -183,13 +184,6 @@ impl OwnedNdcMutableState {
     pub fn typed_mut(&mut self) -> &mut TypedMutableState { &mut self.typed }
     pub fn now_nanos(&self) -> i64 { self.now_nanos }
     pub fn task_gen_env(&self) -> &TaskGenEnv { &self.task_gen_env }
-
-    #[allow(clippy::result_large_err)]
-    fn unsupported<T>(&self, operation: &str) -> NdcResult<T> {
-        Err(NdcError::internal(format!(
-            "NDC owned state operation `{operation}` is unsupported until replay and the lossless persistence/cache bridge are implemented"
-        )))
-    }
 }
 
 impl NdcMutableState for OwnedNdcMutableState {
@@ -248,6 +242,7 @@ impl NdcMutableState for OwnedNdcMutableState {
             WORKFLOW_STATE_RUNNING => WorkflowState::Running,
             WORKFLOW_STATE_COMPLETED => WorkflowState::Completed,
             WORKFLOW_STATE_ZOMBIE => WorkflowState::Zombie,
+            WORKFLOW_STATE_CORRUPTED => WorkflowState::Corrupted,
             _ => WorkflowState::Created,
         }
     }
@@ -368,9 +363,9 @@ impl NdcMutableState for OwnedNdcMutableState {
             WorkflowState::Running => WORKFLOW_STATE_RUNNING,
             WorkflowState::Zombie => WORKFLOW_STATE_ZOMBIE,
             WorkflowState::Completed => WORKFLOW_STATE_COMPLETED,
-            WorkflowState::Corrupted => {
-                return self.unsupported("update_workflow_state to corrupted (typed transition table has no corrupted state)")
-            }
+            // Go passes the raw state to UpdateWorkflowStateCloseStatus, whose transition table
+            // rejects Corrupted as "unknown workflow state" (except from Void).
+            WorkflowState::Corrupted => WORKFLOW_STATE_CORRUPTED,
         };
         self.typed
             .update_workflow_state_close_status(raw, close_status)
@@ -507,6 +502,20 @@ mod tests {
             123,
             TaskGenEnv::default(),
         )
+    }
+
+    #[test]
+    fn corrupted_state_round_trips_and_update_matches_go_transition_table() {
+        let mut state = state();
+        state.typed_mut().execution_info.state = WORKFLOW_STATE_CORRUPTED;
+        assert_eq!(state.get_workflow_state(), WorkflowState::Corrupted);
+        // Go UpdateWorkflowStateCloseStatus: Corrupted -> any is "unknown workflow state".
+        let err = state.update_workflow_state(WorkflowState::Running).unwrap_err();
+        assert!(err.to_string().contains("unknown workflow state"), "{err}");
+        // Running -> Corrupted is also rejected by Go's table.
+        state.typed_mut().execution_info.state = WORKFLOW_STATE_RUNNING;
+        let err = state.update_workflow_state(WorkflowState::Corrupted).unwrap_err();
+        assert!(err.to_string().contains("unknown workflow state: 5"), "{err}");
     }
 
     #[test]
