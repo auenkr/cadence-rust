@@ -119,7 +119,7 @@ impl WorkerService {
                                 .await
                                 .map_err(|e| anyhow::anyhow!("fail to start archiver: {e}"))?;
                             tasks.extend(crate::archiver::client_worker::start(
-                                svc, &stores, client.clone(), &identity, &dynamic, &stop_rx,
+                                svc, &stores, client.clone(), &identity, &dynamic, metrics.clone(), &stop_rx,
                             ));
                             eprintln!("worker module archiver started");
                         } else {

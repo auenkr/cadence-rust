@@ -25,6 +25,8 @@ pub struct BootstrapContainer {
     pub provider: Arc<ArchiverProvider>,
     /// Go `Config.AllowArchivingIncompleteHistory`.
     pub allow_incomplete: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// Go `BootstrapContainer.MetricsClient`.
+    pub metrics: crate::metrics::Sink,
 }
 
 /// Go `cadence.NewCustomError(err.Error())`.
@@ -66,6 +68,33 @@ fn is_retryable(e: &ArchiverError, uri: &str, transient_read: bool) -> bool {
 /// Go `uploadHistoryActivity`.
 pub async fn upload_history_activity(c: BootstrapContainer, input: Vec<u8>) -> ActivityOutput {
     let request = decode_input(&input)?;
+    let sink = c.metrics.clone();
+    let start = std::time::Instant::now();
+    let r = upload_history(c, &request).await;
+    activity_metrics(&*sink, SCOPE_UPLOAD_HISTORY, &request.domain_name, start, failed_with(&r, ERR_UPLOAD_NON_RETRIABLE));
+    r
+}
+
+/// Go deferred `sw.Stop()` + `ArchiverNonRetryableErrorCount` on the
+/// non-retryable sentinel error.
+fn activity_metrics(sink: &dyn cadence_service_core::matching_metrics::MetricSink, scope: &str, domain: &str, start: std::time::Instant, non_retryable: bool) {
+    let d = start.elapsed();
+    let dom = [("domain", domain)];
+    crate::metrics::record_timer_tagged(sink, scope, crate::metrics::CADENCE_LATENCY, crate::metrics::CADENCE_LATENCY_HISTOGRAM, d, &dom);
+    if non_retryable {
+        crate::metrics::inc_counter(sink, scope, crate::metrics::ARCHIVER_NON_RETRYABLE_ERROR_COUNT, &dom);
+    }
+}
+
+fn failed_with(r: &ActivityOutput, reason: &str) -> bool {
+    matches!(r, Err(ActivityFailure::Failed { reason: got, .. }) if got == reason)
+}
+
+const SCOPE_UPLOAD_HISTORY: &str = "ArchiverUploadHistoryActivity";
+const SCOPE_DELETE_HISTORY: &str = "ArchiverDeleteHistoryActivity";
+const SCOPE_ARCHIVE_VISIBILITY: &str = "ArchiverArchiveVisibilityActivity";
+
+async fn upload_history(c: BootstrapContainer, request: &ArchiveRequest) -> ActivityOutput {
     if let Err(e) = cadence_common::archiver::parse_uri(&request.uri) {
         eprintln!("archiver: failed to get history archival uri {}: {e}", request.uri);
         return Err(custom(ERR_UPLOAD_NON_RETRIABLE));
@@ -113,6 +142,14 @@ pub async fn upload_history_activity(c: BootstrapContainer, input: Vec<u8>) -> A
 
 /// Go `deleteHistoryActivity` (run as a local activity).
 pub async fn delete_history_activity(c: &BootstrapContainer, request: &ArchiveRequest) -> Result<(), String> {
+    let start = std::time::Instant::now();
+    let r = delete_history(c, request).await;
+    let non_retryable = matches!(&r, Err(e) if e == ERR_DELETE_NON_RETRIABLE);
+    activity_metrics(&*c.metrics, SCOPE_DELETE_HISTORY, &request.domain_name, start, non_retryable);
+    r
+}
+
+async fn delete_history(c: &BootstrapContainer, request: &ArchiveRequest) -> Result<(), String> {
     let token = request.branch_token.clone().unwrap_or_default();
     let branch = match cadence_persistence::history_branch::decode(&token) {
         Ok(b) => b,
@@ -159,6 +196,14 @@ fn close_status_ordinal(s: CloseStatus) -> i32 {
 /// Go `archiveVisibilityActivity`.
 pub async fn archive_visibility_activity(c: BootstrapContainer, input: Vec<u8>) -> ActivityOutput {
     let request = decode_input(&input)?;
+    let sink = c.metrics.clone();
+    let start = std::time::Instant::now();
+    let r = archive_visibility(c, &request).await;
+    activity_metrics(&*sink, SCOPE_ARCHIVE_VISIBILITY, &request.domain_name, start, failed_with(&r, ERR_ARCHIVE_VISIBILITY_NON_RETRIABLE));
+    r
+}
+
+async fn archive_visibility(c: BootstrapContainer, request: &ArchiveRequest) -> ActivityOutput {
     if let Err(e) = cadence_common::archiver::parse_uri(&request.visibility_uri) {
         eprintln!("archiver: failed to get visibility archival uri {}: {e}", request.visibility_uri);
         return Err(custom(ERR_ARCHIVE_VISIBILITY_NON_RETRIABLE));

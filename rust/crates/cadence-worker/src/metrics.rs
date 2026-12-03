@@ -116,6 +116,29 @@ pub fn record_timer_and_histogram(
     });
 }
 
+/// Timer + Low1ms100s histogram with extra tags (Go scope with `DomainTag`).
+pub fn record_timer_tagged(
+    sink: &dyn MetricSink,
+    operation: &str,
+    timer: &'static str,
+    histogram: &'static str,
+    d: Duration,
+    extra: &[(&str, &str)],
+) {
+    sink.record(MetricEvent { name: timer, kind: MetricKind::Timer, value: MetricValue::Duration(d), tags: tags(operation, extra), histogram: None });
+    sink.record(MetricEvent {
+        name: histogram,
+        kind: MetricKind::Histogram,
+        value: MetricValue::Duration(d),
+        tags: tags(operation, extra),
+        histogram: Some(HistogramSpec::GoLow1ms100s),
+    });
+}
+
+pub const CADENCE_LATENCY: &str = "cadence_latency";
+pub const CADENCE_LATENCY_HISTOGRAM: &str = "cadence_latency_ns";
+pub const ARCHIVER_NON_RETRYABLE_ERROR_COUNT: &str = "archiver_non_retryable_error";
+
 // Go defs.go names used by the worker.
 pub const DOMAIN_REPLICATION_TASK_SCOPE: &str = "DomainReplicationTask";
 pub const REPLICATOR_MESSAGES: &str = "replicator_messages";

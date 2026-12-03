@@ -91,6 +91,7 @@ pub fn start(
     client: crate::client::CadenceClient,
     identity: &str,
     dynamic: &WorkerDynamicConfig,
+    metrics: crate::metrics::Sink,
     stop: &tokio::sync::watch::Receiver<bool>,
 ) -> Vec<tokio::task::JoinHandle<()>> {
     let section = ArchivalSection::from_yaml(svc.archival.as_ref());
@@ -107,6 +108,7 @@ pub fn start(
         history_nodes: stores.raw.history_node_store.clone(),
         provider: Arc::new(provider),
         allow_incomplete: Arc::new(move || d.bool("worker.AllowArchivingIncompleteHistory", false)),
+        metrics,
     };
 
     let mut workflows = crate::sdk::registry::Registry::default();
