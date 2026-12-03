@@ -182,7 +182,7 @@ impl Run {
             while i < list.len() {
                 match self.poll_coroutine(&mut list[i]) {
                     Ok(true) => {
-                        list.remove(i);
+                        drop(list.remove(i));
                     }
                     Ok(false) => i += 1,
                     Err(()) => return,
