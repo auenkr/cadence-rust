@@ -68,14 +68,9 @@ impl WorkerService {
         let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
         let mut tasks = Vec::new();
 
-        let domain_stores = crate::persistence::open_async(svc).await?;
-        let current_cluster = svc
-            .cluster_metadata
-            .as_ref()
-            .or(svc.legacy_cluster_metadata.as_ref())
-            .map(|m| m.current_cluster_name.clone())
+        let cluster_name = current_cluster(svc);
             .unwrap_or_default();
-        ensure_domain_exists(&domain_stores, &current_cluster, crate::workercommon::SYSTEM_DOMAIN).await?;
+        ensure_domain_exists(&domain_stores, &cluster_name, crate::workercommon::SYSTEM_DOMAIN).await?;
         let dynamic = crate::dynconfig::WorkerDynamicConfig::load(svc);
         let metrics = crate::metrics::worker_metrics_sink(svc);
         let mut indexers: Vec<IndexerHandle> = Vec::new();
@@ -200,7 +195,7 @@ impl WorkerService {
                         eprintln!("worker module scheduler started");
                     }
                     if module.name == "batcher" {
-                        ensure_domain_exists(&domain_stores, &current_cluster, BATCHER_DOMAIN).await?;
+                        ensure_domain_exists(&domain_stores, &cluster_name, BATCHER_DOMAIN).await?;
                         tasks.extend(self.start_batcher(svc, &endpoint, client.clone(), &identity, &stop_rx)?);
                         eprintln!("worker module batcher started");
                     }
