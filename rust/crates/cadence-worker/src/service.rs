@@ -89,6 +89,14 @@ impl WorkerService {
                             Err(e) => anyhow::bail!("fail to start indexer: {e}"),
                         }
                     }
+                    if module.name == "scanner" {
+                        tasks.extend(
+                            start_scanner(svc, client.clone(), &identity, &dynamic, metrics.clone(), &stop_rx)
+                                .await
+                                .map_err(|e| anyhow::anyhow!("fail to start scanner: {e}"))?,
+                        );
+                        eprintln!("worker module scanner started");
+                    }
                     if module.name == "replicator" {
                         let d = dynamic.clone();
                         tasks.extend(
@@ -357,6 +365,45 @@ fn batcher_backend(
     )))
 }
 
+
+/// Go `scanner.Start` (task-list scanner part): SQL default store and
+/// `worker.taskListScannerEnabled`. Shard scanners and the history scanner
+/// are not ported yet.
+async fn start_scanner(
+    svc: &cadence_service_core::config::Config,
+    client: crate::client::CadenceClient,
+    identity: &str,
+    dynamic: &crate::dynconfig::WorkerDynamicConfig,
+    metrics: crate::metrics::Sink,
+    stop: &tokio::sync::watch::Receiver<bool>,
+) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
+    use crate::scanner as sc;
+    let stores = crate::persistence::open_async(svc).await?;
+    let mut handles = Vec::new();
+    let is_sql = stores.raw.history_sql_backend.is_some();
+    if is_sql && dynamic.bool("worker.taskListScannerEnabled", true) {
+        sc::spawn_start(client.clone(), sc::TASK_LIST_START, sc::TASK_LIST_WORKFLOW_TYPE);
+        let db = stores.task_store();
+        let opts = sc::tasklist_scavenger::Options::from_dynconfig(dynamic.clone());
+        let mut activities = crate::sdk::activity::ActivityRegistry::default();
+        activities.register(sc::SCAVENGER_ACTIVITY_TYPE, move |ctx, _| {
+            sc::tasklist_scavenger::activity(ctx, db.clone(), metrics.clone(), opts.clone())
+        });
+        let mut workflows = crate::sdk::registry::Registry::default();
+        sc::daemon_workflows::register_sdk(&mut workflows);
+        handles.extend(spawn_worker(
+            client,
+            crate::workercommon::SYSTEM_DOMAIN,
+            sc::TASK_LIST,
+            workflows,
+            activities,
+            identity,
+            stop,
+        ));
+    }
+    Ok(handles)
+}
+
 /// One decision worker plus one activity worker on a domain and task list.
 fn spawn_worker(
     client: crate::client::CadenceClient,
@@ -411,7 +458,7 @@ pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
     use ModuleState::*;
     let gated = |enabled: bool| if enabled { NotPorted } else { Disabled };
     vec![
-        Module { name: "scanner", state: NotPorted },
+        Module { name: "scanner", state: Run },
         Module { name: "fixer", state: NotPorted },
         Module { name: "indexer", state: Run },
         Module { name: "replicator", state: Run },
