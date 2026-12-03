@@ -2794,7 +2794,7 @@ fn shape_activity_poll_response(matching_response: Value) -> Value {
 /// Go's decision poll response is empty when Matching has no workflow
 /// execution. `autoConfigHint` is the sole Matching field retained in that
 /// case; the full task response includes only the public Workflow API fields.
-fn shape_decision_poll_response(matching_response: Value) -> Value {
+fn shape_decision_poll_response(mut matching_response: Value) -> Value {
     if matching_response
         .get("workflowExecution")
         .is_none_or(Value::is_null)
@@ -2806,36 +2806,34 @@ fn shape_decision_poll_response(matching_response: Value) -> Value {
             .unwrap_or_else(|| serde_json::json!({}));
     }
 
-    let fields = [
-        "taskToken",
-        "workflowExecution",
-        "workflowType",
-        "previousStartedEventID",
-        "startedEventID",
-        // Spellings used by the Rust API types' JSON.
-        "previousStartedEventId",
-        "startedEventId",
-        "nextEventId",
-        "query",
-        "backlogCountHint",
-        "attempt",
-        "history",
-        "nextPageToken",
-        "workflowExecutionTaskList",
-        "scheduledTimestamp",
-        "startedTimestamp",
-        "queries",
-        "nextEventID",
-        "totalHistoryBytes",
-        "autoConfigHint",
-    ];
-    let mut response = serde_json::Map::new();
-    for field in fields {
-        if let Some(value) = matching_response.get(field) {
-            response.insert(field.to_owned(), value.clone());
-        }
+    if let Value::Object(fields) = &mut matching_response {
+        fields.retain(|key, _| {
+            matches!(
+                key.as_str(),
+                "taskToken"
+                    | "workflowExecution"
+                    | "workflowType"
+                    | "previousStartedEventID"
+                    | "startedEventID"
+                    | "previousStartedEventId"
+                    | "startedEventId"
+                    | "nextEventId"
+                    | "query"
+                    | "backlogCountHint"
+                    | "attempt"
+                    | "history"
+                    | "nextPageToken"
+                    | "workflowExecutionTaskList"
+                    | "scheduledTimestamp"
+                    | "startedTimestamp"
+                    | "queries"
+                    | "nextEventID"
+                    | "totalHistoryBytes"
+                    | "autoConfigHint"
+            )
+        });
     }
-    Value::Object(response)
+    matching_response
 }
 
 fn activity_backend_request_field(operation: WorkflowOperation) -> &'static str {
