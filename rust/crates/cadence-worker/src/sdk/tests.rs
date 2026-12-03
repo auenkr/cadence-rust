@@ -1703,3 +1703,134 @@ fn selector_blocked_picks_first_fired_case() {
     };
     assert_eq!(c.result.as_ref().unwrap().data, b"1\n");
 }
+
+// --- system workflow replays: ES analyzer and failover manager V2 ---
+
+fn started_with(task_list: &str, data: Vec<u8>) -> A {
+    let A::WorkflowExecutionStartedEventAttributes(mut a) = started(task_list) else { unreachable!() };
+    a.input = Some(pb::Payload { data });
+    A::WorkflowExecutionStartedEventAttributes(a)
+}
+
+fn first_decision(r: &Registry, wf_type: &str, task_list: &str, data: Vec<u8>) -> Vec<pb::Decision> {
+    let events = vec![ev(1, started_with(task_list, data)), ev(2, dt_sched()), ev(3, dt_started())];
+    process_decision_task(r, input(wf_type, events)).unwrap().decisions
+}
+
+fn scheduled_activity(d: &[pb::Decision]) -> &pb::ScheduleActivityTaskDecisionAttributes {
+    assert_eq!(d.len(), 1, "{d:?}");
+    let Some(DA::ScheduleActivityTaskDecisionAttributes(a)) = &d[0].attributes else {
+        panic!("expected schedule activity, got {:?}", d[0]);
+    };
+    a
+}
+
+fn es_analyzer_registry() -> Registry {
+    let a = std::sync::Arc::new(crate::esanalyzer::workflow::Analyzer {
+        client: crate::client::CadenceClient::connect_lazy("http://127.0.0.1:1").unwrap(),
+        http: reqwest::Client::new(),
+        es: None,
+        dynamic: Default::default(),
+        metrics: crate::metrics::noop(),
+    });
+    let mut r = Registry::default();
+    let mut acts = super::activity::ActivityRegistry::default();
+    crate::esanalyzer::workflow::register_sdk(&mut r, &mut acts, a);
+    r
+}
+
+#[tokio::test]
+async fn es_analyzer_workflows_schedule_emit_activities() {
+    use crate::esanalyzer as esa;
+    let r = es_analyzer_registry();
+    for (wf, act) in [
+        (esa::WORKFLOW_TYPE, esa::EMIT_WORKFLOW_VERSION_METRICS_ACTIVITY),
+        (esa::DOMAIN_WORKFLOW_TYPE_COUNT_WORKFLOW, esa::EMIT_DOMAIN_WORKFLOW_TYPE_COUNT_METRICS_ACTIVITY),
+    ] {
+        let d = first_decision(&r, wf, esa::TASK_LIST, Vec::new());
+        let a = scheduled_activity(&d);
+        assert_eq!(a.activity_type.as_ref().unwrap().name, act);
+        assert_eq!(a.task_list.as_ref().unwrap().name, esa::TASK_LIST);
+        assert_eq!(a.schedule_to_start_timeout.as_ref().unwrap().seconds, 60);
+        assert_eq!(a.start_to_close_timeout.as_ref().unwrap().seconds, 300);
+        let retry = a.retry_policy.as_ref().unwrap();
+        assert_eq!(retry.initial_interval.as_ref().unwrap().seconds, 10);
+        assert_eq!(retry.expiration_interval.as_ref().unwrap().seconds, 600);
+    }
+}
+
+#[tokio::test]
+async fn es_analyzer_workflow_completes_after_activity() {
+    use crate::esanalyzer as esa;
+    let events = vec![
+        ev(1, started(esa::TASK_LIST)),
+        ev(2, dt_sched()),
+        ev(3, dt_started()),
+        ev(4, dt_completed()),
+        ev(5, activity_scheduled("0")),
+        ev(
+            6,
+            A::ActivityTaskStartedEventAttributes(pb::ActivityTaskStartedEventAttributes {
+                scheduled_event_id: 5,
+                ..Default::default()
+            }),
+        ),
+        ev(
+            7,
+            A::ActivityTaskCompletedEventAttributes(pb::ActivityTaskCompletedEventAttributes {
+                scheduled_event_id: 5,
+                started_event_id: 6,
+                ..Default::default()
+            }),
+        ),
+        ev(8, dt_sched()),
+        ev(9, dt_started()),
+    ];
+    let out = process_decision_task(&es_analyzer_registry(), input(esa::WORKFLOW_TYPE, events)).unwrap();
+    assert_eq!(out.decisions.len(), 1);
+    assert!(matches!(
+        out.decisions[0].attributes,
+        Some(DA::CompleteWorkflowExecutionDecisionAttributes(_))
+    ));
+}
+
+fn failover_registry() -> Registry {
+    let fc = crate::failovermanager::workflow::FailoverContext {
+        frontend: crate::client::CadenceClient::connect_lazy("http://127.0.0.1:1").unwrap(),
+        current_cluster: "c1".into(),
+        remote_frontends: Default::default(),
+    };
+    let mut r = Registry::default();
+    let mut acts = super::activity::ActivityRegistry::default();
+    crate::failovermanager::register_sdk(&mut r, &mut acts, fc);
+    r
+}
+
+#[tokio::test]
+async fn failover_v2_schedules_get_domains_activity() {
+    use crate::failovermanager as fm;
+    let params = br#"{"SourceClusters":["c1"],"TargetCluster":"c2"}"#.to_vec();
+    let d = first_decision(&failover_registry(), fm::FAILOVER_V2_WORKFLOW_TYPE, fm::TASK_LIST, params);
+    let a = scheduled_activity(&d);
+    assert_eq!(a.activity_type.as_ref().unwrap().name, fm::GET_DOMAINS_FOR_FAILOVER_V2_ACTIVITY);
+    let sent: serde_json::Value = serde_json::from_slice(&a.input.as_ref().unwrap().data).unwrap();
+    assert_eq!(sent["SourceClusters"], serde_json::json!(["c1"]));
+    assert_eq!(sent["TargetCluster"], "c2");
+}
+
+#[tokio::test]
+async fn failover_v2_rejects_invalid_params() {
+    use crate::failovermanager as fm;
+    let params = br#"{"SourceClusters":["c2"],"TargetCluster":"c2"}"#.to_vec();
+    let d = first_decision(&failover_registry(), fm::FAILOVER_V2_WORKFLOW_TYPE, fm::TASK_LIST, params);
+    assert_eq!(d.len(), 1);
+    assert!(matches!(d[0].attributes, Some(DA::FailWorkflowExecutionDecisionAttributes(_))), "{d:?}");
+}
+
+#[tokio::test]
+async fn rebalance_v2_schedules_get_domains_activity() {
+    use crate::failovermanager as fm;
+    let d = first_decision(&failover_registry(), fm::REBALANCE_V2_WORKFLOW_TYPE, fm::TASK_LIST, b"{}".to_vec());
+    let a = scheduled_activity(&d);
+    assert_eq!(a.activity_type.as_ref().unwrap().name, fm::GET_DOMAINS_FOR_REBALANCE_V2_ACTIVITY);
+}
