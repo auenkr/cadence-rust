@@ -29,7 +29,7 @@ See [switching from Go Cadence](#switching-from-go-cadence-or-updating-to-the-ru
 - **Rust:** Frontend, Matching, and History.
 - **Go:** Worker service.
 - **Persistence:** MySQL, PostgreSQL, and Cassandra.
-- **Project progress:** [progress dashboard](memory/progress-dashboard.html) and [test and validation evidence](memory/evidence/).
+- **Project progress:** [test and validation evidence](memory/evidence/).
 
 ## Repository layout
 

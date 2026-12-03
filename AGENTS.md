@@ -40,7 +40,6 @@ working through its remaining gaps and mixed Go/Rust validation, then repeat
 for the next service until the entire cluster runs in Rust without Go.
 
 After each compaction,
-update the [progress-dashboard.html](memory/progress-dashboard.html)
 save the progress in memory and commit and push changes to origin
 
 ## AGENT ORCHESTRACTION
