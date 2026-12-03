@@ -166,3 +166,28 @@ mod tests {
         assert_eq!(ev[1].histogram, Some(HistogramSpec::GoLow1ms100s));
     }
 }
+
+/// Go `scope.Tagged(...).StartTimerWithExponentialHistogram(timer, histogram).Stop()`.
+pub fn record_timer_and_histogram_tagged(
+    sink: &dyn MetricSink,
+    operation: &str,
+    timer: &'static str,
+    histogram: &'static str,
+    d: Duration,
+    extra: &[(&str, &str)],
+) {
+    sink.record(MetricEvent {
+        name: timer,
+        kind: MetricKind::Timer,
+        value: MetricValue::Duration(d),
+        tags: tags(operation, extra),
+        histogram: None,
+    });
+    sink.record(MetricEvent {
+        name: histogram,
+        kind: MetricKind::Histogram,
+        value: MetricValue::Duration(d),
+        tags: tags(operation, extra),
+        histogram: Some(HistogramSpec::GoLow1ms100s),
+    });
+}
