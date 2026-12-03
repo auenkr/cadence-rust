@@ -249,22 +249,7 @@ pub async fn start(
     })];
     provider.start().await.map_err(|e| anyhow::anyhow!("starting worker Ringpop membership: {e}"))?;
 
-    let persistence_cfg = svc.persistence.clone();
-    let cluster = current.clone();
-    let stores = tokio::task::spawn_blocking(move || {
-        cadence_matching::matching_task_store::open_configured_default_store(
-            &persistence_cfg,
-            &cluster,
-            Arc::new(|| false),
-            Arc::new(|| "thriftrw".to_string()),
-            false,
-        )
-    })
-    .await??;
-    let persistence = stores
-        .domain_metadata_persistence
-        .clone()
-        .ok_or_else(|| anyhow::anyhow!("domain metadata persistence unavailable"))?;
+    let persistence = crate::persistence::open_async(svc).await?.domain_metadata;
     let manager: Arc<dyn FrontendDomainManager> = Arc::new(
         cadence_persistence::domains::PersistedFrontendDomainManager::new(
             cadence_persistence::domains::InMemoryDomainStore::new(),
