@@ -6,8 +6,12 @@ use cadence_common::archiver::{
     ArchiveHistoryRequest, ArchiveVisibilityRequest, ArchiverError, ArchiverProvider,
     FilestoreWriterConfig, HistoryBatchSource,
 };
-use cadence_persistence::history_contract::{GoHistoryV2Store, HistoryBranchRange, HistoryBranchRequest, PersistenceError};
-use cadence_persistence::history_reader::{read_history_branch, HistoryNodeStore, HistoryReadError, ReadHistoryBranchRequest};
+use cadence_persistence::history_contract::{
+    GoHistoryV2Store, HistoryBranchRange, HistoryBranchRequest, PersistenceError,
+};
+use cadence_persistence::history_reader::{
+    read_history_branch, HistoryNodeStore, HistoryReadError, ReadHistoryBranchRequest,
+};
 use serde_json::Value;
 
 use crate::archiver::request::{ArchiveRequest, CloseStatus};
@@ -31,7 +35,10 @@ pub struct BootstrapContainer {
 
 /// Go `cadence.NewCustomError(err.Error())`.
 fn custom(reason: &str) -> ActivityFailure {
-    ActivityFailure::Failed { reason: reason.to_owned(), details: Vec::new() }
+    ActivityFailure::Failed {
+        reason: reason.to_owned(),
+        details: Vec::new(),
+    }
 }
 
 /// Go `persistence.IsTransientError`.
@@ -71,18 +78,42 @@ pub async fn upload_history_activity(c: BootstrapContainer, input: Vec<u8>) -> A
     let sink = c.metrics.clone();
     let start = std::time::Instant::now();
     let r = upload_history(c, &request).await;
-    activity_metrics(&*sink, SCOPE_UPLOAD_HISTORY, &request.domain_name, start, failed_with(&r, ERR_UPLOAD_NON_RETRIABLE));
+    activity_metrics(
+        &*sink,
+        SCOPE_UPLOAD_HISTORY,
+        &request.domain_name,
+        start,
+        failed_with(&r, ERR_UPLOAD_NON_RETRIABLE),
+    );
     r
 }
 
 /// Go deferred `sw.Stop()` + `ArchiverNonRetryableErrorCount` on the
 /// non-retryable sentinel error.
-fn activity_metrics(sink: &dyn cadence_service_core::matching_metrics::MetricSink, scope: &str, domain: &str, start: std::time::Instant, non_retryable: bool) {
+fn activity_metrics(
+    sink: &dyn cadence_service_core::matching_metrics::MetricSink,
+    scope: &str,
+    domain: &str,
+    start: std::time::Instant,
+    non_retryable: bool,
+) {
     let d = start.elapsed();
     let dom = [("domain", domain)];
-    crate::metrics::record_timer_tagged(sink, scope, crate::metrics::CADENCE_LATENCY, crate::metrics::CADENCE_LATENCY_HISTOGRAM, d, &dom);
+    crate::metrics::record_timer_tagged(
+        sink,
+        scope,
+        crate::metrics::CADENCE_LATENCY,
+        crate::metrics::CADENCE_LATENCY_HISTOGRAM,
+        d,
+        &dom,
+    );
     if non_retryable {
-        crate::metrics::inc_counter(sink, scope, crate::metrics::ARCHIVER_NON_RETRYABLE_ERROR_COUNT, &dom);
+        crate::metrics::inc_counter(
+            sink,
+            scope,
+            crate::metrics::ARCHIVER_NON_RETRYABLE_ERROR_COUNT,
+            &dom,
+        );
     }
 }
 
@@ -96,7 +127,10 @@ const SCOPE_ARCHIVE_VISIBILITY: &str = "ArchiverArchiveVisibilityActivity";
 
 async fn upload_history(c: BootstrapContainer, request: &ArchiveRequest) -> ActivityOutput {
     if let Err(e) = cadence_common::archiver::parse_uri(&request.uri) {
-        eprintln!("archiver: failed to get history archival uri {}: {e}", request.uri);
+        eprintln!(
+            "archiver: failed to get history archival uri {}: {e}",
+            request.uri
+        );
         return Err(custom(ERR_UPLOAD_NON_RETRIABLE));
     }
     let Some(nodes) = c.history_nodes.clone() else {
@@ -141,11 +175,20 @@ async fn upload_history(c: BootstrapContainer, request: &ArchiveRequest) -> Acti
 }
 
 /// Go `deleteHistoryActivity` (run as a local activity).
-pub async fn delete_history_activity(c: &BootstrapContainer, request: &ArchiveRequest) -> Result<(), String> {
+pub async fn delete_history_activity(
+    c: &BootstrapContainer,
+    request: &ArchiveRequest,
+) -> Result<(), String> {
     let start = std::time::Instant::now();
     let r = delete_history(c, request).await;
     let non_retryable = matches!(&r, Err(e) if e == ERR_DELETE_NON_RETRIABLE);
-    activity_metrics(&*c.metrics, SCOPE_DELETE_HISTORY, &request.domain_name, start, non_retryable);
+    activity_metrics(
+        &*c.metrics,
+        SCOPE_DELETE_HISTORY,
+        &request.domain_name,
+        start,
+        non_retryable,
+    );
     r
 }
 
@@ -165,7 +208,11 @@ async fn delete_history(c: &BootstrapContainer, request: &ArchiveRequest) -> Res
         ancestors: branch
             .ancestors
             .into_iter()
-            .map(|r| HistoryBranchRange { branch_id: r.branch_id, begin_node_id: r.begin_node_id, end_node_id: r.end_node_id })
+            .map(|r| HistoryBranchRange {
+                branch_id: r.branch_id,
+                begin_node_id: r.begin_node_id,
+                end_node_id: r.end_node_id,
+            })
             .collect(),
         ..Default::default()
     };
@@ -199,13 +246,22 @@ pub async fn archive_visibility_activity(c: BootstrapContainer, input: Vec<u8>) 
     let sink = c.metrics.clone();
     let start = std::time::Instant::now();
     let r = archive_visibility(c, &request).await;
-    activity_metrics(&*sink, SCOPE_ARCHIVE_VISIBILITY, &request.domain_name, start, failed_with(&r, ERR_ARCHIVE_VISIBILITY_NON_RETRIABLE));
+    activity_metrics(
+        &*sink,
+        SCOPE_ARCHIVE_VISIBILITY,
+        &request.domain_name,
+        start,
+        failed_with(&r, ERR_ARCHIVE_VISIBILITY_NON_RETRIABLE),
+    );
     r
 }
 
 async fn archive_visibility(c: BootstrapContainer, request: &ArchiveRequest) -> ActivityOutput {
     if let Err(e) = cadence_common::archiver::parse_uri(&request.visibility_uri) {
-        eprintln!("archiver: failed to get visibility archival uri {}: {e}", request.visibility_uri);
+        eprintln!(
+            "archiver: failed to get visibility archival uri {}: {e}",
+            request.visibility_uri
+        );
         return Err(custom(ERR_ARCHIVE_VISIBILITY_NON_RETRIABLE));
     }
     let req = ArchiveVisibilityRequest {
@@ -220,7 +276,10 @@ async fn archive_visibility(c: BootstrapContainer, request: &ArchiveRequest) -> 
         close_status: close_status_ordinal(request.close_status),
         history_length: request.history_length,
         memo: request.memo.as_ref().and_then(|m| m.fields.clone()),
-        search_attributes: request.search_attributes.as_ref().map(convert_search_attributes_to_string),
+        search_attributes: request
+            .search_attributes
+            .as_ref()
+            .map(convert_search_attributes_to_string),
         history_archival_uri: request.uri.clone(),
     };
     let (provider, uri) = (c.provider.clone(), request.visibility_uri.clone());
@@ -289,7 +348,11 @@ fn to_batch(events: Vec<cadence_api::service_types::HistoryEvent>) -> Result<Val
 }
 
 impl HistoryBatchSource for NodeBatchSource {
-    fn read_page(&self, request: &ArchiveHistoryRequest, first_event_id: i64) -> Result<Vec<Value>, ArchiverError> {
+    fn read_page(
+        &self,
+        request: &ArchiveHistoryRequest,
+        first_event_id: i64,
+    ) -> Result<Vec<Value>, ArchiverError> {
         let mut batches = Vec::new();
         let mut events = 0_i64;
         let mut token = Vec::new();
@@ -322,7 +385,10 @@ impl HistoryBatchSource for NodeBatchSource {
         self.allow_incomplete
     }
 
-    fn read_all(&self, request: &ArchiveHistoryRequest) -> Result<Option<Vec<Value>>, ArchiverError> {
+    fn read_all(
+        &self,
+        request: &ArchiveHistoryRequest,
+    ) -> Result<Option<Vec<Value>>, ArchiverError> {
         let mut batches: Vec<Vec<cadence_api::service_types::HistoryEvent>> = Vec::new();
         let mut token = Vec::new();
         loop {
@@ -352,12 +418,18 @@ impl HistoryBatchSource for NodeBatchSource {
         }
         if !self.allow_incomplete {
             if let Some(last) = batches.last().and_then(|b| b.last()) {
-                if last.version != request.close_failover_version || last.event_id + 1 != request.next_event_id {
+                if last.version != request.close_failover_version
+                    || last.event_id + 1 != request.next_event_id
+                {
                     return Err(ArchiverError::Other(ERR_HISTORY_MUTATED.into()));
                 }
             }
         }
-        batches.into_iter().map(to_batch).collect::<Result<Vec<_>, _>>().map(Some)
+        batches
+            .into_iter()
+            .map(to_batch)
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some)
     }
 }
 
@@ -374,6 +446,8 @@ mod tests {
     #[test]
     fn transient_errors_match_go() {
         assert!(is_transient(&PersistenceError::Timeout("t".into())));
-        assert!(!is_transient(&PersistenceError::EntityNotExists("n".into())));
+        assert!(!is_transient(&PersistenceError::EntityNotExists(
+            "n".into()
+        )));
     }
 }

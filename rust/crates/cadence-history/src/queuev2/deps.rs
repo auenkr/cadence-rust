@@ -360,7 +360,8 @@ pub trait MetricsScope: Send + Sync {
     fn record_histogram_value(&self, name: &str, v: f64);
     fn exponential_histogram(&self, name: &str, d: chrono::Duration);
     fn int_exponential_histogram(&self, name: &str, v: i64);
-    fn start_timer_with_exponential_histogram(&self, timer: &str, hist: &str) -> Box<dyn Stopwatch>;
+    fn start_timer_with_exponential_histogram(&self, timer: &str, hist: &str)
+        -> Box<dyn Stopwatch>;
     fn tagged(&self, tags: &[(&str, String)]) -> Arc<dyn MetricsScope>;
 }
 
@@ -535,7 +536,11 @@ pub trait ShardContext: Send + Sync {
     fn get_metrics_client(&self) -> Arc<dyn MetricsClient>;
     fn get_execution_manager(&self) -> Arc<dyn ExecutionManager>;
     fn get_queue_state(&self, c: HistoryTaskCategory) -> Result<TypesQueueState, DepError>;
-    fn update_queue_state(&self, c: HistoryTaskCategory, s: TypesQueueState) -> Result<(), DepError>;
+    fn update_queue_state(
+        &self,
+        c: HistoryTaskCategory,
+        s: TypesQueueState,
+    ) -> Result<(), DepError>;
     fn update_if_needed_and_get_queue_max_read_level(
         &self,
         c: HistoryTaskCategory,
@@ -545,7 +550,9 @@ pub trait ShardContext: Send + Sync {
     /// Go reads the immediate max read level under the shard read lock, which waits for
     /// an in-flight task write (it holds the shard lock through notify and the level
     /// update). Waits for such a write to finish; no-op where there is no write gate.
-    fn wait_for_task_writes(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+    fn wait_for_task_writes(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
         Box::pin(async {})
     }
 }

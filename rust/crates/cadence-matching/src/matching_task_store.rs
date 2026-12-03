@@ -65,7 +65,8 @@ pub struct ConfiguredMatchingStores {
     pub history_sql_backend: Option<cadence_persistence::history_sql_backend::SqlBackend>,
     /// History's `executions_visibility` writer backend: the separate visibility store when
     /// configured (Go `visibilityStore`), else the default store's backend.
-    pub history_visibility_sql_backend: Option<cadence_persistence::history_sql_backend::SqlBackend>,
+    pub history_visibility_sql_backend:
+        Option<cadence_persistence::history_sql_backend::SqlBackend>,
     /// History's shard row store over the same pool (MySQL/PostgreSQL only).
     pub history_shard_store: Option<Arc<dyn cadence_persistence::history_sql::ShardStore>>,
     /// History's Cassandra stores (Cassandra default store only).

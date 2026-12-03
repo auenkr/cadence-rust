@@ -9,10 +9,10 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use super::*;
+use crate::sdk::converter;
 use crate::sdk::core::{
     ActivityError, ActivityOptions, RetryPolicy, WorkflowContext, WorkflowError, WorkflowResult,
 };
-use crate::sdk::converter;
 use crate::sdk::registry::Registry;
 
 /// Go `TuneSignal`; zero values leave the parameter unchanged.

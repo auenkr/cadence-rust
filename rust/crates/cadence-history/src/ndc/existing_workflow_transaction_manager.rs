@@ -25,7 +25,9 @@ pub struct TransactionManagerForExistingWorkflow<'a> {
 
 impl<'a> TransactionManagerForExistingWorkflow<'a> {
     pub fn new(transaction_manager: &'a dyn NdcTransactionManager) -> Self {
-        Self { transaction_manager }
+        Self {
+            transaction_manager,
+        }
     }
 
     /// Go `dispatchForExistingWorkflow`. Takes ownership of the workflows and releases them.
@@ -36,24 +38,38 @@ impl<'a> TransactionManagerForExistingWorkflow<'a> {
         mut target_workflow: Box<dyn NdcWorkflow>,
         mut new_workflow: OptWorkflow,
     ) -> NdcResult<()> {
-        if !is_workflow_rebuilt && target_workflow.mutable_state().is_current_workflow_guaranteed() {
-            return self.dispatch_workflow_update_as_current(now, is_workflow_rebuilt, target_workflow, new_workflow);
+        if !is_workflow_rebuilt
+            && target_workflow
+                .mutable_state()
+                .is_current_workflow_guaranteed()
+        {
+            return self.dispatch_workflow_update_as_current(
+                now,
+                is_workflow_rebuilt,
+                target_workflow,
+                new_workflow,
+            );
         }
 
         let info = target_workflow.mutable_state().get_execution_info();
-        let (domain_id, workflow_id, target_run_id) = (info.domain_id, info.workflow_id, info.run_id);
+        let (domain_id, workflow_id, target_run_id) =
+            (info.domain_id, info.workflow_id, info.run_id);
 
         // On early failure Go leaves releasing to the caller's deferred release; here
         // ownership moved in, so release all held workflows.
-        let fail = |tw: &mut Box<dyn NdcWorkflow>, nw: &mut OptWorkflow, e: NdcError| -> NdcResult<()> {
-            tw.release(Some(&e));
-            if let Some(n) = nw.as_mut() {
-                n.release(Some(&e));
-            }
-            Err(e)
-        };
+        let fail =
+            |tw: &mut Box<dyn NdcWorkflow>, nw: &mut OptWorkflow, e: NdcError| -> NdcResult<()> {
+                tw.release(Some(&e));
+                if let Some(n) = nw.as_mut() {
+                    n.release(Some(&e));
+                }
+                Err(e)
+            };
 
-        let current_run_id = match self.transaction_manager.get_current_workflow_run_id(&domain_id, &workflow_id) {
+        let current_run_id = match self
+            .transaction_manager
+            .get_current_workflow_run_id(&domain_id, &workflow_id)
+        {
             Ok(r) => r,
             Err(e) => return fail(&mut target_workflow, &mut new_workflow, e),
         };
@@ -61,7 +77,9 @@ impl<'a> TransactionManagerForExistingWorkflow<'a> {
             return fail(
                 &mut target_workflow,
                 &mut new_workflow,
-                NdcError::internal("nDCTransactionManager: unable to locate current workflow during update"),
+                NdcError::internal(
+                    "nDCTransactionManager: unable to locate current workflow during update",
+                ),
             );
         }
         if current_run_id == target_run_id {
@@ -74,13 +92,19 @@ impl<'a> TransactionManagerForExistingWorkflow<'a> {
                     ),
                 );
             }
-            return self.dispatch_workflow_update_as_current(now, is_workflow_rebuilt, target_workflow, new_workflow);
+            return self.dispatch_workflow_update_as_current(
+                now,
+                is_workflow_rebuilt,
+                target_workflow,
+                new_workflow,
+            );
         }
 
-        let current_workflow = match self
-            .transaction_manager
-            .load_ndc_workflow(&domain_id, &workflow_id, &current_run_id)
-        {
+        let current_workflow = match self.transaction_manager.load_ndc_workflow(
+            &domain_id,
+            &workflow_id,
+            &current_run_id,
+        ) {
             Ok(w) => w,
             Err(e) => return fail(&mut target_workflow, &mut new_workflow, e),
         };
@@ -138,7 +162,13 @@ impl<'a> TransactionManagerForExistingWorkflow<'a> {
         } else {
             NdcTransactionPolicy::ConflictResolveAsZombie
         };
-        self.execute_transaction(now, policy, Some(current_workflow), target_workflow, new_workflow)
+        self.execute_transaction(
+            now,
+            policy,
+            Some(current_workflow),
+            target_workflow,
+            new_workflow,
+        )
     }
 
     fn update_as_current(
@@ -160,7 +190,12 @@ impl<'a> TransactionManagerForExistingWorkflow<'a> {
         target: &mut dyn NdcWorkflow,
         new_workflow: Option<&mut dyn NdcWorkflow>,
     ) -> NdcResult<()> {
-        let target_policy = target.suppress_by(current_workflow.as_ref().expect("current required").as_ref())?;
+        let target_policy = target.suppress_by(
+            current_workflow
+                .as_ref()
+                .expect("current required")
+                .as_ref(),
+        )?;
         if target_policy != TransactionPolicy::Passive {
             return Err(NdcError::internal(
                 "nDCTransactionManagerForExistingWorkflow updateAsZombie encounter target workflow policy not being passive",
@@ -170,16 +205,23 @@ impl<'a> TransactionManagerForExistingWorkflow<'a> {
         let mut new_ref: Option<&mut dyn NdcWorkflow> = None;
         let mut new_policy: Option<TransactionPolicy> = None;
         if let Some(n) = new_workflow {
-            let new_policy_result = n.suppress_by(current_workflow.as_ref().expect("current required").as_ref())?;
+            let new_policy_result = n.suppress_by(
+                current_workflow
+                    .as_ref()
+                    .expect("current required")
+                    .as_ref(),
+            )?;
             if new_policy_result != TransactionPolicy::Passive {
                 return Err(NdcError::internal(
                     "nDCTransactionManagerForExistingWorkflow updateAsZombie encounter new workflow policy not being passive",
                 ));
             }
             let info = n.mutable_state().get_execution_info();
-            let exists = self
-                .transaction_manager
-                .check_workflow_exists(&info.domain_id, &info.workflow_id, &info.run_id)?;
+            let exists = self.transaction_manager.check_workflow_exists(
+                &info.domain_id,
+                &info.workflow_id,
+                &info.run_id,
+            )?;
             if !exists {
                 new_ref = Some(n);
                 new_policy = Some(TransactionPolicy::Passive);
@@ -246,7 +288,12 @@ impl<'a> TransactionManagerForExistingWorkflow<'a> {
         target: &mut dyn NdcWorkflow,
         new_workflow: Option<&mut dyn NdcWorkflow>,
     ) -> NdcResult<()> {
-        let target_policy = target.suppress_by(current_workflow.as_ref().expect("current required").as_ref())?;
+        let target_policy = target.suppress_by(
+            current_workflow
+                .as_ref()
+                .expect("current required")
+                .as_ref(),
+        )?;
         if target_policy != TransactionPolicy::Passive {
             return Err(NdcError::internal(
                 "nDCTransactionManagerForExistingWorkflow conflictResolveAsZombie encounter target workflow policy not being passive",
@@ -255,16 +302,23 @@ impl<'a> TransactionManagerForExistingWorkflow<'a> {
 
         let mut new_ref: Option<&mut dyn NdcWorkflow> = None;
         if let Some(n) = new_workflow {
-            let new_policy = n.suppress_by(current_workflow.as_ref().expect("current required").as_ref())?;
+            let new_policy = n.suppress_by(
+                current_workflow
+                    .as_ref()
+                    .expect("current required")
+                    .as_ref(),
+            )?;
             if new_policy != TransactionPolicy::Passive {
                 return Err(NdcError::internal(
                     "nDCTransactionManagerForExistingWorkflow conflictResolveAsZombie encounter new workflow policy not being passive",
                 ));
             }
             let info = n.mutable_state().get_execution_info();
-            let exists = self
-                .transaction_manager
-                .check_workflow_exists(&info.domain_id, &info.workflow_id, &info.run_id)?;
+            let exists = self.transaction_manager.check_workflow_exists(
+                &info.domain_id,
+                &info.workflow_id,
+                &info.run_id,
+            )?;
             if !exists {
                 new_ref = Some(n);
             }
@@ -308,9 +362,11 @@ impl<'a> TransactionManagerForExistingWorkflow<'a> {
                     target_workflow.as_mut(),
                     opt_mut(&mut new_workflow),
                 ),
-            NdcTransactionPolicy::ConflictResolveAsCurrent => {
-                self.conflict_resolve_as_current(now, target_workflow.as_mut(), opt_mut(&mut new_workflow))
-            }
+            NdcTransactionPolicy::ConflictResolveAsCurrent => self.conflict_resolve_as_current(
+                now,
+                target_workflow.as_mut(),
+                opt_mut(&mut new_workflow),
+            ),
             NdcTransactionPolicy::ConflictResolveAsZombie => self.conflict_resolve_as_zombie(
                 now,
                 &mut current_workflow,
@@ -364,7 +420,12 @@ mod tests {
         }
     }
 
-    fn run(f: Fx, rebuilt: bool, with_new: bool, load_current: bool) -> (NdcResult<()>, Vec<String>) {
+    fn run(
+        f: Fx,
+        rebuilt: bool,
+        with_new: bool,
+        load_current: bool,
+    ) -> (NdcResult<()>, Vec<String>) {
         if load_current {
             *f.tm.loaded.borrow_mut() = Some(f.current);
         }
@@ -432,7 +493,10 @@ mod tests {
         r.unwrap();
         // current is not running: SuppressBy is never called (Go Times(0))
         assert!(!l.iter().any(|e| e.starts_with("current:suppress_by")));
-        assert!(l.contains(&"target:conflict_resolve(UpdateCurrent,new=new-run,current=current-run,Some(Passive))".to_string()));
+        assert!(l.contains(
+            &"target:conflict_resolve(UpdateCurrent,new=new-run,current=current-run,Some(Passive))"
+                .to_string()
+        ));
         assert!(l.contains(&"current:release(ok)".to_string()));
         assert!(l.contains(&"target:release(ok)".to_string()));
         assert!(l.contains(&"new:release(ok)".to_string()));
@@ -466,7 +530,9 @@ mod tests {
         f.tm.exists = true;
         let (r, l) = run(f, false, true, true);
         r.unwrap();
-        assert!(l.contains(&"target:update_with_new(BypassCurrent,new=none,Passive,None,Replicated)".to_string()));
+        assert!(l.contains(
+            &"target:update_with_new(BypassCurrent,new=none,Passive,None,Replicated)".to_string()
+        ));
         assert!(l.contains(&"current:release(ok)".to_string()));
         assert!(l.contains(&"target:release(ok)".to_string()));
         assert!(l.contains(&"new:release(ok)".to_string()));
@@ -500,7 +566,8 @@ mod tests {
         assert!(l.contains(&"target:revive".to_string()));
         assert!(l.contains(&"new:revive".to_string()));
         assert!(l.contains(
-            &"target:conflict_resolve(UpdateCurrent,new=new-run,current=current-run,Some(Active))".to_string()
+            &"target:conflict_resolve(UpdateCurrent,new=new-run,current=current-run,Some(Active))"
+                .to_string()
         ));
         assert!(l.contains(&"current:release(ok)".to_string()));
         assert!(l.contains(&"target:release(ok)".to_string()));
@@ -512,7 +579,9 @@ mod tests {
         let f = fx("current-run");
         let (r, l) = run(f, true, true, true);
         r.unwrap();
-        assert!(l.contains(&"target:conflict_resolve(BypassCurrent,new=new-run,current=none,None)".to_string()));
+        assert!(l.contains(
+            &"target:conflict_resolve(BypassCurrent,new=new-run,current=none,None)".to_string()
+        ));
         assert!(l.contains(&"current:release(ok)".to_string()));
         assert!(l.contains(&"target:release(ok)".to_string()));
         assert!(l.contains(&"new:release(ok)".to_string()));
@@ -524,7 +593,9 @@ mod tests {
         f.tm.exists = true;
         let (r, l) = run(f, true, true, true);
         r.unwrap();
-        assert!(l.contains(&"target:conflict_resolve(BypassCurrent,new=none,current=none,None)".to_string()));
+        assert!(l.contains(
+            &"target:conflict_resolve(BypassCurrent,new=none,current=none,None)".to_string()
+        ));
         assert!(l.contains(&"current:release(ok)".to_string()));
         assert!(l.contains(&"target:release(ok)".to_string()));
         assert!(l.contains(&"new:release(ok)".to_string()));

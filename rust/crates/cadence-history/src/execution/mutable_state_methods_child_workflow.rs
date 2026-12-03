@@ -9,7 +9,8 @@ use cadence_api::tasks::{
     ChildWorkflowExecutionCanceledEventAttributes, ChildWorkflowExecutionCompletedEventAttributes,
     ChildWorkflowExecutionFailedEventAttributes, ChildWorkflowExecutionStartedEventAttributes,
     ChildWorkflowExecutionTerminatedEventAttributes, ChildWorkflowExecutionTimedOutEventAttributes,
-    StartChildWorkflowExecutionDecisionAttributes, StartChildWorkflowExecutionFailedEventAttributes,
+    StartChildWorkflowExecutionDecisionAttributes,
+    StartChildWorkflowExecutionFailedEventAttributes,
     StartChildWorkflowExecutionInitiatedEventAttributes, WorkflowExecutionCanceledEventAttributes,
     WorkflowExecutionCompletedEventAttributes, WorkflowExecutionFailedEventAttributes,
     WorkflowExecutionTimedOutEventAttributes,
@@ -26,19 +27,25 @@ pub const ERR_MISSING_CHILD_WORKFLOW_INFO: &str = "unable to get child workflow 
 impl TypedMutableState {
     /// Go `GetChildExecutionInfo`.
     pub fn get_child_execution_info(&self, initiated_event_id: i64) -> Option<&ChildExecutionInfo> {
-        self.pending_child_execution_info_ids.get(&initiated_event_id)
+        self.pending_child_execution_info_ids
+            .get(&initiated_event_id)
     }
 
     /// Go `GetPendingChildExecutionInfos`.
-    pub fn get_pending_child_execution_infos(&self) -> &std::collections::BTreeMap<i64, ChildExecutionInfo> {
+    pub fn get_pending_child_execution_infos(
+        &self,
+    ) -> &std::collections::BTreeMap<i64, ChildExecutionInfo> {
         &self.pending_child_execution_info_ids
     }
 
     /// Go `DeletePendingChildExecution` (missing entry is only logged in Go).
     pub fn delete_pending_child_execution(&mut self, initiated_event_id: i64) -> Result<()> {
-        self.pending_child_execution_info_ids.remove(&initiated_event_id);
-        self.update_child_execution_infos.remove(&initiated_event_id);
-        self.delete_child_execution_info_ids.insert(initiated_event_id);
+        self.pending_child_execution_info_ids
+            .remove(&initiated_event_id);
+        self.update_child_execution_infos
+            .remove(&initiated_event_id);
+        self.delete_child_execution_info_ids
+            .insert(initiated_event_id);
         Ok(())
     }
 
@@ -56,7 +63,11 @@ impl TypedMutableState {
     ) -> Result<(HistoryEvent, ChildExecutionInfo)> {
         self.check_mutability()?;
         // Go hBuilder: empty attributes.Domain falls back to the parent domain.
-        let domain = if attributes.domain.is_empty() { domain_name.to_string() } else { attributes.domain.clone() };
+        let domain = if attributes.domain.is_empty() {
+            domain_name.to_string()
+        } else {
+            attributes.domain.clone()
+        };
         let event = self.add_history_event(
             timestamp_unix_nanos,
             EventType::StartChildWorkflowExecutionInitiated,
@@ -70,10 +81,13 @@ impl TypedMutableState {
                         input: attributes.input.clone(),
                         execution_start_to_close_timeout_seconds: attributes
                             .execution_start_to_close_timeout_seconds,
-                        task_start_to_close_timeout_seconds: attributes.task_start_to_close_timeout_seconds,
+                        task_start_to_close_timeout_seconds: attributes
+                            .task_start_to_close_timeout_seconds,
                         // Go: GetParentClosePolicy().Ptr() (unset -> ABANDON).
                         parent_close_policy: Some(
-                            attributes.parent_close_policy.unwrap_or(cadence_api::enums::ParentClosePolicy::Abandon),
+                            attributes
+                                .parent_close_policy
+                                .unwrap_or(cadence_api::enums::ParentClosePolicy::Abandon),
                         ),
                         cron_overlap_policy: attributes.cron_overlap_policy,
                         control: attributes.control.clone(),
@@ -84,7 +98,9 @@ impl TypedMutableState {
                         cron_schedule: attributes.cron_schedule.clone(),
                         memo: attributes.memo.clone(),
                         search_attributes: attributes.search_attributes.clone(),
-                        active_cluster_selection_policy: attributes.active_cluster_selection_policy.clone(),
+                        active_cluster_selection_policy: attributes
+                            .active_cluster_selection_policy
+                            .clone(),
                         ..Default::default()
                     });
             },
@@ -108,8 +124,13 @@ impl TypedMutableState {
         create_request_id: &str,
         child_domain_id: &str,
     ) -> Result<ChildExecutionInfo> {
-        let Some(attributes) = event.start_child_workflow_execution_initiated_event_attributes.as_ref() else {
-            return internal_err("StartChildWorkflowExecutionInitiated event is missing attributes");
+        let Some(attributes) = event
+            .start_child_workflow_execution_initiated_event_attributes
+            .as_ref()
+        else {
+            return internal_err(
+                "StartChildWorkflowExecutionInitiated event is missing attributes",
+            );
         };
         let ci = ChildExecutionInfo {
             version: event.version,
@@ -121,11 +142,17 @@ impl TypedMutableState {
             create_request_id: create_request_id.to_string(),
             domain_id: child_domain_id.to_string(),
             domain_name_deprecated: String::new(),
-            workflow_type_name: attributes.workflow_type.as_ref().map(|t| t.name.clone()).unwrap_or_default(),
+            workflow_type_name: attributes
+                .workflow_type
+                .as_ref()
+                .map(|t| t.name.clone())
+                .unwrap_or_default(),
             parent_close_policy: attributes.parent_close_policy,
         };
-        self.pending_child_execution_info_ids.insert(ci.initiated_id, ci.clone());
-        self.update_child_execution_infos.insert(ci.initiated_id, ci.clone());
+        self.pending_child_execution_info_ids
+            .insert(ci.initiated_id, ci.clone());
+        self.update_child_execution_infos
+            .insert(ci.initiated_id, ci.clone());
         self.run_task_generator(0, |g| g.generate_child_workflow_tasks(event))?;
         Ok(ci)
     }
@@ -146,22 +173,33 @@ impl TypedMutableState {
             Some(ci) if ci.started_id == EMPTY_EVENT_ID => {}
             _ => return Err(self.create_internal_server_error(op)),
         }
-        let event = self.add_history_event(timestamp_unix_nanos, EventType::ChildWorkflowExecutionStarted, |e| {
-            e.child_workflow_execution_started_event_attributes = Some(ChildWorkflowExecutionStartedEventAttributes {
-                domain: domain.to_string(),
-                initiated_event_id: initiated_id,
-                workflow_execution: Some(execution.clone()),
-                workflow_type: Some(workflow_type.clone()),
-                header,
-            });
-        })?;
+        let event = self.add_history_event(
+            timestamp_unix_nanos,
+            EventType::ChildWorkflowExecutionStarted,
+            |e| {
+                e.child_workflow_execution_started_event_attributes =
+                    Some(ChildWorkflowExecutionStartedEventAttributes {
+                        domain: domain.to_string(),
+                        initiated_event_id: initiated_id,
+                        workflow_execution: Some(execution.clone()),
+                        workflow_type: Some(workflow_type.clone()),
+                        header,
+                    });
+            },
+        )?;
         self.replicate_child_workflow_execution_started_event(&event)?;
         Ok(event)
     }
 
     /// Go `ReplicateChildWorkflowExecutionStartedEvent`.
-    pub fn replicate_child_workflow_execution_started_event(&mut self, event: &HistoryEvent) -> Result<()> {
-        let Some(attributes) = event.child_workflow_execution_started_event_attributes.as_ref() else {
+    pub fn replicate_child_workflow_execution_started_event(
+        &mut self,
+        event: &HistoryEvent,
+    ) -> Result<()> {
+        let Some(attributes) = event
+            .child_workflow_execution_started_event_attributes
+            .as_ref()
+        else {
             return internal_err("ChildWorkflowExecutionStarted event is missing attributes");
         };
         let initiated_id = attributes.initiated_event_id;
@@ -169,8 +207,11 @@ impl TypedMutableState {
             return internal_err(ERR_MISSING_CHILD_WORKFLOW_INFO);
         };
         ci.started_id = event.event_id;
-        ci.started_run_id =
-            attributes.workflow_execution.as_ref().map(|e| e.run_id.clone()).unwrap_or_default();
+        ci.started_run_id = attributes
+            .workflow_execution
+            .as_ref()
+            .map(|e| e.run_id.clone())
+            .unwrap_or_default();
         let ci = ci.clone();
         self.update_child_execution_infos.insert(initiated_id, ci);
         Ok(())
@@ -202,7 +243,8 @@ impl TypedMutableState {
                         cause: Some(cause),
                         control: initiated_attributes.control.clone(),
                         initiated_event_id: initiated_id,
-                        decision_task_completed_event_id: initiated_attributes.decision_task_completed_event_id,
+                        decision_task_completed_event_id: initiated_attributes
+                            .decision_task_completed_event_id,
                     });
             },
         )?;
@@ -211,8 +253,14 @@ impl TypedMutableState {
     }
 
     /// Go `ReplicateStartChildWorkflowExecutionFailedEvent`.
-    pub fn replicate_start_child_workflow_execution_failed_event(&mut self, event: &HistoryEvent) -> Result<()> {
-        let Some(a) = event.start_child_workflow_execution_failed_event_attributes.as_ref() else {
+    pub fn replicate_start_child_workflow_execution_failed_event(
+        &mut self,
+        event: &HistoryEvent,
+    ) -> Result<()> {
+        let Some(a) = event
+            .start_child_workflow_execution_failed_event_attributes
+            .as_ref()
+        else {
             return internal_err("StartChildWorkflowExecutionFailed event is missing attributes");
         };
         self.delete_pending_child_execution(a.initiated_event_id)
@@ -221,13 +269,19 @@ impl TypedMutableState {
     /// Common Go prologue of the five child terminal `Add*` methods: checks
     /// mutability and that the child exists and has started; returns
     /// `(initiated_id, started_id, workflow_type)`.
-    fn child_terminal_prologue(&self, op: &str, initiated_id: i64) -> Result<(i64, i64, WorkflowType)> {
+    fn child_terminal_prologue(
+        &self,
+        op: &str,
+        initiated_id: i64,
+    ) -> Result<(i64, i64, WorkflowType)> {
         self.check_mutability()?;
         match self.get_child_execution_info(initiated_id) {
             Some(ci) if ci.started_id != EMPTY_EVENT_ID => Ok((
                 ci.initiated_id,
                 ci.started_id,
-                WorkflowType { name: ci.workflow_type_name.clone() },
+                WorkflowType {
+                    name: ci.workflow_type_name.clone(),
+                },
             )),
             _ => Err(self.create_internal_server_error(op)),
         }
@@ -245,24 +299,34 @@ impl TypedMutableState {
     ) -> Result<HistoryEvent> {
         let (init, started, workflow_type) =
             self.child_terminal_prologue("add-childworkflow-completed-event", initiated_id)?;
-        let event = self.add_history_event(timestamp_unix_nanos, EventType::ChildWorkflowExecutionCompleted, |e| {
-            e.child_workflow_execution_completed_event_attributes =
-                Some(ChildWorkflowExecutionCompletedEventAttributes {
-                    result: attributes.result.clone(),
-                    domain: child_domain_name.to_string(),
-                    workflow_execution: Some(child_execution.clone()),
-                    workflow_type: Some(workflow_type),
-                    initiated_event_id: init,
-                    started_event_id: started,
-                });
-        })?;
+        let event = self.add_history_event(
+            timestamp_unix_nanos,
+            EventType::ChildWorkflowExecutionCompleted,
+            |e| {
+                e.child_workflow_execution_completed_event_attributes =
+                    Some(ChildWorkflowExecutionCompletedEventAttributes {
+                        result: attributes.result.clone(),
+                        domain: child_domain_name.to_string(),
+                        workflow_execution: Some(child_execution.clone()),
+                        workflow_type: Some(workflow_type),
+                        initiated_event_id: init,
+                        started_event_id: started,
+                    });
+            },
+        )?;
         self.replicate_child_workflow_execution_completed_event(&event)?;
         Ok(event)
     }
 
     /// Go `ReplicateChildWorkflowExecutionCompletedEvent`.
-    pub fn replicate_child_workflow_execution_completed_event(&mut self, event: &HistoryEvent) -> Result<()> {
-        let Some(a) = event.child_workflow_execution_completed_event_attributes.as_ref() else {
+    pub fn replicate_child_workflow_execution_completed_event(
+        &mut self,
+        event: &HistoryEvent,
+    ) -> Result<()> {
+        let Some(a) = event
+            .child_workflow_execution_completed_event_attributes
+            .as_ref()
+        else {
             return internal_err("ChildWorkflowExecutionCompleted event is missing attributes");
         };
         self.delete_pending_child_execution(a.initiated_event_id)
@@ -279,24 +343,35 @@ impl TypedMutableState {
     ) -> Result<HistoryEvent> {
         let (init, started, workflow_type) =
             self.child_terminal_prologue("add-childworkflow-failed-event", initiated_id)?;
-        let event = self.add_history_event(timestamp_unix_nanos, EventType::ChildWorkflowExecutionFailed, |e| {
-            e.child_workflow_execution_failed_event_attributes = Some(ChildWorkflowExecutionFailedEventAttributes {
-                reason: attributes.reason.clone(),
-                details: attributes.details.clone(),
-                domain: child_domain_name.to_string(),
-                workflow_execution: Some(child_execution.clone()),
-                workflow_type: Some(workflow_type),
-                initiated_event_id: init,
-                started_event_id: started,
-            });
-        })?;
+        let event = self.add_history_event(
+            timestamp_unix_nanos,
+            EventType::ChildWorkflowExecutionFailed,
+            |e| {
+                e.child_workflow_execution_failed_event_attributes =
+                    Some(ChildWorkflowExecutionFailedEventAttributes {
+                        reason: attributes.reason.clone(),
+                        details: attributes.details.clone(),
+                        domain: child_domain_name.to_string(),
+                        workflow_execution: Some(child_execution.clone()),
+                        workflow_type: Some(workflow_type),
+                        initiated_event_id: init,
+                        started_event_id: started,
+                    });
+            },
+        )?;
         self.replicate_child_workflow_execution_failed_event(&event)?;
         Ok(event)
     }
 
     /// Go `ReplicateChildWorkflowExecutionFailedEvent`.
-    pub fn replicate_child_workflow_execution_failed_event(&mut self, event: &HistoryEvent) -> Result<()> {
-        let Some(a) = event.child_workflow_execution_failed_event_attributes.as_ref() else {
+    pub fn replicate_child_workflow_execution_failed_event(
+        &mut self,
+        event: &HistoryEvent,
+    ) -> Result<()> {
+        let Some(a) = event
+            .child_workflow_execution_failed_event_attributes
+            .as_ref()
+        else {
             return internal_err("ChildWorkflowExecutionFailed event is missing attributes");
         };
         self.delete_pending_child_execution(a.initiated_event_id)
@@ -313,24 +388,34 @@ impl TypedMutableState {
     ) -> Result<HistoryEvent> {
         let (init, started, workflow_type) =
             self.child_terminal_prologue("add-childworkflow-canceled-event", initiated_id)?;
-        let event = self.add_history_event(timestamp_unix_nanos, EventType::ChildWorkflowExecutionCanceled, |e| {
-            e.child_workflow_execution_canceled_event_attributes =
-                Some(ChildWorkflowExecutionCanceledEventAttributes {
-                    details: attributes.details.clone(),
-                    domain: child_domain_name.to_string(),
-                    workflow_execution: Some(child_execution.clone()),
-                    workflow_type: Some(workflow_type),
-                    initiated_event_id: init,
-                    started_event_id: started,
-                });
-        })?;
+        let event = self.add_history_event(
+            timestamp_unix_nanos,
+            EventType::ChildWorkflowExecutionCanceled,
+            |e| {
+                e.child_workflow_execution_canceled_event_attributes =
+                    Some(ChildWorkflowExecutionCanceledEventAttributes {
+                        details: attributes.details.clone(),
+                        domain: child_domain_name.to_string(),
+                        workflow_execution: Some(child_execution.clone()),
+                        workflow_type: Some(workflow_type),
+                        initiated_event_id: init,
+                        started_event_id: started,
+                    });
+            },
+        )?;
         self.replicate_child_workflow_execution_canceled_event(&event)?;
         Ok(event)
     }
 
     /// Go `ReplicateChildWorkflowExecutionCanceledEvent`.
-    pub fn replicate_child_workflow_execution_canceled_event(&mut self, event: &HistoryEvent) -> Result<()> {
-        let Some(a) = event.child_workflow_execution_canceled_event_attributes.as_ref() else {
+    pub fn replicate_child_workflow_execution_canceled_event(
+        &mut self,
+        event: &HistoryEvent,
+    ) -> Result<()> {
+        let Some(a) = event
+            .child_workflow_execution_canceled_event_attributes
+            .as_ref()
+        else {
             return internal_err("ChildWorkflowExecutionCanceled event is missing attributes");
         };
         self.delete_pending_child_execution(a.initiated_event_id)
@@ -366,8 +451,14 @@ impl TypedMutableState {
     }
 
     /// Go `ReplicateChildWorkflowExecutionTerminatedEvent`.
-    pub fn replicate_child_workflow_execution_terminated_event(&mut self, event: &HistoryEvent) -> Result<()> {
-        let Some(a) = event.child_workflow_execution_terminated_event_attributes.as_ref() else {
+    pub fn replicate_child_workflow_execution_terminated_event(
+        &mut self,
+        event: &HistoryEvent,
+    ) -> Result<()> {
+        let Some(a) = event
+            .child_workflow_execution_terminated_event_attributes
+            .as_ref()
+        else {
             return internal_err("ChildWorkflowExecutionTerminated event is missing attributes");
         };
         self.delete_pending_child_execution(a.initiated_event_id)
@@ -384,24 +475,34 @@ impl TypedMutableState {
     ) -> Result<HistoryEvent> {
         let (init, started, workflow_type) =
             self.child_terminal_prologue("add-childworkflow-timedout-event", initiated_id)?;
-        let event = self.add_history_event(timestamp_unix_nanos, EventType::ChildWorkflowExecutionTimedOut, |e| {
-            e.child_workflow_execution_timed_out_event_attributes =
-                Some(ChildWorkflowExecutionTimedOutEventAttributes {
-                    timeout_type: attributes.timeout_type,
-                    domain: child_domain_name.to_string(),
-                    workflow_execution: Some(child_execution.clone()),
-                    workflow_type: Some(workflow_type),
-                    initiated_event_id: init,
-                    started_event_id: started,
-                });
-        })?;
+        let event = self.add_history_event(
+            timestamp_unix_nanos,
+            EventType::ChildWorkflowExecutionTimedOut,
+            |e| {
+                e.child_workflow_execution_timed_out_event_attributes =
+                    Some(ChildWorkflowExecutionTimedOutEventAttributes {
+                        timeout_type: attributes.timeout_type,
+                        domain: child_domain_name.to_string(),
+                        workflow_execution: Some(child_execution.clone()),
+                        workflow_type: Some(workflow_type),
+                        initiated_event_id: init,
+                        started_event_id: started,
+                    });
+            },
+        )?;
         self.replicate_child_workflow_execution_timed_out_event(&event)?;
         Ok(event)
     }
 
     /// Go `ReplicateChildWorkflowExecutionTimedOutEvent`.
-    pub fn replicate_child_workflow_execution_timed_out_event(&mut self, event: &HistoryEvent) -> Result<()> {
-        let Some(a) = event.child_workflow_execution_timed_out_event_attributes.as_ref() else {
+    pub fn replicate_child_workflow_execution_timed_out_event(
+        &mut self,
+        event: &HistoryEvent,
+    ) -> Result<()> {
+        let Some(a) = event
+            .child_workflow_execution_timed_out_event_attributes
+            .as_ref()
+        else {
             return internal_err("ChildWorkflowExecutionTimedOut event is missing attributes");
         };
         self.delete_pending_child_execution(a.initiated_event_id)
@@ -411,14 +512,27 @@ impl TypedMutableState {
 #[cfg(test)]
 mod child_initiated_parity_tests {
     use super::*;
-    use crate::execution::mutable_state_task_generator::TaskGeneratorDomains;
     use crate::execution::mutable_state_builder::TypedMutableStateError;
+    use crate::execution::mutable_state_task_generator::TaskGeneratorDomains;
 
     struct Domains;
     impl TaskGeneratorDomains for Domains {
-        fn domain_id_by_name(&self, name: &str) -> std::result::Result<String, TypedMutableStateError> { Ok(format!("id-{name}")) }
-        fn retention_days(&self, _: &str, _: &str) -> std::result::Result<Option<i32>, TypedMutableStateError> { Ok(Some(3)) }
-        fn is_global_domain(&self, _: &str) -> std::result::Result<bool, TypedMutableStateError> { Ok(false) }
+        fn domain_id_by_name(
+            &self,
+            name: &str,
+        ) -> std::result::Result<String, TypedMutableStateError> {
+            Ok(format!("id-{name}"))
+        }
+        fn retention_days(
+            &self,
+            _: &str,
+            _: &str,
+        ) -> std::result::Result<Option<i32>, TypedMutableStateError> {
+            Ok(Some(3))
+        }
+        fn is_global_domain(&self, _: &str) -> std::result::Result<bool, TypedMutableStateError> {
+            Ok(false)
+        }
     }
 
     #[test]
@@ -429,17 +543,27 @@ mod child_initiated_parity_tests {
         s.task_gen_env.domains = Some(std::sync::Arc::new(Domains));
         let attrs = StartChildWorkflowExecutionDecisionAttributes::default();
         let (event, _) = s
-            .add_start_child_workflow_execution_initiated_event(1, 4, "req", &attrs, "parent", "cid")
+            .add_start_child_workflow_execution_initiated_event(
+                1, 4, "req", &attrs, "parent", "cid",
+            )
             .unwrap();
-        let a = event.start_child_workflow_execution_initiated_event_attributes.unwrap();
-        assert_eq!(a.parent_close_policy, Some(cadence_api::enums::ParentClosePolicy::Abandon));
+        let a = event
+            .start_child_workflow_execution_initiated_event_attributes
+            .unwrap();
+        assert_eq!(
+            a.parent_close_policy,
+            Some(cadence_api::enums::ParentClosePolicy::Abandon)
+        );
         assert_eq!(a.domain, "parent");
     }
 
     #[test]
     fn initiated_event_carries_active_cluster_selection_policy() {
         let policy = cadence_api::types::ActiveClusterSelectionPolicy {
-            cluster_attribute: Some(cadence_api::types::ClusterAttribute { scope: "s".into(), name: "n".into() }),
+            cluster_attribute: Some(cadence_api::types::ClusterAttribute {
+                scope: "s".into(),
+                name: "n".into(),
+            }),
         };
         let mut s = TypedMutableState::new();
         s.execution_info.state = 1;
@@ -450,9 +574,13 @@ mod child_initiated_parity_tests {
             ..Default::default()
         };
         let (event, _) = s
-            .add_start_child_workflow_execution_initiated_event(1, 4, "req", &attrs, "parent", "cid")
+            .add_start_child_workflow_execution_initiated_event(
+                1, 4, "req", &attrs, "parent", "cid",
+            )
             .unwrap();
-        let a = event.start_child_workflow_execution_initiated_event_attributes.unwrap();
+        let a = event
+            .start_child_workflow_execution_initiated_event_attributes
+            .unwrap();
         assert_eq!(a.active_cluster_selection_policy, Some(policy));
     }
 }

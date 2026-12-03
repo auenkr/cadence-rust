@@ -6,12 +6,14 @@ pub fn start() {
     if std::env::var_os("CADENCE_MEM_REPORT").is_none() {
         return;
     }
-    let _ = std::thread::Builder::new().name("mem-report".into()).spawn(|| loop {
-        std::thread::sleep(Duration::from_secs(10));
-        eprintln!("{}", report());
-        #[cfg(feature = "heap-profile")]
-        dump_heap();
-    });
+    let _ = std::thread::Builder::new()
+        .name("mem-report".into())
+        .spawn(|| loop {
+            std::thread::sleep(Duration::from_secs(10));
+            eprintln!("{}", report());
+            #[cfg(feature = "heap-profile")]
+            dump_heap();
+        });
 }
 
 fn report() -> String {
@@ -32,7 +34,10 @@ fn report() -> String {
     }
     if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
         for line in status.lines() {
-            if ["Threads:", "VmRSS:", "RssAnon:"].iter().any(|k| line.starts_with(k)) {
+            if ["Threads:", "VmRSS:", "RssAnon:"]
+                .iter()
+                .any(|k| line.starts_with(k))
+            {
                 out += &format!(" {}", line.split_whitespace().collect::<Vec<_>>().join("="));
             }
         }
@@ -54,7 +59,9 @@ fn report() -> String {
 fn dump_heap() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static SEQ: AtomicUsize = AtomicUsize::new(0);
-    let Some(dir) = std::env::var_os("CADENCE_HEAP_PROFILE_DIR") else { return };
+    let Some(dir) = std::env::var_os("CADENCE_HEAP_PROFILE_DIR") else {
+        return;
+    };
     let _ = std::fs::create_dir_all(&dir);
     let _ = tikv_jemalloc_ctl::epoch::advance();
     let mib = tikv_jemalloc_ctl::stats::allocated::read().unwrap_or(0) >> 20;

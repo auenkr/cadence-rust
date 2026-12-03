@@ -19,7 +19,10 @@ const SCHEDULE: i64 = 10;
 const STARTED: i64 = 11;
 
 fn blob(d: &[u8]) -> DataBlob {
-    DataBlob { data: d.to_vec(), ..Default::default() }
+    DataBlob {
+        data: d.to_vec(),
+        ..Default::default()
+    }
 }
 fn info() -> TaskInfo {
     TaskInfo {
@@ -36,7 +39,10 @@ fn vhs() -> VersionHistories {
         current_version_history_index: 0,
         histories: vec![VersionHistory {
             branch_token: vec![97, 98, 99],
-            items: vec![VersionHistoryItem { event_id: FIRST, version: VERSION }],
+            items: vec![VersionHistoryItem {
+                event_id: FIRST,
+                version: VERSION,
+            }],
         }],
     }
 }
@@ -58,7 +64,10 @@ fn activity() -> ActivityInfo {
     }
 }
 fn sync_task() -> HistoryTask {
-    HistoryTask::SyncActivity { info: info(), scheduled_id: SCHEDULE }
+    HistoryTask::SyncActivity {
+        info: info(),
+        scheduled_id: SCHEDULE,
+    }
 }
 fn hist_task(branch: &[u8]) -> HistoryTask {
     HistoryTask::HistoryReplication {
@@ -93,15 +102,25 @@ struct Msp {
     released: Arc<AtomicBool>,
 }
 fn msp(ms: Option<Option<Ms>>) -> Msp {
-    Msp { ms: ms.map(|o| o.map(Arc::new)), released: Arc::new(AtomicBool::new(false)) }
+    Msp {
+        ms: ms.map(|o| o.map(Arc::new)),
+        released: Arc::new(AtomicBool::new(false)),
+    }
 }
 #[async_trait]
 impl MutableStateProvider for Msp {
-    async fn get_mutable_state(&self, _: &str, _: &str, _: &str) -> Result<(Arc<dyn MutableStateView>, ReleaseFn)> {
+    async fn get_mutable_state(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<(Arc<dyn MutableStateView>, ReleaseFn)> {
         let flag = self.released.clone();
         let release: ReleaseFn = Box::new(move |_| flag.store(true, Ordering::SeqCst));
         match &self.ms {
-            None => Err(ReplicationError::Other("error loading mutable state".into())),
+            None => Err(ReplicationError::Other(
+                "error loading mutable state".into(),
+            )),
             Some(None) => Err(ReplicationError::EntityNotExists("not found".into())),
             Some(Some(m)) => {
                 // Go returns the release func alongside errors too; the success path hands it out.
@@ -128,14 +147,23 @@ impl HistoryProvider for Hp {
     async fn get_event_blob(&self, t: &HistoryReplicationTaskRef) -> Result<DataBlob> {
         self.get(&t.branch_token)
     }
-    async fn get_next_run_event_blob(&self, t: &HistoryReplicationTaskRef) -> Result<Option<DataBlob>> {
+    async fn get_next_run_event_blob(
+        &self,
+        t: &HistoryReplicationTaskRef,
+    ) -> Result<Option<DataBlob>> {
         self.get(&t.new_run_branch_token).map(Some)
     }
 }
 
 fn hydrator(msp: Msp, hp: Hp) -> (TaskHydrator, Arc<AtomicBool>) {
     let released = msp.released.clone();
-    (TaskHydrator { ms_provider: Arc::new(msp), history: Arc::new(hp) }, released)
+    (
+        TaskHydrator {
+            ms_provider: Arc::new(msp),
+            history: Arc::new(hp),
+        },
+        released,
+    )
 }
 
 fn expected_sync() -> ReplicationTask {
@@ -186,9 +214,16 @@ fn expected_history(events: DataBlob, new_run: Option<DataBlob>) -> ReplicationT
 // TestTaskHydrator_UnknownTask
 #[tokio::test]
 async fn unknown_task() {
-    let ms = Ms { running: false, vhs: None, acts: HashMap::new() };
+    let ms = Ms {
+        running: false,
+        vhs: None,
+        acts: HashMap::new(),
+    };
     let (h, released) = hydrator(msp(Some(Some(ms))), Hp(vec![]));
-    let err = h.hydrate(&HistoryTask::Unknown { info: info() }).await.unwrap_err();
+    let err = h
+        .hydrate(&HistoryTask::Unknown { info: info() })
+        .await
+        .unwrap_err();
     assert!(matches!(err, ReplicationError::BadRequest(ref m) if m == "unknown replication task"));
     assert!(released.load(Ordering::SeqCst));
 }
@@ -197,7 +232,10 @@ async fn unknown_task() {
 #[tokio::test]
 async fn failover_marker_task() {
     let (h, _) = hydrator(msp(None), Hp(vec![]));
-    let got = h.hydrate(&HistoryTask::FailoverMarker { info: info() }).await.unwrap();
+    let got = h
+        .hydrate(&HistoryTask::FailoverMarker { info: info() })
+        .await
+        .unwrap();
     assert_eq!(
         got,
         Some(ReplicationTask {
@@ -218,30 +256,54 @@ async fn failover_marker_task() {
 #[tokio::test]
 async fn sync_activity_task() {
     let acts = || HashMap::from([(SCHEDULE, activity())]);
-    type Case = (&'static str, Option<Option<Ms>>, std::result::Result<Option<ReplicationTask>, &'static str>);
+    type Case = (
+        &'static str,
+        Option<Option<Ms>>,
+        std::result::Result<Option<ReplicationTask>, &'static str>,
+    );
     let cases: Vec<Case> = vec![
         (
             "hydrates sync activity task",
-            Some(Some(Ms { running: true, vhs: Some(vhs()), acts: acts() })),
+            Some(Some(Ms {
+                running: true,
+                vhs: Some(vhs()),
+                acts: acts(),
+            })),
             Ok(Some(expected_sync())),
         ),
         (
             "workflow is not running",
-            Some(Some(Ms { running: false, vhs: None, acts: HashMap::new() })),
+            Some(Some(Ms {
+                running: false,
+                vhs: None,
+                acts: HashMap::new(),
+            })),
             Ok(None),
         ),
         (
             "no activity info",
-            Some(Some(Ms { running: true, vhs: None, acts: HashMap::new() })),
+            Some(Some(Ms {
+                running: true,
+                vhs: None,
+                acts: HashMap::new(),
+            })),
             Ok(None),
         ),
         (
             "bad version histories",
-            Some(Some(Ms { running: true, vhs: Some(VersionHistories::default()), acts: acts() })),
+            Some(Some(Ms {
+                running: true,
+                vhs: Some(VersionHistories::default()),
+                acts: acts(),
+            })),
             Err("getting branch index: 0, available branch count: 0"),
         ),
         ("workflow does not exist", Some(None), Ok(None)),
-        ("error loading mutable state", None, Err("error loading mutable state")),
+        (
+            "error loading mutable state",
+            None,
+            Err("error loading mutable state"),
+        ),
     ];
     for (name, ms, want) in cases {
         let (h, released) = hydrator(msp(ms), Hp(vec![]));
@@ -251,7 +313,13 @@ async fn sync_activity_task() {
             Err(e) => assert!(got.unwrap_err().to_string().contains(e), "{name}"),
         }
         // the Go fake always reports release; Rust only gets a release func with a loaded state
-        let loaded = matches!(name, "hydrates sync activity task" | "workflow is not running" | "no activity info" | "bad version histories");
+        let loaded = matches!(
+            name,
+            "hydrates sync activity task"
+                | "workflow is not running"
+                | "no activity info"
+                | "bad version histories"
+        );
         assert_eq!(released.load(Ordering::SeqCst), loaded, "{name}");
     }
 }
@@ -259,7 +327,13 @@ async fn sync_activity_task() {
 // TestTaskHydrator_HydrateHistoryReplicationTask
 #[tokio::test]
 async fn history_replication_task() {
-    let with_vh = || Some(Some(Ms { running: true, vhs: Some(vhs()), acts: HashMap::new() }));
+    let with_vh = || {
+        Some(Some(Ms {
+            running: true,
+            vhs: Some(vhs()),
+            acts: HashMap::new(),
+        }))
+    };
     let blobs = |v: &[(&[u8], &[u8])]| Hp(v.iter().map(|(b, d)| (b.to_vec(), blob(d))).collect());
 
     // given branch token
@@ -268,7 +342,10 @@ async fn history_replication_task() {
         blobs(&[(&[91, 92, 93], &[1, 2, 3]), (&[94, 95, 96], &[4, 5, 6])]),
     );
     let got = h.hydrate(&hist_task(&[91, 92, 93])).await.unwrap();
-    assert_eq!(got, Some(expected_history(blob(&[1, 2, 3]), Some(blob(&[4, 5, 6])))));
+    assert_eq!(
+        got,
+        Some(expected_history(blob(&[1, 2, 3]), Some(blob(&[4, 5, 6]))))
+    );
 
     // branch token from version histories
     let (h, _) = hydrator(
@@ -276,20 +353,36 @@ async fn history_replication_task() {
         blobs(&[(&[97, 98, 99], &[7, 8, 9]), (&[94, 95, 96], &[4, 5, 6])]),
     );
     let got = h.hydrate(&hist_task(&[])).await.unwrap();
-    assert_eq!(got, Some(expected_history(blob(&[7, 8, 9]), Some(blob(&[4, 5, 6])))));
+    assert_eq!(
+        got,
+        Some(expected_history(blob(&[7, 8, 9]), Some(blob(&[4, 5, 6]))))
+    );
 
     // no version histories
-    let (h, released) = hydrator(msp(Some(Some(Ms { running: true, vhs: None, acts: HashMap::new() }))), blobs(&[]));
+    let (h, released) = hydrator(
+        msp(Some(Some(Ms {
+            running: true,
+            vhs: None,
+            acts: HashMap::new(),
+        }))),
+        blobs(&[]),
+    );
     assert_eq!(h.hydrate(&hist_task(&[91, 92, 93])).await.unwrap(), None);
     assert!(released.load(Ordering::SeqCst));
 
     // bad version histories
     let (h, _) = hydrator(
-        msp(Some(Some(Ms { running: true, vhs: Some(VersionHistories::default()), acts: HashMap::new() }))),
+        msp(Some(Some(Ms {
+            running: true,
+            vhs: Some(VersionHistories::default()),
+            acts: HashMap::new(),
+        }))),
         blobs(&[]),
     );
     let err = h.hydrate(&hist_task(&[91, 92, 93])).await.unwrap_err();
-    assert!(err.to_string().contains("version histories does not contains given item."));
+    assert!(err
+        .to_string()
+        .contains("version histories does not contains given item."));
 
     // workflow does not exist
     let (h, _) = hydrator(msp(Some(None)), blobs(&[]));
@@ -328,13 +421,24 @@ impl HistoryManager for Hm {
         max: i64,
         page: usize,
     ) -> Result<Vec<DataBlob>> {
-        self.calls.lock().unwrap().push((shard_id, domain_name.into(), branch_token.to_vec(), min, max, page));
+        self.calls.lock().unwrap().push((
+            shard_id,
+            domain_name.into(),
+            branch_token.to_vec(),
+            min,
+            max,
+            page,
+        ));
         self.resp.clone()
     }
 }
 
 fn loader(hm: Arc<Hm>, domains: FakeDomains) -> HistoryLoader {
-    HistoryLoader { shard_id: 0, history: hm, domains: Arc::new(domains) }
+    HistoryLoader {
+        shard_id: 0,
+        history: hm,
+        domains: Arc::new(domains),
+    }
 }
 
 fn task_ref(branch: &[u8], first: i64, next: i64, new_run: &[u8]) -> HistoryReplicationTaskRef {
@@ -351,44 +455,88 @@ fn task_ref(branch: &[u8], first: i64, next: i64, new_run: &[u8]) -> HistoryRepl
 #[tokio::test]
 async fn history_loader_get_event_blob() {
     // loads data blob
-    let hm = Arc::new(Hm { calls: Mutex::new(vec![]), resp: Ok(vec![blob(&[1, 2, 3])]) });
+    let hm = Arc::new(Hm {
+        calls: Mutex::new(vec![]),
+        resp: Ok(vec![blob(&[1, 2, 3])]),
+    });
     let l = loader(hm.clone(), FakeDomains::test_domain());
-    let got = l.get_event_blob(&task_ref(&[91, 92, 93], 10, 11, &[])).await.unwrap();
+    let got = l
+        .get_event_blob(&task_ref(&[91, 92, 93], 10, 11, &[]))
+        .await
+        .unwrap();
     assert_eq!(got, blob(&[1, 2, 3]));
     assert_eq!(
         hm.calls.lock().unwrap()[0],
-        (0, "test-domain-name".to_string(), vec![91, 92, 93], 10, 11, 2)
+        (
+            0,
+            "test-domain-name".to_string(),
+            vec![91, 92, 93],
+            10,
+            11,
+            2
+        )
     );
 
     // failed to get domain name
-    let hm = Arc::new(Hm { calls: Mutex::new(vec![]), resp: Ok(vec![]) });
+    let hm = Arc::new(Hm {
+        calls: Mutex::new(vec![]),
+        resp: Ok(vec![]),
+    });
     let l = loader(hm.clone(), FakeDomains::default());
-    let err = l.get_event_blob(&task_ref(&[], 0, 0, &[])).await.unwrap_err();
+    let err = l
+        .get_event_blob(&task_ref(&[], 0, 0, &[]))
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("domain does not exist"));
     assert!(hm.calls.lock().unwrap().is_empty());
 
     // load failure
-    let hm = Arc::new(Hm { calls: Mutex::new(vec![]), resp: Err(ReplicationError::Other("load failure".into())) });
+    let hm = Arc::new(Hm {
+        calls: Mutex::new(vec![]),
+        resp: Err(ReplicationError::Other("load failure".into())),
+    });
     let l = loader(hm, FakeDomains::test_domain());
-    let err = l.get_event_blob(&task_ref(&[], 0, 0, &[])).await.unwrap_err();
+    let err = l
+        .get_event_blob(&task_ref(&[], 0, 0, &[]))
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("load failure"));
 
     // response must contain exactly one blob
-    let hm = Arc::new(Hm { calls: Mutex::new(vec![]), resp: Ok(vec![DataBlob::default(), DataBlob::default()]) });
+    let hm = Arc::new(Hm {
+        calls: Mutex::new(vec![]),
+        resp: Ok(vec![DataBlob::default(), DataBlob::default()]),
+    });
     let l = loader(hm, FakeDomains::test_domain());
-    let err = l.get_event_blob(&task_ref(&[], 0, 0, &[])).await.unwrap_err();
-    assert!(err.to_string().contains("replication hydrator encountered more than 1 NDC raw event batch"));
+    let err = l
+        .get_event_blob(&task_ref(&[], 0, 0, &[]))
+        .await
+        .unwrap_err();
+    assert!(err
+        .to_string()
+        .contains("replication hydrator encountered more than 1 NDC raw event batch"));
 }
 
 // TestHistoryLoader_GetNextRunEventBlob
 #[tokio::test]
 async fn history_loader_get_next_run_event_blob() {
-    let hm = Arc::new(Hm { calls: Mutex::new(vec![]), resp: Ok(vec![blob(&[1, 2, 3])]) });
+    let hm = Arc::new(Hm {
+        calls: Mutex::new(vec![]),
+        resp: Ok(vec![blob(&[1, 2, 3])]),
+    });
     let l = loader(hm.clone(), FakeDomains::test_domain());
-    assert_eq!(l.get_next_run_event_blob(&task_ref(&[], 0, 0, &[])).await.unwrap(), None);
+    assert_eq!(
+        l.get_next_run_event_blob(&task_ref(&[], 0, 0, &[]))
+            .await
+            .unwrap(),
+        None
+    );
     assert!(hm.calls.lock().unwrap().is_empty());
 
-    let got = l.get_next_run_event_blob(&task_ref(&[], 0, 0, &[94, 95, 96])).await.unwrap();
+    let got = l
+        .get_next_run_event_blob(&task_ref(&[], 0, 0, &[94, 95, 96]))
+        .await
+        .unwrap();
     assert_eq!(got, Some(blob(&[1, 2, 3])));
     assert_eq!(
         hm.calls.lock().unwrap()[0],
@@ -400,22 +548,46 @@ async fn history_loader_get_next_run_event_blob() {
 #[tokio::test]
 async fn immediate_task_hydrator() {
     let acts = || HashMap::from([(SCHEDULE, activity())]);
-    let imm = |acts, b: Option<DataBlob>, n: Option<DataBlob>| TaskHydrator::new_immediate(true, Some(vhs()), acts, b, n);
+    let imm = |acts, b: Option<DataBlob>, n: Option<DataBlob>| {
+        TaskHydrator::new_immediate(true, Some(vhs()), acts, b, n)
+    };
 
     // sync activity happy path
-    assert_eq!(imm(acts(), None, None).hydrate(&sync_task()).await.unwrap(), Some(expected_sync()));
+    assert_eq!(
+        imm(acts(), None, None).hydrate(&sync_task()).await.unwrap(),
+        Some(expected_sync())
+    );
     // sync activity missing activity info
-    assert_eq!(imm(HashMap::new(), None, None).hydrate(&sync_task()).await.unwrap(), None);
+    assert_eq!(
+        imm(HashMap::new(), None, None)
+            .hydrate(&sync_task())
+            .await
+            .unwrap(),
+        None
+    );
     // history happy path
-    let got = imm(HashMap::new(), Some(blob(&[1, 2, 3])), Some(blob(&[4, 5, 6])))
+    let got = imm(
+        HashMap::new(),
+        Some(blob(&[1, 2, 3])),
+        Some(blob(&[4, 5, 6])),
+    )
+    .hydrate(&hist_task(&[91, 92, 93]))
+    .await
+    .unwrap();
+    assert_eq!(
+        got,
+        Some(expected_history(blob(&[1, 2, 3]), Some(blob(&[4, 5, 6]))))
+    );
+    // history, no next run
+    let got = imm(HashMap::new(), Some(blob(&[1, 2, 3])), None)
         .hydrate(&hist_task(&[91, 92, 93]))
         .await
         .unwrap();
-    assert_eq!(got, Some(expected_history(blob(&[1, 2, 3]), Some(blob(&[4, 5, 6])))));
-    // history, no next run
-    let got = imm(HashMap::new(), Some(blob(&[1, 2, 3])), None).hydrate(&hist_task(&[91, 92, 93])).await.unwrap();
     assert_eq!(got, Some(expected_history(blob(&[1, 2, 3]), None)));
     // missing data blob
-    let err = imm(HashMap::new(), None, None).hydrate(&hist_task(&[91, 92, 93])).await.unwrap_err();
+    let err = imm(HashMap::new(), None, None)
+        .hydrate(&hist_task(&[91, 92, 93]))
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("history blob not set"));
 }

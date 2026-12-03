@@ -952,14 +952,16 @@ async fn failover_moves_global_domain_and_lists_history() {
             filters: vec![],
         }],
     );
-    std::sync::Arc::make_mut(&mut state.cluster_metadata).clusters.insert(
-        "remote".into(),
-        cadence_common::cluster::ClusterInformation {
-            enabled: true,
-            initial_failover_version: 2,
-            ..Default::default()
-        },
-    );
+    std::sync::Arc::make_mut(&mut state.cluster_metadata)
+        .clusters
+        .insert(
+            "remote".into(),
+            cadence_common::cluster::ClusterInformation {
+                enabled: true,
+                initial_failover_version: 2,
+                ..Default::default()
+            },
+        );
     let app = router(state);
     // Global domain starting active on a remote cluster.
     let (status, _) = call(
@@ -2193,7 +2195,9 @@ async fn delete_domain_rejects_domain_with_executions() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(body.to_string().contains("Domain still have workflow execution history."));
+    assert!(body
+        .to_string()
+        .contains("Domain still have workflow execution history."));
 }
 
 #[tokio::test]

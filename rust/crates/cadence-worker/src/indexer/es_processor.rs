@@ -3,7 +3,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use super::bulk::{AfterFn, BulkParams, BulkProcessor, BulkRequest, EsEndpoint, GenericError, ItemResult, RequestType};
+use super::bulk::{
+    AfterFn, BulkParams, BulkProcessor, BulkRequest, EsEndpoint, GenericError, ItemResult,
+    RequestType,
+};
 use super::es_response::{is_response_retriable, is_response_success};
 use super::message::decode;
 use crate::messaging::Message;
@@ -20,20 +23,35 @@ struct State {
 
 impl State {
     fn get(&self, key: &str) -> Option<Message> {
-        self.map_to_kafka_msg.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
+        self.map_to_kafka_msg
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+            .cloned()
     }
 
     /// Go `ackKafkaMsgHelper`.
     async fn complete(&self, key: &str, nack: bool) {
         let Some(msg) = self.get(key) else { return };
-        let _ = if nack { msg.nack().await } else { msg.ack().await };
-        self.map_to_kafka_msg.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
+        let _ = if nack {
+            msg.nack().await
+        } else {
+            msg.ack().await
+        };
+        self.map_to_kafka_msg
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(key);
     }
 
     /// Go `getMsgWithInfo`.
     fn info(&self, key: &str) -> (String, String, String) {
         match self.get(key).map(|m| decode(&m.value)) {
-            Some(Ok(m)) => (m.workflow_id().into(), m.run_id().into(), m.domain_id().into()),
+            Some(Ok(m)) => (
+                m.workflow_id().into(),
+                m.run_id().into(),
+                m.domain_id().into(),
+            ),
             Some(Err(e)) => {
                 eprintln!("failed to deserialize kafka message. error={e}");
                 Default::default()
@@ -43,7 +61,11 @@ impl State {
     }
 
     /// Go `bulkAfterAction`.
-    async fn after(&self, requests: Vec<BulkRequest>, result: Result<Vec<ItemResult>, GenericError>) {
+    async fn after(
+        &self,
+        requests: Vec<BulkRequest>,
+        result: Result<Vec<ItemResult>, GenericError>,
+    ) {
         let items = match result {
             Err(err) => {
                 let retryable = is_response_retriable(err.status);
@@ -107,19 +129,28 @@ impl State {
 impl EsProcessor {
     /// Go `newESProcessor` + `Start`.
     pub fn start(endpoint: EsEndpoint, params: BulkParams) -> Self {
-        let state = Arc::new(State { map_to_kafka_msg: Mutex::new(HashMap::new()) });
+        let state = Arc::new(State {
+            map_to_kafka_msg: Mutex::new(HashMap::new()),
+        });
         let s = state.clone();
         let after: AfterFn = Arc::new(move |reqs, res| {
             let s = s.clone();
             Box::pin(async move { s.after(reqs, res).await })
         });
-        Self { bulk: BulkProcessor::start(endpoint, params, after), state }
+        Self {
+            bulk: BulkProcessor::start(endpoint, params, after),
+            state,
+        }
     }
 
     /// Go `Add`: a duplicate key acks the new Kafka message instead of indexing it.
     pub async fn add(&self, request: BulkRequest, key: String, kafka_msg: Message) {
         let dup = {
-            let mut map = self.state.map_to_kafka_msg.lock().unwrap_or_else(|e| e.into_inner());
+            let mut map = self
+                .state
+                .map_to_kafka_msg
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if map.contains_key(&key) {
                 true
             } else {
@@ -138,7 +169,11 @@ impl EsProcessor {
 
     pub async fn stop(&self) {
         self.bulk.stop().await;
-        self.state.map_to_kafka_msg.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.state
+            .map_to_kafka_msg
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 
     #[cfg(test)]
@@ -167,7 +202,14 @@ mod tests {
     }
 
     fn msg(c: &Arc<Count>) -> Message {
-        Message { key: None, value: vec![], partition: 0, offset: 1, generation: 0, completer: c.clone() }
+        Message {
+            key: None,
+            value: vec![],
+            partition: 0,
+            offset: 1,
+            generation: 0,
+            completer: c.clone(),
+        }
     }
 
     fn req(t: RequestType, key: &str) -> BulkRequest {
@@ -185,24 +227,82 @@ mod tests {
 
     #[tokio::test]
     async fn after_routes_statuses() {
-        let state = State { map_to_kafka_msg: Mutex::new(HashMap::new()) };
+        let state = State {
+            map_to_kafka_msg: Mutex::new(HashMap::new()),
+        };
         let c = Arc::new(Count::default());
         for k in ["a", "b", "c", "d", "e"] {
-            state.map_to_kafka_msg.lock().unwrap().insert(k.into(), msg(&c));
+            state
+                .map_to_kafka_msg
+                .lock()
+                .unwrap()
+                .insert(k.into(), msg(&c));
         }
         let items = vec![
-            ItemResult { status: 201, error: None },
-            ItemResult { status: 400, error: None },
-            ItemResult { status: 429, error: None },
+            ItemResult {
+                status: 201,
+                error: None,
+            },
+            ItemResult {
+                status: 400,
+                error: None,
+            },
+            ItemResult {
+                status: 429,
+                error: None,
+            },
         ];
         state
-            .after(vec![req(RequestType::Index, "a"), req(RequestType::Index, "b"), req(RequestType::Index, "c")], Ok(items))
+            .after(
+                vec![
+                    req(RequestType::Index, "a"),
+                    req(RequestType::Index, "b"),
+                    req(RequestType::Index, "c"),
+                ],
+                Ok(items),
+            )
             .await;
-        assert_eq!((c.acks.load(Ordering::SeqCst), c.nacks.load(Ordering::SeqCst)), (1, 1));
-        state.after(vec![req(RequestType::Delete, "d")], Err(GenericError { status: 404, details: String::new() })).await;
-        state.after(vec![req(RequestType::Index, "e")], Err(GenericError { status: 503, details: String::new() })).await;
-        assert_eq!((c.acks.load(Ordering::SeqCst), c.nacks.load(Ordering::SeqCst)), (2, 1));
-        state.after(vec![req(RequestType::Index, "e")], Err(GenericError { status: -1, details: String::new() })).await;
+        assert_eq!(
+            (
+                c.acks.load(Ordering::SeqCst),
+                c.nacks.load(Ordering::SeqCst)
+            ),
+            (1, 1)
+        );
+        state
+            .after(
+                vec![req(RequestType::Delete, "d")],
+                Err(GenericError {
+                    status: 404,
+                    details: String::new(),
+                }),
+            )
+            .await;
+        state
+            .after(
+                vec![req(RequestType::Index, "e")],
+                Err(GenericError {
+                    status: 503,
+                    details: String::new(),
+                }),
+            )
+            .await;
+        assert_eq!(
+            (
+                c.acks.load(Ordering::SeqCst),
+                c.nacks.load(Ordering::SeqCst)
+            ),
+            (2, 1)
+        );
+        state
+            .after(
+                vec![req(RequestType::Index, "e")],
+                Err(GenericError {
+                    status: -1,
+                    details: String::new(),
+                }),
+            )
+            .await;
         assert_eq!(c.nacks.load(Ordering::SeqCst), 2);
         assert_eq!(state.map_to_kafka_msg.lock().unwrap().len(), 1);
     }
@@ -210,17 +310,29 @@ mod tests {
     #[tokio::test]
     async fn duplicate_key_is_acked() {
         let cfg = cadence_service_core::config::ElasticSearchConfig {
-            url: cadence_service_core::config::EsUrl { scheme: "http".into(), host: "127.0.0.1:1".into(), path: String::new() },
+            url: cadence_service_core::config::EsUrl {
+                scheme: "http".into(),
+                host: "127.0.0.1:1".into(),
+                path: String::new(),
+            },
             version: "v7".into(),
             ..Default::default()
         };
         let p = EsProcessor::start(
             EsEndpoint::from_config(&cfg).unwrap(),
-            BulkParams { name: "t".into(), num_workers: 1, bulk_actions: 1000, bulk_size: 1 << 25, flush_interval: Duration::from_secs(3600) },
+            BulkParams {
+                name: "t".into(),
+                num_workers: 1,
+                bulk_actions: 1000,
+                bulk_size: 1 << 25,
+                flush_interval: Duration::from_secs(3600),
+            },
         );
         let c = Arc::new(Count::default());
-        p.add(req(RequestType::Index, "k"), "k".into(), msg(&c)).await;
-        p.add(req(RequestType::Index, "k"), "k".into(), msg(&c)).await;
+        p.add(req(RequestType::Index, "k"), "k".into(), msg(&c))
+            .await;
+        p.add(req(RequestType::Index, "k"), "k".into(), msg(&c))
+            .await;
         assert_eq!(c.acks.load(Ordering::SeqCst), 1);
         assert_eq!(p.pending(), 1);
     }

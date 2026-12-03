@@ -50,7 +50,12 @@ fn status_error(s: tonic::Status) -> ReplicationError {
     replication_error(error_from_status(&s))
 }
 
-fn decorate<M>(message: M, info: &ClusterInformation, caller: &str, timeout: Duration) -> tonic::Request<M> {
+fn decorate<M>(
+    message: M,
+    info: &ClusterInformation,
+    caller: &str,
+    timeout: Duration,
+) -> tonic::Request<M> {
     let mut r = tonic::Request::new(message);
     r.set_timeout(timeout);
     for (k, v) in [
@@ -82,9 +87,14 @@ impl AdminClient for GrpcAdminClient {
         req: GetReplicationMessagesRequest,
         timeout: Duration,
     ) -> Result<GetReplicationMessagesResponse> {
-        let mut c = cadence_proto::admin::admin_api_client::AdminApiClient::new(self.channel.clone());
+        let mut c =
+            cadence_proto::admin::admin_api_client::AdminApiClient::new(self.channel.clone());
         let proto = cadence_proto::admin::GetReplicationMessagesRequest {
-            tokens: req.tokens.into_iter().map(rc::replication_token_out).collect(),
+            tokens: req
+                .tokens
+                .into_iter()
+                .map(rc::replication_token_out)
+                .collect(),
             cluster_name: req.cluster_name,
         };
         let resp = c
@@ -94,21 +104,36 @@ impl AdminClient for GrpcAdminClient {
             .into_inner();
         let mut out = HashMap::new();
         for (shard, msgs) in resp.shard_messages {
-            out.insert(shard, rc::replication_messages_in(msgs).map_err(ReplicationError::Other)?);
+            out.insert(
+                shard,
+                rc::replication_messages_in(msgs).map_err(ReplicationError::Other)?,
+            );
         }
-        Ok(GetReplicationMessagesResponse { messages_by_shard: Some(out) })
+        Ok(GetReplicationMessagesResponse {
+            messages_by_shard: Some(out),
+        })
     }
 
     async fn get_dlq_replication_messages(
         &self,
         req: GetDLQReplicationMessagesRequest,
     ) -> Result<Vec<ReplicationTask>> {
-        let mut c = cadence_proto::admin::admin_api_client::AdminApiClient::new(self.channel.clone());
+        let mut c =
+            cadence_proto::admin::admin_api_client::AdminApiClient::new(self.channel.clone());
         let proto = cadence_proto::admin::GetDlqReplicationMessagesRequest {
-            task_infos: req.task_infos.into_iter().map(rc::replication_task_info_out).collect(),
+            task_infos: req
+                .task_infos
+                .into_iter()
+                .map(rc::replication_task_info_out)
+                .collect(),
         };
         let resp = c
-            .get_dlq_replication_messages(decorate(proto, &self.info, &self.caller, DEFAULT_RPC_TIMEOUT))
+            .get_dlq_replication_messages(decorate(
+                proto,
+                &self.info,
+                &self.caller,
+                DEFAULT_RPC_TIMEOUT,
+            ))
             .await
             .map_err(status_error)?
             .into_inner();
@@ -116,18 +141,26 @@ impl AdminClient for GrpcAdminClient {
     }
 
     async fn reapply_events(&self, req: cadence_api::admin::ReapplyEventsRequest) -> Result<()> {
-        let mut c = cadence_proto::admin::admin_api_client::AdminApiClient::new(self.channel.clone());
+        let mut c =
+            cadence_proto::admin::admin_api_client::AdminApiClient::new(self.channel.clone());
         let proto = cadence_proto::admin::ReapplyEventsRequest {
             domain: req.domain,
-            workflow_execution: req.workflow_execution.map(|e| cadence_proto::api::WorkflowExecution {
-                workflow_id: e.workflow_id,
-                run_id: e.run_id,
+            workflow_execution: req.workflow_execution.map(|e| {
+                cadence_proto::api::WorkflowExecution {
+                    workflow_id: e.workflow_id,
+                    run_id: e.run_id,
+                }
             }),
             events: req.events.map(rc::data_blob_out),
         };
-        c.reapply_events(decorate(proto, &self.info, &self.caller, DEFAULT_RPC_TIMEOUT))
-            .await
-            .map_err(status_error)?;
+        c.reapply_events(decorate(
+            proto,
+            &self.info,
+            &self.caller,
+            DEFAULT_RPC_TIMEOUT,
+        ))
+        .await
+        .map_err(status_error)?;
         Ok(())
     }
 
@@ -136,31 +169,51 @@ impl AdminClient for GrpcAdminClient {
         req: cadence_api::admin::GetWorkflowExecutionRawHistoryV2Request,
         timeout: Duration,
     ) -> Result<cadence_api::admin::GetWorkflowExecutionRawHistoryV2Response> {
-        fn item(id: Option<i64>, version: Option<i64>) -> Option<cadence_proto::admin::VersionHistoryItem> {
-            Some(cadence_proto::admin::VersionHistoryItem { event_id: id?, version: version? })
+        fn item(
+            id: Option<i64>,
+            version: Option<i64>,
+        ) -> Option<cadence_proto::admin::VersionHistoryItem> {
+            Some(cadence_proto::admin::VersionHistoryItem {
+                event_id: id?,
+                version: version?,
+            })
         }
-        let mut c = cadence_proto::admin::admin_api_client::AdminApiClient::new(self.channel.clone());
+        let mut c =
+            cadence_proto::admin::admin_api_client::AdminApiClient::new(self.channel.clone());
         let proto = cadence_proto::admin::GetWorkflowExecutionRawHistoryV2Request {
             domain: req.domain,
-            workflow_execution: req.execution.map(|e| cadence_proto::api::WorkflowExecution {
-                workflow_id: e.workflow_id,
-                run_id: e.run_id,
-            }),
+            workflow_execution: req
+                .execution
+                .map(|e| cadence_proto::api::WorkflowExecution {
+                    workflow_id: e.workflow_id,
+                    run_id: e.run_id,
+                }),
             start_event: item(req.start_event_id, req.start_event_version),
             end_event: item(req.end_event_id, req.end_event_version),
             page_size: req.maximum_page_size,
             next_page_token: req.next_page_token,
         };
         let resp = c
-            .get_workflow_execution_raw_history_v2(decorate(proto, &self.info, &self.caller, timeout))
+            .get_workflow_execution_raw_history_v2(decorate(
+                proto,
+                &self.info,
+                &self.caller,
+                timeout,
+            ))
             .await
             .map_err(status_error)?
             .into_inner();
-        Ok(cadence_api::admin::GetWorkflowExecutionRawHistoryV2Response {
-            next_page_token: resp.next_page_token,
-            history_batches: resp.history_batches.into_iter().filter_map(rc::data_blob).collect(),
-            version_history: resp.version_history.map(rc::version_history),
-        })
+        Ok(
+            cadence_api::admin::GetWorkflowExecutionRawHistoryV2Response {
+                next_page_token: resp.next_page_token,
+                history_batches: resp
+                    .history_batches
+                    .into_iter()
+                    .filter_map(rc::data_blob)
+                    .collect(),
+                version_history: resp.version_history.map(rc::version_history),
+            },
+        )
     }
 }
 
@@ -186,13 +239,19 @@ impl FrontendClient for GrpcFrontendClient {
         let request = st::SignalWithStartWorkflowExecutionRequest {
             domain: SYSTEM_LOCAL_DOMAIN_NAME.into(),
             workflow_id: CHECK_DATA_CORRUPTION_WORKFLOW_ID.into(),
-            workflow_type: Some(t::WorkflowType { name: CHECK_DATA_CORRUPTION_WORKFLOW_TYPE.into() }),
+            workflow_type: Some(t::WorkflowType {
+                name: CHECK_DATA_CORRUPTION_WORKFLOW_TYPE.into(),
+            }),
             task_list: Some(t::TaskList {
                 name: CHECK_DATA_CORRUPTION_WORKFLOW_TASK_LIST.into(),
                 ..Default::default()
             }),
-            execution_start_to_close_timeout_seconds: Some(CHECK_DATA_CORRUPTION_WORKFLOW_TIMEOUT_SECONDS),
-            task_start_to_close_timeout_seconds: Some(CHECK_DATA_CORRUPTION_WORKFLOW_TASK_TIMEOUT_SECONDS),
+            execution_start_to_close_timeout_seconds: Some(
+                CHECK_DATA_CORRUPTION_WORKFLOW_TIMEOUT_SECONDS,
+            ),
+            task_start_to_close_timeout_seconds: Some(
+                CHECK_DATA_CORRUPTION_WORKFLOW_TASK_TIMEOUT_SECONDS,
+            ),
             identity: "cadence-history-replication".into(),
             request_id: uuid::Uuid::new_v4().to_string(),
             workflow_id_reuse_policy: Some(WorkflowIDReusePolicy::AllowDuplicate),
@@ -201,10 +260,16 @@ impl FrontendClient for GrpcFrontendClient {
             ..Default::default()
         };
         let proto = cadence_proto::convert::client::signal_with_start_request_out(request);
-        let mut c = cadence_proto::api::workflow_api_client::WorkflowApiClient::new(self.channel.clone());
-        c.signal_with_start_workflow_execution(decorate(proto, &self.info, &self.caller, DEFAULT_RPC_TIMEOUT))
-            .await
-            .map_err(status_error)?;
+        let mut c =
+            cadence_proto::api::workflow_api_client::WorkflowApiClient::new(self.channel.clone());
+        c.signal_with_start_workflow_execution(decorate(
+            proto,
+            &self.info,
+            &self.caller,
+            DEFAULT_RPC_TIMEOUT,
+        ))
+        .await
+        .map_err(status_error)?;
         Ok(())
     }
 }
@@ -219,8 +284,17 @@ pub struct ReplicationClientBean {
 }
 
 impl ReplicationClientBean {
-    pub fn new(history: Arc<dyn HistoryClient>, clusters: Metadata, caller: impl Into<String>) -> Self {
-        Self { history, clusters, caller: caller.into(), channels: Mutex::new(HashMap::new()) }
+    pub fn new(
+        history: Arc<dyn HistoryClient>,
+        clusters: Metadata,
+        caller: impl Into<String>,
+    ) -> Self {
+        Self {
+            history,
+            clusters,
+            caller: caller.into(),
+            channels: Mutex::new(HashMap::new()),
+        }
     }
 
     #[allow(clippy::result_large_err)]
@@ -257,7 +331,11 @@ pub struct RemoteAdminClients {
 
 impl RemoteAdminClients {
     pub fn new(clusters: Metadata, caller: impl Into<String>) -> Self {
-        Self { clusters, caller: caller.into(), channels: Mutex::new(HashMap::new()) }
+        Self {
+            clusters,
+            caller: caller.into(),
+            channels: Mutex::new(HashMap::new()),
+        }
     }
 
     #[allow(clippy::result_large_err)]
@@ -283,7 +361,11 @@ impl RemoteAdminClients {
                 c
             }
         };
-        Ok(Arc::new(GrpcAdminClient { channel, info: info.clone(), caller: self.caller.clone() }))
+        Ok(Arc::new(GrpcAdminClient {
+            channel,
+            info: info.clone(),
+            caller: self.caller.clone(),
+        }))
     }
 }
 
@@ -293,10 +375,18 @@ impl ClientBean for ReplicationClientBean {
     }
     fn remote_admin_client(&self, cluster: &str) -> Result<Arc<dyn AdminClient>> {
         let (channel, info) = self.remote(cluster)?;
-        Ok(Arc::new(GrpcAdminClient { channel, info, caller: self.caller.clone() }))
+        Ok(Arc::new(GrpcAdminClient {
+            channel,
+            info,
+            caller: self.caller.clone(),
+        }))
     }
     fn remote_frontend_client(&self, cluster: &str) -> Result<Arc<dyn FrontendClient>> {
         let (channel, info) = self.remote(cluster)?;
-        Ok(Arc::new(GrpcFrontendClient { channel, info, caller: self.caller.clone() }))
+        Ok(Arc::new(GrpcFrontendClient {
+            channel,
+            info,
+            caller: self.caller.clone(),
+        }))
     }
 }

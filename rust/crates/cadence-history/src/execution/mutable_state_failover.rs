@@ -12,7 +12,8 @@ use super::workflow::IDENTITY_HISTORY_SERVICE;
 type Result<T> = std::result::Result<T, TypedMutableStateError>;
 
 /// Go `clusterMetadata.ClusterNameForFailoverVersion`.
-pub type ClusterNameForVersionFn = Arc<dyn Fn(i64) -> std::result::Result<String, String> + Send + Sync>;
+pub type ClusterNameForVersionFn =
+    Arc<dyn Fn(i64) -> std::result::Result<String, String> + Send + Sync>;
 
 /// Cluster metadata held by Go's `mutableStateBuilder` (`e.clusterMetadata`) plus the
 /// result of Go `canReplicateEvents` (domain replication policy is multi cluster and
@@ -37,7 +38,8 @@ impl std::fmt::Debug for FailoverCluster {
 
 impl TypedMutableState {
     fn failover_cluster_name(&self, cluster: &FailoverCluster, version: i64) -> Result<String> {
-        (cluster.cluster_name_for_failover_version)(version).map_err(TypedMutableStateError::Internal)
+        (cluster.cluster_name_for_failover_version)(version)
+            .map_err(TypedMutableStateError::Internal)
     }
 
     /// Go `startTransactionHandleDecisionFailover`. Returns `true` when the in-flight
@@ -75,7 +77,8 @@ impl TypedMutableState {
         let current_cluster = cluster.current_cluster.as_str();
 
         // handle case 5
-        let incoming_task_source_cluster = self.failover_cluster_name(&cluster, incoming_task_version)?;
+        let incoming_task_source_cluster =
+            self.failover_cluster_name(&cluster, incoming_task_version)?;
         if incoming_task_version != EMPTY_VERSION
             && current_version_cluster != current_cluster
             && incoming_task_source_cluster == current_cluster
@@ -83,9 +86,12 @@ impl TypedMutableState {
             return Ok(false);
         }
 
-        const PASSIVE_BUFFERED: &str = "mutableStateBuilder encounter previous passive workflow with buffered events";
+        const PASSIVE_BUFFERED: &str =
+            "mutableStateBuilder encounter previous passive workflow with buffered events";
         // handle case 4
-        if last_write_source_cluster != current_cluster && current_version_cluster != current_cluster {
+        if last_write_source_cluster != current_cluster
+            && current_version_cluster != current_cluster
+        {
             if self.has_buffered_events() {
                 return Err(TypedMutableStateError::Internal(PASSIVE_BUFFERED.into()));
             }
@@ -95,7 +101,9 @@ impl TypedMutableState {
         // handle case 1 & 2
         let mut flush_buffer_version = last_write_version;
         // handle case 3
-        if last_write_source_cluster != current_cluster && current_version_cluster == current_cluster {
+        if last_write_source_cluster != current_cluster
+            && current_version_cluster == current_cluster
+        {
             if self.has_buffered_events() {
                 return Err(TypedMutableStateError::Internal(PASSIVE_BUFFERED.into()));
             }
@@ -127,7 +135,11 @@ impl TypedMutableState {
         // Go `ScheduleDecision(e)`.
         if !self.has_pending_decision() {
             self.add_decision_task_scheduled_event(env, false)
-                .map_err(|_| TypedMutableStateError::Internal("Failed to add decision scheduled event.".into()))?;
+                .map_err(|_| {
+                    TypedMutableStateError::Internal(
+                        "Failed to add decision scheduled event.".into(),
+                    )
+                })?;
         }
         Ok(true)
     }
@@ -155,7 +167,10 @@ mod tests {
     }
 
     fn env() -> DecisionEnv {
-        DecisionEnv { now_nanos: 1_000_000_000, ..Default::default() }
+        DecisionEnv {
+            now_nanos: 1_000_000_000,
+            ..Default::default()
+        }
     }
 
     /// A running workflow whose last write (event 4) has `decision_version`, with decision
@@ -177,7 +192,10 @@ mod tests {
             current_version_history_index: 0,
             histories: vec![VersionHistory {
                 branch_token: vec![1],
-                items: vec![VersionHistoryItem { event_id: 4, version: decision_version }],
+                items: vec![VersionHistoryItem {
+                    event_id: 4,
+                    version: decision_version,
+                }],
             }],
         });
         s.current_version = current_version;
@@ -190,39 +208,57 @@ mod tests {
     }
 
     fn event_types(s: &TypedMutableState) -> Vec<EventType> {
-        s.history_events.iter().filter_map(|e| e.event_type).collect()
+        s.history_events
+            .iter()
+            .filter_map(|e| e.event_type)
+            .collect()
     }
 
     #[test]
     fn noop_when_replication_disabled_or_unset() {
         let mut s = state(1, 3, false);
-        assert!(!s.start_transaction_handle_decision_failover(&env(), EMPTY_VERSION).unwrap());
+        assert!(!s
+            .start_transaction_handle_decision_failover(&env(), EMPTY_VERSION)
+            .unwrap());
         s.failover = None;
-        assert!(!s.start_transaction_handle_decision_failover(&env(), EMPTY_VERSION).unwrap());
+        assert!(!s
+            .start_transaction_handle_decision_failover(&env(), EMPTY_VERSION)
+            .unwrap());
         assert!(s.history_events.is_empty());
     }
 
     #[test]
     fn noop_when_not_running_or_no_in_flight_decision_or_version_not_lower() {
         let mut s = state(1, 3, true);
-        s.execution_info.state = crate::execution::mutable_state_methods_common::WORKFLOW_STATE_COMPLETED;
-        assert!(!s.start_transaction_handle_decision_failover(&env(), EMPTY_VERSION).unwrap());
+        s.execution_info.state =
+            crate::execution::mutable_state_methods_common::WORKFLOW_STATE_COMPLETED;
+        assert!(!s
+            .start_transaction_handle_decision_failover(&env(), EMPTY_VERSION)
+            .unwrap());
 
         let mut s = state(1, 3, true);
         s.execution_info.decision_started_id = EMPTY_EVENT_ID;
-        assert!(!s.start_transaction_handle_decision_failover(&env(), EMPTY_VERSION).unwrap());
+        assert!(!s
+            .start_transaction_handle_decision_failover(&env(), EMPTY_VERSION)
+            .unwrap());
 
         let mut s = state(3, 3, true);
-        assert!(!s.start_transaction_handle_decision_failover(&env(), EMPTY_VERSION).unwrap());
+        assert!(!s
+            .start_transaction_handle_decision_failover(&env(), EMPTY_VERSION)
+            .unwrap());
         let mut s = state(3, 1, true);
-        assert!(!s.start_transaction_handle_decision_failover(&env(), EMPTY_VERSION).unwrap());
+        assert!(!s
+            .start_transaction_handle_decision_failover(&env(), EMPTY_VERSION)
+            .unwrap());
     }
 
     #[test]
     fn mismatched_last_write_version_is_internal_error() {
         let mut s = state(1, 3, true);
         s.execution_info.decision_version = 2;
-        let err = s.start_transaction_handle_decision_failover(&env(), EMPTY_VERSION).unwrap_err();
+        let err = s
+            .start_transaction_handle_decision_failover(&env(), EMPTY_VERSION)
+            .unwrap_err();
         assert_eq!(
             err.to_string(),
             "mutableStateBuilder encounter mismatch version, decision: 2, last write version 1"
@@ -233,11 +269,25 @@ mod tests {
     fn active_to_active_fails_decision_with_last_write_version_and_reschedules() {
         // decision written by cluster-a at version 1, current version 3 also cluster-a (case 2).
         let mut s = state(1, 3, true);
-        assert!(s.start_transaction_handle_decision_failover(&env(), EMPTY_VERSION).unwrap());
+        assert!(s
+            .start_transaction_handle_decision_failover(&env(), EMPTY_VERSION)
+            .unwrap());
         assert_eq!(s.get_current_version(), 1);
-        assert_eq!(event_types(&s), vec![EventType::DecisionTaskFailed, EventType::DecisionTaskScheduled]);
-        let failed = s.history_events[0].decision_task_failed_event_attributes.as_ref().unwrap();
-        assert_eq!(failed.cause, Some(DecisionTaskFailedCause::FailoverCloseDecision));
+        assert_eq!(
+            event_types(&s),
+            vec![
+                EventType::DecisionTaskFailed,
+                EventType::DecisionTaskScheduled
+            ]
+        );
+        let failed = s.history_events[0]
+            .decision_task_failed_event_attributes
+            .as_ref()
+            .unwrap();
+        assert_eq!(
+            failed.cause,
+            Some(DecisionTaskFailedCause::FailoverCloseDecision)
+        );
         assert_eq!(failed.identity, IDENTITY_HISTORY_SERVICE);
         assert_eq!((failed.scheduled_event_id, failed.started_event_id), (3, 4));
         assert!(s.history_events.iter().all(|e| e.version == 1));
@@ -249,26 +299,44 @@ mod tests {
     fn active_to_passive_uses_last_write_version() {
         // cluster-a wrote version 1, domain failed over to cluster-b version 4 (case 1).
         let mut s = state(1, 4, true);
-        assert!(s.start_transaction_handle_decision_failover(&env(), EMPTY_VERSION).unwrap());
+        assert!(s
+            .start_transaction_handle_decision_failover(&env(), EMPTY_VERSION)
+            .unwrap());
         assert_eq!(s.get_current_version(), 1);
-        assert_eq!(event_types(&s), vec![EventType::DecisionTaskFailed, EventType::DecisionTaskScheduled]);
+        assert_eq!(
+            event_types(&s),
+            vec![
+                EventType::DecisionTaskFailed,
+                EventType::DecisionTaskScheduled
+            ]
+        );
     }
 
     #[test]
     fn passive_to_active_uses_current_version() {
         // cluster-b wrote version 2, domain is now active in cluster-a version 3 (case 3).
         let mut s = state(2, 3, true);
-        assert!(s.start_transaction_handle_decision_failover(&env(), EMPTY_VERSION).unwrap());
+        assert!(s
+            .start_transaction_handle_decision_failover(&env(), EMPTY_VERSION)
+            .unwrap());
         assert_eq!(s.get_current_version(), 3);
         assert!(s.history_events.iter().all(|e| e.version == 3));
-        assert_eq!(event_types(&s), vec![EventType::DecisionTaskFailed, EventType::DecisionTaskScheduled]);
+        assert_eq!(
+            event_types(&s),
+            vec![
+                EventType::DecisionTaskFailed,
+                EventType::DecisionTaskScheduled
+            ]
+        );
     }
 
     #[test]
     fn passive_to_active_with_buffered_events_errors() {
         let mut s = state(2, 3, true);
         s.buffered_events.push(Default::default());
-        let err = s.start_transaction_handle_decision_failover(&env(), EMPTY_VERSION).unwrap_err();
+        let err = s
+            .start_transaction_handle_decision_failover(&env(), EMPTY_VERSION)
+            .unwrap_err();
         assert_eq!(
             err.to_string(),
             "mutableStateBuilder encounter previous passive workflow with buffered events"
@@ -279,10 +347,14 @@ mod tests {
     fn passive_to_passive_is_noop_and_checks_buffered_events() {
         // cluster-b wrote version 2, domain stays in cluster-b version 4 (case 4).
         let mut s = state(2, 4, true);
-        assert!(!s.start_transaction_handle_decision_failover(&env(), EMPTY_VERSION).unwrap());
+        assert!(!s
+            .start_transaction_handle_decision_failover(&env(), EMPTY_VERSION)
+            .unwrap());
         assert!(s.history_events.is_empty());
         s.update_buffered_events.push(Default::default());
-        assert!(s.start_transaction_handle_decision_failover(&env(), EMPTY_VERSION).is_err());
+        assert!(s
+            .start_transaction_handle_decision_failover(&env(), EMPTY_VERSION)
+            .is_err());
     }
 
     #[test]
@@ -290,14 +362,20 @@ mod tests {
         // case 5: current version is cluster-b (passive), incoming task version 1 is cluster-a (current).
         let mut s = state(2, 4, true);
         s.buffered_events.push(Default::default());
-        assert!(!s.start_transaction_handle_decision_failover(&env(), 1).unwrap());
+        assert!(!s
+            .start_transaction_handle_decision_failover(&env(), 1)
+            .unwrap());
         // the same state without that incoming version hits the case 4 sanity check
-        assert!(s.start_transaction_handle_decision_failover(&env(), 2).is_err());
+        assert!(s
+            .start_transaction_handle_decision_failover(&env(), 2)
+            .is_err());
     }
 
     #[test]
     fn unknown_version_cluster_lookup_error_is_returned() {
         let mut s = state(1, 3, true);
-        assert!(s.start_transaction_handle_decision_failover(&env(), -99).is_err());
+        assert!(s
+            .start_transaction_handle_decision_failover(&env(), -99)
+            .is_err());
     }
 }

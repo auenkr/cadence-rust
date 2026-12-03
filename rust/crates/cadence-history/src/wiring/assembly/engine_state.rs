@@ -127,7 +127,10 @@ impl QueryRegistry for QueryRegistryAdapter {
     fn buffered_count(&self) -> usize {
         self.0.get_buffered_ids().len()
     }
-    fn buffer_query(&self, query: Option<&WorkflowQuery>) -> (String, tokio::sync::oneshot::Receiver<()>) {
+    fn buffer_query(
+        &self,
+        query: Option<&WorkflowQuery>,
+    ) -> (String, tokio::sync::oneshot::Receiver<()>) {
         let (id, mut term) = self.0.buffer_query(query.cloned().unwrap_or_default());
         let (tx, rx) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
@@ -141,15 +144,19 @@ impl QueryRegistry for QueryRegistryAdapter {
         self.0.remove_query(id)
     }
     fn get_termination_state(&self, id: &str) -> HResult<QueryTermination> {
-        let state: TerminationState =
-            self.0.get_termination_state(id).map_err(|e| HistoryError::Other(e.to_string()))?;
+        let state: TerminationState = self
+            .0
+            .get_termination_state(id)
+            .map_err(|e| HistoryError::Other(e.to_string()))?;
         Ok(match state.termination_type {
             TerminationType::Completed => {
-                let r = state.query_result.unwrap_or(crate::query::WorkflowQueryResult {
-                    result_type: None,
-                    answer: None,
-                    error_message: String::new(),
-                });
+                let r = state
+                    .query_result
+                    .unwrap_or(crate::query::WorkflowQueryResult {
+                        result_type: None,
+                        answer: None,
+                        error_message: String::new(),
+                    });
                 QueryTermination::Completed(WorkflowQueryResult {
                     result_type: r.result_type,
                     answer: r.answer.unwrap_or_default(),
@@ -165,7 +172,11 @@ impl QueryRegistry for QueryRegistryAdapter {
 }
 
 /// Builds the engine view of a persisted activity.
-pub(super) fn engine_activity(schedule_id: i64, a: &pc::ActivityInfo, details: Vec<u8>) -> ActivityInfo {
+pub(super) fn engine_activity(
+    schedule_id: i64,
+    a: &pc::ActivityInfo,
+    details: Vec<u8>,
+) -> ActivityInfo {
     ActivityInfo {
         schedule_id,
         started_id: a.started_id,
@@ -275,7 +286,9 @@ impl Inner {
     }
 
     /// Go `generateMutableStateChecksum` payload (`newMutableStateChecksumPayload`).
-    pub(super) fn checksum_payload(&self) -> crate::execution::checksum::MutableStateChecksumPayload {
+    pub(super) fn checksum_payload(
+        &self,
+    ) -> crate::execution::checksum::MutableStateChecksumPayload {
         let g = self;
         let mut timers: Vec<i64> = g.timers.values().map(|t| t.started_id).collect();
         timers.sort_unstable();
@@ -313,14 +326,21 @@ impl Inner {
     }
 
     pub(super) fn has_buffered(&self) -> bool {
-        !self.buffered.is_empty() || !self.update_buffered.is_empty() || self.hist.iter().any(|e| e.event_id == BUFFERED_EVENT_ID)
+        !self.buffered.is_empty()
+            || !self.update_buffered.is_empty()
+            || self.hist.iter().any(|e| e.event_id == BUFFERED_EVENT_ID)
     }
 
     /// Re-derives the engine view of one activity from the persistence view.
     pub(super) fn refresh_activity(&mut self, schedule_id: i64) {
         if let Some(a) = self.pc_acts.get(&schedule_id) {
-            let details = self.heartbeats.get(&schedule_id).map(|h| h.details.clone()).unwrap_or_default();
-            self.activities.insert(schedule_id, engine_activity(schedule_id, a, details));
+            let details = self
+                .heartbeats
+                .get(&schedule_id)
+                .map(|h| h.details.clone())
+                .unwrap_or_default();
+            self.activities
+                .insert(schedule_id, engine_activity(schedule_id, a, details));
             self.upsert_acts.insert(schedule_id);
             self.dirty = true;
         }
@@ -345,7 +365,9 @@ impl Inner {
     pub(super) fn remove_child(&mut self, initiated_id: i64) -> HResult<()> {
         // Go DeletePendingChildExecution: log a data inconsistency and continue.
         if self.children.remove(&initiated_id).is_none() {
-            tracing::error!("unable to find child workflow event ID: {initiated_id} in mutable state");
+            tracing::error!(
+                "unable to find child workflow event ID: {initiated_id} in mutable state"
+            );
             self.log_data_inconsistency();
         }
         self.pc_children.remove(&initiated_id);
@@ -381,15 +403,20 @@ impl EngineMutableState {
         let i = &snapshot.execution_info;
         let auto_reset_points = match &i.auto_reset_points {
             Some(b) if !b.data.is_empty() => Some(
-                cadence_api::types::ResetPoints::from_thrift(&decode(b)?)
-                    .map_err(|e| HistoryError::internal(format!("decode auto reset points: {e}")))?,
+                cadence_api::types::ResetPoints::from_thrift(&decode(b)?).map_err(|e| {
+                    HistoryError::internal(format!("decode auto reset points: {e}"))
+                })?,
             ),
             _ => None,
         };
         let active_cluster_selection_policy = match &i.active_cluster_selection_policy {
             Some(b) if !b.data.is_empty() => Some(
                 cadence_api::types::ActiveClusterSelectionPolicy::from_thrift(&decode(b)?)
-                    .map_err(|e| HistoryError::internal(format!("decode active cluster selection policy: {e}")))?,
+                    .map_err(|e| {
+                        HistoryError::internal(format!(
+                            "decode active cluster selection policy: {e}"
+                        ))
+                    })?,
             ),
             _ => None,
         };
@@ -418,14 +445,26 @@ impl EngineMutableState {
             client_library_version: i.client_library_version.clone(),
             client_feature_version: i.client_feature_version.clone(),
             client_impl: i.client_impl.clone(),
-            sticky_schedule_to_start_timeout: (i.sticky_schedule_to_start_timeout_nanos / 1_000_000_000) as i32,
+            sticky_schedule_to_start_timeout: (i.sticky_schedule_to_start_timeout_nanos
+                / 1_000_000_000) as i32,
             auto_reset_points,
             workflow_timeout: (i.workflow_timeout_nanos / 1_000_000_000) as i32,
-            decision_start_to_close_timeout: (i.decision_start_to_close_timeout_nanos / 1_000_000_000) as i32,
+            decision_start_to_close_timeout: (i.decision_start_to_close_timeout_nanos
+                / 1_000_000_000) as i32,
             task_list_kind: None,
             memo: Some(i.memo.iter().map(|(k, v)| (k.clone(), v.clone())).collect()),
-            search_attributes: Some(i.search_attributes.iter().map(|(k, v)| (k.clone(), v.clone())).collect()),
-            partition_config: Some(i.partition_config.iter().map(|(k, v)| (k.clone(), v.clone())).collect()),
+            search_attributes: Some(
+                i.search_attributes
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+            ),
+            partition_config: Some(
+                i.partition_config
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+            ),
             cron_overlap_policy: None,
             last_updated_timestamp: i.last_updated_time_unix_nanos,
             parent_domain_id: i.parent_domain_id.clone(),
@@ -434,7 +473,11 @@ impl EngineMutableState {
         let mut activities = BTreeMap::new();
         let mut pc_acts = BTreeMap::new();
         for (schedule_id, a) in &envelope.activities {
-            let details = snapshot.activity_heartbeats.get(schedule_id).map(|h| h.details.clone()).unwrap_or_default();
+            let details = snapshot
+                .activity_heartbeats
+                .get(schedule_id)
+                .map(|h| h.details.clone())
+                .unwrap_or_default();
             activities.insert(*schedule_id, engine_activity(*schedule_id, a, details));
             pc_acts.insert(*schedule_id, a.clone());
         }
@@ -442,7 +485,10 @@ impl EngineMutableState {
         for (initiated_id, c) in &envelope.children {
             children.insert(
                 *initiated_id,
-                ChildExecutionInfo { started_id: c.started_id, started_workflow_id: c.started_workflow_id.clone() },
+                ChildExecutionInfo {
+                    started_id: c.started_id,
+                    started_workflow_id: c.started_workflow_id.clone(),
+                },
             );
         }
         let pc_children = envelope.children.clone();
@@ -450,11 +496,18 @@ impl EngineMutableState {
         let version_histories = envelope.version_histories.clone();
         let current_version = envelope.current_version;
         // Go Load: reorderAndFilterDuplicateEvents(state.BufferedEvents, "load").
-        let buffered = crate::execution::mutable_state_builder::reorder_and_filter_duplicate_events(envelope.buffered_events.clone()).0;
+        let buffered =
+            crate::execution::mutable_state_builder::reorder_and_filter_duplicate_events(
+                envelope.buffered_events.clone(),
+            )
+            .0;
         let mut pc_cancels = BTreeMap::new();
         for k in &snapshot.request_cancel_infos {
-            let info = cadence_persistence::sqlblobs::request_cancel_info_from_struct(&decode(&k.value)?)
-                .map_err(|e| HistoryError::internal(format!("decode request cancel info: {e}")))?;
+            let info =
+                cadence_persistence::sqlblobs::request_cancel_info_from_struct(&decode(&k.value)?)
+                    .map_err(|e| {
+                        HistoryError::internal(format!("decode request cancel info: {e}"))
+                    })?;
             pc_cancels.insert(k.key, info);
         }
         let mut pc_signals = BTreeMap::new();
@@ -512,7 +565,8 @@ impl EngineMutableState {
             semaphores: {
                 let mut s = crate::execution::semaphore::SemaphoreState::default();
                 for r in &snapshot.semaphore_infos {
-                    s.pending.insert(r.initiated_id, super::engine_semaphore::from_record(r));
+                    s.pending
+                        .insert(r.initiated_id, super::engine_semaphore::from_record(r));
                 }
                 s
             },
@@ -531,7 +585,11 @@ impl EngineMutableState {
     }
 
     pub(super) fn is_bad_binary(&self, checksum: &str) -> bool {
-        self.live_bad_binaries.lock().unwrap().iter().any(|b| b == checksum)
+        self.live_bad_binaries
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|b| b == checksum)
     }
 
     pub(super) fn set_bad_binaries(&self, b: Vec<String>) {
@@ -573,7 +631,10 @@ impl MutableState for EngineMutableState {
     ) -> HResult<cadence_api::service_types::HistoryEvent> {
         self.start_event(execution, request)
     }
-    fn add_first_decision_task_scheduled(&self, start_event: &cadence_api::service_types::HistoryEvent) -> HResult<()> {
+    fn add_first_decision_task_scheduled(
+        &self,
+        start_event: &cadence_api::service_types::HistoryEvent,
+    ) -> HResult<()> {
         self.first_decision(start_event)
     }
     fn add_decision_task_scheduled_event(&self, bypass_task_generation: bool) -> HResult<()> {
@@ -586,13 +647,27 @@ impl MutableState for EngineMutableState {
         Ok(self.inner.lock().unwrap().pc_exec.last_write_version)
     }
     fn is_resource_duplicated(&self, dedup_resource_id: &str) -> bool {
-        self.inner.lock().unwrap().applied_events.contains(dedup_resource_id)
+        self.inner
+            .lock()
+            .unwrap()
+            .applied_events
+            .contains(dedup_resource_id)
     }
     fn update_duplicated_resource(&self, dedup_resource_id: &str) {
-        self.inner.lock().unwrap().applied_events.insert(dedup_resource_id.to_string());
+        self.inner
+            .lock()
+            .unwrap()
+            .applied_events
+            .insert(dedup_resource_id.to_string());
     }
     fn get_pending_activity_infos(&self) -> Vec<ActivityInfo> {
-        self.inner.lock().unwrap().activities.values().cloned().collect()
+        self.inner
+            .lock()
+            .unwrap()
+            .activities
+            .values()
+            .cloned()
+            .collect()
     }
     fn get_pending_child_execution_infos(&self) -> Vec<crate::engine::deps_ms::PendingChildInfo> {
         self.inner
@@ -646,10 +721,21 @@ impl MutableState for EngineMutableState {
         self.domain.clone()
     }
     fn get_activity_info(&self, schedule_id: i64) -> Option<ActivityInfo> {
-        self.inner.lock().unwrap().activities.get(&schedule_id).cloned()
+        self.inner
+            .lock()
+            .unwrap()
+            .activities
+            .get(&schedule_id)
+            .cloned()
     }
     fn get_activity_by_activity_id(&self, activity_id: &str) -> Option<ActivityInfo> {
-        self.inner.lock().unwrap().activities.values().find(|a| a.activity_id == activity_id).cloned()
+        self.inner
+            .lock()
+            .unwrap()
+            .activities
+            .values()
+            .find(|a| a.activity_id == activity_id)
+            .cloned()
     }
     fn has_pending_decision(&self) -> bool {
         self.inner.lock().unwrap().exec.decision_schedule_id != EMPTY_EVENT_ID
@@ -661,21 +747,51 @@ impl MutableState for EngineMutableState {
         self.queries.clone()
     }
     fn get_child_execution_info(&self, initiated_id: i64) -> Option<ChildExecutionInfo> {
-        self.inner.lock().unwrap().children.get(&initiated_id).cloned()
+        self.inner
+            .lock()
+            .unwrap()
+            .children
+            .get(&initiated_id)
+            .cloned()
     }
-    fn add_child_workflow_execution_completed_event(&self, initiated_id: i64, execution: &WorkflowExecution, attrs: Option<&WorkflowExecutionCompletedEventAttributes>) -> HResult<()> {
+    fn add_child_workflow_execution_completed_event(
+        &self,
+        initiated_id: i64,
+        execution: &WorkflowExecution,
+        attrs: Option<&WorkflowExecutionCompletedEventAttributes>,
+    ) -> HResult<()> {
         self.ev_child_completed(initiated_id, execution, attrs)
     }
-    fn add_child_workflow_execution_failed_event(&self, initiated_id: i64, execution: &WorkflowExecution, attrs: Option<&WorkflowExecutionFailedEventAttributes>) -> HResult<()> {
+    fn add_child_workflow_execution_failed_event(
+        &self,
+        initiated_id: i64,
+        execution: &WorkflowExecution,
+        attrs: Option<&WorkflowExecutionFailedEventAttributes>,
+    ) -> HResult<()> {
         self.ev_child_failed(initiated_id, execution, attrs)
     }
-    fn add_child_workflow_execution_canceled_event(&self, initiated_id: i64, execution: &WorkflowExecution, attrs: Option<&WorkflowExecutionCanceledEventAttributes>) -> HResult<()> {
+    fn add_child_workflow_execution_canceled_event(
+        &self,
+        initiated_id: i64,
+        execution: &WorkflowExecution,
+        attrs: Option<&WorkflowExecutionCanceledEventAttributes>,
+    ) -> HResult<()> {
         self.ev_child_canceled(initiated_id, execution, attrs)
     }
-    fn add_child_workflow_execution_terminated_event(&self, initiated_id: i64, execution: &WorkflowExecution, attrs: Option<&cadence_api::service_types::WorkflowExecutionTerminatedEventAttributes>) -> HResult<()> {
+    fn add_child_workflow_execution_terminated_event(
+        &self,
+        initiated_id: i64,
+        execution: &WorkflowExecution,
+        attrs: Option<&cadence_api::service_types::WorkflowExecutionTerminatedEventAttributes>,
+    ) -> HResult<()> {
         self.ev_child_terminated(initiated_id, execution, attrs)
     }
-    fn add_child_workflow_execution_timed_out_event(&self, initiated_id: i64, execution: &WorkflowExecution, attrs: Option<&WorkflowExecutionTimedOutEventAttributes>) -> HResult<()> {
+    fn add_child_workflow_execution_timed_out_event(
+        &self,
+        initiated_id: i64,
+        execution: &WorkflowExecution,
+        attrs: Option<&WorkflowExecutionTimedOutEventAttributes>,
+    ) -> HResult<()> {
         self.ev_child_timed_out(initiated_id, execution, attrs)
     }
     fn get_current_version(&self) -> i64 {
@@ -694,7 +810,9 @@ impl MutableState for EngineMutableState {
                 .histories
                 .get(vh.current_version_history_index as usize)
                 .map(|h| h.branch_token.clone())
-                .ok_or_else(|| HistoryError::Other("current version history index out of range".into())),
+                .ok_or_else(|| {
+                    HistoryError::Other("current version history index out of range".into())
+                }),
             None => Ok(g.branch_token.clone()),
         }
     }
@@ -713,7 +831,9 @@ impl MutableState for EngineMutableState {
         self.inner.lock().unwrap().history_size
     }
     fn get_workflow_type(&self) -> Option<WorkflowType> {
-        Some(WorkflowType { name: self.inner.lock().unwrap().exec.workflow_type_name.clone() })
+        Some(WorkflowType {
+            name: self.inner.lock().unwrap().exec.workflow_type_name.clone(),
+        })
     }
     async fn get_resurrected_activities(&self) -> HResult<HashSet<i64>> {
         self.ev_resurrected_activities().await
@@ -724,11 +844,21 @@ impl MutableState for EngineMutableState {
     async fn get_activity_scheduled_event(&self, schedule_id: i64) -> HResult<HistoryEvent> {
         self.ev_activity_scheduled_event(schedule_id).await
     }
-    fn add_activity_task_started_event(&self, info: &ActivityInfo, schedule_id: i64, request_id: &str, identity: &str) -> HResult<ActivityInfo> {
+    fn add_activity_task_started_event(
+        &self,
+        info: &ActivityInfo,
+        schedule_id: i64,
+        request_id: &str,
+        identity: &str,
+    ) -> HResult<ActivityInfo> {
         self.ev_activity_started(info, schedule_id, request_id, identity)
     }
     fn is_signal_requested(&self, request_id: &str) -> bool {
-        self.inner.lock().unwrap().signal_requested.contains(request_id)
+        self.inner
+            .lock()
+            .unwrap()
+            .signal_requested
+            .contains(request_id)
     }
     fn add_signal_requested(&self, request_id: &str) {
         let mut g = self.inner.lock().unwrap();
@@ -752,7 +882,13 @@ impl MutableState for EngineMutableState {
     fn copy_to_persistence(&self) -> HResult<serde_json::Value> {
         self.ev_copy_to_persistence()
     }
-    fn add_workflow_execution_signaled(&self, name: &str, input: &[u8], identity: &str, request_id: &str) -> HResult<()> {
+    fn add_workflow_execution_signaled(
+        &self,
+        name: &str,
+        input: &[u8],
+        identity: &str,
+        request_id: &str,
+    ) -> HResult<()> {
         self.ev_signaled(name, input, identity, request_id)
     }
     fn delete_signal_requested(&self, request_id: &str) {
@@ -767,30 +903,69 @@ impl MutableState for EngineMutableState {
     }
     fn is_cancel_requested(&self) -> (bool, String) {
         let g = self.inner.lock().unwrap();
-        (g.pc_exec.cancel_requested, g.pc_exec.cancel_request_id.clone())
+        (
+            g.pc_exec.cancel_requested,
+            g.pc_exec.cancel_request_id.clone(),
+        )
     }
     async fn get_start_event(&self) -> HResult<HistoryEvent> {
         self.ev_start_event().await
     }
-    fn add_activity_task_completed_event(&self, schedule_id: i64, started_id: i64, request: &RespondActivityTaskCompletedRequest) -> HResult<()> {
+    fn add_activity_task_completed_event(
+        &self,
+        schedule_id: i64,
+        started_id: i64,
+        request: &RespondActivityTaskCompletedRequest,
+    ) -> HResult<()> {
         self.ev_activity_completed(schedule_id, started_id, request)
     }
-    fn add_activity_task_failed_event(&self, schedule_id: i64, started_id: i64, request: &RespondActivityTaskFailedRequest) -> HResult<()> {
+    fn add_activity_task_failed_event(
+        &self,
+        schedule_id: i64,
+        started_id: i64,
+        request: &RespondActivityTaskFailedRequest,
+    ) -> HResult<()> {
         self.ev_activity_failed(schedule_id, started_id, request)
     }
-    fn add_activity_task_canceled_event(&self, schedule_id: i64, started_id: i64, cancel_request_id: i64, details: &[u8], identity: &str) -> HResult<()> {
-        self.ev_activity_canceled(schedule_id, started_id, cancel_request_id, details, identity)
+    fn add_activity_task_canceled_event(
+        &self,
+        schedule_id: i64,
+        started_id: i64,
+        cancel_request_id: i64,
+        details: &[u8],
+        identity: &str,
+    ) -> HResult<()> {
+        self.ev_activity_canceled(
+            schedule_id,
+            started_id,
+            cancel_request_id,
+            details,
+            identity,
+        )
     }
-    fn retry_activity(&self, info: &ActivityInfo, reason: &str, details: &[u8], options: Option<&cadence_api::types::FailureOptions>) -> HResult<bool> {
+    fn retry_activity(
+        &self,
+        info: &ActivityInfo,
+        reason: &str,
+        details: &[u8],
+        options: Option<&cadence_api::types::FailureOptions>,
+    ) -> HResult<bool> {
         self.ev_retry_activity(info, reason, details, options)
     }
-    fn update_activity_progress(&self, info: &ActivityInfo, request: &RecordActivityTaskHeartbeatRequest) {
+    fn update_activity_progress(
+        &self,
+        info: &ActivityInfo,
+        request: &RecordActivityTaskHeartbeatRequest,
+    ) {
         let now = self.now();
         let mut g = self.inner.lock().unwrap();
         if g.activities.contains_key(&info.schedule_id) {
             g.heartbeats.insert(
                 info.schedule_id,
-                pc::ActivityHeartbeat { details: request.details.clone(), updated_time_unix_nanos: now },
+                pc::ActivityHeartbeat {
+                    details: request.details.clone(),
+                    updated_time_unix_nanos: now,
+                },
             );
             let version = g.current_version;
             if let Some(a) = g.pc_acts.get_mut(&info.schedule_id) {
@@ -800,10 +975,20 @@ impl MutableState for EngineMutableState {
             g.sync_activity_tasks.insert(info.schedule_id);
         }
     }
-    fn add_workflow_execution_cancel_requested_event(&self, cause: &str, request: &HistoryRequestCancelWorkflowExecutionRequest) -> HResult<()> {
+    fn add_workflow_execution_cancel_requested_event(
+        &self,
+        cause: &str,
+        request: &HistoryRequestCancelWorkflowExecutionRequest,
+    ) -> HResult<()> {
         self.ev_cancel_requested(cause, request)
     }
-    fn terminate_workflow(&self, first_event_id: i64, reason: &str, details: &[u8], identity: &str) -> HResult<()> {
+    fn terminate_workflow(
+        &self,
+        first_event_id: i64,
+        reason: &str,
+        details: &[u8],
+        identity: &str,
+    ) -> HResult<()> {
         self.ev_terminate(first_event_id, reason, details, identity)
     }
 }

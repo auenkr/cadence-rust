@@ -145,12 +145,21 @@ pub(crate) fn deterministic_uuid(run_id: &str, attempt: u32) -> String {
     }
     let h = (h & !(0xf000u128 << 64) | (4u128 << 76)) & !(0xc000u128 << 48) | (0x8000u128 << 48);
     let x = format!("{h:032x}");
-    format!("{}-{}-{}-{}-{}", &x[0..8], &x[8..12], &x[12..16], &x[16..20], &x[20..32])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &x[0..8],
+        &x[8..12],
+        &x[12..16],
+        &x[16..20],
+        &x[20..32]
+    )
 }
 
-async fn run_step(ctx: &WorkflowContext, activity: &str, params: &DomainDeprecationParams)
-    -> Result<Option<Vec<u8>>, WorkflowError>
-{
+async fn run_step(
+    ctx: &WorkflowContext,
+    activity: &str,
+    params: &DomainDeprecationParams,
+) -> Result<Option<Vec<u8>>, WorkflowError> {
     ctx.execute_activity(activity, &activity_options(), params)
         .await
         .map_err(WorkflowError::from)
@@ -211,7 +220,10 @@ pub async fn domain_deprecation_workflow(ctx: WorkflowContext, input: Vec<u8>) -
 }
 
 pub fn register_sdk(registry: &mut Registry) {
-    registry.register_workflow(crate::domaindeprecation::WORKFLOW_TYPE, domain_deprecation_workflow);
+    registry.register_workflow(
+        crate::domaindeprecation::WORKFLOW_TYPE,
+        domain_deprecation_workflow,
+    );
 }
 
 #[cfg(test)]

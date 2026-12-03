@@ -384,14 +384,12 @@ impl SyncConnectionPool {
             // Idle sockets beyond maxIdleConns are not kept; Go opens lazily,
             // and abs_conn_ttl mirrors SetConnMaxLifetime.
             let min = self.max_idle.min(max);
-            let constraints = mysql_async::PoolConstraints::new(min, max)
-                .unwrap_or_default();
-            let opts = mysql_async::OptsBuilder::from_opts(self.async_options.clone())
-                .pool_opts(
-                    mysql_async::PoolOpts::default()
-                        .with_constraints(constraints)
-                        .with_abs_conn_ttl(self.max_lifetime),
-                );
+            let constraints = mysql_async::PoolConstraints::new(min, max).unwrap_or_default();
+            let opts = mysql_async::OptsBuilder::from_opts(self.async_options.clone()).pool_opts(
+                mysql_async::PoolOpts::default()
+                    .with_constraints(constraints)
+                    .with_abs_conn_ttl(self.max_lifetime),
+            );
             mysql_async::Pool::new(opts)
         })
     }
@@ -1196,7 +1194,11 @@ impl MatchingTaskStore for MySqlTaskStore {
         Ok(())
     }
 
-    fn list_task_list(&self, page_size: usize, token: Option<&TaskListPageToken>) -> Result<ListTaskListPage> {
+    fn list_task_list(
+        &self,
+        page_size: usize,
+        token: Option<&TaskListPageToken>,
+    ) -> Result<ListTaskListPage> {
         let mut token = token.cloned().unwrap_or_default();
         loop {
             let shard = token.shard_id;
@@ -1205,26 +1207,60 @@ impl MatchingTaskStore for MySqlTaskStore {
             let mut connection = pool.checkout()?;
             let discard = connection.discard.clone();
             let out: Vec<ListTaskListRow> = connection
-                .exec(LIST_TASK_LISTS, (shard, dom.clone(), token.name.clone(), token.task_type, dom.clone(), token.name.clone(), dom, page_size as i64))
+                .exec(
+                    LIST_TASK_LISTS,
+                    (
+                        shard,
+                        dom.clone(),
+                        token.name.clone(),
+                        token.task_type,
+                        dom.clone(),
+                        token.name.clone(),
+                        dom,
+                        page_size as i64,
+                    ),
+                )
                 .map_err(|e| normalize_mysql_error_on_lease(e, &discard))?;
             if out.is_empty() {
                 if (shard as usize) + 1 < self.n_shards {
-                    token = TaskListPageToken { shard_id: shard + 1, ..Default::default() };
+                    token = TaskListPageToken {
+                        shard_id: shard + 1,
+                        ..Default::default()
+                    };
                     continue;
                 }
                 return Ok(ListTaskListPage::default());
             }
             let mut items = Vec::with_capacity(out.len());
             for (d, range_id, name, task_type, data, encoding) in out {
-                let domain_id = Uuid::from_slice(&d).map_err(|e| StorageError::Backend { kind: BackendErrorKind::Internal, message: e.to_string() })?;
+                let domain_id = Uuid::from_slice(&d).map_err(|e| StorageError::Backend {
+                    kind: BackendErrorKind::Internal,
+                    message: e.to_string(),
+                })?;
                 let rec = Self::decode_task_list_row((range_id, data, encoding))?;
-                items.push(TaskListListItem { key: TaskListKey { domain_id, name, task_type }, range_id, data: rec.data });
+                items.push(TaskListListItem {
+                    key: TaskListKey {
+                        domain_id,
+                        name,
+                        task_type,
+                    },
+                    range_id,
+                    data: rec.data,
+                });
             }
             let next = if items.len() >= page_size {
                 let last = items.last().expect("non-empty");
-                Some(TaskListPageToken { shard_id: shard, domain_id: last.key.domain_id, name: last.key.name.clone(), task_type: last.key.task_type })
+                Some(TaskListPageToken {
+                    shard_id: shard,
+                    domain_id: last.key.domain_id,
+                    name: last.key.name.clone(),
+                    task_type: last.key.task_type,
+                })
             } else if (shard as usize) + 1 < self.n_shards {
-                Some(TaskListPageToken { shard_id: shard + 1, ..Default::default() })
+                Some(TaskListPageToken {
+                    shard_id: shard + 1,
+                    ..Default::default()
+                })
             } else {
                 None
             };
@@ -1237,7 +1273,12 @@ impl MatchingTaskStore for MySqlTaskStore {
             return Err(StorageError::MissingLimit);
         }
         if self.pools.len() > 1 {
-            return Err(StorageError::Backend { kind: BackendErrorKind::Internal, message: "invalid dbShardID -1 shouldn't be used to SelectContext, there must be a bug".into() });
+            return Err(StorageError::Backend {
+                kind: BackendErrorKind::Internal,
+                message:
+                    "invalid dbShardID -1 shouldn't be used to SelectContext, there must be a bug"
+                        .into(),
+            });
         }
         let mut connection = self.pools[0].checkout()?;
         let discard = connection.discard.clone();
@@ -1246,8 +1287,18 @@ impl MatchingTaskStore for MySqlTaskStore {
             .map_err(|e| normalize_mysql_error_on_lease(e, &discard))?;
         raw.into_iter()
             .map(|(task_id, d, name, task_type)| {
-                let domain_id = Uuid::from_slice(&d).map_err(|e| StorageError::Backend { kind: BackendErrorKind::Internal, message: e.to_string() })?;
-                Ok(OrphanTask { key: TaskListKey { domain_id, name, task_type }, task_id })
+                let domain_id = Uuid::from_slice(&d).map_err(|e| StorageError::Backend {
+                    kind: BackendErrorKind::Internal,
+                    message: e.to_string(),
+                })?;
+                Ok(OrphanTask {
+                    key: TaskListKey {
+                        domain_id,
+                        name,
+                        task_type,
+                    },
+                    task_id,
+                })
             })
             .collect()
     }
@@ -1634,7 +1685,10 @@ pub(crate) fn session_isolation_init(
             };
             (key, value)
         }
-        None => ("transaction_isolation".to_owned(), "'READ-COMMITTED'".to_owned()),
+        None => (
+            "transaction_isolation".to_owned(),
+            "'READ-COMMITTED'".to_owned(),
+        ),
     };
     Ok(format!("SET {key}={value}"))
 }
@@ -1944,7 +1998,8 @@ impl crate::history_reader::HistoryNodeStore for MySqlTaskStore {
         domain_id: [u8; 16],
         workflow_id: &str,
         run_id: [u8; 16],
-    ) -> std::result::Result<Option<(Vec<u8>, String)>, crate::history_reader::HistoryReadError> {
+    ) -> std::result::Result<Option<(Vec<u8>, String)>, crate::history_reader::HistoryReadError>
+    {
         use crate::history_reader::HistoryReadError;
         let index = mysql_database_index(shard_id.max(0) as usize, self.pools.len());
         let mut connection = self.pools[index]
@@ -2588,12 +2643,19 @@ mod tests {
         for _ in 0..3 {
             let id = pool
                 .query_until(Instant::now() + Duration::from_secs(2), |connection| {
-                    Box::pin(async move { connection.query_first::<u64, _>("SELECT CONNECTION_ID()").await })
+                    Box::pin(async move {
+                        connection
+                            .query_first::<u64, _>("SELECT CONNECTION_ID()")
+                            .await
+                    })
                 })
                 .unwrap();
             ids.push(id);
         }
-        assert!(ids.windows(2).all(|w| w[0] == w[1]), "connections not reused: {ids:?}");
+        assert!(
+            ids.windows(2).all(|w| w[0] == w[1]),
+            "connections not reused: {ids:?}"
+        );
     }
 
     #[test]
@@ -2714,7 +2776,10 @@ mod session_isolation_tests {
     use std::collections::HashMap;
 
     fn attrs(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
     }
 
     #[test]

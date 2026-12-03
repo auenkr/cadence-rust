@@ -59,7 +59,10 @@ impl TypedMutableState {
         let start_to_fire_timeout = attributes.start_to_fire_timeout_seconds.unwrap_or_default();
         let fire_timeout_nanos = start_to_fire_timeout.saturating_mul(1_000_000_000);
         // Go: time.Unix(0, event.GetTimestamp()).Add(fireTimeout) — the event time, not now.
-        let expiry = event.timestamp.unwrap_or_default().saturating_add(fire_timeout_nanos);
+        let expiry = event
+            .timestamp
+            .unwrap_or_default()
+            .saturating_add(fire_timeout_nanos);
         let ti = TimerInfo {
             version: event.version,
             timer_id: attributes.timer_id.clone(),
@@ -72,7 +75,11 @@ impl TypedMutableState {
     }
 
     /// Go `AddTimerFiredEvent`.
-    pub fn add_timer_fired_event(&mut self, timestamp_unix_nanos: i64, timer_id: &str) -> Result<HistoryEvent> {
+    pub fn add_timer_fired_event(
+        &mut self,
+        timestamp_unix_nanos: i64,
+        timer_id: &str,
+    ) -> Result<HistoryEvent> {
         let op = "add-timer-fired-event";
         self.check_mutability()?;
         let Some(timer_info) = self.get_user_timer_info(timer_id).cloned() else {
@@ -124,14 +131,15 @@ impl TypedMutableState {
             }
             Some(ti) => ti.started_id,
         };
-        let event = self.add_history_event(timestamp_unix_nanos, EventType::TimerCanceled, |e| {
-            e.timer_canceled_event_attributes = Some(TimerCanceledEventAttributes {
-                timer_id: timer_id.clone(),
-                started_event_id: timer_started_id,
-                decision_task_completed_event_id: decision_completed_event_id,
-                identity: identity.to_string(),
-            });
-        })?;
+        let event =
+            self.add_history_event(timestamp_unix_nanos, EventType::TimerCanceled, |e| {
+                e.timer_canceled_event_attributes = Some(TimerCanceledEventAttributes {
+                    timer_id: timer_id.clone(),
+                    started_event_id: timer_started_id,
+                    decision_task_completed_event_id: decision_completed_event_id,
+                    identity: identity.to_string(),
+                });
+            })?;
         if existing.is_some() {
             self.replicate_timer_canceled_event(&event)?;
         }
@@ -169,13 +177,18 @@ impl TypedMutableState {
 
     /// Go `UpdateUserTimer` (checked: the timer must already be pending).
     pub fn update_user_timer_checked(&mut self, ti: TimerInfo) -> Result<()> {
-        let Some(timer_id) = self.pending_timer_event_id_to_id.get(&ti.started_id).cloned() else {
+        let Some(timer_id) = self
+            .pending_timer_event_id_to_id
+            .get(&ti.started_id)
+            .cloned()
+        else {
             return internal_err(ERR_MISSING_TIMER_INFO);
         };
         if !self.pending_timer_info_ids.contains_key(&timer_id) {
             return internal_err(ERR_MISSING_TIMER_INFO);
         }
-        self.pending_timer_info_ids.insert(ti.timer_id.clone(), ti.clone());
+        self.pending_timer_info_ids
+            .insert(ti.timer_id.clone(), ti.clone());
         self.update_timer_infos.insert(ti.timer_id.clone(), ti);
         Ok(())
     }

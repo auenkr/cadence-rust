@@ -79,7 +79,13 @@ impl PendingActivityMutableState for MockState {
         details: &[u8],
         identity: &str,
     ) -> Result<(), ResetError> {
-        self.failed.push((schedule_id, started_id, reason.into(), details.to_vec(), identity.into()));
+        self.failed.push((
+            schedule_id,
+            started_id,
+            reason.into(),
+            details.to_vec(),
+            identity.into(),
+        ));
         Ok(())
     }
 }
@@ -92,7 +98,12 @@ impl SignalEventReapplier for MockState {
         identity: &str,
         request_id: &str,
     ) -> Result<(), ResetError> {
-        self.signals.push((name.into(), input.to_vec(), identity.into(), request_id.into()));
+        self.signals.push((
+            name.into(),
+            input.to_vec(),
+            identity.into(),
+            request_id.into(),
+        ));
         Ok(())
     }
 }
@@ -101,8 +112,15 @@ impl ResetTermination for MockState {
     fn next_event_id(&self) -> i64 {
         self.next_event_id
     }
-    fn terminate_workflow(&mut self, first: i64, reason: &str, details: &[u8], identity: &str) -> Result<(), ResetError> {
-        self.terminated.push((first, reason.into(), details.to_vec(), identity.into()));
+    fn terminate_workflow(
+        &mut self,
+        first: i64,
+        reason: &str,
+        details: &[u8],
+        identity: &str,
+    ) -> Result<(), ResetError> {
+        self.terminated
+            .push((first, reason.into(), details.to_vec(), identity.into()));
         Ok(())
     }
 }
@@ -135,43 +153,70 @@ impl ResetHistory for MockHistory {
             .get(&(branch.to_vec(), first, next, token.to_vec()))
             .cloned()
             .ok_or_else(|| ResetError("unexpected read".into()))?;
-        Ok(HistoryPage { batches, next_page_token: next_token })
+        Ok(HistoryPage {
+            batches,
+            next_page_token: next_token,
+        })
     }
-    fn load_run_history_info(&self, _d: &str, _w: &str, run_id: &str) -> Result<(i64, Vec<u8>), ResetError> {
+    fn load_run_history_info(
+        &self,
+        _d: &str,
+        _w: &str,
+        run_id: &str,
+    ) -> Result<(i64, Vec<u8>), ResetError> {
         self.loaded.borrow_mut().push(run_id.to_string());
-        self.run_info.get(run_id).cloned().ok_or_else(|| ResetError("unexpected load".into()))
+        self.run_info
+            .get(run_id)
+            .cloned()
+            .ok_or_else(|| ResetError("unexpected load".into()))
     }
     fn domain_name(&self, _d: &str) -> Result<String, ResetError> {
         Ok("test-domain".into())
     }
-    fn fork_history_branch(&self, token: &[u8], node: i64, info: &str, name: &str) -> Result<Vec<u8>, ResetError> {
-        self.forks.borrow_mut().push((token.to_vec(), node, info.into(), name.into()));
+    fn fork_history_branch(
+        &self,
+        token: &[u8],
+        node: i64,
+        info: &str,
+        name: &str,
+    ) -> Result<Vec<u8>, ResetError> {
+        self.forks
+            .borrow_mut()
+            .push((token.to_vec(), node, info.into(), name.into()));
         Ok(b"some random reset branch token".to_vec())
     }
 }
 
 fn ev(id: i64, t: EventType) -> HistoryEvent {
-    HistoryEvent { event_id: id, event_type: Some(t), ..Default::default() }
+    HistoryEvent {
+        event_id: id,
+        event_type: Some(t),
+        ..Default::default()
+    }
 }
 
 fn continued_as_new(id: i64, run: &str) -> HistoryEvent {
     HistoryEvent {
-        workflow_execution_continued_as_new_event_attributes: Some(WorkflowExecutionContinuedAsNewEventAttributes {
-            new_execution_run_id: run.into(),
-            ..Default::default()
-        }),
+        workflow_execution_continued_as_new_event_attributes: Some(
+            WorkflowExecutionContinuedAsNewEventAttributes {
+                new_execution_run_id: run.into(),
+                ..Default::default()
+            },
+        ),
         ..ev(id, EventType::WorkflowExecutionContinuedAsNew)
     }
 }
 
 fn signal(id: i64, name: &str, input: &[u8], identity: &str) -> HistoryEvent {
     HistoryEvent {
-        workflow_execution_signaled_event_attributes: Some(WorkflowExecutionSignaledEventAttributes {
-            signal_name: name.into(),
-            input: input.to_vec(),
-            identity: identity.into(),
-            ..Default::default()
-        }),
+        workflow_execution_signaled_event_attributes: Some(
+            WorkflowExecutionSignaledEventAttributes {
+                signal_name: name.into(),
+                input: input.to_vec(),
+                identity: identity.into(),
+                ..Default::default()
+            },
+        ),
         ..ev(id, EventType::WorkflowExecutionSignaled)
     }
 }
@@ -211,23 +256,48 @@ impl ResetPersistence for MockPersist {
     type Snapshot = &'static str;
     type Events = &'static str;
     type PersistedHistory = usize;
-    fn update_with_new_as_active(&self, c: &&'static str, r: &&'static str) -> Result<(), ResetError> {
-        self.log.borrow_mut().push(format!("update_with_new_as_active:{c}:{r}"));
+    fn update_with_new_as_active(
+        &self,
+        c: &&'static str,
+        r: &&'static str,
+    ) -> Result<(), ResetError> {
+        self.log
+            .borrow_mut()
+            .push(format!("update_with_new_as_active:{c}:{r}"));
         Ok(())
     }
-    fn current_run_and_last_write_version(&self, _c: &&'static str) -> Result<(String, i64), ResetError> {
+    fn current_run_and_last_write_version(
+        &self,
+        _c: &&'static str,
+    ) -> Result<(String, i64), ResetError> {
         Ok(("current-run".into(), 1234))
     }
-    fn close_transaction_as_active_snapshot(&self, _r: &&'static str) -> Result<(&'static str, Vec<&'static str>), ResetError> {
+    fn close_transaction_as_active_snapshot(
+        &self,
+        _r: &&'static str,
+    ) -> Result<(&'static str, Vec<&'static str>), ResetError> {
         self.log.borrow_mut().push("close_snapshot".into());
         Ok(("snapshot", vec!["events"; self.batches]))
     }
-    fn persist_non_start_workflow_batch_events(&self, _r: &&'static str, e: &'static str) -> Result<usize, ResetError> {
+    fn persist_non_start_workflow_batch_events(
+        &self,
+        _r: &&'static str,
+        e: &'static str,
+    ) -> Result<usize, ResetError> {
         self.log.borrow_mut().push(format!("persist_events:{e}"));
         Ok(4321)
     }
-    fn create_workflow_execution(&self, _r: &&'static str, s: &'static str, h: usize, prev: &str, v: i64) -> Result<(), ResetError> {
-        self.log.borrow_mut().push(format!("create:{s}:{h}:{prev}:{v}"));
+    fn create_workflow_execution(
+        &self,
+        _r: &&'static str,
+        s: &'static str,
+        h: usize,
+        prev: &str,
+        v: i64,
+    ) -> Result<(), ResetError> {
+        self.log
+            .borrow_mut()
+            .push(format!("create:{s}:{h}:{prev}:{v}"));
         Ok(())
     }
 }
@@ -235,15 +305,24 @@ impl ResetPersistence for MockPersist {
 /// Go `TestPersistToDB_CurrentTerminated`.
 #[test]
 fn persist_to_db_current_terminated() {
-    let p = MockPersist { batches: 1, ..Default::default() };
+    let p = MockPersist {
+        batches: 1,
+        ..Default::default()
+    };
     persist_to_db(&p, true, &"cur", &"reset").unwrap();
-    assert_eq!(*p.log.borrow(), vec!["update_with_new_as_active:cur:reset".to_string()]);
+    assert_eq!(
+        *p.log.borrow(),
+        vec!["update_with_new_as_active:cur:reset".to_string()]
+    );
 }
 
 /// Go `TestPersistToDB_CurrentNotTerminated`.
 #[test]
 fn persist_to_db_current_not_terminated() {
-    let p = MockPersist { batches: 1, ..Default::default() };
+    let p = MockPersist {
+        batches: 1,
+        ..Default::default()
+    };
     persist_to_db(&p, false, &"cur", &"reset").unwrap();
     assert_eq!(
         *p.log.borrow(),
@@ -258,7 +337,10 @@ fn persist_to_db_current_not_terminated() {
 /// Go `persistToDB`: more than one batch is an error.
 #[test]
 fn persist_to_db_requires_exactly_one_batch() {
-    let p = MockPersist { batches: 2, ..Default::default() };
+    let p = MockPersist {
+        batches: 2,
+        ..Default::default()
+    };
     assert!(persist_to_db(&p, false, &"cur", &"reset").is_err());
 }
 
@@ -270,16 +352,34 @@ struct MockRebuilder {
     rebuilt_target_branch: RefCell<Vec<u8>>,
 }
 impl ResetHistory for MockRebuilder {
-    fn paginate_history(&self, a: i64, b: i64, c: &[u8], d: &str, e: &[u8]) -> Result<HistoryPage, ResetError> {
+    fn paginate_history(
+        &self,
+        a: i64,
+        b: i64,
+        c: &[u8],
+        d: &str,
+        e: &[u8],
+    ) -> Result<HistoryPage, ResetError> {
         self.history.paginate_history(a, b, c, d, e)
     }
-    fn load_run_history_info(&self, d: &str, w: &str, r: &str) -> Result<(i64, Vec<u8>), ResetError> {
+    fn load_run_history_info(
+        &self,
+        d: &str,
+        w: &str,
+        r: &str,
+    ) -> Result<(i64, Vec<u8>), ResetError> {
         self.history.load_run_history_info(d, w, r)
     }
     fn domain_name(&self, d: &str) -> Result<String, ResetError> {
         self.history.domain_name(d)
     }
-    fn fork_history_branch(&self, t: &[u8], n: i64, i: &str, d: &str) -> Result<Vec<u8>, ResetError> {
+    fn fork_history_branch(
+        &self,
+        t: &[u8],
+        n: i64,
+        i: &str,
+        d: &str,
+    ) -> Result<Vec<u8>, ResetError> {
         self.history.fork_history_branch(t, n, i, d)
     }
 }
@@ -334,10 +434,18 @@ fn replay_reset_workflow_forks_and_sets_history_size() {
     )
     .unwrap();
     assert_eq!(wf, (Some(4411), "reset-ms"));
-    assert_eq!(*r.rebuilt_target_branch.borrow(), b"some random reset branch token");
+    assert_eq!(
+        *r.rebuilt_target_branch.borrow(),
+        b"some random reset branch token"
+    );
     assert_eq!(
         *r.history.forks.borrow(),
-        vec![(b"some random base branch token".to_vec(), 1234, "d:w:reset".to_string(), "test-domain".to_string())]
+        vec![(
+            b"some random base branch token".to_vec(),
+            1234,
+            "d:w:reset".to_string(),
+            "test-domain".to_string()
+        )]
     );
 }
 
@@ -345,11 +453,24 @@ fn replay_reset_workflow_forks_and_sets_history_size() {
 #[test]
 fn generate_branch_token() {
     let h = MockHistory::default();
-    let t = fork_and_generate_branch_token(&h, "d", "w", b"some random base branch token", 1234, "reset").unwrap();
+    let t = fork_and_generate_branch_token(
+        &h,
+        "d",
+        "w",
+        b"some random base branch token",
+        1234,
+        "reset",
+    )
+    .unwrap();
     assert_eq!(t, b"some random reset branch token");
     assert_eq!(
         *h.forks.borrow(),
-        vec![(b"some random base branch token".to_vec(), 1234, "d:w:reset".to_string(), "test-domain".to_string())]
+        vec![(
+            b"some random base branch token".to_vec(),
+            1234,
+            "d:w:reset".to_string(),
+            "test-domain".to_string()
+        )]
     );
 }
 
@@ -372,11 +493,20 @@ fn fail_inflight_activity_cases() {
         timer_task_status: 1,
         ..Default::default()
     };
-    let mut s = MockState { activities: vec![a1.clone(), a2.clone()], ..Default::default() };
+    let mut s = MockState {
+        activities: vec![a1.clone(), a2.clone()],
+        ..Default::default()
+    };
     fail_inflight_activity(&mut s, now, "some random termination reason").unwrap();
     assert_eq!(
         s.failed,
-        vec![(123, 124, "some random termination reason".to_string(), a1.details.clone(), a1.started_identity.clone())]
+        vec![(
+            123,
+            124,
+            "some random termination reason".to_string(),
+            a1.details.clone(),
+            a1.started_identity.clone()
+        )]
     );
     assert_eq!(s.updated.len(), 1);
     assert_eq!(s.updated[0].schedule_id, 456);
@@ -385,30 +515,58 @@ fn fail_inflight_activity_cases() {
 
     // transient activity is an error
     let mut s = MockState {
-        activities: vec![PendingActivityInfo { started_id: TRANSIENT_EVENT_ID, ..Default::default() }],
+        activities: vec![PendingActivityInfo {
+            started_id: TRANSIENT_EVENT_ID,
+            ..Default::default()
+        }],
         ..Default::default()
     };
-    assert_eq!(fail_inflight_activity(&mut s, now, "r").unwrap_err().0, ERR_TRANSIENT_ACTIVITY);
+    assert_eq!(
+        fail_inflight_activity(&mut s, now, "r").unwrap_err().0,
+        ERR_TRANSIENT_ACTIVITY
+    );
 }
 
 /// Go `TestTerminateWorkflow` (the decision-fail / flush steps live in the adapter).
 #[test]
 fn terminate_workflow_uses_next_event_id_and_history_service_identity() {
-    let mut s = MockState { next_event_id: 666, ..Default::default() };
+    let mut s = MockState {
+        next_event_id: 666,
+        ..Default::default()
+    };
     terminate_workflow(&mut s, "some random terminate reason").unwrap();
-    assert_eq!(s.terminated, vec![(666, "some random terminate reason".into(), vec![], "history-service".into())]);
+    assert_eq!(
+        s.terminated,
+        vec![(
+            666,
+            "some random terminate reason".into(),
+            vec![],
+            "history-service".into()
+        )]
+    );
 }
 
 /// Go `TestReapplyContinueAsNewWorkflowEvents`: chain base -> new run (loaded) .
 #[test]
 fn reapply_continue_as_new_workflow_events() {
     let mut h = MockHistory::default();
-    h.pages.insert(key(b"base", 124, 456, b""), (vec![base_events()], vec![]));
-    h.pages.insert(key(b"new", 1, 6, b""), (vec![run_events()], vec![]));
+    h.pages
+        .insert(key(b"base", 124, 456, b""), (vec![base_events()], vec![]));
+    h.pages
+        .insert(key(b"new", 1, 6, b""), (vec![run_events()], vec![]));
     h.run_info.insert("new-run".into(), (6, b"new".to_vec()));
     let mut s = MockState::default();
     reapply_reset_and_continue_as_new_workflow_events(
-        &h, &mut s, "d", "w", b"base", 124, 456, "current-run", 1, b"some random current branch token",
+        &h,
+        &mut s,
+        "d",
+        "w",
+        b"base",
+        124,
+        456,
+        "current-run",
+        1,
+        b"some random current branch token",
     )
     .unwrap();
     assert_eq!(*h.loaded.borrow(), vec!["new-run".to_string()]);
@@ -422,14 +580,30 @@ fn reapply_continue_as_new_current_run_short_circuit() {
     let mut h = MockHistory::default();
     let mut base = base_events();
     base[3] = continued_as_new(127, "current-run");
-    h.pages.insert(key(b"base", 124, 456, b""), (vec![base], vec![]));
-    h.pages.insert(key(b"some random current branch token", 1, 6, b""), (vec![run_events()], vec![]));
+    h.pages
+        .insert(key(b"base", 124, 456, b""), (vec![base], vec![]));
+    h.pages.insert(
+        key(b"some random current branch token", 1, 6, b""),
+        (vec![run_events()], vec![]),
+    );
     let mut s = MockState::default();
     reapply_reset_and_continue_as_new_workflow_events(
-        &h, &mut s, "d", "w", b"base", 124, 456, "current-run", 6, b"some random current branch token",
+        &h,
+        &mut s,
+        "d",
+        "w",
+        b"base",
+        124,
+        456,
+        "current-run",
+        6,
+        b"some random current branch token",
     )
     .unwrap();
-    assert!(h.loaded.borrow().is_empty(), "current run lock must not be re-acquired");
+    assert!(
+        h.loaded.borrow().is_empty(),
+        "current run lock must not be re-acquired"
+    );
     assert_eq!(*h.reads.borrow(), 2);
 }
 
@@ -439,11 +613,18 @@ fn reapply_workflow_events_returns_next_run_id() {
     let mut h = MockHistory::default();
     let mut evs = run_events();
     evs[4] = continued_as_new(5, "new-run");
-    h.pages.insert(key(b"branch", 1, 6, b""), (vec![evs], vec![]));
+    h.pages
+        .insert(key(b"branch", 1, 6, b""), (vec![evs], vec![]));
     let mut s = MockState::default();
-    assert_eq!(reapply_workflow_events(&h, &mut s, "d", 1, 6, b"branch").unwrap(), "new-run");
+    assert_eq!(
+        reapply_workflow_events(&h, &mut s, "d", 1, 6, b"branch").unwrap(),
+        "new-run"
+    );
     // first == next short-circuits without reading
-    assert_eq!(reapply_workflow_events(&h, &mut s, "d", 6, 6, b"branch").unwrap(), "");
+    assert_eq!(
+        reapply_workflow_events(&h, &mut s, "d", 6, 6, b"branch").unwrap(),
+        ""
+    );
     assert_eq!(*h.reads.borrow(), 1);
 }
 
@@ -452,21 +633,33 @@ fn reapply_workflow_events_returns_next_run_id() {
 fn close_pending_decision_task_cases() {
     let (base, new, version, reason, req) = ("base", "new", 10, "test", "req-id");
     let mut s = MockState {
-        in_flight: Some(ResetDecisionInfo { schedule_id: 2, started_id: 3 }),
+        in_flight: Some(ResetDecisionInfo {
+            schedule_id: 2,
+            started_id: 3,
+        }),
         ..Default::default()
     };
     close_pending_decision_task(&mut s, base, new, version, reason, req).unwrap();
-    assert_eq!(s.log, vec!["failed:2:3:base:new:10:test:req-id".to_string()]);
+    assert_eq!(
+        s.log,
+        vec!["failed:2:3:base:new:10:test:req-id".to_string()]
+    );
 
     let mut s = MockState {
-        pending: Some(ResetDecisionInfo { schedule_id: 2, started_id: 0 }),
+        pending: Some(ResetDecisionInfo {
+            schedule_id: 2,
+            started_id: 0,
+        }),
         ..Default::default()
     };
     close_pending_decision_task(&mut s, base, new, version, reason, req).unwrap();
     assert_eq!(s.log, vec!["timeout:2:base:new:10:test:req-id".to_string()]);
 
     // pending children block the reset
-    let mut s = MockState { children: 1, ..Default::default() };
+    let mut s = MockState {
+        children: 1,
+        ..Default::default()
+    };
     assert!(close_pending_decision_task(&mut s, base, new, version, reason, req).is_err());
 }
 
@@ -474,17 +667,37 @@ fn close_pending_decision_task_cases() {
 #[test]
 fn reapply_events_only_signals() {
     let events = vec![
-        signal(101, "some random signal name", b"some random signal input", "some random signal identity"),
+        signal(
+            101,
+            "some random signal name",
+            b"some random signal input",
+            "some random signal identity",
+        ),
         ev(102, EventType::DecisionTaskScheduled),
-        signal(103, "another random signal name", b"another random signal input", "another random signal identity"),
+        signal(
+            103,
+            "another random signal name",
+            b"another random signal input",
+            "another random signal identity",
+        ),
     ];
     let mut s = MockState::default();
     reapply_events(&mut s, &events).unwrap();
     assert_eq!(
         s.signals,
         vec![
-            ("some random signal name".into(), b"some random signal input".to_vec(), "some random signal identity".into(), String::new()),
-            ("another random signal name".into(), b"another random signal input".to_vec(), "another random signal identity".into(), String::new()),
+            (
+                "some random signal name".into(),
+                b"some random signal input".to_vec(),
+                "some random signal identity".into(),
+                String::new()
+            ),
+            (
+                "another random signal name".into(),
+                b"another random signal input".to_vec(),
+                "another random signal identity".into(),
+                String::new()
+            ),
         ]
     );
 }
@@ -495,13 +708,22 @@ fn pagination_follows_page_tokens() {
     let mut h = MockHistory::default();
     h.pages.insert(
         key(b"branch", 1, 101, b""),
-        (vec![vec![ev(1, EventType::WorkflowExecutionStarted), ev(2, EventType::DecisionTaskScheduled)]], b"some random token".to_vec()),
+        (
+            vec![vec![
+                ev(1, EventType::WorkflowExecutionStarted),
+                ev(2, EventType::DecisionTaskScheduled),
+            ]],
+            b"some random token".to_vec(),
+        ),
     );
     h.pages.insert(
         key(b"branch", 1, 101, b"some random token"),
         (vec![vec![ev(4, EventType::DecisionTaskCompleted)]], vec![]),
     );
     let mut s = MockState::default();
-    assert_eq!(reapply_workflow_events(&h, &mut s, "d", 1, 101, b"branch").unwrap(), "");
+    assert_eq!(
+        reapply_workflow_events(&h, &mut s, "d", 1, 101, b"branch").unwrap(),
+        ""
+    );
     assert_eq!(*h.reads.borrow(), 2);
 }

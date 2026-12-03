@@ -15,9 +15,12 @@ use cadence_persistence::history_contract::{GoExecutionStore, PersistenceError};
 use cadence_persistence::history_reader::{
     read_history_branch, HistoryNodeStore, HistoryReadError, ReadHistoryBranchRequest,
 };
-use cadence_persistence::history_sql::{HistoryPersistenceError, ShardRow, ShardStore as RowShardStore};
+use cadence_persistence::history_sql::{
+    HistoryPersistenceError, ShardRow, ShardStore as RowShardStore,
+};
 use cadence_persistence::sqlblobs::{
-    Encoding, ShardInfoRecord, ShardPredicateRecord, ShardProcessingQueueRecord, ShardQueueStateRecord, ShardVirtualSliceRecord,
+    Encoding, ShardInfoRecord, ShardPredicateRecord, ShardProcessingQueueRecord,
+    ShardQueueStateRecord, ShardVirtualSliceRecord,
 };
 
 use crate::engine::deps::{HResult, HistoryError};
@@ -26,8 +29,8 @@ use crate::events::{EventCacheError, HistoryBranchStore, HistoryEventReader, Sto
 use crate::execution::integrity::HistoryPageSource;
 use crate::shard::{ShardError, ShardInfo, ShardStore};
 use crate::shard_context::{
-    FailoverMarker, ProcessingQueueState, QueuePredicate, QueueState, ShardContextError, ShardInfoData,
-    ShardPersistence, TaskKey, VirtualSliceState,
+    FailoverMarker, ProcessingQueueState, QueuePredicate, QueueState, ShardContextError,
+    ShardInfoData, ShardPersistence, TaskKey, VirtualSliceState,
 };
 use crate::task::deps::{Result as TaskResult, TaskError};
 use crate::taskdlq::processor::{
@@ -84,7 +87,11 @@ fn now_nanos() -> i64 {
 // ---------------------------------------------------------------------------
 
 fn encoding_of(row: &ShardRow) -> Result<Encoding, String> {
-    let enc = if row.data_encoding.is_empty() { "thriftrw" } else { row.data_encoding.as_str() };
+    let enc = if row.data_encoding.is_empty() {
+        "thriftrw"
+    } else {
+        row.data_encoding.as_str()
+    };
     Encoding::parse(enc).map_err(|e| e.to_string())
 }
 
@@ -179,7 +186,10 @@ fn key_to_pair(k: &TaskKey) -> (i64, i64) {
     (k.scheduled_time_nano, k.task_id)
 }
 fn key_from_pair(k: (i64, i64)) -> TaskKey {
-    TaskKey { scheduled_time_nano: k.0, task_id: k.1 }
+    TaskKey {
+        scheduled_time_nano: k.0,
+        task_id: k.1,
+    }
 }
 fn slice_to_record(s: &VirtualSliceState) -> ShardVirtualSliceRecord {
     ShardVirtualSliceRecord {
@@ -188,9 +198,13 @@ fn slice_to_record(s: &VirtualSliceState) -> ShardVirtualSliceRecord {
         predicate: s.predicate.as_ref().map(|p| match p {
             QueuePredicate::Universal => ShardPredicateRecord::Universal,
             QueuePredicate::Empty => ShardPredicateRecord::Empty,
-            QueuePredicate::DomainId { domain_ids, is_exclusive } => {
-                ShardPredicateRecord::DomainId { domain_ids: domain_ids.clone(), is_exclusive: *is_exclusive }
-            }
+            QueuePredicate::DomainId {
+                domain_ids,
+                is_exclusive,
+            } => ShardPredicateRecord::DomainId {
+                domain_ids: domain_ids.clone(),
+                is_exclusive: *is_exclusive,
+            },
         }),
     }
 }
@@ -201,9 +215,13 @@ fn slice_from_record(s: &ShardVirtualSliceRecord) -> VirtualSliceState {
         predicate: s.predicate.as_ref().map(|p| match p {
             ShardPredicateRecord::Universal => QueuePredicate::Universal,
             ShardPredicateRecord::Empty => QueuePredicate::Empty,
-            ShardPredicateRecord::DomainId { domain_ids, is_exclusive } => {
-                QueuePredicate::DomainId { domain_ids: domain_ids.clone(), is_exclusive: *is_exclusive }
-            }
+            ShardPredicateRecord::DomainId {
+                domain_ids,
+                is_exclusive,
+            } => QueuePredicate::DomainId {
+                domain_ids: domain_ids.clone(),
+                is_exclusive: *is_exclusive,
+            },
         }),
     }
 }
@@ -238,7 +256,9 @@ fn shard_row_to_data(row: &ShardRow) -> Result<ShardInfoData, String> {
                         virtual_queue_states: q
                             .virtual_queue_states
                             .into_iter()
-                            .map(|(id, slices)| (id, slices.iter().map(slice_from_record).collect()))
+                            .map(|(id, slices)| {
+                                (id, slices.iter().map(slice_from_record).collect())
+                            })
                             .collect(),
                     },
                 )
@@ -249,7 +269,13 @@ fn shard_row_to_data(row: &ShardRow) -> Result<ShardInfoData, String> {
         pending_failover_markers: rec
             .pending_failover_markers
             .into_iter()
-            .map(|(domain_id, failover_version, creation_time)| FailoverMarker { domain_id, failover_version, creation_time })
+            .map(
+                |(domain_id, failover_version, creation_time)| FailoverMarker {
+                    domain_id,
+                    failover_version,
+                    creation_time,
+                },
+            )
             .collect(),
     })
 }
@@ -284,14 +310,19 @@ impl SqlShardStore {
     fn info(row: &ShardRow) -> Result<ShardInfo, ShardError> {
         let rec = ShardInfoRecord::decode(&row.data, encoding_of(row).map_err(ShardError::Store)?)
             .map_err(|e| ShardError::Store(e.to_string()))?;
-        Ok(ShardInfo { shard_id: row.shard_id as u32, range_id: row.range_id, owner: rec.owner })
+        Ok(ShardInfo {
+            shard_id: row.shard_id as u32,
+            range_id: row.range_id,
+            owner: rec.owner,
+        })
     }
 
     fn map_err(shard_id: u32, e: HistoryPersistenceError, owner: &str) -> ShardError {
         match e {
-            HistoryPersistenceError::ShardOwnershipLost { .. } => {
-                ShardError::ShardOwnershipLost { shard_id, owner: owner.to_owned() }
-            }
+            HistoryPersistenceError::ShardOwnershipLost { .. } => ShardError::ShardOwnershipLost {
+                shard_id,
+                owner: owner.to_owned(),
+            },
             other => ShardError::Store(other.to_string()),
         }
     }
@@ -307,8 +338,14 @@ impl ShardStore for SqlShardStore {
     }
 
     fn create_shard(&self, shard_id: u32, owner: &str) -> Result<ShardInfo, ShardError> {
-        let record = ShardInfoRecord { owner: owner.to_owned(), updated_at_nanos: now_nanos(), ..Default::default() };
-        let data = record.encode(Encoding::ThriftRW).map_err(|e| ShardError::Store(e.to_string()))?;
+        let record = ShardInfoRecord {
+            owner: owner.to_owned(),
+            updated_at_nanos: now_nanos(),
+            ..Default::default()
+        };
+        let data = record
+            .encode(Encoding::ThriftRW)
+            .map_err(|e| ShardError::Store(e.to_string()))?;
         let row = ShardRow {
             shard_id: shard_id as i32,
             range_id: 1,
@@ -318,26 +355,41 @@ impl ShardStore for SqlShardStore {
         match block_on(self.rows.create_shard(row.clone())) {
             Ok(()) => Self::info(&row),
             // Lost the creation race: Go re-reads the existing shard.
-            Err(HistoryPersistenceError::AlreadyExists(_)) => match block_on(self.rows.get_shard(shard_id as i32)) {
-                Ok(existing) => Self::info(&existing),
-                Err(e) => Err(ShardError::Store(e.to_string())),
-            },
+            Err(HistoryPersistenceError::AlreadyExists(_)) => {
+                match block_on(self.rows.get_shard(shard_id as i32)) {
+                    Ok(existing) => Self::info(&existing),
+                    Err(e) => Err(ShardError::Store(e.to_string())),
+                }
+            }
             Err(e) => Err(ShardError::Store(e.to_string())),
         }
     }
 
-    fn update_shard(&self, shard_id: u32, prev_range_id: i64, owner: &str) -> Result<ShardInfo, ShardError> {
+    fn update_shard(
+        &self,
+        shard_id: u32,
+        prev_range_id: i64,
+        owner: &str,
+    ) -> Result<ShardInfo, ShardError> {
         let current = block_on(self.rows.get_shard(shard_id as i32))
             .map_err(|e| ShardError::Store(e.to_string()))?;
-        let mut rec = ShardInfoRecord::decode(&current.data, encoding_of(&current).map_err(ShardError::Store)?)
-            .map_err(|e| ShardError::Store(e.to_string()))?;
+        let mut rec = ShardInfoRecord::decode(
+            &current.data,
+            encoding_of(&current).map_err(ShardError::Store)?,
+        )
+        .map_err(|e| ShardError::Store(e.to_string()))?;
         if current.range_id != prev_range_id {
-            return Err(ShardError::ShardOwnershipLost { shard_id, owner: rec.owner });
+            return Err(ShardError::ShardOwnershipLost {
+                shard_id,
+                owner: rec.owner,
+            });
         }
         let previous_owner = rec.owner.clone();
         rec.owner = owner.to_owned();
         rec.updated_at_nanos = now_nanos();
-        let data = rec.encode(Encoding::ThriftRW).map_err(|e| ShardError::Store(e.to_string()))?;
+        let data = rec
+            .encode(Encoding::ThriftRW)
+            .map_err(|e| ShardError::Store(e.to_string()))?;
         let row = ShardRow {
             shard_id: shard_id as i32,
             range_id: prev_range_id + 1,
@@ -366,16 +418,23 @@ impl SqlShardPersistence {
 
     /// `ShardManager.GetShard` (used by shard acquisition).
     pub fn get_shard(&self, shard_id: i32) -> Result<ShardInfoData, ShardContextError> {
-        let row = block_on(self.rows.get_shard(shard_id)).map_err(|e| ShardContextError::Persistence(e.to_string()))?;
+        let row = block_on(self.rows.get_shard(shard_id))
+            .map_err(|e| ShardContextError::Persistence(e.to_string()))?;
         shard_row_to_data(&row).map_err(ShardContextError::Persistence)
     }
 }
 
 impl ShardPersistence for SqlShardPersistence {
-    fn update_shard(&self, info: &ShardInfoData, previous_range_id: i64) -> Result<(), ShardContextError> {
+    fn update_shard(
+        &self,
+        info: &ShardInfoData,
+        previous_range_id: i64,
+    ) -> Result<(), ShardContextError> {
         let row = data_to_row(info).map_err(ShardContextError::Persistence)?;
         block_on(self.rows.update_shard(row, previous_range_id)).map_err(|e| match e {
-            HistoryPersistenceError::ShardOwnershipLost { .. } => ShardContextError::ShardOwnershipLost(e.to_string()),
+            HistoryPersistenceError::ShardOwnershipLost { .. } => {
+                ShardContextError::ShardOwnershipLost(e.to_string())
+            }
             other => ShardContextError::Persistence(other.to_string()),
         })
     }
@@ -407,13 +466,21 @@ pub struct SqlCurrentExecutionReader {
 
 impl SqlCurrentExecutionReader {
     pub fn new(store: Arc<dyn GoExecutionStore>, num_history_shards: u32) -> Self {
-        Self { store, num_history_shards }
+        Self {
+            store,
+            num_history_shards,
+        }
     }
 }
 
 #[async_trait]
 impl CurrentExecutionReader for SqlCurrentExecutionReader {
-    async fn get_current_execution(&self, domain_id: &str, workflow_id: &str, _domain_name: &str) -> HResult<String> {
+    async fn get_current_execution(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        _domain_name: &str,
+    ) -> HResult<String> {
         let shard_id = crate::shard::ShardController::workflow_id_to_shard(
             workflow_id,
             self.num_history_shards,
@@ -471,10 +538,11 @@ impl HistoryReader for SqlHistoryReader {
             shard_id: self.shard_id,
         };
         let store = self.store.clone();
-        let response = tokio::task::spawn_blocking(move || read_history_branch(store.as_ref(), &request))
-            .await
-            .map_err(|e| HistoryError::internal(e.to_string()))?
-            .map_err(map_read_error)?;
+        let response =
+            tokio::task::spawn_blocking(move || read_history_branch(store.as_ref(), &request))
+                .await
+                .map_err(|e| HistoryError::internal(e.to_string()))?
+                .map_err(map_read_error)?;
         Ok((response.batches, response.next_page_token))
     }
 }
@@ -531,7 +599,10 @@ pub struct SqlHistoryEventReader(StoreEventReader<SqlHistoryBranchStore>);
 
 impl SqlHistoryEventReader {
     pub fn new(store: Arc<dyn HistoryNodeStore>, domain_name: DomainNameLookup) -> Self {
-        Self(StoreEventReader(SqlHistoryBranchStore::new(store, domain_name)))
+        Self(StoreEventReader(SqlHistoryBranchStore::new(
+            store,
+            domain_name,
+        )))
     }
 }
 
@@ -544,7 +615,8 @@ impl HistoryEventReader for SqlHistoryEventReader {
         event_id: i64,
         branch_token: &[u8],
     ) -> Result<HistoryEvent, EventCacheError> {
-        self.0.read_event(shard_id, domain_id, first_event_id, event_id, branch_token)
+        self.0
+            .read_event(shard_id, domain_id, first_event_id, event_id, branch_token)
     }
 }
 
@@ -561,15 +633,30 @@ pub struct SqlHistoryPageSource {
 }
 
 impl SqlHistoryPageSource {
-    pub fn new(store: Arc<dyn HistoryNodeStore>, shard_id: i32, branch_token: Vec<u8>, page_size: i64) -> Self {
-        Self { store, shard_id, branch_token, page_size }
+    pub fn new(
+        store: Arc<dyn HistoryNodeStore>,
+        shard_id: i32,
+        branch_token: Vec<u8>,
+        page_size: i64,
+    ) -> Self {
+        Self {
+            store,
+            shard_id,
+            branch_token,
+            page_size,
+        }
     }
 }
 
 impl HistoryPageSource for SqlHistoryPageSource {
     type Error = HistoryReadError;
 
-    fn page(&mut self, first_event_id: i64, next_event_id: i64, token: Vec<u8>) -> Result<(Vec<HistoryEvent>, Vec<u8>), Self::Error> {
+    fn page(
+        &mut self,
+        first_event_id: i64,
+        next_event_id: i64,
+        token: Vec<u8>,
+    ) -> Result<(Vec<HistoryEvent>, Vec<u8>), Self::Error> {
         let request = ReadHistoryBranchRequest {
             branch_token: self.branch_token.clone(),
             min_event_id: first_event_id,
@@ -594,18 +681,29 @@ impl HistoryPageSource for SqlHistoryPageSource {
 pub struct SqlHistoryTaskDLQManager;
 
 fn dlq_unsupported<T>() -> TaskResult<T> {
-    Err(TaskError::Other("history task DLQ is not supported by the SQL persistence plugin".into()))
+    Err(TaskError::Other(
+        "history task DLQ is not supported by the SQL persistence plugin".into(),
+    ))
 }
 
 #[async_trait]
 impl HistoryTaskDLQManager for SqlHistoryTaskDLQManager {
-    async fn get_history_dlq_ack_levels(&self, _req: HistoryDLQGetAckLevelsRequest) -> TaskResult<Vec<HistoryDLQAckLevel>> {
+    async fn get_history_dlq_ack_levels(
+        &self,
+        _req: HistoryDLQGetAckLevelsRequest,
+    ) -> TaskResult<Vec<HistoryDLQAckLevel>> {
         dlq_unsupported()
     }
-    async fn get_history_dlq_tasks(&self, _req: HistoryDLQGetTasksRequest) -> TaskResult<HistoryDLQGetTasksResponse> {
+    async fn get_history_dlq_tasks(
+        &self,
+        _req: HistoryDLQGetTasksRequest,
+    ) -> TaskResult<HistoryDLQGetTasksResponse> {
         dlq_unsupported()
     }
-    async fn update_history_dlq_ack_level(&self, _req: HistoryDLQUpdateAckLevelRequest) -> TaskResult<()> {
+    async fn update_history_dlq_ack_level(
+        &self,
+        _req: HistoryDLQUpdateAckLevelRequest,
+    ) -> TaskResult<()> {
         dlq_unsupported()
     }
     async fn delete_history_dlq_tasks(&self, _req: HistoryDLQDeleteTasksRequest) -> TaskResult<()> {
@@ -616,30 +714,65 @@ impl HistoryTaskDLQManager for SqlHistoryTaskDLQManager {
 #[cfg(test)]
 mod queue_state_roundtrip_tests {
     use super::*;
-    use crate::shard_context::{QueuePredicate, QueueState, ShardInfoData, TaskKey, VirtualSliceState};
+    use crate::shard_context::{
+        QueuePredicate, QueueState, ShardInfoData, TaskKey, VirtualSliceState,
+    };
 
     /// Go shard/context.go UpdateQueueState -> shardManager.UpdateShard -> GetShard: every virtual
     /// queue id, slice range and predicate survives the shard row round trip.
     #[test]
     fn shard_row_keeps_full_queue_v2_state() {
-        let k = |t: i64, id: i64| TaskKey { scheduled_time_nano: t, task_id: id };
-        let mut qs = QueueState { exclusive_max_read_level: k(0, 500), ..Default::default() };
-        qs.virtual_queue_states.insert(0, vec![
-            VirtualSliceState { inclusive_min: k(0, 10), exclusive_max: k(0, 200), predicate: Some(QueuePredicate::Universal) },
-            VirtualSliceState { inclusive_min: k(0, 200), exclusive_max: k(0, 500), predicate: None },
-        ]);
-        qs.virtual_queue_states.insert(3, vec![VirtualSliceState {
-            inclusive_min: k(0, 50),
-            exclusive_max: k(0, 300),
-            predicate: Some(QueuePredicate::DomainId { domain_ids: vec!["d1".into(), "d2".into()], is_exclusive: Some(true) }),
-        }]);
-        let mut timer = QueueState { exclusive_max_read_level: k(1_700_000_000_000_000_000, 7), ..Default::default() };
-        timer.virtual_queue_states.insert(1, vec![VirtualSliceState {
-            inclusive_min: k(1_600_000_000_000_000_000, 0),
-            exclusive_max: k(1_700_000_000_000_000_000, 7),
-            predicate: Some(QueuePredicate::Empty),
-        }]);
-        let mut info = ShardInfoData { shard_id: 4, range_id: 9, ..Default::default() };
+        let k = |t: i64, id: i64| TaskKey {
+            scheduled_time_nano: t,
+            task_id: id,
+        };
+        let mut qs = QueueState {
+            exclusive_max_read_level: k(0, 500),
+            ..Default::default()
+        };
+        qs.virtual_queue_states.insert(
+            0,
+            vec![
+                VirtualSliceState {
+                    inclusive_min: k(0, 10),
+                    exclusive_max: k(0, 200),
+                    predicate: Some(QueuePredicate::Universal),
+                },
+                VirtualSliceState {
+                    inclusive_min: k(0, 200),
+                    exclusive_max: k(0, 500),
+                    predicate: None,
+                },
+            ],
+        );
+        qs.virtual_queue_states.insert(
+            3,
+            vec![VirtualSliceState {
+                inclusive_min: k(0, 50),
+                exclusive_max: k(0, 300),
+                predicate: Some(QueuePredicate::DomainId {
+                    domain_ids: vec!["d1".into(), "d2".into()],
+                    is_exclusive: Some(true),
+                }),
+            }],
+        );
+        let mut timer = QueueState {
+            exclusive_max_read_level: k(1_700_000_000_000_000_000, 7),
+            ..Default::default()
+        };
+        timer.virtual_queue_states.insert(
+            1,
+            vec![VirtualSliceState {
+                inclusive_min: k(1_600_000_000_000_000_000, 0),
+                exclusive_max: k(1_700_000_000_000_000_000, 7),
+                predicate: Some(QueuePredicate::Empty),
+            }],
+        );
+        let mut info = ShardInfoData {
+            shard_id: 4,
+            range_id: 9,
+            ..Default::default()
+        };
         info.queue_states.insert(1, qs);
         info.queue_states.insert(2, timer);
         let back = shard_row_to_data(&data_to_row(&info).unwrap()).unwrap();

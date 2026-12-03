@@ -43,10 +43,16 @@ pub struct HistoryTaskKey {
 
 impl HistoryTaskKey {
     pub fn immediate(task_id: i64) -> Self {
-        Self { scheduled_time_nanos: 0, task_id }
+        Self {
+            scheduled_time_nanos: 0,
+            task_id,
+        }
     }
     pub fn scheduled(scheduled_time_nanos: i64, task_id: i64) -> Self {
-        Self { scheduled_time_nanos, task_id }
+        Self {
+            scheduled_time_nanos,
+            task_id,
+        }
     }
 }
 
@@ -62,7 +68,10 @@ pub struct TaskKey {
 pub enum QueuePredicate {
     Universal,
     Empty,
-    DomainId { domain_ids: Vec<String>, is_exclusive: Option<bool> },
+    DomainId {
+        domain_ids: Vec<String>,
+        is_exclusive: Option<bool>,
+    },
 }
 
 /// `types.VirtualSliceState`.
@@ -83,7 +92,10 @@ pub struct QueueState {
 impl QueueState {
     /// Every slice's inclusive-min key, in queue-id order (the ack-level scan of `UpdateQueueState`).
     pub fn slice_inclusive_mins(&self) -> impl Iterator<Item = &TaskKey> {
-        self.virtual_queue_states.values().flatten().map(|s| &s.inclusive_min)
+        self.virtual_queue_states
+            .values()
+            .flatten()
+            .map(|s| &s.inclusive_min)
     }
     /// One universal-predicate virtual queue 0 whose slices start at `mins` (up to `exclusive_max_read_level`).
     pub fn with_slice_mins(exclusive_max_read_level: TaskKey, mins: Vec<TaskKey>) -> Self {
@@ -92,11 +104,18 @@ impl QueueState {
             virtual_queue_states.insert(
                 0,
                 mins.into_iter()
-                    .map(|m| VirtualSliceState { inclusive_min: m, exclusive_max: exclusive_max_read_level, predicate: Some(QueuePredicate::Universal) })
+                    .map(|m| VirtualSliceState {
+                        inclusive_min: m,
+                        exclusive_max: exclusive_max_read_level,
+                        predicate: Some(QueuePredicate::Universal),
+                    })
                     .collect(),
             );
         }
-        Self { exclusive_max_read_level, virtual_queue_states }
+        Self {
+            exclusive_max_read_level,
+            virtual_queue_states,
+        }
     }
 }
 
@@ -111,7 +130,12 @@ pub struct ProcessingQueueState {
 
 impl ProcessingQueueState {
     fn default_for(ack_level: i64) -> Self {
-        Self { level: 0, ack_level, max_level: i64::MAX, domain_filter_reverse_match: true }
+        Self {
+            level: 0,
+            ack_level,
+            max_level: i64::MAX,
+            domain_filter_reverse_match: true,
+        }
     }
 }
 
@@ -172,7 +196,11 @@ pub enum ShardContextError {
 
 /// `ShardManager.UpdateShard` boundary.
 pub trait ShardPersistence: Send + Sync {
-    fn update_shard(&self, info: &ShardInfoData, previous_range_id: i64) -> Result<(), ShardContextError>;
+    fn update_shard(
+        &self,
+        info: &ShardInfoData,
+        previous_range_id: i64,
+    ) -> Result<(), ShardContextError>;
 }
 
 /// The subset of `cluster.Metadata` used by the shard context.
@@ -363,7 +391,11 @@ impl ShardContext {
         Ok(id)
     }
 
-    fn renew_range_locked(&self, g: &mut Inner, is_stealing: bool) -> Result<(), ShardContextError> {
+    fn renew_range_locked(
+        &self,
+        g: &mut Inner,
+        is_stealing: bool,
+    ) -> Result<(), ShardContextError> {
         let mut updated = g.shard_info.clone();
         updated.range_id += 1;
         if is_stealing {
@@ -372,7 +404,9 @@ impl ShardContext {
         if let Some(e) = self.closed_error() {
             return Err(e);
         }
-        let res = self.persistence.update_shard(&updated, g.shard_info.range_id);
+        let res = self
+            .persistence
+            .update_shard(&updated, g.shard_info.range_id);
         if let Err(e) = res {
             if matches!(e, ShardContextError::ShardOwnershipLost(_)) {
                 // Shard is stolen, trigger history engine shutdown
@@ -397,7 +431,10 @@ impl ShardContext {
             self.renew_range_locked(&mut g, false).is_err()
         };
         if failed {
-            tracing::warn!(shard_id = self.shard_id, "Closing shard: write failed due to unknown error.");
+            tracing::warn!(
+                shard_id = self.shard_id,
+                "Closing shard: write failed due to unknown error."
+            );
             self.close_shard(None);
         }
     }
@@ -426,7 +463,9 @@ impl ShardContext {
     ) -> HistoryTaskKey {
         match category {
             HistoryTaskCategory::Timer => self.update_scheduled_task_max_read_level(cluster),
-            _ => HistoryTaskKey::immediate(self.inner.lock().unwrap().immediate_task_max_read_level),
+            _ => {
+                HistoryTaskKey::immediate(self.inner.lock().unwrap().immediate_task_max_read_level)
+            }
         }
     }
 
@@ -439,20 +478,31 @@ impl ShardContext {
             Ok(guard) => guard,
             Err(_) => {
                 let g = self.inner.lock().unwrap();
-                let level = g.scheduled_task_max_read_level.get(cluster).copied().unwrap_or(0);
+                let level = g
+                    .scheduled_task_max_read_level
+                    .get(cluster)
+                    .copied()
+                    .unwrap_or(0);
                 return HistoryTaskKey::scheduled(level, 0);
             }
         };
         let mut g = self.inner.lock().unwrap();
         let mut current = self.now();
         if !cluster.is_empty() && cluster != self.cluster.current_cluster_name() {
-            current = g.remote_cluster_current_time.get(cluster).copied().unwrap_or(0);
+            current = g
+                .remote_cluster_current_time
+                .get(cluster)
+                .copied()
+                .unwrap_or(0);
         }
         let new_level = truncate(
             current + self.timer_processor_max_time_shift_nanos,
             DB_TIMESTAMP_MIN_PRECISION_NANOS,
         );
-        let entry = g.scheduled_task_max_read_level.entry(cluster.to_string()).or_insert(0);
+        let entry = g
+            .scheduled_task_max_read_level
+            .entry(cluster.to_string())
+            .or_insert(0);
         if new_level > *entry {
             *entry = new_level;
         }
@@ -464,9 +514,15 @@ impl ShardContext {
     pub fn get_queue_ack_level(&self, category: HistoryTaskCategory) -> HistoryTaskKey {
         let g = self.inner.lock().unwrap();
         match category {
-            HistoryTaskCategory::Transfer => HistoryTaskKey::immediate(g.shard_info.transfer_ack_level),
-            HistoryTaskCategory::Timer => HistoryTaskKey::scheduled(g.shard_info.timer_ack_level, 0),
-            HistoryTaskCategory::Replication => HistoryTaskKey::immediate(g.shard_info.replication_ack_level),
+            HistoryTaskCategory::Transfer => {
+                HistoryTaskKey::immediate(g.shard_info.transfer_ack_level)
+            }
+            HistoryTaskCategory::Timer => {
+                HistoryTaskKey::scheduled(g.shard_info.timer_ack_level, 0)
+            }
+            HistoryTaskCategory::Replication => {
+                HistoryTaskKey::immediate(g.shard_info.replication_ack_level)
+            }
         }
     }
 
@@ -482,7 +538,10 @@ impl ShardContext {
                 g.shard_info.queue_states.insert(
                     HistoryTaskCategory::Transfer.id(),
                     QueueState {
-                        exclusive_max_read_level: TaskKey { task_id: ack_level.task_id + 1, scheduled_time_nano: 0 },
+                        exclusive_max_read_level: TaskKey {
+                            task_id: ack_level.task_id + 1,
+                            scheduled_time_nano: 0,
+                        },
                         ..Default::default()
                     },
                 );
@@ -500,27 +559,42 @@ impl ShardContext {
                     },
                 );
             }
-            HistoryTaskCategory::Replication => g.shard_info.replication_ack_level = ack_level.task_id,
+            HistoryTaskCategory::Replication => {
+                g.shard_info.replication_ack_level = ack_level.task_id
+            }
         }
         g.shard_info.stolen_since_renew = 0;
         self.persist_shard_info_locked(&mut g, false)
     }
 
-    pub fn get_queue_cluster_ack_level(&self, category: HistoryTaskCategory, cluster: &str) -> HistoryTaskKey {
+    pub fn get_queue_cluster_ack_level(
+        &self,
+        category: HistoryTaskCategory,
+        cluster: &str,
+    ) -> HistoryTaskKey {
         let g = self.inner.lock().unwrap();
         let si = &g.shard_info;
         match category {
             HistoryTaskCategory::Transfer => HistoryTaskKey::immediate(
-                si.cluster_transfer_ack_level.get(cluster).copied().unwrap_or(si.transfer_ack_level),
+                si.cluster_transfer_ack_level
+                    .get(cluster)
+                    .copied()
+                    .unwrap_or(si.transfer_ack_level),
             ),
             HistoryTaskCategory::Timer => HistoryTaskKey::scheduled(
-                si.cluster_timer_ack_level.get(cluster).copied().unwrap_or(si.timer_ack_level),
+                si.cluster_timer_ack_level
+                    .get(cluster)
+                    .copied()
+                    .unwrap_or(si.timer_ack_level),
                 0,
             ),
             // New cluster always starts from -1
-            HistoryTaskCategory::Replication => {
-                HistoryTaskKey::immediate(si.cluster_replication_level.get(cluster).copied().unwrap_or(-1))
-            }
+            HistoryTaskCategory::Replication => HistoryTaskKey::immediate(
+                si.cluster_replication_level
+                    .get(cluster)
+                    .copied()
+                    .unwrap_or(-1),
+            ),
         }
     }
 
@@ -533,13 +607,19 @@ impl ShardContext {
         let mut g = self.inner.lock().unwrap();
         match category {
             HistoryTaskCategory::Transfer => {
-                g.shard_info.cluster_transfer_ack_level.insert(cluster.to_string(), ack_level.task_id);
+                g.shard_info
+                    .cluster_transfer_ack_level
+                    .insert(cluster.to_string(), ack_level.task_id);
             }
             HistoryTaskCategory::Timer => {
-                g.shard_info.cluster_timer_ack_level.insert(cluster.to_string(), ack_level.scheduled_time_nanos);
+                g.shard_info
+                    .cluster_timer_ack_level
+                    .insert(cluster.to_string(), ack_level.scheduled_time_nanos);
             }
             HistoryTaskCategory::Replication => {
-                g.shard_info.cluster_replication_level.insert(cluster.to_string(), ack_level.task_id);
+                g.shard_info
+                    .cluster_replication_level
+                    .insert(cluster.to_string(), ack_level.task_id);
             }
         }
         g.shard_info.stolen_since_renew = 0;
@@ -548,23 +628,33 @@ impl ShardContext {
 
     // ---- queue states -----------------------------------------------------
 
-    pub fn get_queue_state(&self, category: HistoryTaskCategory) -> Result<QueueState, ShardContextError> {
+    pub fn get_queue_state(
+        &self,
+        category: HistoryTaskCategory,
+    ) -> Result<QueueState, ShardContextError> {
         let g = self.inner.lock().unwrap();
         if let Some(s) = g.shard_info.queue_states.get(&category.id()) {
             return Ok(s.clone());
         }
         match category {
             HistoryTaskCategory::Transfer => Ok(QueueState {
-                exclusive_max_read_level: TaskKey { task_id: g.shard_info.transfer_ack_level + 1, scheduled_time_nano: 0 },
+                exclusive_max_read_level: TaskKey {
+                    task_id: g.shard_info.transfer_ack_level + 1,
+                    scheduled_time_nano: 0,
+                },
                 ..Default::default()
             }),
             HistoryTaskCategory::Timer => Ok(QueueState {
-                exclusive_max_read_level: TaskKey { task_id: 0, scheduled_time_nano: g.shard_info.timer_ack_level },
+                exclusive_max_read_level: TaskKey {
+                    task_id: 0,
+                    scheduled_time_nano: g.shard_info.timer_ack_level,
+                },
                 ..Default::default()
             }),
-            HistoryTaskCategory::Replication => {
-                Err(ShardContextError::UnknownCategory(format!("{:?}", category)))
-            }
+            HistoryTaskCategory::Replication => Err(ShardContextError::UnknownCategory(format!(
+                "{:?}",
+                category
+            ))),
         }
     }
 
@@ -574,7 +664,9 @@ impl ShardContext {
         state: QueueState,
     ) -> Result<(), ShardContextError> {
         let mut g = self.inner.lock().unwrap();
-        g.shard_info.queue_states.insert(category.id(), state.clone());
+        g.shard_info
+            .queue_states
+            .insert(category.id(), state.clone());
         let clusters = self.cluster.enabled_cluster_names();
         match category {
             HistoryTaskCategory::Transfer => {
@@ -585,7 +677,9 @@ impl ShardContext {
                 ack -= 1; // exclusive to inclusive
                 g.shard_info.transfer_ack_level = ack;
                 for c in clusters {
-                    g.shard_info.cluster_transfer_ack_level.insert(c.clone(), ack);
+                    g.shard_info
+                        .cluster_transfer_ack_level
+                        .insert(c.clone(), ack);
                     g.shard_info
                         .transfer_processing_queue_states
                         .insert(c, vec![ProcessingQueueState::default_for(ack)]);
@@ -606,7 +700,9 @@ impl ShardContext {
             }
             HistoryTaskCategory::Replication => {
                 // Go: fmt.Errorf("replication queue state is not supported")
-                return Err(ShardContextError::Other("replication queue state is not supported".into()));
+                return Err(ShardContextError::Other(
+                    "replication queue state is not supported".into(),
+                ));
             }
         }
         g.shard_info.stolen_since_renew = 0;
@@ -633,12 +729,18 @@ impl ShardContext {
         states: Vec<ProcessingQueueState>,
     ) -> Result<(), ShardContextError> {
         if states.is_empty() {
-            return Err(ShardContextError::Other("empty transfer processing queue states".into()));
+            return Err(ShardContextError::Other(
+                "empty transfer processing queue states".into(),
+            ));
         }
         let mut g = self.inner.lock().unwrap();
         let ack = states.iter().map(|s| s.ack_level).min().unwrap_or(0);
-        g.shard_info.transfer_processing_queue_states.insert(cluster.to_string(), states);
-        g.shard_info.cluster_transfer_ack_level.insert(cluster.to_string(), ack);
+        g.shard_info
+            .transfer_processing_queue_states
+            .insert(cluster.to_string(), states);
+        g.shard_info
+            .cluster_transfer_ack_level
+            .insert(cluster.to_string(), ack);
         g.shard_info.stolen_since_renew = 0;
         self.persist_shard_info_locked(&mut g, false)
     }
@@ -664,40 +766,68 @@ impl ShardContext {
     ) -> Result<(), ShardContextError> {
         if states.is_empty() {
             // Go reuses the "transfer" message here.
-            return Err(ShardContextError::Other("empty transfer processing queue states".into()));
+            return Err(ShardContextError::Other(
+                "empty transfer processing queue states".into(),
+            ));
         }
         let mut g = self.inner.lock().unwrap();
         let ack = states.iter().map(|s| s.ack_level).min().unwrap_or(0);
-        g.shard_info.timer_processing_queue_states.insert(cluster.to_string(), states);
-        g.shard_info.cluster_timer_ack_level.insert(cluster.to_string(), ack);
+        g.shard_info
+            .timer_processing_queue_states
+            .insert(cluster.to_string(), states);
+        g.shard_info
+            .cluster_timer_ack_level
+            .insert(cluster.to_string(), ack);
         g.shard_info.stolen_since_renew = 0;
         self.persist_shard_info_locked(&mut g, false)
     }
 
     // ---- failover levels --------------------------------------------------
 
-    pub fn update_failover_level(&self, category: HistoryTaskCategory, failover_id: &str, level: FailoverLevel) {
+    pub fn update_failover_level(
+        &self,
+        category: HistoryTaskCategory,
+        failover_id: &str,
+        level: FailoverLevel,
+    ) {
         let mut g = self.inner.lock().unwrap();
-        g.failover_levels.entry(category).or_default().insert(failover_id.to_string(), level);
+        g.failover_levels
+            .entry(category)
+            .or_default()
+            .insert(failover_id.to_string(), level);
     }
 
     /// Go `DeleteFailoverLevel`; returns the failover latency (nanos) that Go
     /// records as a timer metric when the level existed.
-    pub fn delete_failover_level(&self, category: HistoryTaskCategory, failover_id: &str) -> Option<i64> {
+    pub fn delete_failover_level(
+        &self,
+        category: HistoryTaskCategory,
+        failover_id: &str,
+    ) -> Option<i64> {
         let mut g = self.inner.lock().unwrap();
         let level = g.failover_levels.get_mut(&category)?.remove(failover_id)?;
         Some(self.now() - level.start_time_nanos)
     }
 
-    pub fn get_all_failover_levels(&self, category: HistoryTaskCategory) -> HashMap<String, FailoverLevel> {
+    pub fn get_all_failover_levels(
+        &self,
+        category: HistoryTaskCategory,
+    ) -> HashMap<String, FailoverLevel> {
         let g = self.inner.lock().unwrap();
-        g.failover_levels.get(&category).cloned().unwrap_or_default()
+        g.failover_levels
+            .get(&category)
+            .cloned()
+            .unwrap_or_default()
     }
 
     // ---- domain notification version, current time ------------------------
 
     pub fn get_domain_notification_version(&self) -> i64 {
-        self.inner.lock().unwrap().shard_info.domain_notification_version
+        self.inner
+            .lock()
+            .unwrap()
+            .shard_info
+            .domain_notification_version
     }
 
     pub fn update_domain_notification_version(&self, v: i64) -> Result<(), ShardContextError> {
@@ -712,16 +842,25 @@ impl ShardContext {
         if cluster == self.cluster.current_cluster_name() {
             panic!("Cannot set current time for current cluster");
         }
-        let prev = g.remote_cluster_current_time.get(cluster).copied().unwrap_or(0);
+        let prev = g
+            .remote_cluster_current_time
+            .get(cluster)
+            .copied()
+            .unwrap_or(0);
         if prev < current_time {
-            g.remote_cluster_current_time.insert(cluster.to_string(), current_time);
+            g.remote_cluster_current_time
+                .insert(cluster.to_string(), current_time);
         }
     }
 
     pub fn get_current_time(&self, cluster: &str) -> i64 {
         let g = self.inner.lock().unwrap();
         if cluster != self.cluster.current_cluster_name() {
-            return g.remote_cluster_current_time.get(cluster).copied().unwrap_or(0);
+            return g
+                .remote_cluster_current_time
+                .get(cluster)
+                .copied()
+                .unwrap_or(0);
         }
         self.now()
     }
@@ -735,7 +874,13 @@ impl ShardContext {
         &self,
         mut is_stale: impl FnMut(&FailoverMarker) -> Result<bool, ShardContextError>,
     ) -> Result<Vec<FailoverMarker>, ShardContextError> {
-        let pending = self.inner.lock().unwrap().shard_info.pending_failover_markers.clone();
+        let pending = self
+            .inner
+            .lock()
+            .unwrap()
+            .shard_info
+            .pending_failover_markers
+            .clone();
         let mut completed: HashSet<usize> = HashSet::new();
         for (i, m) in pending.iter().enumerate() {
             if is_stale(m)? {
@@ -750,7 +895,12 @@ impl ShardContext {
             .shard_info
             .pending_failover_markers
             .iter()
-            .filter(|m| !pending.iter().enumerate().any(|(i, p)| completed.contains(&i) && p == *m))
+            .filter(|m| {
+                !pending
+                    .iter()
+                    .enumerate()
+                    .any(|(i, p)| completed.contains(&i) && p == *m)
+            })
             .cloned()
             .collect();
         g.shard_info.pending_failover_markers = remaining;
@@ -759,7 +909,10 @@ impl ShardContext {
     }
 
     /// Go `AddingPendingFailoverMarker` after the domain-cache skip check.
-    pub fn add_pending_failover_marker(&self, marker: FailoverMarker) -> Result<(), ShardContextError> {
+    pub fn add_pending_failover_marker(
+        &self,
+        marker: FailoverMarker,
+    ) -> Result<(), ShardContextError> {
         let mut g = self.inner.lock().unwrap();
         g.shard_info.pending_failover_markers.push(marker);
         self.persist_shard_info_locked(&mut g, true)
@@ -767,7 +920,11 @@ impl ShardContext {
 
     // ---- shard info persistence -------------------------------------------
 
-    fn persist_shard_info_locked(&self, g: &mut Inner, forced: bool) -> Result<(), ShardContextError> {
+    fn persist_shard_info_locked(
+        &self,
+        g: &mut Inner,
+        forced: bool,
+    ) -> Result<(), ShardContextError> {
         if let Some(e) = self.closed_error() {
             return Err(e);
         }
@@ -776,7 +933,10 @@ impl ShardContext {
             return Ok(());
         }
         let updated = g.shard_info.clone();
-        match self.persistence.update_shard(&updated, g.shard_info.range_id) {
+        match self
+            .persistence
+            .update_shard(&updated, g.shard_info.range_id)
+        {
             Err(e) => {
                 if matches!(e, ShardContextError::ShardOwnershipLost(_)) {
                     self.close_shard(Some(&mut g.shard_info));
@@ -795,7 +955,11 @@ impl ShardContext {
     /// Go `allocateTransferIDsLocked`: assigns IDs and returns the max read
     /// level to apply after the DB write succeeds. `tasks` are
     /// (task_id, visibility_timestamp) slots; a zero visibility is set to now.
-    pub fn allocate_transfer_ids(&self, tasks: &mut [(i64, i64)], max_read_level: &mut i64) -> Result<(), ShardContextError> {
+    pub fn allocate_transfer_ids(
+        &self,
+        tasks: &mut [(i64, i64)],
+        max_read_level: &mut i64,
+    ) -> Result<(), ShardContextError> {
         let mut g = self.inner.lock().unwrap();
         let now = self.now();
         for t in tasks.iter_mut() {
@@ -811,12 +975,20 @@ impl ShardContext {
 
     /// Go `allocateTimerIDsLocked` for `cluster` (already resolved by the caller
     /// from the domain entry / failover version).
-    pub fn allocate_timer_ids(&self, cluster: &str, tasks: &mut [(i64, i64)]) -> Result<(), ShardContextError> {
+    pub fn allocate_timer_ids(
+        &self,
+        cluster: &str,
+        tasks: &mut [(i64, i64)],
+    ) -> Result<(), ShardContextError> {
         let mut g = self.inner.lock().unwrap();
         let now = truncate(self.now(), DB_TIMESTAMP_MIN_PRECISION_NANOS);
         for t in tasks.iter_mut() {
             let mut ts = truncate(t.1, DB_TIMESTAMP_MIN_PRECISION_NANOS);
-            let read_cursor = g.scheduled_task_max_read_level.get(cluster).copied().unwrap_or(0);
+            let read_cursor = g
+                .scheduled_task_max_read_level
+                .get(cluster)
+                .copied()
+                .unwrap_or(0);
             if ts < read_cursor {
                 ts = read_cursor + DB_TIMESTAMP_MIN_PRECISION_NANOS;
             }
@@ -836,7 +1008,9 @@ fn truncate(v: i64, unit: i64) -> i64 {
 
 /// Go `lookup.HistoryServerByShardID`: the resolver key is `string(rune(shardID))`.
 pub fn history_server_key_by_shard_id(shard_id: i32) -> String {
-    char::from_u32(shard_id as u32).unwrap_or('\u{FFFD}').to_string()
+    char::from_u32(shard_id as u32)
+        .unwrap_or('\u{FFFD}')
+        .to_string()
 }
 
 /// `dlqAckLevelKey`.
@@ -900,9 +1074,16 @@ mod tests {
         }
     }
 
-    fn ctx(store: Arc<Store>, closed: Arc<AtomicUsize>) -> Result<Arc<ShardContext>, ShardContextError> {
+    fn ctx(
+        store: Arc<Store>,
+        closed: Arc<AtomicUsize>,
+    ) -> Result<Arc<ShardContext>, ShardContextError> {
         ShardContext::acquire(
-            ShardInfoData { shard_id: 3, range_id: 4, ..Default::default() },
+            ShardInfoData {
+                shard_id: 3,
+                range_id: 4,
+                ..Default::default()
+            },
             "host1",
             4,
             0,
@@ -933,7 +1114,9 @@ mod tests {
     async fn task_write_gate_keeps_read_level_behind_uncommitted_ids() {
         let store = Arc::new(Store(Mutex::new(vec![]), false));
         let c = Arc::new(ctx(store, Arc::new(AtomicUsize::new(0))).unwrap());
-        let read = |c: &ShardContext| c.update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Transfer, "");
+        let read = |c: &ShardContext| {
+            c.update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Transfer, "")
+        };
         // Writer A allocates id 80 and has not committed yet.
         let gate_a = c.lock_task_writes().await;
         let mut slots_a = vec![(0, 0)];
@@ -945,12 +1128,16 @@ mod tests {
             let _gate_b = c2.lock_task_writes().await;
             let mut slots_b = vec![(0, 0)];
             let mut level_b = 0;
-            c2.allocate_transfer_ids(&mut slots_b, &mut level_b).unwrap();
+            c2.allocate_transfer_ids(&mut slots_b, &mut level_b)
+                .unwrap();
             c2.update_max_read_level(level_b);
             slots_b[0].0
         });
         tokio::task::yield_now().await;
-        assert!(!b.is_finished(), "second writer ran before the first committed");
+        assert!(
+            !b.is_finished(),
+            "second writer ran before the first committed"
+        );
         assert_eq!(read(&c), HistoryTaskKey::immediate(79));
         c.update_max_read_level(level_a);
         drop(gate_a);
@@ -992,21 +1179,50 @@ mod tests {
     fn ack_levels_and_queue_state_backward_compat() {
         let store = Arc::new(Store(Mutex::new(vec![]), false));
         let c = ctx(store, Arc::new(AtomicUsize::new(0))).unwrap();
-        c.update_queue_ack_level(HistoryTaskCategory::Transfer, HistoryTaskKey::immediate(9)).unwrap();
-        assert_eq!(c.get_queue_ack_level(HistoryTaskCategory::Transfer).task_id, 9);
-        assert_eq!(c.get_queue_state(HistoryTaskCategory::Transfer).unwrap().exclusive_max_read_level.task_id, 10);
-        assert_eq!(c.get_queue_cluster_ack_level(HistoryTaskCategory::Replication, "b").task_id, -1);
+        c.update_queue_ack_level(HistoryTaskCategory::Transfer, HistoryTaskKey::immediate(9))
+            .unwrap();
+        assert_eq!(
+            c.get_queue_ack_level(HistoryTaskCategory::Transfer).task_id,
+            9
+        );
+        assert_eq!(
+            c.get_queue_state(HistoryTaskCategory::Transfer)
+                .unwrap()
+                .exclusive_max_read_level
+                .task_id,
+            10
+        );
+        assert_eq!(
+            c.get_queue_cluster_ack_level(HistoryTaskCategory::Replication, "b")
+                .task_id,
+            -1
+        );
         c.update_queue_state(
             HistoryTaskCategory::Transfer,
             QueueState {
-                exclusive_max_read_level: TaskKey { task_id: 20, scheduled_time_nano: 0 },
-                virtual_queue_states: QueueState::with_slice_mins(TaskKey::default(), vec![TaskKey { task_id: 12, scheduled_time_nano: 0 }]).virtual_queue_states,
+                exclusive_max_read_level: TaskKey {
+                    task_id: 20,
+                    scheduled_time_nano: 0,
+                },
+                virtual_queue_states: QueueState::with_slice_mins(
+                    TaskKey::default(),
+                    vec![TaskKey {
+                        task_id: 12,
+                        scheduled_time_nano: 0,
+                    }],
+                )
+                .virtual_queue_states,
             },
         )
         .unwrap();
-        assert_eq!(c.get_queue_ack_level(HistoryTaskCategory::Transfer).task_id, 11);
+        assert_eq!(
+            c.get_queue_ack_level(HistoryTaskCategory::Transfer).task_id,
+            11
+        );
         assert_eq!(c.get_transfer_processing_queue_states("b")[0].ack_level, 11);
-        assert!(c.update_queue_state(HistoryTaskCategory::Replication, QueueState::default()).is_err());
+        assert!(c
+            .update_queue_state(HistoryTaskCategory::Replication, QueueState::default())
+            .is_err());
     }
 
     #[test]

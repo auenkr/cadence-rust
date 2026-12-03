@@ -1,6 +1,6 @@
 //! Port of engineimpl/reapply_events.go.
-use cadence_api::service_types::HistoryEvent;
 use super::{deps::*, runtime::*};
+use cadence_api::service_types::HistoryEvent;
 
 /// `constants.EmptyEventID`
 const EMPTY_EVENT_ID_C: i64 = EMPTY_EVENT_ID;
@@ -14,18 +14,34 @@ pub(crate) fn event_reapplied_id(run_id: &str, event_id: i64, version: i64) -> S
 
 impl HistoryEngine {
     /// `ReapplyEvents`
-    pub async fn reapply_events(&self, domain_uuid: &str, workflow_id: &str, run_id: &str, reapply_events: &[HistoryEvent]) -> HResult<()> {
-        let domain_entry = match self.get_active_domain_by_workflow(domain_uuid, workflow_id, run_id).await {
+    pub async fn reapply_events(
+        &self,
+        domain_uuid: &str,
+        workflow_id: &str,
+        run_id: &str,
+        reapply_events: &[HistoryEvent],
+    ) -> HResult<()> {
+        let domain_entry = match self
+            .get_active_domain_by_workflow(domain_uuid, workflow_id, run_id)
+            .await
+        {
             Ok(entry) => entry,
             Err(err) => {
                 // TODO(active-active): should we remove this check for active-active domain?
-                let pending_active = self.domain_cache.get_domain_by_id(domain_uuid).map(|d| d.is_domain_pending_active()).unwrap_or(false);
+                let pending_active = self
+                    .domain_cache
+                    .get_domain_by_id(domain_uuid)
+                    .map(|d| d.is_domain_pending_active())
+                    .unwrap_or(false);
                 return if pending_active { Ok(()) } else { Err(err) };
             }
         };
         let domain_id = domain_entry.get_info().id.clone();
         // remove run id from the execution so that reapply events to the current run
-        let current_execution = WorkflowExecution { workflow_id: workflow_id.to_string(), ..Default::default() };
+        let current_execution = WorkflowExecution {
+            workflow_id: workflow_id.to_string(),
+            ..Default::default()
+        };
         let engine = self;
         let workflow_id_owned = workflow_id.to_string();
         let domain_id_c = domain_id.clone();

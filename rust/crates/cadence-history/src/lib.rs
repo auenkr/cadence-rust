@@ -1,26 +1,26 @@
 //! History service bootstrap and shard ownership primitives.
 
-pub mod decision_trace;
-pub mod min_timeout;
-pub mod wiring;
-pub mod launcher;
 pub mod client_tls;
-pub mod lookup;
-pub mod service;
 pub mod common;
 pub mod config;
 pub mod config_collection;
-pub mod openfeature_dynamic;
 pub mod constants;
-pub mod shard_context;
+pub mod decision_trace;
 pub mod engine;
 pub mod execution;
+pub mod launcher;
+pub mod lookup;
+pub mod min_timeout;
 pub mod mutable_state;
 pub mod mutable_state_activity;
 pub mod mutable_state_builder_ext;
-pub mod queue;
-pub mod shard;
 pub mod ndc;
+pub mod openfeature_dynamic;
+pub mod queue;
+pub mod service;
+pub mod shard;
+pub mod shard_context;
+pub mod wiring;
 
 pub const SERVICE_NAME: &str = "history";
 
@@ -136,20 +136,20 @@ mod rpc_tests {
         assert_eq!(grpc.len(), GRPC_HISTORY_METHODS.len());
     }
 }
-pub mod task;
-pub mod taskdlq;
-pub mod handler;
-pub mod ratelimit_aggregator;
-pub mod wrappers;
 pub mod decision;
 pub mod events;
-pub mod query;
-pub mod reset;
-pub mod workflowcache;
-pub mod queuev2;
 pub mod failover;
+pub mod handler;
+pub mod query;
+pub mod queuev2;
+pub mod ratelimit_aggregator;
 pub mod replication;
-#[cfg(test)]
-mod shard_tests;
+pub mod reset;
 #[cfg(test)]
 mod shard_context_tests;
+#[cfg(test)]
+mod shard_tests;
+pub mod task;
+pub mod taskdlq;
+pub mod workflowcache;
+pub mod wrappers;

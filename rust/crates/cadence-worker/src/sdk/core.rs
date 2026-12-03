@@ -58,7 +58,10 @@ pub struct PendingDecision {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ActivityError {
-    Failed { reason: String, details: Vec<u8> },
+    Failed {
+        reason: String,
+        details: Vec<u8>,
+    },
     /// Cadence `TimeoutType` enum value.
     TimedOut(i32),
     Canceled,
@@ -275,7 +278,11 @@ impl Core {
                 secs_ceil(o.schedule_to_start) as u64 + secs_ceil(o.start_to_close) as u64,
             );
         }
-        let retry = o.retry_policy.as_ref().map(convert_retry_policy).transpose()?;
+        let retry = o
+            .retry_policy
+            .as_ref()
+            .map(convert_retry_policy)
+            .transpose()?;
         let activity_id = match &o.activity_id {
             Some(id) if !id.is_empty() => id.clone(),
             _ => self.generate_sequence().to_string(),
@@ -423,13 +430,15 @@ impl Core {
     pub fn fail(&mut self, reason: String, details: Vec<u8>) {
         self.push(
             DKey::Fail,
-            DA::FailWorkflowExecutionDecisionAttributes(pb::FailWorkflowExecutionDecisionAttributes {
-                failure: Some(pb::Failure {
-                    reason,
-                    details,
-                    options: None,
-                }),
-            }),
+            DA::FailWorkflowExecutionDecisionAttributes(
+                pb::FailWorkflowExecutionDecisionAttributes {
+                    failure: Some(pb::Failure {
+                        reason,
+                        details,
+                        options: None,
+                    }),
+                },
+            ),
         );
     }
 
@@ -662,11 +671,9 @@ impl WorkflowContext {
         };
         validate(version)?;
         if !core.replaying && version != DEFAULT_VERSION {
-            let details = converter::encode_args(&[
-                serde_json::json!(change_id),
-                serde_json::json!(version),
-            ])
-            .map_err(|e| WorkflowError::generic(e.to_string()))?;
+            let details =
+                converter::encode_args(&[serde_json::json!(change_id), serde_json::json!(version)])
+                    .map_err(|e| WorkflowError::generic(e.to_string()))?;
             core.record_marker(VERSION_MARKER, details);
             core.upsert_change_version(change_id, version)
                 .map_err(WorkflowError::generic)?;
@@ -701,7 +708,12 @@ impl ActivityFuture {
     pub fn resolved_stamp(&self) -> u64 {
         self.core
             .as_ref()
-            .and_then(|c| c.borrow().resolved_at.get(&format!("a:{}", self.id)).copied())
+            .and_then(|c| {
+                c.borrow()
+                    .resolved_at
+                    .get(&format!("a:{}", self.id))
+                    .copied()
+            })
             .unwrap_or(0)
     }
 
@@ -780,7 +792,12 @@ impl TimerFuture {
     pub fn resolved_stamp(&self) -> u64 {
         self.core
             .as_ref()
-            .and_then(|c| c.borrow().resolved_at.get(&format!("t:{}", self.id)).copied())
+            .and_then(|c| {
+                c.borrow()
+                    .resolved_at
+                    .get(&format!("t:{}", self.id))
+                    .copied()
+            })
             .unwrap_or(0)
     }
 
@@ -839,7 +856,12 @@ pub struct SignalChannel {
 impl SignalChannel {
     /// Stamp of the event that last made this channel non-empty.
     pub fn resolved_stamp(&self) -> u64 {
-        self.core.borrow().resolved_at.get(&format!("s:{}", self.name)).copied().unwrap_or(0)
+        self.core
+            .borrow()
+            .resolved_at
+            .get(&format!("s:{}", self.name))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// A signal is buffered (Go `receiveAsyncImpl` would succeed).

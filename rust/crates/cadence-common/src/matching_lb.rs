@@ -49,7 +49,9 @@ fn default_config(n_read: i64, n_write: i64) -> PartitionConfig {
     PartitionConfig {
         version: 0,
         read_partitions: (0..n_read.max(0) as i32).map(|i| (i, Vec::new())).collect(),
-        write_partitions: (0..n_write.max(0) as i32).map(|i| (i, Vec::new())).collect(),
+        write_partitions: (0..n_write.max(0) as i32)
+            .map(|i| (i, Vec::new()))
+            .collect(),
     }
 }
 
@@ -65,7 +67,11 @@ impl PartitionConfig {
         let fix = |n: i32, m: HashMap<i32, Vec<String>>| -> BTreeMap<i32, Vec<String>> {
             crate::task_list::partition_map(n, m).into_iter().collect()
         };
-        Self { version, read_partitions: fix(num_read, read), write_partitions: fix(num_write, write) }
+        Self {
+            version,
+            read_partitions: fix(num_read, read),
+            write_partitions: fix(num_write, write),
+        }
     }
 }
 
@@ -91,7 +97,11 @@ pub struct LbRequest<'a> {
 type Key = (String, String, i32);
 
 fn key(req: &LbRequest<'_>, task_type: i32) -> Key {
-    (req.domain_id.to_owned(), req.task_list.to_owned(), task_type)
+    (
+        req.domain_id.to_owned(),
+        req.task_list.to_owned(),
+        task_type,
+    )
 }
 
 /// LRU map mirroring Go's `cache.Cache` (`MaxCount: 3000`): `get` refreshes
@@ -122,7 +132,12 @@ impl<V: Clone> BoundedMap<V> {
         Self::with_capacity(CACHE_MAX)
     }
     fn with_capacity(cap: usize) -> Self {
-        Self(Mutex::new(Lru { cap, tick: 0, entries: HashMap::new(), order: BTreeMap::new() }))
+        Self(Mutex::new(Lru {
+            cap,
+            tick: 0,
+            entries: HashMap::new(),
+            order: BTreeMap::new(),
+        }))
     }
     fn get(&self, k: &Key) -> Option<V> {
         self.0.lock().unwrap().touch(k)
@@ -160,19 +175,42 @@ pub struct PartitionConfigProvider {
 
 impl PartitionConfigProvider {
     pub fn new(dc: Arc<dyn LbDynamicConfig>) -> Self {
-        Self { dc, cache: BoundedMap::new() }
+        Self {
+            dc,
+            cache: BoundedMap::new(),
+        }
     }
 
-    pub fn number_of_read_partitions(&self, domain_id: &str, tl: &str, normal: bool, tt: i32) -> usize {
-        self.partition_config(domain_id, tl, normal, tt).read_partitions.len()
+    pub fn number_of_read_partitions(
+        &self,
+        domain_id: &str,
+        tl: &str,
+        normal: bool,
+        tt: i32,
+    ) -> usize {
+        self.partition_config(domain_id, tl, normal, tt)
+            .read_partitions
+            .len()
     }
 
-    pub fn number_of_write_partitions(&self, domain_id: &str, tl: &str, normal: bool, tt: i32) -> usize {
+    pub fn number_of_write_partitions(
+        &self,
+        domain_id: &str,
+        tl: &str,
+        normal: bool,
+        tt: i32,
+    ) -> usize {
         let c = self.partition_config(domain_id, tl, normal, tt);
         c.write_partitions.len().min(c.read_partitions.len())
     }
 
-    pub fn partition_config(&self, domain_id: &str, tl: &str, normal: bool, tt: i32) -> PartitionConfig {
+    pub fn partition_config(
+        &self,
+        domain_id: &str,
+        tl: &str,
+        normal: bool,
+        tt: i32,
+    ) -> PartitionConfig {
         let Some(domain) = self.dc.domain_name(domain_id) else {
             return default_config(1, 1);
         };
@@ -191,14 +229,23 @@ impl PartitionConfigProvider {
     }
 
     /// Go `UpdatePartitionConfig`: keep the highest version.
-    pub fn update_partition_config(&self, domain_id: &str, tl: &str, normal: bool, tt: i32, config: Option<PartitionConfig>) {
+    pub fn update_partition_config(
+        &self,
+        domain_id: &str,
+        tl: &str,
+        normal: bool,
+        tt: i32,
+        config: Option<PartitionConfig>,
+    ) {
         let Some(config) = config else { return };
         if !normal {
             return;
         }
         let entry = self
             .cache
-            .get_or_insert((domain_id.to_owned(), tl.to_owned(), tt), || Arc::new(RwLock::new(config.clone())));
+            .get_or_insert((domain_id.to_owned(), tl.to_owned(), tt), || {
+                Arc::new(RwLock::new(config.clone()))
+            });
         let mut c = entry.write().unwrap();
         if c.version < config.version {
             *c = config;
@@ -208,7 +255,8 @@ impl PartitionConfigProvider {
     /// Go `InvalidatePartitionCache`.
     pub fn invalidate(&self, domain_id: &str, tl: &str, normal: bool, tt: i32) {
         if normal {
-            self.cache.remove(&(domain_id.to_owned(), tl.to_owned(), tt));
+            self.cache
+                .remove(&(domain_id.to_owned(), tl.to_owned(), tt));
         }
     }
 }
@@ -231,7 +279,11 @@ struct WeightSelector {
 
 impl WeightSelector {
     fn new(n: usize, threshold: i64) -> Self {
-        Self { weights: vec![-1; n], initialized: false, threshold }
+        Self {
+            weights: vec![-1; n],
+            initialized: false,
+            threshold,
+        }
     }
 
     fn pick_between(&self, partitions: &[i32]) -> i32 {
@@ -338,30 +390,36 @@ impl MatchingLoadBalancer {
     }
 
     fn can_redirect(req: &LbRequest<'_>) -> bool {
-        req.forwarded_from.is_empty() && req.kind_normal && !req.task_list.starts_with(RESERVED_TASK_LIST_PREFIX)
+        req.forwarded_from.is_empty()
+            && req.kind_normal
+            && !req.task_list.starts_with(RESERVED_TASK_LIST_PREFIX)
     }
 
     /// `None` = domain lookup failed (Go uses the default random LB).
     fn strategy(&self, req: &LbRequest<'_>, tt: i32) -> Option<Strategy> {
         let domain = self.dc.domain_name(req.domain_id)?;
-        Some(match self.dc.strategy(&domain, req.task_list, tt).as_str() {
-            "random" => Strategy::Random,
-            "round-robin" => Strategy::RoundRobin,
-            "weighted" => Strategy::Weighted,
-            "isolation" => Strategy::Isolation,
-            other => {
-                eprintln!("WARN unsupported load balancer strategy value={other}");
-                Strategy::Random
-            }
-        })
+        Some(
+            match self.dc.strategy(&domain, req.task_list, tt).as_str() {
+                "random" => Strategy::Random,
+                "round-robin" => Strategy::RoundRobin,
+                "weighted" => Strategy::Weighted,
+                "isolation" => Strategy::Isolation,
+                other => {
+                    eprintln!("WARN unsupported load balancer strategy value={other}");
+                    Strategy::Random
+                }
+            },
+        )
     }
 
     fn n_write(&self, req: &LbRequest<'_>, tt: i32) -> usize {
-        self.provider.number_of_write_partitions(req.domain_id, req.task_list, req.kind_normal, tt)
+        self.provider
+            .number_of_write_partitions(req.domain_id, req.task_list, req.kind_normal, tt)
     }
 
     fn n_read(&self, req: &LbRequest<'_>, tt: i32) -> usize {
-        self.provider.number_of_read_partitions(req.domain_id, req.task_list, req.kind_normal, tt)
+        self.provider
+            .number_of_read_partitions(req.domain_id, req.task_list, req.kind_normal, tt)
     }
 
     fn random(&self, req: &LbRequest<'_>, n: usize) -> String {
@@ -417,7 +475,12 @@ impl MatchingLoadBalancer {
         }
     }
 
-    pub fn pick_read_partition(&self, tt: i32, req: &LbRequest<'_>, isolation_group: &str) -> String {
+    pub fn pick_read_partition(
+        &self,
+        tt: i32,
+        req: &LbRequest<'_>,
+        isolation_group: &str,
+    ) -> String {
         if !Self::can_redirect(req) {
             return req.task_list.to_owned();
         }
@@ -429,11 +492,20 @@ impl MatchingLoadBalancer {
         }
     }
 
-    pub fn update_weight(&self, tt: i32, req: &LbRequest<'_>, partition: &str, info: Option<LoadBalancerHints>) {
+    pub fn update_weight(
+        &self,
+        tt: i32,
+        req: &LbRequest<'_>,
+        partition: &str,
+        info: Option<LoadBalancerHints>,
+    ) {
         if !Self::can_redirect(req) {
             return;
         }
-        if !matches!(self.strategy(req, tt), Some(Strategy::Weighted) | Some(Strategy::Isolation)) {
+        if !matches!(
+            self.strategy(req, tt),
+            Some(Strategy::Weighted) | Some(Strategy::Isolation)
+        ) {
             return;
         }
         let Some(info) = info else { return };
@@ -452,9 +524,9 @@ impl MatchingLoadBalancer {
             self.weights.remove(&k);
             return;
         }
-        let w = self
-            .weights
-            .get_or_insert(k, || Arc::new(RwLock::new(WeightSelector::new(n, BACKLOG_THRESHOLD))));
+        let w = self.weights.get_or_insert(k, || {
+            Arc::new(RwLock::new(WeightSelector::new(n, BACKLOG_THRESHOLD)))
+        });
         w.write().unwrap().update(n, p, calc_weight(&info));
     }
 
@@ -473,8 +545,12 @@ impl MatchingLoadBalancer {
             .partition_config
             .and_then(|c| c.get(ISOLATION_GROUP_KEY))
             .filter(|g| !g.is_empty());
-        let Some(group) = group else { return fallback() };
-        let config = self.provider.partition_config(req.domain_id, req.task_list, req.kind_normal, tt);
+        let Some(group) = group else {
+            return fallback();
+        };
+        let config =
+            self.provider
+                .partition_config(req.domain_id, req.task_list, req.kind_normal, tt);
         if config.write_partitions.len() == 1 {
             return req.task_list.to_owned();
         }
@@ -490,7 +566,9 @@ impl MatchingLoadBalancer {
         if !self.isolation_enabled(req) || group.is_empty() {
             return self.weighted_read(req, tt);
         }
-        let config = self.provider.partition_config(req.domain_id, req.task_list, req.kind_normal, tt);
+        let config =
+            self.provider
+                .partition_config(req.domain_id, req.task_list, req.kind_normal, tt);
         if config.read_partitions.len() == 1 {
             return req.task_list.to_owned();
         }
@@ -553,11 +631,21 @@ mod tests {
     }
 
     fn lb(read: i64, write: i64, strategy: &'static str) -> MatchingLoadBalancer {
-        MatchingLoadBalancer::new(Arc::new(Dc { read, write, strategy, cache: false }))
+        MatchingLoadBalancer::new(Arc::new(Dc {
+            read,
+            write,
+            strategy,
+            cache: false,
+        }))
     }
 
     fn req(tl: &str) -> LbRequest<'_> {
-        LbRequest { domain_id: "id", task_list: tl, kind_normal: true, ..Default::default() }
+        LbRequest {
+            domain_id: "id",
+            task_list: tl,
+            kind_normal: true,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -576,8 +664,19 @@ mod tests {
     #[test]
     fn weighted_write_is_round_robin_from_zero() {
         let lb = lb(4, 4, "weighted");
-        let picks: Vec<_> = (0..5).map(|_| lb.pick_write_partition(0, &req("tl"))).collect();
-        assert_eq!(picks, ["tl", "/__cadence_sys/tl/1", "/__cadence_sys/tl/2", "/__cadence_sys/tl/3", "tl"]);
+        let picks: Vec<_> = (0..5)
+            .map(|_| lb.pick_write_partition(0, &req("tl")))
+            .collect();
+        assert_eq!(
+            picks,
+            [
+                "tl",
+                "/__cadence_sys/tl/1",
+                "/__cadence_sys/tl/2",
+                "/__cadence_sys/tl/3",
+                "tl"
+            ]
+        );
     }
 
     #[test]
@@ -586,13 +685,18 @@ mod tests {
         assert_eq!(lb.pick_write_partition(0, &req("tl")), "tl");
         assert_eq!(lb.pick_read_partition(0, &req("tl"), ""), "tl");
         assert_eq!(lb.pick_read_partition(1, &req("tl"), ""), "tl");
-        assert_eq!(lb.pick_read_partition(0, &req("tl"), ""), "/__cadence_sys/tl/1");
+        assert_eq!(
+            lb.pick_read_partition(0, &req("tl"), ""),
+            "/__cadence_sys/tl/1"
+        );
     }
 
     #[test]
     fn write_partitions_clamped_to_read() {
         let lb = lb(2, 4, "round-robin");
-        let picks: Vec<_> = (0..3).map(|_| lb.pick_write_partition(0, &req("tl"))).collect();
+        let picks: Vec<_> = (0..3)
+            .map(|_| lb.pick_write_partition(0, &req("tl")))
+            .collect();
         assert_eq!(picks, ["tl", "/__cadence_sys/tl/1", "tl"]);
     }
 
@@ -605,7 +709,10 @@ mod tests {
         let mut r = req("tl");
         r.kind_normal = false;
         assert_eq!(lb.pick_read_partition(0, &r, ""), "tl");
-        assert_eq!(lb.pick_read_partition(0, &req("/__cadence_sys/tl/2"), ""), "/__cadence_sys/tl/2");
+        assert_eq!(
+            lb.pick_read_partition(0, &req("/__cadence_sys/tl/2"), ""),
+            "/__cadence_sys/tl/2"
+        );
     }
 
     #[test]
@@ -613,14 +720,24 @@ mod tests {
         let lb = lb(4, 4, "random");
         for _ in 0..100 {
             let p = lb.pick_read_partition(0, &req("tl"), "");
-            assert!(p == "tl" || ["1", "2", "3"].iter().any(|i| p == format!("/__cadence_sys/tl/{i}")));
+            assert!(
+                p == "tl"
+                    || ["1", "2", "3"]
+                        .iter()
+                        .any(|i| p == format!("/__cadence_sys/tl/{i}"))
+            );
         }
     }
 
     #[test]
     fn domain_lookup_failure_uses_random() {
         let lb = lb(4, 4, "round-robin");
-        let r = LbRequest { domain_id: "missing", task_list: "tl", kind_normal: true, ..Default::default() };
+        let r = LbRequest {
+            domain_id: "missing",
+            task_list: "tl",
+            kind_normal: true,
+            ..Default::default()
+        };
         // default config(1,1) on lookup failure -> root
         assert_eq!(lb.pick_write_partition(0, &r), "tl");
     }
@@ -628,13 +745,21 @@ mod tests {
     #[test]
     fn weighted_read_drains_backlogged_partition() {
         let lb = lb(2, 2, "weighted");
-        let hints = |b| Some(LoadBalancerHints { backlog_count: b, rate_per_second: 0.0 });
+        let hints = |b| {
+            Some(LoadBalancerHints {
+                backlog_count: b,
+                rate_per_second: 0.0,
+            })
+        };
         lb.update_weight(0, &req("tl"), "tl", hints(0));
         // not initialized until all partitions reported -> round robin
         assert_eq!(lb.pick_read_partition(0, &req("tl"), ""), "tl");
         lb.update_weight(0, &req("tl"), "/__cadence_sys/tl/1", hints(1000));
         for _ in 0..20 {
-            assert_eq!(lb.pick_read_partition(0, &req("tl"), ""), "/__cadence_sys/tl/1");
+            assert_eq!(
+                lb.pick_read_partition(0, &req("tl"), ""),
+                "/__cadence_sys/tl/1"
+            );
         }
         // below threshold -> fallback round robin again
         lb.update_weight(0, &req("tl"), "/__cadence_sys/tl/1", hints(50));
@@ -645,8 +770,20 @@ mod tests {
 
     #[test]
     fn calc_weight_adds_littles_law_smoothing() {
-        assert_eq!(calc_weight(&LoadBalancerHints { backlog_count: 5, rate_per_second: 0.0 }), 5);
-        assert_eq!(calc_weight(&LoadBalancerHints { backlog_count: 5, rate_per_second: 250.0 }), 8);
+        assert_eq!(
+            calc_weight(&LoadBalancerHints {
+                backlog_count: 5,
+                rate_per_second: 0.0
+            }),
+            5
+        );
+        assert_eq!(
+            calc_weight(&LoadBalancerHints {
+                backlog_count: 5,
+                rate_per_second: 250.0
+            }),
+            8
+        );
     }
 
     #[test]
@@ -663,7 +800,12 @@ mod tests {
 
     #[test]
     fn provider_cache_keeps_highest_version() {
-        let p = PartitionConfigProvider::new(Arc::new(Dc { read: 1, write: 1, strategy: "weighted", cache: true }));
+        let p = PartitionConfigProvider::new(Arc::new(Dc {
+            read: 1,
+            write: 1,
+            strategy: "weighted",
+            cache: true,
+        }));
         assert_eq!(p.number_of_read_partitions("id", "tl", true, 0), 1);
         let mut c = default_config(4, 3);
         c.version = 2;

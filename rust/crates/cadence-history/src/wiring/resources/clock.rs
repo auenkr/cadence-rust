@@ -56,7 +56,9 @@ pub struct TokioTimer {
 impl TokioTimer {
     pub fn new(d: Duration) -> Arc<Self> {
         Arc::new(Self {
-            state: Mutex::new(TimerState { deadline: Some(Instant::now() + d) }),
+            state: Mutex::new(TimerState {
+                deadline: Some(Instant::now() + d),
+            }),
             changed: Notify::new(),
         })
     }
@@ -70,7 +72,13 @@ impl q2::Timer for TokioTimer {
         was
     }
     fn reset(&self, d: Duration) -> bool {
-        let was = self.state.lock().unwrap().deadline.replace(Instant::now() + d).is_some();
+        let was = self
+            .state
+            .lock()
+            .unwrap()
+            .deadline
+            .replace(Instant::now() + d)
+            .is_some();
         self.changed.notify_one();
         was
     }
@@ -128,7 +136,8 @@ impl q2::TimerGate for TokioTimerGate {
         }
     }
     fn stop(&self) {
-        self.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.stopped
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         self.changed.notify_one();
     }
     async fn fired(&self) {

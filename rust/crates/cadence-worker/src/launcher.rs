@@ -21,7 +21,8 @@ fn load_config(cli: &Cli) -> anyhow::Result<cadence_service_core::config::Config
             let env = cli.env.as_deref().unwrap_or("development");
             let zone = cli.zone.as_deref().unwrap_or("");
             cadence_service_core::config::Config::from_layers(
-                path.to_str().ok_or_else(|| anyhow::anyhow!("config path is not UTF-8"))?,
+                path.to_str()
+                    .ok_or_else(|| anyhow::anyhow!("config path is not UTF-8"))?,
                 env,
                 zone,
             )

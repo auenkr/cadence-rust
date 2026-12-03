@@ -19,15 +19,16 @@ use super::failover_v2::{
 };
 use super::rebalance_v2::rebalance_preferences_for_domain;
 use super::shared::{
-    build_active_clusters_from_updates, clusters_touched_by_preferences, empty_as_null, failed_domain_names,
-    failures_from_batch, is_eligible_for_failover, null_as_empty, success_domain_names, DomainFailoverFailure,
-    DomainFailoverPreferences, DomainFailoverSuccess, FailoverActivityV2Params, FailoverActivityV2Result,
+    build_active_clusters_from_updates, clusters_touched_by_preferences, empty_as_null,
+    failed_domain_names, failures_from_batch, is_eligible_for_failover, null_as_empty,
+    success_domain_names, DomainFailoverFailure, DomainFailoverPreferences, DomainFailoverSuccess,
+    FailoverActivityV2Params, FailoverActivityV2Result,
 };
 use super::workflow::{
-    activity_to_workflow_error, failover_activity_options, get_all_domains, get_domains_activity_options,
-    get_operator, validate_task_list_poller_info, FailoverContext, QueryResult, ERR_MSG_V2_NOT_DESTINATION_CLUSTER,
-    PAUSE_SIGNAL, QUERY_TYPE, RESUME_SIGNAL, WORKFLOW_COMPLETED, WORKFLOW_INITIALIZED, WORKFLOW_PAUSED,
-    WORKFLOW_RUNNING,
+    activity_to_workflow_error, failover_activity_options, get_all_domains,
+    get_domains_activity_options, get_operator, validate_task_list_poller_info, FailoverContext,
+    QueryResult, ERR_MSG_V2_NOT_DESTINATION_CLUSTER, PAUSE_SIGNAL, QUERY_TYPE, RESUME_SIGNAL,
+    WORKFLOW_COMPLETED, WORKFLOW_INITIALIZED, WORKFLOW_PAUSED, WORKFLOW_RUNNING,
 };
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 use crate::sdk::converter;
@@ -106,7 +107,13 @@ fn none_if_empty(v: Vec<String>) -> Option<Vec<String>> {
     }
 }
 
-fn register_query(ctx: &WorkflowContext, st: &Rc<RefCell<V2State>>, target: String, source: String, operator: String) {
+fn register_query(
+    ctx: &WorkflowContext,
+    st: &Rc<RefCell<V2State>>,
+    target: String,
+    source: String,
+    operator: String,
+) {
     let st = st.clone();
     ctx.set_query_handler(QUERY_TYPE, move |_| {
         let s = st.borrow();
@@ -127,7 +134,11 @@ fn register_query(ctx: &WorkflowContext, st: &Rc<RefCell<V2State>>, target: Stri
 }
 
 /// Go `newPauseHandler` closure.
-async fn check_pause(pause_ch: &SignalChannel, resume_ch: &SignalChannel, st: &Rc<RefCell<V2State>>) {
+async fn check_pause(
+    pause_ch: &SignalChannel,
+    resume_ch: &SignalChannel,
+    st: &Rc<RefCell<V2State>>,
+) {
     if pause_ch.receive_async_raw().is_some() {
         st.borrow_mut().state = WORKFLOW_PAUSED;
         let _ = resume_ch.receive::<serde_json::Value>().await;
@@ -153,7 +164,11 @@ async fn process_in_batches(
     }
     let pause_ch = ctx.signal_channel(PAUSE_SIGNAL);
     let resume_ch = ctx.signal_channel(RESUME_SIGNAL);
-    let batch_size = if batch_size <= 0 { prefs.len() } else { batch_size as usize };
+    let batch_size = if batch_size <= 0 {
+        prefs.len()
+    } else {
+        batch_size as usize
+    };
     let total = prefs.len();
     let times = total.div_ceil(batch_size);
     for i in 0..times {
@@ -165,7 +180,11 @@ async fn process_in_batches(
             skip_destination_cluster_check,
         };
         match ctx
-            .execute_activity(super::FAILOVER_V2_ACTIVITY, &failover_activity_options(), &params)
+            .execute_activity(
+                super::FAILOVER_V2_ACTIVITY,
+                &failover_activity_options(),
+                &params,
+            )
             .get::<FailoverActivityV2Result>()
             .await
         {
@@ -190,7 +209,9 @@ fn decode_param<T: serde::de::DeserializeOwned>(raw: &[u8]) -> Result<Option<T>,
 }
 
 fn encode_result<T: Serialize>(v: &T) -> WorkflowResult {
-    converter::encode(v).map(Some).map_err(|e| WorkflowError::generic(e.to_string()))
+    converter::encode(v)
+        .map(Some)
+        .map_err(|e| WorkflowError::generic(e.to_string()))
 }
 
 /// Go `FailoverWorkflowV2`.
@@ -207,7 +228,13 @@ pub async fn failover_workflow_v2(ctx: WorkflowContext, raw: Vec<u8>) -> Workflo
         state: WORKFLOW_INITIALIZED,
     }));
     let operator = get_operator(&ctx.info().memo);
-    register_query(&ctx, &st, params.target_cluster.clone(), params.source_clusters.join(","), operator);
+    register_query(
+        &ctx,
+        &st,
+        params.target_cluster.clone(),
+        params.source_clusters.join(","),
+        operator,
+    );
 
     let act_params = GetDomainsForFailoverV2Params {
         source_clusters: params.source_clusters.clone(),
@@ -217,7 +244,11 @@ pub async fn failover_workflow_v2(ctx: WorkflowContext, raw: Vec<u8>) -> Workflo
         skip_destination_cluster_check: params.skip_destination_cluster_check,
     };
     let collected: GetDomainsForFailoverV2Result = ctx
-        .execute_activity(super::GET_DOMAINS_FOR_FAILOVER_V2_ACTIVITY, &get_domains_activity_options(), &act_params)
+        .execute_activity(
+            super::GET_DOMAINS_FOR_FAILOVER_V2_ACTIVITY,
+            &get_domains_activity_options(),
+            &act_params,
+        )
         .get()
         .await
         .map_err(activity_to_workflow_error)?;
@@ -264,7 +295,11 @@ pub async fn rebalance_workflow_v2(ctx: WorkflowContext, raw: Vec<u8>) -> Workfl
     register_query(&ctx, &st, String::new(), String::new(), operator);
 
     let prefs: Option<Vec<DomainFailoverPreferences>> = ctx
-        .execute_activity_args(super::GET_DOMAINS_FOR_REBALANCE_V2_ACTIVITY, &get_domains_activity_options(), &[])
+        .execute_activity_args(
+            super::GET_DOMAINS_FOR_REBALANCE_V2_ACTIVITY,
+            &get_domains_activity_options(),
+            &[],
+        )
         .get()
         .await
         .map_err(activity_to_workflow_error)?;
@@ -325,7 +360,9 @@ fn fail(msg: impl AsRef<str>) -> ActivityFailure {
 }
 
 fn encode_output<T: Serialize>(v: &T) -> ActivityOutput {
-    converter::encode(v).map(Some).map_err(|e| fail(e.to_string()))
+    converter::encode(v)
+        .map(Some)
+        .map_err(|e| fail(e.to_string()))
 }
 
 /// Go `warnIfMissingPollers`.
@@ -341,8 +378,13 @@ async fn warn_if_missing_pollers(fc: &FailoverContext, prefs: &DomainFailoverPre
 }
 
 /// Go `GetDomainsForFailoverV2Activity`.
-pub async fn get_domains_for_failover_v2_activity(fc: FailoverContext, actx: ActivityContext, raw: Vec<u8>) -> ActivityOutput {
-    let params: GetDomainsForFailoverV2Params = converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
+pub async fn get_domains_for_failover_v2_activity(
+    fc: FailoverContext,
+    actx: ActivityContext,
+    raw: Vec<u8>,
+) -> ActivityOutput {
+    let params: GetDomainsForFailoverV2Params =
+        converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
     if !params.skip_destination_cluster_check && fc.current_cluster != params.target_cluster {
         let details: BTreeMap<&str, &str> = BTreeMap::from([
             ("currentCluster", fc.current_cluster.as_str()),
@@ -376,12 +418,19 @@ pub async fn get_domains_for_failover_v2_activity(fc: FailoverContext, actx: Act
 }
 
 /// Go `GetDomainsForRebalanceV2Activity`.
-pub async fn get_domains_for_rebalance_v2_activity(fc: FailoverContext, actx: ActivityContext, _raw: Vec<u8>) -> ActivityOutput {
+pub async fn get_domains_for_rebalance_v2_activity(
+    fc: FailoverContext,
+    actx: ActivityContext,
+    _raw: Vec<u8>,
+) -> ActivityOutput {
     let domains = get_all_domains(&fc, &actx, None).await?;
     let mut res: Vec<DomainFailoverPreferences> = Vec::new();
     for d in &domains {
         match rebalance_preferences_for_domain(&domain_view(d)) {
-            Err(e) => eprintln!("skipping domain: no rebalance required domain={} error={e:?}", d.name),
+            Err(e) => eprintln!(
+                "skipping domain: no rebalance required domain={} error={e:?}",
+                d.name
+            ),
             Ok(prefs) => {
                 warn_if_missing_pollers(&fc, &prefs).await;
                 res.push(prefs);
@@ -396,8 +445,13 @@ pub async fn get_domains_for_rebalance_v2_activity(fc: FailoverContext, actx: Ac
 }
 
 /// Go `FailoverActivityV2` / `failoverDomains`.
-pub async fn failover_activity_v2(fc: FailoverContext, _actx: ActivityContext, raw: Vec<u8>) -> ActivityOutput {
-    let params: FailoverActivityV2Params = converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
+pub async fn failover_activity_v2(
+    fc: FailoverContext,
+    _actx: ActivityContext,
+    raw: Vec<u8>,
+) -> ActivityOutput {
+    let params: FailoverActivityV2Params =
+        converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
     let mut result = FailoverActivityV2Result::default();
     for p in &params.domain_preferences {
         let mut req = pb::FailoverDomainRequest {
@@ -412,7 +466,10 @@ pub async fn failover_activity_v2(fc: FailoverContext, _actx: ActivityContext, r
             let scopes = build_active_clusters_from_updates(&p.cluster_attribute_updates);
             let mut ac = pb::ActiveClusters::default();
             for (scope, attrs) in scopes {
-                let entry = ac.active_clusters_by_cluster_attribute.entry(scope).or_default();
+                let entry = ac
+                    .active_clusters_by_cluster_attribute
+                    .entry(scope)
+                    .or_default();
                 for (name, cluster) in attrs {
                     entry.cluster_attributes.insert(
                         name,
@@ -431,7 +488,12 @@ pub async fn failover_activity_v2(fc: FailoverContext, _actx: ActivityContext, r
                 nanos: 0,
             });
         }
-        match fc.frontend.domain_api().failover_domain(tonic::Request::new(req)).await {
+        match fc
+            .frontend
+            .domain_api()
+            .failover_domain(tonic::Request::new(req))
+            .await
+        {
             Err(e) => result.failed_domains.push(DomainFailoverFailure {
                 domain_name: p.domain_name.clone(),
                 error: e.message().to_owned(),
@@ -462,7 +524,10 @@ mod tests {
     #[test]
     fn v2_result_encodes_nil_slices_as_null() {
         let s = serde_json::to_string(&FailoverV2Result::default()).unwrap();
-        assert_eq!(s, r#"{"SuccessDomains":null,"FailedDomains":null,"Snapshots":null}"#);
+        assert_eq!(
+            s,
+            r#"{"SuccessDomains":null,"FailedDomains":null,"Snapshots":null}"#
+        );
     }
 
     #[test]
@@ -480,8 +545,17 @@ mod tests {
             .entry("region".into())
             .or_default()
             .cluster_attributes
-            .insert("us".into(), pb::ActiveClusterInfo { active_cluster_name: "a".into(), failover_version: 0 });
+            .insert(
+                "us".into(),
+                pb::ActiveClusterInfo {
+                    active_cluster_name: "a".into(),
+                    failover_version: 0,
+                },
+            );
         d.active_clusters = Some(ac);
-        assert_eq!(domain_view(&d).attribute_active_cluster("region", "us"), Some("a"));
+        assert_eq!(
+            domain_view(&d).attribute_active_cluster("region", "us"),
+            Some("a")
+        );
     }
 }

@@ -53,10 +53,8 @@ impl MetricsEmitterImpl {
     }
 
     async fn emit_metrics_loop(self: Arc<Self>) {
-        let mut ticker = tokio::time::interval_at(
-            tokio::time::Instant::now() + self.interval,
-            self.interval,
-        );
+        let mut ticker =
+            tokio::time::interval_at(tokio::time::Instant::now() + self.interval, self.interval);
         loop {
             tokio::select! {
                 _ = self.cancel.cancelled() => return,
@@ -92,7 +90,10 @@ impl MetricsEmitterImpl {
     }
 
     /// `determineReplicationLatency`.
-    pub(super) async fn determine_replication_latency(&self, remote_cluster: &str) -> Result<Duration> {
+    pub(super) async fn determine_replication_latency(
+        &self,
+        remote_cluster: &str,
+    ) -> Result<Duration> {
         let last_read_task_id = self.shard.get_queue_cluster_ack_level(remote_cluster);
         let (tasks, _) = match self
             .reader
@@ -125,7 +126,12 @@ impl Daemon for MetricsEmitterImpl {
     fn start(&self) {
         if self
             .status
-            .compare_exchange(STATUS_INITIALIZED, STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_INITIALIZED,
+                STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -133,13 +139,21 @@ impl Daemon for MetricsEmitterImpl {
         if let Some(me) = self.me.upgrade() {
             *self.handle.lock().unwrap() = Some(tokio::spawn(me.emit_metrics_loop()));
         }
-        tracing::info!(shard_id = self.shard_id, "ReplicationMetricsEmitter started.");
+        tracing::info!(
+            shard_id = self.shard_id,
+            "ReplicationMetricsEmitter started."
+        );
     }
 
     fn stop(&self) {
         if self
             .status
-            .compare_exchange(STATUS_STARTED, STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_STARTED,
+                STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -148,7 +162,10 @@ impl Daemon for MetricsEmitterImpl {
         self.cancel.cancel();
         if let Some(h) = self.handle.lock().unwrap().take() {
             tokio::spawn(async move {
-                if tokio::time::timeout(Duration::from_secs(5), h).await.is_err() {
+                if tokio::time::timeout(Duration::from_secs(5), h)
+                    .await
+                    .is_err()
+                {
                     tracing::warn!("ReplicationMetricsEmitter timed out on shutdown.");
                 }
             });

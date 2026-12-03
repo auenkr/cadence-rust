@@ -37,7 +37,12 @@ struct Case {
 }
 
 fn all_tasks() -> Option<Vec<HistoryTask>> {
-    Some(vec![history_task(11), sync_task(12), history_task(13), failover_task(14)])
+    Some(vec![
+        history_task(11),
+        sync_task(12),
+        history_task(13),
+        failover_task(14),
+    ])
 }
 
 fn size_fn() -> ReplicationMessagesSizeFn {
@@ -135,9 +140,14 @@ async fn task_ack_manager_get_tasks() {
     for c in cases {
         let shard = Arc::new(FakeShard::new());
         shard.read_level.store(200, Ordering::SeqCst);
-        shard.ack.lock().unwrap().insert(CLUSTER_A.into(), c.remote_ack);
+        shard
+            .ack
+            .lock()
+            .unwrap()
+            .insert(CLUSTER_A.into(), c.remote_ack);
         if c.update_err {
-            *shard.update_err.lock().unwrap() = Some(ReplicationError::Other("error update ack level".into()));
+            *shard.update_err.lock().unwrap() =
+                Some(ReplicationError::Other("error update ack level".into()));
         }
         let mut h = FakeHydrator::default();
         for (id, r) in c.hydrator {
@@ -198,7 +208,11 @@ fn emitter_shard() -> Arc<FakeShard> {
 
 fn task_at(id: i64, ago: Duration, now: i64) -> HistoryTask {
     HistoryTask::HistoryReplication {
-        info: TaskInfo { task_id: id, visibility_timestamp_nanos: now - ago.as_nanos() as i64, ..Default::default() },
+        info: TaskInfo {
+            task_id: id,
+            visibility_timestamp_nanos: now - ago.as_nanos() as i64,
+            ..Default::default()
+        },
         first_event_id: 0,
         next_event_id: 0,
         branch_token: vec![],
@@ -215,12 +229,24 @@ async fn metrics_emitter_determines_replication_latency() {
         task_at(2, Duration::from_secs(60), now),
     ])));
     let e = MetricsEmitterImpl::new(1, shard.clone(), reader, Arc::new(NoopMetrics));
-    assert_eq!(e.determine_replication_latency("cluster2").await.unwrap(), Duration::from_secs(3600));
+    assert_eq!(
+        e.determine_replication_latency("cluster2").await.unwrap(),
+        Duration::from_secs(3600)
+    );
     shard.ack.lock().unwrap().insert("cluster2".into(), 2);
-    assert_eq!(e.determine_replication_latency("cluster2").await.unwrap(), Duration::from_secs(60));
+    assert_eq!(
+        e.determine_replication_latency("cluster2").await.unwrap(),
+        Duration::from_secs(60)
+    );
     shard.ack.lock().unwrap().insert("cluster2".into(), 3);
-    assert_eq!(e.determine_replication_latency("cluster2").await.unwrap(), Duration::ZERO);
-    assert_eq!(e.determine_replication_latency("cluster3").await.unwrap(), Duration::from_secs(3600));
+    assert_eq!(
+        e.determine_replication_latency("cluster2").await.unwrap(),
+        Duration::ZERO
+    );
+    assert_eq!(
+        e.determine_replication_latency("cluster3").await.unwrap(),
+        Duration::from_secs(3600)
+    );
 }
 
 #[tokio::test]

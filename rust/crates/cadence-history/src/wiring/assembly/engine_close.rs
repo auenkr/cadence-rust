@@ -10,7 +10,9 @@ use std::collections::BTreeMap;
 use cadence_api::service_types::HistoryEvent;
 use cadence_api::types::VersionHistoryItem;
 use cadence_persistence::history_contract as pc;
-use cadence_persistence::sqlblobs::{activity_info_to_struct, child_execution_info_to_struct, timer_info_to_struct, Encoding};
+use cadence_persistence::sqlblobs::{
+    activity_info_to_struct, child_execution_info_to_struct, timer_info_to_struct, Encoding,
+};
 
 use crate::engine::deps::{HResult, HistoryError, WORKFLOW_STATE_COMPLETED};
 use crate::wiring::assembly::engine_state::EngineMutableState;
@@ -39,33 +41,40 @@ pub(super) fn merge_continue_as_new_replication(
     close_status: i32,
     new_snapshot: &mut Option<pc::WorkflowSnapshot>,
 ) -> HResult<()> {
-    if close_status != crate::engine::deps::WORKFLOW_CLOSE_STATUS_CONTINUED_AS_NEW || current.is_empty() {
+    if close_status != crate::engine::deps::WORKFLOW_CLOSE_STATUS_CONTINUED_AS_NEW
+        || current.is_empty()
+    {
         return Ok(());
     }
-    let cat = pc::HistoryTaskCategory { category_type: 1, category_id: 3 };
-    let new_token = match new_snapshot.as_mut().and_then(|s| {
-        let list = s.tasks_by_category.get(&cat)?;
-        (list.len() == 1).then(|| list[0].clone())
-    }) {
-        Some(task) => {
-            let st = Encoding::ThriftRW
-                .decode(&task.data.data)
-                .map_err(|e| HistoryError::internal(e.to_string()))?;
-            let rt = cadence_persistence::sqlblobs::replication_task_from_struct(&st)
-                .map_err(|e| HistoryError::internal(e.to_string()))?;
-            rt.branch_token
-        }
-        None => {
-            return Err(HistoryError::internal(
-                "unable to find replication task from new workflow for continue as new replication",
-            ))
-        }
+    let cat = pc::HistoryTaskCategory {
+        category_type: 1,
+        category_id: 3,
     };
+    let new_token =
+        match new_snapshot.as_mut().and_then(|s| {
+            let list = s.tasks_by_category.get(&cat)?;
+            (list.len() == 1).then(|| list[0].clone())
+        }) {
+            Some(task) => {
+                let st = Encoding::ThriftRW
+                    .decode(&task.data.data)
+                    .map_err(|e| HistoryError::internal(e.to_string()))?;
+                let rt = cadence_persistence::sqlblobs::replication_task_from_struct(&st)
+                    .map_err(|e| HistoryError::internal(e.to_string()))?;
+                rt.branch_token
+            }
+            None => return Err(HistoryError::internal(
+                "unable to find replication task from new workflow for continue as new replication",
+            )),
+        };
     if let Some(s) = new_snapshot.as_mut() {
         s.tasks_by_category.remove(&cat);
     }
     let mut updated = false;
-    for t in current.iter_mut().filter(|t| t.task_type == REPLICATION_TASK_TYPE_HISTORY) {
+    for t in current
+        .iter_mut()
+        .filter(|t| t.task_type == REPLICATION_TASK_TYPE_HISTORY)
+    {
         t.new_run_branch_token = new_token.clone();
         updated = true;
     }
@@ -78,12 +87,19 @@ pub(super) fn merge_continue_as_new_replication(
 }
 
 fn blob(data: Vec<u8>) -> pc::DataBlob {
-    pc::DataBlob { encoding: "thriftrw".to_string(), data }
+    pc::DataBlob {
+        encoding: "thriftrw".to_string(),
+        data,
+    }
 }
 
 /// Go `validateNoEventsAfterWorkflowFinish`: on an active close of a finished workflow the last
 /// event must be a workflow-finish event.
-fn validate_no_events_after_workflow_finish(active: bool, state: i32, events: &[HistoryEvent]) -> HResult<()> {
+fn validate_no_events_after_workflow_finish(
+    active: bool,
+    state: i32,
+    events: &[HistoryEvent],
+) -> HResult<()> {
     use cadence_api::enums::EventType as E;
     if !active || events.is_empty() || state != WORKFLOW_STATE_COMPLETED {
         return Ok(());
@@ -97,7 +113,9 @@ fn validate_no_events_after_workflow_finish(active: bool, state: i32, events: &[
             | E::WorkflowExecutionContinuedAsNew
             | E::WorkflowExecutionCanceled,
         ) => Ok(()),
-        _ => Err(HistoryError::internal("error validating last event being workflow finish event")),
+        _ => Err(HistoryError::internal(
+            "error validating last event being workflow finish event",
+        )),
     }
 }
 
@@ -107,7 +125,9 @@ fn checksum_json(sum: &crate::execution::checksum::Checksum) -> Vec<u8> {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut b64 = String::new();
     for c in sum.value.chunks(3) {
-        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
         for i in 0..4 {
             if i <= c.len() {
                 b64.push(T[((n >> (18 - 6 * i)) & 63) as usize] as char);
@@ -116,11 +136,19 @@ fn checksum_json(sum: &crate::execution::checksum::Checksum) -> Vec<u8> {
             }
         }
     }
-    format!("{{\"Version\":{},\"Flavor\":{},\"Value\":\"{}\"}}", sum.version, sum.flavor, b64).into_bytes()
+    format!(
+        "{{\"Version\":{},\"Flavor\":{},\"Value\":\"{}\"}}",
+        sum.version, sum.flavor, b64
+    )
+    .into_bytes()
 }
 
 /// Go `VersionHistory.AddOrUpdateItem` (used by `updateWithLastWriteEvent`), including its BadRequest errors.
-fn add_or_update_version_item(items: &mut Vec<VersionHistoryItem>, event_id: i64, version: i64) -> HResult<()> {
+fn add_or_update_version_item(
+    items: &mut Vec<VersionHistoryItem>,
+    event_id: i64,
+    version: i64,
+) -> HResult<()> {
     let Some(last) = items.last_mut() else {
         items.push(VersionHistoryItem { event_id, version });
         return Ok(());
@@ -146,7 +174,9 @@ fn add_or_update_version_item(items: &mut Vec<VersionHistoryItem>, event_id: i64
 }
 
 fn enc(s: &cadence_thrift::value::Struct) -> HResult<Vec<u8>> {
-    Encoding::ThriftRW.encode(s).map_err(|e| HistoryError::internal(format!("encode mutable state blob: {e}")))
+    Encoding::ThriftRW
+        .encode(s)
+        .map_err(|e| HistoryError::internal(format!("encode mutable state blob: {e}")))
 }
 
 impl EngineMutableState {
@@ -168,7 +198,8 @@ impl EngineMutableState {
             };
             if running && over_limit && in_flight {
                 self.force_close_in_flight_decision()?;
-                let pending = self.inner.lock().unwrap().pc_exec.decision_schedule_id != crate::engine::deps::EMPTY_EVENT_ID;
+                let pending = self.inner.lock().unwrap().pc_exec.decision_schedule_id
+                    != crate::engine::deps::EMPTY_EVENT_ID;
                 if !pending {
                     self.add_decision_task_scheduled(false)?;
                 }
@@ -183,7 +214,9 @@ impl EngineMutableState {
                 let hit = g.exec.auto_reset_points.as_ref().is_some_and(|p| {
                     p.points.iter().any(|pt| {
                         pt.resettable
-                            && !pt.expiring_time_nano.is_some_and(|e| e > 0 && now_nanos > e)
+                            && !pt
+                                .expiring_time_nano
+                                .is_some_and(|e| e > 0 && now_nanos > e)
                             && self.is_bad_binary(&pt.binary_checksum)
                     })
                 });
@@ -197,7 +230,9 @@ impl EngineMutableState {
             g.create_next_user_timer();
             g.create_next_activity_timer();
         } else if !g.hist.is_empty() {
-            return Err(HistoryError::internal("cannot close a tasks-only transaction with new history events"));
+            return Err(HistoryError::internal(
+                "cannot close a tasks-only transaction with new history events",
+            ));
         }
         let events = g.hist.clone();
         validate_no_events_after_workflow_finish(active, g.exec.state, &events).inspect_err(|_| {
@@ -212,16 +247,22 @@ impl EngineMutableState {
             last_write_version = last.version;
             let (id, version) = (last.event_id, last.version);
             if let Some(vh) = g.version_histories.as_mut() {
-                match vh.histories.get_mut(vh.current_version_history_index as usize) {
+                match vh
+                    .histories
+                    .get_mut(vh.current_version_history_index as usize)
+                {
                     Some(h) => add_or_update_version_item(&mut h.items, id, version)?,
-                    None => return Err(HistoryError::internal("version history index out of range")),
+                    None => {
+                        return Err(HistoryError::internal("version history index out of range"))
+                    }
                 }
             }
         }
         g.last_updated_nanos = now_nanos;
 
         // exec (engine view) -> pc_exec (persistence view)
-        let (state, close_status, signal_count) = (g.exec.state, g.exec.close_status, g.exec.signal_count);
+        let (state, close_status, signal_count) =
+            (g.exec.state, g.exec.close_status, g.exec.signal_count);
         let sticky = g.exec.sticky_task_list.clone();
         let sticky_secs = g.exec.sticky_schedule_to_start_timeout;
         let (clv, cfv, cimpl) = (
@@ -229,12 +270,18 @@ impl EngineMutableState {
             g.exec.client_feature_version.clone(),
             g.exec.client_impl.clone(),
         );
-        let (next, lfe, lpe, hsize) = (g.next_event_id, g.last_first_event_id, g.last_processed_event, g.history_size);
+        let (next, lfe, lpe, hsize) = (
+            g.next_event_id,
+            g.last_first_event_id,
+            g.last_processed_event,
+            g.history_size,
+        );
         g.pc_exec.state = state;
         g.pc_exec.close_status = close_status;
         g.pc_exec.signal_count = signal_count;
         g.pc_exec.sticky_task_list = sticky;
-        if (g.pc_exec.sticky_schedule_to_start_timeout_nanos / 1_000_000_000) as i32 != sticky_secs {
+        if (g.pc_exec.sticky_schedule_to_start_timeout_nanos / 1_000_000_000) as i32 != sticky_secs
+        {
             g.pc_exec.sticky_schedule_to_start_timeout_nanos = sticky_secs as i64 * 1_000_000_000;
         }
         g.pc_exec.client_library_version = clv;
@@ -249,9 +296,15 @@ impl EngineMutableState {
         g.mirror_decision();
 
         let version_histories = match &g.version_histories {
-            Some(vh) => {
-                Some(blob(Encoding::ThriftRW.encode_versioned(&crate::wiring::server::thrift_types_g2::version_histories_to_thrift(vh)).map_err(|e| HistoryError::internal(format!("encode version histories: {e}")))?))
-            }
+            Some(vh) => Some(blob(
+                Encoding::ThriftRW
+                    .encode_versioned(
+                        &crate::wiring::server::thrift_types_g2::version_histories_to_thrift(vh),
+                    )
+                    .map_err(|e| {
+                        HistoryError::internal(format!("encode version histories: {e}"))
+                    })?,
+            )),
             None => self.snapshot.version_histories.clone(),
         };
 
@@ -259,7 +312,10 @@ impl EngineMutableState {
         let mut heartbeats = BTreeMap::new();
         for sid in &g.upsert_acts {
             if let Some(a) = g.pc_acts.get(sid) {
-                upsert_activity_infos.push(pc::KeyedBlob { key: *sid, value: blob(enc(&activity_info_to_struct(a))?) });
+                upsert_activity_infos.push(pc::KeyedBlob {
+                    key: *sid,
+                    value: blob(enc(&activity_info_to_struct(a))?),
+                });
             }
             if let Some(h) = g.heartbeats.get(sid) {
                 heartbeats.insert(*sid, h.clone());
@@ -270,8 +326,10 @@ impl EngineMutableState {
         let mut upsert_child_execution_infos = Vec::new();
         for iid in &g.upsert_children {
             if let Some(c) = g.pc_children.get(iid) {
-                upsert_child_execution_infos
-                    .push(pc::KeyedBlob { key: *iid, value: blob(enc(&child_execution_info_to_struct(c))?) });
+                upsert_child_execution_infos.push(pc::KeyedBlob {
+                    key: *iid,
+                    value: blob(enc(&child_execution_info_to_struct(c))?),
+                });
             }
         }
         let mut upsert_request_cancel_infos = Vec::new();
@@ -279,7 +337,9 @@ impl EngineMutableState {
             if let Some(c) = g.pc_cancels.get(iid) {
                 upsert_request_cancel_infos.push(pc::KeyedBlob {
                     key: *iid,
-                    value: blob(enc(&cadence_persistence::sqlblobs::request_cancel_info_to_struct(c))?),
+                    value: blob(enc(
+                        &cadence_persistence::sqlblobs::request_cancel_info_to_struct(c),
+                    )?),
                 });
             }
         }
@@ -288,14 +348,19 @@ impl EngineMutableState {
             if let Some(s) = g.pc_signals.get(iid) {
                 upsert_signal_infos.push(pc::KeyedBlob {
                     key: *iid,
-                    value: blob(enc(&cadence_persistence::sqlblobs::signal_info_to_struct(s))?),
+                    value: blob(enc(&cadence_persistence::sqlblobs::signal_info_to_struct(
+                        s,
+                    ))?),
                 });
             }
         }
         let mut upsert_timer_infos = Vec::new();
         for id in &g.upsert_timers {
             if let Some(t) = g.timers.get(id) {
-                upsert_timer_infos.push(pc::KeyedBlob { key: id.clone(), value: blob(enc(&timer_info_to_struct(t))?) });
+                upsert_timer_infos.push(pc::KeyedBlob {
+                    key: id.clone(),
+                    value: blob(enc(&timer_info_to_struct(t))?),
+                });
             }
         }
         let new_buffered_events = if g.update_buffered.is_empty() {
@@ -307,10 +372,14 @@ impl EngineMutableState {
 
         // Go `generateChecksum`: probabilistic, computed from the closed state.
         let checksum = if self.params.checksum_gen_probability > 0
-            && rand::Rng::gen_range(&mut rand::thread_rng(), 0i64..100i64) < self.params.checksum_gen_probability
+            && rand::Rng::gen_range(&mut rand::thread_rng(), 0i64..100i64)
+                < self.params.checksum_gen_probability
         {
             let payload = g.checksum_payload();
-            Some(pc::DataBlob { encoding: "json".to_string(), data: checksum_json(&payload.generate()) })
+            Some(pc::DataBlob {
+                encoding: "json".to_string(),
+                data: checksum_json(&payload.generate()),
+            })
         } else {
             None
         };
@@ -330,7 +399,12 @@ impl EngineMutableState {
             delete_child_execution_infos: g.deleted_children.iter().copied().collect(),
             upsert_request_cancel_infos,
             upsert_signal_infos,
-            upsert_semaphore_infos: g.semaphores.updates.values().map(super::engine_semaphore::to_record).collect(),
+            upsert_semaphore_infos: g
+                .semaphores
+                .updates
+                .values()
+                .map(super::engine_semaphore::to_record)
+                .collect(),
             delete_semaphore_infos: g.semaphores.deletes.iter().copied().collect(),
             delete_request_cancel_infos: g.deleted_request_cancels.iter().copied().collect(),
             delete_signal_infos: g.deleted_signals.iter().copied().collect(),
@@ -342,7 +416,11 @@ impl EngineMutableState {
             ..Default::default()
         };
         let branch_token = self.branch_token_locked(&g);
-        let replication = if active { self.generate_replication_tasks(&g, &events, &branch_token)? } else { Vec::new() };
+        let replication = if active {
+            self.generate_replication_tasks(&g, &events, &branch_token)?
+        } else {
+            Vec::new()
+        };
         Ok(ClosedTxn {
             events,
             branch_token,
@@ -360,7 +438,9 @@ impl EngineMutableState {
     }
 
     fn can_replicate_events(&self, workflow_id: &str) -> bool {
-        let Some(policy) = &self.params.close_policy else { return false };
+        let Some(policy) = &self.params.close_policy else {
+            return false;
+        };
         self.domain.is_global_domain
             && self.domain.clusters.len() > 1
             && (policy.replication_enabled)(&self.domain.info.id, workflow_id)
@@ -377,12 +457,20 @@ impl EngineMutableState {
         if !self.can_replicate_events(&g.pc_exec.workflow_id) {
             return Ok(Vec::new());
         }
-        let policy = self.params.close_policy.as_ref().expect("checked by can_replicate_events");
+        let policy = self
+            .params
+            .close_policy
+            .as_ref()
+            .expect("checked by can_replicate_events");
         let mut out = Vec::new();
         if let (Some(first), Some(last)) = (events.first(), events.last()) {
-            let source = policy.cluster.cluster_name_for_failover_version(first.version)?;
+            let source = policy
+                .cluster
+                .cluster_name_for_failover_version(first.version)?;
             if policy.cluster.get_current_cluster_name() != source {
-                return Err(HistoryError::internal("mutableStateBuilder encounter contradicting version & transaction policy"));
+                return Err(HistoryError::internal(
+                    "mutableStateBuilder encounter contradicting version & transaction policy",
+                ));
             }
             out.push(pc::ReplicationTask {
                 domain_id: g.pc_exec.domain_id.clone(),
@@ -415,7 +503,9 @@ impl EngineMutableState {
     /// Go `closeTransactionWithPolicyCheck`: an active close of a multi-cluster domain whose current
     /// version belongs to another cluster fails with DomainNotActive.
     fn close_transaction_with_policy_check(&self) -> HResult<()> {
-        let Some(policy) = &self.params.close_policy else { return Ok(()) };
+        let Some(policy) = &self.params.close_policy else {
+            return Ok(());
+        };
         // Go `canReplicateEvents` (ReplicationPolicyMultiCluster).
         if !(self.domain.is_global_domain && self.domain.clusters.len() > 1) {
             return Ok(());
@@ -502,7 +592,11 @@ mod tests {
     /// Running workflow with decision 3 scheduled / 4 started (in flight) and `buffered` buffered events.
     fn state(in_flight: bool, buffered: usize, limit: i64) -> EngineMutableState {
         let domain = DomainCacheEntry {
-            info: DomainInfo { id: "domain-id".into(), name: "test-domain".into(), status: 0 },
+            info: DomainInfo {
+                id: "domain-id".into(),
+                name: "test-domain".into(),
+                status: 0,
+            },
             ..Default::default()
         };
         let mut snapshot = pc::WorkflowSnapshot::default();
@@ -518,15 +612,26 @@ mod tests {
             snapshot.execution_info.decision_schedule_id = crate::engine::deps::EMPTY_EVENT_ID;
             snapshot.execution_info.decision_started_id = crate::engine::deps::EMPTY_EVENT_ID;
         }
-        let params = StateParams { max_buffered_events_batch: limit, ..StateParams::default() };
-        let s = EngineMutableState::from_snapshot(snapshot, domain, 0, Arc::new(|| 1_700_000_000_000_000_000))
-            .unwrap()
-            .with_params(params);
+        let params = StateParams {
+            max_buffered_events_batch: limit,
+            ..StateParams::default()
+        };
+        let s = EngineMutableState::from_snapshot(
+            snapshot,
+            domain,
+            0,
+            Arc::new(|| 1_700_000_000_000_000_000),
+        )
+        .unwrap()
+        .with_params(params);
         {
             let mut g = s.inner.lock().unwrap();
             g.mirror_decision();
             for _ in 0..buffered {
-                g.buffered.push(HistoryEvent { event_type: Some(EventType::WorkflowExecutionSignaled), ..Default::default() });
+                g.buffered.push(HistoryEvent {
+                    event_type: Some(EventType::WorkflowExecutionSignaled),
+                    ..Default::default()
+                });
             }
         }
         s
@@ -554,19 +659,51 @@ mod tests {
 
     #[test]
     fn events_after_workflow_finish_rejected_only_for_active_completed() {
-        let ev = |t| vec![HistoryEvent { event_type: Some(t), ..Default::default() }];
+        let ev = |t| {
+            vec![HistoryEvent {
+                event_type: Some(t),
+                ..Default::default()
+            }]
+        };
         let done = WORKFLOW_STATE_COMPLETED;
-        assert!(validate_no_events_after_workflow_finish(true, done, &ev(EventType::WorkflowExecutionCompleted)).is_ok());
-        assert!(validate_no_events_after_workflow_finish(true, done, &ev(EventType::WorkflowExecutionSignaled)).is_err());
-        assert!(validate_no_events_after_workflow_finish(false, done, &ev(EventType::WorkflowExecutionSignaled)).is_ok());
-        assert!(validate_no_events_after_workflow_finish(true, 1, &ev(EventType::WorkflowExecutionSignaled)).is_ok());
+        assert!(validate_no_events_after_workflow_finish(
+            true,
+            done,
+            &ev(EventType::WorkflowExecutionCompleted)
+        )
+        .is_ok());
+        assert!(validate_no_events_after_workflow_finish(
+            true,
+            done,
+            &ev(EventType::WorkflowExecutionSignaled)
+        )
+        .is_err());
+        assert!(validate_no_events_after_workflow_finish(
+            false,
+            done,
+            &ev(EventType::WorkflowExecutionSignaled)
+        )
+        .is_ok());
+        assert!(validate_no_events_after_workflow_finish(
+            true,
+            1,
+            &ev(EventType::WorkflowExecutionSignaled)
+        )
+        .is_ok());
         assert!(validate_no_events_after_workflow_finish(true, done, &[]).is_ok());
     }
 
     #[test]
     fn checksum_json_matches_go_shape() {
-        let sum = crate::execution::checksum::Checksum { version: 1, flavor: 1, value: vec![0xde, 0xad, 0xbe, 0xef] };
-        assert_eq!(String::from_utf8(checksum_json(&sum)).unwrap(), r#"{"Version":1,"Flavor":1,"Value":"3q2+7w=="}"#);
+        let sum = crate::execution::checksum::Checksum {
+            version: 1,
+            flavor: 1,
+            value: vec![0xde, 0xad, 0xbe, 0xef],
+        };
+        assert_eq!(
+            String::from_utf8(checksum_json(&sum)).unwrap(),
+            r#"{"Version":1,"Flavor":1,"Value":"3q2+7w=="}"#
+        );
     }
 
     struct FakeCluster;
@@ -588,9 +725,13 @@ mod tests {
             cluster: Arc::new(FakeCluster),
             replication_enabled: Arc::new(|_, _| true),
         });
-        assert!(s.close_transaction(1_700_000_000_000_000_000, true).is_err());
+        assert!(s
+            .close_transaction(1_700_000_000_000_000_000, true)
+            .is_err());
         // passive close and single-cluster domains skip the check
-        assert!(s.close_transaction(1_700_000_000_000_000_000, false).is_ok());
+        assert!(s
+            .close_transaction(1_700_000_000_000_000_000, false)
+            .is_ok());
         s.domain.clusters = vec!["cluster-a".into()];
         assert!(s.close_transaction(1_700_000_000_000_000_000, true).is_ok());
     }
@@ -627,7 +768,13 @@ mod tests {
         }
     }
 
-    fn failover_state(in_flight: bool, buffered: usize, decision_v: i64, last_write: i64, current: i64) -> EngineMutableState {
+    fn failover_state(
+        in_flight: bool,
+        buffered: usize,
+        decision_v: i64,
+        last_write: i64,
+        current: i64,
+    ) -> EngineMutableState {
         let mut s = state(in_flight, buffered, 100);
         s.domain.is_global_domain = true;
         s.domain.clusters = vec!["cluster-a".into(), "cluster-b".into()];
@@ -646,13 +793,19 @@ mod tests {
 
     #[test]
     fn failover_without_in_flight_decision_or_with_newer_decision_is_noop() {
-        assert!(!failover_state(false, 0, 1, 1, 2).start_transaction_handle_decision_failover(-24).unwrap());
-        assert!(!failover_state(true, 0, 2, 2, 2).start_transaction_handle_decision_failover(-24).unwrap());
+        assert!(!failover_state(false, 0, 1, 1, 2)
+            .start_transaction_handle_decision_failover(-24)
+            .unwrap());
+        assert!(!failover_state(true, 0, 2, 2, 2)
+            .start_transaction_handle_decision_failover(-24)
+            .unwrap());
     }
 
     #[test]
     fn failover_version_mismatch_is_internal_error() {
-        let e = failover_state(true, 0, 1, 3, 2).start_transaction_handle_decision_failover(-24).unwrap_err();
+        let e = failover_state(true, 0, 1, 3, 2)
+            .start_transaction_handle_decision_failover(-24)
+            .unwrap_err();
         assert!(format!("{e:?}").contains("mismatch version"), "{e:?}");
     }
 
@@ -662,24 +815,41 @@ mod tests {
         let s = failover_state(true, 0, 1, 1, 2);
         assert!(s.start_transaction_handle_decision_failover(-24).unwrap());
         let g = s.inner.lock().unwrap();
-        assert_eq!(g.pc_exec.decision_started_id, crate::engine::deps::EMPTY_EVENT_ID);
-        assert_ne!(g.pc_exec.decision_schedule_id, crate::engine::deps::EMPTY_EVENT_ID);
+        assert_eq!(
+            g.pc_exec.decision_started_id,
+            crate::engine::deps::EMPTY_EVENT_ID
+        );
+        assert_ne!(
+            g.pc_exec.decision_schedule_id,
+            crate::engine::deps::EMPTY_EVENT_ID
+        );
     }
 
     #[test]
     fn failover_previous_passive_workflow_with_buffered_events_errors() {
         // decision v2 and current v4 both cluster-b: case 4.
-        assert!(!failover_state(true, 0, 2, 2, 4).start_transaction_handle_decision_failover(-24).unwrap());
-        let e = failover_state(true, 1, 2, 2, 4).start_transaction_handle_decision_failover(-24).unwrap_err();
-        assert!(format!("{e:?}").contains("previous passive workflow with buffered events"), "{e:?}");
+        assert!(!failover_state(true, 0, 2, 2, 4)
+            .start_transaction_handle_decision_failover(-24)
+            .unwrap());
+        let e = failover_state(true, 1, 2, 2, 4)
+            .start_transaction_handle_decision_failover(-24)
+            .unwrap_err();
+        assert!(
+            format!("{e:?}").contains("previous passive workflow with buffered events"),
+            "{e:?}"
+        );
         // case 3 (passive -> active) with buffered events also errors.
-        assert!(failover_state(true, 1, 2, 2, 3).start_transaction_handle_decision_failover(-24).is_err());
+        assert!(failover_state(true, 1, 2, 2, 3)
+            .start_transaction_handle_decision_failover(-24)
+            .is_err());
     }
 
     #[test]
     fn failover_case5_incoming_task_from_current_cluster_is_noop() {
         // current version cluster-b, incoming task version from cluster-a.
-        assert!(!failover_state(true, 0, 1, 1, 2).start_transaction_handle_decision_failover(5).unwrap());
+        assert!(!failover_state(true, 0, 1, 1, 2)
+            .start_transaction_handle_decision_failover(5)
+            .unwrap());
     }
 
     #[test]
@@ -688,19 +858,27 @@ mod tests {
         s.add_decision_task_scheduled(false).unwrap();
         {
             let mut g = s.inner.lock().unwrap();
-            let a = pc::ActivityInfo { version: 7, ..Default::default() };
+            let a = pc::ActivityInfo {
+                version: 7,
+                ..Default::default()
+            };
             g.pc_acts.insert(9, a);
             g.sync_activity_tasks.insert(9);
             g.sync_activity_tasks.insert(10); // not pending: skipped like Go
         }
-        let c = s.close_transaction(1_700_000_000_000_000_000, true).unwrap();
+        let c = s
+            .close_transaction(1_700_000_000_000_000_000, true)
+            .unwrap();
         assert_eq!(c.replication.len(), 2);
         let h = &c.replication[0];
         assert_eq!(h.task_type, REPLICATION_TASK_TYPE_HISTORY);
         assert_eq!(h.first_event_id, c.events.first().unwrap().event_id);
         assert_eq!(h.next_event_id, c.events.last().unwrap().event_id + 1);
         let sa = &c.replication[1];
-        assert_eq!((sa.task_type, sa.scheduled_id, sa.version), (REPLICATION_TASK_TYPE_SYNC_ACTIVITY, 9, 7));
+        assert_eq!(
+            (sa.task_type, sa.scheduled_id, sa.version),
+            (REPLICATION_TASK_TYPE_SYNC_ACTIVITY, 9, 7)
+        );
     }
 
     #[test]
@@ -719,16 +897,27 @@ mod tests {
         for (enabled, global) in [(true, false), (false, true)] {
             let s = global_state(enabled, global);
             s.add_decision_task_scheduled(false).unwrap();
-            assert!(s.close_transaction(1_700_000_000_000_000_000, true).unwrap().replication.is_empty());
+            assert!(s
+                .close_transaction(1_700_000_000_000_000_000, true)
+                .unwrap()
+                .replication
+                .is_empty());
         }
         let s = global_state(true, true);
         s.inner.lock().unwrap().sync_activity_tasks.insert(1);
-        assert!(s.close_transaction(1_700_000_000_000_000_000, false).unwrap().replication.is_empty());
+        assert!(s
+            .close_transaction(1_700_000_000_000_000_000, false)
+            .unwrap()
+            .replication
+            .is_empty());
     }
 
     #[test]
     fn continue_as_new_merges_new_run_branch_token() {
-        let cat = pc::HistoryTaskCategory { category_type: 1, category_id: 3 };
+        let cat = pc::HistoryTaskCategory {
+            category_type: 1,
+            category_id: 3,
+        };
         let new_run = pc::ReplicationTask {
             domain_id: "00000000-0000-0000-0000-000000000001".into(),
             run_id: "00000000-0000-0000-0000-000000000002".into(),
@@ -739,17 +928,32 @@ mod tests {
         let mut snap = pc::WorkflowSnapshot::default();
         snap.tasks_by_category.insert(
             cat.clone(),
-            vec![pc::Task { data: blob(Encoding::ThriftRW.encode(&st).unwrap()), ..Default::default() }],
+            vec![pc::Task {
+                data: blob(Encoding::ThriftRW.encode(&st).unwrap()),
+                ..Default::default()
+            }],
         );
         let mut new_snapshot = Some(snap);
-        let mut cur = vec![pc::ReplicationTask { task_type: REPLICATION_TASK_TYPE_HISTORY, ..Default::default() }];
-        merge_continue_as_new_replication(&mut cur, crate::engine::deps::WORKFLOW_CLOSE_STATUS_CONTINUED_AS_NEW, &mut new_snapshot)
-            .unwrap();
+        let mut cur = vec![pc::ReplicationTask {
+            task_type: REPLICATION_TASK_TYPE_HISTORY,
+            ..Default::default()
+        }];
+        merge_continue_as_new_replication(
+            &mut cur,
+            crate::engine::deps::WORKFLOW_CLOSE_STATUS_CONTINUED_AS_NEW,
+            &mut new_snapshot,
+        )
+        .unwrap();
         assert_eq!(cur[0].new_run_branch_token, vec![9, 9]);
         assert!(!new_snapshot.unwrap().tasks_by_category.contains_key(&cat));
         // no new-run task: error; other close status: untouched
         let mut none = None;
-        assert!(merge_continue_as_new_replication(&mut cur, crate::engine::deps::WORKFLOW_CLOSE_STATUS_CONTINUED_AS_NEW, &mut none).is_err());
+        assert!(merge_continue_as_new_replication(
+            &mut cur,
+            crate::engine::deps::WORKFLOW_CLOSE_STATUS_CONTINUED_AS_NEW,
+            &mut none
+        )
+        .is_err());
         assert!(merge_continue_as_new_replication(&mut cur, 1, &mut none).is_ok());
     }
 
@@ -757,18 +961,27 @@ mod tests {
     fn checksum_generated_when_probability_is_100() {
         let mut s = state(false, 0, 3);
         s.params.checksum_gen_probability = 100;
-        let c = s.close_transaction(1_700_000_000_000_000_000, true).unwrap();
+        let c = s
+            .close_transaction(1_700_000_000_000_000_000, true)
+            .unwrap();
         assert_eq!(c.mutation.checksum.unwrap().encoding, "json");
     }
 
     #[test]
     fn buffered_limit_reached_force_closes_decision_and_reschedules() {
         let s = state(true, 3, 3);
-        let c = s.close_transaction(1_700_000_000_000_000_000, true).unwrap();
+        let c = s
+            .close_transaction(1_700_000_000_000_000_000, true)
+            .unwrap();
         let t = types(&c);
         assert_eq!(t.first(), Some(&EventType::DecisionTaskFailed));
         assert!(t.contains(&EventType::DecisionTaskScheduled));
-        assert_eq!(t.iter().filter(|e| **e == EventType::WorkflowExecutionSignaled).count(), 3);
+        assert_eq!(
+            t.iter()
+                .filter(|e| **e == EventType::WorkflowExecutionSignaled)
+                .count(),
+            3
+        );
     }
 
     #[test]
@@ -780,24 +993,38 @@ mod tests {
         assert_eq!(items, vec![item(7, 1)]);
         add_or_update_version_item(&mut items, 9, 3).unwrap();
         assert_eq!(items, vec![item(7, 1), item(9, 3)]);
-        let err = add_or_update_version_item(&mut items, 9, 3).unwrap_err().to_string();
-        assert!(err.contains("cannot add version history with a lower event id 9. Last event id: 9"), "{err}");
-        let err = add_or_update_version_item(&mut items, 12, 2).unwrap_err().to_string();
-        assert!(err.contains("cannot update version history with a lower version 2. Last version: 3"), "{err}");
+        let err = add_or_update_version_item(&mut items, 9, 3)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("cannot add version history with a lower event id 9. Last event id: 9"),
+            "{err}"
+        );
+        let err = add_or_update_version_item(&mut items, 12, 2)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("cannot update version history with a lower version 2. Last version: 3"),
+            "{err}"
+        );
         assert_eq!(items, vec![item(7, 1), item(9, 3)]);
     }
 
     #[test]
     fn buffered_below_limit_leaves_decision_alone() {
         let s = state(true, 2, 3);
-        let c = s.close_transaction(1_700_000_000_000_000_000, true).unwrap();
+        let c = s
+            .close_transaction(1_700_000_000_000_000_000, true)
+            .unwrap();
         assert!(!types(&c).contains(&EventType::DecisionTaskFailed));
     }
 
     #[test]
     fn buffered_limit_without_in_flight_decision_is_noop() {
         let s = state(false, 3, 3);
-        let c = s.close_transaction(1_700_000_000_000_000_000, true).unwrap();
+        let c = s
+            .close_transaction(1_700_000_000_000_000_000, true)
+            .unwrap();
         assert!(!types(&c).contains(&EventType::DecisionTaskFailed));
     }
 }

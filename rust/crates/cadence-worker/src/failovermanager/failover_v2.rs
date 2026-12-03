@@ -5,7 +5,9 @@
 //! and validation, and the per-domain preference planner, are ported here.
 
 use crate::failovermanager::domain::{ClusterAttribute, DomainView};
-use crate::failovermanager::shared::{empty_as_null, null_as_empty, ClusterAttributePreference, DomainFailoverPreferences};
+use crate::failovermanager::shared::{
+    empty_as_null, null_as_empty, ClusterAttributePreference, DomainFailoverPreferences,
+};
 
 /// Go `defaultBatchSizeV2`.
 pub const DEFAULT_BATCH_SIZE_V2: i64 = 20;

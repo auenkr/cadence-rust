@@ -122,7 +122,9 @@ impl ToThrift for FailoverMarkerToken {
 
 impl FromThrift for NotifyFailoverMarkersRequest {
     fn from_thrift(s: &Struct) -> R<Self> {
-        Ok(Self { failover_marker_tokens: s.opt_list(10)?.unwrap_or_default() })
+        Ok(Self {
+            failover_marker_tokens: s.opt_list(10)?.unwrap_or_default(),
+        })
     }
 }
 
@@ -136,7 +138,9 @@ impl ToThrift for NotifyFailoverMarkersRequest {
 
 impl FromThrift for GetFailoverInfoRequest {
     fn from_thrift(s: &Struct) -> R<Self> {
-        Ok(Self { domain_id: s.req_string(10, "")? })
+        Ok(Self {
+            domain_id: s.req_string(10, "")?,
+        })
     }
 }
 
@@ -168,7 +172,10 @@ impl ToThrift for GetFailoverInfoResponse {
 
 impl FromThrift for Any {
     fn from_thrift(s: &Struct) -> R<Self> {
-        Ok(Self { value_type: s.req_string(10, "")?, value: s.bytes_or_empty(20)? })
+        Ok(Self {
+            value_type: s.req_string(10, "")?,
+            value: s.bytes_or_empty(20)?,
+        })
     }
 }
 
@@ -183,7 +190,9 @@ impl ToThrift for Any {
 
 impl FromThrift for RatelimitUpdateRequest {
     fn from_thrift(s: &Struct) -> R<Self> {
-        Ok(Self { any: s.opt_struct(10)? })
+        Ok(Self {
+            any: s.opt_struct(10)?,
+        })
     }
 }
 
@@ -197,7 +206,9 @@ impl ToThrift for RatelimitUpdateRequest {
 
 impl FromThrift for RatelimitUpdateResponse {
     fn from_thrift(s: &Struct) -> R<Self> {
-        Ok(Self { any: s.opt_struct(10)? })
+        Ok(Self {
+            any: s.opt_struct(10)?,
+        })
     }
 }
 
@@ -219,9 +230,16 @@ mod tests {
 
     #[test]
     fn sync_shard_status_roundtrip() {
-        let v = SyncShardStatusRequest { source_cluster: "c".into(), shard_id: 7, timestamp: Some(99) };
+        let v = SyncShardStatusRequest {
+            source_cluster: "c".into(),
+            shard_id: 7,
+            timestamp: Some(99),
+        };
         let b = rt(&v);
-        assert_eq!((b.source_cluster.as_str(), b.shard_id, b.timestamp), ("c", 7, Some(99)));
+        assert_eq!(
+            (b.source_cluster.as_str(), b.shard_id, b.timestamp),
+            ("c", 7, Some(99))
+        );
     }
 
     #[test]
@@ -253,8 +271,14 @@ mod tests {
     fn replicate_events_roundtrip() {
         let v = ReplicateEventsV2Request {
             domain_uuid: "d".into(),
-            workflow_execution: Some(cadence_api::types::WorkflowExecution { workflow_id: "w".into(), run_id: "r".into() }),
-            version_history_items: vec![cadence_api::types::VersionHistoryItem { event_id: 4, version: 2 }],
+            workflow_execution: Some(cadence_api::types::WorkflowExecution {
+                workflow_id: "w".into(),
+                run_id: "r".into(),
+            }),
+            version_history_items: vec![cadence_api::types::VersionHistoryItem {
+                event_id: 4,
+                version: 2,
+            }],
             ..Default::default()
         };
         let b = rt(&v);
@@ -266,14 +290,33 @@ mod tests {
 
     #[test]
     fn failover_and_ratelimit_roundtrip() {
-        let tok = FailoverMarkerToken { shard_ids: vec![1, 2], failover_marker: None };
-        let n = NotifyFailoverMarkersRequest { failover_marker_tokens: vec![tok] };
+        let tok = FailoverMarkerToken {
+            shard_ids: vec![1, 2],
+            failover_marker: None,
+        };
+        let n = NotifyFailoverMarkersRequest {
+            failover_marker_tokens: vec![tok],
+        };
         assert_eq!(rt(&n).failover_marker_tokens[0].shard_ids, vec![1, 2]);
-        let g = GetFailoverInfoResponse { completed_shard_count: 3, pending_shards: vec![9] };
+        let g = GetFailoverInfoResponse {
+            completed_shard_count: 3,
+            pending_shards: vec![9],
+        };
         let g2 = rt(&g);
         assert_eq!((g2.completed_shard_count, g2.pending_shards), (3, vec![9]));
-        let r = RatelimitUpdateRequest { any: Some(Any { value_type: "t".into(), value: vec![1] }) };
+        let r = RatelimitUpdateRequest {
+            any: Some(Any {
+                value_type: "t".into(),
+                value: vec![1],
+            }),
+        };
         assert_eq!(rt(&r).any.unwrap().value, vec![1]);
-        assert_eq!(rt(&GetFailoverInfoRequest { domain_id: "x".into() }).domain_id, "x");
+        assert_eq!(
+            rt(&GetFailoverInfoRequest {
+                domain_id: "x".into()
+            })
+            .domain_id,
+            "x"
+        );
     }
 }

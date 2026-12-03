@@ -20,13 +20,14 @@ use std::sync::Arc;
 
 use cadence_persistence::history_contract::{self as pc, HistoryTaskCategory, Task};
 use cadence_persistence::sqlblobs::{
-    replication_task_from_struct, replication_task_to_struct, timer_task_from_struct, timer_task_to_struct,
-    transfer_task_from_struct, transfer_task_to_struct, Encoding,
+    replication_task_from_struct, replication_task_to_struct, timer_task_from_struct,
+    timer_task_to_struct, transfer_task_from_struct, transfer_task_to_struct, Encoding,
 };
 
 use crate::engine::deps::{HResult, HistoryError};
 use crate::execution::context::{
-    select_reapply_events, PersistedBlob, TransactionState, WorkflowContext, WorkflowEvents, WorkflowExecutionKey,
+    select_reapply_events, PersistedBlob, TransactionState, WorkflowContext, WorkflowEvents,
+    WorkflowExecutionKey,
 };
 use crate::execution::workflow::TransactionPolicy;
 use crate::ndc::{NdcError, NdcMutableState};
@@ -37,14 +38,27 @@ use crate::wiring::persistence::engine_ndc::{
     block_on, SqlHistoryManager, SqlWorkflowContextStore, WorkflowContextHooks,
 };
 
-const TRANSFER: HistoryTaskCategory = HistoryTaskCategory { category_type: 1, category_id: 1 };
-const TIMER: HistoryTaskCategory = HistoryTaskCategory { category_type: 2, category_id: 2 };
-const REPLICATION: HistoryTaskCategory = HistoryTaskCategory { category_type: 1, category_id: 3 };
-const CLOSE_STATUS_CONTINUED_AS_NEW: i32 = crate::execution::mutable_state_methods_common::CLOSE_STATUS_CONTINUED_AS_NEW;
+const TRANSFER: HistoryTaskCategory = HistoryTaskCategory {
+    category_type: 1,
+    category_id: 1,
+};
+const TIMER: HistoryTaskCategory = HistoryTaskCategory {
+    category_type: 2,
+    category_id: 2,
+};
+const REPLICATION: HistoryTaskCategory = HistoryTaskCategory {
+    category_type: 1,
+    category_id: 3,
+};
+const CLOSE_STATUS_CONTINUED_AS_NEW: i32 =
+    crate::execution::mutable_state_methods_common::CLOSE_STATUS_CONTINUED_AS_NEW;
 
 /// The timer blob does not carry the visibility timestamp (Go keeps it on the row),
 /// so `timer_task_from_struct` returns 0; restore it from the outer task.
-fn with_row_visibility(mut t: cadence_persistence::history_contract::TimerTask, visibility: i64) -> cadence_persistence::history_contract::TimerTask {
+fn with_row_visibility(
+    mut t: cadence_persistence::history_contract::TimerTask,
+    visibility: i64,
+) -> cadence_persistence::history_contract::TimerTask {
     t.visibility_timestamp_unix_nanos = visibility;
     t
 }
@@ -98,25 +112,36 @@ impl TransactionState for NdcStateBox {
     fn next_event_id(&self) -> i64 {
         self.ms.get_next_event_id()
     }
-    fn update_current_version_from_active(&mut self, failover_version: i64) -> Result<(), HistoryError> {
-        self.ms.update_current_version(failover_version, false).map_err(ndc_err)
+    fn update_current_version_from_active(
+        &mut self,
+        failover_version: i64,
+    ) -> Result<(), HistoryError> {
+        self.ms
+            .update_current_version(failover_version, false)
+            .map_err(ndc_err)
     }
     async fn start_transaction(&mut self, incoming_version: i64) -> Result<bool, HistoryError> {
-        self.ms.start_transaction_handle_decision_failover(incoming_version).map_err(ndc_err)
+        self.ms
+            .start_transaction_handle_decision_failover(incoming_version)
+            .map_err(ndc_err)
     }
     fn close_mutation(
         &mut self,
         now: i64,
         policy: TransactionPolicy,
     ) -> Result<(pc::WorkflowMutation, Vec<WorkflowEvents>), HistoryError> {
-        self.ms.close_transaction_as_mutation(now, policy).map_err(ndc_err)
+        self.ms
+            .close_transaction_as_mutation(now, policy)
+            .map_err(ndc_err)
     }
     fn close_snapshot(
         &mut self,
         now: i64,
         policy: TransactionPolicy,
     ) -> Result<(pc::WorkflowSnapshot, Vec<WorkflowEvents>), HistoryError> {
-        self.ms.close_transaction_as_snapshot(now, policy).map_err(ndc_err)
+        self.ms
+            .close_transaction_as_snapshot(now, policy)
+            .map_err(ndc_err)
     }
     fn transaction_committed(&mut self) {
         self.ms.transaction_committed();
@@ -139,13 +164,20 @@ pub struct EngineNdcContextHooks {
 
 impl EngineNdcContextHooks {
     pub fn new(core: Arc<EngineCore>) -> Self {
-        Self { core, pending: PendingTasks::default(), task_write_gate: None }
+        Self {
+            core,
+            pending: PendingTasks::default(),
+            task_write_gate: None,
+        }
     }
 
     /// Hands the allocated tasks to a writer that notifies them itself (Go notifies the
     /// new workflow snapshot's tasks with the mutation); the read level stays pending.
     pub(super) fn take_pending_tasks(&mut self) -> (Vec<pc::TransferTask>, Vec<pc::TimerTask>) {
-        (std::mem::take(&mut self.pending.transfer), std::mem::take(&mut self.pending.timer))
+        (
+            std::mem::take(&mut self.pending.transfer),
+            std::mem::take(&mut self.pending.timer),
+        )
     }
 }
 
@@ -171,7 +203,11 @@ impl WorkflowContextHooks<NdcStateBox> for EngineNdcContextHooks {
         tracing::warn!(message, "ndc workflow request validation");
     }
     fn cleared(&mut self) {}
-    fn build_state(&mut self, snapshot: pc::WorkflowSnapshot, domain: &str) -> Result<NdcStateBox, HistoryError> {
+    fn build_state(
+        &mut self,
+        snapshot: pc::WorkflowSnapshot,
+        domain: &str,
+    ) -> Result<NdcStateBox, HistoryError> {
         let info = &snapshot.execution_info;
         let execution = cadence_api::types::WorkflowExecution {
             workflow_id: info.workflow_id.clone(),
@@ -179,13 +215,20 @@ impl WorkflowContextHooks<NdcStateBox> for EngineNdcContextHooks {
         };
         let history_size = info.history_size;
         let domain_id = info.domain_id.clone();
-        let mut ms = state_from_snapshot(domain, &execution, self.core.clock.now(), snapshot).map_err(ndc_err)?;
+        let mut ms = state_from_snapshot(domain, &execution, self.core.clock.now(), snapshot)
+            .map_err(ndc_err)?;
         install_failover_context(&self.core, ms.as_mut(), &domain_id, &execution.workflow_id);
         Ok(NdcStateBox { ms, history_size })
     }
     /// Go `GetActiveClusterInfoByWorkflow(...).FailoverVersion` for `StartTransaction`.
-    async fn active_failover_version(&mut self, key: &WorkflowExecutionKey) -> Result<Option<i64>, HistoryError> {
-        self.core.active_cluster_manager.failover_version_by_workflow(&key.domain_id, &key.workflow_id, &key.run_id).await
+    async fn active_failover_version(
+        &mut self,
+        key: &WorkflowExecutionKey,
+    ) -> Result<Option<i64>, HistoryError> {
+        self.core
+            .active_cluster_manager
+            .failover_version_by_workflow(&key.domain_id, &key.workflow_id, &key.run_id)
+            .await
     }
     /// Go `checksum.Verify`: the typed state carries no checksum and the Go
     /// default verify probability is 0, so nothing is verified or repaired.
@@ -193,11 +236,18 @@ impl WorkflowContextHooks<NdcStateBox> for EngineNdcContextHooks {
         Ok(false)
     }
     /// Go `UpdateWorkflowExecutionAsActive` after a decision failover on load.
-    async fn flush_as_active(&mut self, state: &mut NdcStateBox, now: i64) -> Result<(), HistoryError> {
+    async fn flush_as_active(
+        &mut self,
+        state: &mut NdcStateBox,
+        now: i64,
+    ) -> Result<(), HistoryError> {
         let info = state.ms.get_execution_info();
         let key = WorkflowExecutionKey::new(
             info.domain_id.clone(),
-            &cadence_api::types::WorkflowExecution { workflow_id: info.workflow_id, run_id: info.run_id },
+            &cadence_api::types::WorkflowExecution {
+                workflow_id: info.workflow_id,
+                run_id: info.run_id,
+            },
         );
         let placeholder = placeholder_state_for(&key);
         let lent = NdcStateBox {
@@ -217,30 +267,38 @@ impl WorkflowContextHooks<NdcStateBox> for EngineNdcContextHooks {
         *state = updated;
         Ok(())
     }
-    fn notify_snapshot(&mut self, _s: Option<&pc::WorkflowSnapshot>, _h: &[PersistedBlob], _err: bool) {}
+    fn notify_snapshot(
+        &mut self,
+        _s: Option<&pc::WorkflowSnapshot>,
+        _h: &[PersistedBlob],
+        _err: bool,
+    ) {
+    }
     fn notify_mutation(&mut self, _m: &pc::WorkflowMutation, _h: &[PersistedBlob], _err: bool) {}
     /// Go `shard.GetEngine().NotifyNewHistoryEvent(events.NewNotification(...))`.
     fn notify_history(&mut self, state: &NdcStateBox) {
         let ms = &state.ms;
-        let (last_first_event_id, workflow_state, workflow_close_state) = match ms.history_notification_inputs() {
-            Ok(v) => v,
-            Err(err) => {
-                tracing::error!(%err, "unable to build history notification");
-                return;
-            }
-        };
+        let (last_first_event_id, workflow_state, workflow_close_state) =
+            match ms.history_notification_inputs() {
+                Ok(v) => v,
+                Err(err) => {
+                    tracing::error!(%err, "unable to build history notification");
+                    return;
+                }
+            };
         let info = ms.get_execution_info();
-        self.core.notify_history_event(crate::engine::runtime::HistoryNotification {
-            domain_id: info.domain_id,
-            workflow_id: info.workflow_id,
-            run_id: info.run_id,
-            last_first_event_id,
-            next_event_id: ms.get_next_event_id(),
-            previous_started_event_id: ms.get_previous_started_event_id(),
-            workflow_state,
-            workflow_close_state,
-            version_histories: ms.get_version_histories().cloned().unwrap_or_default(),
-        });
+        self.core
+            .notify_history_event(crate::engine::runtime::HistoryNotification {
+                domain_id: info.domain_id,
+                workflow_id: info.workflow_id,
+                run_id: info.run_id,
+                last_first_event_id,
+                next_event_id: ms.get_next_event_id(),
+                previous_started_event_id: ms.get_previous_started_event_id(),
+                workflow_state,
+                workflow_close_state,
+                version_histories: ms.get_version_histories().cloned().unwrap_or_default(),
+            });
     }
     fn emit_loaded_stats(&mut self, _domain: &str, _state: &NdcStateBox) {}
     fn emit_session_stats(&mut self, _domain: &str) {}
@@ -260,28 +318,46 @@ impl WorkflowContextHooks<NdcStateBox> for EngineNdcContextHooks {
         if mode == pc::UpdateWorkflowMode::BypassCurrent && new_workflow.is_none() {
             return Ok(());
         }
-        let has = |tasks: &BTreeMap<HistoryTaskCategory, Vec<Task>>| tasks.get(&REPLICATION).is_some_and(|l| !l.is_empty());
+        let has = |tasks: &BTreeMap<HistoryTaskCategory, Vec<Task>>| {
+            tasks.get(&REPLICATION).is_some_and(|l| !l.is_empty())
+        };
         if !has(&mutation.tasks_by_category) {
             return Ok(());
         }
         let new_run_task = match new_workflow {
-            Some(new) if new.tasks_by_category.get(&REPLICATION).map_or(0, |l| l.len()) == 1 => {
+            Some(new)
+                if new
+                    .tasks_by_category
+                    .get(&REPLICATION)
+                    .map_or(0, |l| l.len())
+                    == 1 =>
+            {
                 // Go: `TasksByCategory[Replication] = nil` after taking the task.
-                let task = new.tasks_by_category.remove(&REPLICATION).unwrap_or_default().remove(0);
-                let s = Encoding::ThriftRW.decode(&task.data.data).map_err(|e| internal(e.to_string()))?;
+                let task = new
+                    .tasks_by_category
+                    .remove(&REPLICATION)
+                    .unwrap_or_default()
+                    .remove(0);
+                let s = Encoding::ThriftRW
+                    .decode(&task.data.data)
+                    .map_err(|e| internal(e.to_string()))?;
                 replication_task_from_struct(&s).map_err(|e| internal(e.to_string()))?
             }
-            _ => {
-                return Err(internal("unable to find replication task from new workflow for continue as new replication"))
-            }
+            _ => return Err(internal(
+                "unable to find replication task from new workflow for continue as new replication",
+            )),
         };
         let mut updated = false;
         if let Some(list) = mutation.tasks_by_category.get_mut(&REPLICATION) {
             for task in list.iter_mut() {
-                let s = Encoding::ThriftRW.decode(&task.data.data).map_err(|e| internal(e.to_string()))?;
-                let mut decoded = replication_task_from_struct(&s).map_err(|e| internal(e.to_string()))?;
+                let s = Encoding::ThriftRW
+                    .decode(&task.data.data)
+                    .map_err(|e| internal(e.to_string()))?;
+                let mut decoded =
+                    replication_task_from_struct(&s).map_err(|e| internal(e.to_string()))?;
                 decoded.new_run_branch_token = new_run_task.branch_token.clone();
-                let s = replication_task_to_struct(&decoded).map_err(|e| internal(e.to_string()))?;
+                let s =
+                    replication_task_to_struct(&decoded).map_err(|e| internal(e.to_string()))?;
                 task.data = task_blob(Encoding::ThriftRW.encode(&s))?;
                 updated = true;
             }
@@ -295,10 +371,17 @@ impl WorkflowContextHooks<NdcStateBox> for EngineNdcContextHooks {
         reapply_via_engine(&self.core, batches).await
     }
 
-    fn allocate_task_ids(&mut self, tasks: &mut BTreeMap<HistoryTaskCategory, Vec<Task>>) -> Result<(), HistoryError> {
+    fn allocate_task_ids(
+        &mut self,
+        tasks: &mut BTreeMap<HistoryTaskCategory, Vec<Task>>,
+    ) -> Result<(), HistoryError> {
         let shard = &self.core.shard;
         for (category, list) in tasks.iter() {
-            if !list.is_empty() && *category != TRANSFER && *category != TIMER && *category != REPLICATION {
+            if !list.is_empty()
+                && *category != TRANSFER
+                && *category != TIMER
+                && *category != REPLICATION
+            {
                 return Err(internal(format!(
                     "TODO(ndc-persistence): task category {category:?} is not supported by NDC persistence"
                 )));
@@ -307,12 +390,16 @@ impl WorkflowContextHooks<NdcStateBox> for EngineNdcContextHooks {
         if let Some(list) = tasks.get_mut(&TRANSFER) {
             let mut decoded = Vec::with_capacity(list.len());
             for task in list.iter() {
-                let s = Encoding::ThriftRW.decode(&task.data.data).map_err(|e| internal(e.to_string()))?;
+                let s = Encoding::ThriftRW
+                    .decode(&task.data.data)
+                    .map_err(|e| internal(e.to_string()))?;
                 decoded.push(transfer_task_from_struct(&s).map_err(|e| internal(e.to_string()))?);
             }
             let mut slots: Vec<(i64, i64)> = decoded.iter().map(|_| (0, 0)).collect();
             let mut max_read_level = 0i64;
-            shard.allocate_transfer_ids(&mut slots, &mut max_read_level).map_err(shard_err(shard.shard_id()))?;
+            shard
+                .allocate_transfer_ids(&mut slots, &mut max_read_level)
+                .map_err(shard_err(shard.shard_id()))?;
             for ((task, t), slot) in list.iter_mut().zip(decoded.iter_mut()).zip(slots.iter()) {
                 t.task_id = slot.0;
                 t.visibility_time_unix_nanos = slot.1;
@@ -327,12 +414,19 @@ impl WorkflowContextHooks<NdcStateBox> for EngineNdcContextHooks {
         if let Some(list) = tasks.get_mut(&TIMER) {
             let mut decoded = Vec::with_capacity(list.len());
             for task in list.iter() {
-                let s = Encoding::ThriftRW.decode(&task.data.data).map_err(|e| internal(e.to_string()))?;
+                let s = Encoding::ThriftRW
+                    .decode(&task.data.data)
+                    .map_err(|e| internal(e.to_string()))?;
                 let t = timer_task_from_struct(&s).map_err(|e| internal(e.to_string()))?;
                 decoded.push(with_row_visibility(t, task.visibility_timestamp_unix_nanos));
             }
-            let mut slots: Vec<(i64, i64)> = decoded.iter().map(|t| (0, t.visibility_timestamp_unix_nanos)).collect();
-            shard.allocate_timer_ids(&self.core.current_cluster, &mut slots).map_err(shard_err(shard.shard_id()))?;
+            let mut slots: Vec<(i64, i64)> = decoded
+                .iter()
+                .map(|t| (0, t.visibility_timestamp_unix_nanos))
+                .collect();
+            shard
+                .allocate_timer_ids(&self.core.current_cluster, &mut slots)
+                .map_err(shard_err(shard.shard_id()))?;
             for ((task, t), slot) in list.iter_mut().zip(decoded.iter_mut()).zip(slots.iter()) {
                 t.task_id = slot.0;
                 t.visibility_timestamp_unix_nanos = slot.1;
@@ -347,12 +441,20 @@ impl WorkflowContextHooks<NdcStateBox> for EngineNdcContextHooks {
         if let Some(list) = tasks.get_mut(&REPLICATION) {
             let mut decoded = Vec::with_capacity(list.len());
             for task in list.iter() {
-                let s = Encoding::ThriftRW.decode(&task.data.data).map_err(|e| internal(e.to_string()))?;
-                decoded.push(replication_task_from_struct(&s).map_err(|e| internal(e.to_string()))?);
+                let s = Encoding::ThriftRW
+                    .decode(&task.data.data)
+                    .map_err(|e| internal(e.to_string()))?;
+                decoded
+                    .push(replication_task_from_struct(&s).map_err(|e| internal(e.to_string()))?);
             }
-            let mut slots: Vec<(i64, i64)> = list.iter().map(|t| (0, t.visibility_timestamp_unix_nanos)).collect();
+            let mut slots: Vec<(i64, i64)> = list
+                .iter()
+                .map(|t| (0, t.visibility_timestamp_unix_nanos))
+                .collect();
             let mut max_read_level = 0i64;
-            shard.allocate_transfer_ids(&mut slots, &mut max_read_level).map_err(shard_err(shard.shard_id()))?;
+            shard
+                .allocate_transfer_ids(&mut slots, &mut max_read_level)
+                .map_err(shard_err(shard.shard_id()))?;
             for (task, slot) in list.iter_mut().zip(slots.iter()) {
                 task.task_id = slot.0;
                 task.visibility_timestamp_unix_nanos = slot.1;
@@ -371,7 +473,9 @@ impl WorkflowContextHooks<NdcStateBox> for EngineNdcContextHooks {
     fn tasks_committed(&mut self) {
         let pending = std::mem::take(&mut self.pending);
         // Advance the max read level before notifying (Go readers block on the shard lock until both are done).
-        self.core.shard.update_max_read_level(pending.max_read_level);
+        self.core
+            .shard
+            .update_max_read_level(pending.max_read_level);
         self.core.notify_tasks(&pending.transfer, &pending.timer);
         self.task_write_gate = None;
     }
@@ -391,11 +495,20 @@ impl WorkflowContextHooks<NdcStateBox> for EngineNdcContextHooks {
                 | HistoryError::PersistenceShardOwnershipLost { .. }
         );
         if !definitive {
-            self.core.notify_tasks_with(&pending.transfer, &pending.timer, true);
+            self.core
+                .notify_tasks_with(&pending.transfer, &pending.timer, true);
         } else {
             let (timer_shadow, transfer_shadow) = (self.core.cached_queue_reader_shadow)();
-            let timer_ids: Vec<i64> = if timer_shadow { pending.timer.iter().map(|t| t.task_id).collect() } else { vec![] };
-            let transfer_ids: Vec<i64> = if transfer_shadow { pending.transfer.iter().map(|t| t.task_id).collect() } else { vec![] };
+            let timer_ids: Vec<i64> = if timer_shadow {
+                pending.timer.iter().map(|t| t.task_id).collect()
+            } else {
+                vec![]
+            };
+            let transfer_ids: Vec<i64> = if transfer_shadow {
+                pending.transfer.iter().map(|t| t.task_id).collect()
+            } else {
+                vec![]
+            };
             if !timer_ids.is_empty() || !transfer_ids.is_empty() {
                 tracing::info!(
                     error = %error, dropped_timer_task_ids = ?timer_ids, dropped_transfer_task_ids = ?transfer_ids,
@@ -412,7 +525,10 @@ impl WorkflowContextHooks<NdcStateBox> for EngineNdcContextHooks {
 /// Go `contextImpl.ReapplyEvents`: skip when the domain is pending active; when
 /// the workflow is active here call the engine, otherwise (remote active
 /// cluster) send the events through the remote admin client.
-pub(super) async fn reapply_via_engine(core: &EngineCore, batches: &[WorkflowEvents]) -> Result<(), HistoryError> {
+pub(super) async fn reapply_via_engine(
+    core: &EngineCore,
+    batches: &[WorkflowEvents],
+) -> Result<(), HistoryError> {
     let events = select_reapply_events(batches).map_err(internal)?;
     if events.is_empty() {
         return Ok(());
@@ -450,7 +566,9 @@ pub(super) async fn reapply_via_engine(core: &EngineCore, batches: &[WorkflowEve
         .get()
         .and_then(std::sync::Weak::upgrade)
         .ok_or_else(|| internal("history engine is not available for reapply events"))?;
-    engine.reapply_events(&key.domain_id, &key.workflow_id, &key.run_id, &events).await
+    engine
+        .reapply_events(&key.domain_id, &key.workflow_id, &key.run_id, &events)
+        .await
 }
 
 // ------------------------------------------------------------------ writer seam
@@ -463,7 +581,10 @@ pub(super) fn install_failover_context(
     domain_id: &str,
     workflow_id: &str,
 ) {
-    let Some(owned) = ms.as_any_mut().and_then(|a| a.downcast_mut::<super::ndc_state::OwnedNdcMutableState>()) else {
+    let Some(owned) = ms
+        .as_any_mut()
+        .and_then(|a| a.downcast_mut::<super::ndc_state::OwnedNdcMutableState>())
+    else {
         return;
     };
     let policy_multi_cluster = core
@@ -471,14 +592,17 @@ pub(super) fn install_failover_context(
         .get_domain_by_id(domain_id)
         .map(|d| d.is_global_domain && d.clusters.len() > 1)
         .unwrap_or(false);
-    let can_replicate = policy_multi_cluster && (core.enable_replication_task_generation)(domain_id, workflow_id);
+    let can_replicate =
+        policy_multi_cluster && (core.enable_replication_task_generation)(domain_id, workflow_id);
     let metadata = core.cluster_metadata.clone();
     let params = (core.state_params)(domain_id);
     owned.set_failover_context(
         crate::execution::mutable_state_failover::FailoverCluster {
             current_cluster: core.current_cluster.clone(),
             cluster_name_for_failover_version: Arc::new(move |v| {
-                metadata.cluster_name_for_failover_version(v).map_err(|e| e.to_string())
+                metadata
+                    .cluster_name_for_failover_version(v)
+                    .map_err(|e| e.to_string())
             }),
             can_replicate_events: can_replicate,
         },
@@ -492,12 +616,17 @@ pub(super) fn install_failover_context(
 /// the write is driven with `block_on`). Production: [`EngineNdcWriter`].
 pub trait NdcWriter: Send + Sync {
     /// Go `contextImpl.ReapplyEvents`.
-    fn reapply_events(&self, _key: &WorkflowExecutionKey, _batches: &[WorkflowEvents]) -> HResult<()> {
+    fn reapply_events(
+        &self,
+        _key: &WorkflowExecutionKey,
+        _batches: &[WorkflowEvents],
+    ) -> HResult<()> {
         Err(internal("reapply_events is not supported by this writer"))
     }
 
     /// Installs shard cluster metadata on a freshly loaded state (Go `newMutableStateBuilder`).
-    fn configure_state(&self, _ms: &mut dyn NdcMutableState, _domain_id: &str, _workflow_id: &str) {}
+    fn configure_state(&self, _ms: &mut dyn NdcMutableState, _domain_id: &str, _workflow_id: &str) {
+    }
 
     /// Go `GetActiveClusterInfoByWorkflow(...).FailoverVersion` used by `StartTransaction`
     /// (`None`: no active cluster manager).
@@ -574,7 +703,8 @@ impl EngineNdcWriter {
         &self,
         key: &WorkflowExecutionKey,
         state: NdcStateBox,
-    ) -> WorkflowContext<NdcStateBox, SqlWorkflowContextStore<NdcStateBox, EngineNdcContextHooks>> {
+    ) -> WorkflowContext<NdcStateBox, SqlWorkflowContextStore<NdcStateBox, EngineNdcContextHooks>>
+    {
         let shard = self.core.shard.clone();
         let range_shard = shard.clone();
         let id_shard = shard.clone();
@@ -584,7 +714,11 @@ impl EngineNdcWriter {
                 .with_transaction_size_limit(self.core.transaction_size_limit.clone()),
             self.core.domains.clone(),
             Arc::new(move || range_shard.range_id()),
-            Arc::new(move || id_shard.generate_task_id().map_err(shard_err(id_shard.shard_id()))),
+            Arc::new(move || {
+                id_shard
+                    .generate_task_id()
+                    .map_err(shard_err(id_shard.shard_id()))
+            }),
             EngineNdcContextHooks::new(self.core.clone()),
         );
         let mut ctx = WorkflowContext::new(key.clone(), store);
@@ -594,7 +728,10 @@ impl EngineNdcWriter {
     }
 
     fn finish(
-        ctx: &mut WorkflowContext<NdcStateBox, SqlWorkflowContextStore<NdcStateBox, EngineNdcContextHooks>>,
+        ctx: &mut WorkflowContext<
+            NdcStateBox,
+            SqlWorkflowContextStore<NdcStateBox, EngineNdcContextHooks>,
+        >,
     ) -> HResult<NdcStateBox> {
         let mut state = ctx
             .mutable_state
@@ -610,12 +747,20 @@ impl NdcWriter for EngineNdcWriter {
         install_failover_context(&self.core, ms, domain_id, workflow_id);
     }
 
-    fn reapply_events(&self, _key: &WorkflowExecutionKey, batches: &[WorkflowEvents]) -> HResult<()> {
+    fn reapply_events(
+        &self,
+        _key: &WorkflowExecutionKey,
+        batches: &[WorkflowEvents],
+    ) -> HResult<()> {
         block_on(reapply_via_engine(&self.core, batches))
     }
 
     fn active_failover_version(&self, key: &WorkflowExecutionKey) -> HResult<Option<i64>> {
-        block_on(self.core.active_cluster_manager.failover_version_by_workflow(&key.domain_id, &key.workflow_id, &key.run_id))
+        block_on(
+            self.core
+                .active_cluster_manager
+                .failover_version_by_workflow(&key.domain_id, &key.workflow_id, &key.run_id),
+        )
     }
 
     fn write_create(
@@ -651,7 +796,14 @@ impl NdcWriter for EngineNdcWriter {
         request_mode: pc::WorkflowRequestMode,
     ) -> HResult<NdcStateBox> {
         let mut ctx = self.context(key, state);
-        block_on(ctx.update_workflow_execution_with_new(now_nanos, mode, None, policy, None, request_mode))?;
+        block_on(ctx.update_workflow_execution_with_new(
+            now_nanos,
+            mode,
+            None,
+            policy,
+            None,
+            request_mode,
+        ))?;
         Self::finish(&mut ctx)
     }
 
@@ -693,7 +845,13 @@ impl NdcWriter for EngineNdcWriter {
         let mut reset = reset;
         // The reset workflow's state is passed separately (Go passes
         // `resetMutableState`); the context only supplies the history size.
-        let mut ctx = self.context(key, NdcStateBox { ms: placeholder_state_for(key), history_size: reset.history_size });
+        let mut ctx = self.context(
+            key,
+            NdcStateBox {
+                ms: placeholder_state_for(key),
+                history_size: reset.history_size,
+            },
+        );
         ctx.mutable_state = None;
         let mut new_ctx = new.map(|(k, s)| self.context(&k, s));
         let mut current_ctx = current.map(|(k, s)| self.context(&k, s));
@@ -715,7 +873,10 @@ impl NdcWriter for EngineNdcWriter {
 fn placeholder_state_for(key: &WorkflowExecutionKey) -> Box<dyn NdcMutableState> {
     placeholder_state(
         &key.domain_id,
-        &cadence_api::types::WorkflowExecution { workflow_id: key.workflow_id.clone(), run_id: key.run_id.clone() },
+        &cadence_api::types::WorkflowExecution {
+            workflow_id: key.workflow_id.clone(),
+            run_id: key.run_id.clone(),
+        },
         0,
     )
 }
@@ -762,7 +923,10 @@ mod notify_order_tests {
                 .unwrap()
                 .clone()
                 .expect("shard")
-                .update_if_needed_and_get_queue_max_read_level(crate::shard_context::HistoryTaskCategory::Transfer, "cluster-a")
+                .update_if_needed_and_get_queue_max_read_level(
+                    crate::shard_context::HistoryTaskCategory::Transfer,
+                    "cluster-a",
+                )
                 .task_id;
             self.seen.lock().unwrap().push((id, level));
         }
@@ -775,22 +939,37 @@ mod notify_order_tests {
     #[tokio::test]
     async fn tasks_committed_advances_level_before_notify() {
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let shard_slot: Arc<Mutex<Option<Arc<crate::shard_context::ShardContext>>>> = Arc::new(Mutex::new(None));
-        let rec = Arc::new(Recorder { shard: shard_slot.clone(), seen: seen.clone() });
+        let shard_slot: Arc<Mutex<Option<Arc<crate::shard_context::ShardContext>>>> =
+            Arc::new(Mutex::new(None));
+        let rec = Arc::new(Recorder {
+            shard: shard_slot.clone(),
+            seen: seen.clone(),
+        });
         let h = Harness::build(move |e| {
-            e.queue_processors.insert(crate::engine::deps::HistoryTaskCategory::Transfer, rec);
+            e.queue_processors
+                .insert(crate::engine::deps::HistoryTaskCategory::Transfer, rec);
         });
         *shard_slot.lock().unwrap() = Some(h.core.shard.clone());
         let core = h.core.clone();
         let mut slots = vec![(0i64, 0i64)];
         let mut level = 0i64;
-        core.shard.allocate_transfer_ids(&mut slots, &mut level).expect("allocate");
+        core.shard
+            .allocate_transfer_ids(&mut slots, &mut level)
+            .expect("allocate");
         let mut hooks = EngineNdcContextHooks::new(core);
         hooks.pending.max_read_level = level;
-        hooks.pending.transfer.push(pc::TransferTask { task_id: slots[0].0, ..Default::default() });
+        hooks.pending.transfer.push(pc::TransferTask {
+            task_id: slots[0].0,
+            ..Default::default()
+        });
         WorkflowContextHooks::<NdcStateBox>::tasks_committed(&mut hooks);
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 1, "{seen:?}");
-        assert!(seen[0].1 >= seen[0].0, "level {} behind notified task {}", seen[0].1, seen[0].0);
+        assert!(
+            seen[0].1 >= seen[0].0,
+            "level {} behind notified task {}",
+            seen[0].1,
+            seen[0].0
+        );
     }
 }

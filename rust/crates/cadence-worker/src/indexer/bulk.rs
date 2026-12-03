@@ -88,7 +88,11 @@ pub struct ItemResult {
 
 /// After callback: original requests, per-request item results (may be shorter
 /// than the requests after a partial retry) or the request-level error.
-pub type AfterFn = Arc<dyn Fn(Vec<BulkRequest>, Result<Vec<ItemResult>, GenericError>) -> BoxFuture<'static, ()> + Send + Sync>;
+pub type AfterFn = Arc<
+    dyn Fn(Vec<BulkRequest>, Result<Vec<ItemResult>, GenericError>) -> BoxFuture<'static, ()>
+        + Send
+        + Sync,
+>;
 
 #[derive(Clone, Debug)]
 pub struct BulkParams {
@@ -111,19 +115,39 @@ pub struct EsEndpoint {
 }
 
 impl EsEndpoint {
-    pub fn from_config(cfg: &cadence_service_core::config::ElasticSearchConfig) -> Result<Self, String> {
-        let version = if cfg.version.is_empty() { "v6" } else { cfg.version.as_str() };
+    pub fn from_config(
+        cfg: &cadence_service_core::config::ElasticSearchConfig,
+    ) -> Result<Self, String> {
+        let version = if cfg.version.is_empty() {
+            "v6"
+        } else {
+            cfg.version.as_str()
+        };
         if !matches!(version, "v6" | "v7" | "os2") {
             return Err(format!("not supported ElasticSearch version: {version}"));
         }
-        let scheme = if cfg.url.scheme.is_empty() { "http" } else { cfg.url.scheme.as_str() };
+        let scheme = if cfg.url.scheme.is_empty() {
+            "http"
+        } else {
+            cfg.url.scheme.as_str()
+        };
         Ok(Self {
-            base: format!("{scheme}://{}{}", cfg.url.host, cfg.url.path.trim_end_matches('/')),
+            base: format!(
+                "{scheme}://{}{}",
+                cfg.url.host,
+                cfg.url.path.trim_end_matches('/')
+            ),
             version: version.into(),
             username: cfg.username.clone(),
             password: cfg.password.clone(),
-            headers: cfg.custom_headers.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
-            http: reqwest::Client::builder().build().map_err(|e| e.to_string())?,
+            headers: cfg
+                .custom_headers
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+            http: reqwest::Client::builder()
+                .build()
+                .map_err(|e| e.to_string())?,
         })
     }
 
@@ -150,7 +174,11 @@ impl EsEndpoint {
         let status = resp.status();
         let text = resp.text().await.map_err(|e| (-1, true, e.to_string()))?;
         if !status.is_success() {
-            return Err((i32::from(status.as_u16()), false, format!("elastic: Error {} : {text}", status.as_u16())));
+            return Err((
+                i32::from(status.as_u16()),
+                false,
+                format!("elastic: Error {} : {text}", status.as_u16()),
+            ));
         }
         let v: Json = serde_json::from_str(&text).map_err(|e| (-1, false, e.to_string()))?;
         let errors = v.get("errors").and_then(Json::as_bool).unwrap_or(false);
@@ -161,7 +189,11 @@ impl EsEndpoint {
                 items
                     .iter()
                     .map(|item| {
-                        let inner = item.as_object().and_then(|o| o.values().next()).cloned().unwrap_or(Json::Null);
+                        let inner = item
+                            .as_object()
+                            .and_then(|o| o.values().next())
+                            .cloned()
+                            .unwrap_or(Json::Null);
                         ItemResult {
                             status: inner.get("status").and_then(Json::as_i64).unwrap_or(0) as i32,
                             error: inner.get("error").cloned(),
@@ -174,7 +206,11 @@ impl EsEndpoint {
     }
 
     async fn healthy(&self) -> bool {
-        let r = self.request(reqwest::Method::HEAD, "/").timeout(Duration::from_secs(3)).send().await;
+        let r = self
+            .request(reqwest::Method::HEAD, "/")
+            .timeout(Duration::from_secs(3))
+            .send()
+            .await;
         matches!(r, Ok(r) if r.status().is_success())
     }
 }
@@ -215,7 +251,13 @@ impl BulkProcessor {
         for _ in 0..workers {
             let (tx, rx) = mpsc::channel::<Cmd>(1);
             senders.push(tx);
-            let w = Worker { endpoint: endpoint.clone(), params: params.clone(), after: after.clone(), buf: Vec::new(), size: 0 };
+            let w = Worker {
+                endpoint: endpoint.clone(),
+                params: params.clone(),
+                after: after.clone(),
+                buf: Vec::new(),
+                size: 0,
+            };
             tasks.push(tokio::spawn(w.run(rx)));
         }
         let senders_for_tick = senders.clone();
@@ -236,7 +278,12 @@ impl BulkProcessor {
                 }
             }));
         }
-        Arc::new(Self { senders, next: Default::default(), tasks: std::sync::Mutex::new(tasks), os2 })
+        Arc::new(Self {
+            senders,
+            next: Default::default(),
+            tasks: std::sync::Mutex::new(tasks),
+            os2,
+        })
     }
 
     /// Go `Add`. Workers share one request queue in olivere; round-robin gives the same distribution.
@@ -257,7 +304,8 @@ impl BulkProcessor {
                 let _ = done.await;
             }
         }
-        let tasks: Vec<_> = std::mem::take(&mut *self.tasks.lock().unwrap_or_else(|e| e.into_inner()));
+        let tasks: Vec<_> =
+            std::mem::take(&mut *self.tasks.lock().unwrap_or_else(|e| e.into_inner()));
         for t in tasks {
             t.abort();
         }
@@ -306,7 +354,8 @@ impl Worker {
             // opensearchutil default FlushBytes 5MB.
             return self.size >= 5 * 1024 * 1024;
         }
-        (p.bulk_actions >= 0 && self.buf.len() as i64 >= p.bulk_actions) || (p.bulk_size >= 0 && self.size >= p.bulk_size)
+        (p.bulk_actions >= 0 && self.buf.len() as i64 >= p.bulk_actions)
+            || (p.bulk_size >= 0 && self.size >= p.bulk_size)
     }
 
     fn body(&self, reqs: &[BulkRequest]) -> String {
@@ -343,7 +392,11 @@ impl Worker {
                                     self.size += r.size(&self.endpoint.version) as i64;
                                     self.buf.push(r.clone());
                                 }
-                                retry_err = Some((-1, false, "elastic: uncommitted bulk response items".to_string()));
+                                retry_err = Some((
+                                    -1,
+                                    false,
+                                    "elastic: uncommitted bulk response items".to_string(),
+                                ));
                             }
                         }
                     }
@@ -361,7 +414,10 @@ impl Worker {
             retry += 1;
             match backoff_next(retry) {
                 Some(d) => {
-                    eprintln!("elastic: bulk processor {:?} failed but may retry: {}", self.params.name, err.2);
+                    eprintln!(
+                        "elastic: bulk processor {:?} failed but may retry: {}",
+                        self.params.name, err.2
+                    );
                     tokio::time::sleep(d).await;
                 }
                 None => break Err(err),
@@ -369,11 +425,17 @@ impl Worker {
         };
         let result = match (&outcome, last_items) {
             (Ok(()), Some(items)) => Ok(items),
-            (Err((status, _, msg)), _) => Err(GenericError { status: *status, details: msg.clone() }),
+            (Err((status, _, msg)), _) => Err(GenericError {
+                status: *status,
+                details: msg.clone(),
+            }),
             (Ok(()), None) => Ok(Vec::new()),
         };
         if let Err((_, _, msg)) = &outcome {
-            eprintln!("elastic: bulk processor {:?} failed: {msg}", self.params.name);
+            eprintln!(
+                "elastic: bulk processor {:?} failed: {msg}",
+                self.params.name
+            );
         }
         (self.after)(reqs, result).await;
         if let Err((_, true, _)) = outcome {
@@ -394,10 +456,16 @@ impl Worker {
         match self.endpoint.bulk(self.body(&reqs)).await {
             Ok((_, items)) => {
                 for (i, r) in reqs.into_iter().enumerate() {
-                    let item = items.get(i).cloned().unwrap_or(ItemResult { status: 0, error: None });
+                    let item = items.get(i).cloned().unwrap_or(ItemResult {
+                        status: 0,
+                        error: None,
+                    });
                     let failed = item.error.is_some() || item.status > 201;
                     let result = if failed {
-                        Err(GenericError { status: item.status, details: String::new() })
+                        Err(GenericError {
+                            status: item.status,
+                            details: String::new(),
+                        })
                     } else {
                         Ok(vec![item])
                     };
@@ -406,7 +474,14 @@ impl Worker {
             }
             Err((_, _, msg)) => {
                 for r in reqs {
-                    (self.after)(vec![r], Err(GenericError { status: 0, details: msg.clone() })).await;
+                    (self.after)(
+                        vec![r],
+                        Err(GenericError {
+                            status: 0,
+                            details: msg.clone(),
+                        }),
+                    )
+                    .await;
                 }
             }
         }
@@ -425,7 +500,11 @@ mod tests {
             id: "w~r".into(),
             version: 3,
             version_type: "external".into(),
-            doc: if t == RequestType::Delete { None } else { Some(BTreeMap::from([("KafkaKey".into(), json!("0-1"))])) },
+            doc: if t == RequestType::Delete {
+                None
+            } else {
+                Some(BTreeMap::from([("KafkaKey".into(), json!("0-1"))]))
+            },
             key: "0-1".into(),
         }
     }
@@ -435,14 +514,18 @@ mod tests {
         assert_eq!(
             req(RequestType::Index).lines("v7"),
             vec![
-                r#"{"index":{"_id":"w~r","_index":"idx","version":3,"version_type":"external"}}"#.to_string(),
+                r#"{"index":{"_id":"w~r","_index":"idx","version":3,"version_type":"external"}}"#
+                    .to_string(),
                 r#"{"KafkaKey":"0-1"}"#.to_string()
             ]
         );
         assert!(req(RequestType::Index).lines("v6")[0].contains(r#""_type":"_doc""#));
         assert!(req(RequestType::Create).lines("v7")[0].contains(r#""version_type":"internal""#));
         assert!(!req(RequestType::Create).lines("v7")[0].contains(r#""version":"#));
-        assert_eq!(req(RequestType::Delete).lines("os2"), vec![r#"{"delete":{"_id":"w~r","_index":"idx"}}"#.to_string()]);
+        assert_eq!(
+            req(RequestType::Delete).lines("os2"),
+            vec![r#"{"delete":{"_id":"w~r","_index":"idx"}}"#.to_string()]
+        );
     }
 
     #[test]

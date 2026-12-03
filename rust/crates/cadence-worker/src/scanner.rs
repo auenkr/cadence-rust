@@ -1,11 +1,11 @@
 //! Scanner and fixer system workflow names from Go `scanner`.
 pub mod daemon_workflows;
+pub mod executions;
+pub mod pagination;
+pub mod shard_batches;
+pub mod shards;
 pub mod tasklist;
 pub mod tasklist_scavenger;
-pub mod shard_batches;
-pub mod executions;
-pub mod shards;
-pub mod pagination;
 
 pub const TASK_LIST: &str = "cadence-sys-tl-scanner-tasklist-0";
 pub const WORKFLOW_ID: &str = "cadence-sys-tl-scanner";
@@ -17,8 +17,7 @@ pub const CONCRETE_EXECUTIONS_TASK_LIST: &str = "cadence-sys-executions-scanner-
 pub const CONCRETE_EXECUTIONS_WORKFLOW_ID: &str = "cadence-sys-executions-scanner";
 pub const CONCRETE_EXECUTIONS_FIXER_TASK_LIST: &str = "cadence-sys-executions-fixer-tasklist-0";
 pub const CONCRETE_EXECUTIONS_FIXER_WORKFLOW_ID: &str = "cadence-sys-executions-fixer";
-pub const CURRENT_EXECUTIONS_TASK_LIST: &str =
-    "cadence-sys-current-executions-scanner-tasklist-0";
+pub const CURRENT_EXECUTIONS_TASK_LIST: &str = "cadence-sys-current-executions-scanner-tasklist-0";
 pub const CURRENT_EXECUTIONS_WORKFLOW_ID: &str = "cadence-sys-current-executions-scanner";
 pub const CURRENT_EXECUTIONS_FIXER_TASK_LIST: &str =
     "cadence-sys-current-executions-fixer-tasklist-0";
@@ -206,11 +205,15 @@ pub fn start_request(
     workflow_type: &str,
     input: Option<Vec<u8>>,
 ) -> cadence_proto::api::StartWorkflowExecutionRequest {
-    use cadence_proto::api::{Payload, StartWorkflowExecutionRequest, TaskList, TaskListKind, WorkflowType};
+    use cadence_proto::api::{
+        Payload, StartWorkflowExecutionRequest, TaskList, TaskListKind, WorkflowType,
+    };
     StartWorkflowExecutionRequest {
         domain: crate::workercommon::SYSTEM_DOMAIN.to_owned(),
         workflow_id: opts.workflow_id.to_owned(),
-        workflow_type: Some(WorkflowType { name: workflow_type.to_owned() }),
+        workflow_type: Some(WorkflowType {
+            name: workflow_type.to_owned(),
+        }),
         task_list: Some(TaskList {
             name: opts.task_list.to_owned(),
             kind: TaskListKind::Normal as i32,
@@ -221,7 +224,10 @@ pub fn start_request(
             seconds: opts.execution_timeout_seconds as i64,
             nanos: 0,
         }),
-        task_start_to_close_timeout: Some(prost_types::Duration { seconds: 10, nanos: 0 }),
+        task_start_to_close_timeout: Some(prost_types::Duration {
+            seconds: 10,
+            nanos: 0,
+        }),
         identity: format!("{}@cadence-worker", std::process::id()),
         request_id: uuid::Uuid::new_v4().to_string(),
         // proto WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE
@@ -236,12 +242,19 @@ pub const START_UP_DELAY: std::time::Duration = std::time::Duration::from_secs(4
 
 /// Go `startScanner`: start the cron workflow in the background, treating
 /// WorkflowExecutionAlreadyStarted as success.
-pub fn spawn_start(client: crate::client::CadenceClient, opts: StartOptions, workflow_type: &'static str) {
+pub fn spawn_start(
+    client: crate::client::CadenceClient,
+    opts: StartOptions,
+    workflow_type: &'static str,
+) {
     tokio::spawn(async move {
         crate::workercommon::start_workflow_with_retry(START_UP_DELAY, || {
             let mut c = client.clone();
             async move {
-                match c.start_workflow(start_request(&opts, workflow_type, None)).await {
+                match c
+                    .start_workflow(start_request(&opts, workflow_type, None))
+                    .await
+                {
                     Ok(_) => Ok(()),
                     Err(s) if s.code() == tonic::Code::AlreadyExists => Ok(()),
                     Err(s) => {
@@ -315,14 +328,23 @@ mod tests {
             super::SCAVENGER_ACTIVITY_TYPE,
             "cadence-sys-tl-scanner-scvg-activity"
         );
-        assert_eq!(super::HISTORY_TASK_LIST, "cadence-sys-history-scanner-tasklist-0");
+        assert_eq!(
+            super::HISTORY_TASK_LIST,
+            "cadence-sys-history-scanner-tasklist-0"
+        );
         assert_eq!(super::HISTORY_WORKFLOW_ID, "cadence-sys-history-scanner");
         assert_eq!(
             super::HISTORY_SCAVENGER_ACTIVITY_TYPE,
             "cadence-sys-history-scanner-scvg-activity"
         );
-        assert_eq!(super::TASK_LIST_WORKFLOW_TYPE, "cadence-sys-tl-scanner-workflow");
-        assert_eq!(super::HISTORY_WORKFLOW_TYPE, "cadence-sys-history-scanner-workflow");
+        assert_eq!(
+            super::TASK_LIST_WORKFLOW_TYPE,
+            "cadence-sys-tl-scanner-workflow"
+        );
+        assert_eq!(
+            super::HISTORY_WORKFLOW_TYPE,
+            "cadence-sys-history-scanner-workflow"
+        );
         assert_eq!(
             super::CONCRETE_EXECUTIONS_WORKFLOW_TYPE,
             "cadence-sys-executions-scanner-workflow"
@@ -336,7 +358,10 @@ mod tests {
             "cadence-sys-timers-scanner-workflow"
         );
         assert_eq!(super::EXECUTIONS_CRON_SCHEDULE, "*/5 * * * *");
-        assert_eq!(super::CONCRETE_EXECUTIONS_WORKFLOW_ID, "cadence-sys-executions-scanner");
+        assert_eq!(
+            super::CONCRETE_EXECUTIONS_WORKFLOW_ID,
+            "cadence-sys-executions-scanner"
+        );
         assert_eq!(
             super::CONCRETE_EXECUTIONS_FIXER_WORKFLOW_ID,
             "cadence-sys-executions-fixer"
@@ -363,4 +388,3 @@ mod tests {
         assert_eq!(super::ACTIVITY_RETRY_BACKOFF_COEFFICIENT_MILLI, 1_700);
     }
 }
-

@@ -17,11 +17,16 @@ impl TypedMutableState {
         first_event_id: i64,
     ) -> Result<HistoryEvent> {
         self.check_mutability()?;
-        let event = self.add_history_event(timestamp_unix_nanos, EventType::WorkflowExecutionTimedOut, |e| {
-            e.workflow_execution_timed_out_event_attributes = Some(WorkflowExecutionTimedOutEventAttributes {
-                timeout_type: Some(TimeoutType::StartToClose),
-            });
-        })?;
+        let event = self.add_history_event(
+            timestamp_unix_nanos,
+            EventType::WorkflowExecutionTimedOut,
+            |e| {
+                e.workflow_execution_timed_out_event_attributes =
+                    Some(WorkflowExecutionTimedOutEventAttributes {
+                        timeout_type: Some(TimeoutType::StartToClose),
+                    });
+            },
+        )?;
         self.replicate_workflow_execution_timedout_event(first_event_id, &event)?;
         Ok(event)
     }

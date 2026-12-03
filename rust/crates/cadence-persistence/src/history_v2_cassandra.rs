@@ -4,7 +4,9 @@
 use crate::cassandra::CassandraBlockingSession;
 use crate::history_contract::*;
 use crate::history_execution_cassandra::{internal, parse_uuid};
-use crate::history_execution_cassandra_write::{cell, Filled, get_i64, get_str, get_ts_nanos, ms_ts, udt_map, RowMap};
+use crate::history_execution_cassandra_write::{
+    cell, get_i64, get_str, get_ts_nanos, ms_ts, udt_map, Filled, RowMap,
+};
 use crate::matching_cassandra_exec::{bound, BoundValues};
 use async_trait::async_trait;
 use scylla::frame::types::Consistency;
@@ -18,8 +20,10 @@ type E = PersistenceError;
 
 const UPSERT_NODE: &str = "INSERT INTO history_node (tree_id, branch_id, node_id, txn_id, data, data_encoding, created_time) VALUES (?, ?, ?, ?, ?, ?, ?) ";
 const READ_NODES: &str = "SELECT node_id, txn_id, data, data_encoding FROM history_node WHERE tree_id = ? AND branch_id = ? AND node_id >= ? AND node_id < ? ";
-const RANGE_DELETE_NODES: &str = "DELETE FROM history_node WHERE tree_id = ? AND branch_id = ? AND node_id >= ? ";
-const READ_BRANCHES: &str = "SELECT branch_id, ancestors, fork_time, info FROM history_tree WHERE tree_id = ? ";
+const RANGE_DELETE_NODES: &str =
+    "DELETE FROM history_node WHERE tree_id = ? AND branch_id = ? AND node_id >= ? ";
+const READ_BRANCHES: &str =
+    "SELECT branch_id, ancestors, fork_time, info FROM history_tree WHERE tree_id = ? ";
 const DELETE_BRANCH: &str = "DELETE FROM history_tree WHERE tree_id = ? AND branch_id = ? ";
 const SCAN_TREES: &str = "SELECT tree_id, branch_id, fork_time, info FROM history_tree ";
 
@@ -38,7 +42,11 @@ impl CassandraHistoryV2Store {
         f: impl FnOnce(Arc<CassandraBlockingSession>) -> Result<T, E> + Send + 'static,
     ) -> impl std::future::Future<Output = Result<T, E>> {
         let driver = self.driver.clone();
-        async move { tokio::task::spawn_blocking(move || f(driver)).await.map_err(|e| internal(format!("blocking task: {e}")))? }
+        async move {
+            tokio::task::spawn_blocking(move || f(driver))
+                .await
+                .map_err(|e| internal(format!("blocking task: {e}")))?
+        }
     }
 }
 
@@ -58,8 +66,14 @@ fn ancestors_value(ancestors: &[HistoryBranchRange]) -> Result<Filled, E> {
             keyspace: String::new(),
             name: String::new(),
             fields: vec![
-                ("branch_id".to_owned(), Some(CqlValue::Uuid(parse_uuid(&a.branch_id)?))),
-                ("end_node_id".to_owned(), Some(CqlValue::BigInt(a.end_node_id))),
+                (
+                    "branch_id".to_owned(),
+                    Some(CqlValue::Uuid(parse_uuid(&a.branch_id)?)),
+                ),
+                (
+                    "end_node_id".to_owned(),
+                    Some(CqlValue::BigInt(a.end_node_id)),
+                ),
             ],
         });
     }
@@ -67,7 +81,10 @@ fn ancestors_value(ancestors: &[HistoryBranchRange]) -> Result<Filled, E> {
 }
 
 fn tree_insert(request: &HistoryBranchRequest) -> Result<(String, BoundValues), E> {
-    let mut v: BoundValues = vec![bound(parse_uuid(&request.tree_id)?), bound(parse_uuid(&request.branch_id)?)];
+    let mut v: BoundValues = vec![
+        bound(parse_uuid(&request.tree_id)?),
+        bound(parse_uuid(&request.branch_id)?),
+    ];
     v.push(bound(ancestors_value(&request.ancestors)?));
     v.push(bound(ts(request.current_timestamp_unix_nanos)));
     v.push(bound(request.info.clone()));
@@ -78,7 +95,11 @@ fn tree_insert(request: &HistoryBranchRequest) -> Result<(String, BoundValues), 
     ))
 }
 
-fn run_batch(driver: &CassandraBlockingSession, items: Vec<(String, BoundValues)>, all: bool) -> Result<(), E> {
+fn run_batch(
+    driver: &CassandraBlockingSession,
+    items: Vec<(String, BoundValues)>,
+    all: bool,
+) -> Result<(), E> {
     let mut batch = Batch::new(BatchType::Logged);
     if all {
         batch.set_consistency(Consistency::All);
@@ -89,13 +110,17 @@ fn run_batch(driver: &CassandraBlockingSession, items: Vec<(String, BoundValues)
         values.push(v);
     }
     let session = driver.session();
-    driver.run(session.batch(&batch, values)).map_err(internal)?;
+    driver
+        .run(session.batch(&batch, values))
+        .map_err(internal)?;
     Ok(())
 }
 
 fn exec(driver: &CassandraBlockingSession, text: String, values: BoundValues) -> Result<(), E> {
     let session = driver.session();
-    driver.run(session.query_unpaged(Statement::new(text), &values)).map_err(internal)?;
+    driver
+        .run(session.query_unpaged(Statement::new(text), &values))
+        .map_err(internal)?;
     Ok(())
 }
 
@@ -110,15 +135,28 @@ fn page(
     if page_size > 0 {
         statement.set_page_size(page_size);
     }
-    let paging = if token.is_empty() { PagingState::start() } else { PagingState::new_from_raw_bytes(token.to_vec()) };
+    let paging = if token.is_empty() {
+        PagingState::start()
+    } else {
+        PagingState::new_from_raw_bytes(token.to_vec())
+    };
     let session = driver.session();
-    let (result, response) = driver.run(session.query_single_page(statement, &values, paging)).map_err(internal)?;
+    let (result, response) = driver
+        .run(session.query_single_page(statement, &values, paging))
+        .map_err(internal)?;
     let next = match response.into_paging_control_flow() {
-        std::ops::ControlFlow::Continue(state) => state.as_bytes_slice().map(|b| b.to_vec()).unwrap_or_default(),
+        std::ops::ControlFlow::Continue(state) => state
+            .as_bytes_slice()
+            .map(|b| b.to_vec())
+            .unwrap_or_default(),
         std::ops::ControlFlow::Break(()) => Vec::new(),
     };
     let rows = result.into_rows_result().map_err(internal)?;
-    let names: Vec<String> = rows.column_specs().iter().map(|c| c.name().to_owned()).collect();
+    let names: Vec<String> = rows
+        .column_specs()
+        .iter()
+        .map(|c| c.name().to_owned())
+        .collect();
     let mut out = Vec::new();
     for row in rows.rows::<Row>().map_err(internal)? {
         let row = row.map_err(internal)?;
@@ -129,7 +167,9 @@ fn page(
 
 fn append(driver: &CassandraBlockingSession, r: HistoryBranchRequest) -> Result<(), E> {
     if r.node_id < begin_node_id(&r.ancestors) {
-        return Err(E::InvalidPersistenceRequest("cannot append to ancestors' nodes".into()));
+        return Err(E::InvalidPersistenceRequest(
+            "cannot append to ancestors' nodes".into(),
+        ));
     }
     let node: BoundValues = vec![
         bound(parse_uuid(&r.tree_id)?),
@@ -141,13 +181,20 @@ fn append(driver: &CassandraBlockingSession, r: HistoryBranchRequest) -> Result<
         bound(ts(r.current_timestamp_unix_nanos)),
     ];
     if r.is_new_branch {
-        run_batch(driver, vec![tree_insert(&r)?, (UPSERT_NODE.to_owned(), node)], false)
+        run_batch(
+            driver,
+            vec![tree_insert(&r)?, (UPSERT_NODE.to_owned(), node)],
+            false,
+        )
     } else {
         exec(driver, UPSERT_NODE.to_owned(), node)
     }
 }
 
-fn read(driver: &CassandraBlockingSession, r: HistoryBranchRequest) -> Result<HistoryBranchPage, E> {
+fn read(
+    driver: &CassandraBlockingSession,
+    r: HistoryBranchRequest,
+) -> Result<HistoryBranchPage, E> {
     let v: BoundValues = vec![
         bound(parse_uuid(&r.tree_id)?),
         bound(parse_uuid(&r.branch_id)?),
@@ -165,10 +212,14 @@ fn read(driver: &CassandraBlockingSession, r: HistoryBranchRequest) -> Result<Hi
             continue;
         }
         if node_id < last_node {
-            return Err(E::InternalDataInconsistency("corrupted data, nodeID cannot decrease".into()));
+            return Err(E::InternalDataInconsistency(
+                "corrupted data, nodeID cannot decrease".into(),
+            ));
         }
         if node_id == last_node {
-            return Err(E::InternalDataInconsistency("corrupted data, same nodeID must have smaller txnID".into()));
+            return Err(E::InternalDataInconsistency(
+                "corrupted data, same nodeID must have smaller txnID".into(),
+            ));
         }
         last_txn = txn_id;
         last_node = node_id;
@@ -177,17 +228,31 @@ fn read(driver: &CassandraBlockingSession, r: HistoryBranchRequest) -> Result<Hi
             encoding: get_str(cell(row, "data_encoding")),
         });
     }
-    Ok(HistoryBranchPage { nodes, next_page_token: token, last_node_id: last_node, last_transaction_id: last_txn })
+    Ok(HistoryBranchPage {
+        nodes,
+        next_page_token: token,
+        last_node_id: last_node,
+        last_transaction_id: last_txn,
+    })
 }
 
-fn fork(driver: &CassandraBlockingSession, r: HistoryBranchRequest, fork_node_id: i64, new_branch_id: String) -> Result<HistoryBranchRequest, E> {
+fn fork(
+    driver: &CassandraBlockingSession,
+    r: HistoryBranchRequest,
+    fork_node_id: i64,
+    new_branch_id: String,
+) -> Result<HistoryBranchRequest, E> {
     let new = crate::history_branch::fork_request(&r, fork_node_id, new_branch_id);
     let (text, v) = tree_insert(&new)?;
     exec(driver, text, v)?;
     Ok(new)
 }
 
-fn get_tree(driver: &CassandraBlockingSession, shard_id: i32, tree_id: &str) -> Result<Vec<HistoryTreeBranch>, E> {
+fn get_tree(
+    driver: &CassandraBlockingSession,
+    shard_id: i32,
+    tree_id: &str,
+) -> Result<Vec<HistoryTreeBranch>, E> {
     let tree = parse_uuid(tree_id)?;
     let mut token: Vec<u8> = Vec::new();
     let mut out = Vec::new();
@@ -232,8 +297,10 @@ fn delete(driver: &CassandraBlockingSession, r: HistoryBranchRequest) -> Result<
     let branches = get_tree(driver, r.shard_id, &r.tree_id)?;
     let referred = crate::history_branch::max_referred_node_ids(&branches);
     let tree = parse_uuid(&r.tree_id)?;
-    let mut items: Vec<(String, BoundValues)> =
-        vec![(DELETE_BRANCH.to_owned(), vec![bound(tree), bound(parse_uuid(&r.branch_id)?)])];
+    let mut items: Vec<(String, BoundValues)> = vec![(
+        DELETE_BRANCH.to_owned(),
+        vec![bound(tree), bound(parse_uuid(&r.branch_id)?)],
+    )];
     let is_last_remaining = branches.len() <= 1;
     for br in crate::history_branch::deletion_ranges(&r) {
         let max_referred = referred.get(&br.branch_id).copied();
@@ -248,7 +315,10 @@ fn delete(driver: &CassandraBlockingSession, r: HistoryBranchRequest) -> Result<
             (Some(max), false) => (max, true),
             (None, _) => (br.begin_node_id, false),
         };
-        items.push((RANGE_DELETE_NODES.to_owned(), vec![bound(tree), bound(branch), bound(min)]));
+        items.push((
+            RANGE_DELETE_NODES.to_owned(),
+            vec![bound(tree), bound(branch), bound(min)],
+        ));
         if stop {
             break;
         }
@@ -256,7 +326,11 @@ fn delete(driver: &CassandraBlockingSession, r: HistoryBranchRequest) -> Result<
     run_batch(driver, items, true)
 }
 
-fn all_branches(driver: &CassandraBlockingSession, page_size: i32, token: Vec<u8>) -> Result<HistoryTreePage, E> {
+fn all_branches(
+    driver: &CassandraBlockingSession,
+    page_size: i32,
+    token: Vec<u8>,
+) -> Result<HistoryTreePage, E> {
     let (rows, next) = page(driver, SCAN_TREES, Vec::new(), page_size, &token)?;
     let branches = rows
         .iter()
@@ -269,7 +343,10 @@ fn all_branches(driver: &CassandraBlockingSession, page_size: i32, token: Vec<u8
             ancestors: Vec::new(),
         })
         .collect();
-    Ok(HistoryTreePage { branches, next_page_token: next })
+    Ok(HistoryTreePage {
+        branches,
+        next_page_token: next,
+    })
 }
 
 #[async_trait]
@@ -277,7 +354,10 @@ impl GoHistoryV2Store for CassandraHistoryV2Store {
     async fn append_history_nodes(&self, request: HistoryBranchRequest) -> Result<(), E> {
         self.blocking(move |d| append(&d, request)).await
     }
-    async fn read_history_branch(&self, request: HistoryBranchRequest) -> Result<HistoryBranchPage, E> {
+    async fn read_history_branch(
+        &self,
+        request: HistoryBranchRequest,
+    ) -> Result<HistoryBranchPage, E> {
         self.blocking(move |d| read(&d, request)).await
     }
     async fn fork_history_branch(
@@ -286,13 +366,18 @@ impl GoHistoryV2Store for CassandraHistoryV2Store {
         fork_node_id: i64,
         new_branch_id: String,
     ) -> Result<HistoryBranchRequest, E> {
-        self.blocking(move |d| fork(&d, request, fork_node_id, new_branch_id)).await
+        self.blocking(move |d| fork(&d, request, fork_node_id, new_branch_id))
+            .await
     }
     async fn delete_history_branch(&self, request: HistoryBranchRequest) -> Result<(), E> {
         self.blocking(move |d| delete(&d, request)).await
     }
-    async fn get_history_tree(&self, request: HistoryBranchRequest) -> Result<Vec<HistoryTreeBranch>, E> {
-        self.blocking(move |d| get_tree(&d, request.shard_id, &request.tree_id)).await
+    async fn get_history_tree(
+        &self,
+        request: HistoryBranchRequest,
+    ) -> Result<Vec<HistoryTreeBranch>, E> {
+        self.blocking(move |d| get_tree(&d, request.shard_id, &request.tree_id))
+            .await
     }
     async fn get_all_history_tree_branches(
         &self,
@@ -300,6 +385,7 @@ impl GoHistoryV2Store for CassandraHistoryV2Store {
         page_size: i32,
         next_page_token: Vec<u8>,
     ) -> Result<HistoryTreePage, E> {
-        self.blocking(move |d| all_branches(&d, page_size, next_page_token)).await
+        self.blocking(move |d| all_branches(&d, page_size, next_page_token))
+            .await
     }
 }

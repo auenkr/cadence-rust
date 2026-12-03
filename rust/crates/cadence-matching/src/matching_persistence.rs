@@ -238,12 +238,19 @@ impl MatchingTaskStore for RateLimitedTaskStore {
         result
     }
 
-    fn list_task_list(&self, page_size: usize, token: Option<&cadence_persistence::matching_task_store::TaskListPageToken>) -> TaskResult<cadence_persistence::matching_task_store::ListTaskListPage> {
+    fn list_task_list(
+        &self,
+        page_size: usize,
+        token: Option<&cadence_persistence::matching_task_store::TaskListPageToken>,
+    ) -> TaskResult<cadence_persistence::matching_task_store::ListTaskListPage> {
         self.permit("ListTaskList", None)?;
         self.store.list_task_list(page_size, token)
     }
 
-    fn get_orphan_tasks(&self, limit: i64) -> TaskResult<Vec<cadence_persistence::matching_task_store::OrphanTask>> {
+    fn get_orphan_tasks(
+        &self,
+        limit: i64,
+    ) -> TaskResult<Vec<cadence_persistence::matching_task_store::OrphanTask>> {
         self.permit("GetOrphanTasks", None)?;
         self.store.get_orphan_tasks(limit)
     }

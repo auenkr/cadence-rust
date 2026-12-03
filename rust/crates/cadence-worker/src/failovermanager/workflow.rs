@@ -45,7 +45,8 @@ const UNKNOWN_OPERATOR: &str = "unknown";
 /// Go `constants.MemoKeyForOperator`.
 const MEMO_KEY_FOR_OPERATOR: &str = "operator";
 
-const VERSION_ACTIVE_ACTIVE_CLUSTER_ATTRIBUTE_FAILOVER: &str = "active-active-cluster-attribute-failover";
+const VERSION_ACTIVE_ACTIVE_CLUSTER_ATTRIBUTE_FAILOVER: &str =
+    "active-active-cluster-attribute-failover";
 
 /// Go `types.ClusterAttribute` (json `scope`/`name`, omitempty).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,7 +80,10 @@ pub struct FailoverParams {
     pub drill_wait_time: i64,
     #[serde(rename = "GracefulFailoverTimeoutInSeconds")]
     pub graceful_failover_timeout_in_seconds: Option<i32>,
-    #[serde(rename = "ClusterAttributeRebalanceMap", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "ClusterAttributeRebalanceMap",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub cluster_attribute_rebalance_map: Option<ClusterAttributeRebalanceMap>,
     #[serde(rename = "ClusterAttributes", skip_serializing_if = "Option::is_none")]
     pub cluster_attributes: Option<Vec<ClusterAttribute>>,
@@ -253,7 +257,9 @@ pub fn validate_target_and_source_cluster(target: &str, source: &str) -> Result<
 
 /// Go `validateParams`.
 pub fn validate_params(params: Option<&mut FailoverParams>) -> Result<(), &'static str> {
-    let Some(params) = params else { return Err(ERR_MSG_PARAMS_IS_NIL) };
+    let Some(params) = params else {
+        return Err(ERR_MSG_PARAMS_IS_NIL);
+    };
     if params.batch_failover_size <= 0 {
         params.batch_failover_size = DEFAULT_BATCH_FAILOVER_SIZE;
     }
@@ -267,7 +273,9 @@ pub fn validate_params(params: Option<&mut FailoverParams>) -> Result<(), &'stat
 pub fn get_operator(memo: &BTreeMap<String, Vec<u8>>) -> String {
     match memo.get(MEMO_KEY_FOR_OPERATOR) {
         None => UNKNOWN_OPERATOR.to_owned(),
-        Some(bytes) => serde_json::from_slice::<String>(bytes).unwrap_or_else(|_| UNKNOWN_OPERATOR.to_owned()),
+        Some(bytes) => {
+            serde_json::from_slice::<String>(bytes).unwrap_or_else(|_| UNKNOWN_OPERATOR.to_owned())
+        }
     }
 }
 
@@ -279,7 +287,9 @@ fn decode_input<T: serde::de::DeserializeOwned>(raw: &[u8]) -> Result<Option<T>,
 }
 
 fn encode_result<T: Serialize>(v: &T) -> WorkflowResult {
-    converter::encode(v).map(Some).map_err(|e| WorkflowError::generic(e.to_string()))
+    converter::encode(v)
+        .map(Some)
+        .map_err(|e| WorkflowError::generic(e.to_string()))
 }
 
 #[derive(Default)]
@@ -298,7 +308,10 @@ pub async fn failover_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowRe
     validate_params(params.as_mut()).map_err(WorkflowError::generic)?;
     let params = params.expect("validated");
 
-    let st = Rc::new(RefCell::new(FailoverState { state: WORKFLOW_INITIALIZED, ..Default::default() }));
+    let st = Rc::new(RefCell::new(FailoverState {
+        state: WORKFLOW_INITIALIZED,
+        ..Default::default()
+    }));
     let operator = get_operator(&ctx.info().memo);
     {
         let st = st.clone();
@@ -329,12 +342,20 @@ pub async fn failover_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowRe
         domains: params.domains.clone(),
         cluster_attributes: None,
     };
-    let wf_version = ctx.get_version(VERSION_ACTIVE_ACTIVE_CLUSTER_ATTRIBUTE_FAILOVER, DEFAULT_VERSION, 1)?;
+    let wf_version = ctx.get_version(
+        VERSION_ACTIVE_ACTIVE_CLUSTER_ATTRIBUTE_FAILOVER,
+        DEFAULT_VERSION,
+        1,
+    )?;
     if wf_version >= 1 {
         get_domains_params.cluster_attributes = params.cluster_attributes.clone();
     }
     let domains: Option<Vec<String>> = ctx
-        .execute_activity(super::GET_DOMAINS_ACTIVITY, &get_domains_activity_options(), &get_domains_params)
+        .execute_activity(
+            super::GET_DOMAINS_ACTIVITY,
+            &get_domains_activity_options(),
+            &get_domains_params,
+        )
         .get()
         .await
         .map_err(activity_to_workflow_error)?;
@@ -344,7 +365,14 @@ pub async fn failover_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowRe
     let pause_ch = ctx.signal_channel(PAUSE_SIGNAL);
     let resume_ch = ctx.signal_channel(RESUME_SIGNAL);
 
-    let (s, f) = failover_domains_by_batch(&ctx, &domains, &params, Some((&pause_ch, &resume_ch, &st)), false).await?;
+    let (s, f) = failover_domains_by_batch(
+        &ctx,
+        &domains,
+        &params,
+        Some((&pause_ch, &resume_ch, &st)),
+        false,
+    )
+    .await?;
     {
         let mut b = st.borrow_mut();
         b.success = s;
@@ -361,8 +389,17 @@ pub async fn failover_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowRe
         });
     }
 
-    let _ = ctx.timer(Duration::from_nanos(params.drill_wait_time.max(0) as u64)).await;
-    let (s, f) = failover_domains_by_batch(&ctx, &domains, &params, Some((&pause_ch, &resume_ch, &st)), true).await?;
+    let _ = ctx
+        .timer(Duration::from_nanos(params.drill_wait_time.max(0) as u64))
+        .await;
+    let (s, f) = failover_domains_by_batch(
+        &ctx,
+        &domains,
+        &params,
+        Some((&pause_ch, &resume_ch, &st)),
+        true,
+    )
+    .await?;
     let mut b = st.borrow_mut();
     b.success_reset = s;
     b.failed_reset = f;
@@ -378,7 +415,9 @@ pub async fn failover_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowRe
 /// Go returns the activity error itself from the workflow.
 pub(crate) fn activity_to_workflow_error(e: crate::sdk::core::ActivityError) -> WorkflowError {
     match e {
-        crate::sdk::core::ActivityError::Failed { reason, details } => WorkflowError::Failed { reason, details },
+        crate::sdk::core::ActivityError::Failed { reason, details } => {
+            WorkflowError::Failed { reason, details }
+        }
         crate::sdk::core::ActivityError::Canceled => WorkflowError::Canceled,
         other => WorkflowError::generic(other.to_string()),
     }
@@ -417,12 +456,20 @@ async fn failover_domains_by_batch(
     let batch_size = params.batch_failover_size;
     let times = total / batch_size + 1;
     let ao = failover_activity_options();
-    let target_cluster = if reverse_failover { &params.source_cluster } else { &params.target_cluster };
+    let target_cluster = if reverse_failover {
+        &params.source_cluster
+    } else {
+        &params.target_cluster
+    };
     for i in 0..times {
         if let Some(h) = pause {
             check_pause_signal(h).await;
         }
-        let v = ctx.get_version(VERSION_ACTIVE_ACTIVE_CLUSTER_ATTRIBUTE_FAILOVER, DEFAULT_VERSION, 1)?;
+        let v = ctx.get_version(
+            VERSION_ACTIVE_ACTIVE_CLUSTER_ATTRIBUTE_FAILOVER,
+            DEFAULT_VERSION,
+            1,
+        )?;
         let lo = (i * batch_size) as usize;
         let hi = ((i + 1) * batch_size).min(total) as usize;
         let batch = domains[lo..hi].to_vec();
@@ -435,15 +482,26 @@ async fn failover_domains_by_batch(
         if v >= 1 {
             ap.cluster_attributes = params.cluster_attributes.clone();
         }
-        match ctx.execute_activity(super::FAILOVER_ACTIVITY, &ao, &ap).get::<FailoverActivityResult>().await {
+        match ctx
+            .execute_activity(super::FAILOVER_ACTIVITY, &ao, &ap)
+            .get::<FailoverActivityResult>()
+            .await
+        {
             Err(_) => push_all(&mut failed, &batch),
             Ok(r) => {
-                push_all(&mut success, r.success_domains.as_deref().unwrap_or_default());
+                push_all(
+                    &mut success,
+                    r.success_domains.as_deref().unwrap_or_default(),
+                );
                 push_all(&mut failed, r.failed_domains.as_deref().unwrap_or_default());
             }
         }
         if i != times - 1 {
-            let _ = ctx.timer(Duration::from_secs(params.batch_failover_wait_time_in_seconds.max(0) as u64)).await;
+            let _ = ctx
+                .timer(Duration::from_secs(
+                    params.batch_failover_wait_time_in_seconds.max(0) as u64,
+                ))
+                .await;
         }
     }
     Ok((success, failed))
@@ -454,11 +512,19 @@ pub async fn rebalance_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowR
     // Go dereferences params; a nil input panics there, here it decodes as zero.
     let params = decode_input::<RebalanceParams>(&raw)?.unwrap_or_default();
     let domain_data: Option<Vec<Option<DomainRebalanceData>>> = ctx
-        .execute_activity_args(super::GET_REBALANCE_DOMAINS_ACTIVITY, &get_domains_activity_options(), &[])
+        .execute_activity_args(
+            super::GET_REBALANCE_DOMAINS_ACTIVITY,
+            &get_domains_activity_options(),
+            &[],
+        )
         .get()
         .await
         .map_err(activity_to_workflow_error)?;
-    let domain_data: Vec<DomainRebalanceData> = domain_data.unwrap_or_default().into_iter().flatten().collect();
+    let domain_data: Vec<DomainRebalanceData> = domain_data
+        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .collect();
     let per_cluster = get_domains_by_cluster(&domain_data);
 
     let mut result = RebalanceResult::default();
@@ -481,7 +547,9 @@ pub async fn rebalance_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowR
 pub fn get_domains_by_cluster(data: &[DomainRebalanceData]) -> BTreeMap<String, Vec<String>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for d in data {
-        out.entry(d.preferred_cluster.clone()).or_default().push(d.domain_name.clone());
+        out.entry(d.preferred_cluster.clone())
+            .or_default()
+            .push(d.domain_name.clone());
     }
     out
 }
@@ -505,7 +573,9 @@ impl FailoverContext {
             return Ok(self.frontend.clone());
         }
         let Some(ep) = self.remote_frontends.get(cluster) else {
-            return Err(format!("unknown cluster name: {cluster} with given cluster client map"));
+            return Err(format!(
+                "unknown cluster name: {cluster} with given cluster client map"
+            ));
         };
         CadenceClient::connect_lazy(ep).map_err(|e| e.to_string())
     }
@@ -556,7 +626,10 @@ pub fn should_failover(d: &pb::Domain, source: &str, filter: &[ClusterAttribute]
 
 /// Go `getPreferredClusterName`.
 fn preferred_cluster(d: &pb::Domain) -> String {
-    domain_data(d).get(super::domain::DOMAIN_DATA_KEY_FOR_PREFERRED_CLUSTER).cloned().unwrap_or_default()
+    domain_data(d)
+        .get(super::domain::DOMAIN_DATA_KEY_FOR_PREFERRED_CLUSTER)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Go `shouldAllowRebalance` (v1). Proto INVALID maps to Go's nil status,
@@ -589,7 +662,10 @@ pub(crate) async fn get_all_domains(
         let resp = fc
             .frontend
             .domain_api()
-            .list_domains(tonic::Request::new(pb::ListDomainsRequest { page_size: 200, next_page_token: token }))
+            .list_domains(tonic::Request::new(pb::ListDomainsRequest {
+                page_size: 200,
+                next_page_token: token,
+            }))
             .await
             .map_err(|e| fail(e.message()))?
             .into_inner();
@@ -598,7 +674,9 @@ pub(crate) async fn get_all_domains(
             Some(t) => res.extend(resp.domains.into_iter().filter(|d| t.contains(&d.name))),
             None => res.extend(resp.domains),
         }
-        let _ = actx.record_heartbeat(converter::encode(&res.len()).ok()).await;
+        let _ = actx
+            .record_heartbeat(converter::encode(&res.len()).ok())
+            .await;
         if token.is_empty() {
             return Ok(res);
         }
@@ -606,15 +684,27 @@ pub(crate) async fn get_all_domains(
 }
 
 fn encode_output<T: Serialize>(v: &T) -> ActivityOutput {
-    converter::encode(v).map(Some).map_err(|e| fail(e.to_string()))
+    converter::encode(v)
+        .map(Some)
+        .map_err(|e| fail(e.to_string()))
 }
 
 /// Go `GetDomainsActivity`.
-pub async fn get_domains_activity(fc: FailoverContext, actx: ActivityContext, raw: Vec<u8>) -> ActivityOutput {
-    let params: Option<GetDomainsActivityParams> =
-        if raw.is_empty() { None } else { converter::decode(&raw).map_err(|e| fail(e.to_string()))? };
-    let Some(params) = params else { return Err(fail(ERR_MSG_PARAMS_IS_NIL)) };
-    validate_target_and_source_cluster(&params.target_cluster, &params.source_cluster).map_err(fail)?;
+pub async fn get_domains_activity(
+    fc: FailoverContext,
+    actx: ActivityContext,
+    raw: Vec<u8>,
+) -> ActivityOutput {
+    let params: Option<GetDomainsActivityParams> = if raw.is_empty() {
+        None
+    } else {
+        converter::decode(&raw).map_err(|e| fail(e.to_string()))?
+    };
+    let Some(params) = params else {
+        return Err(fail(ERR_MSG_PARAMS_IS_NIL));
+    };
+    validate_target_and_source_cluster(&params.target_cluster, &params.source_cluster)
+        .map_err(fail)?;
     let domains = get_all_domains(&fc, &actx, params.domains.as_deref()).await?;
     let filter = params.cluster_attributes.unwrap_or_default();
     let mut res: Option<Vec<String>> = None;
@@ -635,21 +725,35 @@ pub fn build_active_clusters(target: &str, attrs: &[ClusterAttribute]) -> pb::Ac
             .entry(attr.scope.clone())
             .or_default()
             .cluster_attributes
-            .insert(attr.name.clone(), pb::ActiveClusterInfo { active_cluster_name: target.to_owned(), failover_version: 0 });
+            .insert(
+                attr.name.clone(),
+                pb::ActiveClusterInfo {
+                    active_cluster_name: target.to_owned(),
+                    failover_version: 0,
+                },
+            );
     }
     result
 }
 
 /// Go `FailoverActivity`.
-pub async fn failover_activity(fc: FailoverContext, _actx: ActivityContext, raw: Vec<u8>) -> ActivityOutput {
-    let params: FailoverActivityParams = converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
+pub async fn failover_activity(
+    fc: FailoverContext,
+    _actx: ActivityContext,
+    raw: Vec<u8>,
+) -> ActivityOutput {
+    let params: FailoverActivityParams =
+        converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
     let attrs = params.cluster_attributes.clone().unwrap_or_default();
     let is_active_active = !attrs.is_empty();
     let mut result = FailoverActivityResult::default();
     for domain in params.domains.clone().unwrap_or_default() {
         if let Err(e) = validate_task_list_poller_info(&fc, &params.target_cluster, &domain).await {
             eprintln!("Failed to validate task list poller info: {e}");
-            result.failed_domains.get_or_insert_with(Vec::new).push(domain);
+            result
+                .failed_domains
+                .get_or_insert_with(Vec::new)
+                .push(domain);
             continue;
         }
         let mut paths = vec!["active_cluster_name".to_owned()];
@@ -663,22 +767,44 @@ pub async fn failover_activity(fc: FailoverContext, _actx: ActivityContext, raw:
             paths.push("active_clusters".into());
         }
         if let Some(t) = params.graceful_failover_timeout_in_seconds {
-            req.failover_timeout = Some(prost_types::Duration { seconds: i64::from(t), nanos: 0 });
+            req.failover_timeout = Some(prost_types::Duration {
+                seconds: i64::from(t),
+                nanos: 0,
+            });
             paths.push("failover_timeout".into());
         }
         req.update_mask = Some(prost_types::FieldMask { paths });
-        match fc.frontend.domain_api().update_domain(tonic::Request::new(req)).await {
-            Err(_) => result.failed_domains.get_or_insert_with(Vec::new).push(domain),
-            Ok(_) => result.success_domains.get_or_insert_with(Vec::new).push(domain),
+        match fc
+            .frontend
+            .domain_api()
+            .update_domain(tonic::Request::new(req))
+            .await
+        {
+            Err(_) => result
+                .failed_domains
+                .get_or_insert_with(Vec::new)
+                .push(domain),
+            Ok(_) => result
+                .success_domains
+                .get_or_insert_with(Vec::new)
+                .push(domain),
         }
     }
     encode_output(&result)
 }
 
 /// Go `validateTaskListPollerInfo`.
-pub(crate) async fn validate_task_list_poller_info(fc: &FailoverContext, target: &str, domain: &str) -> Result<(), String> {
+pub(crate) async fn validate_task_list_poller_info(
+    fc: &FailoverContext,
+    target: &str,
+    domain: &str,
+) -> Result<(), String> {
     let remote = fc.remote_client(target)?;
-    let req = || tonic::Request::new(pb::GetTaskListsByDomainRequest { domain: domain.to_owned() });
+    let req = || {
+        tonic::Request::new(pb::GetTaskListsByDomainRequest {
+            domain: domain.to_owned(),
+        })
+    };
     let local = fc
         .frontend
         .workflow_api()
@@ -694,17 +820,27 @@ pub(crate) async fn validate_task_list_poller_info(fc: &FailoverContext, target:
         .into_inner();
     for (name, tl) in &local.decision_task_list_map {
         if !tl.pollers.is_empty() {
-            let ok = remote.decision_task_list_map.get(name).is_some_and(|r| !r.pollers.is_empty());
+            let ok = remote
+                .decision_task_list_map
+                .get(name)
+                .is_some_and(|r| !r.pollers.is_empty());
             if !ok {
-                return Err(format!("received zero poller in decision task list {name} with domain {domain}"));
+                return Err(format!(
+                    "received zero poller in decision task list {name} with domain {domain}"
+                ));
             }
         }
     }
     for (name, tl) in &local.activity_task_list_map {
         if !tl.pollers.is_empty() {
-            let ok = remote.activity_task_list_map.get(name).is_some_and(|r| !r.pollers.is_empty());
+            let ok = remote
+                .activity_task_list_map
+                .get(name)
+                .is_some_and(|r| !r.pollers.is_empty());
             if !ok {
-                return Err(format!("received zero poller in decision task list {name} with domain {domain}"));
+                return Err(format!(
+                    "received zero poller in decision task list {name} with domain {domain}"
+                ));
             }
         }
     }
@@ -712,13 +848,20 @@ pub(crate) async fn validate_task_list_poller_info(fc: &FailoverContext, target:
 }
 
 /// Go `GetDomainsForRebalanceActivity`.
-pub async fn get_domains_for_rebalance_activity(fc: FailoverContext, actx: ActivityContext, _raw: Vec<u8>) -> ActivityOutput {
+pub async fn get_domains_for_rebalance_activity(
+    fc: FailoverContext,
+    actx: ActivityContext,
+    _raw: Vec<u8>,
+) -> ActivityOutput {
     let domains = get_all_domains(&fc, &actx, None).await?;
     let mut res: Option<Vec<DomainRebalanceData>> = None;
     for d in domains {
         if should_allow_rebalance(&d) {
             let preferred_cluster = preferred_cluster(&d);
-            res.get_or_insert_with(Vec::new).push(DomainRebalanceData { domain_name: d.name, preferred_cluster });
+            res.get_or_insert_with(Vec::new).push(DomainRebalanceData {
+                domain_name: d.name,
+                preferred_cluster,
+            });
         }
     }
     encode_output(&res)
@@ -729,7 +872,12 @@ mod tests {
     use super::*;
 
     fn domain(active: &str, managed: bool, global: bool) -> pb::Domain {
-        let mut d = pb::Domain { name: "d".into(), active_cluster_name: active.into(), is_global_domain: global, ..Default::default() };
+        let mut d = pb::Domain {
+            name: "d".into(),
+            active_cluster_name: active.into(),
+            is_global_domain: global,
+            ..Default::default()
+        };
         if managed {
             d.data.insert("IsManagedByCadence".into(), " TRUE ".into());
         }
@@ -739,14 +887,24 @@ mod tests {
     #[test]
     fn validate_params_defaults_and_errors() {
         assert_eq!(validate_params(None), Err(ERR_MSG_PARAMS_IS_NIL));
-        let mut p = FailoverParams { target_cluster: "a".into(), source_cluster: "b".into(), ..Default::default() };
+        let mut p = FailoverParams {
+            target_cluster: "a".into(),
+            source_cluster: "b".into(),
+            ..Default::default()
+        };
         assert_eq!(validate_params(Some(&mut p)), Ok(()));
         assert_eq!(p.batch_failover_size, 20);
         assert_eq!(p.batch_failover_wait_time_in_seconds, 30);
         p.source_cluster = "a".into();
-        assert_eq!(validate_params(Some(&mut p)), Err(ERR_MSG_TARGET_CLUSTER_IS_SAME_AS_SOURCE));
+        assert_eq!(
+            validate_params(Some(&mut p)),
+            Err(ERR_MSG_TARGET_CLUSTER_IS_SAME_AS_SOURCE)
+        );
         p.target_cluster.clear();
-        assert_eq!(validate_params(Some(&mut p)), Err(ERR_MSG_TARGET_CLUSTER_IS_EMPTY));
+        assert_eq!(
+            validate_params(Some(&mut p)),
+            Err(ERR_MSG_TARGET_CLUSTER_IS_EMPTY)
+        );
     }
 
     #[test]
@@ -758,9 +916,29 @@ mod tests {
         d.status = STATUS_DEPRECATED;
         assert!(!should_failover(&d, "src", &[]));
         let mut d = domain("other", true, true);
-        d.active_clusters = Some(build_active_clusters("src", &[ClusterAttribute { scope: "region".into(), name: "west".into() }]));
-        assert!(should_failover(&d, "src", &[ClusterAttribute { scope: "region".into(), name: "west".into() }]));
-        assert!(!should_failover(&d, "src", &[ClusterAttribute { scope: "region".into(), name: "east".into() }]));
+        d.active_clusters = Some(build_active_clusters(
+            "src",
+            &[ClusterAttribute {
+                scope: "region".into(),
+                name: "west".into(),
+            }],
+        ));
+        assert!(should_failover(
+            &d,
+            "src",
+            &[ClusterAttribute {
+                scope: "region".into(),
+                name: "west".into()
+            }]
+        ));
+        assert!(!should_failover(
+            &d,
+            "src",
+            &[ClusterAttribute {
+                scope: "region".into(),
+                name: "east".into()
+            }]
+        ));
     }
 
     #[test]
@@ -768,7 +946,9 @@ mod tests {
         let mut d = domain("a", true, true);
         d.data.insert("PreferredCluster".into(), "b".into());
         assert!(!should_allow_rebalance(&d));
-        d.clusters.push(pb::ClusterReplicationConfiguration { cluster_name: "b".into() });
+        d.clusters.push(pb::ClusterReplicationConfiguration {
+            cluster_name: "b".into(),
+        });
         assert!(should_allow_rebalance(&d));
         d.active_cluster_name = "b".into();
         assert!(!should_allow_rebalance(&d));
@@ -787,8 +967,14 @@ mod tests {
     #[test]
     fn domains_by_cluster_groups() {
         let m = get_domains_by_cluster(&[
-            DomainRebalanceData { domain_name: "d1".into(), preferred_cluster: "c1".into() },
-            DomainRebalanceData { domain_name: "d2".into(), preferred_cluster: "c1".into() },
+            DomainRebalanceData {
+                domain_name: "d1".into(),
+                preferred_cluster: "c1".into(),
+            },
+            DomainRebalanceData {
+                domain_name: "d2".into(),
+                preferred_cluster: "c1".into(),
+            },
         ]);
         assert_eq!(m["c1"], vec!["d1".to_owned(), "d2".to_owned()]);
     }
@@ -800,7 +986,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(p.target_cluster, "a");
-        let r = FailoverResult { success_domains: Some(vec!["x".into()]), ..Default::default() };
+        let r = FailoverResult {
+            success_domains: Some(vec!["x".into()]),
+            ..Default::default()
+        };
         assert_eq!(
             serde_json::to_string(&r).unwrap(),
             r#"{"SuccessDomains":["x"],"FailedDomains":null,"SuccessResetDomains":null,"FailedResetDomains":null}"#

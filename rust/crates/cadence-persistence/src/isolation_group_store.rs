@@ -180,8 +180,11 @@ impl GlobalIsolationGroupStore {
 
     /// Go `handlerImpl.GetGlobalState`.
     pub fn get(&self) -> Result<Option<IsolationGroupConfiguration>, IsolationStoreError> {
-        let wrap =
-            |e: String| IsolationStoreError::Internal(format!("failed to get global isolation groups from datastore: {e}"));
+        let wrap = |e: String| {
+            IsolationStoreError::Internal(format!(
+                "failed to get global isolation groups from datastore: {e}"
+            ))
+        };
         let list = match self.get_list_value() {
             Ok(list) => list,
             // dc.NotFoundError is a types.EntityNotExistsError.
@@ -193,12 +196,10 @@ impl GlobalIsolationGroupStore {
 
     /// Go's drain watcher propagates lookup errors to the task router.
     pub(crate) fn get_for_routing(&self) -> Result<Option<IsolationGroupConfiguration>, String> {
-        let list = self
-            .get_list_value()
-            .map_err(|error| match error {
-                ListError::NotFound => "global isolation groups not found".to_string(),
-                ListError::Other(error) => error,
-            })?;
+        let list = self.get_list_value().map_err(|error| match error {
+            ListError::NotFound => "global isolation groups not found".to_string(),
+            ListError::Other(error) => error,
+        })?;
         map_dynamic_config_response(list)
     }
 
@@ -244,7 +245,11 @@ impl GlobalIsolationGroupStore {
             .map_err(IsolationStoreError::Internal)
     }
 
-    fn update_value(&self, values: Vec<DynamicConfigValue>, retry_attempts: i32) -> Result<(), String> {
+    fn update_value(
+        &self,
+        values: Vec<DynamicConfigValue>,
+        retry_attempts: i32,
+    ) -> Result<(), String> {
         for v in &values {
             // validateKeyDataBlobPair for a ListKey: any JSON decodes, then a
             // list type is required.
@@ -265,7 +270,11 @@ impl GlobalIsolationGroupStore {
         let exists = existing.iter().any(|e| e.name == GLOBAL_MAPPING_KEY);
         let mut new_entries = Vec::with_capacity(existing.len() + 1);
         if values.is_empty() {
-            new_entries.extend(existing.into_iter().filter(|e| e.name != GLOBAL_MAPPING_KEY));
+            new_entries.extend(
+                existing
+                    .into_iter()
+                    .filter(|e| e.name != GLOBAL_MAPPING_KEY),
+            );
         } else {
             if !exists {
                 new_entries.push(DynamicConfigEntry {
@@ -336,7 +345,9 @@ fn state_from_f64(v: f64) -> Option<IsolationGroupState> {
 
 /// Go `types.IsolationGroupConfiguration` is a map keyed by name; the wire
 /// form (`ToPartitionList` / `FromIsolationGroupConfig`) is sorted by name.
-fn dedupe_sorted(partitions: impl IntoIterator<Item = IsolationGroupPartition>) -> Vec<IsolationGroupPartition> {
+fn dedupe_sorted(
+    partitions: impl IntoIterator<Item = IsolationGroupPartition>,
+) -> Vec<IsolationGroupPartition> {
     let mut map = BTreeMap::new();
     for p in partitions {
         map.insert(p.name.clone(), p);
@@ -346,10 +357,11 @@ fn dedupe_sorted(partitions: impl IntoIterator<Item = IsolationGroupPartition>) 
 
 /// Go `MapUpdateGlobalIsolationGroupsRequest`.
 pub fn map_update_request(groups: Option<IsolationGroupConfiguration>) -> Vec<DynamicConfigValue> {
-    let list: Vec<serde_json::Value> = dedupe_sorted(groups.map(|g| g.isolation_groups).unwrap_or_default())
-        .into_iter()
-        .map(|p| serde_json::json!({"Name": p.name, "State": state_to_i64(p.state)}))
-        .collect();
+    let list: Vec<serde_json::Value> =
+        dedupe_sorted(groups.map(|g| g.isolation_groups).unwrap_or_default())
+            .into_iter()
+            .map(|p| serde_json::json!({"Name": p.name, "State": state_to_i64(p.state)}))
+            .collect();
     vec![DynamicConfigValue {
         value: Some(DataBlob {
             encoding_type: Some(EncodingType::JSON),
@@ -427,9 +439,15 @@ mod tests {
         let a = store(&db);
         let b = store(&db);
         assert_eq!(a.get(), Ok(None));
-        a.set(cfg(&[("zone-b", IsolationGroupState::Drained), ("zone-a", IsolationGroupState::Healthy)]))
-            .unwrap();
-        let want = cfg(&[("zone-a", IsolationGroupState::Healthy), ("zone-b", IsolationGroupState::Drained)]);
+        a.set(cfg(&[
+            ("zone-b", IsolationGroupState::Drained),
+            ("zone-a", IsolationGroupState::Healthy),
+        ]))
+        .unwrap();
+        let want = cfg(&[
+            ("zone-a", IsolationGroupState::Healthy),
+            ("zone-b", IsolationGroupState::Drained),
+        ]);
         // a has not refetched yet (Go only refreshes on poll).
         assert_eq!(a.get(), Ok(None));
         a.update().unwrap();
@@ -437,9 +455,13 @@ mod tests {
         // A second client (another host) sees it after its poll.
         b.update().unwrap();
         assert_eq!(b.get(), Ok(want));
-        let row = sqlite_fetch_latest(&db.lock().unwrap(), 1).unwrap().unwrap();
+        let row = sqlite_fetch_latest(&db.lock().unwrap(), 1)
+            .unwrap()
+            .unwrap();
         assert_eq!(row.version, 1);
-        assert!(sqlite_fetch_latest(&db.lock().unwrap(), 0).unwrap().is_none());
+        assert!(sqlite_fetch_latest(&db.lock().unwrap(), 0)
+            .unwrap()
+            .is_none());
         let snap = decode_snapshot(&row).unwrap();
         let entry = &snap.entries.unwrap()[0];
         assert_eq!(entry.name, GLOBAL_MAPPING_KEY);
@@ -457,7 +479,13 @@ mod tests {
         a.set(cfg(&[("x", IsolationGroupState::Drained)])).unwrap();
         // b still caches version 0 -> conflict on version 1, refetch, write 2.
         b.set(cfg(&[("y", IsolationGroupState::Healthy)])).unwrap();
-        assert_eq!(sqlite_fetch_latest(&db.lock().unwrap(), 1).unwrap().unwrap().version, 2);
+        assert_eq!(
+            sqlite_fetch_latest(&db.lock().unwrap(), 1)
+                .unwrap()
+                .unwrap()
+                .version,
+            2
+        );
         a.update().unwrap();
         assert_eq!(a.get(), Ok(cfg(&[("y", IsolationGroupState::Healthy)])));
     }
@@ -480,6 +508,9 @@ mod tests {
             ..go_isolation_client_config()
         };
         assert_eq!(validated(bad), ClientConfig::go_defaults());
-        assert_eq!(validated(go_isolation_client_config()), go_isolation_client_config());
+        assert_eq!(
+            validated(go_isolation_client_config()),
+            go_isolation_client_config()
+        );
     }
 }

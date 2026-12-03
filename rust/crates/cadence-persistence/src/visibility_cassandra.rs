@@ -30,10 +30,18 @@ pub enum Extra {
 fn internal<E: std::fmt::Display + std::any::Any>(error: E) -> VisibilityError {
     use crate::cassandra_errors::{classify, CassandraErrorKind};
     match classify(&error) {
-        CassandraErrorKind::Timeout => VisibilityError::Timeout(format!("Cassandra visibility timed out. Error: {error}")),
-        CassandraErrorKind::Throttled => VisibilityError::ServiceBusy(format!("Cassandra visibility operation failed. Error: {error}")),
-        CassandraErrorKind::DbUnavailable => VisibilityError::DbUnavailable(format!("Cassandra visibility operation failed. Error: {error}")),
-        CassandraErrorKind::Internal => VisibilityError::Internal(format!("Cassandra visibility: {error}")),
+        CassandraErrorKind::Timeout => {
+            VisibilityError::Timeout(format!("Cassandra visibility timed out. Error: {error}"))
+        }
+        CassandraErrorKind::Throttled => VisibilityError::ServiceBusy(format!(
+            "Cassandra visibility operation failed. Error: {error}"
+        )),
+        CassandraErrorKind::DbUnavailable => VisibilityError::DbUnavailable(format!(
+            "Cassandra visibility operation failed. Error: {error}"
+        )),
+        CassandraErrorKind::Internal => {
+            VisibilityError::Internal(format!("Cassandra visibility: {error}"))
+        }
     }
 }
 
@@ -353,7 +361,9 @@ mod tests {
     use super::*;
 
     fn exec_err(db: scylla::errors::DbError, msg: &str) -> scylla::errors::ExecutionError {
-        scylla::errors::ExecutionError::LastAttemptError(scylla::errors::RequestAttemptError::DbError(db, msg.to_owned()))
+        scylla::errors::ExecutionError::LastAttemptError(
+            scylla::errors::RequestAttemptError::DbError(db, msg.to_owned()),
+        )
     }
 
     #[test]

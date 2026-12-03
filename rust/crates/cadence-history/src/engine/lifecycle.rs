@@ -71,7 +71,11 @@ impl HistoryEngine {
         if let Some(cancel) = self.lifecycle_cancel.lock().unwrap().take() {
             cancel.cancel();
         }
-        if let Err(e) = self.lifecycle_host.stop_dlq_processor(CancellationToken::new()).await {
+        if let Err(e) = self
+            .lifecycle_host
+            .stop_dlq_processor(CancellationToken::new())
+            .await
+        {
             tracing::error!(error = %e, "failed to stop history task DLQ processor");
         }
         self.lifecycle_host.stop_replication_dlq_handler();
@@ -80,7 +84,9 @@ impl HistoryEngine {
         self.lifecycle_host.stop_failover_marker_notifier();
 
         // unset the failover callback
-        self.domain_cache.unregister_domain_change_callback(&super::workflow_mutations::create_shard_name_from_shard_id(self.start_host.shard_id()));
+        self.domain_cache.unregister_domain_change_callback(
+            &super::workflow_mutations::create_shard_name_from_shard_id(self.start_host.shard_id()),
+        );
         tracing::info!("History engine state changed: stopped");
     }
 }

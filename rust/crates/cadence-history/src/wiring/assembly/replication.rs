@@ -20,9 +20,9 @@ use crate::engine::runtime::HistoryEngine;
 use crate::engine::types as et;
 
 use crate::replication::deps::{
-    ClientBean, DomainCache, Engine, ExecutionManager, PayloadSerializer, ReplicationError,
-    Result as ReplResult, ShardContext as ReplShard, SyncActivityRequest, SyncShardStatusRequest, TimeSource,
-    ReplicateEventsV2Request,
+    ClientBean, DomainCache, Engine, ExecutionManager, PayloadSerializer, ReplicateEventsV2Request,
+    ReplicationError, Result as ReplResult, ShardContext as ReplShard, SyncActivityRequest,
+    SyncShardStatusRequest, TimeSource,
 };
 use crate::shard_context::{FailoverMarker, HistoryTaskCategory, HistoryTaskKey, ShardContext};
 use crate::wiring::assembly::failover::marker_stale_by_cache;
@@ -35,7 +35,10 @@ impl PayloadSerializer for ThriftPayloadSerializer {
     fn deserialize_batch_events(&self, blob: &DataBlob) -> ReplResult<Vec<(i64, i64)>> {
         let events = cadence_thrift::history_blob::decode(blob)
             .map_err(|e| ReplicationError::InternalDataInconsistency(e.to_string()))?;
-        Ok(events.into_iter().map(|e| (e.event_id, e.version)).collect())
+        Ok(events
+            .into_iter()
+            .map(|e| (e.event_id, e.version))
+            .collect())
     }
 }
 
@@ -92,32 +95,48 @@ impl ReplShard for ReplicationShardAdapter {
         (self.deps.cluster_name_for_version)(version)
     }
     fn get_queue_cluster_ack_level(&self, cluster: &str) -> i64 {
-        self.deps.shard.get_queue_cluster_ack_level(HistoryTaskCategory::Replication, cluster).task_id
+        self.deps
+            .shard
+            .get_queue_cluster_ack_level(HistoryTaskCategory::Replication, cluster)
+            .task_id
     }
     fn update_if_needed_and_get_queue_max_read_level(&self, cluster: &str) -> i64 {
         self.deps
             .shard
-            .update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Replication, cluster)
+            .update_if_needed_and_get_queue_max_read_level(
+                HistoryTaskCategory::Replication,
+                cluster,
+            )
             .task_id
     }
     fn update_queue_cluster_ack_level(&self, cluster: &str, ack_level: i64) -> ReplResult<()> {
         self.deps
             .shard
-            .update_queue_cluster_ack_level(HistoryTaskCategory::Replication, cluster, HistoryTaskKey::immediate(ack_level))
+            .update_queue_cluster_ack_level(
+                HistoryTaskCategory::Replication,
+                cluster,
+                HistoryTaskKey::immediate(ack_level),
+            )
             .map_err(|e| ReplicationError::Other(e.to_string()))
     }
     fn adding_pending_failover_marker(&self, marker: FailoverMarkerAttributes) -> ReplResult<()> {
         let (Some(domain_id), Some(version)) = (marker.domain_id, marker.failover_version) else {
             return Err(ReplicationError::empty_failover_marker_attributes());
         };
-        let m = FailoverMarker { domain_id, failover_version: version, creation_time: marker.creation_time.unwrap_or_default() };
+        let m = FailoverMarker {
+            domain_id,
+            failover_version: version,
+            creation_time: marker.creation_time.unwrap_or_default(),
+        };
         // Go AddingPendingFailoverMarker: drop markers that are already stale.
         match marker_stale_by_cache(&self.deps.domains, &self.deps.current_cluster, &m) {
             Ok(true) => {
                 tracing::info!(domain_id = %m.domain_id, failover_version = m.failover_version, "failover-marker-dropped-stale-on-add");
                 return Ok(());
             }
-            Ok(false) => tracing::info!(domain_id = %m.domain_id, failover_version = m.failover_version, "failover-marker-pending-added"),
+            Ok(false) => {
+                tracing::info!(domain_id = %m.domain_id, failover_version = m.failover_version, "failover-marker-pending-added")
+            }
             Err(e) => return Err(ReplicationError::Other(e.to_string())),
         }
         self.deps
@@ -197,12 +216,18 @@ pub fn history_error_to_replication(e: HistoryError) -> ReplicationError {
                 ReplicationError::WorkflowExecutionAlreadyCompleted(x.to_string())
             }
             CadenceError::LimitExceeded(x) => ReplicationError::LimitExceeded(x.to_string()),
-            CadenceError::ShardOwnershipLost(x) => ReplicationError::ShardOwnershipLost(x.to_string()),
+            CadenceError::ShardOwnershipLost(x) => {
+                ReplicationError::ShardOwnershipLost(x.to_string())
+            }
             other => ReplicationError::Other(other.to_string()),
         },
         HistoryError::MissingVersionHistories => ReplicationError::MissingVersionHistories,
-        HistoryError::PersistenceShardOwnershipLost { message: m, .. } => ReplicationError::ShardOwnershipLost(m),
-        HistoryError::DeadlineExceeded => ReplicationError::DeadlineExceeded("context deadline exceeded".into()),
+        HistoryError::PersistenceShardOwnershipLost { message: m, .. } => {
+            ReplicationError::ShardOwnershipLost(m)
+        }
+        HistoryError::DeadlineExceeded => {
+            ReplicationError::DeadlineExceeded("context deadline exceeded".into())
+        }
         other => ReplicationError::Other(other.to_string()),
     }
 }
@@ -213,13 +238,19 @@ pub(crate) async fn with_timeout<T>(
 ) -> ReplResult<T> {
     match tokio::time::timeout(timeout, fut).await {
         Ok(r) => r.map_err(history_error_to_replication),
-        Err(_) => Err(ReplicationError::DeadlineExceeded("context deadline exceeded".into())),
+        Err(_) => Err(ReplicationError::DeadlineExceeded(
+            "context deadline exceeded".into(),
+        )),
     }
 }
 
 #[async_trait]
 impl Engine for LocalReplicationEngine {
-    async fn sync_shard_status(&self, req: SyncShardStatusRequest, timeout: Duration) -> ReplResult<()> {
+    async fn sync_shard_status(
+        &self,
+        req: SyncShardStatusRequest,
+        timeout: Duration,
+    ) -> ReplResult<()> {
         match self.engine() {
             Ok(engine) => {
                 let r = et::SyncShardStatusRequest {
@@ -243,7 +274,11 @@ impl Engine for LocalReplicationEngine {
         let r = to_engine_sync_activity(req);
         with_timeout(timeout, async move { engine.sync_activity(&r).await }).await
     }
-    async fn replicate_events_v2(&self, req: ReplicateEventsV2Request, timeout: Duration) -> ReplResult<()> {
+    async fn replicate_events_v2(
+        &self,
+        req: ReplicateEventsV2Request,
+        timeout: Duration,
+    ) -> ReplResult<()> {
         let engine = self.engine()?;
         let r = to_engine_replicate_events(req);
         with_timeout(timeout, async move { engine.replicate_events_v2(&r).await }).await

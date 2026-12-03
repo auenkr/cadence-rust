@@ -26,16 +26,16 @@ use crate::execution::mutable_state_builder::TypedMutableState;
 use crate::execution::mutable_state_methods_decision::DecisionEnv;
 use crate::execution::workflow::TransactionPolicy;
 use crate::ndc::{NdcError, NdcMutableState};
-use crate::reset::history::{
-    prepare_reset_workflow, HistoryPage, ResetHistory, ResetPreparation,
-};
+use crate::reset::history::{prepare_reset_workflow, HistoryPage, ResetHistory, ResetPreparation};
 use crate::reset::{
-    CurrentWorkflowInfo, PendingActivityInfo, PendingActivityMutableState, ResetDecisionInfo, ResetError,
-    ResetMutableState, SignalEventReapplier,
+    CurrentWorkflowInfo, PendingActivityInfo, PendingActivityMutableState, ResetDecisionInfo,
+    ResetError, ResetMutableState, SignalEventReapplier,
 };
-use crate::wiring::persistence::engine_ndc::{block_on, to_history_error, SqlHistoryManager, SqlHistoryPager};
-use cadence_api::types::WorkflowExecution;
 use crate::wiring::persistence::engine_ndc::WorkflowContextHooks;
+use crate::wiring::persistence::engine_ndc::{
+    block_on, to_history_error, SqlHistoryManager, SqlHistoryPager,
+};
+use cadence_api::types::WorkflowExecution;
 
 /// Go `common.IdentityHistoryService`.
 const IDENTITY_HISTORY_SERVICE: &str = "history-service";
@@ -43,7 +43,10 @@ const PAGE_SIZE: usize = 100;
 
 /// Go `ErrPendingChildren` / reset errors → API errors.
 fn reset_err(err: ResetError) -> HistoryError {
-    if err.0.starts_with("Can not reset workflow with pending child") {
+    if err
+        .0
+        .starts_with("Can not reset workflow with pending child")
+    {
         HistoryError::bad_request(err.0)
     } else {
         HistoryError::internal(err.0)
@@ -69,12 +72,18 @@ impl ResetMutableState for TypedReset<'_> {
     fn in_flight_decision(&self) -> Option<ResetDecisionInfo> {
         self.state
             .get_in_flight_decision()
-            .map(|d| ResetDecisionInfo { schedule_id: d.schedule_id, started_id: d.started_id })
+            .map(|d| ResetDecisionInfo {
+                schedule_id: d.schedule_id,
+                started_id: d.started_id,
+            })
     }
     fn pending_decision(&self) -> Option<ResetDecisionInfo> {
         self.state
             .get_pending_decision()
-            .map(|d| ResetDecisionInfo { schedule_id: d.schedule_id, started_id: d.started_id })
+            .map(|d| ResetDecisionInfo {
+                schedule_id: d.schedule_id,
+                started_id: d.started_id,
+            })
     }
     fn add_decision_task_failed_event(
         &mut self,
@@ -183,7 +192,13 @@ impl SignalEventReapplier for TypedReset<'_> {
         request_id: &str,
     ) -> Result<(), ResetError> {
         self.state
-            .add_workflow_execution_signaled(self.env.now_nanos, signal_name, input, identity, request_id)
+            .add_workflow_execution_signaled(
+                self.env.now_nanos,
+                signal_name,
+                input,
+                identity,
+                request_id,
+            )
             .map(|_| ())
             .map_err(typed_err)
     }
@@ -194,7 +209,9 @@ impl ResetPreparation for TypedReset<'_> {
         self.state.get_current_version()
     }
     fn update_current_version(&mut self, version: i64, force: bool) -> Result<(), ResetError> {
-        self.state.update_current_version(version, force).map_err(typed_err)
+        self.state
+            .update_current_version(version, force)
+            .map_err(typed_err)
     }
     fn start_timestamp_unix_nanos(&self) -> i64 {
         self.state.execution_info.start_time_unix_nanos
@@ -204,7 +221,10 @@ impl ResetPreparation for TypedReset<'_> {
         if self.state.get_pending_decision().is_some() {
             return Ok(());
         }
-        self.state.add_decision_task_scheduled_event(&self.env, false).map(|_| ()).map_err(typed_err)
+        self.state
+            .add_decision_task_scheduled_event(&self.env, false)
+            .map(|_| ())
+            .map_err(typed_err)
     }
 }
 
@@ -218,7 +238,10 @@ struct EngineResetHistory {
 impl EngineResetHistory {
     fn pager(&self) -> Arc<dyn RebuildPager> {
         match (self.core.state_params)("").history_nodes {
-            Some(nodes) => Arc::new(SqlHistoryPager { nodes, shard_id: self.core.shard.shard_id() }),
+            Some(nodes) => Arc::new(SqlHistoryPager {
+                nodes,
+                shard_id: self.core.shard.shard_id(),
+            }),
             None => Arc::new(UnavailableRebuildPager),
         }
     }
@@ -235,9 +258,18 @@ impl ResetHistory for EngineResetHistory {
     ) -> Result<HistoryPage, ResetError> {
         let page = self
             .pager()
-            .page(branch_token, first_event_id, next_event_id, page_token.to_vec(), PAGE_SIZE)
+            .page(
+                branch_token,
+                first_event_id,
+                next_event_id,
+                page_token.to_vec(),
+                PAGE_SIZE,
+            )
             .map_err(typed_err)?;
-        Ok(HistoryPage { batches: page.batches, next_page_token: page.next_token })
+        Ok(HistoryPage {
+            batches: page.batches,
+            next_page_token: page.next_token,
+        })
     }
 
     /// Go `getRunHistoryInfo`: acquire, load and release (error passed to release).
@@ -247,7 +279,10 @@ impl ResetHistory for EngineResetHistory {
         workflow_id: &str,
         run_id: &str,
     ) -> Result<(i64, Vec<u8>), ResetError> {
-        let execution = WorkflowExecution { workflow_id: workflow_id.to_string(), run_id: run_id.to_string() };
+        let execution = WorkflowExecution {
+            workflow_id: workflow_id.to_string(),
+            run_id: run_id.to_string(),
+        };
         block_on(async {
             let (context, release) = self
                 .cache
@@ -256,7 +291,10 @@ impl ResetHistory for EngineResetHistory {
                 .map_err(typed_err)?;
             let loaded = async {
                 let state = context.load_workflow_execution().await?;
-                Ok::<_, HistoryError>((state.get_next_event_id(), state.get_current_branch_token()?))
+                Ok::<_, HistoryError>((
+                    state.get_next_event_id(),
+                    state.get_current_branch_token()?,
+                ))
             }
             .await;
             release(loaded.as_ref().err());
@@ -265,7 +303,10 @@ impl ResetHistory for EngineResetHistory {
     }
 
     fn domain_name(&self, domain_id: &str) -> Result<String, ResetError> {
-        self.core.domains.get_domain_name(domain_id).map_err(typed_err)
+        self.core
+            .domains
+            .get_domain_name(domain_id)
+            .map_err(typed_err)
     }
 
     fn fork_history_branch(
@@ -275,8 +316,9 @@ impl ResetHistory for EngineResetHistory {
         cleanup_info: &str,
         _domain_name: &str,
     ) -> Result<Vec<u8>, ResetError> {
-        let manager = SqlHistoryManager::new(self.core.history_v2.clone(), self.core.shard.shard_id())
-            .with_transaction_size_limit(self.core.transaction_size_limit.clone());
+        let manager =
+            SqlHistoryManager::new(self.core.history_v2.clone(), self.core.shard.shard_id())
+                .with_transaction_size_limit(self.core.transaction_size_limit.clone());
         block_on(manager.fork_history_branch(token, node_id, cleanup_info)).map_err(typed_err)
     }
 }
@@ -313,15 +355,26 @@ impl EngineWorkflowResetter {
 
     /// Go `prepareResetWorkflow` + `closeTransactionAsSnapshot` of `persistToDB`.
     #[allow(clippy::result_large_err)]
-    fn prepare(&self, request: &ResetWorkflow, current: &CurrentRun, reset_version: i64) -> HResult<Prepared> {
+    fn prepare(
+        &self,
+        request: &ResetWorkflow,
+        current: &CurrentRun,
+        reset_version: i64,
+    ) -> HResult<Prepared> {
         let core = &self.core;
         let now = core.clock.now();
-        let history = EngineResetHistory { core: core.clone(), cache: self.cache.clone() };
+        let history = EngineResetHistory {
+            core: core.clone(),
+            cache: self.cache.clone(),
+        };
 
         // replayResetWorkflow: lazily fork the reset branch, then rebuild.
         let manager = SqlHistoryManager::new(core.history_v2.clone(), core.shard.shard_id())
             .with_transaction_size_limit(core.transaction_size_limit.clone());
-        let cleanup_info = format!("{}:{}:{}", request.domain_id, request.workflow_id, request.reset_run_id);
+        let cleanup_info = format!(
+            "{}:{}:{}",
+            request.domain_id, request.workflow_id, request.reset_run_id
+        );
         let fork = || -> Result<Vec<u8>, NdcError> {
             block_on(manager.fork_history_branch(
                 &request.base_branch_token,
@@ -348,15 +401,22 @@ impl EngineWorkflowResetter {
         let owned = boxed
             .as_any_mut()
             .and_then(|a| a.downcast_mut::<OwnedNdcMutableState>())
-            .ok_or_else(|| HistoryError::internal("workflow resetter: rebuilt state is not the typed state"))?;
+            .ok_or_else(|| {
+                HistoryError::internal("workflow resetter: rebuilt state is not the typed state")
+            })?;
         let domain_name = core.domains.get_domain_name(&request.domain_id)?;
         owned.typed_mut().task_gen_env.enable_strong_idempotency =
             (core.enable_strong_idempotency)(&domain_name);
         owned.typed_mut().history_size = size;
 
-        let mut env = DecisionEnv { now_nanos: now, ..Default::default() };
-        env.normal_schedule_to_start_timeout_nanos = owned.task_gen_env().normal_schedule_to_start_timeout_nanos;
-        env.normal_schedule_to_start_max_attempts = owned.task_gen_env().normal_schedule_to_start_max_attempts;
+        let mut env = DecisionEnv {
+            now_nanos: now,
+            ..Default::default()
+        };
+        env.normal_schedule_to_start_timeout_nanos =
+            owned.task_gen_env().normal_schedule_to_start_timeout_nanos;
+        env.normal_schedule_to_start_max_attempts =
+            owned.task_gen_env().normal_schedule_to_start_max_attempts;
         let current_info = CurrentWorkflowInfo {
             run_id: current.run_id.clone(),
             next_event_id: current.next_event_id,
@@ -364,7 +424,10 @@ impl EngineWorkflowResetter {
             ..Default::default()
         };
         {
-            let mut adapter = TypedReset { state: owned.typed_mut(), env };
+            let mut adapter = TypedReset {
+                state: owned.typed_mut(),
+                env,
+            };
             prepare_reset_workflow(
                 &history,
                 &mut adapter,
@@ -388,12 +451,20 @@ impl EngineWorkflowResetter {
             .close_transaction_as_snapshot(now, TransactionPolicy::Active)
             .map_err(ndc_err)?;
         if batches.len() != 1 {
-            return Err(HistoryError::internal("there should be EXACTLY one batch of events for reset"));
+            return Err(HistoryError::internal(
+                "there should be EXACTLY one batch of events for reset",
+            ));
         }
         let batch = batches.remove(0);
         let history_size = owned.typed().history_size;
         owned.transaction_committed();
-        Ok(Prepared { snapshot, events: batch.events, branch_token: batch.branch_token, history_size, now })
+        Ok(Prepared {
+            snapshot,
+            events: batch.events,
+            branch_token: batch.branch_token,
+            history_size,
+            now,
+        })
     }
 
     /// Go `persistToDB`.
@@ -408,15 +479,25 @@ impl EngineWorkflowResetter {
         let shard = &core.shard;
 
         // PersistNonStartWorkflowBatchEvents on the forked branch.
-        let ids = shard.generate_task_ids(prepared.events.len()).map_err(shard_err(shard.shard_id()))?;
+        let ids = shard
+            .generate_task_ids(prepared.events.len())
+            .map_err(shard_err(shard.shard_id()))?;
         for (event, id) in prepared.events.iter_mut().zip(ids.iter()) {
             event.task_id = *id;
         }
-        let transaction_id = shard.generate_task_id().map_err(shard_err(shard.shard_id()))?;
+        let transaction_id = shard
+            .generate_task_id()
+            .map_err(shard_err(shard.shard_id()))?;
         let manager = SqlHistoryManager::new(core.history_v2.clone(), shard.shard_id())
             .with_transaction_size_limit(core.transaction_size_limit.clone());
         let blob = manager
-            .append_history_nodes(&prepared.branch_token, &prepared.events, transaction_id, false, "")
+            .append_history_nodes(
+                &prepared.branch_token,
+                &prepared.events,
+                transaction_id,
+                false,
+                "",
+            )
             .await
             .map_err(to_history_error)?;
         let history_size = prepared.history_size + blob.data.len() as i64;
@@ -430,7 +511,11 @@ impl EngineWorkflowResetter {
                 .current_context
                 .as_any()
                 .and_then(|a| a.downcast_ref::<EngineExecutionContext>())
-                .ok_or_else(|| HistoryError::internal("workflow resetter: current context is not an engine context"))?;
+                .ok_or_else(|| {
+                    HistoryError::internal(
+                        "workflow resetter: current context is not an engine context",
+                    )
+                })?;
             Some((context, context.prepare_active_update(prepared.now).await?))
         } else {
             None
@@ -445,7 +530,11 @@ impl EngineWorkflowResetter {
         let result = if let Some((context, update)) = current_update {
             // Go UpdateWorkflowExecutionWithNewAsActive.
             let (transfer, timer) = hooks.take_pending_tasks();
-            let new_workflow = NewWorkflowWrite { snapshot: prepared.snapshot, transfer: &transfer, timer: &timer };
+            let new_workflow = NewWorkflowWrite {
+                snapshot: prepared.snapshot,
+                transfer: &transfer,
+                timer: &timer,
+            };
             context
                 .write_update(update, prepared.now, true, Some(new_workflow), &gate)
                 .await
@@ -461,7 +550,12 @@ impl EngineWorkflowResetter {
                 workflow_request_mode: pc::WorkflowRequestMode::New,
                 current_timestamp_unix_nanos: prepared.now,
             };
-            crate::min_timeout::ensure_min_timeout(core.executions.create_workflow_execution(create)).await.map(|_| None).map_err(|e| {
+            crate::min_timeout::ensure_min_timeout(
+                core.executions.create_workflow_execution(create),
+            )
+            .await
+            .map(|_| None)
+            .map_err(|e| {
                 if super::engine_cache::write_outcome_unknown(&e) {
                     shard.renew_range_after_unknown_write_error();
                 }
@@ -472,7 +566,9 @@ impl EngineWorkflowResetter {
             Ok(completed) => {
                 // Publishes the reset run's tasks (the current run's own write,
                 // if any, published its tasks itself).
-                WorkflowContextHooks::<super::ndc_context_hooks::NdcStateBox>::tasks_committed(&mut hooks);
+                WorkflowContextHooks::<super::ndc_context_hooks::NdcStateBox>::tasks_committed(
+                    &mut hooks,
+                );
                 drop(gate);
                 if let Some((context, completed)) = completed {
                     context.finish_update(completed);
@@ -480,7 +576,9 @@ impl EngineWorkflowResetter {
                 Ok(())
             }
             Err(err) => {
-                WorkflowContextHooks::<super::ndc_context_hooks::NdcStateBox>::write_failed(&mut hooks, &err);
+                WorkflowContextHooks::<super::ndc_context_hooks::NdcStateBox>::write_failed(
+                    &mut hooks, &err,
+                );
                 Err(err)
             }
         }
@@ -504,7 +602,12 @@ impl WorkflowResetter for EngineWorkflowResetter {
 
         let mut current_terminated = false;
         if state.is_workflow_execution_running() {
-            state.terminate_workflow(current.next_event_id, &request.reason, &[], IDENTITY_HISTORY_SERVICE)?;
+            state.terminate_workflow(
+                current.next_event_id,
+                &request.reason,
+                &[],
+                IDENTITY_HISTORY_SERVICE,
+            )?;
             reset_version = state.get_current_version();
             current_terminated = true;
         }
@@ -518,7 +621,9 @@ impl WorkflowResetter for EngineWorkflowResetter {
                 return Err(err);
             }
         };
-        let result = self.persist(&request, &current, current_terminated, prepared).await;
+        let result = self
+            .persist(&request, &current, current_terminated, prepared)
+            .await;
         if result.is_err() && current_terminated {
             request.current_context.clear();
         }
@@ -535,7 +640,10 @@ mod tests {
     fn owned() -> OwnedNdcMutableState {
         OwnedNdcMutableState::new(
             "domain",
-            &WorkflowExecution { workflow_id: "wf".into(), run_id: "run".into() },
+            &WorkflowExecution {
+                workflow_id: "wf".into(),
+                run_id: "run".into(),
+            },
             1,
             TaskGenEnv::default(),
         )
@@ -543,10 +651,18 @@ mod tests {
 
     #[test]
     fn pending_children_map_to_bad_request_and_others_to_internal() {
-        let err = reset_err(ResetError("Can not reset workflow with pending child workflows".into()));
-        assert_eq!(err.to_string(), HistoryError::bad_request("Can not reset workflow with pending child workflows").to_string());
+        let err = reset_err(ResetError(
+            "Can not reset workflow with pending child workflows".into(),
+        ));
+        assert_eq!(
+            err.to_string(),
+            HistoryError::bad_request("Can not reset workflow with pending child workflows")
+                .to_string()
+        );
         assert!(err.to_string().contains("pending child"));
-        let err = reset_err(ResetError("workflowResetter encounter version mismatch.".into()));
+        let err = reset_err(ResetError(
+            "workflowResetter encounter version mismatch.".into(),
+        ));
         assert!(err.to_string().contains("version mismatch"));
     }
 
@@ -563,7 +679,10 @@ mod tests {
                 ..Default::default()
             },
         );
-        let adapter = TypedReset { state: state.typed_mut(), env: DecisionEnv::default() };
+        let adapter = TypedReset {
+            state: state.typed_mut(),
+            env: DecisionEnv::default(),
+        };
         let infos = adapter.pending_activity_infos();
         assert_eq!(infos.len(), 1);
         assert_eq!(infos[0].details, b"hb".to_vec());
@@ -572,7 +691,10 @@ mod tests {
     #[test]
     fn fresh_state_has_no_decision_activity_or_children() {
         let mut state = owned();
-        let mut adapter = TypedReset { state: state.typed_mut(), env: DecisionEnv::default() };
+        let mut adapter = TypedReset {
+            state: state.typed_mut(),
+            env: DecisionEnv::default(),
+        };
         assert_eq!(adapter.pending_child_execution_count(), 0);
         assert!(adapter.in_flight_decision().is_none());
         assert!(adapter.pending_decision().is_none());

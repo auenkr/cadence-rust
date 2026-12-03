@@ -1123,8 +1123,8 @@ fn handle_raw_history_v2(state: &AppState, body: &Struct) -> HandlerResult {
         view.version_histories
             .ok_or_else(|| AppError::bad_request("Invalid version histories.".to_string()))?
     } else {
-        let token = RawHistoryToken::from_bytes_go(&req.next_page_token)
-            .map_err(AppError::internal)?;
+        let token =
+            RawHistoryToken::from_bytes_go(&req.next_page_token).map_err(AppError::internal)?;
         persistence_token = token.persistence_token.clone().unwrap_or_default();
         raw_history::validate_persistence_token(&persistence_token)
             .map_err(|error| AppError::bad_request(error.message))?;
@@ -2679,9 +2679,14 @@ pub async fn dispatch_with_transport(
                 })
             })
         };
-        if let Some(reply) =
-            crate::workflow_api::dispatch_redirected_with_local(api, method, body, ctx.clone(), local)
-                .await?
+        if let Some(reply) = crate::workflow_api::dispatch_redirected_with_local(
+            api,
+            method,
+            body,
+            ctx.clone(),
+            local,
+        )
+        .await?
         {
             return Ok(reply);
         }
@@ -3012,7 +3017,9 @@ async fn dispatch_local(
         }
         "DescribeQueue" => handle_describe_queue(state, body).await,
         "MergeDLQMessages" => handle_merge_dlq_messages(state, body).await,
-        "GetWorkflowExecutionRawHistoryV2" if admin && crate::admin::configured_raw_history(state) => {
+        "GetWorkflowExecutionRawHistoryV2"
+            if admin && crate::admin::configured_raw_history(state) =>
+        {
             let token_present = raw_history_token_present(body);
             bridge_value::<_, cadence_api::admin::GetWorkflowExecutionRawHistoryV2Response, _, _>(
                 method,
@@ -3229,7 +3236,11 @@ mod register_ordering_tests {
             fields: vec![(1, Value::Struct(req.to_thrift()))],
         };
         let err = handle_register(&state, &body).await.unwrap_err();
-        assert!(err.message.contains("Cluster unknown not found."), "{}", err.message);
+        assert!(
+            err.message.contains("Cluster unknown not found."),
+            "{}",
+            err.message
+        );
     }
 }
 
@@ -3253,7 +3264,9 @@ mod history_token_presence_tests {
     }
 
     fn args(token: Option<Vec<u8>>) -> Struct {
-        let fields = token.map(|b| vec![(40, Value::Bytes(b))]).unwrap_or_default();
+        let fields = token
+            .map(|b| vec![(40, Value::Bytes(b))])
+            .unwrap_or_default();
         Struct {
             fields: vec![(1, Value::Struct(Struct { fields }))],
         }
@@ -3702,6 +3715,9 @@ mod admin_missing_execution_thrift_tests {
 
     #[test]
     fn untyped_error_has_no_declared_exception() {
-        assert_eq!(AppError::untyped("Execution is missing".into()).exc_name, "");
+        assert_eq!(
+            AppError::untyped("Execution is missing".into()).exc_name,
+            ""
+        );
     }
 }

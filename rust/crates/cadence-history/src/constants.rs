@@ -75,7 +75,10 @@ mod tests {
     #[test]
     fn go_messages_and_values() {
         assert_eq!(err_domain_not_set().message, "Domain not set on request.");
-        assert_eq!(err_history_host_throttle().message, "History host rps exceeded");
+        assert_eq!(
+            err_history_host_throttle().message,
+            "History host rps exceeded"
+        );
         assert_eq!(TEST_VERSION, 50);
     }
 }

@@ -10,7 +10,9 @@ use cadence_proto::api::history_event::Attributes as A;
 
 use super::converter;
 use super::core::*;
-use super::features::{apply_local_marker, run_pending_local_activity, CADENCE_CHANGE_VERSION, LOCAL_ACTIVITY_MARKER};
+use super::features::{
+    apply_local_marker, run_pending_local_activity, CADENCE_CHANGE_VERSION, LOCAL_ACTIVITY_MARKER,
+};
 use super::registry::{Registry, WorkflowFuture};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,13 +148,18 @@ struct Run {
 impl Run {
     /// Poll the workflow, then settle local activities like Go does: replayed
     /// `LocalActivity` markers resolve pending tasks, live batches run them.
-    fn drive(&mut self, replaying: bool, decision_events: &[pb::HistoryEvent]) -> Result<(), ReplayError> {
+    fn drive(
+        &mut self,
+        replaying: bool,
+        decision_events: &[pb::HistoryEvent],
+    ) -> Result<(), ReplayError> {
         self.poll_once();
         if replaying {
             for e in decision_events {
                 if let Some(A::MarkerRecordedEventAttributes(m)) = attrs(e) {
                     if m.marker_name == LOCAL_ACTIVITY_MARKER
-                        && apply_local_marker(&self.core, m).map_err(ReplayError::NonDeterministic)?
+                        && apply_local_marker(&self.core, m)
+                            .map_err(ReplayError::NonDeterministic)?
                     {
                         self.poll_once();
                     }
@@ -273,9 +280,7 @@ impl Run {
         };
         let waker = noop_waker();
         let mut cx = Context::from_waker(&waker);
-        let polled = catch_unwind(AssertUnwindSafe(|| {
-            Pin::as_mut(fut).poll(&mut cx)
-        }));
+        let polled = catch_unwind(AssertUnwindSafe(|| Pin::as_mut(fut).poll(&mut cx)));
         match polled {
             Ok(Poll::Pending) => RootPoll::Pending,
             Ok(Poll::Ready(result)) => {
@@ -324,7 +329,11 @@ fn apply_reply_event(core: &mut Core, e: &pb::HistoryEvent) -> Result<(), Replay
             Err(ActivityError::TimedOut(a.timeout_type)),
         ),
         A::ActivityTaskCanceledEventAttributes(a) => {
-            if let Some(id) = core.activity_by_scheduled.get(&a.scheduled_event_id).cloned() {
+            if let Some(id) = core
+                .activity_by_scheduled
+                .get(&a.scheduled_event_id)
+                .cloned()
+            {
                 if let Some(d) = &a.details {
                     core.activity_cancel_details.insert(id, d.data.clone());
                 }
@@ -344,7 +353,11 @@ fn apply_reply_event(core: &mut Core, e: &pb::HistoryEvent) -> Result<(), Replay
             }
         }
         A::WorkflowExecutionSignaledEventAttributes(a) => {
-            if core.signals.get(&a.signal_name).is_none_or(|q| q.is_empty()) {
+            if core
+                .signals
+                .get(&a.signal_name)
+                .is_none_or(|q| q.is_empty())
+            {
                 core.stamp(format!("s:{}", a.signal_name));
             }
             core.signals
@@ -484,8 +497,7 @@ pub fn process_decision_task(
     input: TaskInput,
 ) -> Result<TaskOutput, ReplayError> {
     let events = &input.events;
-    let Some(A::WorkflowExecutionStartedEventAttributes(started)) =
-        events.first().and_then(attrs)
+    let Some(A::WorkflowExecutionStartedEventAttributes(started)) = events.first().and_then(attrs)
     else {
         return Err(ReplayError::Internal(
             "history does not start with WorkflowExecutionStarted".into(),
@@ -494,7 +506,8 @@ pub fn process_decision_task(
     let wf = registry
         .workflow(&input.workflow_type)
         .ok_or_else(|| ReplayError::UnknownWorkflowType(input.workflow_type.clone()))?;
-    let secs = |d: &Option<prost_types::Duration>| d.as_ref().map(|d| d.seconds as i32).unwrap_or(0);
+    let secs =
+        |d: &Option<prost_types::Duration>| d.as_ref().map(|d| d.seconds as i32).unwrap_or(0);
     let core = Core::new_ref(WorkflowInfo {
         workflow_id: input.workflow_id.clone(),
         run_id: input.run_id.clone(),
@@ -521,7 +534,12 @@ pub fn process_decision_task(
         memo: started
             .memo
             .as_ref()
-            .map(|m| m.fields.iter().map(|(k, v)| (k.clone(), v.data.clone())).collect())
+            .map(|m| {
+                m.fields
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.data.clone()))
+                    .collect()
+            })
             .unwrap_or_default(),
     });
     let workflow_input = started
@@ -537,7 +555,8 @@ pub fn process_decision_task(
     };
 
     let len = events.len();
-    let is_started = |e: &pb::HistoryEvent| matches!(attrs(e), Some(A::DecisionTaskStartedEventAttributes(_)));
+    let is_started =
+        |e: &pb::HistoryEvent| matches!(attrs(e), Some(A::DecisionTaskStartedEventAttributes(_)));
     let mut i = 0usize;
     let mut ran_any = false;
     while i < len {

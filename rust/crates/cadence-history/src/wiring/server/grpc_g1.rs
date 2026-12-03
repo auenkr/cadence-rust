@@ -39,7 +39,9 @@ pub fn signal_in(v: papi::SignalWorkflowExecutionRequest) -> t::SignalWorkflowEx
     }
 }
 
-pub fn terminate_in(v: papi::TerminateWorkflowExecutionRequest) -> t::TerminateWorkflowExecutionRequest {
+pub fn terminate_in(
+    v: papi::TerminateWorkflowExecutionRequest,
+) -> t::TerminateWorkflowExecutionRequest {
     t::TerminateWorkflowExecutionRequest {
         domain: v.domain,
         workflow_execution: v.workflow_execution.map(c::execution),
@@ -50,7 +52,9 @@ pub fn terminate_in(v: papi::TerminateWorkflowExecutionRequest) -> t::TerminateW
     }
 }
 
-pub fn cancel_in(v: papi::RequestCancelWorkflowExecutionRequest) -> st::RequestCancelWorkflowExecutionRequest {
+pub fn cancel_in(
+    v: papi::RequestCancelWorkflowExecutionRequest,
+) -> st::RequestCancelWorkflowExecutionRequest {
     st::RequestCancelWorkflowExecutionRequest {
         domain: v.domain,
         workflow_execution: v.workflow_execution.map(c::execution),
@@ -61,7 +65,9 @@ pub fn cancel_in(v: papi::RequestCancelWorkflowExecutionRequest) -> st::RequestC
     }
 }
 
-pub fn signal_with_start_in(v: papi::SignalWithStartWorkflowExecutionRequest) -> Result<st::SignalWithStartWorkflowExecutionRequest, Status> {
+pub fn signal_with_start_in(
+    v: papi::SignalWithStartWorkflowExecutionRequest,
+) -> Result<st::SignalWithStartWorkflowExecutionRequest, Status> {
     let s = c::start(v.start_request.unwrap_or_default())?;
     Ok(st::SignalWithStartWorkflowExecutionRequest {
         domain: s.domain,
@@ -98,16 +104,27 @@ pub fn query_in(v: papi::QueryWorkflowRequest) -> Result<tk::QueryWorkflowReques
             query_type: q.query_type,
             query_args: c::data(q.query_args),
         }),
-        query_reject_condition: c::enum_in(v.query_reject_condition, e::QueryRejectCondition::from_i32)?,
-        query_consistency_level: c::enum_in(v.query_consistency_level, e::QueryConsistencyLevel::from_i32)?,
+        query_reject_condition: c::enum_in(
+            v.query_reject_condition,
+            e::QueryRejectCondition::from_i32,
+        )?,
+        query_consistency_level: c::enum_in(
+            v.query_consistency_level,
+            e::QueryConsistencyLevel::from_i32,
+        )?,
     })
 }
 
-pub fn describe_in(v: papi::DescribeWorkflowExecutionRequest) -> Result<st::DescribeWorkflowExecutionRequest, Status> {
+pub fn describe_in(
+    v: papi::DescribeWorkflowExecutionRequest,
+) -> Result<st::DescribeWorkflowExecutionRequest, Status> {
     Ok(st::DescribeWorkflowExecutionRequest {
         domain: v.domain,
         execution: v.workflow_execution.map(c::execution),
-        query_consistency_level: c::enum_in(v.query_consistency_level, e::QueryConsistencyLevel::from_i32)?,
+        query_consistency_level: c::enum_in(
+            v.query_consistency_level,
+            e::QueryConsistencyLevel::from_i32,
+        )?,
     })
 }
 
@@ -124,7 +141,10 @@ pub fn query_response_out(v: tk::QueryWorkflowResponse) -> pb::QueryWorkflowResp
 // RPCs
 // ---------------------------------------------------------------------------
 
-pub async fn start_workflow_execution(state: &ServerState, req: pb::StartWorkflowExecutionRequest) -> Result<pb::StartWorkflowExecutionResponse, Status> {
+pub async fn start_workflow_execution(
+    state: &ServerState,
+    req: pb::StartWorkflowExecutionRequest,
+) -> Result<pb::StartWorkflowExecutionResponse, Status> {
     gate(state)?;
     let (reason, details, _options) = c::failure_in(req.continued_failure)?;
     let r = et::HistoryStartWorkflowExecutionRequest {
@@ -138,29 +158,50 @@ pub async fn start_workflow_execution(state: &ServerState, req: pb::StartWorkflo
         }),
         attempt: req.attempt,
         expiration_timestamp: c::nanos(req.expiration_time),
-        continue_as_new_initiator: c::enum_in(req.continue_as_new_initiator, e::ContinueAsNewInitiator::from_i32)?,
+        continue_as_new_initiator: c::enum_in(
+            req.continue_as_new_initiator,
+            e::ContinueAsNewInitiator::from_i32,
+        )?,
         continued_failure_reason: reason,
         continued_failure_details: details,
         last_completion_result: c::data(req.last_completion_result),
         first_decision_task_backoff_seconds: c::seconds(req.first_decision_task_backoff)?,
         partition_config: req.partition_config,
     };
-    let resp = state.handler.start_workflow_execution(Some(&r)).await.map_err(|e| st_err(&e))?;
-    Ok(pb::StartWorkflowExecutionResponse { run_id: resp.run_id })
+    let resp = state
+        .handler
+        .start_workflow_execution(Some(&r))
+        .await
+        .map_err(|e| st_err(&e))?;
+    Ok(pb::StartWorkflowExecutionResponse {
+        run_id: resp.run_id,
+    })
 }
 
-pub async fn signal_with_start_workflow_execution(state: &ServerState, req: pb::SignalWithStartWorkflowExecutionRequest) -> Result<pb::SignalWithStartWorkflowExecutionResponse, Status> {
+pub async fn signal_with_start_workflow_execution(
+    state: &ServerState,
+    req: pb::SignalWithStartWorkflowExecutionRequest,
+) -> Result<pb::SignalWithStartWorkflowExecutionResponse, Status> {
     gate(state)?;
     let r = et::HistorySignalWithStartWorkflowExecutionRequest {
         domain_uuid: req.domain_id,
         signal_with_start_request: req.request.map(signal_with_start_in).transpose()?,
         partition_config: req.partition_config,
     };
-    let resp = state.handler.signal_with_start_workflow_execution(Some(&r)).await.map_err(|e| st_err(&e))?;
-    Ok(pb::SignalWithStartWorkflowExecutionResponse { run_id: resp.run_id })
+    let resp = state
+        .handler
+        .signal_with_start_workflow_execution(Some(&r))
+        .await
+        .map_err(|e| st_err(&e))?;
+    Ok(pb::SignalWithStartWorkflowExecutionResponse {
+        run_id: resp.run_id,
+    })
 }
 
-pub async fn signal_workflow_execution(state: &ServerState, req: pb::SignalWorkflowExecutionRequest) -> Result<pb::SignalWorkflowExecutionResponse, Status> {
+pub async fn signal_workflow_execution(
+    state: &ServerState,
+    req: pb::SignalWorkflowExecutionRequest,
+) -> Result<pb::SignalWorkflowExecutionResponse, Status> {
     gate(state)?;
     let r = et::HistorySignalWorkflowExecutionRequest {
         domain_uuid: req.domain_id,
@@ -168,11 +209,18 @@ pub async fn signal_workflow_execution(state: &ServerState, req: pb::SignalWorkf
         external_workflow_execution: req.external_workflow_execution.map(c::execution),
         child_workflow_only: req.child_workflow_only,
     };
-    state.handler.signal_workflow_execution(Some(&r)).await.map_err(|e| st_err(&e))?;
+    state
+        .handler
+        .signal_workflow_execution(Some(&r))
+        .await
+        .map_err(|e| st_err(&e))?;
     Ok(pb::SignalWorkflowExecutionResponse {})
 }
 
-pub async fn terminate_workflow_execution(state: &ServerState, req: pb::TerminateWorkflowExecutionRequest) -> Result<pb::TerminateWorkflowExecutionResponse, Status> {
+pub async fn terminate_workflow_execution(
+    state: &ServerState,
+    req: pb::TerminateWorkflowExecutionRequest,
+) -> Result<pb::TerminateWorkflowExecutionResponse, Status> {
     gate(state)?;
     let r = et::HistoryTerminateWorkflowExecutionRequest {
         domain_uuid: req.domain_id,
@@ -180,11 +228,18 @@ pub async fn terminate_workflow_execution(state: &ServerState, req: pb::Terminat
         external_workflow_execution: req.external_workflow_execution.map(c::execution),
         child_workflow_only: req.child_workflow_only,
     };
-    state.handler.terminate_workflow_execution(Some(&r)).await.map_err(|e| st_err(&e))?;
+    state
+        .handler
+        .terminate_workflow_execution(Some(&r))
+        .await
+        .map_err(|e| st_err(&e))?;
     Ok(pb::TerminateWorkflowExecutionResponse {})
 }
 
-pub async fn request_cancel_workflow_execution(state: &ServerState, req: pb::RequestCancelWorkflowExecutionRequest) -> Result<pb::RequestCancelWorkflowExecutionResponse, Status> {
+pub async fn request_cancel_workflow_execution(
+    state: &ServerState,
+    req: pb::RequestCancelWorkflowExecutionRequest,
+) -> Result<pb::RequestCancelWorkflowExecutionResponse, Status> {
     gate(state)?;
     let (ext_exec, ext_id) = match req.external_execution_info {
         Some(x) => (x.workflow_execution.map(c::execution), Some(x.initiated_id)),
@@ -197,37 +252,65 @@ pub async fn request_cancel_workflow_execution(state: &ServerState, req: pb::Req
         external_workflow_execution: ext_exec,
         child_workflow_only: req.child_workflow_only,
     };
-    state.handler.request_cancel_workflow_execution(Some(&r)).await.map_err(|e| st_err(&e))?;
+    state
+        .handler
+        .request_cancel_workflow_execution(Some(&r))
+        .await
+        .map_err(|e| st_err(&e))?;
     Ok(pb::RequestCancelWorkflowExecutionResponse {})
 }
 
-pub async fn reset_sticky_task_list(state: &ServerState, req: pb::ResetStickyTaskListRequest) -> Result<pb::ResetStickyTaskListResponse, Status> {
+pub async fn reset_sticky_task_list(
+    state: &ServerState,
+    req: pb::ResetStickyTaskListRequest,
+) -> Result<pb::ResetStickyTaskListResponse, Status> {
     gate(state)?;
     let r = et::HistoryResetStickyTaskListRequest {
         domain_uuid: req.domain_id,
-        execution: req.request.and_then(|x| x.workflow_execution).map(c::execution),
+        execution: req
+            .request
+            .and_then(|x| x.workflow_execution)
+            .map(c::execution),
     };
-    state.handler.reset_sticky_task_list(Some(&r)).await.map_err(|e| st_err(&e))?;
+    state
+        .handler
+        .reset_sticky_task_list(Some(&r))
+        .await
+        .map_err(|e| st_err(&e))?;
     Ok(pb::ResetStickyTaskListResponse {})
 }
 
-pub async fn query_workflow(state: &ServerState, req: pb::QueryWorkflowRequest) -> Result<pb::QueryWorkflowResponse, Status> {
+pub async fn query_workflow(
+    state: &ServerState,
+    req: pb::QueryWorkflowRequest,
+) -> Result<pb::QueryWorkflowResponse, Status> {
     gate(state)?;
     let r = et::HistoryQueryWorkflowRequest {
         domain_uuid: req.domain_id,
         request: req.request.map(query_in).transpose()?,
     };
-    let resp = state.handler.query_workflow(Some(&r)).await.map_err(|e| st_err(&e))?;
+    let resp = state
+        .handler
+        .query_workflow(Some(&r))
+        .await
+        .map_err(|e| st_err(&e))?;
     Ok(query_response_out(resp.response.unwrap_or_default()))
 }
 
-pub async fn describe_workflow_execution(state: &ServerState, req: pb::DescribeWorkflowExecutionRequest) -> Result<pb::DescribeWorkflowExecutionResponse, Status> {
+pub async fn describe_workflow_execution(
+    state: &ServerState,
+    req: pb::DescribeWorkflowExecutionRequest,
+) -> Result<pb::DescribeWorkflowExecutionResponse, Status> {
     gate(state)?;
     let r = et::HistoryDescribeWorkflowExecutionRequest {
         domain_uuid: req.domain_id,
         request: req.request.map(describe_in).transpose()?,
     };
-    let resp = state.handler.describe_workflow_execution(Some(&r)).await.map_err(|e| st_err(&e))?;
+    let resp = state
+        .handler
+        .describe_workflow_execution(Some(&r))
+        .await
+        .map_err(|e| st_err(&e))?;
     // History timestamps are nanoseconds; `convert::describe` renders the
     // execution info with milliseconds, so redo that part.
     let info = resp.workflow_execution_info.clone().map(c::info_nanos);
@@ -241,7 +324,10 @@ pub async fn describe_workflow_execution(state: &ServerState, req: pb::DescribeW
     })
 }
 
-pub async fn reapply_events(state: &ServerState, req: pb::ReapplyEventsRequest) -> Result<pb::ReapplyEventsResponse, Status> {
+pub async fn reapply_events(
+    state: &ServerState,
+    req: pb::ReapplyEventsRequest,
+) -> Result<pb::ReapplyEventsResponse, Status> {
     gate(state)?;
     let events = req
         .events
@@ -260,11 +346,18 @@ pub async fn reapply_events(state: &ServerState, req: pb::ReapplyEventsRequest) 
             events,
         }),
     };
-    state.handler.reapply_events(Some(&r)).await.map_err(|e| st_err(&e))?;
+    state
+        .handler
+        .reapply_events(Some(&r))
+        .await
+        .map_err(|e| st_err(&e))?;
     Ok(pb::ReapplyEventsResponse {})
 }
 
-pub async fn refresh_workflow_tasks(state: &ServerState, req: pb::RefreshWorkflowTasksRequest) -> Result<pb::RefreshWorkflowTasksResponse, Status> {
+pub async fn refresh_workflow_tasks(
+    state: &ServerState,
+    req: pb::RefreshWorkflowTasksRequest,
+) -> Result<pb::RefreshWorkflowTasksResponse, Status> {
     gate(state)?;
     let r = et::HistoryRefreshWorkflowTasksRequest {
         domain_uuid: req.domain_id.clone(),
@@ -274,18 +367,29 @@ pub async fn refresh_workflow_tasks(state: &ServerState, req: pb::RefreshWorkflo
             workflow_execution: req.workflow_execution.map(c::execution),
         }),
     };
-    state.handler.refresh_workflow_tasks(Some(&r)).await.map_err(|e| st_err(&e))?;
+    state
+        .handler
+        .refresh_workflow_tasks(Some(&r))
+        .await
+        .map_err(|e| st_err(&e))?;
     Ok(pb::RefreshWorkflowTasksResponse {})
 }
 
-pub async fn schedule_decision_task(state: &ServerState, req: pb::ScheduleDecisionTaskRequest) -> Result<pb::ScheduleDecisionTaskResponse, Status> {
+pub async fn schedule_decision_task(
+    state: &ServerState,
+    req: pb::ScheduleDecisionTaskRequest,
+) -> Result<pb::ScheduleDecisionTaskResponse, Status> {
     gate(state)?;
     let r = et::ScheduleDecisionTaskRequest {
         domain_uuid: req.domain_id,
         workflow_execution: req.workflow_execution.map(c::execution),
         is_first_decision: req.is_first_decision,
     };
-    state.handler.schedule_decision_task(Some(&r)).await.map_err(|e| st_err(&e))?;
+    state
+        .handler
+        .schedule_decision_task(Some(&r))
+        .await
+        .map_err(|e| st_err(&e))?;
     Ok(pb::ScheduleDecisionTaskResponse {})
 }
 
@@ -301,11 +405,23 @@ pub fn reset_in(v: papi::ResetWorkflowExecutionRequest) -> t::ResetWorkflowExecu
 }
 
 /// Go `GRPCHandler.ResetWorkflowExecution`.
-pub async fn reset_workflow_execution(state: &ServerState, req: pb::ResetWorkflowExecutionRequest) -> Result<pb::ResetWorkflowExecutionResponse, Status> {
+pub async fn reset_workflow_execution(
+    state: &ServerState,
+    req: pb::ResetWorkflowExecutionRequest,
+) -> Result<pb::ResetWorkflowExecutionResponse, Status> {
     gate(state)?;
-    let r = et::HistoryResetWorkflowExecutionRequest { domain_uuid: req.domain_id, reset_request: req.request.map(reset_in) };
-    let resp = state.handler.reset_workflow_execution(Some(&r)).await.map_err(|e| st_err(&e))?;
-    Ok(pb::ResetWorkflowExecutionResponse { run_id: resp.run_id })
+    let r = et::HistoryResetWorkflowExecutionRequest {
+        domain_uuid: req.domain_id,
+        reset_request: req.request.map(reset_in),
+    };
+    let resp = state
+        .handler
+        .reset_workflow_execution(Some(&r))
+        .await
+        .map_err(|e| st_err(&e))?;
+    Ok(pb::ResetWorkflowExecutionResponse {
+        run_id: resp.run_id,
+    })
 }
 
 #[cfg(test)]
@@ -316,7 +432,10 @@ mod tests {
     fn cancel_converter_maps_fields() {
         let v = papi::RequestCancelWorkflowExecutionRequest {
             domain: "d".into(),
-            workflow_execution: Some(papi::WorkflowExecution { workflow_id: "w".into(), run_id: "r".into() }),
+            workflow_execution: Some(papi::WorkflowExecution {
+                workflow_id: "w".into(),
+                run_id: "r".into(),
+            }),
             identity: "i".into(),
             request_id: "q".into(),
             cause: "c".into(),
@@ -338,7 +457,10 @@ mod tests {
         };
         let out = query_response_out(v);
         assert_eq!(out.query_result.unwrap().data, vec![1, 2]);
-        assert_eq!(out.query_rejected.unwrap().close_status, e::WorkflowExecutionCloseStatus::Completed as i32 + 1);
+        assert_eq!(
+            out.query_rejected.unwrap().close_status,
+            e::WorkflowExecutionCloseStatus::Completed as i32 + 1
+        );
     }
 
     #[test]

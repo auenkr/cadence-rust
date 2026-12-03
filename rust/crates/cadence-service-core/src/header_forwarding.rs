@@ -121,7 +121,10 @@ pub fn install_from_dynamic(dynamic: Option<&[serde_json::Value]>) -> Result<(),
 }
 
 fn active_rules() -> Vec<HeaderRule> {
-    ACTIVE_RULES.get().cloned().unwrap_or_else(default_dynamic_rules)
+    ACTIVE_RULES
+        .get()
+        .cloned()
+        .unwrap_or_else(default_dynamic_rules)
 }
 
 /// Go `HeaderForwardingMiddleware` + `CallerInfoOutboundMiddleware` for tonic
@@ -320,7 +323,8 @@ mod tests {
     }
 
     fn md(v: &tonic::metadata::MetadataMap) -> Option<String> {
-        v.get("cadence-caller-type").map(|x| x.to_str().unwrap().to_owned())
+        v.get("cadence-caller-type")
+            .map(|x| x.to_str().unwrap().to_owned())
     }
 
     #[tokio::test]
@@ -370,11 +374,17 @@ mod tests {
 
     #[test]
     fn resolve_prefers_dynamic_then_static() {
-        let st = vec![HeaderRule { add: true, matcher: Regex::new("^s-").unwrap() }];
+        let st = vec![HeaderRule {
+            add: true,
+            matcher: Regex::new("^s-").unwrap(),
+        }];
         assert_eq!(resolve_rules(None, &st).unwrap(), default_dynamic_rules());
         assert_eq!(resolve_rules(Some(&[]), &st).unwrap(), st);
         let dy = [serde_json::json!({"Add": true, "Match": "^d-"})];
-        assert_eq!(resolve_rules(Some(&dy), &st).unwrap()[0].matcher.as_str(), "^d-");
+        assert_eq!(
+            resolve_rules(Some(&dy), &st).unwrap()[0].matcher.as_str(),
+            "^d-"
+        );
         assert!(resolve_rules(Some(&[serde_json::json!({"Add": 1})]), &st).is_err());
     }
 

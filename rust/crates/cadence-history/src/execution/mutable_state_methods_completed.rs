@@ -27,12 +27,17 @@ impl TypedMutableState {
         attributes: &CompleteWorkflowExecutionDecisionAttributes,
     ) -> Result<HistoryEvent> {
         self.check_mutability()?;
-        let event = self.add_history_event(timestamp_unix_nanos, EventType::WorkflowExecutionCompleted, |e| {
-            e.workflow_execution_completed_event_attributes = Some(WorkflowExecutionCompletedEventAttributes {
-                result: attributes.result.clone(),
-                decision_task_completed_event_id: decision_completed_event_id,
-            });
-        })?;
+        let event = self.add_history_event(
+            timestamp_unix_nanos,
+            EventType::WorkflowExecutionCompleted,
+            |e| {
+                e.workflow_execution_completed_event_attributes =
+                    Some(WorkflowExecutionCompletedEventAttributes {
+                        result: attributes.result.clone(),
+                        decision_task_completed_event_id: decision_completed_event_id,
+                    });
+            },
+        )?;
         self.replicate_workflow_execution_completed_event(decision_completed_event_id, &event)?;
         Ok(event)
     }
@@ -60,15 +65,19 @@ impl TypedMutableState {
         identity: &str,
     ) -> Result<HistoryEvent> {
         self.check_mutability()?;
-        let event = self.add_history_event(timestamp_unix_nanos, EventType::WorkflowExecutionTerminated, |e| {
-            e.workflow_execution_terminated_event_attributes = Some(
-                cadence_api::service_types::WorkflowExecutionTerminatedEventAttributes {
-                    reason: reason.to_string(),
-                    details,
-                    identity: identity.to_string(),
-                },
-            );
-        })?;
+        let event = self.add_history_event(
+            timestamp_unix_nanos,
+            EventType::WorkflowExecutionTerminated,
+            |e| {
+                e.workflow_execution_terminated_event_attributes = Some(
+                    cadence_api::service_types::WorkflowExecutionTerminatedEventAttributes {
+                        reason: reason.to_string(),
+                        details,
+                        identity: identity.to_string(),
+                    },
+                );
+            },
+        )?;
         self.replicate_workflow_execution_terminated_event(first_event_id, &event)?;
         let domain_id = self.execution_info.domain_id.clone();
         tracing::info!(
@@ -95,7 +104,10 @@ impl TypedMutableState {
         first_event_id: i64,
         event: &HistoryEvent,
     ) -> Result<()> {
-        self.update_workflow_state_close_status(WORKFLOW_STATE_COMPLETED, super::mutable_state_methods_common::CLOSE_STATUS_TERMINATED)?;
+        self.update_workflow_state_close_status(
+            WORKFLOW_STATE_COMPLETED,
+            super::mutable_state_methods_common::CLOSE_STATUS_TERMINATED,
+        )?;
         self.execution_info.completion_event_batch_id = first_event_id;
         self.clear_stickyness();
         self.generate_workflow_close_tasks(event)
@@ -125,13 +137,18 @@ impl TypedMutableState {
         attributes: &FailWorkflowExecutionDecisionAttributes,
     ) -> Result<HistoryEvent> {
         self.check_mutability()?;
-        let event = self.add_history_event(timestamp_unix_nanos, EventType::WorkflowExecutionFailed, |e| {
-            e.workflow_execution_failed_event_attributes = Some(WorkflowExecutionFailedEventAttributes {
-                reason: attributes.reason.clone(),
-                details: attributes.details.clone(),
-                decision_task_completed_event_id: decision_completed_event_id,
-            });
-        })?;
+        let event = self.add_history_event(
+            timestamp_unix_nanos,
+            EventType::WorkflowExecutionFailed,
+            |e| {
+                e.workflow_execution_failed_event_attributes =
+                    Some(WorkflowExecutionFailedEventAttributes {
+                        reason: attributes.reason.clone(),
+                        details: attributes.details.clone(),
+                        decision_task_completed_event_id: decision_completed_event_id,
+                    });
+            },
+        )?;
         self.replicate_workflow_execution_failed_event(decision_completed_event_id, &event)?;
         Ok(event)
     }
@@ -157,19 +174,29 @@ mod close_task_tests {
     use cadence_api::service_types::HistoryEvent;
 
     fn assert_close_tasks(ms: &TypedMutableState) {
-        assert!(ms.transfer_tasks.iter().any(|t| matches!(t.kind, TaskKind::CloseExecution)));
-        assert!(ms.timer_tasks.iter().any(|t| matches!(t.kind, TaskKind::DeleteHistoryEvent)));
+        assert!(ms
+            .transfer_tasks
+            .iter()
+            .any(|t| matches!(t.kind, TaskKind::CloseExecution)));
+        assert!(ms
+            .timer_tasks
+            .iter()
+            .any(|t| matches!(t.kind, TaskKind::DeleteHistoryEvent)));
     }
 
     fn ev() -> HistoryEvent {
-        HistoryEvent { timestamp: Some(1), ..Default::default() }
+        HistoryEvent {
+            timestamp: Some(1),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn replicate_completed_generates_close_tasks() {
         let mut ms = TypedMutableState::new();
         ms.execution_info.state = 1; // running
-        ms.replicate_workflow_execution_completed_event(3, &ev()).unwrap();
+        ms.replicate_workflow_execution_completed_event(3, &ev())
+            .unwrap();
         assert_close_tasks(&ms);
     }
 
@@ -177,7 +204,8 @@ mod close_task_tests {
     fn replicate_failed_generates_close_tasks() {
         let mut ms = TypedMutableState::new();
         ms.execution_info.state = 1; // running
-        ms.replicate_workflow_execution_failed_event(3, &ev()).unwrap();
+        ms.replicate_workflow_execution_failed_event(3, &ev())
+            .unwrap();
         assert_close_tasks(&ms);
     }
 
@@ -185,7 +213,8 @@ mod close_task_tests {
     fn replicate_terminated_generates_close_tasks() {
         let mut ms = TypedMutableState::new();
         ms.execution_info.state = 1; // running
-        ms.replicate_workflow_execution_terminated_event(3, &ev()).unwrap();
+        ms.replicate_workflow_execution_terminated_event(3, &ev())
+            .unwrap();
         assert_close_tasks(&ms);
     }
 
@@ -193,7 +222,8 @@ mod close_task_tests {
     fn replicate_canceled_generates_close_tasks() {
         let mut ms = TypedMutableState::new();
         ms.execution_info.state = 1; // running
-        ms.replicate_workflow_execution_canceled_event(3, &ev()).unwrap();
+        ms.replicate_workflow_execution_canceled_event(3, &ev())
+            .unwrap();
         assert_close_tasks(&ms);
     }
 
@@ -201,7 +231,8 @@ mod close_task_tests {
     fn replicate_timedout_generates_close_tasks() {
         let mut ms = TypedMutableState::new();
         ms.execution_info.state = 1; // running
-        ms.replicate_workflow_execution_timedout_event(3, &ev()).unwrap();
+        ms.replicate_workflow_execution_timedout_event(3, &ev())
+            .unwrap();
         assert_close_tasks(&ms);
     }
 }

@@ -131,7 +131,8 @@ mod tests {
     async fn internal_default_only_outside_inbound_scope() {
         assert_eq!(outbound_internal_default(false), Some("internal"));
         assert_eq!(outbound_internal_default(true), None);
-        let got = scope_from_headers(&HashMap::new(), async { outbound_internal_default(false) }).await;
+        let got =
+            scope_from_headers(&HashMap::new(), async { outbound_internal_default(false) }).await;
         assert_eq!(got, None);
     }
 
@@ -148,6 +149,9 @@ mod tests {
         let none = scope_from_headers(&HashMap::new(), async { outbound_header(false) }).await;
         assert_eq!(none, None);
         // existing header never overwritten
-        assert_eq!(scope_from_headers(&h, async { outbound_header(true) }).await, None);
+        assert_eq!(
+            scope_from_headers(&h, async { outbound_header(true) }).await,
+            None
+        );
     }
 }

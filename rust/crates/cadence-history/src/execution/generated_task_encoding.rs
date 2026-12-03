@@ -11,8 +11,14 @@ use cadence_persistence::sqlblobs::{timer_task_to_struct, transfer_task_to_struc
 use super::mutable_state_builder::TypedMutableStateError;
 use super::mutable_state_task_generator::{GeneratedTask, TaskKind};
 
-pub const TRANSFER_CATEGORY: HistoryTaskCategory = HistoryTaskCategory { category_type: 1, category_id: 1 };
-pub const TIMER_CATEGORY: HistoryTaskCategory = HistoryTaskCategory { category_type: 2, category_id: 2 };
+pub const TRANSFER_CATEGORY: HistoryTaskCategory = HistoryTaskCategory {
+    category_type: 1,
+    category_id: 1,
+};
+pub const TIMER_CATEGORY: HistoryTaskCategory = HistoryTaskCategory {
+    category_type: 2,
+    category_id: 2,
+};
 
 fn enc_err(e: impl std::fmt::Display) -> TypedMutableStateError {
     TypedMutableStateError::Internal(format!("encode task: {e}"))
@@ -29,7 +35,12 @@ pub fn to_transfer_task(t: &GeneratedTask) -> Result<pc::TransferTask, TypedMuta
         ..Default::default()
     };
     match &t.kind {
-        TaskKind::Decision { target_domain_id, schedule_id, original_task_list, original_task_list_kind } => {
+        TaskKind::Decision {
+            target_domain_id,
+            schedule_id,
+            original_task_list,
+            original_task_list_kind,
+        } => {
             o.task_type = 0;
             o.target_domain_id = target_domain_id.clone();
             o.task_list = t.task_list.clone();
@@ -37,14 +48,23 @@ pub fn to_transfer_task(t: &GeneratedTask) -> Result<pc::TransferTask, TypedMuta
             o.original_task_list = original_task_list.clone();
             o.original_task_list_kind = *original_task_list_kind;
         }
-        TaskKind::Activity { target_domain_id, schedule_id } => {
+        TaskKind::Activity {
+            target_domain_id,
+            schedule_id,
+        } => {
             o.task_type = 1;
             o.target_domain_id = target_domain_id.clone();
             o.task_list = t.task_list.clone();
             o.schedule_id = *schedule_id;
         }
         TaskKind::CloseExecution => o.task_type = 2,
-        TaskKind::CancelExecution { target_domain_id, target_workflow_id, target_run_id, child_only, initiated_id } => {
+        TaskKind::CancelExecution {
+            target_domain_id,
+            target_workflow_id,
+            target_run_id,
+            child_only,
+            initiated_id,
+        } => {
             o.task_type = 3;
             o.target_domain_id = target_domain_id.clone();
             o.target_workflow_id = target_workflow_id.clone();
@@ -52,13 +72,23 @@ pub fn to_transfer_task(t: &GeneratedTask) -> Result<pc::TransferTask, TypedMuta
             o.target_child_workflow_only = *child_only;
             o.schedule_id = *initiated_id;
         }
-        TaskKind::StartChild { target_domain_id, target_workflow_id, initiated_id } => {
+        TaskKind::StartChild {
+            target_domain_id,
+            target_workflow_id,
+            initiated_id,
+        } => {
             o.task_type = 4;
             o.target_domain_id = target_domain_id.clone();
             o.target_workflow_id = target_workflow_id.clone();
             o.schedule_id = *initiated_id;
         }
-        TaskKind::SignalExecution { target_domain_id, target_workflow_id, target_run_id, child_only, initiated_id } => {
+        TaskKind::SignalExecution {
+            target_domain_id,
+            target_workflow_id,
+            target_run_id,
+            child_only,
+            initiated_id,
+        } => {
             o.task_type = 5;
             o.target_domain_id = target_domain_id.clone();
             o.target_workflow_id = target_workflow_id.clone();
@@ -93,14 +123,22 @@ pub fn to_timer_task(t: &GeneratedTask) -> Result<pc::TimerTask, TypedMutableSta
         ..Default::default()
     };
     match &t.kind {
-        TaskKind::DecisionTimeout { timeout_type, event_id, schedule_attempt } => {
+        TaskKind::DecisionTimeout {
+            timeout_type,
+            event_id,
+            schedule_attempt,
+        } => {
             o.task_type = 0;
             o.timeout_type = *timeout_type as i32;
             o.event_id = *event_id;
             o.schedule_attempt = *schedule_attempt;
             o.task_list = t.task_list.clone();
         }
-        TaskKind::ActivityTimeout { timeout_type, event_id, attempt } => {
+        TaskKind::ActivityTimeout {
+            timeout_type,
+            event_id,
+            attempt,
+        } => {
             o.task_type = 1;
             o.timeout_type = *timeout_type as i32;
             o.event_id = *event_id;
@@ -127,8 +165,14 @@ pub fn to_timer_task(t: &GeneratedTask) -> Result<pc::TimerTask, TypedMutableSta
     Ok(o)
 }
 
-fn blob(data: Result<Vec<u8>, impl std::fmt::Display>) -> Result<pc::DataBlob, TypedMutableStateError> {
-    data.map(|data| pc::DataBlob { encoding: "thriftrw".to_string(), data }).map_err(enc_err)
+fn blob(
+    data: Result<Vec<u8>, impl std::fmt::Display>,
+) -> Result<pc::DataBlob, TypedMutableStateError> {
+    data.map(|data| pc::DataBlob {
+        encoding: "thriftrw".to_string(),
+        data,
+    })
+    .map_err(enc_err)
 }
 
 /// Encodes drained transfer/timer tasks into per-category persistence tasks
@@ -168,7 +212,11 @@ mod tests {
 
     fn g(kind: TaskKind) -> GeneratedTask {
         GeneratedTask {
-            workflow: WorkflowExecutionKey { domain_id: "11111111-1111-1111-1111-111111111111".into(), workflow_id: "w".into(), run_id: "22222222-2222-2222-2222-222222222222".into() },
+            workflow: WorkflowExecutionKey {
+                domain_id: "11111111-1111-1111-1111-111111111111".into(),
+                workflow_id: "w".into(),
+                run_id: "22222222-2222-2222-2222-222222222222".into(),
+            },
             version: 3,
             visibility_timestamp_unix_nanos: Some(7),
             task_list: "tl".into(),
@@ -178,7 +226,14 @@ mod tests {
 
     #[test]
     fn encodes_by_category() {
-        let m = encode_generated_tasks(&[g(TaskKind::CloseExecution)], &[g(TaskKind::DeleteHistoryEvent), g(TaskKind::UserTimer { event_id: 5 })]).unwrap();
+        let m = encode_generated_tasks(
+            &[g(TaskKind::CloseExecution)],
+            &[
+                g(TaskKind::DeleteHistoryEvent),
+                g(TaskKind::UserTimer { event_id: 5 }),
+            ],
+        )
+        .unwrap();
         assert_eq!(m[&TRANSFER_CATEGORY].len(), 1);
         assert_eq!(m[&TRANSFER_CATEGORY][0].task_type, 2);
         assert_eq!(m[&TIMER_CATEGORY].len(), 2);

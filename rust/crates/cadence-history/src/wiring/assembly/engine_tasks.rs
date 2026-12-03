@@ -45,7 +45,12 @@ impl Inner {
         }
     }
 
-    pub(super) fn timer_base(&self, task_type: i32, version: i64, visibility_nanos: i64) -> pc::TimerTask {
+    pub(super) fn timer_base(
+        &self,
+        task_type: i32,
+        version: i64,
+        visibility_nanos: i64,
+    ) -> pc::TimerTask {
         pc::TimerTask {
             domain_id: self.exec.domain_id.clone(),
             workflow_id: self.exec.workflow_id.clone(),
@@ -58,8 +63,16 @@ impl Inner {
     }
 
     /// Go `GenerateDecisionScheduleTasks`.
-    pub(super) fn gen_decision_schedule_tasks(&mut self, sticky_enabled: bool, params: &StateParams) {
-        let tasklist = if sticky_enabled { self.exec.sticky_task_list.clone() } else { self.exec.task_list.clone() };
+    pub(super) fn gen_decision_schedule_tasks(
+        &mut self,
+        sticky_enabled: bool,
+        params: &StateParams,
+    ) {
+        let tasklist = if sticky_enabled {
+            self.exec.sticky_task_list.clone()
+        } else {
+            self.exec.task_list.clone()
+        };
         let schedule_id = self.pc_exec.decision_schedule_id;
         let version = self.pc_exec.decision_version;
         let mut t = self.transfer_base(TRANSFER_DECISION_TASK, version);
@@ -80,7 +93,9 @@ impl Inner {
             let mut tt = self.timer_base(
                 TIMER_DECISION_TIMEOUT,
                 version,
-                self.pc_exec.decision_scheduled_time_unix_nanos.saturating_add(timeout_nanos),
+                self.pc_exec
+                    .decision_scheduled_time_unix_nanos
+                    .saturating_add(timeout_nanos),
             );
             tt.timeout_type = TIMEOUT_SCHEDULE_TO_START;
             tt.event_id = schedule_id;
@@ -95,17 +110,20 @@ impl Inner {
     pub(super) fn gen_decision_start_tasks(&mut self, schedule_id: i64) {
         let attempt = self.pc_exec.decision_attempt;
         if attempt > 1 {
-            let next = next_decision_timeout(attempt, self.pc_exec.decision_timeout_nanos, |upper| {
-                use rand::Rng;
-                rand::thread_rng().gen_range(0..upper.max(1))
-            });
+            let next =
+                next_decision_timeout(attempt, self.pc_exec.decision_timeout_nanos, |upper| {
+                    use rand::Rng;
+                    rand::thread_rng().gen_range(0..upper.max(1))
+                });
             self.pc_exec.decision_timeout_nanos = next;
         }
         let version = self.pc_exec.decision_version;
         let mut tt = self.timer_base(
             TIMER_DECISION_TIMEOUT,
             version,
-            self.pc_exec.decision_started_time_unix_nanos.saturating_add(self.pc_exec.decision_timeout_nanos),
+            self.pc_exec
+                .decision_started_time_unix_nanos
+                .saturating_add(self.pc_exec.decision_timeout_nanos),
         );
         tt.timeout_type = TIMEOUT_START_TO_CLOSE;
         tt.event_id = schedule_id;
@@ -152,7 +170,11 @@ impl Inner {
         run_id: &str,
         child_only: bool,
     ) {
-        let ty = if cancel { TRANSFER_CANCEL_EXECUTION } else { TRANSFER_SIGNAL_EXECUTION };
+        let ty = if cancel {
+            TRANSFER_CANCEL_EXECUTION
+        } else {
+            TRANSFER_SIGNAL_EXECUTION
+        };
         let mut t = self.transfer_base(ty, version);
         t.target_domain_id = target_domain_id.to_string();
         t.target_workflow_id = workflow_id.to_string();
@@ -168,7 +190,13 @@ impl Inner {
     }
 
     /// Go `GenerateActivityRetryTasks`.
-    pub(super) fn gen_activity_retry_timer(&mut self, schedule_id: i64, visibility_nanos: i64, attempt: i64, version: i64) {
+    pub(super) fn gen_activity_retry_timer(
+        &mut self,
+        schedule_id: i64,
+        visibility_nanos: i64,
+        attempt: i64,
+        version: i64,
+    ) {
         let mut tt = self.timer_base(TIMER_ACTIVITY_RETRY, version, visibility_nanos);
         tt.event_id = schedule_id;
         tt.schedule_attempt = attempt;
@@ -177,7 +205,12 @@ impl Inner {
     }
 
     /// Go `GenerateWorkflowCloseTasks`.
-    pub(super) fn gen_workflow_close_tasks(&mut self, params: &StateParams, close_nanos: i64, version: i64) {
+    pub(super) fn gen_workflow_close_tasks(
+        &mut self,
+        params: &StateParams,
+        close_nanos: i64,
+        version: i64,
+    ) {
         let mut t = self.transfer_base(TRANSFER_CLOSE_EXECUTION, version);
         t.target_domain_id = self.exec.domain_id.clone();
         t.visibility_time_unix_nanos = close_nanos;
@@ -222,21 +255,35 @@ impl Inner {
             }
             if started && a.start_to_close_timeout_seconds > 0 {
                 candidates.push((
-                    a.started_time_unix_nanos + a.start_to_close_timeout_seconds as i64 * NANOS_PER_SECOND,
+                    a.started_time_unix_nanos
+                        + a.start_to_close_timeout_seconds as i64 * NANOS_PER_SECOND,
                     *sid,
                     TIMEOUT_START_TO_CLOSE,
                     1,
                 ));
             }
             if started && a.heartbeat_timeout_seconds > 0 {
-                let last_hb = self.heartbeats.get(sid).map(|h| h.updated_time_unix_nanos).unwrap_or(0);
+                let last_hb = self
+                    .heartbeats
+                    .get(sid)
+                    .map(|h| h.updated_time_unix_nanos)
+                    .unwrap_or(0);
                 let base = a.started_time_unix_nanos.max(last_hb);
-                candidates.push((base + a.heartbeat_timeout_seconds as i64 * NANOS_PER_SECOND, *sid, TIMEOUT_HEARTBEAT, 8));
+                candidates.push((
+                    base + a.heartbeat_timeout_seconds as i64 * NANOS_PER_SECOND,
+                    *sid,
+                    TIMEOUT_HEARTBEAT,
+                    8,
+                ));
             }
         }
         candidates.sort_by_key(|c| (c.0, c.1, c.2));
-        let Some(&(ts, sid, timeout_type, bit)) = candidates.first() else { return };
-        let Some(a) = self.pc_acts.get_mut(&sid) else { return };
+        let Some(&(ts, sid, timeout_type, bit)) = candidates.first() else {
+            return;
+        };
+        let Some(a) = self.pc_acts.get_mut(&sid) else {
+            return;
+        };
         if a.timer_task_status & bit != 0 {
             return;
         }
@@ -279,7 +326,12 @@ impl Inner {
     }
 
     /// Go `GenerateDelayedDecisionTasks` (workflow backoff timer).
-    pub(super) fn gen_delayed_decision_timer(&mut self, at_nanos: i64, backoff_type: i32, version: i64) {
+    pub(super) fn gen_delayed_decision_timer(
+        &mut self,
+        at_nanos: i64,
+        backoff_type: i32,
+        version: i64,
+    ) {
         let mut tt = self.timer_base(TIMER_WORKFLOW_BACKOFF, version, at_nanos);
         tt.timeout_type = backoff_type;
         tt.task_list = self.exec.task_list.clone();

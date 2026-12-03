@@ -45,7 +45,8 @@ pub mod root_cause {
     pub const SERVICE_SIDE_ISSUE: &str = "There is an issue in the worker service that is causing a failure. Check identity for service logs";
     pub const SERVICE_SIDE_PANIC: &str =
         "There is a panic in the activity/workflow that is causing a failure";
-    pub const SERVICE_SIDE_CUSTOM_ERROR: &str = "Customised error returned by the activity/workflow";
+    pub const SERVICE_SIDE_CUSTOM_ERROR: &str =
+        "Customised error returned by the activity/workflow";
     pub const BLOB_SIZE_LIMIT: &str =
         "Workflow has exceeded the blob size limits configured for the domain";
     pub const HISTORY_SIZE_EXCEEDS_LIMIT: &str =

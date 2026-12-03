@@ -6,16 +6,15 @@
 use crate::cassandra::CassandraBlockingSession;
 use crate::history_contract::*;
 use crate::history_execution_cassandra::{
-    internal, parse_uuid, vis_ts, DEFAULT_VISIBILITY_MS, PERMANENT_RUN_ID,
-    ROW_TYPE_EXECUTION,
+    internal, parse_uuid, vis_ts, DEFAULT_VISIBILITY_MS, PERMANENT_RUN_ID, ROW_TYPE_EXECUTION,
 };
 use crate::history_execution_cassandra_write::{
     applied, cell, decode_struct, get_blob, get_bool, get_i32, get_i64, get_str, get_strs,
     get_ts_nanos, ms_ts, parse_execution_info, push_lease, push_task_row, replication_fields,
     run_batch, timer_task_fields, transfer_fields, udt_map, RowMap, Stmts, POLICY_TASK_ID,
-    REPLICATION_DOMAIN, REPLICATION_RUN, REPLICATION_WORKFLOW, ROW_TYPE_POLICY, ROW_TYPE_REPLICATION,
-    ROW_TYPE_SHARD, ROW_TYPE_TIMER, ROW_TYPE_TRANSFER, TIMER_DOMAIN, TIMER_RUN, TIMER_WORKFLOW,
-    TRANSFER_DOMAIN, TRANSFER_RUN, TRANSFER_WORKFLOW,
+    REPLICATION_DOMAIN, REPLICATION_RUN, REPLICATION_WORKFLOW, ROW_TYPE_POLICY,
+    ROW_TYPE_REPLICATION, ROW_TYPE_SHARD, ROW_TYPE_TIMER, ROW_TYPE_TRANSFER, TIMER_DOMAIN,
+    TIMER_RUN, TIMER_WORKFLOW, TRANSFER_DOMAIN, TRANSFER_RUN, TRANSFER_WORKFLOW,
 };
 use crate::matching_cassandra_exec::{bound, BoundValues};
 use crate::sqlblobs::{self, Encoding};
@@ -38,7 +37,8 @@ const CROSS_DOMAIN: Uuid = Uuid::from_u128(0x10000000_7000_f000_f000_00000000000
 const CROSS_RUN: Uuid = Uuid::from_u128(0x30000000_7000_f000_f000_000000000000);
 const TRANSFER_TARGET_RUN: &str = "30000000-2000-f000-f000-000000000000";
 const DELETE_CHUNK: usize = 100;
-const KEY_PREFIX: &str = "shard_id = ? and type = ? and domain_id = ? and workflow_id = ? and run_id = ?";
+const KEY_PREFIX: &str =
+    "shard_id = ? and type = ? and domain_id = ? and workflow_id = ? and run_id = ?";
 
 /// Identity columns of a task row family.
 struct Ident {
@@ -49,23 +49,54 @@ struct Ident {
 }
 
 fn transfer_id() -> Ident {
-    Ident { row_type: ROW_TYPE_TRANSFER, domain: TRANSFER_DOMAIN, workflow: TRANSFER_WORKFLOW.into(), run: TRANSFER_RUN }
+    Ident {
+        row_type: ROW_TYPE_TRANSFER,
+        domain: TRANSFER_DOMAIN,
+        workflow: TRANSFER_WORKFLOW.into(),
+        run: TRANSFER_RUN,
+    }
 }
 fn timer_id() -> Ident {
-    Ident { row_type: ROW_TYPE_TIMER, domain: TIMER_DOMAIN, workflow: TIMER_WORKFLOW.into(), run: TIMER_RUN }
+    Ident {
+        row_type: ROW_TYPE_TIMER,
+        domain: TIMER_DOMAIN,
+        workflow: TIMER_WORKFLOW.into(),
+        run: TIMER_RUN,
+    }
 }
 fn replication_id() -> Ident {
-    Ident { row_type: ROW_TYPE_REPLICATION, domain: REPLICATION_DOMAIN, workflow: REPLICATION_WORKFLOW.into(), run: REPLICATION_RUN }
+    Ident {
+        row_type: ROW_TYPE_REPLICATION,
+        domain: REPLICATION_DOMAIN,
+        workflow: REPLICATION_WORKFLOW.into(),
+        run: REPLICATION_RUN,
+    }
 }
 fn dlq_id(source_cluster: &str) -> Ident {
-    Ident { row_type: ROW_TYPE_DLQ, domain: DLQ_DOMAIN, workflow: source_cluster.into(), run: DLQ_RUN }
+    Ident {
+        row_type: ROW_TYPE_DLQ,
+        domain: DLQ_DOMAIN,
+        workflow: source_cluster.into(),
+        run: DLQ_RUN,
+    }
 }
 fn cross_id(target_cluster: &str) -> Ident {
-    Ident { row_type: ROW_TYPE_CROSS_CLUSTER, domain: CROSS_DOMAIN, workflow: target_cluster.into(), run: CROSS_RUN }
+    Ident {
+        row_type: ROW_TYPE_CROSS_CLUSTER,
+        domain: CROSS_DOMAIN,
+        workflow: target_cluster.into(),
+        run: CROSS_RUN,
+    }
 }
 
 fn base(shard: i32, id: &Ident) -> BoundValues {
-    vec![bound(shard), bound(id.row_type), bound(id.domain), bound(id.workflow.clone()), bound(id.run)]
+    vec![
+        bound(shard),
+        bound(id.row_type),
+        bound(id.domain),
+        bound(id.workflow.clone()),
+        bound(id.run),
+    ]
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,7 +119,11 @@ fn kind_of(category: &HistoryTaskCategory) -> Result<Kind, E> {
 
 fn rows_of(result: QueryResult) -> Result<Vec<RowMap>, E> {
     let rows = result.into_rows_result().map_err(internal)?;
-    let names: Vec<String> = rows.column_specs().iter().map(|c| c.name().to_owned()).collect();
+    let names: Vec<String> = rows
+        .column_specs()
+        .iter()
+        .map(|c| c.name().to_owned())
+        .collect();
     let mut out = Vec::new();
     for row in rows.rows::<Row>().map_err(internal)? {
         let row = row.map_err(internal)?;
@@ -108,19 +143,34 @@ fn query_page(
     if page_size > 0 {
         statement.set_page_size(page_size);
     }
-    let paging = if token.is_empty() { PagingState::start() } else { PagingState::new_from_raw_bytes(token.to_vec()) };
+    let paging = if token.is_empty() {
+        PagingState::start()
+    } else {
+        PagingState::new_from_raw_bytes(token.to_vec())
+    };
     let session = driver.session();
-    let (result, response) = driver.run(session.query_single_page(statement, &values, paging)).map_err(internal)?;
+    let (result, response) = driver
+        .run(session.query_single_page(statement, &values, paging))
+        .map_err(internal)?;
     let next = match response.into_paging_control_flow() {
-        std::ops::ControlFlow::Continue(state) => state.as_bytes_slice().map(|b| b.to_vec()).unwrap_or_default(),
+        std::ops::ControlFlow::Continue(state) => state
+            .as_bytes_slice()
+            .map(|b| b.to_vec())
+            .unwrap_or_default(),
         std::ops::ControlFlow::Break(()) => Vec::new(),
     };
     Ok((rows_of(result)?, next))
 }
 
-fn query_all(driver: &CassandraBlockingSession, text: String, values: BoundValues) -> Result<Vec<RowMap>, E> {
+fn query_all(
+    driver: &CassandraBlockingSession,
+    text: String,
+    values: BoundValues,
+) -> Result<Vec<RowMap>, E> {
     let session = driver.session();
-    let result = driver.run(session.query_unpaged(Statement::new(text), &values)).map_err(internal)?;
+    let result = driver
+        .run(session.query_unpaged(Statement::new(text), &values))
+        .map_err(internal)?;
     rows_of(result)
 }
 
@@ -129,11 +179,17 @@ fn exec_all(driver: &CassandraBlockingSession, text: String, values: BoundValues
     let mut statement = Statement::new(text);
     statement.set_consistency(Consistency::All);
     let session = driver.session();
-    driver.run(session.query_unpaged(statement, &values)).map_err(internal)?;
+    driver
+        .run(session.query_unpaged(statement, &values))
+        .map_err(internal)?;
     Ok(())
 }
 
-fn batch_plain(driver: &CassandraBlockingSession, items: Vec<(String, BoundValues)>, all: bool) -> Result<(), E> {
+fn batch_plain(
+    driver: &CassandraBlockingSession,
+    items: Vec<(String, BoundValues)>,
+    all: bool,
+) -> Result<(), E> {
     if items.is_empty() {
         return Ok(());
     }
@@ -147,13 +203,18 @@ fn batch_plain(driver: &CassandraBlockingSession, items: Vec<(String, BoundValue
         values.push(v);
     }
     let session = driver.session();
-    driver.run(session.batch(&batch, values)).map_err(internal)?;
+    driver
+        .run(session.batch(&batch, values))
+        .map_err(internal)?;
     Ok(())
 }
 
 fn encode_thrift(st: &cadence_thrift::value::Struct) -> Result<DataBlob, E> {
     let data = Encoding::ThriftRW.encode(st).map_err(internal)?;
-    Ok(DataBlob { encoding: Encoding::ThriftRW.as_str().into(), data })
+    Ok(DataBlob {
+        encoding: Encoding::ThriftRW.as_str().into(),
+        data,
+    })
 }
 
 // ---------------------------------------------------------------- reading task rows
@@ -170,7 +231,11 @@ fn transfer_from_udt(u: &std::collections::HashMap<&str, &CqlValue>) -> Transfer
         target_domain_id: get_str(g("target_domain_id")),
         target_domain_ids: get_strs(g("target_domain_ids")),
         target_workflow_id: get_str(g("target_workflow_id")),
-        target_run_id: if target_run == TRANSFER_TARGET_RUN { String::new() } else { target_run },
+        target_run_id: if target_run == TRANSFER_TARGET_RUN {
+            String::new()
+        } else {
+            target_run
+        },
         target_child_workflow_only: get_bool(g("target_child_workflow_only")),
         task_list: get_str(g("task_list")),
         task_type: get_i32(g("type")),
@@ -234,7 +299,13 @@ fn row_blob(row: &RowMap, kind: Kind) -> Result<(i32, DataBlob), E> {
     let task_type = get_i32(udt.get("type").copied());
     let data = get_blob(cell(row, "data"));
     if !data.is_empty() {
-        return Ok((task_type, DataBlob { encoding: get_str(cell(row, "data_encoding")), data }));
+        return Ok((
+            task_type,
+            DataBlob {
+                encoding: get_str(cell(row, "data_encoding")),
+                data,
+            },
+        ));
     }
     let st = match kind {
         Kind::Transfer => sqlblobs::transfer_task_to_struct(&transfer_from_udt(&udt)),
@@ -275,7 +346,12 @@ fn select_immediate(
     let mut out = Vec::with_capacity(rows.len());
     for row in &rows {
         let (task_type, blob) = row_blob(row, kind)?;
-        out.push(RawTask { task_id: get_i64(cell(row, "task_id")).unwrap_or_default(), visibility_nanos: 0, task_type, blob });
+        out.push(RawTask {
+            task_id: get_i64(cell(row, "task_id")).unwrap_or_default(),
+            visibility_nanos: 0,
+            task_type,
+            blob,
+        });
     }
     Ok((out, next))
 }
@@ -292,7 +368,10 @@ fn select_timers(
         "SELECT visibility_ts, task_id, timer, data, data_encoding FROM executions WHERE {KEY_PREFIX} and visibility_ts >= ? and visibility_ts < ?"
     );
     let mut v = base(shard, &timer_id());
-    v.extend([bound(ms_ts(min_nanos.div_euclid(1_000_000))), bound(ms_ts(max_nanos.div_euclid(1_000_000)))]);
+    v.extend([
+        bound(ms_ts(min_nanos.div_euclid(1_000_000))),
+        bound(ms_ts(max_nanos.div_euclid(1_000_000))),
+    ]);
     let (rows, next) = query_page(driver, text, v, page_size, token)?;
     let mut out = Vec::with_capacity(rows.len());
     for row in &rows {
@@ -308,35 +387,69 @@ fn select_timers(
 }
 
 fn to_task(raw: RawTask) -> Task {
-    Task { visibility_timestamp_unix_nanos: raw.visibility_nanos, task_type: raw.task_type, task_id: raw.task_id, data: raw.blob }
+    Task {
+        visibility_timestamp_unix_nanos: raw.visibility_nanos,
+        task_type: raw.task_type,
+        task_id: raw.task_id,
+        data: raw.blob,
+    }
 }
 
 fn transfer_of(raw: &RawTask) -> Result<TransferTask, E> {
-    let mut t = sqlblobs::transfer_task_from_struct(&decode_struct(&raw.blob)?).map_err(internal)?;
+    let mut t =
+        sqlblobs::transfer_task_from_struct(&decode_struct(&raw.blob)?).map_err(internal)?;
     t.task_id = raw.task_id;
     Ok(t)
 }
 
 fn replication_of(raw: &RawTask) -> Result<ReplicationTask, E> {
-    let mut t = sqlblobs::replication_task_from_struct(&decode_struct(&raw.blob)?).map_err(internal)?;
+    let mut t =
+        sqlblobs::replication_task_from_struct(&decode_struct(&raw.blob)?).map_err(internal)?;
     t.task_id = raw.task_id;
     Ok(t)
 }
 
-pub(crate) fn get_transfer_tasks(driver: &CassandraBlockingSession, shard: i32, min: i64, max: i64, batch: i32) -> Result<Vec<TransferTask>, E> {
-    select_immediate(driver, shard, Kind::Transfer, min, max, batch, &[])?.0.iter().map(transfer_of).collect()
+pub(crate) fn get_transfer_tasks(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    min: i64,
+    max: i64,
+    batch: i32,
+) -> Result<Vec<TransferTask>, E> {
+    select_immediate(driver, shard, Kind::Transfer, min, max, batch, &[])?
+        .0
+        .iter()
+        .map(transfer_of)
+        .collect()
 }
 
-pub(crate) fn get_replication_tasks(driver: &CassandraBlockingSession, shard: i32, min: i64, max: i64, batch: i32) -> Result<Vec<ReplicationTask>, E> {
-    select_immediate(driver, shard, Kind::Replication, min, max, batch, &[])?.0.iter().map(replication_of).collect()
+pub(crate) fn get_replication_tasks(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    min: i64,
+    max: i64,
+    batch: i32,
+) -> Result<Vec<ReplicationTask>, E> {
+    select_immediate(driver, shard, Kind::Replication, min, max, batch, &[])?
+        .0
+        .iter()
+        .map(replication_of)
+        .collect()
 }
 
-pub(crate) fn select_timer_tasks(driver: &CassandraBlockingSession, shard: i32, min: i64, max: i64, batch: i32) -> Result<Vec<TimerTask>, E> {
+pub(crate) fn select_timer_tasks(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    min: i64,
+    max: i64,
+    batch: i32,
+) -> Result<Vec<TimerTask>, E> {
     select_timers(driver, shard, min, max, batch, &[])?
         .0
         .iter()
         .map(|raw| {
-            let mut t = sqlblobs::timer_task_from_struct(&decode_struct(&raw.blob)?).map_err(internal)?;
+            let mut t =
+                sqlblobs::timer_task_from_struct(&decode_struct(&raw.blob)?).map_err(internal)?;
             t.task_id = raw.task_id;
             t.visibility_timestamp_unix_nanos = raw.visibility_nanos;
             Ok(t)
@@ -344,8 +457,20 @@ pub(crate) fn select_timer_tasks(driver: &CassandraBlockingSession, shard: i32, 
         .collect()
 }
 
-pub(crate) fn get_history_tasks(driver: &CassandraBlockingSession, range: TaskRange, category: HistoryTaskCategory) -> Result<Vec<Task>, E> {
-    let page = get_history_task_page_raw(driver, range.shard_id, category, range.min_task_id, range.max_task_id, range.batch_size, &[])?;
+pub(crate) fn get_history_tasks(
+    driver: &CassandraBlockingSession,
+    range: TaskRange,
+    category: HistoryTaskCategory,
+) -> Result<Vec<Task>, E> {
+    let page = get_history_task_page_raw(
+        driver,
+        range.shard_id,
+        category,
+        range.min_task_id,
+        range.max_task_id,
+        range.batch_size,
+        &[],
+    )?;
     Ok(page.0)
 }
 
@@ -377,23 +502,74 @@ pub(crate) fn get_history_task_page(
     } else {
         (q.min_task_id, q.max_task_id)
     };
-    let (tasks, next) = get_history_task_page_raw(driver, q.shard_id, q.category, min, max, q.page_size, &q.next_page_token)?;
-    Ok(crate::history_task_sql::HistoryTaskPage { tasks, next_page_token: next })
+    let (tasks, next) = get_history_task_page_raw(
+        driver,
+        q.shard_id,
+        q.category,
+        min,
+        max,
+        q.page_size,
+        &q.next_page_token,
+    )?;
+    Ok(crate::history_task_sql::HistoryTaskPage {
+        tasks,
+        next_page_token: next,
+    })
 }
 
 // ---------------------------------------------------------------- creating task rows
 
-fn insert_transfer(st: &mut Stmts, shard: i32, id: &Ident, t: &TransferTask, blob: &DataBlob, now: DateTime<Utc>) -> Result<(), E> {
-    push_task_row(st, shard, id.row_type, "transfer", (id.domain, &id.workflow, id.run), transfer_fields(t)?, blob, DEFAULT_VISIBILITY_MS, t.task_id, now);
+fn insert_transfer(
+    st: &mut Stmts,
+    shard: i32,
+    id: &Ident,
+    t: &TransferTask,
+    blob: &DataBlob,
+    now: DateTime<Utc>,
+) -> Result<(), E> {
+    push_task_row(
+        st,
+        shard,
+        id.row_type,
+        "transfer",
+        (id.domain, &id.workflow, id.run),
+        transfer_fields(t)?,
+        blob,
+        DEFAULT_VISIBILITY_MS,
+        t.task_id,
+        now,
+    );
     Ok(())
 }
 
-fn insert_replication(st: &mut Stmts, shard: i32, id: &Ident, t: &ReplicationTask, blob: &DataBlob, now: DateTime<Utc>) -> Result<(), E> {
-    push_task_row(st, shard, id.row_type, "replication", (id.domain, &id.workflow, id.run), replication_fields(t)?, blob, DEFAULT_VISIBILITY_MS, t.task_id, now);
+fn insert_replication(
+    st: &mut Stmts,
+    shard: i32,
+    id: &Ident,
+    t: &ReplicationTask,
+    blob: &DataBlob,
+    now: DateTime<Utc>,
+) -> Result<(), E> {
+    push_task_row(
+        st,
+        shard,
+        id.row_type,
+        "replication",
+        (id.domain, &id.workflow, id.run),
+        replication_fields(t)?,
+        blob,
+        DEFAULT_VISIBILITY_MS,
+        t.task_id,
+        now,
+    );
     Ok(())
 }
 
-pub(crate) fn create_transfer_tasks(driver: &CassandraBlockingSession, shard: i32, tasks: Vec<TransferTask>) -> Result<(), E> {
+pub(crate) fn create_transfer_tasks(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    tasks: Vec<TransferTask>,
+) -> Result<(), E> {
     let now = Utc::now();
     let mut st = Stmts::default();
     for t in &tasks {
@@ -403,7 +579,11 @@ pub(crate) fn create_transfer_tasks(driver: &CassandraBlockingSession, shard: i3
     batch_plain(driver, st.items, false)
 }
 
-pub(crate) fn create_timer_tasks(driver: &CassandraBlockingSession, shard: i32, tasks: Vec<TimerTask>) -> Result<(), E> {
+pub(crate) fn create_timer_tasks(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    tasks: Vec<TimerTask>,
+) -> Result<(), E> {
     let now = Utc::now();
     let mut st = Stmts::default();
     let id = timer_id();
@@ -425,7 +605,11 @@ pub(crate) fn create_timer_tasks(driver: &CassandraBlockingSession, shard: i32, 
     batch_plain(driver, st.items, false)
 }
 
-pub(crate) fn create_replication_tasks(driver: &CassandraBlockingSession, shard: i32, tasks: Vec<ReplicationTask>) -> Result<(), E> {
+pub(crate) fn create_replication_tasks(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    tasks: Vec<ReplicationTask>,
+) -> Result<(), E> {
     let now = Utc::now();
     let mut st = Stmts::default();
     for t in &tasks {
@@ -435,12 +619,23 @@ pub(crate) fn create_replication_tasks(driver: &CassandraBlockingSession, shard:
     batch_plain(driver, st.items, false)
 }
 
-pub(crate) fn create_cross_cluster_tasks(driver: &CassandraBlockingSession, shard: i32, tasks: Vec<CrossClusterTask>) -> Result<(), E> {
+pub(crate) fn create_cross_cluster_tasks(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    tasks: Vec<CrossClusterTask>,
+) -> Result<(), E> {
     let now = Utc::now();
     let mut st = Stmts::default();
     for t in &tasks {
         let blob = encode_thrift(&sqlblobs::cross_cluster_task_to_struct(t).map_err(internal)?)?;
-        insert_transfer(&mut st, shard, &cross_id(&t.target_cluster), &t.transfer_task, &blob, now)?;
+        insert_transfer(
+            &mut st,
+            shard,
+            &cross_id(&t.target_cluster),
+            &t.transfer_task,
+            &blob,
+            now,
+        )?;
     }
     batch_plain(driver, st.items, false)
 }
@@ -462,7 +657,8 @@ pub(crate) fn get_cross_cluster_tasks(
     let mut out = Vec::new();
     for row in &rows {
         let (_, blob) = row_blob(row, Kind::Transfer)?;
-        let mut t = sqlblobs::cross_cluster_task_from_struct(&decode_struct(&blob)?).map_err(internal)?;
+        let mut t =
+            sqlblobs::cross_cluster_task_from_struct(&decode_struct(&blob)?).map_err(internal)?;
         t.transfer_task.task_id = get_i64(cell(row, "task_id")).unwrap_or_default();
         t.target_cluster = target_cluster.to_owned();
         out.push(t);
@@ -474,14 +670,20 @@ pub(crate) fn get_cross_cluster_tasks(
 /// replication rows; with a range id the batch is conditional on the shard
 /// lease. Like Go, only a shard-condition failure is reported; other errors
 /// are swallowed.
-pub(crate) fn create_failover_markers(driver: &CassandraBlockingSession, shard: i32, range_id: Option<i64>, markers: Vec<Task>) -> Result<(), E> {
+pub(crate) fn create_failover_markers(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    range_id: Option<i64>,
+    markers: Vec<Task>,
+) -> Result<(), E> {
     if markers.is_empty() {
         return Ok(());
     }
     let now = Utc::now();
     let mut st = Stmts::default();
     for marker in &markers {
-        let mut task = sqlblobs::replication_task_from_struct(&decode_struct(&marker.data)?).map_err(internal)?;
+        let mut task = sqlblobs::replication_task_from_struct(&decode_struct(&marker.data)?)
+            .map_err(internal)?;
         task.workflow_id = REPLICATION_WORKFLOW.into();
         task.run_id = REPLICATION_RUN.to_string();
         task.task_type = marker.task_type;
@@ -508,7 +710,11 @@ pub(crate) fn create_failover_markers(driver: &CassandraBlockingSession, shard: 
                 .and_then(|r| get_i64(cell(r, "range_id")))
                 .filter(|a| *a != range)
                 .unwrap_or(-1);
-            Err(E::ShardOwnershipLost { shard_id: shard, expected_range_id: range, actual_range_id: actual })
+            Err(E::ShardOwnershipLost {
+                shard_id: shard,
+                expected_range_id: range,
+                actual_range_id: actual,
+            })
         }
         Err(_) => Ok(()),
     }
@@ -520,26 +726,44 @@ fn delete_key_text() -> String {
     format!("DELETE FROM executions WHERE {KEY_PREFIX} and visibility_ts = ? and task_id = ?")
 }
 
-fn delete_one(driver: &CassandraBlockingSession, shard: i32, id: &Ident, task_id: i64) -> Result<(), E> {
+fn delete_one(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    id: &Ident,
+    task_id: i64,
+) -> Result<(), E> {
     let mut v = base(shard, id);
     v.extend([bound(vis_ts()), bound(task_id)]);
     exec_all(driver, delete_key_text(), v)
 }
 
-fn delete_range(driver: &CassandraBlockingSession, shard: i32, id: &Ident, min: i64, max: i64) -> Result<(), E> {
+fn delete_range(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    id: &Ident,
+    min: i64,
+    max: i64,
+) -> Result<(), E> {
     let text = format!("DELETE FROM executions WHERE {KEY_PREFIX} and visibility_ts = ? and task_id >= ? and task_id < ?");
     let mut v = base(shard, id);
     v.extend([bound(vis_ts()), bound(min), bound(max)]);
     exec_all(driver, text, v)
 }
 
-fn delete_keys(driver: &CassandraBlockingSession, shard: i32, id: &Ident, keys: &[(i64, Option<i64>)]) -> Result<(), E> {
+fn delete_keys(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    id: &Ident,
+    keys: &[(i64, Option<i64>)],
+) -> Result<(), E> {
     for chunk in keys.chunks(DELETE_CHUNK) {
         let items = chunk
             .iter()
             .map(|(task_id, ts_nanos)| {
                 let mut v = base(shard, id);
-                let ts = ts_nanos.map(|n| ms_ts(n.div_euclid(1_000_000))).unwrap_or_else(vis_ts);
+                let ts = ts_nanos
+                    .map(|n| ms_ts(n.div_euclid(1_000_000)))
+                    .unwrap_or_else(vis_ts);
                 v.extend([bound(ts), bound(*task_id)]);
                 (delete_key_text(), v)
             })
@@ -549,25 +773,51 @@ fn delete_keys(driver: &CassandraBlockingSession, shard: i32, id: &Ident, keys: 
     Ok(())
 }
 
-pub(crate) fn complete_transfer_task(driver: &CassandraBlockingSession, shard: i32, task_id: i64) -> Result<(), E> {
+pub(crate) fn complete_transfer_task(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    task_id: i64,
+) -> Result<(), E> {
     delete_one(driver, shard, &transfer_id(), task_id)
 }
 
-pub(crate) fn complete_replication_task(driver: &CassandraBlockingSession, shard: i32, task_id: i64) -> Result<(), E> {
+pub(crate) fn complete_replication_task(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    task_id: i64,
+) -> Result<(), E> {
     delete_one(driver, shard, &replication_id(), task_id)
 }
 
-pub(crate) fn complete_cross_cluster_task(driver: &CassandraBlockingSession, shard: i32, target_cluster: &str, task_id: i64) -> Result<(), E> {
+pub(crate) fn complete_cross_cluster_task(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    target_cluster: &str,
+    task_id: i64,
+) -> Result<(), E> {
     delete_one(driver, shard, &cross_id(target_cluster), task_id)
 }
 
-pub(crate) fn complete_timer_task(driver: &CassandraBlockingSession, shard: i32, visibility_nanos: i64, task_id: i64) -> Result<(), E> {
+pub(crate) fn complete_timer_task(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    visibility_nanos: i64,
+    task_id: i64,
+) -> Result<(), E> {
     let mut v = base(shard, &timer_id());
-    v.extend([bound(ms_ts(visibility_nanos.div_euclid(1_000_000))), bound(task_id)]);
+    v.extend([
+        bound(ms_ts(visibility_nanos.div_euclid(1_000_000))),
+        bound(task_id),
+    ]);
     exec_all(driver, delete_key_text(), v)
 }
 
-pub(crate) fn complete_history_task(driver: &CassandraBlockingSession, shard: i32, category: HistoryTaskCategory, task_id: i64) -> Result<(), E> {
+pub(crate) fn complete_history_task(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    category: HistoryTaskCategory,
+    task_id: i64,
+) -> Result<(), E> {
     // The scheduled time is unknown for a single-id request; timers use the batch form.
     match kind_of(&category)? {
         Kind::Transfer => complete_transfer_task(driver, shard, task_id),
@@ -576,14 +826,22 @@ pub(crate) fn complete_history_task(driver: &CassandraBlockingSession, shard: i3
     }
 }
 
-pub(crate) fn complete_history_task_batch(driver: &CassandraBlockingSession, shard: i32, category: HistoryTaskCategory, keys: Vec<(i64, i64)>) -> Result<(), E> {
+pub(crate) fn complete_history_task_batch(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    category: HistoryTaskCategory,
+    keys: Vec<(i64, i64)>,
+) -> Result<(), E> {
     let kind = kind_of(&category)?;
     let id = match kind {
         Kind::Transfer => transfer_id(),
         Kind::Replication => replication_id(),
         Kind::Timer => timer_id(),
     };
-    let keys: Vec<(i64, Option<i64>)> = keys.into_iter().map(|(task_id, time)| (task_id, (kind == Kind::Timer).then_some(time))).collect();
+    let keys: Vec<(i64, Option<i64>)> = keys
+        .into_iter()
+        .map(|(task_id, time)| (task_id, (kind == Kind::Timer).then_some(time)))
+        .collect();
     delete_keys(driver, shard, &id, &keys)
 }
 
@@ -599,7 +857,9 @@ fn range_complete(
     match kind_of(&category)? {
         Kind::Transfer => delete_range(driver, shard, &transfer_id(), min_task, max_task)?,
         Kind::Replication => {
-            let text = format!("DELETE FROM executions WHERE {KEY_PREFIX} and visibility_ts = ? and task_id < ?");
+            let text = format!(
+                "DELETE FROM executions WHERE {KEY_PREFIX} and visibility_ts = ? and task_id < ?"
+            );
             let mut v = base(shard, &replication_id());
             v.extend([bound(vis_ts()), bound(max_task)]);
             exec_all(driver, text, v)?;
@@ -607,7 +867,10 @@ fn range_complete(
         Kind::Timer => {
             let text = format!("DELETE FROM executions WHERE {KEY_PREFIX} and visibility_ts >= ? and visibility_ts < ?");
             let mut v = base(shard, &timer_id());
-            v.extend([bound(ms_ts(min_nanos.div_euclid(1_000_000))), bound(ms_ts(max_nanos.div_euclid(1_000_000)))]);
+            v.extend([
+                bound(ms_ts(min_nanos.div_euclid(1_000_000))),
+                bound(ms_ts(max_nanos.div_euclid(1_000_000))),
+            ]);
             exec_all(driver, text, v)?;
         }
     }
@@ -615,30 +878,76 @@ fn range_complete(
     Ok(0)
 }
 
-pub(crate) fn range_complete_history_tasks(driver: &CassandraBlockingSession, r: TaskRange, category: HistoryTaskCategory) -> Result<u64, E> {
-    range_complete(driver, r.shard_id, category, r.min_task_id, r.max_task_id, r.min_task_id, r.max_task_id)
+pub(crate) fn range_complete_history_tasks(
+    driver: &CassandraBlockingSession,
+    r: TaskRange,
+    category: HistoryTaskCategory,
+) -> Result<u64, E> {
+    range_complete(
+        driver,
+        r.shard_id,
+        category,
+        r.min_task_id,
+        r.max_task_id,
+        r.min_task_id,
+        r.max_task_id,
+    )
 }
 
-pub(crate) fn range_complete_history_task_page(driver: &CassandraBlockingSession, q: crate::history_task_sql::HistoryTaskQuery) -> Result<u64, E> {
-    range_complete(driver, q.shard_id, q.category, q.min_task_id, q.max_task_id, q.min_timestamp_unix_nanos, q.max_timestamp_unix_nanos)
+pub(crate) fn range_complete_history_task_page(
+    driver: &CassandraBlockingSession,
+    q: crate::history_task_sql::HistoryTaskQuery,
+) -> Result<u64, E> {
+    range_complete(
+        driver,
+        q.shard_id,
+        q.category,
+        q.min_task_id,
+        q.max_task_id,
+        q.min_timestamp_unix_nanos,
+        q.max_timestamp_unix_nanos,
+    )
 }
 
 // ---------------------------------------------------------------- DLQ
 
-pub(crate) fn put_replication_task_to_dlq(driver: &CassandraBlockingSession, shard: i32, source_cluster: &str, task: ReplicationTask) -> Result<(), E> {
+pub(crate) fn put_replication_task_to_dlq(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    source_cluster: &str,
+    task: ReplicationTask,
+) -> Result<(), E> {
     let blob = encode_thrift(&sqlblobs::replication_task_to_struct(&task).map_err(internal)?)?;
     let mut st = Stmts::default();
-    insert_replication(&mut st, shard, &dlq_id(source_cluster), &task, &blob, Utc::now())?;
+    insert_replication(
+        &mut st,
+        shard,
+        &dlq_id(source_cluster),
+        &task,
+        &blob,
+        Utc::now(),
+    )?;
     batch_plain(driver, st.items, false)
 }
 
-pub(crate) fn get_replication_dlq_size(driver: &CassandraBlockingSession, shard: i32, source_cluster: &str) -> Result<i64, E> {
+pub(crate) fn get_replication_dlq_size(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    source_cluster: &str,
+) -> Result<i64, E> {
     let text = format!("SELECT count(1) as count FROM executions WHERE {KEY_PREFIX}");
     let rows = query_all(driver, text, base(shard, &dlq_id(source_cluster)))?;
-    rows.first().and_then(|r| get_i64(cell(r, "count"))).ok_or_else(|| internal("DLQ count returned no row"))
+    rows.first()
+        .and_then(|r| get_i64(cell(r, "count")))
+        .ok_or_else(|| internal("DLQ count returned no row"))
 }
 
-pub(crate) fn delete_replication_task_from_dlq(driver: &CassandraBlockingSession, shard: i32, source_cluster: &str, task_id: i64) -> Result<(), E> {
+pub(crate) fn delete_replication_task_from_dlq(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    source_cluster: &str,
+    task_id: i64,
+) -> Result<(), E> {
     delete_one(driver, shard, &dlq_id(source_cluster), task_id)
 }
 
@@ -649,7 +958,13 @@ pub(crate) fn range_delete_replication_dlq(
     inclusive_min: i64,
     exclusive_max: i64,
 ) -> Result<u64, E> {
-    delete_range(driver, shard, &dlq_id(source_cluster), inclusive_min, exclusive_max)?;
+    delete_range(
+        driver,
+        shard,
+        &dlq_id(source_cluster),
+        inclusive_min,
+        exclusive_max,
+    )?;
     Ok(0)
 }
 
@@ -658,13 +973,19 @@ pub(crate) fn get_replication_dlq_page(
     q: crate::history_task_sql::ReplicationDlqQuery,
 ) -> Result<crate::history_task_sql::ReplicationDlqPage, E> {
     if q.read_level > q.max_read_level {
-        return Err(E::InvalidArgument("ReadLevel cannot be higher than MaxReadLevel".into()));
+        return Err(E::InvalidArgument(
+            "ReadLevel cannot be higher than MaxReadLevel".into(),
+        ));
     }
     let text = format!(
         "SELECT task_id, replication, data, data_encoding FROM executions WHERE {KEY_PREFIX} and visibility_ts = ? and task_id >= ? and task_id < ?"
     );
     let mut v = base(q.shard_id, &dlq_id(&q.source_cluster));
-    v.extend([bound(vis_ts()), bound(q.read_level), bound(q.max_read_level)]);
+    v.extend([
+        bound(vis_ts()),
+        bound(q.read_level),
+        bound(q.max_read_level),
+    ]);
     let (rows, next) = query_page(driver, text, v, q.page_size, &q.next_page_token)?;
     let tasks = rows
         .iter()
@@ -674,7 +995,10 @@ pub(crate) fn get_replication_dlq_page(
             t
         })
         .collect();
-    Ok(crate::history_task_sql::ReplicationDlqPage { tasks, next_page_token: next })
+    Ok(crate::history_task_sql::ReplicationDlqPage {
+        tasks,
+        next_page_token: next,
+    })
 }
 
 pub(crate) fn get_replication_tasks_from_dlq(
@@ -719,7 +1043,10 @@ pub(crate) fn get_active_cluster_selection_policy(
         bound(POLICY_TASK_ID),
     ];
     let rows = query_all(driver, text, v)?;
-    Ok(rows.first().map(|r| DataBlob { data: get_blob(cell(r, "data")), encoding: get_str(cell(r, "data_encoding")) }))
+    Ok(rows.first().map(|r| DataBlob {
+        data: get_blob(cell(r, "data")),
+        encoding: get_str(cell(r, "data_encoding")),
+    }))
 }
 
 pub(crate) fn delete_active_cluster_selection_policy(
@@ -741,7 +1068,10 @@ pub(crate) fn delete_active_cluster_selection_policy(
     exec_all(driver, delete_key_text(), v)
 }
 
-pub(crate) fn list_current_executions(driver: &CassandraBlockingSession, f: ExecutionListFilter) -> Result<ExecutionPage, E> {
+pub(crate) fn list_current_executions(
+    driver: &CassandraBlockingSession,
+    f: ExecutionListFilter,
+) -> Result<ExecutionPage, E> {
     let text = "SELECT domain_id, workflow_id, run_id, current_run_id, workflow_state FROM executions WHERE shard_id = ? and type = ?".to_owned();
     let v: BoundValues = vec![bound(f.shard_id), bound(ROW_TYPE_EXECUTION)];
     let (rows, next) = query_page(driver, text, v, f.page_size, &f.next_page_token)?;
@@ -762,10 +1092,16 @@ pub(crate) fn list_current_executions(driver: &CassandraBlockingSession, f: Exec
             ..Default::default()
         });
     }
-    Ok(ExecutionPage { executions, next_page_token: next })
+    Ok(ExecutionPage {
+        executions,
+        next_page_token: next,
+    })
 }
 
-pub(crate) fn list_concrete_executions(driver: &CassandraBlockingSession, f: ExecutionListFilter) -> Result<ExecutionPage, E> {
+pub(crate) fn list_concrete_executions(
+    driver: &CassandraBlockingSession,
+    f: ExecutionListFilter,
+) -> Result<ExecutionPage, E> {
     let text = "SELECT run_id, execution, version_histories, version_histories_encoding FROM executions WHERE shard_id = ? and type = ?".to_owned();
     let v: BoundValues = vec![bound(f.shard_id), bound(ROW_TYPE_EXECUTION)];
     let (rows, next) = query_page(driver, text, v, f.page_size, &f.next_page_token)?;
@@ -777,7 +1113,9 @@ pub(crate) fn list_concrete_executions(driver: &CassandraBlockingSession, f: Exe
         }
         let execution = cell(row, "execution");
         if !matches!(execution, Some(CqlValue::UserDefinedType { .. })) {
-            return Err(internal("invalid execution blob format: missing or invalid 'execution' field"));
+            return Err(internal(
+                "invalid execution blob format: missing or invalid 'execution' field",
+            ));
         }
         let info = parse_execution_info(&udt_map(execution));
         executions.push(WorkflowSnapshot {
@@ -789,5 +1127,8 @@ pub(crate) fn list_concrete_executions(driver: &CassandraBlockingSession, f: Exe
             ..Default::default()
         });
     }
-    Ok(ExecutionPage { executions, next_page_token: next })
+    Ok(ExecutionPage {
+        executions,
+        next_page_token: next,
+    })
 }

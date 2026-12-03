@@ -6,11 +6,17 @@
 //! listeners and dispatches to the `Handler` trait object.
 pub mod errors;
 pub mod grpc;
+pub mod grpc_g1;
+pub mod grpc_g2;
+pub mod grpc_g3;
 pub mod limiter;
 pub mod tchannel;
-pub mod thrift_g1; pub mod thrift_types_g1; pub mod grpc_g1;
-pub mod thrift_g2; pub mod thrift_types_g2; pub mod grpc_g2;
-pub mod thrift_g3; pub mod thrift_types_g3; pub mod grpc_g3;
+pub mod thrift_g1;
+pub mod thrift_g2;
+pub mod thrift_g3;
+pub mod thrift_types_g1;
+pub mod thrift_types_g2;
+pub mod thrift_types_g3;
 
 use crate::handler::Handler;
 use std::net::SocketAddr;
@@ -74,7 +80,10 @@ pub struct RunningServer {
 }
 
 impl HistoryServer {
-    pub async fn start(cfg: ServerConfig, handler: Arc<dyn Handler>) -> anyhow::Result<RunningServer> {
+    pub async fn start(
+        cfg: ServerConfig,
+        handler: Arc<dyn Handler>,
+    ) -> anyhow::Result<RunningServer> {
         let thrift = tokio::net::TcpListener::bind(cfg.thrift_addr).await?;
         let grpc_listener = tokio::net::TcpListener::bind(cfg.grpc_addr).await?;
         Self::start_with_listeners(cfg, handler, thrift, grpc_listener).await
@@ -99,8 +108,21 @@ impl HistoryServer {
         let (stop, rx) = watch::channel(false);
         handler.start();
         let t1 = tokio::spawn(tchannel::serve(thrift, state.clone(), rx.clone()));
-        let t2 = tokio::spawn(grpc::serve(grpc_listener, state, rx, cfg.grpc_tls.clone(), cfg.grpc_tls_custom.clone()));
-        Ok(RunningServer { thrift_addr, grpc_addr, handler, grace: cfg.shutdown_grace, stop, tasks: vec![t1, t2] })
+        let t2 = tokio::spawn(grpc::serve(
+            grpc_listener,
+            state,
+            rx,
+            cfg.grpc_tls.clone(),
+            cfg.grpc_tls_custom.clone(),
+        ));
+        Ok(RunningServer {
+            thrift_addr,
+            grpc_addr,
+            handler,
+            grace: cfg.shutdown_grace,
+            stop,
+            tasks: vec![t1, t2],
+        })
     }
 }
 

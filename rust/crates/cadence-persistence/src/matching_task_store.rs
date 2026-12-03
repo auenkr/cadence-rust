@@ -124,7 +124,12 @@ pub struct TaskListPageToken {
 
 impl Default for TaskListPageToken {
     fn default() -> Self {
-        Self { shard_id: 0, domain_id: Uuid::nil(), name: String::new(), task_type: i16::MIN as i32 }
+        Self {
+            shard_id: 0,
+            domain_id: Uuid::nil(),
+            name: String::new(),
+            task_type: i16::MIN as i32,
+        }
     }
 }
 

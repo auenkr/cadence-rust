@@ -10,7 +10,9 @@ pub const ERR_INSUFFICIENT_HOSTS: &str = "Not enough hosts to serve the request"
 /// Go `string(rune(shardID))`: the ring key is the UTF-8 encoding of the shard id as a
 /// code point (invalid code points -- negatives, surrogates, > U+10FFFF -- become U+FFFD).
 pub fn shard_key(shard_id: i32) -> String {
-    char::from_u32(shard_id as u32).unwrap_or('\u{FFFD}').to_string()
+    char::from_u32(shard_id as u32)
+        .unwrap_or('\u{FFFD}')
+        .to_string()
 }
 
 /// Go `HistoryServerByShardID`: `resolver.Lookup(service.History, string(rune(shardID)))`.
@@ -25,7 +27,11 @@ mod tests {
     use super::*;
 
     fn host(a: &str) -> Host {
-        Host { address: a.into(), identity: a.into(), grpc_address: String::new() }
+        Host {
+            address: a.into(),
+            identity: a.into(),
+            grpc_address: String::new(),
+        }
     }
 
     #[test]

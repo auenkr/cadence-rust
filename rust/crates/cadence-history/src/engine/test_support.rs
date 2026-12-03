@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use cadence_api::{admin::*, types::*};
 
-use super::{deps::*, runtime::*, types::*};
 use super::deps::{ActivityInfo, DomainCacheEntry, DomainInfo, WorkflowExecutionInfo};
 use super::deps_ms::{ChildExecutionInfo, PendingChildInfo};
+use super::{deps::*, runtime::*, types::*};
 use cadence_api::service_types::HistoryEvent;
 use cadence_api::types::WorkflowExecution;
 
@@ -30,7 +30,11 @@ pub fn err_event(msg: &'static str) -> EventFn {
 
 pub fn domain_entry(id: &str, name: &str) -> DomainCacheEntry {
     DomainCacheEntry {
-        info: DomainInfo { id: id.to_string(), name: name.to_string(), status: DOMAIN_STATUS_REGISTERED },
+        info: DomainInfo {
+            id: id.to_string(),
+            name: name.to_string(),
+            status: DOMAIN_STATUS_REGISTERED,
+        },
         ..Default::default()
     }
 }
@@ -103,7 +107,10 @@ impl Default for FakeMs {
 
 impl FakeMs {
     pub fn with_info(info: WorkflowExecutionInfo) -> Self {
-        Self { info: Mutex::new(info), ..Default::default() }
+        Self {
+            info: Mutex::new(info),
+            ..Default::default()
+        }
     }
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
@@ -128,10 +135,16 @@ impl MutableState for FakeMs {
         self.domain.clone()
     }
     fn get_activity_info(&self, schedule_id: i64) -> Option<ActivityInfo> {
-        self.pending_activities.iter().find(|a| a.schedule_id == schedule_id).cloned()
+        self.pending_activities
+            .iter()
+            .find(|a| a.schedule_id == schedule_id)
+            .cloned()
     }
     fn get_activity_by_activity_id(&self, activity_id: &str) -> Option<ActivityInfo> {
-        self.pending_activities.iter().find(|a| a.activity_id == activity_id).cloned()
+        self.pending_activities
+            .iter()
+            .find(|a| a.activity_id == activity_id)
+            .cloned()
     }
     fn has_pending_decision(&self) -> bool {
         self.pending_decision.is_some()
@@ -145,19 +158,44 @@ impl MutableState for FakeMs {
     fn get_child_execution_info(&self, _initiated_id: i64) -> Option<ChildExecutionInfo> {
         unimplemented!()
     }
-    fn add_child_workflow_execution_completed_event(&self, _: i64, _: &WorkflowExecution, _: Option<&cadence_api::tasks::WorkflowExecutionCompletedEventAttributes>) -> HResult<()> {
+    fn add_child_workflow_execution_completed_event(
+        &self,
+        _: i64,
+        _: &WorkflowExecution,
+        _: Option<&cadence_api::tasks::WorkflowExecutionCompletedEventAttributes>,
+    ) -> HResult<()> {
         unimplemented!()
     }
-    fn add_child_workflow_execution_failed_event(&self, _: i64, _: &WorkflowExecution, _: Option<&cadence_api::tasks::WorkflowExecutionFailedEventAttributes>) -> HResult<()> {
+    fn add_child_workflow_execution_failed_event(
+        &self,
+        _: i64,
+        _: &WorkflowExecution,
+        _: Option<&cadence_api::tasks::WorkflowExecutionFailedEventAttributes>,
+    ) -> HResult<()> {
         unimplemented!()
     }
-    fn add_child_workflow_execution_canceled_event(&self, _: i64, _: &WorkflowExecution, _: Option<&cadence_api::tasks::WorkflowExecutionCanceledEventAttributes>) -> HResult<()> {
+    fn add_child_workflow_execution_canceled_event(
+        &self,
+        _: i64,
+        _: &WorkflowExecution,
+        _: Option<&cadence_api::tasks::WorkflowExecutionCanceledEventAttributes>,
+    ) -> HResult<()> {
         unimplemented!()
     }
-    fn add_child_workflow_execution_terminated_event(&self, _: i64, _: &WorkflowExecution, _: Option<&cadence_api::service_types::WorkflowExecutionTerminatedEventAttributes>) -> HResult<()> {
+    fn add_child_workflow_execution_terminated_event(
+        &self,
+        _: i64,
+        _: &WorkflowExecution,
+        _: Option<&cadence_api::service_types::WorkflowExecutionTerminatedEventAttributes>,
+    ) -> HResult<()> {
         unimplemented!()
     }
-    fn add_child_workflow_execution_timed_out_event(&self, _: i64, _: &WorkflowExecution, _: Option<&cadence_api::tasks::WorkflowExecutionTimedOutEventAttributes>) -> HResult<()> {
+    fn add_child_workflow_execution_timed_out_event(
+        &self,
+        _: i64,
+        _: &WorkflowExecution,
+        _: Option<&cadence_api::tasks::WorkflowExecutionTimedOutEventAttributes>,
+    ) -> HResult<()> {
         unimplemented!()
     }
     fn get_current_version(&self) -> i64 {
@@ -193,14 +231,23 @@ impl MutableState for FakeMs {
     async fn get_activity_scheduled_event(&self, schedule_id: i64) -> HResult<HistoryEvent> {
         (self.activity_scheduled_event)(schedule_id)
     }
-    fn add_activity_task_started_event(&self, _: &ActivityInfo, _: i64, _: &str, _: &str) -> HResult<ActivityInfo> {
+    fn add_activity_task_started_event(
+        &self,
+        _: &ActivityInfo,
+        _: i64,
+        _: &str,
+        _: &str,
+    ) -> HResult<ActivityInfo> {
         unimplemented!()
     }
     fn is_signal_requested(&self, request_id: &str) -> bool {
         self.signal_requested.lock().unwrap().contains(request_id)
     }
     fn add_signal_requested(&self, request_id: &str) {
-        self.signal_requested.lock().unwrap().insert(request_id.to_string());
+        self.signal_requested
+            .lock()
+            .unwrap()
+            .insert(request_id.to_string());
         self.rec(format!("add_signal_requested:{request_id}"));
     }
     fn has_processed_or_pending_decision(&self) -> bool {
@@ -213,7 +260,13 @@ impl MutableState for FakeMs {
     fn copy_to_persistence(&self) -> HResult<serde_json::Value> {
         Ok(self.persistence_json.clone())
     }
-    fn add_workflow_execution_signaled(&self, name: &str, _: &[u8], _: &str, _: &str) -> HResult<()> {
+    fn add_workflow_execution_signaled(
+        &self,
+        name: &str,
+        _: &[u8],
+        _: &str,
+        _: &str,
+    ) -> HResult<()> {
         if let Some(e) = self.signal_err.lock().unwrap().clone() {
             return Err(HistoryError::Other(e));
         }
@@ -233,22 +286,53 @@ impl MutableState for FakeMs {
     async fn get_start_event(&self) -> HResult<HistoryEvent> {
         (self.start_event)()
     }
-    fn add_activity_task_completed_event(&self, _: i64, _: i64, _: &cadence_api::tasks::RespondActivityTaskCompletedRequest) -> HResult<()> {
+    fn add_activity_task_completed_event(
+        &self,
+        _: i64,
+        _: i64,
+        _: &cadence_api::tasks::RespondActivityTaskCompletedRequest,
+    ) -> HResult<()> {
         unimplemented!()
     }
-    fn add_activity_task_failed_event(&self, _: i64, _: i64, _: &cadence_api::tasks::RespondActivityTaskFailedRequest) -> HResult<()> {
+    fn add_activity_task_failed_event(
+        &self,
+        _: i64,
+        _: i64,
+        _: &cadence_api::tasks::RespondActivityTaskFailedRequest,
+    ) -> HResult<()> {
         unimplemented!()
     }
-    fn add_activity_task_canceled_event(&self, _: i64, _: i64, _: i64, _: &[u8], _: &str) -> HResult<()> {
+    fn add_activity_task_canceled_event(
+        &self,
+        _: i64,
+        _: i64,
+        _: i64,
+        _: &[u8],
+        _: &str,
+    ) -> HResult<()> {
         unimplemented!()
     }
-    fn retry_activity(&self, _: &ActivityInfo, _: &str, _: &[u8], _: Option<&FailureOptions>) -> HResult<bool> {
+    fn retry_activity(
+        &self,
+        _: &ActivityInfo,
+        _: &str,
+        _: &[u8],
+        _: Option<&FailureOptions>,
+    ) -> HResult<bool> {
         unimplemented!()
     }
-    fn update_activity_progress(&self, _: &ActivityInfo, _: &cadence_api::tasks::RecordActivityTaskHeartbeatRequest) {
+    fn update_activity_progress(
+        &self,
+        _: &ActivityInfo,
+        _: &cadence_api::tasks::RecordActivityTaskHeartbeatRequest,
+    ) {
         unimplemented!()
     }
-    fn add_workflow_execution_cancel_requested_event(&self, cause: &str, _: &HistoryRequestCancelWorkflowExecutionRequest) -> HResult<()> {
+    fn add_workflow_execution_cancel_requested_event(
+        &self,
+        cause: &str,
+        _: &HistoryRequestCancelWorkflowExecutionRequest,
+    ) -> HResult<()> {
         self.rec(format!("cancel_requested:{cause}"));
         Ok(())
     }
@@ -273,14 +357,24 @@ impl MutableState for FakeMs {
     async fn get_completion_event(&self) -> HResult<HistoryEvent> {
         (self.completion_event)()
     }
-    fn terminate_workflow(&self, first_event_id: i64, reason: &str, _: &[u8], identity: &str) -> HResult<()> {
+    fn terminate_workflow(
+        &self,
+        first_event_id: i64,
+        reason: &str,
+        _: &[u8],
+        identity: &str,
+    ) -> HResult<()> {
         if let Some(e) = self.terminate_err.lock().unwrap().clone() {
             return Err(HistoryError::Other(e));
         }
         self.rec(format!("terminate:{first_event_id}:{reason}:{identity}"));
         Ok(())
     }
-    fn add_workflow_execution_started_event(&self, _: &WorkflowExecution, _: &HistoryStartWorkflowExecutionRequest) -> HResult<HistoryEvent> {
+    fn add_workflow_execution_started_event(
+        &self,
+        _: &WorkflowExecution,
+        _: &HistoryStartWorkflowExecutionRequest,
+    ) -> HResult<HistoryEvent> {
         unimplemented!()
     }
     fn add_first_decision_task_scheduled(&self, _: &HistoryEvent) -> HResult<()> {
@@ -308,7 +402,14 @@ pub struct FakeCtx {
 
 impl FakeCtx {
     pub fn new(ms: MutableStateRef) -> Self {
-        Self { execution: WorkflowExecution::default(), ms, load_err: None, cached: None, update_tasks_err: None, calls: Mutex::new(Vec::new()) }
+        Self {
+            execution: WorkflowExecution::default(),
+            ms,
+            load_err: None,
+            cached: None,
+            update_tasks_err: None,
+            calls: Mutex::new(Vec::new()),
+        }
     }
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
@@ -330,7 +431,10 @@ impl ExecutionContext for FakeCtx {
         }
     }
     async fn update_workflow_execution_tasks(&self, now: i64) -> HResult<()> {
-        self.calls.lock().unwrap().push(format!("update_workflow_execution_tasks:{now}"));
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("update_workflow_execution_tasks:{now}"));
         match &self.update_tasks_err {
             Some(m) => Err(HistoryError::Other(m.clone())),
             None => Ok(()),
@@ -384,24 +488,47 @@ impl FakeCache {
 
 #[async_trait]
 impl ExecutionCache for FakeCache {
-    async fn get_or_create_workflow_execution(&self, domain_id: &str, execution: &WorkflowExecution) -> HResult<(ExecutionContextRef, ReleaseFunc)> {
-        self.requested.lock().unwrap().push((domain_id.to_string(), execution.clone()));
+    async fn get_or_create_workflow_execution(
+        &self,
+        domain_id: &str,
+        execution: &WorkflowExecution,
+    ) -> HResult<(ExecutionContextRef, ReleaseFunc)> {
+        self.requested
+            .lock()
+            .unwrap()
+            .push((domain_id.to_string(), execution.clone()));
         if let Some(m) = self.get_err.lock().unwrap().clone() {
             return Err(HistoryError::internal(m));
         }
         let ctx = self.ctx.lock().unwrap().clone().expect("ctx");
         Ok((ctx, self.release_fn()))
     }
-    async fn get_and_create_workflow_execution(&self, domain_id: &str, execution: &WorkflowExecution) -> HResult<(ExecutionContextRef, ExecutionContextRef, ReleaseFunc, bool)> {
-        self.requested.lock().unwrap().push((domain_id.to_string(), execution.clone()));
+    async fn get_and_create_workflow_execution(
+        &self,
+        domain_id: &str,
+        execution: &WorkflowExecution,
+    ) -> HResult<(ExecutionContextRef, ExecutionContextRef, ReleaseFunc, bool)> {
+        self.requested
+            .lock()
+            .unwrap()
+            .push((domain_id.to_string(), execution.clone()));
         if let Some(m) = self.get_err.lock().unwrap().clone() {
             return Err(HistoryError::internal(m));
         }
         let ctx = self.ctx.lock().unwrap().clone().expect("ctx");
-        let db = self.db_ctx.lock().unwrap().clone().unwrap_or_else(|| ctx.clone());
+        let db = self
+            .db_ctx
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| ctx.clone());
         Ok((ctx, db, self.release_fn(), self.cache_hit))
     }
-    async fn get_or_create_current_workflow_execution(&self, _: &str, _: &str) -> HResult<ReleaseFunc> {
+    async fn get_or_create_current_workflow_execution(
+        &self,
+        _: &str,
+        _: &str,
+    ) -> HResult<ReleaseFunc> {
         unimplemented!()
     }
 }
@@ -418,14 +545,29 @@ pub struct FakeUpdater {
 impl FakeUpdater {
     pub fn new(ms: Arc<FakeMs>) -> Self {
         let ms: MutableStateRef = ms;
-        Self { ctx: Arc::new(FakeCtx::new(ms.clone())), ms, calls: Mutex::new(Vec::new()), last_action: Mutex::new(None) }
+        Self {
+            ctx: Arc::new(FakeCtx::new(ms.clone())),
+            ms,
+            calls: Mutex::new(Vec::new()),
+            last_action: Mutex::new(None),
+        }
     }
 }
 
 #[async_trait]
 impl WorkflowUpdater for FakeUpdater {
-    async fn update<'a>(&self, domain_id: &str, execution: &WorkflowExecution, current: bool, _now: i64, action: UpdateFn<'a>) -> HResult<()> {
-        self.calls.lock().unwrap().push((domain_id.to_string(), execution.clone(), current));
+    async fn update<'a>(
+        &self,
+        domain_id: &str,
+        execution: &WorkflowExecution,
+        current: bool,
+        _now: i64,
+        action: UpdateFn<'a>,
+    ) -> HResult<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push((domain_id.to_string(), execution.clone(), current));
         let a = action(self.ctx.clone(), self.ms.clone()).await?;
         *self.last_action.lock().unwrap() = Some((a.create_decision, a.noop));
         Ok(())
@@ -448,10 +590,17 @@ pub struct FakeDomainCache {
 
 impl DomainCache for FakeDomainCache {
     fn get_domain_by_id(&self, id: &str) -> HResult<Arc<DomainCacheEntry>> {
-        self.by_id.get(id).cloned().ok_or_else(|| HistoryError::entity_not_exists(format!("domain {id} not found")))
+        self.by_id
+            .get(id)
+            .cloned()
+            .ok_or_else(|| HistoryError::entity_not_exists(format!("domain {id} not found")))
     }
     fn get_domain(&self, name: &str) -> HResult<Arc<DomainCacheEntry>> {
-        self.by_id.values().find(|d| d.info.name == name).cloned().ok_or_else(|| HistoryError::entity_not_exists(format!("domain {name} not found")))
+        self.by_id
+            .values()
+            .find(|d| d.info.name == name)
+            .cloned()
+            .ok_or_else(|| HistoryError::entity_not_exists(format!("domain {name} not found")))
     }
     fn get_domain_name(&self, id: &str) -> HResult<String> {
         if let Some(m) = self.name_err.get(id) {
@@ -460,7 +609,10 @@ impl DomainCache for FakeDomainCache {
         if self.not_exists.contains(id) {
             return Err(HistoryError::entity_not_exists("domain not exists"));
         }
-        self.names.get(id).cloned().ok_or_else(|| HistoryError::entity_not_exists("domain not exists"))
+        self.names
+            .get(id)
+            .cloned()
+            .ok_or_else(|| HistoryError::entity_not_exists("domain not exists"))
     }
     fn unregister_domain_change_callback(&self, _: &str) {}
 }
@@ -485,7 +637,12 @@ impl TimeSource for FixedTime {
 pub struct FixedActiveCluster(pub String);
 #[async_trait]
 impl ActiveClusterManager for FixedActiveCluster {
-    async fn active_cluster_selection_policy_for_workflow(&self, _: &str, _: &str, _: &str) -> HResult<Option<ActiveClusterSelectionPolicy>> {
+    async fn active_cluster_selection_policy_for_workflow(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> HResult<Option<ActiveClusterSelectionPolicy>> {
         Ok(None)
     }
     async fn active_cluster_by_workflow(&self, _: &str, _: &str, _: &str) -> HResult<String> {
@@ -532,7 +689,8 @@ impl EngineMetrics for CountingMetrics {
     fn stale_mutable_state(&self, _: &str) {}
     fn activity_e2e_latency(&self, _: &str, _: &str, _: &str, _: &str, _: &str, _: i64) {}
     fn replication_latency(&self, _: &str, _: std::time::Duration) {
-        self.replication_latency_calls.fetch_add(1, Ordering::SeqCst);
+        self.replication_latency_calls
+            .fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -567,7 +725,12 @@ impl TimeSource for Nop {
 }
 #[async_trait]
 impl ActiveClusterManager for Nop {
-    async fn active_cluster_selection_policy_for_workflow(&self, _: &str, _: &str, _: &str) -> HResult<Option<ActiveClusterSelectionPolicy>> {
+    async fn active_cluster_selection_policy_for_workflow(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> HResult<Option<ActiveClusterSelectionPolicy>> {
         Ok(None)
     }
     async fn active_cluster_by_workflow(&self, _: &str, _: &str, _: &str) -> HResult<String> {
@@ -576,7 +739,14 @@ impl ActiveClusterManager for Nop {
 }
 #[async_trait]
 impl WorkflowUpdater for Nop {
-    async fn update<'a>(&self, _: &str, _: &WorkflowExecution, _: bool, _: i64, _: UpdateFn<'a>) -> HResult<()> {
+    async fn update<'a>(
+        &self,
+        _: &str,
+        _: &WorkflowExecution,
+        _: bool,
+        _: i64,
+        _: UpdateFn<'a>,
+    ) -> HResult<()> {
         unimplemented!()
     }
 }
@@ -606,7 +776,10 @@ impl ReplicationHydrator for Nop {
     async fn hydrate(&self, _: Task) -> HResult<Option<cadence_api::types::ReplicationTask>> {
         unimplemented!()
     }
-    async fn hydrate_immediate(&self, _: ImmediateHydration) -> HResult<Option<cadence_api::types::ReplicationTask>> {
+    async fn hydrate_immediate(
+        &self,
+        _: ImmediateHydration,
+    ) -> HResult<Option<cadence_api::types::ReplicationTask>> {
         unimplemented!()
     }
 }
@@ -621,13 +794,22 @@ impl Replicator for Nop {
 }
 #[async_trait]
 impl DecisionHandler for Nop {
-    async fn handle_decision_task_started(&self, _: &RecordDecisionTaskStartedRequest) -> HResult<RecordDecisionTaskStartedResponse> {
+    async fn handle_decision_task_started(
+        &self,
+        _: &RecordDecisionTaskStartedRequest,
+    ) -> HResult<RecordDecisionTaskStartedResponse> {
         unimplemented!()
     }
-    async fn handle_decision_task_completed(&self, _: &HistoryRespondDecisionTaskCompletedRequest) -> HResult<HistoryRespondDecisionTaskCompletedResponse> {
+    async fn handle_decision_task_completed(
+        &self,
+        _: &HistoryRespondDecisionTaskCompletedRequest,
+    ) -> HResult<HistoryRespondDecisionTaskCompletedResponse> {
         unimplemented!()
     }
-    async fn handle_decision_task_failed(&self, _: &HistoryRespondDecisionTaskFailedRequest) -> HResult<()> {
+    async fn handle_decision_task_failed(
+        &self,
+        _: &HistoryRespondDecisionTaskFailedRequest,
+    ) -> HResult<()> {
         unimplemented!()
     }
     async fn handle_decision_task_scheduled(&self, _: &ScheduleDecisionTaskRequest) -> HResult<()> {
@@ -639,19 +821,36 @@ impl ShardClock for Nop {
 }
 #[async_trait]
 impl ExecutionCache for Nop {
-    async fn get_or_create_workflow_execution(&self, _: &str, _: &WorkflowExecution) -> HResult<(ExecutionContextRef, ReleaseFunc)> {
+    async fn get_or_create_workflow_execution(
+        &self,
+        _: &str,
+        _: &WorkflowExecution,
+    ) -> HResult<(ExecutionContextRef, ReleaseFunc)> {
         unimplemented!()
     }
-    async fn get_and_create_workflow_execution(&self, _: &str, _: &WorkflowExecution) -> HResult<(ExecutionContextRef, ExecutionContextRef, ReleaseFunc, bool)> {
+    async fn get_and_create_workflow_execution(
+        &self,
+        _: &str,
+        _: &WorkflowExecution,
+    ) -> HResult<(ExecutionContextRef, ExecutionContextRef, ReleaseFunc, bool)> {
         unimplemented!()
     }
-    async fn get_or_create_current_workflow_execution(&self, _: &str, _: &str) -> HResult<ReleaseFunc> {
+    async fn get_or_create_current_workflow_execution(
+        &self,
+        _: &str,
+        _: &str,
+    ) -> HResult<ReleaseFunc> {
         unimplemented!()
     }
 }
 #[async_trait]
 impl QueryMatchingClient for Nop {
-    async fn query_workflow(&self, _: &str, _: &cadence_api::tasks::QueryWorkflowRequest, _: Option<&TaskList>) -> HResult<cadence_api::tasks::QueryWorkflowResponse> {
+    async fn query_workflow(
+        &self,
+        _: &str,
+        _: &cadence_api::tasks::QueryWorkflowRequest,
+        _: Option<&TaskList>,
+    ) -> HResult<cadence_api::tasks::QueryWorkflowResponse> {
         unimplemented!()
     }
 }
@@ -668,7 +867,15 @@ impl WorkflowResetter for Nop {
 }
 #[async_trait]
 impl HistoryReader for Nop {
-    async fn paginate_history(&self, _: i64, _: i64, _: &[u8], _: &[u8], _: i32, _: &str) -> HResult<(Vec<Vec<HistoryEvent>>, Vec<u8>)> {
+    async fn paginate_history(
+        &self,
+        _: i64,
+        _: i64,
+        _: &[u8],
+        _: &[u8],
+        _: i32,
+        _: &str,
+    ) -> HResult<(Vec<Vec<HistoryEvent>>, Vec<u8>)> {
         unimplemented!()
     }
 }
@@ -679,7 +886,14 @@ impl CurrentExecutionReader for Nop {
     }
 }
 impl HistoryEventNotifier for Nop {
-    fn watch_history_event(&self, _: &str, _: &WorkflowExecution) -> HResult<(String, tokio::sync::mpsc::UnboundedReceiver<HistoryNotification>)> {
+    fn watch_history_event(
+        &self,
+        _: &str,
+        _: &WorkflowExecution,
+    ) -> HResult<(
+        String,
+        tokio::sync::mpsc::UnboundedReceiver<HistoryNotification>,
+    )> {
         unimplemented!()
     }
     fn unwatch_history_event(&self, _: &str, _: &WorkflowExecution, _: &str) {}
@@ -693,7 +907,12 @@ impl MutableStateTaskRefresher for Nop {
 }
 #[async_trait]
 impl EventsReapplier for Nop {
-    async fn reapply_events(&self, _: MutableStateRef, _: &[HistoryEvent], _: &str) -> HResult<Vec<HistoryEvent>> {
+    async fn reapply_events(
+        &self,
+        _: MutableStateRef,
+        _: &[HistoryEvent],
+        _: &str,
+    ) -> HResult<Vec<HistoryEvent>> {
         unimplemented!()
     }
 }
@@ -717,10 +936,19 @@ impl super::start_workflow_execution::WorkflowStartHost for Nop {
     fn has_visibility(&self) -> bool {
         unimplemented!()
     }
-    async fn active_cluster_info_by_cluster_attribute(&self, _: &str, _: Option<&ClusterAttribute>) -> HResult<super::start_workflow_execution::ActiveClusterInfo> {
+    async fn active_cluster_info_by_cluster_attribute(
+        &self,
+        _: &str,
+        _: Option<&ClusterAttribute>,
+    ) -> HResult<super::start_workflow_execution::ActiveClusterInfo> {
         unimplemented!()
     }
-    async fn active_cluster_selection_policy_for_workflow(&self, _: &str, _: &str, _: &str) -> HResult<Option<ActiveClusterSelectionPolicy>> {
+    async fn active_cluster_selection_policy_for_workflow(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> HResult<Option<ActiveClusterSelectionPolicy>> {
         unimplemented!()
     }
     fn new_mutable_state(&self, _: &DomainCacheEntry, _: i64, _: &str) -> HResult<MutableStateRef> {
@@ -729,10 +957,18 @@ impl super::start_workflow_execution::WorkflowStartHost for Nop {
     fn new_execution_context(&self, _: &str, _: &WorkflowExecution) -> ExecutionContextRef {
         unimplemented!()
     }
-    fn close_transaction_as_snapshot(&self, _: &MutableStateRef, _: i64) -> HResult<super::start_workflow_execution::NewRunSnapshot> {
+    fn close_transaction_as_snapshot(
+        &self,
+        _: &MutableStateRef,
+        _: i64,
+    ) -> HResult<super::start_workflow_execution::NewRunSnapshot> {
         unimplemented!()
     }
-    async fn persist_start_workflow_batch_events(&self, _: &ExecutionContextRef, _: &super::start_workflow_execution::NewRunSnapshot) -> HResult<super::notify_tasks::PersistedBlobRef> {
+    async fn persist_start_workflow_batch_events(
+        &self,
+        _: &ExecutionContextRef,
+        _: &super::start_workflow_execution::NewRunSnapshot,
+    ) -> HResult<super::notify_tasks::PersistedBlobRef> {
         unimplemented!()
     }
     async fn create_workflow_execution(
@@ -747,16 +983,34 @@ impl super::start_workflow_execution::WorkflowStartHost for Nop {
     ) -> HResult<()> {
         unimplemented!()
     }
-    async fn update_workflow_execution_with_new_as_active(&self, _: &ExecutionContextRef, _: i64, _: &ExecutionContextRef, _: &MutableStateRef) -> HResult<()> {
+    async fn update_workflow_execution_with_new_as_active(
+        &self,
+        _: &ExecutionContextRef,
+        _: i64,
+        _: &ExecutionContextRef,
+        _: &MutableStateRef,
+    ) -> HResult<()> {
         unimplemented!()
     }
     async fn delete_history_branch(&self, _: &[u8], _: &str) -> HResult<()> {
         unimplemented!()
     }
-    async fn record_workflow_execution_uninitialized(&self, _: &str, _: &str, _: &WorkflowExecution, _: &str, _: i64) -> HResult<()> {
+    async fn record_workflow_execution_uninitialized(
+        &self,
+        _: &str,
+        _: &str,
+        _: &WorkflowExecution,
+        _: &str,
+        _: i64,
+    ) -> HResult<()> {
         unimplemented!()
     }
-    async fn delete_visibility_workflow_execution(&self, _: &str, _: &str, _: &WorkflowExecution) -> HResult<()> {
+    async fn delete_visibility_workflow_execution(
+        &self,
+        _: &str,
+        _: &str,
+        _: &WorkflowExecution,
+    ) -> HResult<()> {
         unimplemented!()
     }
 }
@@ -779,10 +1033,19 @@ impl super::start_workflow_execution::WorkflowStartHost for NopShard {
     fn has_visibility(&self) -> bool {
         unimplemented!()
     }
-    async fn active_cluster_info_by_cluster_attribute(&self, _: &str, _: Option<&ClusterAttribute>) -> HResult<super::start_workflow_execution::ActiveClusterInfo> {
+    async fn active_cluster_info_by_cluster_attribute(
+        &self,
+        _: &str,
+        _: Option<&ClusterAttribute>,
+    ) -> HResult<super::start_workflow_execution::ActiveClusterInfo> {
         unimplemented!()
     }
-    async fn active_cluster_selection_policy_for_workflow(&self, _: &str, _: &str, _: &str) -> HResult<Option<ActiveClusterSelectionPolicy>> {
+    async fn active_cluster_selection_policy_for_workflow(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> HResult<Option<ActiveClusterSelectionPolicy>> {
         unimplemented!()
     }
     fn new_mutable_state(&self, _: &DomainCacheEntry, _: i64, _: &str) -> HResult<MutableStateRef> {
@@ -791,10 +1054,18 @@ impl super::start_workflow_execution::WorkflowStartHost for NopShard {
     fn new_execution_context(&self, _: &str, _: &WorkflowExecution) -> ExecutionContextRef {
         unimplemented!()
     }
-    fn close_transaction_as_snapshot(&self, _: &MutableStateRef, _: i64) -> HResult<super::start_workflow_execution::NewRunSnapshot> {
+    fn close_transaction_as_snapshot(
+        &self,
+        _: &MutableStateRef,
+        _: i64,
+    ) -> HResult<super::start_workflow_execution::NewRunSnapshot> {
         unimplemented!()
     }
-    async fn persist_start_workflow_batch_events(&self, _: &ExecutionContextRef, _: &super::start_workflow_execution::NewRunSnapshot) -> HResult<super::notify_tasks::PersistedBlobRef> {
+    async fn persist_start_workflow_batch_events(
+        &self,
+        _: &ExecutionContextRef,
+        _: &super::start_workflow_execution::NewRunSnapshot,
+    ) -> HResult<super::notify_tasks::PersistedBlobRef> {
         unimplemented!()
     }
     async fn create_workflow_execution(
@@ -809,16 +1080,34 @@ impl super::start_workflow_execution::WorkflowStartHost for NopShard {
     ) -> HResult<()> {
         unimplemented!()
     }
-    async fn update_workflow_execution_with_new_as_active(&self, _: &ExecutionContextRef, _: i64, _: &ExecutionContextRef, _: &MutableStateRef) -> HResult<()> {
+    async fn update_workflow_execution_with_new_as_active(
+        &self,
+        _: &ExecutionContextRef,
+        _: i64,
+        _: &ExecutionContextRef,
+        _: &MutableStateRef,
+    ) -> HResult<()> {
         unimplemented!()
     }
     async fn delete_history_branch(&self, _: &[u8], _: &str) -> HResult<()> {
         unimplemented!()
     }
-    async fn record_workflow_execution_uninitialized(&self, _: &str, _: &str, _: &WorkflowExecution, _: &str, _: i64) -> HResult<()> {
+    async fn record_workflow_execution_uninitialized(
+        &self,
+        _: &str,
+        _: &str,
+        _: &WorkflowExecution,
+        _: &str,
+        _: i64,
+    ) -> HResult<()> {
         unimplemented!()
     }
-    async fn delete_visibility_workflow_execution(&self, _: &str, _: &str, _: &WorkflowExecution) -> HResult<()> {
+    async fn delete_visibility_workflow_execution(
+        &self,
+        _: &str,
+        _: &str,
+        _: &WorkflowExecution,
+    ) -> HResult<()> {
         unimplemented!()
     }
 }
@@ -830,16 +1119,28 @@ impl super::register_domain_failover_callback::DomainFailoverHost for Nop {
     fn update_domain_notification_version(&self, _: i64) -> HResult<()> {
         unimplemented!()
     }
-    async fn replicate_failover_markers(&self, _: Vec<super::register_domain_failover_callback::FailoverMarkerTask>) -> HResult<()> {
+    async fn replicate_failover_markers(
+        &self,
+        _: Vec<super::register_domain_failover_callback::FailoverMarkerTask>,
+    ) -> HResult<()> {
         unimplemented!()
     }
     fn has_dlq_processor(&self) -> bool {
         unimplemented!()
     }
-    fn failover_dlq_partitions(&self, _: Vec<super::register_domain_failover_callback::FailoverDlqPartition>) {
+    fn failover_dlq_partitions(
+        &self,
+        _: Vec<super::register_domain_failover_callback::FailoverDlqPartition>,
+    ) {
         unimplemented!()
     }
-    fn register_domain_change_callback(&self, _: &str, _: i64, _: super::register_domain_failover_callback::DomainLockFn, _: super::register_domain_failover_callback::DomainChangedFn) {
+    fn register_domain_change_callback(
+        &self,
+        _: &str,
+        _: i64,
+        _: super::register_domain_failover_callback::DomainLockFn,
+        _: super::register_domain_failover_callback::DomainChangedFn,
+    ) {
         unimplemented!()
     }
 }

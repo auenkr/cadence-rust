@@ -20,7 +20,10 @@ fn invalid_transition(cur: i64, state: i64, close: i64) -> String {
 
 impl MutableStateBuilder {
     fn info_i64(&self, key: &str) -> i64 {
-        self.execution_info.get(key).and_then(Record::as_i64).unwrap_or_default()
+        self.execution_info
+            .get(key)
+            .and_then(Record::as_i64)
+            .unwrap_or_default()
     }
 
     /// Go `GetStartVersion`: first item of the current version history.
@@ -31,7 +34,10 @@ impl MutableStateBuilder {
                     .histories
                     .get(vh.current_version_history_index as usize)
                     .ok_or_else(|| "version histories current index out of range".to_string())?;
-                h.items.first().map(|i| i.version).ok_or_else(|| "version history is empty".to_string())
+                h.items
+                    .first()
+                    .map(|i| i.version)
+                    .ok_or_else(|| "version history is empty".to_string())
             }
             None => Ok(EMPTY_VERSION),
         }
@@ -43,7 +49,11 @@ impl MutableStateBuilder {
     }
 
     /// Go `UpdateWorkflowStateCloseStatus` (WorkflowExecutionInfo validation).
-    pub fn update_workflow_state_close_status(&mut self, state: i64, close_status: i64) -> Result<(), String> {
+    pub fn update_workflow_state_close_status(
+        &mut self,
+        state: i64,
+        close_status: i64,
+    ) -> Result<(), String> {
         let cur = self.info_i64("state");
         let cur_close = self.info_i64("close_status");
         let bad = || Err(invalid_transition(cur, state, close_status));
@@ -53,27 +63,59 @@ impl MutableStateBuilder {
             WORKFLOW_STATE_VOID => {}
             WORKFLOW_STATE_CREATED => match state {
                 WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING | WORKFLOW_STATE_ZOMBIE => {
-                    if !none { return bad(); }
+                    if !none {
+                        return bad();
+                    }
                 }
                 WORKFLOW_STATE_COMPLETED => {
-                    if ![CLOSE_STATUS_TERMINATED, CLOSE_STATUS_TIMED_OUT, CLOSE_STATUS_CONTINUED_AS_NEW].contains(&close_status) { return bad(); }
+                    if ![
+                        CLOSE_STATUS_TERMINATED,
+                        CLOSE_STATUS_TIMED_OUT,
+                        CLOSE_STATUS_CONTINUED_AS_NEW,
+                    ]
+                    .contains(&close_status)
+                    {
+                        return bad();
+                    }
                 }
                 _ => return unknown(),
             },
             WORKFLOW_STATE_RUNNING => match state {
                 WORKFLOW_STATE_CREATED => return bad(),
-                WORKFLOW_STATE_RUNNING | WORKFLOW_STATE_ZOMBIE => { if !none { return bad(); } }
-                WORKFLOW_STATE_COMPLETED => { if none { return bad(); } }
+                WORKFLOW_STATE_RUNNING | WORKFLOW_STATE_ZOMBIE => {
+                    if !none {
+                        return bad();
+                    }
+                }
+                WORKFLOW_STATE_COMPLETED => {
+                    if none {
+                        return bad();
+                    }
+                }
                 _ => return unknown(),
             },
             WORKFLOW_STATE_COMPLETED => match state {
-                WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING | WORKFLOW_STATE_ZOMBIE => return bad(),
-                WORKFLOW_STATE_COMPLETED => { if close_status != cur_close { return bad(); } }
+                WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING | WORKFLOW_STATE_ZOMBIE => {
+                    return bad()
+                }
+                WORKFLOW_STATE_COMPLETED => {
+                    if close_status != cur_close {
+                        return bad();
+                    }
+                }
                 _ => return unknown(),
             },
             WORKFLOW_STATE_ZOMBIE => match state {
-                WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING => { if !none { return bad(); } }
-                WORKFLOW_STATE_COMPLETED | WORKFLOW_STATE_ZOMBIE => { if none { return bad(); } }
+                WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING => {
+                    if !none {
+                        return bad();
+                    }
+                }
+                WORKFLOW_STATE_COMPLETED | WORKFLOW_STATE_ZOMBIE => {
+                    if none {
+                        return bad();
+                    }
+                }
                 _ => return unknown(),
             },
             _ => return unknown(),

@@ -3,7 +3,9 @@
 //! `real_engine_harness` (instead of gomock persistence): each test starts a workflow through the engine
 //! and then performs the Go test's record/respond steps.
 use cadence_api::enums::{DecisionType, ParentClosePolicy};
-use cadence_api::service_types::{RequestCancelWorkflowExecutionRequest, SignalWithStartWorkflowExecutionRequest};
+use cadence_api::service_types::{
+    RequestCancelWorkflowExecutionRequest, SignalWithStartWorkflowExecutionRequest,
+};
 use cadence_api::tasks::*;
 use cadence_api::tasktoken::{JsonTaskTokenSerializer, TaskToken};
 use cadence_api::types::*;
@@ -17,7 +19,10 @@ const TL: &str = "tl-1";
 const IDENTITY: &str = "identity-1";
 
 fn tl() -> TaskList {
-    TaskList { name: TL.into(), ..Default::default() }
+    TaskList {
+        name: TL.into(),
+        ..Default::default()
+    }
 }
 
 fn start_req(request_id: &str) -> HistoryStartWorkflowExecutionRequest {
@@ -26,7 +31,9 @@ fn start_req(request_id: &str) -> HistoryStartWorkflowExecutionRequest {
         start_request: Some(StartWorkflowExecutionRequest {
             domain: DOMAIN_NAME.into(),
             workflow_id: WF.into(),
-            workflow_type: Some(WorkflowType { name: "wf-type".into() }),
+            workflow_type: Some(WorkflowType {
+                name: "wf-type".into(),
+            }),
             task_list: Some(tl()),
             execution_start_to_close_timeout_seconds: Some(100),
             task_start_to_close_timeout_seconds: Some(10),
@@ -39,14 +46,26 @@ fn start_req(request_id: &str) -> HistoryStartWorkflowExecutionRequest {
 }
 
 async fn start(h: &Harness) -> String {
-    h.engine.start_workflow_execution(&start_req("start-req")).await.expect("start").run_id
+    h.engine
+        .start_workflow_execution(&start_req("start-req"))
+        .await
+        .expect("start")
+        .run_id
 }
 
 fn exec(run: &str) -> Option<WorkflowExecution> {
-    Some(WorkflowExecution { workflow_id: WF.into(), run_id: run.into() })
+    Some(WorkflowExecution {
+        workflow_id: WF.into(),
+        run_id: run.into(),
+    })
 }
 
-async fn decision_started(h: &Harness, run: &str, schedule_id: i64, request_id: &str) -> HResult<RecordDecisionTaskStartedResponse> {
+async fn decision_started(
+    h: &Harness,
+    run: &str,
+    schedule_id: i64,
+    request_id: &str,
+) -> HResult<RecordDecisionTaskStartedResponse> {
     h.engine
         .record_decision_task_started(&RecordDecisionTaskStartedRequest {
             domain_uuid: DOMAIN_ID.into(),
@@ -54,7 +73,12 @@ async fn decision_started(h: &Harness, run: &str, schedule_id: i64, request_id: 
             schedule_id,
             task_id: 100,
             request_id: request_id.into(),
-            poll_request: Some(PollForDecisionTaskRequest { domain: DOMAIN_NAME.into(), task_list: Some(tl()), identity: IDENTITY.into(), ..Default::default() }),
+            poll_request: Some(PollForDecisionTaskRequest {
+                domain: DOMAIN_NAME.into(),
+                task_list: Some(tl()),
+                identity: IDENTITY.into(),
+                ..Default::default()
+            }),
         })
         .await
 }
@@ -70,11 +94,21 @@ fn token(run: &str, schedule_id: i64) -> Vec<u8> {
     .unwrap()
 }
 
-async fn decision_completed(h: &Harness, run: &str, schedule_id: i64, decisions: Vec<Decision>) -> HResult<HistoryRespondDecisionTaskCompletedResponse> {
+async fn decision_completed(
+    h: &Harness,
+    run: &str,
+    schedule_id: i64,
+    decisions: Vec<Decision>,
+) -> HResult<HistoryRespondDecisionTaskCompletedResponse> {
     decision_completed_on(&h.engine, run, schedule_id, decisions).await
 }
 
-async fn decision_completed_on(engine: &crate::engine::runtime::HistoryEngine, run: &str, schedule_id: i64, decisions: Vec<Decision>) -> HResult<HistoryRespondDecisionTaskCompletedResponse> {
+async fn decision_completed_on(
+    engine: &crate::engine::runtime::HistoryEngine,
+    run: &str,
+    schedule_id: i64,
+    decisions: Vec<Decision>,
+) -> HResult<HistoryRespondDecisionTaskCompletedResponse> {
     engine
         .respond_decision_task_completed(&HistoryRespondDecisionTaskCompletedRequest {
             domain_uuid: DOMAIN_ID.into(),
@@ -91,7 +125,11 @@ async fn decision_completed_on(engine: &crate::engine::runtime::HistoryEngine, r
 fn complete_decision() -> Decision {
     Decision {
         decision_type: Some(DecisionType::CompleteWorkflowExecution),
-        complete_workflow_execution_decision_attributes: Some(CompleteWorkflowExecutionDecisionAttributes { result: b"done".to_vec() }),
+        complete_workflow_execution_decision_attributes: Some(
+            CompleteWorkflowExecutionDecisionAttributes {
+                result: b"done".to_vec(),
+            },
+        ),
         ..Default::default()
     }
 }
@@ -101,7 +139,9 @@ fn schedule_activity_decision(id: &str) -> Decision {
         decision_type: Some(DecisionType::ScheduleActivityTask),
         schedule_activity_task_decision_attributes: Some(ScheduleActivityTaskDecisionAttributes {
             activity_id: id.into(),
-            activity_type: Some(ActivityType { name: "act-type".into() }),
+            activity_type: Some(ActivityType {
+                name: "act-type".into(),
+            }),
             domain: DOMAIN_NAME.into(),
             task_list: Some(tl()),
             input: b"in".to_vec(),
@@ -115,7 +155,12 @@ fn schedule_activity_decision(id: &str) -> Decision {
     }
 }
 
-async fn activity_started(h: &Harness, run: &str, schedule_id: i64, request_id: &str) -> HResult<RecordActivityTaskStartedResponse> {
+async fn activity_started(
+    h: &Harness,
+    run: &str,
+    schedule_id: i64,
+    request_id: &str,
+) -> HResult<RecordActivityTaskStartedResponse> {
     h.engine
         .record_activity_task_started(&RecordActivityTaskStartedRequest {
             domain_uuid: DOMAIN_ID.into(),
@@ -123,7 +168,12 @@ async fn activity_started(h: &Harness, run: &str, schedule_id: i64, request_id: 
             schedule_id,
             task_id: 101,
             request_id: request_id.into(),
-            poll_request: Some(PollForActivityTaskRequest { domain: DOMAIN_NAME.into(), task_list: Some(tl()), identity: IDENTITY.into(), ..Default::default() }),
+            poll_request: Some(PollForActivityTaskRequest {
+                domain: DOMAIN_NAME.into(),
+                task_list: Some(tl()),
+                identity: IDENTITY.into(),
+                ..Default::default()
+            }),
         })
         .await
 }
@@ -131,8 +181,12 @@ async fn activity_started(h: &Harness, run: &str, schedule_id: i64, request_id: 
 /// Starts a workflow and runs the first decision to a ScheduleActivityTask; returns (run id, activity schedule id).
 async fn with_scheduled_activity(h: &Harness) -> (String, i64) {
     let run = start(h).await;
-    decision_started(h, &run, 2, "dec-req").await.expect("decision started");
-    decision_completed(h, &run, 2, vec![schedule_activity_decision("act-1")]).await.expect("decision completed");
+    decision_started(h, &run, 2, "dec-req")
+        .await
+        .expect("decision started");
+    decision_completed(h, &run, 2, vec![schedule_activity_decision("act-1")])
+        .await
+        .expect("decision completed");
     (run, 5)
 }
 
@@ -143,20 +197,35 @@ async fn start_creates_run_current_execution_and_first_decision() {
     let h = Harness::new();
     let run = start(&h).await;
     let snap = h.execs.snapshot(WF, &run).expect("persisted");
-    assert_eq!(snap.execution_info.next_event_id, 3, "WorkflowExecutionStarted + DecisionTaskScheduled");
+    assert_eq!(
+        snap.execution_info.next_event_id, 3,
+        "WorkflowExecutionStarted + DecisionTaskScheduled"
+    );
     assert_eq!(snap.execution_info.decision_schedule_id, 2);
     assert_eq!(snap.execution_info.state, WORKFLOW_STATE_RUNNING);
     assert_eq!(h.execs.current_run(WF).unwrap().run_id, run);
-    assert!(!h.history.nodes.lock().unwrap().is_empty(), "start events appended to history branch");
-    assert!(h.execs.transfer_types().contains(&0), "decision transfer task");
-    assert!(!h.execs.timer_types().is_empty(), "workflow timeout timer task");
+    assert!(
+        !h.history.nodes.lock().unwrap().is_empty(),
+        "start events appended to history branch"
+    );
+    assert!(
+        h.execs.transfer_types().contains(&0),
+        "decision transfer task"
+    );
+    assert!(
+        !h.execs.timer_types().is_empty(),
+        "workflow timeout timer task"
+    );
 }
 
 #[tokio::test]
 async fn start_same_request_id_is_idempotent() {
     let h = Harness::new();
     let run = start(&h).await;
-    let again = h.engine.start_workflow_execution(&start_req("start-req")).await;
+    let again = h
+        .engine
+        .start_workflow_execution(&start_req("start-req"))
+        .await;
     match again {
         Ok(r) => assert_eq!(r.run_id, run),
         Err(e) => panic!("duplicate start with same request id must return the same run: {e}"),
@@ -168,7 +237,11 @@ async fn start_same_request_id_is_idempotent() {
 async fn start_with_different_request_id_while_running_is_rejected() {
     let h = Harness::new();
     start(&h).await;
-    let err = h.engine.start_workflow_execution(&start_req("other-req")).await.unwrap_err();
+    let err = h
+        .engine
+        .start_workflow_execution(&start_req("other-req"))
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("already"), "{err}");
     assert_eq!(h.execs.inner.lock().unwrap().runs.len(), 1);
 }
@@ -179,8 +252,13 @@ async fn start_with_different_request_id_while_running_is_rejected() {
 async fn record_decision_started_marks_decision_started() {
     let h = Harness::new();
     let run = start(&h).await;
-    let resp = decision_started(&h, &run, 2, "dec-req").await.expect("started");
-    assert_eq!(resp.workflow_type.as_ref().map(|t| t.name.as_str()), Some("wf-type"));
+    let resp = decision_started(&h, &run, 2, "dec-req")
+        .await
+        .expect("started");
+    assert_eq!(
+        resp.workflow_type.as_ref().map(|t| t.name.as_str()),
+        Some("wf-type")
+    );
     let info = h.execs.snapshot(WF, &run).unwrap().execution_info;
     assert_eq!(info.decision_started_id, 3);
     assert_eq!(info.decision_request_id, "dec-req");
@@ -192,18 +270,36 @@ async fn record_decision_started_marks_decision_started() {
 async fn record_decision_started_same_request_id_is_idempotent() {
     let h = Harness::new();
     let run = start(&h).await;
-    decision_started(&h, &run, 2, "dec-req").await.expect("first");
-    decision_started(&h, &run, 2, "dec-req").await.expect("duplicate request id returns the same started decision");
-    assert_eq!(h.execs.snapshot(WF, &run).unwrap().execution_info.next_event_id, 4);
+    decision_started(&h, &run, 2, "dec-req")
+        .await
+        .expect("first");
+    decision_started(&h, &run, 2, "dec-req")
+        .await
+        .expect("duplicate request id returns the same started decision");
+    assert_eq!(
+        h.execs
+            .snapshot(WF, &run)
+            .unwrap()
+            .execution_info
+            .next_event_id,
+        4
+    );
 }
 
 #[tokio::test]
 async fn record_decision_started_different_request_id_is_already_started() {
     let h = Harness::new();
     let run = start(&h).await;
-    decision_started(&h, &run, 2, "dec-req").await.expect("first");
-    let err = decision_started(&h, &run, 2, "dec-req-2").await.unwrap_err();
-    assert!(matches!(err, HistoryError::EventAlreadyStarted(_)), "{err:?}");
+    decision_started(&h, &run, 2, "dec-req")
+        .await
+        .expect("first");
+    let err = decision_started(&h, &run, 2, "dec-req-2")
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, HistoryError::EventAlreadyStarted(_)),
+        "{err:?}"
+    );
 }
 
 #[tokio::test]
@@ -211,13 +307,19 @@ async fn record_decision_started_unknown_schedule_id_is_entity_not_exists() {
     let h = Harness::new();
     let run = start(&h).await;
     let err = decision_started(&h, &run, 1, "dec-req").await.unwrap_err();
-    assert!(err.to_string().to_lowercase().contains("not exist") || err.to_string().to_lowercase().contains("not found"), "{err}");
+    assert!(
+        err.to_string().to_lowercase().contains("not exist")
+            || err.to_string().to_lowercase().contains("not found"),
+        "{err}"
+    );
 }
 
 #[tokio::test]
 async fn record_decision_started_unknown_workflow_is_not_found() {
     let h = Harness::new();
-    let err = decision_started(&h, "00000000-0000-0000-0000-000000000009", 2, "dec-req").await.unwrap_err();
+    let err = decision_started(&h, "00000000-0000-0000-0000-000000000009", 2, "dec-req")
+        .await
+        .unwrap_err();
     assert!(err.to_string().to_lowercase().contains("not"), "{err}");
 }
 
@@ -230,7 +332,10 @@ async fn respond_decision_completed_invalid_token() {
         .engine
         .respond_decision_task_completed(&HistoryRespondDecisionTaskCompletedRequest {
             domain_uuid: DOMAIN_ID.into(),
-            complete_request: Some(RespondDecisionTaskCompletedRequest { task_token: b"{not json".to_vec(), ..Default::default() }),
+            complete_request: Some(RespondDecisionTaskCompletedRequest {
+                task_token: b"{not json".to_vec(),
+                ..Default::default()
+            }),
         })
         .await
         .unwrap_err();
@@ -240,7 +345,9 @@ async fn respond_decision_completed_invalid_token() {
 #[tokio::test]
 async fn respond_decision_completed_no_execution() {
     let h = Harness::new();
-    let err = decision_completed(&h, "00000000-0000-0000-0000-000000000009", 2, vec![]).await.unwrap_err();
+    let err = decision_completed(&h, "00000000-0000-0000-0000-000000000009", 2, vec![])
+        .await
+        .unwrap_err();
     assert!(err.to_string().to_lowercase().contains("not"), "{err}");
 }
 
@@ -257,7 +364,9 @@ async fn respond_decision_completed_task_already_completed() {
     let h = Harness::new();
     let run = start(&h).await;
     decision_started(&h, &run, 2, "dec-req").await.unwrap();
-    decision_completed(&h, &run, 2, vec![]).await.expect("first completion");
+    decision_completed(&h, &run, 2, vec![])
+        .await
+        .expect("first completion");
     let err = decision_completed(&h, &run, 2, vec![]).await.unwrap_err();
     assert!(err.to_string().to_lowercase().contains("not"), "{err}");
 }
@@ -267,13 +376,18 @@ async fn respond_decision_completed_complete_workflow_success() {
     let h = Harness::new();
     let run = start(&h).await;
     decision_started(&h, &run, 2, "dec-req").await.unwrap();
-    decision_completed(&h, &run, 2, vec![complete_decision()]).await.expect("completed");
+    decision_completed(&h, &run, 2, vec![complete_decision()])
+        .await
+        .expect("completed");
     let info = h.execs.snapshot(WF, &run).unwrap().execution_info;
     assert_eq!(info.state, WORKFLOW_STATE_COMPLETED);
     assert_eq!(info.close_status, WORKFLOW_CLOSE_STATUS_COMPLETED);
     // Started, Scheduled, Started, DecisionCompleted, WorkflowCompleted
     assert_eq!(info.next_event_id, 6);
-    assert!(h.execs.transfer_types().contains(&2), "close execution transfer task");
+    assert!(
+        h.execs.transfer_types().contains(&2),
+        "close execution transfer task"
+    );
 }
 
 #[tokio::test]
@@ -283,10 +397,17 @@ async fn respond_decision_completed_fail_workflow_success() {
     decision_started(&h, &run, 2, "dec-req").await.unwrap();
     let fail = Decision {
         decision_type: Some(DecisionType::FailWorkflowExecution),
-        fail_workflow_execution_decision_attributes: Some(FailWorkflowExecutionDecisionAttributes { reason: Some("reason".into()), details: b"details".to_vec() }),
+        fail_workflow_execution_decision_attributes: Some(
+            FailWorkflowExecutionDecisionAttributes {
+                reason: Some("reason".into()),
+                details: b"details".to_vec(),
+            },
+        ),
         ..Default::default()
     };
-    decision_completed(&h, &run, 2, vec![fail]).await.expect("completed");
+    decision_completed(&h, &run, 2, vec![fail])
+        .await
+        .expect("completed");
     let info = h.execs.snapshot(WF, &run).unwrap().execution_info;
     assert_eq!(info.state, WORKFLOW_STATE_COMPLETED);
     assert_eq!(info.close_status, WORKFLOW_CLOSE_STATUS_FAILED);
@@ -301,8 +422,14 @@ async fn respond_decision_completed_single_activity_scheduled() {
     assert_eq!(snap.activity_infos[0].key, 5);
     // Started, Scheduled, Started, DecisionCompleted, ActivityScheduled
     assert_eq!(snap.execution_info.next_event_id, 6);
-    assert_eq!(snap.execution_info.decision_schedule_id, -23, "no new decision pending (EmptyEventID)");
-    assert!(h.execs.transfer_types().contains(&1), "activity transfer task");
+    assert_eq!(
+        snap.execution_info.decision_schedule_id, -23,
+        "no new decision pending (EmptyEventID)"
+    );
+    assert!(
+        h.execs.transfer_types().contains(&1),
+        "activity transfer task"
+    );
 }
 
 #[tokio::test]
@@ -311,10 +438,18 @@ async fn respond_decision_completed_bad_decision_attributes_fails_decision_task(
     let run = start(&h).await;
     decision_started(&h, &run, 2, "dec-req").await.unwrap();
     // CompleteWorkflowExecution without attributes is a bad decision.
-    let bad = Decision { decision_type: Some(DecisionType::CompleteWorkflowExecution), ..Default::default() };
-    decision_completed(&h, &run, 2, vec![bad]).await.expect("Go records DecisionTaskFailed and schedules a new decision");
+    let bad = Decision {
+        decision_type: Some(DecisionType::CompleteWorkflowExecution),
+        ..Default::default()
+    };
+    decision_completed(&h, &run, 2, vec![bad])
+        .await
+        .expect("Go records DecisionTaskFailed and schedules a new decision");
     let info = h.execs.snapshot(WF, &run).unwrap().execution_info;
-    assert_ne!(info.state, WORKFLOW_STATE_COMPLETED, "workflow stays open after a bad decision");
+    assert_ne!(
+        info.state, WORKFLOW_STATE_COMPLETED,
+        "workflow stays open after a bad decision"
+    );
 }
 
 #[tokio::test]
@@ -324,7 +459,10 @@ async fn respond_decision_failed_over_max_attempts_does_not_terminate() {
     decision_started(&h, &run, 2, "dec-req").await.unwrap();
     {
         let mut inner = h.execs.inner.lock().unwrap();
-        let snap = inner.runs.get_mut(&(DOMAIN_ID.into(), WF.into(), run.clone())).unwrap();
+        let snap = inner
+            .runs
+            .get_mut(&(DOMAIN_ID.into(), WF.into(), run.clone()))
+            .unwrap();
         snap.execution_info.decision_attempt = 100_000;
     }
     h.engine
@@ -339,7 +477,10 @@ async fn respond_decision_failed_over_max_attempts_does_not_terminate() {
         .await
         .expect("failed");
     let info = h.execs.snapshot(WF, &run).unwrap().execution_info;
-    assert_ne!(info.state, WORKFLOW_STATE_COMPLETED, "Go only records DecisionTaskFailed; no termination");
+    assert_ne!(
+        info.state, WORKFLOW_STATE_COMPLETED,
+        "Go only records DecisionTaskFailed; no termination"
+    );
 }
 
 // ---- RespondActivityTask* / RecordActivityTaskStarted
@@ -348,10 +489,18 @@ async fn respond_decision_failed_over_max_attempts_does_not_terminate() {
 async fn record_activity_started_success() {
     let h = Harness::new();
     let (run, sched) = with_scheduled_activity(&h).await;
-    let resp = activity_started(&h, &run, sched, "act-req").await.expect("started");
-    assert_eq!(resp.scheduled_event.as_ref().map(|e| e.event_id), Some(sched));
+    let resp = activity_started(&h, &run, sched, "act-req")
+        .await
+        .expect("started");
+    assert_eq!(
+        resp.scheduled_event.as_ref().map(|e| e.event_id),
+        Some(sched)
+    );
     let snap = h.execs.snapshot(WF, &run).unwrap();
-    assert_eq!(snap.execution_info.next_event_id, 7, "ActivityTaskStarted appended");
+    assert_eq!(
+        snap.execution_info.next_event_id, 7,
+        "ActivityTaskStarted appended"
+    );
 }
 
 #[tokio::test]
@@ -367,8 +516,13 @@ async fn record_activity_started_different_request_id_is_already_started() {
     let h = Harness::new();
     let (run, sched) = with_scheduled_activity(&h).await;
     activity_started(&h, &run, sched, "act-req").await.unwrap();
-    let err = activity_started(&h, &run, sched, "act-req-2").await.unwrap_err();
-    assert!(matches!(err, HistoryError::EventAlreadyStarted(_)), "{err:?}");
+    let err = activity_started(&h, &run, sched, "act-req-2")
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, HistoryError::EventAlreadyStarted(_)),
+        "{err:?}"
+    );
 }
 
 fn activity_token(run: &str, sched: i64) -> Vec<u8> {
@@ -390,7 +544,11 @@ async fn respond_activity_completed_success_schedules_decision() {
     h.engine
         .respond_activity_task_completed(&HistoryRespondActivityTaskCompletedRequest {
             domain_uuid: DOMAIN_ID.into(),
-            complete_request: Some(RespondActivityTaskCompletedRequest { task_token: activity_token(&run, sched), result: b"r".to_vec(), identity: IDENTITY.into() }),
+            complete_request: Some(RespondActivityTaskCompletedRequest {
+                task_token: activity_token(&run, sched),
+                result: b"r".to_vec(),
+                identity: IDENTITY.into(),
+            }),
         })
         .await
         .expect("completed");
@@ -409,7 +567,10 @@ async fn respond_activity_completed_task_not_started() {
         .engine
         .respond_activity_task_completed(&HistoryRespondActivityTaskCompletedRequest {
             domain_uuid: DOMAIN_ID.into(),
-            complete_request: Some(RespondActivityTaskCompletedRequest { task_token: activity_token(&run, sched), ..Default::default() }),
+            complete_request: Some(RespondActivityTaskCompletedRequest {
+                task_token: activity_token(&run, sched),
+                ..Default::default()
+            }),
         })
         .await
         .unwrap_err();
@@ -492,7 +653,9 @@ fn sws_req(request_id: &str) -> HistorySignalWithStartWorkflowExecutionRequest {
         signal_with_start_request: Some(SignalWithStartWorkflowExecutionRequest {
             domain: DOMAIN_NAME.into(),
             workflow_id: WF.into(),
-            workflow_type: Some(WorkflowType { name: "wf-type".into() }),
+            workflow_type: Some(WorkflowType {
+                name: "wf-type".into(),
+            }),
             task_list: Some(tl()),
             execution_start_to_close_timeout_seconds: Some(100),
             task_start_to_close_timeout_seconds: Some(10),
@@ -509,7 +672,11 @@ fn sws_req(request_id: &str) -> HistorySignalWithStartWorkflowExecutionRequest {
 #[tokio::test]
 async fn signal_with_start_starts_new_workflow_with_signal() {
     let h = Harness::new();
-    let resp = h.engine.signal_with_start_workflow_execution(&sws_req("sws-1")).await.expect("sws");
+    let resp = h
+        .engine
+        .signal_with_start_workflow_execution(&sws_req("sws-1"))
+        .await
+        .expect("sws");
     let snap = h.execs.snapshot(WF, &resp.run_id).expect("persisted");
     assert_eq!(snap.execution_info.signal_count, 1);
     // Started, Signaled, DecisionTaskScheduled
@@ -521,7 +688,11 @@ async fn signal_with_start_starts_new_workflow_with_signal() {
 async fn signal_with_start_signals_running_workflow() {
     let h = Harness::new();
     let run = start(&h).await;
-    let resp = h.engine.signal_with_start_workflow_execution(&sws_req("sws-2")).await.expect("sws");
+    let resp = h
+        .engine
+        .signal_with_start_workflow_execution(&sws_req("sws-2"))
+        .await
+        .expect("sws");
     assert_eq!(resp.run_id, run);
     let info = h.execs.snapshot(WF, &run).unwrap().execution_info;
     assert_eq!(info.signal_count, 1);
@@ -562,13 +733,24 @@ async fn record_activity_heartbeat_success() {
         .engine
         .record_activity_task_heartbeat(&HistoryRecordActivityTaskHeartbeatRequest {
             domain_uuid: DOMAIN_ID.into(),
-            heartbeat_request: Some(RecordActivityTaskHeartbeatRequest { task_token: activity_token(&run, sched), details: b"hb".to_vec(), identity: IDENTITY.into() }),
+            heartbeat_request: Some(RecordActivityTaskHeartbeatRequest {
+                task_token: activity_token(&run, sched),
+                details: b"hb".to_vec(),
+                identity: IDENTITY.into(),
+            }),
         })
         .await
         .expect("heartbeat");
     assert!(!resp.cancel_requested);
     // Heartbeat writes no history event.
-    assert_eq!(h.execs.snapshot(WF, &run).unwrap().execution_info.next_event_id, 7);
+    assert_eq!(
+        h.execs
+            .snapshot(WF, &run)
+            .unwrap()
+            .execution_info
+            .next_event_id,
+        7
+    );
 }
 
 #[tokio::test]
@@ -578,10 +760,15 @@ async fn respond_decision_completed_start_timer_creates_timer() {
     decision_started(&h, &run, 2, "dec-req").await.unwrap();
     let timer = Decision {
         decision_type: Some(DecisionType::StartTimer),
-        start_timer_decision_attributes: Some(StartTimerDecisionAttributes { timer_id: "t1".into(), start_to_fire_timeout_seconds: Some(5) }),
+        start_timer_decision_attributes: Some(StartTimerDecisionAttributes {
+            timer_id: "t1".into(),
+            start_to_fire_timeout_seconds: Some(5),
+        }),
         ..Default::default()
     };
-    decision_completed(&h, &run, 2, vec![timer]).await.expect("completed");
+    decision_completed(&h, &run, 2, vec![timer])
+        .await
+        .expect("completed");
     let snap = h.execs.snapshot(WF, &run).unwrap();
     assert_eq!(snap.timer_infos.len(), 1);
     // + DecisionCompleted + TimerStarted
@@ -595,11 +782,23 @@ async fn respond_decision_completed_record_marker_appends_event() {
     decision_started(&h, &run, 2, "dec-req").await.unwrap();
     let marker = Decision {
         decision_type: Some(DecisionType::RecordMarker),
-        record_marker_decision_attributes: Some(RecordMarkerDecisionAttributes { marker_name: "m".into(), ..Default::default() }),
+        record_marker_decision_attributes: Some(RecordMarkerDecisionAttributes {
+            marker_name: "m".into(),
+            ..Default::default()
+        }),
         ..Default::default()
     };
-    decision_completed(&h, &run, 2, vec![marker]).await.expect("completed");
-    assert_eq!(h.execs.snapshot(WF, &run).unwrap().execution_info.next_event_id, 6);
+    decision_completed(&h, &run, 2, vec![marker])
+        .await
+        .expect("completed");
+    assert_eq!(
+        h.execs
+            .snapshot(WF, &run)
+            .unwrap()
+            .execution_info
+            .next_event_id,
+        6
+    );
 }
 
 #[tokio::test]
@@ -630,8 +829,12 @@ async fn request_cancel_workflow_execution_appends_event() {
 /// Runs the first decision with one decision and returns the run id (decision completed at event 4).
 async fn run_first_decision(h: &Harness, d: Decision) -> String {
     let run = start(h).await;
-    decision_started(h, &run, 2, "dec-req").await.expect("decision started");
-    decision_completed(h, &run, 2, vec![d]).await.expect("decision completed");
+    decision_started(h, &run, 2, "dec-req")
+        .await
+        .expect("decision started");
+    decision_completed(h, &run, 2, vec![d])
+        .await
+        .expect("decision completed");
     run
 }
 
@@ -655,7 +858,11 @@ async fn signal(h: &Harness, run: &str) {
 fn cancel_activity_decision() -> Decision {
     Decision {
         decision_type: Some(DecisionType::RequestCancelActivityTask),
-        request_cancel_activity_task_decision_attributes: Some(RequestCancelActivityTaskDecisionAttributes { activity_id: "act-1".into() }),
+        request_cancel_activity_task_decision_attributes: Some(
+            RequestCancelActivityTaskDecisionAttributes {
+                activity_id: "act-1".into(),
+            },
+        ),
         ..Default::default()
     }
 }
@@ -663,7 +870,11 @@ fn cancel_activity_decision() -> Decision {
 fn canceled_req(run: &str, sched: i64) -> HistoryRespondActivityTaskCanceledRequest {
     HistoryRespondActivityTaskCanceledRequest {
         domain_uuid: DOMAIN_ID.into(),
-        cancel_request: Some(RespondActivityTaskCanceledRequest { task_token: activity_token(run, sched), details: b"d".to_vec(), identity: IDENTITY.into() }),
+        cancel_request: Some(RespondActivityTaskCanceledRequest {
+            task_token: activity_token(run, sched),
+            details: b"d".to_vec(),
+            identity: IDENTITY.into(),
+        }),
     }
 }
 
@@ -674,11 +885,22 @@ async fn respond_activity_canceled_after_cancel_requested_success() {
     activity_started(&h, &run, sched, "act-req").await.unwrap();
     signal(&h, &run).await;
     // events: 6 started, 7 signaled, 8 decision scheduled
-    decision_started(&h, &run, 8, "dec-req-2").await.expect("started");
-    decision_completed(&h, &run, 8, vec![cancel_activity_decision()]).await.expect("completed");
+    decision_started(&h, &run, 8, "dec-req-2")
+        .await
+        .expect("started");
+    decision_completed(&h, &run, 8, vec![cancel_activity_decision()])
+        .await
+        .expect("completed");
     let ai = h.execs.snapshot(WF, &run).unwrap();
-    assert_eq!(ai.activity_infos.len(), 1, "started activity stays until the worker responds");
-    h.engine.respond_activity_task_canceled(&canceled_req(&run, sched)).await.expect("canceled");
+    assert_eq!(
+        ai.activity_infos.len(),
+        1,
+        "started activity stays until the worker responds"
+    );
+    h.engine
+        .respond_activity_task_canceled(&canceled_req(&run, sched))
+        .await
+        .expect("canceled");
     let snap = h.execs.snapshot(WF, &run).unwrap();
     assert!(snap.activity_infos.is_empty());
 }
@@ -689,7 +911,10 @@ async fn respond_activity_canceled_without_cancel_request_is_internal_error() {
     let h = Harness::new();
     let (run, sched) = with_scheduled_activity(&h).await;
     activity_started(&h, &run, sched, "act-req").await.unwrap();
-    let res = h.engine.respond_activity_task_canceled(&canceled_req(&run, sched)).await;
+    let res = h
+        .engine
+        .respond_activity_task_canceled(&canceled_req(&run, sched))
+        .await;
     assert!(res.is_err());
 }
 
@@ -697,7 +922,11 @@ async fn respond_activity_canceled_without_cancel_request_is_internal_error() {
 async fn respond_activity_canceled_not_started_is_error() {
     let h = Harness::new();
     let (run, sched) = with_scheduled_activity(&h).await;
-    assert!(h.engine.respond_activity_task_canceled(&canceled_req(&run, sched)).await.is_err());
+    assert!(h
+        .engine
+        .respond_activity_task_canceled(&canceled_req(&run, sched))
+        .await
+        .is_err());
 }
 
 #[tokio::test]
@@ -705,8 +934,12 @@ async fn request_cancel_activity_decision_before_start_cancels_activity() {
     let h = Harness::new();
     let (run, _) = with_scheduled_activity(&h).await;
     signal(&h, &run).await; // 6 signaled, 7 decision scheduled
-    decision_started(&h, &run, 7, "dec-req-2").await.expect("started");
-    decision_completed(&h, &run, 7, vec![cancel_activity_decision()]).await.expect("completed");
+    decision_started(&h, &run, 7, "dec-req-2")
+        .await
+        .expect("started");
+    decision_completed(&h, &run, 7, vec![cancel_activity_decision()])
+        .await
+        .expect("completed");
     let snap = h.execs.snapshot(WF, &run).unwrap();
     // Not-started activity is canceled immediately: no activity left.
     assert!(snap.activity_infos.is_empty());
@@ -723,14 +956,18 @@ async fn respond_decision_continue_as_new_closes_run_and_starts_new() {
     let h = Harness::new();
     let d = Decision {
         decision_type: Some(DecisionType::ContinueAsNewWorkflowExecution),
-        continue_as_new_workflow_execution_decision_attributes: Some(ContinueAsNewWorkflowExecutionDecisionAttributes {
-            workflow_type: Some(WorkflowType { name: "wf-type".into() }),
-            task_list: Some(tl()),
-            input: b"next".to_vec(),
-            execution_start_to_close_timeout_seconds: Some(100),
-            task_start_to_close_timeout_seconds: Some(10),
-            ..Default::default()
-        }),
+        continue_as_new_workflow_execution_decision_attributes: Some(
+            ContinueAsNewWorkflowExecutionDecisionAttributes {
+                workflow_type: Some(WorkflowType {
+                    name: "wf-type".into(),
+                }),
+                task_list: Some(tl()),
+                input: b"next".to_vec(),
+                execution_start_to_close_timeout_seconds: Some(100),
+                task_start_to_close_timeout_seconds: Some(10),
+                ..Default::default()
+            },
+        ),
         ..Default::default()
     };
     let run = start(&h).await;
@@ -744,12 +981,16 @@ async fn respond_decision_continue_as_new_closes_run_and_starts_new() {
     let core = h.cache.core();
     let check_gate = async {
         let wait = Duration::from_secs(5);
-        timeout(wait, append_entered.notified()).await.expect("closing run history append");
+        timeout(wait, append_entered.notified())
+            .await
+            .expect("closing run history append");
         let mut gate = std::pin::pin!(core.shard.lock_task_writes());
         assert!(poll_fn(|cx| std::task::Poll::Ready(gate.as_mut().poll(cx).is_ready())).await);
         append_resume.notify_one();
 
-        timeout(wait, update_entered.notified()).await.expect("combined execution write");
+        timeout(wait, update_entered.notified())
+            .await
+            .expect("combined execution write");
         let mut gate = std::pin::pin!(core.shard.lock_task_writes());
         assert!(poll_fn(|cx| std::task::Poll::Ready(gate.as_mut().poll(cx).is_pending())).await);
         update_resume.notify_one();
@@ -772,16 +1013,20 @@ async fn respond_decision_start_child_workflow_records_initiated() {
     let h = Harness::new();
     let d = Decision {
         decision_type: Some(DecisionType::StartChildWorkflowExecution),
-        start_child_workflow_execution_decision_attributes: Some(StartChildWorkflowExecutionDecisionAttributes {
-            domain: DOMAIN_NAME.into(),
-            workflow_id: "child-1".into(),
-            workflow_type: Some(WorkflowType { name: "child-type".into() }),
-            task_list: Some(tl()),
-            input: b"in".to_vec(),
-            execution_start_to_close_timeout_seconds: Some(100),
-            task_start_to_close_timeout_seconds: Some(10),
-            ..Default::default()
-        }),
+        start_child_workflow_execution_decision_attributes: Some(
+            StartChildWorkflowExecutionDecisionAttributes {
+                domain: DOMAIN_NAME.into(),
+                workflow_id: "child-1".into(),
+                workflow_type: Some(WorkflowType {
+                    name: "child-type".into(),
+                }),
+                task_list: Some(tl()),
+                input: b"in".to_vec(),
+                execution_start_to_close_timeout_seconds: Some(100),
+                task_start_to_close_timeout_seconds: Some(10),
+                ..Default::default()
+            },
+        ),
         ..Default::default()
     };
     let run = run_first_decision(&h, d).await;
@@ -796,16 +1041,20 @@ async fn start_child_with_policy(policy: Option<ParentClosePolicy>, expect: i32)
     let h = Harness::new();
     let d = Decision {
         decision_type: Some(DecisionType::StartChildWorkflowExecution),
-        start_child_workflow_execution_decision_attributes: Some(StartChildWorkflowExecutionDecisionAttributes {
-            domain: DOMAIN_NAME.into(),
-            workflow_id: "child-1".into(),
-            workflow_type: Some(WorkflowType { name: "child-type".into() }),
-            task_list: Some(tl()),
-            execution_start_to_close_timeout_seconds: Some(100),
-            task_start_to_close_timeout_seconds: Some(10),
-            parent_close_policy: policy,
-            ..Default::default()
-        }),
+        start_child_workflow_execution_decision_attributes: Some(
+            StartChildWorkflowExecutionDecisionAttributes {
+                domain: DOMAIN_NAME.into(),
+                workflow_id: "child-1".into(),
+                workflow_type: Some(WorkflowType {
+                    name: "child-type".into(),
+                }),
+                task_list: Some(tl()),
+                execution_start_to_close_timeout_seconds: Some(100),
+                task_start_to_close_timeout_seconds: Some(10),
+                parent_close_policy: policy,
+                ..Default::default()
+            },
+        ),
         ..Default::default()
     };
     let run = run_first_decision(&h, d).await;
@@ -830,13 +1079,18 @@ async fn respond_decision_signal_external_records_initiated() {
     let h = Harness::new();
     let d = Decision {
         decision_type: Some(DecisionType::SignalExternalWorkflowExecution),
-        signal_external_workflow_execution_decision_attributes: Some(SignalExternalWorkflowExecutionDecisionAttributes {
-            domain: DOMAIN_NAME.into(),
-            execution: Some(WorkflowExecution { workflow_id: "other".into(), run_id: String::new() }),
-            signal_name: "sig".into(),
-            input: b"in".to_vec(),
-            ..Default::default()
-        }),
+        signal_external_workflow_execution_decision_attributes: Some(
+            SignalExternalWorkflowExecutionDecisionAttributes {
+                domain: DOMAIN_NAME.into(),
+                execution: Some(WorkflowExecution {
+                    workflow_id: "other".into(),
+                    run_id: String::new(),
+                }),
+                signal_name: "sig".into(),
+                input: b"in".to_vec(),
+                ..Default::default()
+            },
+        ),
         ..Default::default()
     };
     let run = run_first_decision(&h, d).await;
@@ -850,11 +1104,13 @@ async fn respond_decision_request_cancel_external_records_initiated() {
     let h = Harness::new();
     let d = Decision {
         decision_type: Some(DecisionType::RequestCancelExternalWorkflowExecution),
-        request_cancel_external_workflow_execution_decision_attributes: Some(RequestCancelExternalWorkflowExecutionDecisionAttributes {
-            domain: DOMAIN_NAME.into(),
-            workflow_id: "other".into(),
-            ..Default::default()
-        }),
+        request_cancel_external_workflow_execution_decision_attributes: Some(
+            RequestCancelExternalWorkflowExecutionDecisionAttributes {
+                domain: DOMAIN_NAME.into(),
+                workflow_id: "other".into(),
+                ..Default::default()
+            },
+        ),
         ..Default::default()
     };
     let run = run_first_decision(&h, d).await;
@@ -875,7 +1131,12 @@ async fn start_workflow_with_retry_policy_persists_policy() {
         expiration_interval_in_seconds: 100,
         ..Default::default()
     });
-    let run = h.engine.start_workflow_execution(&req).await.expect("start").run_id;
+    let run = h
+        .engine
+        .start_workflow_execution(&req)
+        .await
+        .expect("start")
+        .run_id;
     let info = h.execs.snapshot(WF, &run).unwrap().execution_info;
     assert!(info.has_retry_policy);
     assert_eq!(info.maximum_attempts, 3);
@@ -888,7 +1149,10 @@ async fn respond_activity_failed_with_retry_policy_retries_without_history_event
     let run = start(&h).await;
     decision_started(&h, &run, 2, "dec-req").await.unwrap();
     let mut d = schedule_activity_decision("act-1");
-    d.schedule_activity_task_decision_attributes.as_mut().unwrap().retry_policy = Some(RetryPolicy {
+    d.schedule_activity_task_decision_attributes
+        .as_mut()
+        .unwrap()
+        .retry_policy = Some(RetryPolicy {
         initial_interval_in_seconds: 1,
         backoff_coefficient: 2.0,
         maximum_interval_in_seconds: 10,
@@ -924,12 +1188,18 @@ async fn reload_after_cache_clear_continues_workflow() {
     let h = Harness::new();
     let (run, sched) = with_scheduled_activity(&h).await;
     h.cache.clear_all_for_test();
-    activity_started(&h, &run, sched, "act-req").await.expect("started after reload");
+    activity_started(&h, &run, sched, "act-req")
+        .await
+        .expect("started after reload");
     h.cache.clear_all_for_test();
     h.engine
         .respond_activity_task_completed(&HistoryRespondActivityTaskCompletedRequest {
             domain_uuid: DOMAIN_ID.into(),
-            complete_request: Some(RespondActivityTaskCompletedRequest { task_token: activity_token(&run, sched), result: b"r".to_vec(), identity: IDENTITY.into() }),
+            complete_request: Some(RespondActivityTaskCompletedRequest {
+                task_token: activity_token(&run, sched),
+                result: b"r".to_vec(),
+                identity: IDENTITY.into(),
+            }),
         })
         .await
         .expect("completed after reload");
@@ -943,10 +1213,17 @@ async fn reload_after_cache_clear_preserves_decision_state() {
     let h = Harness::new();
     let run = start(&h).await;
     h.cache.clear_all_for_test();
-    decision_started(&h, &run, 2, "dec-req").await.expect("started");
+    decision_started(&h, &run, 2, "dec-req")
+        .await
+        .expect("started");
     h.cache.clear_all_for_test();
-    decision_completed(&h, &run, 2, vec![complete_decision()]).await.expect("completed");
-    assert_eq!(h.execs.snapshot(WF, &run).unwrap().execution_info.state, WORKFLOW_STATE_COMPLETED);
+    decision_completed(&h, &run, 2, vec![complete_decision()])
+        .await
+        .expect("completed");
+    assert_eq!(
+        h.execs.snapshot(WF, &run).unwrap().execution_info.state,
+        WORKFLOW_STATE_COMPLETED
+    );
 }
 
 #[tokio::test]
@@ -959,8 +1236,14 @@ async fn record_child_execution_completed_unknown_child_entity_not_exists() {
             domain_uuid: DOMAIN_ID.into(),
             workflow_execution: exec(&run),
             initiated_id: 1,
-            completed_execution: Some(WorkflowExecution { workflow_id: "child".into(), run_id: String::new() }),
-            completion_event: Some(HistoryEvent { event_type: Some(cadence_api::enums::EventType::WorkflowExecutionCompleted), ..Default::default() }),
+            completed_execution: Some(WorkflowExecution {
+                workflow_id: "child".into(),
+                run_id: String::new(),
+            }),
+            completion_event: Some(HistoryEvent {
+                event_type: Some(cadence_api::enums::EventType::WorkflowExecutionCompleted),
+                ..Default::default()
+            }),
             started_id: 3,
         })
         .await
@@ -973,15 +1256,19 @@ async fn record_child_execution_completed_child_not_started_is_stale() {
     let h = Harness::new();
     let d = Decision {
         decision_type: Some(DecisionType::StartChildWorkflowExecution),
-        start_child_workflow_execution_decision_attributes: Some(StartChildWorkflowExecutionDecisionAttributes {
-            domain: DOMAIN_NAME.into(),
-            workflow_id: "child-1".into(),
-            workflow_type: Some(WorkflowType { name: "child-type".into() }),
-            task_list: Some(tl()),
-            execution_start_to_close_timeout_seconds: Some(100),
-            task_start_to_close_timeout_seconds: Some(10),
-            ..Default::default()
-        }),
+        start_child_workflow_execution_decision_attributes: Some(
+            StartChildWorkflowExecutionDecisionAttributes {
+                domain: DOMAIN_NAME.into(),
+                workflow_id: "child-1".into(),
+                workflow_type: Some(WorkflowType {
+                    name: "child-type".into(),
+                }),
+                task_list: Some(tl()),
+                execution_start_to_close_timeout_seconds: Some(100),
+                task_start_to_close_timeout_seconds: Some(10),
+                ..Default::default()
+            },
+        ),
         ..Default::default()
     };
     let run = run_first_decision(&h, d).await;
@@ -991,8 +1278,14 @@ async fn record_child_execution_completed_child_not_started_is_stale() {
             domain_uuid: DOMAIN_ID.into(),
             workflow_execution: exec(&run),
             initiated_id: 5,
-            completed_execution: Some(WorkflowExecution { workflow_id: "child-1".into(), run_id: String::new() }),
-            completion_event: Some(HistoryEvent { event_type: Some(cadence_api::enums::EventType::WorkflowExecutionCompleted), ..Default::default() }),
+            completed_execution: Some(WorkflowExecution {
+                workflow_id: "child-1".into(),
+                run_id: String::new(),
+            }),
+            completion_event: Some(HistoryEvent {
+                event_type: Some(cadence_api::enums::EventType::WorkflowExecutionCompleted),
+                ..Default::default()
+            }),
             started_id: 7,
         })
         .await;
@@ -1005,12 +1298,16 @@ mod query_ports {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    use cadence_api::enums::{QueryConsistencyLevel, QueryRejectCondition, QueryResultType, WorkflowExecutionCloseStatus};
+    use cadence_api::enums::{
+        QueryConsistencyLevel, QueryRejectCondition, QueryResultType, WorkflowExecutionCloseStatus,
+    };
 
     use super::*;
     use crate::engine::runtime::{ClientChecker, QueryMatchingClient};
     use crate::engine::test_support::TestConfig;
-    use crate::query::{Registry, TerminationState, TerminationType, WorkflowQueryResult as RegResult};
+    use crate::query::{
+        Registry, TerminationState, TerminationType, WorkflowQueryResult as RegResult,
+    };
 
     /// Minimal fake Matching: records the task list of every QueryWorkflow call.
     #[derive(Default)]
@@ -1022,12 +1319,23 @@ mod query_ports {
 
     #[async_trait::async_trait]
     impl QueryMatchingClient for FakeMatching {
-        async fn query_workflow(&self, _: &str, _: &QueryWorkflowRequest, task_list: Option<&TaskList>) -> HResult<QueryWorkflowResponse> {
-            self.calls.lock().unwrap().push(task_list.map(|t| t.name.clone()).unwrap_or_default());
+        async fn query_workflow(
+            &self,
+            _: &str,
+            _: &QueryWorkflowRequest,
+            task_list: Option<&TaskList>,
+        ) -> HResult<QueryWorkflowResponse> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(task_list.map(|t| t.name.clone()).unwrap_or_default());
             if self.sticky_unavailable {
                 return Err(HistoryError::StickyWorkerUnavailable);
             }
-            Ok(QueryWorkflowResponse { query_result: self.answer.clone(), ..Default::default() })
+            Ok(QueryWorkflowResponse {
+                query_result: self.answer.clone(),
+                ..Default::default()
+            })
         }
     }
 
@@ -1046,7 +1354,11 @@ mod query_ports {
         })
     }
 
-    fn qreq(run: &str, level: Option<QueryConsistencyLevel>, reject: Option<QueryRejectCondition>) -> HistoryQueryWorkflowRequest {
+    fn qreq(
+        run: &str,
+        level: Option<QueryConsistencyLevel>,
+        reject: Option<QueryRejectCondition>,
+    ) -> HistoryQueryWorkflowRequest {
         HistoryQueryWorkflowRequest {
             domain_uuid: DOMAIN_ID.into(),
             request: Some(QueryWorkflowRequest {
@@ -1063,14 +1375,24 @@ mod query_ports {
     async fn with_in_flight_decision(h: &Harness) -> String {
         let (run, _) = with_scheduled_activity(h).await;
         signal(h, &run).await; // 6 signaled, 7 decision scheduled
-        decision_started(h, &run, 7, "dec-req-2").await.expect("decision started");
+        decision_started(h, &run, 7, "dec-req-2")
+            .await
+            .expect("decision started");
         run
     }
 
     async fn raw_registry(h: &Harness, run: &str) -> Arc<Registry> {
-        let (ctx, release) = h.engine.execution_cache.get_or_create_workflow_execution(DOMAIN_ID, &exec(run).unwrap()).await.expect("ctx");
+        let (ctx, release) = h
+            .engine
+            .execution_cache
+            .get_or_create_workflow_execution(DOMAIN_ID, &exec(run).unwrap())
+            .await
+            .expect("ctx");
         let state = ctx.load_workflow_execution().await.expect("load");
-        let reg = state.get_query_registry().raw_registry_for_test().expect("raw registry");
+        let reg = state
+            .get_query_registry()
+            .raw_registry_for_test()
+            .expect("raw registry");
         release(None);
         reg
     }
@@ -1085,26 +1407,67 @@ mod query_ports {
     #[tokio::test]
     async fn query_strong_reject_when_consistent_query_not_enabled() {
         // TestQueryWorkflow_RejectBasedOnNotEnabled (cluster-level switch half).
-        let h = Harness::build(|e| e.config = Arc::new(TestConfig { no_consistent_query: true, ..Default::default() }));
-        let err = h.engine.query_workflow(&qreq("any", Some(QueryConsistencyLevel::Strong), None), None).await.unwrap_err();
-        assert!(err.to_string().contains("does not enable strongly consistent query"), "{err}");
+        let h = Harness::build(|e| {
+            e.config = Arc::new(TestConfig {
+                no_consistent_query: true,
+                ..Default::default()
+            })
+        });
+        let err = h
+            .engine
+            .query_workflow(
+                &qreq("any", Some(QueryConsistencyLevel::Strong), None),
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("does not enable strongly consistent query"),
+            "{err}"
+        );
     }
 
     #[tokio::test]
     async fn query_strong_reject_when_consistent_query_not_enabled_by_domain() {
         // TestQueryWorkflow_RejectBasedOnNotEnabled (per-domain half).
-        let h = Harness::build(|e| e.config = Arc::new(TestConfig { no_consistent_query_by_domain: true, ..Default::default() }));
-        let err = h.engine.query_workflow(&qreq("any", Some(QueryConsistencyLevel::Strong), None), None).await.unwrap_err();
-        assert!(err.to_string().contains("does not enable strongly consistent query"), "{err}");
+        let h = Harness::build(|e| {
+            e.config = Arc::new(TestConfig {
+                no_consistent_query_by_domain: true,
+                ..Default::default()
+            })
+        });
+        let err = h
+            .engine
+            .query_workflow(
+                &qreq("any", Some(QueryConsistencyLevel::Strong), None),
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("does not enable strongly consistent query"),
+            "{err}"
+        );
     }
 
     #[tokio::test]
     async fn query_reject_based_on_completed() {
         let h = Harness::new();
         let run = run_first_decision(&h, complete_decision()).await;
-        let resp = h.engine.query_workflow(&qreq(&run, None, Some(QueryRejectCondition::NotOpen)), None).await.expect("query").response.unwrap();
+        let resp = h
+            .engine
+            .query_workflow(&qreq(&run, None, Some(QueryRejectCondition::NotOpen)), None)
+            .await
+            .expect("query")
+            .response
+            .unwrap();
         assert!(resp.query_result.is_empty());
-        assert_eq!(resp.query_rejected.unwrap().close_status, Some(WorkflowExecutionCloseStatus::Completed));
+        assert_eq!(
+            resp.query_rejected.unwrap().close_status,
+            Some(WorkflowExecutionCloseStatus::Completed)
+        );
     }
 
     #[tokio::test]
@@ -1112,14 +1475,31 @@ mod query_ports {
         let h = Harness::new();
         let fail = Decision {
             decision_type: Some(DecisionType::FailWorkflowExecution),
-            fail_workflow_execution_decision_attributes: Some(FailWorkflowExecutionDecisionAttributes { reason: Some("failure reason".into()), details: vec![1, 2, 3] }),
+            fail_workflow_execution_decision_attributes: Some(
+                FailWorkflowExecutionDecisionAttributes {
+                    reason: Some("failure reason".into()),
+                    details: vec![1, 2, 3],
+                },
+            ),
             ..Default::default()
         };
         let run = run_first_decision(&h, fail).await;
-        for cond in [QueryRejectCondition::NotOpen, QueryRejectCondition::NotCompletedCleanly] {
-            let resp = h.engine.query_workflow(&qreq(&run, None, Some(cond)), None).await.expect("query").response.unwrap();
+        for cond in [
+            QueryRejectCondition::NotOpen,
+            QueryRejectCondition::NotCompletedCleanly,
+        ] {
+            let resp = h
+                .engine
+                .query_workflow(&qreq(&run, None, Some(cond)), None)
+                .await
+                .expect("query")
+                .response
+                .unwrap();
             assert!(resp.query_result.is_empty());
-            assert_eq!(resp.query_rejected.unwrap().close_status, Some(WorkflowExecutionCloseStatus::Failed));
+            assert_eq!(
+                resp.query_rejected.unwrap().close_status,
+                Some(WorkflowExecutionCloseStatus::Failed)
+            );
         }
     }
 
@@ -1129,18 +1509,35 @@ mod query_ports {
         let h = Harness::new();
         let run = start(&h).await;
         decision_started(&h, &run, 2, "dec-req").await.unwrap();
-        let err = h.engine.query_workflow(&qreq(&run, None, None), None).await.unwrap_err();
-        assert!(err.to_string().contains("at least one decision task"), "{err:?}");
+        let err = h
+            .engine
+            .query_workflow(&qreq(&run, None, None), None)
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("at least one decision task"),
+            "{err:?}"
+        );
     }
 
     #[tokio::test]
     async fn query_directly_through_matching() {
-        let matching = Arc::new(FakeMatching { answer: vec![1, 2, 3], ..Default::default() });
+        let matching = Arc::new(FakeMatching {
+            answer: vec![1, 2, 3],
+            ..Default::default()
+        });
         let h = harness_with(matching.clone(), Arc::new(FakeMatching::default()));
         let run = with_in_flight_decision(&h).await;
         let resp = h
             .engine
-            .query_workflow(&qreq(&run, Some(QueryConsistencyLevel::Eventual), Some(QueryRejectCondition::NotOpen)), None)
+            .query_workflow(
+                &qreq(
+                    &run,
+                    Some(QueryConsistencyLevel::Eventual),
+                    Some(QueryRejectCondition::NotOpen),
+                ),
+                None,
+            )
             .await
             .expect("query")
             .response
@@ -1156,8 +1553,15 @@ mod query_ports {
         let run = with_in_flight_decision(&h).await;
         let reg = raw_registry(&h, &run).await;
         reg.buffer_query(WorkflowQuery::default()); // max buffered query count is 1
-        let err = h.engine.query_workflow(&qreq(&run, Some(QueryConsistencyLevel::Strong), None), None).await.unwrap_err();
-        assert!(err.to_string().contains("consistent query buffer is full"), "{err}");
+        let err = h
+            .engine
+            .query_workflow(&qreq(&run, Some(QueryConsistencyLevel::Strong), None), None)
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("consistent query buffer is full"),
+            "{err}"
+        );
     }
 
     #[tokio::test]
@@ -1166,7 +1570,13 @@ mod query_ports {
         let run = with_in_flight_decision(&h).await;
         let reg = raw_registry(&h, &run).await;
         let deadline = Instant::now() + Duration::from_millis(800);
-        let res = h.engine.query_workflow(&qreq(&run, Some(QueryConsistencyLevel::Strong), None), Some(deadline)).await;
+        let res = h
+            .engine
+            .query_workflow(
+                &qreq(&run, Some(QueryConsistencyLevel::Strong), None),
+                Some(deadline),
+            )
+            .await;
         assert!(res.is_err());
         assert_registry_empty(&reg);
     }
@@ -1185,7 +1595,11 @@ mod query_ports {
                 for id in ids {
                     let state = TerminationState {
                         termination_type: TerminationType::Completed,
-                        query_result: Some(RegResult { result_type: Some(QueryResultType::Answered), answer: Some(vec![1, 2, 3]), error_message: String::new() }),
+                        query_result: Some(RegResult {
+                            result_type: Some(QueryResultType::Answered),
+                            answer: Some(vec![1, 2, 3]),
+                            error_message: String::new(),
+                        }),
                         failure: None,
                     };
                     reg.set_termination_state(&id, state).unwrap();
@@ -1196,25 +1610,50 @@ mod query_ports {
         let req = qreq(&run, Some(QueryConsistencyLevel::Strong), None);
         let (res, _) = tokio::join!(h.engine.query_workflow(&req, None), updater);
         assert!(started.elapsed() >= Duration::from_millis(300));
-        assert_eq!(res.expect("query").response.unwrap().query_result, vec![1, 2, 3]);
+        assert_eq!(
+            res.expect("query").response.unwrap().query_result,
+            vec![1, 2, 3]
+        );
         assert!(!reg.has_buffered_query());
         assert!(!reg.has_completed_query());
     }
 
     fn active_active_attr() -> ClusterAttribute {
-        ClusterAttribute { scope: crate::constants::TEST_ACTIVE_CLUSTER_ATTRIBUTE.0.into(), name: crate::constants::TEST_ACTIVE_CLUSTER_ATTRIBUTE.1.into() }
+        ClusterAttribute {
+            scope: crate::constants::TEST_ACTIVE_CLUSTER_ATTRIBUTE.0.into(),
+            name: crate::constants::TEST_ACTIVE_CLUSTER_ATTRIBUTE.1.into(),
+        }
     }
 
     /// Starts a run carrying `TestActiveClusterSelectionPolicy` on an active-active domain active in this cluster.
     async fn active_active_in_flight_decision(h: &Harness) -> String {
-        *h.domain_active_clusters.lock().unwrap() = vec![(None, CLUSTER.into()), (Some(active_active_attr()), CLUSTER.into())];
+        *h.domain_active_clusters.lock().unwrap() = vec![
+            (None, CLUSTER.into()),
+            (Some(active_active_attr()), CLUSTER.into()),
+        ];
         let mut req = start_req("start-req");
-        req.start_request.as_mut().unwrap().active_cluster_selection_policy = Some(ActiveClusterSelectionPolicy { cluster_attribute: Some(active_active_attr()) });
-        let run = h.engine.start_workflow_execution(&req).await.expect("start").run_id;
-        decision_started(h, &run, 2, "dec-req").await.expect("decision started");
-        decision_completed(h, &run, 2, vec![schedule_activity_decision("act-1")]).await.expect("decision completed");
+        req.start_request
+            .as_mut()
+            .unwrap()
+            .active_cluster_selection_policy = Some(ActiveClusterSelectionPolicy {
+            cluster_attribute: Some(active_active_attr()),
+        });
+        let run = h
+            .engine
+            .start_workflow_execution(&req)
+            .await
+            .expect("start")
+            .run_id;
+        decision_started(h, &run, 2, "dec-req")
+            .await
+            .expect("decision started");
+        decision_completed(h, &run, 2, vec![schedule_activity_decision("act-1")])
+            .await
+            .expect("decision completed");
         signal(h, &run).await;
-        decision_started(h, &run, 7, "dec-req-2").await.expect("decision started");
+        decision_started(h, &run, 7, "dec-req-2")
+            .await
+            .expect("decision started");
         run
     }
 
@@ -1233,7 +1672,11 @@ mod query_ports {
                 for id in ids {
                     let state = TerminationState {
                         termination_type: TerminationType::Completed,
-                        query_result: Some(RegResult { result_type: Some(QueryResultType::Answered), answer: Some(vec![1, 2, 3]), error_message: String::new() }),
+                        query_result: Some(RegResult {
+                            result_type: Some(QueryResultType::Answered),
+                            answer: Some(vec![1, 2, 3]),
+                            error_message: String::new(),
+                        }),
                         failure: None,
                     };
                     reg.set_termination_state(&id, state).unwrap();
@@ -1244,7 +1687,10 @@ mod query_ports {
         let req = qreq(&run, Some(QueryConsistencyLevel::Strong), None);
         let (res, _) = tokio::join!(h.engine.query_workflow(&req, None), updater);
         assert!(started.elapsed() >= Duration::from_millis(300));
-        assert_eq!(res.expect("query").response.unwrap().query_result, vec![1, 2, 3]);
+        assert_eq!(
+            res.expect("query").response.unwrap().query_result,
+            vec![1, 2, 3]
+        );
         assert!(!reg.has_buffered_query());
         assert!(!reg.has_completed_query());
     }
@@ -1252,13 +1698,22 @@ mod query_ports {
     /// Active in another cluster: the strong query is not buffered and goes straight through matching (standby path).
     #[tokio::test]
     async fn query_active_active_attribute_active_elsewhere_goes_direct() {
-        let matching = Arc::new(FakeMatching { answer: vec![4, 5], ..Default::default() });
+        let matching = Arc::new(FakeMatching {
+            answer: vec![4, 5],
+            ..Default::default()
+        });
         let h = harness_with(matching.clone(), Arc::new(FakeMatching::default()));
         let run = active_active_in_flight_decision(&h).await;
-        *h.domain_active_clusters.lock().unwrap() = vec![(None, CLUSTER.into()), (Some(active_active_attr()), "cluster-b".into())];
+        *h.domain_active_clusters.lock().unwrap() = vec![
+            (None, CLUSTER.into()),
+            (Some(active_active_attr()), "cluster-b".into()),
+        ];
         let reg = raw_registry(&h, &run).await;
         let req = qreq(&run, Some(QueryConsistencyLevel::Strong), None);
-        let _ = h.engine.query_workflow(&req, Some(Instant::now() + Duration::from_secs(2))).await;
+        let _ = h
+            .engine
+            .query_workflow(&req, Some(Instant::now() + Duration::from_secs(2)))
+            .await;
         assert!(!reg.has_buffered_query());
     }
 
@@ -1268,14 +1723,25 @@ mod query_ports {
         let h = Harness::new();
         h.domain_active_clusters.lock().unwrap().clear();
         let mut req = start_req("start-req");
-        req.start_request.as_mut().unwrap().active_cluster_selection_policy = Some(ActiveClusterSelectionPolicy { cluster_attribute: Some(active_active_attr()) });
+        req.start_request
+            .as_mut()
+            .unwrap()
+            .active_cluster_selection_policy = Some(ActiveClusterSelectionPolicy {
+            cluster_attribute: Some(active_active_attr()),
+        });
         let err = h.engine.start_workflow_execution(&req).await.unwrap_err();
-        assert_eq!(err.to_string(), crate::engine::start_workflow_execution::err_cluster_attribute_not_found().to_string());
+        assert_eq!(
+            err.to_string(),
+            crate::engine::start_workflow_execution::err_cluster_attribute_not_found().to_string()
+        );
     }
 
     #[tokio::test]
     async fn query_decision_task_dispatch_unblocked() {
-        let matching = Arc::new(FakeMatching { answer: vec![1, 2, 3], ..Default::default() });
+        let matching = Arc::new(FakeMatching {
+            answer: vec![1, 2, 3],
+            ..Default::default()
+        });
         let h = harness_with(matching.clone(), Arc::new(FakeMatching::default()));
         let run = with_in_flight_decision(&h).await;
         let reg = raw_registry(&h, &run).await;
@@ -1284,13 +1750,24 @@ mod query_ports {
             async move {
                 tokio::time::sleep(Duration::from_millis(300)).await;
                 for id in reg.get_buffered_ids() {
-                    reg.set_termination_state(&id, TerminationState { termination_type: TerminationType::Unblocked, query_result: None, failure: None }).unwrap();
+                    reg.set_termination_state(
+                        &id,
+                        TerminationState {
+                            termination_type: TerminationType::Unblocked,
+                            query_result: None,
+                            failure: None,
+                        },
+                    )
+                    .unwrap();
                 }
             }
         };
         let req = qreq(&run, Some(QueryConsistencyLevel::Strong), None);
         let (res, _) = tokio::join!(h.engine.query_workflow(&req, None), updater);
-        assert_eq!(res.expect("query").response.unwrap().query_result, vec![1, 2, 3]);
+        assert_eq!(
+            res.expect("query").response.unwrap().query_result,
+            vec![1, 2, 3]
+        );
         assert_registry_empty(&reg);
         assert_eq!(matching.calls.lock().unwrap().len(), 1);
     }
@@ -1298,7 +1775,9 @@ mod query_ports {
     /// Completes the first decision with sticky attributes, leaving the run sticky-enabled with an activity pending.
     async fn sticky_run(h: &Harness) -> String {
         let run = start(h).await;
-        decision_started(h, &run, 2, "dec-req").await.expect("started");
+        decision_started(h, &run, 2, "dec-req")
+            .await
+            .expect("started");
         h.engine
             .respond_decision_task_completed(&HistoryRespondDecisionTaskCompletedRequest {
                 domain_uuid: DOMAIN_ID.into(),
@@ -1307,7 +1786,10 @@ mod query_ports {
                     decisions: vec![schedule_activity_decision("act-1")],
                     identity: IDENTITY.into(),
                     sticky_attributes: Some(StickyExecutionAttributes {
-                        worker_task_list: Some(TaskList { name: "sticky-tl".into(), ..Default::default() }),
+                        worker_task_list: Some(TaskList {
+                            name: "sticky-tl".into(),
+                            ..Default::default()
+                        }),
                         schedule_to_start_timeout_seconds: Some(5),
                     }),
                     ..Default::default()
@@ -1321,22 +1803,52 @@ mod query_ports {
     #[tokio::test]
     async fn query_sticky_goes_to_sticky_task_list() {
         let matching = Arc::new(FakeMatching::default());
-        let raw = Arc::new(FakeMatching { answer: vec![9], ..Default::default() });
+        let raw = Arc::new(FakeMatching {
+            answer: vec![9],
+            ..Default::default()
+        });
         let h = harness_with(matching.clone(), raw.clone());
         let run = sticky_run(&h).await;
-        let resp = h.engine.query_workflow(&qreq(&run, Some(QueryConsistencyLevel::Eventual), None), None).await.expect("query").response.unwrap();
+        let resp = h
+            .engine
+            .query_workflow(
+                &qreq(&run, Some(QueryConsistencyLevel::Eventual), None),
+                None,
+            )
+            .await
+            .expect("query")
+            .response
+            .unwrap();
         assert_eq!(resp.query_result, vec![9]);
-        assert_eq!(raw.calls.lock().unwrap().as_slice(), ["sticky-tl".to_string()]);
+        assert_eq!(
+            raw.calls.lock().unwrap().as_slice(),
+            ["sticky-tl".to_string()]
+        );
         assert!(matching.calls.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
     async fn query_sticky_worker_unavailable_falls_back_to_normal_task_list() {
-        let matching = Arc::new(FakeMatching { answer: vec![7], ..Default::default() });
-        let raw = Arc::new(FakeMatching { sticky_unavailable: true, ..Default::default() });
+        let matching = Arc::new(FakeMatching {
+            answer: vec![7],
+            ..Default::default()
+        });
+        let raw = Arc::new(FakeMatching {
+            sticky_unavailable: true,
+            ..Default::default()
+        });
         let h = harness_with(matching.clone(), raw.clone());
         let run = sticky_run(&h).await;
-        let resp = h.engine.query_workflow(&qreq(&run, Some(QueryConsistencyLevel::Eventual), None), None).await.expect("query").response.unwrap();
+        let resp = h
+            .engine
+            .query_workflow(
+                &qreq(&run, Some(QueryConsistencyLevel::Eventual), None),
+                None,
+            )
+            .await
+            .expect("query")
+            .response
+            .unwrap();
         assert_eq!(resp.query_result, vec![7]);
         assert_eq!(raw.calls.lock().unwrap().len(), 1);
         assert_eq!(matching.calls.lock().unwrap().as_slice(), [TL.to_string()]);
@@ -1350,13 +1862,21 @@ mod query_ports {
         let (run, sched) = with_scheduled_activity(&h).await;
         activity_started(&h, &run, sched, "act-req").await.unwrap();
         signal(&h, &run).await; // 6 started? decision scheduled at 8 (see respond_activity_canceled_after_cancel_requested_success)
-        decision_started(&h, &run, 8, "dec-req-2").await.expect("started");
-        decision_completed(&h, &run, 8, vec![cancel_activity_decision()]).await.expect("completed");
+        decision_started(&h, &run, 8, "dec-req-2")
+            .await
+            .expect("started");
+        decision_completed(&h, &run, 8, vec![cancel_activity_decision()])
+            .await
+            .expect("completed");
         let resp = h
             .engine
             .record_activity_task_heartbeat(&HistoryRecordActivityTaskHeartbeatRequest {
                 domain_uuid: DOMAIN_ID.into(),
-                heartbeat_request: Some(RecordActivityTaskHeartbeatRequest { task_token: activity_token(&run, sched), details: b"hb".to_vec(), identity: IDENTITY.into() }),
+                heartbeat_request: Some(RecordActivityTaskHeartbeatRequest {
+                    task_token: activity_token(&run, sched),
+                    details: b"hb".to_vec(),
+                    identity: IDENTITY.into(),
+                }),
             })
             .await
             .expect("heartbeat");
@@ -1385,14 +1905,24 @@ async fn respond_decision_completed_transaction_size_limit_terminates_workflow()
     let h = Harness::new();
     let run = start(&h).await;
     decision_started(&h, &run, 2, "dec-req").await.unwrap();
-    h.txn_size_limit.store(2000, std::sync::atomic::Ordering::SeqCst);
+    h.txn_size_limit
+        .store(2000, std::sync::atomic::Ordering::SeqCst);
     let big = Decision {
         decision_type: Some(DecisionType::CompleteWorkflowExecution),
-        complete_workflow_execution_decision_attributes: Some(CompleteWorkflowExecutionDecisionAttributes { result: vec![7u8; 8000] }),
+        complete_workflow_execution_decision_attributes: Some(
+            CompleteWorkflowExecutionDecisionAttributes {
+                result: vec![7u8; 8000],
+            },
+        ),
         ..Default::default()
     };
-    let err = decision_completed(&h, &run, 2, vec![big]).await.unwrap_err();
-    assert!(err.to_string().contains("exceeds limit of 2000 bytes"), "{err}");
+    let err = decision_completed(&h, &run, 2, vec![big])
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("exceeds limit of 2000 bytes"),
+        "{err}"
+    );
     let info = h.execs.snapshot(WF, &run).unwrap().execution_info;
     assert_eq!(info.close_status, WORKFLOW_CLOSE_STATUS_TERMINATED);
 }
@@ -1415,12 +1945,18 @@ async fn respond_decision_completed_attempts_exceed_limit_terminates_workflow() 
         if info.close_status == WORKFLOW_CLOSE_STATUS_TERMINATED {
             break;
         }
-        decision_started(&h, &run, info.decision_schedule_id, "dec-req").await.unwrap();
+        decision_started(&h, &run, info.decision_schedule_id, "dec-req")
+            .await
+            .unwrap();
         h.engine
             .respond_decision_task_completed(&HistoryRespondDecisionTaskCompletedRequest {
                 domain_uuid: DOMAIN_ID.into(),
                 complete_request: Some(RespondDecisionTaskCompletedRequest {
-                    task_token: token_attempt(&run, info.decision_schedule_id, info.decision_attempt),
+                    task_token: token_attempt(
+                        &run,
+                        info.decision_schedule_id,
+                        info.decision_attempt,
+                    ),
                     decisions: vec![bad.clone()],
                     identity: IDENTITY.into(),
                     ..Default::default()
@@ -1439,7 +1975,9 @@ async fn respond_decision_completed_closing_workflow_returns_empty_response() {
     let h = Harness::new();
     let run = start(&h).await;
     decision_started(&h, &run, 2, "dec-req").await.unwrap();
-    let resp = decision_completed(&h, &run, 2, vec![complete_decision()]).await.unwrap();
+    let resp = decision_completed(&h, &run, 2, vec![complete_decision()])
+        .await
+        .unwrap();
     assert!(resp.started_response.is_none());
     assert!(resp.activities_to_dispatch_locally.is_empty());
 }
@@ -1465,7 +2003,11 @@ async fn respond_decision_completed_new_decision_has_sticky_enabled() {
         })
         .await
         .unwrap();
-    assert!(resp.started_response.expect("new decision").sticky_execution_enabled);
+    assert!(
+        resp.started_response
+            .expect("new decision")
+            .sticky_execution_enabled
+    );
 }
 
 /// Go HandleDecisionTaskStarted: not-running workflow -> ErrNotExists "workflow execution already completed".
@@ -1474,9 +2016,17 @@ async fn record_decision_started_on_closed_workflow_not_running_message() {
     let h = Harness::new();
     let run = start(&h).await;
     decision_started(&h, &run, 2, "dec-req").await.unwrap();
-    decision_completed(&h, &run, 2, vec![complete_decision()]).await.unwrap();
-    let err = decision_started(&h, &run, 2, "dec-req-2").await.unwrap_err();
-    assert!(err.to_string().contains("workflow execution already completed"), "{err}");
+    decision_completed(&h, &run, 2, vec![complete_decision()])
+        .await
+        .unwrap();
+    let err = decision_started(&h, &run, 2, "dec-req-2")
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("workflow execution already completed"),
+        "{err}"
+    );
 }
 
 // Exercise the production persistence path and real notifier, rather than injecting
@@ -1490,20 +2040,30 @@ async fn poll_mutable_state_wakes_on_close_after_continue_as_new() {
 
     for empty_run_id in [false, true] {
         let h = Harness::new();
-        let old_run = run_first_decision(&h, Decision {
-            decision_type: Some(DecisionType::ContinueAsNewWorkflowExecution),
-            continue_as_new_workflow_execution_decision_attributes: Some(ContinueAsNewWorkflowExecutionDecisionAttributes {
-                workflow_type: Some(WorkflowType { name: "wf-type".into() }),
-                task_list: Some(tl()),
-                execution_start_to_close_timeout_seconds: Some(100),
-                task_start_to_close_timeout_seconds: Some(10),
+        let old_run = run_first_decision(
+            &h,
+            Decision {
+                decision_type: Some(DecisionType::ContinueAsNewWorkflowExecution),
+                continue_as_new_workflow_execution_decision_attributes: Some(
+                    ContinueAsNewWorkflowExecutionDecisionAttributes {
+                        workflow_type: Some(WorkflowType {
+                            name: "wf-type".into(),
+                        }),
+                        task_list: Some(tl()),
+                        execution_start_to_close_timeout_seconds: Some(100),
+                        task_start_to_close_timeout_seconds: Some(10),
+                        ..Default::default()
+                    },
+                ),
                 ..Default::default()
-            }),
-            ..Default::default()
-        }).await;
+            },
+        )
+        .await;
         let run = h.execs.current_run(WF).unwrap().run_id;
         assert_ne!(old_run, run);
-        decision_started(&h, &run, 2, "new-run-decision").await.unwrap();
+        decision_started(&h, &run, 2, "new-run-decision")
+            .await
+            .unwrap();
         let before = h.execs.snapshot(WF, &run).unwrap().execution_info;
         let request = PollMutableStateRequest {
             domain_uuid: DOMAIN_ID.into(),
@@ -1515,22 +2075,32 @@ async fn poll_mutable_state_wakes_on_close_after_continue_as_new() {
         let poll = h.engine.poll_mutable_state(&request, None);
         tokio::pin!(poll);
         std::future::poll_fn(|cx| {
-            assert!(matches!(poll.as_mut().poll(cx), Poll::Pending), "must subscribe before closing");
+            assert!(
+                matches!(poll.as_mut().poll(cx), Poll::Pending),
+                "must subscribe before closing"
+            );
             Poll::Ready(())
-        }).await;
-        decision_completed(&h, &run, 2, vec![complete_decision()]).await.unwrap();
-        let response = tokio::time::timeout(Duration::from_millis(250), poll).await
-            .expect("close notification must wake the poll before its one-second expiry").unwrap();
+        })
+        .await;
+        decision_completed(&h, &run, 2, vec![complete_decision()])
+            .await
+            .unwrap();
+        let response = tokio::time::timeout(Duration::from_millis(250), poll)
+            .await
+            .expect("close notification must wake the poll before its one-second expiry")
+            .unwrap();
         let closed = h.execs.snapshot(WF, &run).unwrap().execution_info;
         assert_eq!(response.execution.unwrap().run_id, run);
         assert_eq!(response.workflow_state, Some(WORKFLOW_STATE_COMPLETED));
-        assert_eq!(response.workflow_close_state, Some(WORKFLOW_CLOSE_STATUS_COMPLETED));
+        assert_eq!(
+            response.workflow_close_state,
+            Some(WORKFLOW_CLOSE_STATUS_COMPLETED)
+        );
         assert!(response.next_event_id > before.next_event_id);
         assert_eq!(response.next_event_id, closed.next_event_id);
         assert_eq!(response.last_first_event_id, closed.last_first_event_id);
     }
 }
-
 
 #[tokio::test]
 async fn child_completion_after_parent_cache_reload_is_durable_and_idempotent() {
@@ -1544,30 +2114,64 @@ async fn canceled_child_completion_is_retried_from_persisted_parent_state() {
 
 async fn check_child_completion_reload(cancel_update: bool) {
     let h = Harness::new();
-    let run = run_first_decision(&h, Decision {
-        decision_type: Some(DecisionType::StartChildWorkflowExecution),
-        start_child_workflow_execution_decision_attributes: Some(StartChildWorkflowExecutionDecisionAttributes {
-            domain: DOMAIN_NAME.into(), workflow_id: "restart-child".into(),
-            workflow_type: Some(WorkflowType { name: "child-type".into() }),
-            task_list: Some(tl()), execution_start_to_close_timeout_seconds: Some(100),
-            task_start_to_close_timeout_seconds: Some(10), ..Default::default()
-        }), ..Default::default()
-    }).await;
-    let child = WorkflowExecution { workflow_id: "restart-child".into(), run_id: uuid::Uuid::new_v4().to_string() };
+    let run = run_first_decision(
+        &h,
+        Decision {
+            decision_type: Some(DecisionType::StartChildWorkflowExecution),
+            start_child_workflow_execution_decision_attributes: Some(
+                StartChildWorkflowExecutionDecisionAttributes {
+                    domain: DOMAIN_NAME.into(),
+                    workflow_id: "restart-child".into(),
+                    workflow_type: Some(WorkflowType {
+                        name: "child-type".into(),
+                    }),
+                    task_list: Some(tl()),
+                    execution_start_to_close_timeout_seconds: Some(100),
+                    task_start_to_close_timeout_seconds: Some(10),
+                    ..Default::default()
+                },
+            ),
+            ..Default::default()
+        },
+    )
+    .await;
+    let child = WorkflowExecution {
+        workflow_id: "restart-child".into(),
+        run_id: uuid::Uuid::new_v4().to_string(),
+    };
     let parent = exec(&run).unwrap();
     let (context, release) = h.cache.get_or_create(DOMAIN_ID, &parent).await.unwrap();
-    context.load_state().await.unwrap().add_child_started(DOMAIN_NAME, &child, 5, None).unwrap();
+    context
+        .load_state()
+        .await
+        .unwrap()
+        .add_child_started(DOMAIN_NAME, &child, 5, None)
+        .unwrap();
     context.update_as_active(h.clock.now()).await.unwrap();
     release(None);
     h.cache.clear_all_for_test();
-    let before = h.execs.snapshot(WF, &run).unwrap().execution_info.next_event_id;
+    let before = h
+        .execs
+        .snapshot(WF, &run)
+        .unwrap()
+        .execution_info
+        .next_event_id;
     let request = RecordChildExecutionCompletedRequest {
-        domain_uuid: DOMAIN_ID.into(), workflow_execution: Some(parent), initiated_id: 5,
-        completed_execution: Some(child), completion_event: Some(HistoryEvent {
+        domain_uuid: DOMAIN_ID.into(),
+        workflow_execution: Some(parent),
+        initiated_id: 5,
+        completed_execution: Some(child),
+        completion_event: Some(HistoryEvent {
             event_type: Some(cadence_api::enums::EventType::WorkflowExecutionCompleted),
-            workflow_execution_completed_event_attributes: Some(WorkflowExecutionCompletedEventAttributes { result: b"child-result".to_vec(), ..Default::default() }),
+            workflow_execution_completed_event_attributes: Some(
+                WorkflowExecutionCompletedEventAttributes {
+                    result: b"child-result".to_vec(),
+                    ..Default::default()
+                },
+            ),
             ..Default::default()
-        }), started_id: EMPTY_EVENT_ID,
+        }),
+        started_id: EMPTY_EVENT_ID,
     };
     if cancel_update {
         let entered = std::sync::Arc::new(tokio::sync::Notify::new());
@@ -1575,21 +2179,45 @@ async fn check_child_completion_reload(cancel_update: bool) {
         *h.execs.update_pause.lock().unwrap() = Some((entered.clone(), resume));
         let engine = h.engine.clone();
         let canceled_request = request.clone();
-        let update = tokio::spawn(async move { engine.record_child_execution_completed(&canceled_request).await });
+        let update = tokio::spawn(async move {
+            engine
+                .record_child_execution_completed(&canceled_request)
+                .await
+        });
         entered.notified().await;
         update.abort();
         assert!(update.await.unwrap_err().is_cancelled());
         *h.execs.update_pause.lock().unwrap() = None;
-        assert!(!h.execs.snapshot(WF, &run).unwrap().child_execution_infos.is_empty());
+        assert!(!h
+            .execs
+            .snapshot(WF, &run)
+            .unwrap()
+            .child_execution_infos
+            .is_empty());
         // Do not clear the cache: cancellation itself must discard the uncommitted removal.
     }
-    h.engine.record_child_execution_completed(&request).await.unwrap();
+    h.engine
+        .record_child_execution_completed(&request)
+        .await
+        .unwrap();
     let after = h.execs.snapshot(WF, &run).unwrap();
     assert!(after.child_execution_infos.is_empty());
     assert!(after.execution_info.next_event_id > before);
     h.cache.clear_all_for_test();
-    assert!(h.engine.record_child_execution_completed(&request).await.unwrap_err().is_entity_not_exists());
-    assert_eq!(h.execs.snapshot(WF, &run).unwrap().execution_info.next_event_id, after.execution_info.next_event_id);
+    assert!(h
+        .engine
+        .record_child_execution_completed(&request)
+        .await
+        .unwrap_err()
+        .is_entity_not_exists());
+    assert_eq!(
+        h.execs
+            .snapshot(WF, &run)
+            .unwrap()
+            .execution_info
+            .next_event_id,
+        after.execution_info.next_event_id
+    );
 }
 
 // ---- transfer max read level is advanced before the notify callback fires
@@ -1619,7 +2247,10 @@ mod notify_order {
             let max_id = info.tasks.iter().map(|t| t.task_id).max().unwrap_or(0);
             let shard = self.shard.lock().unwrap().clone().expect("shard set");
             let level = shard
-                .update_if_needed_and_get_queue_max_read_level(crate::shard_context::HistoryTaskCategory::Transfer, CLUSTER)
+                .update_if_needed_and_get_queue_max_read_level(
+                    crate::shard_context::HistoryTaskCategory::Transfer,
+                    CLUSTER,
+                )
                 .task_id;
             self.seen.lock().unwrap().push((max_id, level));
         }
@@ -1631,9 +2262,13 @@ mod notify_order {
     fn harness() -> (Harness, Seen) {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let shard = Arc::new(Mutex::new(None));
-        let rec = Arc::new(Recorder { shard: shard.clone(), seen: seen.clone() });
+        let rec = Arc::new(Recorder {
+            shard: shard.clone(),
+            seen: seen.clone(),
+        });
         let h = Harness::build(move |e| {
-            e.queue_processors.insert(crate::engine::deps::HistoryTaskCategory::Transfer, rec);
+            e.queue_processors
+                .insert(crate::engine::deps::HistoryTaskCategory::Transfer, rec);
         });
         *shard.lock().unwrap() = Some(h.core.shard.clone());
         (h, seen)
@@ -1644,12 +2279,22 @@ mod notify_order {
     async fn level_advanced_before_notify_on_create_and_update() {
         let (h, seen) = harness();
         let run = start(&h).await;
-        decision_started(&h, &run, 2, "dec-req").await.expect("started");
-        decision_completed(&h, &run, 2, vec![schedule_activity_decision("act-1")]).await.expect("completed");
+        decision_started(&h, &run, 2, "dec-req")
+            .await
+            .expect("started");
+        decision_completed(&h, &run, 2, vec![schedule_activity_decision("act-1")])
+            .await
+            .expect("completed");
         let seen = seen.lock().unwrap();
-        assert!(seen.len() >= 2, "expected create and update transfer notifications, got {seen:?}");
+        assert!(
+            seen.len() >= 2,
+            "expected create and update transfer notifications, got {seen:?}"
+        );
         for (id, level) in seen.iter() {
-            assert!(level >= id, "max read level {level} behind notified transfer task {id}");
+            assert!(
+                level >= id,
+                "max read level {level} behind notified transfer task {id}"
+            );
         }
     }
 }
@@ -1674,7 +2319,10 @@ mod write_cancel_guard {
             Ok(vec![])
         }
         fn notify_new_task(&self, _: &str, info: &NotifyTaskInfo) {
-            self.0.lock().unwrap().push((info.tasks.iter().map(|t| t.task_id).collect(), info.persistence_error));
+            self.0.lock().unwrap().push((
+                info.tasks.iter().map(|t| t.task_id).collect(),
+                info.persistence_error,
+            ));
         }
         async fn failover_domain(&self, _: &std::collections::HashSet<String>) {}
         async fn lock_task_processing(&self) {}
@@ -1685,8 +2333,10 @@ mod write_cancel_guard {
         let (tr, ti) = (Arc::new(Rec::default()), Arc::new(Rec::default()));
         let (a, b) = (tr.clone(), ti.clone());
         let h = Harness::build(move |e| {
-            e.queue_processors.insert(crate::engine::deps::HistoryTaskCategory::Transfer, a);
-            e.queue_processors.insert(crate::engine::deps::HistoryTaskCategory::Timer, b);
+            e.queue_processors
+                .insert(crate::engine::deps::HistoryTaskCategory::Transfer, a);
+            e.queue_processors
+                .insert(crate::engine::deps::HistoryTaskCategory::Timer, b);
         });
         (h, tr, ti)
     }
@@ -1701,35 +2351,62 @@ mod write_cancel_guard {
     async fn dropped_update_write_notifies_with_persistence_error_and_loses_no_task() {
         let (h, transfer, _timer) = harness();
         let run = start(&h).await;
-        decision_started(&h, &run, 2, "dec-req").await.expect("started");
+        decision_started(&h, &run, 2, "dec-req")
+            .await
+            .expect("started");
         let (entered, resume) = pause();
         *h.execs.update_pause.lock().unwrap() = Some((entered.clone(), resume));
         let before_tasks = h.execs.transfer_types().len();
         let before_notes = transfer.0.lock().unwrap().len();
         let (engine, r) = (h.engine.clone(), run.clone());
         let task = tokio::spawn(async move {
-            let _ = decision_completed_on(&engine, &r, 2, vec![schedule_activity_decision("act-1")]).await;
+            let _ =
+                decision_completed_on(&engine, &r, 2, vec![schedule_activity_decision("act-1")])
+                    .await;
         });
         entered.notified().await;
-        assert_eq!(transfer.0.lock().unwrap().len(), before_notes, "no notify while write is in flight");
+        assert_eq!(
+            transfer.0.lock().unwrap().len(),
+            before_notes,
+            "no notify while write is in flight"
+        );
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());
         {
             let notes = transfer.0.lock().unwrap();
-            assert_eq!(notes.len(), before_notes + 1, "exactly one wake-up from the guard: {notes:?}");
+            assert_eq!(
+                notes.len(),
+                before_notes + 1,
+                "exactly one wake-up from the guard: {notes:?}"
+            );
             let (ids, err) = notes.last().unwrap();
-            assert!(*err && !ids.is_empty(), "guard notifies with persistence_error and the task ids");
+            assert!(
+                *err && !ids.is_empty(),
+                "guard notifies with persistence_error and the task ids"
+            );
         }
-        assert_eq!(h.execs.transfer_types().len(), before_tasks, "aborted write must not store tasks");
+        assert_eq!(
+            h.execs.transfer_types().len(),
+            before_tasks,
+            "aborted write must not store tasks"
+        );
         // Retry after cancel: succeeds, task stored exactly once, notified without persistence_error.
         *h.execs.update_pause.lock().unwrap() = None;
         h.cache.clear_all_for_test();
-        decision_completed(&h, &run, 2, vec![schedule_activity_decision("act-1")]).await.expect("retry");
+        decision_completed(&h, &run, 2, vec![schedule_activity_decision("act-1")])
+            .await
+            .expect("retry");
         let activity_tasks = h.execs.transfer_types().len() - before_tasks;
-        assert_eq!(activity_tasks, 1, "activity transfer task stored exactly once");
+        assert_eq!(
+            activity_tasks, 1,
+            "activity transfer task stored exactly once"
+        );
         let notes = transfer.0.lock().unwrap();
         assert_eq!(notes.len(), before_notes + 2);
-        assert!(!notes.last().unwrap().1, "successful write notifies without persistence_error");
+        assert!(
+            !notes.last().unwrap().1,
+            "successful write notifies without persistence_error"
+        );
     }
 
     /// Completed (not dropped) write: guard is disarmed, so exactly one normal notification.
@@ -1737,9 +2414,13 @@ mod write_cancel_guard {
     async fn completed_update_write_notifies_once_without_error() {
         let (h, transfer, _timer) = harness();
         let run = start(&h).await;
-        decision_started(&h, &run, 2, "dec-req").await.expect("started");
+        decision_started(&h, &run, 2, "dec-req")
+            .await
+            .expect("started");
         let before = transfer.0.lock().unwrap().len();
-        decision_completed(&h, &run, 2, vec![schedule_activity_decision("act-1")]).await.expect("completed");
+        decision_completed(&h, &run, 2, vec![schedule_activity_decision("act-1")])
+            .await
+            .expect("completed");
         let notes = transfer.0.lock().unwrap();
         assert_eq!(notes.len(), before + 1);
         assert!(!notes.last().unwrap().1);
@@ -1752,7 +2433,11 @@ mod write_cancel_guard {
         let (entered, resume) = pause();
         *h.execs.create_pause.lock().unwrap() = Some((entered.clone(), resume));
         let engine = h.engine.clone();
-        let task = tokio::spawn(async move { engine.start_workflow_execution(&start_req("start-req")).await });
+        let task = tokio::spawn(async move {
+            engine
+                .start_workflow_execution(&start_req("start-req"))
+                .await
+        });
         entered.notified().await;
         assert!(transfer.0.lock().unwrap().is_empty());
         task.abort();
@@ -1762,12 +2447,19 @@ mod write_cancel_guard {
             assert_eq!(notes.len(), 1, "{notes:?}");
             assert!(notes[0].1 && !notes[0].0.is_empty());
         }
-        assert!(h.execs.transfer_types().is_empty(), "aborted create stores nothing");
+        assert!(
+            h.execs.transfer_types().is_empty(),
+            "aborted create stores nothing"
+        );
         *h.execs.create_pause.lock().unwrap() = None;
         let run = start(&h).await;
         let baseline = Harness::new();
         start(&baseline).await;
-        assert_eq!(h.execs.transfer_types(), baseline.execs.transfer_types(), "same tasks as a clean start, none duplicated");
+        assert_eq!(
+            h.execs.transfer_types(),
+            baseline.execs.transfer_types(),
+            "same tasks as a clean start, none duplicated"
+        );
         assert!(!run.is_empty());
         let notes = transfer.0.lock().unwrap();
         assert_eq!(notes.len(), 2);
@@ -1779,7 +2471,9 @@ mod write_cancel_guard {
     async fn timeout_cancellation_wakes_waiters() {
         let (h, transfer, _timer) = harness();
         let run = start(&h).await;
-        decision_started(&h, &run, 2, "dec-req").await.expect("started");
+        decision_started(&h, &run, 2, "dec-req")
+            .await
+            .expect("started");
         let (entered, resume) = pause();
         *h.execs.update_pause.lock().unwrap() = Some((entered, resume));
         let before = transfer.0.lock().unwrap().len();

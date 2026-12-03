@@ -5,15 +5,15 @@
 #![allow(clippy::result_large_err)]
 
 use cadence_proto::api::worker_api_client::WorkerApiClient;
+use cadence_proto::api::workflow_api_client::WorkflowApiClient;
 use cadence_proto::api::{
-    Payload, PollForActivityTaskRequest, PollForActivityTaskResponse,
-    PollForDecisionTaskRequest, PollForDecisionTaskResponse, RecordActivityTaskHeartbeatRequest,
+    Payload, PollForActivityTaskRequest, PollForActivityTaskResponse, PollForDecisionTaskRequest,
+    PollForDecisionTaskResponse, RecordActivityTaskHeartbeatRequest,
     RecordActivityTaskHeartbeatResponse, RespondActivityTaskCompletedRequest,
     RespondActivityTaskCompletedResponse, RespondActivityTaskFailedRequest,
     RespondActivityTaskFailedResponse, RespondDecisionTaskCompletedRequest,
     RespondDecisionTaskCompletedResponse, TaskList, TaskListKind,
 };
-use cadence_proto::api::workflow_api_client::WorkflowApiClient;
 use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 
 #[derive(Clone)]
@@ -173,14 +173,12 @@ impl CadenceClient {
     ) -> Result<RespondActivityTaskFailedResponse, tonic::Status> {
         let response = self
             .inner
-            .respond_activity_task_failed(tonic::Request::new(
-                RespondActivityTaskFailedRequest {
-                    task_token,
-                    failure,
-                    identity: identity.into(),
-                    heartbeat_details,
-                },
-            ))
+            .respond_activity_task_failed(tonic::Request::new(RespondActivityTaskFailedRequest {
+                task_token,
+                failure,
+                identity: identity.into(),
+                heartbeat_details,
+            }))
             .await?;
         Ok(response.into_inner())
     }

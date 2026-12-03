@@ -95,16 +95,18 @@ impl CassandraDomainMetadataPersistence {
         self.enqueue_queue_message(DOMAIN_REPLICATION_DLQ_TYPE, payload, true)
     }
 
-    fn enqueue_queue_message(&self, queue_type: i32, payload: Vec<u8>, dlq: bool) -> Result<i64, String> {
+    fn enqueue_queue_message(
+        &self,
+        queue_type: i32,
+        payload: Vec<u8>,
+        dlq: bool,
+    ) -> Result<i64, String> {
         use std::collections::HashMap;
         let session = self.driver.session();
         let current_time = Utc::now();
         let ack_result = self
             .driver
-            .run(session.query_unpaged(
-                DOMAIN_QUEUE_METADATA_SELECT,
-                (queue_type,),
-            ))
+            .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
             .map_err(|error| error.to_string())?;
         let ack_rows = ack_result
             .into_rows_result()
@@ -134,10 +136,7 @@ impl CassandraDomainMetadataPersistence {
             let _ = applied; // another writer may have initialized the row; the read below is authoritative.
             let result = self
                 .driver
-                .run(session.query_unpaged(
-                    DOMAIN_QUEUE_METADATA_SELECT,
-                    (queue_type,),
-                ))
+                .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
                 .map_err(|error| error.to_string())?;
             let rows = result
                 .into_rows_result()
@@ -169,10 +168,9 @@ impl CassandraDomainMetadataPersistence {
         };
         let result = self
             .driver
-            .run(session.query_unpaged(
-                DOMAIN_QUEUE_INSERT,
-                (queue_type, id, payload, current_time),
-            ))
+            .run(
+                session.query_unpaged(DOMAIN_QUEUE_INSERT, (queue_type, id, payload, current_time)),
+            )
             .map_err(|error| error.to_string())?;
         let rows = result
             .into_rows_result()
@@ -256,8 +254,13 @@ impl CassandraDomainMetadataPersistence {
         last_message_id: i64,
         page_size: usize,
         page_token: &[u8],
-    ) -> Result<(Vec<crate::matching_domain_metadata::DomainReplicationDlqMessage>, Vec<u8>), String>
-    {
+    ) -> Result<
+        (
+            Vec<crate::matching_domain_metadata::DomainReplicationDlqMessage>,
+            Vec<u8>,
+        ),
+        String,
+    > {
         let page_size = i32::try_from(page_size).map_err(|error| error.to_string())?;
         let mut statement = Statement::new(DOMAIN_DLQ_READ_PAGED);
         statement.set_page_size(page_size);
@@ -924,8 +927,13 @@ impl DomainMetadataPersistence for CassandraDomainMetadataPersistence {
         last_message_id: i64,
         page_size: usize,
         page_token: &[u8],
-    ) -> Result<(Vec<crate::matching_domain_metadata::DomainReplicationDlqMessage>, Vec<u8>), String>
-    {
+    ) -> Result<
+        (
+            Vec<crate::matching_domain_metadata::DomainReplicationDlqMessage>,
+            Vec<u8>,
+        ),
+        String,
+    > {
         CassandraDomainMetadataPersistence::read_domain_replication_dlq_page(
             self,
             first_message_id,
@@ -998,9 +1006,10 @@ fn domain_dlq_paging_state(page_token: &[u8]) -> PagingState {
 
 fn domain_dlq_next_page_token(paging_response: PagingStateResponse) -> Vec<u8> {
     match paging_response.into_paging_control_flow() {
-        std::ops::ControlFlow::Continue(state) => {
-            state.as_bytes_slice().map(|b| b.to_vec()).unwrap_or_default()
-        }
+        std::ops::ControlFlow::Continue(state) => state
+            .as_bytes_slice()
+            .map(|b| b.to_vec())
+            .unwrap_or_default(),
         std::ops::ControlFlow::Break(()) => Vec::new(),
     }
 }

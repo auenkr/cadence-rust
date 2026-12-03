@@ -57,7 +57,12 @@ fn tags(operation: &str, extra: &[(&str, &str)]) -> BTreeMap<String, String> {
     t
 }
 
-pub fn inc_counter(sink: &dyn MetricSink, operation: &str, name: &'static str, extra: &[(&str, &str)]) {
+pub fn inc_counter(
+    sink: &dyn MetricSink,
+    operation: &str,
+    name: &'static str,
+    extra: &[(&str, &str)],
+) {
     add_counter(sink, operation, name, 1, extra);
 }
 
@@ -125,7 +130,13 @@ pub fn record_timer_tagged(
     d: Duration,
     extra: &[(&str, &str)],
 ) {
-    sink.record(MetricEvent { name: timer, kind: MetricKind::Timer, value: MetricValue::Duration(d), tags: tags(operation, extra), histogram: None });
+    sink.record(MetricEvent {
+        name: timer,
+        kind: MetricKind::Timer,
+        value: MetricValue::Duration(d),
+        tags: tags(operation, extra),
+        histogram: None,
+    });
     sink.record(MetricEvent {
         name: histogram,
         kind: MetricKind::Histogram,
@@ -168,17 +179,40 @@ pub fn record_histogram_tagged(
 
 /// Counter with exactly the given tags (no `operation` tag), as Go SDK
 /// `workflow.GetMetricsScope(ctx)` scopes emit.
-pub fn add_counter_untagged_op(sink: &dyn MetricSink, name: &'static str, delta: i64, extra: &[(&str, &str)]) {
+pub fn add_counter_untagged_op(
+    sink: &dyn MetricSink,
+    name: &'static str,
+    delta: i64,
+    extra: &[(&str, &str)],
+) {
     let mut t = BTreeMap::new();
     for (k, v) in extra {
         t.insert((*k).to_owned(), (*v).to_owned());
     }
-    sink.record(MetricEvent { name, kind: MetricKind::Counter, value: MetricValue::Count(delta), tags: t, histogram: None });
+    sink.record(MetricEvent {
+        name,
+        kind: MetricKind::Counter,
+        value: MetricValue::Count(delta),
+        tags: t,
+        histogram: None,
+    });
 }
 
 /// Go tally `Timer.Record` with the scope's tags.
-pub fn record_timer_tagged_only(sink: &dyn MetricSink, operation: &str, name: &'static str, d: Duration, extra: &[(&str, &str)]) {
-    sink.record(MetricEvent { name, kind: MetricKind::Timer, value: MetricValue::Duration(d), tags: tags(operation, extra), histogram: None });
+pub fn record_timer_tagged_only(
+    sink: &dyn MetricSink,
+    operation: &str,
+    name: &'static str,
+    d: Duration,
+    extra: &[(&str, &str)],
+) {
+    sink.record(MetricEvent {
+        name,
+        kind: MetricKind::Timer,
+        value: MetricValue::Duration(d),
+        tags: tags(operation, extra),
+        histogram: None,
+    });
 }
 
 #[cfg(test)]
@@ -189,7 +223,12 @@ mod tests {
     #[test]
     fn counter_carries_operation_and_domain_tag() {
         let sink = RecordingMetricSink::default();
-        inc_counter(&sink, DOMAIN_REPLICATION_TASK_SCOPE, DOMAIN_REPLICATION_ENQUEUE_DLQ_COUNT, &[("domain", "d")]);
+        inc_counter(
+            &sink,
+            DOMAIN_REPLICATION_TASK_SCOPE,
+            DOMAIN_REPLICATION_ENQUEUE_DLQ_COUNT,
+            &[("domain", "d")],
+        );
         let ev = sink.events();
         assert_eq!(ev[0].name, "domain_replication_dlq_enqueue_requests");
         assert_eq!(ev[0].tags["operation"], "DomainReplicationTask");
@@ -199,7 +238,13 @@ mod tests {
     #[test]
     fn timer_and_histogram_emit_both() {
         let sink = RecordingMetricSink::default();
-        record_timer_and_histogram(&sink, "X", REPLICATOR_LATENCY, REPLICATOR_LATENCY_NS, Duration::from_millis(3));
+        record_timer_and_histogram(
+            &sink,
+            "X",
+            REPLICATOR_LATENCY,
+            REPLICATOR_LATENCY_NS,
+            Duration::from_millis(3),
+        );
         let ev = sink.events();
         assert_eq!(ev.len(), 2);
         assert_eq!(ev[1].histogram, Some(HistogramSpec::GoLow1ms100s));

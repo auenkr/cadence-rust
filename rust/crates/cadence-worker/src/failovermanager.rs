@@ -40,10 +40,19 @@ pub fn register_sdk(
     }
     act!(FAILOVER_ACTIVITY, workflow::failover_activity);
     act!(GET_DOMAINS_ACTIVITY, workflow::get_domains_activity);
-    act!(GET_REBALANCE_DOMAINS_ACTIVITY, workflow::get_domains_for_rebalance_activity);
+    act!(
+        GET_REBALANCE_DOMAINS_ACTIVITY,
+        workflow::get_domains_for_rebalance_activity
+    );
     act!(FAILOVER_V2_ACTIVITY, v2::failover_activity_v2);
-    act!(GET_DOMAINS_FOR_FAILOVER_V2_ACTIVITY, v2::get_domains_for_failover_v2_activity);
-    act!(GET_DOMAINS_FOR_REBALANCE_V2_ACTIVITY, v2::get_domains_for_rebalance_v2_activity);
+    act!(
+        GET_DOMAINS_FOR_FAILOVER_V2_ACTIVITY,
+        v2::get_domains_for_failover_v2_activity
+    );
+    act!(
+        GET_DOMAINS_FOR_REBALANCE_V2_ACTIVITY,
+        v2::get_domains_for_rebalance_v2_activity
+    );
 }
 
 pub fn registrations() -> [crate::runtime::WorkflowRegistration; 4] {

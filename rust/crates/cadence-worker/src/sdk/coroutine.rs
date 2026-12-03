@@ -209,7 +209,10 @@ impl<T> Future for SendFuture<T> {
             }
             return Poll::Pending;
         }
-        let slot: SendSlot<T> = Rc::new(RefCell::new(SendSlotState { value: None, consumed: false }));
+        let slot: SendSlot<T> = Rc::new(RefCell::new(SendSlotState {
+            value: None,
+            consumed: false,
+        }));
         let v = this.value.take().expect("value sent once");
         let sent = this.chan.state.borrow_mut().send_async_impl(v, Some(&slot));
         match sent {

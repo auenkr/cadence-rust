@@ -8,12 +8,16 @@ use crate::wiring::assembly::engine_state::{EngineMutableState, EMPTY_VERSION};
 use cadence_api::enums::DecisionTaskFailedCause;
 
 use crate::execution::workflow::IDENTITY_HISTORY_SERVICE;
-const PASSIVE_BUFFERED: &str = "mutableStateBuilder encounter previous passive workflow with buffered events";
+const PASSIVE_BUFFERED: &str =
+    "mutableStateBuilder encounter previous passive workflow with buffered events";
 
 impl EngineMutableState {
     /// Go `startTransactionHandleDecisionFailover`. Returns `true` when the in-flight
     /// decision was failed and a new one scheduled.
-    pub fn start_transaction_handle_decision_failover(&self, incoming_task_version: i64) -> HResult<bool> {
+    pub fn start_transaction_handle_decision_failover(
+        &self,
+        incoming_task_version: i64,
+    ) -> HResult<bool> {
         let (running, workflow_id) = {
             let g = self.inner.lock().unwrap();
             (g.exec.is_running(), g.pc_exec.workflow_id.clone())
@@ -21,10 +25,19 @@ impl EngineMutableState {
         if !running || !self.can_replicate_events_pub(&workflow_id) {
             return Ok(false);
         }
-        let Some(policy) = &self.params.close_policy else { return Ok(false) };
+        let Some(policy) = &self.params.close_policy else {
+            return Ok(false);
+        };
         let cluster = &policy.cluster;
 
-        let (decision_version, schedule_id, started_id, in_flight, current_version, last_write_version) = {
+        let (
+            decision_version,
+            schedule_id,
+            started_id,
+            in_flight,
+            current_version,
+            last_write_version,
+        ) = {
             let g = self.inner.lock().unwrap();
             (
                 g.pc_exec.decision_version,
@@ -43,12 +56,14 @@ impl EngineMutableState {
                 "mutableStateBuilder encounter mismatch version, decision: {decision_version}, last write version {last_write_version}"
             )));
         }
-        let last_write_source_cluster = cluster.cluster_name_for_failover_version(last_write_version)?;
+        let last_write_source_cluster =
+            cluster.cluster_name_for_failover_version(last_write_version)?;
         let current_version_cluster = cluster.cluster_name_for_failover_version(current_version)?;
         let current_cluster = cluster.get_current_cluster_name();
 
         // handle case 5
-        let incoming_task_source_cluster = cluster.cluster_name_for_failover_version(incoming_task_version)?;
+        let incoming_task_source_cluster =
+            cluster.cluster_name_for_failover_version(incoming_task_version)?;
         if incoming_task_version != EMPTY_VERSION
             && current_version_cluster != current_cluster
             && incoming_task_source_cluster == current_cluster
@@ -57,7 +72,9 @@ impl EngineMutableState {
         }
         let has_buffered = self.inner.lock().unwrap().has_buffered();
         // handle case 4
-        if last_write_source_cluster != current_cluster && current_version_cluster != current_cluster {
+        if last_write_source_cluster != current_cluster
+            && current_version_cluster != current_cluster
+        {
             if has_buffered {
                 return Err(HistoryError::internal(PASSIVE_BUFFERED));
             }
@@ -66,7 +83,9 @@ impl EngineMutableState {
         // handle case 1 & 2
         let mut flush_buffer_version = last_write_version;
         // handle case 3
-        if last_write_source_cluster != current_cluster && current_version_cluster == current_cluster {
+        if last_write_source_cluster != current_cluster
+            && current_version_cluster == current_cluster
+        {
             if has_buffered {
                 return Err(HistoryError::internal(PASSIVE_BUFFERED));
             }

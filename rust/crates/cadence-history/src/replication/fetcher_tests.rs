@@ -6,8 +6,8 @@ use super::task_fetcher::*;
 use super::test_support::*;
 use async_trait::async_trait;
 use cadence_api::admin::{
-    GetDLQReplicationMessagesRequest, GetReplicationMessagesRequest, GetReplicationMessagesResponse,
-    ReplicationMessages, ReplicationToken,
+    GetDLQReplicationMessagesRequest, GetReplicationMessagesRequest,
+    GetReplicationMessagesResponse, ReplicationMessages, ReplicationToken,
 };
 use cadence_api::types::ReplicationTask;
 use std::collections::{HashMap, VecDeque};
@@ -30,7 +30,11 @@ impl AdminClient for ScriptedAdmin {
         _t: Duration,
     ) -> Result<GetReplicationMessagesResponse> {
         self.calls.lock().unwrap().push(req);
-        self.script.lock().unwrap().pop_front().unwrap_or(Ok(GetReplicationMessagesResponse::default()))
+        self.script
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(Ok(GetReplicationMessagesResponse::default()))
     }
     async fn get_dlq_replication_messages(
         &self,
@@ -41,21 +45,42 @@ impl AdminClient for ScriptedAdmin {
 }
 
 fn token(shard: i32, retrieved: i64, processed: i64) -> ReplicationToken {
-    ReplicationToken { shard_id: shard, last_retrieved_message_id: retrieved, last_processed_message_id: processed }
+    ReplicationToken {
+        shard_id: shard,
+        last_retrieved_message_id: retrieved,
+        last_processed_message_id: processed,
+    }
 }
 
 fn fetcher(admin: Arc<ScriptedAdmin>, cfg: Arc<TestConfig>) -> Arc<TaskFetcherImpl> {
-    TaskFetcherImpl::new("standby".into(), "active".into(), cfg, admin, Arc::new(NoopMetrics))
+    TaskFetcherImpl::new(
+        "standby".into(),
+        "active".into(),
+        cfg,
+        admin,
+        Arc::new(NoopMetrics),
+    )
 }
 
 fn request(t: ReplicationToken) -> (Request, oneshot::Receiver<ReplicationMessages>) {
     let (tx, rx) = oneshot::channel();
-    (Request { token: t, resp_chan: tx }, rx)
+    (
+        Request {
+            token: t,
+            resp_chan: tx,
+        },
+        rx,
+    )
 }
 
 fn resp(shards: &[i32]) -> GetReplicationMessagesResponse {
     GetReplicationMessagesResponse {
-        messages_by_shard: Some(shards.iter().map(|s| (*s, ReplicationMessages::default())).collect()),
+        messages_by_shard: Some(
+            shards
+                .iter()
+                .map(|s| (*s, ReplicationMessages::default()))
+                .collect(),
+        ),
     }
 }
 
@@ -72,7 +97,10 @@ async fn get_messages() {
     assert_eq!(got, HashMap::from([(0, ReplicationMessages::default())]));
     assert_eq!(
         admin.calls.lock().unwrap()[0],
-        GetReplicationMessagesRequest { tokens: vec![token(0, 2, 1)], cluster_name: "active".into() }
+        GetReplicationMessagesRequest {
+            tokens: vec![token(0, 2, 1)],
+            cluster_name: "active".into()
+        }
     );
 }
 
@@ -89,7 +117,9 @@ async fn fetch_and_distribute_tasks() {
     assert!(by_shard.is_empty());
     assert_eq!(rx.await.unwrap(), ReplicationMessages::default());
     // empty request set never calls the remote
-    f.fetch_and_distribute_tasks(&mut HashMap::new()).await.unwrap();
+    f.fetch_and_distribute_tasks(&mut HashMap::new())
+        .await
+        .unwrap();
     assert_eq!(admin.calls.lock().unwrap().len(), 1);
 }
 
@@ -119,8 +149,14 @@ async fn lifecycle() {
     // the replaced request's channel is closed without a value
     assert!(rx0.await.is_err());
 
-    let m0 = tokio::time::timeout(Duration::from_secs(10), rx1).await.unwrap().unwrap();
-    let m2 = tokio::time::timeout(Duration::from_secs(10), rx2).await.unwrap().unwrap();
+    let m0 = tokio::time::timeout(Duration::from_secs(10), rx1)
+        .await
+        .unwrap()
+        .unwrap();
+    let m2 = tokio::time::timeout(Duration::from_secs(10), rx2)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(m0, ReplicationMessages::default());
     assert_eq!(m2, ReplicationMessages::default());
 

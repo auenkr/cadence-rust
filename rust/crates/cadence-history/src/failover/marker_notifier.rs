@@ -1,5 +1,7 @@
 //! Port of `go/service/history/failover/marker_notifier.go`.
-use super::coordinator::{Coordinator, DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED};
+use super::coordinator::{
+    Coordinator, DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED,
+};
 use super::*;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
@@ -66,7 +68,12 @@ impl MarkerNotifier for MarkerNotifierImpl {
     fn start(self: Arc<Self>) {
         if self
             .status
-            .compare_exchange(DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_INITIALIZED,
+                DAEMON_STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -78,7 +85,12 @@ impl MarkerNotifier for MarkerNotifierImpl {
     fn stop(&self) {
         if self
             .status
-            .compare_exchange(DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_STARTED,
+                DAEMON_STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;

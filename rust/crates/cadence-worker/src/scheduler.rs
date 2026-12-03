@@ -1,11 +1,11 @@
 //! Scheduler worker workflow names, task-list contract and backfill logic from Go `scheduler`.
 
+pub mod activity;
 pub mod backfill;
+pub mod client_worker;
 pub mod cron;
 pub mod policy;
 pub mod types;
-pub mod activity;
-pub mod client_worker;
 pub mod workflow;
 
 pub const TASK_LIST: &str = "cadence-scheduler";

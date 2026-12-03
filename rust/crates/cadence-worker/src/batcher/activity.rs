@@ -15,7 +15,8 @@ pub trait Backend: Send + Sync + 'static {
     fn current_cluster(&self) -> String;
     /// Go `GetRemoteAdminClient`.
     fn check_remote_admin(&self, cluster: &str) -> Result<(), String>;
-    fn describe_domain_id(&self, name: &str) -> impl Future<Output = Result<String, String>> + Send;
+    fn describe_domain_id(&self, name: &str)
+        -> impl Future<Output = Result<String, String>> + Send;
     fn count(&self, domain: &str, query: &str) -> impl Future<Output = Result<i64, String>> + Send;
     fn scan(
         &self,
@@ -360,7 +361,11 @@ pub async fn run_batch<B: Backend, P: Progress>(
         progress: progress.clone(),
         limiter: Limiter::new(params.rps),
         non_retryable: params.non_retryable_errors.clone().unwrap_or_default(),
-        identity: if v2 { V2_WORKFLOW_TYPE } else { V1_WORKFLOW_TYPE },
+        identity: if v2 {
+            V2_WORKFLOW_TYPE
+        } else {
+            V1_WORKFLOW_TYPE
+        },
         domain_id,
         params: params.clone(),
         queue: Mutex::new(VecDeque::new()),
@@ -371,7 +376,12 @@ pub async fn run_batch<B: Backend, P: Progress>(
 
     loop {
         let page = backend
-            .scan(&params.domain_name, params.page_size, &hbd.page_token, &params.query)
+            .scan(
+                &params.domain_name,
+                params.page_size,
+                &hbd.page_token,
+                &params.query,
+            )
             .await
             .map_err(ActivityFailure::generic)?;
         let batch_count = page.executions.len();
@@ -381,13 +391,15 @@ pub async fn run_batch<B: Backend, P: Progress>(
         shared.succeeded.store(0, Ordering::SeqCst);
         shared.failed.store(0, Ordering::SeqCst);
         shared.remaining.store(batch_count, Ordering::SeqCst);
-        shared.queue.lock().unwrap().extend(page.executions.into_iter().map(|execution| {
-            TaskDetail {
+        shared
+            .queue
+            .lock()
+            .unwrap()
+            .extend(page.executions.into_iter().map(|execution| TaskDetail {
                 execution,
                 attempts: 0,
                 hbd: hbd.clone(),
-            }
-        }));
+            }));
         let mut workers = tokio::task::JoinSet::new();
         for _ in 0..params.concurrency.max(1) {
             workers.spawn(shared.clone().processor());
@@ -428,7 +440,11 @@ pub fn register_activities<B: Backend>(registry: &mut ActivityRegistry, backend:
             async move {
                 let mut params: BatchParams = converter::decode(&input)
                     .map_err(|e| ActivityFailure::generic(e.to_string()))?;
-                if params.non_retryable_errors.as_ref().is_some_and(|v| v.is_empty()) {
+                if params
+                    .non_retryable_errors
+                    .as_ref()
+                    .is_some_and(|v| v.is_empty())
+                {
                     params.non_retryable_errors = None;
                 }
                 let hbd = run_batch(backend, ctx, params, v2).await?;
@@ -439,7 +455,6 @@ pub fn register_activities<B: Backend>(registry: &mut ActivityRegistry, backend:
         });
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -483,8 +498,15 @@ mod tests {
                 .get(index)
                 .map(|p| p.iter().map(|id| exec(id)).collect())
                 .unwrap_or_default();
-            let next = if index + 1 < self.pages.len() { vec![(index + 1) as u8] } else { vec![] };
-            Ok(ScanPage { executions, next_page_token: next })
+            let next = if index + 1 < self.pages.len() {
+                vec![(index + 1) as u8]
+            } else {
+                vec![]
+            };
+            Ok(ScanPage {
+                executions,
+                next_page_token: next,
+            })
         }
         async fn terminate(
             &self,
@@ -502,22 +524,56 @@ mod tests {
             self.terminated.lock().unwrap().push(wf.workflow_id.clone());
             Ok(())
         }
-        async fn request_cancel(&self, _: &str, _: &WorkflowExecution, _: &str, _: &str)
-            -> Result<(), BatchOperationError<String>> { Ok(()) }
-        async fn signal(&self, _: &str, _: &WorkflowExecution, _: &str, _: &str, _: &str, _: &[u8])
-            -> Result<(), BatchOperationError<String>> { Ok(()) }
-        async fn resend_replication(&self, _: &str, _: &str, _: &WorkflowExecution, _: &str)
-            -> Result<(), BatchOperationError<String>> { Ok(()) }
-        async fn refresh(&self, _: &str, _: &WorkflowExecution)
-            -> Result<(), BatchOperationError<String>> { Ok(()) }
-        async fn describe_pending_children(&self, _: &str, wf: &WorkflowExecution)
-            -> Result<Vec<PendingChild>, BatchOperationError<String>> {
+        async fn request_cancel(
+            &self,
+            _: &str,
+            _: &WorkflowExecution,
+            _: &str,
+            _: &str,
+        ) -> Result<(), BatchOperationError<String>> {
+            Ok(())
+        }
+        async fn signal(
+            &self,
+            _: &str,
+            _: &WorkflowExecution,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &[u8],
+        ) -> Result<(), BatchOperationError<String>> {
+            Ok(())
+        }
+        async fn resend_replication(
+            &self,
+            _: &str,
+            _: &str,
+            _: &WorkflowExecution,
+            _: &str,
+        ) -> Result<(), BatchOperationError<String>> {
+            Ok(())
+        }
+        async fn refresh(
+            &self,
+            _: &str,
+            _: &WorkflowExecution,
+        ) -> Result<(), BatchOperationError<String>> {
+            Ok(())
+        }
+        async fn describe_pending_children(
+            &self,
+            _: &str,
+            wf: &WorkflowExecution,
+        ) -> Result<Vec<PendingChild>, BatchOperationError<String>> {
             Ok(self
                 .children
                 .iter()
                 .filter(|(p, _)| *p == wf.workflow_id)
                 .flat_map(|(_, c)| c.iter())
-                .map(|c| PendingChild { workflow_id: (*c).into(), run_id: "r".into() })
+                .map(|c| PendingChild {
+                    workflow_id: (*c).into(),
+                    run_id: "r".into(),
+                })
                 .collect())
         }
     }
@@ -567,7 +623,9 @@ mod tests {
             ..Default::default()
         });
         let progress = FakeProgress::default();
-        let hbd = run_batch(backend.clone(), progress.clone(), params(), false).await.unwrap();
+        let hbd = run_batch(backend.clone(), progress.clone(), params(), false)
+            .await
+            .unwrap();
         assert_eq!(hbd.total_estimate, 42);
         assert_eq!(hbd.success_count, 4);
         assert_eq!(hbd.error_count, 1);
@@ -593,7 +651,9 @@ mod tests {
             success_count: 1,
             ..Default::default()
         });
-        let hbd = run_batch(backend.clone(), FakeProgress::default(), p, true).await.unwrap();
+        let hbd = run_batch(backend.clone(), FakeProgress::default(), p, true)
+            .await
+            .unwrap();
         assert_eq!(*backend.terminated.lock().unwrap(), vec!["b"]);
         assert_eq!(hbd.total_estimate, 9);
         assert_eq!(hbd.success_count, 2);
@@ -608,7 +668,9 @@ mod tests {
         });
         let progress = FakeProgress::default();
         progress.cancelled.store(true, Ordering::SeqCst);
-        let err = run_batch(backend, progress, params(), true).await.unwrap_err();
+        let err = run_batch(backend, progress, params(), true)
+            .await
+            .unwrap_err();
         let ActivityFailure::CanceledWith(d) = err else {
             panic!("expected cancel with details");
         };
@@ -627,7 +689,9 @@ mod tests {
         let err = run_batch(Arc::new(Fake::default()), FakeProgress::default(), p, false)
             .await
             .unwrap_err();
-        let ActivityFailure::Failed { reason, .. } = err else { panic!("expected failure") };
+        let ActivityFailure::Failed { reason, .. } = err else {
+            panic!("expected failure")
+        };
         assert_eq!(reason, NON_RETRIABLE_ERROR_REASON);
     }
 }

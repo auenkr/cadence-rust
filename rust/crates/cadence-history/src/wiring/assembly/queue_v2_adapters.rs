@@ -45,7 +45,10 @@ pub fn notified_to_ptask(n: &NotifiedTask) -> Option<v2::PTask> {
 
 /// Go `hcommon.NotifyTaskInfo{Tasks, PersistenceError}` built from engine notifications.
 pub fn notify_task_info(tasks: &[NotifiedTask], persistence_error: bool) -> v2::NotifyTaskInfo {
-    v2::NotifyTaskInfo { tasks: tasks.iter().filter_map(notified_to_ptask).collect(), persistence_error }
+    v2::NotifyTaskInfo {
+        tasks: tasks.iter().filter_map(notified_to_ptask).collect(),
+        persistence_error,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -99,10 +102,16 @@ impl q::PersistenceTask for ForeignV2Task {
 /// The task-package view of a v2 persistence task (decoded into the typed task structs the
 /// executors downcast to, like the v1 path).
 pub fn to_task_info(task: &v2::PTask, category: v2::HistoryTaskCategory) -> Arc<TaskInfoAdapter> {
-    if let Some(row) = task.as_any().and_then(|a| a.downcast_ref::<SqlHistoryTask>()) {
+    if let Some(row) = task
+        .as_any()
+        .and_then(|a| a.downcast_ref::<SqlHistoryTask>())
+    {
         return TaskInfoAdapter::new(Arc::new(row.clone()));
     }
-    tracing::error!(task_id = task.get_task_id(), "queue v2 task is not a decoded history task row");
+    tracing::error!(
+        task_id = task.get_task_id(),
+        "queue v2 task is not a decoded history task row"
+    );
     TaskInfoAdapter::new(Arc::new(ForeignV2Task {
         domain_id: task.get_domain_id(),
         workflow_id: task.get_workflow_id(),
@@ -325,7 +334,11 @@ pub struct V2TimerGate {
 
 impl V2TimerGate {
     pub fn new(ts: Arc<dyn v2::TimeSource>) -> Arc<Self> {
-        Arc::new(Self { ts, next: Mutex::new(None), changed: Notify::new() })
+        Arc::new(Self {
+            ts,
+            next: Mutex::new(None),
+            changed: Notify::new(),
+        })
     }
 }
 
@@ -470,7 +483,9 @@ impl v2::QueueEnv for V2QueueEnv {
     }
 
     fn new_dynamic_rate_limiter(&self, rps: v2::IntFn) -> Arc<dyn v2::Limiter> {
-        Arc::new(V2RateLimiter { inner: DynamicRateLimiter::new(rps) })
+        Arc::new(V2RateLimiter {
+            inner: DynamicRateLimiter::new(rps),
+        })
     }
 
     fn new_timer_gate(&self, ts: Arc<dyn v2::TimeSource>) -> Arc<dyn v2::TimerGate> {

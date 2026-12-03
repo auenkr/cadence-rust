@@ -840,7 +840,11 @@ impl MatchingTaskStore for PostgresTaskStore {
         Ok(())
     }
 
-    fn list_task_list(&self, page_size: usize, token: Option<&TaskListPageToken>) -> Result<ListTaskListPage> {
+    fn list_task_list(
+        &self,
+        page_size: usize,
+        token: Option<&TaskListPageToken>,
+    ) -> Result<ListTaskListPage> {
         let mut token = token.cloned().unwrap_or_default();
         loop {
             let shard = token.shard_id;
@@ -848,33 +852,77 @@ impl MatchingTaskStore for PostgresTaskStore {
             let tt = i16::try_from(token.task_type).unwrap_or(i16::MIN);
             let dom = token.domain_id.as_bytes().as_slice();
             let limit = page_size as i64;
-            let params: &[&(dyn ToSql + Sync)] = &[&shard, &dom, &token.name, &tt, &dom, &token.name, &dom, &limit];
+            let params: &[&(dyn ToSql + Sync)] = &[
+                &shard,
+                &dom,
+                &token.name,
+                &tt,
+                &dom,
+                &token.name,
+                &dom,
+                &limit,
+            ];
             let mut client = pool.checkout()?;
-            let rows = client.query(LIST_TASK_LISTS, params).map_err(|e| { client.poison_if_closed(&e); normalize_postgres_error(e) })?;
+            let rows = client.query(LIST_TASK_LISTS, params).map_err(|e| {
+                client.poison_if_closed(&e);
+                normalize_postgres_error(e)
+            })?;
             let mut out = Vec::with_capacity(rows.len());
             for r in rows {
                 let d: Vec<u8> = r.try_get(0).map_err(normalize_postgres_error)?;
                 let tt: i16 = r.try_get(3).map_err(normalize_postgres_error)?;
-                out.push((d, r.try_get::<_, i64>(1).map_err(normalize_postgres_error)?, r.try_get::<_, String>(2).map_err(normalize_postgres_error)?, tt as i32, r.try_get::<_, Vec<u8>>(4).map_err(normalize_postgres_error)?, r.try_get::<_, String>(5).map_err(normalize_postgres_error)?));
+                out.push((
+                    d,
+                    r.try_get::<_, i64>(1).map_err(normalize_postgres_error)?,
+                    r.try_get::<_, String>(2)
+                        .map_err(normalize_postgres_error)?,
+                    tt as i32,
+                    r.try_get::<_, Vec<u8>>(4)
+                        .map_err(normalize_postgres_error)?,
+                    r.try_get::<_, String>(5)
+                        .map_err(normalize_postgres_error)?,
+                ));
             }
             if out.is_empty() {
                 if (shard as usize) + 1 < self.n_shards {
-                    token = TaskListPageToken { shard_id: shard + 1, ..Default::default() };
+                    token = TaskListPageToken {
+                        shard_id: shard + 1,
+                        ..Default::default()
+                    };
                     continue;
                 }
                 return Ok(ListTaskListPage::default());
             }
             let mut items = Vec::with_capacity(out.len());
             for (d, range_id, name, task_type, data, encoding) in out {
-                let domain_id = Uuid::from_slice(&d).map_err(|e| StorageError::Backend { kind: BackendErrorKind::Internal, message: e.to_string() })?;
+                let domain_id = Uuid::from_slice(&d).map_err(|e| StorageError::Backend {
+                    kind: BackendErrorKind::Internal,
+                    message: e.to_string(),
+                })?;
                 let rec = Self::decode_task_list_row((range_id, data, encoding))?;
-                items.push(TaskListListItem { key: TaskListKey { domain_id, name, task_type }, range_id, data: rec.data });
+                items.push(TaskListListItem {
+                    key: TaskListKey {
+                        domain_id,
+                        name,
+                        task_type,
+                    },
+                    range_id,
+                    data: rec.data,
+                });
             }
             let next = if items.len() >= page_size {
                 let last = items.last().expect("non-empty");
-                Some(TaskListPageToken { shard_id: shard, domain_id: last.key.domain_id, name: last.key.name.clone(), task_type: last.key.task_type })
+                Some(TaskListPageToken {
+                    shard_id: shard,
+                    domain_id: last.key.domain_id,
+                    name: last.key.name.clone(),
+                    task_type: last.key.task_type,
+                })
             } else if (shard as usize) + 1 < self.n_shards {
-                Some(TaskListPageToken { shard_id: shard + 1, ..Default::default() })
+                Some(TaskListPageToken {
+                    shard_id: shard + 1,
+                    ..Default::default()
+                })
             } else {
                 None
             };
@@ -887,19 +935,44 @@ impl MatchingTaskStore for PostgresTaskStore {
             return Err(StorageError::MissingLimit);
         }
         if self.pools.len() > 1 {
-            return Err(StorageError::Backend { kind: BackendErrorKind::Internal, message: "invalid dbShardID -1 shouldn't be used to SelectContext, there must be a bug".into() });
+            return Err(StorageError::Backend {
+                kind: BackendErrorKind::Internal,
+                message:
+                    "invalid dbShardID -1 shouldn't be used to SelectContext, there must be a bug"
+                        .into(),
+            });
         }
         let mut client = self.pools[0].checkout()?;
-        let rows = client.query(GET_ORPHAN_TASKS, &[&limit]).map_err(|e| { client.poison_if_closed(&e); normalize_postgres_error(e) })?;
+        let rows = client.query(GET_ORPHAN_TASKS, &[&limit]).map_err(|e| {
+            client.poison_if_closed(&e);
+            normalize_postgres_error(e)
+        })?;
         let mut raw = Vec::with_capacity(rows.len());
         for r in rows {
             let tt: i16 = r.try_get(3).map_err(normalize_postgres_error)?;
-            raw.push((r.try_get::<_, i64>(0).map_err(normalize_postgres_error)?, r.try_get::<_, Vec<u8>>(1).map_err(normalize_postgres_error)?, r.try_get::<_, String>(2).map_err(normalize_postgres_error)?, tt as i32));
+            raw.push((
+                r.try_get::<_, i64>(0).map_err(normalize_postgres_error)?,
+                r.try_get::<_, Vec<u8>>(1)
+                    .map_err(normalize_postgres_error)?,
+                r.try_get::<_, String>(2)
+                    .map_err(normalize_postgres_error)?,
+                tt as i32,
+            ));
         }
         raw.into_iter()
             .map(|(task_id, d, name, task_type)| {
-                let domain_id = Uuid::from_slice(&d).map_err(|e| StorageError::Backend { kind: BackendErrorKind::Internal, message: e.to_string() })?;
-                Ok(OrphanTask { key: TaskListKey { domain_id, name, task_type }, task_id })
+                let domain_id = Uuid::from_slice(&d).map_err(|e| StorageError::Backend {
+                    kind: BackendErrorKind::Internal,
+                    message: e.to_string(),
+                })?;
+                Ok(OrphanTask {
+                    key: TaskListKey {
+                        domain_id,
+                        name,
+                        task_type,
+                    },
+                    task_id,
+                })
             })
             .collect()
     }
@@ -1399,7 +1472,8 @@ impl crate::history_reader::HistoryNodeStore for PostgresTaskStore {
         domain_id: [u8; 16],
         workflow_id: &str,
         run_id: [u8; 16],
-    ) -> std::result::Result<Option<(Vec<u8>, String)>, crate::history_reader::HistoryReadError> {
+    ) -> std::result::Result<Option<(Vec<u8>, String)>, crate::history_reader::HistoryReadError>
+    {
         use crate::history_reader::HistoryReadError;
         let index = database_index(shard_id.max(0) as usize, self.use_multiple_databases);
         let mut client = self.pools[index]
@@ -1583,7 +1657,10 @@ mod tests {
                 .checkout_with_timeout(Duration::from_secs(1))
                 .unwrap();
             assert_eq!(
-                reused.query_one("SELECT 1::INT", &[]).unwrap().get::<_, i32>(0),
+                reused
+                    .query_one("SELECT 1::INT", &[])
+                    .unwrap()
+                    .get::<_, i32>(0),
                 1
             );
         });

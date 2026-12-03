@@ -11,17 +11,17 @@ use super::convert::{from_persistence_queue_state, to_persistence_queue_state};
 use super::deps::*;
 use super::mitigator::{new_mitigator, Mitigator, MitigatorOptions};
 use super::monitor::{new_monitor, Monitor, MonitorOptions};
+use super::pending_task_tracker::new_pending_task_tracker;
 use super::predicate::Predicate;
 use super::queue_reader::QueueReader;
-use super::queue_state::{QueueState, VirtualSliceState};
 use super::queue_reader_cached_base::CachedQueueReader;
+use super::queue_state::{QueueState, VirtualSliceState};
 use super::range::Range;
 use super::virtual_queue::VirtualQueueOptions;
 use super::virtual_queue_manager::{
     new_virtual_queue_manager, VirtualQueueManager, VirtualQueueManagerOptions,
 };
 use super::virtual_slice::new_virtual_slice;
-use super::pending_task_tracker::new_pending_task_tracker;
 
 pub const ALERT_CH_SIZE: usize = 10;
 pub const NON_ROOT_QUEUE_MAX_PENDING_TASK_COEFFICIENT: f64 = 0.8;
@@ -102,9 +102,12 @@ pub fn new_queue_base(
             panic!("Failed to get queue state: {e}");
         }
     };
-    logger.info(&format!("loading queue state queue-state={persistence_queue_state:?}"));
+    logger.info(&format!(
+        "loading queue state queue-state={persistence_queue_state:?}"
+    ));
     let queue_state = from_persistence_queue_state(&persistence_queue_state);
-    let (exclusive_ack_level, _) = get_exclusive_ack_level_and_max_queue_id_from_queue_state(&queue_state);
+    let (exclusive_ack_level, _) =
+        get_exclusive_ack_level_and_max_queue_id_from_queue_state(&queue_state);
 
     let rescheduler = env.new_rescheduler(
         &shard,
@@ -173,9 +176,15 @@ pub fn new_queue_base(
                     .poll_backoff_interval_jitter_coefficient
                     .clone(),
             },
-            virtual_slice_force_append_interval: options.virtual_slice_force_append_interval.clone(),
+            virtual_slice_force_append_interval: options
+                .virtual_slice_force_append_interval
+                .clone(),
         },
-        queue_state.virtual_queue_states.clone().into_iter().collect::<HashMap<_, _>>(),
+        queue_state
+            .virtual_queue_states
+            .clone()
+            .into_iter()
+            .collect::<HashMap<_, _>>(),
     );
     let mitigator = new_mitigator(
         virtual_queue_manager.clone(),
@@ -241,10 +250,8 @@ impl QueueBase {
         self.rescheduler.start();
         self.virtual_queue_manager.start().await;
 
-        *self.update_queue_state_timer.lock().unwrap() = Some(
-            self.time_source
-                .new_timer(self.jit_update_ack_interval()),
-        );
+        *self.update_queue_state_timer.lock().unwrap() =
+            Some(self.time_source.new_timer(self.jit_update_ack_interval()));
 
         self.monitor.subscribe(self.alert_tx.clone());
     }
@@ -260,7 +267,12 @@ impl QueueBase {
 
     /// Go `q.newVirtualSliceState.Range.InclusiveMinTaskKey` (read unlocked in Go).
     pub async fn new_virtual_slice_inclusive_min(&self) -> HistoryTaskKey {
-        self.state.lock().await.new_virtual_slice_state.range.inclusive_min_task_key
+        self.state
+            .lock()
+            .await
+            .new_virtual_slice_state
+            .range
+            .inclusive_min_task_key
     }
 
     pub fn category(&self) -> HistoryTaskCategory {
@@ -288,9 +300,8 @@ impl QueueBase {
             self.shard.wait_for_task_writes().await;
         }
         crate::pump_trace!("q1b_after_gate");
-        let mut new_exclusive_max_task_key = self
-            .shard
-            .update_if_needed_and_get_queue_max_read_level(
+        let mut new_exclusive_max_task_key =
+            self.shard.update_if_needed_and_get_queue_max_read_level(
                 self.category,
                 &self.shard.get_current_cluster_name(),
             );
@@ -347,7 +358,8 @@ impl QueueBase {
     }
 
     pub async fn update_queue_state(&self, _ctx: &CancelToken) {
-        self.metrics_scope.inc_counter(metric::ACK_LEVEL_UPDATE_COUNTER);
+        self.metrics_scope
+            .inc_counter(metric::ACK_LEVEL_UPDATE_COUNTER);
         let vq_states = self.virtual_queue_manager.update_and_get_state().await;
         let mut st = self.state.lock().await;
         let queue_state = QueueState {
@@ -394,7 +406,8 @@ impl QueueBase {
             st.exclusive_ack_level, new_exclusive_ack_level
         ));
         if new_exclusive_ack_level.compare(&st.exclusive_ack_level) > 0 {
-            self.metrics_scope.inc_counter(metric::TASK_BATCH_COMPLETE_COUNTER);
+            self.metrics_scope
+                .inc_counter(metric::TASK_BATCH_COMPLETE_COUNTER);
             let mut inclusive_min_task_key = st.exclusive_ack_level;
             let mut exclusive_max_task_key = new_exclusive_ack_level;
             if self.category.type_() == HISTORY_TASK_CATEGORY_TYPE_SCHEDULED {
@@ -419,9 +432,8 @@ impl QueueBase {
                 let resp = match resp {
                     Ok(r) => r,
                     Err(e) => {
-                        self.logger.error(&format!(
-                            "Failed to range complete history tasks error={e}"
-                        ));
+                        self.logger
+                            .error(&format!("Failed to range complete history tasks error={e}"));
                         self.reset_update_timer();
                         return;
                     }

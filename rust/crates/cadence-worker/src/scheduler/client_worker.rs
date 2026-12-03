@@ -56,11 +56,7 @@ impl WorkerHandle {
 }
 
 /// Go `defaultCreateWorker`.
-fn create_worker(
-    sc: &SchedulerContext,
-    domain: &str,
-    identity: &str,
-) -> WorkerHandle {
+fn create_worker(sc: &SchedulerContext, domain: &str, identity: &str) -> WorkerHandle {
     let mut workflows = crate::sdk::registry::Registry::default();
     let wsc = sc.clone();
     let worker_domain = domain.to_owned();
@@ -75,16 +71,31 @@ fn create_worker(
         let fsc = wsc.clone();
         let fire: ProcessFireFn = Rc::new(move |req| {
             let handle = tokio::runtime::Handle::current();
-            tokio::task::block_in_place(|| handle.block_on(activity::process_schedule_fire_activity(&fsc, req)))
-                .map_err(|reason| LocalFailure { reason, details: Vec::new() })
+            tokio::task::block_in_place(|| {
+                handle.block_on(activity::process_schedule_fire_activity(&fsc, req))
+            })
+            .map_err(|reason| LocalFailure {
+                reason,
+                details: Vec::new(),
+            })
         });
         scheduler_workflow(ctx, input, counter, fire)
     });
     let mut acts = crate::sdk::activity::ActivityRegistry::default();
     let asc = sc.clone();
-    acts.register(WATCH_WORKFLOW_ACTIVITY, move |ctx, input| activity::watch_workflow_activity(asc.clone(), ctx, input));
+    acts.register(WATCH_WORKFLOW_ACTIVITY, move |ctx, input| {
+        activity::watch_workflow_activity(asc.clone(), ctx, input)
+    });
     let (stop, rx) = tokio::sync::watch::channel(false);
-    let tasks = crate::service::spawn_worker(sc.frontend.clone(), domain, TASK_LIST, workflows, acts, identity, &rx);
+    let tasks = crate::service::spawn_worker(
+        sc.frontend.clone(),
+        domain,
+        TASK_LIST,
+        workflows,
+        acts,
+        identity,
+        &rx,
+    );
     WorkerHandle { stop, tasks }
 }
 
@@ -94,7 +105,11 @@ fn list_domains(store: &dyn DomainMetadataPersistence) -> Result<Vec<(String, i3
     let mut token: Option<Vec<u8>> = None;
     loop {
         let page = store.list_domains(1000, token.as_deref())?;
-        out.extend(page.domains.into_iter().map(|d| (d.info.name, d.status_raw)));
+        out.extend(
+            page.domains
+                .into_iter()
+                .map(|d| (d.info.name, d.status_raw)),
+        );
         match page.next_page_token {
             Some(t) if !t.is_empty() => token = Some(t),
             _ => return Ok(out),
@@ -114,7 +129,9 @@ struct Manager {
 
 impl Manager {
     async fn refresh_domain_cache(&mut self) {
-        let Some(store) = self.domains_store.clone() else { return };
+        let Some(store) = self.domains_store.clone() else {
+            return;
+        };
         match tokio::task::spawn_blocking(move || list_domains(store.as_ref())).await {
             Ok(Ok(d)) => self.domain_cache = d,
             Ok(Err(e)) => eprintln!("scheduler worker manager: domain cache refresh failed: {e}"),
@@ -133,7 +150,11 @@ impl Manager {
             if status == DOMAIN_STATUS_DEPRECATED || status == DOMAIN_STATUS_DELETED {
                 continue;
             }
-            let mut redundancy = self.dynamic.int_domain("worker.schedulerWorkerRedundancyFactor", &name, WORKER_REDUNDANCY_FACTOR);
+            let mut redundancy = self.dynamic.int_domain(
+                "worker.schedulerWorkerRedundancyFactor",
+                &name,
+                WORKER_REDUNDANCY_FACTOR,
+            );
             if redundancy < 1 {
                 redundancy = WORKER_REDUNDANCY_FACTOR;
             }
@@ -152,7 +173,10 @@ impl Manager {
                     }
                 }
             }
-            if !self.dynamic.bool_domain("worker.enableScheduler", &name, false) {
+            if !self
+                .dynamic
+                .bool_domain("worker.enableScheduler", &name, false)
+            {
                 continue;
             }
             owned.insert(name.clone());
@@ -167,7 +191,12 @@ impl Manager {
         let names: Vec<String> = self.active.keys().cloned().collect();
         for name in names {
             if owned.contains(&name) {
-                metrics::inc_counter(sink.as_ref(), SCOPE, DOMAIN_COVERAGE, &[("domain", name.as_str())]);
+                metrics::inc_counter(
+                    sink.as_ref(),
+                    SCOPE,
+                    DOMAIN_COVERAGE,
+                    &[("domain", name.as_str())],
+                );
                 continue;
             }
             // Go keeps workers whose lookup failed (transient ring issues).
@@ -185,7 +214,14 @@ impl Manager {
 
     fn emit_tail(&self, start: Instant) {
         let sink = self.sc.metrics.as_ref();
-        metrics::record_histogram_tagged(sink, SCOPE, REFRESH_LATENCY, start.elapsed(), HistogramSpec::GoDefault1ms100s, &[]);
+        metrics::record_histogram_tagged(
+            sink,
+            SCOPE,
+            REFRESH_LATENCY,
+            start.elapsed(),
+            HistogramSpec::GoDefault1ms100s,
+            &[],
+        );
         metrics::update_gauge(sink, SCOPE, ACTIVE_GAUGE, self.active.len() as f64);
     }
 
@@ -208,7 +244,10 @@ pub fn start(
     stop: &tokio::sync::watch::Receiver<bool>,
 ) -> Vec<tokio::task::JoinHandle<()>> {
     let mut m = Manager {
-        sc: SchedulerContext { frontend: client, metrics },
+        sc: SchedulerContext {
+            frontend: client,
+            metrics,
+        },
         identity: identity.to_owned(),
         dynamic: dynamic.clone(),
         active: BTreeMap::new(),
@@ -219,7 +258,9 @@ pub fn start(
     let mut stop = stop.clone();
     vec![tokio::spawn(async move {
         eprintln!("scheduler worker manager starting");
-        let interval = |d: &WorkerDynamicConfig| d.duration("worker.schedulerRefreshInterval", DEFAULT_REFRESH_INTERVAL);
+        let interval = |d: &WorkerDynamicConfig| {
+            d.duration("worker.schedulerRefreshInterval", DEFAULT_REFRESH_INTERVAL)
+        };
         // Go Subscribe(service.Worker, ...); failure falls back to ticks only.
         let mut changes = match &m.membership {
             Some(ms) => ms.subscribe().await,
@@ -230,7 +271,10 @@ pub fn start(
             let wait = interval(&m.dynamic);
             let change = async {
                 match changes.as_mut() {
-                    Some(rx) => !matches!(rx.recv().await, Err(tokio::sync::broadcast::error::RecvError::Closed)),
+                    Some(rx) => !matches!(
+                        rx.recv().await,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed)
+                    ),
                     None => std::future::pending().await,
                 }
             };

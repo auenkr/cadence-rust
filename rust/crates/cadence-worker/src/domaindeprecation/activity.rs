@@ -60,8 +60,10 @@ pub trait Backend: Send + Sync + 'static {
         domain: &str,
         security_token: &str,
     ) -> impl std::future::Future<Output = Result<(), String>> + Send;
-    fn count_open(&self, domain: &str)
-        -> impl std::future::Future<Output = Result<i64, String>> + Send;
+    fn count_open(
+        &self,
+        domain: &str,
+    ) -> impl std::future::Future<Output = Result<i64, String>> + Send;
 }
 
 fn custom(reason: &str, message: Option<String>) -> ActivityFailure {
@@ -76,7 +78,9 @@ fn custom(reason: &str, message: Option<String>) -> ActivityFailure {
 async fn describe<B: Backend>(b: &B, name: &str) -> Result<DomainInfo, ActivityFailure> {
     b.describe_domain(name).await.map_err(|e| match e {
         DescribeError::NotFound => custom(ERR_DOMAIN_DOES_NOT_EXIST_NON_RETRYABLE, None),
-        DescribeError::Other(m) => ActivityFailure::generic(format!("failed to describe domain: {m}")),
+        DescribeError::Other(m) => {
+            ActivityFailure::generic(format!("failed to describe domain: {m}"))
+        }
     })
 }
 
@@ -90,12 +94,15 @@ pub async fn check_active_pollers<B: Backend>(
     }
     let mut active = Vec::new();
     for cluster in &info.clusters {
-        let lists = b.task_lists_by_domain(cluster, &params.domain_name).await.map_err(|e| {
-            ActivityFailure::generic(format!(
-                "failed to get task lists for domain {} in cluster {cluster}: {e}",
-                params.domain_name
-            ))
-        })?;
+        let lists = b
+            .task_lists_by_domain(cluster, &params.domain_name)
+            .await
+            .map_err(|e| {
+                ActivityFailure::generic(format!(
+                    "failed to get task lists for domain {} in cluster {cluster}: {e}",
+                    params.domain_name
+                ))
+            })?;
         for (name, pollers) in lists.decision.iter().chain(lists.activity.iter()) {
             if name != SCHEDULER_TASK_LIST && *pollers > 0 {
                 active.push(format!("{name} (cluster: {cluster})"));
@@ -202,7 +209,12 @@ impl GrpcBackend {
         remote: crate::batcher::grpc::AdminResolver,
         client: CadenceClient,
     ) -> Self {
-        Self { local, current_cluster, remote, _client: client }
+        Self {
+            local,
+            current_cluster,
+            remote,
+            _client: client,
+        }
     }
 }
 
@@ -211,7 +223,9 @@ impl Backend for GrpcBackend {
         use pb::domain_api_client::DomainApiClient;
         let resp = DomainApiClient::new(self.local.clone())
             .describe_domain(tonic::Request::new(pb::DescribeDomainRequest {
-                describe_by: Some(pb::describe_domain_request::DescribeBy::Name(name.to_owned())),
+                describe_by: Some(pb::describe_domain_request::DescribeBy::Name(
+                    name.to_owned(),
+                )),
             }))
             .await
             .map_err(|s| {
@@ -281,7 +295,10 @@ impl Backend for GrpcBackend {
             .map_err(|s| s.to_string())?
             .into_inner();
         let d = resp.domain.unwrap_or_default();
-        Ok((d.history_archival_status == disabled, d.visibility_archival_status == disabled))
+        Ok((
+            d.history_archival_status == disabled,
+            d.visibility_archival_status == disabled,
+        ))
     }
 
     async fn deprecate_domain(&self, domain: &str, token: &str) -> Result<(), String> {
@@ -326,30 +343,52 @@ mod tests {
 
     impl Backend for Fake {
         async fn describe_domain(&self, _: &str) -> Result<DomainInfo, DescribeError> {
-            if self.missing { Err(DescribeError::NotFound) } else { Ok(self.info.clone()) }
+            if self.missing {
+                Err(DescribeError::NotFound)
+            } else {
+                Ok(self.info.clone())
+            }
         }
         async fn task_lists_by_domain(&self, c: &str, _: &str) -> Result<TaskLists, String> {
-            Ok(self.lists.iter().find(|(n, _)| n == c).map(|(_, l)| l.clone()).unwrap_or_default())
+            Ok(self
+                .lists
+                .iter()
+                .find(|(n, _)| n == c)
+                .map(|(_, l)| l.clone())
+                .unwrap_or_default())
         }
         async fn disable_archival(&self, _: &str, _: &str) -> Result<(bool, bool), String> {
             *self.updates.lock().unwrap() += 1;
             Ok(self.update_result)
         }
-        async fn deprecate_domain(&self, _: &str, _: &str) -> Result<(), String> { Ok(()) }
-        async fn count_open(&self, _: &str) -> Result<i64, String> { Ok(self.open) }
+        async fn deprecate_domain(&self, _: &str, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+        async fn count_open(&self, _: &str) -> Result<i64, String> {
+            Ok(self.open)
+        }
     }
 
     fn params() -> DomainDeprecationParams {
-        DomainDeprecationParams { domain_name: "d".into(), ..Default::default() }
+        DomainDeprecationParams {
+            domain_name: "d".into(),
+            ..Default::default()
+        }
     }
 
     fn block<F: std::future::Future>(f: F) -> F::Output {
-        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(f)
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(f)
     }
 
     #[test]
     fn missing_domain_is_non_retryable() {
-        let f = Fake { missing: true, ..Default::default() };
+        let f = Fake {
+            missing: true,
+            ..Default::default()
+        };
         let err = block(check_active_pollers(&f, &params())).unwrap_err();
         assert_eq!(err, custom("domain does not exist", None));
     }
@@ -358,15 +397,23 @@ mod tests {
     fn active_pollers_ignore_scheduler_list_and_report_others() {
         let mut f = Fake::default();
         f.info.clusters = vec!["c1".into()];
-        f.lists = vec![("c1".into(), TaskLists {
-            decision: vec![("cadence-scheduler".into(), 2), ("tl".into(), 1)],
-            activity: vec![("idle".into(), 0)],
-        })];
+        f.lists = vec![(
+            "c1".into(),
+            TaskLists {
+                decision: vec![("cadence-scheduler".into(), 2), ("tl".into(), 1)],
+                activity: vec![("idle".into(), 0)],
+            },
+        )];
         let err = block(check_active_pollers(&f, &params())).unwrap_err();
-        let ActivityFailure::Failed { reason, details } = err else { panic!() };
+        let ActivityFailure::Failed { reason, details } = err else {
+            panic!()
+        };
         assert_eq!(reason, "domain has active pollers");
         let msg: String = converter::decode(&details).unwrap();
-        assert_eq!(msg, "domain d has active pollers on task lists: [tl (cluster: c1)], use Force to override");
+        assert_eq!(
+            msg,
+            "domain d has active pollers on task lists: [tl (cluster: c1)], use Force to override"
+        );
         f.lists[0].1.decision.remove(1);
         assert!(block(check_active_pollers(&f, &params())).is_ok());
     }

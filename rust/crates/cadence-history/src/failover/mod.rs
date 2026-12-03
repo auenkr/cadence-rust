@@ -79,9 +79,8 @@ pub trait FailoverMetrics: Send + Sync {
 /// Subset of Go `shard.Context` used by the marker notifier.
 pub trait ShardContext: Send + Sync {
     fn shard_id(&self) -> i32;
-    fn validate_and_update_failover_markers(
-        &self,
-    ) -> Result<Vec<FailoverMarkerAttributes>, String>;
+    fn validate_and_update_failover_markers(&self)
+        -> Result<Vec<FailoverMarkerAttributes>, String>;
 }
 
 /// Subset of the history `config.Config` used by failover.

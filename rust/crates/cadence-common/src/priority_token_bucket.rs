@@ -82,7 +82,9 @@ impl PriorityTokenBucket {
     pub fn new(num_priority: usize, rps: i64, now: Instant) -> Self {
         let mut s = Self::build(num_priority, rps);
         s.refill(now);
-        Self { state: Mutex::new(s) }
+        Self {
+            state: Mutex::new(s),
+        }
     }
 
     /// Go `NewFullPriorityTokenBucket`: every priority level starts full.
@@ -93,7 +95,9 @@ impl PriorityTokenBucket {
             s.next_refill_time = None;
             s.refill(now);
         }
-        Self { state: Mutex::new(s) }
+        Self {
+            state: Mutex::new(s),
+        }
     }
 
     /// Go `GetToken(priority, count)`; returns (ok, time to next refill).

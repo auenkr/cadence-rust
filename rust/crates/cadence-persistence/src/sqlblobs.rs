@@ -85,7 +85,10 @@ impl Encoding {
         };
         // Go persistence-serializer blobs (VersionHistories, ...) carry the codec preamble 0x59 before the struct;
         // 0x59 is never a valid thrift field type, so a leading 0x59 is unambiguous.
-        let bytes = match bytes.first() { Some(0x59) => &bytes[1..], _ => bytes };
+        let bytes = match bytes.first() {
+            Some(0x59) => &bytes[1..],
+            _ => bytes,
+        };
         let mut reader = Reader::new(bytes);
         let value = read_struct(&mut reader)?;
         if reader.remaining() != 0 {
@@ -1052,18 +1055,41 @@ mod tests {
     #[test]
     fn shard_queue_state_roundtrip_is_lossless() {
         let mut rec = ShardInfoRecord::default();
-        let mut q = ShardQueueStateRecord { exclusive_max_read_level: (9, 100), ..Default::default() };
-        q.virtual_queue_states.insert(0, vec![
-            ShardVirtualSliceRecord { inclusive_min: (1, 10), exclusive_max: (2, 20), predicate: Some(ShardPredicateRecord::Universal) },
-            ShardVirtualSliceRecord { inclusive_min: (3, 30), exclusive_max: (4, 40), predicate: Some(ShardPredicateRecord::Empty) },
-        ]);
-        q.virtual_queue_states.insert(5, vec![ShardVirtualSliceRecord {
-            inclusive_min: (5, 50), exclusive_max: (6, 60),
-            predicate: Some(ShardPredicateRecord::DomainId { domain_ids: vec!["a".into(), "b".into()], is_exclusive: Some(true) }),
-        }]);
+        let mut q = ShardQueueStateRecord {
+            exclusive_max_read_level: (9, 100),
+            ..Default::default()
+        };
+        q.virtual_queue_states.insert(
+            0,
+            vec![
+                ShardVirtualSliceRecord {
+                    inclusive_min: (1, 10),
+                    exclusive_max: (2, 20),
+                    predicate: Some(ShardPredicateRecord::Universal),
+                },
+                ShardVirtualSliceRecord {
+                    inclusive_min: (3, 30),
+                    exclusive_max: (4, 40),
+                    predicate: Some(ShardPredicateRecord::Empty),
+                },
+            ],
+        );
+        q.virtual_queue_states.insert(
+            5,
+            vec![ShardVirtualSliceRecord {
+                inclusive_min: (5, 50),
+                exclusive_max: (6, 60),
+                predicate: Some(ShardPredicateRecord::DomainId {
+                    domain_ids: vec!["a".into(), "b".into()],
+                    is_exclusive: Some(true),
+                }),
+            }],
+        );
         q.virtual_queue_states.insert(7, vec![]);
         rec.queue_states.insert(3, q);
-        let back = ShardInfoRecord::decode(&rec.encode(Encoding::ThriftRW).unwrap(), Encoding::ThriftRW).unwrap();
+        let back =
+            ShardInfoRecord::decode(&rec.encode(Encoding::ThriftRW).unwrap(), Encoding::ThriftRW)
+                .unwrap();
         assert_eq!(back.queue_states, rec.queue_states);
     }
 
@@ -1401,35 +1427,72 @@ mod tests {
 
 /// One `types.ProcessingQueueState` as stored inside the shard blob.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct ShardProcessingQueueRecord { pub level: i32, pub ack_level: i64, pub max_level: i64, pub domain_ids: Vec<String>, pub reverse_match: bool }
+pub struct ShardProcessingQueueRecord {
+    pub level: i32,
+    pub ack_level: i64,
+    pub max_level: i64,
+    pub domain_ids: Vec<String>,
+    pub reverse_match: bool,
+}
 
 /// `types.QueueState`; keys are `(scheduled_time_nano, task_id)`.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct ShardQueueStateRecord { pub exclusive_max_read_level: (i64, i64), pub virtual_queue_states: std::collections::BTreeMap<i64, Vec<ShardVirtualSliceRecord>> }
+pub struct ShardQueueStateRecord {
+    pub exclusive_max_read_level: (i64, i64),
+    pub virtual_queue_states: std::collections::BTreeMap<i64, Vec<ShardVirtualSliceRecord>>,
+}
 
 /// `types.Predicate` (thrift `shared.Predicate`).
 #[derive(Debug, Clone, PartialEq)]
-pub enum ShardPredicateRecord { Universal, Empty, DomainId { domain_ids: Vec<String>, is_exclusive: Option<bool> } }
+pub enum ShardPredicateRecord {
+    Universal,
+    Empty,
+    DomainId {
+        domain_ids: Vec<String>,
+        is_exclusive: Option<bool>,
+    },
+}
 
 /// `types.VirtualSliceState`; keys are `(scheduled_time_nano, task_id)`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ShardVirtualSliceRecord { pub inclusive_min: (i64, i64), pub exclusive_max: (i64, i64), pub predicate: Option<ShardPredicateRecord> }
+pub struct ShardVirtualSliceRecord {
+    pub inclusive_min: (i64, i64),
+    pub exclusive_max: (i64, i64),
+    pub predicate: Option<ShardPredicateRecord>,
+}
 
 fn predicate_struct(p: &ShardPredicateRecord) -> Value {
     // mapper/thrift/predicate.go FromPredicate: type + the matching attributes struct.
     let fields = match p {
-        ShardPredicateRecord::Universal => vec![(10, Value::I32(0)), (20, Value::Struct(Struct::default()))],
-        ShardPredicateRecord::Empty => vec![(10, Value::I32(1)), (30, Value::Struct(Struct::default()))],
-        ShardPredicateRecord::DomainId { domain_ids, is_exclusive } => {
-            let mut a = vec![(10, Value::List(domain_ids.iter().map(|d| string_field(d)).collect()))];
-            if let Some(x) = is_exclusive { a.push((20, Value::Bool(*x))); }
-            vec![(10, Value::I32(2)), (40, Value::Struct(Struct { fields: a }))]
+        ShardPredicateRecord::Universal => {
+            vec![(10, Value::I32(0)), (20, Value::Struct(Struct::default()))]
+        }
+        ShardPredicateRecord::Empty => {
+            vec![(10, Value::I32(1)), (30, Value::Struct(Struct::default()))]
+        }
+        ShardPredicateRecord::DomainId {
+            domain_ids,
+            is_exclusive,
+        } => {
+            let mut a = vec![(
+                10,
+                Value::List(domain_ids.iter().map(|d| string_field(d)).collect()),
+            )];
+            if let Some(x) = is_exclusive {
+                a.push((20, Value::Bool(*x)));
+            }
+            vec![
+                (10, Value::I32(2)),
+                (40, Value::Struct(Struct { fields: a })),
+            ]
         }
     };
     Value::Struct(Struct { fields })
 }
 fn read_predicate(value: Option<&Value>) -> Result<Option<ShardPredicateRecord>> {
-    let Some(Value::Struct(s)) = value else { return Ok(None) };
+    let Some(Value::Struct(s)) = value else {
+        return Ok(None);
+    };
     Ok(Some(match s.get(10) {
         Some(Value::I32(1)) => ShardPredicateRecord::Empty,
         Some(Value::I32(2)) => {
@@ -1437,11 +1500,20 @@ fn read_predicate(value: Option<&Value>) -> Result<Option<ShardPredicateRecord>>
             let mut is_exclusive = None;
             if let Some(Value::Struct(a)) = s.get(40) {
                 if let Some(Value::List(l)) = a.get(10) {
-                    for d in l { if let Value::Bytes(b) = d { domain_ids.push(String::from_utf8(b.clone()).map_err(Error::from)?); } }
+                    for d in l {
+                        if let Value::Bytes(b) = d {
+                            domain_ids.push(String::from_utf8(b.clone()).map_err(Error::from)?);
+                        }
+                    }
                 }
-                if let Some(Value::Bool(b)) = a.get(20) { is_exclusive = Some(*b); }
+                if let Some(Value::Bool(b)) = a.get(20) {
+                    is_exclusive = Some(*b);
+                }
             }
-            ShardPredicateRecord::DomainId { domain_ids, is_exclusive }
+            ShardPredicateRecord::DomainId {
+                domain_ids,
+                is_exclusive,
+            }
         }
         _ => ShardPredicateRecord::Universal,
     }))
@@ -1464,13 +1536,19 @@ pub struct ShardInfoRecord {
     pub replication_dlq_ack_level: std::collections::BTreeMap<String, i64>,
     /// `(domain_id, failover_version, creation_time)`
     pub pending_failover_markers: Vec<(String, i64, i64)>,
-    pub transfer_processing_queue_states: std::collections::BTreeMap<String, Vec<ShardProcessingQueueRecord>>,
-    pub timer_processing_queue_states: std::collections::BTreeMap<String, Vec<ShardProcessingQueueRecord>>,
+    pub transfer_processing_queue_states:
+        std::collections::BTreeMap<String, Vec<ShardProcessingQueueRecord>>,
+    pub timer_processing_queue_states:
+        std::collections::BTreeMap<String, Vec<ShardProcessingQueueRecord>>,
     pub queue_states: std::collections::BTreeMap<i32, ShardQueueStateRecord>,
 }
 
 fn i64_map(map: &std::collections::BTreeMap<String, i64>) -> Value {
-    Value::Map(map.iter().map(|(k, v)| (string_field(k), Value::I64(*v))).collect())
+    Value::Map(
+        map.iter()
+            .map(|(k, v)| (string_field(k), Value::I64(*v)))
+            .collect(),
+    )
 }
 fn read_i64_map(value: &Struct, id: i16) -> Result<std::collections::BTreeMap<String, i64>> {
     let mut out = std::collections::BTreeMap::new();
@@ -1478,31 +1556,65 @@ fn read_i64_map(value: &Struct, id: i16) -> Result<std::collections::BTreeMap<St
         None => {}
         Some(Value::Map(entries)) => {
             for (k, v) in entries {
-                let (Value::Bytes(k), Value::I64(v)) = (k, v) else { return Err(Error::Invalid(format!("field {id}: bad map<string,i64> entry"))) };
+                let (Value::Bytes(k), Value::I64(v)) = (k, v) else {
+                    return Err(Error::Invalid(format!(
+                        "field {id}: bad map<string,i64> entry"
+                    )));
+                };
                 out.insert(String::from_utf8(k.clone())?, *v);
             }
         }
-        Some(v) => return Err(Error::Invalid(format!("field {id}: expected map, got {v:?}"))),
+        Some(v) => {
+            return Err(Error::Invalid(format!(
+                "field {id}: expected map, got {v:?}"
+            )))
+        }
     }
     Ok(out)
 }
-fn task_key_struct(key: (i64, i64)) -> Value { Value::Struct(Struct { fields: vec![(10, Value::I64(key.0)), (20, Value::I64(key.1))] }) }
-fn read_task_key(value: Option<&Value>) -> Result<(i64, i64)> {
-    match value { Some(Value::Struct(s)) => Ok((contract_i64(s, 10)?, contract_i64(s, 20)?)), _ => Ok((0, 0)) }
+fn task_key_struct(key: (i64, i64)) -> Value {
+    Value::Struct(Struct {
+        fields: vec![(10, Value::I64(key.0)), (20, Value::I64(key.1))],
+    })
 }
-fn processing_queue_states_blob(states: &std::collections::BTreeMap<String, Vec<ShardProcessingQueueRecord>>) -> Result<Vec<u8>> {
-    let entries = states.iter().map(|(cluster, list)| {
-        let list = list.iter().map(|s| {
-            let mut fields = vec![(10, Value::I32(s.level)), (20, Value::I64(s.ack_level)), (30, Value::I64(s.max_level))];
-            let mut filter = Vec::new();
-            if !s.domain_ids.is_empty() { filter.push((10, Value::List(s.domain_ids.iter().map(|d| string_field(d)).collect()))); }
-            filter.push((20, Value::Bool(s.reverse_match)));
-            fields.push((40, Value::Struct(Struct { fields: filter })));
-            Value::Struct(Struct { fields })
-        }).collect();
-        (string_field(cluster), Value::List(list))
-    }).collect();
-    versioned_blob(&Struct { fields: vec![(10, Value::Map(entries))] })
+fn read_task_key(value: Option<&Value>) -> Result<(i64, i64)> {
+    match value {
+        Some(Value::Struct(s)) => Ok((contract_i64(s, 10)?, contract_i64(s, 20)?)),
+        _ => Ok((0, 0)),
+    }
+}
+fn processing_queue_states_blob(
+    states: &std::collections::BTreeMap<String, Vec<ShardProcessingQueueRecord>>,
+) -> Result<Vec<u8>> {
+    let entries = states
+        .iter()
+        .map(|(cluster, list)| {
+            let list = list
+                .iter()
+                .map(|s| {
+                    let mut fields = vec![
+                        (10, Value::I32(s.level)),
+                        (20, Value::I64(s.ack_level)),
+                        (30, Value::I64(s.max_level)),
+                    ];
+                    let mut filter = Vec::new();
+                    if !s.domain_ids.is_empty() {
+                        filter.push((
+                            10,
+                            Value::List(s.domain_ids.iter().map(|d| string_field(d)).collect()),
+                        ));
+                    }
+                    filter.push((20, Value::Bool(s.reverse_match)));
+                    fields.push((40, Value::Struct(Struct { fields: filter })));
+                    Value::Struct(Struct { fields })
+                })
+                .collect();
+            (string_field(cluster), Value::List(list))
+        })
+        .collect();
+    versioned_blob(&Struct {
+        fields: vec![(10, Value::Map(entries))],
+    })
 }
 /// Go `codec.ThriftRWEncoder.Encode`: first byte is the version preamble 0x59, then the thriftrw struct.
 fn versioned_blob(value: &Struct) -> Result<Vec<u8>> {
@@ -1514,13 +1626,20 @@ fn versioned_blob(value: &Struct) -> Result<Vec<u8>> {
 /// (`thriftrw` | `thriftrw_snappy`; Go's empty-encoding blobs are empty), then `ThriftRWEncoder.Decode`.
 fn read_versioned_blob(v: &Struct, data_id: i16, encoding_id: i16) -> Result<Option<Struct>> {
     let data = contract_bytes(v, data_id)?;
-    if data.is_empty() { return Ok(None); }
-    let encoding = match contract_string(v, encoding_id)?.as_str() { "" => Encoding::ThriftRW, e => Encoding::parse(e)? };
+    if data.is_empty() {
+        return Ok(None);
+    }
+    let encoding = match contract_string(v, encoding_id)?.as_str() {
+        "" => Encoding::ThriftRW,
+        e => Encoding::parse(e)?,
+    };
     let uncompressed;
     let bytes = match encoding {
         Encoding::ThriftRW => &data[..],
         Encoding::ThriftRWSnappy => {
-            uncompressed = snap::raw::Decoder::new().decompress_vec(&data).map_err(|e| Error::Invalid(format!("snappy decode: {e}")))?;
+            uncompressed = snap::raw::Decoder::new()
+                .decompress_vec(&data)
+                .map_err(|e| Error::Invalid(format!("snappy decode: {e}")))?;
             &uncompressed[..]
         }
     };
@@ -1530,19 +1649,38 @@ fn read_versioned_blob(v: &Struct, data_id: i16, encoding_id: i16) -> Result<Opt
         Some(_) => Err(Error::Invalid("Invalid binary encoding version.".into())),
     }
 }
-fn read_processing_queue_states(v: &Struct, data_id: i16, encoding_id: i16) -> Result<std::collections::BTreeMap<String, Vec<ShardProcessingQueueRecord>>> {
+fn read_processing_queue_states(
+    v: &Struct,
+    data_id: i16,
+    encoding_id: i16,
+) -> Result<std::collections::BTreeMap<String, Vec<ShardProcessingQueueRecord>>> {
     let mut out = std::collections::BTreeMap::new();
-    let Some(root) = read_versioned_blob(v, data_id, encoding_id)? else { return Ok(out) };
+    let Some(root) = read_versioned_blob(v, data_id, encoding_id)? else {
+        return Ok(out);
+    };
     if let Some(Value::Map(entries)) = root.get(10) {
         for (k, v) in entries {
-            let (Value::Bytes(k), Value::List(list)) = (k, v) else { return Err(Error::Invalid("bad ProcessingQueueStates entry".into())) };
+            let (Value::Bytes(k), Value::List(list)) = (k, v) else {
+                return Err(Error::Invalid("bad ProcessingQueueStates entry".into()));
+            };
             let mut states = Vec::new();
             for item in list {
-                let Value::Struct(s) = item else { return Err(Error::Invalid("bad ProcessingQueueState".into())) };
-                let mut rec = ShardProcessingQueueRecord { level: contract_i32(s, 10)?, ack_level: contract_i64(s, 20)?, max_level: contract_i64(s, 30)?, ..Default::default() };
+                let Value::Struct(s) = item else {
+                    return Err(Error::Invalid("bad ProcessingQueueState".into()));
+                };
+                let mut rec = ShardProcessingQueueRecord {
+                    level: contract_i32(s, 10)?,
+                    ack_level: contract_i64(s, 20)?,
+                    max_level: contract_i64(s, 30)?,
+                    ..Default::default()
+                };
                 if let Some(Value::Struct(f)) = s.get(40) {
                     if let Some(Value::List(ids)) = f.get(10) {
-                        for id in ids { if let Value::Bytes(b) = id { rec.domain_ids.push(String::from_utf8(b.clone())?); } }
+                        for id in ids {
+                            if let Value::Bytes(b) = id {
+                                rec.domain_ids.push(String::from_utf8(b.clone())?);
+                            }
+                        }
                     }
                     rec.reverse_match = matches!(f.get(20), Some(Value::Bool(true)));
                 }
@@ -1557,43 +1695,107 @@ fn read_processing_queue_states(v: &Struct, data_id: i16, encoding_id: i16) -> R
 impl ShardInfoRecord {
     pub fn to_struct(&self) -> Result<Struct> {
         let mut f: Vec<(i16, Value)> = vec![
-            (10, Value::I32(self.stolen_since_renew)), (12, Value::I64(self.updated_at_nanos)), (14, Value::I64(self.replication_ack_level)),
-            (16, Value::I64(self.transfer_ack_level)), (18, Value::I64(self.timer_ack_level_nanos)), (24, Value::I64(self.domain_notification_version)),
+            (10, Value::I32(self.stolen_since_renew)),
+            (12, Value::I64(self.updated_at_nanos)),
+            (14, Value::I64(self.replication_ack_level)),
+            (16, Value::I64(self.transfer_ack_level)),
+            (18, Value::I64(self.timer_ack_level_nanos)),
+            (24, Value::I64(self.domain_notification_version)),
             (38, string_field(&self.owner)),
         ];
-        if !self.cluster_transfer_ack_level.is_empty() { f.push((34, i64_map(&self.cluster_transfer_ack_level))); }
-        if !self.cluster_timer_ack_level.is_empty() { f.push((36, i64_map(&self.cluster_timer_ack_level))); }
-        if !self.cluster_replication_level.is_empty() { f.push((40, i64_map(&self.cluster_replication_level))); }
-        if !self.replication_dlq_ack_level.is_empty() { f.push((46, i64_map(&self.replication_dlq_ack_level))); }
+        if !self.cluster_transfer_ack_level.is_empty() {
+            f.push((34, i64_map(&self.cluster_transfer_ack_level)));
+        }
+        if !self.cluster_timer_ack_level.is_empty() {
+            f.push((36, i64_map(&self.cluster_timer_ack_level)));
+        }
+        if !self.cluster_replication_level.is_empty() {
+            f.push((40, i64_map(&self.cluster_replication_level)));
+        }
+        if !self.replication_dlq_ack_level.is_empty() {
+            f.push((46, i64_map(&self.replication_dlq_ack_level)));
+        }
         if !self.pending_failover_markers.is_empty() {
-            let list = self.pending_failover_markers.iter().map(|(d, v, c)| Value::Struct(Struct { fields: vec![(10, string_field(d)), (20, Value::I64(*v)), (30, Value::I64(*c))] })).collect();
-            let blob = versioned_blob(&Struct { fields: vec![(10, Value::List(list))] })?;
-            f.push((42, Value::Bytes(blob))); f.push((44, string_field("thriftrw")));
+            let list = self
+                .pending_failover_markers
+                .iter()
+                .map(|(d, v, c)| {
+                    Value::Struct(Struct {
+                        fields: vec![
+                            (10, string_field(d)),
+                            (20, Value::I64(*v)),
+                            (30, Value::I64(*c)),
+                        ],
+                    })
+                })
+                .collect();
+            let blob = versioned_blob(&Struct {
+                fields: vec![(10, Value::List(list))],
+            })?;
+            f.push((42, Value::Bytes(blob)));
+            f.push((44, string_field("thriftrw")));
         }
         if !self.transfer_processing_queue_states.is_empty() {
-            f.push((50, Value::Bytes(processing_queue_states_blob(&self.transfer_processing_queue_states)?))); f.push((51, string_field("thriftrw")));
+            f.push((
+                50,
+                Value::Bytes(processing_queue_states_blob(
+                    &self.transfer_processing_queue_states,
+                )?),
+            ));
+            f.push((51, string_field("thriftrw")));
         }
         if !self.timer_processing_queue_states.is_empty() {
-            f.push((55, Value::Bytes(processing_queue_states_blob(&self.timer_processing_queue_states)?))); f.push((56, string_field("thriftrw")));
+            f.push((
+                55,
+                Value::Bytes(processing_queue_states_blob(
+                    &self.timer_processing_queue_states,
+                )?),
+            ));
+            f.push((56, string_field("thriftrw")));
         }
         if !self.queue_states.is_empty() {
-            let entries = self.queue_states.iter().map(|(category, state)| {
-                let mut qf = Vec::new();
-                if !state.virtual_queue_states.is_empty() {
-                    let queues = state.virtual_queue_states.iter().map(|(id, slices)| {
-                        let slices: Vec<Value> = slices.iter().map(|sl| {
-                            let mut sf = vec![(10, Value::Struct(Struct { fields: vec![(10, task_key_struct(sl.inclusive_min)), (20, task_key_struct(sl.exclusive_max))] }))];
-                            if let Some(p) = &sl.predicate { sf.push((20, predicate_struct(p))); }
-                            Value::Struct(Struct { fields: sf })
-                        }).collect();
-                        let vf = if slices.is_empty() { vec![] } else { vec![(10, Value::List(slices))] };
-                        (Value::I64(*id), Value::Struct(Struct { fields: vf }))
-                    }).collect();
-                    qf.push((10, Value::Map(queues)));
-                }
-                qf.push((20, task_key_struct(state.exclusive_max_read_level)));
-                (Value::I32(*category), Value::Struct(Struct { fields: qf }))
-            }).collect();
+            let entries = self
+                .queue_states
+                .iter()
+                .map(|(category, state)| {
+                    let mut qf = Vec::new();
+                    if !state.virtual_queue_states.is_empty() {
+                        let queues = state
+                            .virtual_queue_states
+                            .iter()
+                            .map(|(id, slices)| {
+                                let slices: Vec<Value> = slices
+                                    .iter()
+                                    .map(|sl| {
+                                        let mut sf = vec![(
+                                            10,
+                                            Value::Struct(Struct {
+                                                fields: vec![
+                                                    (10, task_key_struct(sl.inclusive_min)),
+                                                    (20, task_key_struct(sl.exclusive_max)),
+                                                ],
+                                            }),
+                                        )];
+                                        if let Some(p) = &sl.predicate {
+                                            sf.push((20, predicate_struct(p)));
+                                        }
+                                        Value::Struct(Struct { fields: sf })
+                                    })
+                                    .collect();
+                                let vf = if slices.is_empty() {
+                                    vec![]
+                                } else {
+                                    vec![(10, Value::List(slices))]
+                                };
+                                (Value::I64(*id), Value::Struct(Struct { fields: vf }))
+                            })
+                            .collect();
+                        qf.push((10, Value::Map(queues)));
+                    }
+                    qf.push((20, task_key_struct(state.exclusive_max_read_level)));
+                    (Value::I32(*category), Value::Struct(Struct { fields: qf }))
+                })
+                .collect();
             f.push((64, Value::Map(entries)));
         }
         Ok(Struct { fields: f })
@@ -1601,31 +1803,66 @@ impl ShardInfoRecord {
 
     pub fn from_struct(v: &Struct) -> Result<Self> {
         let mut rec = Self {
-            stolen_since_renew: contract_i32(v, 10)?, updated_at_nanos: contract_i64(v, 12)?, replication_ack_level: contract_i64(v, 14)?,
-            transfer_ack_level: contract_i64(v, 16)?, timer_ack_level_nanos: contract_i64(v, 18)?, domain_notification_version: contract_i64(v, 24)?,
-            cluster_transfer_ack_level: read_i64_map(v, 34)?, cluster_timer_ack_level: read_i64_map(v, 36)?, owner: contract_string(v, 38)?,
-            cluster_replication_level: read_i64_map(v, 40)?, replication_dlq_ack_level: read_i64_map(v, 46)?, ..Default::default()
+            stolen_since_renew: contract_i32(v, 10)?,
+            updated_at_nanos: contract_i64(v, 12)?,
+            replication_ack_level: contract_i64(v, 14)?,
+            transfer_ack_level: contract_i64(v, 16)?,
+            timer_ack_level_nanos: contract_i64(v, 18)?,
+            domain_notification_version: contract_i64(v, 24)?,
+            cluster_transfer_ack_level: read_i64_map(v, 34)?,
+            cluster_timer_ack_level: read_i64_map(v, 36)?,
+            owner: contract_string(v, 38)?,
+            cluster_replication_level: read_i64_map(v, 40)?,
+            replication_dlq_ack_level: read_i64_map(v, 46)?,
+            ..Default::default()
         };
         if let Some(root) = read_versioned_blob(v, 42, 44)? {
             if let Some(Value::List(list)) = root.get(10) {
-                for item in list { if let Value::Struct(s) = item { rec.pending_failover_markers.push((contract_string(s, 10)?, contract_i64(s, 20)?, contract_i64(s, 30)?)); } }
+                for item in list {
+                    if let Value::Struct(s) = item {
+                        rec.pending_failover_markers.push((
+                            contract_string(s, 10)?,
+                            contract_i64(s, 20)?,
+                            contract_i64(s, 30)?,
+                        ));
+                    }
+                }
             }
         }
         rec.transfer_processing_queue_states = read_processing_queue_states(v, 50, 51)?;
         rec.timer_processing_queue_states = read_processing_queue_states(v, 55, 56)?;
         if let Some(Value::Map(entries)) = v.get(64) {
             for (k, s) in entries {
-                let (Value::I32(k), Value::Struct(s)) = (k, s) else { return Err(Error::Invalid("bad queueStates entry".into())) };
-                let mut q = ShardQueueStateRecord { exclusive_max_read_level: read_task_key(s.get(20))?, ..Default::default() };
+                let (Value::I32(k), Value::Struct(s)) = (k, s) else {
+                    return Err(Error::Invalid("bad queueStates entry".into()));
+                };
+                let mut q = ShardQueueStateRecord {
+                    exclusive_max_read_level: read_task_key(s.get(20))?,
+                    ..Default::default()
+                };
                 if let Some(Value::Map(vqs)) = s.get(10) {
                     for (id, vq) in vqs {
-                        let (Value::I64(id), Value::Struct(vq)) = (id, vq) else { continue };
+                        let (Value::I64(id), Value::Struct(vq)) = (id, vq) else {
+                            continue;
+                        };
                         let list = q.virtual_queue_states.entry(*id).or_default();
                         if let Some(Value::List(slices)) = vq.get(10) {
                             for slice in slices {
-                                let Value::Struct(slice) = slice else { continue };
-                                let (min, max) = match slice.get(10) { Some(Value::Struct(range)) => (read_task_key(range.get(10))?, read_task_key(range.get(20))?), _ => ((0, 0), (0, 0)) };
-                                list.push(ShardVirtualSliceRecord { inclusive_min: min, exclusive_max: max, predicate: read_predicate(slice.get(20))? });
+                                let Value::Struct(slice) = slice else {
+                                    continue;
+                                };
+                                let (min, max) = match slice.get(10) {
+                                    Some(Value::Struct(range)) => (
+                                        read_task_key(range.get(10))?,
+                                        read_task_key(range.get(20))?,
+                                    ),
+                                    _ => ((0, 0), (0, 0)),
+                                };
+                                list.push(ShardVirtualSliceRecord {
+                                    inclusive_min: min,
+                                    exclusive_max: max,
+                                    predicate: read_predicate(slice.get(20))?,
+                                });
                             }
                         }
                     }
@@ -1636,6 +1873,10 @@ impl ShardInfoRecord {
         Ok(rec)
     }
 
-    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> { encoding.encode(&self.to_struct()?) }
-    pub fn decode(data: &[u8], encoding: Encoding) -> Result<Self> { Self::from_struct(&encoding.decode(data)?) }
+    pub fn encode(&self, encoding: Encoding) -> Result<Vec<u8>> {
+        encoding.encode(&self.to_struct()?)
+    }
+    pub fn decode(data: &[u8], encoding: Encoding) -> Result<Self> {
+        Self::from_struct(&encoding.decode(data)?)
+    }
 }

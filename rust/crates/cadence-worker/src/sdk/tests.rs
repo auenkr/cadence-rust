@@ -92,7 +92,10 @@ fn converter_roundtrip() {
 fn parent_close_policy_schedules_activity_for_signal() {
     let events = vec![
         ev(1, started(pcp::TASK_LIST)),
-        ev(2, signal(pcp::SIGNAL_NAME, converter::encode(&request()).unwrap())),
+        ev(
+            2,
+            signal(pcp::SIGNAL_NAME, converter::encode(&request()).unwrap()),
+        ),
         ev(3, dt_sched()),
         ev(4, dt_started()),
     ];
@@ -111,7 +114,10 @@ fn parent_close_policy_schedules_activity_for_signal() {
     assert_eq!(retry.initial_interval.as_ref().unwrap().seconds, 10);
     assert!((retry.backoff_coefficient - 1.7).abs() < 1e-9);
     assert_eq!(retry.maximum_interval.as_ref().unwrap().seconds, 300);
-    assert_eq!(retry.expiration_interval.as_ref().unwrap().seconds, 630_720_000);
+    assert_eq!(
+        retry.expiration_interval.as_ref().unwrap().seconds,
+        630_720_000
+    );
     let sent: pcp::Request = converter::decode(&a.input.as_ref().unwrap().data).unwrap();
     assert_eq!(sent, request());
 }
@@ -119,7 +125,10 @@ fn parent_close_policy_schedules_activity_for_signal() {
 fn pcp_after_activity(result: A) -> Vec<pb::HistoryEvent> {
     vec![
         ev(1, started(pcp::TASK_LIST)),
-        ev(2, signal(pcp::SIGNAL_NAME, converter::encode(&request()).unwrap())),
+        ev(
+            2,
+            signal(pcp::SIGNAL_NAME, converter::encode(&request()).unwrap()),
+        ),
         ev(3, dt_sched()),
         ev(4, dt_started()),
         ev(5, dt_completed()),
@@ -178,7 +187,11 @@ fn parent_close_policy_ignores_activity_failure() {
 
 #[test]
 fn parent_close_policy_without_signal_completes_immediately() {
-    let events = vec![ev(1, started(pcp::TASK_LIST)), ev(2, dt_sched()), ev(3, dt_started())];
+    let events = vec![
+        ev(1, started(pcp::TASK_LIST)),
+        ev(2, dt_sched()),
+        ev(3, dt_started()),
+    ];
     let out = process_decision_task(&pcp_registry(), input(pcp::WORKFLOW_TYPE, events)).unwrap();
     assert!(matches!(
         out.decisions[0].attributes,
@@ -191,7 +204,10 @@ fn replay_detects_nondeterminism() {
     // History recorded a timer where the workflow now schedules an activity.
     let events = vec![
         ev(1, started(pcp::TASK_LIST)),
-        ev(2, signal(pcp::SIGNAL_NAME, converter::encode(&request()).unwrap())),
+        ev(
+            2,
+            signal(pcp::SIGNAL_NAME, converter::encode(&request()).unwrap()),
+        ),
         ev(3, dt_sched()),
         ev(4, dt_started()),
         ev(5, dt_completed()),
@@ -350,7 +366,10 @@ fn cancelling_unsent_activity_removes_decision() {
 }
 
 async fn query_workflow(ctx: WorkflowContext, _: Vec<u8>) -> WorkflowResult {
-    ctx.set_query_handler("state", |_args: &[u8]| Ok(converter::encode(&"ok").unwrap()));
+    ctx.set_query_handler(
+        "state",
+        |_args: &[u8]| Ok(converter::encode(&"ok").unwrap()),
+    );
     std::future::pending::<()>().await;
     Err(WorkflowError::generic("unreachable"))
 }
@@ -415,11 +434,13 @@ fn child_initiated() -> A {
 }
 
 fn child_started() -> A {
-    A::ChildWorkflowExecutionStartedEventAttributes(pb::ChildWorkflowExecutionStartedEventAttributes {
-        workflow_execution: execution("child-1", "r1"),
-        initiated_event_id: 5,
-        ..Default::default()
-    })
+    A::ChildWorkflowExecutionStartedEventAttributes(
+        pb::ChildWorkflowExecutionStartedEventAttributes {
+            workflow_execution: execution("child-1", "r1"),
+            initiated_event_id: 5,
+            ..Default::default()
+        },
+    )
 }
 
 async fn child_workflow(ctx: WorkflowContext, _: Vec<u8>) -> WorkflowResult {
@@ -449,7 +470,10 @@ fn child_workflow_start_decision_uses_go_defaults() {
     assert_eq!(a.workflow_type.as_ref().unwrap().name, "child");
     assert_eq!(a.task_list.as_ref().unwrap().name, "tl");
     assert_eq!(a.input.as_ref().unwrap().data, b"\"in\"\n");
-    assert_eq!(a.execution_start_to_close_timeout.as_ref().unwrap().seconds, 60);
+    assert_eq!(
+        a.execution_start_to_close_timeout.as_ref().unwrap().seconds,
+        60
+    );
     assert_eq!(a.task_start_to_close_timeout.as_ref().unwrap().seconds, 10);
     assert_eq!(a.parent_close_policy, pb::ParentClosePolicy::Abandon as i32);
     assert_eq!(
@@ -652,7 +676,10 @@ fn started_child_cancel_emits_child_only_request_and_completes_canceled() {
     };
     assert!(a.child_workflow_only);
     assert!(a.control.is_empty());
-    assert_eq!(a.workflow_execution.as_ref().unwrap().workflow_id, "child-1");
+    assert_eq!(
+        a.workflow_execution.as_ref().unwrap().workflow_id,
+        "child-1"
+    );
     assert_eq!(a.domain, "cadence-system");
 
     e.extend([
@@ -724,7 +751,8 @@ fn child_cancel_before_started_is_forwarded_once_started() {
 }
 
 async fn signal_external_workflow(ctx: WorkflowContext, _: Vec<u8>) -> WorkflowResult {
-    ctx.signal_external_workflow("d", "other", "", "sig", &5).await?;
+    ctx.signal_external_workflow("d", "other", "", "sig", &5)
+        .await?;
     Ok(None)
 }
 
@@ -792,11 +820,15 @@ fn signal_external_workflow_decision_and_results() {
         panic!("expected fail");
     };
     let msg: String = converter::decode(&f.failure.as_ref().unwrap().details).unwrap();
-    assert_eq!(msg, ExternalError::UnknownExternalWorkflowExecution.to_string());
+    assert_eq!(
+        msg,
+        ExternalError::UnknownExternalWorkflowExecution.to_string()
+    );
 }
 
 async fn cancel_external_workflow(ctx: WorkflowContext, _: Vec<u8>) -> WorkflowResult {
-    ctx.request_cancel_external_workflow("d", "other", "run").await?;
+    ctx.request_cancel_external_workflow("d", "other", "run")
+        .await?;
     Ok(None)
 }
 
@@ -885,7 +917,10 @@ fn upsert_search_attributes_decision_and_replay() {
     e.extend([
         ev(4, dt_completed()),
         ev(5, upsert_event()),
-        ev(6, A::WorkflowExecutionCompletedEventAttributes(Default::default())),
+        ev(
+            6,
+            A::WorkflowExecutionCompletedEventAttributes(Default::default()),
+        ),
     ]);
     let out = process_decision_task(&r, input("u", e)).unwrap();
     assert!(out.decisions.is_empty());
@@ -914,7 +949,10 @@ fn get_version_records_marker_and_change_version_upsert() {
         panic!("expected upsert");
     };
     let upsert = u.search_attributes.clone().unwrap();
-    assert_eq!(upsert.indexed_fields["CadenceChangeVersion"].data, b"[\"chg-2\"]");
+    assert_eq!(
+        upsert.indexed_fields["CadenceChangeVersion"].data,
+        b"[\"chg-2\"]"
+    );
 
     // Replay the recorded history: marker and upsert need no matching decision.
     let mut e = first_task();
@@ -937,7 +975,10 @@ fn get_version_records_marker_and_change_version_upsert() {
                 },
             ),
         ),
-        ev(7, A::WorkflowExecutionCompletedEventAttributes(Default::default())),
+        ev(
+            7,
+            A::WorkflowExecutionCompletedEventAttributes(Default::default()),
+        ),
     ]);
     let out = process_decision_task(&r, input("v", e)).unwrap();
     assert!(out.decisions.is_empty());
@@ -946,7 +987,10 @@ fn get_version_records_marker_and_change_version_upsert() {
     let mut old = first_task();
     old.extend([
         ev(4, dt_completed()),
-        ev(5, A::WorkflowExecutionCompletedEventAttributes(Default::default())),
+        ev(
+            5,
+            A::WorkflowExecutionCompletedEventAttributes(Default::default()),
+        ),
     ]);
     let out = process_decision_task(&r, input("v", old)).unwrap();
     assert!(out.decisions.is_empty());
@@ -1003,7 +1047,10 @@ fn local_activity_runs_once_records_marker_and_replays_from_history() {
                 ..Default::default()
             }),
         ),
-        ev(6, A::WorkflowExecutionCompletedEventAttributes(Default::default())),
+        ev(
+            6,
+            A::WorkflowExecutionCompletedEventAttributes(Default::default()),
+        ),
     ]);
     let out = process_decision_task(&r, input("la", e)).unwrap();
     assert!(out.decisions.is_empty());
@@ -1100,8 +1147,13 @@ mod batcher_workflows {
     #[test]
     fn v1_schedules_activity_with_go_options_and_returns_its_result() {
         let p = params();
-        let mut e = vec![ev(1, start_with(&p)), ev(2, dt_sched()), ev(3, dt_started())];
-        let out = process_decision_task(&registry(), input(b::V1_WORKFLOW_TYPE, e.clone())).unwrap();
+        let mut e = vec![
+            ev(1, start_with(&p)),
+            ev(2, dt_sched()),
+            ev(3, dt_started()),
+        ];
+        let out =
+            process_decision_task(&registry(), input(b::V1_WORKFLOW_TYPE, e.clone())).unwrap();
         let Some(DA::ScheduleActivityTaskDecisionAttributes(a)) = &out.decisions[0].attributes
         else {
             panic!("expected schedule activity");
@@ -1110,7 +1162,10 @@ mod batcher_workflows {
         assert_eq!(a.heartbeat_timeout.as_ref().unwrap().seconds, 10);
         assert_eq!(a.schedule_to_start_timeout.as_ref().unwrap().seconds, 300);
         let retry = a.retry_policy.as_ref().unwrap();
-        assert_eq!(retry.non_retryable_error_reasons, vec!["non-retriable-error"]);
+        assert_eq!(
+            retry.non_retryable_error_reasons,
+            vec!["non-retriable-error"]
+        );
         assert_eq!(retry.maximum_attempts, 0);
         assert_eq!(decoded_params(a).rps, 50);
 
@@ -1148,7 +1203,11 @@ mod batcher_workflows {
     fn invalid_params_fail_the_workflow() {
         let mut p = params();
         p.batch_type = "bogus".into();
-        let e = vec![ev(1, start_with(&p)), ev(2, dt_sched()), ev(3, dt_started())];
+        let e = vec![
+            ev(1, start_with(&p)),
+            ev(2, dt_sched()),
+            ev(3, dt_started()),
+        ];
         let out = process_decision_task(&registry(), input(b::V1_WORKFLOW_TYPE, e)).unwrap();
         let Some(DA::FailWorkflowExecutionDecisionAttributes(f)) = &out.decisions[0].attributes
         else {
@@ -1231,9 +1290,16 @@ fn scanner_daemon_workflows_run_one_scavenger_activity() {
     sc::daemon_workflows::register_sdk(&mut r);
     for (wf, act) in [
         (sc::TASK_LIST_WORKFLOW_TYPE, sc::SCAVENGER_ACTIVITY_TYPE),
-        (sc::HISTORY_WORKFLOW_TYPE, sc::HISTORY_SCAVENGER_ACTIVITY_TYPE),
+        (
+            sc::HISTORY_WORKFLOW_TYPE,
+            sc::HISTORY_SCAVENGER_ACTIVITY_TYPE,
+        ),
     ] {
-        let e = vec![ev(1, started(sc::TASK_LIST)), ev(2, dt_sched()), ev(3, dt_started())];
+        let e = vec![
+            ev(1, started(sc::TASK_LIST)),
+            ev(2, dt_sched()),
+            ev(3, dt_started()),
+        ];
         let out = process_decision_task(&r, input(wf, e.clone())).unwrap();
         let Some(DA::ScheduleActivityTaskDecisionAttributes(a)) = &out.decisions[0].attributes
         else {
@@ -1278,8 +1344,13 @@ mod domain_deprecation_workflow {
             force,
         };
         A::WorkflowExecutionStartedEventAttributes(pb::WorkflowExecutionStartedEventAttributes {
-            task_list: Some(pb::TaskList { name: dd::TASK_LIST.into(), ..Default::default() }),
-            input: Some(pb::Payload { data: converter::encode(&params).unwrap() }),
+            task_list: Some(pb::TaskList {
+                name: dd::TASK_LIST.into(),
+                ..Default::default()
+            }),
+            input: Some(pb::Payload {
+                data: converter::encode(&params).unwrap(),
+            }),
             ..Default::default()
         })
     }
@@ -1290,7 +1361,9 @@ mod domain_deprecation_workflow {
         r
     }
 
-    fn first_activity(out: &super::super::replay::TaskOutput) -> pb::ScheduleActivityTaskDecisionAttributes {
+    fn first_activity(
+        out: &super::super::replay::TaskOutput,
+    ) -> pb::ScheduleActivityTaskDecisionAttributes {
         let Some(DA::ScheduleActivityTaskDecisionAttributes(a)) = &out.decisions[0].attributes
         else {
             panic!("expected schedule activity, got {:?}", out.decisions);
@@ -1322,7 +1395,10 @@ mod domain_deprecation_workflow {
         let e = vec![ev(1, start(false)), ev(2, dt_sched()), ev(3, dt_started())];
         let out = process_decision_task(&r, input(dd::WORKFLOW_TYPE, e)).unwrap();
         let a = first_activity(&out);
-        assert_eq!(a.activity_type.as_ref().unwrap().name, dd::CHECK_ACTIVE_POLLERS_ACTIVITY);
+        assert_eq!(
+            a.activity_type.as_ref().unwrap().name,
+            dd::CHECK_ACTIVE_POLLERS_ACTIVITY
+        );
         assert_eq!(a.heartbeat_timeout.as_ref().unwrap().seconds, 30);
         let retry = a.retry_policy.as_ref().unwrap();
         assert_eq!(retry.backoff_coefficient, 1.7);
@@ -1348,14 +1424,23 @@ mod domain_deprecation_workflow {
         );
         completed_step(&mut e, "1", vec![]);
         let out = process_decision_task(&registry(), input(dd::WORKFLOW_TYPE, e)).unwrap();
-        let Some(DA::StartChildWorkflowExecutionDecisionAttributes(c)) = &out.decisions[0].attributes
+        let Some(DA::StartChildWorkflowExecutionDecisionAttributes(c)) =
+            &out.decisions[0].attributes
         else {
             panic!("expected child start, got {:?}", out.decisions);
         };
-        assert_eq!(c.workflow_type.as_ref().unwrap().name, "cadence-sys-batch-workflow-v2");
-        assert!(c.workflow_id.starts_with("domain-deprecation-batch-orders-"));
+        assert_eq!(
+            c.workflow_type.as_ref().unwrap().name,
+            "cadence-sys-batch-workflow-v2"
+        );
+        assert!(c
+            .workflow_id
+            .starts_with("domain-deprecation-batch-orders-"));
         assert!(c.workflow_id.ends_with("-1"));
-        assert_eq!(c.execution_start_to_close_timeout.as_ref().unwrap().seconds, 30 * 86_400);
+        assert_eq!(
+            c.execution_start_to_close_timeout.as_ref().unwrap().seconds,
+            30 * 86_400
+        );
         assert_eq!(c.task_start_to_close_timeout.as_ref().unwrap().seconds, 300);
     }
 
@@ -1365,7 +1450,10 @@ mod domain_deprecation_workflow {
         assert_eq!(id, dd::workflow::deterministic_uuid("run", 1));
         assert_ne!(id, dd::workflow::deterministic_uuid("run", 2));
         let parts: Vec<_> = id.split('-').collect();
-        assert_eq!(parts.iter().map(|p| p.len()).collect::<Vec<_>>(), [8, 4, 4, 4, 12]);
+        assert_eq!(
+            parts.iter().map(|p| p.len()).collect::<Vec<_>>(),
+            [8, 4, 4, 4, 12]
+        );
         assert!(parts[2].starts_with('4'));
         assert!(matches!(parts[3].as_bytes()[0], b'8' | b'9' | b'a' | b'b'));
     }
@@ -1389,7 +1477,12 @@ mod go_dispatcher_order {
     }
 
     #[allow(clippy::type_complexity)]
-    fn run(wf: fn(WorkflowContext, Vec<u8>) -> std::pin::Pin<Box<dyn std::future::Future<Output = WorkflowResult>>>) -> Vec<String> {
+    fn run(
+        wf: fn(
+            WorkflowContext,
+            Vec<u8>,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WorkflowResult>>>,
+    ) -> Vec<String> {
         HISTORY.with(|h| h.borrow_mut().clear());
         let mut r = Registry::default();
         r.register_workflow("co", wf);
@@ -1439,7 +1532,12 @@ mod go_dispatcher_order {
         });
         assert_eq!(
             h,
-            ["root-before-channel-put", "child-start", "child-end-value1", "root-after-channel-put"]
+            [
+                "root-before-channel-put",
+                "child-start",
+                "child-end-value1",
+                "root-after-channel-put"
+            ]
         );
     }
 
@@ -1578,7 +1676,8 @@ mod go_dispatcher_order {
                 schedule_to_close: Duration::from_secs(10),
                 ..Default::default()
             };
-            ctx.execute_local_activity_err_only("la", &options, || Ok(())).await?;
+            ctx.execute_local_activity_err_only("la", &options, || Ok(()))
+                .await?;
             Ok(None)
         });
         let out = process_decision_task(&r, input("la0", first_task())).unwrap();
@@ -1615,7 +1714,10 @@ fn selector_picks_signal_and_cancels_timer() {
     let first = vec![ev(1, started("tl")), ev(2, dt_sched()), ev(3, dt_started())];
     let out = process_decision_task(&r, input("sel", first)).unwrap();
     assert_eq!(out.decisions.len(), 1);
-    assert!(matches!(out.decisions[0].attributes, Some(DA::StartTimerDecisionAttributes(_))));
+    assert!(matches!(
+        out.decisions[0].attributes,
+        Some(DA::StartTimerDecisionAttributes(_))
+    ));
 
     let second = vec![
         ev(1, started("tl")),
@@ -1635,8 +1737,12 @@ fn selector_picks_signal_and_cancels_timer() {
     ];
     let out = process_decision_task(&r, input("sel", second)).unwrap();
     assert_eq!(out.decisions.len(), 2, "{:?}", out.decisions);
-    assert!(matches!(out.decisions[0].attributes, Some(DA::CancelTimerDecisionAttributes(_))));
-    let Some(DA::CompleteWorkflowExecutionDecisionAttributes(c)) = &out.decisions[1].attributes else {
+    assert!(matches!(
+        out.decisions[0].attributes,
+        Some(DA::CancelTimerDecisionAttributes(_))
+    ));
+    let Some(DA::CompleteWorkflowExecutionDecisionAttributes(c)) = &out.decisions[1].attributes
+    else {
         panic!("expected complete");
     };
     assert_eq!(c.result.as_ref().unwrap().data, b"\"hello\"\n");
@@ -1665,7 +1771,8 @@ fn selector_first_ready_case_in_add_order() {
         ev(5, dt_started()),
     ];
     let out = process_decision_task(&r, input("selo", events)).unwrap();
-    let Some(DA::CompleteWorkflowExecutionDecisionAttributes(c)) = &out.decisions[0].attributes else {
+    let Some(DA::CompleteWorkflowExecutionDecisionAttributes(c)) = &out.decisions[0].attributes
+    else {
         panic!("expected complete");
     };
     assert_eq!(c.result.as_ref().unwrap().data, b"0\n");
@@ -1698,7 +1805,8 @@ fn selector_blocked_picks_first_fired_case() {
         ev(8, dt_started()),
     ];
     let out = process_decision_task(&r, input("self", events)).unwrap();
-    let Some(DA::CompleteWorkflowExecutionDecisionAttributes(c)) = &out.decisions[0].attributes else {
+    let Some(DA::CompleteWorkflowExecutionDecisionAttributes(c)) = &out.decisions[0].attributes
+    else {
         panic!("expected complete");
     };
     assert_eq!(c.result.as_ref().unwrap().data, b"1\n");
@@ -1707,14 +1815,27 @@ fn selector_blocked_picks_first_fired_case() {
 // --- system workflow replays: ES analyzer and failover manager V2 ---
 
 fn started_with(task_list: &str, data: Vec<u8>) -> A {
-    let A::WorkflowExecutionStartedEventAttributes(mut a) = started(task_list) else { unreachable!() };
+    let A::WorkflowExecutionStartedEventAttributes(mut a) = started(task_list) else {
+        unreachable!()
+    };
     a.input = Some(pb::Payload { data });
     A::WorkflowExecutionStartedEventAttributes(a)
 }
 
-fn first_decision(r: &Registry, wf_type: &str, task_list: &str, data: Vec<u8>) -> Vec<pb::Decision> {
-    let events = vec![ev(1, started_with(task_list, data)), ev(2, dt_sched()), ev(3, dt_started())];
-    process_decision_task(r, input(wf_type, events)).unwrap().decisions
+fn first_decision(
+    r: &Registry,
+    wf_type: &str,
+    task_list: &str,
+    data: Vec<u8>,
+) -> Vec<pb::Decision> {
+    let events = vec![
+        ev(1, started_with(task_list, data)),
+        ev(2, dt_sched()),
+        ev(3, dt_started()),
+    ];
+    process_decision_task(r, input(wf_type, events))
+        .unwrap()
+        .decisions
 }
 
 fn scheduled_activity(d: &[pb::Decision]) -> &pb::ScheduleActivityTaskDecisionAttributes {
@@ -1744,8 +1865,14 @@ async fn es_analyzer_workflows_schedule_emit_activities() {
     use crate::esanalyzer as esa;
     let r = es_analyzer_registry();
     for (wf, act) in [
-        (esa::WORKFLOW_TYPE, esa::EMIT_WORKFLOW_VERSION_METRICS_ACTIVITY),
-        (esa::DOMAIN_WORKFLOW_TYPE_COUNT_WORKFLOW, esa::EMIT_DOMAIN_WORKFLOW_TYPE_COUNT_METRICS_ACTIVITY),
+        (
+            esa::WORKFLOW_TYPE,
+            esa::EMIT_WORKFLOW_VERSION_METRICS_ACTIVITY,
+        ),
+        (
+            esa::DOMAIN_WORKFLOW_TYPE_COUNT_WORKFLOW,
+            esa::EMIT_DOMAIN_WORKFLOW_TYPE_COUNT_METRICS_ACTIVITY,
+        ),
     ] {
         let d = first_decision(&r, wf, esa::TASK_LIST, Vec::new());
         let a = scheduled_activity(&d);
@@ -1786,7 +1913,8 @@ async fn es_analyzer_workflow_completes_after_activity() {
         ev(8, dt_sched()),
         ev(9, dt_started()),
     ];
-    let out = process_decision_task(&es_analyzer_registry(), input(esa::WORKFLOW_TYPE, events)).unwrap();
+    let out =
+        process_decision_task(&es_analyzer_registry(), input(esa::WORKFLOW_TYPE, events)).unwrap();
     assert_eq!(out.decisions.len(), 1);
     assert!(matches!(
         out.decisions[0].attributes,
@@ -1810,9 +1938,17 @@ fn failover_registry() -> Registry {
 async fn failover_v2_schedules_get_domains_activity() {
     use crate::failovermanager as fm;
     let params = br#"{"SourceClusters":["c1"],"TargetCluster":"c2"}"#.to_vec();
-    let d = first_decision(&failover_registry(), fm::FAILOVER_V2_WORKFLOW_TYPE, fm::TASK_LIST, params);
+    let d = first_decision(
+        &failover_registry(),
+        fm::FAILOVER_V2_WORKFLOW_TYPE,
+        fm::TASK_LIST,
+        params,
+    );
     let a = scheduled_activity(&d);
-    assert_eq!(a.activity_type.as_ref().unwrap().name, fm::GET_DOMAINS_FOR_FAILOVER_V2_ACTIVITY);
+    assert_eq!(
+        a.activity_type.as_ref().unwrap().name,
+        fm::GET_DOMAINS_FOR_FAILOVER_V2_ACTIVITY
+    );
     let sent: serde_json::Value = serde_json::from_slice(&a.input.as_ref().unwrap().data).unwrap();
     assert_eq!(sent["SourceClusters"], serde_json::json!(["c1"]));
     assert_eq!(sent["TargetCluster"], "c2");
@@ -1822,15 +1958,34 @@ async fn failover_v2_schedules_get_domains_activity() {
 async fn failover_v2_rejects_invalid_params() {
     use crate::failovermanager as fm;
     let params = br#"{"SourceClusters":["c2"],"TargetCluster":"c2"}"#.to_vec();
-    let d = first_decision(&failover_registry(), fm::FAILOVER_V2_WORKFLOW_TYPE, fm::TASK_LIST, params);
+    let d = first_decision(
+        &failover_registry(),
+        fm::FAILOVER_V2_WORKFLOW_TYPE,
+        fm::TASK_LIST,
+        params,
+    );
     assert_eq!(d.len(), 1);
-    assert!(matches!(d[0].attributes, Some(DA::FailWorkflowExecutionDecisionAttributes(_))), "{d:?}");
+    assert!(
+        matches!(
+            d[0].attributes,
+            Some(DA::FailWorkflowExecutionDecisionAttributes(_))
+        ),
+        "{d:?}"
+    );
 }
 
 #[tokio::test]
 async fn rebalance_v2_schedules_get_domains_activity() {
     use crate::failovermanager as fm;
-    let d = first_decision(&failover_registry(), fm::REBALANCE_V2_WORKFLOW_TYPE, fm::TASK_LIST, b"{}".to_vec());
+    let d = first_decision(
+        &failover_registry(),
+        fm::REBALANCE_V2_WORKFLOW_TYPE,
+        fm::TASK_LIST,
+        b"{}".to_vec(),
+    );
     let a = scheduled_activity(&d);
-    assert_eq!(a.activity_type.as_ref().unwrap().name, fm::GET_DOMAINS_FOR_REBALANCE_V2_ACTIVITY);
+    assert_eq!(
+        a.activity_type.as_ref().unwrap().name,
+        fm::GET_DOMAINS_FOR_REBALANCE_V2_ACTIVITY
+    );
 }

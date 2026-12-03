@@ -5,10 +5,12 @@
 use cadence_api::enums::{CancelExternalWorkflowExecutionFailedCause, EventType};
 use cadence_api::service_types::{HistoryEvent, WorkflowExecutionCancelRequestedEventAttributes};
 use cadence_api::tasks::{
-    CancelWorkflowExecutionDecisionAttributes, ExternalWorkflowExecutionCancelRequestedEventAttributes,
+    CancelWorkflowExecutionDecisionAttributes,
+    ExternalWorkflowExecutionCancelRequestedEventAttributes,
     RequestCancelExternalWorkflowExecutionDecisionAttributes,
     RequestCancelExternalWorkflowExecutionFailedEventAttributes,
-    RequestCancelExternalWorkflowExecutionInitiatedEventAttributes, WorkflowExecutionCanceledEventAttributes,
+    RequestCancelExternalWorkflowExecutionInitiatedEventAttributes,
+    WorkflowExecutionCanceledEventAttributes,
 };
 use cadence_api::types::WorkflowExecution;
 
@@ -29,7 +31,8 @@ impl TypedMutableState {
 
     /// Go `GetRequestCancelInfo`.
     pub fn get_request_cancel_info(&self, initiated_event_id: i64) -> Option<&RequestCancelInfo> {
-        self.pending_request_cancel_info_ids.get(&initiated_event_id)
+        self.pending_request_cancel_info_ids
+            .get(&initiated_event_id)
     }
 
     /// Go `AddWorkflowExecutionCancelRequestedEvent`; the request fields of
@@ -67,8 +70,14 @@ impl TypedMutableState {
     }
 
     /// Go `ReplicateWorkflowExecutionCancelRequestedEvent`.
-    pub fn replicate_workflow_execution_cancel_requested_event(&mut self, event: &HistoryEvent) -> Result<()> {
-        let Some(attributes) = event.workflow_execution_cancel_requested_event_attributes.as_ref() else {
+    pub fn replicate_workflow_execution_cancel_requested_event(
+        &mut self,
+        event: &HistoryEvent,
+    ) -> Result<()> {
+        let Some(attributes) = event
+            .workflow_execution_cancel_requested_event_attributes
+            .as_ref()
+        else {
             return internal_err("WorkflowExecutionCancelRequested event is missing attributes");
         };
         self.execution_info.cancel_requested = true;
@@ -89,12 +98,17 @@ impl TypedMutableState {
         attributes: &CancelWorkflowExecutionDecisionAttributes,
     ) -> Result<HistoryEvent> {
         self.check_mutability()?;
-        let event = self.add_history_event(timestamp_unix_nanos, EventType::WorkflowExecutionCanceled, |e| {
-            e.workflow_execution_canceled_event_attributes = Some(WorkflowExecutionCanceledEventAttributes {
-                decision_task_completed_event_id,
-                details: attributes.details.clone(),
-            });
-        })?;
+        let event = self.add_history_event(
+            timestamp_unix_nanos,
+            EventType::WorkflowExecutionCanceled,
+            |e| {
+                e.workflow_execution_canceled_event_attributes =
+                    Some(WorkflowExecutionCanceledEventAttributes {
+                        decision_task_completed_event_id,
+                        details: attributes.details.clone(),
+                    });
+            },
+        )?;
         self.replicate_workflow_execution_canceled_event(decision_task_completed_event_id, &event)?;
         Ok(event)
     }
@@ -125,8 +139,8 @@ impl TypedMutableState {
             timestamp_unix_nanos,
             EventType::RequestCancelExternalWorkflowExecutionInitiated,
             |e| {
-                e.request_cancel_external_workflow_execution_initiated_event_attributes =
-                    Some(RequestCancelExternalWorkflowExecutionInitiatedEventAttributes {
+                e.request_cancel_external_workflow_execution_initiated_event_attributes = Some(
+                    RequestCancelExternalWorkflowExecutionInitiatedEventAttributes {
                         decision_task_completed_event_id: decision_completed_event_id,
                         domain: request.domain.clone(),
                         workflow_execution: Some(WorkflowExecution {
@@ -135,7 +149,8 @@ impl TypedMutableState {
                         }),
                         control: request.control.clone(),
                         child_workflow_only: request.child_workflow_only,
-                    });
+                    },
+                );
             },
         )?;
         let rci = self.replicate_request_cancel_external_workflow_execution_initiated_event(
@@ -199,9 +214,17 @@ impl TypedMutableState {
     }
 
     /// Go `ReplicateExternalWorkflowExecutionCancelRequested`.
-    pub fn replicate_external_workflow_execution_cancel_requested(&mut self, event: &HistoryEvent) -> Result<()> {
-        let Some(attributes) = event.external_workflow_execution_cancel_requested_event_attributes.as_ref() else {
-            return internal_err("ExternalWorkflowExecutionCancelRequested event is missing attributes");
+    pub fn replicate_external_workflow_execution_cancel_requested(
+        &mut self,
+        event: &HistoryEvent,
+    ) -> Result<()> {
+        let Some(attributes) = event
+            .external_workflow_execution_cancel_requested_event_attributes
+            .as_ref()
+        else {
+            return internal_err(
+                "ExternalWorkflowExecutionCancelRequested event is missing attributes",
+            );
         };
         let initiated_id = attributes.initiated_event_id;
         self.delete_request_cancel(initiated_id)
@@ -228,8 +251,8 @@ impl TypedMutableState {
             timestamp_unix_nanos,
             EventType::RequestCancelExternalWorkflowExecutionFailed,
             |e| {
-                e.request_cancel_external_workflow_execution_failed_event_attributes =
-                    Some(RequestCancelExternalWorkflowExecutionFailedEventAttributes {
+                e.request_cancel_external_workflow_execution_failed_event_attributes = Some(
+                    RequestCancelExternalWorkflowExecutionFailedEventAttributes {
                         cause: Some(cause),
                         decision_task_completed_event_id,
                         domain: domain.to_string(),
@@ -239,7 +262,8 @@ impl TypedMutableState {
                         }),
                         initiated_event_id: initiated_id,
                         control: Vec::new(),
-                    });
+                    },
+                );
             },
         )?;
         self.replicate_request_cancel_external_workflow_execution_failed_event(&event)?;
@@ -255,7 +279,9 @@ impl TypedMutableState {
             .request_cancel_external_workflow_execution_failed_event_attributes
             .as_ref()
         else {
-            return internal_err("RequestCancelExternalWorkflowExecutionFailed event is missing attributes");
+            return internal_err(
+                "RequestCancelExternalWorkflowExecutionFailed event is missing attributes",
+            );
         };
         let initiated_id = attributes.initiated_event_id;
         self.delete_request_cancel(initiated_id)

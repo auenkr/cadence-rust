@@ -169,14 +169,23 @@ mod tests {
     fn shared(rps: f64) -> (std::sync::Arc<std::sync::Mutex<f64>>, DynamicRateLimiter) {
         let cell = std::sync::Arc::new(std::sync::Mutex::new(rps));
         let c = cell.clone();
-        (cell, DynamicRateLimiter::new(Box::new(move || *c.lock().unwrap())))
+        (
+            cell,
+            DynamicRateLimiter::new(Box::new(move || *c.lock().unwrap())),
+        )
     }
 
     /// History transferProcessorMaxPollRPS default: 20 rps, burst 20 (Go x/time/rate).
     #[test]
     fn history_default_20rps_burst_20_table() {
         // (offset_ms, allows attempted, expected allowed count)
-        let table = [(0, 25, 20), (50, 3, 1), (100, 1, 1), (1100, 25, 20), (1100, 1, 0)];
+        let table = [
+            (0, 25, 20),
+            (50, 3, 1),
+            (100, 1, 1),
+            (1100, 25, 20),
+            (1100, 1, 0),
+        ];
         let (_c, l) = shared(20.0);
         let base = unix_nanos();
         for (off, tries, want) in table {
@@ -193,7 +202,10 @@ mod tests {
             assert_eq!(l.reserve_at(base, None).unwrap().0, Duration::ZERO);
         }
         for i in 1..=3u64 {
-            assert_eq!(l.reserve_at(base, None).unwrap().0, Duration::from_millis(50 * i));
+            assert_eq!(
+                l.reserve_at(base, None).unwrap().0,
+                Duration::from_millis(50 * i)
+            );
         }
     }
 
@@ -204,9 +216,13 @@ mod tests {
         for _ in 0..20 {
             assert!(l.allow_at(base));
         }
-        assert!(l.reserve_at(base, Some(Duration::from_millis(40))).is_none());
+        assert!(l
+            .reserve_at(base, Some(Duration::from_millis(40)))
+            .is_none());
         assert_eq!(
-            l.reserve_at(base, Some(Duration::from_millis(50))).unwrap().0,
+            l.reserve_at(base, Some(Duration::from_millis(50)))
+                .unwrap()
+                .0,
             Duration::from_millis(50)
         );
     }
@@ -234,7 +250,10 @@ mod tests {
         }
         *c.lock().unwrap() = 10.0;
         // Before TTL the old limit still applies (15 tokens left).
-        assert_eq!((0..30).filter(|_| l.allow_at(base + 4 * 1000 * MS)).count(), 20);
+        assert_eq!(
+            (0..30).filter(|_| l.allow_at(base + 4 * 1000 * MS)).count(),
+            20
+        );
         // After TTL the new rps (burst 10) applies; bucket refills capped at 10.
         let later = base + DYNAMIC_LIMITER_TTL_NANOS + 1000 * MS;
         assert_eq!((0..30).filter(|_| l.allow_at(later)).count(), 10);
@@ -266,7 +285,12 @@ mod tests {
 
     #[test]
     fn limit_and_burst_table() {
-        for (rps, want) in [(0.0, (0.0, 0)), (0.2, (0.2, 1)), (2.5, (2.5, 3)), (20.0, (20.0, 20))] {
+        for (rps, want) in [
+            (0.0, (0.0, 0)),
+            (0.2, (0.2, 1)),
+            (2.5, (2.5, 3)),
+            (20.0, (20.0, 20)),
+        ] {
             assert_eq!(limit_and_burst(rps), want);
         }
     }

@@ -62,7 +62,13 @@ impl PendingTaskSplitPolicy {
         max_new_queue_level: i32,
         metrics_scope: Arc<dyn MetricsScope>,
     ) -> Self {
-        Self { pending_task_threshold, enabled_by_domain_id, max_new_queue_level, look_ahead_func, metrics_scope }
+        Self {
+            pending_task_threshold,
+            enabled_by_domain_id,
+            max_new_queue_level,
+            look_ahead_func,
+            metrics_scope,
+        }
     }
 }
 
@@ -73,13 +79,26 @@ impl StuckTaskSplitPolicy {
         max_new_queue_level: i32,
         metrics_scope: Arc<dyn MetricsScope>,
     ) -> Self {
-        Self { attempt_threshold, enabled_by_domain_id, max_new_queue_level, metrics_scope }
+        Self {
+            attempt_threshold,
+            enabled_by_domain_id,
+            max_new_queue_level,
+            metrics_scope,
+        }
     }
 }
 
 impl SelectedDomainSplitPolicy {
-    pub fn new(domain_ids: HashSet<String>, new_queue_level: i32, metrics_scope: Arc<dyn MetricsScope>) -> Self {
-        Self { domain_ids, new_queue_level, metrics_scope }
+    pub fn new(
+        domain_ids: HashSet<String>,
+        new_queue_level: i32,
+        metrics_scope: Arc<dyn MetricsScope>,
+    ) -> Self {
+        Self {
+            domain_ids,
+            new_queue_level,
+            metrics_scope,
+        }
     }
 }
 
@@ -91,7 +110,13 @@ impl RandomSplitPolicy {
         look_ahead_func: Option<LookAheadFunc>,
         metrics_scope: Arc<dyn MetricsScope>,
     ) -> Self {
-        Self { split_probability, enabled_by_domain_id, max_new_queue_level, look_ahead_func, metrics_scope }
+        Self {
+            split_probability,
+            enabled_by_domain_id,
+            max_new_queue_level,
+            look_ahead_func,
+            metrics_scope,
+        }
     }
 }
 
@@ -138,8 +163,14 @@ impl ProcessingQueueSplitPolicy for PendingTaskSplitPolicy {
         }
 
         let new_level = queue.state.level + 1;
-        log_split(new_level, queue.state.level, &to_split, POLICY_TYPE_PENDING_TASK);
-        self.metrics_scope.inc_counter("ProcessingQueuePendingTaskSplitCounter");
+        log_split(
+            new_level,
+            queue.state.level,
+            &to_split,
+            POLICY_TYPE_PENDING_TASK,
+        );
+        self.metrics_scope
+            .inc_counter("ProcessingQueuePendingTaskSplitCounter");
 
         split_queue_helper(queue, to_split, new_level, self.look_ahead_func.as_ref())
     }
@@ -166,8 +197,14 @@ impl ProcessingQueueSplitPolicy for StuckTaskSplitPolicy {
         }
 
         let new_level = queue.state.level + 1;
-        log_split(new_level, queue.state.level, &to_split, POLICY_TYPE_STUCK_TASK);
-        self.metrics_scope.inc_counter("ProcessingQueueStuckTaskSplitCounter");
+        log_split(
+            new_level,
+            queue.state.level,
+            &to_split,
+            POLICY_TYPE_STUCK_TASK,
+        );
+        self.metrics_scope
+            .inc_counter("ProcessingQueueStuckTaskSplitCounter");
 
         split_queue_helper(queue, to_split, new_level, None)
     }
@@ -181,8 +218,14 @@ impl ProcessingQueueSplitPolicy for SelectedDomainSplitPolicy {
             return Vec::new();
         }
 
-        log_split(state.level, self.new_queue_level, &self.domain_ids, POLICY_TYPE_SELECTED_DOMAIN);
-        self.metrics_scope.inc_counter("ProcessingQueueSelectedDomainSplitCounter");
+        log_split(
+            state.level,
+            self.new_queue_level,
+            &self.domain_ids,
+            POLICY_TYPE_SELECTED_DOMAIN,
+        );
+        self.metrics_scope
+            .inc_counter("ProcessingQueueSelectedDomainSplitCounter");
 
         vec![
             ProcessingQueueState::new_full(
@@ -208,7 +251,11 @@ impl ProcessingQueueSplitPolicy for RandomSplitPolicy {
         if queue.state.level == self.max_new_queue_level {
             return Vec::new();
         }
-        let domain_ids: HashSet<String> = queue.outstanding_tasks.values().map(|t| t.get_domain_id()).collect();
+        let domain_ids: HashSet<String> = queue
+            .outstanding_tasks
+            .values()
+            .map(|t| t.get_domain_id())
+            .collect();
         if domain_ids.is_empty() {
             return Vec::new();
         }
@@ -229,7 +276,8 @@ impl ProcessingQueueSplitPolicy for RandomSplitPolicy {
 
         let new_level = queue.state.level + 1;
         log_split(new_level, queue.state.level, &to_split, POLICY_TYPE_RANDOM);
-        self.metrics_scope.inc_counter("ProcessingQueueRandomSplitCounter");
+        self.metrics_scope
+            .inc_counter("ProcessingQueueRandomSplitCounter");
 
         split_queue_helper(queue, to_split, new_level, self.look_ahead_func.as_ref())
     }
@@ -275,7 +323,13 @@ fn split_queue_helper(
 
     let excluded = st.domain_filter.exclude(&domain_to_split);
     if excluded.reverse_match || !excluded.domain_ids.is_empty() {
-        states.push(ProcessingQueueState::new_full(st.level, st.ack_level, st.read_level, new_max, excluded));
+        states.push(ProcessingQueueState::new_full(
+            st.level,
+            st.ack_level,
+            st.read_level,
+            new_max,
+            excluded,
+        ));
     }
 
     if !task_key_equals(&new_max, &st.max_level) {

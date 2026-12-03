@@ -88,7 +88,10 @@ pub fn decode(payload: &[u8]) -> Result<IndexMessage, String> {
             let (Value::Bytes(k), Value::Struct(v)) = (k, v) else {
                 return Err("invalid fields map entry".into());
             };
-            fields.insert(String::from_utf8_lossy(k).into_owned(), field_from_struct(v)?);
+            fields.insert(
+                String::from_utf8_lossy(k).into_owned(),
+                field_from_struct(v)?,
+            );
         }
     }
     Ok(IndexMessage {
@@ -129,7 +132,10 @@ pub fn dump_fields_to_map(
         }
         match v.type_.unwrap_or(FIELD_TYPE_STRING) {
             FIELD_TYPE_STRING => {
-                doc.insert(k.clone(), Json::from(v.string_data.clone().unwrap_or_default()));
+                doc.insert(
+                    k.clone(),
+                    Json::from(v.string_data.clone().unwrap_or_default()),
+                );
             }
             FIELD_TYPE_INT => {
                 doc.insert(k.clone(), Json::from(v.int_data.unwrap_or(0)));
@@ -164,8 +170,19 @@ pub fn generate_es_doc(
     validation_enabled: bool,
     valid_search_attributes: &BTreeSet<String>,
 ) -> Result<BTreeMap<String, Json>, String> {
-    let mut doc = dump_fields_to_map(&msg.fields, msg.domain_id(), validation_enabled, valid_search_attributes)?;
-    fulfill_doc(&mut doc, msg.domain_id(), msg.workflow_id(), msg.run_id(), key_to_kafka_msg);
+    let mut doc = dump_fields_to_map(
+        &msg.fields,
+        msg.domain_id(),
+        validation_enabled,
+        valid_search_attributes,
+    )?;
+    fulfill_doc(
+        &mut doc,
+        msg.domain_id(),
+        msg.workflow_id(),
+        msg.run_id(),
+        key_to_kafka_msg,
+    );
     Ok(doc)
 }
 
@@ -238,8 +255,10 @@ mod tests {
         let msg = decode(&payload).unwrap();
         assert_eq!(msg.workflow_id(), "wid");
         assert_eq!(msg.version(), 7);
-        let valid: BTreeSet<String> =
-            ["WorkflowType", "StartTime", "CustomKeywordField"].iter().map(|s| s.to_string()).collect();
+        let valid: BTreeSet<String> = ["WorkflowType", "StartTime", "CustomKeywordField"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         let doc = generate_es_doc(&msg, "0-5", true, &valid).unwrap();
         assert_eq!(doc["WorkflowType"], "wt");
         assert_eq!(doc["StartTime"], 42);

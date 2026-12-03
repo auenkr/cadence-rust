@@ -26,7 +26,12 @@ pub fn go_time_string(unix_nanos: i64) -> String {
     let nanos = unix_nanos.rem_euclid(1_000_000_000);
     let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
     let sod = secs.rem_euclid(86_400);
-    let mut s = format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}", sod / 3600, sod % 3600 / 60, sod % 60);
+    let mut s = format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}",
+        sod / 3600,
+        sod % 3600 / 60,
+        sod % 60
+    );
     if nanos != 0 {
         let frac = format!("{nanos:09}");
         s.push('.');
@@ -39,8 +44,14 @@ pub fn go_time_string(unix_nanos: i64) -> String {
 fn key_string(k: &TaskKey) -> String {
     match k {
         TaskKey::Transfer { task_id } => format!("{{taskID:{task_id}}}"),
-        TaskKey::Timer { visibility_timestamp, task_id } => {
-            format!("{{visibilityTimestamp:{} taskID:{task_id}}}", go_time_string(visibility_timestamp.unix_nano()))
+        TaskKey::Timer {
+            visibility_timestamp,
+            task_id,
+        } => {
+            format!(
+                "{{visibilityTimestamp:{} taskID:{task_id}}}",
+                go_time_string(visibility_timestamp.unix_nano())
+            )
         }
     }
 }
@@ -49,7 +60,11 @@ fn filter_string(f: &DomainFilter) -> String {
     let mut ids: Vec<&String> = f.domain_ids.iter().collect();
     ids.sort();
     let ids: Vec<String> = ids.iter().map(|i| format!("{i}:{{}}")).collect();
-    format!("{{DomainIDs:map[{}] ReverseMatch:{}}}", ids.join(" "), f.reverse_match)
+    format!(
+        "{{DomainIDs:map[{}] ReverseMatch:{}}}",
+        ids.join(" "),
+        f.reverse_match
+    )
 }
 
 /// Go `ProcessingQueueState.String()`.
@@ -88,8 +103,17 @@ mod tests {
     #[test]
     fn timer_key_and_time_format() {
         assert_eq!(go_time_string(0), "1970-01-01 00:00:00 +0000 UTC");
-        assert_eq!(go_time_string(1_700_000_000_123_000_000), "2023-11-14 22:13:20.123 +0000 UTC");
-        let k = TaskKey::Timer { visibility_timestamp: Time(1_000_000_000), task_id: 3 };
-        assert_eq!(key_string(&k), "{visibilityTimestamp:1970-01-01 00:00:01 +0000 UTC taskID:3}");
+        assert_eq!(
+            go_time_string(1_700_000_000_123_000_000),
+            "2023-11-14 22:13:20.123 +0000 UTC"
+        );
+        let k = TaskKey::Timer {
+            visibility_timestamp: Time(1_000_000_000),
+            task_id: 3,
+        };
+        assert_eq!(
+            key_string(&k),
+            "{visibilityTimestamp:1970-01-01 00:00:01 +0000 UTC taskID:3}"
+        );
     }
 }

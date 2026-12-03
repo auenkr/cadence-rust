@@ -55,7 +55,11 @@ pub struct DomainFailoverPreferences {
     pub domain_name: String,
     #[serde(rename = "TargetCluster")]
     pub target_cluster: String,
-    #[serde(rename = "ClusterAttributeUpdates", deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
+    #[serde(
+        rename = "ClusterAttributeUpdates",
+        deserialize_with = "null_as_empty",
+        serialize_with = "empty_as_null"
+    )]
     pub cluster_attribute_updates: Vec<ClusterAttributePreference>,
     /// `> 0` requests graceful failover with this timeout; `0` requests force failover.
     #[serde(rename = "FailoverTimeoutSeconds")]
@@ -66,7 +70,11 @@ pub struct DomainFailoverPreferences {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FailoverActivityV2Params {
-    #[serde(rename = "DomainPreferences", deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
+    #[serde(
+        rename = "DomainPreferences",
+        deserialize_with = "null_as_empty",
+        serialize_with = "empty_as_null"
+    )]
     pub domain_preferences: Vec<DomainFailoverPreferences>,
     #[serde(rename = "SkipDestinationClusterCheck")]
     pub skip_destination_cluster_check: bool,
@@ -95,9 +103,17 @@ pub struct DomainFailoverFailure {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FailoverActivityV2Result {
-    #[serde(rename = "SuccessDomains", deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
+    #[serde(
+        rename = "SuccessDomains",
+        deserialize_with = "null_as_empty",
+        serialize_with = "empty_as_null"
+    )]
     pub success_domains: Vec<DomainFailoverSuccess>,
-    #[serde(rename = "FailedDomains", deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
+    #[serde(
+        rename = "FailedDomains",
+        deserialize_with = "null_as_empty",
+        serialize_with = "empty_as_null"
+    )]
     pub failed_domains: Vec<DomainFailoverFailure>,
 }
 

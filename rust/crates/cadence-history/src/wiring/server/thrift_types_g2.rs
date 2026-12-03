@@ -54,13 +54,17 @@ fn vh_opt(s: &Struct, id: i16) -> Result<Option<VersionHistories>> {
 
 fn put_vh(f: &mut Fields, id: i16, v: &Option<VersionHistories>) {
     if let Some(v) = v {
-        f.fields.push((id, Value::Struct(version_histories_to_thrift(v))));
+        f.fields
+            .push((id, Value::Struct(version_histories_to_thrift(v))));
     }
 }
 
 impl FromThrift for DescribeMutableStateRequest {
     fn from_thrift(s: &Struct) -> Result<Self> {
-        Ok(Self { domain_uuid: s.req_string(10, "")?, execution: s.opt_struct(20)? })
+        Ok(Self {
+            domain_uuid: s.req_string(10, "")?,
+            execution: s.opt_struct(20)?,
+        })
     }
 }
 impl ToThrift for DescribeMutableStateRequest {
@@ -254,7 +258,10 @@ impl ToThrift for RecordDecisionTaskStartedRequest {
 
 impl FromThrift for TransientDecisionInfo {
     fn from_thrift(s: &Struct) -> Result<Self> {
-        Ok(Self { scheduled_event: s.opt_struct(10)?, started_event: s.opt_struct(20)? })
+        Ok(Self {
+            scheduled_event: s.opt_struct(10)?,
+            started_event: s.opt_struct(20)?,
+        })
     }
 }
 impl ToThrift for TransientDecisionInfo {
@@ -363,7 +370,10 @@ impl ToThrift for RecordActivityTaskStartedResponse {
 
 impl FromThrift for HistoryRespondDecisionTaskCompletedRequest {
     fn from_thrift(s: &Struct) -> Result<Self> {
-        Ok(Self { domain_uuid: s.req_string(10, "")?, complete_request: s.opt_struct(20)? })
+        Ok(Self {
+            domain_uuid: s.req_string(10, "")?,
+            complete_request: s.opt_struct(20)?,
+        })
     }
 }
 impl ToThrift for HistoryRespondDecisionTaskCompletedRequest {
@@ -421,7 +431,10 @@ macro_rules! domain_plus_request {
     ($ty:ident, $field:ident) => {
         impl FromThrift for $ty {
             fn from_thrift(s: &Struct) -> Result<Self> {
-                Ok(Self { domain_uuid: s.req_string(10, "")?, $field: s.opt_struct(20)? })
+                Ok(Self {
+                    domain_uuid: s.req_string(10, "")?,
+                    $field: s.opt_struct(20)?,
+                })
             }
         }
         impl ToThrift for $ty {
@@ -503,31 +516,51 @@ mod tests {
 
     fn same<T: FromThrift + ToThrift + serde::Serialize>(v: &T) {
         let back = T::from_thrift(&wire_trip(&v.to_thrift())).expect("from_thrift");
-        assert_eq!(serde_json::to_value(v).unwrap(), serde_json::to_value(&back).unwrap());
+        assert_eq!(
+            serde_json::to_value(v).unwrap(),
+            serde_json::to_value(&back).unwrap()
+        );
     }
 
     fn exec() -> Option<WorkflowExecution> {
-        Some(WorkflowExecution { workflow_id: "wf".into(), run_id: "run".into() })
+        Some(WorkflowExecution {
+            workflow_id: "wf".into(),
+            run_id: "run".into(),
+        })
     }
     fn tl(n: &str) -> Option<TaskList> {
-        Some(TaskList { name: n.into(), ..Default::default() })
+        Some(TaskList {
+            name: n.into(),
+            ..Default::default()
+        })
     }
     fn vhs() -> Option<VersionHistories> {
         Some(VersionHistories {
             current_version_history_index: 1,
             histories: vec![VersionHistory {
                 branch_token: vec![1, 2],
-                items: vec![VersionHistoryItem { event_id: 9, version: 3 }],
+                items: vec![VersionHistoryItem {
+                    event_id: 9,
+                    version: 3,
+                }],
             }],
         })
     }
     fn ev(id: i64) -> HistoryEvent {
-        HistoryEvent { event_id: id, version: 2, task_id: 7, ..Default::default() }
+        HistoryEvent {
+            event_id: id,
+            version: 2,
+            task_id: 7,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn describe_and_get_mutable_state() {
-        same(&DescribeMutableStateRequest { domain_uuid: "d".into(), execution: exec() });
+        same(&DescribeMutableStateRequest {
+            domain_uuid: "d".into(),
+            execution: exec(),
+        });
         same(&DescribeMutableStateResponse {
             mutable_state_in_cache: "c".into(),
             mutable_state_in_database: "db".into(),
@@ -537,7 +570,10 @@ mod tests {
             execution: exec(),
             expected_next_event_id: 12,
             current_branch_token: vec![9],
-            version_history_item: Some(VersionHistoryItem { event_id: 3, version: 4 }),
+            version_history_item: Some(VersionHistoryItem {
+                event_id: 3,
+                version: 4,
+            }),
         });
         same(&GetMutableStateResponse {
             execution: exec(),
@@ -602,7 +638,13 @@ mod tests {
             poll_request: Some(Default::default()),
         });
         let mut queries = HashMap::new();
-        queries.insert("q".to_string(), WorkflowQuery { query_type: "t".into(), query_args: vec![1] });
+        queries.insert(
+            "q".to_string(),
+            WorkflowQuery {
+                query_type: "t".into(),
+                query_args: vec![1],
+            },
+        );
         same(&RecordDecisionTaskStartedResponse {
             workflow_type: Some(WorkflowType { name: "t".into() }),
             previous_started_event_id: Some(3),
@@ -701,7 +743,8 @@ mod tests {
     #[test]
     fn version_histories_helpers_round_trip() {
         let v = vhs().unwrap();
-        let back = version_histories_from_thrift(&wire_trip(&version_histories_to_thrift(&v))).unwrap();
+        let back =
+            version_histories_from_thrift(&wire_trip(&version_histories_to_thrift(&v))).unwrap();
         assert_eq!(v, back);
     }
 }

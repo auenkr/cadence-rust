@@ -84,7 +84,11 @@ impl Indexer {
         consumer_name_override: &str,
         processor_name: &str,
     ) -> Result<Self, String> {
-        let name = if consumer_name_override.is_empty() { consumer_name(visibility_name) } else { consumer_name_override.to_string() };
+        let name = if consumer_name_override.is_empty() {
+            consumer_name(visibility_name)
+        } else {
+            consumer_name_override.to_string()
+        };
         let consumer = KafkaConsumer::new(kafka, VISIBILITY_APP_NAME, &name)?;
         let processor = EsProcessor::start(
             EsEndpoint::from_config(es)?,
@@ -119,7 +123,10 @@ impl Indexer {
                     let msg = { rx.lock().await.recv().await };
                     let Some(msg) = msg else { return };
                     if let Err(e) = process(&processor, &index, &validation, &msg).await {
-                        eprintln!("indexer process error partition={} offset={}: {e}", msg.partition, msg.offset);
+                        eprintln!(
+                            "indexer process error partition={} offset={}: {e}",
+                            msg.partition, msg.offset
+                        );
                         let _ = msg.nack().await;
                     }
                 }
@@ -133,9 +140,13 @@ impl Indexer {
     pub async fn stop(&self) {
         self.consumer.stop().await;
         self.processor.stop().await;
-        let workers: Vec<_> = std::mem::take(&mut *self.workers.lock().unwrap_or_else(|e| e.into_inner()));
+        let workers: Vec<_> =
+            std::mem::take(&mut *self.workers.lock().unwrap_or_else(|e| e.into_inner()));
         let all = futures_join(workers);
-        if tokio::time::timeout(Duration::from_secs(10), all).await.is_err() {
+        if tokio::time::timeout(Duration::from_secs(10), all)
+            .await
+            .is_err()
+        {
             eprintln!("Index bulkProcessor timed out on worker shutdown.");
         }
     }
@@ -148,11 +159,22 @@ async fn futures_join(handles: Vec<tokio::task::JoinHandle<()>>) {
 }
 
 /// Go `process` + `addMessageToES`.
-async fn process(processor: &EsProcessor, index: &str, validation: &AttrValidation, kafka_msg: &Message) -> Result<(), String> {
-    let msg = decode(&kafka_msg.value).map_err(|e| format!("Failed to deserialize index messages. {e}"))?;
+async fn process(
+    processor: &EsProcessor,
+    index: &str,
+    validation: &AttrValidation,
+    kafka_msg: &Message,
+) -> Result<(), String> {
+    let msg = decode(&kafka_msg.value)
+        .map_err(|e| format!("Failed to deserialize index messages. {e}"))?;
     let doc_id = generate_doc_id(msg.workflow_id(), msg.run_id());
     if doc_id.len() >= ES_DOC_ID_SIZE_LIMIT {
-        eprintln!("Index message is too long domain={} wid={} rid={}", msg.domain_id(), msg.workflow_id(), msg.run_id());
+        eprintln!(
+            "Index message is too long domain={} wid={} rid={}",
+            msg.domain_id(),
+            msg.workflow_id(),
+            msg.run_id()
+        );
         let _ = kafka_msg.nack().await;
         return Ok(());
     }
@@ -161,7 +183,11 @@ async fn process(processor: &EsProcessor, index: &str, validation: &AttrValidati
         message::MESSAGE_TYPE_INDEX | message::MESSAGE_TYPE_CREATE => {
             let (enabled, attrs) = validation();
             let doc = generate_es_doc(&msg, &offset_key, enabled, &attrs)?;
-            let t = if msg.message_type() == message::MESSAGE_TYPE_INDEX { RequestType::Index } else { RequestType::Create };
+            let t = if msg.message_type() == message::MESSAGE_TYPE_INDEX {
+                RequestType::Index
+            } else {
+                RequestType::Create
+            };
             (t, offset_key, Some(doc))
         }
         message::MESSAGE_TYPE_DELETE => (RequestType::Delete, doc_id.clone(), None),
@@ -208,8 +234,11 @@ impl DualIndexer {
             "visibility-processor",
         )?;
         // Go defaults the secondary consumer name from the primary visibility name.
-        let secondary_name =
-            if secondary_consumer_name.is_empty() { consumer_name(primary_visibility_name) } else { secondary_consumer_name.to_string() };
+        let secondary_name = if secondary_consumer_name.is_empty() {
+            consumer_name(primary_visibility_name)
+        } else {
+            secondary_consumer_name.to_string()
+        };
         let secondary = Indexer::new(
             config,
             kafka,

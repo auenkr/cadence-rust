@@ -71,7 +71,12 @@ pub trait InlineArchivers: Send + Sync {
 #[async_trait]
 pub trait ArchivalSignaler: Send + Sync {
     /// `workflow_id` is `cadence-archival-<rand(numWorkflows)>`.
-    async fn signal_with_start(&self, workflow_id: &str, request: &ArchiveRequest, timeout: Duration) -> Result<(), String>;
+    async fn signal_with_start(
+        &self,
+        workflow_id: &str,
+        request: &ArchiveRequest,
+        timeout: Duration,
+    ) -> Result<(), String>;
 }
 
 /// Go `workflowIDPrefix`, `signalTimeout`, `tooManyRequestsErrMsg`.
@@ -89,9 +94,9 @@ pub struct AllowLimiter {
 impl AllowLimiter {
     pub fn new(rps: impl Fn() -> i64 + Send + Sync + 'static) -> Self {
         Self {
-            inner: cadence_common::dynamic_rate_limiter::DynamicRateLimiter::new(Box::new(move || {
-                rps() as f64
-            })),
+            inner: cadence_common::dynamic_rate_limiter::DynamicRateLimiter::new(Box::new(
+                move || rps() as f64,
+            )),
         }
     }
     pub fn allow(&self) -> bool {
@@ -120,7 +125,8 @@ impl ArchiverClient {
     /// `scope.Tagged(DomainTag(domain)).IncCounter(name)`.
     fn count(&self, domain: &str, name: crate::task::deps::MetricIdx) {
         if let Some(m) = &self.metrics {
-            m.tagged(vec![crate::task::deps::domain_tag(domain)]).inc_counter(name);
+            m.tagged(vec![crate::task::deps::domain_tag(domain)])
+                .inc_counter(name);
         }
     }
 
@@ -132,7 +138,15 @@ impl ArchiverClient {
         inline: Arc<dyn InlineArchivers>,
         signaler: Arc<dyn ArchivalSignaler>,
     ) -> Self {
-        Self { num_workflows, rate_limiter, inline_history_rate_limiter, inline_visibility_rate_limiter, inline, signaler, metrics: None }
+        Self {
+            num_workflows,
+            rate_limiter,
+            inline_history_rate_limiter,
+            inline_visibility_rate_limiter,
+            inline,
+            signaler,
+            metrics: None,
+        }
     }
 
     /// Go `client.Archive`.
@@ -174,14 +188,23 @@ impl ArchiverClient {
     async fn archive_history_inline(&self, request: &ClientRequest) -> Result<(), String> {
         let domain = request.archive_request.domain_name.as_str();
         if !self.inline_history_rate_limiter.allow() {
-            self.count(domain, "ArchiverClientHistoryInlineArchiveThrottledCountPerDomain");
+            self.count(
+                domain,
+                "ArchiverClientHistoryInlineArchiveThrottledCountPerDomain",
+            );
             tracing::debug!("inline history archival throttled");
             return Err(ERR_INLINE_ARCHIVAL_THROTTLED.into());
         }
-        self.count(domain, "ArchiverClientHistoryInlineArchiveAttemptCountPerDomain");
+        self.count(
+            domain,
+            "ArchiverClientHistoryInlineArchiveAttemptCountPerDomain",
+        );
         let result = self.inline.archive_history(request).await;
         if let Err(e) = &result {
-            self.count(domain, "ArchiverClientHistoryInlineArchiveFailureCountPerDomain");
+            self.count(
+                domain,
+                "ArchiverClientHistoryInlineArchiveFailureCountPerDomain",
+            );
             tracing::info!(error = %e, "failed to perform workflow history archival inline");
         }
         result
@@ -190,28 +213,43 @@ impl ArchiverClient {
     async fn archive_visibility_inline(&self, request: &ClientRequest) -> Result<(), String> {
         let domain = request.archive_request.domain_name.as_str();
         if !self.inline_visibility_rate_limiter.allow() {
-            self.count(domain, "ArchiverClientVisibilityInlineArchiveThrottledCountPerDomain");
+            self.count(
+                domain,
+                "ArchiverClientVisibilityInlineArchiveThrottledCountPerDomain",
+            );
             tracing::debug!("inline visibility archival throttled");
             return Err(ERR_INLINE_ARCHIVAL_THROTTLED.into());
         }
-        self.count(domain, "ArchiverClientVisibilityInlineArchiveAttemptCountPerDomain");
+        self.count(
+            domain,
+            "ArchiverClientVisibilityInlineArchiveAttemptCountPerDomain",
+        );
         let result = self.inline.archive_visibility(request).await;
         if let Err(e) = &result {
-            self.count(domain, "ArchiverClientVisibilityInlineArchiveFailureCountPerDomain");
+            self.count(
+                domain,
+                "ArchiverClientVisibilityInlineArchiveFailureCountPerDomain",
+            );
             tracing::info!(error = %e, "failed to perform visibility archival inline");
         }
         result
     }
 
     async fn send_archive_signal(&self, request: &ArchiveRequest) -> Result<(), String> {
-        self.count(&request.domain_name, "ArchiverClientSendSignalCountPerDomain");
+        self.count(
+            &request.domain_name,
+            "ArchiverClientSendSignalCountPerDomain",
+        );
         if !self.rate_limiter.allow() {
             self.count(&request.domain_name, "CadenceErrServiceBusyCounter");
             tracing::error!("{TOO_MANY_REQUESTS_ERR_MSG}");
             return Err(TOO_MANY_REQUESTS_ERR_MSG.into());
         }
         let n = (self.num_workflows)().max(1);
-        let workflow_id = format!("{WORKFLOW_ID_PREFIX}-{}", rand::Rng::gen_range(&mut rand::thread_rng(), 0..n));
+        let workflow_id = format!(
+            "{WORKFLOW_ID_PREFIX}-{}",
+            rand::Rng::gen_range(&mut rand::thread_rng(), 0..n)
+        );
         self.signaler
             .signal_with_start(&workflow_id, request, SIGNAL_TIMEOUT)
             .await
@@ -245,7 +283,8 @@ impl InlineArchivers for FileInlineArchivers {
             shard_id: a.shard_id,
             allow_incomplete: self.allow_incomplete.as_ref().is_some_and(|f| f()),
         };
-        let cfg = cadence_common::archiver::FilestoreWriterConfig::new("0666", "0766").map_err(|e| e.to_string())?;
+        let cfg = cadence_common::archiver::FilestoreWriterConfig::new("0666", "0766")
+            .map_err(|e| e.to_string())?;
         let req = cadence_common::archiver::ArchiveHistoryRequest {
             domain_id: a.domain_id.clone(),
             domain_name: a.domain_name.clone(),
@@ -264,7 +303,8 @@ impl InlineArchivers for FileInlineArchivers {
 
     async fn archive_visibility(&self, r: &ClientRequest) -> Result<(), String> {
         let a = &r.archive_request;
-        let cfg = cadence_common::archiver::FilestoreWriterConfig::new("0666", "0766").map_err(|e| e.to_string())?;
+        let cfg = cadence_common::archiver::FilestoreWriterConfig::new("0666", "0766")
+            .map_err(|e| e.to_string())?;
         let req = cadence_common::archiver::ArchiveVisibilityRequest {
             domain_id: a.domain_id.clone(),
             domain_name: a.domain_name.clone(),
@@ -303,7 +343,11 @@ mod tests {
     #[async_trait]
     impl InlineArchivers for Fake {
         async fn archive_history(&self, _r: &ClientRequest) -> Result<(), String> {
-            if self.history_ok { Ok(()) } else { Err("boom".into()) }
+            if self.history_ok {
+                Ok(())
+            } else {
+                Err("boom".into())
+            }
         }
         async fn archive_visibility(&self, _r: &ClientRequest) -> Result<(), String> {
             Err("vis".into())
@@ -312,8 +356,16 @@ mod tests {
     struct Sig(Mutex<Vec<(String, usize)>>);
     #[async_trait]
     impl ArchivalSignaler for Sig {
-        async fn signal_with_start(&self, id: &str, r: &ArchiveRequest, _t: Duration) -> Result<(), String> {
-            self.0.lock().unwrap().push((id.to_string(), r.targets.len()));
+        async fn signal_with_start(
+            &self,
+            id: &str,
+            r: &ArchiveRequest,
+            _t: Duration,
+        ) -> Result<(), String> {
+            self.0
+                .lock()
+                .unwrap()
+                .push((id.to_string(), r.targets.len()));
             Ok(())
         }
     }
@@ -331,7 +383,10 @@ mod tests {
 
     fn req(inline: bool) -> ClientRequest {
         ClientRequest {
-            archive_request: ArchiveRequest { targets: vec![ArchivalTarget::History, ArchivalTarget::Visibility], ..Default::default() },
+            archive_request: ArchiveRequest {
+                targets: vec![ArchivalTarget::History, ArchivalTarget::Visibility],
+                ..Default::default()
+            },
             caller_service: "history".into(),
             attempt_archive_inline: inline,
         }
@@ -342,7 +397,10 @@ mod tests {
         let sig = Arc::new(Sig(Mutex::new(vec![])));
         let resp = client(true, sig.clone()).archive(req(true)).await.unwrap();
         assert!(resp.history_archived_inline);
-        assert_eq!(*sig.0.lock().unwrap(), vec![("cadence-archival-0".to_string(), 1)]);
+        assert_eq!(
+            *sig.0.lock().unwrap(),
+            vec![("cadence-archival-0".to_string(), 1)]
+        );
     }
 
     #[tokio::test]
@@ -362,7 +420,11 @@ mod tests {
             AllowLimiter::new(|| 100),
             AllowLimiter::new(|| 100),
             AllowLimiter::new(|| 100),
-            Arc::new(FileInlineArchivers { history_nodes: None, allow_incomplete: None, provider: Arc::default() }),
+            Arc::new(FileInlineArchivers {
+                history_nodes: None,
+                allow_incomplete: None,
+                provider: Arc::default(),
+            }),
             sig.clone(),
         );
         let resp = c.archive(req(true)).await.unwrap();

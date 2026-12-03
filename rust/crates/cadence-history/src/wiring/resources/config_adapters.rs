@@ -48,7 +48,9 @@ impl HistoryConfig for ConfigAdapter {
         self.0.task_scheduler_enable_rate_limiter.clone()
     }
     fn task_scheduler_enable_rate_limiter_shadow_mode(&self) -> BoolPropertyFnWithDomainFilter {
-        self.0.task_scheduler_enable_rate_limiter_shadow_mode.clone()
+        self.0
+            .task_scheduler_enable_rate_limiter_shadow_mode
+            .clone()
     }
 }
 
@@ -105,10 +107,14 @@ impl ReplicationConfig for ConfigAdapter {
         (self.0.replication_task_processor_error_second_retry_wait)(s)
     }
     fn replication_task_processor_error_second_retry_max_wait(&self, s: i32) -> Duration {
-        (self.0.replication_task_processor_error_second_retry_max_wait)(s)
+        (self
+            .0
+            .replication_task_processor_error_second_retry_max_wait)(s)
     }
     fn replication_task_processor_error_second_retry_expiration(&self, s: i32) -> Duration {
-        (self.0.replication_task_processor_error_second_retry_expiration)(s)
+        (self
+            .0
+            .replication_task_processor_error_second_retry_expiration)(s)
     }
     fn replication_task_processor_no_task_retry_wait(&self, s: i32) -> Duration {
         (self.0.replication_task_processor_no_task_retry_wait)(s)
@@ -123,7 +129,9 @@ impl ReplicationConfig for ConfigAdapter {
         (self.0.replication_task_processor_start_wait)(s)
     }
     fn replication_task_processor_start_wait_jitter_coefficient(&self, s: i32) -> f64 {
-        (self.0.replication_task_processor_start_wait_jitter_coefficient)(s)
+        (self
+            .0
+            .replication_task_processor_start_wait_jitter_coefficient)(s)
     }
     fn replication_task_processor_latency_log_threshold(&self) -> Duration {
         (self.0.replication_task_processor_latency_log_threshold)()

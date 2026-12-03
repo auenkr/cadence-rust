@@ -767,7 +767,10 @@ pub fn archiver_provider_from_yaml(
     let mut keys: Vec<String> = Vec::new();
     let (mut s3, mut gcs) = (None, None);
     let text = |n: &serde_yaml::Value, k: &str| {
-        n.get(k).and_then(serde_yaml::Value::as_str).unwrap_or_default().to_owned()
+        n.get(k)
+            .and_then(serde_yaml::Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
     };
     for kind in ["history", "visibility"] {
         let Some(map) = archival
@@ -786,15 +789,21 @@ pub fn archiver_provider_from_yaml(
             s3 = Some(S3Config {
                 region: text(n, "region"),
                 endpoint: Some(text(n, "endpoint")).filter(|e| !e.is_empty()),
-                force_path_style: n.get("s3ForcePathStyle").and_then(serde_yaml::Value::as_bool).unwrap_or(false),
+                force_path_style: n
+                    .get("s3ForcePathStyle")
+                    .and_then(serde_yaml::Value::as_bool)
+                    .unwrap_or(false),
             });
         }
         if let Some(n) = map.get("gstorage").filter(|_| gcs.is_none()) {
-            gcs = Some(GcsConfig { credentials_path: text(n, "credentialsPath") });
+            gcs = Some(GcsConfig {
+                credentials_path: text(n, "credentialsPath"),
+            });
         }
     }
-    cadence_common::archiver::ArchiverProvider::new(keys)
-        .with_cloud(cadence_common::cloud_archiver::CloudBackends::new(s3, gcs, &HttpStoreFactory))
+    cadence_common::archiver::ArchiverProvider::new(keys).with_cloud(
+        cadence_common::cloud_archiver::CloudBackends::new(s3, gcs, &HttpStoreFactory),
+    )
 }
 
 #[cfg(test)]
@@ -828,9 +837,7 @@ mod tests {
     type Seen = Vec<(String, Vec<u8>)>;
 
     /// Like `serve` but reads each full request (headers + `content-length` body).
-    fn serve_full(
-        responses: Vec<(u16, String)>,
-    ) -> (String, std::thread::JoinHandle<Seen>) {
+    fn serve_full(responses: Vec<(u16, String)>) -> (String, std::thread::JoinHandle<Seen>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = format!("http://{}", listener.local_addr().unwrap());
         let handle = std::thread::spawn(move || {
@@ -852,7 +859,11 @@ mod tests {
                 };
                 let want = head
                     .lines()
-                    .find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
+                    .find_map(|l| {
+                        l.to_lowercase()
+                            .strip_prefix("content-length:")
+                            .map(|v| v.trim().parse::<usize>().unwrap())
+                    })
                     .unwrap_or(0);
                 while rest.len() < want {
                     let n = s.read(&mut buf).unwrap();
@@ -877,19 +888,32 @@ mod tests {
             (200, String::new()),
             (404, String::new()),
             (200, String::new()),
-            (404, "<Error><Code>NoSuchBucket</Code><Message>m</Message></Error>".to_owned()),
+            (
+                404,
+                "<Error><Code>NoSuchBucket</Code><Message>m</Message></Error>".to_owned(),
+            ),
             (503, String::new()),
         ]);
         let store = S3Store::with_creds_for_test(
-            &S3Config { region: "us-east-1".into(), endpoint: Some(addr), force_path_style: true },
+            &S3Config {
+                region: "us-east-1".into(),
+                endpoint: Some(addr),
+                force_path_style: true,
+            },
             "AKID",
             "secret",
         );
         store.put_object("bkt", "p/k 1", b"hello").unwrap();
         assert!(!store.head_object("bkt", "p/k").unwrap());
         assert!(store.head_object("bkt", "p/k").unwrap());
-        assert_eq!(store.put_object("nob", "k", b"x").unwrap_err().kind, StoreErrorKind::NoSuchBucket);
-        assert_eq!(store.head_object("bkt", "k").unwrap_err().kind, StoreErrorKind::Retryable);
+        assert_eq!(
+            store.put_object("nob", "k", b"x").unwrap_err().kind,
+            StoreErrorKind::NoSuchBucket
+        );
+        assert_eq!(
+            store.head_object("bkt", "k").unwrap_err().kind,
+            StoreErrorKind::Retryable
+        );
         let seen = handle.join().unwrap();
         let (head, body) = &seen[0];
         assert!(head.starts_with("PUT /bkt/p/k%201 HTTP/1.1"), "{head}");
@@ -899,8 +923,15 @@ mod tests {
         assert!(lower.contains("/us-east-1/s3/aws4_request"));
         assert!(lower.contains("signedheaders=host;x-amz-content-sha256;x-amz-date"));
         assert!(lower.contains(&format!("x-amz-content-sha256: {}", sha256_hex(b"hello"))));
-        assert!(seen[1].0.starts_with("HEAD /bkt/p/k HTTP/1.1"), "{}", seen[1].0);
-        assert!(seen[1].0.to_lowercase().contains(&format!("x-amz-content-sha256: {}", sha256_hex(b""))));
+        assert!(
+            seen[1].0.starts_with("HEAD /bkt/p/k HTTP/1.1"),
+            "{}",
+            seen[1].0
+        );
+        assert!(seen[1]
+            .0
+            .to_lowercase()
+            .contains(&format!("x-amz-content-sha256: {}", sha256_hex(b""))));
         assert!(seen[3].0.starts_with("PUT /nob/k HTTP/1.1"));
     }
 
@@ -913,20 +944,35 @@ mod tests {
             (404, r#"{"error":{"message":"bucket gone"}}"#.to_owned()),
         ]);
         let store = GcsStore::for_test(&addr);
-        store.put_object("bkt", "dir/file.history", b"payload").unwrap();
+        store
+            .put_object("bkt", "dir/file.history", b"payload")
+            .unwrap();
         assert!(store.head_object("bkt", "dir/file.history").unwrap());
         assert!(!store.head_object("bkt", "missing").unwrap());
-        assert_eq!(store.put_object("nob", "k", b"x").unwrap_err().kind, StoreErrorKind::NoSuchBucket);
+        assert_eq!(
+            store.put_object("nob", "k", b"x").unwrap_err().kind,
+            StoreErrorKind::NoSuchBucket
+        );
         let seen = handle.join().unwrap();
         let (head, body) = &seen[0];
         assert!(
-            head.starts_with("POST /upload/storage/v1/b/bkt/o?uploadType=media&name=dir%2Ffile.history HTTP/1.1"),
+            head.starts_with(
+                "POST /upload/storage/v1/b/bkt/o?uploadType=media&name=dir%2Ffile.history HTTP/1.1"
+            ),
             "{head}"
         );
-        assert!(head.to_lowercase().contains("content-type: application/octet-stream"));
+        assert!(head
+            .to_lowercase()
+            .contains("content-type: application/octet-stream"));
         assert!(!head.to_lowercase().contains("authorization:"));
         assert_eq!(body, b"payload");
-        assert!(seen[1].0.starts_with("GET /storage/v1/b/bkt/o/dir%2Ffile.history HTTP/1.1"), "{}", seen[1].0);
+        assert!(
+            seen[1]
+                .0
+                .starts_with("GET /storage/v1/b/bkt/o/dir%2Ffile.history HTTP/1.1"),
+            "{}",
+            seen[1].0
+        );
         assert!(seen[3].0.starts_with("POST /upload/storage/v1/b/nob/o?"));
     }
 

@@ -27,7 +27,10 @@ impl ArchivalSection {
         let mut out = Self::default();
         let Some(root) = value else { return out };
         let s = |n: &serde_yaml::Value, k: &str| {
-            n.get(k).and_then(serde_yaml::Value::as_str).unwrap_or_default().to_owned()
+            n.get(k)
+                .and_then(serde_yaml::Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
         };
         if let Some(h) = root.get("history") {
             out.history_status = s(h, "status");
@@ -49,11 +52,16 @@ impl ArchivalSection {
                 out.s3 = Some(cadence_common::cloud_archiver::S3Config {
                     region: s(n, "region"),
                     endpoint: Some(s(n, "endpoint")).filter(|e| !e.is_empty()),
-                    force_path_style: n.get("s3ForcePathStyle").and_then(serde_yaml::Value::as_bool).unwrap_or(false),
+                    force_path_style: n
+                        .get("s3ForcePathStyle")
+                        .and_then(serde_yaml::Value::as_bool)
+                        .unwrap_or(false),
                 });
             }
             if let Some(n) = map.get("gstorage").filter(|_| out.gcs.is_none()) {
-                out.gcs = Some(cadence_common::cloud_archiver::GcsConfig { credentials_path: s(n, "credentialsPath") });
+                out.gcs = Some(cadence_common::cloud_archiver::GcsConfig {
+                    credentials_path: s(n, "credentialsPath"),
+                });
             }
         }
         out
@@ -62,7 +70,10 @@ impl ArchivalSection {
 
 /// Go `ArchivalMetadata.GetHistoryConfig().ClusterConfiguredForArchival()`:
 /// static status enabled and dynamic `system.historyArchivalStatus` enabled.
-pub fn cluster_configured_for_archival(section: &ArchivalSection, dynamic: &WorkerDynamicConfig) -> bool {
+pub fn cluster_configured_for_archival(
+    section: &ArchivalSection,
+    dynamic: &WorkerDynamicConfig,
+) -> bool {
     let norm = |s: &str| s.trim().to_lowercase();
     if norm(&section.history_status) != "enabled" {
         return false;
@@ -80,7 +91,10 @@ impl ArchiverWorkflowConfig for DynWorkflowConfig {
         self.0.int("worker.ArchivalsPerIteration", 1000)
     }
     fn time_limit_per_archival_iteration(&self) -> Duration {
-        self.0.duration("worker.TimeLimitPerArchivalIteration", Duration::from_secs(15 * 24 * 3600))
+        self.0.duration(
+            "worker.TimeLimitPerArchivalIteration",
+            Duration::from_secs(15 * 24 * 3600),
+        )
     }
 }
 
@@ -95,13 +109,12 @@ pub fn start(
     stop: &tokio::sync::watch::Receiver<bool>,
 ) -> Vec<tokio::task::JoinHandle<()>> {
     let section = ArchivalSection::from_yaml(svc.archival.as_ref());
-    let provider = cadence_common::archiver::ArchiverProvider::new(section.provider_keys.clone()).with_cloud(
-        cadence_common::cloud_archiver::CloudBackends::new(
+    let provider = cadence_common::archiver::ArchiverProvider::new(section.provider_keys.clone())
+        .with_cloud(cadence_common::cloud_archiver::CloudBackends::new(
             section.s3.clone(),
             section.gcs.clone(),
             &cadence_service_core::cloud_store::HttpStoreFactory,
-        ),
-    );
+        ));
     let d = dynamic.clone();
     let container = BootstrapContainer {
         history_v2: stores.history_v2.clone(),
@@ -120,20 +133,35 @@ pub fn start(
         let sink = c.metrics.clone();
         let delete: DeleteHistoryFn = Rc::new(move |request| {
             let handle = tokio::runtime::Handle::current();
-            tokio::task::block_in_place(|| handle.block_on(activities::delete_history_activity(&c, request)))
-                .map_err(|reason| LocalFailure { reason, details: Vec::new() })
+            tokio::task::block_in_place(|| {
+                handle.block_on(activities::delete_history_activity(&c, request))
+            })
+            .map_err(|reason| LocalFailure {
+                reason,
+                details: Vec::new(),
+            })
         });
         async move { archival_workflow(ctx, input, config.as_ref(), delete, sink).await }
     });
 
     let mut acts = crate::sdk::activity::ActivityRegistry::default();
     let c = container.clone();
-    acts.register(UPLOAD_ACTIVITY_TYPE, move |_ctx, input| activities::upload_history_activity(c.clone(), input));
+    acts.register(UPLOAD_ACTIVITY_TYPE, move |_ctx, input| {
+        activities::upload_history_activity(c.clone(), input)
+    });
     let c = container;
     acts.register(ARCHIVE_VISIBILITY_ACTIVITY_TYPE, move |_ctx, input| {
         activities::archive_visibility_activity(c.clone(), input)
     });
-    crate::service::spawn_worker(client, crate::workercommon::SYSTEM_DOMAIN, TASK_LIST, workflows, acts, identity, stop)
+    crate::service::spawn_worker(
+        client,
+        crate::workercommon::SYSTEM_DOMAIN,
+        TASK_LIST,
+        workflows,
+        acts,
+        identity,
+        stop,
+    )
 }
 
 #[cfg(test)]
@@ -151,6 +179,9 @@ mod tests {
         assert_eq!(s.provider_keys, ["filestore"]);
         let dynamic = WorkerDynamicConfig::default();
         assert!(cluster_configured_for_archival(&s, &dynamic));
-        assert!(!cluster_configured_for_archival(&ArchivalSection::default(), &dynamic));
+        assert!(!cluster_configured_for_archival(
+            &ArchivalSection::default(),
+            &dynamic
+        ));
     }
 }

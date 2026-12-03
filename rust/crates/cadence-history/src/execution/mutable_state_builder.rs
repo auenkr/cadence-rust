@@ -184,11 +184,19 @@ pub struct TypedMutableState {
 
 impl TypedMutableState {
     /// Go `ReplicateUpsertWorkflowSearchAttributesEvent`.
-    pub fn replicate_upsert_workflow_search_attributes_event(&mut self, event: &HistoryEvent) -> Result<()> {
-        if let Some(fields) = event.upsert_workflow_search_attributes_event_attributes.as_ref()
+    pub fn replicate_upsert_workflow_search_attributes_event(
+        &mut self,
+        event: &HistoryEvent,
+    ) -> Result<()> {
+        if let Some(fields) = event
+            .upsert_workflow_search_attributes_event_attributes
+            .as_ref()
             .and_then(|a| a.search_attributes.as_ref())
-            .and_then(|a| a.indexed_fields.as_ref()) {
-            self.execution_info.search_attributes.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+            .and_then(|a| a.indexed_fields.as_ref())
+        {
+            self.execution_info
+                .search_attributes
+                .extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
         }
         if !self.suppress_task_generation {
             self.run_task_generator(0, |g| g.generate_workflow_search_attr_tasks())?;
@@ -219,7 +227,10 @@ impl TypedMutableState {
     /// Go `Load` semaphore map (`pendingSemaphoreInfoIDs`), installed after `load`.
     pub fn load_semaphores(&mut self, semaphores: Vec<super::semaphore::SemaphoreInfo>) {
         self.semaphore_state = super::semaphore::SemaphoreState {
-            pending: semaphores.into_iter().map(|s| (s.initiated_id, s)).collect(),
+            pending: semaphores
+                .into_iter()
+                .map(|s| (s.initiated_id, s))
+                .collect(),
             ..Default::default()
         };
     }
@@ -274,17 +285,20 @@ impl TypedMutableState {
         checksum: Vec<u8>,
         checksum_invalidate_before_secs: i64,
         mut get_domain_id: F,
-    )
-    where
+    ) where
         F: FnMut(&str) -> std::result::Result<String, String>,
     {
-        self.pending_activity_info_ids = activities.into_iter().map(|a| (a.schedule_id, a)).collect();
+        self.pending_activity_info_ids =
+            activities.into_iter().map(|a| (a.schedule_id, a)).collect();
         self.pending_activity_id_to_event_id = self
             .pending_activity_info_ids
             .values()
             .map(|a| (a.activity_id.clone(), a.schedule_id))
             .collect();
-        self.pending_timer_info_ids = timers.into_iter().map(|t| (t.timer_id.clone(), t)).collect();
+        self.pending_timer_info_ids = timers
+            .into_iter()
+            .map(|t| (t.timer_id.clone(), t))
+            .collect();
         self.pending_timer_event_id_to_id = self
             .pending_timer_info_ids
             .values()
@@ -292,8 +306,10 @@ impl TypedMutableState {
             .collect();
         self.pending_child_execution_info_ids =
             children.into_iter().map(|c| (c.initiated_id, c)).collect();
-        self.pending_request_cancel_info_ids =
-            request_cancels.into_iter().map(|c| (c.initiated_id, c)).collect();
+        self.pending_request_cancel_info_ids = request_cancels
+            .into_iter()
+            .map(|c| (c.initiated_id, c))
+            .collect();
         self.pending_signal_info_ids = signals.into_iter().map(|s| (s.initiated_id, s)).collect();
         self.pending_signal_requested_ids = signal_requested_ids.into_iter().collect();
         // Go: reorderAndFilterDuplicateEvents(state.BufferedEvents, "load").
@@ -352,7 +368,9 @@ impl TypedMutableState {
                 .map_err(|e| TypedMutableStateError::Internal(e.message))?;
             if !history.items.is_empty() {
                 // Go: this makes sure current version >= last write version.
-                let last = history.last_item().map_err(|e| TypedMutableStateError::Internal(e.message))?;
+                let last = history
+                    .last_item()
+                    .map_err(|e| TypedMutableStateError::Internal(e.message))?;
                 self.current_version = last.version;
             }
             if version > self.current_version || force_update {
@@ -406,7 +424,9 @@ impl TypedMutableState {
     pub fn is_workflow_execution_running(&self) -> bool {
         match self.execution_info.state {
             WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING => true,
-            WORKFLOW_STATE_COMPLETED | WORKFLOW_STATE_ZOMBIE | WORKFLOW_STATE_VOID
+            WORKFLOW_STATE_COMPLETED
+            | WORKFLOW_STATE_ZOMBIE
+            | WORKFLOW_STATE_VOID
             | WORKFLOW_STATE_CORRUPTED => false,
             _ => false,
         }
@@ -414,7 +434,10 @@ impl TypedMutableState {
 
     pub fn is_current_workflow_guaranteed(&self) -> bool {
         // Go: stateInDB (not the in-transaction state) is the bloom filter.
-        matches!(self.state_in_db, WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING)
+        matches!(
+            self.state_in_db,
+            WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING
+        )
     }
 
     pub fn has_in_flight_decision(&self) -> bool {
@@ -536,9 +559,10 @@ impl TypedMutableState {
         let mut scheduled_to_started: BTreeMap<i64, i64> = BTreeMap::new();
         for event in new_committed.iter() {
             // Go collects started events produced earlier in this transaction.
-            if let (Some(EventType::ActivityTaskStarted), Some(a)) =
-                (&event.event_type, &event.activity_task_started_event_attributes)
-            {
+            if let (Some(EventType::ActivityTaskStarted), Some(a)) = (
+                &event.event_type,
+                &event.activity_task_started_event_attributes,
+            ) {
                 scheduled_to_started.insert(a.scheduled_event_id, event.event_id);
             }
         }
@@ -584,13 +608,14 @@ impl TypedMutableState {
     /// Go `updateVersionHistory` portion of `CloseTransaction`: advance the
     /// current version history to the last committed event.
     pub fn advance_version_history(&mut self, events: &[HistoryEvent]) -> Result<()> {
-        let Some(last) = events.last() else { return Ok(()) };
+        let Some(last) = events.last() else {
+            return Ok(());
+        };
         if let Some(histories) = self.version_histories.as_mut() {
             let index = histories.current_version_history_index as usize;
-            let history = histories
-                .histories
-                .get_mut(index)
-                .ok_or_else(|| TypedMutableStateError::Internal("version history index out of range".into()))?;
+            let history = histories.histories.get_mut(index).ok_or_else(|| {
+                TypedMutableStateError::Internal("version history index out of range".into())
+            })?;
             history
                 .add_or_update(&new_item(last.event_id, last.version))
                 .map_err(|e| TypedMutableStateError::Internal(e.message))?;
@@ -616,7 +641,8 @@ impl TypedMutableState {
     ) -> Result<(TypedWorkflowMutation, Vec<HistoryEvent>)> {
         let mut working = self.clone();
         working.prepare_close_policy(now_nanos, policy)?;
-        let (mutation, events) = working.close_mutation_prepared(policy == super::workflow::TransactionPolicy::Passive)?;
+        let (mutation, events) = working
+            .close_mutation_prepared(policy == super::workflow::TransactionPolicy::Passive)?;
         Ok((mutation, events))
     }
 
@@ -628,7 +654,8 @@ impl TypedMutableState {
     ) -> Result<(TypedWorkflowSnapshot, Vec<HistoryEvent>)> {
         let mut working = self.clone();
         working.prepare_close_policy(now_nanos, policy)?;
-        let (snapshot, events) = working.close_snapshot_prepared(policy == super::workflow::TransactionPolicy::Passive)?;
+        let (snapshot, events) = working
+            .close_snapshot_prepared(policy == super::workflow::TransactionPolicy::Passive)?;
         Ok((snapshot, events))
     }
 
@@ -644,8 +671,13 @@ impl TypedMutableState {
         Ok(())
     }
 
-    fn close_transaction_handle_activity_user_timer_tasks_at(&mut self, now_nanos: i64) -> Result<()> {
-        if !self.is_workflow_execution_running() { return Ok(()); }
+    fn close_transaction_handle_activity_user_timer_tasks_at(
+        &mut self,
+        now_nanos: i64,
+    ) -> Result<()> {
+        if !self.is_workflow_execution_running() {
+            return Ok(());
+        }
         self.run_task_generator(now_nanos, |g| g.generate_activity_timer_tasks())?;
         self.run_task_generator(now_nanos, |g| g.generate_user_timer_tasks())
     }
@@ -709,19 +741,26 @@ impl TypedMutableState {
         let transfer = std::mem::take(&mut self.transfer_tasks);
         let timer = std::mem::take(&mut self.timer_tasks);
         let mut by_category = self.tasks.clone();
-        for (category, tasks) in super::generated_task_encoding::encode_generated_tasks(&transfer, &timer)? {
+        for (category, tasks) in
+            super::generated_task_encoding::encode_generated_tasks(&transfer, &timer)?
+        {
             by_category.entry(category).or_default().extend(tasks);
         }
         Ok(by_category)
     }
 
     /// Go `CloseTransactionAsMutation`.
-    pub fn close_transaction_as_mutation(&mut self) -> Result<(TypedWorkflowMutation, Vec<HistoryEvent>)> {
+    pub fn close_transaction_as_mutation(
+        &mut self,
+    ) -> Result<(TypedWorkflowMutation, Vec<HistoryEvent>)> {
         self.close_transaction_handle_activity_user_timer_tasks()?;
         self.close_mutation_prepared(false)
     }
 
-    fn close_mutation_prepared(&mut self, passive: bool) -> Result<(TypedWorkflowMutation, Vec<HistoryEvent>)> {
+    fn close_mutation_prepared(
+        &mut self,
+        passive: bool,
+    ) -> Result<(TypedWorkflowMutation, Vec<HistoryEvent>)> {
         let tasks_by_category = self.drain_encoded_tasks()?;
         let events = std::mem::take(&mut self.history_events);
         // Go updateWithLastWriteEvent: Passive is "already handled in state builder".
@@ -752,10 +791,26 @@ impl TypedMutableState {
             } else {
                 Vec::new()
             },
-            upsert_child_execution_infos: self.update_child_execution_infos.values().cloned().collect(),
-            delete_child_execution_infos: self.delete_child_execution_info_ids.iter().copied().collect(),
-            upsert_request_cancel_infos: self.update_request_cancel_infos.values().cloned().collect(),
-            delete_request_cancel_infos: self.delete_request_cancel_info_ids.iter().copied().collect(),
+            upsert_child_execution_infos: self
+                .update_child_execution_infos
+                .values()
+                .cloned()
+                .collect(),
+            delete_child_execution_infos: self
+                .delete_child_execution_info_ids
+                .iter()
+                .copied()
+                .collect(),
+            upsert_request_cancel_infos: self
+                .update_request_cancel_infos
+                .values()
+                .cloned()
+                .collect(),
+            delete_request_cancel_infos: self
+                .delete_request_cancel_info_ids
+                .iter()
+                .copied()
+                .collect(),
             upsert_signal_infos: self.update_signal_infos.values().cloned().collect(),
             delete_signal_infos: self.delete_signal_info_ids.iter().copied().collect(),
             upsert_signal_requested_ids: self.update_signal_requested_ids.iter().cloned().collect(),
@@ -773,7 +828,9 @@ impl TypedMutableState {
     }
 
     /// Go `CloseTransactionAsSnapshot`.
-    pub fn close_transaction_as_snapshot(&mut self) -> Result<(TypedWorkflowSnapshot, Vec<HistoryEvent>)> {
+    pub fn close_transaction_as_snapshot(
+        &mut self,
+    ) -> Result<(TypedWorkflowSnapshot, Vec<HistoryEvent>)> {
         if !self.update_buffered_events.is_empty() || !self.buffered_events.is_empty() {
             return internal("cannot close transaction as snapshot with buffered events");
         }
@@ -781,7 +838,10 @@ impl TypedMutableState {
         self.close_snapshot_prepared(false)
     }
 
-    fn close_snapshot_prepared(&mut self, passive: bool) -> Result<(TypedWorkflowSnapshot, Vec<HistoryEvent>)> {
+    fn close_snapshot_prepared(
+        &mut self,
+        passive: bool,
+    ) -> Result<(TypedWorkflowSnapshot, Vec<HistoryEvent>)> {
         if !self.update_buffered_events.is_empty() || !self.buffered_events.is_empty() {
             return internal("cannot close transaction as snapshot with buffered events");
         }
@@ -799,8 +859,16 @@ impl TypedMutableState {
             last_write_version: self.get_last_write_version()?,
             activity_infos: self.pending_activity_info_ids.values().cloned().collect(),
             timer_infos: self.pending_timer_info_ids.values().cloned().collect(),
-            child_execution_infos: self.pending_child_execution_info_ids.values().cloned().collect(),
-            request_cancel_infos: self.pending_request_cancel_info_ids.values().cloned().collect(),
+            child_execution_infos: self
+                .pending_child_execution_info_ids
+                .values()
+                .cloned()
+                .collect(),
+            request_cancel_infos: self
+                .pending_request_cancel_info_ids
+                .values()
+                .cloned()
+                .collect(),
             signal_infos: self.pending_signal_info_ids.values().cloned().collect(),
             signal_requested_ids: self.pending_signal_requested_ids.iter().cloned().collect(),
             semaphore_infos: self.semaphore_state.pending.values().cloned().collect(),
@@ -818,19 +886,30 @@ impl TypedMutableState {
             // Go `WorkflowRequest` has only request ID, version, and type;
             // reset request rows are persisted from those key fields alone.
             // Other Rust request kinds may carry an encoded payload.
-            if inserted.request_type != cadence_persistence::history_contract::WORKFLOW_REQUEST_TYPE_RESET
+            if inserted.request_type
+                != cadence_persistence::history_contract::WORKFLOW_REQUEST_TYPE_RESET
                 && (inserted.data.data.is_empty() || inserted.data.encoding.is_empty())
             {
-                return internal(format!("workflow request {} has no encoded deduplication data", inserted.request_id));
+                return internal(format!(
+                    "workflow request {} has no encoded deduplication data",
+                    inserted.request_id
+                ));
             }
-            if let Some(existing) = requests.iter_mut().find(|request| request.request_id == inserted.request_id && request.version == inserted.version && request.request_type == inserted.request_type) {
-                if existing.data.data.is_empty() || existing.data.encoding.is_empty() { existing.data = inserted.data.clone(); }
+            if let Some(existing) = requests.iter_mut().find(|request| {
+                request.request_id == inserted.request_id
+                    && request.version == inserted.version
+                    && request.request_type == inserted.request_type
+            }) {
+                if existing.data.data.is_empty() || existing.data.encoding.is_empty() {
+                    existing.data = inserted.data.clone();
+                }
             } else {
                 requests.push(inserted.clone());
             }
         }
         if requests.iter().any(|request| {
-            request.request_type != cadence_persistence::history_contract::WORKFLOW_REQUEST_TYPE_RESET
+            request.request_type
+                != cadence_persistence::history_contract::WORKFLOW_REQUEST_TYPE_RESET
                 && (request.data.data.is_empty() || request.data.encoding.is_empty())
         }) {
             return internal("workflow request is missing encoded deduplication data");
@@ -841,16 +920,25 @@ impl TypedMutableState {
     // ---- pending-map mutation helpers (Go Update*/Delete*) ----
 
     pub fn update_activity(&mut self, info: ActivityInfo) {
-        self.pending_activity_id_to_event_id.insert(info.activity_id.clone(), info.schedule_id);
-        self.pending_activity_info_ids.insert(info.schedule_id, info.clone());
+        self.pending_activity_id_to_event_id
+            .insert(info.activity_id.clone(), info.schedule_id);
+        self.pending_activity_info_ids
+            .insert(info.schedule_id, info.clone());
         self.update_activity_infos.insert(info.schedule_id, info);
     }
 
     pub fn delete_activity(&mut self, schedule_id: i64) -> Result<()> {
         // Go DeleteActivity: a missing activity is logged as a data inconsistency, never an error.
         if let Some(info) = self.pending_activity_info_ids.remove(&schedule_id) {
-            if self.pending_activity_id_to_event_id.remove(&info.activity_id).is_none() {
-                tracing::error!("unable to find activity ID: {} in mutable state", info.activity_id);
+            if self
+                .pending_activity_id_to_event_id
+                .remove(&info.activity_id)
+                .is_none()
+            {
+                tracing::error!(
+                    "unable to find activity ID: {} in mutable state",
+                    info.activity_id
+                );
                 self.log_data_inconsistency();
             }
         } else {
@@ -863,8 +951,10 @@ impl TypedMutableState {
     }
 
     pub fn update_user_timer(&mut self, info: TimerInfo) {
-        self.pending_timer_event_id_to_id.insert(info.started_id, info.timer_id.clone());
-        self.pending_timer_info_ids.insert(info.timer_id.clone(), info.clone());
+        self.pending_timer_event_id_to_id
+            .insert(info.started_id, info.timer_id.clone());
+        self.pending_timer_info_ids
+            .insert(info.timer_id.clone(), info.clone());
         self.update_timer_infos.insert(info.timer_id.clone(), info);
     }
 
@@ -872,7 +962,11 @@ impl TypedMutableState {
         // Go DeleteUserTimer: a missing timer is logged as a data
         // inconsistency, never returned as an error.
         if let Some(info) = self.pending_timer_info_ids.remove(timer_id) {
-            if self.pending_timer_event_id_to_id.remove(&info.started_id).is_none() {
+            if self
+                .pending_timer_event_id_to_id
+                .remove(&info.started_id)
+                .is_none()
+            {
                 tracing::error!("unable to find timer event ID: {timer_id} in mutable state");
                 self.log_data_inconsistency();
             }
@@ -886,13 +980,21 @@ impl TypedMutableState {
     }
 
     pub fn update_child_execution(&mut self, info: ChildExecutionInfo) {
-        self.pending_child_execution_info_ids.insert(info.initiated_id, info.clone());
-        self.update_child_execution_infos.insert(info.initiated_id, info);
+        self.pending_child_execution_info_ids
+            .insert(info.initiated_id, info.clone());
+        self.update_child_execution_infos
+            .insert(info.initiated_id, info);
     }
 
     pub fn delete_child_execution(&mut self, initiated_id: i64) -> Result<()> {
-        if self.pending_child_execution_info_ids.remove(&initiated_id).is_none() {
-            tracing::error!("unable to find child workflow event ID: {initiated_id} in mutable state");
+        if self
+            .pending_child_execution_info_ids
+            .remove(&initiated_id)
+            .is_none()
+        {
+            tracing::error!(
+                "unable to find child workflow event ID: {initiated_id} in mutable state"
+            );
             self.log_data_inconsistency();
         }
         self.delete_child_execution_info_ids.insert(initiated_id);
@@ -901,12 +1003,18 @@ impl TypedMutableState {
     }
 
     pub fn update_request_cancel(&mut self, info: RequestCancelInfo) {
-        self.pending_request_cancel_info_ids.insert(info.initiated_id, info.clone());
-        self.update_request_cancel_infos.insert(info.initiated_id, info);
+        self.pending_request_cancel_info_ids
+            .insert(info.initiated_id, info.clone());
+        self.update_request_cancel_infos
+            .insert(info.initiated_id, info);
     }
 
     pub fn delete_request_cancel(&mut self, initiated_id: i64) -> Result<()> {
-        if self.pending_request_cancel_info_ids.remove(&initiated_id).is_none() {
+        if self
+            .pending_request_cancel_info_ids
+            .remove(&initiated_id)
+            .is_none()
+        {
             tracing::error!("unable to find request cancel external workflow event ID: {initiated_id} in mutable state");
             self.log_data_inconsistency();
         }
@@ -916,13 +1024,16 @@ impl TypedMutableState {
     }
 
     pub fn update_signal(&mut self, info: SignalInfo) {
-        self.pending_signal_info_ids.insert(info.initiated_id, info.clone());
+        self.pending_signal_info_ids
+            .insert(info.initiated_id, info.clone());
         self.update_signal_infos.insert(info.initiated_id, info);
     }
 
     pub fn delete_signal(&mut self, initiated_id: i64) -> Result<()> {
         if self.pending_signal_info_ids.remove(&initiated_id).is_none() {
-            tracing::error!("unable to find signal external workflow event ID: {initiated_id} in mutable state");
+            tracing::error!(
+                "unable to find signal external workflow event ID: {initiated_id} in mutable state"
+            );
             self.log_data_inconsistency();
         }
         self.delete_signal_info_ids.insert(initiated_id);
@@ -931,13 +1042,16 @@ impl TypedMutableState {
     }
 
     pub fn add_signal_requested(&mut self, request_id: &str) {
-        self.pending_signal_requested_ids.insert(request_id.to_string());
-        self.update_signal_requested_ids.insert(request_id.to_string());
+        self.pending_signal_requested_ids
+            .insert(request_id.to_string());
+        self.update_signal_requested_ids
+            .insert(request_id.to_string());
     }
 
     pub fn delete_signal_requested(&mut self, request_id: &str) {
         self.pending_signal_requested_ids.remove(request_id);
-        self.delete_signal_requested_ids.insert(request_id.to_string());
+        self.delete_signal_requested_ids
+            .insert(request_id.to_string());
     }
 
     pub fn add_tasks(&mut self, category: HistoryTaskCategory, tasks: Vec<Task>) {
@@ -949,7 +1063,9 @@ impl TypedMutableState {
 /// tail; duplicates (same type, scheduled id, attempt, started id) are dropped.
 /// Uniqueness is tracked only among the events passed in (Go starts with an empty set).
 /// Returns `(events, duplicate_count)`.
-pub fn reorder_and_filter_duplicate_events(buffered: Vec<HistoryEvent>) -> (Vec<HistoryEvent>, usize) {
+pub fn reorder_and_filter_duplicate_events(
+    buffered: Vec<HistoryEvent>,
+) -> (Vec<HistoryEvent>, usize) {
     let mut seen: BTreeSet<(i32, i64, i32, i64)> = BTreeSet::new();
     let mut head = Vec::new();
     let mut tail = Vec::new();
@@ -1004,46 +1120,84 @@ fn uniqueness_key(event: &HistoryEvent) -> Option<(i32, i64, i32, i64)> {
             let a = event.activity_task_timed_out_event_attributes.as_ref()?;
             (a.scheduled_event_id, 0, a.started_event_id)
         }
-        EventType::ChildWorkflowExecutionStarted => {
-            (event.child_workflow_execution_started_event_attributes.as_ref()?.initiated_event_id, 0, 0)
-        }
-        EventType::ChildWorkflowExecutionCompleted => {
-            let a = event.child_workflow_execution_completed_event_attributes.as_ref()?;
-            (a.initiated_event_id, 0, a.started_event_id)
-        }
-        EventType::ChildWorkflowExecutionFailed => {
-            let a = event.child_workflow_execution_failed_event_attributes.as_ref()?;
-            (a.initiated_event_id, 0, a.started_event_id)
-        }
-        EventType::ChildWorkflowExecutionTimedOut => {
-            let a = event.child_workflow_execution_timed_out_event_attributes.as_ref()?;
-            (a.initiated_event_id, 0, a.started_event_id)
-        }
-        EventType::ChildWorkflowExecutionCanceled => {
-            let a = event.child_workflow_execution_canceled_event_attributes.as_ref()?;
-            (a.initiated_event_id, 0, a.started_event_id)
-        }
-        EventType::ChildWorkflowExecutionTerminated => {
-            let a = event.child_workflow_execution_terminated_event_attributes.as_ref()?;
-            (a.initiated_event_id, 0, a.started_event_id)
-        }
-        EventType::StartChildWorkflowExecutionFailed => {
-            (event.start_child_workflow_execution_failed_event_attributes.as_ref()?.initiated_event_id, 0, 0)
-        }
-        EventType::ExternalWorkflowExecutionCancelRequested => {
-            (event.external_workflow_execution_cancel_requested_event_attributes.as_ref()?.initiated_event_id, 0, 0)
-        }
-        EventType::RequestCancelExternalWorkflowExecutionFailed => (
-            event.request_cancel_external_workflow_execution_failed_event_attributes.as_ref()?.initiated_event_id,
+        EventType::ChildWorkflowExecutionStarted => (
+            event
+                .child_workflow_execution_started_event_attributes
+                .as_ref()?
+                .initiated_event_id,
             0,
             0,
         ),
-        EventType::ExternalWorkflowExecutionSignaled => {
-            (event.external_workflow_execution_signaled_event_attributes.as_ref()?.initiated_event_id, 0, 0)
+        EventType::ChildWorkflowExecutionCompleted => {
+            let a = event
+                .child_workflow_execution_completed_event_attributes
+                .as_ref()?;
+            (a.initiated_event_id, 0, a.started_event_id)
         }
-        EventType::SignalExternalWorkflowExecutionFailed => {
-            (event.signal_external_workflow_execution_failed_event_attributes.as_ref()?.initiated_event_id, 0, 0)
+        EventType::ChildWorkflowExecutionFailed => {
+            let a = event
+                .child_workflow_execution_failed_event_attributes
+                .as_ref()?;
+            (a.initiated_event_id, 0, a.started_event_id)
         }
+        EventType::ChildWorkflowExecutionTimedOut => {
+            let a = event
+                .child_workflow_execution_timed_out_event_attributes
+                .as_ref()?;
+            (a.initiated_event_id, 0, a.started_event_id)
+        }
+        EventType::ChildWorkflowExecutionCanceled => {
+            let a = event
+                .child_workflow_execution_canceled_event_attributes
+                .as_ref()?;
+            (a.initiated_event_id, 0, a.started_event_id)
+        }
+        EventType::ChildWorkflowExecutionTerminated => {
+            let a = event
+                .child_workflow_execution_terminated_event_attributes
+                .as_ref()?;
+            (a.initiated_event_id, 0, a.started_event_id)
+        }
+        EventType::StartChildWorkflowExecutionFailed => (
+            event
+                .start_child_workflow_execution_failed_event_attributes
+                .as_ref()?
+                .initiated_event_id,
+            0,
+            0,
+        ),
+        EventType::ExternalWorkflowExecutionCancelRequested => (
+            event
+                .external_workflow_execution_cancel_requested_event_attributes
+                .as_ref()?
+                .initiated_event_id,
+            0,
+            0,
+        ),
+        EventType::RequestCancelExternalWorkflowExecutionFailed => (
+            event
+                .request_cancel_external_workflow_execution_failed_event_attributes
+                .as_ref()?
+                .initiated_event_id,
+            0,
+            0,
+        ),
+        EventType::ExternalWorkflowExecutionSignaled => (
+            event
+                .external_workflow_execution_signaled_event_attributes
+                .as_ref()?
+                .initiated_event_id,
+            0,
+            0,
+        ),
+        EventType::SignalExternalWorkflowExecutionFailed => (
+            event
+                .signal_external_workflow_execution_failed_event_attributes
+                .as_ref()?
+                .initiated_event_id,
+            0,
+            0,
+        ),
         _ => return None,
     };
     Some((t.value(), scheduled, attempt, started))
@@ -1077,10 +1231,15 @@ fn patch_started_event_id(event: &mut HistoryEvent, scheduled_to_started: &BTree
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cadence_api::tasks::{ActivityTaskCompletedEventAttributes, ActivityTaskStartedEventAttributes};
+    use cadence_api::tasks::{
+        ActivityTaskCompletedEventAttributes, ActivityTaskStartedEventAttributes,
+    };
 
     fn ev(t: EventType) -> HistoryEvent {
-        HistoryEvent { event_type: Some(t), ..Default::default() }
+        HistoryEvent {
+            event_type: Some(t),
+            ..Default::default()
+        }
     }
 
     fn completed(sched: i64, started: i64) -> HistoryEvent {
@@ -1095,20 +1254,33 @@ mod tests {
 
     fn act_started(sched: i64, attempt: i32) -> HistoryEvent {
         let mut e = ev(EventType::ActivityTaskStarted);
-        e.activity_task_started_event_attributes =
-            Some(ActivityTaskStartedEventAttributes { scheduled_event_id: sched, attempt, ..Default::default() });
+        e.activity_task_started_event_attributes = Some(ActivityTaskStartedEventAttributes {
+            scheduled_event_id: sched,
+            attempt,
+            ..Default::default()
+        });
         e
     }
 
     #[test]
     fn reorder_filters_duplicates_and_moves_completions_to_tail_like_go() {
-        let input = vec![completed(5, 6), act_started(5, 0), act_started(5, 0), act_started(5, 1), completed(5, 6)];
+        let input = vec![
+            completed(5, 6),
+            act_started(5, 0),
+            act_started(5, 0),
+            act_started(5, 1),
+            completed(5, 6),
+        ];
         let (out, dups) = reorder_and_filter_duplicate_events(input);
         assert_eq!(dups, 2);
         let types: Vec<_> = out.iter().map(|e| e.event_type.unwrap()).collect();
         assert_eq!(
             types,
-            vec![EventType::ActivityTaskStarted, EventType::ActivityTaskStarted, EventType::ActivityTaskCompleted]
+            vec![
+                EventType::ActivityTaskStarted,
+                EventType::ActivityTaskStarted,
+                EventType::ActivityTaskCompleted
+            ]
         );
     }
 
@@ -1127,8 +1299,14 @@ mod tests {
             None,
             0,
         );
-        assert_eq!(state.buffered_events[0].event_type, Some(EventType::ActivityTaskStarted));
-        assert_eq!(state.buffered_events[1].event_type, Some(EventType::ActivityTaskCompleted));
+        assert_eq!(
+            state.buffered_events[0].event_type,
+            Some(EventType::ActivityTaskStarted)
+        );
+        assert_eq!(
+            state.buffered_events[1].event_type,
+            Some(EventType::ActivityTaskCompleted)
+        );
     }
 
     #[test]
@@ -1139,8 +1317,19 @@ mod tests {
             ..Default::default()
         };
         state.load_with_compatibility(
-            info, vec![], vec![], vec![], vec![], vec![], vec![], vec![], None, 0,
-            vec![1, 2, 3], 10, |_| Err("unused".to_owned()),
+            info,
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            None,
+            0,
+            vec![1, 2, 3],
+            10,
+            |_| Err("unused".to_owned()),
         );
         assert!(state.checksum.is_empty());
     }
@@ -1154,8 +1343,18 @@ mod tests {
             ..Default::default()
         };
         state.load_with_compatibility(
-            WorkflowExecutionInfo::default(), vec![], vec![], vec![child], vec![], vec![],
-            vec![], vec![], None, 0, vec![], 0,
+            WorkflowExecutionInfo::default(),
+            vec![],
+            vec![],
+            vec![child],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            None,
+            0,
+            vec![],
+            0,
             |name| Ok(format!("id-for-{name}")),
         );
         let child = &state.pending_child_execution_info_ids[&7];
@@ -1194,23 +1393,35 @@ mod tests {
     #[test]
     fn buffering_rules() {
         let mut state = TypedMutableState::new();
-        assert!(!state.should_buffer_event(&EventType::WorkflowExecutionStarted).unwrap());
-        assert!(!state.should_buffer_event(&EventType::WorkflowExecutionSignaled).unwrap());
-        assert!(state.should_buffer_event(&EventType::ActivityTaskScheduled).is_err());
+        assert!(!state
+            .should_buffer_event(&EventType::WorkflowExecutionStarted)
+            .unwrap());
+        assert!(!state
+            .should_buffer_event(&EventType::WorkflowExecutionSignaled)
+            .unwrap());
+        assert!(state
+            .should_buffer_event(&EventType::ActivityTaskScheduled)
+            .is_err());
         state.execution_info.decision_started_id = 5;
-        assert!(state.should_buffer_event(&EventType::WorkflowExecutionSignaled).unwrap());
+        assert!(state
+            .should_buffer_event(&EventType::WorkflowExecutionSignaled)
+            .unwrap());
         assert!(!state.should_buffer_event(&EventType::TimerStarted).unwrap());
     }
 
     #[test]
     fn create_event_assigns_ids() {
         let mut state = TypedMutableState::new();
-        let e = state.create_new_history_event(EventType::WorkflowExecutionSignaled, 10).unwrap();
+        let e = state
+            .create_new_history_event(EventType::WorkflowExecutionSignaled, 10)
+            .unwrap();
         assert_eq!(e.event_id, 1);
         assert_eq!(e.task_id, EMPTY_EVENT_TASK_ID);
         assert_eq!(state.execution_info.next_event_id, 2);
         state.execution_info.decision_started_id = 3;
-        let b = state.create_new_history_event(EventType::WorkflowExecutionSignaled, 11).unwrap();
+        let b = state
+            .create_new_history_event(EventType::WorkflowExecutionSignaled, 11)
+            .unwrap();
         assert_eq!(b.event_id, BUFFERED_EVENT_ID);
         assert_eq!(state.execution_info.next_event_id, 2);
     }
@@ -1220,8 +1431,16 @@ mod tests {
         let mut state = TypedMutableState::new();
         state.execution_info.domain_id = "11111111-1111-1111-1111-111111111111".into();
         state.execution_info.run_id = "22222222-2222-2222-2222-222222222222".into();
-        state.update_activity(ActivityInfo { schedule_id: 5, activity_id: "a".into(), ..ActivityInfo::default() });
-        state.update_user_timer(TimerInfo { timer_id: "t".into(), started_id: 7, ..TimerInfo::default() });
+        state.update_activity(ActivityInfo {
+            schedule_id: 5,
+            activity_id: "a".into(),
+            ..ActivityInfo::default()
+        });
+        state.update_user_timer(TimerInfo {
+            timer_id: "t".into(),
+            started_id: 7,
+            ..TimerInfo::default()
+        });
         let (m, _) = state.close_transaction_as_mutation().unwrap();
         assert_eq!(m.upsert_activity_infos.len(), 1);
         assert_eq!(m.upsert_timer_infos.len(), 1);
@@ -1245,7 +1464,10 @@ mod tests {
         let mut state = TypedMutableState::new();
         state.version_histories = Some(VersionHistories {
             current_version_history_index: 0,
-            histories: vec![cadence_api::types::VersionHistory { branch_token: vec![1], items: vec![new_item(5, 10)] }],
+            histories: vec![cadence_api::types::VersionHistory {
+                branch_token: vec![1],
+                items: vec![new_item(5, 10)],
+            }],
         });
         state.execution_info.state = WORKFLOW_STATE_RUNNING;
         // lower incoming version never lowers below last write version
@@ -1275,9 +1497,17 @@ mod tests {
     fn prepared_passive_close_preserves_buffered_events_source_and_cas() {
         let mut state = TypedMutableState::new();
         state.next_event_id_in_db = 12;
-        state.history_events.push(HistoryEvent { event_id: 1, ..Default::default() });
-        state.update_buffered_events.push(HistoryEvent { event_id: BUFFERED_EVENT_ID, ..Default::default() });
-        let (mutation, events) = state.prepare_close_mutation(99, super::super::workflow::TransactionPolicy::Passive).unwrap();
+        state.history_events.push(HistoryEvent {
+            event_id: 1,
+            ..Default::default()
+        });
+        state.update_buffered_events.push(HistoryEvent {
+            event_id: BUFFERED_EVENT_ID,
+            ..Default::default()
+        });
+        let (mutation, events) = state
+            .prepare_close_mutation(99, super::super::workflow::TransactionPolicy::Passive)
+            .unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(mutation.new_buffered_events.len(), 1);
         assert_eq!(mutation.condition, 12);
@@ -1290,9 +1520,19 @@ mod tests {
     fn failed_preparation_keeps_events_tasks_and_cas_recoverable() {
         let mut state = TypedMutableState::new();
         state.next_event_id_in_db = 12;
-        state.history_events.push(HistoryEvent { event_id: 1, ..Default::default() });
-        state.insert_workflow_requests.push(WorkflowRequest { request_id: "req".into(), version: 0, request_type: 0, data: Default::default() });
-        assert!(state.prepare_close_mutation(99, super::super::workflow::TransactionPolicy::Passive).is_err());
+        state.history_events.push(HistoryEvent {
+            event_id: 1,
+            ..Default::default()
+        });
+        state.insert_workflow_requests.push(WorkflowRequest {
+            request_id: "req".into(),
+            version: 0,
+            request_type: 0,
+            data: Default::default(),
+        });
+        assert!(state
+            .prepare_close_mutation(99, super::super::workflow::TransactionPolicy::Passive)
+            .is_err());
         assert_eq!(state.history_events.len(), 1);
         assert_eq!(state.next_event_id_in_db, 12);
         assert_eq!(state.insert_workflow_requests.len(), 1);
@@ -1312,7 +1552,10 @@ mod tests {
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].request_id, "reset-request");
         assert_eq!(requests[0].version, 23);
-        assert_eq!(requests[0].request_type, cadence_persistence::history_contract::WORKFLOW_REQUEST_TYPE_RESET);
+        assert_eq!(
+            requests[0].request_type,
+            cadence_persistence::history_contract::WORKFLOW_REQUEST_TYPE_RESET
+        );
         assert!(requests[0].data.data.is_empty());
         assert!(requests[0].data.encoding.is_empty());
     }
@@ -1328,12 +1571,20 @@ mod tests {
 
     #[test]
     fn trim_after_close() {
-        let mk = |t| HistoryEvent { event_type: Some(t), ..HistoryEvent::default() };
+        let mk = |t| HistoryEvent {
+            event_type: Some(t),
+            ..HistoryEvent::default()
+        };
         let events = vec![
             mk(EventType::DecisionTaskCompleted),
             mk(EventType::WorkflowExecutionCompleted),
             mk(EventType::WorkflowExecutionSignaled),
         ];
-        assert_eq!(TypedMutableState::trim_events_after_workflow_close(&events).unwrap().len(), 2);
+        assert_eq!(
+            TypedMutableState::trim_events_after_workflow_close(&events)
+                .unwrap()
+                .len(),
+            2
+        );
     }
 }

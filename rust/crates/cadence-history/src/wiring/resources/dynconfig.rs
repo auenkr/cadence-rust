@@ -24,12 +24,18 @@ pub struct FileDynamicClient {
 
 impl FileDynamicClient {
     pub fn empty() -> Arc<Self> {
-        Arc::new(Self { path: None, entries: RwLock::new(HashMap::new()) })
+        Arc::new(Self {
+            path: None,
+            entries: RwLock::new(HashMap::new()),
+        })
     }
 
     pub fn from_file(path: impl AsRef<Path>) -> anyhow::Result<Arc<Self>> {
         let path = path.as_ref().to_path_buf();
-        let c = Arc::new(Self { path: Some(path), entries: RwLock::new(HashMap::new()) });
+        let c = Arc::new(Self {
+            path: Some(path),
+            entries: RwLock::new(HashMap::new()),
+        });
         c.reload()?;
         Ok(c)
     }
@@ -50,7 +56,11 @@ impl FileDynamicClient {
                 let constraints = item
                     .get("constraints")
                     .and_then(|c| c.as_object())
-                    .map(|o| o.iter().map(|(a, b)| (a.to_lowercase(), b.clone())).collect())
+                    .map(|o| {
+                        o.iter()
+                            .map(|(a, b)| (a.to_lowercase(), b.clone()))
+                            .collect()
+                    })
                     .unwrap_or_default();
                 entries.push(Entry { value, constraints });
             }
@@ -61,7 +71,9 @@ impl FileDynamicClient {
 
     /// Re-read the file; on error the previous snapshot is kept (Go logs and keeps old values).
     pub fn reload(&self) -> anyhow::Result<()> {
-        let Some(path) = &self.path else { return Ok(()) };
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
         let text = std::fs::read_to_string(path)?;
         *self.entries.write().unwrap() = Self::parse(&text)?;
         Ok(())
@@ -107,7 +119,11 @@ impl DynamicClient for FileDynamicClient {
         };
         entries
             .iter()
-            .filter(|e| e.constraints.iter().all(|(n, w)| constraint_matches(n, w, filters)))
+            .filter(|e| {
+                e.constraints
+                    .iter()
+                    .all(|(n, w)| constraint_matches(n, w, filters))
+            })
             .max_by_key(|e| e.constraints.len())
             .map(|e| e.value.clone())
     }
@@ -207,9 +223,18 @@ mod tests {
     #[test]
     fn most_specific_constraint_wins() {
         let text = "history.RPS:\n- value: 10\n  constraints: {}\n- value: 20\n  constraints:\n    domainName: foo\n";
-        let c = FileDynamicClient { path: None, entries: RwLock::new(FileDynamicClient::parse(text).unwrap()) };
-        assert_eq!(c.get_value("history.rps", &Filters::default()), Some(Value::from(10)));
-        let f = Filters { domain_name: Some("foo".into()), ..Default::default() };
+        let c = FileDynamicClient {
+            path: None,
+            entries: RwLock::new(FileDynamicClient::parse(text).unwrap()),
+        };
+        assert_eq!(
+            c.get_value("history.rps", &Filters::default()),
+            Some(Value::from(10))
+        );
+        let f = Filters {
+            domain_name: Some("foo".into()),
+            ..Default::default()
+        };
         assert_eq!(c.get_value("History.RPS", &f), Some(Value::from(20)));
         assert_eq!(c.get_value("missing", &f), None);
     }
@@ -217,9 +242,22 @@ mod tests {
     #[test]
     fn task_type_constraint_filters_partition_counts() {
         let text = "matching.numTasklistReadPartitions:\n- value: 4\n  constraints:\n    taskListName: tl\n    taskType: 1\n- value: 2\n  constraints:\n    taskListName: tl\n    taskType: 0\n";
-        let c = FileDynamicClient { path: None, entries: RwLock::new(FileDynamicClient::parse(text).unwrap()) };
-        let f = |tt| Filters { task_list: Some("tl".into()), task_type: Some(tt), ..Default::default() };
-        assert_eq!(c.get_value("matching.numTasklistReadPartitions", &f(1)), Some(Value::from(4)));
-        assert_eq!(c.get_value("matching.numTasklistReadPartitions", &f(0)), Some(Value::from(2)));
+        let c = FileDynamicClient {
+            path: None,
+            entries: RwLock::new(FileDynamicClient::parse(text).unwrap()),
+        };
+        let f = |tt| Filters {
+            task_list: Some("tl".into()),
+            task_type: Some(tt),
+            ..Default::default()
+        };
+        assert_eq!(
+            c.get_value("matching.numTasklistReadPartitions", &f(1)),
+            Some(Value::from(4))
+        );
+        assert_eq!(
+            c.get_value("matching.numTasklistReadPartitions", &f(0)),
+            Some(Value::from(2))
+        );
     }
 }

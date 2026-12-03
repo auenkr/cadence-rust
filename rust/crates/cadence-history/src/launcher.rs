@@ -12,7 +12,9 @@ use cadence_common::membership::{Host, Ring};
 use cadence_matching::matching_peer_provider::{MatchingPeerProvider, PeerMember};
 use cadence_matching::matching_ringpop_provider::MatchingRingpopProvider;
 use cadence_service_core::cli::{Cli, Command};
-use cadence_service_core::config::{self as svc_config, Config as ServiceConfig, DynamicConfigProvider, RpcConfig};
+use cadence_service_core::config::{
+    self as svc_config, Config as ServiceConfig, DynamicConfigProvider, RpcConfig,
+};
 use cadence_service_core::service::ServiceName;
 
 use crate::config::Config;
@@ -22,7 +24,9 @@ use crate::wiring::assembly::controller::ShardRegistry;
 use crate::wiring::assembly::env::{HistoryEnv, HistoryEnvParams};
 use crate::wiring::assembly::queue_factory::ExecQueueFactory;
 use crate::wiring::assembly::queue_provider::HistoryQueueExecProvider;
-use crate::wiring::assembly::replication_builders::{RegistryHistoryClient, ReplicationFactoryImpl};
+use crate::wiring::assembly::replication_builders::{
+    RegistryHistoryClient, ReplicationFactoryImpl,
+};
 use crate::wiring::resources::dynconfig::FileDynamicClient;
 use crate::wiring::resources::membership_feed::{refresh_from_snapshot, spawn_membership_feed};
 use crate::wiring::resources::query_matching::ChannelResolver;
@@ -48,19 +52,26 @@ impl MembershipControl for RingpopMembership {
 
 fn bind_ip(rpc: &RpcConfig) -> anyhow::Result<IpAddr> {
     if !rpc.bind_on_ip.is_empty() {
-        return rpc
-            .bind_on_ip
-            .parse()
-            .map_err(|e| anyhow::anyhow!("invalid history rpc.bindOnIP {:?}: {e}", rpc.bind_on_ip));
+        return rpc.bind_on_ip.parse().map_err(|e| {
+            anyhow::anyhow!("invalid history rpc.bindOnIP {:?}: {e}", rpc.bind_on_ip)
+        });
     }
-    Ok(if rpc.bind_on_local_host { IpAddr::from([127, 0, 0, 1]) } else { IpAddr::from([0, 0, 0, 0]) })
+    Ok(if rpc.bind_on_local_host {
+        IpAddr::from([127, 0, 0, 1])
+    } else {
+        IpAddr::from([0, 0, 0, 0])
+    })
 }
 
 fn hostname() -> String {
     std::env::var("HOSTNAME")
         .ok()
         .filter(|h| !h.is_empty())
-        .or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|h| h.trim().to_string()))
+        .or_else(|| {
+            std::fs::read_to_string("/etc/hostname")
+                .ok()
+                .map(|h| h.trim().to_string())
+        })
         .filter(|h| !h.is_empty())
         .unwrap_or_else(|| "localhost".to_string())
 }
@@ -80,16 +91,30 @@ fn run_schema_helper() -> anyhow::Result<()> {
     let status = std::process::Command::new(&helper)
         .status()
         .map_err(|e| anyhow::anyhow!("auto-setup: cannot run schema helper {helper}: {e}"))?;
-    anyhow::ensure!(status.success(), "auto-setup: schema helper {helper} failed: {status}");
+    anyhow::ensure!(
+        status.success(),
+        "auto-setup: schema helper {helper} failed: {status}"
+    );
     Ok(())
 }
 
-fn load_config(config: Option<String>, env: Option<String>, zone: Option<String>, root: Option<String>) -> anyhow::Result<ServiceConfig> {
-    let root = root.map(std::path::PathBuf::from).unwrap_or(std::env::current_dir()?);
+fn load_config(
+    config: Option<String>,
+    env: Option<String>,
+    zone: Option<String>,
+    root: Option<String>,
+) -> anyhow::Result<ServiceConfig> {
+    let root = root
+        .map(std::path::PathBuf::from)
+        .unwrap_or(std::env::current_dir()?);
     let config = match config {
         Some(path) if std::path::Path::new(&path).is_relative() => {
             let joined = root.join(&path);
-            Some(if joined.exists() { joined.to_string_lossy().into_owned() } else { path })
+            Some(if joined.exists() {
+                joined.to_string_lossy().into_owned()
+            } else {
+                path
+            })
         }
         Some(path) => Some(path),
         None => {
@@ -100,7 +125,9 @@ fn load_config(config: Option<String>, env: Option<String>, zone: Option<String>
     let cfg = match config {
         Some(path) if std::path::Path::new(&path).is_dir() => {
             let var = |names: &[&str]| names.iter().find_map(|n| std::env::var(n).ok());
-            let env = env.or_else(|| var(&["CADENCE_ENVIRONMENT"])).unwrap_or_default();
+            let env = env
+                .or_else(|| var(&["CADENCE_ENVIRONMENT"]))
+                .unwrap_or_default();
             let zone = zone
                 .or_else(|| var(&["CADENCE_AVAILABILITY_ZONE", "CADENCE_AVAILABILTY_ZONE"]))
                 .unwrap_or_default();
@@ -120,7 +147,11 @@ fn file_based_client(
     root: &std::path::Path,
 ) -> anyhow::Result<Arc<dyn DynamicClient>> {
     let path = std::path::PathBuf::from(&p.filepath);
-    let path = if path.is_absolute() { path } else { root.join(path) };
+    let path = if path.is_absolute() {
+        path
+    } else {
+        root.join(path)
+    };
     let client = FileDynamicClient::from_file(&path)?;
     let interval = if p.poll_interval.is_empty() {
         Duration::from_secs(5)
@@ -156,14 +187,23 @@ async fn dynamic_client_with_guard(
         eprintln!("initialising OpenFeature dynamic config client");
         // Go RegisterProvider failure aborts startup (fx OnStart error).
         register_provider(&feature.provider_name, feature.provider.as_ref())?;
-        let cluster = cfg.cluster_metadata.as_ref().map(|m| m.current_cluster_name.clone()).unwrap_or_default();
-        let client: Arc<dyn DynamicClient> = Arc::new(crate::openfeature_dynamic::OpenFeatureDynamicClient::new(cluster));
+        let cluster = cfg
+            .cluster_metadata
+            .as_ref()
+            .map(|m| m.current_cluster_name.clone())
+            .unwrap_or_default();
+        let client: Arc<dyn DynamicClient> = Arc::new(
+            crate::openfeature_dynamic::OpenFeatureDynamicClient::new(cluster),
+        );
         return Ok((client, Some(OpenFeatureGuard)));
     }
     dynamic_client_inner(cfg, root).await.map(|c| (c, None))
 }
 
-async fn dynamic_client_inner(cfg: &ServiceConfig, root: &std::path::Path) -> anyhow::Result<Arc<dyn DynamicClient>> {
+async fn dynamic_client_inner(
+    cfg: &ServiceConfig,
+    root: &std::path::Path,
+) -> anyhow::Result<Arc<dyn DynamicClient>> {
     match cfg.dynamic_config_provider() {
         DynamicConfigProvider::FileBased(p) if !p.filepath.is_empty() => {
             // Go dynamicconfigfx: a client creation error means NOP, never an abort.
@@ -175,7 +215,9 @@ async fn dynamic_client_inner(cfg: &ServiceConfig, root: &std::path::Path) -> an
                 }
             }
         }
-        DynamicConfigProvider::FileBased(_) | DynamicConfigProvider::Nop => Ok(FileDynamicClient::empty()),
+        DynamicConfigProvider::FileBased(_) | DynamicConfigProvider::Nop => {
+            Ok(FileDynamicClient::empty())
+        }
         DynamicConfigProvider::ConfigStore(store) => {
             // Go dynamicconfigfx: a client that cannot be created means NOP.
             eprintln!("initialising ConfigStore dynamic config client");
@@ -205,7 +247,9 @@ async fn dynamic_client_inner(cfg: &ServiceConfig, root: &std::path::Path) -> an
             .map_err(|e| anyhow::anyhow!("joining config store startup: {e}"))?;
             match created {
                 Ok(client) => {
-                    let client = crate::wiring::resources::dynconfig::ConfigStoreDynamicClient::new(Arc::new(client));
+                    let client = crate::wiring::resources::dynconfig::ConfigStoreDynamicClient::new(
+                        Arc::new(client),
+                    );
                     client.spawn_poller();
                     Ok(client as Arc<dyn DynamicClient>)
                 }
@@ -215,7 +259,9 @@ async fn dynamic_client_inner(cfg: &ServiceConfig, root: &std::path::Path) -> an
                 }
             }
         }
-        DynamicConfigProvider::OpenFeature(_) => unreachable!("handled by dynamic_client_with_guard"),
+        DynamicConfigProvider::OpenFeature(_) => {
+            unreachable!("handled by dynamic_client_with_guard")
+        }
     }
 }
 
@@ -253,11 +299,17 @@ fn matching_resolver(
             .iter()
             .filter_map(|m: &PeerMember| m.matching_host(MATCHING_RINGPOP_SERVICE))
             .collect();
-        let live: std::collections::HashSet<String> = hosts.iter().map(|h| h.grpc_address.clone()).collect();
+        let live: std::collections::HashSet<String> =
+            hosts.iter().map(|h| h.grpc_address.clone()).collect();
         let ring = Ring::new(hosts);
-        let host = ring.lookup(task_list).ok_or_else(|| "no matching hosts in the membership ring".to_string())?;
+        let host = ring
+            .lookup(task_list)
+            .ok_or_else(|| "no matching hosts in the membership ring".to_string())?;
         if host.grpc_address.is_empty() {
-            return Err(format!("matching host {} has no gRPC address", host.address));
+            return Err(format!(
+                "matching host {} has no gRPC address",
+                host.address
+            ));
         }
         // Go dials Matching with the matching service's rpc.tls client config.
         let mut cache = channels.lock().unwrap_or_else(|e| e.into_inner());
@@ -284,16 +336,30 @@ pub async fn run(bin_name: &'static str) -> anyhow::Result<()> {
     }
     cadence_service_core::grpc_tls::install_tls_crypto_provider();
     let cli = Cli::parse_as(bin_name);
-    let Command::Start { services, history_grpc_port, tchannel_port: _, auto_setup, .. } = cli.command else {
+    let Command::Start {
+        services,
+        history_grpc_port,
+        tchannel_port: _,
+        auto_setup,
+        ..
+    } = cli.command
+    else {
         unreachable!("checked above")
     };
-    if let Some(other) = services.iter().find(|s| ServiceName::parse(s) != Some(ServiceName::History)) {
+    if let Some(other) = services
+        .iter()
+        .find(|s| ServiceName::parse(s) != Some(ServiceName::History))
+    {
         anyhow::bail!("cadence-history only runs the history service, got --services {other}");
     }
     if auto_setup {
         run_schema_helper()?;
     }
-    let root = cli.root.clone().map(std::path::PathBuf::from).unwrap_or(std::env::current_dir()?);
+    let root = cli
+        .root
+        .clone()
+        .map(std::path::PathBuf::from)
+        .unwrap_or(std::env::current_dir()?);
     let cfg = load_config(cli.config, cli.env, cli.zone, cli.root)?;
     cadence_service_core::header_forwarding::set_static_rules(cfg.header_forwarding_rules.clone());
     let metadata = cfg
@@ -312,9 +378,19 @@ pub async fn run(bin_name: &'static str) -> anyhow::Result<()> {
         custom: cadence_service_core::grpc_tls::server_tls_custom_incoming(&rpc.tls)?,
     };
     let ip = bind_ip(&rpc)?;
-    let tchannel_port = if rpc.port > 0 { rpc.port } else { DEFAULT_HISTORY_TCHANNEL_PORT };
-    let grpc_port = history_grpc_port.or(Some(rpc.grpc_port).filter(|p| *p > 0)).unwrap_or(DEFAULT_HISTORY_GRPC_PORT);
-    let max_message_size = if rpc.grpc_max_msg_size > 0 { rpc.grpc_max_msg_size } else { DEFAULT_MAX_MESSAGE_SIZE };
+    let tchannel_port = if rpc.port > 0 {
+        rpc.port
+    } else {
+        DEFAULT_HISTORY_TCHANNEL_PORT
+    };
+    let grpc_port = history_grpc_port
+        .or(Some(rpc.grpc_port).filter(|p| *p > 0))
+        .unwrap_or(DEFAULT_HISTORY_GRPC_PORT);
+    let max_message_size = if rpc.grpc_max_msg_size > 0 {
+        rpc.grpc_max_msg_size
+    } else {
+        DEFAULT_MAX_MESSAGE_SIZE
+    };
 
     // Reserve both endpoints before Ringpop publishes them.
     let thrift_listener = tokio::net::TcpListener::bind(SocketAddr::new(ip, tchannel_port)).await?;
@@ -358,7 +434,9 @@ pub async fn run(bin_name: &'static str) -> anyhow::Result<()> {
         hosts: Vec::new(),
         matching_resolver: matching_resolver(provider.clone(), matching_client_tls),
         dynamic_client: Some(client),
-        archiver_provider: Arc::new(cadence_service_core::cloud_store::archiver_provider_from_yaml(cfg.archival.as_ref())),
+        archiver_provider: Arc::new(
+            cadence_service_core::cloud_store::archiver_provider_from_yaml(cfg.archival.as_ref()),
+        ),
         kafka: cfg.kafka.clone(),
     })
     .await?;
@@ -376,15 +454,28 @@ pub async fn run(bin_name: &'static str) -> anyhow::Result<()> {
     let history_client = RegistryHistoryClient::new();
     let replication = Arc::new(ReplicationFactoryImpl::new(history_client.clone()));
     let queue_provider = HistoryQueueExecProvider::new(history_client.clone());
-    let registry = ShardRegistry::new(env.clone(), Arc::new(ExecQueueFactory::new(queue_provider.clone())), replication.clone());
+    let registry = ShardRegistry::new(
+        env.clone(),
+        Arc::new(ExecQueueFactory::new(queue_provider.clone())),
+        replication.clone(),
+    );
     history_client.bind(&registry);
     queue_provider.bind(&registry);
 
-    let service = Arc::new(Service::new(env.clone(), registry.clone(), Arc::new(RingpopMembership(provider.clone()))));
+    let service = Arc::new(Service::new(
+        env.clone(),
+        registry.clone(),
+        Arc::new(RingpopMembership(provider.clone())),
+    ));
     service.set_grpc_tls(grpc_tls);
     // The TChannel listener must accept Ringpop JOIN before the provider bootstraps.
     service
-        .start(thrift_listener, grpc_listener, Some(provider.handler()), max_message_size)
+        .start(
+            thrift_listener,
+            grpc_listener,
+            Some(provider.handler()),
+            max_message_size,
+        )
         .await?;
 
     let start_result = tokio::select! {
@@ -396,7 +487,13 @@ pub async fn run(bin_name: &'static str) -> anyhow::Result<()> {
         let _ = provider.stop().await;
         return Err(e);
     }
-    let feed = match spawn_membership_feed(env.membership.clone(), provider.clone(), HISTORY_RINGPOP_SERVICE.to_string()).await {
+    let feed = match spawn_membership_feed(
+        env.membership.clone(),
+        provider.clone(),
+        HISTORY_RINGPOP_SERVICE.to_string(),
+    )
+    .await
+    {
         Ok(handle) => handle,
         Err(e) => {
             service.stop().await;
@@ -410,7 +507,11 @@ pub async fn run(bin_name: &'static str) -> anyhow::Result<()> {
     let (change_tx, change_rx) = tokio::sync::mpsc::unbounded_channel::<(usize, usize, usize)>();
     // Go `controller.Start`: one synchronous acquireShards before the pump starts.
     registry.acquire_shards(&shutting_down).await;
-    let pump_task = tokio::spawn(registry.clone().shard_management_pump(change_rx, shutting_down.clone()));
+    let pump_task = tokio::spawn(
+        registry
+            .clone()
+            .shard_management_pump(change_rx, shutting_down.clone()),
+    );
     let ownership_task = {
         let provider = provider.clone();
         let env = env.clone();
@@ -422,8 +523,14 @@ pub async fn run(bin_name: &'static str) -> anyhow::Result<()> {
                 let now = env.membership.members();
                 if now != last {
                     // Go `membership.ChangedEvent`: HostsAdded / HostsRemoved / HostsUpdated counts.
-                    let added = now.iter().filter(|h| !last.iter().any(|o| o.identity == h.identity)).count();
-                    let removed = last.iter().filter(|o| !now.iter().any(|h| h.identity == o.identity)).count();
+                    let added = now
+                        .iter()
+                        .filter(|h| !last.iter().any(|o| o.identity == h.identity))
+                        .count();
+                    let removed = last
+                        .iter()
+                        .filter(|o| !now.iter().any(|h| h.identity == o.identity))
+                        .count();
                     let _ = change_tx.send((added, removed, 0));
                     last = now;
                 }
@@ -445,13 +552,19 @@ pub async fn run(bin_name: &'static str) -> anyhow::Result<()> {
     // workers, then shut every shard down. Aborting the ownership task drops the change channel
     // sender, which makes the pump exit; `acquire_shards` joins its workers before the pump returns.
     ownership_task.abort();
-    if tokio::time::timeout(Duration::from_secs(60), pump_task).await.is_err() {
+    if tokio::time::timeout(Duration::from_secs(60), pump_task)
+        .await
+        .is_err()
+    {
         tracing::warn!("History shutdown: shard controller pump did not stop within 1m");
     }
     registry.close_all();
     feed.abort();
     replication.stop_fetchers();
-    provider.stop().await.map_err(|e| anyhow::anyhow!("stopping History Ringpop membership: {e}"))?;
+    provider
+        .stop()
+        .await
+        .map_err(|e| anyhow::anyhow!("stopping History Ringpop membership: {e}"))?;
     tracing::info!("History shutdown complete");
     Ok(())
 }

@@ -600,7 +600,10 @@ impl MatchingTaskStoreBytes for Store {
         values.push(bound(max_read_level));
         let rows = self
             .executor
-            .select_tasks(&CqlStatement::new(SELECT_TASKS).with_page_size(limit), values)
+            .select_tasks(
+                &CqlStatement::new(SELECT_TASKS).with_page_size(limit),
+                values,
+            )
             .map_err(|error| BytesError::Legacy(Store::operation_error("GetTasks", error)))?;
         let mut tasks = Vec::new();
         for (id, task, _ttl) in rows {

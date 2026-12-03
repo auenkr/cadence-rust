@@ -1,14 +1,17 @@
 use super::test_support::MockHandler;
 use super::*;
-use cadence_proto::history::history_api_client::HistoryApiClient;
 use cadence_proto::history as pb;
+use cadence_proto::history::history_api_client::HistoryApiClient;
 use cadence_thrift::protocol::{Reader, Writer};
 use cadence_thrift::value::{read_struct, write_struct, Struct, Value};
 use std::sync::atomic::Ordering;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn cfg(rps: f64) -> ServerConfig {
-    let mut c = ServerConfig::new("127.0.0.1:0".parse().unwrap(), "127.0.0.1:0".parse().unwrap());
+    let mut c = ServerConfig::new(
+        "127.0.0.1:0".parse().unwrap(),
+        "127.0.0.1:0".parse().unwrap(),
+    );
     c.rps = rps;
     c.shutdown_grace = Duration::from_secs(2);
     c
@@ -53,7 +56,13 @@ async fn connect(addr: std::net::SocketAddr) -> tokio::net::TcpStream {
 }
 
 /// Returns (frame kind, application-error flag, result struct).
-async fn call(c: &mut tokio::net::TcpStream, id: u32, service: &str, proc_: &str, request: Option<Struct>) -> (u8, bool, Option<Struct>) {
+async fn call(
+    c: &mut tokio::net::TcpStream,
+    id: u32,
+    service: &str,
+    proc_: &str,
+    request: Option<Struct>,
+) -> (u8, bool, Option<Struct>) {
     let mut p = vec![0u8];
     p.extend_from_slice(&5000u32.to_be_bytes());
     p.extend_from_slice(&[0; 25]);
@@ -116,18 +125,46 @@ async fn thrift_close_shard_and_health() {
     let srv = HistoryServer::start(cfg(0.0), h.clone()).await.unwrap();
     assert!(h.started.load(Ordering::SeqCst));
     let mut c = connect(srv.thrift_addr).await;
-    let (k, app, _) = call(&mut c, 2, "cadence-history", "HistoryService::CloseShard", Some(shard_req(7))).await;
+    let (k, app, _) = call(
+        &mut c,
+        2,
+        "cadence-history",
+        "HistoryService::CloseShard",
+        Some(shard_req(7)),
+    )
+    .await;
     assert_eq!((k, app), (0x04, false));
     assert_eq!(h.closed_shard.load(Ordering::SeqCst), 7);
-    let (_, app, res) = call(&mut c, 3, "cadence-history", "HistoryService::CloseShard", Some(shard_req(-1))).await;
+    let (_, app, res) = call(
+        &mut c,
+        3,
+        "cadence-history",
+        "HistoryService::CloseShard",
+        Some(shard_req(-1)),
+    )
+    .await;
     assert!(app);
     assert!(res.unwrap().get(1).is_some());
     let (_, app, res) = call(&mut c, 4, "cadence-history", "Meta::health", None).await;
     assert!(!app);
     assert!(res.unwrap().get(0).is_some());
-    let (k, _, _) = call(&mut c, 5, "cadence-history", "HistoryService::NoSuchMethod", None).await;
+    let (k, _, _) = call(
+        &mut c,
+        5,
+        "cadence-history",
+        "HistoryService::NoSuchMethod",
+        None,
+    )
+    .await;
     assert_eq!(k, 0xff);
-    let (k, _, _) = call(&mut c, 6, "other", "HistoryService::CloseShard", Some(shard_req(1))).await;
+    let (k, _, _) = call(
+        &mut c,
+        6,
+        "other",
+        "HistoryService::CloseShard",
+        Some(shard_req(1)),
+    )
+    .await;
     assert_eq!(k, 0xff);
     srv.shutdown().await;
     assert!(h.prepared.load(Ordering::SeqCst) && h.stopped.load(Ordering::SeqCst));
@@ -140,7 +177,14 @@ async fn thrift_rate_limited() {
     let mut c = connect(srv.thrift_addr).await;
     let mut busy = 0;
     for i in 0..5 {
-        let (_, app, _) = call(&mut c, 10 + i, "cadence-history", "HistoryService::RemoveTask", Some(shard_req(1))).await;
+        let (_, app, _) = call(
+            &mut c,
+            10 + i,
+            "cadence-history",
+            "HistoryService::RemoveTask",
+            Some(shard_req(1)),
+        )
+        .await;
         busy += u32::from(app);
     }
     assert!(busy >= 3, "busy={busy}");
@@ -151,14 +195,33 @@ async fn thrift_rate_limited() {
 async fn grpc_admin_rpcs_and_unimplemented() {
     let h = Arc::new(MockHandler::default());
     let srv = HistoryServer::start(cfg(0.0), h.clone()).await.unwrap();
-    let mut c = HistoryApiClient::connect(format!("http://{}", srv.grpc_addr)).await.unwrap();
-    c.close_shard(pb::CloseShardRequest { shard_id: 3 }).await.unwrap();
+    let mut c = HistoryApiClient::connect(format!("http://{}", srv.grpc_addr))
+        .await
+        .unwrap();
+    c.close_shard(pb::CloseShardRequest { shard_id: 3 })
+        .await
+        .unwrap();
     assert_eq!(h.closed_shard.load(Ordering::SeqCst), 3);
-    let err = c.close_shard(pb::CloseShardRequest { shard_id: -1 }).await.unwrap_err();
+    let err = c
+        .close_shard(pb::CloseShardRequest { shard_id: -1 })
+        .await
+        .unwrap_err();
     assert_eq!(err.code(), tonic::Code::InvalidArgument);
-    let r = c.describe_queue(pb::DescribeQueueRequest { shard_id: 2, cluster_name: "a".into(), task_type: 1 }).await.unwrap();
-    assert_eq!(r.into_inner().processing_queue_states, vec!["2:a".to_string()]);
-    c.remove_task(pb::RemoveTaskRequest::default()).await.unwrap();
+    let r = c
+        .describe_queue(pb::DescribeQueueRequest {
+            shard_id: 2,
+            cluster_name: "a".into(),
+            task_type: 1,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        r.into_inner().processing_queue_states,
+        vec!["2:a".to_string()]
+    );
+    c.remove_task(pb::RemoveTaskRequest::default())
+        .await
+        .unwrap();
     assert_eq!(h.removed.load(Ordering::SeqCst), 1);
     srv.shutdown().await;
     assert!(h.stopped.load(Ordering::SeqCst));
@@ -170,7 +233,16 @@ fn limiter_and_error_mapping() {
     assert!(l.allow() && l.allow() && !l.allow());
     assert!(limiter::RateLimiter::new(0.0).allow());
     use crate::engine::deps::HistoryError;
-    assert_eq!(errors::grpc_status(&HistoryError::entity_not_exists("x")).code(), tonic::Code::NotFound);
-    assert_eq!(errors::grpc_status(&errors::busy()).code(), tonic::Code::ResourceExhausted);
-    assert_eq!(errors::thrift_exception(&HistoryError::internal("x")).0, "InternalServiceError");
+    assert_eq!(
+        errors::grpc_status(&HistoryError::entity_not_exists("x")).code(),
+        tonic::Code::NotFound
+    );
+    assert_eq!(
+        errors::grpc_status(&errors::busy()).code(),
+        tonic::Code::ResourceExhausted
+    );
+    assert_eq!(
+        errors::thrift_exception(&HistoryError::internal("x")).0,
+        "InternalServiceError"
+    );
 }

@@ -3,7 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::deps::{BoolDomainIdFn, BoolFn, DurationDomainIdFn, DurationFn, FloatFn, IntFn, MapFn, MetricScopeIdx};
+use super::deps::{
+    BoolDomainIdFn, BoolFn, DurationDomainIdFn, DurationFn, FloatFn, IntFn, MapFn, MetricScopeIdx,
+};
 
 #[derive(Clone)]
 pub struct QueueProcessorOptions {

@@ -36,14 +36,24 @@ impl Stopwatch {
         let d = start.elapsed();
         metrics::record_timer_tagged_only(self.sink.as_ref(), self.scope, self.timer, d, self.tags);
         if let Some(h) = self.histogram {
-            metrics::record_histogram_tagged(self.sink.as_ref(), self.scope, h, d, HistogramSpec::GoLow1ms100s, self.tags);
+            metrics::record_histogram_tagged(
+                self.sink.as_ref(),
+                self.scope,
+                h,
+                d,
+                HistogramSpec::GoLow1ms100s,
+                self.tags,
+            );
         }
     }
 }
 
 impl ReplayMetrics {
     pub fn new(ctx: &WorkflowContext, sink: Sink) -> Self {
-        Self { ctx: ctx.clone(), sink }
+        Self {
+            ctx: ctx.clone(),
+            sink,
+        }
     }
 
     fn live(&self) -> bool {
@@ -69,7 +79,14 @@ impl ReplayMetrics {
     /// Go `ExponentialHistogram` on a replay scope (Low1ms100s buckets).
     pub fn histogram(&self, scope: &str, name: &'static str, d: Duration, tags: &[(&str, &str)]) {
         if self.live() {
-            metrics::record_histogram_tagged(self.sink.as_ref(), scope, name, d, HistogramSpec::GoLow1ms100s, tags);
+            metrics::record_histogram_tagged(
+                self.sink.as_ref(),
+                scope,
+                name,
+                d,
+                HistogramSpec::GoLow1ms100s,
+                tags,
+            );
         }
     }
 

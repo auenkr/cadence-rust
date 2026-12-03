@@ -71,9 +71,11 @@ impl LimiterFactory for DynamicLimiterFactory {
     fn limiter(&self, domain_name: &str) -> Arc<dyn Limiter> {
         let prop = self.0.clone();
         let domain = domain_name.to_string();
-        Arc::new(DynamicBucket(cadence_common::dynamic_rate_limiter::DynamicRateLimiter::new(
-            Box::new(move || prop(&domain) as f64),
-        )))
+        Arc::new(DynamicBucket(
+            cadence_common::dynamic_rate_limiter::DynamicRateLimiter::new(Box::new(move || {
+                prop(&domain) as f64
+            })),
+        ))
     }
 }
 
@@ -113,12 +115,20 @@ pub struct GrpcTls {
 
 impl Service {
     /// Go `NewService` + the handler construction of `Start`.
-    pub fn new(env: Arc<HistoryEnv>, registry: Arc<ShardRegistry>, membership: Arc<dyn MembershipControl>) -> Self {
+    pub fn new(
+        env: Arc<HistoryEnv>,
+        registry: Arc<ShardRegistry>,
+        membership: Arc<dyn MembershipControl>,
+    ) -> Self {
         let domains: Arc<dyn crate::failover::DomainCache> = env.domain_cache.clone();
         let wf_cache = Arc::new(WorkflowCache::new(
             Arc::new(CacheDomainNames(domains)),
-            Arc::new(DynamicLimiterFactory(env.config.workflow_id_external_rps.clone())),
-            Arc::new(DynamicLimiterFactory(env.config.workflow_id_internal_rps.clone())),
+            Arc::new(DynamicLimiterFactory(
+                env.config.workflow_id_external_rps.clone(),
+            )),
+            Arc::new(DynamicLimiterFactory(
+                env.config.workflow_id_internal_rps.clone(),
+            )),
             WORKFLOW_ID_CACHE_TTL,
             WORKFLOW_ID_CACHE_MAX_COUNT,
         ));
@@ -126,8 +136,17 @@ impl Service {
             let rps = env.config.rps.clone();
             Box::new(move || rps() as f64)
         }));
-        let handler: Arc<dyn Handler> =
-            Arc::new(HistoryHandler { wrapped: Arc::new(crate::handler::metrics_handler::MetricsHandler { wrapped: raw, registry: env.metrics_registry.clone(), convert_error: Some({ let reg = registry.clone(); Arc::new(move |e: crate::engine::deps::HistoryError| reg.convert_error(e)) }) }), workflow_id_cache: Arc::new(CacheAdapter(wf_cache)) });
+        let handler: Arc<dyn Handler> = Arc::new(HistoryHandler {
+            wrapped: Arc::new(crate::handler::metrics_handler::MetricsHandler {
+                wrapped: raw,
+                registry: env.metrics_registry.clone(),
+                convert_error: Some({
+                    let reg = registry.clone();
+                    Arc::new(move |e: crate::engine::deps::HistoryError| reg.convert_error(e))
+                }),
+            }),
+            workflow_id_cache: Arc::new(CacheAdapter(wf_cache)),
+        });
         Self {
             status: AtomicI32::new(STATUS_INITIALIZED),
             env,
@@ -154,7 +173,16 @@ impl Service {
         ringpop: Option<RingpopHandler>,
         max_message_size: usize,
     ) -> anyhow::Result<()> {
-        if self.status.compare_exchange(STATUS_INITIALIZED, STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        if self
+            .status
+            .compare_exchange(
+                STATUS_INITIALIZED,
+                STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
+            .is_err()
+        {
             return Ok(());
         }
         tracing::info!("history starting");
@@ -170,7 +198,8 @@ impl Service {
             cfg.grpc_tls = t.tls;
             cfg.grpc_tls_custom = t.custom;
         }
-        let running = HistoryServer::start_with_listeners(cfg, self.handler.clone(), thrift, grpc).await?;
+        let running =
+            HistoryServer::start_with_listeners(cfg, self.handler.clone(), thrift, grpc).await?;
         *self.server.lock().unwrap() = Some(running);
         tracing::info!("history started");
         Ok(())
@@ -186,7 +215,16 @@ impl Service {
 
     /// Go `Service.Stop` (graceful shutdown sequence).
     pub async fn stop(&self) {
-        if self.status.compare_exchange(STATUS_STARTED, STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        if self
+            .status
+            .compare_exchange(
+                STATUS_STARTED,
+                STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
+            .is_err()
+        {
             return;
         }
         // 1. remove self from the membership ring
@@ -216,9 +254,11 @@ mod tests {
 
     #[tokio::test]
     async fn sleep_with_min_duration_returns_remainder() {
-        let left = sleep_with_min_duration(Duration::from_millis(10), Duration::from_millis(50)).await;
+        let left =
+            sleep_with_min_duration(Duration::from_millis(10), Duration::from_millis(50)).await;
         assert_eq!(left, Duration::from_millis(40));
-        let left = sleep_with_min_duration(Duration::from_millis(20), Duration::from_millis(10)).await;
+        let left =
+            sleep_with_min_duration(Duration::from_millis(20), Duration::from_millis(10)).await;
         assert_eq!(left, Duration::ZERO);
     }
 

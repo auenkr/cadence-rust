@@ -5,15 +5,19 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::archiver::replay_metrics::{
+    ReplayMetrics, Stopwatch, ARCHIVER_SCOPE, NON_DOMAIN, PUMP_SCOPE, WORKFLOW_SCOPE,
+};
 use crate::archiver::request::{ArchivalTarget, ArchiveRequest};
-use crate::archiver::replay_metrics::{ReplayMetrics, Stopwatch, ARCHIVER_SCOPE, NON_DOMAIN, PUMP_SCOPE, WORKFLOW_SCOPE};
 use crate::archiver::util::{hash, hashes_equal, max_archival_iteration_timeout};
 use crate::archiver::{
     ARCHIVE_VISIBILITY_ACTIVITY_TYPE, DELETE_ACTIVITY_TYPE, SIGNAL_NAME, UPLOAD_ACTIVITY_TYPE,
 };
 use crate::sdk::converter;
+use crate::sdk::core::{
+    ActivityOptions, RetryPolicy, SignalChannel, WorkflowContext, WorkflowError, WorkflowResult,
+};
 use crate::sdk::coroutine::WorkflowChannel;
-use crate::sdk::core::{ActivityOptions, RetryPolicy, SignalChannel, WorkflowContext, WorkflowError, WorkflowResult};
 use crate::sdk::features::{LocalActivityOptions, LocalFailure};
 
 /// Go `uploadHistoryActivityNonRetryableErrors`.
@@ -43,7 +47,6 @@ pub trait ArchiverWorkflowConfig {
 
 /// Runs the deleteHistoryActivity body as a local activity.
 pub type DeleteHistoryFn = Rc<dyn Fn(&ArchiveRequest) -> Result<(), LocalFailure>>;
-
 
 /// Caps a configured per-iteration time limit at the workflow maximum. Go
 /// computes this inside a SideEffect so replays reuse the recorded value.
@@ -84,7 +87,12 @@ pub async fn archival_workflow(
     let sw = m.start_timer(WORKFLOW_SCOPE, "cadence_latency", None, &[NON_DOMAIN]);
     let stop_timers = |sw: Stopwatch| {
         sw.stop();
-        m.histogram(WORKFLOW_SCOPE, "cadence_latency_ns", nanos_since(&ctx, latency_start), &[NON_DOMAIN]);
+        m.histogram(
+            WORKFLOW_SCOPE,
+            "cadence_latency_ns",
+            nanos_since(&ctx, latency_start),
+            &[NON_DOMAIN],
+        );
     };
     let carryover: Vec<ArchiveRequest> = if input.is_empty() {
         Vec::new()
@@ -96,12 +104,24 @@ pub async fn archival_workflow(
     let dc: DynamicConfigResult = ctx.side_effect(|| DynamicConfigResult {
         archiver_concurrency: config.archiver_concurrency(),
         archivals_per_iteration: config.archivals_per_iteration(),
-        timelimit_per_iteration: iteration_time_limit(config.time_limit_per_archival_iteration()).as_nanos() as i64,
+        timelimit_per_iteration: iteration_time_limit(config.time_limit_per_archival_iteration())
+            .as_nanos() as i64,
     })?;
     let request_ch: WorkflowChannel<ArchiveRequest> =
         ctx.new_buffered_channel(dc.archivals_per_iteration.max(0) as usize);
-    let handler = Handler::new(&ctx, dc.archiver_concurrency.max(0) as usize, request_ch.clone(), delete, m.clone());
-    let handler_sw = m.start_timer(WORKFLOW_SCOPE, "archiver_handle_all_requests_latency", None, &[]);
+    let handler = Handler::new(
+        &ctx,
+        dc.archiver_concurrency.max(0) as usize,
+        request_ch.clone(),
+        delete,
+        m.clone(),
+    );
+    let handler_sw = m.start_timer(
+        WORKFLOW_SCOPE,
+        "archiver_handle_all_requests_latency",
+        None,
+        &[],
+    );
     handler.start();
     let signal_ch = ctx.signal_channel(SIGNAL_NAME);
     let pump = Pump {
@@ -114,10 +134,18 @@ pub async fn archival_workflow(
         metrics: m.clone(),
     };
     let mut pump_result = pump.run().await;
-    m.add(WORKFLOW_SCOPE, "archiver_num_pumped_requests", pump_result.pumped_hashes.len() as i64);
+    m.add(
+        WORKFLOW_SCOPE,
+        "archiver_num_pumped_requests",
+        pump_result.pumped_hashes.len() as i64,
+    );
     let handled = handler.finished().await;
     handler_sw.stop();
-    m.add(WORKFLOW_SCOPE, "archiver_num_handled_requests", handled.len() as i64);
+    m.add(
+        WORKFLOW_SCOPE,
+        "archiver_num_handled_requests",
+        handled.len() as i64,
+    );
     if !hashes_equal(&pump_result.pumped_hashes, &handled) {
         if !ctx.is_replaying() {
             eprintln!("archiver: handled archival requests do not match pumped archival requests");
@@ -164,14 +192,23 @@ impl Pump {
         let sw = m.start_timer(PUMP_SCOPE, "cadence_latency", None, &[NON_DOMAIN]);
         let stop_timers = |sw: Stopwatch| {
             sw.stop();
-            m.histogram(PUMP_SCOPE, "cadence_latency_ns", nanos_since(&self.ctx, latency_start), &[NON_DOMAIN]);
+            m.histogram(
+                PUMP_SCOPE,
+                "cadence_latency_ns",
+                nanos_since(&self.ctx, latency_start),
+                &[NON_DOMAIN],
+            );
         };
         let bound = self.carryover.len().min(self.request_limit);
         let mut result = PumpResult {
             unhandled_carryover: self.carryover[bound..].to_vec(),
             ..Default::default()
         };
-        m.gauge(PUMP_SCOPE, "archiver_backlog_size", result.unhandled_carryover.len() as f64);
+        m.gauge(
+            PUMP_SCOPE,
+            "archiver_backlog_size",
+            result.unhandled_carryover.len() as f64,
+        );
         for request in &self.carryover[..bound] {
             self.request_ch.send(request.clone()).await;
             result.pumped_hashes.push(hash(request));
@@ -189,7 +226,9 @@ impl Pump {
                 match std::pin::Pin::new(&mut timer).poll(cx) {
                     std::task::Poll::Ready(_) => std::task::Poll::Ready(None),
                     std::task::Poll::Pending => {
-                        match std::pin::Pin::new(&mut self.signal_ch.receive::<ArchiveRequest>()).poll(cx) {
+                        match std::pin::Pin::new(&mut self.signal_ch.receive::<ArchiveRequest>())
+                            .poll(cx)
+                        {
                             std::task::Poll::Ready(r) => std::task::Poll::Ready(Some(r)),
                             std::task::Poll::Pending => std::task::Poll::Pending,
                         }
@@ -290,7 +329,12 @@ impl Handler {
 }
 
 /// Go `handler.handleRequest`: one coroutine per target, wait for all.
-async fn handle_request(ctx: &WorkflowContext, request: &ArchiveRequest, delete: &DeleteHistoryFn, m: &ReplayMetrics) {
+async fn handle_request(
+    ctx: &WorkflowContext,
+    request: &ArchiveRequest,
+    delete: &DeleteHistoryFn,
+    m: &ReplayMetrics,
+) {
     let targets = match &request.targets {
         Some(t) if !t.is_empty() => t.clone(),
         _ => vec![ArchivalTarget::History],
@@ -317,10 +361,25 @@ async fn handle_request(ctx: &WorkflowContext, request: &ArchiveRequest, delete:
     }
 }
 
-async fn handle_history_request(ctx: &WorkflowContext, request: &ArchiveRequest, delete: &DeleteHistoryFn, m: &ReplayMetrics) {
+async fn handle_history_request(
+    ctx: &WorkflowContext,
+    request: &ArchiveRequest,
+    delete: &DeleteHistoryFn,
+    m: &ReplayMetrics,
+) {
     let log = !ctx.is_replaying();
-    let sw = m.start_timer(ARCHIVER_SCOPE, "archiver_handle_history_request_latency", Some("archiver_handle_history_request_latency_ns"), &[]);
-    let upload_sw = m.start_timer(ARCHIVER_SCOPE, "archiver_upload_with_retries_latency", Some("archiver_upload_with_retries_latency_ns"), &[]);
+    let sw = m.start_timer(
+        ARCHIVER_SCOPE,
+        "archiver_handle_history_request_latency",
+        Some("archiver_handle_history_request_latency_ns"),
+        &[],
+    );
+    let upload_sw = m.start_timer(
+        ARCHIVER_SCOPE,
+        "archiver_upload_with_retries_latency",
+        Some("archiver_upload_with_retries_latency_ns"),
+        &[],
+    );
     let upload = ctx
         .execute_activity(UPLOAD_ACTIVITY_TYPE, &activity_options(), request)
         .await;
@@ -340,7 +399,12 @@ async fn handle_history_request(ctx: &WorkflowContext, request: &ArchiveRequest,
         schedule_to_close: Duration::from_secs(60),
         retry_policy: Some(retry(ERR_DELETE_NON_RETRIABLE)),
     };
-    let delete_sw = m.start_timer(ARCHIVER_SCOPE, "archiver_delete_with_retries_latency", Some("archiver_delete_with_retries_latency_ns"), &[]);
+    let delete_sw = m.start_timer(
+        ARCHIVER_SCOPE,
+        "archiver_delete_with_retries_latency",
+        Some("archiver_delete_with_retries_latency_ns"),
+        &[],
+    );
     let (d, r) = (delete.clone(), request.clone());
     let deleted = ctx
         .execute_local_activity_err_only(DELETE_ACTIVITY_TYPE, &lao, move || d(&r))
@@ -360,13 +424,29 @@ async fn handle_history_request(ctx: &WorkflowContext, request: &ArchiveRequest,
     sw.stop();
 }
 
-async fn handle_visibility_request(ctx: &WorkflowContext, request: &ArchiveRequest, m: &ReplayMetrics) {
-    let sw = m.start_timer(ARCHIVER_SCOPE, "archiver_handle_visibility_request_latency", Some("archiver_handle_visibility_request_latency_ns"), &[]);
+async fn handle_visibility_request(
+    ctx: &WorkflowContext,
+    request: &ArchiveRequest,
+    m: &ReplayMetrics,
+) {
+    let sw = m.start_timer(
+        ARCHIVER_SCOPE,
+        "archiver_handle_visibility_request_latency",
+        Some("archiver_handle_visibility_request_latency_ns"),
+        &[],
+    );
     let result = ctx
-        .execute_activity(ARCHIVE_VISIBILITY_ACTIVITY_TYPE, &activity_options(), request)
+        .execute_activity(
+            ARCHIVE_VISIBILITY_ACTIVITY_TYPE,
+            &activity_options(),
+            request,
+        )
         .await;
     if let Err(e) = result {
-        m.inc(ARCHIVER_SCOPE, "archiver_handle_visibility_failed_all_retries");
+        m.inc(
+            ARCHIVER_SCOPE,
+            "archiver_handle_visibility_failed_all_retries",
+        );
         if !ctx.is_replaying() {
             eprintln!(
                 "archiver: failed to archive workflow visibility record: wf={} run={} err={e:?}",
@@ -378,7 +458,6 @@ async fn handle_visibility_request(ctx: &WorkflowContext, request: &ArchiveReque
     }
     sw.stop();
 }
-
 
 /// Go `workflow.Now(ctx).Sub(start)`.
 fn nanos_since(ctx: &WorkflowContext, start: i64) -> Duration {
@@ -407,4 +486,3 @@ mod tests {
         assert_eq!(iteration_time_limit(maximum), maximum);
     }
 }
-

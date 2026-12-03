@@ -45,7 +45,11 @@ async fn read_frame<R: AsyncReadExt + Unpin>(r: &mut R) -> Result<Frame> {
     }
     let mut payload = vec![0; size - HDR];
     r.read_exact(&mut payload).await?;
-    Ok(Frame { kind: h[2], id: u32::from_be_bytes([h[4], h[5], h[6], h[7]]), payload })
+    Ok(Frame {
+        kind: h[2],
+        id: u32::from_be_bytes([h[4], h[5], h[6], h[7]]),
+        payload,
+    })
 }
 
 async fn write_frame(w: &Mutex<OwnedWriteHalf>, f: Frame) -> Result<()> {
@@ -77,11 +81,25 @@ impl<'a> Cur<'a> {
         self.0 = b;
         Ok(a)
     }
-    fn u8(&mut self) -> Result<u8> { Ok(self.take(1)?[0]) }
-    fn u16(&mut self) -> Result<u16> { let b = self.take(2)?; Ok(u16::from_be_bytes([b[0], b[1]])) }
-    fn u32(&mut self) -> Result<u32> { let b = self.take(4)?; Ok(u32::from_be_bytes([b[0], b[1], b[2], b[3]])) }
-    fn s8(&mut self) -> Result<String> { let n = self.u8()? as usize; Ok(String::from_utf8(self.take(n)?.to_vec())?) }
-    fn s16(&mut self) -> Result<String> { let n = self.u16()? as usize; Ok(String::from_utf8(self.take(n)?.to_vec())?) }
+    fn u8(&mut self) -> Result<u8> {
+        Ok(self.take(1)?[0])
+    }
+    fn u16(&mut self) -> Result<u16> {
+        let b = self.take(2)?;
+        Ok(u16::from_be_bytes([b[0], b[1]]))
+    }
+    fn u32(&mut self) -> Result<u32> {
+        let b = self.take(4)?;
+        Ok(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    }
+    fn s8(&mut self) -> Result<String> {
+        let n = self.u8()? as usize;
+        Ok(String::from_utf8(self.take(n)?.to_vec())?)
+    }
+    fn s16(&mut self) -> Result<String> {
+        let n = self.u16()? as usize;
+        Ok(String::from_utf8(self.take(n)?.to_vec())?)
+    }
     fn headers16(&mut self) -> Result<HashMap<String, String>> {
         let n = self.u16()?;
         let mut m = HashMap::new();
@@ -95,7 +113,11 @@ impl<'a> Cur<'a> {
 }
 
 fn csum_len(kind: u8) -> Result<usize> {
-    match kind { 0 => Ok(0), 1..=3 => Ok(4), _ => bail!("unsupported checksum type {kind}") }
+    match kind {
+        0 => Ok(0),
+        1..=3 => Ok(4),
+        _ => bail!("unsupported checksum type {kind}"),
+    }
 }
 
 struct Call {
@@ -149,7 +171,16 @@ impl Call {
             let v = c.s8()?;
             headers.insert(k, v);
         }
-        let mut call = Call { started: Instant::now(), ttl, trace, service, headers, args: Default::default(), arg: 0, size: 0 };
+        let mut call = Call {
+            started: Instant::now(),
+            ttl,
+            trace,
+            service,
+            headers,
+            args: Default::default(),
+            arg: 0,
+            size: 0,
+        };
         let more = call.parse_chunks(flags, &mut c, limit)?;
         Ok((call, more))
     }
@@ -160,22 +191,49 @@ impl Call {
     }
 }
 
-async fn send_error(w: &Mutex<OwnedWriteHalf>, id: u32, code: u8, trace: &[u8; 25], msg: &str) -> Result<()> {
+async fn send_error(
+    w: &Mutex<OwnedWriteHalf>,
+    id: u32,
+    code: u8,
+    trace: &[u8; 25],
+    msg: &str,
+) -> Result<()> {
     let mut p = vec![code];
     p.extend_from_slice(trace);
     let m = &msg.as_bytes()[..msg.len().min(60000)];
     p.extend_from_slice(&(m.len() as u16).to_be_bytes());
     p.extend_from_slice(m);
-    write_frame(w, Frame { kind: ERROR, id, payload: p }).await
+    write_frame(
+        w,
+        Frame {
+            kind: ERROR,
+            id,
+            payload: p,
+        },
+    )
+    .await
 }
 
 /// Encode a call response (checksum none) split into frames.
-fn response_frames(id: u32, trace: [u8; 25], app_error: bool, arg2: Vec<u8>, arg3: Vec<u8>) -> Vec<Frame> {
+fn response_frames(
+    id: u32,
+    trace: [u8; 25],
+    app_error: bool,
+    arg2: Vec<u8>,
+    arg3: Vec<u8>,
+) -> Vec<Frame> {
     response_frames_as(id, trace, app_error, "thrift", arg2, arg3)
 }
 
 /// Like [`response_frames`] with an explicit `as` transport header (`thrift` / `json`).
-fn response_frames_as(id: u32, trace: [u8; 25], app_error: bool, encoding: &str, arg2: Vec<u8>, arg3: Vec<u8>) -> Vec<Frame> {
+fn response_frames_as(
+    id: u32,
+    trace: [u8; 25],
+    app_error: bool,
+    encoding: &str,
+    arg2: Vec<u8>,
+    arg3: Vec<u8>,
+) -> Vec<Frame> {
     // First frame: flags, code, trace, transport headers (as=<encoding>), csum type, args.
     let mut head = vec![0u8, u8::from(app_error)];
     head.extend_from_slice(&trace);
@@ -226,7 +284,11 @@ fn response_frames_as(id: u32, trace: [u8; 25], app_error: bool, encoding: &str,
                 // continuation frames: flags, csum type
                 payload[1] = 0;
             }
-            Frame { kind: if first { CALL_RES } else { CONT_RES }, id, payload }
+            Frame {
+                kind: if first { CALL_RES } else { CONT_RES },
+                id,
+                payload,
+            }
         })
         .collect()
 }
@@ -278,7 +340,11 @@ fn result_ok(body: Option<Struct>) -> Outcome {
 
 /// Dispatch a decoded History Thrift call. Returns `Err(message)` for methods
 /// that cannot be served (maps to a TChannel bad-request error frame).
-pub async fn dispatch(state: &ServerState, procedure: &str, args: &Struct) -> Result<Outcome, String> {
+pub async fn dispatch(
+    state: &ServerState,
+    procedure: &str,
+    args: &Struct,
+) -> Result<Outcome, String> {
     let method = procedure.rsplit("::").next().unwrap_or(procedure);
     if method == "health" {
         let h = state.handler.health().await.map_err(|e| e.to_string())?;
@@ -303,7 +369,9 @@ pub async fn dispatch(state: &ServerState, procedure: &str, args: &Struct) -> Re
     if let Some(r) = super::thrift_g1::dispatch_rich(state, method, args).await {
         return Ok(match r? {
             super::thrift_g1::G1Outcome::Ok(s) => Outcome::Ok(s),
-            super::thrift_g1::G1Outcome::Exception(x) => Outcome::Rich(x.name, x.msg.clone(), x.result_struct()),
+            super::thrift_g1::G1Outcome::Exception(x) => {
+                Outcome::Rich(x.name, x.msg.clone(), x.result_struct())
+            }
         });
     }
     let req = match args.get(1) {
@@ -314,19 +382,31 @@ pub async fn dispatch(state: &ServerState, procedure: &str, args: &Struct) -> Re
     Ok(match method {
         "CloseShard" => {
             let r = cadence_api::admin::CloseShardRequest::from_thrift(&req).map_err(dec)?;
-            match state.handler.close_shard(Some(&r)).await { Ok(()) => result_ok(None), Err(e) => fail(&e) }
+            match state.handler.close_shard(Some(&r)).await {
+                Ok(()) => result_ok(None),
+                Err(e) => fail(&e),
+            }
         }
         "RemoveTask" => {
             let r = cadence_api::admin::RemoveTaskRequest::from_thrift(&req).map_err(dec)?;
-            match state.handler.remove_task(Some(&r)).await { Ok(()) => result_ok(None), Err(e) => fail(&e) }
+            match state.handler.remove_task(Some(&r)).await {
+                Ok(()) => result_ok(None),
+                Err(e) => fail(&e),
+            }
         }
         "ResetQueue" => {
             let r = cadence_api::admin::ResetQueueRequest::from_thrift(&req).map_err(dec)?;
-            match state.handler.reset_queue(Some(&r)).await { Ok(()) => result_ok(None), Err(e) => fail(&e) }
+            match state.handler.reset_queue(Some(&r)).await {
+                Ok(()) => result_ok(None),
+                Err(e) => fail(&e),
+            }
         }
         "DescribeQueue" => {
             let r = cadence_api::admin::DescribeQueueRequest::from_thrift(&req).map_err(dec)?;
-            match state.handler.describe_queue(Some(&r)).await { Ok(v) => result_ok(Some(v.to_thrift())), Err(e) => fail(&e) }
+            match state.handler.describe_queue(Some(&r)).await {
+                Ok(v) => result_ok(Some(v.to_thrift())),
+                Err(e) => fail(&e),
+            }
         }
         other => return Err(format!("HistoryService::{other} is not implemented yet")),
     })
@@ -334,20 +414,46 @@ pub async fn dispatch(state: &ServerState, procedure: &str, args: &Struct) -> Re
 
 /// Ringpop gossip (`ringpop` TChannel service, JSON encoded) shares the History
 /// TChannel listener, as in Go where ringpop registers on the service dispatcher's channel.
-async fn handle_ringpop(w: &Mutex<OwnedWriteHalf>, id: u32, call: Call, handler: cadence_service_core::ringpop_tchannel::RingpopHandler) -> Result<()> {
+async fn handle_ringpop(
+    w: &Mutex<OwnedWriteHalf>,
+    id: u32,
+    call: Call,
+    handler: cadence_service_core::ringpop_tchannel::RingpopHandler,
+) -> Result<()> {
     use cadence_service_core::ringpop_tchannel::RingpopError;
     if call.headers.get("as").map(String::as_str) != Some("json") {
-        return send_error(w, id, 6, &call.trace, "Cadence TChannel requires json encoding").await;
+        return send_error(
+            w,
+            id,
+            6,
+            &call.trace,
+            "Cadence TChannel requires json encoding",
+        )
+        .await;
     }
     let Ok(method) = String::from_utf8(call.args[0].clone()) else {
         return send_error(w, id, 6, &call.trace, "Malformed TChannel method").await;
     };
     let headers: Option<HashMap<String, String>> = match serde_json::from_slice(&call.args[1]) {
         Ok(v) => v,
-        Err(e) => return send_error(w, id, 6, &call.trace, &format!("Malformed TChannel JSON headers: {e}")).await,
+        Err(e) => {
+            return send_error(
+                w,
+                id,
+                6,
+                &call.trace,
+                &format!("Malformed TChannel JSON headers: {e}"),
+            )
+            .await
+        }
     };
     let remaining = (call.started + call.ttl).saturating_duration_since(Instant::now());
-    let result = match tokio::time::timeout(remaining, handler.call(method, headers, call.args[2].clone())).await {
+    let result = match tokio::time::timeout(
+        remaining,
+        handler.call(method, headers, call.args[2].clone()),
+    )
+    .await
+    {
         Ok(r) => r,
         Err(_) => return send_error(w, id, 1, &call.trace, "Request timed out").await,
     };
@@ -364,7 +470,8 @@ async fn handle_ringpop(w: &Mutex<OwnedWriteHalf>, id: u32, call: Call, handler:
             (false, arg2, resp.body)
         }
         Err(RingpopError::Application(message)) => {
-            let mut b = serde_json::to_vec(&serde_json::json!({"type": "error", "message": message}))?;
+            let mut b =
+                serde_json::to_vec(&serde_json::json!({"type": "error", "message": message}))?;
             b.push(b'\n');
             (true, b"null\n".to_vec(), b)
         }
@@ -379,7 +486,12 @@ async fn handle_ringpop(w: &Mutex<OwnedWriteHalf>, id: u32, call: Call, handler:
     Ok(())
 }
 
-async fn handle_call(w: Arc<Mutex<OwnedWriteHalf>>, id: u32, call: Call, state: ServerState) -> Result<()> {
+async fn handle_call(
+    w: Arc<Mutex<OwnedWriteHalf>>,
+    id: u32,
+    call: Call,
+    state: ServerState,
+) -> Result<()> {
     if call.service == "ringpop" {
         return match state.ringpop.clone() {
             Some(h) => handle_ringpop(&w, id, call, h).await,
@@ -390,12 +502,22 @@ async fn handle_call(w: Arc<Mutex<OwnedWriteHalf>>, id: u32, call: Call, state: 
         return send_error(&w, id, 6, &call.trace, "Unknown TChannel service").await;
     }
     if call.headers.get("as").map(String::as_str) != Some("thrift") {
-        return send_error(&w, id, 6, &call.trace, "Cadence TChannel requires thrift encoding").await;
+        return send_error(
+            &w,
+            id,
+            6,
+            &call.trace,
+            "Cadence TChannel requires thrift encoding",
+        )
+        .await;
     }
     let procedure = std::str::from_utf8(&call.args[0])?.to_string();
     let mut hc = Cur(&call.args[1]);
     let app_headers = hc.headers16()?;
-    let client_headers = crate::wiring::assembly::engine_decision::ClientHeaders::from_lookup(|k| app_headers.get(k).cloned());
+    let client_headers =
+        crate::wiring::assembly::engine_decision::ClientHeaders::from_lookup(|k| {
+            app_headers.get(k).cloned()
+        });
     let mut rd = Reader::new(&call.args[2]);
     let args = read_struct(&mut rd)?;
     let decision = if crate::decision_trace::enabled()
@@ -436,9 +558,14 @@ async fn handle_call(w: Arc<Mutex<OwnedWriteHalf>>, id: u32, call: Call, state: 
                     cadence_persistence::caller_type::scope_from_headers(
                         &app_headers,
                         cadence_service_core::header_forwarding::INBOUND_HEADERS.scope(
-                            app_headers.iter().map(|(k, v)| (k.to_ascii_lowercase(), v.clone())).collect(),
+                            app_headers
+                                .iter()
+                                .map(|(k, v)| (k.to_ascii_lowercase(), v.clone()))
+                                .collect(),
                             crate::wiring::assembly::engine_decision::CLIENT_HEADERS
-                                .scope(client_headers, async { dispatch(&state, &procedure, &args).await }),
+                                .scope(client_headers, async {
+                                    dispatch(&state, &procedure, &args).await
+                                }),
                         ),
                     ),
                 )
@@ -459,7 +586,9 @@ async fn handle_call(w: Arc<Mutex<OwnedWriteHalf>>, id: u32, call: Call, state: 
                 .map(|s| s.to_string())
                 .or_else(|| p.downcast_ref::<String>().cloned())
                 .unwrap_or_default();
-            Err(format!("history handler task failed: task panicked with message {msg:?}"))
+            Err(format!(
+                "history handler task failed: task panicked with message {msg:?}"
+            ))
         }
     };
     let res = match tokio::time::timeout(remaining, work.as_mut()).await {
@@ -480,12 +609,18 @@ async fn handle_call(w: Arc<Mutex<OwnedWriteHalf>>, id: u32, call: Call, state: 
         Outcome::Ok(s) => (s, false),
         Outcome::Rich(name, msg, result) => {
             meta.push(("$rpc$-application-error-name", name.to_string()));
-            meta.push(("$rpc$-application-error-details", msg.chars().take(200).collect()));
+            meta.push((
+                "$rpc$-application-error-details",
+                msg.chars().take(200).collect(),
+            ));
             (result, true)
         }
         Outcome::Exception(name, fid, msg) => {
             meta.push(("$rpc$-application-error-name", name.to_string()));
-            meta.push(("$rpc$-application-error-details", msg.chars().take(200).collect()));
+            meta.push((
+                "$rpc$-application-error-details",
+                msg.chars().take(200).collect(),
+            ));
             let mut ex = Struct::default();
             ex.fields.push((1, Value::Bytes(msg.into_bytes())));
             let mut s = Struct::default();
@@ -532,15 +667,36 @@ async fn connection(stream: TcpStream, state: ServerState) -> Result<()> {
         ("host_port", local),
         ("process_name", "cadence-history".to_string()),
         ("tchannel_language", "rust".to_string()),
-        ("tchannel_language_version", env!("CARGO_PKG_VERSION").to_string()),
+        (
+            "tchannel_language_version",
+            env!("CARGO_PKG_VERSION").to_string(),
+        ),
         ("tchannel_version", env!("CARGO_PKG_VERSION").to_string()),
     ]));
-    write_frame(&w, Frame { kind: INIT_RES, id: init.id, payload: p }).await?;
+    write_frame(
+        &w,
+        Frame {
+            kind: INIT_RES,
+            id: init.id,
+            payload: p,
+        },
+    )
+    .await?;
     let mut calls: HashMap<u32, Call> = HashMap::new();
     loop {
         let f = read_frame(&mut rd).await?;
         match f.kind {
-            PING_REQ => write_frame(&w, Frame { kind: PING_RES, id: f.id, payload: vec![] }).await?,
+            PING_REQ => {
+                write_frame(
+                    &w,
+                    Frame {
+                        kind: PING_RES,
+                        id: f.id,
+                        payload: vec![],
+                    },
+                )
+                .await?
+            }
             CALL_REQ | CONT_REQ => {
                 let done = if f.kind == CALL_REQ {
                     let (call, more) = Call::initial(&f.payload, state.max_message_size)?;

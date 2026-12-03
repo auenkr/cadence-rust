@@ -14,7 +14,8 @@ use cadence_api::enums::{EventType, TimeoutType};
 use cadence_api::tasks::*;
 
 use crate::engine::deps::{
-    ActivityInfo, HResult, HistoryError, EMPTY_EVENT_ID, WORKFLOW_CLOSE_STATUS_TIMED_OUT, WORKFLOW_STATE_COMPLETED,
+    ActivityInfo, HResult, HistoryError, EMPTY_EVENT_ID, WORKFLOW_CLOSE_STATUS_TIMED_OUT,
+    WORKFLOW_STATE_COMPLETED,
 };
 use crate::execution::retry::{backoff_interval, should_retry};
 use crate::wiring::assembly::engine_state::{EngineMutableState, Inner, TRANSIENT_EVENT_ID};
@@ -41,7 +42,12 @@ impl Inner {
         let mut v: Vec<SeqTimer> = self
             .timers
             .values()
-            .map(|t| SeqTimer { event_id: t.started_id, expiry_nanos: t.expiry_time_unix_nanos, timeout_type: 0, attempt: 0 })
+            .map(|t| SeqTimer {
+                event_id: t.started_id,
+                expiry_nanos: t.expiry_time_unix_nanos,
+                timeout_type: 0,
+                attempt: 0,
+            })
             .collect();
         v.sort_by_key(|t| (t.expiry_nanos, t.event_id, t.timeout_type));
         v
@@ -49,8 +55,16 @@ impl Inner {
 
     /// Go `timerSequence.createNextUserTimer`.
     pub(super) fn create_next_user_timer(&mut self) {
-        let Some(first) = self.sorted_user_timers().first().copied() else { return };
-        let Some((id, info)) = self.timers.iter_mut().find(|(_, t)| t.started_id == first.event_id) else { return };
+        let Some(first) = self.sorted_user_timers().first().copied() else {
+            return;
+        };
+        let Some((id, info)) = self
+            .timers
+            .iter_mut()
+            .find(|(_, t)| t.started_id == first.event_id)
+        else {
+            return;
+        };
         if info.task_id & TIMER_TASK_STATUS_CREATED != 0 {
             return;
         }
@@ -70,16 +84,41 @@ impl Inner {
             let attempt = a.attempt as i64;
             let mut add = |timeout_type: i32, base: i64, secs: i32| {
                 if secs > 0 {
-                    v.push(SeqTimer { event_id: *sid, expiry_nanos: base + secs as i64 * NANOS, timeout_type, attempt });
+                    v.push(SeqTimer {
+                        event_id: *sid,
+                        expiry_nanos: base + secs as i64 * NANOS,
+                        timeout_type,
+                        attempt,
+                    });
                 }
             };
-            add(2, a.scheduled_time_unix_nanos, a.schedule_to_close_timeout_seconds);
+            add(
+                2,
+                a.scheduled_time_unix_nanos,
+                a.schedule_to_close_timeout_seconds,
+            );
             if a.started_id == EMPTY_EVENT_ID {
-                add(1, a.scheduled_time_unix_nanos, a.schedule_to_start_timeout_seconds);
+                add(
+                    1,
+                    a.scheduled_time_unix_nanos,
+                    a.schedule_to_start_timeout_seconds,
+                );
             } else {
-                add(0, a.started_time_unix_nanos, a.start_to_close_timeout_seconds);
-                let hb = self.heartbeats.get(sid).map(|h| h.updated_time_unix_nanos).unwrap_or(0);
-                add(3, a.started_time_unix_nanos.max(hb), a.heartbeat_timeout_seconds);
+                add(
+                    0,
+                    a.started_time_unix_nanos,
+                    a.start_to_close_timeout_seconds,
+                );
+                let hb = self
+                    .heartbeats
+                    .get(sid)
+                    .map(|h| h.updated_time_unix_nanos)
+                    .unwrap_or(0);
+                add(
+                    3,
+                    a.started_time_unix_nanos.max(hb),
+                    a.heartbeat_timeout_seconds,
+                );
             }
         }
         v.sort_by_key(|t| (t.expiry_nanos, t.event_id, t.timeout_type));
@@ -116,7 +155,10 @@ impl EngineMutableState {
     /// `(timer id, started event id)` of the user timer started by `event_id`.
     pub fn user_timer_by_started_id(&self, event_id: i64) -> Option<(String, i64)> {
         let g = self.inner.lock().unwrap();
-        g.timers.iter().find(|(_, t)| t.started_id == event_id).map(|(id, t)| (id.clone(), t.started_id))
+        g.timers
+            .iter()
+            .find(|(_, t)| t.started_id == event_id)
+            .map(|(id, t)| (id.clone(), t.started_id))
     }
 
     pub fn activity_timer_fields(&self, schedule_id: i64) -> Option<ActivityTimerFields> {
@@ -128,10 +170,16 @@ impl EngineMutableState {
     }
 
     /// Go `UpdateActivity` for the timer task status written back by the executor.
-    pub fn set_activity_timer_status(&self, schedule_id: i64, timer_task_status: i32) -> HResult<()> {
+    pub fn set_activity_timer_status(
+        &self,
+        schedule_id: i64,
+        timer_task_status: i32,
+    ) -> HResult<()> {
         let mut g = self.inner.lock().unwrap();
         let Some(a) = g.pc_acts.get_mut(&schedule_id) else {
-            return Err(HistoryError::internal(format!("unable to find activity with schedule event id: {schedule_id}")));
+            return Err(HistoryError::internal(format!(
+                "unable to find activity with schedule event id: {schedule_id}"
+            )));
         };
         a.timer_task_status = timer_task_status;
         g.refresh_activity(schedule_id);
@@ -157,11 +205,16 @@ impl EngineMutableState {
         let now_ns = self.now();
         let mut g = self.inner.lock().unwrap();
         let Some(t) = g.timers.get(timer_id).cloned() else {
-            return Err(HistoryError::internal(super::invalid_history_action_message("TimerFired", g.next_event_id)));
+            return Err(HistoryError::internal(
+                super::invalid_history_action_message("TimerFired", g.next_event_id),
+            ));
         };
         let id = timer_id.to_string();
         g.push_event(EventType::TimerFired, now_ns, |e| {
-            e.timer_fired_event_attributes = Some(TimerFiredEventAttributes { timer_id: id, started_event_id: t.started_id });
+            e.timer_fired_event_attributes = Some(TimerFiredEventAttributes {
+                timer_id: id,
+                started_event_id: t.started_id,
+            });
         });
         g.timers.remove(timer_id);
         g.upsert_timers.remove(timer_id);
@@ -183,7 +236,9 @@ impl EngineMutableState {
         for e in events {
             let id = match e.event_type {
                 Some(EventType::TimerFired) => e.timer_fired_event_attributes.map(|a| a.timer_id),
-                Some(EventType::TimerCanceled) => e.timer_canceled_event_attributes.map(|a| a.timer_id),
+                Some(EventType::TimerCanceled) => {
+                    e.timer_canceled_event_attributes.map(|a| a.timer_id)
+                }
                 _ => None,
             };
             if let Some(id) = id {
@@ -196,33 +251,49 @@ impl EngineMutableState {
     }
 
     /// Go `AddActivityTaskTimedOutEvent` (+ replicate).
-    pub fn add_activity_timed_out(&self, schedule_id: i64, started_id: i64, timeout_type: TimeoutType) -> HResult<()> {
+    pub fn add_activity_timed_out(
+        &self,
+        schedule_id: i64,
+        started_id: i64,
+        timeout_type: TimeoutType,
+    ) -> HResult<()> {
         let now_ns = self.now();
         let mut g = self.inner.lock().unwrap();
         let Some(a) = g.pc_acts.get(&schedule_id).cloned() else {
-            return Err(HistoryError::internal(super::invalid_history_action_message("ActivityTaskTimedOut", g.next_event_id)));
+            return Err(HistoryError::internal(
+                super::invalid_history_action_message("ActivityTaskTimedOut", g.next_event_id),
+            ));
         };
         if a.started_id != started_id {
-            return Err(HistoryError::internal(super::invalid_history_action_message("ActivityTaskTimedOut", g.next_event_id)));
+            return Err(HistoryError::internal(
+                super::invalid_history_action_message("ActivityTaskTimedOut", g.next_event_id),
+            ));
         }
         let started = g.add_transient_started(schedule_id)?;
-        let details = g.heartbeats.get(&schedule_id).map(|h| h.details.clone()).unwrap_or_default();
+        let details = g
+            .heartbeats
+            .get(&schedule_id)
+            .map(|h| h.details.clone())
+            .unwrap_or_default();
         let reason = Some(a.retry_last_failure_reason.clone());
         let last_details = a.retry_last_failure_details.clone();
         let options = Some(cadence_api::types::FailureOptions {
-            failure_category: crate::execution::retry::failure_category_from_go_i32(a.retry_last_failure_category),
+            failure_category: crate::execution::retry::failure_category_from_go_i32(
+                a.retry_last_failure_category,
+            ),
             next_retry_interval_seconds: Some(a.retry_last_retry_interval_seconds),
         });
         g.push_event(EventType::ActivityTaskTimedOut, now_ns, |e| {
-            e.activity_task_timed_out_event_attributes = Some(ActivityTaskTimedOutEventAttributes {
-                details,
-                scheduled_event_id: schedule_id,
-                started_event_id: started,
-                timeout_type: Some(timeout_type),
-                last_failure_reason: reason,
-                last_failure_details: last_details,
-                last_failure_options: options,
-            });
+            e.activity_task_timed_out_event_attributes =
+                Some(ActivityTaskTimedOutEventAttributes {
+                    details,
+                    scheduled_event_id: schedule_id,
+                    started_event_id: started,
+                    timeout_type: Some(timeout_type),
+                    last_failure_reason: reason,
+                    last_failure_details: last_details,
+                    last_failure_options: options,
+                });
         });
         g.remove_activity(schedule_id)
     }
@@ -231,17 +302,22 @@ impl EngineMutableState {
     pub fn add_decision_timed_out(&self, schedule_id: i64, started_id: i64) -> HResult<()> {
         let now = self.now();
         let mut g = self.inner.lock().unwrap();
-        if g.pc_exec.decision_schedule_id != schedule_id || g.pc_exec.decision_started_id != started_id {
-            return Err(HistoryError::internal(super::invalid_history_action_message("DecisionTaskTimedOut", g.next_event_id)));
+        if g.pc_exec.decision_schedule_id != schedule_id
+            || g.pc_exec.decision_started_id != started_id
+        {
+            return Err(HistoryError::internal(
+                super::invalid_history_action_message("DecisionTaskTimedOut", g.next_event_id),
+            ));
         }
         if g.pc_exec.decision_attempt == 0 {
             g.push_event(EventType::DecisionTaskTimedOut, now, |e| {
-                e.decision_task_timed_out_event_attributes = Some(DecisionTaskTimedOutEventAttributes {
-                    scheduled_event_id: schedule_id,
-                    started_event_id: started_id,
-                    timeout_type: Some(TimeoutType::StartToClose),
-                    ..Default::default()
-                });
+                e.decision_task_timed_out_event_attributes =
+                    Some(DecisionTaskTimedOutEventAttributes {
+                        scheduled_event_id: schedule_id,
+                        started_event_id: started_id,
+                        timeout_type: Some(TimeoutType::StartToClose),
+                        ..Default::default()
+                    });
             });
         }
         g.fail_decision(true, now);
@@ -252,8 +328,12 @@ impl EngineMutableState {
     pub(super) fn force_close_in_flight_decision(&self) -> HResult<()> {
         let pending = {
             let g = self.inner.lock().unwrap();
-            g.in_flight()
-                .then(|| (g.pc_exec.decision_schedule_id, g.pc_exec.decision_started_id))
+            g.in_flight().then(|| {
+                (
+                    g.pc_exec.decision_schedule_id,
+                    g.pc_exec.decision_started_id,
+                )
+            })
         };
         match pending {
             Some((schedule_id, started_id)) => self.add_decision_task_failed(
@@ -304,7 +384,8 @@ impl EngineMutableState {
         let parent_domain = start.parent_workflow_domain.clone().unwrap_or_default();
         self.force_close_in_flight_decision()?;
         self.add_continue_as_new_event(first_event_id, EMPTY_EVENT_ID, &parent_domain, &attrs)?;
-        self.take_new_run().ok_or_else(|| HistoryError::internal("continue-as-new did not produce a new run"))
+        self.take_new_run()
+            .ok_or_else(|| HistoryError::internal("continue-as-new did not produce a new run"))
     }
 
     /// Go `AddTimeoutWorkflowEvent`.
@@ -313,11 +394,15 @@ impl EngineMutableState {
         let params = self.params.clone();
         let mut g = self.inner.lock().unwrap();
         if !g.exec.is_running() {
-            return Err(HistoryError::internal(crate::execution::mutable_state_methods_common::ERR_WORKFLOW_FINISHED));
+            return Err(HistoryError::internal(
+                crate::execution::mutable_state_methods_common::ERR_WORKFLOW_FINISHED,
+            ));
         }
         let ev = g.push_event(EventType::WorkflowExecutionTimedOut, now_ns, |e| {
             e.workflow_execution_timed_out_event_attributes =
-                Some(WorkflowExecutionTimedOutEventAttributes { timeout_type: Some(TimeoutType::StartToClose) });
+                Some(WorkflowExecutionTimedOutEventAttributes {
+                    timeout_type: Some(TimeoutType::StartToClose),
+                });
         });
         g.exec.state = WORKFLOW_STATE_COMPLETED;
         g.exec.close_status = WORKFLOW_CLOSE_STATUS_TIMED_OUT;
@@ -351,7 +436,8 @@ impl EngineMutableState {
             rand::random::<f64>(),
         )?;
         // Go: round up so a sub-second jittered interval doesn't become an immediate retry.
-        let backoff = Duration::from_secs(backoff.as_secs() + u64::from(backoff.subsec_nanos() > 0));
+        let backoff =
+            Duration::from_secs(backoff.as_secs() + u64::from(backoff.subsec_nanos() > 0));
         let next = now.saturating_add(backoff.as_nanos() as i64);
         let expiration = (e.expiration_time_unix_nanos > 0)
             .then(|| UNIX_EPOCH + Duration::from_nanos(e.expiration_time_unix_nanos as u64));
@@ -380,21 +466,32 @@ impl EngineMutableState {
             .clone()
             .and_then(|e| e.workflow_execution_started_event_attributes)
             .ok_or_else(|| HistoryError::internal("unable to find workflow start event"))?;
-        let first_backoff = start_attrs.first_decision_task_backoff_seconds.unwrap_or(0) as i64 * NANOS;
+        let first_backoff =
+            start_attrs.first_decision_task_backoff_seconds.unwrap_or(0) as i64 * NANOS;
         let jitter = start_attrs.jitter_start_seconds.unwrap_or(0);
         let jitter = if jitter > 0 {
-            Duration::from_secs(rand::Rng::gen_range(&mut rand::thread_rng(), 0..=jitter as u64))
+            Duration::from_secs(rand::Rng::gen_range(
+                &mut rand::thread_rng(),
+                0..=jitter as u64,
+            ))
         } else {
             Duration::ZERO
         };
         let to_dt = |nanos: i64| {
-            chrono::DateTime::from_timestamp(nanos.div_euclid(NANOS), nanos.rem_euclid(NANOS) as u32)
-                .map(|d| d.naive_utc())
-                .unwrap_or_default()
+            chrono::DateTime::from_timestamp(
+                nanos.div_euclid(NANOS),
+                nanos.rem_euclid(NANOS) as u32,
+            )
+            .map(|d| d.naive_utc())
+            .unwrap_or_default()
         };
         let secs = cadence_common::cron::get_backoff_for_next_schedule_in_seconds(
             &g.pc_exec.cron_schedule,
-            to_dt(g.pc_exec.start_time_unix_nanos.saturating_add(first_backoff)),
+            to_dt(
+                g.pc_exec
+                    .start_time_unix_nanos
+                    .saturating_add(first_backoff),
+            ),
             to_dt(now),
             Some(g.pc_exec.cron_overlap_policy),
             to_dt(now),
@@ -406,12 +503,22 @@ impl EngineMutableState {
 
     /// Engine activity view for `retry_activity` from the executor.
     pub fn engine_activity_info(&self, schedule_id: i64) -> Option<ActivityInfo> {
-        self.inner.lock().unwrap().activities.get(&schedule_id).cloned()
+        self.inner
+            .lock()
+            .unwrap()
+            .activities
+            .get(&schedule_id)
+            .cloned()
     }
 
     /// Whether the transient-started marker applies (used by the adapter for retry decisions).
     pub fn is_transient_started(&self, schedule_id: i64) -> bool {
-        self.inner.lock().unwrap().pc_acts.get(&schedule_id).is_some_and(|a| a.started_id == TRANSIENT_EVENT_ID)
+        self.inner
+            .lock()
+            .unwrap()
+            .pc_acts
+            .get(&schedule_id)
+            .is_some_and(|a| a.started_id == TRANSIENT_EVENT_ID)
     }
 }
 
@@ -470,7 +577,11 @@ mod retry_workflow_tests {
 
     fn state() -> EngineMutableState {
         let domain = DomainCacheEntry {
-            info: DomainInfo { id: "d".into(), name: "n".into(), status: 0 },
+            info: DomainInfo {
+                id: "d".into(),
+                name: "n".into(),
+                status: 0,
+            },
             ..Default::default()
         };
         let mut snapshot = pc::WorkflowSnapshot::default();
@@ -481,38 +592,69 @@ mod retry_workflow_tests {
         snapshot.execution_info.next_event_id = 5;
         snapshot.execution_info.decision_schedule_id = EMPTY_EVENT_ID;
         snapshot.execution_info.decision_started_id = EMPTY_EVENT_ID;
-        let s = EngineMutableState::from_snapshot(snapshot, domain, 0, Arc::new(|| 1_700_000_000_000_000_000)).unwrap();
+        let s = EngineMutableState::from_snapshot(
+            snapshot,
+            domain,
+            0,
+            Arc::new(|| 1_700_000_000_000_000_000),
+        )
+        .unwrap();
         s.inner.lock().unwrap().prev_start_event = Some(HistoryEvent {
             event_id: 1,
             event_type: Some(EventType::WorkflowExecutionStarted),
-            workflow_execution_started_event_attributes: Some(WorkflowExecutionStartedEventAttributes {
-                workflow_type: Some(WorkflowType { name: "wt".into() }),
-                task_list: Some(TaskList { name: "tl".into(), ..Default::default() }),
-                execution_start_to_close_timeout_seconds: Some(10),
-                task_start_to_close_timeout_seconds: Some(5),
-                retry_policy: Some(RetryPolicy { maximum_attempts: 3, ..Default::default() }),
-                ..Default::default()
-            }),
+            workflow_execution_started_event_attributes: Some(
+                WorkflowExecutionStartedEventAttributes {
+                    workflow_type: Some(WorkflowType { name: "wt".into() }),
+                    task_list: Some(TaskList {
+                        name: "tl".into(),
+                        ..Default::default()
+                    }),
+                    execution_start_to_close_timeout_seconds: Some(10),
+                    task_start_to_close_timeout_seconds: Some(5),
+                    retry_policy: Some(RetryPolicy {
+                        maximum_attempts: 3,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            ),
             ..Default::default()
         });
         s
     }
 
     fn event_types(s: &EngineMutableState) -> Vec<EventType> {
-        s.inner.lock().unwrap().hist.iter().filter_map(|e| e.event_type).collect()
+        s.inner
+            .lock()
+            .unwrap()
+            .hist
+            .iter()
+            .filter_map(|e| e.event_type)
+            .collect()
     }
 
     #[test]
     fn workflow_timeout_with_retry_policy_continues_as_new_with_retry_initiator() {
         let s = state();
-        let new_run = s.retry_workflow_new_run(5, Duration::from_secs(30), false, "START_TO_CLOSE").unwrap();
+        let new_run = s
+            .retry_workflow_new_run(5, Duration::from_secs(30), false, "START_TO_CLOSE")
+            .unwrap();
         assert!(!s.is_workflow_execution_running());
-        assert_eq!(event_types(&s), vec![EventType::WorkflowExecutionContinuedAsNew]);
-        let closed = s.inner.lock().unwrap().hist[0].workflow_execution_continued_as_new_event_attributes.clone().unwrap();
+        assert_eq!(
+            event_types(&s),
+            vec![EventType::WorkflowExecutionContinuedAsNew]
+        );
+        let closed = s.inner.lock().unwrap().hist[0]
+            .workflow_execution_continued_as_new_event_attributes
+            .clone()
+            .unwrap();
         assert_eq!(closed.initiator, Some(ContinueAsNewInitiator::RetryPolicy));
         assert_eq!(closed.backoff_start_interval_in_seconds, Some(30));
         assert_eq!(closed.failure_reason.as_deref(), Some("START_TO_CLOSE"));
-        let started = new_run.inner.lock().unwrap().hist[0].workflow_execution_started_event_attributes.clone().unwrap();
+        let started = new_run.inner.lock().unwrap().hist[0]
+            .workflow_execution_started_event_attributes
+            .clone()
+            .unwrap();
         assert_eq!(started.initiator, Some(ContinueAsNewInitiator::RetryPolicy));
         assert_eq!(started.continued_execution_run_id, "run");
         assert_eq!(started.attempt, 1);
@@ -522,9 +664,17 @@ mod retry_workflow_tests {
     #[test]
     fn workflow_timeout_with_cron_uses_cron_initiator_and_first_decision_backoff() {
         let s = state();
-        let new_run = s.retry_workflow_new_run(5, Duration::from_secs(60), true, "START_TO_CLOSE").unwrap();
-        let started = new_run.inner.lock().unwrap().hist[0].workflow_execution_started_event_attributes.clone().unwrap();
-        assert_eq!(started.initiator, Some(ContinueAsNewInitiator::CronSchedule));
+        let new_run = s
+            .retry_workflow_new_run(5, Duration::from_secs(60), true, "START_TO_CLOSE")
+            .unwrap();
+        let started = new_run.inner.lock().unwrap().hist[0]
+            .workflow_execution_started_event_attributes
+            .clone()
+            .unwrap();
+        assert_eq!(
+            started.initiator,
+            Some(ContinueAsNewInitiator::CronSchedule)
+        );
         assert_eq!(started.first_decision_task_backoff_seconds, Some(60));
         assert_eq!(started.attempt, 0);
     }
@@ -538,10 +688,14 @@ mod retry_workflow_tests {
             g.pc_exec.decision_started_id = 4;
             g.mirror_decision();
         }
-        s.retry_workflow_new_run(5, Duration::from_secs(1), false, "START_TO_CLOSE").unwrap();
+        s.retry_workflow_new_run(5, Duration::from_secs(1), false, "START_TO_CLOSE")
+            .unwrap();
         assert_eq!(
             event_types(&s),
-            vec![EventType::DecisionTaskFailed, EventType::WorkflowExecutionContinuedAsNew]
+            vec![
+                EventType::DecisionTaskFailed,
+                EventType::WorkflowExecutionContinuedAsNew
+            ]
         );
     }
 
@@ -549,7 +703,9 @@ mod retry_workflow_tests {
     fn retry_without_loaded_start_event_fails() {
         let s = state();
         s.inner.lock().unwrap().prev_start_event = None;
-        assert!(s.retry_workflow_new_run(5, Duration::from_secs(1), false, "START_TO_CLOSE").is_err());
+        assert!(s
+            .retry_workflow_new_run(5, Duration::from_secs(1), false, "START_TO_CLOSE")
+            .is_err());
         assert!(s.is_workflow_execution_running());
     }
 
@@ -580,7 +736,13 @@ mod retry_workflow_tests {
             // now = 1_700_000_000s = 22:13:20 UTC; started at 21:00:00 with 2h first-decision backoff
             g.pc_exec.start_time_unix_nanos = 1_699_995_600 * NANOS;
             g.pc_exec.cron_overlap_policy = 0;
-            g.prev_start_event.as_mut().unwrap().workflow_execution_started_event_attributes.as_mut().unwrap().first_decision_task_backoff_seconds = Some(7200);
+            g.prev_start_event
+                .as_mut()
+                .unwrap()
+                .workflow_execution_started_event_attributes
+                .as_mut()
+                .unwrap()
+                .first_decision_task_backoff_seconds = Some(7200);
         }
         // execution time 23:00 -> next 00:00 (> close 22:13:20) => 6400s... computed from schedule
         let d = s.workflow_cron_backoff().unwrap().unwrap();

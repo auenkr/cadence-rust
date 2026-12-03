@@ -1,5 +1,5 @@
 //! Port of `task_dynamic_batch_sizer.go` and `common/rangeiter`.
-use super::deps::{ReplicationConfig, ReplicationMetrics, ReplicationError};
+use super::deps::{ReplicationConfig, ReplicationError, ReplicationMetrics};
 use super::task_ack_manager::GetTasksResult;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,7 +18,10 @@ impl LinearIterator {
         }
         let total_range = (max - min) as i64;
         if step_count <= 2 || total_range <= 1 {
-            return Self { cur: 0, steps: vec![min, max] };
+            return Self {
+                cur: 0,
+                steps: vec![min, max],
+            };
         }
         if total_range < step_count as i64 {
             let n = total_range as usize;
@@ -28,12 +31,20 @@ impl LinearIterator {
             for (i, s) in steps.iter_mut().enumerate().take(n).skip(1) {
                 *s = min + i as i32;
             }
-            return Self { cur: (steps.len() - 1) / 2, steps };
+            return Self {
+                cur: (steps.len() - 1) / 2,
+                steps,
+            };
         }
         let step_size = total_range as f64 / (step_count - 1) as f64;
-        let mut steps: Vec<i32> = (0..step_count).map(|i| min + (i as f64 * step_size) as i32).collect();
+        let mut steps: Vec<i32> = (0..step_count)
+            .map(|i| min + (i as f64 * step_size) as i32)
+            .collect();
         steps[step_count - 1] = max;
-        Self { cur: (steps.len() - 1) / 2, steps }
+        Self {
+            cur: (steps.len() - 1) / 2,
+            steps,
+        }
     }
     #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> i32 {
@@ -88,10 +99,18 @@ impl DynamicConfigLinearIterator {
         }
         f(&mut g.0)
     }
-    pub fn next(&self) -> i32 { self.with(|i| i.next()) }
-    pub fn previous(&self) -> i32 { self.with(|i| i.previous()) }
-    pub fn value(&self) -> i32 { self.with(|i| i.value()) }
-    pub fn reset(&self) { self.with(|i| i.reset()) }
+    pub fn next(&self) -> i32 {
+        self.with(|i| i.next())
+    }
+    pub fn previous(&self) -> i32 {
+        self.with(|i| i.previous())
+    }
+    pub fn value(&self) -> i32 {
+        self.with(|i| i.value())
+    }
+    pub fn reset(&self) {
+        self.with(|i| i.reset())
+    }
 }
 
 /// `DynamicTaskBatchSizer`.
@@ -109,7 +128,11 @@ pub struct DynamicTaskBatchSizerImpl {
 
 impl DynamicTaskBatchSizerImpl {
     /// `NewDynamicTaskBatchSizer`.
-    pub fn new(shard_id: i32, config: Arc<dyn ReplicationConfig>, metrics: Arc<dyn ReplicationMetrics>) -> Self {
+    pub fn new(
+        shard_id: i32,
+        config: Arc<dyn ReplicationConfig>,
+        metrics: Arc<dyn ReplicationMetrics>,
+    ) -> Self {
         let (c1, c2, c3) = (config.clone(), config.clone(), config);
         Self {
             is_fetched_tasks: AtomicBool::new(false),
@@ -146,7 +169,11 @@ impl DynamicTaskBatchSizerImpl {
         self.metrics.inc_counter(
             "ReplicatorQueueProcessor",
             "ReplicationDynamicTaskBatchSizerDecision",
-            &[("instance", &shard), ("reason", reason), ("decision", decision)],
+            &[
+                ("instance", &shard),
+                ("reason", reason),
+                ("decision", decision),
+            ],
         );
     }
 }
@@ -170,7 +197,9 @@ impl DynamicTaskBatchSizer for DynamicTaskBatchSizerImpl {
         }
         match state {
             None => self.is_fetched_tasks.store(false, Ordering::SeqCst),
-            Some(s) => self.is_fetched_tasks.store(!s.task_infos.is_empty(), Ordering::SeqCst),
+            Some(s) => self
+                .is_fetched_tasks
+                .store(!s.task_infos.is_empty(), Ordering::SeqCst),
         }
     }
 

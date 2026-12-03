@@ -4,6 +4,7 @@
 //! implementation is in-memory so the Rust server runs standalone; durable
 //! backends (SQL/NoSQL) implement the same traits in follow-ups.
 
+pub mod caller_type;
 pub mod cassandra;
 pub mod cassandra_errors;
 pub mod config_store;
@@ -15,28 +16,27 @@ pub mod dynamic_config;
 pub mod dynamic_config_keys;
 pub mod executions;
 pub mod history_branch;
-pub mod isolation_group_store;
 pub mod history_cassandra;
-pub mod history_shard_cassandra;
+pub mod history_contract;
 pub mod history_execution_cassandra;
 pub mod history_execution_cassandra_tasks;
 pub mod history_execution_cassandra_write;
-pub mod history_v2_cassandra;
-pub mod history_visibility_cassandra;
 pub mod history_reader;
-pub mod caller_type;
-pub mod rate_limited;
+pub mod history_shard_cassandra;
+pub mod history_shard_sql;
 pub mod history_sql;
+pub mod history_sql_queries;
 pub mod history_state_maps_sql;
 pub mod history_state_non_maps_sql;
-pub mod history_contract;
-pub mod history_sql_queries;
-pub mod sql_execution_store;
-pub mod history_shard_sql;
+pub mod history_v2_cassandra;
+pub mod history_visibility_cassandra;
+pub mod isolation_group_store;
+pub mod rate_limited;
 pub mod raw_history;
 pub mod schedules;
 pub mod semaphores;
 pub mod semaphores_native;
+pub mod sql_execution_store;
 pub mod version_history;
 pub mod visibility;
 pub mod visibility_cassandra;
@@ -58,7 +58,6 @@ pub use semaphores::{
 };
 
 pub mod matching_blob;
-pub mod sqlblobs;
 pub mod matching_cassandra;
 pub mod matching_cassandra_exec;
 pub mod matching_mysql;
@@ -69,6 +68,7 @@ pub mod matching_queue;
 pub mod matching_sqlite;
 pub mod matching_task_store;
 pub mod matching_writer_actor;
+pub mod sqlblobs;
 
 pub mod matching_gc;
 
@@ -79,8 +79,8 @@ pub mod matching_domain_postgres;
 pub mod matching_retry;
 
 pub mod history_sql_backend;
-pub mod sql_history_store;
 pub mod history_tree_token;
+pub mod sql_history_store;
 
 pub mod history_task_sql;
 

@@ -27,7 +27,12 @@ impl WorkerMembership {
     /// `ErrInsufficientHosts`.
     pub fn lookup_n(&self, key: &str, n: usize) -> Result<Vec<Host>, String> {
         let snapshot = self.provider.snapshot();
-        let ring = Ring::new(snapshot.members.iter().filter_map(|m| m.matching_host(WORKER_SERVICE)));
+        let ring = Ring::new(
+            snapshot
+                .members
+                .iter()
+                .filter_map(|m| m.matching_host(WORKER_SERVICE)),
+        );
         let hosts: Vec<Host> = ring.lookup_n(key, n).into_iter().cloned().collect();
         if hosts.is_empty() {
             return Err("not enough hosts to serve the request".into());
@@ -36,12 +41,18 @@ impl WorkerMembership {
     }
 
     /// Go `Resolver.Subscribe`: fires on every ring membership change.
-    pub async fn subscribe(&self) -> Option<tokio::sync::broadcast::Receiver<cadence_matching::matching_peer_provider::PeerChange>> {
+    pub async fn subscribe(
+        &self,
+    ) -> Option<
+        tokio::sync::broadcast::Receiver<cadence_matching::matching_peer_provider::PeerChange>,
+    > {
         self.provider.subscribe(WORKER_SERVICE).await.ok()
     }
 }
 
-fn bind_ip(rpc: Option<&cadence_service_core::config::RpcConfig>) -> anyhow::Result<std::net::IpAddr> {
+fn bind_ip(
+    rpc: Option<&cadence_service_core::config::RpcConfig>,
+) -> anyhow::Result<std::net::IpAddr> {
     match rpc {
         Some(r) if r.bind_on_local_host && !r.bind_on_ip.is_empty() => {
             anyhow::bail!("bindOnLocalHost and bindOnIP are mutually exclusive")
@@ -59,23 +70,36 @@ async fn try_start(svc: &cadence_service_core::config::Config) -> anyhow::Result
     let grpc_port = rpc.map(|r| r.grpc_port).filter(|p| *p > 0).unwrap_or(7833);
     let listener = tokio::net::TcpListener::bind(std::net::SocketAddr::new(ip, port)).await?;
     let provider = Arc::new(
-        MatchingRingpopProvider::new(svc.ringpop.clone(), WORKER_SERVICE, listener.local_addr()?, grpc_port)
-            .map_err(|e| anyhow::anyhow!("{}", e.0))?,
+        MatchingRingpopProvider::new(
+            svc.ringpop.clone(),
+            WORKER_SERVICE,
+            listener.local_addr()?,
+            grpc_port,
+        )
+        .map_err(|e| anyhow::anyhow!("{}", e.0))?,
     );
     let handler = provider.handler();
     tokio::spawn(async move {
-        if let Err(e) = cadence_matching::tchannel::serve_ringpop_listener(listener, handler).await {
+        if let Err(e) = cadence_matching::tchannel::serve_ringpop_listener(listener, handler).await
+        {
             eprintln!("worker ringpop listener stopped: {e}");
         }
     });
-    provider.start().await.map_err(|e| anyhow::anyhow!("{}", e.0))?;
+    provider
+        .start()
+        .await
+        .map_err(|e| anyhow::anyhow!("{}", e.0))?;
     Ok(WorkerMembership { provider })
 }
 
 /// Join the worker ring; an error aborts worker startup (Go `resource.Start`
 /// fatals when the membership monitor cannot start).
-pub async fn start(svc: &cadence_service_core::config::Config) -> anyhow::Result<Arc<WorkerMembership>> {
-    let m = try_start(svc).await.map_err(|e| anyhow::anyhow!("fail to start worker membership: {e}"))?;
+pub async fn start(
+    svc: &cadence_service_core::config::Config,
+) -> anyhow::Result<Arc<WorkerMembership>> {
+    let m = try_start(svc)
+        .await
+        .map_err(|e| anyhow::anyhow!("fail to start worker membership: {e}"))?;
     eprintln!("worker joined ringpop as {}", m.local_identity());
     Ok(Arc::new(m))
 }

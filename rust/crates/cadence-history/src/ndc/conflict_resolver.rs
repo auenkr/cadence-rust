@@ -45,7 +45,10 @@ impl<'a> ConflictResolver<'a> {
         branch_index: i32,
         incoming_version: i64,
     ) -> NdcResult<PreparedMutableState> {
-        let keep = PreparedMutableState { rebuilt: None, is_rebuilt: false };
+        let keep = PreparedMutableState {
+            rebuilt: None,
+            is_rebuilt: false,
+        };
         let version_histories = workflow
             .mutable_state()
             .get_version_histories()
@@ -65,7 +68,10 @@ impl<'a> ConflictResolver<'a> {
             ));
         }
         let rebuilt = self.rebuild(workflow, branch_index, &uuid::Uuid::new_v4().to_string())?;
-        Ok(PreparedMutableState { rebuilt: Some(rebuilt), is_rebuilt: true })
+        Ok(PreparedMutableState {
+            rebuilt: Some(rebuilt),
+            is_rebuilt: true,
+        })
     }
 
     fn rebuild(

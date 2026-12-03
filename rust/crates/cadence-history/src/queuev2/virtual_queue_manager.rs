@@ -170,7 +170,8 @@ impl VirtualQueueManagerImpl {
             *self.next_force_new_slice_time.lock().unwrap() = now
                 + chrono::Duration::from_std((self
                     .queue_manager_options
-                    .virtual_slice_force_append_interval)())
+                    .virtual_slice_force_append_interval)(
+                ))
                 .unwrap_or(chrono::Duration::zero());
             return;
         }
@@ -261,7 +262,13 @@ impl VirtualQueueManager for VirtualQueueManagerImpl {
     }
 
     async fn add_new_virtual_slice_to_root_queue(&self, s: Arc<dyn VirtualSlice>) {
-        if let Some(vq) = self.virtual_queues.read().await.get(&ROOT_QUEUE_ID).cloned() {
+        if let Some(vq) = self
+            .virtual_queues
+            .read()
+            .await
+            .get(&ROOT_QUEUE_ID)
+            .cloned()
+        {
             self.append_or_merge_slice(&vq, s).await;
             return;
         }

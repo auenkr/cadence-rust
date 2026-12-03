@@ -57,13 +57,23 @@ fn fixture_with(shift: i64, info: ShardInfoData) -> Result<Fixture, ShardContext
             c.fetch_add(1, Ordering::SeqCst);
         }),
     )?;
-    Ok(Fixture { ctx, persist, now, closed })
+    Ok(Fixture {
+        ctx,
+        persist,
+        now,
+        closed,
+    })
 }
 
 fn fixture() -> Fixture {
     fixture_with(
         0,
-        ShardInfoData { shard_id: 3, range_id: 4, owner: "host1".into(), ..Default::default() },
+        ShardInfoData {
+            shard_id: 3,
+            range_id: 4,
+            owner: "host1".into(),
+            ..Default::default()
+        },
     )
     .ok()
     .unwrap()
@@ -86,9 +96,17 @@ fn accessor_methods() {
     assert_eq!(f.ctx.range_id(), 5);
     assert_eq!(f.ctx.shard_info_snapshot().shard_id, 3);
     assert!(!f.ctx.previous_shard_owner_was_different());
-    let g = fixture_with(0, ShardInfoData { shard_id: 3, range_id: 4, owner: "other".into(), ..Default::default() })
-        .ok()
-        .unwrap();
+    let g = fixture_with(
+        0,
+        ShardInfoData {
+            shard_id: 3,
+            range_id: 4,
+            owner: "other".into(),
+            ..Default::default()
+        },
+    )
+    .ok()
+    .unwrap();
     assert!(g.ctx.previous_shard_owner_was_different());
 }
 
@@ -96,13 +114,37 @@ fn accessor_methods() {
 #[test]
 fn transfer_queue_state() {
     let f = fixture();
-    let st = f.ctx.get_queue_state(HistoryTaskCategory::Transfer).unwrap();
+    let st = f
+        .ctx
+        .get_queue_state(HistoryTaskCategory::Transfer)
+        .unwrap();
     assert_eq!(st.exclusive_max_read_level.task_id, 1);
-    let update = QueueState::with_slice_mins(TaskKey { task_id: 100, scheduled_time_nano: 0 }, vec![TaskKey { task_id: 50, scheduled_time_nano: 0 }]);
-    f.ctx.update_queue_state(HistoryTaskCategory::Transfer, update.clone()).unwrap();
-    assert_eq!(f.ctx.get_queue_state(HistoryTaskCategory::Transfer).unwrap(), update);
+    let update = QueueState::with_slice_mins(
+        TaskKey {
+            task_id: 100,
+            scheduled_time_nano: 0,
+        },
+        vec![TaskKey {
+            task_id: 50,
+            scheduled_time_nano: 0,
+        }],
+    );
+    f.ctx
+        .update_queue_state(HistoryTaskCategory::Transfer, update.clone())
+        .unwrap();
+    assert_eq!(
+        f.ctx
+            .get_queue_state(HistoryTaskCategory::Transfer)
+            .unwrap(),
+        update
+    );
     // ack level is min(slice mins, max read) - 1 (exclusive -> inclusive)
-    assert_eq!(f.ctx.get_queue_ack_level(HistoryTaskCategory::Transfer).task_id, 49);
+    assert_eq!(
+        f.ctx
+            .get_queue_ack_level(HistoryTaskCategory::Transfer)
+            .task_id,
+        49
+    );
     let info = f.ctx.shard_info_snapshot();
     assert_eq!(info.cluster_transfer_ack_level.get("a"), Some(&49));
     assert_eq!(info.cluster_transfer_ack_level.get("b"), Some(&49));
@@ -112,23 +154,59 @@ fn transfer_queue_state() {
 #[test]
 fn timer_queue_state() {
     let f = fixture();
-    let update = QueueState::with_slice_mins(TaskKey { task_id: 0, scheduled_time_nano: 9_000 }, vec![TaskKey { task_id: 0, scheduled_time_nano: 4_000 }]);
-    f.ctx.update_queue_state(HistoryTaskCategory::Timer, update.clone()).unwrap();
-    assert_eq!(f.ctx.get_queue_state(HistoryTaskCategory::Timer).unwrap(), update);
-    assert_eq!(f.ctx.get_queue_ack_level(HistoryTaskCategory::Timer).scheduled_time_nanos, 4_000);
-    assert!(f.ctx.update_queue_state(HistoryTaskCategory::Replication, QueueState::default()).is_err());
+    let update = QueueState::with_slice_mins(
+        TaskKey {
+            task_id: 0,
+            scheduled_time_nano: 9_000,
+        },
+        vec![TaskKey {
+            task_id: 0,
+            scheduled_time_nano: 4_000,
+        }],
+    );
+    f.ctx
+        .update_queue_state(HistoryTaskCategory::Timer, update.clone())
+        .unwrap();
+    assert_eq!(
+        f.ctx.get_queue_state(HistoryTaskCategory::Timer).unwrap(),
+        update
+    );
+    assert_eq!(
+        f.ctx
+            .get_queue_ack_level(HistoryTaskCategory::Timer)
+            .scheduled_time_nanos,
+        4_000
+    );
+    assert!(f
+        .ctx
+        .update_queue_state(HistoryTaskCategory::Replication, QueueState::default())
+        .is_err());
     // Go stores the state before switching on the category, so the rejected
     // update is still readable (Rust matches).
-    assert!(f.ctx.get_queue_state(HistoryTaskCategory::Replication).is_ok());
+    assert!(f
+        .ctx
+        .get_queue_state(HistoryTaskCategory::Replication)
+        .is_ok());
 }
 
 // TestTransferAckLevel
 #[test]
 fn transfer_ack_level() {
     let f = fixture();
-    f.ctx.update_queue_ack_level(HistoryTaskCategory::Transfer, HistoryTaskKey::immediate(100)).unwrap();
-    assert_eq!(f.ctx.get_queue_ack_level(HistoryTaskCategory::Transfer), HistoryTaskKey::immediate(100));
-    let st = f.ctx.get_queue_state(HistoryTaskCategory::Transfer).unwrap();
+    f.ctx
+        .update_queue_ack_level(
+            HistoryTaskCategory::Transfer,
+            HistoryTaskKey::immediate(100),
+        )
+        .unwrap();
+    assert_eq!(
+        f.ctx.get_queue_ack_level(HistoryTaskCategory::Transfer),
+        HistoryTaskKey::immediate(100)
+    );
+    let st = f
+        .ctx
+        .get_queue_state(HistoryTaskCategory::Transfer)
+        .unwrap();
     assert_eq!(st.exclusive_max_read_level.task_id, 101);
 }
 
@@ -137,19 +215,43 @@ fn transfer_ack_level() {
 fn cluster_transfer_ack_level() {
     let f = fixture();
     f.ctx
-        .update_queue_cluster_ack_level(HistoryTaskCategory::Transfer, "b", HistoryTaskKey::immediate(7))
+        .update_queue_cluster_ack_level(
+            HistoryTaskCategory::Transfer,
+            "b",
+            HistoryTaskKey::immediate(7),
+        )
         .unwrap();
-    assert_eq!(f.ctx.get_queue_cluster_ack_level(HistoryTaskCategory::Transfer, "b").task_id, 7);
+    assert_eq!(
+        f.ctx
+            .get_queue_cluster_ack_level(HistoryTaskCategory::Transfer, "b")
+            .task_id,
+        7
+    );
     // unknown cluster falls back to the shard ack level
-    assert_eq!(f.ctx.get_queue_cluster_ack_level(HistoryTaskCategory::Transfer, "zzz").task_id, 0);
+    assert_eq!(
+        f.ctx
+            .get_queue_cluster_ack_level(HistoryTaskCategory::Transfer, "zzz")
+            .task_id,
+        0
+    );
 }
 
 // TestTimerAckLevel
 #[test]
 fn timer_ack_level() {
     let f = fixture();
-    f.ctx.update_queue_ack_level(HistoryTaskCategory::Timer, HistoryTaskKey::scheduled(123, 0)).unwrap();
-    assert_eq!(f.ctx.get_queue_ack_level(HistoryTaskCategory::Timer).scheduled_time_nanos, 123);
+    f.ctx
+        .update_queue_ack_level(
+            HistoryTaskCategory::Timer,
+            HistoryTaskKey::scheduled(123, 0),
+        )
+        .unwrap();
+    assert_eq!(
+        f.ctx
+            .get_queue_ack_level(HistoryTaskCategory::Timer)
+            .scheduled_time_nanos,
+        123
+    );
 }
 
 // TestClusterTimerAckLevel
@@ -157,26 +259,65 @@ fn timer_ack_level() {
 fn cluster_timer_ack_level() {
     let f = fixture();
     f.ctx
-        .update_queue_cluster_ack_level(HistoryTaskCategory::Timer, "b", HistoryTaskKey::scheduled(55, 0))
+        .update_queue_cluster_ack_level(
+            HistoryTaskCategory::Timer,
+            "b",
+            HistoryTaskKey::scheduled(55, 0),
+        )
         .unwrap();
-    assert_eq!(f.ctx.get_queue_cluster_ack_level(HistoryTaskCategory::Timer, "b").scheduled_time_nanos, 55);
-    assert_eq!(f.ctx.get_queue_cluster_ack_level(HistoryTaskCategory::Timer, "zzz").scheduled_time_nanos, 0);
+    assert_eq!(
+        f.ctx
+            .get_queue_cluster_ack_level(HistoryTaskCategory::Timer, "b")
+            .scheduled_time_nanos,
+        55
+    );
+    assert_eq!(
+        f.ctx
+            .get_queue_cluster_ack_level(HistoryTaskCategory::Timer, "zzz")
+            .scheduled_time_nanos,
+        0
+    );
 }
 
 // Replication cluster ack level: new clusters start from -1.
 #[test]
 fn cluster_replication_ack_level_defaults_to_minus_one() {
     let f = fixture();
-    assert_eq!(f.ctx.get_queue_cluster_ack_level(HistoryTaskCategory::Replication, "b").task_id, -1);
+    assert_eq!(
+        f.ctx
+            .get_queue_cluster_ack_level(HistoryTaskCategory::Replication, "b")
+            .task_id,
+        -1
+    );
     f.ctx
-        .update_queue_cluster_ack_level(HistoryTaskCategory::Replication, "b", HistoryTaskKey::immediate(12))
+        .update_queue_cluster_ack_level(
+            HistoryTaskCategory::Replication,
+            "b",
+            HistoryTaskKey::immediate(12),
+        )
         .unwrap();
-    assert_eq!(f.ctx.get_queue_cluster_ack_level(HistoryTaskCategory::Replication, "b").task_id, 12);
+    assert_eq!(
+        f.ctx
+            .get_queue_cluster_ack_level(HistoryTaskCategory::Replication, "b")
+            .task_id,
+        12
+    );
 }
 
 fn level(start: i64, min: i64, cur: i64, max: i64, timer: bool) -> FailoverLevel {
-    let k = |v| if timer { HistoryTaskKey::scheduled(v, 0) } else { HistoryTaskKey::immediate(v) };
-    FailoverLevel { start_time_nanos: start, min_level: k(min), current_level: k(cur), max_level: k(max) }
+    let k = |v| {
+        if timer {
+            HistoryTaskKey::scheduled(v, 0)
+        } else {
+            HistoryTaskKey::immediate(v)
+        }
+    };
+    FailoverLevel {
+        start_time_nanos: start,
+        min_level: k(min),
+        current_level: k(cur),
+        max_level: k(max),
+    }
 }
 
 // TestUpdateTransferFailoverLevel
@@ -184,14 +325,29 @@ fn level(start: i64, min: i64, cur: i64, max: i64, timer: bool) -> FailoverLevel
 fn update_transfer_failover_level() {
     let f = fixture();
     let l = level(1_000_000_000, 1, 2, 10, false);
-    f.ctx.update_failover_level(HistoryTaskCategory::Transfer, "fid", l);
+    f.ctx
+        .update_failover_level(HistoryTaskCategory::Transfer, "fid", l);
     let all = f.ctx.get_all_failover_levels(HistoryTaskCategory::Transfer);
     assert_eq!(all.get("fid"), Some(&l));
-    assert!(f.ctx.get_all_failover_levels(HistoryTaskCategory::Timer).is_empty());
+    assert!(f
+        .ctx
+        .get_all_failover_levels(HistoryTaskCategory::Timer)
+        .is_empty());
     // latency = now - start
-    assert_eq!(f.ctx.delete_failover_level(HistoryTaskCategory::Transfer, "fid"), Some(4_000_000_000));
-    assert!(f.ctx.get_all_failover_levels(HistoryTaskCategory::Transfer).is_empty());
-    assert_eq!(f.ctx.delete_failover_level(HistoryTaskCategory::Transfer, "fid"), None);
+    assert_eq!(
+        f.ctx
+            .delete_failover_level(HistoryTaskCategory::Transfer, "fid"),
+        Some(4_000_000_000)
+    );
+    assert!(f
+        .ctx
+        .get_all_failover_levels(HistoryTaskCategory::Transfer)
+        .is_empty());
+    assert_eq!(
+        f.ctx
+            .delete_failover_level(HistoryTaskCategory::Transfer, "fid"),
+        None
+    );
 }
 
 // TestUpdateTimerFailoverLevel
@@ -199,10 +355,24 @@ fn update_transfer_failover_level() {
 fn update_timer_failover_level() {
     let f = fixture();
     let l = level(2_000_000_000, 5, 6, 20, true);
-    f.ctx.update_failover_level(HistoryTaskCategory::Timer, "fid", l);
-    assert_eq!(f.ctx.get_all_failover_levels(HistoryTaskCategory::Timer).get("fid"), Some(&l));
-    assert_eq!(f.ctx.delete_failover_level(HistoryTaskCategory::Timer, "fid"), Some(3_000_000_000));
-    assert_eq!(f.ctx.delete_failover_level(HistoryTaskCategory::Timer, "missing"), None);
+    f.ctx
+        .update_failover_level(HistoryTaskCategory::Timer, "fid", l);
+    assert_eq!(
+        f.ctx
+            .get_all_failover_levels(HistoryTaskCategory::Timer)
+            .get("fid"),
+        Some(&l)
+    );
+    assert_eq!(
+        f.ctx
+            .delete_failover_level(HistoryTaskCategory::Timer, "fid"),
+        Some(3_000_000_000)
+    );
+    assert_eq!(
+        f.ctx
+            .delete_failover_level(HistoryTaskCategory::Timer, "missing"),
+        None
+    );
 }
 
 // TestDomainNotificationVersion
@@ -220,19 +390,30 @@ fn domain_notification_version() {
 fn timer_max_read_level() {
     let f = fixture_with(
         1_000_000,
-        ShardInfoData { shard_id: 3, range_id: 4, owner: "host1".into(), ..Default::default() },
+        ShardInfoData {
+            shard_id: 3,
+            range_id: 4,
+            owner: "host1".into(),
+            ..Default::default()
+        },
     )
     .ok()
     .unwrap();
-    let k = f.ctx.update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Timer, "a");
+    let k = f
+        .ctx
+        .update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Timer, "a");
     assert_eq!(k, HistoryTaskKey::scheduled(5_001_000_000, 0));
     // Never moves backward when the clock does.
     f.now.store(1_000_000_000, Ordering::SeqCst);
-    let k = f.ctx.update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Timer, "a");
+    let k = f
+        .ctx
+        .update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Timer, "a");
     assert_eq!(k.scheduled_time_nanos, 5_001_000_000);
     // Remote cluster uses the remote's current time.
     f.ctx.set_current_time("b", 7_000_000_000);
-    let kb = f.ctx.update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Timer, "b");
+    let kb = f
+        .ctx
+        .update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Timer, "b");
     assert_eq!(kb.scheduled_time_nanos, 7_001_000_000);
 }
 
@@ -289,7 +470,10 @@ fn renew_range_ownership_lost_closes_shard() {
         f.ctx.generate_task_id().unwrap();
     }
     *f.persist.fail.lock().unwrap() = Some(ShardContextError::ShardOwnershipLost("x".into()));
-    assert!(matches!(f.ctx.generate_task_id(), Err(ShardContextError::ShardOwnershipLost(_))));
+    assert!(matches!(
+        f.ctx.generate_task_id(),
+        Err(ShardContextError::ShardOwnershipLost(_))
+    ));
     assert!(f.ctx.is_closed());
     assert_eq!(f.ctx.range_id(), -1);
     wait_closed(&f, 1);
@@ -302,7 +486,11 @@ fn acquire_ownership_lost_fails() {
     let persist = Arc::new(Persist::default());
     *persist.fail.lock().unwrap() = Some(ShardContextError::ShardOwnershipLost("x".into()));
     let r = ShardContext::acquire(
-        ShardInfoData { shard_id: 1, range_id: 1, ..Default::default() },
+        ShardInfoData {
+            shard_id: 1,
+            range_id: 1,
+            ..Default::default()
+        },
         "me",
         4,
         0,
@@ -320,9 +508,19 @@ fn acquire_ownership_lost_fails() {
 fn update_cluster_replication_level_succeeds() {
     let f = fixture();
     f.ctx
-        .update_queue_cluster_ack_level(HistoryTaskCategory::Replication, "b", HistoryTaskKey::immediate(10))
+        .update_queue_cluster_ack_level(
+            HistoryTaskCategory::Replication,
+            "b",
+            HistoryTaskKey::immediate(10),
+        )
         .unwrap();
-    assert_eq!(f.ctx.shard_info_snapshot().cluster_replication_level.get("b"), Some(&10));
+    assert_eq!(
+        f.ctx
+            .shard_info_snapshot()
+            .cluster_replication_level
+            .get("b"),
+        Some(&10)
+    );
 }
 
 // TestUpdateClusterReplicationLevel_FailsWhenUpdateShardFail
@@ -332,13 +530,22 @@ fn update_cluster_replication_level_fails_when_update_shard_fails() {
     *f.persist.fail.lock().unwrap() = Some(ShardContextError::Persistence("db".into()));
     let err = f
         .ctx
-        .update_queue_cluster_ack_level(HistoryTaskCategory::Replication, "b", HistoryTaskKey::immediate(10))
+        .update_queue_cluster_ack_level(
+            HistoryTaskCategory::Replication,
+            "b",
+            HistoryTaskKey::immediate(10),
+        )
         .unwrap_err();
     assert_eq!(err, ShardContextError::Persistence("db".into()));
 }
 
 fn pq(ack: i64) -> ProcessingQueueState {
-    ProcessingQueueState { level: 0, ack_level: ack, max_level: i64::MAX, domain_filter_reverse_match: true }
+    ProcessingQueueState {
+        level: 0,
+        ack_level: ack,
+        max_level: i64::MAX,
+        domain_filter_reverse_match: true,
+    }
 }
 
 // TestGetAndUpdateProcessingQueueStates
@@ -346,18 +553,47 @@ fn pq(ack: i64) -> ProcessingQueueState {
 fn get_and_update_processing_queue_states() {
     let f = fixture();
     assert_eq!(f.ctx.get_transfer_processing_queue_states("b"), vec![pq(0)]);
-    f.ctx.update_transfer_processing_queue_states("b", vec![pq(9), pq(5)]).unwrap();
-    assert_eq!(f.ctx.get_transfer_processing_queue_states("b"), vec![pq(9), pq(5)]);
-    assert_eq!(f.ctx.shard_info_snapshot().cluster_transfer_ack_level.get("b"), Some(&5));
-    f.ctx.update_timer_processing_queue_states("b", vec![pq(8), pq(3)]).unwrap();
-    assert_eq!(f.ctx.get_timer_processing_queue_states("b"), vec![pq(8), pq(3)]);
-    assert_eq!(f.ctx.shard_info_snapshot().cluster_timer_ack_level.get("b"), Some(&3));
-    assert!(f.ctx.update_transfer_processing_queue_states("b", vec![]).is_err());
-    assert!(f.ctx.update_timer_processing_queue_states("b", vec![]).is_err());
+    f.ctx
+        .update_transfer_processing_queue_states("b", vec![pq(9), pq(5)])
+        .unwrap();
+    assert_eq!(
+        f.ctx.get_transfer_processing_queue_states("b"),
+        vec![pq(9), pq(5)]
+    );
+    assert_eq!(
+        f.ctx
+            .shard_info_snapshot()
+            .cluster_transfer_ack_level
+            .get("b"),
+        Some(&5)
+    );
+    f.ctx
+        .update_timer_processing_queue_states("b", vec![pq(8), pq(3)])
+        .unwrap();
+    assert_eq!(
+        f.ctx.get_timer_processing_queue_states("b"),
+        vec![pq(8), pq(3)]
+    );
+    assert_eq!(
+        f.ctx.shard_info_snapshot().cluster_timer_ack_level.get("b"),
+        Some(&3)
+    );
+    assert!(f
+        .ctx
+        .update_transfer_processing_queue_states("b", vec![])
+        .is_err());
+    assert!(f
+        .ctx
+        .update_timer_processing_queue_states("b", vec![])
+        .is_err());
 }
 
 fn marker(d: &str, v: i64) -> FailoverMarker {
-    FailoverMarker { domain_id: d.into(), failover_version: v, creation_time: 0 }
+    FailoverMarker {
+        domain_id: d.into(),
+        failover_version: v,
+        creation_time: 0,
+    }
 }
 
 // TestValidateAndUpdateFailoverMarkers (+ FailoverCompleted/DeprecatedDomain/DomainNoLongerExists)
@@ -369,11 +605,17 @@ fn validate_and_update_failover_markers() {
     f.ctx.add_pending_failover_marker(marker("d3", 3)).unwrap();
     // nothing stale: all remain, no extra persistence
     let before = f.persist.calls.lock().unwrap().len();
-    let rem = f.ctx.validate_and_update_failover_markers(|_| Ok(false)).unwrap();
+    let rem = f
+        .ctx
+        .validate_and_update_failover_markers(|_| Ok(false))
+        .unwrap();
     assert_eq!(rem.len(), 3);
     assert_eq!(f.persist.calls.lock().unwrap().len(), before);
     // d2 stale (completed / deprecated / domain gone)
-    let rem = f.ctx.validate_and_update_failover_markers(|m| Ok(m.domain_id == "d2")).unwrap();
+    let rem = f
+        .ctx
+        .validate_and_update_failover_markers(|m| Ok(m.domain_id == "d2"))
+        .unwrap();
     assert_eq!(rem, vec![marker("d1", 1), marker("d3", 3)]);
     assert_eq!(f.ctx.shard_info_snapshot().pending_failover_markers, rem);
     assert_eq!(f.persist.calls.lock().unwrap().len(), before + 1);
@@ -390,12 +632,22 @@ fn validate_and_update_failover_markers() {
 #[test]
 fn failover_marker_creation_time_is_preserved() {
     let f = fixture();
-    let m = FailoverMarker { domain_id: "d1".into(), failover_version: 1, creation_time: 12345 };
+    let m = FailoverMarker {
+        domain_id: "d1".into(),
+        failover_version: 1,
+        creation_time: 12345,
+    };
     f.ctx.add_pending_failover_marker(m.clone()).unwrap();
-    let rem = f.ctx.validate_and_update_failover_markers(|_| Ok(false)).unwrap();
+    let rem = f
+        .ctx
+        .validate_and_update_failover_markers(|_| Ok(false))
+        .unwrap();
     assert_eq!(rem, vec![m.clone()]);
     assert_eq!(rem[0].creation_time, 12345);
-    assert_eq!(f.ctx.shard_info_snapshot().pending_failover_markers[0].creation_time, 12345);
+    assert_eq!(
+        f.ctx.shard_info_snapshot().pending_failover_markers[0].creation_time,
+        12345
+    );
 }
 
 // TestCloseShard
@@ -405,7 +657,12 @@ fn close_shard() {
     assert!(f.ctx.closed_error().is_none());
     f.ctx.close_shard(None);
     assert!(f.ctx.is_closed());
-    assert!(matches!(f.ctx.closed_error(), Some(ShardContextError::ShardClosed { closed_at_nanos: 5_000_000_000 })));
+    assert!(matches!(
+        f.ctx.closed_error(),
+        Some(ShardContextError::ShardClosed {
+            closed_at_nanos: 5_000_000_000
+        })
+    ));
     assert_eq!(f.ctx.range_id(), -1);
     wait_closed(&f, 1);
     assert_eq!(f.closed.load(Ordering::SeqCst), 1);
@@ -422,7 +679,12 @@ fn close_shard_already_closed() {
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(f.closed.load(Ordering::SeqCst), 1);
     // first close time wins
-    assert!(matches!(f.ctx.closed_error(), Some(ShardContextError::ShardClosed { closed_at_nanos: 5_000_000_000 })));
+    assert!(matches!(
+        f.ctx.closed_error(),
+        Some(ShardContextError::ShardClosed {
+            closed_at_nanos: 5_000_000_000
+        })
+    ));
 }
 
 // TestShardClosedGuard: writes after close fail with ShardClosed.
@@ -430,15 +692,22 @@ fn close_shard_already_closed() {
 fn shard_closed_guard() {
     let f = fixture();
     f.ctx.close_shard(None);
-    let is_closed = |r: Result<(), ShardContextError>| matches!(r, Err(ShardContextError::ShardClosed { .. }));
-    assert!(is_closed(f.ctx.update_queue_ack_level(HistoryTaskCategory::Transfer, HistoryTaskKey::immediate(1))));
+    let is_closed =
+        |r: Result<(), ShardContextError>| matches!(r, Err(ShardContextError::ShardClosed { .. }));
+    assert!(is_closed(f.ctx.update_queue_ack_level(
+        HistoryTaskCategory::Transfer,
+        HistoryTaskKey::immediate(1)
+    )));
     assert!(is_closed(f.ctx.update_queue_cluster_ack_level(
         HistoryTaskCategory::Timer,
         "b",
         HistoryTaskKey::scheduled(1, 0)
     )));
     assert!(is_closed(f.ctx.update_domain_notification_version(1)));
-    assert!(is_closed(f.ctx.update_transfer_processing_queue_states("b", vec![pq(1)])));
+    assert!(is_closed(
+        f.ctx
+            .update_transfer_processing_queue_states("b", vec![pq(1)])
+    ));
     assert!(is_closed(f.ctx.add_pending_failover_marker(marker("d", 1))));
 }
 
@@ -454,7 +723,8 @@ fn allocate_timer_ids_no_tasks() {
 fn allocate_timer_ids_task_timestamp_before_read_cursor_adjusts() {
     let f = fixture();
     // cursor = now = 5s
-    f.ctx.update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Timer, "a");
+    f.ctx
+        .update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Timer, "a");
     f.now.store(1_000_000_000, Ordering::SeqCst); // now before cursor
     let mut tasks = [(0i64, 2_000_000_000i64)];
     f.ctx.allocate_timer_ids("a", &mut tasks).unwrap();
@@ -481,7 +751,11 @@ fn allocate_timer_ids_future_timestamp_is_truncated_not_moved() {
 #[test]
 fn allocate_timer_ids_multiple_tasks_allocates_all_task_ids() {
     let f = fixture();
-    let mut tasks = [(0i64, 9_000_000_000i64), (0, 9_100_000_000), (0, 9_200_000_000)];
+    let mut tasks = [
+        (0i64, 9_000_000_000i64),
+        (0, 9_100_000_000),
+        (0, 9_200_000_000),
+    ];
     f.ctx.allocate_timer_ids("a", &mut tasks).unwrap();
     let ids: Vec<i64> = tasks.iter().map(|t| t.0).collect();
     assert_eq!(ids, vec![80, 81, 82]);
@@ -519,12 +793,14 @@ fn update_max_read_level_only_moves_forward() {
     let f = fixture();
     f.ctx.update_max_read_level(200);
     assert_eq!(
-        f.ctx.update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Transfer, ""),
+        f.ctx
+            .update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Transfer, ""),
         HistoryTaskKey::immediate(200)
     );
     f.ctx.update_max_read_level(100);
     assert_eq!(
-        f.ctx.update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Transfer, ""),
+        f.ctx
+            .update_if_needed_and_get_queue_max_read_level(HistoryTaskCategory::Transfer, ""),
         HistoryTaskKey::immediate(200)
     );
 }
@@ -579,7 +855,9 @@ fn sharded_dlq_writer_dedups_per_key_and_retries_on_failure() {
     };
     let n = AtomicUsize::new(0);
     // failure is not cached
-    assert!(cache.create_if_not_exists(key(1), || Err::<(), _>("x")).is_err());
+    assert!(cache
+        .create_if_not_exists(key(1), || Err::<(), _>("x"))
+        .is_err());
     for _ in 0..2 {
         cache
             .create_if_not_exists::<()>(key(1), || {

@@ -119,7 +119,8 @@ enum FireOutcome {
 }
 
 fn decode_or_default<T: serde::de::DeserializeOwned + Default>(data: Option<Vec<u8>>) -> T {
-    data.and_then(|d| converter::decode(&d).ok()).unwrap_or_default()
+    data.and_then(|d| converter::decode(&d).ok())
+        .unwrap_or_default()
 }
 
 /// Go `SchedulerWorkflow`.
@@ -134,7 +135,10 @@ pub async fn scheduler_workflow(
     let snapshot = Rc::new(RefCell::new(input.clone()));
     let env = Env {
         ctx: &ctx,
-        scope: Scope { ctx: &ctx, counter: &counter },
+        scope: Scope {
+            ctx: &ctx,
+            counter: &counter,
+        },
         fire: &fire,
         snapshot: &snapshot,
     };
@@ -201,7 +205,11 @@ pub async fn scheduler_workflow(
                 return safe_continue_as_new(&env, CAN_BUFFER_DRAIN, &chs.delete, input);
             }
             if head_blocked && input.state.last_started_workflow.is_some() && watcher.is_none() {
-                let last = input.state.last_started_workflow.clone().unwrap_or_default();
+                let last = input
+                    .state
+                    .last_started_workflow
+                    .clone()
+                    .unwrap_or_default();
                 let opts = ActivityOptions {
                     schedule_to_close: WATCHER_SCHEDULE_TO_CLOSE,
                     heartbeat: WATCHER_HEARTBEAT,
@@ -210,7 +218,11 @@ pub async fn scheduler_workflow(
                 watcher = Some(ctx.execute_activity_args(
                     WATCH_WORKFLOW_ACTIVITY,
                     &opts,
-                    &[input.domain.clone().into(), last.workflow_id.into(), last.run_id.into()],
+                    &[
+                        input.domain.clone().into(),
+                        last.workflow_id.into(),
+                        last.run_id.into(),
+                    ],
                 ));
             } else if !head_blocked || input.state.buffered_fires.is_empty() {
                 if let Some(w) = watcher.take() {
@@ -245,7 +257,10 @@ pub async fn scheduler_workflow(
         }
 
         if input.state.paused != previous_paused {
-            let sa = vec![(SA_STATE.to_owned(), schedule_state_from_paused(input.state.paused).into())];
+            let sa = vec![(
+                SA_STATE.to_owned(),
+                schedule_state_from_paused(input.state.paused).into(),
+            )];
             if let Err(e) = upsert(&ctx, Ok(sa)) {
                 env.log(|| format!("failed to upsert schedule state search attribute: {e}"));
             }
@@ -264,7 +279,11 @@ pub async fn scheduler_workflow(
         }
 
         if changed || input.state.iterations >= MAX_ITERATIONS_BEFORE_CONTINUE_AS_NEW {
-            let reason = if changed { CAN_SIGNAL } else { CAN_ITERATION_CAP };
+            let reason = if changed {
+                CAN_SIGNAL
+            } else {
+                CAN_ITERATION_CAP
+            };
             if let Some(w) = &watcher {
                 w.cancel();
             }
@@ -277,7 +296,8 @@ type SearchAttrs = Vec<(String, serde_json::Value)>;
 
 fn upsert(ctx: &WorkflowContext, sa: Result<SearchAttrs, String>) -> Result<(), String> {
     let sa = sa?;
-    let refs: Vec<(&str, serde_json::Value)> = sa.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+    let refs: Vec<(&str, serde_json::Value)> =
+        sa.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
     ctx.upsert_search_attributes(&refs)
 }
 
@@ -344,11 +364,17 @@ async fn apply_all_inputs(
 }
 
 fn signal_metric(env: &Env<'_>, kind: &'static str) {
-    env.scope.inc(SIGNAL_RECEIVED, 1, &[(SIGNAL_TYPE_TAG, kind.to_owned())]);
+    env.scope
+        .inc(SIGNAL_RECEIVED, 1, &[(SIGNAL_TYPE_TAG, kind.to_owned())]);
 }
 
 /// Go `drainBufferedSignals`.
-fn drain_buffered_signals(env: &Env<'_>, now: GoTime, chs: &Channels, input: &mut SchedulerWorkflowInput) -> bool {
+fn drain_buffered_signals(
+    env: &Env<'_>,
+    now: GoTime,
+    chs: &Channels,
+    input: &mut SchedulerWorkflowInput,
+) -> bool {
     if chs.delete.receive_async_raw().is_some() {
         signal_metric(env, "delete");
         input.state.deleted = true;
@@ -398,9 +424,15 @@ fn schedule_state_from_paused(paused: bool) -> &'static str {
 /// Go `buildScheduleSearchAttributes`. A user value that is not valid JSON
 /// makes the upsert fail, like Go's `json.RawMessage` encoding.
 fn build_schedule_search_attributes(input: &SchedulerWorkflowInput) -> Result<SearchAttrs, String> {
-    let mut sa: SearchAttrs = vec![(SA_STATE.to_owned(), schedule_state_from_paused(input.state.paused).into())];
+    let mut sa: SearchAttrs = vec![(
+        SA_STATE.to_owned(),
+        schedule_state_from_paused(input.state.paused).into(),
+    )];
     if !input.spec.cron_expression.is_empty() {
-        sa.push((SA_CRON.to_owned(), input.spec.cron_expression.clone().into()));
+        sa.push((
+            SA_CRON.to_owned(),
+            input.spec.cron_expression.clone().into(),
+        ));
     }
     if let Some(name) = input
         .action
@@ -417,8 +449,9 @@ fn build_schedule_search_attributes(input: &SchedulerWorkflowInput) -> Result<Se
             if k.starts_with("CadenceSchedule") {
                 continue;
             }
-            let value: serde_json::Value =
-                serde_json::from_slice(v).map_err(|e| format!("json: error calling MarshalJSON for type json.RawMessage: {e}"))?;
+            let value: serde_json::Value = serde_json::from_slice(v).map_err(|e| {
+                format!("json: error calling MarshalJSON for type json.RawMessage: {e}")
+            })?;
             sa.push((k.clone(), value));
         }
     }
@@ -426,7 +459,12 @@ fn build_schedule_search_attributes(input: &SchedulerWorkflowInput) -> Result<Se
 }
 
 /// Go `handlePause`.
-fn handle_pause(env: &Env<'_>, sig: &PauseSignal, state: &mut SchedulerWorkflowState, now: GoTime) -> bool {
+fn handle_pause(
+    env: &Env<'_>,
+    sig: &PauseSignal,
+    state: &mut SchedulerWorkflowState,
+    now: GoTime,
+) -> bool {
     if state.paused {
         env.log(|| "ignoring pause signal, schedule is already paused".into());
         return false;
@@ -435,7 +473,12 @@ fn handle_pause(env: &Env<'_>, sig: &PauseSignal, state: &mut SchedulerWorkflowS
     state.pause_reason = sig.reason.clone();
     state.paused_by = sig.paused_by.clone();
     state.paused_at = now;
-    env.log(|| format!("schedule paused reason={} pausedBy={}", sig.reason, sig.paused_by));
+    env.log(|| {
+        format!(
+            "schedule paused reason={} pausedBy={}",
+            sig.reason, sig.paused_by
+        )
+    });
     true
 }
 
@@ -458,14 +501,23 @@ fn handle_unpause(env: &Env<'_>, sig: &UnpauseSignal, state: &mut SchedulerWorkf
 
 /// Go `handleUpdate`.
 fn handle_update(env: &Env<'_>, sig: UpdateSignal, input: &mut SchedulerWorkflowInput) -> bool {
-    if sig.spec.is_none() && sig.action.is_none() && sig.policies.is_none() && sig.search_attributes.is_none() {
+    if sig.spec.is_none()
+        && sig.action.is_none()
+        && sig.policies.is_none()
+        && sig.search_attributes.is_none()
+    {
         env.log(|| "ignoring empty update signal".into());
         return false;
     }
     let mut changed = false;
     if let Some(spec) = sig.spec {
         if let Err(e) = parse_standard(&spec.cron_expression) {
-            env.log(|| format!("ignoring update with invalid cron expression {}: {e}", spec.cron_expression));
+            env.log(|| {
+                format!(
+                    "ignoring update with invalid cron expression {}: {e}",
+                    spec.cron_expression
+                )
+            });
         } else {
             input.spec = spec;
             changed = true;
@@ -529,7 +581,9 @@ async fn process_schedule_fire(
         enqueue_buffered_fire(env, input, scheduled_time, trigger, overlap, backfill_id);
         return;
     }
-    if try_start_fire(env, input, scheduled_time, trigger, overlap, backfill_id).await == FireOutcome::Buffered {
+    if try_start_fire(env, input, scheduled_time, trigger, overlap, backfill_id).await
+        == FireOutcome::Buffered
+    {
         enqueue_buffered_fire(env, input, scheduled_time, trigger, overlap, backfill_id);
     }
 }
@@ -561,7 +615,12 @@ async fn try_start_fire(
     if scheduled_time.after(&state.last_run_time) {
         state.last_run_time = scheduled_time;
     }
-    env.log(|| format!("schedule fired scheduledTime={}", scheduled_time.format_rfc3339_nano()));
+    env.log(|| {
+        format!(
+            "schedule fired scheduledTime={}",
+            scheduled_time.format_rfc3339_nano()
+        )
+    });
     let Some(action) = input.action.start_workflow.clone() else {
         input.state.missed_runs += 1;
         env.log(|| "schedule action has no StartWorkflow configuration".into());
@@ -583,9 +642,11 @@ async fn try_start_fire(
     let fire = env.fire.clone();
     let result = env
         .ctx
-        .execute_local_activity(PROCESS_FIRE_ACTIVITY_TYPE, &default_local_activity_options(), move || {
-            fire(&req)
-        })
+        .execute_local_activity(
+            PROCESS_FIRE_ACTIVITY_TYPE,
+            &default_local_activity_options(),
+            move || fire(&req),
+        )
         .get::<ProcessFireResult>()
         .await;
     let state = &mut input.state;
@@ -624,7 +685,8 @@ fn enqueue_buffered_fire(
     let state = &mut input.state;
     if state.buffered_fires.len() >= effective {
         state.skipped_runs += 1;
-        env.scope.inc(BUFFER_OVERFLOW, 1, &[(REASON_TAG, reason.to_owned())]);
+        env.scope
+            .inc(BUFFER_OVERFLOW, 1, &[(REASON_TAG, reason.to_owned())]);
         env.log(|| {
             format!(
                 "buffer cap reached; dropping fire reason={reason} effectiveLimit={effective} systemLimit={MAX_BUFFERED_FIRES_SYSTEM_LIMIT} systemReason={BUFFER_OVERFLOW_REASON_SYSTEM_LIMIT}"
@@ -641,7 +703,11 @@ fn enqueue_buffered_fire(
 }
 
 /// Go `drainBufferedFires`; returns `headBlocked`.
-async fn drain_buffered_fires(env: &Env<'_>, input: &mut SchedulerWorkflowInput, budget: &mut i64) -> bool {
+async fn drain_buffered_fires(
+    env: &Env<'_>,
+    input: &mut SchedulerWorkflowInput,
+    budget: &mut i64,
+) -> bool {
     while !input.state.buffered_fires.is_empty() {
         if *budget <= 0 {
             return false;
@@ -651,7 +717,15 @@ async fn drain_buffered_fires(env: &Env<'_>, input: &mut SchedulerWorkflowInput,
         if head_overlap.is_invalid() {
             head_overlap = input.policies.overlap_policy;
         }
-        if try_start_fire(env, input, head.scheduled_time, &head.trigger_source, head_overlap, &head.backfill_id).await
+        if try_start_fire(
+            env,
+            input,
+            head.scheduled_time,
+            &head.trigger_source,
+            head_overlap,
+            &head.backfill_id,
+        )
+        .await
             == FireOutcome::Buffered
         {
             return true;
@@ -673,7 +747,8 @@ fn init_state_on_first_execution(state: &mut SchedulerWorkflowState, now: GoTime
 
 /// Go `ensurePolicyDefaults`.
 fn ensure_policy_defaults(p: &mut SchedulePolicies) {
-    let uses_window = p.catch_up_policy == CatchUpPolicy::ONE || p.catch_up_policy == CatchUpPolicy::ALL;
+    let uses_window =
+        p.catch_up_policy == CatchUpPolicy::ONE || p.catch_up_policy == CatchUpPolicy::ALL;
     if uses_window && p.catch_up_window <= 0 {
         p.catch_up_window = DEFAULT_CATCH_UP_WINDOW_NANOS;
     }
@@ -692,7 +767,12 @@ fn compute_next_run_time(sched: &Schedule, mut now: GoTime, spec: &ScheduleSpec)
 }
 
 /// Go `computeMissedFireTimes`: `(times, truncated)`.
-fn compute_missed_fire_times(sched: &Schedule, last_run: GoTime, now: GoTime, spec: &ScheduleSpec) -> (Vec<GoTime>, bool) {
+fn compute_missed_fire_times(
+    sched: &Schedule,
+    last_run: GoTime,
+    now: GoTime,
+    spec: &ScheduleSpec,
+) -> (Vec<GoTime>, bool) {
     let mut missed = Vec::new();
     let mut t = last_run;
     while missed.len() < MAX_CATCH_UP_FIRES {
@@ -730,13 +810,23 @@ fn apply_missed_run_policy(
     } else if policy == CatchUpPolicy::SKIP {
         (Vec::new(), missed.len() as i64)
     } else {
-        env.log(|| format!("unknown catch-up policy, defaulting to skip policy={}", policy.0));
+        env.log(|| {
+            format!(
+                "unknown catch-up policy, defaulting to skip policy={}",
+                policy.0
+            )
+        });
         (Vec::new(), missed.len() as i64)
     }
 }
 
 /// Go `processMissedRuns`.
-async fn process_missed_runs(env: &Env<'_>, sched: &Schedule, input: &mut SchedulerWorkflowInput, budget: &mut i64) -> bool {
+async fn process_missed_runs(
+    env: &Env<'_>,
+    sched: &Schedule,
+    input: &mut SchedulerWorkflowInput,
+    budget: &mut i64,
+) -> bool {
     let watermark = catch_up_watermark(&input.state);
     if input.state.paused || watermark.is_zero() {
         return false;
@@ -778,7 +868,8 @@ async fn process_missed_runs_at(
     if !input.state.unpause_catch_up_policy.is_invalid() {
         effective = input.state.unpause_catch_up_policy;
     }
-    let (to_fire, skipped) = apply_missed_run_policy(env, effective, input.policies.catch_up_window, &times, now);
+    let (to_fire, skipped) =
+        apply_missed_run_policy(env, effective, input.policies.catch_up_window, &times, now);
     let mut fired = 0usize;
     for t in &to_fire {
         if *budget <= 0 {
@@ -794,8 +885,11 @@ async fn process_missed_runs_at(
         env.scope.inc(MISSED_FIRED, fired as i64, &[]);
     }
     if skipped > 0 {
-        env.scope
-            .inc(MISSED_SKIPPED, skipped, &[(CATCH_UP_POLICY_TAG, effective.as_go_string())]);
+        env.scope.inc(
+            MISSED_SKIPPED,
+            skipped,
+            &[(CATCH_UP_POLICY_TAG, effective.as_go_string())],
+        );
         input.state.skipped_runs += skipped;
     }
     if unfired > 0 {
@@ -851,12 +945,18 @@ fn build_schedule_description(input: &SchedulerWorkflowInput) -> ScheduleDescrip
 }
 
 /// Go `safeContinueAsNew`.
-fn safe_continue_as_new(env: &Env<'_>, cause: &'static str, delete: &SignalChannel, mut input: SchedulerWorkflowInput) -> WorkflowResult {
+fn safe_continue_as_new(
+    env: &Env<'_>,
+    cause: &'static str,
+    delete: &SignalChannel,
+    mut input: SchedulerWorkflowInput,
+) -> WorkflowResult {
     if delete.receive_async_raw().is_some() {
         env.log(|| "schedule deleted (caught before ContinueAsNew)".into());
         return Ok(None);
     }
-    env.scope.inc(CONTINUE_AS_NEW, 1, &[(REASON_TAG, cause.to_owned())]);
+    env.scope
+        .inc(CONTINUE_AS_NEW, 1, &[(REASON_TAG, cause.to_owned())]);
     input.state.iterations = 0;
     env.sync(&input);
     match env.ctx.continue_as_new(&input) {
@@ -871,20 +971,41 @@ fn safe_continue_as_new(env: &Env<'_>, cause: &'static str, delete: &SignalChann
 // ---------------------------------------------------------------- backfill
 
 /// Go `handleBackfill`.
-fn handle_backfill(env: &Env<'_>, sig: &BackfillSignal, state: &mut SchedulerWorkflowState) -> bool {
+fn handle_backfill(
+    env: &Env<'_>,
+    sig: &BackfillSignal,
+    state: &mut SchedulerWorkflowState,
+) -> bool {
     if !sig.end_time.after(&sig.start_time) {
-        env.scope.inc(BACKFILL_REJECTED, 1, &[(REASON_TAG, "invalid_range".to_owned())]);
+        env.scope.inc(
+            BACKFILL_REJECTED,
+            1,
+            &[(REASON_TAG, "invalid_range".to_owned())],
+        );
         env.log(|| "ignoring backfill with invalid time range".into());
         return false;
     }
     if state.pending_backfills.len() >= MAX_PENDING_BACKFILLS {
-        env.scope.inc(BACKFILL_REJECTED, 1, &[(REASON_TAG, "queue_full".to_owned())]);
-        env.log(|| format!("ignoring backfill: pending backfill queue is full backfillId={}", sig.backfill_id));
+        env.scope.inc(
+            BACKFILL_REJECTED,
+            1,
+            &[(REASON_TAG, "queue_full".to_owned())],
+        );
+        env.log(|| {
+            format!(
+                "ignoring backfill: pending backfill queue is full backfillId={}",
+                sig.backfill_id
+            )
+        });
         return false;
     }
     for existing in &state.pending_backfills {
         if !sig.backfill_id.is_empty() && existing.backfill_id == sig.backfill_id {
-            env.scope.inc(BACKFILL_REJECTED, 1, &[(REASON_TAG, "duplicate_id".to_owned())]);
+            env.scope.inc(
+                BACKFILL_REJECTED,
+                1,
+                &[(REASON_TAG, "duplicate_id".to_owned())],
+            );
             env.log(|| format!("ignoring duplicate backfill backfillId={}", sig.backfill_id));
             return false;
         }
@@ -900,7 +1021,11 @@ fn handle_backfill(env: &Env<'_>, sig: &BackfillSignal, state: &mut SchedulerWor
 }
 
 /// Go `effectiveFireOverlap`.
-fn effective_fire_overlap(trigger: &str, backfill_overlap: OverlapPolicy, schedule_overlap: OverlapPolicy) -> OverlapPolicy {
+fn effective_fire_overlap(
+    trigger: &str,
+    backfill_overlap: OverlapPolicy,
+    schedule_overlap: OverlapPolicy,
+) -> OverlapPolicy {
     if trigger == TRIGGER_SOURCE_BACKFILL && !backfill_overlap.is_invalid() {
         return backfill_overlap;
     }
@@ -908,7 +1033,13 @@ fn effective_fire_overlap(trigger: &str, backfill_overlap: OverlapPolicy, schedu
 }
 
 /// Go `countCronFires`.
-fn count_cron_fires(sched: &Schedule, start: GoTime, end: GoTime, spec: &ScheduleSpec, limit: usize) -> (usize, bool) {
+fn count_cron_fires(
+    sched: &Schedule,
+    start: GoTime,
+    end: GoTime,
+    spec: &ScheduleSpec,
+    limit: usize,
+) -> (usize, bool) {
     let mut count = 0;
     let mut t = start;
     while count < limit {
@@ -923,7 +1054,12 @@ fn count_cron_fires(sched: &Schedule, start: GoTime, end: GoTime, spec: &Schedul
 }
 
 /// Go `processBackfills`.
-async fn process_backfills(env: &Env<'_>, sched: &Schedule, input: &mut SchedulerWorkflowInput, budget: &mut i64) -> bool {
+async fn process_backfills(
+    env: &Env<'_>,
+    sched: &Schedule,
+    input: &mut SchedulerWorkflowInput,
+    budget: &mut i64,
+) -> bool {
     if input.state.pending_backfills.is_empty() {
         return false;
     }
@@ -940,7 +1076,11 @@ async fn process_backfills(env: &Env<'_>, sched: &Schedule, input: &mut Schedule
             MAX_BACKFILL_RUNS_TOTAL_COUNT,
         );
         let bf = &mut input.state.pending_backfills[i];
-        bf.runs_total = if truncated { MAX_BACKFILL_RUNS_TOTAL_COUNT as i32 } else { total as i32 };
+        bf.runs_total = if truncated {
+            MAX_BACKFILL_RUNS_TOTAL_COUNT as i32
+        } else {
+            total as i32
+        };
         bf.runs_total_computed = true;
     }
     if input.state.paused {
@@ -949,15 +1089,28 @@ async fn process_backfills(env: &Env<'_>, sched: &Schedule, input: &mut Schedule
     let mut fired: i64 = 0;
     while !input.state.pending_backfills.is_empty() {
         let bf = input.state.pending_backfills[0].clone();
-        let (times, truncated) = compute_missed_fire_times(sched, bf.start_time.add_secs(-1), bf.end_time, &input.spec);
+        let (times, truncated) =
+            compute_missed_fire_times(sched, bf.start_time.add_secs(-1), bf.end_time, &input.spec);
         for t in &times {
             if *budget <= 0 {
                 input.state.pending_backfills[0].start_time = *t;
                 env.scope.inc(BACKFILL_FIRED, fired, &[]);
                 return true;
             }
-            let overlap = effective_fire_overlap(TRIGGER_SOURCE_BACKFILL, bf.overlap_policy, input.policies.overlap_policy);
-            process_schedule_fire(env, input, *t, TRIGGER_SOURCE_BACKFILL, overlap, &bf.backfill_id).await;
+            let overlap = effective_fire_overlap(
+                TRIGGER_SOURCE_BACKFILL,
+                bf.overlap_policy,
+                input.policies.overlap_policy,
+            );
+            process_schedule_fire(
+                env,
+                input,
+                *t,
+                TRIGGER_SOURCE_BACKFILL,
+                overlap,
+                &bf.backfill_id,
+            )
+            .await;
             fired += 1;
             // Go mutates `&state.PendingBackfills[0]`; a fire never changes
             // the pending queue, so index 0 is still this backfill.

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use rand::Rng;
 
-use super::deps::{QueueError, Time, TaskKey};
+use super::deps::{QueueError, TaskKey, Time};
 use super::domain_filter::DomainFilter;
 use super::processing_queue_state::ProcessingQueueState;
 
@@ -31,7 +31,10 @@ pub fn new_transfer_task_key(task_id: i64) -> TaskKey {
 }
 
 pub fn new_timer_task_key(visibility_timestamp: Time, task_id: i64) -> TaskKey {
-    TaskKey::Timer { visibility_timestamp, task_id }
+    TaskKey::Timer {
+        visibility_timestamp,
+        task_id,
+    }
 }
 
 fn transfer_id(k: TaskKey) -> i64 {
@@ -43,7 +46,10 @@ fn transfer_id(k: TaskKey) -> i64 {
 
 fn timer_nanos(k: TaskKey) -> i64 {
     match k {
-        TaskKey::Timer { visibility_timestamp, .. } => visibility_timestamp.unix_nano(),
+        TaskKey::Timer {
+            visibility_timestamp,
+            ..
+        } => visibility_timestamp.unix_nano(),
         other => panic!("expected timer task key, got {:?}", other),
     }
 }
@@ -109,11 +115,17 @@ pub fn convert_from_persistence_timer_processing_queue_states(
 }
 
 pub fn convert_to_persistence_domain_filter(f: &DomainFilter) -> PersistenceDomainFilter {
-    PersistenceDomainFilter { domain_ids: f.domain_ids.iter().cloned().collect(), reverse_match: f.reverse_match }
+    PersistenceDomainFilter {
+        domain_ids: f.domain_ids.iter().cloned().collect(),
+        reverse_match: f.reverse_match,
+    }
 }
 
 pub fn convert_from_persistence_domain_filter(f: &PersistenceDomainFilter) -> DomainFilter {
-    DomainFilter::new(f.domain_ids.iter().cloned().collect::<HashSet<_>>(), f.reverse_match)
+    DomainFilter::new(
+        f.domain_ids.iter().cloned().collect::<HashSet<_>>(),
+        f.reverse_match,
+    )
 }
 
 /// Argument of Go's `validateProcessingQueueStates(…, ackLevel interface{})`.
@@ -123,7 +135,10 @@ pub enum AckLevelValue {
     Unknown,
 }
 
-pub fn validate_processing_queue_states(p_states: &[PersistenceProcessingQueueState], ack_level: AckLevelValue) -> bool {
+pub fn validate_processing_queue_states(
+    p_states: &[PersistenceProcessingQueueState],
+    ack_level: AckLevelValue,
+) -> bool {
     if p_states.is_empty() {
         return false;
     }
@@ -137,7 +152,10 @@ pub fn validate_processing_queue_states(p_states: &[PersistenceProcessingQueueSt
 
 /// Go `backoff.JitDuration`: random duration in [(1-c)*d, (1+c)*d).
 pub fn jit_duration(d: Duration, coefficient: f64) -> Duration {
-    assert!((0.0..=1.0).contains(&coefficient), "coefficient cannot be < 0 or > 1");
+    assert!(
+        (0.0..=1.0).contains(&coefficient),
+        "coefficient cannot be < 0 or > 1"
+    );
     let input = d.as_nanos() as i64;
     if coefficient == 0.0 || input == 0 {
         return d;
@@ -180,7 +198,9 @@ where
         let mut stop = done || next <= 0.0;
         if !stop {
             next = next.min(RETRY_PERSISTENCE_MAX.as_nanos() as f64);
-            let remaining = RETRY_PERSISTENCE_EXPIRATION.saturating_sub(elapsed).as_nanos() as f64;
+            let remaining = RETRY_PERSISTENCE_EXPIRATION
+                .saturating_sub(elapsed)
+                .as_nanos() as f64;
             next = next.min(remaining);
             if (next as u64) < RETRY_PERSISTENCE_INITIAL.as_nanos() as u64 {
                 stop = true;
@@ -198,4 +218,7 @@ where
 /// Go `maximumTransferTaskKey` (transfer_queue_processor.go).
 pub const MAXIMUM_TRANSFER_TASK_KEY: TaskKey = TaskKey::Transfer { task_id: i64::MAX };
 /// Go `maximumTimerTaskKey` (timer_queue_processor_base.go).
-pub const MAXIMUM_TIMER_TASK_KEY: TaskKey = TaskKey::Timer { visibility_timestamp: Time(i64::MAX), task_id: 0 };
+pub const MAXIMUM_TIMER_TASK_KEY: TaskKey = TaskKey::Timer {
+    visibility_timestamp: Time(i64::MAX),
+    task_id: 0,
+};

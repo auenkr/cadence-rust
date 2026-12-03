@@ -831,7 +831,11 @@ impl MatchingDomainCache {
 
     pub fn get_all_domains(&self) -> Vec<MatchingDomainMetadata> {
         let cache = self.cache.read().expect("domain cache lock");
-        cache.by_id.values().map(|entry| (**entry).clone()).collect()
+        cache
+            .by_id
+            .values()
+            .map(|entry| (**entry).clone())
+            .collect()
     }
 
     pub fn get_cache_size(&self) -> (usize, usize) {
@@ -864,7 +868,8 @@ impl MatchingDomainCache {
     }
 
     pub fn get_domain_by_id(&self, id: &str) -> Result<MatchingDomainMetadata, DomainCacheError> {
-        self.get_domain_by_id_shared(id).map(|entry| (*entry).clone())
+        self.get_domain_by_id_shared(id)
+            .map(|entry| (*entry).clone())
     }
 
     /// Lookup using the exact Go string key, deferring SQL parsing until a miss.
@@ -1121,7 +1126,8 @@ impl MatchingDomainCache {
             }
             next.name_to_id
                 .insert(record.info.name.clone(), record.info.uuid.clone());
-            next.by_id.insert(record.info.uuid.clone(), Arc::new(record));
+            next.by_id
+                .insert(record.info.uuid.clone(), Arc::new(record));
         }
 
         // Match Go's prepare -> atomic map publication -> callback ordering.

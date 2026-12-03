@@ -117,9 +117,11 @@ impl Analyzer {
         let r = self
             .client
             .domain_api()
-            .describe_domain(tonic::Request::new(cadence_proto::api::DescribeDomainRequest {
-                describe_by: Some(DescribeBy::Name(name.to_owned())),
-            }))
+            .describe_domain(tonic::Request::new(
+                cadence_proto::api::DescribeDomainRequest {
+                    describe_by: Some(DescribeBy::Name(name.to_owned())),
+                },
+            ))
             .await
             .map_err(|s| s.message().to_owned())?;
         Ok(r.into_inner().domain.map(|d| d.id).unwrap_or_default())
@@ -131,8 +133,16 @@ impl Analyzer {
         let Some(cfg) = &self.es else {
             return Err("pinot read mode is not supported by the rust worker".into());
         };
-        let index = cfg.indices.get("cadence-visibility").cloned().unwrap_or_default();
-        let scheme = if cfg.url.scheme.is_empty() { "http" } else { cfg.url.scheme.as_str() };
+        let index = cfg
+            .indices
+            .get("cadence-visibility")
+            .cloned()
+            .unwrap_or_default();
+        let scheme = if cfg.url.scheme.is_empty() {
+            "http"
+        } else {
+            cfg.url.scheme.as_str()
+        };
         let url = format!(
             "{scheme}://{}{}/{index}/_search",
             cfg.url.host,
@@ -155,13 +165,18 @@ impl Analyzer {
         if !status.is_success() {
             return Err(format!("elasticsearch search failed: {status}: {body}"));
         }
-        Ok(body.get("aggregations").and_then(|a| a.get(WORKFLOW_TYPES_AGG_KEY)).cloned())
+        Ok(body
+            .get("aggregations")
+            .and_then(|a| a.get(WORKFLOW_TYPES_AGG_KEY))
+            .cloned())
     }
 
     fn gauge(&self, name: &'static str, tags: &[(&str, &str)], value: f64) {
         use cadence_service_core::matching_metrics::{MetricEvent, MetricKind, MetricValue};
-        let tags: BTreeMap<String, String> =
-            tags.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+        let tags: BTreeMap<String, String> = tags
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
         self.metrics.record(MetricEvent {
             name,
             kind: MetricKind::Gauge,
@@ -178,12 +193,17 @@ impl Analyzer {
             .search_aggregation(&queries::workflow_version_es_query(&id))
             .await?
             .ok_or_else(|| format!("aggregation failed for domain in ES: {domain}"))?;
-        let counts: DomainWorkflowVersionCount = serde_json::from_value(agg).map_err(|e| e.to_string())?;
+        let counts: DomainWorkflowVersionCount =
+            serde_json::from_value(agg).map_err(|e| e.to_string())?;
         for wt in &counts.workflow_types {
             for v in &wt.versions.workflow_versions {
                 self.gauge(
                     WORKFLOW_VERSION_COUNT_METRICS,
-                    &[(DOMAIN_TAG, domain), (WORKFLOW_VERSION_TAG, &v.key), (WORKFLOW_TYPE_TAG, &wt.key)],
+                    &[
+                        (DOMAIN_TAG, domain),
+                        (WORKFLOW_VERSION_TAG, &v.key),
+                        (WORKFLOW_TYPE_TAG, &wt.key),
+                    ],
                     v.doc_count as f64,
                 );
             }
@@ -198,7 +218,8 @@ impl Analyzer {
             .search_aggregation(&queries::domain_workflow_type_count_es_query(&id))
             .await?
             .ok_or_else(|| format!("aggregation failed for domain in ES: {domain}"))?;
-        let counts: DomainWorkflowTypeCount = serde_json::from_value(agg).map_err(|e| e.to_string())?;
+        let counts: DomainWorkflowTypeCount =
+            serde_json::from_value(agg).map_err(|e| e.to_string())?;
         for wt in &counts.workflow_types {
             self.gauge(
                 WORKFLOW_TYPE_COUNT_METRICS,
@@ -220,10 +241,11 @@ where
     if raw_domains.is_empty() {
         return Ok(None);
     }
-    let names: Vec<String> = serde_json::from_str(&raw_domains).map_err(|e| ActivityFailure::Failed {
-        reason: e.to_string(),
-        details: Vec::new(),
-    })?;
+    let names: Vec<String> =
+        serde_json::from_str(&raw_domains).map_err(|e| ActivityFailure::Failed {
+            reason: e.to_string(),
+            details: Vec::new(),
+        })?;
     let mut failed = 0usize;
     for name in &names {
         if let Err(e) = f(name.clone()).await {
@@ -232,30 +254,53 @@ where
         }
     }
     if failed == names.len() {
-        return Err(ActivityFailure::Failed { reason: all_failed.to_owned(), details: Vec::new() });
+        return Err(ActivityFailure::Failed {
+            reason: all_failed.to_owned(),
+            details: Vec::new(),
+        });
     }
     Ok(None)
 }
 
 /// Go `emitWorkflowVersionMetrics` activity.
-pub async fn emit_workflow_version_metrics(a: Arc<Analyzer>, _ctx: ActivityContext, _raw: Vec<u8>) -> ActivityOutput {
-    let domains = a.dynamic.string("worker.ESAnalyzerWorkflowVersionMetricDomains", "");
+pub async fn emit_workflow_version_metrics(
+    a: Arc<Analyzer>,
+    _ctx: ActivityContext,
+    _raw: Vec<u8>,
+) -> ActivityOutput {
+    let domains = a
+        .dynamic
+        .string("worker.ESAnalyzerWorkflowVersionMetricDomains", "");
     let a2 = a.clone();
-    for_each_domain(domains, "failed to emit workflow version metrics for all domains", move |d| {
-        let a = a2.clone();
-        async move { a.emit_workflow_version_metrics_es(&d).await }
-    })
+    for_each_domain(
+        domains,
+        "failed to emit workflow version metrics for all domains",
+        move |d| {
+            let a = a2.clone();
+            async move { a.emit_workflow_version_metrics_es(&d).await }
+        },
+    )
     .await
 }
 
 /// Go `emitWorkflowTypeCountMetrics` activity.
-pub async fn emit_workflow_type_count_metrics(a: Arc<Analyzer>, _ctx: ActivityContext, _raw: Vec<u8>) -> ActivityOutput {
-    let domains = a.dynamic.string("worker.ESAnalyzerWorkflowTypeMetricDomains", "");
+pub async fn emit_workflow_type_count_metrics(
+    a: Arc<Analyzer>,
+    _ctx: ActivityContext,
+    _raw: Vec<u8>,
+) -> ActivityOutput {
+    let domains = a
+        .dynamic
+        .string("worker.ESAnalyzerWorkflowTypeMetricDomains", "");
     let a2 = a.clone();
-    for_each_domain(domains, "failed to emit workflow type metrics for all domains", move |d| {
-        let a = a2.clone();
-        async move { a.emit_workflow_type_count_metrics_es(&d).await }
-    })
+    for_each_domain(
+        domains,
+        "failed to emit workflow type metrics for all domains",
+        move |d| {
+            let a = a2.clone();
+            async move { a.emit_workflow_type_count_metrics_es(&d).await }
+        },
+    )
     .await
 }
 
@@ -281,19 +326,32 @@ pub fn register_sdk(
 ) {
     let w = a.clone();
     workflows.register_workflow(super::WORKFLOW_TYPE, move |ctx, _raw| {
-        run_activity(w.paused(), ctx, super::EMIT_WORKFLOW_VERSION_METRICS_ACTIVITY)
+        run_activity(
+            w.paused(),
+            ctx,
+            super::EMIT_WORKFLOW_VERSION_METRICS_ACTIVITY,
+        )
     });
     let w = a.clone();
-    workflows.register_workflow(super::DOMAIN_WORKFLOW_TYPE_COUNT_WORKFLOW, move |ctx, _raw| {
-        run_activity(w.paused(), ctx, super::EMIT_DOMAIN_WORKFLOW_TYPE_COUNT_METRICS_ACTIVITY)
-    });
+    workflows.register_workflow(
+        super::DOMAIN_WORKFLOW_TYPE_COUNT_WORKFLOW,
+        move |ctx, _raw| {
+            run_activity(
+                w.paused(),
+                ctx,
+                super::EMIT_DOMAIN_WORKFLOW_TYPE_COUNT_METRICS_ACTIVITY,
+            )
+        },
+    );
     let x = a.clone();
-    activities.register(super::EMIT_WORKFLOW_VERSION_METRICS_ACTIVITY, move |c, i| {
-        emit_workflow_version_metrics(x.clone(), c, i)
-    });
-    activities.register(super::EMIT_DOMAIN_WORKFLOW_TYPE_COUNT_METRICS_ACTIVITY, move |c, i| {
-        emit_workflow_type_count_metrics(a.clone(), c, i)
-    });
+    activities.register(
+        super::EMIT_WORKFLOW_VERSION_METRICS_ACTIVITY,
+        move |c, i| emit_workflow_version_metrics(x.clone(), c, i),
+    );
+    activities.register(
+        super::EMIT_DOMAIN_WORKFLOW_TYPE_COUNT_METRICS_ACTIVITY,
+        move |c, i| emit_workflow_type_count_metrics(a.clone(), c, i),
+    );
 }
 
 /// Go `StartWorkflow` + `StartDomainWFTypeCountWorkflow`: start both crons
@@ -301,7 +359,12 @@ pub fn register_sdk(
 pub fn spawn_start(client: crate::client::CadenceClient) {
     for (id, wf_type, timeout, cron) in [
         (WORKFLOW_ID, super::WORKFLOW_TYPE, 600u64, "*/10 * * * *"),
-        (DOMAIN_WF_TYPE_COUNT_WORKFLOW_ID, super::DOMAIN_WORKFLOW_TYPE_COUNT_WORKFLOW, 300, "*/5 * * * *"),
+        (
+            DOMAIN_WF_TYPE_COUNT_WORKFLOW_ID,
+            super::DOMAIN_WORKFLOW_TYPE_COUNT_WORKFLOW,
+            300,
+            "*/5 * * * *",
+        ),
     ] {
         let opts = crate::scanner::StartOptions {
             workflow_id: id,
@@ -342,7 +405,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(v.workflow_types[0].key, "wf");
-        assert_eq!(v.workflow_types[0].versions.workflow_versions[0].doc_count, 2);
+        assert_eq!(
+            v.workflow_types[0].versions.workflow_versions[0].doc_count,
+            2
+        );
         let t: DomainWorkflowTypeCount =
             serde_json::from_str(r#"{"buckets":[{"key":"wf","doc_count":7}]}"#).unwrap();
         assert_eq!(t.workflow_types[0].doc_count, 7);

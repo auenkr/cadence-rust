@@ -3,7 +3,9 @@
 //! same backend selection as the Rust History service (SQL or Cassandra).
 use std::sync::Arc;
 
-use cadence_matching::matching_task_store::{open_configured_default_store, ConfiguredMatchingStores};
+use cadence_matching::matching_task_store::{
+    open_configured_default_store, ConfiguredMatchingStores,
+};
 use cadence_persistence::history_contract::{GoExecutionStore, GoHistoryV2Store};
 use cadence_persistence::matching_domain_metadata::DomainMetadataPersistence;
 
@@ -20,7 +22,9 @@ pub struct WorkerStores {
 }
 
 impl WorkerStores {
-    pub fn task_store(&self) -> Arc<dyn cadence_persistence::matching_task_store::MatchingTaskStore> {
+    pub fn task_store(
+        &self,
+    ) -> Arc<dyn cadence_persistence::matching_task_store::MatchingTaskStore> {
         self.raw.task_store.clone()
     }
 }
@@ -51,10 +55,9 @@ pub fn from_raw(raw: ConfiguredMatchingStores) -> anyhow::Result<WorkerStores> {
         if let Some(c) = raw.history_cassandra.clone() {
             (c.executions, c.history_v2)
         } else {
-            let backend = raw
-                .history_sql_backend
-                .clone()
-                .ok_or_else(|| anyhow::anyhow!("worker requires a MySQL, PostgreSQL or Cassandra default store"))?;
+            let backend = raw.history_sql_backend.clone().ok_or_else(|| {
+                anyhow::anyhow!("worker requires a MySQL, PostgreSQL or Cassandra default store")
+            })?;
             let encoding = cadence_persistence::sqlblobs::Encoding::ThriftRW;
             (
                 Arc::new(SqlWorkflowStore::new(backend.clone(), encoding, 0, 0)),
@@ -65,11 +68,18 @@ pub fn from_raw(raw: ConfiguredMatchingStores) -> anyhow::Result<WorkerStores> {
         .domain_metadata_persistence
         .clone()
         .ok_or_else(|| anyhow::anyhow!("domain metadata persistence unavailable"))?;
-    Ok(WorkerStores { raw: Arc::new(raw), executions, history_v2, domain_metadata })
+    Ok(WorkerStores {
+        raw: Arc::new(raw),
+        executions,
+        history_v2,
+        domain_metadata,
+    })
 }
 
 /// Async wrapper around [`open`].
-pub async fn open_async(svc: &cadence_service_core::config::Config) -> anyhow::Result<WorkerStores> {
+pub async fn open_async(
+    svc: &cadence_service_core::config::Config,
+) -> anyhow::Result<WorkerStores> {
     let svc = svc.clone();
     tokio::task::spawn_blocking(move || open(&svc)).await?
 }
