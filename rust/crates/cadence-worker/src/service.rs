@@ -278,6 +278,13 @@ impl WorkerService {
                             let analyzer =
                                 std::sync::Arc::new(crate::esanalyzer::workflow::Analyzer {
                                     client: client.clone(),
+                                    domains: match crate::persistence::open_async(svc).await {
+                                        Ok(stores) => Some(stores.domain_metadata.clone()),
+                                        Err(e) => {
+                                            eprintln!("esanalyzer: domain store unavailable: {e}");
+                                            None
+                                        }
+                                    },
                                     http: reqwest::Client::new(),
                                     es: es_analyzer_store(svc),
                                     dynamic: dynamic.clone(),

@@ -1849,6 +1849,7 @@ fn scheduled_activity(d: &[pb::Decision]) -> &pb::ScheduleActivityTaskDecisionAt
 fn es_analyzer_registry() -> Registry {
     let a = std::sync::Arc::new(crate::esanalyzer::workflow::Analyzer {
         client: crate::client::CadenceClient::connect_lazy("http://127.0.0.1:1").unwrap(),
+        domains: None,
         http: reqwest::Client::new(),
         es: None,
         dynamic: Default::default(),

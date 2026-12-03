@@ -90,6 +90,11 @@ pub fn activity_options() -> ActivityOptions {
 #[derive(Clone)]
 pub struct Analyzer {
     pub client: crate::client::CadenceClient,
+    /// Go `domainCache` source: the persisted domain table. `None` (store
+    /// unavailable) falls back to frontend DescribeDomain.
+    pub domains: Option<
+        std::sync::Arc<dyn cadence_persistence::matching_domain_metadata::DomainMetadataPersistence>,
+    >,
     pub http: reqwest::Client,
     /// ES (or OS fallback) config; `None` is Go's Pinot / no-client mode.
     pub es: Option<ElasticSearchConfig>,
@@ -113,6 +118,13 @@ impl Analyzer {
 
     /// Go `domainCache.GetDomain(name).GetInfo().ID`.
     async fn domain_id(&self, name: &str) -> Result<String, String> {
+        if let Some(store) = self.domains.clone() {
+            let name = name.to_owned();
+            return tokio::task::spawn_blocking(move || store.get_domain(Some(&name), None))
+                .await
+                .map_err(|e| e.to_string())?
+                .map(|d| d.info.uuid);
+        }
         use cadence_proto::api::describe_domain_request::DescribeBy;
         let r = self
             .client
