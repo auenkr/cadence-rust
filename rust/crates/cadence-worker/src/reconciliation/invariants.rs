@@ -40,6 +40,7 @@ pub fn execution_open(e: &AnyEntity) -> bool {
     open(get_execution(e).state)
 }
 
+#[allow(clippy::result_large_err)]
 /// Go `checkBeforeFix`: Some(fix) when no fix is needed or possible.
 pub async fn check_before_fix(iv: &dyn Invariant, e: &AnyEntity) -> Result<CheckResult, FixResult> {
     let r = iv.check(e).await;
@@ -234,7 +235,6 @@ impl Invariant for OpenCurrentExecution {
     }
 }
 
-pub(crate) use fix_by_delete_impl;
 
 /// Go `concreteExecutionExists` (current executions).
 pub struct ConcreteExecutionExists {
