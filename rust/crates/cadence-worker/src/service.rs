@@ -88,6 +88,20 @@ impl WorkerService {
                             Err(e) => anyhow::bail!("fail to start indexer: {e}"),
                         }
                     }
+                    if module.name == "replicator" {
+                        let d = dynamic.clone();
+                        tasks.extend(
+                            crate::replicator::runner::start(
+                                svc,
+                                dynamic.duration("worker.replicationTaskMaxRetryDuration", std::time::Duration::from_secs(600)),
+                                std::sync::Arc::new(move || d.bool("system.enableDomainAuditLogging", false)),
+                                stop_rx.clone(),
+                            )
+                            .await
+                            .map_err(|e| anyhow::anyhow!("fail to start replicator: {e}"))?,
+                        );
+                        eprintln!("worker module replicator started");
+                    }
                     if module.name == "batcher" {
                         ensure_domain_exists(&client, BATCHER_DOMAIN).await;
                         tasks.extend(self.start_batcher(svc, &endpoint, client.clone(), &identity, &stop_rx)?);
@@ -398,7 +412,7 @@ pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
         Module { name: "scanner", state: NotPorted },
         Module { name: "fixer", state: NotPorted },
         Module { name: "indexer", state: Run },
-        Module { name: "replicator", state: NotPorted },
+        Module { name: "replicator", state: Run },
         Module { name: "diagnostics", state: NotPorted },
         Module { name: "domaindeprecation", state: Run },
         Module { name: "archiver", state: NotPorted },
