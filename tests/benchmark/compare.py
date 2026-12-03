@@ -6,7 +6,7 @@ import math
 import statistics
 from pathlib import Path
 
-PARAMS = ("requests", "warmup", "concurrency", "payload_bytes", "transport", "sticky_execution")
+PARAMS = ("requests", "warmup", "concurrency", "payload_bytes", "transport", "sticky_execution", "shape", "target_rate")
 
 
 def read_run(path, arm):
@@ -40,7 +40,9 @@ def read_run(path, arm):
     expected = {f"p{q}": percentile(samples, q / 100) for q in (50, 95, 99)}
     if any(not math.isclose(run["latency_ms"][key], value, rel_tol=1e-5, abs_tol=1e-9) for key, value in expected.items()):
         raise ValueError(f"{source}: latency percentiles do not match raw samples")
-    return run
+    # Older results may have no recorded shape or rate. Preserve their unknown
+    # values so they cannot match a run that explicitly records those settings.
+    return {"shape": None, "target_rate": None, **run}
 
 
 def _nonnegative_finite(value):
@@ -93,6 +95,8 @@ def _resource_summary(go_resources, rust_resources):
             if not _positive_finite(sample.get("duration_seconds")):
                 raise ValueError("resource sample duration must be finite and positive")
             for name, metrics in containers.items():
+                if "peak_cgroup_anon_bytes" in metrics and not _nonnegative_finite(metrics["peak_cgroup_anon_bytes"]):
+                    raise ValueError(f"invalid anonymous memory metric for {name}")
                 if (not _nonnegative_finite(metrics.get("cpu_seconds"))
                         or not _nonnegative_finite(metrics.get("average_cpu_cores"))
                         or not _positive_finite(metrics.get("peak_cgroup_memory_bytes"))):
@@ -106,9 +110,13 @@ def _resource_summary(go_resources, rust_resources):
         arms[arm] = {name: {metric: statistics.median(s["containers"][name][metric] for s in samples)
                             for metric in ("cpu_seconds", "average_cpu_cores", "peak_cgroup_memory_bytes")}
                      for name in sorted(gnames)}
+        for name, metrics in arms[arm].items():
+            anon = [sample["containers"][name].get("peak_cgroup_anon_bytes") for sample in samples]
+            if all(value is not None for value in anon):
+                metrics["peak_cgroup_anon_bytes"] = statistics.median(anon)
     return {"status": "comparable", "arms": arms,
             "rust_minus_go": {name: {metric: arms["rust"][name][metric] - arms["go"][name][metric]
-                                      for metric in arms["go"][name]} for name in sorted(gnames)}}
+                                      for metric in arms["go"][name] if metric in arms["rust"][name]} for name in sorted(gnames)}}
 
 
 def compare(go_paths, rust_paths, go_metadata=None, rust_metadata=None, go_resources=None, rust_resources=None):
@@ -129,9 +137,20 @@ def compare(go_paths, rust_paths, go_metadata=None, rust_metadata=None, go_resou
     rres = _read_resources(rust_resources, rust, "Rust")
     gs, rs = summarize(go), summarize(rust)
     gthrough, rthrough = gs["median_throughput_workflows_per_second"], rs["median_throughput_workflows_per_second"]
+    metadata = rust_metadata or {}
+    services = metadata.get("host", metadata).get("rust_services")
+    scope = "End-to-end SDK workflow benchmark"
+    if services is not None:
+        roles = {"frontend": "Frontend", "matching": "Matching", "history": "History", "worker": "system Worker"}
+        rust_roles = [name for service, name in roles.items() if service in services]
+        go_roles = [name for service, name in roles.items() if service not in services]
+        deployment = [f"Rust {' + '.join(rust_roles)}"] if rust_roles else []
+        if go_roles:
+            deployment.append(f"Go {' + '.join(go_roles)}")
+        scope += f". Go baseline runs all services in Go. Candidate runs {' and '.join(deployment)}"
     return {
         "schema_version": 1,
-        "scope": "combined Frontend+Matching end-to-end SDK workflow; same Go History/system Worker and persistence required",
+        "scope": scope,
         "workload": {k: go[0][k] for k in PARAMS},
         "arms": {"go": {**gs, "metadata": go_metadata}, "rust": {**rs, "metadata": rust_metadata}},
         "median_deltas": {
@@ -147,22 +166,33 @@ def compare(go_paths, rust_paths, go_metadata=None, rust_metadata=None, go_resou
 def markdown(report):
     w = report["workload"]
     delta = report["median_deltas"]
-    lines = ["# Frontend + Matching benchmark", "", f"Scope: {report['scope']}.", "", f"Workload: {w['requests']} measured workflows/run, {w['warmup']} warmup, concurrency {w['concurrency']}, payload {w['payload_bytes']} bytes, {w['transport']}.", "", "| Arm | Runs | Median throughput (workflows/s) | Median p50 (ms) | Median p95 (ms) | Median p99 (ms) |", "|---|---:|---:|---:|---:|---:|"]
+    shape = w.get("shape") or "unrecorded"
+    rate = w.get("target_rate")
+    rate_label = "unrecorded" if rate is None else f"{rate:g} workflows/s" if rate else "unpaced"
+    lines = ["# Paired Cadence benchmark", "", f"Scope: {report['scope']}.", "", f"Workload: {w['requests']} measured workflows/run, {w['warmup']} warmup, concurrency {w['concurrency']}, payload {w['payload_bytes']} bytes, {w['transport']}, shape {shape}, target rate {rate_label}.", "", "| Arm | Runs | Median throughput (workflows/s) | Median p50 (ms) | Median p95 (ms) | Median p99 (ms) |", "|---|---:|---:|---:|---:|---:|"]
     for arm in ("go", "rust"):
         s = report["arms"][arm]
         p = s["median_latency_ms"]
         lines.append(f"| {arm} | {s['repetitions']} | {s['median_throughput_workflows_per_second']:.3f} | {p['p50']:.3f} | {p['p95']:.3f} | {p['p99']:.3f} |")
+    for arm in ("go", "rust"):
+        hashes = (report["arms"][arm].get("metadata") or {}).get("binary_sha256", {})
+        if hashes:
+            lines += ["", f"### {arm.title()} arm binary SHA256", ""]
+            lines += [f"- {binary} — `{digest}`" for binary, digest in sorted(hashes.items())]
     resource = report.get("resources", {"status": "not_collected"})
     lines += ["", f"Rust vs Go median throughput: {delta['throughput_percent']:+.2f}% ({delta['throughput_workflows_per_second']:+.3f} workflows/s). Latency deltas (Rust − Go): " + ", ".join(f"p{q} {delta['latency_ms'][f'p{q}']:+.3f} ms" for q in (50, 95, 99)) + ".", "", f"Resource comparison status: {resource['status']}."]
     if resource["status"] == "comparable":
-        lines += ["", "## Median resources per run", "", "| Container | Go CPU (s) | Rust CPU (s) | Rust − Go CPU (s) | Go peak cgroup memory (MiB) | Rust peak cgroup memory (MiB) | Rust − Go memory (MiB) |", "|---|---:|---:|---:|---:|---:|---:|"]
+        lines += ["", "## Median resources per run", "", "| Container | Go CPU (s) | Rust CPU (s) | Rust − Go CPU (s) | Go peak cgroup memory (MiB) | Rust peak cgroup memory (MiB) | Rust − Go memory (MiB) | Go peak anon (MiB) | Rust peak anon (MiB) | Rust − Go anon (MiB) |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
         for name, go_values in resource["arms"]["go"].items():
             rust_values = resource["arms"]["rust"][name]
             delta_values = resource["rust_minus_go"][name]
-            lines.append(f"| {name} | {go_values['cpu_seconds']:.3f} | {rust_values['cpu_seconds']:.3f} | {delta_values['cpu_seconds']:+.3f} | {go_values['peak_cgroup_memory_bytes'] / 1048576:.2f} | {rust_values['peak_cgroup_memory_bytes'] / 1048576:.2f} | {delta_values['peak_cgroup_memory_bytes'] / 1048576:+.2f} |")
+            anon = [values.get("peak_cgroup_anon_bytes") for values in (go_values, rust_values, delta_values)]
+            anon_cells = ["—" if value is None else format(value / 1048576, spec)
+                          for value, spec in zip(anon, (".2f", ".2f", "+.2f"))]
+            lines.append(f"| {name} | {go_values['cpu_seconds']:.3f} | {rust_values['cpu_seconds']:.3f} | {delta_values['cpu_seconds']:+.3f} | {go_values['peak_cgroup_memory_bytes'] / 1048576:.2f} | {rust_values['peak_cgroup_memory_bytes'] / 1048576:.2f} | {delta_values['peak_cgroup_memory_bytes'] / 1048576:+.2f} | " + " | ".join(anon_cells) + " |")
     elif resource.get("reason"):
         lines.append(f"Resource details unavailable: {resource['reason']}.")
-    lines += ["", "Raw run JSON, including successful latency samples, is preserved in the comparison JSON. These are closed-loop end-to-end measurements; SDK retries are included and client queue time is excluded. Memory reports cgroup usage, which includes charged cache and is not RSS.", ""]
+    lines += ["", "Raw run JSON, including successful latency samples, is preserved in the comparison JSON. These are end-to-end measurements; SDK retries are included and client queue time is excluded. Peak cgroup memory includes charged cache. Peak anon reports sampled cgroup anonymous memory.", ""]
     return "\n".join(lines)
 
 

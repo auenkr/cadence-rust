@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run alternating, fresh-database Go/Rust frontend+matching benchmark pairs."""
+"""Run alternating, fresh-database Go/Rust benchmark pairs."""
 import argparse
 import json
 import os
@@ -86,10 +86,20 @@ def prepare_measurement_files(paths):
 def write_summary(repetitions, concurrency):
     metadata = {"host": json.loads((OUT / "host.json").read_text()),
                 "sources": (OUT / "source.txt").read_text()}
+    def binary_hashes(arm):
+        path = OUT.parent / f"{arm}-binary.sha256"
+        if not path.exists():
+            return {}
+        return {f"{arm.title()} image {binary}": digest for digest, binary in
+                (line.split(maxsplit=1) for line in path.read_text().splitlines() if line.strip())}
+
+    go_hashes = binary_hashes("go")
+    go_metadata = {**metadata, "binary_sha256": go_hashes}
+    rust_metadata = {**metadata, "binary_sha256": {**go_hashes, **binary_hashes("rust")}}
     for conc in concurrency:
         paths = lambda kind, arm: [OUT / f"{kind}-{rep:02d}-{arm}-c{conc}.json" for rep in range(repetitions)]
         report = compare(paths("result", "go"), paths("result", "rust"),
-                         metadata, metadata, paths("resources", "go"), paths("resources", "rust"))
+                         go_metadata, rust_metadata, paths("resources", "go"), paths("resources", "rust"))
         if report["resources"]["status"] != "comparable":
             raise RuntimeError(f"resources are not comparable: {report['resources']}")
         prefix = OUT / f"comparison-c{conc}"
@@ -188,6 +198,16 @@ def main():
         f"go_image={subprocess.check_output(['docker','image','inspect','cadence-go:ci','--format','{{.Id}}'], text=True).strip()}\n"
         f"rust_image={subprocess.check_output(['docker','image','inspect','cadence-rust:ci','--format','{{.Id}}'], text=True).strip()}\n"
         + (f"control_image={subprocess.check_output(['docker','image','inspect',args.control_image,'--format','{{.Id}}'], text=True).strip()}\n" if three else ""))
+    images = {"go": "cadence-go:ci", "rust": "cadence-rust:ci"}
+    if three:
+        images["control"] = args.control_image
+        if os.environ.get("BENCH_AA_ARM") in ("1", "true"):
+            images["aa"] = images["rust"]
+    service_images = {
+        arm: {service: image if service in rust_services else images["go"]
+              for service in ("frontend", "matching", "history", "worker")}
+        for arm, image in images.items()
+    }
     (OUT / "host.json").write_text(json.dumps({
         "runner_os": os.environ.get("RUNNER_OS"),
         "runner_arch": os.environ.get("RUNNER_ARCH"),
@@ -196,10 +216,11 @@ def main():
         "repetitions": args.repetitions, "payload_bytes": args.payload_bytes,
         "concurrency": concurrency, "sticky_execution": args.sticky, "shape": args.shape,
         "order": "three-arm: rotated go/control/rust per repetition" if three else "alternates by repetition; each arm gets a new database",
+        "target_rate": float(args.target_rate) if args.target_rate else 0,
         "control_image": args.control_image or None,
-        "database": {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service], "rust_services": sorted(rust_services), "history": "Go image",
-        "system_worker": "Go image", "transport": "TChannel",
-        "frontend_matching_rust_image": "cadence-rust:ci",
+        "database": {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service], "rust_services": sorted(rust_services),
+        "service_images": service_images,
+        "transport": "TChannel",
         "cpu_memory_limits": "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs",
     }, indent=2) + "\n")
     try:
@@ -237,10 +258,7 @@ def main():
                     run(["docker", "compose", "-p", PROJECT, "logs", "--no-color"],
                         f"not-ready-{rep:02d}-{arm}", env=arm_env, check=False)
                     raise RuntimeError(f"frontend did not become ready for {arm} rep {rep}")
-                # Assert only Frontend/Matching image identities vary; History and
-                # system Worker stay on Go for both arms.
-                expected = {svc: ((args.control_image if arm == "control" else "cadence-rust:ci") if arm != "go" and svc in rust_services else "cadence-go:ci")
-                            for svc in ("frontend", "matching", "history", "worker")}
+                expected = service_images[arm]
                 containers = []
                 identities = {}
                 for service, expected_image in expected.items():

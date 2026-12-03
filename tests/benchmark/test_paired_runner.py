@@ -1,9 +1,12 @@
 import importlib.util
+import json
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+from test_compare import run as sample_run
 
 
 spec = importlib.util.spec_from_file_location(
@@ -13,6 +16,30 @@ spec.loader.exec_module(runner)
 
 
 class PairedRunnerTests(unittest.TestCase):
+    def test_summary_lists_image_hashes_and_anonymous_memory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            out = root / "paired-benchmark"
+            out.mkdir()
+            (out / "host.json").write_text(json.dumps({"rust_services": ["frontend", "matching", "history"]}))
+            (out / "source.txt").write_text("source")
+            for arm, digit, anon in (("go", "1", 30), ("rust", "2", 11)):
+                (root / f"{arm}-binary.sha256").write_text(f"{digit * 64}  cadence-server\n")
+                (out / f"result-00-{arm}-c1.json").write_text(json.dumps(sample_run(arm, concurrency=1)))
+                resources = {"schema_version": 2, "duration_seconds": 1, "containers": {
+                    "history": {"cpu_seconds": 1, "average_cpu_cores": 1,
+                                "peak_cgroup_memory_bytes": 100 * 1048576,
+                                "peak_cgroup_anon_bytes": anon * 1048576}}}
+                (out / f"resources-00-{arm}-c1.json").write_text(json.dumps(resources))
+            with patch.object(runner, "OUT", out):
+                runner.write_summary(1, [1])
+            markdown = (out / "comparison-c1.md").read_text()
+            self.assertIn("Rust Frontend + Matching + History and Go system Worker", markdown)
+            self.assertIn("Go peak anon (MiB) | Rust peak anon (MiB)", markdown)
+            self.assertIn("| 30.00 | 11.00 | -19.00 |", markdown)
+            self.assertIn("1" * 64, markdown)
+            self.assertIn("2" * 64, markdown)
+
     def test_stale_markers_and_measurements_are_removed_before_collection(self):
         with tempfile.TemporaryDirectory() as directory:
             paths = [Path(directory) / name for name in ("start", "end", "ready", "result.json", "resources.json")]
