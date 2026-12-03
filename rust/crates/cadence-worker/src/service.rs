@@ -69,6 +69,8 @@ impl WorkerService {
         let mut tasks = Vec::new();
 
         ensure_domain_exists(&client, crate::workercommon::SYSTEM_DOMAIN).await;
+        let dynamic = crate::dynconfig::WorkerDynamicConfig::load(svc);
+        let mut indexers: Vec<IndexerHandle> = Vec::new();
         for module in startup_plan(config) {
             match module.state {
                 ModuleState::Disabled => eprintln!("worker module {} disabled by config", module.name),
@@ -76,6 +78,16 @@ impl WorkerService {
                     eprintln!("worker module {} not started: not ported to the Rust runtime", module.name)
                 }
                 ModuleState::Run => {
+                    if module.name == "indexer" {
+                        match start_indexer(svc, &dynamic) {
+                            Ok(Some(h)) => {
+                                indexers.push(h);
+                                eprintln!("worker module indexer started");
+                            }
+                            Ok(None) => eprintln!("worker module indexer not configured"),
+                            Err(e) => anyhow::bail!("fail to start indexer: {e}"),
+                        }
+                    }
                     if module.name == "batcher" {
                         ensure_domain_exists(&client, BATCHER_DOMAIN).await;
                         tasks.extend(self.start_batcher(svc, &endpoint, client.clone(), &identity, &stop_rx)?);
@@ -99,6 +111,12 @@ impl WorkerService {
         eprintln!("worker started");
         wait_for_shutdown(&self.lifecycle).await;
         let _ = stop_tx.send(true);
+        for i in indexers {
+            match i {
+                IndexerHandle::Single(i) => i.stop().await,
+                IndexerHandle::Dual(i) => i.stop().await,
+            }
+        }
         for t in tasks {
             let _ = t.await;
         }
@@ -226,6 +244,77 @@ impl WorkerService {
     }
 }
 
+enum IndexerHandle {
+    Single(crate::indexer::Indexer),
+    Dual(crate::indexer::DualIndexer),
+}
+
+/// Go `startIndexer` with the `shouldStartIndexer` gate and ES/OS selection.
+fn start_indexer(
+    svc: &cadence_service_core::config::Config,
+    dynamic: &crate::dynconfig::WorkerDynamicConfig,
+) -> Result<Option<IndexerHandle>, String> {
+    use crate::indexer::{DualIndexer, Indexer, IndexerConfig};
+    let p = &svc.persistence;
+    let write_store = dynamic.string("system.writeVisibilityStoreName", "db");
+    if write_store == "off" || p.advanced_visibility_store.is_empty() {
+        return Ok(None);
+    }
+    let es_of = |name: &str| p.datastores.get(name).and_then(|d| d.elasticsearch.clone());
+    let advanced = p.advanced_visibility_store.as_str();
+    // Go: os-visibility uses OS as primary; with migration the ES store is
+    // the secondary (DualIndexer). pinot only indexes when migrating.
+    let (primary, secondary) = match advanced {
+        "os-visibility" => {
+            let os = es_of(advanced).ok_or("missing os-visibility elasticsearch config")?;
+            if os.migration.enabled {
+                (os, es_of("es-visibility"))
+            } else {
+                (os, None)
+            }
+        }
+        "pinot-visibility" => {
+            let Some(es) = es_of("es-visibility") else { return Ok(None) };
+            if !es.migration.enabled {
+                return Ok(None);
+            }
+            (es, None)
+        }
+        _ => match es_of(advanced) {
+            Some(es) => (es, None),
+            None => return Ok(None),
+        },
+    };
+    let d = dynamic.clone();
+    let mut config = IndexerConfig::with_defaults(std::sync::Arc::new(move || {
+        (d.bool("frontend.enableQueryAttributeValidation", true), d.valid_search_attributes())
+    }));
+    config.indexer_concurrency = dynamic.int("worker.indexerConcurrency", 1000).max(1) as usize;
+    config.es_processor_num_of_workers = dynamic.int("worker.ESProcessorNumOfWorkers", 1).max(1) as usize;
+    config.es_processor_bulk_actions = dynamic.int("worker.ESProcessorBulkActions", 1000);
+    config.es_processor_bulk_size = dynamic.int("worker.ESProcessorBulkSize", 2 << 24);
+    config.es_processor_flush_interval =
+        dynamic.duration("worker.ESProcessorFlushInterval", std::time::Duration::from_secs(1));
+    let vis = |es: &cadence_service_core::config::ElasticSearchConfig| {
+        es.indices.get("visibility").cloned().unwrap_or_default()
+    };
+    let handle = match secondary {
+        Some(sec) => {
+            let i = DualIndexer::new(
+                config, &svc.kafka, &primary, &sec, &vis(&primary), &vis(&sec), &primary.consumer_name, &sec.consumer_name,
+            )?;
+            i.start()?;
+            IndexerHandle::Dual(i)
+        }
+        None => {
+            let i = Indexer::new(config, &svc.kafka, &primary, &vis(&primary), &primary.consumer_name, "visibility-processor")?;
+            i.start()?;
+            IndexerHandle::Single(i)
+        }
+    };
+    Ok(Some(handle))
+}
+
 fn current_cluster(svc: &cadence_service_core::config::Config) -> String {
     svc.cluster_metadata
         .as_ref()
@@ -308,7 +397,7 @@ pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
     vec![
         Module { name: "scanner", state: NotPorted },
         Module { name: "fixer", state: NotPorted },
-        Module { name: "indexer", state: NotPorted },
+        Module { name: "indexer", state: Run },
         Module { name: "replicator", state: NotPorted },
         Module { name: "diagnostics", state: NotPorted },
         Module { name: "domaindeprecation", state: Run },

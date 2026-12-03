@@ -12,6 +12,7 @@ pub mod client;
 pub mod config;
 pub mod diagnostics;
 pub mod domaindeprecation;
+pub mod dynconfig;
 pub mod esanalyzer;
 pub mod failovermanager;
 pub mod indexer;

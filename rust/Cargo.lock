@@ -710,6 +710,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "cadence-api",
+ "cadence-persistence",
  "cadence-proto",
  "cadence-service-core",
  "cadence-thrift",
