@@ -15,6 +15,12 @@ on:
       worker_impl:
         description: Worker container image (go = cadence-go:ci, rust = cadence-rust:ci Rust cadence-worker)
         default: go
+      db:
+        description: Database compose (mysql = docker-compose.split.yml, postgres = docker-compose.split.postgres.yml, cassandra = docker-compose.cassandra.yml)
+        default: mysql
+      archival:
+        description: Enable static filestore history+visibility archival (true/false) and check the archiver worker
+        default: 'false'
 concurrency:
   # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
   group: docker-dropin-e2e-${{ github.ref }}-${{ github.run_id }}
@@ -25,6 +31,11 @@ jobs:
     timeout-minutes: 90
     env:
       WORKER_IMG: ${{ inputs.worker_impl == 'rust' && 'cadence-rust:ci' || 'cadence-go:ci' }}
+      COMPOSE_FILE: tests/docker-drop-in/${{ inputs.db == 'postgres' && 'docker-compose.split.postgres.yml' || inputs.db == 'cassandra' && 'docker-compose.cassandra.yml' || 'docker-compose.split.yml' }}
+      HISTORY_ARCHIVAL_STATUS: ${{ inputs.archival == 'true' && 'enabled' || 'disabled' }}
+      HISTORY_ARCHIVAL_ENABLE_READ: ${{ inputs.archival == 'true' && 'true' || 'false' }}
+      VISIBILITY_ARCHIVAL_STATUS: ${{ inputs.archival == 'true' && 'enabled' || 'disabled' }}
+      VISIBILITY_ARCHIVAL_ENABLE_READ: ${{ inputs.archival == 'true' && 'true' || 'false' }}
       DOMAIN: cadence-samples
       CLI_FLAGS: --address 127.0.0.1:7833 --transport grpc --domain cadence-samples
     steps:
@@ -68,7 +79,6 @@ jobs:
           ls bin
       - name: Image-name-only diff of the compose file
         run: |
-          export COMPOSE_FILE=tests/docker-drop-in/docker-compose.split.yml
           CADENCE_IMAGE_FRONTEND=cadence-go:ci CADENCE_IMAGE_MATCHING=cadence-go:ci docker compose config > out/compose-go.yml
           CADENCE_IMAGE_FRONTEND=cadence-rust:ci CADENCE_IMAGE_MATCHING=cadence-rust:ci CADENCE_IMAGE_WORKER=$WORKER_IMG docker compose config > out/compose-rust.yml
           diff out/compose-go.yml out/compose-rust.yml | tee out/compose.diff || true
@@ -76,13 +86,11 @@ jobs:
           test -z "$(grep '^[<>]' out/compose.diff | grep -v 'image: cadence-')"
           want=2; [ "$WORKER_IMG" = cadence-rust:ci ] && want=3
           test "$(grep -c '^>' out/compose.diff)" = $want
-      - name: Start cluster (Rust frontend+matching, Go history+worker)
+      - name: Start cluster (Rust frontend+matching, Go history, worker per worker_impl)
         run: |
-          export COMPOSE_FILE=tests/docker-drop-in/docker-compose.split.yml
           export CADENCE_IMAGE_FRONTEND=cadence-rust:ci CADENCE_IMAGE_MATCHING=cadence-rust:ci CADENCE_IMAGE_WORKER=$WORKER_IMG
           docker compose up -d > out/compose-up.log 2>&1 || { cat out/compose-up.log; docker compose logs > out/compose.log; exit 1; }
           for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/7833) 2>/dev/null && break; sleep 5; done
-          echo "COMPOSE_FILE=$COMPOSE_FILE" >> $GITHUB_ENV
           echo "CADENCE_IMAGE_FRONTEND=cadence-rust:ci" >> $GITHUB_ENV
           echo "CADENCE_IMAGE_MATCHING=cadence-rust:ci" >> $GITHUB_ENV
           echo "CADENCE_IMAGE_WORKER=$WORKER_IMG" >> $GITHUB_ENV
@@ -113,6 +121,14 @@ jobs:
           for w in cadence-sys-tl-scanner; do
             grep -q "$w" out/system-wfs.txt && echo "OK $w" || { echo "MISSING $w"; fail=1; }
           done
+          if [ "$HISTORY_ARCHIVAL_STATUS" = enabled ]; then
+            # archiver client worker (Go archiver.ClientWorker) polls cadence-system/cadence-archival-tl
+            for i in $(seq 1 20); do
+              $cli --address 127.0.0.1:7833 --transport grpc --domain cadence-system tasklist describe --tl cadence-archival-tl 2>&1 | tee out/archival-tl.txt
+              grep -q "$(docker compose ps -q worker | cut -c1-12)\|@" out/archival-tl.txt && break; sleep 5
+            done
+            grep -q "@" out/archival-tl.txt && echo "OK archiver poller" || { echo "MISSING archiver poller"; fail=1; }
+          fi
           test -z "${fail:-}"
       - name: Run SDK samples
         run: |

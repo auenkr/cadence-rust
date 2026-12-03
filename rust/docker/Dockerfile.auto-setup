@@ -1,26 +1,13 @@
 # All-in-one Rust Cadence image: drop-in for ubercadence/server:<tag>-auto-setup.
-# Frontend, Matching and History are Rust (cadence-rust:ci, see rust/Dockerfile: own alpine
-# base, only the Go tool binaries cadence/cadence-sql-tool/cadence-cassandra-tool + schema
-# are copied from the Go image).
-#
-# Worker switch (the ONLY Go server binary): the Rust Worker is being ported separately (branch
-# worker-port). Until it lands, the Worker process is the Go cadence-server binary copied
-# from GO_IMAGE to /usr/local/bin/cadence-server-go. start-cadence-all.sh picks the Worker
-# implementation at runtime with CADENCE_WORKER_IMPL:
-#   auto (default) -> Rust `cadence-worker` if present in the image, else cadence-server-go
-#   rust           -> Rust `cadence-worker` (fails if missing)
-#   go             -> cadence-server-go
-# When the Rust Worker ships, drop the two GO_IMAGE lines below and the image is Go-free.
+# Every server process is Rust (cadence-rust:ci, see rust/Dockerfile: own alpine base, only the
+# Go tool binaries cadence/cadence-sql-tool/cadence-cassandra-tool + schema are copied from the
+# Go image). Frontend, Matching, History and Worker run as Rust binaries; there is no Go server.
 # Build (context = repo root), after building cadence-go:ci and cadence-rust:ci:
 #   docker build -f rust/docker/Dockerfile.auto-setup -t auenkr/server:master-auto-setup .
 ARG RUST_IMAGE=cadence-rust:ci
-ARG GO_IMAGE=cadence-go:ci
-FROM ${GO_IMAGE} AS go
 FROM ${RUST_IMAGE}
-COPY --from=go --chown=cadence:cadence /usr/local/bin/cadence-server /usr/local/bin/cadence-server-go
 COPY --chown=cadence:cadence --chmod=0755 rust/docker/start-cadence-all.sh /start-cadence.sh
 ENV SERVICES="history,matching,frontend,worker" \
     CADENCE_AUTO_SETUP=true \
-    CADENCE_SETUP_OPTION_REPLICATION_FACTOR=1 \
-    CADENCE_WORKER_IMPL=auto
+    CADENCE_SETUP_OPTION_REPLICATION_FACTOR=1
 EXPOSE 7933 7934 7935 7939 7833

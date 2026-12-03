@@ -4,8 +4,7 @@
 # From the Go image stage it copies ONLY the Go tool binaries (cadence CLI, cadence-sql-tool,
 # cadence-cassandra-tool, dockerize) and the schema/config files; there is no Go server binary.
 # cadence-server = rust/docker/cadence-server-dispatch.sh -> Rust cadence-server-real
-# (frontend/matching), Rust cadence-history or Rust cadence-worker (SERVICES=worker). The Go Worker server is only added by
-# rust/docker/Dockerfile.auto-setup behind CADENCE_WORKER_IMPL (see that file).
+# (frontend/matching), Rust cadence-history or Rust cadence-worker (SERVICES=worker).
 # Build (context = repo root):
 #   docker build -f go/Dockerfile --target cadence-auto-setup -t cadence-go:ci go
 #   docker build -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci .
