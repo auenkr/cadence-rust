@@ -39,6 +39,7 @@ struct Keys {
 }
 
 /// Go `strconv.ParseBool`.
+#[allow(clippy::result_unit_err)]
 pub fn parse_bool(v: &str) -> Result<bool, ()> {
     match v {
         "1" | "t" | "T" | "TRUE" | "true" | "True" => Ok(true),
