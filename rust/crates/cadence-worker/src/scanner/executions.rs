@@ -122,17 +122,18 @@ pub struct FixerCorruptedKeysActivityParams {
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(default, rename_all = "PascalCase")]
 pub struct ShardQueryPaginationToken {
+    #[serde(rename = "NextShardID")]
     pub next_shard_id: Option<i32>,
     pub is_done: bool,
 }
 
-/// One corrupted-key entry. `keys` remains a JSON value here because the
-/// store's blob key schema is owned by the storage implementation.
-#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(default, rename_all = "PascalCase")]
+/// Go `CorruptedKeysEntry { ShardID int; CorruptedKeys store.Keys }`.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct CorruptedKeysEntry {
+    #[serde(rename = "ShardID")]
     pub shard_id: i32,
-    pub corrupted_keys: serde_json::Value,
+    #[serde(rename = "CorruptedKeys")]
+    pub corrupted_keys: crate::reconciliation::store::Keys,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -469,7 +470,7 @@ mod tests {
         accumulator.add_page(FixerCorruptedKeysActivityResult {
             corrupted_keys: vec![CorruptedKeysEntry {
                 shard_id: 7,
-                corrupted_keys: serde_json::json!({"Corrupt": "blob-key"}),
+                corrupted_keys: crate::reconciliation::store::Keys { uuid: "blob-key".into(), min_page: 0, max_page: 0, extension: crate::reconciliation::store::Extension::Corrupted },
             }],
             min_shard: Some(6),
             max_shard: Some(8),
@@ -481,7 +482,7 @@ mod tests {
         accumulator.add_page(FixerCorruptedKeysActivityResult {
             corrupted_keys: vec![CorruptedKeysEntry {
                 shard_id: 12,
-                corrupted_keys: serde_json::json!({"Corrupt": "next-key"}),
+                corrupted_keys: crate::reconciliation::store::Keys { uuid: "next-key".into(), min_page: 0, max_page: 0, extension: crate::reconciliation::store::Extension::Corrupted },
             }],
             min_shard: Some(10),
             max_shard: Some(13),
