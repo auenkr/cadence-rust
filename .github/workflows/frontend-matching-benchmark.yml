@@ -237,7 +237,11 @@ jobs:
           mkdir -p out
           mkdir /tmp/gobuild
           rsync -a --exclude .git go/ /tmp/gobuild/
-          git -C /tmp/gobuild init -q
+          git -C /tmp/gobuild init -q -b ci
+          # Reproducible build stamp: upstream get-ldflags.sh embeds wall-clock BuildDate/BuildTimeUnix
+          # (metrics version tags only); pin them in this throwaway copy.
+          sed -i "s/^BUILD_DATE=.*/BUILD_DATE=2000-01-01-00:00:00/; s/^BUILD_TS_UNIX=.*/BUILD_TS_UNIX=946684800/" /tmp/gobuild/scripts/get-ldflags.sh
+          grep -q '^BUILD_TS_UNIX=946684800$' /tmp/gobuild/scripts/get-ldflags.sh
           if [ "$BENCH_TRACE_DECISION" = true ]; then
             git -C /tmp/gobuild apply "$GITHUB_WORKSPACE/tests/frontend-gate/benchmark/go-queuev2-trace.patch"
           fi
