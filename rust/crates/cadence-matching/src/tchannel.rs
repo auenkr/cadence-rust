@@ -825,6 +825,11 @@ pub async fn serve_frontend_with_ringpop_listener(
 ) -> Result<()> {
     serve_listener(listener, state, None, Some(ringpop), false).await
 }
+/// Serve only the Ringpop JSON methods on an already-bound listener (Go
+/// worker service: the worker's TChannel port carries ringpop gossip).
+pub async fn serve_ringpop_listener(listener: TcpListener, ringpop: RingpopHandler) -> Result<()> {
+    serve_listener(listener, AppState::default(), None, Some(ringpop), false).await
+}
 pub async fn serve_ringpop(addr: std::net::SocketAddr, handler: RingpopHandler) -> Result<()> {
     serve_with(addr, AppState::default(), None, Some(handler)).await
 }

@@ -18,6 +18,7 @@ pub mod failovermanager;
 pub mod indexer;
 pub mod launcher;
 pub mod messaging;
+pub mod membership;
 pub mod metrics;
 pub mod parentclosepolicy;
 pub mod parentclosepolicy_processor;

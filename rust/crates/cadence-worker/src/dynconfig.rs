@@ -62,6 +62,16 @@ impl WorkerDynamicConfig {
         dc::boolean(self.values(key), None, default)
     }
 
+    /// Go `IntPropertyFnWithDomainFilter`.
+    pub fn int_domain(&self, key: &str, domain: &str, default: i64) -> i64 {
+        dc::integer(self.values(key), Some(domain), default)
+    }
+
+    /// Go `BoolPropertyFnWithDomainFilter`.
+    pub fn bool_domain(&self, key: &str, domain: &str, default: bool) -> bool {
+        dc::boolean(self.values(key), Some(domain), default)
+    }
+
     pub fn string(&self, key: &str, default: &str) -> String {
         dc::string(self.values(key), default)
     }

@@ -1,24 +1,27 @@
 //! Go `scheduler/client_worker.go` (`WorkerManager`): one SDK worker per
-//! enabled domain on task list `cadence-scheduler`.
+//! enabled, owned domain on task list `cadence-scheduler`.
 //!
-//! Gap (memory/worker-archiver-20261204.md): the Rust worker has no
-//! membership `LookupN`, so this host owns every domain (lookup never fails)
-//! and the redundancy factor is unused; `worker.enableScheduler` is read
-//! without the Go domain filter. `spawn_worker` cannot fail, so the Go
-//! `scheduler_worker_start_errors_count_per_domain` and lookup-failure
-//! counters are never emitted.
+//! Ownership is Go `LookupN(service.Worker, domain, redundancy)` on the
+//! worker Ringpop ring (`crate::membership`); with no ring this host owns
+//! every domain. The domain list is Go `DomainCache.GetAllDomain`: a
+//! persistence `ListDomains` snapshot that is kept on read failure.
+//! `spawn_worker` cannot fail, so `scheduler_worker_start_errors_count_per_domain`
+//! is never emitted (Go only emits it when `worker.Start` fails).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use cadence_proto::api as pb;
+use std::sync::Arc;
+
+use cadence_persistence::matching_domain_metadata::DomainMetadataPersistence;
 use cadence_service_core::matching_metrics::HistogramSpec;
 
 use super::activity::{self, SchedulerContext};
 use super::workflow::{scheduler_workflow, CounterFn, ProcessFireFn};
 use super::{TASK_LIST, WATCH_WORKFLOW_ACTIVITY, WORKFLOW_TYPE};
 use crate::dynconfig::WorkerDynamicConfig;
+use crate::membership::WorkerMembership;
 use crate::metrics::{self, Sink};
 use crate::sdk::features::LocalFailure;
 
@@ -31,8 +34,14 @@ const STOPPED_COUNT: &str = "scheduler_worker_stopped_count";
 const REFRESH_LATENCY: &str = "scheduler_worker_refresh_latency_ns";
 const DOMAIN_COVERAGE: &str = "scheduler_worker_domain_coverage_count";
 
-const DOMAIN_STATUS_DEPRECATED: i32 = 2;
-const DOMAIN_STATUS_DELETED: i32 = 3;
+const LOOKUP_FAILURES: &str = "scheduler_worker_lookup_failures_count";
+
+/// Go `workerRedundancyFactor`.
+const WORKER_REDUNDANCY_FACTOR: i64 = 2;
+
+// Go persistence DomainStatusDeprecated / DomainStatusDeleted.
+const DOMAIN_STATUS_DEPRECATED: i32 = 1;
+const DOMAIN_STATUS_DELETED: i32 = 2;
 
 struct WorkerHandle {
     stop: tokio::sync::watch::Sender<bool>,
@@ -79,21 +88,17 @@ fn create_worker(
     WorkerHandle { stop, tasks }
 }
 
-async fn list_domains(client: &crate::client::CadenceClient) -> Result<Vec<pb::Domain>, String> {
+/// Go domain cache `GetAllDomain` source: every persisted domain row.
+fn list_domains(store: &dyn DomainMetadataPersistence) -> Result<Vec<(String, i32)>, String> {
     let mut out = Vec::new();
-    let mut token = Vec::new();
+    let mut token: Option<Vec<u8>> = None;
     loop {
-        let resp = client
-            .domain_api()
-            .list_domains(tonic::Request::new(pb::ListDomainsRequest { page_size: 1000, next_page_token: token }))
-            .await
-            .map_err(|e| e.to_string())?
-            .into_inner();
-        out.extend(resp.domains);
-        if resp.next_page_token.is_empty() {
-            return Ok(out);
+        let page = store.list_domains(1000, token.as_deref())?;
+        out.extend(page.domains.into_iter().map(|d| (d.info.name, d.status_raw)));
+        match page.next_page_token {
+            Some(t) if !t.is_empty() => token = Some(t),
+            _ => return Ok(out),
         }
-        token = resp.next_page_token;
     }
 }
 
@@ -102,44 +107,71 @@ struct Manager {
     identity: String,
     dynamic: WorkerDynamicConfig,
     active: BTreeMap<String, WorkerHandle>,
+    domains_store: Option<Arc<dyn DomainMetadataPersistence>>,
+    domain_cache: Vec<(String, i32)>,
+    membership: Option<Arc<WorkerMembership>>,
 }
 
 impl Manager {
+    async fn refresh_domain_cache(&mut self) {
+        let Some(store) = self.domains_store.clone() else { return };
+        match tokio::task::spawn_blocking(move || list_domains(store.as_ref())).await {
+            Ok(Ok(d)) => self.domain_cache = d,
+            Ok(Err(e)) => eprintln!("scheduler worker manager: domain cache refresh failed: {e}"),
+            Err(e) => eprintln!("scheduler worker manager: domain cache refresh failed: {e}"),
+        }
+    }
+
     /// Go `refreshWorkers`.
     async fn refresh(&mut self) {
         let start = Instant::now();
         let sink = self.sc.metrics.clone();
-        // Go reads the domain cache; an unavailable list keeps current workers.
-        let domains = match list_domains(&self.sc.frontend).await {
-            Ok(d) => d,
-            Err(e) => {
-                eprintln!("scheduler worker manager: list domains failed: {e}");
-                self.emit_tail(start);
-                return;
-            }
-        };
+        self.refresh_domain_cache().await;
         let mut owned = BTreeSet::new();
-        for d in domains {
-            if d.status == DOMAIN_STATUS_DEPRECATED || d.status == DOMAIN_STATUS_DELETED {
+        let mut lookup_failed = BTreeSet::new();
+        for (name, status) in self.domain_cache.clone() {
+            if status == DOMAIN_STATUS_DEPRECATED || status == DOMAIN_STATUS_DELETED {
                 continue;
             }
-            // Owners = LookupN(...): this host owns all domains (see module doc).
-            if !self.dynamic.bool("worker.enableScheduler", false) {
+            let mut redundancy = self.dynamic.int_domain("worker.schedulerWorkerRedundancyFactor", &name, WORKER_REDUNDANCY_FACTOR);
+            if redundancy < 1 {
+                redundancy = WORKER_REDUNDANCY_FACTOR;
+            }
+            if let Some(m) = &self.membership {
+                match m.lookup_n(&name, redundancy as usize) {
+                    Err(e) => {
+                        eprintln!("failed to look up domain owners, skipping domain={name}: {e}");
+                        metrics::inc_counter(sink.as_ref(), SCOPE, LOOKUP_FAILURES, &[]);
+                        lookup_failed.insert(name.clone());
+                        continue;
+                    }
+                    Ok(owners) => {
+                        if !owners.iter().any(|h| h.identity() == m.local_identity()) {
+                            continue;
+                        }
+                    }
+                }
+            }
+            if !self.dynamic.bool_domain("worker.enableScheduler", &name, false) {
                 continue;
             }
-            owned.insert(d.name.clone());
-            if self.active.contains_key(&d.name) {
+            owned.insert(name.clone());
+            if self.active.contains_key(&name) {
                 continue;
             }
-            let w = create_worker(&self.sc, &d.name, &self.identity);
-            self.active.insert(d.name.clone(), w);
+            let w = create_worker(&self.sc, &name, &self.identity);
+            self.active.insert(name.clone(), w);
             metrics::inc_counter(sink.as_ref(), SCOPE, STARTED_COUNT, &[]);
-            eprintln!("started scheduler worker for domain {}", d.name);
+            eprintln!("started scheduler worker for domain {name}");
         }
         let names: Vec<String> = self.active.keys().cloned().collect();
         for name in names {
             if owned.contains(&name) {
                 metrics::inc_counter(sink.as_ref(), SCOPE, DOMAIN_COVERAGE, &[("domain", name.as_str())]);
+                continue;
+            }
+            // Go keeps workers whose lookup failed (transient ring issues).
+            if lookup_failed.contains(&name) {
                 continue;
             }
             eprintln!("stopping scheduler worker for domain no longer owned {name}");
@@ -167,6 +199,8 @@ impl Manager {
 
 /// Go `NewWorkerManager(...).Start()`; stops (Go `Stop`) when `stop` fires.
 pub fn start(
+    domains_store: Option<Arc<dyn DomainMetadataPersistence>>,
+    membership: Option<Arc<WorkerMembership>>,
     client: crate::client::CadenceClient,
     identity: &str,
     dynamic: &WorkerDynamicConfig,
@@ -178,19 +212,46 @@ pub fn start(
         identity: identity.to_owned(),
         dynamic: dynamic.clone(),
         active: BTreeMap::new(),
+        domains_store,
+        domain_cache: Vec::new(),
+        membership,
     };
     let mut stop = stop.clone();
     vec![tokio::spawn(async move {
         eprintln!("scheduler worker manager starting");
         let interval = |d: &WorkerDynamicConfig| d.duration("worker.schedulerRefreshInterval", DEFAULT_REFRESH_INTERVAL);
+        // Go Subscribe(service.Worker, ...); failure falls back to ticks only.
+        let mut changes = match &m.membership {
+            Some(ms) => ms.subscribe().await,
+            None => None,
+        };
         m.refresh().await;
         loop {
             let wait = interval(&m.dynamic);
+            let change = async {
+                match changes.as_mut() {
+                    Some(rx) => !matches!(rx.recv().await, Err(tokio::sync::broadcast::error::RecvError::Closed)),
+                    None => std::future::pending().await,
+                }
+            };
+            let mut changed = None;
             tokio::select! {
                 _ = tokio::time::sleep(wait) => m.refresh().await,
+                open = change => changed = Some(open),
                 r = stop.changed() => {
                     if r.is_err() || *stop.borrow() { break; }
                 }
+            }
+            if let Some(open) = changed {
+                if open {
+                    // Go drainMembershipCh.
+                    if let Some(rx) = changes.as_mut() {
+                        while rx.try_recv().is_ok() {}
+                    }
+                } else {
+                    changes = None;
+                }
+                m.refresh().await;
             }
         }
         m.stop_all();

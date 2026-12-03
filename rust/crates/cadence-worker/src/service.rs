@@ -72,6 +72,8 @@ impl WorkerService {
         let dynamic = crate::dynconfig::WorkerDynamicConfig::load(svc);
         let metrics = crate::metrics::worker_metrics_sink(svc);
         let mut indexers: Vec<IndexerHandle> = Vec::new();
+        // Go resource.Start: the worker joins the cadence-worker ring.
+        let membership = crate::membership::start(svc).await;
         for module in startup_plan(config) {
             match module.state {
                 ModuleState::Disabled => eprintln!("worker module {} disabled by config", module.name),
@@ -127,7 +129,16 @@ impl WorkerService {
                         }
                     }
                     if module.name == "scheduler" {
+                        let domains_store = match crate::persistence::open_async(svc).await {
+                            Ok(stores) => Some(stores.domain_metadata.clone()),
+                            Err(e) => {
+                                eprintln!("scheduler worker manager: domain store unavailable: {e}");
+                                None
+                            }
+                        };
                         tasks.extend(crate::scheduler::client_worker::start(
+                            domains_store,
+                            membership.clone(),
                             client.clone(), &identity, &dynamic, metrics.clone(), &stop_rx,
                         ));
                         eprintln!("worker module scheduler started");
