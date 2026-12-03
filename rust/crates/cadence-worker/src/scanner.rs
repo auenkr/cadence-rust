@@ -199,6 +199,62 @@ pub fn registrations() -> Vec<crate::runtime::WorkflowRegistration> {
     ]
 }
 
+/// Go scanner `startWorkflow` request for `cclient.StartWorkflowOptions`
+/// (SDK default 10s decision timeout).
+pub fn start_request(
+    opts: &StartOptions,
+    workflow_type: &str,
+    input: Option<Vec<u8>>,
+) -> cadence_proto::api::StartWorkflowExecutionRequest {
+    use cadence_proto::api::{Payload, StartWorkflowExecutionRequest, TaskList, TaskListKind, WorkflowType};
+    StartWorkflowExecutionRequest {
+        domain: crate::workercommon::SYSTEM_DOMAIN.to_owned(),
+        workflow_id: opts.workflow_id.to_owned(),
+        workflow_type: Some(WorkflowType { name: workflow_type.to_owned() }),
+        task_list: Some(TaskList {
+            name: opts.task_list.to_owned(),
+            kind: TaskListKind::Normal as i32,
+            base_name: String::new(),
+        }),
+        input: input.map(|data| Payload { data }),
+        execution_start_to_close_timeout: Some(prost_types::Duration {
+            seconds: opts.execution_timeout_seconds as i64,
+            nanos: 0,
+        }),
+        task_start_to_close_timeout: Some(prost_types::Duration { seconds: 10, nanos: 0 }),
+        identity: format!("{}@cadence-worker", std::process::id()),
+        request_id: uuid::Uuid::new_v4().to_string(),
+        // proto WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE
+        workflow_id_reuse_policy: if opts.allow_duplicate { 2 } else { 0 },
+        cron_schedule: opts.cron_schedule.to_owned(),
+        ..Default::default()
+    }
+}
+
+/// Go `scannerStartUpDelay`.
+pub const START_UP_DELAY: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// Go `startScanner`: start the cron workflow in the background, treating
+/// WorkflowExecutionAlreadyStarted as success.
+pub fn spawn_start(client: crate::client::CadenceClient, opts: StartOptions, workflow_type: &'static str) {
+    tokio::spawn(async move {
+        crate::workercommon::start_workflow_with_retry(START_UP_DELAY, || {
+            let mut c = client.clone();
+            async move {
+                match c.start_workflow(start_request(&opts, workflow_type, None)).await {
+                    Ok(_) => Ok(()),
+                    Err(s) if s.code() == tonic::Code::AlreadyExists => Ok(()),
+                    Err(s) => {
+                        eprintln!("failed to start {workflow_type}: {s}");
+                        Err(s)
+                    }
+                }
+            }
+        })
+        .await;
+    });
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -308,58 +364,3 @@ mod tests {
     }
 }
 
-/// Go scanner `startWorkflow` request for `cclient.StartWorkflowOptions`
-/// (SDK default 10s decision timeout).
-pub fn start_request(
-    opts: &StartOptions,
-    workflow_type: &str,
-    input: Option<Vec<u8>>,
-) -> cadence_proto::api::StartWorkflowExecutionRequest {
-    use cadence_proto::api::{Payload, StartWorkflowExecutionRequest, TaskList, TaskListKind, WorkflowType};
-    StartWorkflowExecutionRequest {
-        domain: crate::workercommon::SYSTEM_DOMAIN.to_owned(),
-        workflow_id: opts.workflow_id.to_owned(),
-        workflow_type: Some(WorkflowType { name: workflow_type.to_owned() }),
-        task_list: Some(TaskList {
-            name: opts.task_list.to_owned(),
-            kind: TaskListKind::Normal as i32,
-            base_name: String::new(),
-        }),
-        input: input.map(|data| Payload { data }),
-        execution_start_to_close_timeout: Some(prost_types::Duration {
-            seconds: opts.execution_timeout_seconds as i64,
-            nanos: 0,
-        }),
-        task_start_to_close_timeout: Some(prost_types::Duration { seconds: 10, nanos: 0 }),
-        identity: format!("{}@cadence-worker", std::process::id()),
-        request_id: uuid::Uuid::new_v4().to_string(),
-        // proto WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE
-        workflow_id_reuse_policy: if opts.allow_duplicate { 2 } else { 0 },
-        cron_schedule: opts.cron_schedule.to_owned(),
-        ..Default::default()
-    }
-}
-
-/// Go `scannerStartUpDelay`.
-pub const START_UP_DELAY: std::time::Duration = std::time::Duration::from_secs(4);
-
-/// Go `startScanner`: start the cron workflow in the background, treating
-/// WorkflowExecutionAlreadyStarted as success.
-pub fn spawn_start(client: crate::client::CadenceClient, opts: StartOptions, workflow_type: &'static str) {
-    tokio::spawn(async move {
-        crate::workercommon::start_workflow_with_retry(START_UP_DELAY, || {
-            let mut c = client.clone();
-            async move {
-                match c.start_workflow(start_request(&opts, workflow_type, None)).await {
-                    Ok(_) => Ok(()),
-                    Err(s) if s.code() == tonic::Code::AlreadyExists => Ok(()),
-                    Err(s) => {
-                        eprintln!("failed to start {workflow_type}: {s}");
-                        Err(s)
-                    }
-                }
-            }
-        })
-        .await;
-    });
-}
