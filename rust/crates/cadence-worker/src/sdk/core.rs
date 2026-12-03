@@ -530,6 +530,32 @@ impl WorkflowContext {
         }
     }
 
+    /// Go `workflow.ExecuteActivity` with several arguments (each JSON
+    /// encoded and newline separated, Go `encodeArgs`).
+    pub fn execute_activity_args(
+        &self,
+        activity_type: &str,
+        options: &ActivityOptions,
+        args: &[serde_json::Value],
+    ) -> ActivityFuture {
+        let encoded = match converter::encode_args(args) {
+            Ok(e) => e,
+            Err(e) => return ActivityFuture::failed(ActivityError::Invalid(e.to_string())),
+        };
+        match self
+            .core
+            .borrow_mut()
+            .schedule_activity(activity_type, encoded, options)
+        {
+            Ok(id) => ActivityFuture {
+                core: Some(self.core.clone()),
+                id,
+                immediate: None,
+            },
+            Err(e) => ActivityFuture::failed(e),
+        }
+    }
+
     /// Go `workflow.NewTimer`/`Sleep`: a zero duration is ready immediately.
     pub fn timer(&self, d: Duration) -> TimerFuture {
         if d.is_zero() {
@@ -798,6 +824,16 @@ impl SignalChannel {
             .get_mut(&self.name)
             .and_then(|q| q.pop_front())?;
         converter::decode(&data).ok()
+    }
+
+    /// Go `ReceiveAsync(nil)`: pop a buffered signal and return its raw
+    /// payload, so a payload that does not decode still counts as received.
+    pub fn receive_async_raw(&self) -> Option<Vec<u8>> {
+        self.core
+            .borrow_mut()
+            .signals
+            .get_mut(&self.name)
+            .and_then(|q| q.pop_front())
     }
 
     /// Go `Receive`: wait for the next signal.

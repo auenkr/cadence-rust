@@ -28,6 +28,6 @@ prost-types = "0.13"
 tonic = { version = "0.12", features = ["tls"] }
 tokio = { version = "1", features = ["full"] }
 rand = "0.8"
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "v5"] }
 rdkafka = { version = "0.36", features = ["tokio", "ssl"] }
 reqwest = { version = "0.12", features = ["json"] }

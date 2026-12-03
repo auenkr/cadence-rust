@@ -172,3 +172,31 @@ mod tests {
         assert_eq!(ev[1].histogram, Some(HistogramSpec::GoLow1ms100s));
     }
 }
+
+/// Go `scope.ExponentialHistogram(name, d)` with the metric's own buckets.
+pub fn record_histogram_tagged(
+    sink: &dyn MetricSink,
+    operation: &str,
+    name: &'static str,
+    d: Duration,
+    spec: HistogramSpec,
+    extra: &[(&str, &str)],
+) {
+    sink.record(MetricEvent {
+        name,
+        kind: MetricKind::Histogram,
+        value: MetricValue::Duration(d),
+        tags: tags(operation, extra),
+        histogram: Some(spec),
+    });
+}
+
+/// Counter with exactly the given tags (no `operation` tag), as Go SDK
+/// `workflow.GetMetricsScope(ctx)` scopes emit.
+pub fn add_counter_untagged_op(sink: &dyn MetricSink, name: &'static str, delta: i64, extra: &[(&str, &str)]) {
+    let mut t = BTreeMap::new();
+    for (k, v) in extra {
+        t.insert((*k).to_owned(), (*v).to_owned());
+    }
+    sink.record(MetricEvent { name, kind: MetricKind::Counter, value: MetricValue::Count(delta), tags: t, histogram: None });
+}

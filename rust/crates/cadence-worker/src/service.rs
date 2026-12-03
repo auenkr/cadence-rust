@@ -126,6 +126,12 @@ impl WorkerService {
                             eprintln!("worker module archiver not started: cluster not configured for archival");
                         }
                     }
+                    if module.name == "scheduler" {
+                        tasks.extend(crate::scheduler::client_worker::start(
+                            client.clone(), &identity, &dynamic, metrics.clone(), &stop_rx,
+                        ));
+                        eprintln!("worker module scheduler started");
+                    }
                     if module.name == "batcher" {
                         ensure_domain_exists(&client, BATCHER_DOMAIN).await;
                         tasks.extend(self.start_batcher(svc, &endpoint, client.clone(), &identity, &stop_rx)?);
@@ -480,7 +486,9 @@ pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
         Module { name: "domaindeprecation", state: Run },
         Module { name: "archiver", state: Run },
         Module { name: "batcher", state: if config.enable_batcher { Run } else { Disabled } },
-        Module { name: "scheduler", state: gated(config.enable_scheduler) },
+        // Go `startSchedulerWorkerManager` always runs; per-domain gate is
+        // dynamic `worker.enableScheduler`.
+        Module { name: "scheduler", state: Run },
         Module {
             name: "parentclosepolicy",
             state: if config.enable_parent_close_policy_worker { Run } else { Disabled },
