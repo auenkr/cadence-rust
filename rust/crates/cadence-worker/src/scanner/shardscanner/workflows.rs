@@ -304,9 +304,9 @@ pub async fn fixer_workflow(ctx: WorkflowContext, name: &str, params: FixerWorkf
     let agg = Rc::new(RefCell::new(ShardFixResultAggregator::new(&keys.corrupted_keys, min, max)));
     set_fix_handlers(&ctx, &agg);
 
-    let resolved = resolve_fixer_config(params.fixer_workflow_config_overwrites.clone());
+    let resolved = crate::scanner::executions::resolve_fixer_config(params.fixer_workflow_config_overwrites.clone());
     let mut enabled: Option<CustomScannerConfig> = None;
-    if ctx.get_version(FIXER_CONFIG_CHANGE_VERSION_ID, DEFAULT_VERSION, FIXER_CONFIG_CHANGE_MIN_VERSION)? == 1 {
+    if ctx.get_version("dynamic fixer config", DEFAULT_VERSION, 1)? == 1 {
         let out: FixShardConfigResults = ctx
             .execute_activity(sc::SHARD_FIXER_CONFIG_ACTIVITY, &short_activity_options(), &FixShardConfigParams {})
             .get()
