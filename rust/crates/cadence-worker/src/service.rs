@@ -180,6 +180,34 @@ impl WorkerService {
                             eprintln!("worker module failovermanager disabled by dynamic config");
                         }
                     }
+                    if module.name == "esanalyzer" {
+                        // Go: `if s.config.EnableESAnalyzer() { s.startESAnalyzer() }`.
+                        if dynamic.bool("system.enableESAnalyzer", false) {
+                            let analyzer = std::sync::Arc::new(crate::esanalyzer::workflow::Analyzer {
+                                client: client.clone(),
+                                http: reqwest::Client::new(),
+                                es: es_analyzer_store(svc),
+                                dynamic: dynamic.clone(),
+                                metrics: metrics.clone(),
+                            });
+                            let mut workflows = crate::sdk::registry::Registry::default();
+                            let mut activities = crate::sdk::activity::ActivityRegistry::default();
+                            crate::esanalyzer::workflow::register_sdk(&mut workflows, &mut activities, analyzer);
+                            crate::esanalyzer::workflow::spawn_start(client.clone());
+                            tasks.extend(spawn_worker(
+                                client.clone(),
+                                crate::workercommon::SYSTEM_DOMAIN,
+                                crate::esanalyzer::TASK_LIST,
+                                workflows,
+                                activities,
+                                &identity,
+                                &stop_rx,
+                            ));
+                            eprintln!("worker module esanalyzer started");
+                        } else {
+                            eprintln!("worker module esanalyzer disabled by dynamic config");
+                        }
+                    }
                     if module.name == "parentclosepolicy" {
                         tasks.extend(self.start_parent_close_policy(
                             svc, &endpoint, client.clone(), config, &identity, &stop_rx,
@@ -328,6 +356,22 @@ impl WorkerService {
 enum IndexerHandle {
     Single(crate::indexer::Indexer),
     Dual(crate::indexer::DualIndexer),
+}
+
+/// Go `startESAnalyzer` client selection: the ES visibility store, or the
+/// OS store when no ES client is configured (OS migration). `None` is Go's
+/// Pinot / no-client mode.
+fn es_analyzer_store(
+    svc: &cadence_service_core::config::Config,
+) -> Option<cadence_service_core::config::ElasticSearchConfig> {
+    let p = &svc.persistence;
+    let es_of = |name: &str| p.datastores.get(name).and_then(|d| d.elasticsearch.clone());
+    let es = match p.advanced_visibility_store.as_str() {
+        "" => None,
+        "os-visibility" | "pinot-visibility" => es_of("es-visibility"),
+        other => es_of(other),
+    };
+    es.or_else(|| es_of("os-visibility"))
 }
 
 /// Go `startIndexer` with the `shouldStartIndexer` gate and ES/OS selection.
@@ -530,7 +574,9 @@ pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
             name: "parentclosepolicy",
             state: if config.enable_parent_close_policy_worker { Run } else { Disabled },
         },
-        Module { name: "esanalyzer", state: gated(config.enable_es_analyzer) },
+        // Go gate is the dynamic `system.enableESAnalyzer` (default false),
+        // checked when the module starts.
+        Module { name: "esanalyzer", state: Run },
         Module {
             name: "failovermanager",
             state: if config.enable_failover_manager { Run } else { Disabled },
