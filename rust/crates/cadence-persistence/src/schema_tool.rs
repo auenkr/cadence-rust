@@ -672,7 +672,7 @@ pub fn squash_dir_to_version(dir: &str) -> (String, String) {
 /// Go `findShortestPath` (gonum Dijkstra over unit-weight edges).
 pub fn find_shortest_path(start_ver: &str, end_ver: &str, increments: &[String], shortcuts: &[SquashVersion]) -> Vec<String> {
     let mut node_map: HashMap<String, usize> = HashMap::new();
-    let mut add_node = |v: &str, m: &mut HashMap<String, usize>| -> usize {
+    let add_node = |v: &str, m: &mut HashMap<String, usize>| -> usize {
         let id = m.len();
         m.insert(v.to_string(), id);
         id
@@ -681,7 +681,7 @@ pub fn find_shortest_path(start_ver: &str, end_ver: &str, increments: &[String],
     let end = add_node(end_ver, &mut node_map);
     // (from, to) -> dirName; SetEdge replaces an existing edge.
     let mut edges: Vec<((usize, usize), String)> = Vec::new();
-    let mut set_edge = |from: usize, to: usize, dir: &str, edges: &mut Vec<((usize, usize), String)>| {
+    let set_edge = |from: usize, to: usize, dir: &str, edges: &mut Vec<((usize, usize), String)>| {
         if let Some(e) = edges.iter_mut().find(|(k, _)| *k == (from, to)) {
             e.1 = dir.to_string();
         } else {
@@ -830,6 +830,7 @@ pub fn validate_sql_connect_config(cfg: &SqlConnectConfig) -> ToolResult<()> {
     Ok(())
 }
 
+#[allow(clippy::large_enum_variant)]
 enum SqlBackend {
     MySql(mysql::Conn),
     Postgres(postgres::Client),

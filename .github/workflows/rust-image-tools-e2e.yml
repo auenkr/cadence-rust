@@ -1,0 +1,79 @@
+name: Rust image (Go-free) auto-setup e2e
+# Builds rust/Dockerfile (own alpine base, no Go image) and proves:
+#  - the image contains no Go binary (Go build ID / buildinfo check)
+#  - Rust cadence-sql-tool / cadence-cassandra-tool create + set up + update the schema
+#    through cadence-auto-setup.sh for each DB, and are idempotent on restart
+#  - the Rust `cadence` CLI registers/describes the default domain against the Rust frontend
+# Worker is not started (SERVICES without worker): the Go worker is only in Dockerfile.auto-setup.
+on:
+  workflow_dispatch:
+concurrency:
+  group: rust-image-tools-e2e-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: true
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [mysql, postgres, cassandra]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --recursive go && scripts/go-overlay.sh
+      - name: Build Rust image
+        run: |
+          mkdir -p out
+          docker build -f rust/Dockerfile -t cadence-rust:ci . > out/rust-build.log 2>&1 || { tail -60 out/rust-build.log; exit 1; }
+          docker run --rm --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 | tee out/rust-binary.sha256
+      - name: No Go binaries in the image
+        run: |
+          docker run --rm --user root --entrypoint sh cadence-rust:ci -c '
+            set -e; found=0
+            for f in /usr/local/bin/*; do
+              if grep -qa "Go build ID\|go:buildid\|runtime.goexit" "$f"; then echo "GO BINARY: $f"; found=1; fi
+            done
+            ls -la /usr/local/bin; test "$found" = 0' | tee out/no-go.txt
+          docker run --rm --entrypoint sh cadence-rust:ci -c 'cadence-sql-tool --help >/dev/null && cadence-cassandra-tool --help >/dev/null && cadence --help >/dev/null && echo tools-ok'
+      - name: Start DB
+        run: |
+          docker network create cad
+          case "${{ matrix.db }}" in
+            mysql) docker run -d --name db --network cad --memory 1800m --cpus 1.5 -e MYSQL_ROOT_PASSWORD=root mysql:8.0
+                   echo "DBENV=-e DB=mysql -e MYSQL_SEEDS=db -e MYSQL_USER=root -e MYSQL_PWD=root" >> $GITHUB_ENV ;;
+            postgres) docker run -d --name db --network cad --memory 1800m --cpus 1.5 -e POSTGRES_USER=cadence -e POSTGRES_PASSWORD=cadence postgres:13
+                   echo "DBENV=-e DB=postgres -e POSTGRES_SEEDS=db -e POSTGRES_USER=cadence -e POSTGRES_PWD=cadence" >> $GITHUB_ENV ;;
+            cassandra) docker run -d --name db --network cad --memory 1800m --cpus 1.5 -e MAX_HEAP_SIZE=1G -e HEAP_NEWSIZE=200M cassandra:4.1.1
+                   echo "DBENV=-e DB=cassandra -e CASSANDRA_SEEDS=db" >> $GITHUB_ENV ;;
+          esac
+      - name: Run Rust cluster with auto-setup (twice, to check restart idempotency)
+        run: |
+          for round in 1 2; do
+            docker rm -f cadence >/dev/null 2>&1 || true
+            docker run -d --name cadence --network cad -p 7833:7833 $DBENV \
+              -e SERVICES=history,matching,frontend -e CADENCE_AUTO_SETUP=true \
+              -v "$PWD/rust/docker/start-cadence-all.sh:/start-all.sh:ro" \
+              cadence-rust:ci bash /start-all.sh
+            ok=0
+            for i in $(seq 1 90); do
+              if docker exec cadence sh -c 'cadence --address $(hostname -i):7833 --transport grpc --domain default domain describe' > out/describe-$round.txt 2>&1; then ok=1; break; fi
+              docker inspect -f '{{.State.Running}}' cadence | grep -q true || break
+              sleep 5
+            done
+            docker logs cadence > out/cadence-${{ matrix.db }}-$round.log 2>&1 || true
+            cat out/describe-$round.txt
+            test "$ok" = 1 || { tail -80 out/cadence-${{ matrix.db }}-$round.log; exit 1; }
+            grep -q "Name: default" out/describe-$round.txt
+          done
+          docker exec cadence sh -c 'cadence --address $(hostname -i):7833 --transport grpc --domain tools-e2e domain register --rd 1 --gd false' | tee out/register.txt
+          grep -q "Domain tools-e2e successfully registered." out/register.txt
+          ! docker exec cadence sh -c 'cadence --address $(hostname -i):7833 --transport grpc --domain tools-e2e domain register --rd 1' > out/register-dup.txt 2>&1
+          cat out/register-dup.txt; grep -q "already registered" out/register-dup.txt
+      - if: always()
+        run: docker rm -f cadence db >/dev/null 2>&1 || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-image-tools-e2e-${{ matrix.db }}
+          path: out
+          retention-days: 3

@@ -61,7 +61,7 @@ jobs:
           docker build -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci /tmp/gobuild
       - name: Build Rust base image (single cadence-server binary)
         run: |
-          docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci .
+          docker build --pull=false -f rust/Dockerfile -t cadence-rust:ci .
           docker run --rm --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256
       - name: Build and push per-service images
         run: |

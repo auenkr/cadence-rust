@@ -262,7 +262,7 @@ jobs:
           { echo "RUST IMAGE PROFILE: lto=fat codegen_units=1 (benchmark)"; echo "CPU: $(grep -m1 'model name' /proc/cpuinfo)"; } | tee out/rust-image-profile.txt
           docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE="${{ (inputs.profile == 'frontend' && '1') || inputs.profile || '0' }}" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
             --cache-from type=gha,scope=rust-image-fat-p${{ (inputs.profile == 'frontend' && '1') || inputs.profile || '0' }} --cache-to type=gha,mode=max,scope=rust-image-fat-p${{ (inputs.profile == 'frontend' && '1') || inputs.profile || '0' }} . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
-          docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=/tmp/rustbin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
+          docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=/tmp/rustbin -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker image inspect cadence-rust:ci --format '{{.Id}} {{.Size}}' > out/rust-image.txt
           docker run --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
           docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-history >> out/rust-binary.sha256
