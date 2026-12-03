@@ -1,0 +1,15 @@
+# Progress 2026-12-03 13:30 IST pause
+
+## Done
+- Council round 1 on benchmark report 1c1ef3f5c: 10 workers (5 Opus, 5 Codex) re-measured on same runner; all merged to master and branches deleted.
+- Same-runner finding: Rust matches or beats Go at c16/c64 on MySQL/PG/Cassandra/child/activities/signal/history shapes; c1 p95 ~100 ms is a History transfer permit wait also seen in Go builds on some runners (not a regression; bisect runs 47042708855/47042716111/47042720328/47042725219).
+- Fixes merged: MySQL SQL digest capture now opt-in (`trace_decision=sql-digest-on`), reproducible Go build stamp, Frontend history response no longer deep-cloned (FE CPU 32.31->29.71 s, Go 22.86 s), harness labels.
+- 7eb271962: fixed benchmark workflow YAML (unquoted colon broke workflow_dispatch after merge).
+
+## In flight (CI on master 7eb271962)
+- rust-ci full: 47059861282; rust-ci frontend: 47059560193; drop-in e2e: 47059876469; validation benchmark (3-arm vs 1c1ef3f5c+aa): 47059819414.
+
+## Pending
+- User asked: after everything is green, publish release v0.3.0 and update all Docker images (docker-hub-publish.yml).
+- Rewrite section 3 of memory/benchmark-results-1c1ef3f5c-20261203.md from same-runner evidence (see summary of council findings: parity cells, per-run Go hashes, cgroup-total memory metric, rounding fixes, c64 advantage as range).
+- Council round 2 on the rewritten report.
