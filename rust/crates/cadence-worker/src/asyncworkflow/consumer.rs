@@ -136,6 +136,7 @@ fn is_service_busy(status: &tonic::Status) -> bool {
 /// Go `callFrontendWithRetries`: ThrottleRetry with the frontend retry
 /// policy (200ms initial, 5s max, 15s expiry), ServiceBusy throttle policy
 /// (1s initial, 10s max, no expiry) and `IsServiceTransientError`.
+#[allow(clippy::result_large_err)]
 pub async fn call_frontend_with_retries<F, Fut>(
     cancel: &tokio::sync::watch::Receiver<bool>,
     mut op: F,
@@ -466,6 +467,7 @@ impl Processor {
 }
 
 /// Go: `WorkflowExecutionAlreadyStartedError` is treated as success.
+#[allow(clippy::result_large_err)]
 fn already_started_ok(s: tonic::Status) -> Result<(), tonic::Status> {
     if let Some(run_id) = crate::scheduler::activity::already_started_run_id(&s) {
         eprintln!("Received WorkflowExecutionAlreadyStartedError, treating it as a success run-id={run_id}");
