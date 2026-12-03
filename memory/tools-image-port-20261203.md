@@ -2,7 +2,7 @@
 
 ## Scope (user change 2026-12-04)
 Do NOT port the Go tools. `cadence`, `cadence-sql-tool`, `cadence-cassandra-tool` stay Go binaries.
-A Rust port of the schema tools + minimal CLI was written (commits 5c0c..b1034939, CI green:
+A Rust port of the schema tools + minimal CLI was written (last commit b1034939, CI green:
 runs 47171327580, 47169804030) and then reverted from the branch diff; recover from git history
 if ever needed (`git show b1034939:rust/crates/cadence-persistence/src/schema_tool.rs`).
 
