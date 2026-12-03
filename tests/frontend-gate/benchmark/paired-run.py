@@ -113,7 +113,10 @@ def main():
     parser.add_argument("--database", choices=["mysql", "postgres", "cassandra"], default="mysql")
     parser.add_argument("--control-image", default="",
                         help="enables three-arm mode (go, control, rust candidate); docker tag of the control Rust image")
+    parser.add_argument("--no-sql-digest", action="store_true",
+                        help="leave MySQL statement consumers at server defaults and skip digest snapshots")
     args = parser.parse_args()
+    capture_sql_digest = args.database == "mysql" and not args.no_sql_digest
     three = bool(args.control_image)
     global COMPOSE
     db_service = args.database
@@ -197,6 +200,7 @@ def main():
         "concurrency": concurrency, "sticky_execution": args.sticky, "shape": args.shape,
         "order": "three-arm: rotated go/control/rust per repetition" if three else "alternates by repetition; each arm gets a new database",
         "control_image": args.control_image or None,
+        "sql_digest": capture_sql_digest,
         "database": {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service], "rust_services": sorted(rust_services), "history": "Go image",
         "system_worker": "Go image", "transport": "TChannel",
         "frontend_matching_rust_image": "cadence-rust:ci",
@@ -290,7 +294,7 @@ def main():
                     snap_name = f"cass-{rep:02d}-{arm}-c{conc}"
                     if db_service == "cassandra":
                         run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-before", check=False)
-                    if db_service == "mysql":
+                    if capture_sql_digest:
                         sql_digest(database, f"sqldigest-reset-{rep:02d}-{arm}-c{conc}", True)
                     try:
                         run([str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
@@ -305,7 +309,7 @@ def main():
                             env=arm_env, timeout=1800)
                         if db_service == "cassandra":
                             run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-after", check=False)
-                        if db_service == "mysql":
+                        if capture_sql_digest:
                             sql_digest(database, f"sqldigest-{rep:02d}-{arm}-c{conc}", False)
                         if monitor.wait(timeout=15) != 0:
                             raise RuntimeError(f"resource collector failed; see {collector_log}")
