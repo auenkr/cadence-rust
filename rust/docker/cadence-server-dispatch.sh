@@ -6,4 +6,10 @@ for a in "$@"; do
     --services=history|--services=history,*|--services=*,history|--services=*,history,*) exec /usr/local/bin/cadence-history "$@" ;;
   esac
 done
+# Rust Worker (separate binary, same CLI): SERVICES=worker alone.
+for a in "$@"; do
+  case "$a" in
+    --services=worker) exec /usr/local/bin/cadence-worker "$@" ;;
+  esac
+done
 exec /usr/local/bin/cadence-server-real "$@"

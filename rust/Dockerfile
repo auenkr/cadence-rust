@@ -4,7 +4,7 @@
 # From the Go image stage it copies ONLY the Go tool binaries (cadence CLI, cadence-sql-tool,
 # cadence-cassandra-tool, dockerize) and the schema/config files; there is no Go server binary.
 # cadence-server = rust/docker/cadence-server-dispatch.sh -> Rust cadence-server-real
-# (frontend/matching) or Rust cadence-history. The Go Worker server is only added by
+# (frontend/matching), Rust cadence-history or Rust cadence-worker (SERVICES=worker). The Go Worker server is only added by
 # rust/docker/Dockerfile.auto-setup behind CADENCE_WORKER_IMPL (see that file).
 # Build (context = repo root):
 #   docker build -f go/Dockerfile --target cadence-auto-setup -t cadence-go:ci go
@@ -46,7 +46,7 @@ ENV CARGO_BUILD_JOBS=2 OPENSSL_STATIC=1 OPENSSL_DIR=/usr CARGO_PROFILE_RELEASE_D
 COPY rust/rust-toolchain.toml /src/rust/rust-toolchain.toml
 COPY rust/vendor /src/rust/vendor
 COPY --from=planner /recipe.json /recipe.json
-RUN if [ -n "$JE_LG_VADDR" ]; then export je_cv_lg_vaddr=$JE_LG_VADDR; fi; cargo chef cook --locked --release --recipe-path /recipe.json -p cadence-server -p cadence-history --features jemalloc-default,cadence-history/jemalloc-default
+RUN if [ -n "$JE_LG_VADDR" ]; then export je_cv_lg_vaddr=$JE_LG_VADDR; fi; cargo chef cook --locked --release --recipe-path /recipe.json -p cadence-server -p cadence-history -p cadence-worker --features jemalloc-default,cadence-history/jemalloc-default
 COPY rust /src/rust
 ARG PROFILE=0
 ARG HEAP_PROFILE=0
@@ -54,8 +54,8 @@ ARG HEAP_PROFILE=0
 RUN if [ -n "$JE_LG_VADDR" ]; then export je_cv_lg_vaddr=$JE_LG_VADDR; fi; \
     if [ "$PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none RUSTFLAGS="$RUSTFLAGS -C force-frame-pointers=yes"; fi; \
     HF=""; if [ "$HEAP_PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none; HF=",cadence-history/heap-profile"; fi; \
-    rustc -vV > /rustc-vV.txt && cargo build --locked --release -p cadence-server -p cadence-history --features jemalloc-default,cadence-history/jemalloc-default$HF \
-    && sha256sum target/release/cadence-server target/release/cadence-history > /cadence-server.sha256 \
+    rustc -vV > /rustc-vV.txt && cargo build --locked --release -p cadence-server -p cadence-history -p cadence-worker --features jemalloc-default,cadence-history/jemalloc-default$HF \
+    && sha256sum target/release/cadence-server target/release/cadence-history target/release/cadence-worker > /cadence-server.sha256 \
     && (find target/release/build -path "*tikv-jemalloc-sys*" -name jemalloc_internal_defs.h -exec cat {} + > /jemalloc-defs.h 2>/dev/null; true)
 
 # Exportable binaries (same paths as the builder stage): `buildx build --target binaries --output type=local,dest=DIR`
@@ -63,6 +63,7 @@ RUN if [ -n "$JE_LG_VADDR" ]; then export je_cv_lg_vaddr=$JE_LG_VADDR; fi; \
 FROM scratch AS binaries
 COPY --from=builder /src/rust/target/release/cadence-server /src/rust/target/release/cadence-server
 COPY --from=builder /src/rust/target/release/cadence-history /src/rust/target/release/cadence-history
+COPY --from=builder /src/rust/target/release/cadence-worker /src/rust/target/release/cadence-worker
 COPY --from=builder /cadence-server.sha256 /cadence-server.sha256
 COPY --from=builder /rustc-vV.txt /rustc-vV.txt
 COPY --from=builder /jemalloc-defs.h /jemalloc-defs.h
@@ -84,6 +85,7 @@ COPY --from=go --chown=cadence:cadence /docker-entrypoint.sh /docker-entrypoint.
 COPY --from=go --chown=cadence:cadence /start-cadence.sh /start-cadence.sh
 COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-server /usr/local/bin/cadence-server-real
 COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-history /usr/local/bin/cadence-history
+COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-worker /usr/local/bin/cadence-worker
 COPY --chown=cadence:cadence rust/docker/cadence-server-dispatch.sh /usr/local/bin/cadence-server
 COPY --from=builder /cadence-server.sha256 /etc/cadence/cadence-server.sha256
 COPY --chown=cadence:cadence rust/docker/cadence-auto-setup.sh /usr/local/bin/cadence-auto-setup.sh
