@@ -252,8 +252,9 @@ pub fn spawn_start_with_input(
     tokio::spawn(async move {
         crate::workercommon::start_workflow_with_retry(START_UP_DELAY, || {
             let mut c = client.clone();
+            let input = input.clone();
             async move {
-                match c.start_workflow(start_request(&opts, workflow_type, input.clone())).await {
+                match c.start_workflow(start_request(&opts, workflow_type, input)).await {
                     Ok(_) => Ok(()),
                     Err(s) if s.code() == tonic::Code::AlreadyExists => Ok(()),
                     Err(s) => {
