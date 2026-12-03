@@ -189,8 +189,10 @@ impl<E: Entity> BlobstoreIterator<E> {
         }
     }
 
+    /// Go `HasNext() == (nextError == nil)`: a fetch error or the end of the
+    /// pages ends iteration silently.
     pub fn has_next(&self) -> bool {
-        !self.buffered.is_empty() || self.pending_err.is_some()
+        !self.buffered.is_empty()
     }
 
     pub fn next_entity(&mut self) -> Result<Option<ScanOutputEntity<E>>, String> {
