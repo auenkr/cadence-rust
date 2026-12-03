@@ -93,7 +93,9 @@ pub struct Analyzer {
     /// Go `domainCache` source: the persisted domain table. `None` (store
     /// unavailable) falls back to frontend DescribeDomain.
     pub domains: Option<
-        std::sync::Arc<dyn cadence_persistence::matching_domain_metadata::DomainMetadataPersistence>,
+        std::sync::Arc<
+            dyn cadence_persistence::matching_domain_metadata::DomainMetadataPersistence,
+        >,
     >,
     pub http: reqwest::Client,
     /// ES (or OS fallback) config; `None` is Go's Pinot / no-client mode.

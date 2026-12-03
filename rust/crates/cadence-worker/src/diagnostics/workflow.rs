@@ -115,19 +115,47 @@ pub struct RootCauseIssuesParams {
 /// Go `types.RetryPolicy` JSON (every field omitempty).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct GoRetryPolicy {
-    #[serde(rename = "initialIntervalInSeconds", default, skip_serializing_if = "is_zero_i32")]
+    #[serde(
+        rename = "initialIntervalInSeconds",
+        default,
+        skip_serializing_if = "is_zero_i32"
+    )]
     pub initial_interval_in_seconds: i32,
-    #[serde(rename = "backoffCoefficient", default, skip_serializing_if = "is_zero_f64")]
+    #[serde(
+        rename = "backoffCoefficient",
+        default,
+        skip_serializing_if = "is_zero_f64"
+    )]
     pub backoff_coefficient: f64,
-    #[serde(rename = "maximumIntervalInSeconds", default, skip_serializing_if = "is_zero_i32")]
+    #[serde(
+        rename = "maximumIntervalInSeconds",
+        default,
+        skip_serializing_if = "is_zero_i32"
+    )]
     pub maximum_interval_in_seconds: i32,
-    #[serde(rename = "maximumAttempts", default, skip_serializing_if = "is_zero_i32")]
+    #[serde(
+        rename = "maximumAttempts",
+        default,
+        skip_serializing_if = "is_zero_i32"
+    )]
     pub maximum_attempts: i32,
-    #[serde(rename = "nonRetriableErrorReasons", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        rename = "nonRetriableErrorReasons",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub non_retriable_error_reasons: Vec<String>,
-    #[serde(rename = "expirationIntervalInSeconds", default, skip_serializing_if = "is_zero_i32")]
+    #[serde(
+        rename = "expirationIntervalInSeconds",
+        default,
+        skip_serializing_if = "is_zero_i32"
+    )]
     pub expiration_interval_in_seconds: i32,
-    #[serde(rename = "jitterCoefficient", default, skip_serializing_if = "is_zero_f64")]
+    #[serde(
+        rename = "jitterCoefficient",
+        default,
+        skip_serializing_if = "is_zero_f64"
+    )]
     pub jitter_coefficient: f64,
 }
 
@@ -184,11 +212,23 @@ pub struct TimeoutIssuesMetadata {
     pub event_id: i64,
     #[serde(rename = "ConfiguredTimeout")]
     pub configured_timeout: i64,
-    #[serde(rename = "ExecutionTimeout", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "ExecutionTimeout",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub execution_timeout: Option<ExecutionTimeoutMetadata>,
-    #[serde(rename = "ActivityTimeout", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "ActivityTimeout",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub activity_timeout: Option<ActivityTimeoutMetadata>,
-    #[serde(rename = "ChildWfTimeout", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "ChildWfTimeout",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub child_wf_timeout: Option<ChildWfTimeoutMetadata>,
 }
 
@@ -300,7 +340,11 @@ pub struct ContinueAsNewInCronWorkflowMetadata {
 pub struct AntipatternIssuesMetadata {
     #[serde(rename = "EventID")]
     pub event_id: i64,
-    #[serde(rename = "ActivityScheduleBurst", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "ActivityScheduleBurst",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub activity_schedule_burst: Option<ActivityScheduleBurstMetadata>,
     #[serde(
         rename = "ContinueAsNewInCronWorkflow",
@@ -504,7 +548,12 @@ fn get_execution_time(start_id: i64, timeout_id: i64, events: &[pb::HistoryEvent
     sorted.sort_by_key(|e| e.event_id);
     let at = |id: i64| -> Option<i64> {
         let i = usize::try_from(id.checked_sub(1)?).ok()?;
-        Some(sorted.get(i).map(|e| event_nanos(e).unwrap_or(0)).unwrap_or(0))
+        Some(
+            sorted
+                .get(i)
+                .map(|e| event_nanos(e).unwrap_or(0))
+                .unwrap_or(0),
+        )
     };
     match (at(start_id), at(timeout_id)) {
         (Some(first), Some(last)) => last - first,
@@ -787,7 +836,9 @@ fn failure_check(events: &[pb::HistoryEvent]) -> Vec<InvariantCheckResult> {
                 let Some(f) = &a.failure else { continue };
                 let identity = find(events, a.decision_task_completed_event_id)
                     .and_then(|e| match &e.attributes {
-                        Some(A::DecisionTaskCompletedEventAttributes(d)) => Some(d.identity.clone()),
+                        Some(A::DecisionTaskCompletedEventAttributes(d)) => {
+                            Some(d.identity.clone())
+                        }
                         _ => None,
                     })
                     .unwrap_or_default();
@@ -1161,7 +1212,10 @@ async fn emit_usage_logs_activity(
         .key(&data.diagnostics_workflow_id)
         .payload(&payload);
     producer
-        .send(record, rdkafka::util::Timeout::After(Duration::from_secs(10)))
+        .send(
+            record,
+            rdkafka::util::Timeout::After(Duration::from_secs(10)),
+        )
         .await
         .map_err(|(e, _)| ActivityFailure::generic(e.to_string()))?;
     Ok(None)
@@ -1175,7 +1229,9 @@ fn new_producer(
     let mut cc = rdkafka::config::ClientConfig::new();
     cc.set("bootstrap.servers", topics.brokers.join(","));
     crate::messaging::kafka::apply_auth(&mut cc, &kafka.tls, &kafka.sasl)?;
-    let p = cc.create().map_err(|e: rdkafka::error::KafkaError| e.to_string())?;
+    let p = cc
+        .create()
+        .map_err(|e: rdkafka::error::KafkaError| e.to_string())?;
     Ok((p, topics.topic))
 }
 
@@ -1591,7 +1647,11 @@ mod tests {
     fn execution_timeout_issue_matches_go_shape() {
         let events = vec![
             ev(1, 100, started(600)),
-            ev(2, 101, A::DecisionTaskScheduledEventAttributes(Default::default())),
+            ev(
+                2,
+                101,
+                A::DecisionTaskScheduledEventAttributes(Default::default()),
+            ),
             ev(
                 3,
                 700,
@@ -1607,7 +1667,10 @@ mod tests {
         let m: serde_json::Value = serde_json::from_slice(&r[0].metadata).unwrap();
         assert_eq!(m["EventID"], 3);
         assert_eq!(m["ConfiguredTimeout"], 600_i64 * NANOS_PER_SEC);
-        assert_eq!(m["ExecutionTimeout"]["ExecutionTime"], 600_i64 * NANOS_PER_SEC);
+        assert_eq!(
+            m["ExecutionTimeout"]["ExecutionTime"],
+            600_i64 * NANOS_PER_SEC
+        );
         assert_eq!(
             m["ExecutionTimeout"]["Tasklist"],
             serde_json::json!({"name": "tl", "kind": "NORMAL"})
@@ -1657,7 +1720,10 @@ mod tests {
         assert_eq!(a.timeout_type, Some(TimeoutType::StartToClose));
         let rc = check_heartbeat_status(&r[0]).unwrap();
         assert_eq!(rc.len(), 1);
-        assert_eq!(rc[0].root_cause, root_cause::NO_HEARTBEAT_TIMEOUT_NO_RETRY_POLICY);
+        assert_eq!(
+            rc[0].root_cause,
+            root_cause::NO_HEARTBEAT_TIMEOUT_NO_RETRY_POLICY
+        );
         // Retry invariant: heartbeat 0 < StartToClose 30, no retry policies.
         assert!(retry_check(&events).is_empty());
     }

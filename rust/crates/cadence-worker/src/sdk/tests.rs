@@ -2006,10 +2006,7 @@ async fn failover_v1_records_version_and_schedules_get_domains() {
     // GetVersion: Version marker + CadenceChangeVersion upsert, then the activity.
     assert_eq!(d.len(), 3, "{d:?}");
     assert!(
-        matches!(
-            d[0].attributes,
-            Some(DA::RecordMarkerDecisionAttributes(_))
-        ),
+        matches!(d[0].attributes, Some(DA::RecordMarkerDecisionAttributes(_))),
         "{d:?}"
     );
     assert!(
@@ -2022,7 +2019,10 @@ async fn failover_v1_records_version_and_schedules_get_domains() {
     let Some(DA::ScheduleActivityTaskDecisionAttributes(a)) = &d[2].attributes else {
         panic!("expected schedule activity, got {:?}", d[2]);
     };
-    assert_eq!(a.activity_type.as_ref().unwrap().name, fm::GET_DOMAINS_ACTIVITY);
+    assert_eq!(
+        a.activity_type.as_ref().unwrap().name,
+        fm::GET_DOMAINS_ACTIVITY
+    );
     let sent: serde_json::Value = serde_json::from_slice(&a.input.as_ref().unwrap().data).unwrap();
     assert_eq!(sent["TargetCluster"], "c2");
     assert_eq!(sent["SourceCluster"], "c1");
@@ -2068,7 +2068,10 @@ async fn failover_v1_state_query_answers_initialized() {
     let out = process_decision_task(&failover_registry(), task).unwrap();
     let body = out.query_results[0].1.clone().unwrap();
     let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(v["State"], crate::failovermanager::workflow::WORKFLOW_INITIALIZED);
+    assert_eq!(
+        v["State"],
+        crate::failovermanager::workflow::WORKFLOW_INITIALIZED
+    );
     assert_eq!(v["TargetCluster"], "c2");
 }
 
@@ -2147,7 +2150,11 @@ async fn scheduler_first_task_upserts_and_waits_for_next_fire() {
     let fired = std::sync::Arc::new(AtomicU32::new(0));
     let r = scheduler_registry(fired.clone());
     let (d, q) = scheduler_first_decision(&r, scheduler_input("*/5 * * * *"));
-    assert_eq!(fired.load(Ordering::SeqCst), 0, "no fire before the first cron tick");
+    assert_eq!(
+        fired.load(Ordering::SeqCst),
+        0,
+        "no fire before the first cron tick"
+    );
     assert!(
         d.iter().any(|d| matches!(
             d.attributes,
@@ -2223,7 +2230,10 @@ async fn diagnostics_workflow_schedules_identify_issues() {
         diagnostics_input(),
     );
     let a = scheduled_activity(&d);
-    assert_eq!(a.activity_type.as_ref().unwrap().name, dg::IDENTIFY_ISSUES_ACTIVITY);
+    assert_eq!(
+        a.activity_type.as_ref().unwrap().name,
+        dg::IDENTIFY_ISSUES_ACTIVITY
+    );
     let sent: serde_json::Value = serde_json::from_slice(&a.input.as_ref().unwrap().data).unwrap();
     assert_eq!(sent["Domain"], "d");
 }

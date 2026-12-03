@@ -205,7 +205,10 @@ mod tests {
         )
         .unwrap();
         let p = Provider::new(&cfg).unwrap();
-        assert_eq!(p.get_predefined_queue("q1").unwrap().id(), "kafka::wf/a:9092,b:9092");
+        assert_eq!(
+            p.get_predefined_queue("q1").unwrap().id(),
+            "kafka::wf/a:9092,b:9092"
+        );
         assert_eq!(
             p.get_predefined_queue("nope").unwrap_err(),
             "queue nope not found"

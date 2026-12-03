@@ -39,7 +39,13 @@ pub struct ConsumerManager {
 /// Go domain cache `GetAllDomain`: async config of every domain row.
 fn all_domain_configs(
     store: &dyn DomainMetadataPersistence,
-) -> Result<Vec<(String, Option<cadence_api::types::AsyncWorkflowConfiguration>)>, String> {
+) -> Result<
+    Vec<(
+        String,
+        Option<cadence_api::types::AsyncWorkflowConfiguration>,
+    )>,
+    String,
+> {
     let mut out = Vec::new();
     let mut token: Option<Vec<u8>> = None;
     loop {
@@ -84,7 +90,10 @@ impl ConsumerManager {
 
     /// Go `Start` + `run` + `Stop`: initial refresh when enabled, then every
     /// refresh interval refresh (enabled) or stop all consumers (disabled).
-    pub fn start(mut self, stop: tokio::sync::watch::Receiver<bool>) -> tokio::task::JoinHandle<()> {
+    pub fn start(
+        mut self,
+        stop: tokio::sync::watch::Receiver<bool>,
+    ) -> tokio::task::JoinHandle<()> {
         eprintln!("Starting ConsumerManager");
         tokio::spawn(async move {
             let mut stop = stop;
@@ -226,7 +235,12 @@ impl ConsumerManager {
             }
             eprintln!("Stopped consumer async-wf-queue-id={id}");
         }
-        metrics::update_gauge(&*self.metrics, consumer::SCOPE, consumer::CONSUMER_COUNT, 0.0);
+        metrics::update_gauge(
+            &*self.metrics,
+            consumer::SCOPE,
+            consumer::CONSUMER_COUNT,
+            0.0,
+        );
         eprintln!("Stopped all active consumers consumer-count=0");
     }
 }

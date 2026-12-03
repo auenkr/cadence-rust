@@ -220,7 +220,12 @@ struct Processor {
 
 impl DefaultConsumer {
     /// Go `consumer.New`.
-    pub fn new(queue_id: String, inner: KafkaConsumer, frontend: CadenceClient, metrics: Sink) -> Self {
+    pub fn new(
+        queue_id: String,
+        inner: KafkaConsumer,
+        frontend: CadenceClient,
+        metrics: Sink,
+    ) -> Self {
         let (cancel, _) = tokio::sync::watch::channel(false);
         Self {
             queue_id,
@@ -292,7 +297,10 @@ impl DefaultConsumer {
                 let _ = l.await;
             }
         };
-        if tokio::time::timeout(self.shutdown_timeout, all).await.is_err() {
+        if tokio::time::timeout(self.shutdown_timeout, all)
+            .await
+            .is_err()
+        {
             eprintln!(
                 "Consumer timed out on shutdown queue={} timeout={:?}",
                 self.queue_id, self.shutdown_timeout
@@ -371,8 +379,14 @@ impl Processor {
                     }
                 };
                 let domain = req.domain.clone();
-                let scope_tags = [(REQUEST_TYPE_TAG, request_type.as_str()), ("domain", domain.as_str())];
-                tags.push_str(&format!(" wf-domain-name={domain} wf-id={}", req.workflow_id));
+                let scope_tags = [
+                    (REQUEST_TYPE_TAG, request_type.as_str()),
+                    ("domain", domain.as_str()),
+                ];
+                tags.push_str(&format!(
+                    " wf-domain-name={domain} wf-id={}",
+                    req.workflow_id
+                ));
                 let proto = cadence_proto::convert::client::start_request_out(req);
                 let run_id = Arc::new(Mutex::new(String::new()));
                 let res = call_frontend_with_retries(&self.cancel, || {
@@ -422,7 +436,10 @@ impl Processor {
                 let domain = req.domain.clone();
                 // Go: c.scope.Tagged(DomainTag) (no request type tag).
                 let scope_tags = [("domain", domain.as_str())];
-                tags.push_str(&format!(" wf-domain-name={domain} wf-id={}", req.workflow_id));
+                tags.push_str(&format!(
+                    " wf-domain-name={domain} wf-id={}",
+                    req.workflow_id
+                ));
                 let proto = cadence_proto::convert::client::signal_with_start_request_out(req);
                 let run_id = Arc::new(Mutex::new(String::new()));
                 let res = call_frontend_with_retries(&self.cancel, || {
@@ -459,7 +476,10 @@ impl Processor {
             }
             _ => {
                 metrics::inc_counter(&*self.metrics, SCOPE, FAILURE_CORRUPT_MSG, &[]);
-                return (tags, Err(format!("unsupported request type: {request_type}")));
+                return (
+                    tags,
+                    Err(format!("unsupported request type: {request_type}")),
+                );
             }
         }
         (tags, Ok(()))
@@ -551,7 +571,10 @@ mod tests {
         );
         let m = AsyncRequestMessage::decode(&message(7, "thriftrw", vec![])).unwrap();
         assert_eq!(m.type_name(), "AsyncRequestType(7)");
-        assert_eq!(AsyncRequestMessage::default().type_name(), "StartWorkflowExecutionAsyncRequest");
+        assert_eq!(
+            AsyncRequestMessage::default().type_name(),
+            "StartWorkflowExecutionAsyncRequest"
+        );
     }
 
     #[test]
@@ -561,8 +584,12 @@ mod tests {
         assert!(is_service_transient(&tonic::Status::unknown("x")));
         assert!(is_service_transient(&tonic::Status::cancelled("x")));
         assert!(!is_service_transient(&tonic::Status::invalid_argument("x")));
-        assert!(!is_service_transient(&tonic::Status::resource_exhausted("x")));
-        assert!(!is_service_transient(&tonic::Status::deadline_exceeded("x")));
+        assert!(!is_service_transient(&tonic::Status::resource_exhausted(
+            "x"
+        )));
+        assert!(!is_service_transient(&tonic::Status::deadline_exceeded(
+            "x"
+        )));
     }
 
     #[tokio::test]

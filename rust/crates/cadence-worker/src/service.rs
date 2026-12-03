@@ -156,10 +156,11 @@ impl WorkerService {
                         }
                     }
                     if module.name == "asyncworkflow" {
-                        let provider = crate::asyncworkflow::queue::Provider::new(
-                            &svc.async_workflow_queues,
-                        )
-                        .map_err(|e| anyhow::anyhow!("failed to create async queue provider: {e}"))?;
+                        let provider =
+                            crate::asyncworkflow::queue::Provider::new(&svc.async_workflow_queues)
+                                .map_err(|e| {
+                                    anyhow::anyhow!("failed to create async queue provider: {e}")
+                                })?;
                         let stores = crate::persistence::open_async(svc).await?;
                         let manager = crate::asyncworkflow::ConsumerManager::new(
                             std::sync::Arc::new(provider),
