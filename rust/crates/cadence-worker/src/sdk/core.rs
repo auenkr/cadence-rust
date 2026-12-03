@@ -751,6 +751,7 @@ impl Future for CancelledFuture {
     }
 }
 
+#[derive(Clone)]
 pub struct SignalChannel {
     core: CoreRef,
     name: String,
