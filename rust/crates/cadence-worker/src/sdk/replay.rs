@@ -332,13 +332,21 @@ fn apply_reply_event(core: &mut Core, e: &pb::HistoryEvent) -> Result<(), Replay
             resolve_activity(core, a.scheduled_event_id, Err(ActivityError::Canceled))
         }
         A::TimerFiredEventAttributes(a) => {
+            let mut fired = false;
             if let Some(slot) = core.timers.get_mut(&a.timer_id) {
                 if slot.is_none() {
                     *slot = Some(TimerOutcome::Fired);
+                    fired = true;
                 }
+            }
+            if fired {
+                core.stamp(format!("t:{}", a.timer_id));
             }
         }
         A::WorkflowExecutionSignaledEventAttributes(a) => {
+            if core.signals.get(&a.signal_name).is_none_or(|q| q.is_empty()) {
+                core.stamp(format!("s:{}", a.signal_name));
+            }
             core.signals
                 .entry(a.signal_name.clone())
                 .or_default()
@@ -354,10 +362,15 @@ fn apply_reply_event(core: &mut Core, e: &pb::HistoryEvent) -> Result<(), Replay
 
 fn resolve_activity(core: &mut Core, scheduled_event_id: i64, result: ActivityResult) {
     if let Some(id) = core.activity_by_scheduled.get(&scheduled_event_id).cloned() {
+        let mut resolved = false;
         if let Some(slot) = core.activities.get_mut(&id) {
             if slot.is_none() {
                 *slot = Some(result);
+                resolved = true;
             }
+        }
+        if resolved {
+            core.stamp(format!("a:{id}"));
         }
     }
 }

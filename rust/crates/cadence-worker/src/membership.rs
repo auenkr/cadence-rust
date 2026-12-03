@@ -2,9 +2,8 @@
 //! joins Ringpop on its TChannel port (Go `rpc.port`, default 7939) with the
 //! `serviceName=cadence-worker` label, and `lookup_n` is Go `LookupN`.
 //!
-//! Deviation: when Ringpop cannot start (no `ringpop` config, bind failure,
-//! bootstrap failure) Go aborts startup; Rust logs and returns `None`, and
-//! callers treat this host as the only ring member.
+//! When Ringpop cannot start (no `ringpop` config, bind failure, bootstrap
+//! failure) startup aborts, as Go `resource.Start` does.
 
 use std::sync::Arc;
 
@@ -73,16 +72,10 @@ async fn try_start(svc: &cadence_service_core::config::Config) -> anyhow::Result
     Ok(WorkerMembership { provider })
 }
 
-/// Join the worker ring; `None` (logged) when membership is unavailable.
-pub async fn start(svc: &cadence_service_core::config::Config) -> Option<Arc<WorkerMembership>> {
-    match try_start(svc).await {
-        Ok(m) => {
-            eprintln!("worker joined ringpop as {}", m.local_identity());
-            Some(Arc::new(m))
-        }
-        Err(e) => {
-            eprintln!("worker membership unavailable, this host owns every key: {e}");
-            None
-        }
-    }
+/// Join the worker ring; an error aborts worker startup (Go `resource.Start`
+/// fatals when the membership monitor cannot start).
+pub async fn start(svc: &cadence_service_core::config::Config) -> anyhow::Result<Arc<WorkerMembership>> {
+    let m = try_start(svc).await.map_err(|e| anyhow::anyhow!("fail to start worker membership: {e}"))?;
+    eprintln!("worker joined ringpop as {}", m.local_identity());
+    Ok(Arc::new(m))
 }

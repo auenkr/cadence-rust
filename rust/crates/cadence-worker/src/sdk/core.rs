@@ -168,6 +168,11 @@ pub struct Core {
     pub timers: HashMap<String, Option<TimerOutcome>>,
     pub timer_by_started: HashMap<i64, String>,
     pub signals: HashMap<String, VecDeque<Vec<u8>>>,
+    /// Order in which history events resolved futures / filled empty signal
+    /// channels (Go callback-fire order, used by `Selector`). Keys are
+    /// `a:<activity id>`, `t:<timer id>` and `s:<signal name>`.
+    pub resolve_seq: u64,
+    pub resolved_at: HashMap<String, u64>,
     pub side_effects: HashMap<i32, Vec<u8>>,
     pub versions: HashMap<String, i32>,
     pub cancel_requested: bool,
@@ -187,6 +192,14 @@ pub struct Core {
     pub(crate) query_handlers: HashMap<String, QueryHandler>,
     /// `workflow.Go` coroutines (see `coroutine.rs`).
     pub coroutines: super::coroutine::Coroutines,
+}
+
+impl Core {
+    /// Record that `key` was resolved now (Go callback fired).
+    pub(crate) fn stamp(&mut self, key: String) {
+        self.resolve_seq += 1;
+        self.resolved_at.insert(key, self.resolve_seq);
+    }
 }
 
 pub type CoreRef = Rc<RefCell<Core>>;
@@ -684,6 +697,14 @@ pub struct ActivityFuture {
 }
 
 impl ActivityFuture {
+    /// Resolution order stamp (0 when unknown / immediate).
+    pub fn resolved_stamp(&self) -> u64 {
+        self.core
+            .as_ref()
+            .and_then(|c| c.borrow().resolved_at.get(&format!("a:{}", self.id)).copied())
+            .unwrap_or(0)
+    }
+
     fn failed(e: ActivityError) -> Self {
         Self {
             core: None,
@@ -755,6 +776,14 @@ pub struct TimerFuture {
 }
 
 impl TimerFuture {
+    /// Resolution order stamp (0 when unknown).
+    pub fn resolved_stamp(&self) -> u64 {
+        self.core
+            .as_ref()
+            .and_then(|c| c.borrow().resolved_at.get(&format!("t:{}", self.id)).copied())
+            .unwrap_or(0)
+    }
+
     /// Go `Future.IsReady`.
     pub fn ready(&self) -> bool {
         match &self.core {
@@ -808,6 +837,11 @@ pub struct SignalChannel {
 }
 
 impl SignalChannel {
+    /// Stamp of the event that last made this channel non-empty.
+    pub fn resolved_stamp(&self) -> u64 {
+        self.core.borrow().resolved_at.get(&format!("s:{}", self.name)).copied().unwrap_or(0)
+    }
+
     /// A signal is buffered (Go `receiveAsyncImpl` would succeed).
     pub fn has_pending(&self) -> bool {
         self.core

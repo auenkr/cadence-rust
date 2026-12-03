@@ -1670,3 +1670,36 @@ fn selector_first_ready_case_in_add_order() {
     };
     assert_eq!(c.result.as_ref().unwrap().data, b"0\n");
 }
+
+/// Blocked selector, two cases resolved by one batch: the case whose event is
+/// applied first wins (Go callback-fire order), not the first added.
+async fn selector_fire_order_workflow(ctx: WorkflowContext, _: Vec<u8>) -> WorkflowResult {
+    let a = ctx.signal_channel("a");
+    let b = ctx.signal_channel("b");
+    let mut sel = super::selector::Selector::new();
+    sel.add(&a);
+    sel.add(&b);
+    let picked = sel.select().await.unwrap();
+    Ok(Some(converter::encode(&picked).unwrap()))
+}
+
+#[test]
+fn selector_blocked_picks_first_fired_case() {
+    let mut r = Registry::default();
+    r.register_workflow("self", selector_fire_order_workflow);
+    let events = vec![
+        ev(1, started("tl")),
+        ev(2, dt_sched()),
+        ev(3, dt_started()),
+        ev(4, dt_completed()),
+        ev(5, signal("b", converter::encode(&2).unwrap())),
+        ev(6, signal("a", converter::encode(&1).unwrap())),
+        ev(7, dt_sched()),
+        ev(8, dt_started()),
+    ];
+    let out = process_decision_task(&r, input("self", events)).unwrap();
+    let Some(DA::CompleteWorkflowExecutionDecisionAttributes(c)) = &out.decisions[0].attributes else {
+        panic!("expected complete");
+    };
+    assert_eq!(c.result.as_ref().unwrap().data, b"1\n");
+}

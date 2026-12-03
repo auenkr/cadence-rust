@@ -73,7 +73,7 @@ impl WorkerService {
         let metrics = crate::metrics::worker_metrics_sink(svc);
         let mut indexers: Vec<IndexerHandle> = Vec::new();
         // Go resource.Start: the worker joins the cadence-worker ring.
-        let membership = crate::membership::start(svc).await;
+        let membership = Some(crate::membership::start(svc).await?);
         for module in startup_plan(config) {
             match module.state {
                 ModuleState::Disabled => eprintln!("worker module {} disabled by config", module.name),
