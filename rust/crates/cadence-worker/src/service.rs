@@ -69,7 +69,7 @@ impl WorkerService {
         let mut tasks = Vec::new();
 
         let cluster_name = current_cluster(svc);
-            .unwrap_or_default();
+        let domain_stores = crate::persistence::open_async(svc).await?;
         ensure_domain_exists(&domain_stores, &cluster_name, crate::workercommon::SYSTEM_DOMAIN).await?;
         let dynamic = crate::dynconfig::WorkerDynamicConfig::load(svc);
         let metrics = crate::metrics::worker_metrics_sink(svc);
