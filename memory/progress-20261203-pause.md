@@ -15,5 +15,5 @@
 - progress-dashboard.html and its AGENTS.md rule removed by user request (c1a105b02).
 
 ## Pending
-- User asked: after everything is green, publish release v0.3.0 and update all Docker images (docker-hub-publish.yml).
+- DONE: release v0.3.0 (https://github.com/auenkr/cadence-rust/releases/tag/v0.3.0) and images tag 01e48933e6ad + latest (publish run 47074103795); e2e 47059876469 and benchmark 47059819414 success.
 - Council round 2 on the rewritten report.
