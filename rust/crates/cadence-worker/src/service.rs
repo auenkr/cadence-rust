@@ -154,6 +154,32 @@ impl WorkerService {
                         )?);
                         eprintln!("worker module domaindeprecation started");
                     }
+                    if module.name == "failovermanager" {
+                        // Go: `if s.config.EnableFailoverManager()` (dynamic
+                        // system.enableFailoverManager, default true).
+                        if dynamic.bool("system.enableFailoverManager", true) {
+                            let fc = crate::failovermanager::workflow::FailoverContext {
+                                frontend: client.clone(),
+                                current_cluster: current_cluster(svc),
+                                remote_frontends: remote_endpoints(svc),
+                            };
+                            let mut workflows = crate::sdk::registry::Registry::default();
+                            let mut activities = crate::sdk::activity::ActivityRegistry::default();
+                            crate::failovermanager::register_sdk(&mut workflows, &mut activities, fc);
+                            tasks.extend(spawn_worker(
+                                client.clone(),
+                                crate::workercommon::SYSTEM_DOMAIN,
+                                crate::failovermanager::TASK_LIST,
+                                workflows,
+                                activities,
+                                &identity,
+                                &stop_rx,
+                            ));
+                            eprintln!("worker module failovermanager started");
+                        } else {
+                            eprintln!("worker module failovermanager disabled by dynamic config");
+                        }
+                    }
                     if module.name == "parentclosepolicy" {
                         tasks.extend(self.start_parent_close_policy(
                             svc, &endpoint, client.clone(), config, &identity, &stop_rx,
@@ -505,7 +531,10 @@ pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
             state: if config.enable_parent_close_policy_worker { Run } else { Disabled },
         },
         Module { name: "esanalyzer", state: gated(config.enable_es_analyzer) },
-        Module { name: "failovermanager", state: gated(config.enable_failover_manager) },
+        Module {
+            name: "failovermanager",
+            state: if config.enable_failover_manager { Run } else { Disabled },
+        },
         Module { name: "asyncworkflow", state: gated(config.enable_async_workflow_consumption) },
     ]
 }

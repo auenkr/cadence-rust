@@ -5,7 +5,7 @@
 //! and validation, and the per-domain preference planner, are ported here.
 
 use crate::failovermanager::domain::{ClusterAttribute, DomainView};
-use crate::failovermanager::shared::{ClusterAttributePreference, DomainFailoverPreferences};
+use crate::failovermanager::shared::{empty_as_null, null_as_empty, ClusterAttributePreference, DomainFailoverPreferences};
 
 /// Go `defaultBatchSizeV2`.
 pub const DEFAULT_BATCH_SIZE_V2: i64 = 20;
@@ -19,13 +19,17 @@ pub const ERR_TARGET_CLUSTER_EMPTY: &str = "targetCluster is empty";
 pub const ERR_SAME_CLUSTER: &str = "targetCluster is also listed as a sourceCluster";
 
 /// Go `FailoverV2Params`.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 pub struct FailoverV2Params {
+    #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub source_clusters: Vec<String>,
     pub target_cluster: String,
     pub batch_size: i64,
     pub wait_between_batch_seconds: i64,
+    #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub domains: Vec<String>,
+    #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub cluster_attributes: Vec<ClusterAttribute>,
     pub skip_destination_cluster_check: bool,
 }

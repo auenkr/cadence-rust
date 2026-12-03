@@ -16,7 +16,20 @@ pub const DOMAIN_DATA_KEY_FOR_MANAGED_FAILOVER: &str = "IsManagedByCadence";
 pub const DOMAIN_DATA_KEY_FOR_FAILOVER_TIMEOUT_SECONDS: &str = "FailoverTimeoutInSeconds";
 
 /// Go encodes nil slices as `null`. Decoding treats `null` as an empty list.
-fn null_as_empty<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+/// Go encodes a nil slice as `null`.
+pub(crate) fn empty_as_null<S, T>(v: &[T], serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+    T: Serialize,
+{
+    if v.is_empty() {
+        serializer.serialize_none()
+    } else {
+        serializer.collect_seq(v)
+    }
+}
+
+pub(crate) fn null_as_empty<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,
@@ -42,7 +55,7 @@ pub struct DomainFailoverPreferences {
     pub domain_name: String,
     #[serde(rename = "TargetCluster")]
     pub target_cluster: String,
-    #[serde(rename = "ClusterAttributeUpdates", deserialize_with = "null_as_empty")]
+    #[serde(rename = "ClusterAttributeUpdates", deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub cluster_attribute_updates: Vec<ClusterAttributePreference>,
     /// `> 0` requests graceful failover with this timeout; `0` requests force failover.
     #[serde(rename = "FailoverTimeoutSeconds")]
@@ -53,7 +66,7 @@ pub struct DomainFailoverPreferences {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FailoverActivityV2Params {
-    #[serde(rename = "DomainPreferences", deserialize_with = "null_as_empty")]
+    #[serde(rename = "DomainPreferences", deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub domain_preferences: Vec<DomainFailoverPreferences>,
     #[serde(rename = "SkipDestinationClusterCheck")]
     pub skip_destination_cluster_check: bool,
@@ -82,9 +95,9 @@ pub struct DomainFailoverFailure {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FailoverActivityV2Result {
-    #[serde(rename = "SuccessDomains", deserialize_with = "null_as_empty")]
+    #[serde(rename = "SuccessDomains", deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub success_domains: Vec<DomainFailoverSuccess>,
-    #[serde(rename = "FailedDomains", deserialize_with = "null_as_empty")]
+    #[serde(rename = "FailedDomains", deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub failed_domains: Vec<DomainFailoverFailure>,
 }
 

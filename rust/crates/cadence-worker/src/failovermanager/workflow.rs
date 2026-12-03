@@ -376,7 +376,7 @@ pub async fn failover_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowRe
 }
 
 /// Go returns the activity error itself from the workflow.
-fn activity_to_workflow_error(e: crate::sdk::core::ActivityError) -> WorkflowError {
+pub(crate) fn activity_to_workflow_error(e: crate::sdk::core::ActivityError) -> WorkflowError {
     match e {
         crate::sdk::core::ActivityError::Failed { reason, details } => WorkflowError::Failed { reason, details },
         crate::sdk::core::ActivityError::Canceled => WorkflowError::Canceled,
@@ -577,7 +577,7 @@ fn fail(msg: impl AsRef<str>) -> ActivityFailure {
 }
 
 /// Go `getAllDomains`.
-async fn get_all_domains(
+pub(crate) async fn get_all_domains(
     fc: &FailoverContext,
     actx: &ActivityContext,
     target: Option<&[String]>,
@@ -676,7 +676,7 @@ pub async fn failover_activity(fc: FailoverContext, _actx: ActivityContext, raw:
 }
 
 /// Go `validateTaskListPollerInfo`.
-async fn validate_task_list_poller_info(fc: &FailoverContext, target: &str, domain: &str) -> Result<(), String> {
+pub(crate) async fn validate_task_list_poller_info(fc: &FailoverContext, target: &str, domain: &str) -> Result<(), String> {
     let remote = fc.remote_client(target)?;
     let req = || tonic::Request::new(pb::GetTaskListsByDomainRequest { domain: domain.to_owned() });
     let local = fc
