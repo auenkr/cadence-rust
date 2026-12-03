@@ -131,7 +131,7 @@ impl Drop for PostgresConnectionPool {
 }
 
 #[derive(Clone)]
-struct PostgresTlsConnectorConfig {
+pub(crate) struct PostgresTlsConnectorConfig {
     verify_peer: bool,
     verify_hostname: bool,
     ssl_inline: bool,
@@ -910,7 +910,7 @@ impl crate::SemaphorePersistence for PostgresTaskStore {
     }
 }
 
-fn postgres_options(
+pub(crate) fn postgres_options(
     shard: &PostgresShardConfig,
 ) -> Result<(Config, Option<PostgresTlsConnectorConfig>)> {
     if shard.database_name.is_empty() {
@@ -1021,7 +1021,7 @@ fn postgres_options(
     Ok((options, tls))
 }
 
-fn postgres_tls_connector(config: &PostgresTlsConnectorConfig) -> Result<MakeTlsConnector> {
+pub(crate) fn postgres_tls_connector(config: &PostgresTlsConnectorConfig) -> Result<MakeTlsConnector> {
     let mut builder = SslConnector::builder(SslMethod::tls()).map_err(|error| {
         configuration_error(format!("creating PostgreSQL TLS connector: {error}"))
     })?;
