@@ -239,11 +239,21 @@ pub const START_UP_DELAY: std::time::Duration = std::time::Duration::from_secs(4
 /// Go `startScanner`: start the cron workflow in the background, treating
 /// WorkflowExecutionAlreadyStarted as success.
 pub fn spawn_start(client: crate::client::CadenceClient, opts: StartOptions, workflow_type: &'static str) {
+    spawn_start_with_input(client, opts, workflow_type, None);
+}
+
+/// Go `startWorkflow` with a workflow argument.
+pub fn spawn_start_with_input(
+    client: crate::client::CadenceClient,
+    opts: StartOptions,
+    workflow_type: &'static str,
+    input: Option<Vec<u8>>,
+) {
     tokio::spawn(async move {
         crate::workercommon::start_workflow_with_retry(START_UP_DELAY, || {
             let mut c = client.clone();
             async move {
-                match c.start_workflow(start_request(&opts, workflow_type, None)).await {
+                match c.start_workflow(start_request(&opts, workflow_type, input.clone())).await {
                     Ok(_) => Ok(()),
                     Err(s) if s.code() == tonic::Code::AlreadyExists => Ok(()),
                     Err(s) => {

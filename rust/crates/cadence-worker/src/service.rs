@@ -367,8 +367,7 @@ fn batcher_backend(
 
 
 /// Go `scanner.Start` (task-list scanner part): SQL default store and
-/// `worker.taskListScannerEnabled`. Shard scanners and the history scanner
-/// are not ported yet.
+/// `worker.taskListScannerEnabled`, shard scanners and the history scanner.
 async fn start_scanner(
     svc: &cadence_service_core::config::Config,
     client: crate::client::CadenceClient,
@@ -381,6 +380,7 @@ async fn start_scanner(
     let stores = crate::persistence::open_async(svc).await?;
     let mut handles = Vec::new();
     let is_sql = stores.raw.history_sql_backend.is_some();
+    handles.extend(start_shard_scanners(svc, &stores, client.clone(), identity, dynamic, metrics.clone(), stop)?);
     if is_sql && dynamic.bool("worker.taskListScannerEnabled", true) {
         sc::spawn_start(client.clone(), sc::TASK_LIST_START, sc::TASK_LIST_WORKFLOW_TYPE);
         let db = stores.task_store();
@@ -428,6 +428,103 @@ async fn start_scanner(
             client.clone(),
             crate::workercommon::SYSTEM_DOMAIN,
             sc::HISTORY_TASK_LIST,
+            workflows,
+            activities,
+            identity,
+            stop,
+        ));
+    }
+    Ok(handles)
+}
+
+/// Go `Scanner.Start` shard-scanner loop (`startShardScanner` per
+/// `ShardScanners` entry: concrete, current, timers). Go registers every
+/// shardscanner workflow/activity globally and keys the activity contexts by
+/// workflow type, so each task-list worker gets the full registry.
+fn start_shard_scanners(
+    svc: &cadence_service_core::config::Config,
+    stores: &crate::persistence::WorkerStores,
+    client: crate::client::CadenceClient,
+    identity: &str,
+    dynamic: &crate::dynconfig::WorkerDynamicConfig,
+    metrics: crate::metrics::Sink,
+    stop: &tokio::sync::watch::Receiver<bool>,
+) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
+    use crate::scanner as sc;
+    use crate::scanner::shardscanner::activities::{Kind, ShardScannerContext};
+    use std::sync::Arc;
+    let blobstore: Option<Arc<dyn crate::reconciliation::blobstore::Client>> =
+        match crate::reconciliation::blobstore::FileClient::from_config(svc.blobstore.as_ref()) {
+            Ok(c) => Some(Arc::new(c)),
+            Err(e) => {
+                eprintln!("shardscanner blobstore unavailable: {e}");
+                None
+            }
+        };
+    let domain_cache: Arc<dyn crate::reconciliation::domain_cache::DomainCache> = Arc::new(
+        crate::reconciliation::domain_cache::PersistenceDomainCache::new(stores.domain_metadata.clone()),
+    );
+    let mut contexts = std::collections::HashMap::new();
+    let mut task_lists = Vec::new();
+    for (i, t) in sc::shardscanner::hooks::ScanType::ALL.into_iter().enumerate() {
+        let (scan_opts, fix_opts) = (sc::EXECUTIONS_START_OPTIONS[2 * i], sc::EXECUTIONS_START_OPTIONS[2 * i + 1]);
+        let ctx = |kind, operation| {
+            Arc::new(ShardScannerContext {
+                kind,
+                scan_type: t,
+                dynamic: dynamic.clone(),
+                sink: metrics.clone(),
+                operation,
+                exec: stores.executions.clone(),
+                history: stores.raw.history_node_store.clone(),
+                blobstore: blobstore.clone(),
+                domain_cache: domain_cache.clone(),
+                client: client.clone(),
+            })
+        };
+        if t.scanner_enabled(dynamic) {
+            contexts.insert(t.scanner_wf_type().to_owned(), ctx(Kind::Scanner, "ExecutionsScanner"));
+            let params = sc::executions::ScannerWorkflowParams {
+                shards: sc::shards::Shards {
+                    list: None,
+                    range: Some(sc::shards::ShardRange { min: 0, max: svc.persistence.num_history_shards }),
+                },
+                ..Default::default()
+            };
+            sc::spawn_start_with_input(
+                client.clone(),
+                scan_opts,
+                t.scanner_wf_type(),
+                Some(crate::sdk::converter::encode(&params)?),
+            );
+            task_lists.push(scan_opts.task_list);
+        }
+        if t.fixer_enabled(dynamic) {
+            contexts.insert(t.fixer_wf_type().to_owned(), ctx(Kind::Fixer, "ExecutionsFixer"));
+            let params = sc::executions::FixerWorkflowParams {
+                scanner_workflow_workflow_id: scan_opts.workflow_id.to_owned(),
+                ..Default::default()
+            };
+            sc::spawn_start_with_input(
+                client.clone(),
+                fix_opts,
+                t.fixer_wf_type(),
+                Some(crate::sdk::converter::encode(&params)?),
+            );
+            task_lists.push(fix_opts.task_list);
+        }
+    }
+    let contexts = Arc::new(contexts);
+    let mut handles = Vec::new();
+    for tl in task_lists {
+        let mut activities = crate::sdk::activity::ActivityRegistry::default();
+        sc::shardscanner::activities::register(&mut activities, contexts.clone());
+        let mut workflows = crate::sdk::registry::Registry::default();
+        sc::shardscanner::workflows::register(&mut workflows);
+        handles.extend(spawn_worker(
+            client.clone(),
+            crate::workercommon::SYSTEM_DOMAIN,
+            tl,
             workflows,
             activities,
             identity,
