@@ -256,43 +256,44 @@ impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
 }
 macro_rules! postgres_sql_tx {
     ($ty:ty) => {
-impl SqlTx for $ty {
-    fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
-        let statement = self.prepare(sql).map_err(postgres_error)?;
-        let params = coerce_params(params, statement.params())?;
-        <$ty>::execute(self, &statement, &postgres_params(&params))
-            .map_err(postgres_error)
-    }
-    fn query(
-        &mut self,
-        sql: &str,
-        params: &[Value],
-        columns: &[Column],
-    ) -> Result<Vec<Vec<Value>>, PersistenceError> {
-        let statement = self.prepare(sql).map_err(postgres_error)?;
-        let params = coerce_params(params, statement.params())?;
-        <$ty>::query(self, &statement, &postgres_params(&params))
-            .map_err(postgres_error)?
-            .into_iter()
-            .map(|row| {
-                columns
-                    .iter()
-                    .enumerate()
-                    .map(|(i, col)| match col {
-                        Column::I32 => row.try_get(i).map(Value::I32).map_err(internal),
-                        Column::I64 => row.try_get(i).map(Value::I64).map_err(internal),
-                        Column::Bytes => row
-                            .try_get::<_, Option<Vec<u8>>>(i)
-                            .map(|value| Value::Bytes(value.unwrap_or_default()))
-                            .map_err(internal),
-                        Column::Text => row.try_get(i).map(Value::Text).map_err(internal),
-                        Column::Timestamp => row.try_get(i).map(Value::Timestamp).map_err(internal),
+        impl SqlTx for $ty {
+            fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
+                let statement = self.prepare(sql).map_err(postgres_error)?;
+                let params = coerce_params(params, statement.params())?;
+                <$ty>::execute(self, &statement, &postgres_params(&params)).map_err(postgres_error)
+            }
+            fn query(
+                &mut self,
+                sql: &str,
+                params: &[Value],
+                columns: &[Column],
+            ) -> Result<Vec<Vec<Value>>, PersistenceError> {
+                let statement = self.prepare(sql).map_err(postgres_error)?;
+                let params = coerce_params(params, statement.params())?;
+                <$ty>::query(self, &statement, &postgres_params(&params))
+                    .map_err(postgres_error)?
+                    .into_iter()
+                    .map(|row| {
+                        columns
+                            .iter()
+                            .enumerate()
+                            .map(|(i, col)| match col {
+                                Column::I32 => row.try_get(i).map(Value::I32).map_err(internal),
+                                Column::I64 => row.try_get(i).map(Value::I64).map_err(internal),
+                                Column::Bytes => row
+                                    .try_get::<_, Option<Vec<u8>>>(i)
+                                    .map(|value| Value::Bytes(value.unwrap_or_default()))
+                                    .map_err(internal),
+                                Column::Text => row.try_get(i).map(Value::Text).map_err(internal),
+                                Column::Timestamp => {
+                                    row.try_get(i).map(Value::Timestamp).map_err(internal)
+                                }
+                            })
+                            .collect()
                     })
                     .collect()
-            })
-            .collect()
-    }
-}
+            }
+        }
     };
 }
 postgres_sql_tx!(postgres::Transaction<'_>);
@@ -301,7 +302,9 @@ impl SqlBackend {
     pub fn delete_visibility(&self, domain_id: &str, run_id: &str) -> Result<(), PersistenceError> {
         let sql = match self.dialect() {
             Dialect::MySql => "DELETE FROM executions_visibility WHERE domain_id=? AND run_id=?",
-            Dialect::Postgres => "DELETE FROM executions_visibility WHERE domain_id=$1 AND run_id=$2",
+            Dialect::Postgres => {
+                "DELETE FROM executions_visibility WHERE domain_id=$1 AND run_id=$2"
+            }
         };
         let params = vec![Value::Text(domain_id.into()), Value::Text(run_id.into())];
         self.autocommit(|tx| tx.execute(sql, &params)).map(|_| ())
@@ -330,7 +333,10 @@ impl SqlBackend {
             if let Some((threshold, started)) = started {
                 let elapsed = started.elapsed();
                 if elapsed >= threshold {
-                    eprintln!("cadence-history sql transaction slow: {} ms", elapsed.as_millis());
+                    eprintln!(
+                        "cadence-history sql transaction slow: {} ms",
+                        elapsed.as_millis()
+                    );
                 }
             }
             result

@@ -47,7 +47,9 @@ fn decode(blob: &cadence_api::types::DataBlob) -> Option<Value> {
 }
 
 fn filter_matches(f: &DynamicConfigFilter, filters: &Filters) -> bool {
-    let Some(want) = f.value.as_ref().and_then(decode) else { return false };
+    let Some(want) = f.value.as_ref().and_then(decode) else {
+        return false;
+    };
     let s = |o: &Option<String>| o.as_deref().is_some_and(|v| want.as_str() == Some(v));
     match f.name.to_lowercase().as_str() {
         "domainname" => s(&filters.domain_name),
@@ -75,6 +77,9 @@ impl DynamicClient for PersistentDynamicClient {
             .entries?
             .into_iter()
             .find(|e| e.name.eq_ignore_ascii_case(key))?;
-        pick(&entry.values, filters)?.value.as_ref().and_then(decode)
+        pick(&entry.values, filters)?
+            .value
+            .as_ref()
+            .and_then(decode)
     }
 }

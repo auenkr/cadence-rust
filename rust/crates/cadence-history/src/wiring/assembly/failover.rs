@@ -21,8 +21,9 @@ use cadence_matching::matching_domain_cache::{DomainCacheError, DomainErrorClass
 use cadence_persistence::matching_domain_metadata::MatchingDomainMetadata;
 
 use crate::failover::{
-    Coordinator, CoordinatorImpl, DomainManager, FailoverConfig, FailoverMarkerToken, FailoverMetrics, HistoryClient,
-    MarkerNotifier, MarkerNotifierImpl, NewCoordinatorParams, ShardContext as FailoverShard, TimeSource,
+    Coordinator, CoordinatorImpl, DomainManager, FailoverConfig, FailoverMarkerToken,
+    FailoverMetrics, HistoryClient, MarkerNotifier, MarkerNotifierImpl, NewCoordinatorParams,
+    ShardContext as FailoverShard, TimeSource,
 };
 use crate::shard_context::{FailoverMarker, ShardContext, ShardContextError};
 use crate::wiring::resources::domain_cache::HistoryDomainCache;
@@ -42,7 +43,11 @@ pub fn domain_is_active_in(m: &MatchingDomainMetadata, cluster: &str) -> bool {
 /// Go `ValidateAndUpdateFailoverMarkers` / `AddingPendingFailoverMarker` drop rule
 /// (shard/context.go): deprecated domain, active here, newer domain failover
 /// version, or the failover already completed.
-pub fn failover_marker_is_stale(m: &MatchingDomainMetadata, current_cluster: &str, marker_version: i64) -> bool {
+pub fn failover_marker_is_stale(
+    m: &MatchingDomainMetadata,
+    current_cluster: &str,
+    marker_version: i64,
+) -> bool {
     let pending_active = m.failover_end_time_nanos.is_some();
     let completed = !pending_active && m.failover_version >= marker_version;
     matches!(m.info.status, Some(DomainStatus::Deprecated))
@@ -82,7 +87,8 @@ pub fn marker_stale_by_cache(
         Ok(m) => {
             let stale = failover_marker_is_stale(&m, current_cluster, marker.failover_version);
             if stale {
-                let completed = m.failover_end_time_nanos.is_none() && m.failover_version >= marker.failover_version;
+                let completed = m.failover_end_time_nanos.is_none()
+                    && m.failover_version >= marker.failover_version;
                 tracing::info!(
                     domain = %m.info.name,
                     reason = failover_marker_skip_reason(
@@ -97,7 +103,10 @@ pub fn marker_stale_by_cache(
             }
             Ok(stale)
         }
-        Err(DomainCacheError::SourceClassified { class: DomainErrorClass::NotFound, .. }) => Ok(true),
+        Err(DomainCacheError::SourceClassified {
+            class: DomainErrorClass::NotFound,
+            ..
+        }) => Ok(true),
         Err(e) => Err(ShardContextError::Other(e.to_string())),
     }
 }
@@ -113,7 +122,9 @@ impl FailoverShard for FailoverShardAdapter {
     fn shard_id(&self) -> i32 {
         self.shard.shard_id()
     }
-    fn validate_and_update_failover_markers(&self) -> Result<Vec<FailoverMarkerAttributes>, String> {
+    fn validate_and_update_failover_markers(
+        &self,
+    ) -> Result<Vec<FailoverMarkerAttributes>, String> {
         let domains = self.domains.clone();
         let cluster = self.current_cluster.clone();
         let remaining = self
@@ -150,8 +161,15 @@ impl LocalFailoverHistoryClient {
 
 #[async_trait]
 impl HistoryClient for LocalFailoverHistoryClient {
-    async fn notify_failover_markers(&self, tokens: Vec<FailoverMarkerToken>, _timeout: Duration) -> Result<(), String> {
-        let coordinator = self.coordinator.get().ok_or_else(|| "failover coordinator is not bound".to_string())?;
+    async fn notify_failover_markers(
+        &self,
+        tokens: Vec<FailoverMarkerToken>,
+        _timeout: Duration,
+    ) -> Result<(), String> {
+        let coordinator = self
+            .coordinator
+            .get()
+            .ok_or_else(|| "failover coordinator is not bound".to_string())?;
         for t in tokens {
             coordinator.receive_failover_markers(t.shard_ids, t.failover_marker);
         }
@@ -206,7 +224,11 @@ pub fn build_marker_notifier(
     coordinator: Arc<dyn Coordinator>,
     metrics: Arc<dyn FailoverMetrics>,
 ) -> Arc<dyn MarkerNotifier> {
-    let adapter = Arc::new(FailoverShardAdapter { shard, domains, current_cluster });
+    let adapter = Arc::new(FailoverShardAdapter {
+        shard,
+        domains,
+        current_cluster,
+    });
     MarkerNotifierImpl::new(adapter, config, coordinator, metrics)
 }
 
@@ -217,9 +239,18 @@ mod skip_reason_tests {
     #[test]
     fn failover_marker_skip_reason_priority_matches_go() {
         assert_eq!(r(true, true, 9, 1, true), "domain is deprecated");
-        assert_eq!(r(true, true, 9, 1, false), "domain is active in current cluster");
-        assert_eq!(r(false, true, 9, 1, false), "domain failover version is newer than marker");
-        assert_eq!(r(false, true, 1, 1, false), "domain failover already completed");
+        assert_eq!(
+            r(true, true, 9, 1, false),
+            "domain is active in current cluster"
+        );
+        assert_eq!(
+            r(false, true, 9, 1, false),
+            "domain failover version is newer than marker"
+        );
+        assert_eq!(
+            r(false, true, 1, 1, false),
+            "domain failover already completed"
+        );
         assert_eq!(r(false, false, 1, 1, false), "unknown");
     }
 }

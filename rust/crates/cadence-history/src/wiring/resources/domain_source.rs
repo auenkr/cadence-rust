@@ -5,11 +5,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use cadence_service_core::config::PersistenceConfig;
-use cadence_matching::matching_domain_cache::{DomainMetadataPage, DomainMetadataSource, DomainMetadataSourceError};
-use cadence_persistence::matching_domain_metadata::MatchingDomainMetadata;
+use cadence_matching::matching_domain_cache::{
+    DomainMetadataPage, DomainMetadataSource, DomainMetadataSourceError,
+};
 use cadence_matching::matching_domain_uuid::DomainIdParse;
 use cadence_matching::matching_task_store::open_configured_default_store;
+use cadence_persistence::matching_domain_metadata::MatchingDomainMetadata;
+use cadence_service_core::config::PersistenceConfig;
 
 /// Opens the default datastore and returns its domain metadata source.
 /// `active_cluster_name` is the current cluster; blocking, call from
@@ -107,11 +109,24 @@ mod tests {
             self.0.fetch_add(1, Ordering::SeqCst);
             Ok(7)
         }
-        fn list_domains(&self, _: usize, _: Option<&[u8]>, _: Duration) -> Result<DomainMetadataPage, DomainMetadataSourceError> {
+        fn list_domains(
+            &self,
+            _: usize,
+            _: Option<&[u8]>,
+            _: Duration,
+        ) -> Result<DomainMetadataPage, DomainMetadataSourceError> {
             self.0.fetch_add(1, Ordering::SeqCst);
-            Ok(DomainMetadataPage { domains: Vec::new(), next_page_token: None })
+            Ok(DomainMetadataPage {
+                domains: Vec::new(),
+                next_page_token: None,
+            })
         }
-        fn get_domain(&self, _: Option<&str>, _: Option<&str>, _: Duration) -> Result<MatchingDomainMetadata, DomainMetadataSourceError> {
+        fn get_domain(
+            &self,
+            _: Option<&str>,
+            _: Option<&str>,
+            _: Duration,
+        ) -> Result<MatchingDomainMetadata, DomainMetadataSourceError> {
             self.0.fetch_add(1, Ordering::SeqCst);
             Err("not found".into())
         }

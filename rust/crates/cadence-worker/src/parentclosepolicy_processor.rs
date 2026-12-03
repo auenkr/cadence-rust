@@ -31,8 +31,10 @@ pub trait Backend: Send + Sync + 'static {
         &self,
         operation: &Operation,
     ) -> impl Future<Output = Result<(), HistoryError>> + Send;
-    fn active_cluster(&self, domain_id: &str)
-        -> impl Future<Output = Result<String, String>> + Send;
+    fn active_cluster(
+        &self,
+        domain_id: &str,
+    ) -> impl Future<Output = Result<String, String>> + Send;
     fn signal_remote(
         &self,
         cluster: &str,
@@ -41,7 +43,9 @@ pub trait Backend: Send + Sync + 'static {
 }
 
 fn random_u64() -> u64 {
-    std::collections::hash_map::RandomState::new().build_hasher().finish()
+    std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish()
 }
 
 pub(crate) fn random_request_id() -> String {
@@ -133,8 +137,8 @@ pub fn register_activity<B: Backend>(
     registry.register(ACTIVITY_TYPE, move |_ctx, input| {
         let backend = backend.clone();
         async move {
-            let request: Request = converter::decode(&input)
-                .map_err(|e| ActivityFailure::generic(e.to_string()))?;
+            let request: Request =
+                converter::decode(&input).map_err(|e| ActivityFailure::generic(e.to_string()))?;
             process_request(backend.as_ref(), &request, num_workflows)
                 .await
                 .map(|()| Some(converter::encode(&()).unwrap_or_default()))
@@ -193,11 +197,7 @@ pub struct GrpcBackend {
 }
 
 impl GrpcBackend {
-    pub fn new(
-        channel: Channel,
-        local: CadenceClient,
-        remote: RemoteResolver,
-    ) -> Self {
+    pub fn new(channel: Channel, local: CadenceClient, remote: RemoteResolver) -> Self {
         Self {
             history: HistoryClient::new(channel),
             local,
@@ -353,8 +353,7 @@ mod tests {
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].0, "remote");
         assert_eq!(s[0].1.signal_name, SIGNAL_NAME);
-        let sent: Request =
-            converter::decode(&s[0].1.signal_input.as_ref().unwrap().data).unwrap();
+        let sent: Request = converter::decode(&s[0].1.signal_input.as_ref().unwrap().data).unwrap();
         assert_eq!(sent.executions.len(), 2);
     }
 
@@ -370,7 +369,9 @@ mod tests {
             executions: vec![detail("x", 9, "d")],
             ..Default::default()
         };
-        let e = process_request(&Fake::default(), &bad, 10).await.unwrap_err();
+        let e = process_request(&Fake::default(), &bad, 10)
+            .await
+            .unwrap_err();
         assert!(e.contains("unknown parent close policy"));
     }
 

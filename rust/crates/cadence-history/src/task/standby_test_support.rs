@@ -42,7 +42,10 @@ pub struct Domains;
 impl DomainCache for Domains {
     fn get_domain_by_id(&self, id: &str) -> Result<Arc<DomainCacheEntry>> {
         Ok(Arc::new(DomainCacheEntry {
-            info: DomainInfo { id: id.into(), name: format!("name-of-{id}") },
+            info: DomainInfo {
+                id: id.into(),
+                name: format!("name-of-{id}"),
+            },
             is_global_domain: id != LOCAL_DOMAIN,
             failover_version: VERSION,
             replication_config: DomainReplicationConfig {
@@ -72,12 +75,28 @@ impl ClusterMetadata for ClusterMeta {
 pub struct ActiveMgr;
 #[async_trait]
 impl ActiveClusterManager for ActiveMgr {
-    async fn get_active_cluster_info_by_workflow(&self, _: &str, _: &str, _: &str) -> Result<ActiveClusterInfo> {
-        Ok(ActiveClusterInfo { active_cluster_name: ALT_CLUSTER.into(), failover_version: VERSION })
+    async fn get_active_cluster_info_by_workflow(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<ActiveClusterInfo> {
+        Ok(ActiveClusterInfo {
+            active_cluster_name: ALT_CLUSTER.into(),
+            failover_version: VERSION,
+        })
     }
-    async fn get_active_cluster_selection_policy_for_workflow(&self, _: &str, _: &str, _: &str) -> Result<Option<ActiveClusterSelectionPolicy>> {
+    async fn get_active_cluster_selection_policy_for_workflow(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<Option<ActiveClusterSelectionPolicy>> {
         Ok(Some(ActiveClusterSelectionPolicy {
-            cluster_attribute: Some(ClusterAttribute { scope: "scope".into(), name: "name".into() }),
+            cluster_attribute: Some(ClusterAttribute {
+                scope: "scope".into(),
+                name: "name".into(),
+            }),
         }))
     }
 }
@@ -102,7 +121,9 @@ impl Service for Svc {
     fn get_domain_metrics_scope_cache(&self) -> Arc<dyn DomainMetricsScopeCache> {
         Arc::new(ScopeCache)
     }
-    fn get_history_task_dlq_manager(&self) -> Arc<dyn crate::taskdlq::processor::HistoryTaskDLQManager> {
+    fn get_history_task_dlq_manager(
+        &self,
+    ) -> Arc<dyn crate::taskdlq::processor::HistoryTaskDLQManager> {
         unimplemented!()
     }
 }
@@ -138,7 +159,11 @@ impl ShardContext for Shard {
     fn get_logger(&self) -> Logger {
         Logger::new()
     }
-    fn update_if_needed_and_get_queue_max_read_level(&self, _: HistoryTaskCategory, _: &str) -> HistoryTaskKey {
+    fn update_if_needed_and_get_queue_max_read_level(
+        &self,
+        _: HistoryTaskCategory,
+        _: &str,
+    ) -> HistoryTaskKey {
         unimplemented!()
     }
     fn as_task_reinjector(&self) -> Arc<dyn crate::taskdlq::interface::TaskReinjector> {
@@ -147,7 +172,9 @@ impl ShardContext for Shard {
 }
 
 pub fn shard() -> Arc<dyn ShardContext> {
-    Arc::new(Shard { time: Arc::new(FakeTime(AtomicI64::new(NOW))) })
+    Arc::new(Shard {
+        time: Arc::new(FakeTime(AtomicI64::new(NOW))),
+    })
 }
 
 /// Records `create_history_dlq_task` / `create_history_dlq_ack_level_if_not_exists` calls.
@@ -160,12 +187,21 @@ impl TaskDLQWriter for Dlq {
     async fn create_history_dlq_task(&self, r: CreateHistoryDLQTaskRequest) -> Result<()> {
         self.calls.lock().unwrap().push(format!(
             "task:{}:{}:{}:{}",
-            r.domain_id, r.cluster_attribute_scope, r.cluster_attribute_name, r.task.get_task_id()
+            r.domain_id,
+            r.cluster_attribute_scope,
+            r.cluster_attribute_name,
+            r.task.get_task_id()
         ));
         Ok(())
     }
-    async fn create_history_dlq_ack_level_if_not_exists(&self, r: CreateHistoryDLQAckLevelRequest) -> Result<()> {
-        self.calls.lock().unwrap().push(format!("ack:{}", r.domain_id));
+    async fn create_history_dlq_ack_level_if_not_exists(
+        &self,
+        r: CreateHistoryDLQAckLevelRequest,
+    ) -> Result<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("ack:{}", r.domain_id));
         Ok(())
     }
 }

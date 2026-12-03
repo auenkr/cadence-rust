@@ -245,11 +245,20 @@ impl MatchingTaskStore for InjectingTaskStore {
         })
     }
 
-    fn list_task_list(&self, page_size: usize, token: Option<&cadence_persistence::matching_task_store::TaskListPageToken>) -> TaskResult<cadence_persistence::matching_task_store::ListTaskListPage> {
-        self.run("list-task-list", || self.store.list_task_list(page_size, token))
+    fn list_task_list(
+        &self,
+        page_size: usize,
+        token: Option<&cadence_persistence::matching_task_store::TaskListPageToken>,
+    ) -> TaskResult<cadence_persistence::matching_task_store::ListTaskListPage> {
+        self.run("list-task-list", || {
+            self.store.list_task_list(page_size, token)
+        })
     }
 
-    fn get_orphan_tasks(&self, limit: i64) -> TaskResult<Vec<cadence_persistence::matching_task_store::OrphanTask>> {
+    fn get_orphan_tasks(
+        &self,
+        limit: i64,
+    ) -> TaskResult<Vec<cadence_persistence::matching_task_store::OrphanTask>> {
         self.run("get-orphan-tasks", || self.store.get_orphan_tasks(limit))
     }
 }

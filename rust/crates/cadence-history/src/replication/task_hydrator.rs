@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::deps::{
-    DomainCache, HistoryManager, HistoryTask, MutableStateProvider, MutableStateView,
-    ReleaseFn, ReplicationError, Result, TaskInfo, EMPTY_EVENT_ID, FIRST_EVENT_ID,
+    DomainCache, HistoryManager, HistoryTask, MutableStateProvider, MutableStateView, ReleaseFn,
+    ReplicationError, Result, TaskInfo, EMPTY_EVENT_ID, FIRST_EVENT_ID,
 };
 use super::task_store::TaskHydratorApi;
 use crate::mutable_state_activity::ActivityInfo;

@@ -119,7 +119,11 @@ impl CassandraVisibilityStore {
     }
 
     /// Go `InsertVisibility` (`ttlSeconds > maxCassandraTTL` selects the no-TTL template).
-    pub fn insert_visibility(&self, ttl_seconds: i64, row: &CassandraVisibilityRow) -> Result<(), E> {
+    pub fn insert_visibility(
+        &self,
+        ttl_seconds: i64,
+        row: &CassandraVisibilityRow,
+    ) -> Result<(), E> {
         let with_ttl = ttl_seconds <= MAX_CASSANDRA_TTL;
         let mut values = open_values(row)?;
         if with_ttl {
@@ -129,12 +133,18 @@ impl CassandraVisibilityStore {
         // Go `WithTimestamp(UnixNanoToDBTimestamp(start))` (the value is passed through as-is).
         statement.set_timestamp(Some(ms(row.start_time)));
         let session = self.driver.session();
-        self.driver.run(session.query_unpaged(statement, &values)).map_err(internal)?;
+        self.driver
+            .run(session.query_unpaged(statement, &values))
+            .map_err(internal)?;
         Ok(())
     }
 
     /// Go `UpdateVisibility` with `UpdateOpenToClose` (always set by the nosql store).
-    pub fn update_visibility(&self, ttl_seconds: i64, row: &CassandraVisibilityRow) -> Result<(), E> {
+    pub fn update_visibility(
+        &self,
+        ttl_seconds: i64,
+        row: &CassandraVisibilityRow,
+    ) -> Result<(), E> {
         let with_ttl = ttl_seconds <= MAX_CASSANDRA_TTL;
         let mut batch = Batch::new(BatchType::Logged);
         let mut all: Vec<BoundValues> = Vec::new();
@@ -151,14 +161,25 @@ impl CassandraVisibilityStore {
             if with_ttl {
                 values.push(bound(ttl_seconds as i32));
             }
-            batch.append_statement(Statement::new(insert_text(table, CLOSED_COLS, 20, with_ttl)));
+            batch.append_statement(Statement::new(insert_text(
+                table,
+                CLOSED_COLS,
+                20,
+                with_ttl,
+            )));
             all.push(values);
         }
         // Go: the close time, or start + 1s when the close time is before the start time.
-        let query_time = if row.close_time < row.start_time { row.start_time + 1_000_000_000 } else { row.close_time };
+        let query_time = if row.close_time < row.start_time {
+            row.start_time + 1_000_000_000
+        } else {
+            row.close_time
+        };
         batch.set_timestamp(Some(ms(query_time)));
         let session = self.driver.session();
-        self.driver.run(session.batch(&batch, all)).map_err(internal)?;
+        self.driver
+            .run(session.batch(&batch, all))
+            .map_err(internal)?;
         Ok(())
     }
 
@@ -178,6 +199,11 @@ mod tests {
         assert!(t.starts_with("INSERT INTO open_executions (domain_id, domain_partition,"));
         assert!(t.ends_with("using TTL ?"));
         assert_eq!(t.matches('?').count(), 18);
-        assert_eq!(insert_text("closed_executions", CLOSED_COLS, 20, false).matches('?').count(), 20);
+        assert_eq!(
+            insert_text("closed_executions", CLOSED_COLS, 20, false)
+                .matches('?')
+                .count(),
+            20
+        );
     }
 }

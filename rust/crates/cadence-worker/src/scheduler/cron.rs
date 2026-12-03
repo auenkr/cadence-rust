@@ -290,10 +290,26 @@ struct Bounds {
     names: &'static [(&'static str, u64)],
 }
 
-const SECONDS: Bounds = Bounds { min: 0, max: 59, names: &[] };
-const MINUTES: Bounds = Bounds { min: 0, max: 59, names: &[] };
-const HOURS: Bounds = Bounds { min: 0, max: 23, names: &[] };
-const DOM: Bounds = Bounds { min: 1, max: 31, names: &[] };
+const SECONDS: Bounds = Bounds {
+    min: 0,
+    max: 59,
+    names: &[],
+};
+const MINUTES: Bounds = Bounds {
+    min: 0,
+    max: 59,
+    names: &[],
+};
+const HOURS: Bounds = Bounds {
+    min: 0,
+    max: 23,
+    names: &[],
+};
+const DOM: Bounds = Bounds {
+    min: 1,
+    max: 31,
+    names: &[],
+};
 const MONTHS: Bounds = Bounds {
     min: 1,
     max: 12,
@@ -657,16 +673,46 @@ mod tests {
     #[test]
     fn go_cron_vectors_utc() {
         let u = |s: &str| format!("TZ=UTC {s}");
-        assert_eq!(next(&u("30 * * * *"), "2012-07-09T14:45:00Z"), "2012-07-09T15:30:00Z");
-        assert_eq!(next(&u("0 0 1 1 *"), "2012-07-09T00:00:00Z"), "2013-01-01T00:00:00Z");
-        assert_eq!(next(&u("0 0 29 2 *"), "2013-03-01T00:00:00Z"), "2016-02-29T00:00:00Z");
-        assert_eq!(next(&u("@hourly"), "2012-07-09T14:45:30Z"), "2012-07-09T15:00:00Z");
-        assert_eq!(next(&u("0 0 1 * 1"), "2012-07-09T00:00:00Z"), "2012-07-16T00:00:00Z");
-        assert_eq!(next(&u("*/15 * * * *"), "2012-07-09T14:45:00Z"), "2012-07-09T15:00:00Z");
-        assert_eq!(next(&u("0 0 * * MON-FRI"), "2012-07-13T00:00:00Z"), "2012-07-16T00:00:00Z");
-        assert_eq!(next(&u("@weekly"), "2012-07-09T00:00:00Z"), "2012-07-15T00:00:00Z");
-        assert_eq!(next(&u("@monthly"), "2012-07-09T00:00:00Z"), "2012-08-01T00:00:00Z");
-        assert_eq!(next(&u("@yearly"), "2012-07-09T00:00:00Z"), "2013-01-01T00:00:00Z");
+        assert_eq!(
+            next(&u("30 * * * *"), "2012-07-09T14:45:00Z"),
+            "2012-07-09T15:30:00Z"
+        );
+        assert_eq!(
+            next(&u("0 0 1 1 *"), "2012-07-09T00:00:00Z"),
+            "2013-01-01T00:00:00Z"
+        );
+        assert_eq!(
+            next(&u("0 0 29 2 *"), "2013-03-01T00:00:00Z"),
+            "2016-02-29T00:00:00Z"
+        );
+        assert_eq!(
+            next(&u("@hourly"), "2012-07-09T14:45:30Z"),
+            "2012-07-09T15:00:00Z"
+        );
+        assert_eq!(
+            next(&u("0 0 1 * 1"), "2012-07-09T00:00:00Z"),
+            "2012-07-16T00:00:00Z"
+        );
+        assert_eq!(
+            next(&u("*/15 * * * *"), "2012-07-09T14:45:00Z"),
+            "2012-07-09T15:00:00Z"
+        );
+        assert_eq!(
+            next(&u("0 0 * * MON-FRI"), "2012-07-13T00:00:00Z"),
+            "2012-07-16T00:00:00Z"
+        );
+        assert_eq!(
+            next(&u("@weekly"), "2012-07-09T00:00:00Z"),
+            "2012-07-15T00:00:00Z"
+        );
+        assert_eq!(
+            next(&u("@monthly"), "2012-07-09T00:00:00Z"),
+            "2012-08-01T00:00:00Z"
+        );
+        assert_eq!(
+            next(&u("@yearly"), "2012-07-09T00:00:00Z"),
+            "2013-01-01T00:00:00Z"
+        );
         assert_eq!(next(&u("0 0 31 2 *"), "2012-07-09T00:00:00Z"), "zero");
     }
 
@@ -684,26 +730,44 @@ mod tests {
         assert_eq!(s, Schedule::Every(90_000_000_000));
         let n = s.next(&t("2012-07-09T14:45:00.5Z"));
         assert_eq!(n.format_rfc3339_nano(), "2012-07-09T14:46:30Z");
-        assert_eq!(parse_standard("@every 100ms").unwrap(), Schedule::Every(1_000_000_000));
+        assert_eq!(
+            parse_standard("@every 100ms").unwrap(),
+            Schedule::Every(1_000_000_000)
+        );
     }
 
     #[test]
     fn parse_errors_match_go() {
         let e = |s: &str| parse_standard(s).unwrap_err();
         assert_eq!(e(""), "empty spec string");
-        assert_eq!(e("* * * *"), "expected exactly 5 fields, found 4: [* * * *]");
+        assert_eq!(
+            e("* * * *"),
+            "expected exactly 5 fields, found 4: [* * * *]"
+        );
         assert_eq!(e("@bogus"), "unrecognized descriptor: @bogus");
         assert_eq!(e("1-2-3 * * * *"), "too many hyphens: 1-2-3");
         assert_eq!(e("1/2/3 * * * *"), "too many slashes: 1/2/3");
         assert_eq!(e("60 * * * *"), "end of range (60) above maximum (59): 60");
-        assert_eq!(e("* * 0 * *"), "beginning of range (0) below minimum (1): 0");
-        assert_eq!(e("5-1 * * * *"), "beginning of range (5) beyond end of range (1): 5-1");
-        assert_eq!(e("*/0 * * * *"), "step of range should be a positive number: */0");
+        assert_eq!(
+            e("* * 0 * *"),
+            "beginning of range (0) below minimum (1): 0"
+        );
+        assert_eq!(
+            e("5-1 * * * *"),
+            "beginning of range (5) beyond end of range (1): 5-1"
+        );
+        assert_eq!(
+            e("*/0 * * * *"),
+            "step of range should be a positive number: */0"
+        );
         assert_eq!(
             e("x * * * *"),
             "failed to parse int from x: strconv.Atoi: parsing \"x\": invalid syntax"
         );
-        assert_eq!(e("@every 5"), "failed to parse duration @every 5: time: missing unit in duration \"5\"");
+        assert_eq!(
+            e("@every 5"),
+            "failed to parse duration @every 5: time: missing unit in duration \"5\""
+        );
         assert!(e("TZ=Nope/Zone * * * * *").starts_with("provided bad location Nope/Zone: "));
     }
 
@@ -714,13 +778,22 @@ mod tests {
         assert_eq!(parse_duration("-2m").unwrap(), -120_000_000_000);
         assert_eq!(parse_duration("0").unwrap(), 0);
         assert_eq!(parse_duration("300ms").unwrap(), 300_000_000);
-        assert_eq!(parse_duration("").unwrap_err(), "time: invalid duration \"\"");
-        assert_eq!(parse_duration("1x").unwrap_err(), "time: unknown unit \"x\" in duration \"1x\"");
+        assert_eq!(
+            parse_duration("").unwrap_err(),
+            "time: invalid duration \"\""
+        );
+        assert_eq!(
+            parse_duration("1x").unwrap_err(),
+            "time: unknown unit \"x\" in duration \"1x\""
+        );
     }
 
     #[test]
     fn dom_dow_or_semantics() {
         // Both restricted: either may match.
-        assert_eq!(next("TZ=UTC 0 0 13 * FRI", "2012-07-09T00:00:00Z"), "2012-07-13T00:00:00Z");
+        assert_eq!(
+            next("TZ=UTC 0 0 13 * FRI", "2012-07-09T00:00:00Z"),
+            "2012-07-13T00:00:00Z"
+        );
     }
 }

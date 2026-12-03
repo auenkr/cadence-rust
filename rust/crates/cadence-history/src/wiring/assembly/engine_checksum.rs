@@ -69,7 +69,9 @@ pub(super) fn evaluate_checksum(
         return ChecksumLoadOutcome::NoChecksum;
     };
     // Go Load: `shouldInvalidateChecksum` -> `LastUpdatedTimestamp.Before(invalidateBefore)`.
-    if invalidate_before_secs > 0 && last_updated_nanos < invalidate_before_secs.saturating_mul(1_000_000_000) {
+    if invalidate_before_secs > 0
+        && last_updated_nanos < invalidate_before_secs.saturating_mul(1_000_000_000)
+    {
         return ChecksumLoadOutcome::Invalidated;
     }
     if roll >= verify_probability {
@@ -82,7 +84,10 @@ pub(super) fn evaluate_checksum(
 }
 
 fn tag(key: &'static str, value: &str) -> Tag {
-    Tag { key, value: value.to_string() }
+    Tag {
+        key,
+        value: value.to_string(),
+    }
 }
 
 impl EngineMutableState {
@@ -105,7 +110,11 @@ impl EngineMutableState {
             (
                 g.checksum_payload(),
                 g.last_updated_nanos,
-                (g.pc_exec.domain_id.clone(), g.pc_exec.workflow_id.clone(), g.pc_exec.run_id.clone()),
+                (
+                    g.pc_exec.domain_id.clone(),
+                    g.pc_exec.workflow_id.clone(),
+                    g.pc_exec.run_id.clone(),
+                ),
                 g.pc_exec.next_event_id,
             )
         };
@@ -129,7 +138,10 @@ impl EngineMutableState {
                 metrics
                     .scope(
                         "WorkflowCorruptionRepairScope",
-                        vec![tag("corruption_type", "ChecksumMismatch"), tag("source_cluster", &cluster)],
+                        vec![
+                            tag("corruption_type", "ChecksumMismatch"),
+                            tag("source_cluster", &cluster),
+                        ],
                     )
                     .inc_counter("MutableStateCorruptionDetected");
                 tracing::error!(
@@ -147,9 +159,15 @@ impl EngineMutableState {
 }
 
 /// Go `newMutableStateChecksumPayload` over a rebuilt (typed) state.
-pub(super) fn typed_checksum_payload(t: &crate::execution::mutable_state_builder::TypedMutableState) -> MutableStateChecksumPayload {
+pub(super) fn typed_checksum_payload(
+    t: &crate::execution::mutable_state_builder::TypedMutableState,
+) -> MutableStateChecksumPayload {
     let e = &t.execution_info;
-    let mut timers: Vec<i64> = t.pending_timer_info_ids.values().map(|x| x.started_id).collect();
+    let mut timers: Vec<i64> = t
+        .pending_timer_info_ids
+        .values()
+        .map(|x| x.started_id)
+        .collect();
     timers.sort_unstable();
     MutableStateChecksumPayload {
         cancel_requested: e.cancel_requested,
@@ -165,7 +183,11 @@ pub(super) fn typed_checksum_payload(t: &crate::execution::mutable_state_builder
         pending_timer_started_ids: timers,
         pending_activity_scheduled_ids: t.pending_activity_info_ids.keys().copied().collect(),
         pending_signal_initiated_ids: t.pending_signal_info_ids.keys().copied().collect(),
-        pending_req_cancel_initiated_ids: t.pending_request_cancel_info_ids.keys().copied().collect(),
+        pending_req_cancel_initiated_ids: t
+            .pending_request_cancel_info_ids
+            .keys()
+            .copied()
+            .collect(),
         pending_child_initiated_ids: t.pending_child_execution_info_ids.keys().copied().collect(),
         sticky_task_list_name: e.sticky_task_list.clone(),
         version_histories: t.version_histories.clone(),
@@ -180,24 +202,44 @@ pub(super) fn checksum_matches(a: &Checksum, b: &Checksum) -> bool {
 impl EngineMutableState {
     /// Go `workflowRepairerImpl.repairWorkflow` (checksum-mismatch branch): metrics, logs and an
     /// independent `CorruptionRepairTimeout` around [`Self::repair_via_rebuild`].
-    pub(super) async fn repair_workflow(&self, core: &Arc<EngineCore>, persisted: &Checksum) -> crate::engine::deps::HResult<()> {
+    pub(super) async fn repair_workflow(
+        &self,
+        core: &Arc<EngineCore>,
+        persisted: &Checksum,
+    ) -> crate::engine::deps::HResult<()> {
         let cluster = core.current_cluster.clone();
-        let scope = core.metrics.scope("WorkflowCorruptionRepairScope", vec![tag("corruption_type", "ChecksumMismatch")]);
+        let scope = core.metrics.scope(
+            "WorkflowCorruptionRepairScope",
+            vec![tag("corruption_type", "ChecksumMismatch")],
+        );
         let (domain_id, workflow_id, run_id) = {
             let g = self.inner.lock().unwrap();
-            (g.pc_exec.domain_id.clone(), g.pc_exec.workflow_id.clone(), g.pc_exec.run_id.clone())
+            (
+                g.pc_exec.domain_id.clone(),
+                g.pc_exec.workflow_id.clone(),
+                g.pc_exec.run_id.clone(),
+            )
         };
         let start = std::time::Instant::now();
-        scope.tagged(vec![tag("source_cluster", &cluster)]).inc_counter("WorkflowRepairAttempted");
+        scope
+            .tagged(vec![tag("source_cluster", &cluster)])
+            .inc_counter("WorkflowRepairAttempted");
         tracing::info!(
             domain_id = %domain_id, workflow_id = %workflow_id, run_id = %run_id, cluster = %cluster,
             corruption_type = "ChecksumMismatch", "Attempting to repair corrupted workflow"
         );
-        let result = match tokio::time::timeout(self.params.corruption_repair_timeout, self.repair_via_rebuild(core, persisted)).await {
+        let result = match tokio::time::timeout(
+            self.params.corruption_repair_timeout,
+            self.repair_via_rebuild(core, persisted),
+        )
+        .await
+        {
             Ok(r) => r,
             Err(_) => {
                 scope.inc_counter("WorkflowRepairTimeout");
-                Err(crate::engine::deps::HistoryError::internal("workflow corruption repair timed out"))
+                Err(crate::engine::deps::HistoryError::internal(
+                    "workflow corruption repair timed out",
+                ))
             }
         };
         scope.exponential_histogram("WorkflowRepairDuration", start.elapsed());
@@ -216,7 +258,11 @@ impl EngineMutableState {
 
     /// Go `repairViaRebuild` + `persistRepairedState`.
     #[allow(clippy::result_large_err)]
-    async fn repair_via_rebuild(&self, core: &Arc<EngineCore>, persisted: &Checksum) -> crate::engine::deps::HResult<()> {
+    async fn repair_via_rebuild(
+        &self,
+        core: &Arc<EngineCore>,
+        persisted: &Checksum,
+    ) -> crate::engine::deps::HResult<()> {
         use crate::engine::deps::HistoryError;
         use crate::execution::workflow::TransactionPolicy;
         use crate::ndc::NdcMutableState;
@@ -227,34 +273,53 @@ impl EngineMutableState {
             let g = self.inner.lock().unwrap();
             (g.pc_exec.clone(), g.version_histories.clone())
         };
-        let histories = version_histories.ok_or_else(|| HistoryError::internal("missing version histories"))?;
-        let current = histories.current_history().map_err(|e| HistoryError::internal(e.to_string()))?;
+        let histories =
+            version_histories.ok_or_else(|| HistoryError::internal("missing version histories"))?;
+        let current = histories
+            .current_history()
+            .map_err(|e| HistoryError::internal(e.to_string()))?;
         let branch_token = current.branch_token.clone();
-        let last = current.last_item().map_err(|e| HistoryError::internal(e.to_string()))?;
+        let last = current
+            .last_item()
+            .map_err(|e| HistoryError::internal(e.to_string()))?;
         let (last_event_id, last_version) = (last.event_id, last.version);
 
         let now = core.clock.now();
         let rebuild_core = core.clone();
-        let (domain_id, workflow_id, run_id) = (info.domain_id.clone(), info.workflow_id.clone(), info.run_id.clone());
+        let (domain_id, workflow_id, run_id) = (
+            info.domain_id.clone(),
+            info.workflow_id.clone(),
+            info.run_id.clone(),
+        );
         let rebuild_branch = branch_token.clone();
         let rebuilt = tokio::task::spawn_blocking(move || {
             let rebuilder = super::ndc_adapters::new_state_rebuilder(&rebuild_core);
             let branch = rebuild_branch.clone();
             rebuilder.rebuild_owned(
-                now, &domain_id, &workflow_id, &run_id, &rebuild_branch, last_event_id, last_version,
-                &run_id, &move || Ok(branch.clone()), "",
+                now,
+                &domain_id,
+                &workflow_id,
+                &run_id,
+                &rebuild_branch,
+                last_event_id,
+                last_version,
+                &run_id,
+                &move || Ok(branch.clone()),
+                "",
             )
         })
         .await
         .map_err(|e| HistoryError::internal(format!("state rebuild task failed: {e}")))?;
-        let (mut rebuilt, history_size) = rebuilt.map_err(|e| HistoryError::internal(e.to_string()))?;
+        let (mut rebuilt, history_size) =
+            rebuilt.map_err(|e| HistoryError::internal(e.to_string()))?;
 
         // Sticky task list is in the checksum but not in history: preserve for comparison.
         // Client metadata is not checksummed but kept for continuity.
         {
             let t = rebuilt.typed_mut();
             t.execution_info.sticky_task_list = info.sticky_task_list.clone();
-            t.execution_info.sticky_schedule_to_start_timeout_nanos = info.sticky_schedule_to_start_timeout_nanos;
+            t.execution_info.sticky_schedule_to_start_timeout_nanos =
+                info.sticky_schedule_to_start_timeout_nanos;
             t.execution_info.client_library_version = info.client_library_version.clone();
             t.execution_info.client_feature_version = info.client_feature_version.clone();
             t.execution_info.client_impl = info.client_impl.clone();
@@ -262,9 +327,15 @@ impl EngineMutableState {
         }
         let rebuilt_checksum = typed_checksum_payload(rebuilt.typed()).generate();
         if checksum_matches(&rebuilt_checksum, persisted) {
-            core.metrics.inc_counter("WorkflowCorruptionRepairScope", "MutableStateRebuildChecksumMatch");
+            core.metrics.inc_counter(
+                "WorkflowCorruptionRepairScope",
+                "MutableStateRebuildChecksumMatch",
+            );
         } else {
-            core.metrics.inc_counter("WorkflowCorruptionRepairScope", "MutableStateRebuildChecksumMismatch");
+            core.metrics.inc_counter(
+                "WorkflowCorruptionRepairScope",
+                "MutableStateRebuildChecksumMismatch",
+            );
             if self.params.require_checksum_match_after_rebuild_repair {
                 return Err(HistoryError::internal(
                     "rebuilt mutable state checksum does not match original - checksum or history may be corrupted",
@@ -294,7 +365,9 @@ impl EngineMutableState {
             .map_err(|e| HistoryError::internal(e.to_string()))?;
         mutation.execution_info.history_size = history_size;
         if !events.is_empty() {
-            return Err(HistoryError::internal("unexpected history events during corruption repair persistence"));
+            return Err(HistoryError::internal(
+                "unexpected history events during corruption repair persistence",
+            ));
         }
         let shard = &core.shard;
         let request = pc::UpdateWorkflowExecutionRequest {
@@ -306,7 +379,9 @@ impl EngineMutableState {
             workflow_request_mode: pc::WorkflowRequestMode::New,
             current_timestamp_unix_nanos: now,
         };
-        crate::min_timeout::ensure_min_timeout(core.executions.update_workflow_execution(request)).await.map_err(crate::wiring::persistence::engine_ndc::to_history_error)
+        crate::min_timeout::ensure_min_timeout(core.executions.update_workflow_execution(request))
+            .await
+            .map_err(crate::wiring::persistence::engine_ndc::to_history_error)
     }
 }
 
@@ -315,7 +390,11 @@ mod tests {
     use super::*;
 
     fn sum(v: &[u8]) -> Checksum {
-        Checksum { version: 1, flavor: 1, value: v.to_vec() }
+        Checksum {
+            version: 1,
+            flavor: 1,
+            value: v.to_vec(),
+        }
     }
 
     #[test]
@@ -330,16 +409,36 @@ mod tests {
         let p = MutableStateChecksumPayload::default();
         let good = p.generate();
         let bad = sum(&[1, 2, 3, 4]);
-        let ev = |c: Option<&Checksum>, upd, inv, prob, roll| evaluate_checksum(c, upd, inv, prob, roll, &p);
+        let ev = |c: Option<&Checksum>, upd, inv, prob, roll| {
+            evaluate_checksum(c, upd, inv, prob, roll, &p)
+        };
         assert_eq!(ev(None, 0, 0, 100, 0), ChecksumLoadOutcome::NoChecksum);
-        assert_eq!(ev(Some(&sum(&[])), 0, 0, 100, 0), ChecksumLoadOutcome::NoChecksum);
+        assert_eq!(
+            ev(Some(&sum(&[])), 0, 0, 100, 0),
+            ChecksumLoadOutcome::NoChecksum
+        );
         // invalidateBefore: updated before the cutoff -> invalidated, even for a bad checksum
-        assert_eq!(ev(Some(&bad), 5_000_000_000, 10, 100, 0), ChecksumLoadOutcome::Invalidated);
-        assert_eq!(ev(Some(&bad), 15_000_000_000, 10, 100, 0), ChecksumLoadOutcome::mismatch_for_test());
+        assert_eq!(
+            ev(Some(&bad), 5_000_000_000, 10, 100, 0),
+            ChecksumLoadOutcome::Invalidated
+        );
+        assert_eq!(
+            ev(Some(&bad), 15_000_000_000, 10, 100, 0),
+            ChecksumLoadOutcome::mismatch_for_test()
+        );
         // sampling: roll >= probability skips
-        assert_eq!(ev(Some(&bad), 0, 0, 50, 50), ChecksumLoadOutcome::SkippedBySampling);
-        assert_eq!(ev(Some(&bad), 0, 0, 0, 0), ChecksumLoadOutcome::SkippedBySampling);
-        assert_eq!(ev(Some(&good), 0, 0, 100, 99), ChecksumLoadOutcome::Verified);
+        assert_eq!(
+            ev(Some(&bad), 0, 0, 50, 50),
+            ChecksumLoadOutcome::SkippedBySampling
+        );
+        assert_eq!(
+            ev(Some(&bad), 0, 0, 0, 0),
+            ChecksumLoadOutcome::SkippedBySampling
+        );
+        assert_eq!(
+            ev(Some(&good), 0, 0, 100, 99),
+            ChecksumLoadOutcome::Verified
+        );
         assert_eq!(ev(Some(&bad), 0, 0, 100, 99), ChecksumLoadOutcome::Mismatch);
     }
 

@@ -62,7 +62,9 @@ pub fn task_retry_decision(
         return TaskRetryDecision::CompleteSuccess;
     };
     let reason = error.into();
-    if non_retryable_errors.iter().any(|non_retryable| non_retryable == &reason)
+    if non_retryable_errors
+        .iter()
+        .any(|non_retryable| non_retryable == &reason)
         || attempt >= attempts_on_retryable_error
     {
         TaskRetryDecision::ReportFailure { attempt, reason }

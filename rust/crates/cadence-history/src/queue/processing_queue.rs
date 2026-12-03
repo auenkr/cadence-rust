@@ -72,7 +72,9 @@ impl ProcessingQueue {
             panic!("{}", msg);
         }
 
-        if !q1.state.ack_level.less(&q2.state.max_level) || !q2.state.ack_level.less(&q1.state.max_level) {
+        if !q1.state.ack_level.less(&q2.state.max_level)
+            || !q2.state.ack_level.less(&q1.state.max_level)
+        {
             return vec![q1, q2];
         }
 
@@ -107,7 +109,10 @@ impl ProcessingQueue {
         new_states.push(ProcessingQueueState::new_full(
             q1.state.level,
             overlapping_ack,
-            max_task_key(min_task_key(q1.state.read_level, q2.state.read_level), overlapping_ack),
+            max_task_key(
+                min_task_key(q1.state.read_level, q2.state.read_level),
+                overlapping_ack,
+            ),
             min_task_key(q1.state.max_level, q2.state.max_level),
             q1.state.domain_filter.merge(&q2.state.domain_filter),
         ));
@@ -168,7 +173,10 @@ impl ProcessingQueue {
 
     /// Go `GetTask`.
     pub fn get_task(&self, key: &TaskKey) -> Result<TaskRef, &'static str> {
-        self.outstanding_tasks.get(key).cloned().ok_or(ERR_TASK_NOT_FOUND)
+        self.outstanding_tasks
+            .get(key)
+            .cloned()
+            .ok_or(ERR_TASK_NOT_FOUND)
     }
 
     /// Go `GetTasks`.
@@ -206,7 +214,10 @@ impl ProcessingQueue {
 
         while idx + 1 < keys.len() && keys[idx].less(&self.state.read_level) {
             let a = self.outstanding_tasks.get(&keys[idx]).map(|t| t.state());
-            let b = self.outstanding_tasks.get(&keys[idx + 1]).map(|t| t.state());
+            let b = self
+                .outstanding_tasks
+                .get(&keys[idx + 1])
+                .map(|t| t.state());
             if a == Some(TaskState::Acked) && b == Some(TaskState::Acked) {
                 self.outstanding_tasks.remove(&keys[idx]);
             }
@@ -217,12 +228,22 @@ impl ProcessingQueue {
             self.state.ack_level = self.state.read_level;
         }
 
-        if let TaskKey::Timer { visibility_timestamp, .. } = self.state.ack_level {
-            self.state.ack_level = TaskKey::Timer { visibility_timestamp, task_id: 0 };
+        if let TaskKey::Timer {
+            visibility_timestamp,
+            ..
+        } = self.state.ack_level
+        {
+            self.state.ack_level = TaskKey::Timer {
+                visibility_timestamp,
+                task_id: 0,
+            };
         }
 
         if self.state.read_level.less(&self.state.ack_level) {
-            tracing::error!("ack level moved beyond read level: processing queue state: {:?}", self.state);
+            tracing::error!(
+                "ack level moved beyond read level: processing queue state: {:?}",
+                self.state
+            );
             panic!("ack level moved beyond read level");
         }
 
@@ -235,7 +256,8 @@ pub(crate) fn split_processing_queue(
     queues: Vec<ProcessingQueue>,
     new_states: Vec<ProcessingQueueState>,
 ) -> Vec<ProcessingQueue> {
-    let mut new_tasks: Vec<HashMap<TaskKey, TaskRef>> = (0..new_states.len()).map(|_| HashMap::new()).collect();
+    let mut new_tasks: Vec<HashMap<TaskKey, TaskRef>> =
+        (0..new_states.len()).map(|_| HashMap::new()).collect();
 
     let mut failed = false;
     'outer: for queue in &queues {
@@ -272,8 +294,14 @@ pub(crate) fn split_processing_queue(
 }
 
 /// Go `taskBelongsToProcessQueue`.
-pub fn task_belongs_to_process_queue(state: &ProcessingQueueState, key: &TaskKey, task: &dyn super::deps::Task) -> bool {
-    state.domain_filter.filter(&task.get_domain_id()) && state.ack_level.less(key) && !state.max_level.less(key)
+pub fn task_belongs_to_process_queue(
+    state: &ProcessingQueueState,
+    key: &TaskKey,
+    task: &dyn super::deps::Task,
+) -> bool {
+    state.domain_filter.filter(&task.get_domain_id())
+        && state.ack_level.less(key)
+        && !state.max_level.less(key)
 }
 
 pub fn task_key_equals(a: &TaskKey, b: &TaskKey) -> bool {

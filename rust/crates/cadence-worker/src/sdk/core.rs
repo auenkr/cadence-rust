@@ -58,7 +58,10 @@ pub struct PendingDecision {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ActivityError {
-    Failed { reason: String, details: Vec<u8> },
+    Failed {
+        reason: String,
+        details: Vec<u8>,
+    },
     /// Cadence `TimeoutType` enum value.
     TimedOut(i32),
     Canceled,
@@ -116,6 +119,8 @@ pub struct WorkflowInfo {
     pub original_run_id: String,
     /// Indexed search attributes (raw JSON payload bytes), updated by upserts.
     pub search_attributes: std::collections::BTreeMap<String, Vec<u8>>,
+    /// Go `WorkflowInfo.Memo` fields (raw payload bytes).
+    pub memo: std::collections::BTreeMap<String, Vec<u8>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -166,6 +171,11 @@ pub struct Core {
     pub timers: HashMap<String, Option<TimerOutcome>>,
     pub timer_by_started: HashMap<i64, String>,
     pub signals: HashMap<String, VecDeque<Vec<u8>>>,
+    /// Order in which history events resolved futures / filled empty signal
+    /// channels (Go callback-fire order, used by `Selector`). Keys are
+    /// `a:<activity id>`, `t:<timer id>` and `s:<signal name>`.
+    pub resolve_seq: u64,
+    pub resolved_at: HashMap<String, u64>,
     pub side_effects: HashMap<i32, Vec<u8>>,
     pub versions: HashMap<String, i32>,
     pub cancel_requested: bool,
@@ -179,7 +189,20 @@ pub struct Core {
     pub cancel_by_initiated: HashMap<i64, Option<String>>,
     pub(crate) local_pending: std::collections::VecDeque<super::features::LocalTask>,
     pub local_results: HashMap<String, Option<ActivityResult>>,
+    /// Go `needRetryError`: local activity id -> (backoff ns, attempt) when
+    /// the marker carries a backoff the workflow must sleep before retrying.
+    pub(crate) local_need_retry: HashMap<String, (i64, i32)>,
     pub(crate) query_handlers: HashMap<String, QueryHandler>,
+    /// `workflow.Go` coroutines (see `coroutine.rs`).
+    pub coroutines: super::coroutine::Coroutines,
+}
+
+impl Core {
+    /// Record that `key` was resolved now (Go callback fired).
+    pub(crate) fn stamp(&mut self, key: String) {
+        self.resolve_seq += 1;
+        self.resolved_at.insert(key, self.resolve_seq);
+    }
 }
 
 pub type CoreRef = Rc<RefCell<Core>>;
@@ -255,7 +278,11 @@ impl Core {
                 secs_ceil(o.schedule_to_start) as u64 + secs_ceil(o.start_to_close) as u64,
             );
         }
-        let retry = o.retry_policy.as_ref().map(convert_retry_policy).transpose()?;
+        let retry = o
+            .retry_policy
+            .as_ref()
+            .map(convert_retry_policy)
+            .transpose()?;
         let activity_id = match &o.activity_id {
             Some(id) if !id.is_empty() => id.clone(),
             _ => self.generate_sequence().to_string(),
@@ -403,13 +430,15 @@ impl Core {
     pub fn fail(&mut self, reason: String, details: Vec<u8>) {
         self.push(
             DKey::Fail,
-            DA::FailWorkflowExecutionDecisionAttributes(pb::FailWorkflowExecutionDecisionAttributes {
-                failure: Some(pb::Failure {
-                    reason,
-                    details,
-                    options: None,
-                }),
-            }),
+            DA::FailWorkflowExecutionDecisionAttributes(
+                pb::FailWorkflowExecutionDecisionAttributes {
+                    failure: Some(pb::Failure {
+                        reason,
+                        details,
+                        options: None,
+                    }),
+                },
+            ),
         );
     }
 
@@ -525,6 +554,32 @@ impl WorkflowContext {
         }
     }
 
+    /// Go `workflow.ExecuteActivity` with several arguments (each JSON
+    /// encoded and newline separated, Go `encodeArgs`).
+    pub fn execute_activity_args(
+        &self,
+        activity_type: &str,
+        options: &ActivityOptions,
+        args: &[serde_json::Value],
+    ) -> ActivityFuture {
+        let encoded = match converter::encode_args(args) {
+            Ok(e) => e,
+            Err(e) => return ActivityFuture::failed(ActivityError::Invalid(e.to_string())),
+        };
+        match self
+            .core
+            .borrow_mut()
+            .schedule_activity(activity_type, encoded, options)
+        {
+            Ok(id) => ActivityFuture {
+                core: Some(self.core.clone()),
+                id,
+                immediate: None,
+            },
+            Err(e) => ActivityFuture::failed(e),
+        }
+    }
+
     /// Go `workflow.NewTimer`/`Sleep`: a zero duration is ready immediately.
     pub fn timer(&self, d: Duration) -> TimerFuture {
         if d.is_zero() {
@@ -616,11 +671,9 @@ impl WorkflowContext {
         };
         validate(version)?;
         if !core.replaying && version != DEFAULT_VERSION {
-            let details = converter::encode_args(&[
-                serde_json::json!(change_id),
-                serde_json::json!(version),
-            ])
-            .map_err(|e| WorkflowError::generic(e.to_string()))?;
+            let details =
+                converter::encode_args(&[serde_json::json!(change_id), serde_json::json!(version)])
+                    .map_err(|e| WorkflowError::generic(e.to_string()))?;
             core.record_marker(VERSION_MARKER, details);
             core.upsert_change_version(change_id, version)
                 .map_err(WorkflowError::generic)?;
@@ -651,6 +704,19 @@ pub struct ActivityFuture {
 }
 
 impl ActivityFuture {
+    /// Resolution order stamp (0 when unknown / immediate).
+    pub fn resolved_stamp(&self) -> u64 {
+        self.core
+            .as_ref()
+            .and_then(|c| {
+                c.borrow()
+                    .resolved_at
+                    .get(&format!("a:{}", self.id))
+                    .copied()
+            })
+            .unwrap_or(0)
+    }
+
     fn failed(e: ActivityError) -> Self {
         Self {
             core: None,
@@ -661,6 +727,17 @@ impl ActivityFuture {
 
     pub fn activity_id(&self) -> &str {
         &self.id
+    }
+
+    /// Go `Future.IsReady`.
+    pub fn ready(&self) -> bool {
+        if self.immediate.is_some() {
+            return true;
+        }
+        match &self.core {
+            Some(core) => matches!(core.borrow().activities.get(&self.id), Some(Some(_))),
+            None => false,
+        }
     }
 
     /// Request cancellation (Go: cancelling the activity context).
@@ -692,14 +769,14 @@ impl Future for ActivityFuture {
     type Output = ActivityResult;
     fn poll(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
         if let Some(r) = self.immediate.take() {
-            return Poll::Ready(r);
+            return super::coroutine::ready(r);
         }
         let Some(core) = self.core.clone() else {
             return Poll::Pending;
         };
         let outcome = core.borrow().activities.get(&self.id).cloned().flatten();
         match outcome {
-            Some(r) => Poll::Ready(r),
+            Some(r) => super::coroutine::ready(r),
             None => Poll::Pending,
         }
     }
@@ -711,6 +788,27 @@ pub struct TimerFuture {
 }
 
 impl TimerFuture {
+    /// Resolution order stamp (0 when unknown).
+    pub fn resolved_stamp(&self) -> u64 {
+        self.core
+            .as_ref()
+            .and_then(|c| {
+                c.borrow()
+                    .resolved_at
+                    .get(&format!("t:{}", self.id))
+                    .copied()
+            })
+            .unwrap_or(0)
+    }
+
+    /// Go `Future.IsReady`.
+    pub fn ready(&self) -> bool {
+        match &self.core {
+            Some(core) => matches!(core.borrow().timers.get(&self.id), Some(Some(_))),
+            None => true,
+        }
+    }
+
     pub fn cancel(&self) {
         if let Some(core) = &self.core {
             core.borrow_mut().cancel_timer(&self.id);
@@ -723,12 +821,12 @@ impl Future for TimerFuture {
     type Output = Result<(), ActivityError>;
     fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
         let Some(core) = &self.core else {
-            return Poll::Ready(Ok(()));
+            return super::coroutine::ready(Ok(()));
         };
         let outcome = core.borrow().timers.get(&self.id).copied().flatten();
         match outcome {
-            Some(TimerOutcome::Fired) => Poll::Ready(Ok(())),
-            Some(TimerOutcome::Canceled) => Poll::Ready(Err(ActivityError::Canceled)),
+            Some(TimerOutcome::Fired) => super::coroutine::ready(Ok(())),
+            Some(TimerOutcome::Canceled) => super::coroutine::ready(Err(ActivityError::Canceled)),
             None => Poll::Pending,
         }
     }
@@ -742,19 +840,39 @@ impl Future for CancelledFuture {
     type Output = ();
     fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<()> {
         if self.core.borrow().cancel_requested {
-            Poll::Ready(())
+            super::coroutine::ready(())
         } else {
             Poll::Pending
         }
     }
 }
 
+#[derive(Clone)]
 pub struct SignalChannel {
     core: CoreRef,
     name: String,
 }
 
 impl SignalChannel {
+    /// Stamp of the event that last made this channel non-empty.
+    pub fn resolved_stamp(&self) -> u64 {
+        self.core
+            .borrow()
+            .resolved_at
+            .get(&format!("s:{}", self.name))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// A signal is buffered (Go `receiveAsyncImpl` would succeed).
+    pub fn has_pending(&self) -> bool {
+        self.core
+            .borrow()
+            .signals
+            .get(&self.name)
+            .is_some_and(|q| !q.is_empty())
+    }
+
     /// Go `ReceiveAsync`: pop a buffered signal without blocking.
     pub fn receive_async<T: DeserializeOwned>(&self) -> Option<T> {
         let data = self
@@ -764,6 +882,29 @@ impl SignalChannel {
             .get_mut(&self.name)
             .and_then(|q| q.pop_front())?;
         converter::decode(&data).ok()
+    }
+
+    /// Go `ReceiveAsync(nil)`: pop a buffered signal and return its raw
+    /// payload, so a payload that does not decode still counts as received.
+    pub fn receive_async_raw(&self) -> Option<Vec<u8>> {
+        self.core
+            .borrow_mut()
+            .signals
+            .get_mut(&self.name)
+            .and_then(|q| q.pop_front())
+    }
+
+    /// Go `Channel.Send` on the workflow's own signal channel (Go signal
+    /// channels are buffered, so the send never blocks).
+    pub fn send<T: Serialize + ?Sized>(&self, v: &T) {
+        let data = converter::encode(v).expect("encode channel value");
+        self.core
+            .borrow_mut()
+            .signals
+            .entry(self.name.clone())
+            .or_default()
+            .push_back(data);
+        super::coroutine::mark_unblocked();
     }
 
     /// Go `Receive`: wait for the next signal.
@@ -792,7 +933,7 @@ impl<T: DeserializeOwned> Future for SignalFuture<T> {
             .get_mut(&self.name)
             .and_then(|q| q.pop_front());
         match data {
-            Some(d) => Poll::Ready(converter::decode(&d).ok()),
+            Some(d) => super::coroutine::ready(converter::decode(&d).ok()),
             None => Poll::Pending,
         }
     }

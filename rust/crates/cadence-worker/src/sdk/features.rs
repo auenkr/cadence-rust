@@ -3,9 +3,11 @@
 //! `internal_event_handlers.go`, `internal_decision_state_machine.go` and
 //! `workflow.go` of the Go client.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
+use std::rc::Rc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -19,6 +21,8 @@ use super::converter;
 use super::core::*;
 
 pub const LOCAL_ACTIVITY_MARKER: &str = "LocalActivity";
+/// Go `errReasonCanceled`.
+const REASON_CANCELED: &str = "cadenceInternal:Canceled";
 /// Reserved search attribute written by `GetVersion`.
 pub const CADENCE_CHANGE_VERSION: &str = "CadenceChangeVersion";
 /// Go `defaultDecisionTaskTimeoutInSecs`.
@@ -28,7 +32,10 @@ const DEFAULT_TASK_TIMEOUT_SECS: u64 = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChildError {
-    Failed { reason: String, details: Vec<u8> },
+    Failed {
+        reason: String,
+        details: Vec<u8>,
+    },
     Canceled,
     /// Cadence `TimeoutType` enum value.
     TimedOut(i32),
@@ -203,8 +210,7 @@ impl Core {
         } else {
             let mut fields = HashMap::new();
             for (k, v) in &o.memo {
-                let data =
-                    converter::encode(v).map_err(|e| ChildError::Invalid(e.to_string()))?;
+                let data = converter::encode(v).map_err(|e| ChildError::Invalid(e.to_string()))?;
                 fields.insert(k.clone(), pb::Payload { data });
             }
             Some(pb::Memo { fields })
@@ -485,7 +491,9 @@ impl Core {
     /// Reply events produced by child workflows and external executions.
     pub(crate) fn apply_feature_reply_event(&mut self, a: &A) -> Result<(), String> {
         let wid = |w: &Option<pb::WorkflowExecution>| {
-            w.as_ref().map(|w| w.workflow_id.clone()).unwrap_or_default()
+            w.as_ref()
+                .map(|w| w.workflow_id.clone())
+                .unwrap_or_default()
         };
         match a {
             A::StartChildWorkflowExecutionFailedEventAttributes(a) => {
@@ -548,9 +556,7 @@ impl Core {
                     .signal_by_initiated
                     .get(&a.initiated_event_id)
                     .cloned()
-                    .ok_or_else(|| {
-                        format!("unable to find signal ID: {}", a.initiated_event_id)
-                    })?;
+                    .ok_or_else(|| format!("unable to find signal ID: {}", a.initiated_event_id))?;
                 set_once(self.external_signals.get_mut(&id), Ok(()));
             }
             A::SignalExternalWorkflowExecutionFailedEventAttributes(a) => {
@@ -558,9 +564,7 @@ impl Core {
                     .signal_by_initiated
                     .get(&a.initiated_event_id)
                     .cloned()
-                    .ok_or_else(|| {
-                        format!("unable to find signal ID: {}", a.initiated_event_id)
-                    })?;
+                    .ok_or_else(|| format!("unable to find signal ID: {}", a.initiated_event_id))?;
                 let err = if a.cause
                     == pb::SignalExternalWorkflowExecutionFailedCause::UnknownExternalWorkflowExecution
                         as i32
@@ -637,14 +641,75 @@ pub struct LocalActivityOptions {
     pub retry_policy: Option<RetryPolicy>,
 }
 
-type LocalFn = Box<dyn FnMut() -> Result<Option<Vec<u8>>, LocalFailure>>;
+type LocalFn = Rc<RefCell<dyn FnMut() -> Result<Option<Vec<u8>>, LocalFailure>>>;
 
 pub(crate) struct LocalTask {
     pub id: String,
     pub activity_type: String,
     run: LocalFn,
-    max_attempts: i32,
-    non_retriable: Vec<String>,
+    retry_policy: Option<RetryPolicy>,
+    /// Go `localActivityTask.attempt`.
+    attempt: i32,
+    /// Go `localActivityTask.expireTime` (unix nanos; `None` = zero time).
+    expire_nanos: Option<i64>,
+}
+
+/// Go `noRetryBackoff`.
+const NO_RETRY_BACKOFF: i64 = -1;
+
+/// Go `getRetryBackoffWithNowTime` (durations in nanoseconds).
+fn get_retry_backoff_with_now_time(
+    p: &RetryPolicy,
+    attempt: i32,
+    err_reason: &str,
+    now_nanos: i64,
+    expire_nanos: Option<i64>,
+) -> i64 {
+    if p.maximum_attempts == 0 && p.expiration_interval.is_zero() {
+        return NO_RETRY_BACKOFF;
+    }
+    if p.maximum_attempts > 0 && attempt > p.maximum_attempts - 1 {
+        return NO_RETRY_BACKOFF;
+    }
+    let initial = p.initial_interval.as_nanos() as f64;
+    let max_interval = p.maximum_interval.as_nanos() as i64;
+    // Go: time.Duration(float64) conversion; overflow yields a non-positive value.
+    let raw = initial * p.backoff_coefficient.powf(f64::from(attempt));
+    let mut backoff = if raw.is_finite() && raw < i64::MAX as f64 {
+        raw as i64
+    } else {
+        i64::MIN
+    };
+    if backoff <= 0 {
+        if max_interval > 0 {
+            backoff = max_interval;
+        } else {
+            return NO_RETRY_BACKOFF;
+        }
+    }
+    if max_interval > 0 && backoff > max_interval {
+        backoff = max_interval;
+    }
+    let next = now_nanos.saturating_add(backoff);
+    if let Some(expire) = expire_nanos {
+        if next > expire {
+            return NO_RETRY_BACKOFF;
+        }
+    }
+    if p.non_retriable_error_reasons
+        .iter()
+        .any(|r| r == err_reason)
+    {
+        return NO_RETRY_BACKOFF;
+    }
+    backoff
+}
+
+fn wall_now_nanos() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as i64)
+        .unwrap_or(0)
 }
 
 /// Go `localActivityMarkerData`.
@@ -691,29 +756,42 @@ impl Core {
         activity_type: &str,
         options: &LocalActivityOptions,
         run: LocalFn,
+        attempt: i32,
+        scheduled_nanos: i64,
     ) -> Result<String, ActivityError> {
         if options.schedule_to_close.is_zero() {
             return Err(ActivityError::Invalid(
                 "missing or negative ScheduleToCloseTimeoutSeconds".into(),
             ));
         }
-        let retry = options.retry_policy.as_ref();
         let id = self.generate_sequence().to_string();
         self.local_results.insert(id.clone(), None);
         self.local_pending.push_back(LocalTask {
             id: id.clone(),
             activity_type: activity_type.to_owned(),
             run,
-            max_attempts: retry.map(|r| r.maximum_attempts).filter(|m| *m > 0).unwrap_or(1),
-            non_retriable: retry
-                .map(|r| r.non_retriable_error_reasons.clone())
-                .unwrap_or_default(),
+            retry_policy: options.retry_policy.clone(),
+            attempt,
+            expire_nanos: options
+                .retry_policy
+                .as_ref()
+                .filter(|p| !p.expiration_interval.is_zero())
+                .map(|p| scheduled_nanos.saturating_add(p.expiration_interval.as_nanos() as i64)),
         });
         Ok(id)
     }
 
     fn finish_local(&mut self, marker: LocalMarkerData, details: Vec<u8>) {
         self.record_marker(LOCAL_ACTIVITY_MARKER, details);
+        // Go scheduleLocalActivity callback: a failed (non-canceled) result
+        // with a positive backoff becomes needRetryError.
+        if !marker.err_reason.is_empty()
+            && marker.err_reason != REASON_CANCELED
+            && marker.backoff > 0
+        {
+            self.local_need_retry
+                .insert(marker.activity_id.clone(), (marker.backoff, marker.attempt));
+        }
         let result = if !marker.err_reason.is_empty() {
             Err(ActivityError::Failed {
                 reason: marker.err_reason,
@@ -737,15 +815,41 @@ pub(crate) fn run_pending_local_activity(core: &CoreRef) -> bool {
     let Some(mut task) = core.borrow_mut().local_pending.pop_front() else {
         return false;
     };
-    let mut attempt = 0;
+    // Go `retryLocalActivity`: retry in-process while the backoff fits in
+    // the decision task timeout, otherwise hand the backoff to the workflow.
+    let decision_timeout_nanos =
+        i64::from(core.borrow().info.task_start_to_close_seconds) * 1_000_000_000;
+    let mut backoff = 0i64;
     let outcome = loop {
-        match (task.run)() {
+        let result = (task.run.borrow_mut())();
+        match result {
             Ok(r) => break Ok(r),
             Err(e) => {
-                if attempt + 1 >= task.max_attempts || task.non_retriable.contains(&e.reason) {
+                let Some(p) = task.retry_policy.as_ref() else {
+                    break Err(e);
+                };
+                if e.reason == REASON_CANCELED {
                     break Err(e);
                 }
-                attempt += 1;
+                let reason = if p.non_retriable_error_reasons.is_empty() {
+                    ""
+                } else {
+                    e.reason.as_str()
+                };
+                let b = get_retry_backoff_with_now_time(
+                    p,
+                    task.attempt,
+                    reason,
+                    wall_now_nanos(),
+                    task.expire_nanos,
+                );
+                if b > 0 && b <= decision_timeout_nanos {
+                    std::thread::sleep(std::time::Duration::from_nanos(b as u64));
+                    task.attempt += 1;
+                    continue;
+                }
+                backoff = b;
+                break Err(e);
             }
         }
     };
@@ -754,7 +858,7 @@ pub(crate) fn run_pending_local_activity(core: &CoreRef) -> bool {
         activity_id: task.id.clone(),
         activity_type: task.activity_type.clone(),
         replay_time: format_rfc3339_nanos(c.now_nanos),
-        attempt,
+        attempt: task.attempt,
         ..Default::default()
     };
     match outcome {
@@ -766,6 +870,7 @@ pub(crate) fn run_pending_local_activity(core: &CoreRef) -> bool {
         Err(e) => {
             marker.err_reason = e.reason;
             marker.err_json = String::from_utf8_lossy(&e.details).into_owned();
+            marker.backoff = backoff;
         }
     }
     match converter::encode(&marker) {
@@ -788,7 +893,11 @@ pub(crate) fn apply_local_marker(
     let details = m.details.as_ref().map(|p| p.data.as_slice()).unwrap_or(&[]);
     let marker: LocalMarkerData = converter::decode(details).map_err(|e| e.to_string())?;
     let mut c = core.borrow_mut();
-    let Some(pos) = c.local_pending.iter().position(|t| t.id == marker.activity_id) else {
+    let Some(pos) = c
+        .local_pending
+        .iter()
+        .position(|t| t.id == marker.activity_id)
+    else {
         return Ok(false);
     };
     let task_type = c.local_pending[pos].activity_type.clone();
@@ -1013,26 +1122,63 @@ impl WorkflowContext {
         R: Serialize,
         F: FnMut() -> Result<R, LocalFailure> + 'static,
     {
-        let run: LocalFn = Box::new(move || {
+        let run: LocalFn = Rc::new(RefCell::new(move || {
             let v = f()?;
             converter::encode(&v)
                 .map(Some)
                 .map_err(|e| LocalFailure::generic(e.to_string()))
-        });
-        match self
-            .core
-            .borrow_mut()
-            .schedule_local_activity(activity_type, options, run)
-        {
+        }));
+        self.schedule_local(activity_type, options, run)
+    }
+
+    /// Go `workflow.ExecuteLocalActivity` for a function that returns only
+    /// `error`: the result is nil, so the marker's `resultJson` is empty.
+    pub fn execute_local_activity_err_only<F>(
+        &self,
+        activity_type: &str,
+        options: &LocalActivityOptions,
+        mut f: F,
+    ) -> LocalActivityFuture
+    where
+        F: FnMut() -> Result<(), LocalFailure> + 'static,
+    {
+        let run: LocalFn = Rc::new(RefCell::new(move || f().map(|()| None)));
+        self.schedule_local(activity_type, options, run)
+    }
+
+    fn schedule_local(
+        &self,
+        activity_type: &str,
+        options: &LocalActivityOptions,
+        run: LocalFn,
+    ) -> LocalActivityFuture {
+        // Go: ScheduledTime = Now(ctx), kept across needRetry reschedules.
+        let scheduled_nanos = self.core.borrow().now_nanos;
+        let scheduled = self.core.borrow_mut().schedule_local_activity(
+            activity_type,
+            options,
+            run.clone(),
+            0,
+            scheduled_nanos,
+        );
+        match scheduled {
             Ok(id) => LocalActivityFuture {
                 core: Some(self.core.clone()),
                 id,
                 immediate: None,
+                retry: Some(LocalRetry {
+                    activity_type: activity_type.to_owned(),
+                    options: options.clone(),
+                    run,
+                    scheduled_nanos,
+                    timer: None,
+                }),
             },
             Err(e) => LocalActivityFuture {
                 core: None,
                 id: String::new(),
                 immediate: Some(Err(e)),
+                retry: None,
             },
         }
     }
@@ -1105,7 +1251,7 @@ impl Future for ChildWorkflowFuture {
     type Output = ChildResult;
     fn poll(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
         if let Some(e) = self.immediate.take() {
-            return Poll::Ready(Err(e));
+            return super::coroutine::ready(Err(e));
         }
         let Some(core) = self.core.clone() else {
             return Poll::Pending;
@@ -1116,7 +1262,7 @@ impl Future for ChildWorkflowFuture {
             .get(&self.id)
             .and_then(|s| s.result.clone());
         match r {
-            Some(r) => Poll::Ready(r),
+            Some(r) => super::coroutine::ready(r),
             None => Poll::Pending,
         }
     }
@@ -1133,7 +1279,7 @@ impl Future for ChildStartedFuture {
     type Output = Result<String, ChildError>;
     fn poll(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
         if let Some(e) = self.immediate.take() {
-            return Poll::Ready(Err(e));
+            return super::coroutine::ready(Err(e));
         }
         let Some(core) = self.core.clone() else {
             return Poll::Pending;
@@ -1144,7 +1290,7 @@ impl Future for ChildStartedFuture {
             .get(&self.id)
             .and_then(|s| s.started.clone());
         match r {
-            Some(r) => Poll::Ready(r),
+            Some(r) => super::coroutine::ready(r),
             None => Poll::Pending,
         }
     }
@@ -1179,7 +1325,7 @@ impl Future for ExternalFuture {
     type Output = Result<(), ExternalError>;
     fn poll(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
         if let Some(e) = self.immediate.take() {
-            return Poll::Ready(Err(e));
+            return super::coroutine::ready(Err(e));
         }
         let Some(core) = self.core.clone() else {
             return Poll::Pending;
@@ -1190,7 +1336,7 @@ impl Future for ExternalFuture {
             ExternalKind::Cancel => c.external_cancels.get(&self.id),
         };
         match slot.cloned().flatten() {
-            Some(r) => Poll::Ready(r),
+            Some(r) => super::coroutine::ready(r),
             None => Poll::Pending,
         }
     }
@@ -1200,6 +1346,17 @@ pub struct LocalActivityFuture {
     core: Option<CoreRef>,
     id: String,
     immediate: Option<ActivityResult>,
+    retry: Option<LocalRetry>,
+}
+
+/// State for Go `workflow.ExecuteLocalActivity`'s needRetryError loop:
+/// `Sleep(backoff)`, then reschedule with `attempt + 1`.
+struct LocalRetry {
+    activity_type: String,
+    options: LocalActivityOptions,
+    run: LocalFn,
+    scheduled_nanos: i64,
+    timer: Option<(super::core::TimerFuture, i32)>,
 }
 
 impl LocalActivityFuture {
@@ -1215,17 +1372,98 @@ impl LocalActivityFuture {
 
 impl Future for LocalActivityFuture {
     type Output = ActivityResult;
-    fn poll(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         if let Some(r) = self.immediate.take() {
-            return Poll::Ready(r);
+            return super::coroutine::ready(r);
         }
         let Some(core) = self.core.clone() else {
             return Poll::Pending;
         };
-        let r = core.borrow().local_results.get(&self.id).cloned().flatten();
-        match r {
-            Some(r) => Poll::Ready(r),
-            None => Poll::Pending,
+        loop {
+            let this = &mut *self;
+            if let Some(retry) = this.retry.as_mut() {
+                if let Some((timer, attempt)) = retry.timer.as_mut() {
+                    // Go `Sleep(ctx, backoff)`: a cancelled sleep returns its error.
+                    match Pin::new(timer).poll(cx) {
+                        Poll::Pending => return Poll::Pending,
+                        Poll::Ready(Err(e)) => return super::coroutine::ready(Err(e)),
+                        Poll::Ready(Ok(())) => {}
+                    }
+                    let attempt = *attempt + 1;
+                    retry.timer = None;
+                    let scheduled = core.borrow_mut().schedule_local_activity(
+                        &retry.activity_type,
+                        &retry.options,
+                        retry.run.clone(),
+                        attempt,
+                        retry.scheduled_nanos,
+                    );
+                    match scheduled {
+                        Ok(id) => this.id = id,
+                        Err(e) => return super::coroutine::ready(Err(e)),
+                    }
+                    continue;
+                }
+            }
+            let r = core.borrow().local_results.get(&this.id).cloned().flatten();
+            let Some(r) = r else { return Poll::Pending };
+            let need_retry = core.borrow_mut().local_need_retry.remove(&this.id);
+            if let (Some((backoff, attempt)), Some(retry)) = (need_retry, this.retry.as_mut()) {
+                let ctx = WorkflowContext { core: core.clone() };
+                let timer = ctx.timer(std::time::Duration::from_nanos(backoff as u64));
+                retry.timer = Some((timer, attempt));
+                continue;
+            }
+            return super::coroutine::ready(r);
+        }
+    }
+}
+
+#[cfg(test)]
+mod retry_backoff_tests {
+    use super::*;
+
+    /// Port of Go `Test__getRetryBackoffWithNowTime`.
+    #[test]
+    fn get_retry_backoff_with_now_time_matches_go() {
+        let now = 1_000_000_000_000_i64;
+        let min = 60_000_000_000_i64;
+        // (max_attempts, exp_interval, attempt, reason, expire, initial, max, result)
+        #[allow(clippy::type_complexity)]
+        let cases: [(i32, i64, i32, &str, Option<i64>, i64, i64, i64); 7] = [
+            (0, 0, 0, "", None, 0, 0, NO_RETRY_BACKOFF),
+            (5, 0, 5, "", None, 0, 0, NO_RETRY_BACKOFF),
+            (5, 0, 2, "bad request", None, min, min, NO_RETRY_BACKOFF),
+            (5, 0, 2, "", None, 0, min, min),
+            (5, 0, 2, "", None, 0, 0, NO_RETRY_BACKOFF),
+            (
+                5,
+                0,
+                2,
+                "",
+                Some(now + 1_000_000_000),
+                min,
+                min,
+                NO_RETRY_BACKOFF,
+            ),
+            (5, 0, 2, "timeout", None, min, min, min),
+        ];
+        for (i, (max_attempts, exp, attempt, reason, expire, initial, max, want)) in
+            cases.into_iter().enumerate()
+        {
+            let p = RetryPolicy {
+                maximum_attempts: max_attempts,
+                expiration_interval: Duration::from_nanos(exp as u64),
+                backoff_coefficient: 2.0,
+                non_retriable_error_reasons: vec!["bad request".into()],
+                maximum_interval: Duration::from_nanos(max as u64),
+                initial_interval: Duration::from_nanos(initial as u64),
+            };
+            assert_eq!(
+                get_retry_backoff_with_now_time(&p, attempt, reason, now, expire),
+                want,
+                "case {i}"
+            );
         }
     }
 }

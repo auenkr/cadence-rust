@@ -17,7 +17,10 @@ const GO_DYNAMIC_CONFIG: &str =
     include_str!("../../../../go/common/dynamicconfig/dynamicproperties/constants.go");
 
 fn has(source: &str, expected: &str) {
-    assert!(source.contains(expected), "Go source lost contract {expected:?}");
+    assert!(
+        source.contains(expected),
+        "Go source lost contract {expected:?}"
+    );
 }
 
 #[test]
@@ -35,7 +38,10 @@ fn batcher_and_scanner_contracts_match_go_source() {
     has(GO_BATCHER_V2, "cadence-sys-batch-workflow-v2");
     has(GO_SCANNER, "cadence-sys-tl-scanner-tasklist-0");
     has(GO_SCANNER, "cadence-sys-tl-scanner-workflow");
-    has(GO_SCANNER_EXECUTIONS, "cadence-sys-executions-scanner-workflow");
+    has(
+        GO_SCANNER_EXECUTIONS,
+        "cadence-sys-executions-scanner-workflow",
+    );
 }
 
 #[test]
@@ -53,9 +59,18 @@ fn remaining_initial_workflow_contracts_match_go_source() {
 #[test]
 fn worker_dynamic_config_keys_and_defaults_match_go_registry() {
     has(GO_DYNAMIC_CONFIG, "KeyName:      \"worker.enableBatcher\"");
-    has(GO_DYNAMIC_CONFIG, "KeyName:      \"system.enableParentClosePolicyWorker\"");
-    has(GO_DYNAMIC_CONFIG, "KeyName:      \"system.enableFailoverManager\"");
-    has(GO_DYNAMIC_CONFIG, "KeyName:      \"worker.enableAsyncWorkflowConsumption\"");
+    has(
+        GO_DYNAMIC_CONFIG,
+        "KeyName:      \"system.enableParentClosePolicyWorker\"",
+    );
+    has(
+        GO_DYNAMIC_CONFIG,
+        "KeyName:      \"system.enableFailoverManager\"",
+    );
+    has(
+        GO_DYNAMIC_CONFIG,
+        "KeyName:      \"worker.enableAsyncWorkflowConsumption\"",
+    );
     has(GO_DYNAMIC_CONFIG, "WorkerArchiverConcurrency:");
     has(GO_DYNAMIC_CONFIG, "DefaultValue: 50,");
     has(GO_DYNAMIC_CONFIG, "WorkerArchivalsPerIteration:");

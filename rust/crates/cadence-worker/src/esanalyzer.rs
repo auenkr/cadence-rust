@@ -1,8 +1,10 @@
 //! ES analyzer system workflow names and query templates from Go `esanalyzer`.
 
 pub mod queries;
+pub mod workflow;
 
-pub const TASK_LIST: &str = "cadence-sys-es-analyzer-tasklist";
+/// Go `taskListName`.
+pub const TASK_LIST: &str = "cadence-sys-es-analyzer";
 pub const WORKFLOW_TYPE: &str = "cadence-sys-es-analyzer-workflow";
 pub const EMIT_WORKFLOW_VERSION_METRICS_ACTIVITY: &str =
     "cadence-sys-es-analyzer-emit-workflow-version-metrics";

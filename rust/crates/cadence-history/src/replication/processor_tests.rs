@@ -42,7 +42,10 @@ struct Exec {
 #[async_trait]
 impl TaskExecutor for Exec {
     async fn execute(&self, t: &ReplicationTask, _force: bool) -> (&'static str, Result<()>) {
-        self.calls.lock().unwrap().push(t.source_task_id.unwrap_or_default());
+        self.calls
+            .lock()
+            .unwrap()
+            .push(t.source_task_id.unwrap_or_default());
         if let Some(e) = self.always.lock().unwrap().clone() {
             return ("TestScope", Err(e));
         }
@@ -124,7 +127,13 @@ fn fx_with(mut shard: FakeShard, events: Vec<(i64, i64)>) -> Fx {
         exec.clone(),
         Arc::new(Ser(events)),
     );
-    Fx { p, shard, exec, engine, rx }
+    Fx {
+        p,
+        shard,
+        exec,
+        engine,
+        rx,
+    }
 }
 
 fn fx() -> Fx {
@@ -155,7 +164,10 @@ fn history_task_attrs(id: i64) -> ReplicationTask {
             domain_id: Some(TEST_DOMAIN_ID.into()),
             workflow_id: Some("wf".into()),
             run_id: Some("run".into()),
-            version_history_items: Some(vec![VersionHistoryItem { event_id: 2, version: 9 }]),
+            version_history_items: Some(vec![VersionHistoryItem {
+                event_id: 2,
+                version: 9,
+            }]),
             events: Some(DataBlob::default()),
             ..Default::default()
         }),
@@ -245,7 +257,11 @@ async fn processor_loop_task_execute_success() {
 #[tokio::test]
 async fn processor_loop_task_execute_failed_put_dlq_success() {
     let f = fx();
-    f.exec.script.lock().unwrap().push_back(Err(ReplicationError::BadRequest("bad".into())));
+    f.exec
+        .script
+        .lock()
+        .unwrap()
+        .push_back(Err(ReplicationError::BadRequest("bad".into())));
     let resp = ReplicationMessages {
         replication_tasks: vec![sync_task_attrs(5)],
         last_retrieved_message_id: 50,
@@ -276,7 +292,10 @@ async fn processor_loop_task_execute_failed_put_dlq_failed() {
     let h = tokio::spawn(async move { p.put_replication_task_to_dlq(req).await });
     tokio::time::sleep(Duration::from_millis(1400)).await;
     f.p.done.cancel();
-    let res = tokio::time::timeout(Duration::from_secs(5), h).await.unwrap().unwrap();
+    let res = tokio::time::timeout(Duration::from_secs(5), h)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(res.is_err());
     assert!(f.shard.exec.put_dlq.lock().unwrap().len() >= 2);
 }
@@ -285,7 +304,8 @@ async fn processor_loop_task_execute_failed_put_dlq_failed() {
 async fn processor_loop_task_execute_failed_shard_change_err() {
     let f = fx();
     *f.exec.always.lock().unwrap() = Some(ReplicationError::ShardOwnershipLost("lost".into()));
-    *f.shard.exec.put_dlq_result.lock().unwrap() = Some(ReplicationError::ShardOwnershipLost("lost".into()));
+    *f.shard.exec.put_dlq_result.lock().unwrap() =
+        Some(ReplicationError::ShardOwnershipLost("lost".into()));
     let p = f.p.clone();
     let resp = ReplicationMessages {
         replication_tasks: vec![sync_task_attrs(5)],
@@ -295,7 +315,10 @@ async fn processor_loop_task_execute_failed_shard_change_err() {
     let h = tokio::spawn(async move { p.process_response(resp).await });
     tokio::time::sleep(Duration::from_millis(200)).await;
     f.p.done.cancel();
-    tokio::time::timeout(Duration::from_secs(5), h).await.unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), h)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(ids(&f.p), (-1, -1));
 }
 
@@ -310,7 +333,9 @@ async fn handle_sync_shard_status() {
     f.p.handle_sync_shard_status(Some(&old)).await.unwrap();
     assert!(f.engine.syncs.lock().unwrap().is_empty());
     // fresh -> forwarded
-    let fresh = SyncShardStatus { timestamp: Some(999_000_000_000) };
+    let fresh = SyncShardStatus {
+        timestamp: Some(999_000_000_000),
+    };
     f.p.handle_sync_shard_status(Some(&fresh)).await.unwrap();
     let s = f.engine.syncs.lock().unwrap();
     assert_eq!(s.len(), 1);
@@ -327,7 +352,10 @@ async fn put_replication_task_to_dlq_sync_activity() {
     f.p.put_replication_task_to_dlq(req).await.unwrap();
     let puts = f.shard.exec.put_dlq.lock().unwrap();
     assert_eq!(puts.len(), 1);
-    assert_eq!(puts[0].task_info.task_type, REPLICATION_TASK_TYPE_SYNC_ACTIVITY);
+    assert_eq!(
+        puts[0].task_info.task_type,
+        REPLICATION_TASK_TYPE_SYNC_ACTIVITY
+    );
     assert_eq!(puts[0].shard_id, 0);
 }
 
@@ -371,7 +399,10 @@ async fn generate_dlq_request_sync_activity() {
 #[tokio::test]
 async fn generate_dlq_request_invalid_task_type() {
     let f = fx();
-    let t = ReplicationTask { task_type: Some(ReplicationTaskType::FailoverMarker), ..Default::default() };
+    let t = ReplicationTask {
+        task_type: Some(ReplicationTaskType::FailoverMarker),
+        ..Default::default()
+    };
     let err = f.p.generate_dlq_request(&t).unwrap_err();
     assert_eq!(err.to_string(), "unknown replication task type");
 }
@@ -382,8 +413,12 @@ async fn trigger_data_inconsistency_scan_success() {
     let mut shard = FakeShard::new();
     shard.bean = Arc::new(FrontBean(front.clone()));
     let f = fx_with(shard, vec![(1, 1)]);
-    f.p.trigger_data_inconsistency_scan(&history_task_attrs(5)).await.unwrap();
-    f.p.trigger_data_inconsistency_scan(&sync_task_attrs(6)).await.unwrap();
+    f.p.trigger_data_inconsistency_scan(&history_task_attrs(5))
+        .await
+        .unwrap();
+    f.p.trigger_data_inconsistency_scan(&sync_task_attrs(6))
+        .await
+        .unwrap();
     let inputs = front.inputs.lock().unwrap();
     assert_eq!(inputs.len(), 2);
     let v: serde_json::Value = serde_json::from_slice(&inputs[0]).unwrap();
@@ -422,7 +457,10 @@ async fn sync_shard_status_loop_without_task() {
 async fn sync_shard_status_loop_with_task() {
     let f = fx();
     let rx = f.p.sync_shard_rx.lock().unwrap().take().unwrap();
-    f.p.sync_shard_tx.send(Some(SyncShardStatus { timestamp: Some(0) })).await.unwrap();
+    f.p.sync_shard_tx
+        .send(Some(SyncShardStatus { timestamp: Some(0) }))
+        .await
+        .unwrap();
     let h = tokio::spawn(f.p.clone().sync_shard_status_loop(rx));
     tokio::time::sleep(Duration::from_millis(300)).await;
     f.p.done.cancel();
@@ -435,7 +473,9 @@ async fn should_retry_dlq() {
     let f = fx();
     let e = ReplicationError::Other("e".into());
     assert!(f.p.should_retry_dlq(&e));
-    assert!(f.p.should_retry_dlq(&ReplicationError::ServiceBusy("b".into())));
+    assert!(f
+        .p
+        .should_retry_dlq(&ReplicationError::ServiceBusy("b".into())));
     f.p.done.cancel();
     assert!(!f.p.should_retry_dlq(&e));
 }

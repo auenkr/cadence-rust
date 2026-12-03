@@ -160,7 +160,11 @@ impl TaskImpl {
             && (queue_type == QueueType::ActiveTimer || queue_type == QueueType::ActiveTransfer)
             && config.enable_task_info_log_by_domain_id(task_info.get_domain_id())
         {
-            let l = new_event_logger(logger.clone(), time_source.clone(), DEFAULT_TASK_EVENT_LOGGER_SIZE);
+            let l = new_event_logger(
+                logger.clone(),
+                time_source.clone(),
+                DEFAULT_TASK_EVENT_LOGGER_SIZE,
+            );
             l.add_event("Created task", vec![]);
             event_logger = Some(l);
         }
@@ -214,7 +218,8 @@ impl TaskImpl {
         self.get_attempt() < ACTIVE_TASK_RESUBMIT_MAX_ATTEMPTS
             && (self.queue_type == QueueType::ActiveTransfer
                 || self.queue_type == QueueType::ActiveTimer
-                || ((self.queue_type == QueueType::Transfer || self.queue_type == QueueType::Timer)
+                || ((self.queue_type == QueueType::Transfer
+                    || self.queue_type == QueueType::Timer)
                     && prev_active))
     }
 
@@ -222,9 +227,17 @@ impl TaskImpl {
         // TODO: we might need to consider using the same backoff policy for active and standby tasks,
         let prev_active = self.inner.lock().unwrap().is_previous_executor_active;
         if prev_active {
-            return compute_next_delay(&active_task_redispatch_policy(), Duration::ZERO, attempt as usize);
+            return compute_next_delay(
+                &active_task_redispatch_policy(),
+                Duration::ZERO,
+                attempt as usize,
+            );
         }
-        compute_next_delay(&standby_task_redispatch_policy(), Duration::ZERO, attempt as usize)
+        compute_next_delay(
+            &standby_task_redispatch_policy(),
+            Duration::ZERO,
+            attempt as usize,
+        )
     }
 }
 
@@ -289,13 +302,21 @@ impl Task for TaskImpl {
             Err(e) => {
                 // Go assigns the (false) filter result to shouldProcessTask before checking err.
                 self.inner.lock().unwrap().should_process_task = false;
-                log_event(&self.event_logger, "TaskFilter execution failed", vec![detail(&e)]);
+                log_event(
+                    &self.event_logger,
+                    "TaskFilter execution failed",
+                    vec![detail(&e)],
+                );
                 tokio::time::sleep(LOAD_DOMAIN_ENTRY_FOR_TASK_RETRY_DELAY).await;
                 return Err(e);
             }
         };
         self.inner.lock().unwrap().should_process_task = should_process;
-        log_event(&self.event_logger, "Executing task", vec![detail(should_process)]);
+        log_event(
+            &self.event_logger,
+            "Executing task",
+            vec![detail(should_process)],
+        );
         if !should_process {
             return Ok(());
         }
@@ -315,28 +336,43 @@ impl Task for TaskImpl {
         }
         let scope = self.scope();
         if self.get_attempt() == 0 {
-            task_list_tagged_scope
-                .exponential_histogram(metrics::TASK_SCHEDULE_LATENCY_PER_TASK_LIST_HISTOGRAM, schedule_latency);
+            task_list_tagged_scope.exponential_histogram(
+                metrics::TASK_SCHEDULE_LATENCY_PER_TASK_LIST_HISTOGRAM,
+                schedule_latency,
+            );
             // domain level metrics for the duration between task being submitted to task scheduler and being executed
-            scope.record_histogram_duration(metrics::TASK_SCHEDULE_LATENCY_PER_DOMAIN, schedule_latency);
+            scope.record_histogram_duration(
+                metrics::TASK_SCHEDULE_LATENCY_PER_DOMAIN,
+                schedule_latency,
+            );
         }
         {
-            let changed = self.inner.lock().unwrap().is_previous_executor_active != execute_response.is_active_task;
+            let changed = self.inner.lock().unwrap().is_previous_executor_active
+                != execute_response.is_active_task;
             if changed {
                 self.reset_attempt();
             }
-            self.inner.lock().unwrap().is_previous_executor_active = execute_response.is_active_task;
+            self.inner.lock().unwrap().is_previous_executor_active =
+                execute_response.is_active_task;
         }
 
         // deferred metrics
         let scope = self.scope();
         scope.inc_counter(metrics::TASK_REQUESTS_PER_DOMAIN);
         let processing_latency = execution_start_time.elapsed();
-        scope.record_timer(metrics::TASK_PROCESSING_LATENCY_PER_DOMAIN, processing_latency);
-        scope.exponential_histogram(metrics::TASK_PROCESSING_LATENCY_PER_DOMAIN_HISTOGRAM, processing_latency);
+        scope.record_timer(
+            metrics::TASK_PROCESSING_LATENCY_PER_DOMAIN,
+            processing_latency,
+        );
+        scope.exponential_histogram(
+            metrics::TASK_PROCESSING_LATENCY_PER_DOMAIN_HISTOGRAM,
+            processing_latency,
+        );
         task_list_tagged_scope.inc_counter(metrics::TASK_REQUESTS_PER_TASK_LIST);
-        task_list_tagged_scope
-            .exponential_histogram(metrics::TASK_PROCESSING_LATENCY_PER_TASK_LIST_HISTOGRAM, processing_latency);
+        task_list_tagged_scope.exponential_histogram(
+            metrics::TASK_PROCESSING_LATENCY_PER_TASK_LIST_HISTOGRAM,
+            processing_latency,
+        );
 
         err
     }
@@ -344,7 +380,11 @@ impl Task for TaskImpl {
     fn handle_err(&self, err: Option<TaskError>) -> Option<TaskError> {
         let ret = self.handle_err_inner(&err);
         if let Some(ret_err) = &ret {
-            log_event(&self.event_logger, "Failed to handle error", vec![detail(ret_err)]);
+            log_event(
+                &self.event_logger,
+                "Failed to handle error",
+                vec![detail(ret_err)],
+            );
             let attempt = {
                 let mut m = self.inner.lock().unwrap();
                 m.attempt += 1;
@@ -352,8 +392,14 @@ impl Task for TaskImpl {
             };
             if attempt > (self.critical_retry_count)() {
                 let scope = self.scope();
-                scope.record_timer(metrics::TASK_ATTEMPT_TIMER_PER_DOMAIN, Duration::from_nanos(attempt as u64));
-                scope.int_exponential_histogram(metrics::TASK_ATTEMPT_PER_DOMAIN_COUNTS_HISTOGRAM, attempt as usize);
+                scope.record_timer(
+                    metrics::TASK_ATTEMPT_TIMER_PER_DOMAIN,
+                    Duration::from_nanos(attempt as u64),
+                );
+                scope.int_exponential_histogram(
+                    metrics::TASK_ATTEMPT_PER_DOMAIN_COUNTS_HISTOGRAM,
+                    attempt as usize,
+                );
                 let mut tags = vec![
                     tag::operation_critical(),
                     tag::task_type(self.get_task_type()),
@@ -362,7 +408,9 @@ impl Task for TaskImpl {
                 if let Some(e) = &err {
                     tags.insert(0, tag::error(e));
                 }
-                self.logger.helper().error("Critical error processing task, retrying.", &tags);
+                self.logger
+                    .helper()
+                    .error("Critical error processing task, retrying.", &tags);
             }
         }
         ret
@@ -392,28 +440,45 @@ impl Task for TaskImpl {
                 return;
             }
             m.state = TaskState::Acked;
-            (m.should_process_task, m.attempt, m.initial_submit_time, m.scope.clone())
+            (
+                m.should_process_task,
+                m.attempt,
+                m.initial_submit_time,
+                m.scope.clone(),
+            )
         };
         if should_process {
             // Record attempt count as duration so timer mean ≈ average attempt count.
-            scope.record_timer(metrics::TASK_ATTEMPT_TIMER_PER_DOMAIN, Duration::from_nanos(attempt as u64));
+            scope.record_timer(
+                metrics::TASK_ATTEMPT_TIMER_PER_DOMAIN,
+                Duration::from_nanos(attempt as u64),
+            );
 
             let now = self.time_source.now();
             let latency = now.sub(init);
             let queue_latency = now.sub(self.task.get_visibility_timestamp());
-            scope.int_exponential_histogram(metrics::TASK_ATTEMPT_PER_DOMAIN_COUNTS_HISTOGRAM, attempt as usize);
+            scope.int_exponential_histogram(
+                metrics::TASK_ATTEMPT_PER_DOMAIN_COUNTS_HISTOGRAM,
+                attempt as usize,
+            );
             scope.record_timer(metrics::TASK_LATENCY_PER_DOMAIN, latency);
             scope.exponential_histogram(metrics::TASK_LATENCY_PER_DOMAIN_HISTOGRAM, latency);
             scope.record_timer(metrics::TASK_QUEUE_LATENCY_PER_DOMAIN, queue_latency);
-            scope.exponential_histogram(metrics::TASK_QUEUE_LATENCY_PER_DOMAIN_HISTOGRAM, queue_latency);
+            scope.exponential_histogram(
+                metrics::TASK_QUEUE_LATENCY_PER_DOMAIN_HISTOGRAM,
+                queue_latency,
+            );
 
             let task_list_tagged_scope = scope.tagged(vec![get_task_list_tag(
                 &self.task.get_original_task_list(),
                 self.task.get_original_task_list_kind(),
             )]);
-            task_list_tagged_scope.exponential_histogram(metrics::TASK_LATENCY_PER_TASK_LIST_HISTOGRAM, latency);
             task_list_tagged_scope
-                .exponential_histogram(metrics::TASK_QUEUE_LATENCY_PER_TASK_LIST_HISTOGRAM, queue_latency);
+                .exponential_histogram(metrics::TASK_LATENCY_PER_TASK_LIST_HISTOGRAM, latency);
+            task_list_tagged_scope.exponential_histogram(
+                metrics::TASK_QUEUE_LATENCY_PER_TASK_LIST_HISTOGRAM,
+                queue_latency,
+            );
         }
 
         if let Some(l) = &self.event_logger {
@@ -437,7 +502,10 @@ impl Task for TaskImpl {
             }
         }
 
-        let when = self.time_source.now().add(self.backoff_duration(self.get_attempt()));
+        let when = self
+            .time_source
+            .now()
+            .add(self.backoff_duration(self.get_attempt()));
         if let Some(r) = &self.rescheduler {
             r.reschedule_task(self.arc_self(), when);
         } else if let Some(r) = &self.redispatcher {
@@ -491,17 +559,27 @@ impl TaskImpl {
         let logger = self.logger.helper();
         let mut err = err_opt.clone()?;
 
-        log_event(&self.event_logger, "Handling task processing error", vec![detail(&err)]);
+        log_event(
+            &self.event_logger,
+            "Handling task processing error",
+            vec![detail(&err)],
+        );
 
         let scope = self.scope();
 
-        if matches!(err, TaskError::EntityNotExists(_) | TaskError::WorkflowExecutionAlreadyCompleted(_)) {
+        if matches!(
+            err,
+            TaskError::EntityNotExists(_) | TaskError::WorkflowExecutionAlreadyCompleted(_)
+        ) {
             return None;
         }
 
         if self.task.as_any().is::<CloseExecutionTask>()
             && err == TaskError::MissingWorkflowStartEvent
-            && self.shard.get_config().enable_drop_stuck_task_by_domain_id(self.get_domain_id())
+            && self
+                .shard
+                .get_config()
+                .enable_drop_stuck_task_by_domain_id(self.get_domain_id())
         {
             // use domainID here to avoid accessing domainCache
             scope.inc_counter(metrics::TRANSFER_TASK_MISSING_EVENT_COUNTER_PER_DOMAIN);
@@ -557,7 +635,8 @@ impl TaskImpl {
         }
 
         if err == TaskError::MissingVersionHistories {
-            self.logger.error("Encounter 2DC workflow during task processing.", &[]);
+            self.logger
+                .error("Encounter 2DC workflow during task processing.", &[]);
             scope.inc_counter(metrics::TASK_UNSUPPORTED_PER_DOMAIN);
             cleared = true;
         }
@@ -566,7 +645,10 @@ impl TaskImpl {
             scope.inc_counter(metrics::TASK_FAILURES_PER_DOMAIN);
             logger.error(
                 "Fail to process task",
-                &[tag::life_cycle_processing_failed(), tag::attempt_count(self.get_attempt() as i64)],
+                &[
+                    tag::life_cycle_processing_failed(),
+                    tag::attempt_count(self.get_attempt() as i64),
+                ],
             );
             return None;
         }
@@ -604,7 +686,11 @@ impl TaskImpl {
 
         logger.error(
             "Fail to process task",
-            &[tag::error(&err), tag::life_cycle_processing_failed(), tag::attempt_count(attempt as i64)],
+            &[
+                tag::error(&err),
+                tag::life_cycle_processing_failed(),
+                tag::attempt_count(attempt as i64),
+            ],
         );
         let _ = &mut err;
         Some(err)
@@ -623,8 +709,11 @@ pub fn get_or_create_domain_tagged_scope(
     match scope_cache.get(domain_id, scope_idx) {
         Some(s) => s,
         None => {
-            let (domain_tag, err) = get_domain_tag_by_id(shard.get_domain_cache().as_ref(), domain_id);
-            let scope = shard.get_metrics_client().scope(scope_idx, vec![domain_tag]);
+            let (domain_tag, err) =
+                get_domain_tag_by_id(shard.get_domain_cache().as_ref(), domain_id);
+            let scope = shard
+                .get_metrics_client()
+                .scope(scope_idx, vec![domain_tag]);
             match err {
                 None => scope_cache.put(domain_id, scope_idx, scope.clone()),
                 Some(e) => logger.error("Unable to get domainName", &[tag::error(&e)]),
@@ -635,7 +724,10 @@ pub fn get_or_create_domain_tagged_scope(
 }
 
 /// `getDomainTagByID` — the Go `(Tag, error)` pair is returned as `(Tag, Option<TaskError>)`.
-pub fn get_domain_tag_by_id(domain_cache: &dyn DomainCache, domain_id: &str) -> (Tag, Option<TaskError>) {
+pub fn get_domain_tag_by_id(
+    domain_cache: &dyn DomainCache,
+    domain_id: &str,
+) -> (Tag, Option<TaskError>) {
     match domain_cache.get_domain_name(domain_id) {
         Err(e) => (domain_unknown_tag(), Some(e)),
         Ok(name) => (domain_tag(&name), None),

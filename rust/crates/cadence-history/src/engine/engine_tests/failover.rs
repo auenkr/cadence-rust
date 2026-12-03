@@ -7,7 +7,12 @@ use crate::engine::runtime::*;
 use crate::engine::test_support::*;
 
 fn entry(id: &str, nv: i64) -> FailoverDomainEntry {
-    FailoverDomainEntry { id: id.into(), name: id.into(), notification_version: nv, ..Default::default() }
+    FailoverDomainEntry {
+        id: id.into(),
+        name: id.into(),
+        notification_version: nv,
+        ..Default::default()
+    }
 }
 
 fn engine(current: &str) -> HistoryEngine {
@@ -19,8 +24,14 @@ fn engine(current: &str) -> HistoryEngine {
 
 #[test]
 fn catch_up_entries_sorts_and_filters() {
-    let out = catch_up_entries(vec![entry("c", 9), entry("a", 3), entry("b", 5), entry("old", 1)], 3);
-    assert_eq!(out.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), vec!["a", "b", "c"]);
+    let out = catch_up_entries(
+        vec![entry("c", 9), entry("a", 3), entry("b", 5), entry("old", 1)],
+        3,
+    );
+    assert_eq!(
+        out.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(),
+        vec!["a", "b", "c"]
+    );
 }
 
 #[test]
@@ -45,10 +56,19 @@ fn active_cluster_attributes_in_returns_matching_pairs() {
     let mut d = entry("d", 1);
     assert!(active_cluster_attributes_in(&d, "a").is_empty());
     let mut scope = BTreeMap::new();
-    scope.insert("city".to_string(), BTreeMap::from([("nyc".to_string(), "a".to_string()), ("sf".to_string(), "b".to_string())]));
+    scope.insert(
+        "city".to_string(),
+        BTreeMap::from([
+            ("nyc".to_string(), "a".to_string()),
+            ("sf".to_string(), "b".to_string()),
+        ]),
+    );
     d.active_cluster_scopes = Some(scope);
     assert!(d.is_active_active());
-    assert_eq!(active_cluster_attributes_in(&d, "a"), vec![("city".to_string(), "nyc".to_string())]);
+    assert_eq!(
+        active_cluster_attributes_in(&d, "a"),
+        vec![("city".to_string(), "nyc".to_string())]
+    );
     assert!(d.is_active_in("b"));
 }
 
@@ -62,12 +82,22 @@ fn graceful_failover_marker_generated_for_active_to_passive() {
     d.failover_version = 7;
     d.previous_failover_version = 3;
     let tasks = e.generate_graceful_failover_tasks_for_domain_update_callback(10, &[d.clone()]);
-    assert_eq!(tasks, vec![FailoverMarkerTask { version: 7, domain_id: "d".into() }]);
+    assert_eq!(
+        tasks,
+        vec![FailoverMarkerTask {
+            version: 7,
+            domain_id: "d".into()
+        }]
+    );
     // older failover notification version: no marker
-    assert!(e.generate_graceful_failover_tasks_for_domain_update_callback(11, &[d.clone()]).is_empty());
+    assert!(e
+        .generate_graceful_failover_tasks_for_domain_update_callback(11, &[d.clone()])
+        .is_empty());
     // initial previous failover version: no marker
     d.previous_failover_version = INITIAL_PREVIOUS_FAILOVER_VERSION;
-    assert!(e.generate_graceful_failover_tasks_for_domain_update_callback(10, &[d]).is_empty());
+    assert!(e
+        .generate_graceful_failover_tasks_for_domain_update_callback(10, &[d])
+        .is_empty());
 }
 
 #[test]
@@ -75,7 +105,10 @@ fn graceful_failover_skips_active_active_and_still_active_domains() {
     let e = engine("a");
     let mut aa = entry("aa", 1);
     aa.is_global_domain = true;
-    aa.active_cluster_scopes = Some(BTreeMap::from([("s".to_string(), BTreeMap::from([("n".to_string(), "b".to_string())]))]));
+    aa.active_cluster_scopes = Some(BTreeMap::from([(
+        "s".to_string(),
+        BTreeMap::from([("n".to_string(), "b".to_string())]),
+    )]));
     aa.failover_notification_version = 10;
     aa.previous_failover_version = 2;
     let mut still = entry("still", 1);
@@ -83,7 +116,9 @@ fn graceful_failover_skips_active_active_and_still_active_domains() {
     still.active_cluster_name = "a".into();
     still.failover_notification_version = 10;
     still.previous_failover_version = 2;
-    assert!(e.generate_graceful_failover_tasks_for_domain_update_callback(0, &[aa, still]).is_empty());
+    assert!(e
+        .generate_graceful_failover_tasks_for_domain_update_callback(0, &[aa, still])
+        .is_empty());
 }
 
 #[test]

@@ -11,22 +11,34 @@ pub fn thrift_exception(e: &HistoryError) -> (&'static str, String) {
             CadenceError::BadRequest(x) => ("BadRequestError", x.to_string()),
             CadenceError::EntityNotExists(x) => ("EntityNotExistsError", x.to_string()),
             CadenceError::DomainNotActive(x) => ("DomainNotActiveError", x.to_string()),
-            CadenceError::WorkflowAlreadyStarted(x) => ("WorkflowExecutionAlreadyStartedError", x.to_string()),
-            CadenceError::WorkflowAlreadyCompleted(x) => ("WorkflowExecutionAlreadyCompletedError", x.to_string()),
+            CadenceError::WorkflowAlreadyStarted(x) => {
+                ("WorkflowExecutionAlreadyStartedError", x.to_string())
+            }
+            CadenceError::WorkflowAlreadyCompleted(x) => {
+                ("WorkflowExecutionAlreadyCompletedError", x.to_string())
+            }
             CadenceError::DomainAlreadyExists(x) => ("DomainAlreadyExistsError", x.to_string()),
-            CadenceError::CancellationAlreadyRequested(x) => ("CancellationAlreadyRequestedError", x.to_string()),
+            CadenceError::CancellationAlreadyRequested(x) => {
+                ("CancellationAlreadyRequestedError", x.to_string())
+            }
             CadenceError::QueryFailed(x) => ("QueryFailedError", x.to_string()),
             CadenceError::ServiceBusy(x) => ("ServiceBusyError", x.to_string()),
             CadenceError::LimitExceeded(x) => ("LimitExceededError", x.to_string()),
             CadenceError::ShardOwnershipLost(x) => ("ShardOwnershipLostError", x.to_string()),
             CadenceError::RetryTaskV2(x) => ("RetryTaskV2Error", x.to_string()),
             CadenceError::AccessDenied(x) => ("AccessDeniedError", x.to_string()),
-            CadenceError::ClientVersionNotSupported(x) => ("ClientVersionNotSupportedError", x.to_string()),
+            CadenceError::ClientVersionNotSupported(x) => {
+                ("ClientVersionNotSupportedError", x.to_string())
+            }
             other => ("InternalServiceError", other.to_string()),
         },
         HistoryError::EventAlreadyStarted(x) => ("EventAlreadyStartedError", x.to_string()),
-        HistoryError::PersistenceShardOwnershipLost { message: m, .. } => ("ShardOwnershipLostError", m.clone()),
-        HistoryError::CurrentBranchChanged { message, .. } => ("CurrentBranchChangedError", message.clone()),
+        HistoryError::PersistenceShardOwnershipLost { message: m, .. } => {
+            ("ShardOwnershipLostError", m.clone())
+        }
+        HistoryError::CurrentBranchChanged { message, .. } => {
+            ("CurrentBranchChangedError", message.clone())
+        }
         // Go handler.convertError: TransactionSizeLimitError -> BadRequestError.
         HistoryError::TransactionSizeLimit(m) => ("BadRequestError", m.clone()),
         other => ("InternalServiceError", other.to_string()),
@@ -38,13 +50,17 @@ fn grpc_code(name: &str) -> Code {
     match name {
         "BadRequestError" | "QueryFailedError" => Code::InvalidArgument,
         "EntityNotExistsError" | "WorkflowExecutionAlreadyCompletedError" => Code::NotFound,
-        "DomainNotActiveError" | "ClientVersionNotSupportedError" | "FeatureNotEnabledError" => Code::FailedPrecondition,
+        "DomainNotActiveError" | "ClientVersionNotSupportedError" | "FeatureNotEnabledError" => {
+            Code::FailedPrecondition
+        }
         "WorkflowExecutionAlreadyStartedError"
         | "DomainAlreadyExistsError"
         | "CancellationAlreadyRequestedError"
         | "EventAlreadyStartedError" => Code::AlreadyExists,
         "ServiceBusyError" | "LimitExceededError" => Code::ResourceExhausted,
-        "ShardOwnershipLostError" | "RetryTaskV2Error" | "CurrentBranchChangedError" => Code::Aborted,
+        "ShardOwnershipLostError" | "RetryTaskV2Error" | "CurrentBranchChangedError" => {
+            Code::Aborted
+        }
         "AccessDeniedError" => Code::PermissionDenied,
         "InternalDataInconsistencyError" => Code::DataLoss,
         "RemoteSyncMatchedError" | "StickyWorkerUnavailableError" => Code::Unavailable,
@@ -74,7 +90,9 @@ struct RpcStatus {
 /// response: the status carries an `uber.cadence.api.v1.ReadOnlyPartitionError` detail.
 pub(crate) fn is_read_only_partition_error(status: &tonic::Status) -> bool {
     RpcStatus::decode(status.details()).is_ok_and(|s| {
-        s.details.iter().any(|d| d.type_url.rsplit(['/', '.']).next() == Some("ReadOnlyPartitionError"))
+        s.details
+            .iter()
+            .any(|d| d.type_url.rsplit(['/', '.']).next() == Some("ReadOnlyPartitionError"))
     })
 }
 
@@ -178,9 +196,10 @@ fn version_pair(id: Option<i64>, version: Option<i64>) -> Option<VersionHistoryI
 /// Protobuf package of a detail type: shared.v1 for the internal-service errors, api.v1 otherwise.
 fn detail_package(name: &str) -> &'static str {
     match name {
-        "ShardOwnershipLostError" | "RetryTaskV2Error" | "CurrentBranchChangedError" | "EventAlreadyStartedError" => {
-            "uber.cadence.shared.v1"
-        }
+        "ShardOwnershipLostError"
+        | "RetryTaskV2Error"
+        | "CurrentBranchChangedError"
+        | "EventAlreadyStartedError" => "uber.cadence.shared.v1",
         _ => "uber.cadence.api.v1",
     }
 }
@@ -188,14 +207,25 @@ fn detail_package(name: &str) -> &'static str {
 /// Typed `uber.cadence.api.v1.*` detail (name, encoded bytes) like Go `FromError`.
 fn grpc_detail(e: &HistoryError) -> Option<(&'static str, Vec<u8>)> {
     match e {
-        HistoryError::EventAlreadyStarted(_) => return Some(("EventAlreadyStartedError", EmptyDetail {}.encode_to_vec())),
-        HistoryError::PersistenceShardOwnershipLost { .. } => {
-            return Some(("ShardOwnershipLostError", ShardOwnershipLostDetail::default().encode_to_vec()))
+        HistoryError::EventAlreadyStarted(_) => {
+            return Some(("EventAlreadyStartedError", EmptyDetail {}.encode_to_vec()))
         }
-        HistoryError::CurrentBranchChanged { current_branch_token, .. } => {
+        HistoryError::PersistenceShardOwnershipLost { .. } => {
+            return Some((
+                "ShardOwnershipLostError",
+                ShardOwnershipLostDetail::default().encode_to_vec(),
+            ))
+        }
+        HistoryError::CurrentBranchChanged {
+            current_branch_token,
+            ..
+        } => {
             return Some((
                 "CurrentBranchChangedError",
-                CurrentBranchChangedDetail { current_branch_token: current_branch_token.clone() }.encode_to_vec(),
+                CurrentBranchChangedDetail {
+                    current_branch_token: current_branch_token.clone(),
+                }
+                .encode_to_vec(),
             ))
         }
         _ => {}
@@ -204,14 +234,21 @@ fn grpc_detail(e: &HistoryError) -> Option<(&'static str, Vec<u8>)> {
         return None;
     };
     Some(match &**c {
-        CadenceError::ShardOwnershipLost(x) => {
-            ("ShardOwnershipLostError", ShardOwnershipLostDetail { owner: x.owner.clone() }.encode_to_vec())
-        }
+        CadenceError::ShardOwnershipLost(x) => (
+            "ShardOwnershipLostError",
+            ShardOwnershipLostDetail {
+                owner: x.owner.clone(),
+            }
+            .encode_to_vec(),
+        ),
         CadenceError::RetryTaskV2(x) => (
             "RetryTaskV2Error",
             RetryTaskV2Detail {
                 domain_id: x.domain_id.clone(),
-                workflow_execution: Some(WorkflowExecutionDetail { workflow_id: x.workflow_id.clone(), run_id: x.run_id.clone() }),
+                workflow_execution: Some(WorkflowExecutionDetail {
+                    workflow_id: x.workflow_id.clone(),
+                    run_id: x.run_id.clone(),
+                }),
                 start_event: version_pair(x.start_event_id, x.start_event_version),
                 end_event: version_pair(x.end_event_id, x.end_event_version),
             }
@@ -226,7 +263,10 @@ fn grpc_detail(e: &HistoryError) -> Option<(&'static str, Vec<u8>)> {
             }
             .encode_to_vec(),
         ),
-        CadenceError::WorkflowAlreadyCompleted(_) => ("WorkflowExecutionAlreadyCompletedError", EmptyDetail {}.encode_to_vec()),
+        CadenceError::WorkflowAlreadyCompleted(_) => (
+            "WorkflowExecutionAlreadyCompletedError",
+            EmptyDetail {}.encode_to_vec(),
+        ),
         CadenceError::DomainNotActive(x) => (
             "DomainNotActiveError",
             DomainNotActiveDetail {
@@ -239,7 +279,11 @@ fn grpc_detail(e: &HistoryError) -> Option<(&'static str, Vec<u8>)> {
         ),
         CadenceError::WorkflowAlreadyStarted(x) => (
             "WorkflowExecutionAlreadyStartedError",
-            WorkflowStartedDetail { start_request_id: x.start_request_id.clone(), run_id: x.run_id.clone() }.encode_to_vec(),
+            WorkflowStartedDetail {
+                start_request_id: x.start_request_id.clone(),
+                run_id: x.run_id.clone(),
+            }
+            .encode_to_vec(),
         ),
         CadenceError::ClientVersionNotSupported(x) => (
             "ClientVersionNotSupportedError",
@@ -252,12 +296,20 @@ fn grpc_detail(e: &HistoryError) -> Option<(&'static str, Vec<u8>)> {
         ),
         CadenceError::ServiceBusy(x) => (
             "ServiceBusyError",
-            ReasonDetail { reason: x.reason.clone().unwrap_or_default() }.encode_to_vec(),
+            ReasonDetail {
+                reason: x.reason.clone().unwrap_or_default(),
+            }
+            .encode_to_vec(),
         ),
         CadenceError::LimitExceeded(_) => ("LimitExceededError", EmptyDetail {}.encode_to_vec()),
         CadenceError::QueryFailed(_) => ("QueryFailedError", EmptyDetail {}.encode_to_vec()),
-        CadenceError::CancellationAlreadyRequested(_) => ("CancellationAlreadyRequestedError", EmptyDetail {}.encode_to_vec()),
-        CadenceError::DomainAlreadyExists(_) => ("DomainAlreadyExistsError", EmptyDetail {}.encode_to_vec()),
+        CadenceError::CancellationAlreadyRequested(_) => (
+            "CancellationAlreadyRequestedError",
+            EmptyDetail {}.encode_to_vec(),
+        ),
+        CadenceError::DomainAlreadyExists(_) => {
+            ("DomainAlreadyExistsError", EmptyDetail {}.encode_to_vec())
+        }
         _ => return None,
     })
 }
@@ -270,7 +322,10 @@ pub fn grpc_status(e: &HistoryError) -> tonic::Status {
             let status = RpcStatus {
                 code: code as i32,
                 message: msg.clone(),
-                details: vec![AnyMsg { type_url: format!("type.googleapis.com/{}.{dname}", detail_package(dname)), value }],
+                details: vec![AnyMsg {
+                    type_url: format!("type.googleapis.com/{}.{dname}", detail_package(dname)),
+                    value,
+                }],
             };
             tonic::Status::with_details(code, msg, status.encode_to_vec().into())
         }
@@ -279,7 +334,11 @@ pub fn grpc_status(e: &HistoryError) -> tonic::Status {
 }
 
 pub fn busy() -> HistoryError {
-    cadence_api::errors::ServiceBusyError { message: "Too many outstanding requests to the cadence service".into(), reason: None }.into()
+    cadence_api::errors::ServiceBusyError {
+        message: "Too many outstanding requests to the cadence service".into(),
+        reason: None,
+    }
+    .into()
 }
 
 #[cfg(test)]
@@ -292,15 +351,29 @@ mod tests {
 
     #[test]
     fn codes_match_go_from_error() {
-        assert_eq!(grpc_status(&cad(cadence_api::errors::BadRequestError::new("x"))).code(), Code::InvalidArgument);
+        assert_eq!(
+            grpc_status(&cad(cadence_api::errors::BadRequestError::new("x"))).code(),
+            Code::InvalidArgument
+        );
         assert_eq!(grpc_status(&busy()).code(), Code::ResourceExhausted);
-        assert_eq!(grpc_status(&cad(cadence_api::errors::EntityNotExistsError::new("x"))).code(), Code::NotFound);
+        assert_eq!(
+            grpc_status(&cad(cadence_api::errors::EntityNotExistsError::new("x"))).code(),
+            Code::NotFound
+        );
     }
 
     #[test]
     fn transaction_size_limit_is_bad_request_like_go_convert_error() {
-        let e = HistoryError::TransactionSizeLimit("transaction size of 5 bytes exceeds limit of 4 bytes".into());
-        assert_eq!(thrift_exception(&e), ("BadRequestError", "transaction size of 5 bytes exceeds limit of 4 bytes".to_string()));
+        let e = HistoryError::TransactionSizeLimit(
+            "transaction size of 5 bytes exceeds limit of 4 bytes".into(),
+        );
+        assert_eq!(
+            thrift_exception(&e),
+            (
+                "BadRequestError",
+                "transaction size of 5 bytes exceeds limit of 4 bytes".to_string()
+            )
+        );
         assert_eq!(grpc_status(&e).code(), Code::InvalidArgument);
     }
 
@@ -309,7 +382,10 @@ mod tests {
         let st = grpc_status(&busy());
         let decoded = RpcStatus::decode(st.details()).unwrap();
         assert_eq!(decoded.code, Code::ResourceExhausted as i32);
-        assert_eq!(decoded.details[0].type_url, "type.googleapis.com/uber.cadence.api.v1.ServiceBusyError");
+        assert_eq!(
+            decoded.details[0].type_url,
+            "type.googleapis.com/uber.cadence.api.v1.ServiceBusyError"
+        );
     }
 
     #[test]
@@ -330,19 +406,34 @@ mod typed_detail_tests {
 
     #[test]
     fn shard_ownership_lost_carries_owner_detail() {
-        let e = HistoryError::Cadence(Box::new(cadence_api::errors::ShardOwnershipLostError::with_owner("m", "host:7934").into()));
+        let e = HistoryError::Cadence(Box::new(
+            cadence_api::errors::ShardOwnershipLostError::with_owner("m", "host:7934").into(),
+        ));
         let st = grpc_status(&e);
         assert_eq!(st.code(), Code::Aborted);
         let d = first_detail(&st);
-        assert_eq!(d.type_url, "type.googleapis.com/uber.cadence.shared.v1.ShardOwnershipLostError");
-        assert_eq!(ShardOwnershipLostDetail::decode(d.value.as_slice()).unwrap().owner, "host:7934");
+        assert_eq!(
+            d.type_url,
+            "type.googleapis.com/uber.cadence.shared.v1.ShardOwnershipLostError"
+        );
+        assert_eq!(
+            ShardOwnershipLostDetail::decode(d.value.as_slice())
+                .unwrap()
+                .owner,
+            "host:7934"
+        );
     }
 
     #[test]
     fn persistence_shard_lost_is_aborted_not_internal() {
-        let st = grpc_status(&HistoryError::PersistenceShardOwnershipLost { message: "lost".into(), shard_id: None });
+        let st = grpc_status(&HistoryError::PersistenceShardOwnershipLost {
+            message: "lost".into(),
+            shard_id: None,
+        });
         assert_eq!(st.code(), Code::Aborted);
-        assert!(first_detail(&st).type_url.ends_with("shared.v1.ShardOwnershipLostError"));
+        assert!(first_detail(&st)
+            .type_url
+            .ends_with("shared.v1.ShardOwnershipLostError"));
     }
 
     #[test]
@@ -359,16 +450,34 @@ mod typed_detail_tests {
         let d = first_detail(&grpc_status(&HistoryError::Cadence(Box::new(retry.into()))));
         let msg = RetryTaskV2Detail::decode(d.value.as_slice()).unwrap();
         assert_eq!(msg.domain_id, "d");
-        assert_eq!(msg.start_event, Some(VersionHistoryItemDetail { event_id: 3, version: 4 }));
+        assert_eq!(
+            msg.start_event,
+            Some(VersionHistoryItemDetail {
+                event_id: 3,
+                version: 4
+            })
+        );
         assert_eq!(msg.end_event, None);
 
-        let st = grpc_status(&HistoryError::CurrentBranchChanged { message: "c".into(), current_branch_token: vec![1, 2] });
+        let st = grpc_status(&HistoryError::CurrentBranchChanged {
+            message: "c".into(),
+            current_branch_token: vec![1, 2],
+        });
         assert_eq!(st.code(), Code::Aborted);
         let d = first_detail(&st);
-        assert_eq!(CurrentBranchChangedDetail::decode(d.value.as_slice()).unwrap().current_branch_token, vec![1, 2]);
+        assert_eq!(
+            CurrentBranchChangedDetail::decode(d.value.as_slice())
+                .unwrap()
+                .current_branch_token,
+            vec![1, 2]
+        );
 
-        let st = grpc_status(&HistoryError::EventAlreadyStarted(cadence_api::errors::EventAlreadyStartedError::new("e")));
-        assert!(first_detail(&st).type_url.ends_with("shared.v1.EventAlreadyStartedError"));
+        let st = grpc_status(&HistoryError::EventAlreadyStarted(
+            cadence_api::errors::EventAlreadyStartedError::new("e"),
+        ));
+        assert!(first_detail(&st)
+            .type_url
+            .ends_with("shared.v1.EventAlreadyStartedError"));
     }
 
     #[test]
@@ -381,8 +490,14 @@ mod typed_detail_tests {
                 value: Vec::new(),
             }],
         };
-        let st = tonic::Status::with_details(tonic::Code::Aborted, "Current partition is drained.", detail.encode_to_vec().into());
+        let st = tonic::Status::with_details(
+            tonic::Code::Aborted,
+            "Current partition is drained.",
+            detail.encode_to_vec().into(),
+        );
         assert!(super::is_read_only_partition_error(&st));
-        assert!(!super::is_read_only_partition_error(&tonic::Status::aborted("x")));
+        assert!(!super::is_read_only_partition_error(
+            &tonic::Status::aborted("x")
+        ));
     }
 }

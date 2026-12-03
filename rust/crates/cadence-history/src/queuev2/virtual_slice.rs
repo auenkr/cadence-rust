@@ -152,7 +152,10 @@ impl VirtualSliceImpl {
         }
     }
 
-    fn split_by_task_key(&self, task_key: HistoryTaskKey) -> Option<(VirtualSliceImpl, VirtualSliceImpl)> {
+    fn split_by_task_key(
+        &self,
+        task_key: HistoryTaskKey,
+    ) -> Option<(VirtualSliceImpl, VirtualSliceImpl)> {
         let p = self.parts();
         let (left_state, right_state) = p.state.try_split_by_task_key(task_key)?;
 
@@ -205,14 +208,21 @@ impl VirtualSliceImpl {
 
     fn merge_by_range(left: &VirtualSliceImpl, right: &VirtualSliceImpl) -> VirtualSliceImpl {
         let (mut left, mut right) = (left, right);
-        if left.get_state().range.inclusive_min_task_key.compare(&right.get_state().range.inclusive_min_task_key) > 0 {
+        if left
+            .get_state()
+            .range
+            .inclusive_min_task_key
+            .compare(&right.get_state().range.inclusive_min_task_key)
+            > 0
+        {
             std::mem::swap(&mut left, &mut right);
         }
         // Go mergeVirtualSlicesByRange reuses left.pendingTaskTracker and adds only right's tasks
         // (the merged slice replaces both). Take left's tracker instead of rebuilding from clones.
         let (l_state, l_progress, mut tracker) = {
             let mut inner = left.inner.lock().unwrap();
-            let tracker = std::mem::replace(&mut inner.pending_task_tracker, new_pending_task_tracker());
+            let tracker =
+                std::mem::replace(&mut inner.pending_task_tracker, new_pending_task_tracker());
             (inner.state.clone(), inner.progress.clone(), tracker)
         };
         let (r_state, r_progress) = {
@@ -251,7 +261,8 @@ impl VirtualSliceImpl {
             range: t.state.range, // this and that have the same range
             predicate: or(&t.state.predicate, &o.state.predicate),
         };
-        let merged_progress = merge_get_task_progress_with_different_predicate(&t.progress, &o.progress);
+        let merged_progress =
+            merge_get_task_progress_with_different_predicate(&t.progress, &o.progress);
         let tasks = t.tasks.into_iter().chain(o.tasks).map(|(_, t)| t);
         this.build(merged_state, tasks, merged_progress)
     }
@@ -280,10 +291,9 @@ impl VirtualSliceImpl {
         if compare_inclusive_min == 0 {
             return match that.split_by_task_key(this_range.exclusive_max_task_key) {
                 None => Some(vec![Self::merge_by_predicate(this, that)]),
-                Some((that_left, that_right)) => Some(vec![
-                    Self::merge_by_predicate(this, &that_left),
-                    that_right,
-                ]),
+                Some((that_left, that_right)) => {
+                    Some(vec![Self::merge_by_predicate(this, &that_left), that_right])
+                }
             };
         }
         let (this_left, this_right) = this.split_by_task_key(that_range.inclusive_min_task_key)?;
@@ -313,7 +323,11 @@ impl VirtualSlice for VirtualSliceImpl {
     }
 
     fn get_pending_task_count(&self) -> usize {
-        self.inner.lock().unwrap().pending_task_tracker.get_pending_task_count()
+        self.inner
+            .lock()
+            .unwrap()
+            .pending_task_tracker
+            .get_pending_task_count()
     }
 
     fn get_read_level(&self) -> HistoryTaskKey {
@@ -468,7 +482,10 @@ impl VirtualSlice for VirtualSliceImpl {
         other: &Arc<dyn VirtualSlice>,
     ) -> Option<Vec<Arc<dyn VirtualSlice>>> {
         let other_impl = other.as_any().downcast_ref::<VirtualSliceImpl>()?;
-        if std::ptr::eq(self as *const Self as *const (), Arc::as_ptr(other) as *const ()) {
+        if std::ptr::eq(
+            self as *const Self as *const (),
+            Arc::as_ptr(other) as *const (),
+        ) {
             return None;
         }
         let (my_state, other_state) = (self.get_state(), other.get_state());
@@ -537,19 +554,34 @@ fn merge_progress_with_same_predicate(
     right: &GetTaskProgress,
 ) -> Vec<GetTaskProgress> {
     let (mut left, mut right) = (left, right);
-    if left.range.inclusive_min_task_key.compare(&right.range.inclusive_min_task_key) > 0 {
+    if left
+        .range
+        .inclusive_min_task_key
+        .compare(&right.range.inclusive_min_task_key)
+        > 0
+    {
         std::mem::swap(&mut left, &mut right);
     }
-    if left.next_task_key.compare(&right.range.inclusive_min_task_key) < 0 {
+    if left
+        .next_task_key
+        .compare(&right.range.inclusive_min_task_key)
+        < 0
+    {
         return vec![
             prog(
                 left.next_task_key,
-                min_history_task_key(left.range.exclusive_max_task_key, right.range.inclusive_min_task_key),
+                min_history_task_key(
+                    left.range.exclusive_max_task_key,
+                    right.range.inclusive_min_task_key,
+                ),
                 left.next_task_key,
             ),
             prog(
                 right.next_task_key,
-                max_history_task_key(left.range.exclusive_max_task_key, right.range.exclusive_max_task_key),
+                max_history_task_key(
+                    left.range.exclusive_max_task_key,
+                    right.range.exclusive_max_task_key,
+                ),
                 max_history_task_key(left.next_task_key, right.next_task_key),
             ),
         ];
@@ -557,7 +589,10 @@ fn merge_progress_with_same_predicate(
     let m = max_history_task_key(left.next_task_key, right.next_task_key);
     vec![prog(
         m,
-        max_history_task_key(left.range.exclusive_max_task_key, right.range.exclusive_max_task_key),
+        max_history_task_key(
+            left.range.exclusive_max_task_key,
+            right.range.exclusive_max_task_key,
+        ),
         m,
     )]
 }
@@ -570,10 +605,18 @@ fn merge_get_task_progress_with_different_predicate(
     let (mut li, mut ri) = (0, 0);
     while li < left.len() && ri < right.len() {
         if left[li].next_task_key.compare(&right[ri].next_task_key) <= 0 {
-            append_or_merge(&mut merged, &left[li], merge_progress_with_different_predicate);
+            append_or_merge(
+                &mut merged,
+                &left[li],
+                merge_progress_with_different_predicate,
+            );
             li += 1;
         } else {
-            append_or_merge(&mut merged, &right[ri], merge_progress_with_different_predicate);
+            append_or_merge(
+                &mut merged,
+                &right[ri],
+                merge_progress_with_different_predicate,
+            );
             ri += 1;
         }
     }
@@ -594,15 +637,31 @@ fn merge_progress_with_different_predicate(
     if left.next_task_key.compare(&right.next_task_key) > 0 {
         std::mem::swap(&mut left, &mut right);
     }
-    if left.range.exclusive_max_task_key.compare(&right.next_task_key) < 0 {
+    if left
+        .range
+        .exclusive_max_task_key
+        .compare(&right.next_task_key)
+        < 0
+    {
         return vec![
-            prog(left.next_task_key, left.range.exclusive_max_task_key, left.next_task_key),
-            prog(right.next_task_key, right.range.exclusive_max_task_key, right.next_task_key),
+            prog(
+                left.next_task_key,
+                left.range.exclusive_max_task_key,
+                left.next_task_key,
+            ),
+            prog(
+                right.next_task_key,
+                right.range.exclusive_max_task_key,
+                right.next_task_key,
+            ),
         ];
     }
     vec![prog(
         left.next_task_key,
-        max_history_task_key(left.range.exclusive_max_task_key, right.range.exclusive_max_task_key),
+        max_history_task_key(
+            left.range.exclusive_max_task_key,
+            right.range.exclusive_max_task_key,
+        ),
         left.next_task_key,
     )]
 }

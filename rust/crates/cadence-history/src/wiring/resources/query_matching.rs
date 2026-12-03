@@ -26,7 +26,10 @@ impl GrpcQueryMatchingClient {
     }
 
     /// Go matching client `loadBalancer.PickReadPartition` for QueryWorkflow.
-    pub fn with_load_balancer(mut self, lb: Arc<cadence_common::matching_lb::MatchingLoadBalancer>) -> Self {
+    pub fn with_load_balancer(
+        mut self,
+        lb: Arc<cadence_common::matching_lb::MatchingLoadBalancer>,
+    ) -> Self {
         self.lb = Some(lb);
         self
     }
@@ -34,7 +37,9 @@ impl GrpcQueryMatchingClient {
 
 fn other(msg: impl std::fmt::Display) -> HistoryError {
     HistoryError::Cadence(Box::new(cadence_api::errors::CadenceError::Internal(
-        cadence_api::errors::InternalServiceError { message: msg.to_string() },
+        cadence_api::errors::InternalServiceError {
+            message: msg.to_string(),
+        },
     )))
 }
 
@@ -43,7 +48,9 @@ fn partition_config_from_api(
     c: cadence_proto::task_list_partition::api::TaskListPartitionConfig,
 ) -> cadence_common::matching_lb::PartitionConfig {
     let groups = |m: std::collections::HashMap<i32, cadence_proto::api::TaskListPartition>| {
-        m.into_iter().map(|(k, v)| (k, v.isolation_groups)).collect()
+        m.into_iter()
+            .map(|(k, v)| (k, v.isolation_groups))
+            .collect()
     };
     cadence_common::matching_lb::PartitionConfig::from_parts(
         c.version,
@@ -63,7 +70,8 @@ impl QueryMatchingClient for GrpcQueryMatchingClient {
         task_list: Option<&TaskList>,
     ) -> HResult<QueryWorkflowResponse> {
         let root = task_list.map(|t| t.name.as_str()).unwrap_or_default();
-        let normal = task_list.is_none_or(|t| t.kind_or_default() == cadence_api::enums::TaskListKind::Normal);
+        let normal = task_list
+            .is_none_or(|t| t.kind_or_default() == cadence_api::enums::TaskListKind::Normal);
         let name = match &self.lb {
             Some(lb) => lb.pick_read_partition(
                 cadence_common::matching_lb::TASK_LIST_TYPE_DECISION,
@@ -79,10 +87,13 @@ impl QueryMatchingClient for GrpcQueryMatchingClient {
             None => root.to_owned(),
         };
         let channel = (self.resolver)(&name).map_err(other)?;
-        let mut client = cadence_proto::matching::matching_api_client::MatchingApiClient::new(channel);
+        let mut client =
+            cadence_proto::matching::matching_api_client::MatchingApiClient::new(channel);
         let proto = cadence_proto::matching::QueryWorkflowRequest {
             domain_id: domain_id.to_string(),
-            request: Some(cadence_proto::convert::client::query_request_out(request.clone())),
+            request: Some(cadence_proto::convert::client::query_request_out(
+                request.clone(),
+            )),
             task_list: task_list.cloned().map(|mut t| {
                 t.name = name.clone();
                 cadence_proto::convert::task_list_out(t)
@@ -95,9 +106,18 @@ impl QueryMatchingClient for GrpcQueryMatchingClient {
         let mut grpc_request = tonic::Request::new(proto);
         {
             let metadata = grpc_request.metadata_mut();
-            metadata.insert("rpc-service", tonic::metadata::MetadataValue::from_static("cadence-matching"));
-            metadata.insert("rpc-caller", tonic::metadata::MetadataValue::from_static("cadence-history"));
-            metadata.insert("rpc-encoding", tonic::metadata::MetadataValue::from_static("proto"));
+            metadata.insert(
+                "rpc-service",
+                tonic::metadata::MetadataValue::from_static("cadence-matching"),
+            );
+            metadata.insert(
+                "rpc-caller",
+                tonic::metadata::MetadataValue::from_static("cadence-history"),
+            );
+            metadata.insert(
+                "rpc-encoding",
+                tonic::metadata::MetadataValue::from_static("proto"),
+            );
             cadence_service_core::header_forwarding::apply_caller_type(metadata);
         }
         grpc_request.set_timeout(std::time::Duration::from_secs(60));
@@ -105,7 +125,9 @@ impl QueryMatchingClient for GrpcQueryMatchingClient {
             .query_workflow(grpc_request)
             .await
             .map_err(|s| {
-                HistoryError::Cadence(Box::new(cadence_service_core::frontend_remote_grpc::error_from_status(&s)))
+                HistoryError::Cadence(Box::new(
+                    cadence_service_core::frontend_remote_grpc::error_from_status(&s),
+                ))
             })?
             .into_inner();
         // Go client.go QueryWorkflow: provider.UpdatePartitionConfig on the root task list.
@@ -118,10 +140,12 @@ impl QueryMatchingClient for GrpcQueryMatchingClient {
                 resp.partition_config.clone().map(partition_config_from_api),
             );
         }
-        cadence_proto::convert::client::query_response_in(cadence_proto::api::QueryWorkflowResponse {
-            query_result: resp.query_result,
-            query_rejected: resp.query_rejected,
-        })
+        cadence_proto::convert::client::query_response_in(
+            cadence_proto::api::QueryWorkflowResponse {
+                query_result: resp.query_result,
+                query_rejected: resp.query_rejected,
+            },
+        )
         .map_err(other)
     }
 }
@@ -133,7 +157,9 @@ mod tests {
     #[test]
     #[allow(deprecated)]
     fn partition_config_from_api_maps_groups_and_version() {
-        let part = |g: &str| cadence_proto::api::TaskListPartition { isolation_groups: vec![g.to_owned()] };
+        let part = |g: &str| cadence_proto::api::TaskListPartition {
+            isolation_groups: vec![g.to_owned()],
+        };
         let c = cadence_proto::task_list_partition::api::TaskListPartitionConfig {
             version: 7,
             num_read_partitions: 2,

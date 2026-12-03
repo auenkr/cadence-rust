@@ -18,8 +18,8 @@ use cadence_api::types::WorkflowExecution;
 use cadence_common::backoff::ExponentialRetryPolicy;
 
 use crate::replication::deps::{
-    throttle_retry, ClientBean, DomainCache, HistoryClient, HistoryResender, ReplicateEventsV2Request,
-    ReplicationError, Result as ReplResult, RetryPolicy,
+    throttle_retry, ClientBean, DomainCache, HistoryClient, HistoryResender,
+    ReplicateEventsV2Request, ReplicationError, Result as ReplResult, RetryPolicy,
 };
 
 /// `resendContextTimeout`.
@@ -40,7 +40,11 @@ impl HistoryResenderImpl {
         client_bean: Arc<dyn ClientBean>,
         history: Arc<dyn HistoryClient>,
     ) -> Self {
-        Self { domains, client_bean, history }
+        Self {
+            domains,
+            client_bean,
+            history,
+        }
     }
 
     /// `common.CreateReplicationServiceBusyRetryPolicy`.
@@ -52,10 +56,18 @@ impl HistoryResenderImpl {
 
     async fn send(&self, req: ReplicateEventsV2Request) -> ReplResult<()> {
         let policy = Self::busy_policy();
-        throttle_retry(&policy as &dyn RetryPolicy, |e| e.is_service_busy(), || {
-            let req = req.clone();
-            async move { self.history.replicate_events_v2(req, RESEND_CONTEXT_TIMEOUT).await }
-        })
+        throttle_retry(
+            &policy as &dyn RetryPolicy,
+            |e| e.is_service_busy(),
+            || {
+                let req = req.clone();
+                async move {
+                    self.history
+                        .replicate_events_v2(req, RESEND_CONTEXT_TIMEOUT)
+                        .await
+                }
+            },
+        )
         .await
     }
 }
@@ -98,7 +110,9 @@ impl HistoryResender for HistoryResenderImpl {
                     RESEND_CONTEXT_TIMEOUT,
                 )
                 .await
-                .map_err(|e| ReplicationError::Other(format!("history iterator: getting history: {e}")))?;
+                .map_err(|e| {
+                    ReplicationError::Other(format!("history iterator: getting history: {e}"))
+                })?;
             let items = page.version_history.map(|v| v.items);
             for batch in page.history_batches {
                 let req = ReplicateEventsV2Request {
@@ -115,7 +129,9 @@ impl HistoryResender for HistoryResenderImpl {
                     Ok(()) => {}
                     Err(e @ ReplicationError::EntityNotExists(_)) => return Err(e),
                     Err(e) => {
-                        return Err(ReplicationError::Other(format!("sending replication request: {e}")))
+                        return Err(ReplicationError::Other(format!(
+                            "sending replication request: {e}"
+                        )))
                     }
                 }
             }

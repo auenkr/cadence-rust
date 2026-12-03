@@ -52,7 +52,12 @@ pub const ERR_TASK_PENDING_ACTIVE: &str = "redispatch the task while the domain 
 /// TaskAllocator verifies if a task should be processed or not
 #[async_trait]
 pub trait TaskAllocator: Send + Sync {
-    async fn verify_active_task(&self, domain_id: &str, wf_id: &str, r_id: &str) -> Result<bool, QueueError>;
+    async fn verify_active_task(
+        &self,
+        domain_id: &str,
+        wf_id: &str,
+        r_id: &str,
+    ) -> Result<bool, QueueError>;
     async fn verify_failover_active_task(
         &self,
         target_domain_ids: &HashSet<String>,
@@ -88,7 +93,11 @@ pub fn new_task_allocator(
     domain_cache: Arc<dyn DomainCache>,
     active_cluster_mgr: Arc<dyn ActiveClusterManager>,
 ) -> Arc<TaskAllocatorImpl> {
-    Arc::new(TaskAllocatorImpl { current_cluster_name, domain_cache, active_cluster_mgr, locker: Arc::new(RwLock::new(())),
+    Arc::new(TaskAllocatorImpl {
+        current_cluster_name,
+        domain_cache,
+        active_cluster_mgr,
+        locker: Arc::new(RwLock::new(())),
         held: std::sync::Mutex::new(None),
     })
 }
@@ -108,7 +117,10 @@ impl TaskAllocatorImpl {
             Ok(e) => e,
             Err(QueueError::EntityNotExists(_)) => {
                 // the domain may be deleted: treat as not active
-                tracing::warn!(domain_id, "Cannot find domain, default to not process task.");
+                tracing::warn!(
+                    domain_id,
+                    "Cannot find domain, default to not process task."
+                );
                 return Ok(false);
             }
             Err(e) => {
@@ -152,8 +164,14 @@ impl TaskAllocatorImpl {
 
 #[async_trait]
 impl TaskAllocator for TaskAllocatorImpl {
-    async fn verify_active_task(&self, domain_id: &str, wf_id: &str, r_id: &str) -> Result<bool, QueueError> {
-        self.verify_task_activeness(&self.current_cluster_name, domain_id, wf_id, r_id, false).await
+    async fn verify_active_task(
+        &self,
+        domain_id: &str,
+        wf_id: &str,
+        r_id: &str,
+    ) -> Result<bool, QueueError> {
+        self.verify_task_activeness(&self.current_cluster_name, domain_id, wf_id, r_id, false)
+            .await
     }
 
     async fn verify_failover_active_task(
@@ -166,7 +184,8 @@ impl TaskAllocator for TaskAllocatorImpl {
         if !target_domain_ids.contains(domain_id) {
             return Ok(false);
         }
-        self.verify_task_activeness("", domain_id, wf_id, r_id, true).await
+        self.verify_task_activeness("", domain_id, wf_id, r_id, true)
+            .await
     }
 
     async fn verify_standby_task(
@@ -176,7 +195,8 @@ impl TaskAllocator for TaskAllocatorImpl {
         wf_id: &str,
         r_id: &str,
     ) -> Result<bool, QueueError> {
-        self.verify_task_activeness(standby_cluster, domain_id, wf_id, r_id, true).await
+        self.verify_task_activeness(standby_cluster, domain_id, wf_id, r_id, true)
+            .await
     }
 
     async fn lock(&self) {
@@ -190,7 +210,10 @@ impl TaskAllocator for TaskAllocatorImpl {
 }
 
 /// Go `isDomainNotRegistered`: domain missing → Err; deprecated/deleted → true.
-pub fn is_domain_not_registered(cache: &dyn DomainCache, domain_id: &str) -> Result<bool, QueueError> {
+pub fn is_domain_not_registered(
+    cache: &dyn DomainCache,
+    domain_id: &str,
+) -> Result<bool, QueueError> {
     let e = cache.get_domain_by_id(domain_id)?;
     if !e.has_info {
         return Err(QueueError::Other("domain info is nil in cache".to_string()));

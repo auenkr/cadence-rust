@@ -32,10 +32,14 @@ fn wf_type_out(v: Option<t::WorkflowType>) -> Option<api::WorkflowType> {
 fn tl_out(v: Option<t::TaskList>) -> Option<api::TaskList> {
     v.map(cv::task_list_out)
 }
-fn event_out(v: Option<cadence_api::service_types::HistoryEvent>) -> Result<Option<api::HistoryEvent>, Status> {
+fn event_out(
+    v: Option<cadence_api::service_types::HistoryEvent>,
+) -> Result<Option<api::HistoryEvent>, Status> {
     v.map(cv::history::event).transpose()
 }
-fn event_in(v: Option<api::HistoryEvent>) -> Result<Option<cadence_api::service_types::HistoryEvent>, Status> {
+fn event_in(
+    v: Option<api::HistoryEvent>,
+) -> Result<Option<cadence_api::service_types::HistoryEvent>, Status> {
     v.map(cv::history_in::event).transpose()
 }
 fn workflow_state_out(v: Option<i32>) -> i32 {
@@ -51,7 +55,10 @@ fn close_state_out(v: Option<i32>) -> i32 {
     }
 }
 fn query_out(q: tasks::WorkflowQuery) -> api::WorkflowQuery {
-    api::WorkflowQuery { query_type: q.query_type, query_args: cv::payload(q.query_args) }
+    api::WorkflowQuery {
+        query_type: q.query_type,
+        query_args: cv::payload(q.query_args),
+    }
 }
 
 fn get_resp_out(r: et::GetMutableStateResponse) -> pb::GetMutableStateResponse {
@@ -91,9 +98,16 @@ pub async fn get_mutable_state(
         current_branch_token: req.current_branch_token,
         version_history_item: req
             .version_history_item
-            .map(|i: admin::VersionHistoryItem| t::VersionHistoryItem { event_id: i.event_id, version: i.version }),
+            .map(|i: admin::VersionHistoryItem| t::VersionHistoryItem {
+                event_id: i.event_id,
+                version: i.version,
+            }),
     };
-    let resp = state.handler.get_mutable_state(Some(&r)).await.map_err(err)?;
+    let resp = state
+        .handler
+        .get_mutable_state(Some(&r))
+        .await
+        .map_err(err)?;
     Ok(get_resp_out(resp))
 }
 
@@ -109,7 +123,11 @@ pub async fn poll_mutable_state(
         current_branch_token: req.current_branch_token,
         version_history_item: None,
     };
-    let r = state.handler.poll_mutable_state(Some(&r)).await.map_err(err)?;
+    let r = state
+        .handler
+        .poll_mutable_state(Some(&r))
+        .await
+        .map_err(err)?;
     Ok(pb::PollMutableStateResponse {
         workflow_execution: exec_out(r.execution),
         workflow_type: wf_type_out(r.workflow_type),
@@ -140,14 +158,20 @@ pub async fn describe_mutable_state(
         domain_uuid: req.domain_id,
         execution: exec_in(req.workflow_execution),
     };
-    let r = state.handler.describe_mutable_state(Some(&r)).await.map_err(err)?;
+    let r = state
+        .handler
+        .describe_mutable_state(Some(&r))
+        .await
+        .map_err(err)?;
     Ok(pb::DescribeMutableStateResponse {
         mutable_state_in_cache: r.mutable_state_in_cache,
         mutable_state_in_database: r.mutable_state_in_database,
     })
 }
 
-fn decision_started_out(r: et::RecordDecisionTaskStartedResponse) -> Result<pb::RecordDecisionTaskStartedResponse, Status> {
+fn decision_started_out(
+    r: et::RecordDecisionTaskStartedResponse,
+) -> Result<pb::RecordDecisionTaskStartedResponse, Status> {
     let decision_info = match r.decision_info {
         Some(d) => Some(shared::TransientDecisionInfo {
             scheduled_event: event_out(d.scheduled_event)?,
@@ -169,7 +193,11 @@ fn decision_started_out(r: et::RecordDecisionTaskStartedResponse) -> Result<pb::
         branch_token: r.branch_token,
         scheduled_time: r.scheduled_timestamp.map(cv::timestamp_from_nanos),
         started_time: r.started_timestamp.map(cv::timestamp_from_nanos),
-        queries: r.queries.into_iter().map(|(k, q)| (k, query_out(q))).collect(),
+        queries: r
+            .queries
+            .into_iter()
+            .map(|(k, q)| (k, query_out(q)))
+            .collect(),
         history_size: r.history_size,
     })
 }
@@ -185,15 +213,28 @@ pub async fn record_decision_task_started(
         schedule_id: req.schedule_id,
         task_id: req.task_id,
         request_id: req.request_id,
-        poll_request: req.poll_request.map(cv::poll_for_decision_task_request_in).transpose()?,
+        poll_request: req
+            .poll_request
+            .map(cv::poll_for_decision_task_request_in)
+            .transpose()?,
     };
     let (tw, tr) = r
         .workflow_execution
         .as_ref()
         .map(|e| (e.workflow_id.as_str(), e.run_id.as_str()))
         .unwrap_or_default();
-    crate::decision_trace!("e_record_started_received", tw, tr, "schedule_id={}", r.schedule_id);
-    let resp = state.handler.record_decision_task_started(Some(&r)).await.map_err(err)?;
+    crate::decision_trace!(
+        "e_record_started_received",
+        tw,
+        tr,
+        "schedule_id={}",
+        r.schedule_id
+    );
+    let resp = state
+        .handler
+        .record_decision_task_started(Some(&r))
+        .await
+        .map_err(err)?;
     let out = decision_started_out(resp);
     crate::decision_trace!("g_record_started_returned", tw, tr);
     out
@@ -210,17 +251,26 @@ pub async fn record_activity_task_started(
         schedule_id: req.schedule_id,
         task_id: req.task_id,
         request_id: req.request_id,
-        poll_request: req.poll_request.map(cv::poll_for_activity_task_request_in).transpose()?,
+        poll_request: req
+            .poll_request
+            .map(cv::poll_for_activity_task_request_in)
+            .transpose()?,
     };
-    let r = state.handler.record_activity_task_started(Some(&r)).await.map_err(|e| {
-        tracing::warn!(error = %e, "RecordActivityTaskStarted failed");
-        err(e)
-    })?;
+    let r = state
+        .handler
+        .record_activity_task_started(Some(&r))
+        .await
+        .map_err(|e| {
+            tracing::warn!(error = %e, "RecordActivityTaskStarted failed");
+            err(e)
+        })?;
     Ok(pb::RecordActivityTaskStartedResponse {
         scheduled_event: event_out(r.scheduled_event)?,
         started_time: r.started_timestamp.map(cv::timestamp_from_nanos),
         attempt: r.attempt as i32,
-        scheduled_time_of_this_attempt: r.scheduled_timestamp_of_this_attempt.map(cv::timestamp_from_nanos),
+        scheduled_time_of_this_attempt: r
+            .scheduled_timestamp_of_this_attempt
+            .map(cv::timestamp_from_nanos),
         heartbeat_details: cv::payload(r.heartbeat_details),
         workflow_type: wf_type_out(r.workflow_type),
         workflow_domain: r.workflow_domain,
@@ -248,7 +298,9 @@ pub async fn respond_decision_task_completed(
                 .map(|s| {
                     Ok::<_, Status>(t::StickyExecutionAttributes {
                         worker_task_list: s.worker_task_list.map(cv::task_list).transpose()?,
-                        schedule_to_start_timeout_seconds: cv::seconds(s.schedule_to_start_timeout)?,
+                        schedule_to_start_timeout_seconds: cv::seconds(
+                            s.schedule_to_start_timeout,
+                        )?,
                     })
                 })
                 .transpose()?,
@@ -261,7 +313,10 @@ pub async fn respond_decision_task_completed(
                         Ok::<_, Status>((
                             k,
                             tasks::WorkflowQueryResult {
-                                result_type: cv::enum_in(v.result_type, enums::QueryResultType::from_i32)?,
+                                result_type: cv::enum_in(
+                                    v.result_type,
+                                    enums::QueryResultType::from_i32,
+                                )?,
                                 answer: cv::data(v.answer),
                                 error_message: v.error_message,
                             },
@@ -272,8 +327,15 @@ pub async fn respond_decision_task_completed(
         }),
         None => None,
     };
-    let r = et::HistoryRespondDecisionTaskCompletedRequest { domain_uuid: req.domain_id, complete_request };
-    let resp = state.handler.respond_decision_task_completed(Some(&r)).await.map_err(err)?;
+    let r = et::HistoryRespondDecisionTaskCompletedRequest {
+        domain_uuid: req.domain_id,
+        complete_request,
+    };
+    let resp = state
+        .handler
+        .respond_decision_task_completed(Some(&r))
+        .await
+        .map_err(err)?;
     let started_response = match resp.started_response {
         Some(s) => Some(decision_started_out(s)?),
         None => None,
@@ -316,8 +378,15 @@ pub async fn respond_decision_task_failed(
         }),
         None => None,
     };
-    let r = et::HistoryRespondDecisionTaskFailedRequest { domain_uuid: req.domain_id, failed_request };
-    state.handler.respond_decision_task_failed(Some(&r)).await.map_err(err)?;
+    let r = et::HistoryRespondDecisionTaskFailedRequest {
+        domain_uuid: req.domain_id,
+        failed_request,
+    };
+    state
+        .handler
+        .respond_decision_task_failed(Some(&r))
+        .await
+        .map_err(err)?;
     Ok(pb::RespondDecisionTaskFailedResponse {})
 }
 
@@ -326,13 +395,22 @@ pub async fn respond_activity_task_completed(
     req: pb::RespondActivityTaskCompletedRequest,
 ) -> Result<pb::RespondActivityTaskCompletedResponse, Status> {
     gate(state)?;
-    let complete_request = req.request.map(|r| tasks::RespondActivityTaskCompletedRequest {
-        task_token: r.task_token,
-        result: cv::data(r.result),
-        identity: r.identity,
-    });
-    let r = et::HistoryRespondActivityTaskCompletedRequest { domain_uuid: req.domain_id, complete_request };
-    state.handler.respond_activity_task_completed(Some(&r)).await.map_err(err)?;
+    let complete_request = req
+        .request
+        .map(|r| tasks::RespondActivityTaskCompletedRequest {
+            task_token: r.task_token,
+            result: cv::data(r.result),
+            identity: r.identity,
+        });
+    let r = et::HistoryRespondActivityTaskCompletedRequest {
+        domain_uuid: req.domain_id,
+        complete_request,
+    };
+    state
+        .handler
+        .respond_activity_task_completed(Some(&r))
+        .await
+        .map_err(err)?;
     Ok(pb::RespondActivityTaskCompletedResponse {})
 }
 
@@ -355,8 +433,15 @@ pub async fn respond_activity_task_failed(
         }
         None => None,
     };
-    let r = et::HistoryRespondActivityTaskFailedRequest { domain_uuid: req.domain_id, failed_request };
-    state.handler.respond_activity_task_failed(Some(&r)).await.map_err(err)?;
+    let r = et::HistoryRespondActivityTaskFailedRequest {
+        domain_uuid: req.domain_id,
+        failed_request,
+    };
+    state
+        .handler
+        .respond_activity_task_failed(Some(&r))
+        .await
+        .map_err(err)?;
     Ok(pb::RespondActivityTaskFailedResponse {})
 }
 
@@ -365,13 +450,22 @@ pub async fn respond_activity_task_canceled(
     req: pb::RespondActivityTaskCanceledRequest,
 ) -> Result<pb::RespondActivityTaskCanceledResponse, Status> {
     gate(state)?;
-    let cancel_request = req.request.map(|r| tasks::RespondActivityTaskCanceledRequest {
-        task_token: r.task_token,
-        details: cv::data(r.details),
-        identity: r.identity,
-    });
-    let r = et::HistoryRespondActivityTaskCanceledRequest { domain_uuid: req.domain_id, cancel_request };
-    state.handler.respond_activity_task_canceled(Some(&r)).await.map_err(err)?;
+    let cancel_request = req
+        .request
+        .map(|r| tasks::RespondActivityTaskCanceledRequest {
+            task_token: r.task_token,
+            details: cv::data(r.details),
+            identity: r.identity,
+        });
+    let r = et::HistoryRespondActivityTaskCanceledRequest {
+        domain_uuid: req.domain_id,
+        cancel_request,
+    };
+    state
+        .handler
+        .respond_activity_task_canceled(Some(&r))
+        .await
+        .map_err(err)?;
     Ok(pb::RespondActivityTaskCanceledResponse {})
 }
 
@@ -380,14 +474,25 @@ pub async fn record_activity_task_heartbeat(
     req: pb::RecordActivityTaskHeartbeatRequest,
 ) -> Result<pb::RecordActivityTaskHeartbeatResponse, Status> {
     gate(state)?;
-    let heartbeat_request = req.request.map(|r| tasks::RecordActivityTaskHeartbeatRequest {
-        task_token: r.task_token,
-        details: cv::data(r.details),
-        identity: r.identity,
-    });
-    let r = et::HistoryRecordActivityTaskHeartbeatRequest { domain_uuid: req.domain_id, heartbeat_request };
-    let resp = state.handler.record_activity_task_heartbeat(Some(&r)).await.map_err(err)?;
-    Ok(pb::RecordActivityTaskHeartbeatResponse { cancel_requested: resp.cancel_requested })
+    let heartbeat_request = req
+        .request
+        .map(|r| tasks::RecordActivityTaskHeartbeatRequest {
+            task_token: r.task_token,
+            details: cv::data(r.details),
+            identity: r.identity,
+        });
+    let r = et::HistoryRecordActivityTaskHeartbeatRequest {
+        domain_uuid: req.domain_id,
+        heartbeat_request,
+    };
+    let resp = state
+        .handler
+        .record_activity_task_heartbeat(Some(&r))
+        .await
+        .map_err(err)?;
+    Ok(pb::RecordActivityTaskHeartbeatResponse {
+        cancel_requested: resp.cancel_requested,
+    })
 }
 
 pub async fn record_child_execution_completed(
@@ -403,7 +508,11 @@ pub async fn record_child_execution_completed(
         completion_event: event_in(req.completion_event)?,
         started_id: req.started_id,
     };
-    state.handler.record_child_execution_completed(Some(&r)).await.map_err(err)?;
+    state
+        .handler
+        .record_child_execution_completed(Some(&r))
+        .await
+        .map_err(err)?;
     Ok(pb::RecordChildExecutionCompletedResponse {})
 }
 
@@ -417,6 +526,10 @@ pub async fn remove_signal_mutable_state(
         workflow_execution: exec_in(req.workflow_execution),
         request_id: req.request_id,
     };
-    state.handler.remove_signal_mutable_state(Some(&r)).await.map_err(err)?;
+    state
+        .handler
+        .remove_signal_mutable_state(Some(&r))
+        .await
+        .map_err(err)?;
     Ok(pb::RemoveSignalMutableStateResponse {})
 }

@@ -3,11 +3,12 @@ use cadence_api::service_types::HistoryEvent;
 use cadence_persistence::history_contract::{UpdateWorkflowMode, WorkflowRequestMode};
 use cadence_persistence::version_history::{VersionHistoriesExt, VersionHistoryExt};
 
-use super::existing_workflow_transaction_manager::TransactionManagerForExistingWorkflow;
 use super::events_reapplier::EventsReapplier;
+use super::existing_workflow_transaction_manager::TransactionManagerForExistingWorkflow;
 use super::new_workflow_transaction_manager::TransactionManagerForNewWorkflow;
 use super::{
-    finish_guarded, get_reapplicable_events, guarded, NdcError, NdcResult, NdcWorkflow, EMPTY_EVENT_ID,
+    finish_guarded, get_reapplicable_events, guarded, NdcError, NdcResult, NdcWorkflow,
+    EMPTY_EVENT_ID,
 };
 use crate::execution::context::WorkflowEvents;
 use crate::execution::workflow::TransactionPolicy;
@@ -29,7 +30,11 @@ pub const EVENTS_REAPPLICATION_RESET_WORKFLOW_REASON: &str = "events-reapplicati
 
 /// Go `transactionManager`.
 pub trait NdcTransactionManager {
-    fn create_workflow(&self, now_nanos: i64, target_workflow: Box<dyn NdcWorkflow>) -> NdcResult<()>;
+    fn create_workflow(
+        &self,
+        now_nanos: i64,
+        target_workflow: Box<dyn NdcWorkflow>,
+    ) -> NdcResult<()>;
     fn update_workflow(
         &self,
         now_nanos: i64,
@@ -43,7 +48,12 @@ pub trait NdcTransactionManager {
         target_workflow: Box<dyn NdcWorkflow>,
         target_workflow_events: &WorkflowEvents,
     ) -> NdcResult<()>;
-    fn check_workflow_exists(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> NdcResult<bool>;
+    fn check_workflow_exists(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> NdcResult<bool>;
     /// Returns "" when there is no current run.
     fn get_current_workflow_run_id(&self, domain_id: &str, workflow_id: &str) -> NdcResult<String>;
     fn load_ndc_workflow(
@@ -58,14 +68,30 @@ pub trait NdcTransactionManager {
 pub trait TransactionManagerEnv {
     fn get_domain_name(&self, domain_id: &str) -> NdcResult<String>;
     /// Go `shard.GetWorkflowExecution`; `EntityNotExists` error when absent.
-    fn get_workflow_execution(&self, domain_id: &str, domain_name: &str, workflow_id: &str, run_id: &str) -> NdcResult<()>;
+    fn get_workflow_execution(
+        &self,
+        domain_id: &str,
+        domain_name: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> NdcResult<()>;
     /// Go `GetExecutionManager().GetCurrentExecution`; `EntityNotExists` when absent.
-    fn get_current_execution(&self, domain_id: &str, domain_name: &str, workflow_id: &str) -> NdcResult<String>;
+    fn get_current_execution(
+        &self,
+        domain_id: &str,
+        domain_name: &str,
+        workflow_id: &str,
+    ) -> NdcResult<String>;
     fn get_current_cluster_name(&self) -> String;
     /// `activeClusterManager.GetActiveClusterInfoByClusterAttribute(...).ActiveClusterName`
     /// for the workflow's active-cluster selection policy.
     fn get_active_cluster_name(&self, ms: &dyn super::NdcMutableState) -> NdcResult<String>;
-    fn load_workflow(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> NdcResult<Box<dyn NdcWorkflow>>;
+    fn load_workflow(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> NdcResult<Box<dyn NdcWorkflow>>;
     /// Go `workflowResetter.ResetWorkflow` (reset package).
     #[allow(clippy::too_many_arguments)]
     fn reset_workflow(
@@ -95,8 +121,14 @@ pub struct TransactionManagerImpl<'a> {
 }
 
 impl<'a> TransactionManagerImpl<'a> {
-    pub fn new(env: &'a dyn TransactionManagerEnv, events_reapplier: &'a dyn EventsReapplier) -> Self {
-        Self { env, events_reapplier }
+    pub fn new(
+        env: &'a dyn TransactionManagerEnv,
+        events_reapplier: &'a dyn EventsReapplier,
+    ) -> Self {
+        Self {
+            env,
+            events_reapplier,
+        }
     }
 
     fn backfill_workflow_events_reapply(
@@ -113,18 +145,25 @@ impl<'a> TransactionManagerImpl<'a> {
         if is_current && is_active_cluster {
             if is_running {
                 let run_id = target.mutable_state().get_execution_info().run_id;
-                self.events_reapplier
-                    .reapply_events(target.mutable_state_mut(), &events.events, &run_id)?;
+                self.events_reapplier.reapply_events(
+                    target.mutable_state_mut(),
+                    &events.events,
+                    &run_id,
+                )?;
                 return Ok((UpdateWorkflowMode::UpdateCurrent, TransactionPolicy::Active));
             }
 
             let base_ms = target.mutable_state();
             let info = base_ms.get_execution_info();
-            let (domain_id, workflow_id, base_run_id) = (info.domain_id, info.workflow_id, info.run_id);
+            let (domain_id, workflow_id, base_run_id) =
+                (info.domain_id, info.workflow_id, info.run_id);
 
             let events_to_reapply = get_reapplicable_events(base_ms, &events.events, &base_run_id)?;
             if events_to_reapply.is_empty() {
-                return Ok((UpdateWorkflowMode::UpdateCurrent, TransactionPolicy::Passive));
+                return Ok((
+                    UpdateWorkflowMode::UpdateCurrent,
+                    TransactionPolicy::Passive,
+                ));
             }
 
             let reset_run_id = uuid::Uuid::new_v4().to_string();
@@ -132,14 +171,18 @@ impl<'a> TransactionManagerImpl<'a> {
             if base_rebuild_last_event_id == EMPTY_EVENT_ID {
                 // cannot reapply event to a finished workflow
                 self.env.inc_reapply_events_skipped();
-                return Ok((UpdateWorkflowMode::UpdateCurrent, TransactionPolicy::Passive));
+                return Ok((
+                    UpdateWorkflowMode::UpdateCurrent,
+                    TransactionPolicy::Passive,
+                ));
             }
 
             let base_vhs = base_ms
                 .get_version_histories()
                 .ok_or_else(NdcError::missing_version_histories)?;
             let base_current_vh = base_vhs.current_history()?;
-            let base_rebuild_last_event_version = base_current_vh.event_version(base_rebuild_last_event_id)?;
+            let base_rebuild_last_event_version =
+                base_current_vh.event_version(base_rebuild_last_event_id)?;
             let base_current_branch_token = base_current_vh.branch_token.clone();
             let base_next_event_id = base_ms.get_next_event_id();
 
@@ -158,15 +201,24 @@ impl<'a> TransactionManagerImpl<'a> {
                 &events_to_reapply,
                 false,
             )?;
-            return Ok((UpdateWorkflowMode::BypassCurrent, TransactionPolicy::Passive));
+            return Ok((
+                UpdateWorkflowMode::BypassCurrent,
+                TransactionPolicy::Passive,
+            ));
         }
 
         target.reapply_events(std::slice::from_ref(events))?;
 
         if is_current {
-            return Ok((UpdateWorkflowMode::UpdateCurrent, TransactionPolicy::Passive));
+            return Ok((
+                UpdateWorkflowMode::UpdateCurrent,
+                TransactionPolicy::Passive,
+            ));
         }
-        Ok((UpdateWorkflowMode::BypassCurrent, TransactionPolicy::Passive))
+        Ok((
+            UpdateWorkflowMode::BypassCurrent,
+            TransactionPolicy::Passive,
+        ))
     }
 
     fn is_workflow_current(&self, target: &dyn NdcWorkflow) -> NdcResult<bool> {
@@ -174,14 +226,20 @@ impl<'a> TransactionManagerImpl<'a> {
             return Ok(true);
         }
         let info = target.mutable_state().get_execution_info();
-        let current_run_id = self.get_current_workflow_run_id(&info.domain_id, &info.workflow_id)?;
+        let current_run_id =
+            self.get_current_workflow_run_id(&info.domain_id, &info.workflow_id)?;
         Ok(current_run_id == info.run_id)
     }
 }
 
 impl<'a> NdcTransactionManager for TransactionManagerImpl<'a> {
-    fn create_workflow(&self, now_nanos: i64, target_workflow: Box<dyn NdcWorkflow>) -> NdcResult<()> {
-        TransactionManagerForNewWorkflow::new(self).dispatch_for_new_workflow(now_nanos, target_workflow)
+    fn create_workflow(
+        &self,
+        now_nanos: i64,
+        target_workflow: Box<dyn NdcWorkflow>,
+    ) -> NdcResult<()> {
+        TransactionManagerForNewWorkflow::new(self)
+            .dispatch_for_new_workflow(now_nanos, target_workflow)
     }
 
     fn update_workflow(
@@ -224,9 +282,17 @@ impl<'a> NdcTransactionManager for TransactionManagerImpl<'a> {
         finish_guarded(outcome, |e| target_workflow.release(e))
     }
 
-    fn check_workflow_exists(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> NdcResult<bool> {
+    fn check_workflow_exists(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> NdcResult<bool> {
         let domain_name = self.env.get_domain_name(domain_id)?;
-        match self.env.get_workflow_execution(domain_id, &domain_name, workflow_id, run_id) {
+        match self
+            .env
+            .get_workflow_execution(domain_id, &domain_name, workflow_id, run_id)
+        {
             Ok(()) => Ok(true),
             Err(NdcError::EntityNotExists(_)) => Ok(false),
             Err(e) => Err(e),
@@ -235,7 +301,10 @@ impl<'a> NdcTransactionManager for TransactionManagerImpl<'a> {
 
     fn get_current_workflow_run_id(&self, domain_id: &str, workflow_id: &str) -> NdcResult<String> {
         let domain_name = self.env.get_domain_name(domain_id)?;
-        match self.env.get_current_execution(domain_id, &domain_name, workflow_id) {
+        match self
+            .env
+            .get_current_execution(domain_id, &domain_name, workflow_id)
+        {
             Ok(run_id) => Ok(run_id),
             Err(NdcError::EntityNotExists(_)) => Ok(String::new()),
             Err(e) => Err(e),
@@ -261,8 +330,8 @@ mod tests {
     use crate::ndc::test_support::{Calls, MockEnv, MockMs, MockWorkflow, ResetCall, SharedCalls};
     use crate::ndc::NdcExecutionInfo;
     use cadence_api::enums::EventType;
-    use cadence_persistence::version_history::{new_history, new_item};
     use cadence_api::types::VersionHistories;
+    use cadence_persistence::version_history::{new_history, new_item};
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
@@ -277,7 +346,10 @@ mod tests {
     }
     impl CountingReapplier {
         fn new() -> Self {
-            Self { calls: Cell::new(0), run_ids: RefCell::new(Vec::new()) }
+            Self {
+                calls: Cell::new(0),
+                run_ids: RefCell::new(Vec::new()),
+            }
         }
     }
     impl EventsReapplier for CountingReapplier {
@@ -294,24 +366,41 @@ mod tests {
     }
 
     fn event(id: i64, t: EventType) -> HistoryEvent {
-        HistoryEvent { event_id: id, version: FAILOVER_VERSION, event_type: Some(t), ..Default::default() }
+        HistoryEvent {
+            event_id: id,
+            version: FAILOVER_VERSION,
+            event_type: Some(t),
+            ..Default::default()
+        }
     }
 
     fn events(evs: Vec<HistoryEvent>) -> WorkflowEvents {
         WorkflowEvents {
-            key: WorkflowExecutionKey { domain_id: DOMAIN.into(), workflow_id: WF.into(), run_id: RUN.into() },
+            key: WorkflowExecutionKey {
+                domain_id: DOMAIN.into(),
+                workflow_id: WF.into(),
+                run_id: RUN.into(),
+            },
             branch_token: Vec::new(),
             events: evs,
         }
     }
 
-    fn env(calls: &SharedCalls, active_is_current: bool, current_run: NdcResult<String>) -> MockEnv {
+    fn env(
+        calls: &SharedCalls,
+        active_is_current: bool,
+        current_run: NdcResult<String>,
+    ) -> MockEnv {
         MockEnv {
             domain_name: Ok("some random domainName".into()),
             workflow_execution: Ok(()),
             current_execution: current_run,
             current_cluster: "active".into(),
-            active_cluster: if active_is_current { "active".into() } else { "standby".into() },
+            active_cluster: if active_is_current {
+                "active".into()
+            } else {
+                "standby".into()
+            },
             calls: calls.clone(),
         }
     }
@@ -340,7 +429,10 @@ mod tests {
     fn assert_update(calls: &SharedCalls, mode: UpdateWorkflowMode, policy: TransactionPolicy) {
         let c = calls.borrow();
         assert_eq!(c.persisted_non_start, 1);
-        assert_eq!(c.update_with_new, vec![(mode, policy, false, WorkflowRequestMode::Replicated)]);
+        assert_eq!(
+            c.update_with_new,
+            vec![(mode, policy, false, WorkflowRequestMode::Replicated)]
+        );
         assert_eq!(c.released, Some(None), "release called without error");
     }
 
@@ -352,10 +444,15 @@ mod tests {
         let reapplier = CountingReapplier::new();
         let tm = TransactionManagerImpl::new(&env, &reapplier);
         let evs = events(vec![event(1, EventType::WorkflowExecutionStarted)]);
-        tm.backfill_workflow(0, wf(&calls, true, true), &evs).unwrap();
+        tm.backfill_workflow(0, wf(&calls, true, true), &evs)
+            .unwrap();
         assert_eq!(reapplier.calls.get(), 1);
         assert_eq!(*reapplier.run_ids.borrow(), vec![RUN.to_string()]);
-        assert_update(&calls, UpdateWorkflowMode::UpdateCurrent, TransactionPolicy::Active);
+        assert_update(
+            &calls,
+            UpdateWorkflowMode::UpdateCurrent,
+            TransactionPolicy::Active,
+        );
     }
 
     /// Go `TestBackfillWorkflow_CurrentWorkflow_Active_Closed`.
@@ -371,12 +468,20 @@ mod tests {
         w.ms.next_event_id = last_started * 2;
         w.ms.vh = Some(VersionHistories {
             current_version_history_index: 0,
-            histories: vec![new_history(b"branch token".to_vec(), &[new_item(last_started, FAILOVER_VERSION)])],
+            histories: vec![new_history(
+                b"branch token".to_vec(),
+                &[new_item(last_started, FAILOVER_VERSION)],
+            )],
         });
-        w.ms.duplicated.insert((RUN.into(), 2, FAILOVER_VERSION), true);
+        w.ms.duplicated
+            .insert((RUN.into(), 2, FAILOVER_VERSION), true);
         let dup = event(2, EventType::WorkflowExecutionSignaled);
         let new_signal = event(3, EventType::WorkflowExecutionSignaled);
-        let evs = events(vec![event(1, EventType::DecisionTaskCompleted), dup, new_signal.clone()]);
+        let evs = events(vec![
+            event(1, EventType::DecisionTaskCompleted),
+            dup,
+            new_signal.clone(),
+        ]);
         tm.backfill_workflow(0, w, &evs).unwrap();
         assert_eq!(reapplier.calls.get(), 0);
         assert_eq!(
@@ -394,7 +499,11 @@ mod tests {
                 skip_signal_reapply: false,
             }]
         );
-        assert_update(&calls, UpdateWorkflowMode::BypassCurrent, TransactionPolicy::Passive);
+        assert_update(
+            &calls,
+            UpdateWorkflowMode::BypassCurrent,
+            TransactionPolicy::Passive,
+        );
     }
 
     /// Go `TestBackfillWorkflow_CurrentWorkflow_Active_Closed_SkipReset`.
@@ -411,7 +520,8 @@ mod tests {
             let mut w = wf(&calls, false, false);
             w.ms.previous_started = previous_started;
             if signal_duplicated {
-                w.ms.duplicated.insert((RUN.into(), 2, FAILOVER_VERSION), true);
+                w.ms.duplicated
+                    .insert((RUN.into(), 2, FAILOVER_VERSION), true);
             }
             let evs = events(vec![
                 event(1, EventType::DecisionTaskCompleted),
@@ -421,7 +531,11 @@ mod tests {
             assert!(calls.borrow().resets.is_empty(), "{name}");
             assert_eq!(calls.borrow().skipped_metric, want_skip_metric, "{name}");
             // no reset happened, so the target workflow is still current
-            assert_update(&calls, UpdateWorkflowMode::UpdateCurrent, TransactionPolicy::Passive);
+            assert_update(
+                &calls,
+                UpdateWorkflowMode::UpdateCurrent,
+                TransactionPolicy::Passive,
+            );
         }
     }
 
@@ -435,15 +549,30 @@ mod tests {
         let cases: Vec<(&str, Vec<HistoryEvent>, Vec<i64>, Vec<HistoryEvent>)> = vec![
             ("nil events", vec![], vec![], vec![]),
             ("no signal events", vec![non.clone()], vec![], vec![]),
-            ("all signals duplicated", vec![s1.clone(), non.clone(), s2.clone()], vec![1, 2], vec![]),
-            ("only signals not yet applied", vec![s1.clone(), non, s2.clone()], vec![1], vec![s2]),
+            (
+                "all signals duplicated",
+                vec![s1.clone(), non.clone(), s2.clone()],
+                vec![1, 2],
+                vec![],
+            ),
+            (
+                "only signals not yet applied",
+                vec![s1.clone(), non, s2.clone()],
+                vec![1],
+                vec![s2],
+            ),
         ];
         for (name, evs, dups, want) in cases {
             let mut ms = MockMs::default();
             for d in dups {
-                ms.duplicated.insert((RUN.into(), d, FAILOVER_VERSION), true);
+                ms.duplicated
+                    .insert((RUN.into(), d, FAILOVER_VERSION), true);
             }
-            assert_eq!(get_reapplicable_events(&ms, &evs, RUN).unwrap(), want, "{name}");
+            assert_eq!(
+                get_reapplicable_events(&ms, &evs, RUN).unwrap(),
+                want,
+                "{name}"
+            );
         }
     }
 
@@ -455,10 +584,15 @@ mod tests {
         let reapplier = CountingReapplier::new();
         let tm = TransactionManagerImpl::new(&env, &reapplier);
         let evs = events(vec![event(1, EventType::WorkflowExecutionStarted)]);
-        tm.backfill_workflow(0, wf(&calls, true, true), &evs).unwrap();
+        tm.backfill_workflow(0, wf(&calls, true, true), &evs)
+            .unwrap();
         assert_eq!(calls.borrow().reapplied, 1);
         assert_eq!(reapplier.calls.get(), 0);
-        assert_update(&calls, UpdateWorkflowMode::UpdateCurrent, TransactionPolicy::Passive);
+        assert_update(
+            &calls,
+            UpdateWorkflowMode::UpdateCurrent,
+            TransactionPolicy::Passive,
+        );
     }
 
     /// Go `TestBackfillWorkflow_CurrentWorkflow_Passive_Closed`.
@@ -468,9 +602,14 @@ mod tests {
         let env = env(&calls, false, Ok(RUN.into()));
         let reapplier = CountingReapplier::new();
         let tm = TransactionManagerImpl::new(&env, &reapplier);
-        tm.backfill_workflow(0, wf(&calls, false, false), &events(vec![])).unwrap();
+        tm.backfill_workflow(0, wf(&calls, false, false), &events(vec![]))
+            .unwrap();
         assert_eq!(calls.borrow().reapplied, 1);
-        assert_update(&calls, UpdateWorkflowMode::UpdateCurrent, TransactionPolicy::Passive);
+        assert_update(
+            &calls,
+            UpdateWorkflowMode::UpdateCurrent,
+            TransactionPolicy::Passive,
+        );
     }
 
     /// Go `TestBackfillWorkflow_NotCurrentWorkflow_Active` / `_Passive`.
@@ -482,9 +621,14 @@ mod tests {
             let reapplier = CountingReapplier::new();
             let tm = TransactionManagerImpl::new(&env, &reapplier);
             let evs = events(vec![event(0, EventType::WorkflowExecutionSignaled)]);
-            tm.backfill_workflow(0, wf(&calls, false, false), &evs).unwrap();
+            tm.backfill_workflow(0, wf(&calls, false, false), &evs)
+                .unwrap();
             assert_eq!(calls.borrow().reapplied, 1);
-            assert_update(&calls, UpdateWorkflowMode::BypassCurrent, TransactionPolicy::Passive);
+            assert_update(
+                &calls,
+                UpdateWorkflowMode::BypassCurrent,
+                TransactionPolicy::Passive,
+            );
         }
     }
 
@@ -495,11 +639,17 @@ mod tests {
         let reapplier = CountingReapplier::new();
         let mut e = env(&calls, true, Ok(RUN.into()));
         e.workflow_execution = Err(NdcError::EntityNotExists("x".into()));
-        assert!(!TransactionManagerImpl::new(&e, &reapplier).check_workflow_exists(DOMAIN, WF, RUN).unwrap());
+        assert!(!TransactionManagerImpl::new(&e, &reapplier)
+            .check_workflow_exists(DOMAIN, WF, RUN)
+            .unwrap());
         e.workflow_execution = Ok(());
-        assert!(TransactionManagerImpl::new(&e, &reapplier).check_workflow_exists(DOMAIN, WF, RUN).unwrap());
+        assert!(TransactionManagerImpl::new(&e, &reapplier)
+            .check_workflow_exists(DOMAIN, WF, RUN)
+            .unwrap());
         e.workflow_execution = Err(NdcError::Other("boom".into()));
-        assert!(TransactionManagerImpl::new(&e, &reapplier).check_workflow_exists(DOMAIN, WF, RUN).is_err());
+        assert!(TransactionManagerImpl::new(&e, &reapplier)
+            .check_workflow_exists(DOMAIN, WF, RUN)
+            .is_err());
     }
 
     /// Go `TestGetWorkflowCurrentRunID_Missing` / `_Exists`.
@@ -508,9 +658,19 @@ mod tests {
         let calls = shared();
         let reapplier = CountingReapplier::new();
         let e = env(&calls, true, Err(NdcError::EntityNotExists("x".into())));
-        assert_eq!(TransactionManagerImpl::new(&e, &reapplier).get_current_workflow_run_id(DOMAIN, WF).unwrap(), "");
+        assert_eq!(
+            TransactionManagerImpl::new(&e, &reapplier)
+                .get_current_workflow_run_id(DOMAIN, WF)
+                .unwrap(),
+            ""
+        );
         let e = env(&calls, true, Ok(RUN.into()));
-        assert_eq!(TransactionManagerImpl::new(&e, &reapplier).get_current_workflow_run_id(DOMAIN, WF).unwrap(), RUN);
+        assert_eq!(
+            TransactionManagerImpl::new(&e, &reapplier)
+                .get_current_workflow_run_id(DOMAIN, WF)
+                .unwrap(),
+            RUN
+        );
     }
 }
 

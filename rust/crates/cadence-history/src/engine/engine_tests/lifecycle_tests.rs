@@ -5,13 +5,13 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
+use crate::engine::deps::HResult;
 use crate::engine::deps::HistoryTaskCategory;
 use crate::engine::lifecycle::EngineLifecycleHost;
 use crate::engine::notify_tasks::NotifyTaskInfo;
 use crate::engine::register_domain_failover_callback::*;
 use crate::engine::runtime::*;
 use crate::engine::test_support::*;
-use crate::engine::deps::HResult;
 
 type Log = Arc<Mutex<Vec<String>>>;
 
@@ -104,7 +104,13 @@ impl DomainFailoverHost for Failover {
         false
     }
     fn failover_dlq_partitions(&self, _: Vec<FailoverDlqPartition>) {}
-    fn register_domain_change_callback(&self, _: &str, _: i64, _: DomainLockFn, _: DomainChangedFn) {
+    fn register_domain_change_callback(
+        &self,
+        _: &str,
+        _: i64,
+        _: DomainLockFn,
+        _: DomainChangedFn,
+    ) {
         self.0.lock().unwrap().push("callback.registered".into());
     }
 }
@@ -112,10 +118,15 @@ impl DomainFailoverHost for Failover {
 fn engine(graceful: bool, dlq_err: bool) -> (Arc<HistoryEngine>, Log) {
     let log: Log = Arc::new(Mutex::new(Vec::new()));
     let mut e = nop_engine();
-    e.lifecycle_host = Arc::new(Host { log: log.clone(), graceful, dlq_start_err: dlq_err });
+    e.lifecycle_host = Arc::new(Host {
+        log: log.clone(),
+        graceful,
+        dlq_start_err: dlq_err,
+    });
     e.failover_host = Arc::new(Failover(log.clone()));
     e.start_host = Arc::new(NopShard(1));
-    e.queue_processors.insert(HistoryTaskCategory::Transfer, Arc::new(Q(log.clone())));
+    e.queue_processors
+        .insert(HistoryTaskCategory::Transfer, Arc::new(Q(log.clone())));
     (Arc::new(e), log)
 }
 
@@ -123,7 +134,17 @@ fn engine(graceful: bool, dlq_err: bool) -> (Arc<HistoryEngine>, Log) {
 async fn start_runs_components_in_order() {
     let (e, log) = engine(false, false);
     e.start().await;
-    assert_eq!(*log.lock().unwrap(), vec!["queue.start", "dlq.start", "dlqhandler.start", "emitter.start", "callback.registered", "repl.start"]);
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![
+            "queue.start",
+            "dlq.start",
+            "dlqhandler.start",
+            "emitter.start",
+            "callback.registered",
+            "repl.start"
+        ]
+    );
     assert!(e.lifecycle_cancel.lock().unwrap().is_some());
 }
 
@@ -149,7 +170,17 @@ async fn stop_stops_components_and_cancels_context() {
     let token = e.lifecycle_cancel.lock().unwrap().clone().unwrap();
     log.lock().unwrap().clear();
     e.stop().await;
-    assert_eq!(*log.lock().unwrap(), vec!["queue.stop", "dlq.stop", "dlqhandler.stop", "emitter.stop", "repl.stop", "marker.stop"]);
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![
+            "queue.stop",
+            "dlq.stop",
+            "dlqhandler.stop",
+            "emitter.stop",
+            "repl.stop",
+            "marker.stop"
+        ]
+    );
     assert!(token.is_cancelled());
     assert!(e.lifecycle_cancel.lock().unwrap().is_none());
 }

@@ -32,7 +32,10 @@ use tracing_subscriber::EnvFilter;
 fn main() -> anyhow::Result<()> {
     // mysql's global buffer pool keeps up to 128 buffers of up to 4 MiB each alive for the process lifetime
     // (Go's driver pools nothing). Bound it before the first connection; explicit env values still win.
-    for (k, v) in [("RUST_MYSQL_BUFFER_POOL_CAP", "16"), ("RUST_MYSQL_BUFFER_SIZE_CAP", "32768")] {
+    for (k, v) in [
+        ("RUST_MYSQL_BUFFER_POOL_CAP", "16"),
+        ("RUST_MYSQL_BUFFER_SIZE_CAP", "32768"),
+    ] {
         if std::env::var_os(k).is_none() {
             std::env::set_var(k, v);
         }
@@ -67,7 +70,10 @@ async fn run(_arena_cap_applied: bool) -> anyhow::Result<()> {
     // Unset RUST_LOG keeps the default `warn` level, so nothing new is logged unless it is set.
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         // CADENCE_TRACE_DECISION=1 additionally enables the info-level decision timing trace.
-        if std::env::var("CADENCE_TRACE_DECISION").map(|v| v == "1" || v == "true").unwrap_or(false) {
+        if std::env::var("CADENCE_TRACE_DECISION")
+            .map(|v| v == "1" || v == "true")
+            .unwrap_or(false)
+        {
             EnvFilter::new("warn,decision_trace=info")
         } else {
             EnvFilter::new("warn")

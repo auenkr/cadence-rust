@@ -199,12 +199,10 @@ pub(crate) mod b64_map {
         v: &BTreeMap<String, Vec<u8>>,
         s: S,
     ) -> Result<S::Ok, S::Error> {
-        s.collect_map(v.iter().map(|(k, v)| {
-            (
-                k,
-                base64::engine::general_purpose::STANDARD.encode(v),
-            )
-        }))
+        s.collect_map(
+            v.iter()
+                .map(|(k, v)| (k, base64::engine::general_purpose::STANDARD.encode(v))),
+        )
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(
@@ -696,7 +694,10 @@ mod tests {
 
     #[test]
     fn state_json_always_emits_times_and_skips_deleted() {
-        let st = SchedulerWorkflowState { deleted: true, ..Default::default() };
+        let st = SchedulerWorkflowState {
+            deleted: true,
+            ..Default::default()
+        };
         let s = serde_json::to_string(&st).unwrap();
         assert_eq!(
             s,
@@ -718,14 +719,19 @@ mod tests {
         let input: SchedulerWorkflowInput = serde_json::from_str(json).unwrap();
         let sw = input.action.start_workflow.as_ref().unwrap();
         assert_eq!(sw.input, b"hello");
-        assert_eq!(sw.task_list.as_ref().unwrap().kind, Some(TaskListKind::NORMAL));
+        assert_eq!(
+            sw.task_list.as_ref().unwrap().kind,
+            Some(TaskListKind::NORMAL)
+        );
         assert_eq!(serde_json::to_string(&input).unwrap(), json);
     }
 
     #[test]
     fn active_workflows_nil_vs_empty() {
         let none = ProcessFireResult::default();
-        assert!(!serde_json::to_string(&none).unwrap().contains("activeWorkflows"));
+        assert!(!serde_json::to_string(&none)
+            .unwrap()
+            .contains("activeWorkflows"));
         let r: ProcessFireResult = serde_json::from_str(r#"{"activeWorkflows":[]}"#).unwrap();
         assert_eq!(r.active_workflows, Some(vec![]));
     }

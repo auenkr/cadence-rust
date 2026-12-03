@@ -21,13 +21,19 @@ pub type PostActionInfo = Option<Arc<dyn Any + Send + Sync>>;
 
 /// `standbyActionFn`
 pub type StandbyActionFn = Arc<
-    dyn for<'a> Fn(&'a dyn ExecutionContext, &'a Arc<dyn MutableState>) -> BoxFut<'a, Result<PostActionInfo>>
+    dyn for<'a> Fn(
+            &'a dyn ExecutionContext,
+            &'a Arc<dyn MutableState>,
+        ) -> BoxFut<'a, Result<PostActionInfo>>
         + Send
         + Sync,
 >;
 /// `standbyPostActionFn`
-pub type StandbyPostActionFn =
-    Arc<dyn for<'a> Fn(&'a dyn PersistenceTask, PostActionInfo, &'a Logger) -> BoxFut<'a, Result<()>> + Send + Sync>;
+pub type StandbyPostActionFn = Arc<
+    dyn for<'a> Fn(&'a dyn PersistenceTask, PostActionInfo, &'a Logger) -> BoxFut<'a, Result<()>>
+        + Send
+        + Sync,
+>;
 /// `standbyCurrentTimeFn`
 pub type StandbyCurrentTimeFn = Arc<dyn Fn(&dyn PersistenceTask) -> Result<Time> + Send + Sync>;
 
@@ -35,7 +41,10 @@ pub type StandbyCurrentTimeFn = Arc<dyn Fn(&dyn PersistenceTask) -> Result<Time>
 #[async_trait]
 pub trait TaskDLQWriter: Send + Sync {
     async fn create_history_dlq_task(&self, request: CreateHistoryDLQTaskRequest) -> Result<()>;
-    async fn create_history_dlq_ack_level_if_not_exists(&self, request: CreateHistoryDLQAckLevelRequest) -> Result<()>;
+    async fn create_history_dlq_ack_level_if_not_exists(
+        &self,
+        request: CreateHistoryDLQAckLevelRequest,
+    ) -> Result<()>;
 }
 
 /// `errDomainBecomesActive`
@@ -164,9 +173,14 @@ pub fn standby_task_post_action_write_to_dlq(
 
             match mode.as_str() {
                 HISTORY_TASK_DLQ_MODE_ENABLED => {
-                    logger.warn_tags("Writing standby task to DLQ due to task being pending for too long.", &task_tags);
+                    logger.warn_tags(
+                        "Writing standby task to DLQ due to task being pending for too long.",
+                        &task_tags,
+                    );
                     writer.create_history_dlq_task(dlq_req).await?;
-                    writer.create_history_dlq_ack_level_if_not_exists(ack_req).await
+                    writer
+                        .create_history_dlq_ack_level_if_not_exists(ack_req)
+                        .await
                 }
                 HISTORY_TASK_DLQ_MODE_SHADOW => {
                     logger.warn_tags(
@@ -178,7 +192,10 @@ pub fn standby_task_post_action_write_to_dlq(
                             "Failed to write standby task to DLQ in shadow mode. Will discard the task.",
                             &[tag::error(&e)],
                         );
-                    } else if let Err(e) = writer.create_history_dlq_ack_level_if_not_exists(ack_req).await {
+                    } else if let Err(e) = writer
+                        .create_history_dlq_ack_level_if_not_exists(ack_req)
+                        .await
+                    {
                         logger.warn_tags(
                             "Failed to seed DLQ ack level in shadow mode. Will discard the task.",
                             &[tag::error(&e)],
@@ -187,7 +204,10 @@ pub fn standby_task_post_action_write_to_dlq(
                     discard_impl(task, post_action_info, logger)
                 }
                 _ => {
-                    logger.warn_tags("DLQ not enabled for domain; discarding standby task.", &task_tags);
+                    logger.warn_tags(
+                        "DLQ not enabled for domain; discarding standby task.",
+                        &task_tags,
+                    );
                     discard_impl(task, post_action_info, logger)
                 }
             }
@@ -220,7 +240,11 @@ pub fn new_push_activity_to_matching_info(
     tasklist: TaskList,
     partition_config: std::collections::HashMap<String, String>,
 ) -> PushActivityToMatchingInfo {
-    PushActivityToMatchingInfo { activity_schedule_to_start_timeout, tasklist, partition_config }
+    PushActivityToMatchingInfo {
+        activity_schedule_to_start_timeout,
+        tasklist,
+        partition_config,
+    }
 }
 
 pub fn new_push_decision_to_matching_info(
@@ -228,12 +252,18 @@ pub fn new_push_decision_to_matching_info(
     tasklist: TaskList,
     partition_config: std::collections::HashMap<String, String>,
 ) -> PushDecisionToMatchingInfo {
-    PushDecisionToMatchingInfo { decision_schedule_to_start_timeout, tasklist, partition_config }
+    PushDecisionToMatchingInfo {
+        decision_schedule_to_start_timeout,
+        tasklist,
+        partition_config,
+    }
 }
 
 /// `getHistoryResendInfo`
 pub fn get_history_resend_info(ms: &dyn MutableStateVersionHistories) -> Result<HistoryResendInfo> {
-    let version_histories = ms.get_version_histories().ok_or(TaskError::MissingVersionHistories)?;
+    let version_histories = ms
+        .get_version_histories()
+        .ok_or(TaskError::MissingVersionHistories)?;
     let current_branch = version_histories.get_current_version_history()?;
     let last_item = current_branch.get_last_item()?;
     Ok(HistoryResendInfo {
@@ -296,7 +326,11 @@ pub async fn get_remote_cluster_name(
     task_info: &dyn PersistenceTask,
 ) -> Result<String> {
     let info = active_cluster_mgr
-        .get_active_cluster_info_by_workflow(task_info.get_domain_id(), task_info.get_workflow_id(), task_info.get_run_id())
+        .get_active_cluster_info_by_workflow(
+            task_info.get_domain_id(),
+            task_info.get_workflow_id(),
+            task_info.get_run_id(),
+        )
         .await?;
     if info.active_cluster_name == current_cluster {
         return Err(err_domain_becomes_active());

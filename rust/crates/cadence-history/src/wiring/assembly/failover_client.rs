@@ -32,7 +32,8 @@ pub struct MembershipPeerResolver {
 impl DomainPeerResolver for MembershipPeerResolver {
     fn resolve_domain(&self, domain_id: &str) -> Result<Host, String> {
         let shard = domain_id_to_history_shard(domain_id, self.number_of_shards);
-        crate::lookup::history_server_by_shard_id(&self.membership, shard).map_err(|e| e.to_string())
+        crate::lookup::history_server_by_shard_id(&self.membership, shard)
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -46,7 +47,11 @@ pub fn group_tokens_by_peer(
     for token in tokens {
         let domain_id = token.failover_marker.domain_id.clone().unwrap_or_default();
         let host = resolver.resolve_domain(&domain_id)?;
-        by_peer.entry(host.address.clone()).or_insert_with(|| (host, Vec::new())).1.push(token);
+        by_peer
+            .entry(host.address.clone())
+            .or_insert_with(|| (host, Vec::new()))
+            .1
+            .push(token);
     }
     Ok(by_peer)
 }
@@ -60,7 +65,10 @@ fn to_pb(tokens: &[FailoverMarkerToken]) -> cadence_proto::history::NotifyFailov
                 failover_marker: Some(cadence_proto::admin::FailoverMarkerAttributes {
                     domain_id: t.failover_marker.domain_id.clone().unwrap_or_default(),
                     failover_version: t.failover_marker.failover_version.unwrap_or_default(),
-                    creation_time: t.failover_marker.creation_time.map(cadence_proto::convert::timestamp_from_nanos),
+                    creation_time: t
+                        .failover_marker
+                        .creation_time
+                        .map(cadence_proto::convert::timestamp_from_nanos),
                 }),
             })
             .collect(),
@@ -80,7 +88,11 @@ impl RoutingFailoverHistoryClient {
 
 #[async_trait]
 impl HistoryClient for RoutingFailoverHistoryClient {
-    async fn notify_failover_markers(&self, tokens: Vec<FailoverMarkerToken>, timeout: Duration) -> Result<(), String> {
+    async fn notify_failover_markers(
+        &self,
+        tokens: Vec<FailoverMarkerToken>,
+        timeout: Duration,
+    ) -> Result<(), String> {
         let groups = group_tokens_by_peer(self.resolver.as_ref(), tokens)?;
         // errgroup: all peers in parallel, first error wins.
         let mut set = tokio::task::JoinSet::new();
@@ -124,11 +136,18 @@ mod tests {
     struct Fixed(BTreeMap<String, Host>);
     impl DomainPeerResolver for Fixed {
         fn resolve_domain(&self, d: &str) -> Result<Host, String> {
-            self.0.get(d).cloned().ok_or_else(|| format!("no peer for {d}"))
+            self.0
+                .get(d)
+                .cloned()
+                .ok_or_else(|| format!("no peer for {d}"))
         }
     }
     fn host(a: &str) -> Host {
-        Host { address: a.into(), identity: a.into(), grpc_address: format!("{a}:7") }
+        Host {
+            address: a.into(),
+            identity: a.into(),
+            grpc_address: format!("{a}:7"),
+        }
     }
     fn tok(d: &str) -> FailoverMarkerToken {
         FailoverMarkerToken {
@@ -143,10 +162,18 @@ mod tests {
 
     #[test]
     fn groups_tokens_by_owning_peer_preserving_order() {
-        let r = Fixed(BTreeMap::from([("a".into(), host("h1")), ("b".into(), host("h2")), ("c".into(), host("h1"))]));
+        let r = Fixed(BTreeMap::from([
+            ("a".into(), host("h1")),
+            ("b".into(), host("h2")),
+            ("c".into(), host("h1")),
+        ]));
         let g = group_tokens_by_peer(&r, vec![tok("a"), tok("b"), tok("c")]).unwrap();
         assert_eq!(g.len(), 2);
-        let h1: Vec<_> = g["h1"].1.iter().map(|t| t.failover_marker.domain_id.clone().unwrap()).collect();
+        let h1: Vec<_> = g["h1"]
+            .1
+            .iter()
+            .map(|t| t.failover_marker.domain_id.clone().unwrap())
+            .collect();
         assert_eq!(h1, vec!["a", "c"]);
         assert_eq!(g["h2"].1.len(), 1);
     }
@@ -166,9 +193,15 @@ mod tests {
     #[test]
     fn membership_resolver_routes_domain_via_shard_owner() {
         let m = Arc::new(MembershipResolver::new("h1", vec![host("h1")]));
-        let r = MembershipPeerResolver { membership: m, number_of_shards: 4 };
+        let r = MembershipPeerResolver {
+            membership: m,
+            number_of_shards: 4,
+        };
         assert_eq!(r.resolve_domain("any-domain").unwrap().address, "h1");
-        let empty = MembershipPeerResolver { membership: Arc::new(MembershipResolver::new("x", vec![])), number_of_shards: 4 };
+        let empty = MembershipPeerResolver {
+            membership: Arc::new(MembershipResolver::new("x", vec![])),
+            number_of_shards: 4,
+        };
         assert!(empty.resolve_domain("any-domain").is_err());
     }
 

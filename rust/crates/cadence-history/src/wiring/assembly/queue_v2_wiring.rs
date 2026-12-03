@@ -43,38 +43,66 @@ pub fn queue_v2_config(c: &Config) -> v2::QueueConfig {
         transfer_task_delete_batch_size: c.transfer_task_delete_batch_size.clone(),
         transfer_processor_max_poll_rps: c.transfer_processor_max_poll_rps.clone(),
         transfer_processor_max_poll_interval: c.transfer_processor_max_poll_interval.clone(),
-        transfer_processor_max_poll_interval_jitter_coefficient: c.transfer_processor_max_poll_interval_jitter_coefficient.clone(),
+        transfer_processor_max_poll_interval_jitter_coefficient: c
+            .transfer_processor_max_poll_interval_jitter_coefficient
+            .clone(),
         transfer_processor_update_ack_interval: c.transfer_processor_update_ack_interval.clone(),
-        transfer_processor_update_ack_interval_jitter_coefficient: c.transfer_processor_update_ack_interval_jitter_coefficient.clone(),
+        transfer_processor_update_ack_interval_jitter_coefficient: c
+            .transfer_processor_update_ack_interval_jitter_coefficient
+            .clone(),
         transfer_processor_enable_validator: c.transfer_processor_enable_validator.clone(),
         transfer_processor_validation_interval: c.transfer_processor_validation_interval.clone(),
-        transfer_processor_cached_queue_reader_mode: c.transfer_processor_cached_queue_reader_mode.clone(),
+        transfer_processor_cached_queue_reader_mode: c
+            .transfer_processor_cached_queue_reader_mode
+            .clone(),
         transfer_processor_cache_max_size: c.transfer_processor_cache_max_size.clone(),
-        transfer_processor_cached_queue_reader_shadow_sample_interval: c.transfer_processor_cached_queue_reader_shadow_sample_interval.clone(),
+        transfer_processor_cached_queue_reader_shadow_sample_interval: c
+            .transfer_processor_cached_queue_reader_shadow_sample_interval
+            .clone(),
         timer_task_batch_size: c.timer_task_batch_size.clone(),
         timer_task_delete_batch_size: c.timer_task_delete_batch_size.clone(),
         timer_processor_max_poll_rps: c.timer_processor_max_poll_rps.clone(),
         timer_processor_max_poll_interval: c.timer_processor_max_poll_interval.clone(),
-        timer_processor_max_poll_interval_jitter_coefficient: c.timer_processor_max_poll_interval_jitter_coefficient.clone(),
+        timer_processor_max_poll_interval_jitter_coefficient: c
+            .timer_processor_max_poll_interval_jitter_coefficient
+            .clone(),
         timer_processor_update_ack_interval: c.timer_processor_update_ack_interval.clone(),
-        timer_processor_update_ack_interval_jitter_coefficient: c.timer_processor_update_ack_interval_jitter_coefficient.clone(),
-        timer_processor_cached_queue_reader_mode: c.timer_processor_cached_queue_reader_mode.clone(),
+        timer_processor_update_ack_interval_jitter_coefficient: c
+            .timer_processor_update_ack_interval_jitter_coefficient
+            .clone(),
+        timer_processor_cached_queue_reader_mode: c
+            .timer_processor_cached_queue_reader_mode
+            .clone(),
         timer_processor_cache_max_size: c.timer_processor_cache_max_size.clone(),
-        timer_processor_cached_queue_reader_shadow_sample_interval: c.timer_processor_cached_queue_reader_shadow_sample_interval.clone(),
-        timer_processor_cache_prefetch_trigger_window: c.timer_processor_cache_prefetch_trigger_window.clone(),
-        timer_processor_cache_time_eviction_window: c.timer_processor_cache_time_eviction_window.clone(),
-        timer_processor_cache_min_prefetch_interval: c.timer_processor_cache_min_prefetch_interval.clone(),
+        timer_processor_cached_queue_reader_shadow_sample_interval: c
+            .timer_processor_cached_queue_reader_shadow_sample_interval
+            .clone(),
+        timer_processor_cache_prefetch_trigger_window: c
+            .timer_processor_cache_prefetch_trigger_window
+            .clone(),
+        timer_processor_cache_time_eviction_window: c
+            .timer_processor_cache_time_eviction_window
+            .clone(),
+        timer_processor_cache_min_prefetch_interval: c
+            .timer_processor_cache_min_prefetch_interval
+            .clone(),
         queue_max_pending_task_count: c.queue_max_pending_task_count.clone(),
         queue_processor_poll_backoff_interval: c.queue_processor_poll_backoff_interval.clone(),
-        queue_processor_poll_backoff_interval_jitter_coefficient: c.queue_processor_poll_backoff_interval_jitter_coefficient.clone(),
+        queue_processor_poll_backoff_interval_jitter_coefficient: c
+            .queue_processor_poll_backoff_interval_jitter_coefficient
+            .clone(),
         virtual_slice_force_append_interval: c.virtual_slice_force_append_interval.clone(),
         active_task_redispatch_interval: c.active_task_redispatch_interval.clone(),
         queue_critical_pending_task_count: c.queue_critical_pending_task_count.clone(),
         queue_max_virtual_queue_count: c.queue_max_virtual_queue_count.clone(),
         enable_transfer_queue_v2: c.enable_transfer_queue_v2.clone(),
         enable_timer_queue_v2: c.enable_timer_queue_v2.clone(),
-        enable_transfer_queue_v2_pending_task_count_alert: c.enable_transfer_queue_v2_pending_task_count_alert.clone(),
-        enable_timer_queue_v2_pending_task_count_alert: c.enable_timer_queue_v2_pending_task_count_alert.clone(),
+        enable_transfer_queue_v2_pending_task_count_alert: c
+            .enable_transfer_queue_v2_pending_task_count_alert
+            .clone(),
+        enable_timer_queue_v2_pending_task_count_alert: c
+            .enable_timer_queue_v2_pending_task_count_alert
+            .clone(),
     }
 }
 
@@ -119,7 +147,8 @@ impl v2::Logger for TracingV2Logger {
     }
     fn with_tags(&self, tags: &[(&str, String)]) -> Arc<dyn v2::Logger> {
         let mut next = self.clone();
-        next.tags.extend(tags.iter().map(|(k, v)| (k.to_string(), v.clone())));
+        next.tags
+            .extend(tags.iter().map(|(k, v)| (k.to_string(), v.clone())));
         Arc::new(next)
     }
 }
@@ -132,7 +161,11 @@ struct FactoryDeps {
 }
 
 impl QueueFactoryDeps for FactoryDeps {
-    fn create_queue_v1(&self, category: v2::HistoryTaskCategory, _shard: &Arc<dyn v2::ShardContext>) -> Arc<dyn Queue> {
+    fn create_queue_v1(
+        &self,
+        category: v2::HistoryTaskCategory,
+        _shard: &Arc<dyn v2::ShardContext>,
+    ) -> Arc<dyn Queue> {
         // `build_queue_v2` is only called when queue v2 is enabled for the shard; the v1 queue is
         // built by `queues::build_queue_processors` from the same flag.
         panic!("queue v1 for {category:?} is built by queues::build_queue_processors");
@@ -143,7 +176,11 @@ impl QueueFactoryDeps for FactoryDeps {
         _shard: &Arc<dyn v2::ShardContext>,
         _logger: Arc<dyn v2::Logger>,
     ) -> Arc<dyn v2::TaskExecutor> {
-        let e = if category == v2::HistoryTaskCategory::TIMER { self.timer.clone() } else { self.transfer.clone() };
+        let e = if category == v2::HistoryTaskCategory::TIMER {
+            self.timer.clone()
+        } else {
+            self.transfer.clone()
+        };
         V2ExecutorAdapter::new(e)
     }
 }
@@ -159,11 +196,18 @@ pub fn is_queue_v2_enabled(exec: &QueueV2Exec, category: HistoryTaskCategory) ->
 }
 
 /// Go `createQueuev2` for the category.
-pub fn build_queue_v2(exec: &QueueV2Exec, category: HistoryTaskCategory) -> Arc<dyn QueueProcessor> {
-    let deps: Arc<dyn QueueFactoryDeps> =
-        Arc::new(FactoryDeps { transfer: exec.transfer_executor.clone(), timer: exec.timer_executor.clone() });
+pub fn build_queue_v2(
+    exec: &QueueV2Exec,
+    category: HistoryTaskCategory,
+) -> Arc<dyn QueueProcessor> {
+    let deps: Arc<dyn QueueFactoryDeps> = Arc::new(FactoryDeps {
+        transfer: exec.transfer_executor.clone(),
+        timer: exec.timer_executor.clone(),
+    });
     let factory = match category {
-        HistoryTaskCategory::Timer => new_timer_queue_factory(exec.processor.clone(), exec.env.clone(), deps),
+        HistoryTaskCategory::Timer => {
+            new_timer_queue_factory(exec.processor.clone(), exec.env.clone(), deps)
+        }
         _ => new_transfer_queue_factory(exec.processor.clone(), exec.env.clone(), deps),
     };
     EngineQueueV2::new(factory.create_queue(exec.shard.clone()))
@@ -178,7 +222,10 @@ pub struct EngineQueueV2 {
 
 impl EngineQueueV2 {
     pub fn new(inner: Arc<dyn Queue>) -> Arc<Self> {
-        Arc::new(Self { inner, starting: Mutex::new(None) })
+        Arc::new(Self {
+            inner,
+            starting: Mutex::new(None),
+        })
     }
 }
 
@@ -209,7 +256,10 @@ impl QueueProcessor for EngineQueueV2 {
     }
 
     fn notify_new_task(&self, cluster: &str, info: &crate::engine::notify_tasks::NotifyTaskInfo) {
-        self.inner.notify_new_task(cluster, &notify_task_info(&info.tasks, info.persistence_error));
+        self.inner.notify_new_task(
+            cluster,
+            &notify_task_info(&info.tasks, info.persistence_error),
+        );
     }
 
     async fn failover_domain(&self, domain_ids: &HashSet<String>) {
@@ -238,7 +288,10 @@ mod tests {
         let cfg = queue_v2_config(&config);
         assert!((cfg.enable_transfer_queue_v2)(1));
         assert!((cfg.enable_timer_queue_v2)(1));
-        assert_eq!((cfg.transfer_processor_cached_queue_reader_mode)(1), "enabled");
+        assert_eq!(
+            (cfg.transfer_processor_cached_queue_reader_mode)(1),
+            "enabled"
+        );
         client.update_value("history.enableTransferQueueV2", json!(false));
         client.update_value("history.enableTimerQueueV2", json!(false));
         assert!(!(cfg.enable_transfer_queue_v2)(1));

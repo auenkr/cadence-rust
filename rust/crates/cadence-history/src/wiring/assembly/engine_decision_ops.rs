@@ -15,15 +15,18 @@ use cadence_persistence::history_contract as pc;
 
 use crate::config::Config;
 use crate::decision::checker::{self, ValidationContext};
-use crate::decision::task_handler::{Activity, ErrorKind, LocalDispatch, OperationError, Operations, Result, WorkflowIdentity};
-use crate::decision::{
-    DecisionError, DomainReplication, DomainReplicationLookup, ParentDecisionDefaults, SearchAttributePolicy,
+use crate::decision::task_handler::{
+    Activity, ErrorKind, LocalDispatch, OperationError, Operations, Result, WorkflowIdentity,
 };
-use crate::engine::types::ActivityLocalDispatchInfo;
+use crate::decision::{
+    DecisionError, DomainReplication, DomainReplicationLookup, ParentDecisionDefaults,
+    SearchAttributePolicy,
+};
 use crate::engine::deps::{
     DomainCache, EMPTY_EVENT_ID, WORKFLOW_CLOSE_STATUS_CANCELED, WORKFLOW_CLOSE_STATUS_COMPLETED,
     WORKFLOW_CLOSE_STATUS_FAILED, WORKFLOW_STATE_COMPLETED,
 };
+use crate::engine::types::ActivityLocalDispatchInfo;
 use crate::wiring::assembly::engine_state::EngineMutableState;
 
 const NANOS: i64 = 1_000_000_000;
@@ -50,11 +53,17 @@ fn child_event_domain(domain: String, parent_domain_name: &str) -> String {
 }
 
 fn bad(msg: impl Into<String>) -> OperationError {
-    OperationError { kind: ErrorKind::BadRequest, message: msg.into() }
+    OperationError {
+        kind: ErrorKind::BadRequest,
+        message: msg.into(),
+    }
 }
 
 fn internal(msg: impl Into<String>) -> OperationError {
-    OperationError { kind: ErrorKind::Internal, message: msg.into() }
+    OperationError {
+        kind: ErrorKind::Internal,
+        message: msg.into(),
+    }
 }
 
 fn secs(d: Duration) -> i32 {
@@ -97,7 +106,11 @@ pub async fn resolve_semaphore_lookups(
         if d.decision_type != Some(DecisionType::AcquireSemaphore) {
             continue;
         }
-        let Some(name) = d.acquire_semaphore_decision_attributes.as_ref().map(|a| a.semaphore_name.clone()) else {
+        let Some(name) = d
+            .acquire_semaphore_decision_attributes
+            .as_ref()
+            .map(|a| a.semaphore_name.clone())
+        else {
             continue;
         };
         if out.contains_key(&name) {
@@ -105,7 +118,9 @@ pub async fn resolve_semaphore_lookups(
         }
         let r = match store.get_semaphore_metadata(domain_id, &name).await {
             Ok(_) => SemaphoreLookup::Found,
-            Err(cadence_persistence::semaphores::AcquireError::NotFound(e)) => SemaphoreLookup::NotFound(e.to_string()),
+            Err(cadence_persistence::semaphores::AcquireError::NotFound(e)) => {
+                SemaphoreLookup::NotFound(e.to_string())
+            }
             Err(e) => SemaphoreLookup::Failed(e.to_string()),
         };
         out.insert(name, r);
@@ -120,12 +135,17 @@ impl EngineOps<'_> {
         if domain.is_empty() {
             return Ok(self.state.inner.lock().unwrap().exec.domain_id.clone());
         }
-        self.domains.get_domain(domain).map(|d| d.info.id.clone()).map_err(|e| internal(format!("{e:?}")))
+        self.domains
+            .get_domain(domain)
+            .map(|d| d.info.id.clone())
+            .map_err(|e| internal(format!("{e:?}")))
     }
 
     /// Attributes of this run's start event (Go `GetStartEvent`), preloaded by the
     /// decision handler.
-    fn start_attributes(&self) -> Result<cadence_api::service_types::WorkflowExecutionStartedEventAttributes> {
+    fn start_attributes(
+        &self,
+    ) -> Result<cadence_api::service_types::WorkflowExecutionStartedEventAttributes> {
         self.state
             .inner
             .lock()
@@ -149,14 +169,21 @@ impl EngineOps<'_> {
         let params = self.state.params.clone();
         let mut g = self.state.inner.lock().unwrap();
         if !g.exec.is_running() {
-            return Err(internal(crate::execution::mutable_state_methods_common::ERR_WORKFLOW_FINISHED));
+            return Err(internal(
+                crate::execution::mutable_state_methods_common::ERR_WORKFLOW_FINISHED,
+            ));
         }
         let ev = g.push_event(ty, now_ns, fill);
         g.exec.state = WORKFLOW_STATE_COMPLETED;
         g.exec.close_status = status;
         g.pc_exec.state = WORKFLOW_STATE_COMPLETED;
         g.pc_exec.close_status = status;
-        g.pc_exec.completion_event_batch_id = g.hist.iter().find(|e| e.event_id > 0).map(|e| e.event_id).unwrap_or(completed_id);
+        g.pc_exec.completion_event_batch_id = g
+            .hist
+            .iter()
+            .find(|e| e.event_id > 0)
+            .map(|e| e.event_id)
+            .unwrap_or(completed_id);
         g.clear_stickyness();
         g.gen_workflow_close_tasks(&params, now_ns, ev.version);
         Ok(())
@@ -198,9 +225,15 @@ impl Operations for EngineOps<'_> {
             (g.history_size, g.next_event_id - 1)
         };
         let d = &self.domain_name;
-        if size > (self.config.history_size_limit_error)(d) || count > (self.config.history_count_limit_error)(d) {
+        if size > (self.config.history_size_limit_error)(d)
+            || count > (self.config.history_count_limit_error)(d)
+        {
             let completed = self.completed_id;
-            self.fail_workflow(completed, crate::decision::FAILURE_REASON_HISTORY_SIZE_EXCEEDS_LIMIT, b"Workflow history size / count exceeds limit.")?;
+            self.fail_workflow(
+                completed,
+                crate::decision::FAILURE_REASON_HISTORY_SIZE_EXCEEDS_LIMIT,
+                b"Workflow history size / count exceeds limit.",
+            )?;
             return Ok(true);
         }
         Ok(false)
@@ -209,7 +242,11 @@ impl Operations for EngineOps<'_> {
     fn check_blob_size(&mut self, _kind: DecisionType, blob: &[u8], message: &str) -> Result<bool> {
         if blob.len() as i64 > (self.config.blob_size_limit_error)(&self.domain_name) {
             let completed = self.completed_id;
-            self.fail_workflow(completed, "DECISION_BLOB_SIZE_EXCEEDS_LIMIT", message.as_bytes())?;
+            self.fail_workflow(
+                completed,
+                "DECISION_BLOB_SIZE_EXCEEDS_LIMIT",
+                message.as_bytes(),
+            )?;
             return Ok(true);
         }
         Ok(false)
@@ -224,11 +261,20 @@ impl Operations for EngineOps<'_> {
     fn validate(&mut self, decision: &mut Decision) -> Result<()> {
         let mut ctx = Validation::new(self);
         // Go: target domain name per decision type; empty means the own domain.
-        let target_name = if let Some(a) = decision.request_cancel_external_workflow_execution_decision_attributes.as_ref() {
+        let target_name = if let Some(a) = decision
+            .request_cancel_external_workflow_execution_decision_attributes
+            .as_ref()
+        {
             a.domain.clone()
-        } else if let Some(a) = decision.signal_external_workflow_execution_decision_attributes.as_ref() {
+        } else if let Some(a) = decision
+            .signal_external_workflow_execution_decision_attributes
+            .as_ref()
+        {
             a.domain.clone()
-        } else if let Some(a) = decision.start_child_workflow_execution_decision_attributes.as_ref() {
+        } else if let Some(a) = decision
+            .start_child_workflow_execution_decision_attributes
+            .as_ref()
+        {
             a.domain.clone()
         } else {
             String::new()
@@ -243,10 +289,17 @@ impl Operations for EngineOps<'_> {
     fn resolve_target_domain(&mut self, name: &str) -> Result<()> {
         // Same-domain calls only; cross-domain resolution goes through the
         // domain cache and then the cross-cluster validation in `validate`.
-        self.domains.get_domain(name).map(|_| ()).map_err(|e| internal(format!("{e:?}")))
+        self.domains
+            .get_domain(name)
+            .map(|_| ())
+            .map_err(|e| internal(format!("{e:?}")))
     }
 
-    fn schedule_activity(&mut self, completed_id: i64, decision: &Decision) -> Result<(Activity, Option<ActivityLocalDispatchInfo>)> {
+    fn schedule_activity(
+        &mut self,
+        completed_id: i64,
+        decision: &Decision,
+    ) -> Result<(Activity, Option<ActivityLocalDispatchInfo>)> {
         let a = decision
             .schedule_activity_task_decision_attributes
             .clone()
@@ -256,7 +309,10 @@ impl Operations for EngineOps<'_> {
         let limit = (self.config.pending_activities_count_limit_error)(&self.domain_name);
         let mut g = self.state.inner.lock().unwrap();
         if g.pc_acts.values().any(|x| x.activity_id == a.activity_id) {
-            return Err(bad(format!("activity id {} is already pending", a.activity_id)));
+            return Err(bad(format!(
+                "activity id {} is already pending",
+                a.activity_id
+            )));
         }
         if limit_enabled && g.pc_acts.len() as i64 >= limit {
             // Go execution.ErrTooManyPendingActivities (no trailing dot; task_handler compares the text).
@@ -298,8 +354,17 @@ impl Operations for EngineOps<'_> {
             start_to_close_timeout_seconds: a.start_to_close_timeout_seconds.unwrap_or(0),
             heartbeat_timeout_seconds: a.heartbeat_timeout_seconds.unwrap_or(0),
             cancel_request_id: EMPTY_EVENT_ID,
-            task_list: a.task_list.as_ref().map(|t| t.name.clone()).unwrap_or_default(),
-            task_list_kind: a.task_list.as_ref().and_then(|t| t.kind).map(|k| k as i32).unwrap_or(0),
+            task_list: a
+                .task_list
+                .as_ref()
+                .map(|t| t.name.clone())
+                .unwrap_or_default(),
+            task_list_kind: a
+                .task_list
+                .as_ref()
+                .and_then(|t| t.kind)
+                .map(|k| k as i32)
+                .unwrap_or(0),
             ..Default::default()
         };
         if let Some(p) = a.retry_policy.as_ref() {
@@ -310,15 +375,17 @@ impl Operations for EngineOps<'_> {
             info.retry_backoff_coefficient = p.backoff_coefficient;
             info.retry_non_retriable_errors = p.non_retriable_error_reasons.clone();
             if p.expiration_interval_in_seconds > 0 {
-                info.retry_expiration_time_unix_nanos = now_ns + p.expiration_interval_in_seconds as i64 * NANOS;
+                info.retry_expiration_time_unix_nanos =
+                    now_ns + p.expiration_interval_in_seconds as i64 * NANOS;
             }
         }
         g.pc_acts.insert(sid, info);
         g.refresh_activity(sid);
         // Go: local dispatch skips the matching transfer task; the worker runs the
         // activity directly and history records ActivityTaskStarted below.
-        let local_dispatch = (self.config.enable_activity_local_dispatch_by_domain)(&self.domain_name)
-            && a.request_local_dispatch;
+        let local_dispatch =
+            (self.config.enable_activity_local_dispatch_by_domain)(&self.domain_name)
+                && a.request_local_dispatch;
         if !local_dispatch {
             g.gen_activity_transfer_task(sid);
         }
@@ -341,7 +408,12 @@ impl Operations for EngineOps<'_> {
     }
 
     /// Go `AddActivityTaskStartedEvent(ai, scheduleEventID, uuid, identity)` for a locally dispatched activity.
-    fn start_local_activity(&mut self, activity: &mut Activity, request_id: &str, identity: &str) -> Result<()> {
+    fn start_local_activity(
+        &mut self,
+        activity: &mut Activity,
+        request_id: &str,
+        identity: &str,
+    ) -> Result<()> {
         let info = {
             let g = self.state.inner.lock().unwrap();
             g.activities
@@ -366,10 +438,20 @@ impl Operations for EngineOps<'_> {
         Ok(())
     }
 
-    fn request_cancel_activity(&mut self, completed_id: i64, id: &str, _identity: &str) -> Result<Activity> {
+    fn request_cancel_activity(
+        &mut self,
+        completed_id: i64,
+        id: &str,
+        _identity: &str,
+    ) -> Result<Activity> {
         let now_ns = self.state.now();
         let mut g = self.state.inner.lock().unwrap();
-        let Some((sid, info)) = g.pc_acts.iter().find(|(_, a)| a.activity_id == id).map(|(s, a)| (*s, a.clone())) else {
+        let Some((sid, info)) = g
+            .pc_acts
+            .iter()
+            .find(|(_, a)| a.activity_id == id)
+            .map(|(s, a)| (*s, a.clone()))
+        else {
             return Err(bad(format!("unable to find activity ID: {id}")));
         };
         if info.cancel_requested {
@@ -377,10 +459,11 @@ impl Operations for EngineOps<'_> {
         }
         let activity_id = id.to_string();
         let ev = g.push_event(EventType::ActivityTaskCancelRequested, now_ns, |e| {
-            e.activity_task_cancel_requested_event_attributes = Some(ActivityTaskCancelRequestedEventAttributes {
-                activity_id,
-                decision_task_completed_event_id: completed_id,
-            });
+            e.activity_task_cancel_requested_event_attributes =
+                Some(ActivityTaskCancelRequestedEventAttributes {
+                    activity_id,
+                    decision_task_completed_event_id: completed_id,
+                });
         });
         if let Some(a) = g.pc_acts.get_mut(&sid) {
             a.cancel_requested = true;
@@ -397,22 +480,39 @@ impl Operations for EngineOps<'_> {
         })
     }
 
-    fn cancel_activity(&mut self, activity: &Activity, details: &[u8], identity: &str) -> Result<()> {
+    fn cancel_activity(
+        &mut self,
+        activity: &Activity,
+        details: &[u8],
+        identity: &str,
+    ) -> Result<()> {
         self.state
-            .ev_activity_canceled(activity.schedule_id, activity.started_id, activity.cancel_event_id, details, identity)
+            .ev_activity_canceled(
+                activity.schedule_id,
+                activity.started_id,
+                activity.cancel_event_id,
+                details,
+                identity,
+            )
             .map_err(|e| internal(format!("{e:?}")))
     }
 
-    fn request_cancel_activity_failed(&mut self, completed_id: i64, id: &str, cause: &str) -> Result<()> {
+    fn request_cancel_activity_failed(
+        &mut self,
+        completed_id: i64,
+        id: &str,
+        cause: &str,
+    ) -> Result<()> {
         let now_ns = self.state.now();
         let (activity_id, cause) = (id.to_string(), cause.to_string());
         let mut g = self.state.inner.lock().unwrap();
         g.push_event(EventType::RequestCancelActivityTaskFailed, now_ns, |e| {
-            e.request_cancel_activity_task_failed_event_attributes = Some(RequestCancelActivityTaskFailedEventAttributes {
-                activity_id,
-                cause,
-                decision_task_completed_event_id: completed_id,
-            });
+            e.request_cancel_activity_task_failed_event_attributes =
+                Some(RequestCancelActivityTaskFailedEventAttributes {
+                    activity_id,
+                    cause,
+                    decision_task_completed_event_id: completed_id,
+                });
         });
         Ok(())
     }
@@ -449,7 +549,12 @@ impl Operations for EngineOps<'_> {
         Ok(())
     }
 
-    fn cancel_timer(&mut self, completed_id: i64, decision: &Decision, identity: &str) -> Result<()> {
+    fn cancel_timer(
+        &mut self,
+        completed_id: i64,
+        decision: &Decision,
+        identity: &str,
+    ) -> Result<()> {
         let a = decision
             .cancel_timer_decision_attributes
             .clone()
@@ -464,7 +569,10 @@ impl Operations for EngineOps<'_> {
                 // Go checkAndClearTimerFiredEvent: the timer may already have fired into the
                 // persisted buffered events, the update-buffered events or the new history.
                 match g.check_and_clear_timer_fired_event(&a.timer_id) {
-                    Some(fired) => fired.timer_fired_event_attributes.map(|t| t.started_event_id).unwrap_or_default(),
+                    Some(fired) => fired
+                        .timer_fired_event_attributes
+                        .map(|t| t.started_event_id)
+                        .unwrap_or_default(),
                     None => return Err(bad(format!("unable to find timer: {}", a.timer_id))),
                 }
             }
@@ -487,8 +595,17 @@ impl Operations for EngineOps<'_> {
         Ok(())
     }
 
-    fn cancel_timer_failed(&mut self, completed_id: i64, decision: &Decision, identity: &str) -> Result<()> {
-        let timer_id = decision.cancel_timer_decision_attributes.as_ref().map(|a| a.timer_id.clone()).unwrap_or_default();
+    fn cancel_timer_failed(
+        &mut self,
+        completed_id: i64,
+        decision: &Decision,
+        identity: &str,
+    ) -> Result<()> {
+        let timer_id = decision
+            .cancel_timer_decision_attributes
+            .as_ref()
+            .map(|a| a.timer_id.clone())
+            .unwrap_or_default();
         let now_ns = self.state.now();
         let identity = identity.to_string();
         let mut g = self.state.inner.lock().unwrap();
@@ -515,10 +632,11 @@ impl Operations for EngineOps<'_> {
             completed_id,
             "WorkflowExecutionCompleted",
             |e| {
-                e.workflow_execution_completed_event_attributes = Some(WorkflowExecutionCompletedEventAttributes {
-                    result,
-                    decision_task_completed_event_id: completed_id,
-                });
+                e.workflow_execution_completed_event_attributes =
+                    Some(WorkflowExecutionCompletedEventAttributes {
+                        result,
+                        decision_task_completed_event_id: completed_id,
+                    });
             },
         )
     }
@@ -531,11 +649,12 @@ impl Operations for EngineOps<'_> {
             completed_id,
             "WorkflowExecutionFailed",
             |e| {
-                e.workflow_execution_failed_event_attributes = Some(WorkflowExecutionFailedEventAttributes {
-                    reason: Some(reason),
-                    details,
-                    decision_task_completed_event_id: completed_id,
-                });
+                e.workflow_execution_failed_event_attributes =
+                    Some(WorkflowExecutionFailedEventAttributes {
+                        reason: Some(reason),
+                        details,
+                        decision_task_completed_event_id: completed_id,
+                    });
             },
         )
     }
@@ -548,16 +667,20 @@ impl Operations for EngineOps<'_> {
             completed_id,
             "WorkflowExecutionCanceled",
             |e| {
-                e.workflow_execution_canceled_event_attributes = Some(WorkflowExecutionCanceledEventAttributes {
-                    decision_task_completed_event_id: completed_id,
-                    details,
-                });
+                e.workflow_execution_canceled_event_attributes =
+                    Some(WorkflowExecutionCanceledEventAttributes {
+                        decision_task_completed_event_id: completed_id,
+                        details,
+                    });
             },
         )
     }
 
     fn cron_backoff_seconds(&mut self) -> Result<Option<i32>> {
-        self.state.workflow_cron_backoff().map(|d| d.map(secs)).map_err(|e| internal(format!("{e:?}")))
+        self.state
+            .workflow_cron_backoff()
+            .map(|d| d.map(secs))
+            .map_err(|e| internal(format!("{e:?}")))
     }
 
     fn retry_backoff_seconds(&self, reason: &str) -> Option<i32> {
@@ -601,23 +724,35 @@ impl Operations for EngineOps<'_> {
     fn parent_domain_name(&mut self) -> Result<String> {
         let (parent_wf, parent_domain) = {
             let g = self.state.inner.lock().unwrap();
-            (g.pc_exec.parent_workflow_id.clone(), g.pc_exec.parent_domain_id.clone())
+            (
+                g.pc_exec.parent_workflow_id.clone(),
+                g.pc_exec.parent_domain_id.clone(),
+            )
         };
         if parent_wf.is_empty() {
             return Ok(String::new());
         }
-        self.domains.get_domain_name(&parent_domain).map_err(|e| internal(format!("{e:?}")))
+        self.domains
+            .get_domain_name(&parent_domain)
+            .map_err(|e| internal(format!("{e:?}")))
     }
 
     fn execution_domain_name(&mut self) -> Result<String> {
         Ok(self.state.domain.info.name.clone())
     }
 
-    fn continue_as_new(&mut self, completed_id: i64, decision: &Decision, parent_domain_name: &str) -> Result<()> {
+    fn continue_as_new(
+        &mut self,
+        completed_id: i64,
+        decision: &Decision,
+        parent_domain_name: &str,
+    ) -> Result<()> {
         let a = decision
             .continue_as_new_workflow_execution_decision_attributes
             .clone()
-            .ok_or_else(|| bad("ContinueAsNewWorkflowExecutionDecisionAttributes is not set on decision."))?;
+            .ok_or_else(|| {
+                bad("ContinueAsNewWorkflowExecutionDecisionAttributes is not set on decision.")
+            })?;
         self.state
             .add_continue_as_new_event(completed_id, completed_id, parent_domain_name, &a)
             .map_err(|e| internal(format!("{e:?}")))
@@ -645,7 +780,12 @@ impl Operations for EngineOps<'_> {
         Ok(())
     }
 
-    fn initiate_cancel_external(&mut self, completed_id: i64, request_id: &str, decision: &Decision) -> Result<()> {
+    fn initiate_cancel_external(
+        &mut self,
+        completed_id: i64,
+        request_id: &str,
+        decision: &Decision,
+    ) -> Result<()> {
         let a = decision
             .request_cancel_external_workflow_execution_decision_attributes
             .clone()
@@ -654,20 +794,30 @@ impl Operations for EngineOps<'_> {
         let now_ns = self.state.now();
         let mut g = self.state.inner.lock().unwrap();
         let attrs = a.clone();
-        let ev = g.push_event(EventType::RequestCancelExternalWorkflowExecutionInitiated, now_ns, |e| {
-            e.request_cancel_external_workflow_execution_initiated_event_attributes =
-                Some(RequestCancelExternalWorkflowExecutionInitiatedEventAttributes {
-                    decision_task_completed_event_id: completed_id,
-                    domain: attrs.domain,
-                    workflow_execution: Some(cadence_api::types::WorkflowExecution {
-                        workflow_id: attrs.workflow_id,
-                        run_id: attrs.run_id,
-                    }),
-                    control: attrs.control,
-                    child_workflow_only: attrs.child_workflow_only,
-                });
-        });
-        let batch_id = g.hist.iter().find(|e| e.event_id > 0).map(|e| e.event_id).unwrap_or(completed_id);
+        let ev = g.push_event(
+            EventType::RequestCancelExternalWorkflowExecutionInitiated,
+            now_ns,
+            |e| {
+                e.request_cancel_external_workflow_execution_initiated_event_attributes = Some(
+                    RequestCancelExternalWorkflowExecutionInitiatedEventAttributes {
+                        decision_task_completed_event_id: completed_id,
+                        domain: attrs.domain,
+                        workflow_execution: Some(cadence_api::types::WorkflowExecution {
+                            workflow_id: attrs.workflow_id,
+                            run_id: attrs.run_id,
+                        }),
+                        control: attrs.control,
+                        child_workflow_only: attrs.child_workflow_only,
+                    },
+                );
+            },
+        );
+        let batch_id = g
+            .hist
+            .iter()
+            .find(|e| e.event_id > 0)
+            .map(|e| e.event_id)
+            .unwrap_or(completed_id);
         g.pc_cancels.insert(
             ev.event_id,
             pc::RequestCancelInfo {
@@ -677,33 +827,57 @@ impl Operations for EngineOps<'_> {
             },
         );
         g.upsert_cancels.insert(ev.event_id);
-        g.gen_external_task(true, ev.event_id, ev.version, &target_domain_id, &a.workflow_id, &a.run_id, a.child_workflow_only);
+        g.gen_external_task(
+            true,
+            ev.event_id,
+            ev.version,
+            &target_domain_id,
+            &a.workflow_id,
+            &a.run_id,
+            a.child_workflow_only,
+        );
         Ok(())
     }
 
-    fn initiate_signal_external(&mut self, completed_id: i64, request_id: &str, decision: &Decision) -> Result<()> {
+    fn initiate_signal_external(
+        &mut self,
+        completed_id: i64,
+        request_id: &str,
+        decision: &Decision,
+    ) -> Result<()> {
         let a = decision
             .signal_external_workflow_execution_decision_attributes
             .clone()
-            .ok_or_else(|| bad("SignalExternalWorkflowExecutionDecisionAttributes is not set on decision."))?;
+            .ok_or_else(|| {
+                bad("SignalExternalWorkflowExecutionDecisionAttributes is not set on decision.")
+            })?;
         let target_domain_id = self.target_domain_id(&a.domain)?;
         let exec = a.execution.clone().unwrap_or_default();
         let now_ns = self.state.now();
         let mut g = self.state.inner.lock().unwrap();
         let attrs = a.clone();
-        let ev = g.push_event(EventType::SignalExternalWorkflowExecutionInitiated, now_ns, |e| {
-            e.signal_external_workflow_execution_initiated_event_attributes =
-                Some(SignalExternalWorkflowExecutionInitiatedEventAttributes {
-                    decision_task_completed_event_id: completed_id,
-                    domain: attrs.domain,
-                    workflow_execution: attrs.execution,
-                    signal_name: attrs.signal_name,
-                    input: attrs.input,
-                    control: attrs.control,
-                    child_workflow_only: attrs.child_workflow_only,
-                });
-        });
-        let batch_id = g.hist.iter().find(|e| e.event_id > 0).map(|e| e.event_id).unwrap_or(completed_id);
+        let ev = g.push_event(
+            EventType::SignalExternalWorkflowExecutionInitiated,
+            now_ns,
+            |e| {
+                e.signal_external_workflow_execution_initiated_event_attributes =
+                    Some(SignalExternalWorkflowExecutionInitiatedEventAttributes {
+                        decision_task_completed_event_id: completed_id,
+                        domain: attrs.domain,
+                        workflow_execution: attrs.execution,
+                        signal_name: attrs.signal_name,
+                        input: attrs.input,
+                        control: attrs.control,
+                        child_workflow_only: attrs.child_workflow_only,
+                    });
+            },
+        );
+        let batch_id = g
+            .hist
+            .iter()
+            .find(|e| e.event_id > 0)
+            .map(|e| e.event_id)
+            .unwrap_or(completed_id);
         g.pc_signals.insert(
             ev.event_id,
             pc::SignalInfo {
@@ -716,52 +890,84 @@ impl Operations for EngineOps<'_> {
             },
         );
         g.upsert_signals.insert(ev.event_id);
-        g.gen_external_task(false, ev.event_id, ev.version, &target_domain_id, &exec.workflow_id, &exec.run_id, a.child_workflow_only);
+        g.gen_external_task(
+            false,
+            ev.event_id,
+            ev.version,
+            &target_domain_id,
+            &exec.workflow_id,
+            &exec.run_id,
+            a.child_workflow_only,
+        );
         Ok(())
     }
 
-    fn initiate_child(&mut self, completed_id: i64, request_id: &str, decision: &Decision) -> Result<()> {
+    fn initiate_child(
+        &mut self,
+        completed_id: i64,
+        request_id: &str,
+        decision: &Decision,
+    ) -> Result<()> {
         let a = decision
             .start_child_workflow_execution_decision_attributes
             .clone()
-            .ok_or_else(|| bad("StartChildWorkflowExecutionDecisionAttributes is not set on decision."))?;
+            .ok_or_else(|| {
+                bad("StartChildWorkflowExecutionDecisionAttributes is not set on decision.")
+            })?;
         let target_domain_id = self.target_domain_id(&a.domain)?;
         let parent_domain_name = self.domain_name.clone();
         let now_ns = self.state.now();
         let mut g = self.state.inner.lock().unwrap();
         let attrs = a.clone();
-        let ev = g.push_event(EventType::StartChildWorkflowExecutionInitiated, now_ns, |e| {
-            e.start_child_workflow_execution_initiated_event_attributes =
-                Some(StartChildWorkflowExecutionInitiatedEventAttributes {
-                    domain: child_event_domain(attrs.domain, &parent_domain_name),
-                    workflow_id: attrs.workflow_id,
-                    workflow_type: attrs.workflow_type,
-                    task_list: attrs.task_list,
-                    input: attrs.input,
-                    execution_start_to_close_timeout_seconds: attrs.execution_start_to_close_timeout_seconds,
-                    task_start_to_close_timeout_seconds: attrs.task_start_to_close_timeout_seconds,
-                    // Go: `attributes.GetParentClosePolicy().Ptr()` (unset -> ABANDON).
-                    parent_close_policy: Some(attrs.parent_close_policy.unwrap_or(ParentClosePolicy::Abandon)),
-                    control: attrs.control,
-                    decision_task_completed_event_id: completed_id,
-                    workflow_id_reuse_policy: attrs.workflow_id_reuse_policy,
-                    header: attrs.header,
-                    retry_policy: attrs.retry_policy,
-                    cron_schedule: attrs.cron_schedule,
-                    memo: attrs.memo,
-                    search_attributes: attrs.search_attributes,
-                    cron_overlap_policy: attrs.cron_overlap_policy,
-                    active_cluster_selection_policy: attrs.active_cluster_selection_policy.clone(),
-                    ..Default::default()
-                });
-        });
+        let ev = g.push_event(
+            EventType::StartChildWorkflowExecutionInitiated,
+            now_ns,
+            |e| {
+                e.start_child_workflow_execution_initiated_event_attributes =
+                    Some(StartChildWorkflowExecutionInitiatedEventAttributes {
+                        domain: child_event_domain(attrs.domain, &parent_domain_name),
+                        workflow_id: attrs.workflow_id,
+                        workflow_type: attrs.workflow_type,
+                        task_list: attrs.task_list,
+                        input: attrs.input,
+                        execution_start_to_close_timeout_seconds: attrs
+                            .execution_start_to_close_timeout_seconds,
+                        task_start_to_close_timeout_seconds: attrs
+                            .task_start_to_close_timeout_seconds,
+                        // Go: `attributes.GetParentClosePolicy().Ptr()` (unset -> ABANDON).
+                        parent_close_policy: Some(
+                            attrs
+                                .parent_close_policy
+                                .unwrap_or(ParentClosePolicy::Abandon),
+                        ),
+                        control: attrs.control,
+                        decision_task_completed_event_id: completed_id,
+                        workflow_id_reuse_policy: attrs.workflow_id_reuse_policy,
+                        header: attrs.header,
+                        retry_policy: attrs.retry_policy,
+                        cron_schedule: attrs.cron_schedule,
+                        memo: attrs.memo,
+                        search_attributes: attrs.search_attributes,
+                        cron_overlap_policy: attrs.cron_overlap_policy,
+                        active_cluster_selection_policy: attrs
+                            .active_cluster_selection_policy
+                            .clone(),
+                        ..Default::default()
+                    });
+            },
+        );
         let blob = {
             use cadence_thrift::ToThrift;
             cadence_persistence::sqlblobs::Encoding::ThriftRW
                 .encode_versioned(&ev.to_thrift())
                 .map_err(|e| internal(format!("encode child initiated event: {e}")))?
         };
-        let batch_id = g.hist.iter().find(|e| e.event_id > 0).map(|e| e.event_id).unwrap_or(completed_id);
+        let batch_id = g
+            .hist
+            .iter()
+            .find(|e| e.event_id > 0)
+            .map(|e| e.event_id)
+            .unwrap_or(completed_id);
         g.pc_children.insert(
             ev.event_id,
             pc::ChildExecutionInfo {
@@ -773,7 +979,11 @@ impl Operations for EngineOps<'_> {
                 started_workflow_id: a.workflow_id.clone(),
                 create_request_id: request_id.to_string(),
                 domain_id: target_domain_id.clone(),
-                workflow_type_name: a.workflow_type.as_ref().map(|t| t.name.clone()).unwrap_or_default(),
+                workflow_type_name: a
+                    .workflow_type
+                    .as_ref()
+                    .map(|t| t.name.clone())
+                    .unwrap_or_default(),
                 parent_close_policy: a.parent_close_policy.map(|p| p as i32).unwrap_or(0),
                 ..Default::default()
             },
@@ -798,21 +1008,31 @@ impl Operations for EngineOps<'_> {
         let a = decision
             .upsert_workflow_search_attributes_decision_attributes
             .clone()
-            .ok_or_else(|| bad("UpsertWorkflowSearchAttributesDecisionAttributes is not set on decision."))?;
-        let fields = a.search_attributes.as_ref().and_then(|s| s.indexed_fields.clone()).unwrap_or_default();
+            .ok_or_else(|| {
+                bad("UpsertWorkflowSearchAttributesDecisionAttributes is not set on decision.")
+            })?;
+        let fields = a
+            .search_attributes
+            .as_ref()
+            .and_then(|s| s.indexed_fields.clone())
+            .unwrap_or_default();
         let now_ns = self.state.now();
         let mut g = self.state.inner.lock().unwrap();
         g.push_event(EventType::UpsertWorkflowSearchAttributes, now_ns, |e| {
-            e.upsert_workflow_search_attributes_event_attributes = Some(UpsertWorkflowSearchAttributesEventAttributes {
-                decision_task_completed_event_id: completed_id,
-                search_attributes: a.search_attributes,
-            });
+            e.upsert_workflow_search_attributes_event_attributes =
+                Some(UpsertWorkflowSearchAttributesEventAttributes {
+                    decision_task_completed_event_id: completed_id,
+                    search_attributes: a.search_attributes,
+                });
         });
         // Go ReplicateUpsertWorkflowSearchAttributesEvent: merge into the execution info.
         for (k, v) in &fields {
             g.pc_exec.search_attributes.insert(k.clone(), v.clone());
         }
-        let merged = g.exec.search_attributes.get_or_insert_with(Default::default);
+        let merged = g
+            .exec
+            .search_attributes
+            .get_or_insert_with(Default::default);
         for (k, v) in fields {
             merged.insert(k, v);
         }
@@ -831,21 +1051,36 @@ impl Operations for EngineOps<'_> {
     fn semaphore_exists(&mut self, name: &str) -> Result<()> {
         match self.semaphore_lookups.get(name) {
             Some(SemaphoreLookup::Found) => Ok(()),
-            Some(SemaphoreLookup::NotFound(m)) => {
-                Err(OperationError { kind: ErrorKind::NotFound, message: m.clone() })
-            }
+            Some(SemaphoreLookup::NotFound(m)) => Err(OperationError {
+                kind: ErrorKind::NotFound,
+                message: m.clone(),
+            }),
             Some(SemaphoreLookup::Failed(m)) => Err(internal(m.clone())),
-            None => Err(internal(format!("semaphore {name:?} metadata was not resolved"))),
+            None => Err(internal(format!(
+                "semaphore {name:?} metadata was not resolved"
+            ))),
         }
     }
 
     fn semaphore_wait_timeout_seconds(&self, supplied: Option<i32>) -> i32 {
-        supplied.unwrap_or_else(|| secs((self.config.semaphore_acquire_default_wait_timeout)(&self.domain_name)))
+        supplied.unwrap_or_else(|| {
+            secs((self.config.semaphore_acquire_default_wait_timeout)(
+                &self.domain_name,
+            ))
+        })
     }
 
-    fn initiate_semaphore(&mut self, completed_id: i64, name: &str, wait_seconds: i32) -> Result<()> {
+    fn initiate_semaphore(
+        &mut self,
+        completed_id: i64,
+        name: &str,
+        wait_seconds: i32,
+    ) -> Result<()> {
         use crate::wiring::assembly::engine_semaphore::SemaphoreOpError;
-        match self.state.add_semaphore_acquire_initiated(completed_id, name, wait_seconds) {
+        match self
+            .state
+            .add_semaphore_acquire_initiated(completed_id, name, wait_seconds)
+        {
             Ok(_) => Ok(()),
             Err(SemaphoreOpError::Caller(m)) => Err(bad(m)),
             Err(SemaphoreOpError::Internal(m)) => Err(internal(m)),
@@ -886,7 +1121,10 @@ impl Validation {
 }
 
 impl DomainReplicationLookup for Validation {
-    fn get_domain_by_id(&self, domain_id: &str) -> std::result::Result<DomainReplication, DecisionError> {
+    fn get_domain_by_id(
+        &self,
+        domain_id: &str,
+    ) -> std::result::Result<DomainReplication, DecisionError> {
         if domain_id == self.domain_id {
             return Ok(DomainReplication {
                 domain_id: self.domain_id.clone(),
@@ -894,8 +1132,15 @@ impl DomainReplicationLookup for Validation {
                 clusters: Vec::new(),
             });
         }
-        let e = self.domains.get_domain_by_id(domain_id).map_err(|e| DecisionError::internal(format!("{e:?}")))?;
-        Ok(DomainReplication { domain_id: e.info.id.clone(), name: e.info.name.clone(), clusters: e.clusters.clone() })
+        let e = self
+            .domains
+            .get_domain_by_id(domain_id)
+            .map_err(|e| DecisionError::internal(format!("{e:?}")))?;
+        Ok(DomainReplication {
+            domain_id: e.info.id.clone(),
+            name: e.info.name.clone(),
+            clusters: e.clusters.clone(),
+        })
     }
 
     fn cross_cluster_operations_enabled(&self, source_domain_name: &str) -> bool {
@@ -919,7 +1164,11 @@ impl ValidationContext for Validation {
 
     fn max_length(&self, field: &str, domain: &str) -> usize {
         let c = &self.config;
-        let d = if domain.is_empty() { self.domain_name.as_str() } else { domain };
+        let d = if domain.is_empty() {
+            self.domain_name.as_str()
+        } else {
+            domain
+        };
         let v = match field {
             "TaskList" => (c.task_list_name_max_length)(d),
             "ActivityID" => (c.activity_id_max_length)(d),
@@ -936,14 +1185,21 @@ impl ValidationContext for Validation {
     }
 
     fn max_schedule_to_start_retry_seconds(&self) -> i32 {
-        secs((self.config.activity_max_schedule_to_start_timeout_for_retry)(&self.domain_name))
+        secs((self
+            .config
+            .activity_max_schedule_to_start_timeout_for_retry)(
+            &self.domain_name,
+        ))
     }
 
     fn reserved_task_list_prefix(&self) -> &str {
         "/__cadence_sys/"
     }
 
-    fn search_policy(&self, domain: &str) -> std::result::Result<SearchAttributePolicy, DecisionError> {
+    fn search_policy(
+        &self,
+        domain: &str,
+    ) -> std::result::Result<SearchAttributePolicy, DecisionError> {
         // Go `searchAttributesValidator`: dynamic config driven key whitelist + limits.
         use cadence_api::enums::IndexedValueType as T;
         let c = &self.config;
@@ -954,13 +1210,16 @@ impl ValidationContext for Validation {
                 serde_json::Value::String(s) => T::parse(s),
                 _ => None,
             };
-            let t = t.ok_or_else(|| DecisionError::internal(format!("unknown index value type for key {k}")))?;
+            let t = t.ok_or_else(|| {
+                DecisionError::internal(format!("unknown index value type for key {k}"))
+            })?;
             valid_types.insert(k, t);
         }
         Ok(SearchAttributePolicy {
             enabled: (c.enable_query_attribute_validation)(),
             valid_types,
-            number_of_keys_limit: (c.search_attributes_number_of_keys_limit)(domain).max(0) as usize,
+            number_of_keys_limit: (c.search_attributes_number_of_keys_limit)(domain).max(0)
+                as usize,
             value_size_limit: (c.search_attributes_size_of_value_limit)(domain).max(0) as usize,
             total_size_limit: (c.search_attributes_total_size_limit)(domain).max(0) as usize,
         })
@@ -977,13 +1236,17 @@ impl ValidationContext for Validation {
                 .map(|d| d.as_nanos() as i64)
                 .unwrap_or(0),
         );
-        cadence_common::cron::validate_schedule(schedule, now).map(|_| ()).map_err(DecisionError::new)
+        cadence_common::cron::validate_schedule(schedule, now)
+            .map(|_| ())
+            .map_err(DecisionError::new)
     }
 
     fn id_length_observation(&self, _field: &str, _domain: &str, _value: &str) {}
 
     fn domain_name_by_id(&self, domain_id: &str) -> std::result::Result<String, DecisionError> {
-        self.domains.get_domain_name(domain_id).map_err(|e| DecisionError::internal(format!("{e:?}")))
+        self.domains
+            .get_domain_name(domain_id)
+            .map_err(|e| DecisionError::internal(format!("{e:?}")))
     }
 }
 
@@ -991,8 +1254,8 @@ impl ValidationContext for Validation {
 mod tests {
     use super::*;
     use crate::decision::task_handler::TaskHandler;
-    use crate::engine::deps_ms::MutableState;
     use crate::engine::deps::{DomainCacheEntry, DomainInfo, HResult};
+    use crate::engine::deps_ms::MutableState;
     use cadence_api::types::{ActivityType, TaskList};
 
     struct Domains;
@@ -1015,7 +1278,11 @@ mod tests {
 
     fn state() -> EngineMutableState {
         let domain = DomainCacheEntry {
-            info: DomainInfo { id: "domain-id".into(), name: "test-domain".into(), status: 0 },
+            info: DomainInfo {
+                id: "domain-id".into(),
+                name: "test-domain".into(),
+                status: 0,
+            },
             ..Default::default()
         };
         let mut snapshot = pc::WorkflowSnapshot::default();
@@ -1024,7 +1291,8 @@ mod tests {
         snapshot.execution_info.run_id = "run".into();
         snapshot.execution_info.task_list = "wf-tl".into();
         snapshot.execution_info.next_event_id = 5;
-        let s = EngineMutableState::from_snapshot(snapshot, domain, 0, Arc::new(|| NOW_NS)).unwrap();
+        let s =
+            EngineMutableState::from_snapshot(snapshot, domain, 0, Arc::new(|| NOW_NS)).unwrap();
         s.inner.lock().unwrap().exec.workflow_timeout = 100;
         s
     }
@@ -1043,7 +1311,14 @@ mod tests {
     }
 
     fn event_types(state: &EngineMutableState) -> Vec<EventType> {
-        state.inner.lock().unwrap().hist.iter().filter_map(|e| e.event_type).collect()
+        state
+            .inner
+            .lock()
+            .unwrap()
+            .hist
+            .iter()
+            .filter_map(|e| e.event_type)
+            .collect()
     }
 
     #[test]
@@ -1078,21 +1353,36 @@ mod tests {
         let s = state();
         s.inner.lock().unwrap().buffered.push(HistoryEvent {
             event_type: Some(EventType::TimerFired),
-            timer_fired_event_attributes: Some(TimerFiredEventAttributes { timer_id: "t1".into(), started_event_id: 7 }),
+            timer_fired_event_attributes: Some(TimerFiredEventAttributes {
+                timer_id: "t1".into(),
+                started_event_id: 7,
+            }),
             ..Default::default()
         });
         let mut h = handler(&s);
         let mut d = vec![Decision {
             decision_type: Some(DecisionType::CancelTimer),
-            cancel_timer_decision_attributes: Some(CancelTimerDecisionAttributes { timer_id: "t1".into() }),
+            cancel_timer_decision_attributes: Some(CancelTimerDecisionAttributes {
+                timer_id: "t1".into(),
+            }),
             ..Default::default()
         }];
         h.handle_decisions(b"", &mut d).unwrap();
         assert!(!h.fail_decision, "{:?}", h.fail_message);
         assert_eq!(event_types(&s), vec![EventType::TimerCanceled]);
         let g = s.inner.lock().unwrap();
-        assert!(g.buffered.is_empty(), "TimerFired removed from buffered events");
-        assert_eq!(g.hist[0].timer_canceled_event_attributes.as_ref().unwrap().started_event_id, 7);
+        assert!(
+            g.buffered.is_empty(),
+            "TimerFired removed from buffered events"
+        );
+        assert_eq!(
+            g.hist[0]
+                .timer_canceled_event_attributes
+                .as_ref()
+                .unwrap()
+                .started_event_id,
+            7
+        );
     }
 
     #[test]
@@ -1101,9 +1391,11 @@ mod tests {
         let mut h = handler(&s);
         let mut d = vec![Decision {
             decision_type: Some(DecisionType::CompleteWorkflowExecution),
-            complete_workflow_execution_decision_attributes: Some(CompleteWorkflowExecutionDecisionAttributes {
-                result: b"ok".to_vec(),
-            }),
+            complete_workflow_execution_decision_attributes: Some(
+                CompleteWorkflowExecutionDecisionAttributes {
+                    result: b"ok".to_vec(),
+                },
+            ),
             ..Default::default()
         }];
         h.handle_decisions(b"", &mut d).unwrap();
@@ -1119,15 +1411,20 @@ mod tests {
         let mut h = handler(&s);
         let mut d = vec![Decision {
             decision_type: Some(DecisionType::ScheduleActivityTask),
-            schedule_activity_task_decision_attributes: Some(ScheduleActivityTaskDecisionAttributes {
-                activity_id: "a1".into(),
-                activity_type: Some(ActivityType { name: "act".into() }),
-                task_list: Some(TaskList { name: "tl".into(), ..Default::default() }),
-                schedule_to_close_timeout_seconds: Some(10),
-                schedule_to_start_timeout_seconds: Some(5),
-                start_to_close_timeout_seconds: Some(5),
-                ..Default::default()
-            }),
+            schedule_activity_task_decision_attributes: Some(
+                ScheduleActivityTaskDecisionAttributes {
+                    activity_id: "a1".into(),
+                    activity_type: Some(ActivityType { name: "act".into() }),
+                    task_list: Some(TaskList {
+                        name: "tl".into(),
+                        ..Default::default()
+                    }),
+                    schedule_to_close_timeout_seconds: Some(10),
+                    schedule_to_start_timeout_seconds: Some(5),
+                    start_to_close_timeout_seconds: Some(5),
+                    ..Default::default()
+                },
+            ),
             ..Default::default()
         }];
         h.handle_decisions(b"", &mut d).unwrap();
@@ -1165,27 +1462,37 @@ mod tests {
         let mut h = handler(&s);
         let mut d = vec![Decision {
             decision_type: Some(DecisionType::ScheduleActivityTask),
-            schedule_activity_task_decision_attributes: Some(ScheduleActivityTaskDecisionAttributes::default()),
+            schedule_activity_task_decision_attributes: Some(
+                ScheduleActivityTaskDecisionAttributes::default(),
+            ),
             ..Default::default()
         }];
         h.handle_decisions(b"", &mut d).unwrap();
         assert!(h.fail_decision);
-        assert_eq!(h.fail_decision_cause, Some("BAD_SCHEDULE_ACTIVITY_ATTRIBUTES"));
+        assert_eq!(
+            h.fail_decision_cause,
+            Some("BAD_SCHEDULE_ACTIVITY_ATTRIBUTES")
+        );
     }
 
     fn schedule_activity_decision(request_local_dispatch: bool) -> Vec<Decision> {
         vec![Decision {
             decision_type: Some(DecisionType::ScheduleActivityTask),
-            schedule_activity_task_decision_attributes: Some(ScheduleActivityTaskDecisionAttributes {
-                activity_id: "a1".into(),
-                activity_type: Some(ActivityType { name: "act".into() }),
-                task_list: Some(TaskList { name: "tl".into(), ..Default::default() }),
-                schedule_to_close_timeout_seconds: Some(10),
-                schedule_to_start_timeout_seconds: Some(5),
-                start_to_close_timeout_seconds: Some(5),
-                request_local_dispatch,
-                ..Default::default()
-            }),
+            schedule_activity_task_decision_attributes: Some(
+                ScheduleActivityTaskDecisionAttributes {
+                    activity_id: "a1".into(),
+                    activity_type: Some(ActivityType { name: "act".into() }),
+                    task_list: Some(TaskList {
+                        name: "tl".into(),
+                        ..Default::default()
+                    }),
+                    schedule_to_close_timeout_seconds: Some(10),
+                    schedule_to_start_timeout_seconds: Some(5),
+                    start_to_close_timeout_seconds: Some(5),
+                    request_local_dispatch,
+                    ..Default::default()
+                },
+            ),
             ..Default::default()
         }]
     }
@@ -1210,7 +1517,10 @@ mod tests {
         h.handle_decisions(b"", &mut d).unwrap();
         assert!(!h.fail_decision);
         assert_eq!(event_types(&s), vec![EventType::WorkflowExecutionFailed]);
-        assert_eq!(crate::decision::ERR_TOO_MANY_PENDING_ACTIVITIES, "Too many pending activities");
+        assert_eq!(
+            crate::decision::ERR_TOO_MANY_PENDING_ACTIVITIES,
+            "Too many pending activities"
+        );
     }
 
     #[test]
@@ -1221,7 +1531,10 @@ mod tests {
         h.handle_decisions(b"", &mut d).unwrap();
         let g = s.inner.lock().unwrap();
         assert_eq!(g.hist.last().unwrap().timestamp, Some(NOW_NS));
-        assert_eq!(g.pc_acts.values().next().unwrap().scheduled_time_unix_nanos, NOW_NS);
+        assert_eq!(
+            g.pc_acts.values().next().unwrap().scheduled_time_unix_nanos,
+            NOW_NS
+        );
     }
 
     #[test]
@@ -1236,10 +1549,19 @@ mod tests {
         assert!(!dispatch[0].task_token.is_empty());
         assert!(dispatch[0].scheduled_timestamp.is_some());
         assert!(dispatch[0].started_timestamp.is_some_and(|t| t > 0));
-        assert_eq!(event_types(&s), vec![EventType::ActivityTaskScheduled, EventType::ActivityTaskStarted]);
+        assert_eq!(
+            event_types(&s),
+            vec![
+                EventType::ActivityTaskScheduled,
+                EventType::ActivityTaskStarted
+            ]
+        );
         let g = s.inner.lock().unwrap();
         assert!(g.transfer_tasks.is_empty());
-        assert_ne!(g.pc_acts.values().next().unwrap().started_id, EMPTY_EVENT_ID);
+        assert_ne!(
+            g.pc_acts.values().next().unwrap().started_id,
+            EMPTY_EVENT_ID
+        );
     }
 
     #[test]
@@ -1257,12 +1579,15 @@ mod tests {
     fn new_binary_checksum_generates_search_attr_task_only_with_advanced_visibility() {
         let s = state();
         let mut g = s.inner.lock().unwrap();
-        g.add_binary_checksum_if_not_exists("bin-1", 4, 1, 10, false).unwrap();
+        g.add_binary_checksum_if_not_exists("bin-1", 4, 1, 10, false)
+            .unwrap();
         assert!(g.transfer_tasks.is_empty());
-        g.add_binary_checksum_if_not_exists("bin-2", 5, 2, 10, true).unwrap();
+        g.add_binary_checksum_if_not_exists("bin-2", 5, 2, 10, true)
+            .unwrap();
         assert_eq!(g.transfer_tasks.len(), 1);
         // an already-recorded checksum returns early without another task
-        g.add_binary_checksum_if_not_exists("bin-2", 6, 3, 10, true).unwrap();
+        g.add_binary_checksum_if_not_exists("bin-2", 6, 3, 10, true)
+            .unwrap();
         assert_eq!(g.transfer_tasks.len(), 1);
     }
 

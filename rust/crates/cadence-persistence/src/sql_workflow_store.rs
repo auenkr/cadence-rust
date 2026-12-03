@@ -287,8 +287,13 @@ impl SqlWorkflowStore {
                     ]);
                 }
             }
-            let single = workflow_state_map_statement(dialect, map, WorkflowMapOperation::Upsert, 0);
-            let query = if rows == 1 { single } else { multi_row_insert(&single, rows) };
+            let single =
+                workflow_state_map_statement(dialect, map, WorkflowMapOperation::Upsert, 0);
+            let query = if rows == 1 {
+                single
+            } else {
+                multi_row_insert(&single, rows)
+            };
             tx.execute(&query, &params)?;
         }
         if !delete.is_empty() {

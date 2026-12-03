@@ -9,8 +9,8 @@
 
 pub mod archival_state;
 pub mod archiver;
-pub mod cloud_archiver;
 pub mod backoff;
+pub mod cloud_archiver;
 pub mod cluster;
 pub mod cron;
 pub mod duration;
@@ -31,12 +31,12 @@ pub mod poller_bytes;
 
 pub mod liveness;
 
+pub mod dynamic_rate_limiter;
 pub mod matching_lb;
 pub mod matching_rate;
+pub mod priority_token_bucket;
 pub mod qps;
 pub mod qps_bytes;
-pub mod dynamic_rate_limiter;
-pub mod priority_token_bucket;
 pub mod rate_limiter;
 
 pub mod membership;

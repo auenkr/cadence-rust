@@ -32,14 +32,18 @@ use crate::execution::context::{PersistedBlob, WorkflowEvents, WorkflowExecution
 use crate::execution::mutable_state_bridge::{snapshot_to_envelope, typed_pending_maps};
 use crate::execution::mutable_state_methods_common::TaskGenEnv;
 use crate::execution::workflow::{
-    workflow_happens_after, TransactionPolicy, Workflow, WorkflowState, WorkflowStateAccess, WorkflowVectorClock,
+    workflow_happens_after, TransactionPolicy, Workflow, WorkflowState, WorkflowStateAccess,
+    WorkflowVectorClock,
 };
 use crate::ndc::{
-    NdcClusterMetadata, NdcError, NdcExecutionCache, NdcLentState, NdcMutableState, NdcResult, NdcWorkflow,
+    NdcClusterMetadata, NdcError, NdcExecutionCache, NdcLentState, NdcMutableState, NdcResult,
+    NdcWorkflow,
 };
 use crate::wiring::assembly::engine_cache::{EngineExecutionCache, EngineExecutionContext};
 use crate::wiring::assembly::ndc_adapters::EngineNdcClusterMetadata;
-use crate::wiring::assembly::ndc_context_hooks::{placeholder_state, EngineNdcWriter, NdcStateBox, NdcWriter};
+use crate::wiring::assembly::ndc_context_hooks::{
+    placeholder_state, EngineNdcWriter, NdcStateBox, NdcWriter,
+};
 use crate::wiring::assembly::ndc_state::OwnedNdcMutableState;
 use crate::wiring::persistence::engine_ndc::block_on;
 
@@ -50,7 +54,11 @@ use crate::wiring::persistence::engine_ndc::block_on;
 pub trait NdcCheckoutContext: Send + Sync {
     /// Clean persisted snapshot (caller owns the lock). Dirty state is an error.
     async fn clean_snapshot(&self) -> HResult<pc::WorkflowSnapshot>;
-    async fn persist_history_batch(&self, events: &WorkflowEvents, new_branch: bool) -> HResult<PersistedBlob>;
+    async fn persist_history_batch(
+        &self,
+        events: &WorkflowEvents,
+        new_branch: bool,
+    ) -> HResult<PersistedBlob>;
     /// Go `Context.Clear`.
     fn clear(&self);
     /// The concrete engine context (type-erased), when this is one.
@@ -76,7 +84,11 @@ impl NdcCheckoutContext for EngineExecutionContext {
     async fn clean_snapshot(&self) -> HResult<pc::WorkflowSnapshot> {
         self.clean_snapshot_for_ndc().await
     }
-    async fn persist_history_batch(&self, events: &WorkflowEvents, new_branch: bool) -> HResult<PersistedBlob> {
+    async fn persist_history_batch(
+        &self,
+        events: &WorkflowEvents,
+        new_branch: bool,
+    ) -> HResult<PersistedBlob> {
         self.persist_ndc_history_batch(events, new_branch).await
     }
     fn clear(&self) {
@@ -115,13 +127,20 @@ pub(super) fn history_to_ndc(err: HistoryError) -> NdcError {
     NdcError::Other(err.to_string())
 }
 
-
-fn lend_other(w: &mut Option<&mut dyn NdcWorkflow>) -> NdcResult<Option<(WorkflowExecutionKey, NdcStateBox)>> {
+fn lend_other(
+    w: &mut Option<&mut dyn NdcWorkflow>,
+) -> NdcResult<Option<(WorkflowExecutionKey, NdcStateBox)>> {
     match w.as_mut() {
         Some(w) => {
             let l = w.lend_state()?;
             let k = WorkflowExecutionKey::new(l.domain_id.clone(), &l.execution);
-            Ok(Some((k, NdcStateBox { ms: l.ms, history_size: l.history_size })))
+            Ok(Some((
+                k,
+                NdcStateBox {
+                    ms: l.ms,
+                    history_size: l.history_size,
+                },
+            )))
         }
         None => Ok(None),
     }
@@ -142,7 +161,8 @@ pub(super) fn state_from_snapshot(
     let next_event_id = info.next_event_id;
     let history_size = info.history_size;
     let pending = typed_pending_maps(&envelope).map_err(history_to_ndc)?;
-    let mut state = OwnedNdcMutableState::new(domain_id, execution, now_nanos, TaskGenEnv::default());
+    let mut state =
+        OwnedNdcMutableState::new(domain_id, execution, now_nanos, TaskGenEnv::default());
     state.typed_mut().load_with_compatibility(
         info,
         pending.activities,
@@ -154,7 +174,11 @@ pub(super) fn state_from_snapshot(
         envelope.buffered_events,
         envelope.version_histories,
         history_size,
-        snapshot.checksum.as_ref().map(|b| b.data.clone()).unwrap_or_default(),
+        snapshot
+            .checksum
+            .as_ref()
+            .map(|b| b.data.clone())
+            .unwrap_or_default(),
         0,
         |_| Err("legacy child domain lookup is unavailable in this loader".to_owned()),
     );
@@ -177,7 +201,12 @@ struct PolicyAccess<'a> {
 impl<'a> PolicyAccess<'a> {
     fn new(ms: &'a mut dyn NdcMutableState, cluster: &'a dyn NdcClusterMetadata) -> Self {
         let current_cluster = cluster.get_current_cluster_name();
-        Self { ms, cluster, current_cluster, deferred: RefCell::new(None) }
+        Self {
+            ms,
+            cluster,
+            current_cluster,
+            deferred: RefCell::new(None),
+        }
     }
 
     fn bool_or_defer(&self, r: NdcResult<bool>) -> bool {
@@ -252,8 +281,15 @@ impl WorkflowStateAccess for PolicyAccess<'_> {
     fn schedule_decision(&mut self) -> NdcResult<()> {
         self.ms.schedule_decision()
     }
-    fn terminate(&mut self, batch_first_event_id: i64, reason: &str, details: Vec<u8>, identity: &str) -> NdcResult<()> {
-        self.ms.terminate_workflow_execution(batch_first_event_id, reason, details, identity)
+    fn terminate(
+        &mut self,
+        batch_first_event_id: i64,
+        reason: &str,
+        details: Vec<u8>,
+        identity: &str,
+    ) -> NdcResult<()> {
+        self.ms
+            .terminate_workflow_execution(batch_first_event_id, reason, details, identity)
     }
 }
 
@@ -291,7 +327,10 @@ impl EngineNdcWorkflow {
     /// Lend the state to a write; a placeholder stays behind until `finish_write`.
     fn take_state(&mut self) -> NdcStateBox {
         let placeholder = placeholder_state(&self.domain_id, &self.execution, self.clock.now());
-        NdcStateBox { ms: std::mem::replace(&mut self.ms, placeholder), history_size: self.history_size }
+        NdcStateBox {
+            ms: std::mem::replace(&mut self.ms, placeholder),
+            history_size: self.history_size,
+        }
     }
 
     /// Success: keep the committed state and drop the engine's cached snapshot
@@ -328,7 +367,9 @@ impl Drop for EngineNdcWorkflow {
         // A workflow dropped without `release` (early return, panic) must not
         // leave the workflow lock held; treat it as a failed operation.
         if self.release_fn.is_some() {
-            self.run_release(Some(&NdcError::internal("ndc workflow dropped without release")));
+            self.run_release(Some(&NdcError::internal(
+                "ndc workflow dropped without release",
+            )));
         }
     }
 }
@@ -375,7 +416,10 @@ impl NdcWorkflow for EngineNdcWorkflow {
         })
     }
     fn happens_after(&self, other: &dyn NdcWorkflow) -> NdcResult<bool> {
-        Ok(workflow_happens_after(&self.get_vector_clock()?, &other.get_vector_clock()?))
+        Ok(workflow_happens_after(
+            &self.get_vector_clock()?,
+            &other.get_vector_clock()?,
+        ))
     }
     fn suppress_by(&mut self, other: &dyn NdcWorkflow) -> NdcResult<TransactionPolicy> {
         let incoming = other.get_vector_clock()?;
@@ -471,7 +515,10 @@ impl NdcWorkflow for EngineNdcWorkflow {
         };
         let new_lent = new_workflow.lend_state()?;
         let new_key = WorkflowExecutionKey::new(new_lent.domain_id.clone(), &new_lent.execution);
-        let new_state = NdcStateBox { ms: new_lent.ms, history_size: new_lent.history_size };
+        let new_state = NdcStateBox {
+            ms: new_lent.ms,
+            history_size: new_lent.history_size,
+        };
         let key = self.write_key();
         let state = self.take_state();
         let writer = self.writer.clone();
@@ -518,7 +565,15 @@ impl NdcWorkflow for EngineNdcWorkflow {
         let key = self.write_key();
         let reset = self.take_state();
         let writer = self.writer.clone();
-        let result = writer.write_conflict_resolve(&key, reset, new_lent, current_lent, now_nanos, mode, current_policy);
+        let result = writer.write_conflict_resolve(
+            &key,
+            reset,
+            new_lent,
+            current_lent,
+            now_nanos,
+            mode,
+            current_policy,
+        );
         match result {
             Ok((reset, new, current)) => {
                 if let (Some(w), Some(s)) = (new_workflow, new) {
@@ -540,12 +595,24 @@ impl NdcWorkflow for EngineNdcWorkflow {
             }
         }
     }
-    fn persist_start_workflow_batch_events(&mut self, events: &WorkflowEvents) -> NdcResult<PersistedBlob> {
-        let context = self.context.as_ref().ok_or_else(|| NdcError::internal("ndc workflow has no persistence context"))?;
+    fn persist_start_workflow_batch_events(
+        &mut self,
+        events: &WorkflowEvents,
+    ) -> NdcResult<PersistedBlob> {
+        let context = self
+            .context
+            .as_ref()
+            .ok_or_else(|| NdcError::internal("ndc workflow has no persistence context"))?;
         block_on(context.persist_history_batch(events, true)).map_err(history_to_ndc)
     }
-    fn persist_non_start_workflow_batch_events(&mut self, events: &WorkflowEvents) -> NdcResult<PersistedBlob> {
-        let context = self.context.as_ref().ok_or_else(|| NdcError::internal("ndc workflow has no persistence context"))?;
+    fn persist_non_start_workflow_batch_events(
+        &mut self,
+        events: &WorkflowEvents,
+    ) -> NdcResult<PersistedBlob> {
+        let context = self
+            .context
+            .as_ref()
+            .ok_or_else(|| NdcError::internal("ndc workflow has no persistence context"))?;
         block_on(context.persist_history_batch(events, false)).map_err(history_to_ndc)
     }
     fn create_workflow_execution(
@@ -574,7 +641,9 @@ impl NdcWorkflow for EngineNdcWorkflow {
     }
     fn reapply_events(&mut self, events: &[WorkflowEvents]) -> NdcResult<()> {
         let key = WorkflowExecutionKey::new(self.domain_id.clone(), &self.execution);
-        self.writer.reapply_events(&key, events).map_err(history_to_ndc)
+        self.writer
+            .reapply_events(&key, events)
+            .map_err(history_to_ndc)
     }
 
     /// Go `LoadWorkflowExecution`. Requires the lock-owning context; a loaded
@@ -582,25 +651,43 @@ impl NdcWorkflow for EngineNdcWorkflow {
     fn load_workflow_execution(&mut self, task_version: Option<i64>) -> NdcResult<()> {
         if !self.loaded {
             let Some(context) = self.context.clone() else {
-                return Err(NdcError::internal("ndc workflow has no context to load from"));
+                return Err(NdcError::internal(
+                    "ndc workflow has no context to load from",
+                ));
             };
             let snapshot = block_on(context.clean_snapshot()).map_err(history_to_ndc)?;
             self.history_size = snapshot.execution_info.history_size;
-            self.ms = state_from_snapshot(&self.domain_id, &self.execution, self.clock.now(), snapshot)?;
-            self.writer.configure_state(self.ms.as_mut(), &self.domain_id, &self.execution.workflow_id);
+            self.ms =
+                state_from_snapshot(&self.domain_id, &self.execution, self.clock.now(), snapshot)?;
+            self.writer.configure_state(
+                self.ms.as_mut(),
+                &self.domain_id,
+                &self.execution.workflow_id,
+            );
             self.loaded = true;
         }
         // Go `LoadWorkflowExecutionWithTaskVersion`: `StartTransaction(domain, incomingVersion)`.
         // Go `LoadWorkflowExecution` passes `common.EmptyVersion`; StartTransaction still runs.
-        let incoming = task_version.unwrap_or(crate::execution::mutable_state_builder::EMPTY_VERSION);
+        let incoming =
+            task_version.unwrap_or(crate::execution::mutable_state_builder::EMPTY_VERSION);
         let key = self.write_key();
-        if let Some(version) = self.writer.active_failover_version(&key).map_err(history_to_ndc)? {
+        if let Some(version) = self
+            .writer
+            .active_failover_version(&key)
+            .map_err(history_to_ndc)?
+        {
             self.ms.update_current_version(version, false)?;
         }
-        if self.ms.start_transaction_handle_decision_failover(incoming)? {
+        if self
+            .ms
+            .start_transaction_handle_decision_failover(incoming)?
+        {
             let now = self.clock.now();
             self.update_workflow_execution_as_active(now)?;
-            if self.ms.start_transaction_handle_decision_failover(incoming)? {
+            if self
+                .ms
+                .start_transaction_handle_decision_failover(incoming)?
+            {
                 return Err(NdcError::internal(
                     "workflowExecutionContext counter flushBeforeReady status after loading mutable state from DB",
                 ));
@@ -625,11 +712,24 @@ impl EngineNdcExecutionCache {
         cluster: Arc<EngineNdcClusterMetadata>,
         clock: Arc<dyn TimeSource>,
     ) -> Self {
-        Self { source, cluster, clock }
+        Self {
+            source,
+            cluster,
+            clock,
+        }
     }
 
-    fn empty_state(&self, domain_id: &str, execution: &WorkflowExecution) -> Box<dyn NdcMutableState> {
-        Box::new(OwnedNdcMutableState::new(domain_id, execution, self.clock.now(), TaskGenEnv::default()))
+    fn empty_state(
+        &self,
+        domain_id: &str,
+        execution: &WorkflowExecution,
+    ) -> Box<dyn NdcMutableState> {
+        Box::new(OwnedNdcMutableState::new(
+            domain_id,
+            execution,
+            self.clock.now(),
+            TaskGenEnv::default(),
+        ))
     }
 }
 
@@ -700,42 +800,116 @@ mod tests {
         fn row<K>(key: K, st: cadence_thrift::value::Struct) -> pc::KeyedBlob<K> {
             pc::KeyedBlob {
                 key,
-                value: pc::DataBlob { encoding: "thriftrw".into(), data: sb::Encoding::ThriftRW.encode(&st).unwrap() },
+                value: pc::DataBlob {
+                    encoding: "thriftrw".into(),
+                    data: sb::Encoding::ThriftRW.encode(&st).unwrap(),
+                },
             }
         }
         let mut snap = pc::WorkflowSnapshot::default();
         snap.execution_info.next_event_id = 20;
-        snap.activity_infos.push(row(5, sb::activity_info_to_struct(&pc::ActivityInfo {
-            version: 3, activity_id: "act".into(), started_id: -23, attempt: 2, ..Default::default()
-        })));
-        snap.activity_heartbeats.insert(5, pc::ActivityHeartbeat { details: vec![1, 2], updated_time_unix_nanos: 77 });
-        snap.timer_infos.push(row("t1".to_string(), sb::timer_info_to_struct(&pc::TimerInfo {
-            version: 3, started_id: 8, expiry_time_unix_nanos: 100, task_id: 1,
-        })));
-        snap.child_execution_infos.push(row(9, sb::child_execution_info_to_struct(&pc::ChildExecutionInfo {
-            version: 3, started_id: -23, create_request_id: "req".into(), parent_close_policy: 2, ..Default::default()
-        })));
-        snap.request_cancel_infos.push(row(11, sb::request_cancel_info_to_struct(&pc::RequestCancelInfo {
-            version: 3, initiated_event_batch_id: 10, cancel_request_id: "c".into(),
-        })));
-        snap.signal_infos.push(row(12, sb::signal_info_to_struct(&pc::SignalInfo {
-            version: 3, initiated_event_batch_id: 10, request_id: "sr".into(), name: "sig".into(), ..Default::default()
-        })));
+        snap.activity_infos.push(row(
+            5,
+            sb::activity_info_to_struct(&pc::ActivityInfo {
+                version: 3,
+                activity_id: "act".into(),
+                started_id: -23,
+                attempt: 2,
+                ..Default::default()
+            }),
+        ));
+        snap.activity_heartbeats.insert(
+            5,
+            pc::ActivityHeartbeat {
+                details: vec![1, 2],
+                updated_time_unix_nanos: 77,
+            },
+        );
+        snap.timer_infos.push(row(
+            "t1".to_string(),
+            sb::timer_info_to_struct(&pc::TimerInfo {
+                version: 3,
+                started_id: 8,
+                expiry_time_unix_nanos: 100,
+                task_id: 1,
+            }),
+        ));
+        snap.child_execution_infos.push(row(
+            9,
+            sb::child_execution_info_to_struct(&pc::ChildExecutionInfo {
+                version: 3,
+                started_id: -23,
+                create_request_id: "req".into(),
+                parent_close_policy: 2,
+                ..Default::default()
+            }),
+        ));
+        snap.request_cancel_infos.push(row(
+            11,
+            sb::request_cancel_info_to_struct(&pc::RequestCancelInfo {
+                version: 3,
+                initiated_event_batch_id: 10,
+                cancel_request_id: "c".into(),
+            }),
+        ));
+        snap.signal_infos.push(row(
+            12,
+            sb::signal_info_to_struct(&pc::SignalInfo {
+                version: 3,
+                initiated_event_batch_id: 10,
+                request_id: "sr".into(),
+                name: "sig".into(),
+                ..Default::default()
+            }),
+        ));
         snap.signal_requested_ids.push("sid".into());
         snap.semaphore_infos.push(pc::SemaphoreInfoRecord {
-            version: 3, initiated_id: 14, semaphore_name: "sem".into(), owner_id: "o".into(), token_id: 1, acquire_deadline_unix_nanos: 5,
+            version: 3,
+            initiated_id: 14,
+            semaphore_name: "sem".into(),
+            owner_id: "o".into(),
+            token_id: 1,
+            acquire_deadline_unix_nanos: 5,
         });
-        let exec = WorkflowExecution { workflow_id: "w".into(), run_id: "r".into() };
+        let exec = WorkflowExecution {
+            workflow_id: "w".into(),
+            run_id: "r".into(),
+        };
         state_from_snapshot("d", &exec, 0, snap.clone()).expect("pending maps load");
         let maps = typed_pending_maps(&snapshot_to_envelope(snap).unwrap()).unwrap();
         assert_eq!(maps.activities.len(), 1);
-        assert_eq!((maps.activities[0].schedule_id, maps.activities[0].attempt, maps.activities[0].last_heartbeat_updated_time), (5, 2, 77));
+        assert_eq!(
+            (
+                maps.activities[0].schedule_id,
+                maps.activities[0].attempt,
+                maps.activities[0].last_heartbeat_updated_time
+            ),
+            (5, 2, 77)
+        );
         assert_eq!(maps.activities[0].details, vec![1, 2]);
-        assert_eq!((maps.timers[0].timer_id.as_str(), maps.timers[0].started_id), ("t1", 8));
+        assert_eq!(
+            (maps.timers[0].timer_id.as_str(), maps.timers[0].started_id),
+            ("t1", 8)
+        );
         assert_eq!(maps.children[0].initiated_id, 9);
-        assert_eq!(maps.children[0].parent_close_policy, Some(cadence_api::enums::ParentClosePolicy::Terminate));
-        assert_eq!((maps.request_cancels[0].initiated_id, maps.request_cancels[0].cancel_request_id.as_str()), (11, "c"));
-        assert_eq!((maps.signals[0].initiated_id, maps.signals[0].signal_name.as_str()), (12, "sig"));
+        assert_eq!(
+            maps.children[0].parent_close_policy,
+            Some(cadence_api::enums::ParentClosePolicy::Terminate)
+        );
+        assert_eq!(
+            (
+                maps.request_cancels[0].initiated_id,
+                maps.request_cancels[0].cancel_request_id.as_str()
+            ),
+            (11, "c")
+        );
+        assert_eq!(
+            (
+                maps.signals[0].initiated_id,
+                maps.signals[0].signal_name.as_str()
+            ),
+            (12, "sig")
+        );
         assert_eq!(maps.semaphores[0].semaphore_name, "sem");
     }
 
@@ -749,8 +923,14 @@ mod tests {
         async fn clean_snapshot(&self) -> HResult<pc::WorkflowSnapshot> {
             Ok(self.persisted.lock().unwrap().clone())
         }
-        async fn persist_history_batch(&self, _events: &WorkflowEvents, _new_branch: bool) -> HResult<PersistedBlob> {
-            Err(HistoryError::internal("fake history append is not configured"))
+        async fn persist_history_batch(
+            &self,
+            _events: &WorkflowEvents,
+            _new_branch: bool,
+        ) -> HResult<PersistedBlob> {
+            Err(HistoryError::internal(
+                "fake history append is not configured",
+            ))
         }
         fn clear(&self) {
             self.clears.fetch_add(1, Ordering::SeqCst);
@@ -782,7 +962,10 @@ mod tests {
             }
             contexts.insert(
                 key.run_id.clone(),
-                Arc::new(FakeContext { persisted: Mutex::new(snapshot.clone()), clears: AtomicUsize::new(0) }),
+                Arc::new(FakeContext {
+                    persisted: Mutex::new(snapshot.clone()),
+                    clears: AtomicUsize::new(0),
+                }),
             );
             Ok(state)
         }
@@ -797,10 +980,14 @@ mod tests {
             _request_mode: pc::WorkflowRequestMode,
         ) -> HResult<NdcStateBox> {
             let ctx = self.contexts.lock().unwrap().get(&key.run_id).cloned();
-            let Some(ctx) = ctx else { return Err(HistoryError::entity_not_exists("no such run")) };
+            let Some(ctx) = ctx else {
+                return Err(HistoryError::entity_not_exists("no such run"));
+            };
             let mut db = ctx.persisted.lock().unwrap();
             if db.execution_info.next_event_id != state.ms.get_update_condition() {
-                return Err(HistoryError::ConditionFailed("next event id mismatch".into()));
+                return Err(HistoryError::ConditionFailed(
+                    "next event id mismatch".into(),
+                ));
             }
             db.execution_info.next_event_id = state.ms.get_next_event_id();
             if state.ms.get_workflow_state() == WorkflowState::Zombie {
@@ -823,7 +1010,9 @@ mod tests {
         ) -> HResult<(NdcStateBox, NdcStateBox)> {
             // Atomic: validate the new run first so a failure writes nothing.
             if self.contexts.lock().unwrap().contains_key(&new_key.run_id) {
-                return Err(HistoryError::ConditionFailed("new run already exists".into()));
+                return Err(HistoryError::ConditionFailed(
+                    "new run already exists".into(),
+                ));
             }
             let state = self.write_update(key, state, now_nanos, mode, policy, request_mode)?;
             self.contexts.lock().unwrap().insert(
@@ -847,10 +1036,14 @@ mod tests {
             _current_policy: Option<TransactionPolicy>,
         ) -> HResult<(NdcStateBox, Option<NdcStateBox>, Option<NdcStateBox>)> {
             let ctx = self.contexts.lock().unwrap().get(&key.run_id).cloned();
-            let Some(ctx) = ctx else { return Err(HistoryError::entity_not_exists("no such run")) };
+            let Some(ctx) = ctx else {
+                return Err(HistoryError::entity_not_exists("no such run"));
+            };
             let mut db = ctx.persisted.lock().unwrap();
             if db.execution_info.next_event_id != reset.ms.get_update_condition() {
-                return Err(HistoryError::ConditionFailed("next event id mismatch".into()));
+                return Err(HistoryError::ConditionFailed(
+                    "next event id mismatch".into(),
+                ));
             }
             db.execution_info.next_event_id = reset.ms.get_next_event_id();
             Ok((reset, None, None))
@@ -869,7 +1062,9 @@ mod tests {
             let contexts: Contexts = Arc::default();
             Self {
                 locks: Mutex::default(),
-                writer: Arc::new(FakeWriter { contexts: contexts.clone() }),
+                writer: Arc::new(FakeWriter {
+                    contexts: contexts.clone(),
+                }),
                 contexts,
                 releases: Arc::default(),
             }
@@ -883,7 +1078,10 @@ mod tests {
                 .unwrap()
                 .entry(run_id.to_string())
                 .or_insert_with(|| {
-                    Arc::new(FakeContext { persisted: Mutex::new(snapshot(5)), clears: AtomicUsize::new(0) })
+                    Arc::new(FakeContext {
+                        persisted: Mutex::new(snapshot(5)),
+                        clears: AtomicUsize::new(0),
+                    })
                 })
                 .clone()
         }
@@ -954,7 +1152,10 @@ mod tests {
     }
 
     fn exec(run: &str) -> WorkflowExecution {
-        WorkflowExecution { workflow_id: "wf".into(), run_id: run.into() }
+        WorkflowExecution {
+            workflow_id: "wf".into(),
+            run_id: run.into(),
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -965,21 +1166,30 @@ mod tests {
         let (first_tx, first_rx) = std::sync::mpsc::channel::<()>();
         let (held_tx, held_rx) = std::sync::mpsc::channel::<()>();
         let first = tokio::task::spawn_blocking(move || {
-            let mut w = c1.get_or_create_workflow_execution("d", &exec("r1")).unwrap();
+            let mut w = c1
+                .get_or_create_workflow_execution("d", &exec("r1"))
+                .unwrap();
             held_tx.send(()).unwrap();
             first_rx.recv().unwrap();
             w.release(None);
         });
-        tokio::task::spawn_blocking(move || held_rx.recv().unwrap()).await.unwrap();
+        tokio::task::spawn_blocking(move || held_rx.recv().unwrap())
+            .await
+            .unwrap();
         let got = Arc::new(AtomicBool::new(false));
         let (c2, g2) = (cache.clone(), got.clone());
         let second = tokio::task::spawn_blocking(move || {
-            let mut w = c2.get_or_create_workflow_execution("d", &exec("r1")).unwrap();
+            let mut w = c2
+                .get_or_create_workflow_execution("d", &exec("r1"))
+                .unwrap();
             g2.store(true, Ordering::SeqCst);
             w.release(None);
         });
         tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(!got.load(Ordering::SeqCst), "second acquire must wait for the first release");
+        assert!(
+            !got.load(Ordering::SeqCst),
+            "second acquire must wait for the first release"
+        );
         first_tx.send(()).unwrap();
         first.await.unwrap();
         second.await.unwrap();
@@ -993,22 +1203,36 @@ mod tests {
         let cache = cache(source.clone());
         let c = cache.clone();
         let (ctx_clears, releases) = tokio::task::spawn_blocking(move || {
-            let mut w = c.get_or_create_workflow_execution("d", &exec("r2")).unwrap();
+            let mut w = c
+                .get_or_create_workflow_execution("d", &exec("r2"))
+                .unwrap();
             w.release(Some(&NdcError::internal("boom")));
             w.release(None);
             drop(w);
             // Dropped without release (panic/early return path) also releases once.
-            let w2 = c.get_or_create_workflow_execution("d", &exec("r3")).unwrap();
+            let w2 = c
+                .get_or_create_workflow_execution("d", &exec("r3"))
+                .unwrap();
             drop(w2);
             // The lock is free again.
-            let mut w3 = c.get_or_create_workflow_execution("d", &exec("r3")).unwrap();
+            let mut w3 = c
+                .get_or_create_workflow_execution("d", &exec("r3"))
+                .unwrap();
             w3.release(None);
             0
         })
         .await
-        .map(|_| (source.context("r2").clears.load(Ordering::SeqCst), source.releases.load(Ordering::SeqCst)))
+        .map(|_| {
+            (
+                source.context("r2").clears.load(Ordering::SeqCst),
+                source.releases.load(Ordering::SeqCst),
+            )
+        })
         .unwrap();
-        assert_eq!(ctx_clears, 1, "error release clears the cached context once");
+        assert_eq!(
+            ctx_clears, 1,
+            "error release clears the cached context once"
+        );
         assert_eq!(releases, 3, "r2 once, r3 dropped once, r3 reacquired once");
         assert_eq!(source.context("r3").clears.load(Ordering::SeqCst), 1);
     }
@@ -1021,12 +1245,19 @@ mod tests {
         let c = cache.clone();
         let src = source.clone();
         tokio::task::spawn_blocking(move || {
-            let mut w = c.get_or_create_workflow_execution("d", &exec("r4")).unwrap();
+            let mut w = c
+                .get_or_create_workflow_execution("d", &exec("r4"))
+                .unwrap();
             w.load_workflow_execution(None).unwrap();
             assert_eq!(w.mutable_state().get_next_event_id(), 5);
             assert_eq!(w.mutable_state().get_update_condition(), 5);
             // Persistence moves on; the loaded copy is stale until cleared.
-            src.context("r4").persisted.lock().unwrap().execution_info.next_event_id = 9;
+            src.context("r4")
+                .persisted
+                .lock()
+                .unwrap()
+                .execution_info
+                .next_event_id = 9;
             w.load_workflow_execution(None).unwrap();
             assert_eq!(w.mutable_state().get_next_event_id(), 5);
             w.clear();
@@ -1045,7 +1276,9 @@ mod tests {
         source.context("r5");
         let cache = cache(source);
         tokio::task::spawn_blocking(move || {
-            let mut w = cache.get_or_create_workflow_execution("d", &exec("r5")).unwrap();
+            let mut w = cache
+                .get_or_create_workflow_execution("d", &exec("r5"))
+                .unwrap();
             assert!(w
                 .update_workflow_execution_with_new(
                     1,
@@ -1073,7 +1306,9 @@ mod tests {
         let cache = cache(source.clone());
         tokio::task::spawn_blocking(move || {
             let state = OwnedNdcMutableState::new("d", &exec("rc"), 1, TaskGenEnv::default());
-            let mut w = cache.new_workflow("d", &exec("rc"), Box::new(state), true).unwrap();
+            let mut w = cache
+                .new_workflow("d", &exec("rc"), Box::new(state), true)
+                .unwrap();
             w.create_workflow_execution(
                 snapshot(3),
                 PersistedBlob::default(),
@@ -1084,7 +1319,9 @@ mod tests {
             )
             .unwrap();
             w.release(None);
-            let mut r = cache.get_or_create_workflow_execution("d", &exec("rc")).unwrap();
+            let mut r = cache
+                .get_or_create_workflow_execution("d", &exec("rc"))
+                .unwrap();
             r.load_workflow_execution(None).unwrap();
             assert_eq!(r.mutable_state().get_next_event_id(), 3);
             r.release(None);
@@ -1099,14 +1336,21 @@ mod tests {
         let cache = cache(source.clone());
         let ctx = source.context("ru");
         tokio::task::spawn_blocking(move || {
-            let mut w = cache.get_or_create_workflow_execution("d", &exec("ru")).unwrap();
+            let mut w = cache
+                .get_or_create_workflow_execution("d", &exec("ru"))
+                .unwrap();
             w.load_workflow_execution(None).unwrap();
-            w.mutable_state_mut().update_workflow_state(WorkflowState::Zombie).unwrap();
+            w.mutable_state_mut()
+                .update_workflow_state(WorkflowState::Zombie)
+                .unwrap();
             w.update_workflow_execution_as_passive(1).unwrap();
             // Engine's cached snapshot is dropped after the write.
             w.clear();
             w.load_workflow_execution(None).unwrap();
-            assert_eq!(w.mutable_state().get_workflow_state(), WorkflowState::Zombie);
+            assert_eq!(
+                w.mutable_state().get_workflow_state(),
+                WorkflowState::Zombie
+            );
             w.release(None);
         })
         .await
@@ -1120,13 +1364,18 @@ mod tests {
         let cache = cache(source.clone());
         let ctx = source.context("rm");
         tokio::task::spawn_blocking(move || {
-            let mut w = cache.get_or_create_workflow_execution("d", &exec("rm")).unwrap();
+            let mut w = cache
+                .get_or_create_workflow_execution("d", &exec("rm"))
+                .unwrap();
             w.load_workflow_execution(None).unwrap();
             // Another writer moved the row.
             ctx.persisted.lock().unwrap().execution_info.next_event_id = 9;
             let err = w.update_workflow_execution_as_passive(1).unwrap_err();
             assert!(err.to_string().contains("next event id mismatch"), "{err}");
-            assert_eq!(ctx.persisted.lock().unwrap().execution_info.next_event_id, 9);
+            assert_eq!(
+                ctx.persisted.lock().unwrap().execution_info.next_event_id,
+                9
+            );
             // Cleared: reload recovers the current persisted state.
             w.load_workflow_execution(None).unwrap();
             assert_eq!(w.mutable_state().get_next_event_id(), 9);
@@ -1149,16 +1398,23 @@ mod tests {
         let source = Arc::new(FakeSource::default());
         let cache = cache(source.clone());
         tokio::task::spawn_blocking(move || {
-            let mut w = cache.get_or_create_workflow_execution("d", &exec("rcan")).unwrap();
+            let mut w = cache
+                .get_or_create_workflow_execution("d", &exec("rcan"))
+                .unwrap();
             w.load_workflow_execution(None).unwrap();
-            let mut new = cache.new_workflow("d", &exec("rcan2"), Box::new(owned("rcan2", 3)), true).unwrap();
-            w.update_workflow_execution_with_new_as_passive(1, new.as_mut()).unwrap();
+            let mut new = cache
+                .new_workflow("d", &exec("rcan2"), Box::new(owned("rcan2", 3)), true)
+                .unwrap();
+            w.update_workflow_execution_with_new_as_passive(1, new.as_mut())
+                .unwrap();
             assert_eq!(new.mutable_state().get_next_event_id(), 3);
             w.clear();
             w.load_workflow_execution(None).unwrap();
             assert_eq!(w.mutable_state().get_next_event_id(), 5);
             w.release(None);
-            let mut r = cache.get_or_create_workflow_execution("d", &exec("rcan2")).unwrap();
+            let mut r = cache
+                .get_or_create_workflow_execution("d", &exec("rcan2"))
+                .unwrap();
             r.load_workflow_execution(None).unwrap();
             assert_eq!(r.mutable_state().get_next_event_id(), 3);
             r.release(None);
@@ -1174,12 +1430,21 @@ mod tests {
         let ctx = source.context("rcf");
         source.context("rcf2");
         tokio::task::spawn_blocking(move || {
-            let mut w = cache.get_or_create_workflow_execution("d", &exec("rcf")).unwrap();
+            let mut w = cache
+                .get_or_create_workflow_execution("d", &exec("rcf"))
+                .unwrap();
             w.load_workflow_execution(None).unwrap();
             // The new run already exists: the whole write fails.
-            let mut new = cache.new_workflow("d", &exec("rcf2"), Box::new(owned("rcf2", 3)), true).unwrap();
-            assert!(w.update_workflow_execution_with_new_as_passive(1, new.as_mut()).is_err());
-            assert_eq!(ctx.persisted.lock().unwrap().execution_info.next_event_id, 5);
+            let mut new = cache
+                .new_workflow("d", &exec("rcf2"), Box::new(owned("rcf2", 3)), true)
+                .unwrap();
+            assert!(w
+                .update_workflow_execution_with_new_as_passive(1, new.as_mut())
+                .is_err());
+            assert_eq!(
+                ctx.persisted.lock().unwrap().execution_info.next_event_id,
+                5
+            );
             // Both are cleared; the current run reloads from the database.
             w.load_workflow_execution(None).unwrap();
             assert_eq!(w.mutable_state().get_next_event_id(), 5);
@@ -1195,12 +1460,23 @@ mod tests {
         let cache = cache(source.clone());
         let ctx = source.context("rcr");
         tokio::task::spawn_blocking(move || {
-            let mut w = cache.get_or_create_workflow_execution("d", &exec("rcr")).unwrap();
+            let mut w = cache
+                .get_or_create_workflow_execution("d", &exec("rcr"))
+                .unwrap();
             w.load_workflow_execution(None).unwrap();
             w.replace_mutable_state(Box::new(owned("rcr", 8)));
-            w.conflict_resolve_workflow_execution(1, pc::ConflictResolveWorkflowMode::UpdateCurrent, None, None, None)
-                .unwrap();
-            assert_eq!(ctx.persisted.lock().unwrap().execution_info.next_event_id, 8);
+            w.conflict_resolve_workflow_execution(
+                1,
+                pc::ConflictResolveWorkflowMode::UpdateCurrent,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                ctx.persisted.lock().unwrap().execution_info.next_event_id,
+                8
+            );
             w.clear();
             w.load_workflow_execution(None).unwrap();
             assert_eq!(w.mutable_state().get_next_event_id(), 8);
@@ -1208,10 +1484,19 @@ mod tests {
             ctx.persisted.lock().unwrap().execution_info.next_event_id = 9;
             w.replace_mutable_state(Box::new(owned("rcr", 12)));
             let err = w
-                .conflict_resolve_workflow_execution(1, pc::ConflictResolveWorkflowMode::UpdateCurrent, None, None, None)
+                .conflict_resolve_workflow_execution(
+                    1,
+                    pc::ConflictResolveWorkflowMode::UpdateCurrent,
+                    None,
+                    None,
+                    None,
+                )
                 .unwrap_err();
             assert!(err.to_string().contains("next event id mismatch"), "{err}");
-            assert_eq!(ctx.persisted.lock().unwrap().execution_info.next_event_id, 9);
+            assert_eq!(
+                ctx.persisted.lock().unwrap().execution_info.next_event_id,
+                9
+            );
             w.load_workflow_execution(None).unwrap();
             assert_eq!(w.mutable_state().get_next_event_id(), 9);
             w.release(None);
@@ -1227,10 +1512,18 @@ mod tests {
         tokio::task::spawn_blocking(move || {
             let mut state = OwnedNdcMutableState::new("d", &exec("r6"), 1, TaskGenEnv::default());
             state.typed_mut().execution_info.state = WORKFLOW_STATE_ZOMBIE;
-            let mut w = cache.new_workflow("d", &exec("r6"), Box::new(state), true).unwrap();
-            assert_eq!(w.mutable_state().get_workflow_state(), WorkflowState::Zombie);
+            let mut w = cache
+                .new_workflow("d", &exec("r6"), Box::new(state), true)
+                .unwrap();
+            assert_eq!(
+                w.mutable_state().get_workflow_state(),
+                WorkflowState::Zombie
+            );
             w.revive().unwrap();
-            assert_eq!(w.mutable_state().get_workflow_state(), WorkflowState::Created);
+            assert_eq!(
+                w.mutable_state().get_workflow_state(),
+                WorkflowState::Created
+            );
             w.release(None);
         })
         .await

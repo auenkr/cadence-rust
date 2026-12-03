@@ -38,7 +38,9 @@ use crate::wiring::resources::cluster::ClusterMetadataImpl;
 use crate::wiring::resources::config_adapters::ConfigAdapter;
 use crate::wiring::resources::domain_cache::HistoryDomainCache;
 use crate::wiring::resources::membership::MembershipResolver;
-use crate::wiring::resources::metrics::{DomainMetricsScopeCacheImpl, MetricsClientImpl, MetricsRegistry};
+use crate::wiring::resources::metrics::{
+    DomainMetricsScopeCacheImpl, MetricsClientImpl, MetricsRegistry,
+};
 use crate::wiring::resources::query_matching::{ChannelResolver, GrpcQueryMatchingClient};
 
 /// SQL persistence bundle shared by all shards (MySQL / PostgreSQL).
@@ -113,12 +115,23 @@ pub struct HistoryEnv {
 impl HistoryEnv {
     /// Opens persistence and builds every shared resource.
     pub async fn build(params: HistoryEnvParams) -> anyhow::Result<Arc<Self>> {
-        let HistoryEnvParams { config, persistence, cluster, who_am_i, hosts, matching_resolver, dynamic_client, archiver_provider, kafka } =
-            params;
+        let HistoryEnvParams {
+            config,
+            persistence,
+            cluster,
+            who_am_i,
+            hosts,
+            matching_resolver,
+            dynamic_client,
+            archiver_provider,
+            kafka,
+        } = params;
         let membership = Arc::new(MembershipResolver::new(who_am_i.clone(), hosts));
         let advanced_visibility_store = persistence.advanced_visibility_store.clone();
         let active = cluster.current_cluster_name.clone();
-        let semaphore_metadata = cadence_matching::matching_task_store::open_configured_semaphore_store(&persistence).await?;
+        let semaphore_metadata =
+            cadence_matching::matching_task_store::open_configured_semaphore_store(&persistence)
+                .await?;
 
         let stores = tokio::task::spawn_blocking(move || {
             open_configured_default_store(
@@ -158,23 +171,32 @@ impl HistoryEnv {
         {
             use cadence_persistence::config_store as store;
             let fetch_store = task_store.clone();
-            let fetch: store::ConfigRowFetcher = Arc::new(move |row_type| fetch_store.fetch_latest_config(row_type));
+            let fetch: store::ConfigRowFetcher =
+                Arc::new(move |row_type| fetch_store.fetch_latest_config(row_type));
             for _ in 0..2 {
                 let (fetch, config) = (fetch.clone(), operational_config.clone());
                 let client = tokio::task::spawn_blocking(move || {
-                    store::ConfigStoreClient::for_row_type(&config, fetch, store::CONFIG_TYPE_OPERATIONAL_DYNAMIC_CONFIG)
+                    store::ConfigStoreClient::for_row_type(
+                        &config,
+                        fetch,
+                        store::CONFIG_TYPE_OPERATIONAL_DYNAMIC_CONFIG,
+                    )
                 })
                 .await?;
                 match client {
                     Ok(client) => {
-                        let _ = std::thread::Builder::new().name("operational-config-store".into()).spawn(move || loop {
-                            std::thread::sleep(client.poll_interval());
-                            if let Err(e) = client.update() {
-                                eprintln!("Failed to update operational dynamic config: {e}");
-                            }
-                        });
+                        let _ = std::thread::Builder::new()
+                            .name("operational-config-store".into())
+                            .spawn(move || loop {
+                                std::thread::sleep(client.poll_interval());
+                                if let Err(e) = client.update() {
+                                    eprintln!("Failed to update operational dynamic config: {e}");
+                                }
+                            });
                     }
-                    Err(error) => tracing::warn!(%error, "creating operational dynamic config store"),
+                    Err(error) => {
+                        tracing::warn!(%error, "creating operational dynamic config store")
+                    }
                 }
             }
         }
@@ -198,10 +220,9 @@ impl HistoryEnv {
             .history_node_store
             .clone()
             .ok_or_else(|| anyhow::anyhow!("History requires a history_node store"))?;
-        let source = stores
-            .domain_metadata_source
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("configured default store has no domain metadata source"))?;
+        let source = stores.domain_metadata_source.clone().ok_or_else(|| {
+            anyhow::anyhow!("configured default store has no domain metadata source")
+        })?;
 
         let (executions, history_v2, visibility): (
             Arc<dyn GoExecutionStore>,
@@ -211,18 +232,33 @@ impl HistoryEnv {
             (
                 c.executions,
                 c.history_v2,
-                Arc::new(crate::wiring::persistence::visibility::CassandraVisibilityWriter::new(c.visibility)),
+                Arc::new(
+                    crate::wiring::persistence::visibility::CassandraVisibilityWriter::new(
+                        c.visibility,
+                    ),
+                ),
             )
         } else {
-            let backend = stores
-                .history_sql_backend
+            let backend = stores.history_sql_backend.clone().ok_or_else(|| {
+                anyhow::anyhow!("History requires a MySQL, PostgreSQL or Cassandra default store")
+            })?;
+            let visibility_backend = stores
+                .history_visibility_sql_backend
                 .clone()
-                .ok_or_else(|| anyhow::anyhow!("History requires a MySQL, PostgreSQL or Cassandra default store"))?;
-            let visibility_backend = stores.history_visibility_sql_backend.clone().unwrap_or_else(|| backend.clone());
+                .unwrap_or_else(|| backend.clone());
             (
-                Arc::new(SqlWorkflowStore::new(backend.clone(), Encoding::ThriftRW, 0, 0)),
+                Arc::new(SqlWorkflowStore::new(
+                    backend.clone(),
+                    Encoding::ThriftRW,
+                    0,
+                    0,
+                )),
                 Arc::new(SqlHistoryV2Store::new(backend, Encoding::ThriftRW)),
-                Arc::new(crate::wiring::persistence::visibility::SqlVisibilityWriter::new(visibility_backend)),
+                Arc::new(
+                    crate::wiring::persistence::visibility::SqlVisibilityWriter::new(
+                        visibility_backend,
+                    ),
+                ),
             )
         };
         let visibility = super::visibility_wiring::build_visibility_writer(
@@ -244,7 +280,12 @@ impl HistoryEnv {
         }
         let persistence_limiter = {
             use cadence_persistence::rate_limited::PersistenceLimiter;
-            let (host, global, members, bypass) = (config.clone(), config.clone(), membership.clone(), config.clone());
+            let (host, global, members, bypass) = (
+                config.clone(),
+                config.clone(),
+                membership.clone(),
+                config.clone(),
+            );
             PersistenceLimiter::build_with_bypass(
                 Arc::new(move || (host.persistence_max_qps)()),
                 Arc::new(move || (global.persistence_global_max_qps)()),
@@ -257,12 +298,27 @@ impl HistoryEnv {
                 })),
             )
         };
-        let shard_rows = cadence_persistence::rate_limited::RateLimitedShardStore::wrap(shard_rows, persistence_limiter.clone());
-        let history_nodes = cadence_persistence::rate_limited::RateLimitedNodeStore::wrap(history_nodes, persistence_limiter.clone());
-        let executions = cadence_persistence::rate_limited::RateLimitedExecutionStore::wrap(executions, persistence_limiter.clone());
-        let history_v2 = cadence_persistence::rate_limited::RateLimitedHistoryV2Store::wrap(history_v2, persistence_limiter.clone());
+        let shard_rows = cadence_persistence::rate_limited::RateLimitedShardStore::wrap(
+            shard_rows,
+            persistence_limiter.clone(),
+        );
+        let history_nodes = cadence_persistence::rate_limited::RateLimitedNodeStore::wrap(
+            history_nodes,
+            persistence_limiter.clone(),
+        );
+        let executions = cadence_persistence::rate_limited::RateLimitedExecutionStore::wrap(
+            executions,
+            persistence_limiter.clone(),
+        );
+        let history_v2 = cadence_persistence::rate_limited::RateLimitedHistoryV2Store::wrap(
+            history_v2,
+            persistence_limiter.clone(),
+        );
         let visibility: Arc<dyn crate::wiring::persistence::visibility::VisibilityWriter> =
-            crate::wiring::persistence::visibility::RateLimitedVisibilityWriter::wrap(visibility, persistence_limiter.clone());
+            crate::wiring::persistence::visibility::RateLimitedVisibilityWriter::wrap(
+                visibility,
+                persistence_limiter.clone(),
+            );
         let persistence = HistoryPersistence {
             shard_store: Arc::new(SqlShardStore::new(shard_rows.clone())),
             shard_persistence: Arc::new(SqlShardPersistence::new(shard_rows.clone())),
@@ -272,7 +328,10 @@ impl HistoryEnv {
             history_nodes,
         };
 
-        let source = crate::wiring::resources::domain_source::RateLimitedDomainSource::wrap(source, persistence_limiter.clone());
+        let source = crate::wiring::resources::domain_source::RateLimitedDomainSource::wrap(
+            source,
+            persistence_limiter.clone(),
+        );
         let matching_domain_cache = Arc::new(MatchingDomainCache::new(source));
         {
             let cache = matching_domain_cache.clone();
@@ -281,29 +340,30 @@ impl HistoryEnv {
                 .map_err(|e| anyhow::anyhow!("start domain cache: {e:?}"))?;
         }
 
-        let domain_persistence = stores
-            .domain_metadata_persistence
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("configured default store has no domain metadata persistence"))?;
-        let domain_persistence = cadence_persistence::rate_limited::RateLimitedDomainMetadata::wrap(domain_persistence, persistence_limiter);
+        let domain_persistence = stores.domain_metadata_persistence.clone().ok_or_else(|| {
+            anyhow::anyhow!("configured default store has no domain metadata persistence")
+        })?;
+        let domain_persistence = cadence_persistence::rate_limited::RateLimitedDomainMetadata::wrap(
+            domain_persistence,
+            persistence_limiter,
+        );
         let metrics_registry = MetricsRegistry::new();
         // Go archiver container `MetricsClient`: the cloud archivers report into this registry.
-        let archiver_provider = Arc::new(
-            archiver_provider.as_ref().clone().with_archive_options(
-                super::archiver_wiring::inline_archive_options(Arc::new(
-                    crate::wiring::resources::metrics::ArchiverMetricsAdapter(metrics_registry.clone()),
-                )),
-            ),
-        );
+        let archiver_provider = Arc::new(archiver_provider.as_ref().clone().with_archive_options(
+            super::archiver_wiring::inline_archive_options(Arc::new(
+                crate::wiring::resources::metrics::ArchiverMetricsAdapter(metrics_registry.clone()),
+            )),
+        ));
         let config_adapter = Arc::new(ConfigAdapter::new(config.clone()));
         let clock = Arc::new(SystemClock);
         let domain_cache = Arc::new(HistoryDomainCache::new(matching_domain_cache.clone()));
         let metrics = Arc::new(MetricsClientImpl::new(metrics_registry.clone()));
-        let active_cluster_manager = Arc::new(super::shard_factory::DomainActiveClusterManager::new(
-            domain_cache.clone(),
-            persistence.executions.clone(),
-            config.number_of_shards.clamp(1, i64::from(i32::MAX)) as i32,
-        ));
+        let active_cluster_manager =
+            Arc::new(super::shard_factory::DomainActiveClusterManager::new(
+                domain_cache.clone(),
+                persistence.executions.clone(),
+                config.number_of_shards.clamp(1, i64::from(i32::MAX)) as i32,
+            ));
         let failover_coordinator = super::failover::build_failover_coordinator(super::failover::FailoverDeps {
             domain_manager: Arc::new(crate::wiring::resources::failover_domain_manager::PersistenceDomainManager::new(
                 domain_persistence,
@@ -321,20 +381,30 @@ impl HistoryEnv {
         })
         .coordinator;
         let dlq_host_limiter = crate::taskdlq::new_host_limiter(
-            (config.history_task_dlq_processor_host_concurrency)().clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+            (config.history_task_dlq_processor_host_concurrency)()
+                .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
         );
         let cluster = Arc::new(ClusterMetadataImpl::new(cluster));
-        let archiver_client = Arc::new(super::archiver_wiring::build_client(
-            &config,
-            membership.clone(),
-            cluster.clone(),
-            persistence.history_nodes.clone(),
-            archiver_provider,
-        )
-        .with_metrics(crate::task::deps::MetricsClient::scope(&*metrics, "ArchiverClient", vec![])));
-        let matching_lb = Arc::new(cadence_common::matching_lb::MatchingLoadBalancer::new(Arc::new(
-            super::matching_lb_config::HistoryLbConfig { dynamic: dynamic_client.clone(), domains: domain_cache.clone() },
-        )));
+        let archiver_client = Arc::new(
+            super::archiver_wiring::build_client(
+                &config,
+                membership.clone(),
+                cluster.clone(),
+                persistence.history_nodes.clone(),
+                archiver_provider,
+            )
+            .with_metrics(crate::task::deps::MetricsClient::scope(
+                &*metrics,
+                "ArchiverClient",
+                vec![],
+            )),
+        );
+        let matching_lb = Arc::new(cadence_common::matching_lb::MatchingLoadBalancer::new(
+            Arc::new(super::matching_lb_config::HistoryLbConfig {
+                dynamic: dynamic_client.clone(),
+                domains: domain_cache.clone(),
+            }),
+        ));
         Ok(Arc::new(Self {
             archiver_client,
             dlq_host_limiter,
@@ -353,7 +423,10 @@ impl HistoryEnv {
             domain_scope_cache: Arc::new(DomainMetricsScopeCacheImpl::default()),
             membership,
             client_checker: Arc::new(VersionChecker),
-            query_matching: Arc::new(GrpcQueryMatchingClient::new(matching_resolver.clone()).with_load_balancer(matching_lb.clone())),
+            query_matching: Arc::new(
+                GrpcQueryMatchingClient::new(matching_resolver.clone())
+                    .with_load_balancer(matching_lb.clone()),
+            ),
             visibility,
             matching_resolver,
             matching_lb,

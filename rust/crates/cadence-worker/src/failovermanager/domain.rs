@@ -22,9 +22,12 @@ pub enum DomainStatus {
 }
 
 /// One scope:name cluster attribute, as used by the Go `types.ClusterAttribute`.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ClusterAttribute {
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub scope: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub name: String,
 }
 

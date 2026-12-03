@@ -74,7 +74,9 @@ impl Backend for GrpcBackend {
         let mut api = self.local.domain_api();
         let response = api
             .describe_domain(tonic::Request::new(pb::DescribeDomainRequest {
-                describe_by: Some(pb::describe_domain_request::DescribeBy::Name(name.to_owned())),
+                describe_by: Some(pb::describe_domain_request::DescribeBy::Name(
+                    name.to_owned(),
+                )),
             }))
             .await
             .map_err(|s| s.to_string())?;
@@ -136,15 +138,13 @@ impl Backend for GrpcBackend {
         identity: &str,
     ) -> Result<(), BatchOperationError<String>> {
         let mut c = self.workflow.clone();
-        c.terminate_workflow_execution(tonic::Request::new(
-            pb::TerminateWorkflowExecutionRequest {
-                domain: domain.to_owned(),
-                workflow_execution: execution(wf),
-                reason: reason.to_owned(),
-                identity: identity.to_owned(),
-                ..Default::default()
-            },
-        ))
+        c.terminate_workflow_execution(tonic::Request::new(pb::TerminateWorkflowExecutionRequest {
+            domain: domain.to_owned(),
+            workflow_execution: execution(wf),
+            reason: reason.to_owned(),
+            identity: identity.to_owned(),
+            ..Default::default()
+        }))
         .await
         .map(|_| ())
         .map_err(op_error)

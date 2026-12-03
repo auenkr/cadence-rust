@@ -79,11 +79,18 @@ impl WorkerService {
         let dynamic = crate::dynconfig::WorkerDynamicConfig::load(svc);
         let metrics = crate::metrics::worker_metrics_sink(svc);
         let mut indexers: Vec<IndexerHandle> = Vec::new();
+        // Go resource.Start: the worker joins the cadence-worker ring.
+        let membership = Some(crate::membership::start(svc).await?);
         for module in startup_plan(config) {
             match module.state {
-                ModuleState::Disabled => eprintln!("worker module {} disabled by config", module.name),
+                ModuleState::Disabled => {
+                    eprintln!("worker module {} disabled by config", module.name)
+                }
                 ModuleState::NotPorted => {
-                    eprintln!("worker module {} not started: not ported to the Rust runtime", module.name)
+                    eprintln!(
+                        "worker module {} not started: not ported to the Rust runtime",
+                        module.name
+                    )
                 }
                 ModuleState::Run => {
                     if module.name == "indexer" {
@@ -98,9 +105,16 @@ impl WorkerService {
                     }
                     if module.name == "scanner" {
                         tasks.extend(
-                            start_scanner(svc, client.clone(), &identity, &dynamic, metrics.clone(), &stop_rx)
-                                .await
-                                .map_err(|e| anyhow::anyhow!("fail to start scanner: {e}"))?,
+                            start_scanner(
+                                svc,
+                                client.clone(),
+                                &identity,
+                                &dynamic,
+                                metrics.clone(),
+                                &stop_rx,
+                            )
+                            .await
+                            .map_err(|e| anyhow::anyhow!("fail to start scanner: {e}"))?,
                         );
                         eprintln!("worker module scanner started");
                     }
@@ -109,8 +123,13 @@ impl WorkerService {
                         tasks.extend(
                             crate::replicator::runner::start(
                                 svc,
-                                dynamic.duration("worker.replicationTaskMaxRetryDuration", std::time::Duration::from_secs(600)),
-                                std::sync::Arc::new(move || d.bool("system.enableDomainAuditLogging", false)),
+                                dynamic.duration(
+                                    "worker.replicationTaskMaxRetryDuration",
+                                    std::time::Duration::from_secs(600),
+                                ),
+                                std::sync::Arc::new(move || {
+                                    d.bool("system.enableDomainAuditLogging", false)
+                                }),
                                 metrics.clone(),
                                 stop_rx.clone(),
                             )
@@ -119,6 +138,67 @@ impl WorkerService {
                         );
                         eprintln!("worker module replicator started");
                     }
+                    if module.name == "archiver" {
+                        let section = crate::archiver::client_worker::ArchivalSection::from_yaml(
+                            svc.archival.as_ref(),
+                        );
+                        if crate::archiver::client_worker::cluster_configured_for_archival(
+                            &section, &dynamic,
+                        ) {
+                            let stores = crate::persistence::open_async(svc)
+                                .await
+                                .map_err(|e| anyhow::anyhow!("fail to start archiver: {e}"))?;
+                            tasks.extend(crate::archiver::client_worker::start(
+                                svc,
+                                &stores,
+                                client.clone(),
+                                &identity,
+                                &dynamic,
+                                metrics.clone(),
+                                &stop_rx,
+                            ));
+                            eprintln!("worker module archiver started");
+                        } else {
+                            eprintln!("worker module archiver not started: cluster not configured for archival");
+                        }
+                    }
+                    if module.name == "asyncworkflow" {
+                        let provider =
+                            crate::asyncworkflow::queue::Provider::new(&svc.async_workflow_queues)
+                                .map_err(|e| {
+                                    anyhow::anyhow!("failed to create async queue provider: {e}")
+                                })?;
+                        let stores = crate::persistence::open_async(svc).await?;
+                        let manager = crate::asyncworkflow::ConsumerManager::new(
+                            std::sync::Arc::new(provider),
+                            stores.domain_metadata.clone(),
+                            client.clone(),
+                            metrics.clone(),
+                            dynamic.clone(),
+                        );
+                        tasks.push(manager.start(stop_rx.clone()));
+                    }
+                    if module.name == "scheduler" {
+                        let domains_store = match crate::persistence::open_async(svc).await {
+                            Ok(stores) => Some(stores.domain_metadata.clone()),
+                            Err(e) => {
+                                eprintln!(
+                                    "scheduler worker manager: domain store unavailable: {e}"
+                                );
+                                None
+                            }
+                        };
+                        tasks.extend(crate::scheduler::client_worker::start(
+                            domains_store,
+                            membership.clone(),
+                            client.clone(),
+                            &identity,
+                            &dynamic,
+                            metrics.clone(),
+                            &stop_rx,
+                        ));
+                        eprintln!("worker module scheduler started");
+                    }
                     if module.name == "batcher" {
                         ensure_domain_exists(&domain_stores, &current_cluster, BATCHER_DOMAIN).await?;
                         tasks.extend(self.start_batcher(svc, &endpoint, client.clone(), &identity, &stop_rx)?);
@@ -126,13 +206,122 @@ impl WorkerService {
                     }
                     if module.name == "domaindeprecation" {
                         tasks.extend(self.start_domain_deprecation(
-                            svc, &endpoint, client.clone(), &identity, &stop_rx,
+                            svc,
+                            &endpoint,
+                            client.clone(),
+                            &identity,
+                            &stop_rx,
                         )?);
                         eprintln!("worker module domaindeprecation started");
                     }
+                    if module.name == "diagnostics" {
+                        // Go: messagingClient exists only with advanced visibility.
+                        let kafka = (dynamic.string("system.writeVisibilityStoreName", "db")
+                            != "off"
+                            && !svc.persistence.advanced_visibility_store.is_empty())
+                        .then(|| svc.kafka.clone());
+                        let dc = crate::diagnostics::workflow::DiagnosticsContext {
+                            client: client.clone(),
+                            metrics: metrics.clone(),
+                            kafka,
+                            cluster: current_cluster(svc),
+                        };
+                        let mut workflows = crate::sdk::registry::Registry::default();
+                        let mut activities = crate::sdk::activity::ActivityRegistry::default();
+                        crate::diagnostics::workflow::register_sdk(
+                            &mut workflows,
+                            &mut activities,
+                            dc,
+                        );
+                        tasks.extend(spawn_worker(
+                            client.clone(),
+                            crate::workercommon::SYSTEM_DOMAIN,
+                            crate::diagnostics::TASK_LIST,
+                            workflows,
+                            activities,
+                            &identity,
+                            &stop_rx,
+                        ));
+                        eprintln!("worker module diagnostics started");
+                    }
+                    if module.name == "failovermanager" {
+                        // Go: `if s.config.EnableFailoverManager()` (dynamic
+                        // system.enableFailoverManager, default true).
+                        if dynamic.bool("system.enableFailoverManager", true) {
+                            let fc = crate::failovermanager::workflow::FailoverContext {
+                                frontend: client.clone(),
+                                current_cluster: current_cluster(svc),
+                                remote_frontends: remote_endpoints(svc),
+                            };
+                            let mut workflows = crate::sdk::registry::Registry::default();
+                            let mut activities = crate::sdk::activity::ActivityRegistry::default();
+                            crate::failovermanager::register_sdk(
+                                &mut workflows,
+                                &mut activities,
+                                fc,
+                            );
+                            tasks.extend(spawn_worker(
+                                client.clone(),
+                                crate::workercommon::SYSTEM_DOMAIN,
+                                crate::failovermanager::TASK_LIST,
+                                workflows,
+                                activities,
+                                &identity,
+                                &stop_rx,
+                            ));
+                            eprintln!("worker module failovermanager started");
+                        } else {
+                            eprintln!("worker module failovermanager disabled by dynamic config");
+                        }
+                    }
+                    if module.name == "esanalyzer" {
+                        // Go: `if s.config.EnableESAnalyzer() { s.startESAnalyzer() }`.
+                        if dynamic.bool("system.enableESAnalyzer", false) {
+                            let analyzer =
+                                std::sync::Arc::new(crate::esanalyzer::workflow::Analyzer {
+                                    client: client.clone(),
+                                    domains: match crate::persistence::open_async(svc).await {
+                                        Ok(stores) => Some(stores.domain_metadata.clone()),
+                                        Err(e) => {
+                                            eprintln!("esanalyzer: domain store unavailable: {e}");
+                                            None
+                                        }
+                                    },
+                                    http: reqwest::Client::new(),
+                                    es: es_analyzer_store(svc),
+                                    dynamic: dynamic.clone(),
+                                    metrics: metrics.clone(),
+                                });
+                            let mut workflows = crate::sdk::registry::Registry::default();
+                            let mut activities = crate::sdk::activity::ActivityRegistry::default();
+                            crate::esanalyzer::workflow::register_sdk(
+                                &mut workflows,
+                                &mut activities,
+                                analyzer,
+                            );
+                            crate::esanalyzer::workflow::spawn_start(client.clone());
+                            tasks.extend(spawn_worker(
+                                client.clone(),
+                                crate::workercommon::SYSTEM_DOMAIN,
+                                crate::esanalyzer::TASK_LIST,
+                                workflows,
+                                activities,
+                                &identity,
+                                &stop_rx,
+                            ));
+                            eprintln!("worker module esanalyzer started");
+                        } else {
+                            eprintln!("worker module esanalyzer disabled by dynamic config");
+                        }
+                    }
                     if module.name == "parentclosepolicy" {
                         tasks.extend(self.start_parent_close_policy(
-                            svc, &endpoint, client.clone(), config, &identity, &stop_rx,
+                            svc,
+                            &endpoint,
+                            client.clone(),
+                            config,
+                            &identity,
+                            &stop_rx,
                         )?);
                         eprintln!("worker module parentclosepolicy started");
                     }
@@ -170,7 +359,15 @@ impl WorkerService {
         crate::batcher::activity::register_activities(&mut activities, backend);
         let mut workflows = crate::sdk::registry::Registry::default();
         crate::batcher::workflow::register_sdk(&mut workflows);
-        Ok(spawn_worker(client, BATCHER_DOMAIN, crate::batcher::TASK_LIST, workflows, activities, identity, stop))
+        Ok(spawn_worker(
+            client,
+            BATCHER_DOMAIN,
+            crate::batcher::TASK_LIST,
+            workflows,
+            activities,
+            identity,
+            stop,
+        ))
     }
 
     /// Go `startDomainDeprecation`. The Go worker also serves the batcher
@@ -193,13 +390,20 @@ impl WorkerService {
             current_cluster(svc),
             std::sync::Arc::new(move |cluster: &str| {
                 let endpoint = remotes.get(cluster)?;
-                Some(tonic::transport::Endpoint::from_shared(endpoint.clone()).ok()?.connect_lazy())
+                Some(
+                    tonic::transport::Endpoint::from_shared(endpoint.clone())
+                        .ok()?
+                        .connect_lazy(),
+                )
             }),
             client.clone(),
         ));
         let mut activities = crate::sdk::activity::ActivityRegistry::default();
         dd::activity::register_activities(&mut activities, backend);
-        crate::batcher::activity::register_activities(&mut activities, batcher_backend(svc, frontend, &client)?);
+        crate::batcher::activity::register_activities(
+            &mut activities,
+            batcher_backend(svc, frontend, &client)?,
+        );
         let mut workflows = crate::sdk::registry::Registry::default();
         dd::workflow::register_sdk(&mut workflows);
         crate::batcher::workflow::register_sdk(&mut workflows);
@@ -224,8 +428,8 @@ impl WorkerService {
         stop: &tokio::sync::watch::Receiver<bool>,
     ) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
         use crate::parentclosepolicy as pcp;
-        let history_channel = tonic::transport::Endpoint::from_shared(history_endpoint(svc))?
-            .connect_lazy();
+        let history_channel =
+            tonic::transport::Endpoint::from_shared(history_endpoint(svc))?.connect_lazy();
         let remotes = remote_endpoints(svc);
         let backend = std::sync::Arc::new(crate::parentclosepolicy_processor::GrpcBackend::new(
             history_channel,
@@ -280,6 +484,22 @@ enum IndexerHandle {
     Dual(crate::indexer::DualIndexer),
 }
 
+/// Go `startESAnalyzer` client selection: the ES visibility store, or the
+/// OS store when no ES client is configured (OS migration). `None` is Go's
+/// Pinot / no-client mode.
+fn es_analyzer_store(
+    svc: &cadence_service_core::config::Config,
+) -> Option<cadence_service_core::config::ElasticSearchConfig> {
+    let p = &svc.persistence;
+    let es_of = |name: &str| p.datastores.get(name).and_then(|d| d.elasticsearch.clone());
+    let es = match p.advanced_visibility_store.as_str() {
+        "" => None,
+        "os-visibility" | "pinot-visibility" => es_of("es-visibility"),
+        other => es_of(other),
+    };
+    es.or_else(|| es_of("os-visibility"))
+}
+
 /// Go `startIndexer` with the `shouldStartIndexer` gate and ES/OS selection.
 fn start_indexer(
     svc: &cadence_service_core::config::Config,
@@ -305,7 +525,9 @@ fn start_indexer(
             }
         }
         "pinot-visibility" => {
-            let Some(es) = es_of("es-visibility") else { return Ok(None) };
+            let Some(es) = es_of("es-visibility") else {
+                return Ok(None);
+            };
             if !es.migration.enabled {
                 return Ok(None);
             }
@@ -318,27 +540,48 @@ fn start_indexer(
     };
     let d = dynamic.clone();
     let mut config = IndexerConfig::with_defaults(std::sync::Arc::new(move || {
-        (d.bool("frontend.enableQueryAttributeValidation", true), d.valid_search_attributes())
+        (
+            d.bool("frontend.enableQueryAttributeValidation", true),
+            d.valid_search_attributes(),
+        )
     }));
     config.indexer_concurrency = dynamic.int("worker.indexerConcurrency", 1000).max(1) as usize;
-    config.es_processor_num_of_workers = dynamic.int("worker.ESProcessorNumOfWorkers", 1).max(1) as usize;
+    config.es_processor_num_of_workers =
+        dynamic.int("worker.ESProcessorNumOfWorkers", 1).max(1) as usize;
     config.es_processor_bulk_actions = dynamic.int("worker.ESProcessorBulkActions", 1000);
     config.es_processor_bulk_size = dynamic.int("worker.ESProcessorBulkSize", 2 << 24);
-    config.es_processor_flush_interval =
-        dynamic.duration("worker.ESProcessorFlushInterval", std::time::Duration::from_secs(1));
+    config.es_processor_flush_interval = dynamic.duration(
+        "worker.ESProcessorFlushInterval",
+        std::time::Duration::from_secs(1),
+    );
+    config.metrics = crate::metrics::worker_metrics_sink(svc);
     let vis = |es: &cadence_service_core::config::ElasticSearchConfig| {
         es.indices.get("visibility").cloned().unwrap_or_default()
     };
     let handle = match secondary {
         Some(sec) => {
             let i = DualIndexer::new(
-                config, &svc.kafka, &primary, &sec, &vis(&primary), &vis(&sec), &primary.consumer_name, &sec.consumer_name,
+                config,
+                &svc.kafka,
+                &primary,
+                &sec,
+                &vis(&primary),
+                &vis(&sec),
+                &primary.consumer_name,
+                &sec.consumer_name,
             )?;
             i.start()?;
             IndexerHandle::Dual(i)
         }
         None => {
-            let i = Indexer::new(config, &svc.kafka, &primary, &vis(&primary), &primary.consumer_name, "visibility-processor")?;
+            let i = Indexer::new(
+                config,
+                &svc.kafka,
+                &primary,
+                &vis(&primary),
+                &primary.consumer_name,
+                "visibility-processor",
+            )?;
             i.start()?;
             IndexerHandle::Single(i)
         }
@@ -367,11 +610,14 @@ fn batcher_backend(
         current_cluster(svc),
         std::sync::Arc::new(move |cluster: &str| {
             let endpoint = remotes.get(cluster)?;
-            Some(tonic::transport::Endpoint::from_shared(endpoint.clone()).ok()?.connect_lazy())
+            Some(
+                tonic::transport::Endpoint::from_shared(endpoint.clone())
+                    .ok()?
+                    .connect_lazy(),
+            )
         }),
     )))
 }
-
 
 /// Go `scanner.Start` (task-list scanner part): SQL default store and
 /// `worker.taskListScannerEnabled`, shard scanners and the history scanner.
@@ -389,7 +635,11 @@ async fn start_scanner(
     let is_sql = stores.raw.history_sql_backend.is_some();
     handles.extend(start_shard_scanners(svc, &stores, client.clone(), identity, dynamic, metrics.clone(), stop)?);
     if is_sql && dynamic.bool("worker.taskListScannerEnabled", true) {
-        sc::spawn_start(client.clone(), sc::TASK_LIST_START, sc::TASK_LIST_WORKFLOW_TYPE);
+        sc::spawn_start(
+            client.clone(),
+            sc::TASK_LIST_START,
+            sc::TASK_LIST_WORKFLOW_TYPE,
+        );
         let db = stores.task_store();
         let mut opts = sc::tasklist_scavenger::Options::from_dynconfig(dynamic.clone());
         opts.domain_name = sc::tasklist_scavenger::domain_name_lookup(stores.domain_metadata.clone());
@@ -542,7 +792,7 @@ fn start_shard_scanners(
 }
 
 /// One decision worker plus one activity worker on a domain and task list.
-fn spawn_worker(
+pub(crate) fn spawn_worker(
     client: crate::client::CadenceClient,
     domain: &str,
     task_list: &str,
@@ -570,7 +820,10 @@ fn spawn_worker(
             identity: identity.to_owned(),
         },
     );
-    vec![tokio::spawn(decision.run(stop.clone())), tokio::spawn(activity.run(stop.clone()))]
+    vec![
+        tokio::spawn(decision.run(stop.clone())),
+        tokio::spawn(activity.run(stop.clone())),
+    ]
 }
 
 /// Go `constants.BatcherLocalDomainName`.
@@ -593,24 +846,75 @@ pub struct Module {
 /// workflows run on the SDK runtime are `Run`.
 pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
     use ModuleState::*;
-    let gated = |enabled: bool| if enabled { NotPorted } else { Disabled };
     vec![
-        Module { name: "scanner", state: Run },
-        Module { name: "fixer", state: NotPorted },
-        Module { name: "indexer", state: Run },
-        Module { name: "replicator", state: Run },
-        Module { name: "diagnostics", state: NotPorted },
-        Module { name: "domaindeprecation", state: Run },
-        Module { name: "archiver", state: NotPorted },
-        Module { name: "batcher", state: if config.enable_batcher { Run } else { Disabled } },
-        Module { name: "scheduler", state: gated(config.enable_scheduler) },
+        Module {
+            name: "scanner",
+            state: Run,
+        },
+        Module {
+            name: "fixer",
+            state: NotPorted,
+        },
+        Module {
+            name: "indexer",
+            state: Run,
+        },
+        Module {
+            name: "replicator",
+            state: Run,
+        },
+        Module {
+            name: "diagnostics",
+            state: Run,
+        },
+        Module {
+            name: "domaindeprecation",
+            state: Run,
+        },
+        Module {
+            name: "archiver",
+            state: Run,
+        },
+        Module {
+            name: "batcher",
+            state: if config.enable_batcher { Run } else { Disabled },
+        },
+        // Go `startSchedulerWorkerManager` always runs; per-domain gate is
+        // dynamic `worker.enableScheduler`.
+        Module {
+            name: "scheduler",
+            state: Run,
+        },
         Module {
             name: "parentclosepolicy",
-            state: if config.enable_parent_close_policy_worker { Run } else { Disabled },
+            state: if config.enable_parent_close_policy_worker {
+                Run
+            } else {
+                Disabled
+            },
         },
-        Module { name: "esanalyzer", state: gated(config.enable_es_analyzer) },
-        Module { name: "failovermanager", state: gated(config.enable_failover_manager) },
-        Module { name: "asyncworkflow", state: gated(config.enable_async_workflow_consumption) },
+        // Go gate is the dynamic `system.enableESAnalyzer` (default false),
+        // checked when the module starts.
+        Module {
+            name: "esanalyzer",
+            state: Run,
+        },
+        Module {
+            name: "failovermanager",
+            state: if config.enable_failover_manager {
+                Run
+            } else {
+                Disabled
+            },
+        },
+        Module {
+            name: "asyncworkflow",
+            state: if config.enable_async_workflow_consumption {
+                Run
+            } else {
+                Disabled
+            },
+        },
     ]
 }
 
@@ -625,7 +929,12 @@ pub fn frontend_endpoint(svc: &cadence_service_core::config::Config) -> anyhow::
         .cluster_group
         .get(&meta.current_cluster_name)
         .or_else(|| meta.cluster_information.get(&meta.current_cluster_name))
-        .ok_or_else(|| anyhow::anyhow!("current cluster {} not in cluster group", meta.current_cluster_name))?;
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "current cluster {} not in cluster group",
+                meta.current_cluster_name
+            )
+        })?;
     Ok(endpoint_url(&info.rpc_address))
 }
 
@@ -642,12 +951,21 @@ pub fn remote_endpoints(
     svc: &cadence_service_core::config::Config,
 ) -> std::collections::HashMap<String, String> {
     let mut out = std::collections::HashMap::new();
-    if let Some(meta) = svc.cluster_metadata.as_ref().or(svc.legacy_cluster_metadata.as_ref()) {
-        for (name, info) in meta.cluster_group.iter().chain(meta.cluster_information.iter()) {
+    if let Some(meta) = svc
+        .cluster_metadata
+        .as_ref()
+        .or(svc.legacy_cluster_metadata.as_ref())
+    {
+        for (name, info) in meta
+            .cluster_group
+            .iter()
+            .chain(meta.cluster_information.iter())
+        {
             // Go cluster.NewMetadata drops disabled clusters before
             // computing remote clusters.
             if info.enabled && *name != meta.current_cluster_name && !info.rpc_address.is_empty() {
-                out.entry(name.clone()).or_insert_with(|| endpoint_url(&info.rpc_address));
+                out.entry(name.clone())
+                    .or_insert_with(|| endpoint_url(&info.rpc_address));
             }
         }
     }
@@ -657,13 +975,21 @@ pub fn remote_endpoints(
 /// History address: first-host routing only; shard-owner routing through
 /// membership is not ported (single history host deployments).
 pub fn history_endpoint(svc: &cadence_service_core::config::Config) -> String {
-    let rpc = svc.services.get("history").map(|s| s.rpc.clone()).unwrap_or_default();
+    let rpc = svc
+        .services
+        .get("history")
+        .map(|s| s.rpc.clone())
+        .unwrap_or_default();
     let host = if rpc.bind_on_ip.is_empty() || rpc.bind_on_ip == "0.0.0.0" {
         "127.0.0.1".to_owned()
     } else {
         rpc.bind_on_ip
     };
-    let port = if rpc.grpc_port == 0 { 7934 } else { rpc.grpc_port };
+    let port = if rpc.grpc_port == 0 {
+        7934
+    } else {
+        rpc.grpc_port
+    };
     format!("http://{host}:{port}")
 }
 

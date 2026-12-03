@@ -30,29 +30,35 @@ use crate::engine::deps_ms::MutableState as _;
 use crate::replication::deps::HistoryResender;
 use crate::shard_context::ShardContext;
 use crate::task::deps::{
-    ClusterAttribute, DomainCache, PersistenceTask, Result as TaskResult, StringPropertyFnWithDomainFilter, TaskError,
-    TaskList, TaskListKind, Time,
+    ClusterAttribute, DomainCache, PersistenceTask, Result as TaskResult,
+    StringPropertyFnWithDomainFilter, TaskError, TaskList, TaskListKind, Time,
 };
 use crate::task::standby_task_util::{HistoryResendInfo, TaskDLQWriter};
 use crate::task::timer_standby_task_executor::{StandbyTimerWorkflow, TimerStandbyDependencies};
 use crate::task::transfer_standby_task_executor::{
-    TransferActivityInfo, TransferDecisionInfo, TransferPendingInfo, TransferStandbyDependencies, TransferWorkflow,
+    TransferActivityInfo, TransferDecisionInfo, TransferPendingInfo, TransferStandbyDependencies,
+    TransferWorkflow,
 };
 use crate::task::transfer_task_executor_base::{
-    get_workflow_execution_timestamp, DecisionState, StartEvent, VisibilityRecord, WorkflowExecutionStatus,
+    get_workflow_execution_timestamp, DecisionState, StartEvent, VisibilityRecord,
+    WorkflowExecutionStatus,
 };
 use crate::wiring::persistence::domain_dlq::SqlTaskDlqWriter;
 
 fn he(e: HistoryError) -> TaskError {
     match e {
         HistoryError::Cadence(c) => match *c {
-            cadence_api::errors::CadenceError::EntityNotExists(x) => TaskError::EntityNotExists(x.message),
+            cadence_api::errors::CadenceError::EntityNotExists(x) => {
+                TaskError::EntityNotExists(x.message)
+            }
             cadence_api::errors::CadenceError::ServiceBusy(x) => TaskError::ServiceBusy(x.message),
             other => TaskError::InternalService(other.to_string()),
         },
         HistoryError::DeadlineExceeded => TaskError::ContextDeadlineExceeded,
         HistoryError::Canceled => TaskError::ContextCanceled,
-        HistoryError::PersistenceShardOwnershipLost { message: m, .. } => TaskError::ShardOwnershipLost(m),
+        HistoryError::PersistenceShardOwnershipLost { message: m, .. } => {
+            TaskError::ShardOwnershipLost(m)
+        }
         other => {
             let text = other.to_string();
             // Persistence "Workflow execution not found" for a deleted execution is an expected EntityNotExists (Go task handling).
@@ -81,13 +87,16 @@ pub(super) async fn load_state_for_task(
 ) -> TaskResult<Option<Arc<EngineMutableState>>> {
     let state = match context.load_state().await {
         Ok(s) => s,
-        Err(HistoryError::Cadence(c)) if matches!(*c, cadence_api::errors::CadenceError::EntityNotExists(_)) => {
+        Err(HistoryError::Cadence(c))
+            if matches!(*c, cadence_api::errors::CadenceError::EntityNotExists(_)) =>
+        {
             return Ok(None)
         }
         Err(e) => return Err(he(e)),
     };
     let info = state.get_execution_info();
-    let is_decision_retry = (task.get_task_type() == crate::task::deps::ptask_type::TASK_TYPE_DECISION_TIMEOUT
+    let is_decision_retry = (task.get_task_type()
+        == crate::task::deps::ptask_type::TASK_TYPE_DECISION_TIMEOUT
         || task.get_task_type() == crate::task::deps::ptask_type::TRANSFER_TASK_TYPE_DECISION_TASK)
         && info.decision_schedule_id == event_id
         && info.decision_attempt > 0;
@@ -125,7 +134,10 @@ impl DecisionState for EngineTransferWorkflow {
 }
 
 fn pending(version: i64, started_id: i64) -> TransferPendingInfo {
-    TransferPendingInfo { version, started_id }
+    TransferPendingInfo {
+        version,
+        started_id,
+    }
 }
 
 #[async_trait]
@@ -145,45 +157,71 @@ impl TransferWorkflow for EngineTransferWorkflow {
         Some(TransferActivityInfo {
             version: a.version,
             started_id: a.started_id,
-            task_list: TaskList { name: a.task_list.clone(), kind: task_list_kind(a.task_list_kind) },
+            task_list: TaskList {
+                name: a.task_list.clone(),
+                kind: task_list_kind(a.task_list_kind),
+            },
             schedule_to_start_timeout: a.schedule_to_start_timeout_seconds,
         })
     }
     fn decision_info(&self, id: i64) -> Option<TransferDecisionInfo> {
         let inner = self.state.inner.lock().unwrap();
-        (inner.pc_exec.decision_schedule_id == id && id != EMPTY_EVENT_ID).then(|| TransferDecisionInfo {
-            version: inner.pc_exec.decision_version,
-            started_id: inner.pc_exec.decision_started_id,
+        (inner.pc_exec.decision_schedule_id == id && id != EMPTY_EVENT_ID).then(|| {
+            TransferDecisionInfo {
+                version: inner.pc_exec.decision_version,
+                started_id: inner.pc_exec.decision_started_id,
+            }
         })
     }
     fn request_cancel_info(&self, id: i64) -> Option<TransferPendingInfo> {
-        let blob = self.state.snapshot.request_cancel_infos.iter().find(|b| b.key == id)?;
+        let blob = self
+            .state
+            .snapshot
+            .request_cancel_infos
+            .iter()
+            .find(|b| b.key == id)?;
         let info = request_cancel_info_from_struct(&decode(&blob.value).ok()?).ok()?;
         Some(pending(info.version, EMPTY_EVENT_ID))
     }
     fn signal_info(&self, id: i64) -> Option<TransferPendingInfo> {
-        let blob = self.state.snapshot.signal_infos.iter().find(|b| b.key == id)?;
+        let blob = self
+            .state
+            .snapshot
+            .signal_infos
+            .iter()
+            .find(|b| b.key == id)?;
         let info = signal_info_from_struct(&decode(&blob.value).ok()?).ok()?;
         Some(pending(info.version, EMPTY_EVENT_ID))
     }
     fn child_execution_info(&self, id: i64) -> Option<TransferPendingInfo> {
         let inner = self.state.inner.lock().unwrap();
-        inner.pc_children.get(&id).map(|c| pending(c.version, c.started_id))
+        inner
+            .pc_children
+            .get(&id)
+            .map(|c| pending(c.version, c.started_id))
     }
     fn task_list(&self) -> TaskList {
         let inner = self.state.inner.lock().unwrap();
         // Go builds the task list from the sticky list when enabled, else the normal one.
         if self.state.is_sticky_task_list_enabled() {
-            TaskList { name: inner.exec.sticky_task_list.clone(), kind: TaskListKind::Sticky }
+            TaskList {
+                name: inner.exec.sticky_task_list.clone(),
+                kind: TaskListKind::Sticky,
+            }
         } else {
-            TaskList { name: inner.exec.task_list.clone(), kind: task_list_kind(inner.pc_exec.task_list_kind) }
+            TaskList {
+                name: inner.exec.task_list.clone(),
+                kind: task_list_kind(inner.pc_exec.task_list_kind),
+            }
         }
     }
     fn workflow_timeout(&self) -> i32 {
         self.state.get_execution_info().workflow_timeout
     }
     fn sticky_schedule_to_start_timeout(&self) -> i32 {
-        self.state.get_execution_info().sticky_schedule_to_start_timeout
+        self.state
+            .get_execution_info()
+            .sticky_schedule_to_start_timeout
     }
     fn partition_config(&self) -> BTreeMap<String, Vec<u8>> {
         self.state
@@ -195,37 +233,61 @@ impl TransferWorkflow for EngineTransferWorkflow {
             .collect()
     }
     fn history_resend_info(&self) -> TaskResult<HistoryResendInfo> {
-        let histories = self.state.get_version_histories().ok_or(TaskError::MissingVersionHistories)?;
+        let histories = self
+            .state
+            .get_version_histories()
+            .ok_or(TaskError::MissingVersionHistories)?;
         let current = histories
             .histories
             .get(histories.current_version_history_index as usize)
             .ok_or_else(|| TaskError::Other("current version history index out of range".into()))?;
-        let last = current.items.last().ok_or_else(|| TaskError::Other("version history is empty".into()))?;
-        Ok(HistoryResendInfo { last_event_id: Some(last.event_id), last_event_version: Some(last.version) })
+        let last = current
+            .items
+            .last()
+            .ok_or_else(|| TaskError::Other("version history is empty".into()))?;
+        Ok(HistoryResendInfo {
+            last_event_id: Some(last.event_id),
+            last_event_version: Some(last.version),
+        })
     }
     fn last_write_version(&self) -> TaskResult<i64> {
         self.state.get_last_write_version().map_err(he)
     }
     fn start_version(&self) -> TaskResult<i64> {
         // Go `GetStartVersion` = version of the first item of the current version history.
-        let histories = self.state.get_version_histories().ok_or(TaskError::MissingVersionHistories)?;
+        let histories = self
+            .state
+            .get_version_histories()
+            .ok_or(TaskError::MissingVersionHistories)?;
         let current = histories
             .histories
             .get(histories.current_version_history_index as usize)
             .ok_or_else(|| TaskError::Other("current version history index out of range".into()))?;
-        Ok(current.items.first().map(|i| i.version).unwrap_or(self.state.get_current_version()))
+        Ok(current
+            .items
+            .first()
+            .map(|i| i.version)
+            .unwrap_or(self.state.get_current_version()))
     }
     async fn start_event(&self) -> TaskResult<StartEvent> {
         let event = self.state.get_start_event().await.map_err(he)?;
         Ok(start_event_of(&event))
     }
-    async fn visibility_record(&self, task: &dyn PersistenceTask, now: Time, closed: bool) -> TaskResult<VisibilityRecord> {
+    async fn visibility_record(
+        &self,
+        task: &dyn PersistenceTask,
+        now: Time,
+        closed: bool,
+    ) -> TaskResult<VisibilityRecord> {
         let start = self.state.get_start_event().await.map_err(he)?;
         let start_event = start_event_of(&start);
         let info = self.state.get_execution_info();
         let (close_timestamp, execution_status) = if closed {
             let completion = self.state.get_completion_event().await.map_err(he)?;
-            (completion.timestamp.unwrap_or_default(), close_execution_status(&completion))
+            (
+                completion.timestamp.unwrap_or_default(),
+                close_execution_status(&completion),
+            )
         } else {
             (0, WorkflowExecutionStatus::Pending)
         };
@@ -237,11 +299,15 @@ impl TransferWorkflow for EngineTransferWorkflow {
             .map(|d| d.get_replication_config().clusters.len())
             .unwrap_or(self.shard_clusters);
         let scheduled = if start_event.first_decision_task_backoff_seconds > 0 {
-            start_event.timestamp + i64::from(start_event.first_decision_task_backoff_seconds) * 1_000_000_000
+            start_event.timestamp
+                + i64::from(start_event.first_decision_task_backoff_seconds) * 1_000_000_000
         } else {
             start_event.timestamp
         };
-        let (workflow_timeout, history_length) = (i64::from(info.workflow_timeout), self.state.get_next_event_id() - 1);
+        let (workflow_timeout, history_length) = (
+            i64::from(info.workflow_timeout),
+            self.state.get_next_event_id() - 1,
+        );
         Ok(VisibilityRecord {
             domain_id: task.get_domain_id().to_string(),
             domain: String::new(),
@@ -256,15 +322,27 @@ impl TransferWorkflow for EngineTransferWorkflow {
             memo: info.memo.clone().map(|m| m.into_iter().collect()),
             task_list: info.task_list.clone(),
             is_cron,
-            cron_schedule: if is_cron { info.cron_schedule.clone() } else { String::new() },
+            cron_schedule: if is_cron {
+                info.cron_schedule.clone()
+            } else {
+                String::new()
+            },
             num_clusters: num_clusters as i16,
             cluster_attribute: info
                 .active_cluster_selection_policy
                 .as_ref()
                 .and_then(|p| p.cluster_attribute.as_ref())
-                .map(|a| ClusterAttribute { scope: a.scope.clone(), name: a.name.clone() }),
+                .map(|a| ClusterAttribute {
+                    scope: a.scope.clone(),
+                    name: a.name.clone(),
+                }),
             update_timestamp: now.unix_nano(),
-            search_attributes: info.search_attributes.clone().unwrap_or_default().into_iter().collect(),
+            search_attributes: info
+                .search_attributes
+                .clone()
+                .unwrap_or_default()
+                .into_iter()
+                .collect(),
             headers: start_event.headers.clone().unwrap_or_default(),
             shard_id: 0,
             execution_status,
@@ -280,7 +358,9 @@ fn start_event_of(event: &HistoryEvent) -> StartEvent {
     let attrs = event.workflow_execution_started_event_attributes.as_ref();
     StartEvent {
         timestamp: event.timestamp.unwrap_or_default(),
-        first_decision_task_backoff_seconds: attrs.and_then(|a| a.first_decision_task_backoff_seconds).unwrap_or(0),
+        first_decision_task_backoff_seconds: attrs
+            .and_then(|a| a.first_decision_task_backoff_seconds)
+            .unwrap_or(0),
         headers: attrs
             .and_then(|a| a.header.as_ref())
             .and_then(|h| h.fields.clone())
@@ -335,18 +415,32 @@ impl TransferStandbyDepsImpl {
         resender: Arc<dyn HistoryResender>,
     ) -> Arc<Self> {
         let domains = env.domain_cache.clone() as Arc<dyn DomainCache>;
-        Arc::new(Self { env, shard, cache, resender, domains })
+        Arc::new(Self {
+            env,
+            shard,
+            cache,
+            resender,
+            domains,
+        })
     }
 }
 
 #[async_trait]
 impl TransferStandbyDependencies for TransferStandbyDepsImpl {
-    async fn load_workflow(&self, task: &dyn PersistenceTask, event_id: i64) -> TaskResult<Option<Arc<dyn TransferWorkflow>>> {
+    async fn load_workflow(
+        &self,
+        task: &dyn PersistenceTask,
+        event_id: i64,
+    ) -> TaskResult<Option<Arc<dyn TransferWorkflow>>> {
         let execution = WorkflowExecution {
             workflow_id: task.get_workflow_id().to_string(),
             run_id: task.get_run_id().to_string(),
         };
-        let (context, release) = self.cache.get_or_create(task.get_domain_id(), &execution).await.map_err(he)?;
+        let (context, release) = self
+            .cache
+            .get_or_create(task.get_domain_id(), &execution)
+            .await
+            .map_err(he)?;
         match load_state_for_task(&context, task, event_id).await {
             Ok(Some(state)) => Ok(Some(Arc::new(EngineTransferWorkflow {
                 state,
@@ -380,7 +474,13 @@ impl TransferStandbyDependencies for TransferStandbyDepsImpl {
         // TODO(link): advanced visibility writing mode is not in the Rust config; SQL visibility only.
         false
     }
-    async fn send_single_workflow_history(&self, cluster: &str, task: &dyn PersistenceTask, id: i64, version: i64) -> TaskResult<()> {
+    async fn send_single_workflow_history(
+        &self,
+        cluster: &str,
+        task: &dyn PersistenceTask,
+        id: i64,
+        version: i64,
+    ) -> TaskResult<()> {
         self.resender
             .send_single_workflow_history(
                 cluster,
@@ -419,16 +519,27 @@ impl TimerStandbyDepsImpl {
         cache: Arc<EngineExecutionCache>,
         resender: Arc<dyn HistoryResender>,
     ) -> Arc<Self> {
-        Arc::new(Self { env, shard, cache, resender })
+        Arc::new(Self {
+            env,
+            shard,
+            cache,
+            resender,
+        })
     }
 }
 
 #[async_trait]
 impl TimerStandbyDependencies for TimerStandbyDepsImpl {
-    async fn load_workflow(&self, task: &dyn PersistenceTask, _event_id: i64) -> TaskResult<Option<Arc<dyn StandbyTimerWorkflow>>> {
-        Ok(super::queue_deps_timer_active::load_engine_timer_workflow(&self.cache, task)
-            .await?
-            .map(|w| w as Arc<dyn StandbyTimerWorkflow>))
+    async fn load_workflow(
+        &self,
+        task: &dyn PersistenceTask,
+        _event_id: i64,
+    ) -> TaskResult<Option<Arc<dyn StandbyTimerWorkflow>>> {
+        Ok(
+            super::queue_deps_timer_active::load_engine_timer_workflow(&self.cache, task)
+                .await?
+                .map(|w| w as Arc<dyn StandbyTimerWorkflow>),
+        )
     }
     fn standby_cluster_delay(&self) -> Duration {
         (self.env.config.standby_cluster_delay)()
@@ -455,7 +566,13 @@ impl TimerStandbyDependencies for TimerStandbyDepsImpl {
         let f = self.env.config.history_task_dlq_mode.clone();
         Arc::new(move |domain: &str| f(domain))
     }
-    async fn send_single_workflow_history(&self, cluster: &str, task: &dyn PersistenceTask, last_event_id: i64, last_event_version: i64) -> TaskResult<()> {
+    async fn send_single_workflow_history(
+        &self,
+        cluster: &str,
+        task: &dyn PersistenceTask,
+        last_event_id: i64,
+        last_event_version: i64,
+    ) -> TaskResult<()> {
         self.resender
             .send_single_workflow_history(
                 cluster,

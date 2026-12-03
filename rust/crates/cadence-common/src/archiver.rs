@@ -13,9 +13,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::cloud_archiver::{
-    gcs_archive_history, gcs_archive_visibility, s3_archive_history, s3_archive_visibility,
-    gcs_get_history, gcs_query_visibility, gcs_validate_uri, s3_get_history, s3_query_visibility,
-    s3_validate_uri, ArchiveOptions, CloudBackends, ObjectStore, S3_ACCESS_POINT_SCHEME,
+    gcs_archive_history, gcs_archive_visibility, gcs_get_history, gcs_query_visibility,
+    gcs_validate_uri, s3_archive_history, s3_archive_visibility, s3_get_history,
+    s3_query_visibility, s3_validate_uri, ArchiveOptions, CloudBackends, ObjectStore,
+    S3_ACCESS_POINT_SCHEME,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -317,7 +318,13 @@ impl ArchiverProvider {
             GCLOUD_SCHEME => {
                 self.resolve(Kind::History, &parsed.scheme)?;
                 let store = self.gcs_store(Kind::History, &parsed.scheme)?;
-                gcs_archive_history(store.as_ref(), &parsed, request, source, &self.archive_options)
+                gcs_archive_history(
+                    store.as_ref(),
+                    &parsed,
+                    request,
+                    source,
+                    &self.archive_options,
+                )
             }
             FILESTORE_SCHEME => filestore_archive_history(filestore, &parsed, request, source),
             other => Err(ArchiverError::Other(format!(

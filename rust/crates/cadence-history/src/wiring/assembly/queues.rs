@@ -28,7 +28,9 @@ use crate::queue::action::Action;
 use crate::queue::deps::NotifyTaskInfo;
 use crate::queue::interface::Processor;
 
-use super::queue_exec::{build_timer_queue_processor, build_transfer_queue_processor, CategoryExecutors, QueueExecCommon};
+use super::queue_exec::{
+    build_timer_queue_processor, build_transfer_queue_processor, CategoryExecutors, QueueExecCommon,
+};
 
 /// What the environment supplies for the queue processors of one shard.
 pub struct QueueDeps {
@@ -150,7 +152,11 @@ impl QueueProcessor for EngineQueueProcessor {
         match action {
             QueueAction::Reset => {
                 self.inner
-                    .handle_action(CancellationToken::new(), cluster, Action::new_reset_action())
+                    .handle_action(
+                        CancellationToken::new(),
+                        cluster,
+                        Action::new_reset_action(),
+                    )
                     .await
                     .map_err(|e| HistoryError::Other(format!("{e:?}")))?;
                 Ok(Vec::new())
@@ -158,19 +164,29 @@ impl QueueProcessor for EngineQueueProcessor {
             QueueAction::GetState => {
                 let res = self
                     .inner
-                    .handle_action(CancellationToken::new(), cluster, Action::new_get_state_action())
+                    .handle_action(
+                        CancellationToken::new(),
+                        cluster,
+                        Action::new_get_state_action(),
+                    )
                     .await
                     .map_err(|e| HistoryError::Other(format!("{e:?}")))?;
                 Ok(res
                     .get_state_action_result
-                    .map(|r| r.states.iter().map(super::queue_state_string::processing_queue_state_string).collect())
+                    .map(|r| {
+                        r.states
+                            .iter()
+                            .map(super::queue_state_string::processing_queue_state_string)
+                            .collect()
+                    })
                     .unwrap_or_default())
             }
         }
     }
 
     fn notify_new_task(&self, cluster: &str, info: &crate::engine::notify_tasks::NotifyTaskInfo) {
-        self.inner.notify_new_task(cluster, &to_queue_notify_info(info, self.category));
+        self.inner
+            .notify_new_task(cluster, &to_queue_notify_info(info, self.category));
     }
 
     async fn failover_domain(&self, domain_ids: &std::collections::HashSet<String>) {
@@ -187,7 +203,9 @@ impl QueueProcessor for EngineQueueProcessor {
 }
 
 /// `engine` side map of queue processors per task category.
-pub fn build_queue_processors(deps: QueueDeps) -> HashMap<HistoryTaskCategory, Arc<dyn QueueProcessor>> {
+pub fn build_queue_processors(
+    deps: QueueDeps,
+) -> HashMap<HistoryTaskCategory, Arc<dyn QueueProcessor>> {
     let mut processors = deps.processors;
     let mut out: HashMap<HistoryTaskCategory, Arc<dyn QueueProcessor>> = HashMap::new();
     if let Some(exec) = deps.exec {
@@ -196,20 +214,34 @@ pub fn build_queue_processors(deps: QueueDeps) -> HashMap<HistoryTaskCategory, A
                 continue;
             }
             // Go queuev2 factory `CreateQueue`: v2 when enabled for the shard, else queue v1.
-            if let Some(v2) = exec.v2.as_ref().filter(|v2| super::queue_v2_wiring::is_queue_v2_enabled(v2, category)) {
-                out.insert(category, super::queue_v2_wiring::build_queue_v2(v2, category));
+            if let Some(v2) = exec
+                .v2
+                .as_ref()
+                .filter(|v2| super::queue_v2_wiring::is_queue_v2_enabled(v2, category))
+            {
+                out.insert(
+                    category,
+                    super::queue_v2_wiring::build_queue_v2(v2, category),
+                );
                 continue;
             }
             // Go `NewTransferQueueProcessor` / `NewTimerQueueProcessor` (queue v1).
             let p = match category {
-                HistoryTaskCategory::Timer => build_timer_queue_processor(&exec.common, exec.timer.clone()) as Arc<dyn Processor>,
-                _ => build_transfer_queue_processor(&exec.common, exec.transfer.clone()) as Arc<dyn Processor>,
+                HistoryTaskCategory::Timer => {
+                    build_timer_queue_processor(&exec.common, exec.timer.clone())
+                        as Arc<dyn Processor>
+                }
+                _ => build_transfer_queue_processor(&exec.common, exec.transfer.clone())
+                    as Arc<dyn Processor>,
             };
             processors.insert(category, p);
         }
     }
     for (category, p) in processors {
-        out.insert(category, EngineQueueProcessor::new(p, category) as Arc<dyn QueueProcessor>);
+        out.insert(
+            category,
+            EngineQueueProcessor::new(p, category) as Arc<dyn QueueProcessor>,
+        );
     }
     out
 }

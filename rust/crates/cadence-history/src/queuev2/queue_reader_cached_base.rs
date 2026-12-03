@@ -348,7 +348,8 @@ impl CachedQueueReaderBase {
 
         let cached = {
             let g = self.lock();
-            let covered = Self::is_range_covered(&g, inclusive_min_task_key, exclusive_max_task_key);
+            let covered =
+                Self::is_range_covered(&g, inclusive_min_task_key, exclusive_max_task_key);
             let log_state = format!(
                 "inclusiveMinTaskKey={:?} cacheState={:?}",
                 inclusive_min_task_key,
@@ -369,7 +370,8 @@ impl CachedQueueReaderBase {
         let (tasks, next_task_key, log_state) = match cached {
             Ok(x) => x,
             Err(log_state) => {
-                self.metrics.inc_counter(metric::CACHED_QUEUE_MISSES_COUNTER);
+                self.metrics
+                    .inc_counter(metric::CACHED_QUEUE_MISSES_COUNTER);
                 self.logger.debug(&format!("cache miss {log_state}"));
                 return self.base.get_task(req).await;
             }
@@ -455,8 +457,9 @@ impl CachedQueueReaderBase {
         let tags = format!("{log_tags} shadowComparison={result:?}");
 
         if !result.new_range.is_empty() {
-            self.logger
-                .info(&format!("stale shard owner, no check for mismatches {tags}"));
+            self.logger.info(&format!(
+                "stale shard owner, no check for mismatches {tags}"
+            ));
         } else if !result.current_range.missed.is_empty() {
             self.logger.warn(&format!(
                 "potential severe mismatch between db and cache states {tags}"
@@ -536,7 +539,8 @@ impl CachedQueueReaderBase {
                 _ => &mut result.current_range,
             };
             if t.get_task_key().less(&inclusive_min_task_key) {
-                m.task_id_boundary_noise.push(to_shadow_mismatch_task_info(t));
+                m.task_id_boundary_noise
+                    .push(to_shadow_mismatch_task_info(t));
                 continue;
             }
             m.missed.push(to_shadow_mismatch_task_info(t));

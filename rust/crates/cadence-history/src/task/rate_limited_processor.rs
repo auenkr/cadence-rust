@@ -35,7 +35,12 @@ impl Daemon for RateLimitedProcessor {
     async fn start(&self) {
         if self
             .status
-            .compare_exchange(DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_INITIALIZED,
+                DAEMON_STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -46,7 +51,12 @@ impl Daemon for RateLimitedProcessor {
     async fn stop(&self) {
         if self
             .status
-            .compare_exchange(DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_STARTED,
+                DAEMON_STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;

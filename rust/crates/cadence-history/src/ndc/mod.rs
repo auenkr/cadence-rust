@@ -16,10 +16,10 @@ pub mod existing_workflow_transaction_manager;
 pub mod history_replicator;
 pub mod new_workflow_transaction_manager;
 pub mod replication_task;
-pub mod transaction_manager;
-pub mod workflow_resetter;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub mod transaction_manager;
+pub mod workflow_resetter;
 
 use cadence_api::errors::{BadRequestError, InternalServiceError, RetryTaskV2Error};
 use cadence_api::service_types::HistoryEvent;
@@ -194,7 +194,12 @@ pub trait NdcMutableState {
     /// Go `IsResourceDuplicated(definition.NewEventReappliedID(runID, eventID, version))`.
     fn is_event_reapplied(&self, run_id: &str, event_id: i64, version: i64) -> NdcResult<bool>;
     /// Go `UpdateDuplicatedResource(definition.NewEventReappliedID(...))`.
-    fn update_event_reapplied(&mut self, run_id: &str, event_id: i64, version: i64) -> NdcResult<()>;
+    fn update_event_reapplied(
+        &mut self,
+        run_id: &str,
+        event_id: i64,
+        version: i64,
+    ) -> NdcResult<()>;
     fn add_workflow_execution_signaled(
         &mut self,
         signal_name: &str,
@@ -217,31 +222,51 @@ pub trait NdcMutableState {
     /// `(active cluster selection policy, last event task id)` for the vector clock.
     fn vector_clock_inputs(
         &self,
-    ) -> NdcResult<(Option<cadence_api::types::ActiveClusterSelectionPolicy>, i64)> {
-        Err(NdcError::internal("vector_clock_inputs is not supported by this mutable state"))
+    ) -> NdcResult<(
+        Option<cadence_api::types::ActiveClusterSelectionPolicy>,
+        i64,
+    )> {
+        Err(NdcError::internal(
+            "vector_clock_inputs is not supported by this mutable state",
+        ))
     }
     fn has_processed_or_pending_decision(&self) -> NdcResult<bool> {
-        Err(NdcError::internal("has_processed_or_pending_decision is not supported by this mutable state"))
+        Err(NdcError::internal(
+            "has_processed_or_pending_decision is not supported by this mutable state",
+        ))
     }
     fn has_in_flight_decision(&self) -> NdcResult<bool> {
-        Err(NdcError::internal("has_in_flight_decision is not supported by this mutable state"))
+        Err(NdcError::internal(
+            "has_in_flight_decision is not supported by this mutable state",
+        ))
     }
     fn update_workflow_state(&mut self, _state: WorkflowState) -> NdcResult<()> {
-        Err(NdcError::internal("update_workflow_state is not supported by this mutable state"))
+        Err(NdcError::internal(
+            "update_workflow_state is not supported by this mutable state",
+        ))
     }
     fn update_current_version(&mut self, _version: i64, _force: bool) -> NdcResult<()> {
-        Err(NdcError::internal("update_current_version is not supported by this mutable state"))
+        Err(NdcError::internal(
+            "update_current_version is not supported by this mutable state",
+        ))
     }
     /// Go `startTransactionHandleDecisionFailover`; true means a decision was failed and
     /// rescheduled so the caller must flush. Mocks without cluster metadata return false.
-    fn start_transaction_handle_decision_failover(&mut self, _incoming_task_version: i64) -> NdcResult<bool> {
+    fn start_transaction_handle_decision_failover(
+        &mut self,
+        _incoming_task_version: i64,
+    ) -> NdcResult<bool> {
         Ok(false)
     }
     fn fail_in_flight_decision_for_failover(&mut self) -> NdcResult<()> {
-        Err(NdcError::internal("fail_in_flight_decision_for_failover is not supported by this mutable state"))
+        Err(NdcError::internal(
+            "fail_in_flight_decision_for_failover is not supported by this mutable state",
+        ))
     }
     fn schedule_decision(&mut self) -> NdcResult<()> {
-        Err(NdcError::internal("schedule_decision is not supported by this mutable state"))
+        Err(NdcError::internal(
+            "schedule_decision is not supported by this mutable state",
+        ))
     }
     fn terminate_workflow_execution(
         &mut self,
@@ -250,7 +275,9 @@ pub trait NdcMutableState {
         _details: Vec<u8>,
         _identity: &str,
     ) -> NdcResult<()> {
-        Err(NdcError::internal("terminate_workflow_execution is not supported by this mutable state"))
+        Err(NdcError::internal(
+            "terminate_workflow_execution is not supported by this mutable state",
+        ))
     }
     /// Go `CloseTransactionAsSnapshot`.
     fn close_transaction_as_snapshot(
@@ -263,15 +290,22 @@ pub trait NdcMutableState {
         &mut self,
         _now_nanos: i64,
         _policy: TransactionPolicy,
-    ) -> NdcResult<(cadence_persistence::history_contract::WorkflowMutation, Vec<WorkflowEvents>)> {
-        Err(NdcError::internal("close_transaction_as_mutation is not supported by this mutable state"))
+    ) -> NdcResult<(
+        cadence_persistence::history_contract::WorkflowMutation,
+        Vec<WorkflowEvents>,
+    )> {
+        Err(NdcError::internal(
+            "close_transaction_as_mutation is not supported by this mutable state",
+        ))
     }
     /// Called only after the prepared image has been durably committed.
     fn transaction_committed(&mut self) {}
     /// `(LastFirstEventID, workflow state, close status)` for the history
     /// notification (Go `events.NewNotification`). Explicit error unless supported.
     fn history_notification_inputs(&self) -> NdcResult<(i64, i32, i32)> {
-        Err(NdcError::internal("history_notification_inputs is not supported by this mutable state"))
+        Err(NdcError::internal(
+            "history_notification_inputs is not supported by this mutable state",
+        ))
     }
 }
 
@@ -295,7 +329,9 @@ pub trait NdcWorkflow {
     /// Lend state to a two-run write (the other run of a continued-as-new /
     /// conflict-resolve). Explicit error unless supported.
     fn lend_state(&mut self) -> NdcResult<NdcLentState> {
-        Err(NdcError::internal("lend_state is not supported by this workflow"))
+        Err(NdcError::internal(
+            "lend_state is not supported by this workflow",
+        ))
     }
     /// Takes the committed state back after a successful write.
     fn restore_state(&mut self, _ms: Box<dyn NdcMutableState>, _history_size: i64) {}
@@ -339,8 +375,10 @@ pub trait NdcWorkflow {
         current_workflow: Option<&mut dyn NdcWorkflow>,
         current_policy: Option<TransactionPolicy>,
     ) -> NdcResult<()>;
-    fn persist_start_workflow_batch_events(&mut self, events: &WorkflowEvents)
-        -> NdcResult<PersistedBlob>;
+    fn persist_start_workflow_batch_events(
+        &mut self,
+        events: &WorkflowEvents,
+    ) -> NdcResult<PersistedBlob>;
     fn persist_non_start_workflow_batch_events(
         &mut self,
         events: &WorkflowEvents,
@@ -411,7 +449,10 @@ pub fn get_reapplicable_events(
 ) -> NdcResult<Vec<HistoryEvent>> {
     use cadence_api::enums::EventType;
     let mut result = Vec::new();
-    for event in events.iter().filter(|e| e.event_type == Some(EventType::WorkflowExecutionSignaled)) {
+    for event in events
+        .iter()
+        .filter(|e| e.event_type == Some(EventType::WorkflowExecutionSignaled))
+    {
         if !ms.is_event_reapplied(run_id, event.event_id, event.version)? {
             result.push(event.clone());
         }

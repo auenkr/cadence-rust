@@ -36,19 +36,40 @@ pub struct AppTopics {
 }
 
 fn brokers_for_topic(cfg: &KafkaConfig, topic: &str) -> Result<Vec<String>, String> {
-    let topic_cfg = cfg.topics.get(topic).ok_or_else(|| format!("Missing Topic Config for Topic {topic}"))?;
-    let cluster = cfg
-        .clusters
-        .get(&topic_cfg.cluster)
-        .ok_or_else(|| format!("Missing Kafka Cluster Config for Cluster {}", topic_cfg.cluster))?;
+    let topic_cfg = cfg
+        .topics
+        .get(topic)
+        .ok_or_else(|| format!("Missing Topic Config for Topic {topic}"))?;
+    let cluster = cfg.clusters.get(&topic_cfg.cluster).ok_or_else(|| {
+        format!(
+            "Missing Kafka Cluster Config for Cluster {}",
+            topic_cfg.cluster
+        )
+    })?;
     if cluster.brokers.is_empty() {
-        return Err(format!("Missing Kafka Brokers Config for Cluster {}", topic_cfg.cluster));
+        return Err(format!(
+            "Missing Kafka Brokers Config for Cluster {}",
+            topic_cfg.cluster
+        ));
     }
-    Ok(cluster.brokers.iter().map(|b| if b.contains(':') { b.clone() } else { format!("{b}:9092") }).collect())
+    Ok(cluster
+        .brokers
+        .iter()
+        .map(|b| {
+            if b.contains(':') {
+                b.clone()
+            } else {
+                format!("{b}:9092")
+            }
+        })
+        .collect())
 }
 
 pub fn app_topics(cfg: &KafkaConfig, app: &str) -> Result<AppTopics, String> {
-    let topics = cfg.applications.get(app).ok_or_else(|| format!("Missing Topics Config for application {app}"))?;
+    let topics = cfg
+        .applications
+        .get(app)
+        .ok_or_else(|| format!("Missing Topics Config for application {app}"))?;
     Ok(AppTopics {
         topic: topics.topic.clone(),
         brokers: brokers_for_topic(cfg, &topics.topic)?,
@@ -67,7 +88,11 @@ pub fn apply_auth(cc: &mut ClientConfig, tls: &KafkaTls, sasl: &KafkaSasl) -> Re
     };
     cc.set("security.protocol", protocol);
     if tls.enabled {
-        let ca = if !tls.ca_file.is_empty() { Some(tls.ca_file.clone()) } else { tls.ca_files.first().cloned() };
+        let ca = if !tls.ca_file.is_empty() {
+            Some(tls.ca_file.clone())
+        } else {
+            tls.ca_files.first().cloned()
+        };
         if let Some(ca) = ca {
             cc.set("ssl.ca.location", ca);
         }
@@ -116,7 +141,11 @@ impl ConsumerContext for GroupContext {
     /// Go `Setup`: a new session gets a fresh partition ack manager.
     fn post_rebalance(&self, rebalance: &Rebalance<'_>) {
         if let Rebalance::Assign(_) = rebalance {
-            let mut m = self.session.manager.lock().unwrap_or_else(|e| e.into_inner());
+            let mut m = self
+                .session
+                .manager
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             *m = PartitionAckManager::default();
             let g = self.session.generation.fetch_add(1, Ordering::SeqCst) + 1;
             eprintln!("start consumer group session generation={g}");
@@ -140,7 +169,8 @@ impl KafkaCompleter {
         let mut interval = Duration::from_millis(50);
         let mut last = String::new();
         for attempt in 0..10 {
-            let mut record: FutureRecord<'_, [u8], [u8]> = FutureRecord::to(topic).payload(&msg.value[..]);
+            let mut record: FutureRecord<'_, [u8], [u8]> =
+                FutureRecord::to(topic).payload(&msg.value[..]);
             if let Some(k) = &msg.key {
                 record = record.key(&k[..]);
             }
@@ -179,7 +209,11 @@ impl Completer for KafkaCompleter {
                 }
             }
             let ack_level = {
-                let mut m = self.session.manager.lock().unwrap_or_else(|e| e.into_inner());
+                let mut m = self
+                    .session
+                    .manager
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 m.complete_message(msg.partition, msg.offset)
             };
             let ack_level = ack_level.map_err(|e| {
@@ -213,7 +247,21 @@ impl KafkaConsumer {
     /// Go `clientImpl.NewConsumer(app, consumerName)`.
     pub fn new(cfg: &KafkaConfig, app: &str, consumer_name: &str) -> Result<Self, String> {
         let topics = app_topics(cfg, app)?;
-        let session = Arc::new(Session { generation: AtomicI64::new(0), manager: Mutex::new(PartitionAckManager::default()) });
+        Self::with_topics(topics, consumer_name, &cfg.tls, &cfg.sasl)
+    }
+
+    /// Go `kafka.NewKafkaConsumer(dlqProducer, brokers, topic, group, ...)`
+    /// with explicit topic, brokers and DLQ (async workflow queues).
+    pub fn with_topics(
+        topics: AppTopics,
+        consumer_name: &str,
+        tls: &KafkaTls,
+        sasl: &KafkaSasl,
+    ) -> Result<Self, String> {
+        let session = Arc::new(Session {
+            generation: AtomicI64::new(0),
+            manager: Mutex::new(PartitionAckManager::default()),
+        });
         let mut cc = ClientConfig::new();
         cc.set("bootstrap.servers", topics.brokers.join(","))
             .set("group.id", consumer_name)
@@ -223,15 +271,17 @@ impl KafkaConsumer {
             .set("auto.offset.reset", "earliest")
             .set("partition.assignment.strategy", "range")
             .set("fetch.max.bytes", (30 * 1024 * 1024).to_string());
-        apply_auth(&mut cc, &cfg.tls, &cfg.sasl)?;
+        apply_auth(&mut cc, tls, sasl)?;
         let consumer: StreamConsumer<GroupContext> = cc
-            .create_with_context(GroupContext { session: session.clone() })
+            .create_with_context(GroupContext {
+                session: session.clone(),
+            })
             .map_err(|e| e.to_string())?;
         let consumer = Arc::new(consumer);
 
         let mut pc = ClientConfig::new();
         pc.set("bootstrap.servers", topics.dlq_brokers.join(","));
-        apply_auth(&mut pc, &cfg.tls, &cfg.sasl)?;
+        apply_auth(&mut pc, tls, sasl)?;
         let producer: FutureProducer = pc.create().map_err(|e| e.to_string())?;
 
         let (tx, rx) = mpsc::channel(RCV_BUFFER_SIZE);
@@ -255,8 +305,15 @@ impl KafkaConsumer {
 
     /// Go `Start`: subscribe and pump claimed messages into the channel.
     pub fn start(&self) -> Result<(), String> {
-        self.consumer.subscribe(&[&self.topic]).map_err(|e| e.to_string())?;
-        let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner()).take().ok_or("consumer already started")?;
+        self.consumer
+            .subscribe(&[&self.topic])
+            .map_err(|e| e.to_string())?;
+        let tx = self
+            .tx
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .ok_or("consumer already started")?;
         let consumer = self.consumer.clone();
         let session = self.session.clone();
         let completer: Arc<dyn Completer> = self.completer.clone();
@@ -276,7 +333,11 @@ impl KafkaConsumer {
                 };
                 let generation = session.generation.load(Ordering::SeqCst);
                 let (partition, offset) = (m.partition(), m.offset());
-                session.manager.lock().unwrap_or_else(|e| e.into_inner()).add_message(partition, offset);
+                session
+                    .manager
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .add_message(partition, offset);
                 let msg = Message {
                     key: m.key().map(<[u8]>::to_vec),
                     value: m.payload().map(<[u8]>::to_vec).unwrap_or_default(),
@@ -324,12 +385,30 @@ mod tests {
     #[test]
     fn app_topics_resolves_topic_and_dlq_brokers() {
         let mut cfg = KafkaConfig::default();
-        cfg.clusters.insert("test".into(), KafkaClusterConfig { brokers: vec!["kafka".into()] });
-        cfg.topics.insert("cadence-visibility-dev".into(), KafkaTopicConfig { cluster: "test".into() });
-        cfg.topics.insert("cadence-visibility-dev-dlq".into(), KafkaTopicConfig { cluster: "test".into() });
+        cfg.clusters.insert(
+            "test".into(),
+            KafkaClusterConfig {
+                brokers: vec!["kafka".into()],
+            },
+        );
+        cfg.topics.insert(
+            "cadence-visibility-dev".into(),
+            KafkaTopicConfig {
+                cluster: "test".into(),
+            },
+        );
+        cfg.topics.insert(
+            "cadence-visibility-dev-dlq".into(),
+            KafkaTopicConfig {
+                cluster: "test".into(),
+            },
+        );
         cfg.applications.insert(
             "visibility".into(),
-            KafkaTopicList { topic: "cadence-visibility-dev".into(), dlq_topic: "cadence-visibility-dev-dlq".into() },
+            KafkaTopicList {
+                topic: "cadence-visibility-dev".into(),
+                dlq_topic: "cadence-visibility-dev-dlq".into(),
+            },
         );
         let t = app_topics(&cfg, "visibility").unwrap();
         assert_eq!(t.brokers, vec!["kafka:9092".to_string()]);

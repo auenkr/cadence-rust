@@ -24,13 +24,14 @@ use super::env::HistoryEnv;
 use crate::engine::deps::{HistoryError, ReleaseFunc, WorkflowExecution};
 use crate::engine::deps_ms::MutableState as _;
 use crate::task::deps::{
-    ArchivalStatus, DomainCache, HistoryTaskCategory, HistoryTaskKey, PersistenceTask, Result as TaskResult,
-    StringPropertyFnWithDomainFilter, TaskError, TaskListKind,
+    ArchivalStatus, DomainCache, HistoryTaskCategory, HistoryTaskKey, PersistenceTask,
+    Result as TaskResult, StringPropertyFnWithDomainFilter, TaskError, TaskListKind,
 };
 use crate::task::standby_task_util::TaskDLQWriter;
 use crate::task::timer_task_executor_base::{ArchiveRequest, CleanupDependencies, CleanupWorkflow};
 use crate::task::transfer_task_executor_base::{
-    AddMatchingTaskRequest, TransferDependencies, VisibilityDomain, VisibilityRecord, WorkflowExecutionStatus,
+    AddMatchingTaskRequest, TransferDependencies, VisibilityDomain, VisibilityRecord,
+    WorkflowExecutionStatus,
 };
 use crate::wiring::persistence::domain_dlq::SqlTaskDlqWriter;
 use crate::wiring::persistence::engine_ndc::branch_request;
@@ -55,7 +56,9 @@ fn he(e: HistoryError) -> TaskError {
         },
         HistoryError::DeadlineExceeded => TaskError::ContextDeadlineExceeded,
         HistoryError::Canceled => TaskError::ContextCanceled,
-        HistoryError::PersistenceShardOwnershipLost { message: m, .. } => TaskError::ShardOwnershipLost(m),
+        HistoryError::PersistenceShardOwnershipLost { message: m, .. } => {
+            TaskError::ShardOwnershipLost(m)
+        }
         other => {
             let text = other.to_string();
             // Persistence "Workflow execution not found" for a deleted execution is an expected EntityNotExists (Go task handling).
@@ -97,8 +100,12 @@ fn visibility_execution_status(status: WorkflowExecutionStatus) -> i32 {
 
 /// Go `serializeMemo` (ThriftRW `Memo` blob; empty for a missing memo).
 fn encode_memo(memo: &Option<BTreeMap<String, Vec<u8>>>) -> Vec<u8> {
-    let Some(fields) = memo else { return Vec::new() };
-    let memo = cadence_api::types::Memo { fields: Some(fields.clone().into_iter().collect()) };
+    let Some(fields) = memo else {
+        return Vec::new();
+    };
+    let memo = cadence_api::types::Memo {
+        fields: Some(fields.clone().into_iter().collect()),
+    };
     let mut writer = Writer::new();
     writer.write_u8(0x59);
     cadence_thrift::value::write_struct(&mut writer, &memo.to_thrift());
@@ -136,14 +143,28 @@ fn to_row(record: &VisibilityRecord, closed: bool) -> VisibilityWriteRow {
         shard_id: record.shard_id,
         execution_status,
         scheduled_execution_time: record.scheduled_execution_timestamp,
-        closed: closed.then(|| (record.close_timestamp, thrift_close_status(record.close_status), record.history_length)),
+        closed: closed.then(|| {
+            (
+                record.close_timestamp,
+                thrift_close_status(record.close_status),
+                record.history_length,
+            )
+        }),
         task_list: record.task_list.clone(),
         workflow_timeout_seconds: record.workflow_timeout,
         retention_seconds: record.retention_seconds,
         task_id: record.task_id,
         request_execution_status: visibility_execution_status(record.execution_status),
-        cluster_attribute_scope: record.cluster_attribute.as_ref().map(|a| a.scope.clone()).unwrap_or_default(),
-        cluster_attribute_name: record.cluster_attribute.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
+        cluster_attribute_scope: record
+            .cluster_attribute
+            .as_ref()
+            .map(|a| a.scope.clone())
+            .unwrap_or_default(),
+        cluster_attribute_name: record
+            .cluster_attribute
+            .as_ref()
+            .map(|a| a.name.clone())
+            .unwrap_or_default(),
         search_attributes: record.search_attributes.clone(),
     }
 }
@@ -165,7 +186,9 @@ fn partition_config_from_proto(
     c: cadence_proto::task_list_partition::matching::TaskListPartitionConfig,
 ) -> cadence_common::matching_lb::PartitionConfig {
     let groups = |m: std::collections::HashMap<i32, cadence_proto::matching::TaskListPartition>| {
-        m.into_iter().map(|(k, v)| (k, v.isolation_groups)).collect()
+        m.into_iter()
+            .map(|(k, v)| (k, v.isolation_groups))
+            .collect()
     };
     cadence_common::matching_lb::PartitionConfig::from_parts(
         c.version,
@@ -178,9 +201,18 @@ fn partition_config_from_proto(
 
 fn matching_metadata<T>(request: &mut tonic::Request<T>) {
     let metadata = request.metadata_mut();
-    metadata.insert("rpc-service", tonic::metadata::MetadataValue::from_static("cadence-matching"));
-    metadata.insert("rpc-caller", tonic::metadata::MetadataValue::from_static("cadence-history"));
-    metadata.insert("rpc-encoding", tonic::metadata::MetadataValue::from_static("proto"));
+    metadata.insert(
+        "rpc-service",
+        tonic::metadata::MetadataValue::from_static("cadence-matching"),
+    );
+    metadata.insert(
+        "rpc-caller",
+        tonic::metadata::MetadataValue::from_static("cadence-history"),
+    );
+    metadata.insert(
+        "rpc-encoding",
+        tonic::metadata::MetadataValue::from_static("proto"),
+    );
     cadence_service_core::header_forwarding::apply_caller_type(metadata);
     // Go passes a context with a deadline (taskRPCCallTimeout); yarpc rejects a request
     // without one ("missing TTL"). set_timeout emits the grpc-timeout header.
@@ -215,9 +247,15 @@ impl VisibilitySampling {
         }
     }
 
-    fn allow(map: &cadence_common::priority_token_bucket::DomainToBucketMap, domain: &str, priority: usize) -> bool {
+    fn allow(
+        map: &cadence_common::priority_token_bucket::DomainToBucketMap,
+        domain: &str,
+        priority: usize,
+    ) -> bool {
         let now = std::time::Instant::now();
-        map.get_rate_limiter(domain, now).get_token_at(priority, 1, now).0
+        map.get_rate_limiter(domain, now)
+            .get_token_at(priority, 1, now)
+            .0
     }
 
     /// Go `RecordWorkflowExecutionStarted`: open limiter, priority 0.
@@ -246,18 +284,28 @@ impl TransferDepsImpl {
                 env.config.visibility_closed_max_qps.clone(),
             )
         });
-        Arc::new(Self { env, domains, sampling })
+        Arc::new(Self {
+            env,
+            domains,
+            sampling,
+        })
     }
 
     async fn matching_client(
         &self,
         task_list: &str,
-    ) -> TaskResult<cadence_proto::matching::matching_api_client::MatchingApiClient<tonic::transport::Channel>> {
-        let channel = (self.env.matching_resolver)(task_list).map_err(TaskError::InternalService)?;
+    ) -> TaskResult<
+        cadence_proto::matching::matching_api_client::MatchingApiClient<tonic::transport::Channel>,
+    > {
+        let channel =
+            (self.env.matching_resolver)(task_list).map_err(TaskError::InternalService)?;
         Ok(cadence_proto::matching::matching_api_client::MatchingApiClient::new(channel))
     }
 
-    fn lb_request<'a>(request: &'a AddMatchingTaskRequest, partition_config: &'a std::collections::HashMap<String, String>) -> cadence_common::matching_lb::LbRequest<'a> {
+    fn lb_request<'a>(
+        request: &'a AddMatchingTaskRequest,
+        partition_config: &'a std::collections::HashMap<String, String>,
+    ) -> cadence_common::matching_lb::LbRequest<'a> {
         cadence_common::matching_lb::LbRequest {
             domain_id: &request.domain_uuid,
             task_list: &request.task_list.name,
@@ -270,7 +318,9 @@ impl TransferDepsImpl {
     /// Go matching client `loadBalancer.PickWritePartition`.
     fn pick_write_partition(&self, request: &AddMatchingTaskRequest, tt: i32) -> String {
         let config = Self::partition_config(request);
-        self.env.matching_lb.pick_write_partition(tt, &Self::lb_request(request, &config))
+        self.env
+            .matching_lb
+            .pick_write_partition(tt, &Self::lb_request(request, &config))
     }
 
     /// Go matching client `provider.UpdatePartitionConfig` on the original task list.
@@ -292,7 +342,12 @@ impl TransferDepsImpl {
 
     /// Go: on `ReadOnlyPartitionError` the partition is being drained; invalidate
     /// the cached partition config so the next request routes to the root.
-    fn matching_add_err(&self, request: &AddMatchingTaskRequest, tt: i32, status: tonic::Status) -> TaskError {
+    fn matching_add_err(
+        &self,
+        request: &AddMatchingTaskRequest,
+        tt: i32,
+        status: tonic::Status,
+    ) -> TaskError {
         if crate::wiring::server::errors::is_read_only_partition_error(&status) {
             self.env.matching_lb.provider().invalidate(
                 &request.domain_uuid,
@@ -304,7 +359,9 @@ impl TransferDepsImpl {
         status_err(status)
     }
 
-    fn partition_config(request: &AddMatchingTaskRequest) -> std::collections::HashMap<String, String> {
+    fn partition_config(
+        request: &AddMatchingTaskRequest,
+    ) -> std::collections::HashMap<String, String> {
         request
             .partition_config
             .iter()
@@ -351,7 +408,11 @@ impl TransferDependencies for TransferDepsImpl {
             activity_task_dispatch_info: None,
         });
         matching_metadata(&mut rpc);
-        let response = client.add_activity_task(rpc).await.map_err(|e| self.matching_add_err(&request, tt, e))?.into_inner();
+        let response = client
+            .add_activity_task(rpc)
+            .await
+            .map_err(|e| self.matching_add_err(&request, tt, e))?
+            .into_inner();
         self.update_partition_config(&request, tt, response.partition_config);
         Ok(())
     }
@@ -391,7 +452,11 @@ impl TransferDependencies for TransferDepsImpl {
             "schedule_id={}",
             request.schedule_id
         );
-        let response = client.add_decision_task(rpc).await.map_err(|e| self.matching_add_err(&request, tt, e))?.into_inner();
+        let response = client
+            .add_decision_task(rpc)
+            .await
+            .map_err(|e| self.matching_add_err(&request, tt, e))?
+            .into_inner();
         crate::decision_trace!(
             "d2_add_decision_returned",
             request.execution.workflow_id,
@@ -403,7 +468,11 @@ impl TransferDependencies for TransferDepsImpl {
         Ok(())
     }
 
-    fn visibility_domain(&self, domain_id: &str, workflow_id: &str) -> TaskResult<VisibilityDomain> {
+    fn visibility_domain(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+    ) -> TaskResult<VisibilityDomain> {
         let entry = self.domains.get_domain_by_id(domain_id)?;
         let config = entry.get_config();
         Ok(VisibilityDomain {
@@ -422,20 +491,34 @@ impl TransferDependencies for TransferDepsImpl {
     }
 
     fn valid_search_attributes(&self) -> HashSet<String> {
-        (self.env.config.valid_search_attributes)().into_keys().collect()
+        (self.env.config.valid_search_attributes)()
+            .into_keys()
+            .collect()
     }
 
     fn hidden_value_keys(&self) -> BTreeMap<String, serde_json::Value> {
-        (self.env.config.search_attributes_hidden_value_keys)().into_iter().collect()
+        (self.env.config.search_attributes_hidden_value_keys)()
+            .into_iter()
+            .collect()
     }
 
     fn enable_record_workflow_execution_uninitialized(&self, domain: &str) -> bool {
-        (self.env.config.enable_record_workflow_execution_uninitialized)(domain)
+        (self
+            .env
+            .config
+            .enable_record_workflow_execution_uninitialized)(domain)
     }
 
-    async fn record_workflow_execution_uninitialized(&self, record: &VisibilityRecord) -> TaskResult<()> {
+    async fn record_workflow_execution_uninitialized(
+        &self,
+        record: &VisibilityRecord,
+    ) -> TaskResult<()> {
         // Go sql visibility store: no-op; the ES store publishes a Create message.
-        self.env.visibility.record_uninitialized_row(to_row(record, false)).await.map_err(pe)
+        self.env
+            .visibility
+            .record_uninitialized_row(to_row(record, false))
+            .await
+            .map_err(pe)
     }
 
     async fn record_workflow_execution_started(&self, record: VisibilityRecord) -> TaskResult<()> {
@@ -445,7 +528,11 @@ impl TransferDependencies for TransferDepsImpl {
                 return Ok(());
             }
         }
-        self.env.visibility.record_started_async(to_row(&record, false)).await.map_err(pe)
+        self.env
+            .visibility
+            .record_started_async(to_row(&record, false))
+            .await
+            .map_err(pe)
     }
 
     async fn upsert_workflow_execution(&self, record: VisibilityRecord) -> TaskResult<()> {
@@ -470,14 +557,25 @@ impl TransferDependencies for TransferDepsImpl {
                 return Ok(());
             }
         }
-        self.env.visibility.record_closed_async(to_row(&record, true)).await.map_err(pe)
+        self.env
+            .visibility
+            .record_closed_async(to_row(&record, true))
+            .await
+            .map_err(pe)
     }
 
     fn visibility_archival_time_limit(&self) -> Duration {
-        (self.env.config.transfer_processor_visibility_archival_time_limit)()
+        (self
+            .env
+            .config
+            .transfer_processor_visibility_archival_time_limit)()
     }
 
-    async fn archive_visibility(&self, record: VisibilityRecord, domain: VisibilityDomain) -> TaskResult<()> {
+    async fn archive_visibility(
+        &self,
+        record: VisibilityRecord,
+        domain: VisibilityDomain,
+    ) -> TaskResult<()> {
         // Go transferTaskExecutorBase.archiveVisibility: inline attempt, then archival-workflow signal.
         let request = ClientRequest {
             archive_request: ArchiverRequest {
@@ -501,7 +599,10 @@ impl TransferDependencies for TransferDepsImpl {
             caller_service: "history".into(),
             attempt_archive_inline: true,
         };
-        let limit = (self.env.config.transfer_processor_visibility_archival_time_limit)();
+        let limit = (self
+            .env
+            .config
+            .transfer_processor_visibility_archival_time_limit)();
         match tokio::time::timeout(limit, self.env.archiver_client.archive(request)).await {
             Ok(r) => r.map(|_| ()).map_err(TaskError::Other),
             Err(_) => Err(TaskError::Other("context deadline exceeded".into())),
@@ -554,27 +655,48 @@ pub struct CleanupDepsImpl {
 impl CleanupDepsImpl {
     pub fn new(env: Arc<HistoryEnv>, cache: Arc<EngineExecutionCache>) -> Arc<Self> {
         let domains = env.domain_cache.clone() as Arc<dyn DomainCache>;
-        Arc::new(Self { env, domains, cache })
+        Arc::new(Self {
+            env,
+            domains,
+            cache,
+        })
     }
 }
 
 fn persistence_category(category: HistoryTaskCategory) -> pc::HistoryTaskCategory {
     match category {
-        HistoryTaskCategory::Transfer => pc::HistoryTaskCategory { category_type: 1, category_id: 1 },
-        _ => pc::HistoryTaskCategory { category_type: 2, category_id: 2 },
+        HistoryTaskCategory::Transfer => pc::HistoryTaskCategory {
+            category_type: 1,
+            category_id: 1,
+        },
+        _ => pc::HistoryTaskCategory {
+            category_type: 2,
+            category_id: 2,
+        },
     }
 }
 
 #[async_trait]
 impl CleanupDependencies for CleanupDepsImpl {
-    async fn get_workflow(&self, task: &dyn PersistenceTask) -> TaskResult<Option<Arc<dyn CleanupWorkflow>>> {
+    async fn get_workflow(
+        &self,
+        task: &dyn PersistenceTask,
+    ) -> TaskResult<Option<Arc<dyn CleanupWorkflow>>> {
         let execution = WorkflowExecution {
             workflow_id: task.get_workflow_id().to_string(),
             run_id: task.get_run_id().to_string(),
         };
-        let (context, release) = self.cache.get_or_create(task.get_domain_id(), &execution).await.map_err(he)?;
+        let (context, release) = self
+            .cache
+            .get_or_create(task.get_domain_id(), &execution)
+            .await
+            .map_err(he)?;
         match context.load_state().await {
-            Ok(state) => Ok(Some(Arc::new(EngineCleanupWorkflow { state, context, release }))),
+            Ok(state) => Ok(Some(Arc::new(EngineCleanupWorkflow {
+                state,
+                context,
+                release,
+            }))),
             Err(e) => {
                 release(Some(&e));
                 match he(e) {
@@ -591,7 +713,12 @@ impl CleanupDependencies for CleanupDepsImpl {
     }
 
     fn history_archival_uri(&self, domain_id: &str) -> TaskResult<String> {
-        Ok(self.domains.get_domain_by_id(domain_id)?.get_config().history_archival_uri.clone())
+        Ok(self
+            .domains
+            .get_domain_by_id(domain_id)?
+            .get_config()
+            .history_archival_uri
+            .clone())
     }
 
     fn archival_size_limit(&self) -> i64 {
@@ -611,7 +738,13 @@ impl CleanupDependencies for CleanupDepsImpl {
         let targets = request
             .targets
             .iter()
-            .map(|t| if *t == "visibility" { ArchivalTarget::Visibility } else { ArchivalTarget::History })
+            .map(|t| {
+                if *t == "visibility" {
+                    ArchivalTarget::Visibility
+                } else {
+                    ArchivalTarget::History
+                }
+            })
             .collect();
         let client_request = ClientRequest {
             archive_request: ArchiverRequest {
@@ -632,12 +765,19 @@ impl CleanupDependencies for CleanupDepsImpl {
         };
         let limit = (self.env.config.timer_processor_archival_time_limit)();
         match tokio::time::timeout(limit, self.env.archiver_client.archive(client_request)).await {
-            Ok(r) => r.map(|resp| resp.history_archived_inline).map_err(TaskError::Other),
+            Ok(r) => r
+                .map(|resp| resp.history_archived_inline)
+                .map_err(TaskError::Other),
             Err(_) => Err(TaskError::Other("context deadline exceeded".into())),
         }
     }
 
-    async fn delete_workflow_execution(&self, task: &dyn PersistenceTask, _domain_name: &str, shard_id: i32) -> TaskResult<()> {
+    async fn delete_workflow_execution(
+        &self,
+        task: &dyn PersistenceTask,
+        _domain_name: &str,
+        shard_id: i32,
+    ) -> TaskResult<()> {
         self.env
             .persistence
             .executions
@@ -651,7 +791,12 @@ impl CleanupDependencies for CleanupDepsImpl {
             .map_err(pe)
     }
 
-    async fn delete_current_workflow_execution(&self, task: &dyn PersistenceTask, _domain_name: &str, shard_id: i32) -> TaskResult<()> {
+    async fn delete_current_workflow_execution(
+        &self,
+        task: &dyn PersistenceTask,
+        _domain_name: &str,
+        shard_id: i32,
+    ) -> TaskResult<()> {
         self.env
             .persistence
             .executions
@@ -665,7 +810,11 @@ impl CleanupDependencies for CleanupDepsImpl {
             .map_err(pe)
     }
 
-    async fn delete_active_cluster_selection_policy(&self, task: &dyn PersistenceTask, shard_id: i32) -> TaskResult<()> {
+    async fn delete_active_cluster_selection_policy(
+        &self,
+        task: &dyn PersistenceTask,
+        shard_id: i32,
+    ) -> TaskResult<()> {
         self.env
             .persistence
             .executions
@@ -679,12 +828,26 @@ impl CleanupDependencies for CleanupDepsImpl {
             .map_err(pe)
     }
 
-    async fn delete_history_branch(&self, branch_token: Vec<u8>, _domain_name: &str, shard_id: i32) -> TaskResult<()> {
+    async fn delete_history_branch(
+        &self,
+        branch_token: Vec<u8>,
+        _domain_name: &str,
+        shard_id: i32,
+    ) -> TaskResult<()> {
         let request = branch_request(shard_id, &branch_token).map_err(pe)?;
-        self.env.persistence.history_v2.delete_history_branch(request).await.map_err(pe)
+        self.env
+            .persistence
+            .history_v2
+            .delete_history_branch(request)
+            .await
+            .map_err(pe)
     }
 
-    async fn delete_workflow_visibility(&self, task: &dyn PersistenceTask, _domain_name: &str) -> TaskResult<()> {
+    async fn delete_workflow_visibility(
+        &self,
+        task: &dyn PersistenceTask,
+        _domain_name: &str,
+    ) -> TaskResult<()> {
         self.env
             .visibility
             .delete_row(
@@ -697,13 +860,22 @@ impl CleanupDependencies for CleanupDepsImpl {
             .map_err(pe)
     }
 
-    async fn fetch_workflow_timer_tasks_for_cleanup(&self, _task: &dyn PersistenceTask, _shard_id: i32) -> TaskResult<Vec<HistoryTaskKey>> {
+    async fn fetch_workflow_timer_tasks_for_cleanup(
+        &self,
+        _task: &dyn PersistenceTask,
+        _shard_id: i32,
+    ) -> TaskResult<Vec<HistoryTaskKey>> {
         // TODO(link): read WorkflowTimerTasks from the execution snapshot; only used when
         // `system.enableWorkflowTimerTaskCleanup` is on (default off).
         Ok(Vec::new())
     }
 
-    async fn complete_history_task(&self, keys: Vec<HistoryTaskKey>, category: HistoryTaskCategory, shard_id: i32) -> TaskResult<()> {
+    async fn complete_history_task(
+        &self,
+        keys: Vec<HistoryTaskKey>,
+        category: HistoryTaskCategory,
+        shard_id: i32,
+    ) -> TaskResult<()> {
         for key in keys {
             self.env
                 .persistence
@@ -716,7 +888,6 @@ impl CleanupDependencies for CleanupDepsImpl {
     }
 }
 
-
 #[cfg(test)]
 mod matching_metadata_tests {
     use super::*;
@@ -725,7 +896,10 @@ mod matching_metadata_tests {
     fn matching_metadata_sets_grpc_timeout_deadline() {
         let mut r = tonic::Request::new(());
         matching_metadata(&mut r);
-        assert!(r.metadata().get("grpc-timeout").is_some(), "yarpc requires a TTL");
+        assert!(
+            r.metadata().get("grpc-timeout").is_some(),
+            "yarpc requires a TTL"
+        );
     }
 }
 

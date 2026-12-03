@@ -13,9 +13,9 @@ use rand::Rng;
 use tokio::sync::watch;
 
 use super::domain_replication_processor::{
-    is_transient_retryable_error, jit_int64_with_addon, require_domain_attributes,
-    ApplyErrorKind, Cursor, FETCH_TASK_REQUEST_TIMEOUT, POLL_INTERVAL,
-    POLL_TIMER_JITTER_COEFFICIENT, TASK_PROCESSOR_ERROR_RETRY_WAIT,
+    is_transient_retryable_error, jit_int64_with_addon, require_domain_attributes, ApplyErrorKind,
+    Cursor, FETCH_TASK_REQUEST_TIMEOUT, POLL_INTERVAL, POLL_TIMER_JITTER_COEFFICIENT,
+    TASK_PROCESSOR_ERROR_RETRY_WAIT,
 };
 
 /// True when this host owns `key` (source cluster) on the worker ring.
@@ -99,14 +99,21 @@ async fn fetch(
     let mut client = AdminApiClient::connect(deps.remote_endpoint.clone())
         .await
         .map_err(|e| e.to_string())?;
-    let mut request = tonic::Request::new(cadence_proto::admin::GetDomainReplicationMessagesRequest {
-        last_retrieved_message_id: Some(cursor.last_retrieved_message_id),
-        last_processed_message_id: Some(cursor.last_processed_message_id),
-        cluster_name: deps.current_cluster.clone(),
-    });
+    let mut request =
+        tonic::Request::new(cadence_proto::admin::GetDomainReplicationMessagesRequest {
+            last_retrieved_message_id: Some(cursor.last_retrieved_message_id),
+            last_processed_message_id: Some(cursor.last_processed_message_id),
+            cluster_name: deps.current_cluster.clone(),
+        });
     request.set_timeout(FETCH_TASK_REQUEST_TIMEOUT);
-    for (k, v) in [("rpc-service", "cadence-frontend"), ("rpc-caller", "cadence-worker"), ("rpc-encoding", "proto")] {
-        request.metadata_mut().insert(k, tonic::metadata::MetadataValue::from_static(v));
+    for (k, v) in [
+        ("rpc-service", "cadence-frontend"),
+        ("rpc-caller", "cadence-worker"),
+        ("rpc-encoding", "proto"),
+    ] {
+        request
+            .metadata_mut()
+            .insert(k, tonic::metadata::MetadataValue::from_static(v));
     }
     cadence_service_core::header_forwarding::apply_caller_type(request.metadata_mut());
     let response = client
@@ -118,12 +125,19 @@ async fn fetch(
         return Ok((Vec::new(), cursor.last_retrieved_message_id));
     };
     let converted = cadence_service_core::replication_convert::replication_messages_in(messages)?;
-    Ok((converted.replication_tasks, converted.last_retrieved_message_id))
+    Ok((
+        converted.replication_tasks,
+        converted.last_retrieved_message_id,
+    ))
 }
 
 /// Go `handleDomainReplicationTasks`: apply in order, dead-letter failures,
 /// keep the old cursor if a DLQ publish fails.
-async fn process_batch(deps: &ProcessorDeps, tasks: Vec<ReplicationTask>, last: i64) -> Result<Cursor, String> {
+async fn process_batch(
+    deps: &ProcessorDeps,
+    tasks: Vec<ReplicationTask>,
+    last: i64,
+) -> Result<Cursor, String> {
     for task in &tasks {
         use crate::metrics as m;
         let manager = deps.manager.clone();
@@ -133,16 +147,27 @@ async fn process_batch(deps: &ProcessorDeps, tasks: Vec<ReplicationTask>, last: 
             deps.max_retry,
             || {
                 // Go handleDomainReplicationTask.
-                m::inc_counter(sink.as_ref(), m::DOMAIN_REPLICATION_TASK_SCOPE, m::REPLICATOR_MESSAGES, &[]);
+                m::inc_counter(
+                    sink.as_ref(),
+                    m::DOMAIN_REPLICATION_TASK_SCOPE,
+                    m::REPLICATOR_MESSAGES,
+                    &[],
+                );
                 let started = Instant::now();
                 let result = match &attrs {
                     Some(a) => execute(manager.as_ref(), a),
                     None => Err(FrontendDomainError::Invalid(
-                        super::domain_replication_processor::MISSING_DOMAIN_ATTRIBUTE_MESSAGE.into(),
+                        super::domain_replication_processor::MISSING_DOMAIN_ATTRIBUTE_MESSAGE
+                            .into(),
                     )),
                 };
                 if result.is_err() {
-                    m::inc_counter(sink.as_ref(), m::DOMAIN_REPLICATION_TASK_SCOPE, m::REPLICATOR_FAILURES, &[]);
+                    m::inc_counter(
+                        sink.as_ref(),
+                        m::DOMAIN_REPLICATION_TASK_SCOPE,
+                        m::REPLICATOR_FAILURES,
+                        &[],
+                    );
                 }
                 m::record_timer_and_histogram(
                     sink.as_ref(),
@@ -171,7 +196,8 @@ async fn process_batch(deps: &ProcessorDeps, tasks: Vec<ReplicationTask>, last: 
         let dlq = throttle_retry(
             deps.max_retry,
             || {
-                require_domain_attributes(task.domain_task_attributes.as_ref()).map_err(str::to_string)?;
+                require_domain_attributes(task.domain_task_attributes.as_ref())
+                    .map_err(str::to_string)?;
                 m::inc_counter(
                     sink.as_ref(),
                     m::DOMAIN_REPLICATION_TASK_SCOPE,
@@ -184,11 +210,19 @@ async fn process_batch(deps: &ProcessorDeps, tasks: Vec<ReplicationTask>, last: 
         )
         .await;
         if let Err(e) = dlq {
-            m::inc_counter(sink.as_ref(), m::DOMAIN_REPLICATION_TASK_SCOPE, m::REPLICATOR_DLQ_FAILURES, &[]);
+            m::inc_counter(
+                sink.as_ref(),
+                m::DOMAIN_REPLICATION_TASK_SCOPE,
+                m::REPLICATOR_DLQ_FAILURES,
+                &[],
+            );
             return Err(e);
         }
     }
-    Ok(Cursor { last_processed_message_id: last, last_retrieved_message_id: last })
+    Ok(Cursor {
+        last_processed_message_id: last,
+        last_retrieved_message_id: last,
+    })
 }
 
 /// Go processor loop: poll, check ownership, fetch, apply, advance cursor.
@@ -208,9 +242,15 @@ pub async fn run_processor(deps: ProcessorDeps, mut shutdown: watch::Receiver<bo
         match fetch(&deps, cursor).await {
             Ok((tasks, last)) => match process_batch(&deps, tasks, last).await {
                 Ok(next) => cursor = next,
-                Err(e) => eprintln!("domain replication: {} batch failed: {e}", deps.source_cluster),
+                Err(e) => eprintln!(
+                    "domain replication: {} batch failed: {e}",
+                    deps.source_cluster
+                ),
             },
-            Err(e) => eprintln!("domain replication: fetch from {} failed: {e}", deps.source_cluster),
+            Err(e) => eprintln!(
+                "domain replication: fetch from {} failed: {e}",
+                deps.source_cluster
+            ),
         }
     }
 }
@@ -252,8 +292,12 @@ pub async fn start(
             .filter_map(|m| m.matching_host(WORKER_SERVICE))
             .collect::<Vec<_>>();
         let ring = cadence_common::membership::Ring::new(hosts);
-        ring.lookup(key)
-            .is_some_and(|h| super::domain_replication_processor::owns_source_cluster(h.identity(), ring_provider.local_identity()))
+        ring.lookup(key).is_some_and(|h| {
+            super::domain_replication_processor::owns_source_cluster(
+                h.identity(),
+                ring_provider.local_identity(),
+            )
+        })
     });
     for (source, endpoint) in remotes {
         let deps = ProcessorDeps {

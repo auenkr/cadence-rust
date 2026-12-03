@@ -9,10 +9,10 @@
 //! fields Go always writes (shard_id, range_id, updated_at).
 use crate::cassandra::CassandraBlockingSession;
 use crate::history_sql::{HistoryPersistenceError as E, ShardRow, ShardStore};
-use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use crate::sqlblobs::{Encoding, ShardInfoRecord};
+use async_trait::async_trait;
 use cadence_thrift::{Struct, Value};
+use chrono::{DateTime, Utc};
 use scylla::{value::Row, SerializeValue};
 use std::{collections::HashMap, sync::Arc};
 use uuid::Uuid;
@@ -64,14 +64,26 @@ fn nanos_to_ts(nanos: i64) -> DateTime<Utc> {
     DateTime::<Utc>::from_timestamp_millis(nanos.div_euclid(1_000_000)).unwrap_or_default()
 }
 
-fn non_empty<K: Clone + Eq + std::hash::Hash + Ord, V: Clone>(m: &std::collections::BTreeMap<K, V>) -> Option<HashMap<K, V>> {
-    if m.is_empty() { None } else { Some(m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()) }
+fn non_empty<K: Clone + Eq + std::hash::Hash + Ord, V: Clone>(
+    m: &std::collections::BTreeMap<K, V>,
+) -> Option<HashMap<K, V>> {
+    if m.is_empty() {
+        None
+    } else {
+        Some(m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+    }
 }
 
 /// Raw nested blob (data, encoding) from the thriftrw ShardInfo struct; Go writes ("" encoding, nil data) when absent.
 fn raw_blob(st: &Struct, data_id: i16, enc_id: i16) -> (Option<Vec<u8>>, Option<String>) {
-    let data = match st.get(data_id) { Some(Value::Bytes(b)) if !b.is_empty() => Some(b.clone()), _ => None };
-    let enc = match st.get(enc_id) { Some(Value::Bytes(b)) => String::from_utf8(b.clone()).unwrap_or_default(), _ => String::new() };
+    let data = match st.get(data_id) {
+        Some(Value::Bytes(b)) if !b.is_empty() => Some(b.clone()),
+        _ => None,
+    };
+    let enc = match st.get(enc_id) {
+        Some(Value::Bytes(b)) => String::from_utf8(b.clone()).unwrap_or_default(),
+        _ => String::new(),
+    };
     (data, Some(enc))
 }
 
@@ -84,9 +96,15 @@ fn build_udt(row: &ShardRow, now: DateTime<Utc>) -> ShardUdt {
         updated_at: Some(now),
         ..Default::default()
     };
-    let Ok(encoding) = Encoding::parse(&row.data_encoding) else { return udt };
-    let Ok(st) = encoding.decode(&row.data) else { return udt };
-    let Ok(rec) = ShardInfoRecord::from_struct(&st) else { return udt };
+    let Ok(encoding) = Encoding::parse(&row.data_encoding) else {
+        return udt;
+    };
+    let Ok(st) = encoding.decode(&row.data) else {
+        return udt;
+    };
+    let Ok(rec) = ShardInfoRecord::from_struct(&st) else {
+        return udt;
+    };
     udt.owner = Some(rec.owner.clone());
     udt.stolen_since_renew = Some(rec.stolen_since_renew);
     udt.replication_ack_level = Some(rec.replication_ack_level);
@@ -96,14 +114,28 @@ fn build_udt(row: &ShardRow, now: DateTime<Utc>) -> ShardUdt {
     udt.cluster_timer_ack_level = if rec.cluster_timer_ack_level.is_empty() {
         None
     } else {
-        Some(rec.cluster_timer_ack_level.iter().map(|(k, v)| (k.clone(), nanos_to_ts(*v))).collect())
+        Some(
+            rec.cluster_timer_ack_level
+                .iter()
+                .map(|(k, v)| (k.clone(), nanos_to_ts(*v)))
+                .collect(),
+        )
     };
-    (udt.transfer_processing_queue_states, udt.transfer_processing_queue_states_encoding) = raw_blob(&st, 50, 51);
-    (udt.timer_processing_queue_states, udt.timer_processing_queue_states_encoding) = raw_blob(&st, 55, 56);
+    (
+        udt.transfer_processing_queue_states,
+        udt.transfer_processing_queue_states_encoding,
+    ) = raw_blob(&st, 50, 51);
+    (
+        udt.timer_processing_queue_states,
+        udt.timer_processing_queue_states_encoding,
+    ) = raw_blob(&st, 55, 56);
     udt.domain_notification_version = Some(rec.domain_notification_version);
     udt.cluster_replication_level = non_empty(&rec.cluster_replication_level);
     udt.replication_dlq_ack_level = non_empty(&rec.replication_dlq_ack_level);
-    (udt.pending_failover_markers, udt.pending_failover_markers_encoding) = raw_blob(&st, 42, 44);
+    (
+        udt.pending_failover_markers,
+        udt.pending_failover_markers_encoding,
+    ) = raw_blob(&st, 42, 44);
     udt
 }
 
@@ -115,7 +147,8 @@ struct ShardUdtRead {
 }
 
 fn visibility_ts() -> DateTime<Utc> {
-    DateTime::<Utc>::from_timestamp_millis(DEFAULT_VISIBILITY_MS).expect("valid default visibility timestamp")
+    DateTime::<Utc>::from_timestamp_millis(DEFAULT_VISIBILITY_MS)
+        .expect("valid default visibility timestamp")
 }
 
 /// Go `nosqlShardStore.CreateShard`: a lost `IF NOT EXISTS` race is a
@@ -133,19 +166,34 @@ mod create_conflict_tests {
     #[test]
     fn lost_create_race_is_already_exists() {
         let error = create_conflict(7, 1, 4);
-        assert!(matches!(error, E::AlreadyExists(ref m) if m.contains("ShardId: 7") && m.contains("actual_range_id : 4")));
+        assert!(
+            matches!(error, E::AlreadyExists(ref m) if m.contains("ShardId: 7") && m.contains("actual_range_id : 4"))
+        );
     }
 
     #[test]
     fn udt_carries_all_go_fields_from_blob() {
-        let mut rec = ShardInfoRecord { owner: "host".into(), stolen_since_renew: 2, replication_ack_level: 5, transfer_ack_level: 6,
-            timer_ack_level_nanos: 1_700_000_000_123_000_000, domain_notification_version: 9, ..Default::default() };
+        let mut rec = ShardInfoRecord {
+            owner: "host".into(),
+            stolen_since_renew: 2,
+            replication_ack_level: 5,
+            transfer_ack_level: 6,
+            timer_ack_level_nanos: 1_700_000_000_123_000_000,
+            domain_notification_version: 9,
+            ..Default::default()
+        };
         rec.cluster_transfer_ack_level.insert("c".into(), 6);
-        rec.cluster_timer_ack_level.insert("c".into(), 1_700_000_000_123_000_000);
+        rec.cluster_timer_ack_level
+            .insert("c".into(), 1_700_000_000_123_000_000);
         rec.cluster_replication_level.insert("r".into(), 3);
         rec.replication_dlq_ack_level.insert("d".into(), 4);
         let data = rec.encode(Encoding::ThriftRW).unwrap();
-        let row = ShardRow { shard_id: 3, range_id: 8, data, data_encoding: "thriftrw".into() };
+        let row = ShardRow {
+            shard_id: 3,
+            range_id: 8,
+            data,
+            data_encoding: "thriftrw".into(),
+        };
         let now = Utc::now();
         let udt = build_udt(&row, now);
         assert_eq!(udt.shard_id, Some(3));
@@ -155,14 +203,23 @@ mod create_conflict_tests {
         assert_eq!(udt.updated_at, Some(now));
         assert_eq!(udt.replication_ack_level, Some(5));
         assert_eq!(udt.transfer_ack_level, Some(6));
-        assert_eq!(udt.timer_ack_level.unwrap().timestamp_millis(), 1_700_000_000_123);
+        assert_eq!(
+            udt.timer_ack_level.unwrap().timestamp_millis(),
+            1_700_000_000_123
+        );
         assert_eq!(udt.cluster_transfer_ack_level.unwrap()["c"], 6);
-        assert_eq!(udt.cluster_timer_ack_level.unwrap()["c"].timestamp_millis(), 1_700_000_000_123);
+        assert_eq!(
+            udt.cluster_timer_ack_level.unwrap()["c"].timestamp_millis(),
+            1_700_000_000_123
+        );
         assert_eq!(udt.domain_notification_version, Some(9));
         assert_eq!(udt.cluster_replication_level.unwrap()["r"], 3);
         assert_eq!(udt.replication_dlq_ack_level.unwrap()["d"], 4);
         assert_eq!(udt.transfer_processing_queue_states, None);
-        assert_eq!(udt.transfer_processing_queue_states_encoding.as_deref(), Some(""));
+        assert_eq!(
+            udt.transfer_processing_queue_states_encoding.as_deref(),
+            Some("")
+        );
         assert_eq!(udt.pending_failover_markers_encoding.as_deref(), Some(""));
     }
 }
@@ -196,14 +253,23 @@ impl CassandraShardStore {
     }
 
     /// Reads `[applied]` and `range_id` from an LWT result (Go `MapScanCAS`).
-    fn applied_and_range(result: scylla::response::query_result::QueryResult) -> Result<(bool, i64), E> {
+    fn applied_and_range(
+        result: scylla::response::query_result::QueryResult,
+    ) -> Result<(bool, i64), E> {
         let rows = result.into_rows_result().map_err(internal)?;
-        let names: Vec<String> = rows.column_specs().iter().map(|s| s.name().to_owned()).collect();
+        let names: Vec<String> = rows
+            .column_specs()
+            .iter()
+            .map(|s| s.name().to_owned())
+            .collect();
         let row = rows
             .maybe_first_row::<Row>()
             .map_err(internal)?
             .ok_or_else(|| internal("LWT returned no result row"))?;
-        let applied = matches!(row.columns.first(), Some(Some(scylla::value::CqlValue::Boolean(true))));
+        let applied = matches!(
+            row.columns.first(),
+            Some(Some(scylla::value::CqlValue::Boolean(true)))
+        );
         let range_id = names
             .iter()
             .zip(&row.columns)
@@ -243,7 +309,11 @@ impl CassandraShardStore {
         if applied {
             Ok(())
         } else {
-            Err(E::ShardOwnershipLost { shard_id, previous_range_id, current_range_id: current })
+            Err(E::ShardOwnershipLost {
+                shard_id,
+                previous_range_id,
+                current_range_id: current,
+            })
         }
     }
 }
@@ -301,7 +371,12 @@ impl ShardStore for CassandraShardStore {
                 .map_err(internal)?;
             let rows = result.into_rows_result().map_err(internal)?;
             let (udt, data, encoding, range_id) = rows
-                .maybe_first_row::<(Option<ShardUdtRead>, Option<Vec<u8>>, Option<String>, Option<i64>)>()
+                .maybe_first_row::<(
+                    Option<ShardUdtRead>,
+                    Option<Vec<u8>>,
+                    Option<String>,
+                    Option<i64>,
+                )>()
                 .map_err(internal)?
                 .ok_or_else(|| E::EntityNotExists(format!("shard {shard_id} does not exist")))?;
             let column_range = range_id.unwrap_or_default();

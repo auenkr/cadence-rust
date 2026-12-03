@@ -66,7 +66,10 @@ impl TaskFetchersImpl {
                 metrics.clone(),
             ));
         }
-        Ok(Self { status: AtomicU8::new(STATUS_INITIALIZED), fetchers })
+        Ok(Self {
+            status: AtomicU8::new(STATUS_INITIALIZED),
+            fetchers,
+        })
     }
 }
 
@@ -74,7 +77,12 @@ impl Daemon for TaskFetchersImpl {
     fn start(&self) {
         if self
             .status
-            .compare_exchange(STATUS_INITIALIZED, STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_INITIALIZED,
+                STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -82,13 +90,21 @@ impl Daemon for TaskFetchersImpl {
         for f in &self.fetchers {
             f.start();
         }
-        tracing::info!(count = self.fetchers.len(), "Replication task fetchers started.");
+        tracing::info!(
+            count = self.fetchers.len(),
+            "Replication task fetchers started."
+        );
     }
 
     fn stop(&self) {
         if self
             .status
-            .compare_exchange(STATUS_STARTED, STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_STARTED,
+                STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -96,7 +112,10 @@ impl Daemon for TaskFetchersImpl {
         for f in &self.fetchers {
             f.stop();
         }
-        tracing::info!(count = self.fetchers.len(), "Replication task fetchers stopped.");
+        tracing::info!(
+            count = self.fetchers.len(),
+            "Replication task fetchers stopped."
+        );
     }
 }
 
@@ -139,8 +158,12 @@ impl TaskFetcherImpl {
             request_tx.push(tx);
             request_rx.push(Some(rx));
         }
-        let rate_limiter: Arc<dyn Limiter> =
-            { let c = config.clone(); Arc::new(SimpleRateLimiter::dynamic(Box::new(move || c.replication_task_processor_host_qps()))) };
+        let rate_limiter: Arc<dyn Limiter> = {
+            let c = config.clone();
+            Arc::new(SimpleRateLimiter::dynamic(Box::new(move || {
+                c.replication_task_processor_host_qps()
+            })))
+        };
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             status: AtomicU8::new(STATUS_INITIALIZED),
@@ -163,10 +186,13 @@ impl TaskFetcherImpl {
             jit_duration(
                 &mut rand::thread_rng(),
                 d,
-                self.config.replication_task_fetcher_timer_jitter_coefficient(),
+                self.config
+                    .replication_task_fetcher_timer_jitter_coefficient(),
             )
         };
-        let timer = tokio::time::sleep(jitter(self.config.replication_task_fetcher_aggregation_interval()));
+        let timer = tokio::time::sleep(jitter(
+            self.config.replication_task_fetcher_aggregation_interval(),
+        ));
         tokio::pin!(timer);
 
         let mut request_by_shard: HashMap<i32, Request> = HashMap::new();
@@ -228,14 +254,20 @@ impl TaskFetcherImpl {
                 return Err(err);
             }
         };
-        let total_tasks: usize = messages_by_shard.values().map(|m| m.replication_tasks.len()).sum();
+        let total_tasks: usize = messages_by_shard
+            .values()
+            .map(|m| m.replication_tasks.len())
+            .sum();
         self.metrics.record_histogram_value(
             SCOPE,
             "replication_tasks_fetched_size",
             &[("target_cluster", self.source_cluster.as_str())],
             total_tasks as f64,
         );
-        tracing::debug!(count = messages_by_shard.len(), "Successfully fetched replication tasks.");
+        tracing::debug!(
+            count = messages_by_shard.len(),
+            "Successfully fetched replication tasks."
+        );
         for (shard_id, tasks) in messages_by_shard {
             if let Some(request) = request_by_shard.remove(&shard_id) {
                 // send then close (dropping the sender); a gone receiver is ignored.
@@ -270,7 +302,12 @@ impl Daemon for TaskFetcherImpl {
     fn start(&self) {
         if self
             .status
-            .compare_exchange(STATUS_INITIALIZED, STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_INITIALIZED,
+                STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -296,7 +333,12 @@ impl Daemon for TaskFetcherImpl {
     fn stop(&self) {
         if self
             .status
-            .compare_exchange(STATUS_STARTED, STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_STARTED,
+                STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -306,7 +348,10 @@ impl Daemon for TaskFetcherImpl {
         let handles: Vec<_> = self.tasks.lock().unwrap().drain(..).collect();
         tokio::spawn(async move {
             let all = futures_util::future::join_all(handles);
-            if tokio::time::timeout(Duration::from_secs(10), all).await.is_err() {
+            if tokio::time::timeout(Duration::from_secs(10), all)
+                .await
+                .is_err()
+            {
                 tracing::warn!("Replication task fetcher timed out on shutdown.");
             } else {
                 tracing::info!("Replication task fetcher graceful shutdown completed.");

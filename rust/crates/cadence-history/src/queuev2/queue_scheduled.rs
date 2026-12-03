@@ -12,7 +12,9 @@ use super::deps::*;
 use super::interface::{Daemon, Queue};
 use super::queue_base::{new_queue_base, Options, QueueBase};
 use super::queue_reader::{LookAHeadRequest, QueueReader};
-use super::virtual_queue::{DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED};
+use super::virtual_queue::{
+    DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED,
+};
 
 pub struct ScheduledQueue {
     pub base: Arc<QueueBase>,
@@ -71,8 +73,7 @@ pub fn new_scheduled_queue(
 impl ScheduledQueue {
     fn notify(&self, t: Time) {
         let mut next_time = self.next_time.lock().unwrap();
-        if *next_time == zero_time() || t < *next_time
-        {
+        if *next_time == zero_time() || t < *next_time {
             *next_time = t;
             let _ = self.new_timer_tx.try_send(());
         }
@@ -87,7 +88,10 @@ impl ScheduledQueue {
     }
 
     async fn process_event_loop(self: Arc<Self>, mut new_timer_rx: mpsc::Receiver<()>) {
-        let mut alert_rx = self.base.take_alert_rx().expect("alert receiver already taken");
+        let mut alert_rx = self
+            .base
+            .take_alert_rx()
+            .expect("alert receiver already taken");
         let update_timer = self
             .base
             .update_queue_state_timer()
@@ -115,10 +119,7 @@ impl ScheduledQueue {
     }
 
     async fn look_ahead_task(&self) {
-        let min_key = self
-            .base
-            .new_virtual_slice_inclusive_min()
-            .await;
+        let min_key = self.base.new_virtual_slice_inclusive_min().await;
         let resp = self
             .base
             .queue_reader
@@ -167,16 +168,25 @@ impl Daemon for ScheduledQueue {
         {
             return;
         }
-        self.base.logger.info("History queue state changed LifeCycleStarting");
+        self.base
+            .logger
+            .info("History queue state changed LifeCycleStarting");
 
         self.base.start().await;
 
-        let rx = self.new_timer_rx.lock().unwrap().take().expect("receiver taken");
+        let rx = self
+            .new_timer_rx
+            .lock()
+            .unwrap()
+            .take()
+            .expect("receiver taken");
         let me = self.weak.upgrade().expect("queue dropped");
         *self.shutdown.lock().unwrap() = Some(tokio::spawn(me.process_event_loop(rx)));
 
         self.notify(zero_time());
-        self.base.logger.info("History queue state changed LifeCycleStarted");
+        self.base
+            .logger
+            .info("History queue state changed LifeCycleStarted");
     }
 
     async fn stop(&self) {
@@ -192,7 +202,9 @@ impl Daemon for ScheduledQueue {
         {
             return;
         }
-        self.base.logger.info("History queue state changed LifeCycleStopping");
+        self.base
+            .logger
+            .info("History queue state changed LifeCycleStopping");
 
         self.ctx.cancel();
         self.timer_gate.stop();
@@ -201,7 +213,9 @@ impl Daemon for ScheduledQueue {
             let _ = h.await;
         }
         self.base.stop().await;
-        self.base.logger.info("History queue state changed LifeCycleStopped");
+        self.base
+            .logger
+            .info("History queue state changed LifeCycleStopped");
     }
 }
 

@@ -72,8 +72,13 @@ pub async fn send(env: &HistoryEnv, request: ParentClosePolicyRequest) -> TaskRe
     let req = st::SignalWithStartWorkflowExecutionRequest {
         domain: SYSTEM_LOCAL_DOMAIN_NAME.into(),
         workflow_id: workflow_id.clone(),
-        workflow_type: Some(t::WorkflowType { name: PROCESSOR_WF_TYPE_NAME.into() }),
-        task_list: Some(t::TaskList { name: PROCESSOR_TASK_LIST_NAME.into(), ..Default::default() }),
+        workflow_type: Some(t::WorkflowType {
+            name: PROCESSOR_WF_TYPE_NAME.into(),
+        }),
+        task_list: Some(t::TaskList {
+            name: PROCESSOR_TASK_LIST_NAME.into(),
+            ..Default::default()
+        }),
         execution_start_to_close_timeout_seconds: Some(INFINITE_SECONDS),
         task_start_to_close_timeout_seconds: Some(60),
         identity: "cadence-history-parent-close-policy".into(),
@@ -86,7 +91,11 @@ pub async fn send(env: &HistoryEnv, request: ParentClosePolicyRequest) -> TaskRe
     let proto = cadence_proto::convert::client::signal_with_start_request_out(req);
     let mut r = tonic::Request::new(proto);
     r.set_timeout(SIGNAL_TIMEOUT);
-    for (k, v) in [("rpc-service", info.rpc_name.as_str()), ("rpc-caller", "cadence-history"), ("rpc-encoding", "proto")] {
+    for (k, v) in [
+        ("rpc-service", info.rpc_name.as_str()),
+        ("rpc-caller", "cadence-history"),
+        ("rpc-encoding", "proto"),
+    ] {
         if let Ok(v) = tonic::metadata::MetadataValue::try_from(v) {
             r.metadata_mut().insert(k, v);
         }
@@ -95,6 +104,11 @@ pub async fn send(env: &HistoryEnv, request: ParentClosePolicyRequest) -> TaskRe
     let mut c = cadence_proto::api::workflow_api_client::WorkflowApiClient::new(channel);
     c.signal_with_start_workflow_execution(r)
         .await
-        .map_err(|s| TaskError::Other(format!("parent close policy signal-with-start: {}", s.message())))?;
+        .map_err(|s| {
+            TaskError::Other(format!(
+                "parent close policy signal-with-start: {}",
+                s.message()
+            ))
+        })?;
     Ok(())
 }

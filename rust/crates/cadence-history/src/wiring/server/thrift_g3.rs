@@ -21,7 +21,15 @@ const SB: &str = "ServiceBusyError";
 const AD: &str = "AccessDeniedError";
 const CVNS: &str = "ClientVersionNotSupportedError";
 
-const D_REPLICATE_EVENTS_V2: Declared = &[(BR, 1), (IS, 2), (ENE, 3), (SOL, 4), (LE, 5), (RT, 6), (SB, 7)];
+const D_REPLICATE_EVENTS_V2: Declared = &[
+    (BR, 1),
+    (IS, 2),
+    (ENE, 3),
+    (SOL, 4),
+    (LE, 5),
+    (RT, 6),
+    (SB, 7),
+];
 const D_SYNC_SHARD_STATUS: Declared = &[(BR, 1), (IS, 2), (SOL, 4), (LE, 5), (SB, 6)];
 const D_SYNC_ACTIVITY: Declared = &[(BR, 1), (IS, 2), (ENE, 3), (SOL, 4), (SB, 5), (RT, 7)];
 const D_DESCRIBE_HOST: Declared = &[(BR, 1), (IS, 2), (AD, 3)];
@@ -53,7 +61,9 @@ pub const METHODS: &[&str] = &[
 ];
 
 fn msg_struct(field: i16, msg: &str) -> Struct {
-    Struct { fields: vec![(field, Value::Bytes(msg.as_bytes().to_vec()))] }
+    Struct {
+        fields: vec![(field, Value::Bytes(msg.as_bytes().to_vec()))],
+    }
 }
 
 /// Map a handler error to (declared exception name, exception struct). Errors
@@ -94,7 +104,11 @@ pub fn fail(e: &HistoryError, declared: Declared) -> Outcome {
         name = IS;
         ex = msg_struct(1, &errors::thrift_exception(e).1);
     }
-    let fid = declared.iter().find(|(n, _)| *n == name).map(|(_, i)| *i).unwrap_or(2);
+    let fid = declared
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, i)| *i)
+        .unwrap_or(2);
     exception_outcome(name, fid, ex)
 }
 
@@ -107,7 +121,9 @@ fn exception_outcome(name: &'static str, fid: i16, ex: Struct) -> Outcome {
             return Outcome::Exception(name, fid, String::from_utf8_lossy(b).into_owned());
         }
     }
-    Outcome::Ok(Struct { fields: vec![(fid, Value::Struct(ex))] })
+    Outcome::Ok(Struct {
+        fields: vec![(fid, Value::Struct(ex))],
+    })
 }
 
 fn ok(body: Option<Struct>) -> Outcome {
@@ -135,27 +151,129 @@ async fn run(state: &ServerState, method: &str, req: &Struct) -> Result<Outcome,
     use crate::engine::types as t;
     use cadence_api::admin as a;
     Ok(match method {
-        "ReplicateEventsV2" => unary!(state, req, D_REPLICATE_EVENTS_V2, t::ReplicateEventsV2Request, replicate_events_v2, |_x| None),
-        "SyncActivity" => unary!(state, req, D_SYNC_ACTIVITY, t::SyncActivityRequest, sync_activity, |_x| None),
-        "SyncShardStatus" => unary!(state, req, D_SYNC_SHARD_STATUS, t::SyncShardStatusRequest, sync_shard_status, |_x| None),
-        "NotifyFailoverMarkers" => unary!(state, req, D_NOTIFY_FAILOVER, t::NotifyFailoverMarkersRequest, notify_failover_markers, |_x| None),
-        "GetReplicationMessages" => unary!(state, req, D_GET_REPLICATION, a::GetReplicationMessagesRequest, get_replication_messages, |x| Some(x.to_thrift())),
-        "GetDLQReplicationMessages" => unary!(state, req, D_GET_DLQ_REPLICATION, a::GetDLQReplicationMessagesRequest, get_dlq_replication_messages, |x| Some(x.to_thrift())),
-        "ReadDLQMessages" => unary!(state, req, D_DLQ, a::ReadDLQMessagesRequest, read_dlq_messages, |x| Some(x.to_thrift())),
-        "PurgeDLQMessages" => unary!(state, req, D_DLQ, a::PurgeDLQMessagesRequest, purge_dlq_messages, |_x| None),
-        "MergeDLQMessages" => unary!(state, req, D_DLQ, a::MergeDLQMessagesRequest, merge_dlq_messages, |x| Some(x.to_thrift())),
-        "GetFailoverInfo" => unary!(state, req, D_GET_FAILOVER_INFO, t::GetFailoverInfoRequest, get_failover_info, |x| Some(x.to_thrift())),
-        "RatelimitUpdate" => unary!(state, req, D_RATELIMIT, t::RatelimitUpdateRequest, ratelimit_update, |x| Some(x.to_thrift())),
-        "DescribeHistoryHost" => unary!(state, req, D_DESCRIBE_HOST, a::DescribeHistoryHostRequest, describe_history_host, |x| Some(x.to_thrift())),
-        "GetCrossClusterTasks" => unary!(state, req, D_GET_CROSS_CLUSTER, a::GetCrossClusterTasksRequest, get_cross_cluster_tasks, |x| Some(x.to_thrift())),
-        "RespondCrossClusterTasksCompleted" => unary!(state, req, D_RESPOND_CROSS_CLUSTER, a::RespondCrossClusterTasksCompletedRequest, respond_cross_cluster_tasks_completed, |x| Some(x.to_thrift())),
+        "ReplicateEventsV2" => unary!(
+            state,
+            req,
+            D_REPLICATE_EVENTS_V2,
+            t::ReplicateEventsV2Request,
+            replicate_events_v2,
+            |_x| None
+        ),
+        "SyncActivity" => unary!(
+            state,
+            req,
+            D_SYNC_ACTIVITY,
+            t::SyncActivityRequest,
+            sync_activity,
+            |_x| None
+        ),
+        "SyncShardStatus" => unary!(
+            state,
+            req,
+            D_SYNC_SHARD_STATUS,
+            t::SyncShardStatusRequest,
+            sync_shard_status,
+            |_x| None
+        ),
+        "NotifyFailoverMarkers" => unary!(
+            state,
+            req,
+            D_NOTIFY_FAILOVER,
+            t::NotifyFailoverMarkersRequest,
+            notify_failover_markers,
+            |_x| None
+        ),
+        "GetReplicationMessages" => unary!(
+            state,
+            req,
+            D_GET_REPLICATION,
+            a::GetReplicationMessagesRequest,
+            get_replication_messages,
+            |x| Some(x.to_thrift())
+        ),
+        "GetDLQReplicationMessages" => unary!(
+            state,
+            req,
+            D_GET_DLQ_REPLICATION,
+            a::GetDLQReplicationMessagesRequest,
+            get_dlq_replication_messages,
+            |x| Some(x.to_thrift())
+        ),
+        "ReadDLQMessages" => unary!(
+            state,
+            req,
+            D_DLQ,
+            a::ReadDLQMessagesRequest,
+            read_dlq_messages,
+            |x| Some(x.to_thrift())
+        ),
+        "PurgeDLQMessages" => unary!(
+            state,
+            req,
+            D_DLQ,
+            a::PurgeDLQMessagesRequest,
+            purge_dlq_messages,
+            |_x| None
+        ),
+        "MergeDLQMessages" => unary!(
+            state,
+            req,
+            D_DLQ,
+            a::MergeDLQMessagesRequest,
+            merge_dlq_messages,
+            |x| Some(x.to_thrift())
+        ),
+        "GetFailoverInfo" => unary!(
+            state,
+            req,
+            D_GET_FAILOVER_INFO,
+            t::GetFailoverInfoRequest,
+            get_failover_info,
+            |x| Some(x.to_thrift())
+        ),
+        "RatelimitUpdate" => unary!(
+            state,
+            req,
+            D_RATELIMIT,
+            t::RatelimitUpdateRequest,
+            ratelimit_update,
+            |x| Some(x.to_thrift())
+        ),
+        "DescribeHistoryHost" => unary!(
+            state,
+            req,
+            D_DESCRIBE_HOST,
+            a::DescribeHistoryHostRequest,
+            describe_history_host,
+            |x| Some(x.to_thrift())
+        ),
+        "GetCrossClusterTasks" => unary!(
+            state,
+            req,
+            D_GET_CROSS_CLUSTER,
+            a::GetCrossClusterTasksRequest,
+            get_cross_cluster_tasks,
+            |x| Some(x.to_thrift())
+        ),
+        "RespondCrossClusterTasksCompleted" => unary!(
+            state,
+            req,
+            D_RESPOND_CROSS_CLUSTER,
+            a::RespondCrossClusterTasksCompletedRequest,
+            respond_cross_cluster_tasks_completed,
+            |x| Some(x.to_thrift())
+        ),
         other => return Err(format!("HistoryService::{other} is not a group-3 method")),
     })
 }
 
 /// Dispatch a group-3 call; `None` when `method` (or `Service::Method`) is not
 /// one of this module's methods.
-pub async fn dispatch(state: &ServerState, method: &str, args: &Struct) -> Option<Result<Outcome, String>> {
+pub async fn dispatch(
+    state: &ServerState,
+    method: &str,
+    args: &Struct,
+) -> Option<Result<Outcome, String>> {
     let name = method.rsplit("::").next().unwrap_or(method);
     if !METHODS.contains(&name) {
         return None;
@@ -215,7 +333,9 @@ mod tests {
         let e: HistoryError = ShardOwnershipLostError::with_owner("lost", "h:1").into();
         match fail(&e, D_SYNC_SHARD_STATUS) {
             Outcome::Ok(s) => {
-                let Some(Value::Struct(ex)) = s.get(4) else { panic!("missing field 4") };
+                let Some(Value::Struct(ex)) = s.get(4) else {
+                    panic!("missing field 4")
+                };
                 assert_eq!(ex.get(10), Some(&Value::Bytes(b"lost".to_vec())));
                 assert_eq!(ex.get(20), Some(&Value::Bytes(b"h:1".to_vec())));
             }

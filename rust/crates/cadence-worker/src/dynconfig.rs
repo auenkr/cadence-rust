@@ -51,7 +51,10 @@ impl WorkerDynamicConfig {
     }
 
     fn values(&self, key: &str) -> dc::PropertyValues {
-        self.overlay.lock().unwrap_or_else(|e| e.into_inner()).property_values(key)
+        self.overlay
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .property_values(key)
     }
 
     pub fn int(&self, key: &str, default: i64) -> i64 {
@@ -62,7 +65,12 @@ impl WorkerDynamicConfig {
         dc::boolean(self.values(key), None, default)
     }
 
-    /// Go `GetBoolPropertyFilteredByDomain(key)(domainName)`.
+    /// Go `IntPropertyFnWithDomainFilter`.
+    pub fn int_domain(&self, key: &str, domain: &str, default: i64) -> i64 {
+        dc::integer(self.values(key), Some(domain), default)
+    }
+
+    /// Go `BoolPropertyFnWithDomainFilter`.
     pub fn bool_domain(&self, key: &str, domain: &str, default: bool) -> bool {
         dc::boolean(self.values(key), Some(domain), default)
     }
@@ -72,7 +80,9 @@ impl WorkerDynamicConfig {
     }
 
     pub fn duration(&self, key: &str, default: Duration) -> Duration {
-        Duration::from_nanos(dc::duration(self.values(key), None, default.as_nanos() as i64).max(0) as u64)
+        Duration::from_nanos(
+            dc::duration(self.values(key), None, default.as_nanos() as i64).max(0) as u64,
+        )
     }
 
     /// Go `frontend.validSearchAttributes` keys.
@@ -81,6 +91,8 @@ impl WorkerDynamicConfig {
             .into_iter()
             .map(|(k, v)| (k, serde_json::Value::from(v.value())))
             .collect();
-        dc::map_property(self.values("frontend.validSearchAttributes"), defaults).into_keys().collect()
+        dc::map_property(self.values("frontend.validSearchAttributes"), defaults)
+            .into_keys()
+            .collect()
     }
 }

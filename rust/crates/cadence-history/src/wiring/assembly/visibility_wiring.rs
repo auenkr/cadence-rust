@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use cadence_service_core::config::KafkaConfig;
 
-use crate::wiring::persistence::es_visibility::{EsVisibilityWriter, HybridVisibilityWriter, KafkaProducer};
+use crate::wiring::persistence::es_visibility::{
+    EsVisibilityWriter, HybridVisibilityWriter, KafkaProducer,
+};
 use crate::wiring::persistence::visibility::VisibilityWriter;
 
 /// Go `constants.VisibilityAppName`.
@@ -27,13 +29,18 @@ pub async fn build_visibility_writer(
         other => anyhow::bail!("unsupported advanced visibility store {other:?} for Rust History"),
     };
     if let Some(mode) = mode {
-        let (topic, brokers) = kafka.producer_target(VISIBILITY_APP_NAME).map_err(|e| anyhow::anyhow!(e))?;
+        let (topic, brokers) = kafka
+            .producer_target(VISIBILITY_APP_NAME)
+            .map_err(|e| anyhow::anyhow!(e))?;
         let tls = crate::wiring::persistence::kafka_auth::client_config(&kafka.tls)?;
         let sasl = crate::wiring::persistence::kafka_auth::sasl_config(&kafka.sasl)?;
         let producer = Arc::new(KafkaProducer::with_auth(brokers, topic, tls, sasl));
         // Go `NewSyncProducer` fails service start when the brokers/topic are unreachable.
         producer.connect_eager().await?;
-        mgrs.insert(mode.to_string(), Arc::new(EsVisibilityWriter::new(producer)));
+        mgrs.insert(
+            mode.to_string(),
+            Arc::new(EsVisibilityWriter::new(producer)),
+        );
     }
     Ok(Arc::new(HybridVisibilityWriter::new(mgrs, write_mode)))
 }

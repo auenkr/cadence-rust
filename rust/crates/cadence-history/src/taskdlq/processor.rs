@@ -72,9 +72,18 @@ pub struct HistoryDLQDeleteTasksRequest {
 
 #[async_trait]
 pub trait HistoryTaskDLQManager: Send + Sync {
-    async fn get_history_dlq_ack_levels(&self, req: HistoryDLQGetAckLevelsRequest) -> Result<Vec<HistoryDLQAckLevel>>;
-    async fn get_history_dlq_tasks(&self, req: HistoryDLQGetTasksRequest) -> Result<HistoryDLQGetTasksResponse>;
-    async fn update_history_dlq_ack_level(&self, req: HistoryDLQUpdateAckLevelRequest) -> Result<()>;
+    async fn get_history_dlq_ack_levels(
+        &self,
+        req: HistoryDLQGetAckLevelsRequest,
+    ) -> Result<Vec<HistoryDLQAckLevel>>;
+    async fn get_history_dlq_tasks(
+        &self,
+        req: HistoryDLQGetTasksRequest,
+    ) -> Result<HistoryDLQGetTasksResponse>;
+    async fn update_history_dlq_ack_level(
+        &self,
+        req: HistoryDLQUpdateAckLevelRequest,
+    ) -> Result<()>;
     async fn delete_history_dlq_tasks(&self, req: HistoryDLQDeleteTasksRequest) -> Result<()>;
 }
 
@@ -199,7 +208,8 @@ pub fn new_processor(params: ProcessorParams) -> Arc<ProcessorImpl> {
 pub fn new_shard_max_read_level_fn(shard: Arc<dyn ShardContext>) -> MaxReadLevelFn {
     let current_cluster_name = shard.get_cluster_metadata().get_current_cluster_name();
     Arc::new(move |category: HistoryTaskCategory| {
-        let max_read_level = shard.update_if_needed_and_get_queue_max_read_level(category, &current_cluster_name);
+        let max_read_level =
+            shard.update_if_needed_and_get_queue_max_read_level(category, &current_cluster_name);
         if category.is_immediate() {
             return HistoryTaskKey::new_immediate_task_key(max_read_level.get_task_id() + 1);
         }
@@ -213,7 +223,10 @@ impl ProcessorImpl {
     }
 
     fn sweep_interval(&self) -> Duration {
-        jit_duration((self.interval)(self.shard_id), SWEEP_INTERVAL_JITTER_COEFFICIENT)
+        jit_duration(
+            (self.interval)(self.shard_id),
+            SWEEP_INTERVAL_JITTER_COEFFICIENT,
+        )
     }
 
     async fn process_loop(self: Arc<Self>, mut failover_rx: mpsc::Receiver<()>) {
@@ -246,7 +259,10 @@ impl ProcessorImpl {
         self.failover_mu.lock().unwrap().sweep_cancel = None;
         if let Err(e) = res {
             if !ctx.is_cancelled() {
-                self.logger.error("DLQ periodic shard sweep failed", &[tag::shard_id(self.shard_id), tag::error(&e)]);
+                self.logger.error(
+                    "DLQ periodic shard sweep failed",
+                    &[tag::shard_id(self.shard_id), tag::error(&e)],
+                );
             }
         }
         ctx.cancel();
@@ -260,7 +276,8 @@ impl ProcessorImpl {
         let window = (self.failover_jitter_max_delay)();
         if window > Duration::ZERO {
             // Go: rand.Int63n(window) + 1
-            let delay = Duration::from_nanos(rand::thread_rng().gen_range(0..window.as_nanos() as u64) + 1);
+            let delay =
+                Duration::from_nanos(rand::thread_rng().gen_range(0..window.as_nanos() as u64) + 1);
             tokio::select! {
                 _ = tokio::time::sleep(delay) => {}
                 _ = ctx.cancelled() => return,
@@ -268,7 +285,9 @@ impl ProcessorImpl {
         }
         let parts: Vec<Partition> = {
             let mut st = self.failover_mu.lock().unwrap();
-            std::mem::take(&mut st.pending_failover).into_values().collect()
+            std::mem::take(&mut st.pending_failover)
+                .into_values()
+                .collect()
         };
         if !(self.enabled)() {
             return;
@@ -278,7 +297,12 @@ impl ProcessorImpl {
                 return;
             }
             if let Err(e) = self
-                .process_partition(&ctx, &part.domain_id, &part.cluster_attribute_scope, &part.cluster_attribute_name)
+                .process_partition(
+                    &ctx,
+                    &part.domain_id,
+                    &part.cluster_attribute_scope,
+                    &part.cluster_attribute_name,
+                )
                 .await
             {
                 self.logger.error(
@@ -308,9 +332,21 @@ impl ProcessorImpl {
         }
     }
 
-    async fn process_ack_levels(&self, ctx: &CancellationToken, ack_levels: Vec<HistoryDLQAckLevel>) -> Result<()> {
+    async fn process_ack_levels(
+        &self,
+        ctx: &CancellationToken,
+        ack_levels: Vec<HistoryDLQAckLevel>,
+    ) -> Result<()> {
         let mut errs: Vec<TaskError> = vec![];
-        let join = |mut errs: Vec<TaskError>| if errs.is_empty() { Ok(()) } else if errs.len() == 1 { Err(errs.remove(0)) } else { Err(TaskError::Joined(errs)) };
+        let join = |mut errs: Vec<TaskError>| {
+            if errs.is_empty() {
+                Ok(())
+            } else if errs.len() == 1 {
+                Err(errs.remove(0))
+            } else {
+                Err(TaskError::Joined(errs))
+            }
+        };
         for al in ack_levels {
             if ctx.is_cancelled() {
                 errs.push(TaskError::ContextCanceled);
@@ -337,11 +373,18 @@ impl ProcessorImpl {
         join(errs)
     }
 
-    async fn process_ack_level(&self, ctx: &CancellationToken, al: &HistoryDLQAckLevel) -> Result<()> {
+    async fn process_ack_level(
+        &self,
+        ctx: &CancellationToken,
+        al: &HistoryDLQAckLevel,
+    ) -> Result<()> {
         if (self.domain_mode)(&self.domain_name(&al.domain_id)) != HISTORY_TASK_DLQ_MODE_ENABLED {
             self.logger.debug_tags(
                 "DLQ not enabled for domain, skipping ack level processing",
-                &[tag::shard_id(self.shard_id), tag::workflow_domain_id(&al.domain_id)],
+                &[
+                    tag::shard_id(self.shard_id),
+                    tag::workflow_domain_id(&al.domain_id),
+                ],
             );
             return Ok(());
         }
@@ -349,14 +392,19 @@ impl ProcessorImpl {
         if id != HISTORY_TASK_CATEGORY_ID_TRANSFER && id != HISTORY_TASK_CATEGORY_ID_TIMER {
             self.logger.debug_tags(
                 "Skipping DLQ ack level for unsupported task category",
-                &[tag::shard_id(self.shard_id), tag::workflow_domain_id(&al.domain_id), tag::task_type(id)],
+                &[
+                    tag::shard_id(self.shard_id),
+                    tag::workflow_domain_id(&al.domain_id),
+                    tag::task_type(id),
+                ],
             );
             return Ok(());
         }
 
-        let scope = self
-            .metrics_client
-            .scope(metrics::HISTORY_TASK_DLQ_PROCESSOR_SCOPE, vec![domain_tag(&al.domain_id)]);
+        let scope = self.metrics_client.scope(
+            metrics::HISTORY_TASK_DLQ_PROCESSOR_SCOPE,
+            vec![domain_tag(&al.domain_id)],
+        );
 
         let mut page_token: Vec<u8> = vec![];
         let mut last_good_key: Option<HistoryTaskKey> = None;
@@ -395,9 +443,16 @@ impl ProcessorImpl {
                 }
             };
             if !resp.tasks.is_empty() {
-                scope.record_histogram_value(metrics::HISTORY_TASK_DLQ_PAGE_SIZE_BYTES, resp.page_size_bytes as f64);
+                scope.record_histogram_value(
+                    metrics::HISTORY_TASK_DLQ_PAGE_SIZE_BYTES,
+                    resp.page_size_bytes as f64,
+                );
                 let k = resp.tasks[resp.tasks.len() - 1].get_task_key();
-                if let Err(e) = self.reinjector.reinject_history_tasks(ctx, resp.tasks).await {
+                if let Err(e) = self
+                    .reinjector
+                    .reinject_history_tasks(ctx, resp.tasks)
+                    .await
+                {
                     scope.inc_counter(metrics::HISTORY_TASK_DLQ_REINJECT_FAILURES_COUNTER);
                     first_err = Some(e);
                     break;
@@ -425,7 +480,12 @@ impl ProcessorImpl {
         }
     }
 
-    async fn advance_ack_level(&self, _ctx: &CancellationToken, al: &HistoryDLQAckLevel, new_key: HistoryTaskKey) -> Result<()> {
+    async fn advance_ack_level(
+        &self,
+        _ctx: &CancellationToken,
+        al: &HistoryDLQAckLevel,
+        new_key: HistoryTaskKey,
+    ) -> Result<()> {
         if let Err(e) = self
             .mgr
             .update_history_dlq_ack_level(HistoryDLQUpdateAckLevelRequest {
@@ -467,29 +527,47 @@ impl Processor for Arc<ProcessorImpl> {
     async fn start(&self, ctx: CancellationToken) -> Result<()> {
         if self
             .status
-            .compare_exchange(DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_INITIALIZED,
+                DAEMON_STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return Ok(());
         }
         *self.ctx.lock().unwrap() = ctx.child_token();
-        self.logger.debug_tags("DLQ processor starting", &[tag::shard_id(self.shard_id)]);
-        let rx = self.failover_rx.lock().unwrap().take().expect("failover receiver");
+        self.logger
+            .debug_tags("DLQ processor starting", &[tag::shard_id(self.shard_id)]);
+        let rx = self
+            .failover_rx
+            .lock()
+            .unwrap()
+            .take()
+            .expect("failover receiver");
         let me = self.clone();
         *self.handle.lock().unwrap() = Some(tokio::spawn(async move { me.process_loop(rx).await }));
-        self.logger.debug_tags("DLQ processor started", &[tag::shard_id(self.shard_id)]);
+        self.logger
+            .debug_tags("DLQ processor started", &[tag::shard_id(self.shard_id)]);
         Ok(())
     }
 
     async fn stop(&self, ctx: CancellationToken) -> Result<()> {
         if self
             .status
-            .compare_exchange(DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_STARTED,
+                DAEMON_STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return Ok(());
         }
-        self.logger.debug_tags("DLQ processor stopping", &[tag::shard_id(self.shard_id)]);
+        self.logger
+            .debug_tags("DLQ processor stopping", &[tag::shard_id(self.shard_id)]);
         self.ctx().cancel();
         let handle = self.handle.lock().unwrap().take();
         if let Some(h) = handle {
@@ -515,7 +593,13 @@ impl Processor for Arc<ProcessorImpl> {
         ProcessorImpl::process_shard(self, ctx).await
     }
 
-    async fn process_partition(&self, ctx: &CancellationToken, d: &str, s: &str, n: &str) -> Result<()> {
+    async fn process_partition(
+        &self,
+        ctx: &CancellationToken,
+        d: &str,
+        s: &str,
+        n: &str,
+    ) -> Result<()> {
         ProcessorImpl::process_partition(self, ctx, d, s, n).await
     }
 
@@ -534,9 +618,17 @@ impl ProcessorImpl {
         }
         let ack_levels = self
             .mgr
-            .get_history_dlq_ack_levels(HistoryDLQGetAckLevelsRequest { shard_id: self.shard_id, ..Default::default() })
+            .get_history_dlq_ack_levels(HistoryDLQGetAckLevelsRequest {
+                shard_id: self.shard_id,
+                ..Default::default()
+            })
             .await
-            .map_err(|e| TaskError::Other(format!("get DLQ ack levels for shard {}: {:?}", self.shard_id, e)))?;
+            .map_err(|e| {
+                TaskError::Other(format!(
+                    "get DLQ ack levels for shard {}: {:?}",
+                    self.shard_id, e
+                ))
+            })?;
         self.process_ack_levels(ctx, ack_levels).await
     }
 
@@ -551,7 +643,10 @@ impl ProcessorImpl {
         if (self.domain_mode)(&self.domain_name(domain_id)) != HISTORY_TASK_DLQ_MODE_ENABLED {
             self.logger.debug_tags(
                 "DLQ not enabled for domain, skipping partition processing",
-                &[tag::shard_id(self.shard_id), tag::workflow_domain_id(domain_id)],
+                &[
+                    tag::shard_id(self.shard_id),
+                    tag::workflow_domain_id(domain_id),
+                ],
             );
             return Ok(());
         }

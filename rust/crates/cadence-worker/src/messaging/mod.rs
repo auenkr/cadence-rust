@@ -29,7 +29,10 @@ pub struct Message {
 
 impl std::fmt::Debug for Message {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Message").field("partition", &self.partition).field("offset", &self.offset).finish()
+        f.debug_struct("Message")
+            .field("partition", &self.partition)
+            .field("offset", &self.offset)
+            .finish()
     }
 }
 

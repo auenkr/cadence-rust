@@ -34,7 +34,10 @@ struct Memo {
 
 impl HistoryDomainCache {
     pub fn new(inner: Arc<MatchingDomainCache>) -> Self {
-        Self { inner, memo: Arc::default() }
+        Self {
+            inner,
+            memo: Arc::default(),
+        }
     }
 
     fn memoized<T>(
@@ -49,7 +52,14 @@ impl HistoryDomainCache {
         let slot = match memo.get_mut(id) {
             Some(slot) if Arc::ptr_eq(&slot.source, &source) => slot,
             _ => {
-                memo.insert(id.to_string(), Memo { source: source.clone(), engine: None, task: None });
+                memo.insert(
+                    id.to_string(),
+                    Memo {
+                        source: source.clone(),
+                        engine: None,
+                        task: None,
+                    },
+                );
                 memo.get_mut(id).expect("just inserted")
             }
         };
@@ -68,7 +78,10 @@ impl HistoryDomainCache {
 fn is_not_found(e: &DomainCacheError) -> bool {
     matches!(
         e,
-        DomainCacheError::SourceClassified { class: DomainErrorClass::NotFound, .. }
+        DomainCacheError::SourceClassified {
+            class: DomainErrorClass::NotFound,
+            ..
+        }
     )
 }
 
@@ -88,7 +101,10 @@ fn engine_entry(m: &MatchingDomainMetadata) -> eng::DomainCacheEntry {
     if let Some(ac) = m.replication.active_clusters.as_ref() {
         for (scope, s) in ac.active_clusters_by_cluster_attribute.iter().flatten() {
             for (name, info) in s.cluster_attributes.iter().flatten() {
-                let attr = cadence_api::types::ClusterAttribute { scope: scope.clone(), name: name.clone() };
+                let attr = cadence_api::types::ClusterAttribute {
+                    scope: scope.clone(),
+                    name: name.clone(),
+                };
                 active_clusters.push((Some(attr.clone()), info.active_cluster_name.clone()));
                 active_cluster_versions.push((attr, info.failover_version));
             }
@@ -105,7 +121,12 @@ fn engine_entry(m: &MatchingDomainMetadata) -> eng::DomainCacheEntry {
         failover_version: m.failover_version,
         active_cluster_versions,
         failover_end_time: m.failover_end_time_nanos,
-        clusters: m.replication.clusters.iter().map(|c| c.cluster_name.clone()).collect(),
+        clusters: m
+            .replication
+            .clusters
+            .iter()
+            .map(|c| c.cluster_name.clone())
+            .collect(),
         bad_binaries: m
             .decoded_bad_binaries
             .as_ref()
@@ -124,7 +145,10 @@ fn archival(s: &Option<ApiArchival>) -> task::ArchivalStatus {
 
 fn task_entry(m: &MatchingDomainMetadata) -> task::DomainCacheEntry {
     task::DomainCacheEntry {
-        info: task::DomainInfo { id: m.info.uuid.clone(), name: m.info.name.clone() },
+        info: task::DomainInfo {
+            id: m.info.uuid.clone(),
+            name: m.info.name.clone(),
+        },
         config: task::DomainConfig {
             history_archival_status: archival(&m.configuration.history_archival_status),
             history_archival_uri: m.configuration.history_archival_uri.clone(),
@@ -134,7 +158,12 @@ fn task_entry(m: &MatchingDomainMetadata) -> task::DomainCacheEntry {
         replication_config: task::DomainReplicationConfig {
             active_cluster_name: m.replication.active_cluster_name.clone(),
             active_active: m.replication.active_clusters.is_some(),
-            clusters: m.replication.clusters.iter().map(|c| c.cluster_name.clone()).collect(),
+            clusters: m
+                .replication
+                .clusters
+                .iter()
+                .map(|c| c.cluster_name.clone())
+                .collect(),
         },
         is_global_domain: m.is_global_domain,
         failover_version: m.failover_version,
@@ -146,7 +175,12 @@ fn task_entry(m: &MatchingDomainMetadata) -> task::DomainCacheEntry {
 
 impl eng::DomainCache for HistoryDomainCache {
     fn get_domain_by_id(&self, id: &str) -> eng::HResult<Arc<eng::DomainCacheEntry>> {
-        match self.memoized(id, |m| m.engine.clone(), |m, v| m.engine = Some(v), engine_entry) {
+        match self.memoized(
+            id,
+            |m| m.engine.clone(),
+            |m, v| m.engine = Some(v),
+            engine_entry,
+        ) {
             Ok(entry) => Ok(entry),
             Err(e) if is_not_found(&e) => Err(eng::HistoryError::entity_not_exists(e.to_string())),
             Err(e) => Err(eng::HistoryError::internal(e.to_string())),
@@ -181,10 +215,14 @@ fn task_err(e: DomainCacheError) -> task::TaskError {
 
 impl task::DomainCache for HistoryDomainCache {
     fn get_domain_by_id(&self, id: &str) -> task::Result<Arc<task::DomainCacheEntry>> {
-        self.memoized(id, |m| m.task.clone(), |m, v| m.task = Some(v), task_entry).map_err(task_err)
+        self.memoized(id, |m| m.task.clone(), |m, v| m.task = Some(v), task_entry)
+            .map_err(task_err)
     }
     fn get_domain(&self, name: &str) -> task::Result<Arc<task::DomainCacheEntry>> {
-        self.inner.get_domain(name).map(|m| Arc::new(task_entry(&m))).map_err(task_err)
+        self.inner
+            .get_domain(name)
+            .map(|m| Arc::new(task_entry(&m)))
+            .map_err(task_err)
     }
     fn get_domain_name(&self, id: &str) -> task::Result<String> {
         self.inner.get_domain_name(id).map_err(task_err)
@@ -225,6 +263,8 @@ impl repl::DomainCache for HistoryDomainCache {
 
 impl crate::failover::DomainCache for HistoryDomainCache {
     fn get_domain_name(&self, domain_id: &str) -> Result<String, String> {
-        self.inner.get_domain_name(domain_id).map_err(|e| e.to_string())
+        self.inner
+            .get_domain_name(domain_id)
+            .map_err(|e| e.to_string())
     }
 }

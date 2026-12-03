@@ -33,7 +33,12 @@ struct S {
 struct W(Mutex<S>);
 impl W {
     fn new() -> Arc<W> {
-        Arc::new(W(Mutex::new(S { running: true, start_version: VERSION, last_write_version: VERSION, ..Default::default() })))
+        Arc::new(W(Mutex::new(S {
+            running: true,
+            start_version: VERSION,
+            last_write_version: VERSION,
+            ..Default::default()
+        })))
     }
     fn set(&self, f: impl FnOnce(&mut S)) {
         f(&mut self.0.lock().unwrap());
@@ -94,8 +99,15 @@ impl TimerWorkflow for W {
         unimplemented!()
     }
     fn update_activity(&self, info: TimerActivityInfo) -> Result<()> {
-        self.log(format!("update_activity:{}:{}", info.schedule_id, info.timer_task_status));
-        self.0.lock().unwrap().activity_infos.insert(info.schedule_id, info);
+        self.log(format!(
+            "update_activity:{}:{}",
+            info.schedule_id, info.timer_task_status
+        ));
+        self.0
+            .lock()
+            .unwrap()
+            .activity_infos
+            .insert(info.schedule_id, info);
         Ok(())
     }
     fn retry_activity(&self, _: &TimerActivityInfo, _: TimerType) -> Result<bool> {
@@ -172,7 +184,10 @@ impl StandbyTimerWorkflow for W {
         Ok(self.0.lock().unwrap().last_write_version)
     }
     fn history_resend_info(&self) -> Result<HistoryResendInfo> {
-        Ok(HistoryResendInfo { last_event_id: Some(9), last_event_version: Some(VERSION) })
+        Ok(HistoryResendInfo {
+            last_event_id: Some(9),
+            last_event_version: Some(VERSION),
+        })
     }
     fn create_next_activity_timer(&self) -> Result<bool> {
         self.log("create_next_activity_timer");
@@ -198,7 +213,11 @@ struct SDeps {
 }
 #[async_trait]
 impl TimerStandbyDependencies for SDeps {
-    async fn load_workflow(&self, _: &dyn PersistenceTask, _: i64) -> Result<Option<Arc<dyn StandbyTimerWorkflow>>> {
+    async fn load_workflow(
+        &self,
+        _: &dyn PersistenceTask,
+        _: i64,
+    ) -> Result<Option<Arc<dyn StandbyTimerWorkflow>>> {
         if let Some(e) = &self.load_err {
             return Err(e.clone());
         }
@@ -228,8 +247,17 @@ impl TimerStandbyDependencies for SDeps {
     fn history_task_dlq_mode(&self) -> StringPropertyFnWithDomainFilter {
         dlq_mode_enabled()
     }
-    async fn send_single_workflow_history(&self, cluster: &str, _: &dyn PersistenceTask, id: i64, version: i64) -> Result<()> {
-        self.resent.lock().unwrap().push(format!("{cluster}:{id}:{version}"));
+    async fn send_single_workflow_history(
+        &self,
+        cluster: &str,
+        _: &dyn PersistenceTask,
+        id: i64,
+        version: i64,
+    ) -> Result<()> {
+        self.resent
+            .lock()
+            .unwrap()
+            .push(format!("{cluster}:{id}:{version}"));
         Ok(())
     }
 }
@@ -237,7 +265,10 @@ impl TimerStandbyDependencies for SDeps {
 struct NoCleanup;
 #[async_trait]
 impl CleanupDependencies for NoCleanup {
-    async fn get_workflow(&self, _: &dyn PersistenceTask) -> Result<Option<Arc<dyn CleanupWorkflow>>> {
+    async fn get_workflow(
+        &self,
+        _: &dyn PersistenceTask,
+    ) -> Result<Option<Arc<dyn CleanupWorkflow>>> {
         Ok(None)
     }
     fn history_archival_enabled(&self, _: &str) -> Result<bool> {
@@ -258,13 +289,27 @@ impl CleanupDependencies for NoCleanup {
     async fn archive(&self, _: ArchiveRequest) -> Result<bool> {
         Ok(false)
     }
-    async fn delete_workflow_execution(&self, _: &dyn PersistenceTask, _: &str, _: i32) -> Result<()> {
+    async fn delete_workflow_execution(
+        &self,
+        _: &dyn PersistenceTask,
+        _: &str,
+        _: i32,
+    ) -> Result<()> {
         Ok(())
     }
-    async fn delete_current_workflow_execution(&self, _: &dyn PersistenceTask, _: &str, _: i32) -> Result<()> {
+    async fn delete_current_workflow_execution(
+        &self,
+        _: &dyn PersistenceTask,
+        _: &str,
+        _: i32,
+    ) -> Result<()> {
         Ok(())
     }
-    async fn delete_active_cluster_selection_policy(&self, _: &dyn PersistenceTask, _: i32) -> Result<()> {
+    async fn delete_active_cluster_selection_policy(
+        &self,
+        _: &dyn PersistenceTask,
+        _: i32,
+    ) -> Result<()> {
         Ok(())
     }
     async fn delete_history_branch(&self, _: Vec<u8>, _: &str, _: i32) -> Result<()> {
@@ -273,10 +318,19 @@ impl CleanupDependencies for NoCleanup {
     async fn delete_workflow_visibility(&self, _: &dyn PersistenceTask, _: &str) -> Result<()> {
         Ok(())
     }
-    async fn fetch_workflow_timer_tasks_for_cleanup(&self, _: &dyn PersistenceTask, _: i32) -> Result<Vec<HistoryTaskKey>> {
+    async fn fetch_workflow_timer_tasks_for_cleanup(
+        &self,
+        _: &dyn PersistenceTask,
+        _: i32,
+    ) -> Result<Vec<HistoryTaskKey>> {
         Ok(vec![])
     }
-    async fn complete_history_task(&self, _: Vec<HistoryTaskKey>, _: HistoryTaskCategory, _: i32) -> Result<()> {
+    async fn complete_history_task(
+        &self,
+        _: Vec<HistoryTaskKey>,
+        _: HistoryTaskCategory,
+        _: i32,
+    ) -> Result<()> {
         Ok(())
     }
 }
@@ -299,21 +353,43 @@ fn harness_with(v2: bool, load_err: Option<TaskError>) -> H {
         resent: Mutex::new(vec![]),
         dlq: Arc::new(Dlq::default()),
     });
-    let base = new_timer_task_executor_base(shard(), Arc::new(NoCleanup), Logger::new(), Arc::new(Metrics));
-    let exec = TimerStandbyTaskExecutor { base, cluster_name: STANDBY_CLUSTER.into(), dependencies: deps.clone() };
+    let base = new_timer_task_executor_base(
+        shard(),
+        Arc::new(NoCleanup),
+        Logger::new(),
+        Arc::new(Metrics),
+    );
+    let exec = TimerStandbyTaskExecutor {
+        base,
+        cluster_name: STANDBY_CLUSTER.into(),
+        dependencies: deps.clone(),
+    };
     H { w, deps, exec }
 }
 fn set_now(h: &H, t: i64) {
     h.deps.now.store(t, Ordering::SeqCst);
 }
 fn wi(domain: &str) -> WorkflowIdentifier {
-    WorkflowIdentifier { domain_id: domain.into(), workflow_id: "wf".into(), run_id: "run".into() }
+    WorkflowIdentifier {
+        domain_id: domain.into(),
+        workflow_id: "wf".into(),
+        run_id: "run".into(),
+    }
 }
 fn td(version: i64, vis: i64) -> TaskData {
-    TaskData { version, task_id: 59, visibility_timestamp: Time(vis) }
+    TaskData {
+        version,
+        task_id: 59,
+        visibility_timestamp: Time(vis),
+    }
 }
 fn seq(event_id: i64, t: TimerType, expiry: i64) -> TimerSequenceId {
-    TimerSequenceId { event_id, attempt: 0, timer_type: t, expiry: Time(expiry) }
+    TimerSequenceId {
+        event_id,
+        attempt: 0,
+        timer_type: t,
+        expiry: Time(expiry),
+    }
 }
 fn ainfo(id: i64, status: i32) -> TimerActivityInfo {
     TimerActivityInfo {
@@ -348,20 +424,39 @@ enum Kind {
     Backoff,
     Workflow,
 }
-const KINDS: [Kind; 5] = [Kind::User, Kind::Activity, Kind::Decision, Kind::Backoff, Kind::Workflow];
+const KINDS: [Kind; 5] = [
+    Kind::User,
+    Kind::Activity,
+    Kind::Decision,
+    Kind::Backoff,
+    Kind::Workflow,
+];
 
 /// Makes the workflow look like it still has an unfired timer/pending state for `kind`.
 fn make_pending(h: &H, kind: Kind) {
     h.w.set(|s| match kind {
         Kind::User => {
             s.user_timers = vec![seq(5, TimerType::StartToClose, NOW - SEC)];
-            s.user_infos.insert(5, UserTimerInfo { timer_id: "t".into(), started_id: 5 });
+            s.user_infos.insert(
+                5,
+                UserTimerInfo {
+                    timer_id: "t".into(),
+                    started_id: 5,
+                },
+            );
         }
         Kind::Activity => {
             s.activity_timers = vec![seq(5, TimerType::StartToClose, NOW - SEC)];
             s.activity_infos.insert(5, ainfo(5, 0));
         }
-        Kind::Decision => s.decision = Some(TimerDecisionInfo { schedule_id: 5, started_id: EMPTY_EVENT_ID, attempt: 0, version: VERSION }),
+        Kind::Decision => {
+            s.decision = Some(TimerDecisionInfo {
+                schedule_id: 5,
+                started_id: EMPTY_EVENT_ID,
+                attempt: 0,
+                version: VERSION,
+            })
+        }
         Kind::Backoff | Kind::Workflow => {}
     });
 }
@@ -369,11 +464,55 @@ async fn run_kind(h: &H, kind: Kind, domain: &str, version: i64) -> Result<()> {
     let wid = wi(domain);
     let d = td(version, NOW);
     match kind {
-        Kind::User => h.exec.execute_user_timer_timeout_task(&UserTimerTask { workflow_identifier: wid, task_data: d, event_id: 5 }).await,
-        Kind::Activity => h.exec.execute_activity_timeout_task(&ActivityTimeoutTask { workflow_identifier: wid, task_data: d, event_id: 5, attempt: 0, timeout_type: 2 }).await,
-        Kind::Decision => h.exec.execute_decision_timeout_task(&DecisionTimeoutTask { workflow_identifier: wid, task_data: d, event_id: 5, schedule_attempt: 0, timeout_type: 2 }).await,
-        Kind::Backoff => h.exec.execute_workflow_backoff_timer_task(&WorkflowBackoffTimerTask { workflow_identifier: wid, task_data: d, event_id: 0, timeout_type: 1 }).await,
-        Kind::Workflow => h.exec.execute_workflow_timeout_task(&WorkflowTimeoutTask { workflow_identifier: wid, task_data: d }).await,
+        Kind::User => {
+            h.exec
+                .execute_user_timer_timeout_task(&UserTimerTask {
+                    workflow_identifier: wid,
+                    task_data: d,
+                    event_id: 5,
+                })
+                .await
+        }
+        Kind::Activity => {
+            h.exec
+                .execute_activity_timeout_task(&ActivityTimeoutTask {
+                    workflow_identifier: wid,
+                    task_data: d,
+                    event_id: 5,
+                    attempt: 0,
+                    timeout_type: 2,
+                })
+                .await
+        }
+        Kind::Decision => {
+            h.exec
+                .execute_decision_timeout_task(&DecisionTimeoutTask {
+                    workflow_identifier: wid,
+                    task_data: d,
+                    event_id: 5,
+                    schedule_attempt: 0,
+                    timeout_type: 2,
+                })
+                .await
+        }
+        Kind::Backoff => {
+            h.exec
+                .execute_workflow_backoff_timer_task(&WorkflowBackoffTimerTask {
+                    workflow_identifier: wid,
+                    task_data: d,
+                    event_id: 0,
+                    timeout_type: 1,
+                })
+                .await
+        }
+        Kind::Workflow => {
+            h.exec
+                .execute_workflow_timeout_task(&WorkflowTimeoutTask {
+                    workflow_identifier: wid,
+                    task_data: d,
+                })
+                .await
+        }
     }
 }
 
@@ -397,7 +536,11 @@ async fn pending_fetches_history_from_standby_cluster() {
         set_now(&h, fetch_time());
         let r = run_kind(&h, kind, GLOBAL_DOMAIN, VERSION).await;
         assert!(is_redispatch(&r), "{kind:?}: {r:?}");
-        assert_eq!(*h.deps.resent.lock().unwrap(), vec![format!("{STANDBY_CLUSTER}:9:{VERSION}")], "{kind:?}");
+        assert_eq!(
+            *h.deps.resent.lock().unwrap(),
+            vec![format!("{STANDBY_CLUSTER}:9:{VERSION}")],
+            "{kind:?}"
+        );
     }
 }
 
@@ -409,7 +552,11 @@ async fn pending_active_active_domain_fetches_from_remote_active_cluster() {
         set_now(&h, fetch_time());
         let r = run_kind(&h, kind, AA_DOMAIN, VERSION).await;
         assert!(is_redispatch(&r), "{kind:?}: {r:?}");
-        assert_eq!(*h.deps.resent.lock().unwrap(), vec![format!("{ALT_CLUSTER}:9:{VERSION}")], "{kind:?}");
+        assert_eq!(
+            *h.deps.resent.lock().unwrap(),
+            vec![format!("{ALT_CLUSTER}:9:{VERSION}")],
+            "{kind:?}"
+        );
     }
 }
 
@@ -434,7 +581,10 @@ async fn pending_past_discard_delay_writes_to_dlq() {
         assert!(h.deps.resent.lock().unwrap().is_empty(), "{kind:?}");
         let calls = h.deps.dlq.calls.lock().unwrap().clone();
         assert_eq!(calls.len(), 2, "{kind:?}: {calls:?}");
-        assert!(calls[0].starts_with(&format!("task:{GLOBAL_DOMAIN}:")), "{kind:?}: {calls:?}");
+        assert!(
+            calls[0].starts_with(&format!("task:{GLOBAL_DOMAIN}:")),
+            "{kind:?}: {calls:?}"
+        );
         assert_eq!(calls[1], format!("ack:{GLOBAL_DOMAIN}"), "{kind:?}");
     }
 }
@@ -454,10 +604,31 @@ async fn not_running_workflow_is_noop() {
 
 #[tokio::test]
 async fn load_none_is_noop_and_busy_mapped() {
-    let deps = Arc::new(SDeps { w: None, now: AtomicI64::new(fetch_time()), v2: false, load_err: None, resent: Mutex::new(vec![]), dlq: Arc::new(Dlq::default()) });
-    let base = new_timer_task_executor_base(shard(), Arc::new(NoCleanup), Logger::new(), Arc::new(Metrics));
-    let exec = TimerStandbyTaskExecutor { base, cluster_name: STANDBY_CLUSTER.into(), dependencies: deps };
-    exec.execute_workflow_timeout_task(&WorkflowTimeoutTask { workflow_identifier: wi(GLOBAL_DOMAIN), task_data: td(VERSION, NOW) }).await.unwrap();
+    let deps = Arc::new(SDeps {
+        w: None,
+        now: AtomicI64::new(fetch_time()),
+        v2: false,
+        load_err: None,
+        resent: Mutex::new(vec![]),
+        dlq: Arc::new(Dlq::default()),
+    });
+    let base = new_timer_task_executor_base(
+        shard(),
+        Arc::new(NoCleanup),
+        Logger::new(),
+        Arc::new(Metrics),
+    );
+    let exec = TimerStandbyTaskExecutor {
+        base,
+        cluster_name: STANDBY_CLUSTER.into(),
+        dependencies: deps,
+    };
+    exec.execute_workflow_timeout_task(&WorkflowTimeoutTask {
+        workflow_identifier: wi(GLOBAL_DOMAIN),
+        task_data: td(VERSION, NOW),
+    })
+    .await
+    .unwrap();
 
     let busy = harness_with(false, Some(TaskError::ContextDeadlineExceeded));
     let r = run_kind(&busy, Kind::Workflow, GLOBAL_DOMAIN, VERSION).await;
@@ -475,10 +646,18 @@ async fn user_timer_success_when_not_yet_expired() {
     let h = harness();
     h.w.set(|s| {
         s.user_timers = vec![seq(5, TimerType::StartToClose, NOW + 10 * SEC)];
-        s.user_infos.insert(5, UserTimerInfo { timer_id: "t".into(), started_id: 5 });
+        s.user_infos.insert(
+            5,
+            UserTimerInfo {
+                timer_id: "t".into(),
+                started_id: 5,
+            },
+        );
     });
     set_now(&h, fetch_time());
-    run_kind(&h, Kind::User, GLOBAL_DOMAIN, VERSION).await.unwrap();
+    run_kind(&h, Kind::User, GLOBAL_DOMAIN, VERSION)
+        .await
+        .unwrap();
     assert!(h.deps.resent.lock().unwrap().is_empty());
 }
 
@@ -486,7 +665,9 @@ async fn user_timer_success_when_not_yet_expired() {
 async fn user_timer_success_when_no_timers() {
     let h = harness();
     set_now(&h, fetch_time());
-    run_kind(&h, Kind::User, GLOBAL_DOMAIN, VERSION).await.unwrap();
+    run_kind(&h, Kind::User, GLOBAL_DOMAIN, VERSION)
+        .await
+        .unwrap();
     assert!(h.deps.resent.lock().unwrap().is_empty());
 }
 
@@ -495,12 +676,29 @@ async fn user_timer_multiple_only_first_matters() {
     // first timer still in the future => nothing to resend even though later ones are expired
     let h = harness();
     h.w.set(|s| {
-        s.user_timers = vec![seq(5, TimerType::StartToClose, NOW + 10 * SEC), seq(6, TimerType::StartToClose, NOW - SEC)];
-        s.user_infos.insert(5, UserTimerInfo { timer_id: "t1".into(), started_id: 5 });
-        s.user_infos.insert(6, UserTimerInfo { timer_id: "t2".into(), started_id: 6 });
+        s.user_timers = vec![
+            seq(5, TimerType::StartToClose, NOW + 10 * SEC),
+            seq(6, TimerType::StartToClose, NOW - SEC),
+        ];
+        s.user_infos.insert(
+            5,
+            UserTimerInfo {
+                timer_id: "t1".into(),
+                started_id: 5,
+            },
+        );
+        s.user_infos.insert(
+            6,
+            UserTimerInfo {
+                timer_id: "t2".into(),
+                started_id: 6,
+            },
+        );
     });
     set_now(&h, fetch_time());
-    run_kind(&h, Kind::User, GLOBAL_DOMAIN, VERSION).await.unwrap();
+    run_kind(&h, Kind::User, GLOBAL_DOMAIN, VERSION)
+        .await
+        .unwrap();
     assert!(h.deps.resent.lock().unwrap().is_empty());
 }
 
@@ -520,7 +718,13 @@ async fn user_timer_missing_info_is_error() {
 // ---------------------------------------------------------------------------
 async fn run_activity(h: &H, timeout_type: i32, vis: i64) -> Result<()> {
     h.exec
-        .execute_activity_timeout_task(&ActivityTimeoutTask { workflow_identifier: wi(GLOBAL_DOMAIN), task_data: td(VERSION, vis), event_id: 5, attempt: 0, timeout_type })
+        .execute_activity_timeout_task(&ActivityTimeoutTask {
+            workflow_identifier: wi(GLOBAL_DOMAIN),
+            task_data: td(VERSION, vis),
+            event_id: 5,
+            attempt: 0,
+            timeout_type,
+        })
         .await
 }
 
@@ -594,7 +798,13 @@ async fn activity_timer_missing_info_is_error() {
 // ---------------------------------------------------------------------------
 async fn run_decision(h: &H, domain: &str, timeout_type: i32) -> Result<()> {
     h.exec
-        .execute_decision_timeout_task(&DecisionTimeoutTask { workflow_identifier: wi(domain), task_data: td(VERSION, NOW), event_id: 5, schedule_attempt: 0, timeout_type })
+        .execute_decision_timeout_task(&DecisionTimeoutTask {
+            workflow_identifier: wi(domain),
+            task_data: td(VERSION, NOW),
+            event_id: 5,
+            schedule_attempt: 0,
+            timeout_type,
+        })
         .await
 }
 
@@ -620,7 +830,14 @@ async fn decision_success_when_decision_missing() {
 #[tokio::test]
 async fn decision_version_mismatch_global_domain_is_noop() {
     let h = harness();
-    h.w.set(|s| s.decision = Some(TimerDecisionInfo { schedule_id: 5, started_id: EMPTY_EVENT_ID, attempt: 0, version: VERSION + 1 }));
+    h.w.set(|s| {
+        s.decision = Some(TimerDecisionInfo {
+            schedule_id: 5,
+            started_id: EMPTY_EVENT_ID,
+            attempt: 0,
+            version: VERSION + 1,
+        })
+    });
     set_now(&h, fetch_time());
     run_decision(&h, GLOBAL_DOMAIN, 2).await.unwrap();
     assert!(h.deps.resent.lock().unwrap().is_empty());
@@ -629,7 +846,14 @@ async fn decision_version_mismatch_global_domain_is_noop() {
 #[tokio::test]
 async fn decision_version_mismatch_local_domain_still_resends() {
     let h = harness();
-    h.w.set(|s| s.decision = Some(TimerDecisionInfo { schedule_id: 5, started_id: EMPTY_EVENT_ID, attempt: 0, version: VERSION + 1 }));
+    h.w.set(|s| {
+        s.decision = Some(TimerDecisionInfo {
+            schedule_id: 5,
+            started_id: EMPTY_EVENT_ID,
+            attempt: 0,
+            version: VERSION + 1,
+        })
+    });
     set_now(&h, fetch_time());
     let r = run_decision(&h, LOCAL_DOMAIN, 2).await;
     assert!(is_redispatch(&r), "{r:?}");
@@ -644,7 +868,9 @@ async fn backoff_success_when_decision_already_processed() {
     let h = harness();
     h.w.set(|s| s.has_processed = true);
     set_now(&h, fetch_time());
-    run_kind(&h, Kind::Backoff, GLOBAL_DOMAIN, VERSION).await.unwrap();
+    run_kind(&h, Kind::Backoff, GLOBAL_DOMAIN, VERSION)
+        .await
+        .unwrap();
     assert!(h.deps.resent.lock().unwrap().is_empty());
 }
 
@@ -653,7 +879,9 @@ async fn workflow_timeout_version_mismatch_global_domain_is_noop() {
     let h = harness();
     h.w.set(|s| s.start_version = VERSION + 1);
     set_now(&h, fetch_time());
-    run_kind(&h, Kind::Workflow, GLOBAL_DOMAIN, VERSION).await.unwrap();
+    run_kind(&h, Kind::Workflow, GLOBAL_DOMAIN, VERSION)
+        .await
+        .unwrap();
     assert!(h.deps.resent.lock().unwrap().is_empty());
 }
 
@@ -748,8 +976,12 @@ impl super::interface::Task for WrappedTask {
 async fn execute_activity_retry_timer_task_is_dropped_on_standby() {
     use super::interface::Executor;
     let h = harness();
-    let inner: Arc<dyn PersistenceTask> =
-        Arc::new(ActivityRetryTimerTask { workflow_identifier: wi(GLOBAL_DOMAIN), task_data: td(VERSION, NOW), event_id: 5, attempt: 1 });
+    let inner: Arc<dyn PersistenceTask> = Arc::new(ActivityRetryTimerTask {
+        workflow_identifier: wi(GLOBAL_DOMAIN),
+        task_data: td(VERSION, NOW),
+        event_id: 5,
+        attempt: 1,
+    });
     let task: Arc<dyn super::interface::Task> = Arc::new(WrappedTask(inner));
     let (resp, result) = h.exec.execute(task).await;
     assert!(result.is_ok());

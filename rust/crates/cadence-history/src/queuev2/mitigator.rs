@@ -90,8 +90,9 @@ impl MitigatorImpl {
             None => return,
         };
         if self.monitor.get_total_pending_task_count() <= critical {
-            self.logger
-                .debug("mitigating queue alert, skip mitigation because the alert is no longer valid");
+            self.logger.debug(
+                "mitigating queue alert, skip mitigation because the alert is no longer valid",
+            );
             return;
         }
         let stats = self.collect_pending_task_stats().await;
@@ -106,7 +107,8 @@ impl MitigatorImpl {
                 target_pending_task_count
             ));
         }
-        let domains_to_clear_per_slice = self.find_domains_to_clear(stats, target_pending_task_count);
+        let domains_to_clear_per_slice =
+            self.find_domains_to_clear(stats, target_pending_task_count);
         if self.logger.debug_on() {
             for domains in domains_to_clear_per_slice.values() {
                 self.logger.debug(&format!(
@@ -178,7 +180,11 @@ impl MitigatorImpl {
         let mut domains_to_clear: HashMap<usize, Vec<String>> = HashMap::new();
 
         // Max-priority queue by pending task count (Go: collection.NewPriorityQueue).
-        let mut pq: Vec<String> = stats.pending_task_count_per_domain.keys().cloned().collect();
+        let mut pq: Vec<String> = stats
+            .pending_task_count_per_domain
+            .keys()
+            .cloned()
+            .collect();
 
         while stats.total_pending_task_count > target_count && !pq.is_empty() {
             let mut best = 0;

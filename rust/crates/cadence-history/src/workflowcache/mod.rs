@@ -19,7 +19,14 @@ pub trait LimiterFactory: Send + Sync {
 pub trait WorkflowCacheObserver: Send + Sync {
     fn cache_size(&self, _size: usize) {}
     fn per_workflow_request_count(&self, _domain_name: &str, _kind: RequestKind, _count: i32) {}
-    fn rate_limited(&self, _domain_id: &str, _workflow_id: &str, _domain_name: &str, _kind: RequestKind) {}
+    fn rate_limited(
+        &self,
+        _domain_id: &str,
+        _workflow_id: &str,
+        _domain_name: &str,
+        _kind: RequestKind,
+    ) {
+    }
     fn unexpected_error(&self, _domain_id: &str, _workflow_id: &str, _message: &str) {}
 }
 struct NoopObserver;
@@ -77,7 +84,11 @@ impl WorkflowCache {
     pub fn allow(&self, domain_id: &str, workflow_id: &str, kind: RequestKind) -> bool {
         let domain_name = match self.domains.domain_name(domain_id) {
             Ok(name) => name,
-            Err(_) => { self.observer.unexpected_error(domain_id, workflow_id, ERR_DOMAIN_NAME); return true; }
+            Err(_) => {
+                self.observer
+                    .unexpected_error(domain_id, workflow_id, ERR_DOMAIN_NAME);
+                return true;
+            }
         };
         self.observer.cache_size(self.size());
         let key = (domain_name.clone(), workflow_id.to_owned());
@@ -89,16 +100,24 @@ impl WorkflowCache {
             return match kind {
                 RequestKind::External => {
                     let count = v.external_count.update(now);
-                    self.observer.per_workflow_request_count(&domain_name, kind, count);
+                    self.observer
+                        .per_workflow_request_count(&domain_name, kind, count);
                     let allowed = v.external.allow();
-                    if !allowed { self.observer.rate_limited(domain_id, workflow_id, &domain_name, kind); }
+                    if !allowed {
+                        self.observer
+                            .rate_limited(domain_id, workflow_id, &domain_name, kind);
+                    }
                     allowed
                 }
                 RequestKind::Internal => {
                     let count = v.internal_count.update(now);
-                    self.observer.per_workflow_request_count(&domain_name, kind, count);
+                    self.observer
+                        .per_workflow_request_count(&domain_name, kind, count);
                     let allowed = v.internal.allow();
-                    if !allowed { self.observer.rate_limited(domain_id, workflow_id, &domain_name, kind); }
+                    if !allowed {
+                        self.observer
+                            .rate_limited(domain_id, workflow_id, &domain_name, kind);
+                    }
                     allowed
                 }
             };
@@ -123,16 +142,24 @@ impl WorkflowCache {
         let allowed = match kind {
             RequestKind::External => {
                 let count = value.external_count.update(now);
-                self.observer.per_workflow_request_count(&domain_name, kind, count);
+                self.observer
+                    .per_workflow_request_count(&domain_name, kind, count);
                 let allowed = value.external.allow();
-                if !allowed { self.observer.rate_limited(domain_id, workflow_id, &domain_name, kind); }
+                if !allowed {
+                    self.observer
+                        .rate_limited(domain_id, workflow_id, &domain_name, kind);
+                }
                 allowed
             }
             RequestKind::Internal => {
                 let count = value.internal_count.update(now);
-                self.observer.per_workflow_request_count(&domain_name, kind, count);
+                self.observer
+                    .per_workflow_request_count(&domain_name, kind, count);
                 let allowed = value.internal.allow();
-                if !allowed { self.observer.rate_limited(domain_id, workflow_id, &domain_name, kind); }
+                if !allowed {
+                    self.observer
+                        .rate_limited(domain_id, workflow_id, &domain_name, kind);
+                }
                 allowed
             }
         };

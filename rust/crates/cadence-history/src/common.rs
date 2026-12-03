@@ -1,7 +1,9 @@
 //! Port of `go/service/history/common/{errors,type}.go` and `go/service/history/lookup/lookup.go`.
 use std::error::Error;
 
-use cadence_api::errors::{LimitExceededError, ServiceBusyError, WorkflowExecutionAlreadyStartedError};
+use cadence_api::errors::{
+    LimitExceededError, ServiceBusyError, WorkflowExecutionAlreadyStartedError,
+};
 use cadence_persistence::history_contract::PersistenceError;
 use cadence_persistence::history_sql::HistoryPersistenceError;
 
@@ -52,7 +54,11 @@ mod tests {
         assert!(!is_operation_possibly_successful_error(None));
         let busy = ServiceBusyError::default();
         assert!(!is_operation_possibly_successful_error(Some(&busy)));
-        let lost = PersistenceError::ShardOwnershipLost { shard_id: 1, expected_range_id: 1, actual_range_id: 2 };
+        let lost = PersistenceError::ShardOwnershipLost {
+            shard_id: 1,
+            expected_range_id: 1,
+            actual_range_id: 2,
+        };
         assert!(!is_operation_possibly_successful_error(Some(&lost)));
         let timeout = PersistenceError::Timeout("t".into());
         assert!(is_operation_possibly_successful_error(Some(&timeout)));

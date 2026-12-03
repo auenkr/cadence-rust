@@ -43,7 +43,10 @@ impl UpdateParams {
             return Err("empty caller ID".into());
         }
         if self.elapsed.is_zero() {
-            return Err(format!("elapsed time must be positive, got {:?}", self.elapsed));
+            return Err(format!(
+                "elapsed time must be positive, got {:?}",
+                self.elapsed
+            ));
         }
         Ok(())
     }
@@ -77,7 +80,10 @@ impl Snapshot {
     fn validate(&self) -> Result<(), String> {
         let mut errs = Vec::new();
         if self.weight < 0.0 {
-            errs.push(format!("new data weight cannot be negative: {}", self.weight));
+            errs.push(format!(
+                "new data weight cannot be negative: {}",
+                self.weight
+            ));
         }
         if self.rate.is_zero() {
             errs.push(format!("update rate must be positive: {:?}", self.rate));
@@ -148,14 +154,26 @@ pub struct RequestWeighted {
 impl RequestWeighted {
     /// Go `algorithm.New`: validates the config by taking a snapshot.
     pub fn new(cfg: Config) -> Result<Self, String> {
-        let a = Self { cfg, usage: Mutex::new(HashMap::new()), scope: None };
-        a.snapshot(Instant::now()).map_err(|e| format!("invalid config: {e}"))?;
+        let a = Self {
+            cfg,
+            usage: Mutex::new(HashMap::new()),
+            scope: None,
+        };
+        a.snapshot(Instant::now())
+            .map_err(|e| format!("invalid config: {e}"))?;
         Ok(a)
     }
 
     /// Binds the `GlobalRatelimiterAggregator` metrics scope.
-    pub fn with_metrics(mut self, registry: std::sync::Arc<crate::wiring::resources::metrics::MetricsRegistry>) -> Self {
-        self.scope = Some(crate::wiring::resources::metrics::Scope::new(registry, "GlobalRatelimiterAggregator", vec![]));
+    pub fn with_metrics(
+        mut self,
+        registry: std::sync::Arc<crate::wiring::resources::metrics::MetricsRegistry>,
+    ) -> Self {
+        self.scope = Some(crate::wiring::resources::metrics::Scope::new(
+            registry,
+            "GlobalRatelimiterAggregator",
+            vec![],
+        ));
         self
     }
 
@@ -183,21 +201,37 @@ impl RequestWeighted {
     }
 
     pub fn update_at(&self, p: &UpdateParams, now: Instant) -> Result<(), String> {
-        p.validate().map_err(|e| format!("bad args to update: {e}"))?;
+        p.validate()
+            .map_err(|e| format!("bad args to update: {e}"))?;
         let mut usage = self.usage.lock().unwrap();
         let snap = self.snapshot(now)?;
-        let (mut initialized, mut reinitialized, mut updated, mut decayed) = (0usize, 0usize, 0usize, 0usize);
+        let (mut initialized, mut reinitialized, mut updated, mut decayed) =
+            (0usize, 0usize, 0usize, 0usize);
         for (key, req) in &p.load {
             let prev = usage.get(key).and_then(|ih| ih.get(&p.id)).copied();
             // elapsed capped to at least 1s
             let elapsed = (p.elapsed.as_nanos() as f64).max(1e9);
             let secs = elapsed / 1e9;
-            let aps = sanity(0.0, req.accepted as f64 / secs, GUESS_IMPOSSIBLE_RPS, "accepted rps");
-            let rps = sanity(0.0, req.rejected as f64 / secs, GUESS_IMPOSSIBLE_RPS, "rejected rps");
+            let aps = sanity(
+                0.0,
+                req.accepted as f64 / secs,
+                GUESS_IMPOSSIBLE_RPS,
+                "accepted rps",
+            );
+            let rps = sanity(
+                0.0,
+                req.rejected as f64 / secs,
+                GUESS_IMPOSSIBLE_RPS,
+                "rejected rps",
+            );
             if rps + aps == 0.0 {
                 continue;
             }
-            let fresh = Entry { last_update: snap.now, accepted: aps, rejected: rps };
+            let fresh = Entry {
+                last_update: snap.now,
+                accepted: aps,
+                rejected: rps,
+            };
             let next = match prev {
                 None => {
                     initialized += 1;
@@ -216,13 +250,26 @@ impl RequestWeighted {
                         }
                         Entry {
                             last_update: snap.now,
-                            accepted: sanity(0.0, weighted(aps, prev.accepted * reduce, snap.weight), GUESS_IMPOSSIBLE_RPS, "weighted accepted rps"),
-                            rejected: sanity(0.0, weighted(rps, prev.rejected * reduce, snap.weight), GUESS_IMPOSSIBLE_RPS, "weighted rejected rps"),
+                            accepted: sanity(
+                                0.0,
+                                weighted(aps, prev.accepted * reduce, snap.weight),
+                                GUESS_IMPOSSIBLE_RPS,
+                                "weighted accepted rps",
+                            ),
+                            rejected: sanity(
+                                0.0,
+                                weighted(rps, prev.rejected * reduce, snap.weight),
+                                GUESS_IMPOSSIBLE_RPS,
+                                "weighted rejected rps",
+                            ),
                         }
                     }
                 }
             };
-            usage.entry(key.clone()).or_default().insert(p.id.clone(), next);
+            usage
+                .entry(key.clone())
+                .or_default()
+                .insert(p.id.clone(), next);
         }
         drop(usage); // Go: don't hold the lock while emitting metrics
         self.histogram("GlobalRatelimiterInitialized", initialized);
@@ -239,7 +286,9 @@ impl RequestWeighted {
         snap: &Snapshot,
     ) -> (HashMap<String, f64>, f64, Metrics) {
         let mut met = Metrics::default();
-        let Some(ir) = usage.get_mut(key) else { return (HashMap::new(), 0.0, met) };
+        let Some(ir) = usage.get_mut(key) else {
+            return (HashMap::new(), 0.0, met);
+        };
         if ir.is_empty() {
             return (HashMap::new(), 0.0, met);
         }
@@ -276,11 +325,20 @@ impl RequestWeighted {
         (weights, used, met)
     }
 
-    pub fn host_usage(&self, host: &str, limits: &[String]) -> Result<HashMap<String, HostUsage>, String> {
+    pub fn host_usage(
+        &self,
+        host: &str,
+        limits: &[String],
+    ) -> Result<HashMap<String, HostUsage>, String> {
         self.host_usage_at(host, limits, Instant::now())
     }
 
-    pub fn host_usage_at(&self, host: &str, limits: &[String], now: Instant) -> Result<HashMap<String, HostUsage>, String> {
+    pub fn host_usage_at(
+        &self,
+        host: &str,
+        limits: &[String],
+        now: Instant,
+    ) -> Result<HashMap<String, HostUsage>, String> {
         let mut usage = self.usage.lock().unwrap();
         let snap = self.snapshot(now)?;
         let mut out = HashMap::with_capacity(limits.len());
@@ -296,16 +354,30 @@ impl RequestWeighted {
                     lim.clone(),
                     HostUsage {
                         used: sanity(0.0, used, GUESS_IMPOSSIBLE_RPS, "used rps"),
-                        weight: sanity(0.0, hosts.get(host).copied().unwrap_or(0.0), 1.0, "computed weight"),
+                        weight: sanity(
+                            0.0,
+                            hosts.get(host).copied().unwrap_or(0.0),
+                            1.0,
+                            "computed weight",
+                        ),
                     },
                 );
             }
         }
         drop(usage);
         self.histogram("GlobalRatelimiterLimitsQueried", cumulative.limits as usize);
-        self.histogram("GlobalRatelimiterHostLimitsQueried", cumulative.host_limits as usize);
-        self.histogram("GlobalRatelimiterRemovedLimits", cumulative.removed_limits as usize);
-        self.histogram("GlobalRatelimiterRemovedHostLimits", cumulative.removed_host_limits as usize);
+        self.histogram(
+            "GlobalRatelimiterHostLimitsQueried",
+            cumulative.host_limits as usize,
+        );
+        self.histogram(
+            "GlobalRatelimiterRemovedLimits",
+            cumulative.removed_limits as usize,
+        );
+        self.histogram(
+            "GlobalRatelimiterRemovedHostLimits",
+            cumulative.removed_host_limits as usize,
+        );
         Ok(out)
     }
 
@@ -349,7 +421,8 @@ pub fn any_to_aggregator_update(value_type: &str, value: &[u8]) -> Result<Update
         return Err(format!("unrecognized Any type: {value_type:?}"));
     }
     let mut r = cadence_thrift::protocol::Reader::new(value);
-    let s = cadence_thrift::value::read_struct(&mut r).map_err(|e| format!("serialization error: {e}"))?;
+    let s = cadence_thrift::value::read_struct(&mut r)
+        .map_err(|e| format!("serialization error: {e}"))?;
     let ser = |e: cadence_thrift::Error| format!("serialization error: {e}");
     let mut load = HashMap::new();
     if let Some(Value::Map(items)) = s.get(30) {
@@ -357,7 +430,8 @@ pub fn any_to_aggregator_update(value_type: &str, value: &[u8]) -> Result<Update
             let (Value::Bytes(k), Value::Struct(v)) = (k, v) else {
                 return Err("serialization error: malformed calls entry".into());
             };
-            let key = String::from_utf8(k.clone()).map_err(|e| format!("serialization error: {e}"))?;
+            let key =
+                String::from_utf8(k.clone()).map_err(|e| format!("serialization error: {e}"))?;
             load.insert(
                 key,
                 Requests {
@@ -384,10 +458,17 @@ pub fn aggregator_weights_to_bytes(weights: &HashMap<String, HostUsage>) -> Vec<
         .into_iter()
         .map(|k| {
             let v = weights[k];
-            (bytes(k), Value::Struct(Struct { fields: vec![(10, Value::F64(v.weight)), (20, Value::F64(v.used))] }))
+            (
+                bytes(k),
+                Value::Struct(Struct {
+                    fields: vec![(10, Value::F64(v.weight)), (20, Value::F64(v.used))],
+                }),
+            )
         })
         .collect();
-    let s = Struct { fields: vec![(10, Value::Map(quotas))] };
+    let s = Struct {
+        fields: vec![(10, Value::Map(quotas))],
+    };
     let mut w = cadence_thrift::protocol::Writer::new();
     cadence_thrift::value::write_struct(&mut w, &s);
     w.into_bytes()
@@ -411,7 +492,13 @@ mod tests {
     fn params(id: &str, key: &str, acc: i64, rej: i64) -> UpdateParams {
         UpdateParams {
             id: id.into(),
-            load: HashMap::from([(key.to_string(), Requests { accepted: acc, rejected: rej })]),
+            load: HashMap::from([(
+                key.to_string(),
+                Requests {
+                    accepted: acc,
+                    rejected: rej,
+                },
+            )]),
             elapsed: Duration::from_secs(1),
         }
     }
@@ -447,13 +534,17 @@ mod tests {
         let u2 = a.host_usage_at("h2", &["k".to_string()], t).unwrap();
         assert!((u2["k"].weight - 0.25).abs() < 1e-9);
         // unknown host: weight zero, limit still reported
-        assert_eq!(a.host_usage_at("h3", &["k".to_string()], t).unwrap()["k"].weight, 0.0);
+        assert_eq!(
+            a.host_usage_at("h3", &["k".to_string()], t).unwrap()["k"].weight,
+            0.0
+        );
     }
 
     #[test]
     fn zero_load_is_not_recorded() {
         let a = agg();
-        a.update_at(&params("h1", "k", 0, 0), Instant::now()).unwrap();
+        a.update_at(&params("h1", "k", 0, 0), Instant::now())
+            .unwrap();
         assert!(a.host_usage("h1", &["k".to_string()]).unwrap().is_empty());
     }
 
@@ -462,8 +553,11 @@ mod tests {
         let a = agg();
         let t = Instant::now();
         a.update_at(&params("h1", "k", 10, 0), t).unwrap();
-        a.update_at(&params("h1", "k", 30, 0), t + Duration::from_secs(1)).unwrap();
-        let u = a.host_usage_at("h1", &["k".to_string()], t + Duration::from_secs(1)).unwrap();
+        a.update_at(&params("h1", "k", 30, 0), t + Duration::from_secs(1))
+            .unwrap();
+        let u = a
+            .host_usage_at("h1", &["k".to_string()], t + Duration::from_secs(1))
+            .unwrap();
         assert!((u["k"].used - 20.0).abs() < 1e-9);
     }
 
@@ -473,11 +567,19 @@ mod tests {
         let t = Instant::now();
         a.update_at(&params("h1", "k", 10, 0), t).unwrap();
         // 9s old: missed = 3 -> 0.5^3 = 0.125
-        let u = a.host_usage_at("h1", &["k".to_string()], t + Duration::from_secs(9)).unwrap();
+        let u = a
+            .host_usage_at("h1", &["k".to_string()], t + Duration::from_secs(9))
+            .unwrap();
         assert!((u["k"].used - 1.25).abs() < 1e-9);
         // 30s old: gc'd
-        assert!(a.host_usage_at("h1", &["k".to_string()], t + Duration::from_secs(30)).unwrap().is_empty());
-        assert_eq!(a.gc_at(t + Duration::from_secs(30)).unwrap(), Metrics::default());
+        assert!(a
+            .host_usage_at("h1", &["k".to_string()], t + Duration::from_secs(30))
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            a.gc_at(t + Duration::from_secs(30)).unwrap(),
+            Metrics::default()
+        );
     }
 
     #[test]
@@ -485,18 +587,35 @@ mod tests {
         let a = agg();
         let t = Instant::now();
         a.update_at(&params("h1", "old", 5, 0), t).unwrap();
-        a.update_at(&params("h1", "new", 5, 0), t + Duration::from_secs(25)).unwrap();
+        a.update_at(&params("h1", "new", 5, 0), t + Duration::from_secs(25))
+            .unwrap();
         let m = a.gc_at(t + Duration::from_secs(31)).unwrap();
-        assert_eq!(m, Metrics { host_limits: 1, limits: 1, removed_host_limits: 1, removed_limits: 1 });
+        assert_eq!(
+            m,
+            Metrics {
+                host_limits: 1,
+                limits: 1,
+                removed_host_limits: 1,
+                removed_limits: 1
+            }
+        );
     }
 
     #[test]
     fn mapping_round_trips_through_thrift() {
-        let weights = HashMap::from([("k".to_string(), HostUsage { weight: 0.25, used: 7.5 })]);
+        let weights = HashMap::from([(
+            "k".to_string(),
+            HostUsage {
+                weight: 0.25,
+                used: 7.5,
+            },
+        )]);
         let b = aggregator_weights_to_bytes(&weights);
         let mut r = cadence_thrift::protocol::Reader::new(&b);
         let s = cadence_thrift::value::read_struct(&mut r).unwrap();
-        let Some(Value::Map(m)) = s.get(10) else { panic!("no quotas") };
+        let Some(Value::Map(m)) = s.get(10) else {
+            panic!("no quotas")
+        };
         assert_eq!(m.len(), 1);
 
         // update request: build the thrift bytes and decode
@@ -504,7 +623,15 @@ mod tests {
             fields: vec![
                 (10, bytes("host")),
                 (20, Value::I32(3000)),
-                (30, Value::Map(vec![(bytes("k"), Value::Struct(Struct { fields: vec![(10, Value::I32(4)), (20, Value::I32(2))] }))])),
+                (
+                    30,
+                    Value::Map(vec![(
+                        bytes("k"),
+                        Value::Struct(Struct {
+                            fields: vec![(10, Value::I32(4)), (20, Value::I32(2))],
+                        }),
+                    )]),
+                ),
             ],
         };
         let mut w = cadence_thrift::protocol::Writer::new();
@@ -512,7 +639,13 @@ mod tests {
         let p = any_to_aggregator_update(USAGE_ANY_TYPE, &w.into_bytes()).unwrap();
         assert_eq!(p.id, "host");
         assert_eq!(p.elapsed, Duration::from_secs(3));
-        assert_eq!(p.load["k"], Requests { accepted: 4, rejected: 2 });
+        assert_eq!(
+            p.load["k"],
+            Requests {
+                accepted: 4,
+                rejected: 2
+            }
+        );
         assert!(any_to_aggregator_update("bogus", &[]).is_err());
     }
 }

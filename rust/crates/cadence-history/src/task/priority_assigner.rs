@@ -18,8 +18,10 @@ pub const fn get_task_priority(class: i32, sub_class: i32) -> i32 {
     class | sub_class
 }
 
-pub const HIGH_TASK_PRIORITY: i32 = get_task_priority(HIGH_PRIORITY_CLASS, DEFAULT_PRIORITY_SUBCLASS);
-pub const DEFAULT_TASK_PRIORITY: i32 = get_task_priority(DEFAULT_PRIORITY_CLASS, DEFAULT_PRIORITY_SUBCLASS);
+pub const HIGH_TASK_PRIORITY: i32 =
+    get_task_priority(HIGH_PRIORITY_CLASS, DEFAULT_PRIORITY_SUBCLASS);
+pub const DEFAULT_TASK_PRIORITY: i32 =
+    get_task_priority(DEFAULT_PRIORITY_CLASS, DEFAULT_PRIORITY_SUBCLASS);
 pub const LOW_TASK_PRIORITY: i32 = get_task_priority(LOW_PRIORITY_CLASS, DEFAULT_PRIORITY_SUBCLASS);
 
 pub struct PriorityAssignerImpl {
@@ -48,7 +50,9 @@ pub fn new_priority_assigner(
         active_cluster_mgr,
         logger,
         scope: metric_client.scope(metrics::TASK_PRIORITY_ASSIGNER_SCOPE, vec![]),
-        rate_limiters: new_simple_dynamic_collection(Arc::new(move |_k: &str| c.task_process_rps())),
+        rate_limiters: new_simple_dynamic_collection(Arc::new(move |_k: &str| {
+            c.task_process_rps()
+        })),
         config,
     })
 }
@@ -58,7 +62,9 @@ impl PriorityAssigner for PriorityAssignerImpl {
         let priority = queue_task.priority();
         if priority != NO_PRIORITY {
             // already assigned: drop to low priority when retried too many times
-            if priority != LOW_TASK_PRIORITY && queue_task.get_attempt() > self.config.task_critical_retry_count() {
+            if priority != LOW_TASK_PRIORITY
+                && queue_task.get_attempt() > self.config.task_critical_retry_count()
+            {
                 queue_task.set_priority(LOW_TASK_PRIORITY);
             }
             return Ok(());
@@ -70,7 +76,8 @@ impl PriorityAssigner for PriorityAssignerImpl {
             return Ok(());
         }
 
-        let is_active_task = queue_type == QueueType::ActiveTimer || queue_type == QueueType::ActiveTransfer;
+        let is_active_task =
+            queue_type == QueueType::ActiveTimer || queue_type == QueueType::ActiveTransfer;
         let (domain_name, is_active_domain) = self.get_domain_info(
             queue_task.get_domain_id(),
             queue_task.get_workflow_id(),
@@ -110,11 +117,15 @@ impl PriorityAssignerImpl {
             Ok(e) => e,
             Err(e) => {
                 if !matches!(e, TaskError::EntityNotExists(_)) {
-                    self.logger.warn_tags("Cannot find domain", &[tag::workflow_domain_id(domain_id)]);
+                    self.logger
+                        .warn_tags("Cannot find domain", &[tag::workflow_domain_id(domain_id)]);
                     return Err(e);
                 }
                 // domain is not found, treat as active
-                self.logger.warn_tags("Cannot find domain, treat as active ", &[tag::workflow_domain_id(domain_id)]);
+                self.logger.warn_tags(
+                    "Cannot find domain, treat as active ",
+                    &[tag::workflow_domain_id(domain_id)],
+                );
                 return Ok((String::new(), true));
             }
         };

@@ -59,12 +59,13 @@ impl HistoryClient {
                         first_execution_run_id: operation.first_execution_run_id.clone(),
                     }),
                     domain_id: operation.domain_id.clone(),
-                    external_workflow_execution: operation.external_workflow_execution.as_ref().map(
-                        |parent| api::WorkflowExecution {
+                    external_workflow_execution: operation
+                        .external_workflow_execution
+                        .as_ref()
+                        .map(|parent| api::WorkflowExecution {
                             workflow_id: parent.workflow_id.clone(),
                             run_id: parent.run_id.clone(),
-                        },
-                    ),
+                        }),
                     child_workflow_only: operation.child_workflow_only,
                 };
                 self.inner
@@ -195,7 +196,12 @@ pub fn remote_signal_requests<F>(
     parent_execution: &WorkflowExecution,
     batches: Vec<RemoteBatch>,
     mut select_identity: F,
-) -> anyhow::Result<Vec<(String, cadence_proto::api::SignalWithStartWorkflowExecutionRequest)>>
+) -> anyhow::Result<
+    Vec<(
+        String,
+        cadence_proto::api::SignalWithStartWorkflowExecutionRequest,
+    )>,
+>
 where
     F: FnMut() -> (usize, String),
 {
@@ -208,8 +214,7 @@ where
                 domain_name: String::new(),
             };
             let (shard, request_id) = select_identity();
-            remote_signal_request(shard, request_id, &request)
-                .map(|rpc| (batch.cluster, rpc))
+            remote_signal_request(shard, request_id, &request).map(|rpc| (batch.cluster, rpc))
         })
         .collect()
 }
@@ -322,7 +327,10 @@ where
 
     Ok(batches
         .into_iter()
-        .map(|(cluster, executions)| RemoteBatch { cluster, executions })
+        .map(|(cluster, executions)| RemoteBatch {
+            cluster,
+            executions,
+        })
         .collect())
 }
 
@@ -445,9 +453,18 @@ pub fn registration() -> crate::runtime::WorkflowRegistration {
 mod tests {
     #[test]
     fn go_registration_names_are_preserved() {
-        assert_eq!(super::TASK_LIST, "cadence-sys-processor-parent-close-policy");
-        assert_eq!(super::WORKFLOW_TYPE, "cadence-sys-parent-close-policy-workflow");
-        assert_eq!(super::ACTIVITY_TYPE, "cadence-sys-parent-close-policy-activity");
+        assert_eq!(
+            super::TASK_LIST,
+            "cadence-sys-processor-parent-close-policy"
+        );
+        assert_eq!(
+            super::WORKFLOW_TYPE,
+            "cadence-sys-parent-close-policy-workflow"
+        );
+        assert_eq!(
+            super::ACTIVITY_TYPE,
+            "cadence-sys-parent-close-policy-activity"
+        );
         assert_eq!(super::SIGNAL_NAME, "ParentClosePolicyProcessorChannelName");
         assert_eq!(super::workflow_id(7), "parent-close-policy-workflow-7");
         assert_eq!(super::SIGNAL_TIMEOUT_MILLIS, 400);
@@ -502,7 +519,10 @@ mod tests {
         assert_eq!(start.workflow_id, "parent-close-policy-workflow-3");
         assert_eq!(start.workflow_type.unwrap().name, super::WORKFLOW_TYPE);
         assert_eq!(start.task_list.unwrap().name, super::TASK_LIST);
-        assert_eq!(start.execution_start_to_close_timeout.unwrap().seconds, 630_720_000);
+        assert_eq!(
+            start.execution_start_to_close_timeout.unwrap().seconds,
+            630_720_000
+        );
         assert_eq!(start.task_start_to_close_timeout.unwrap().seconds, 60);
         assert_eq!(start.identity, "cadence-worker");
         assert_eq!(start.request_id, "request-id");
@@ -542,10 +562,8 @@ mod tests {
         assert_eq!(signals[0].0, "cluster-b");
         let signal = &signals[0].1;
         assert_eq!(signal.start_request.as_ref().unwrap().request_id, "uuid-4");
-        let payload: super::Request = crate::workercommon::decode_json(
-            &signal.signal_input.as_ref().unwrap().data,
-        )
-        .unwrap();
+        let payload: super::Request =
+            crate::workercommon::decode_json(&signal.signal_input.as_ref().unwrap().data).unwrap();
         assert_eq!(payload.parent_execution, parent);
         assert_eq!(payload.executions, expected_executions);
         assert!(payload.domain_name.is_empty());
@@ -584,7 +602,10 @@ mod tests {
         assert_eq!(operation.reason, Some("by parent close policy"));
         assert_eq!(operation.first_execution_run_id, "run-1");
         assert!(operation.child_workflow_only);
-        assert_eq!(operation.external_workflow_execution, Some(request.parent_execution));
+        assert_eq!(
+            operation.external_workflow_execution,
+            Some(request.parent_execution)
+        );
     }
 
     #[test]

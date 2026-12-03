@@ -45,7 +45,8 @@ pub fn heartbeat_not_below_start_to_close(start_to_close: i32, heartbeat: i32) -
 // ---- timeoutrisk ----
 pub const ACTIVITY_START_TO_CLOSE_AT_WORKFLOW_TIMEOUT_CAP: &str =
     "Activity StartToClose timeout at the workflow execution timeout cap";
-pub const ACTIVITY_MISSING_HEARTBEAT_TIMEOUT: &str = "Long-running activity missing heartbeat timeout";
+pub const ACTIVITY_MISSING_HEARTBEAT_TIMEOUT: &str =
+    "Long-running activity missing heartbeat timeout";
 pub const START_TO_CLOSE_AT_WORKFLOW_TIMEOUT_CAP: &str = "Activity StartToClose timeout may have been silently capped at the workflow execution timeout by the server, leaving no headroom for retrying.";
 pub const MISSING_HEARTBEAT_TIMEOUT_FOR_LONG_ACTIVITY: &str = "Long-running activity without a HeartbeatTimeout will leave worker failures undetected until the activity times out.";
 pub const LONG_RUNNING_ACTIVITY_THRESHOLD_SECONDS: i32 = 10 * 60;
@@ -73,12 +74,14 @@ pub fn timeout_risks(
 }
 
 // ---- failure ----
-pub const CUSTOM_ERROR: &str = "The failure is caused by a specific custom error returned from the service code";
+pub const CUSTOM_ERROR: &str =
+    "The failure is caused by a specific custom error returned from the service code";
 pub const GENERIC_ERROR: &str = "The failure is because of an error returned from the service code";
 pub const PANIC_ERROR: &str = "The failure is caused by a panic in the service code";
 pub const TIMEOUT_ERROR: &str = "The failure is caused by a timeout during the execution";
 pub const HEARTBEAT_BLOB_SIZE_LIMIT: &str = "Heartbeat details has exceeded the blob size limit";
-pub const ACTIVITY_OUTPUT_BLOB_SIZE_LIMIT: &str = "Activity output has exceeded the blob size limit";
+pub const ACTIVITY_OUTPUT_BLOB_SIZE_LIMIT: &str =
+    "Activity output has exceeded the blob size limit";
 pub const DECISION_BLOB_SIZE_LIMIT: &str = "Decision result caused to exceed blob size limit";
 pub const HISTORY_SIZE_EXCEEDS_LIMIT: &str =
     "The workflow history size or event count exceeded the configured limit";
@@ -88,7 +91,8 @@ pub const DECISION_CAUSED_FAILURE: &str = "Decision caused failure";
 
 pub const FAILURE_REASON_COMPLETE_RESULT_EXCEEDS_LIMIT: &str = "COMPLETE_RESULT_EXCEEDS_LIMIT";
 pub const FAILURE_REASON_HEARTBEAT_EXCEEDS_LIMIT: &str = "HEARTBEAT_EXCEEDS_LIMIT";
-pub const FAILURE_REASON_DECISION_BLOB_SIZE_EXCEEDS_LIMIT: &str = "DECISION_BLOB_SIZE_EXCEEDS_LIMIT";
+pub const FAILURE_REASON_DECISION_BLOB_SIZE_EXCEEDS_LIMIT: &str =
+    "DECISION_BLOB_SIZE_EXCEEDS_LIMIT";
 pub const FAILURE_REASON_HISTORY_SIZE_EXCEEDS_LIMIT: &str = "HISTORY_EXCEEDS_LIMIT";
 
 /// Port of `ErrorTypeFromReason` (substring checks in Go order).
@@ -145,14 +149,23 @@ mod tests {
     #[test]
     fn retry_policy_checks() {
         assert_eq!(check_retry_policy(None), None);
-        let one = RetryPolicy { maximum_attempts: 1, ..Default::default() };
-        assert_eq!(check_retry_policy(Some(&one)), Some(RETRY_POLICY_VALIDATION_MAX_ATTEMPTS));
+        let one = RetryPolicy {
+            maximum_attempts: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            check_retry_policy(Some(&one)),
+            Some(RETRY_POLICY_VALIDATION_MAX_ATTEMPTS)
+        );
         let exp = RetryPolicy {
             initial_interval_in_seconds: 10,
             expiration_interval_in_seconds: 5,
             maximum_attempts: 0,
         };
-        assert_eq!(check_retry_policy(Some(&exp)), Some(RETRY_POLICY_VALIDATION_EXP_INTERVAL));
+        assert_eq!(
+            check_retry_policy(Some(&exp)),
+            Some(RETRY_POLICY_VALIDATION_EXP_INTERVAL)
+        );
         let ok = RetryPolicy {
             initial_interval_in_seconds: 1,
             expiration_interval_in_seconds: 100,
@@ -160,7 +173,11 @@ mod tests {
         };
         assert_eq!(check_retry_policy(Some(&ok)), None);
         // max attempts 1 with nonzero expiration is not flagged.
-        let p = RetryPolicy { maximum_attempts: 1, expiration_interval_in_seconds: 5, initial_interval_in_seconds: 1 };
+        let p = RetryPolicy {
+            maximum_attempts: 1,
+            expiration_interval_in_seconds: 5,
+            initial_interval_in_seconds: 1,
+        };
         assert_eq!(check_retry_policy(Some(&p)), None);
         assert!(heartbeat_not_below_start_to_close(10, 10));
         assert!(!heartbeat_not_below_start_to_close(10, 0));
@@ -170,19 +187,31 @@ mod tests {
     fn timeout_risk_rules() {
         assert_eq!(
             timeout_risks(600, 600, 0),
-            vec![TimeoutRisk::StartToCloseAtWorkflowTimeoutCap, TimeoutRisk::MissingHeartbeatTimeout]
+            vec![
+                TimeoutRisk::StartToCloseAtWorkflowTimeoutCap,
+                TimeoutRisk::MissingHeartbeatTimeout
+            ]
         );
         assert!(timeout_risks(0, 0, 0).is_empty());
         assert_eq!(timeout_risks(1000, 599, 0), vec![]);
         assert_eq!(timeout_risks(1000, 600, 5), vec![]);
-        assert_eq!(timeout_risks(1000, 1000, 5), vec![TimeoutRisk::StartToCloseAtWorkflowTimeoutCap]);
+        assert_eq!(
+            timeout_risks(1000, 1000, 5),
+            vec![TimeoutRisk::StartToCloseAtWorkflowTimeoutCap]
+        );
     }
 
     #[test]
     fn failure_classification() {
-        assert_eq!(error_type_from_reason("cadenceInternal:Generic"), GENERIC_ERROR);
+        assert_eq!(
+            error_type_from_reason("cadenceInternal:Generic"),
+            GENERIC_ERROR
+        );
         assert_eq!(error_type_from_reason("cadenceInternal:Panic"), PANIC_ERROR);
-        assert_eq!(error_type_from_reason("cadenceInternal:Timeout START_TO_CLOSE"), TIMEOUT_ERROR);
+        assert_eq!(
+            error_type_from_reason("cadenceInternal:Timeout START_TO_CLOSE"),
+            TIMEOUT_ERROR
+        );
         assert_eq!(error_type_from_reason("custom"), CUSTOM_ERROR);
         assert_eq!(
             workflow_failure_issue("DECISION_BLOB_SIZE_EXCEEDS_LIMIT"),
@@ -201,14 +230,26 @@ mod tests {
             activity_failure_issue("COMPLETE_RESULT_EXCEEDS_LIMIT"),
             (ACTIVITY_FAILED, ACTIVITY_OUTPUT_BLOB_SIZE_LIMIT)
         );
-        assert_eq!(activity_failure_issue("Panic"), (ACTIVITY_FAILED, PANIC_ERROR));
+        assert_eq!(
+            activity_failure_issue("Panic"),
+            (ACTIVITY_FAILED, PANIC_ERROR)
+        );
     }
 
     #[test]
     fn failure_root_causes() {
-        assert_eq!(failure_root_cause(GENERIC_ERROR), Some(root_cause::SERVICE_SIDE_ISSUE));
-        assert_eq!(failure_root_cause(PANIC_ERROR), Some(root_cause::SERVICE_SIDE_PANIC));
-        assert_eq!(failure_root_cause(CUSTOM_ERROR), Some(root_cause::SERVICE_SIDE_CUSTOM_ERROR));
+        assert_eq!(
+            failure_root_cause(GENERIC_ERROR),
+            Some(root_cause::SERVICE_SIDE_ISSUE)
+        );
+        assert_eq!(
+            failure_root_cause(PANIC_ERROR),
+            Some(root_cause::SERVICE_SIDE_PANIC)
+        );
+        assert_eq!(
+            failure_root_cause(CUSTOM_ERROR),
+            Some(root_cause::SERVICE_SIDE_CUSTOM_ERROR)
+        );
         assert_eq!(
             failure_root_cause(HISTORY_SIZE_EXCEEDS_LIMIT),
             Some(root_cause::HISTORY_SIZE_EXCEEDS_LIMIT)
@@ -378,7 +419,10 @@ mod tests_antipatterns {
         let ev: Vec<_> = (0..50).map(|i| (i + 1, i * SEC / 10)).collect();
         let b = detect_activity_schedule_bursts(&ev);
         assert_eq!(b.len(), 1);
-        assert_eq!((b[0].first_event_id, b[0].last_event_id, b[0].event_count), (1, 50, 50));
+        assert_eq!(
+            (b[0].first_event_id, b[0].last_event_id, b[0].event_count),
+            (1, 50, 50)
+        );
         // Sustained: 200 events 0.1s apart, longer than the 10s window, one span.
         let ev: Vec<_> = (0..200).map(|i| (i + 1, i * SEC / 10)).collect();
         let b = detect_activity_schedule_bursts(&ev);

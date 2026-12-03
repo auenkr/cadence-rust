@@ -50,16 +50,30 @@ const FIELD_TYPE_BOOL: i32 = 2;
 const FIELD_TYPE_BINARY: i32 = 3;
 
 fn field_string(v: &str) -> Value {
-    Value::Struct(Struct { fields: vec![(10, Value::I32(FIELD_TYPE_STRING)), (20, Value::Bytes(v.as_bytes().to_vec()))] })
+    Value::Struct(Struct {
+        fields: vec![
+            (10, Value::I32(FIELD_TYPE_STRING)),
+            (20, Value::Bytes(v.as_bytes().to_vec())),
+        ],
+    })
 }
 fn field_int(v: i64) -> Value {
-    Value::Struct(Struct { fields: vec![(10, Value::I32(FIELD_TYPE_INT)), (30, Value::I64(v))] })
+    Value::Struct(Struct {
+        fields: vec![(10, Value::I32(FIELD_TYPE_INT)), (30, Value::I64(v))],
+    })
 }
 fn field_bool(v: bool) -> Value {
-    Value::Struct(Struct { fields: vec![(10, Value::I32(FIELD_TYPE_BOOL)), (40, Value::Bool(v))] })
+    Value::Struct(Struct {
+        fields: vec![(10, Value::I32(FIELD_TYPE_BOOL)), (40, Value::Bool(v))],
+    })
 }
 fn field_binary(v: &[u8]) -> Value {
-    Value::Struct(Struct { fields: vec![(10, Value::I32(FIELD_TYPE_BINARY)), (50, Value::Bytes(v.to_vec()))] })
+    Value::Struct(Struct {
+        fields: vec![
+            (10, Value::I32(FIELD_TYPE_BINARY)),
+            (50, Value::Bytes(v.to_vec())),
+        ],
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -104,7 +118,10 @@ fn kv(k: &str, v: Value) -> (Value, Value) {
 }
 
 /// Go `createVisibilityMessage`.
-fn create_visibility_message(row: &VisibilityWriteRow, op: VisibilityOperation) -> (String, Vec<u8>) {
+fn create_visibility_message(
+    row: &VisibilityWriteRow,
+    op: VisibilityOperation,
+) -> (String, Vec<u8>) {
     let mut fields: BTreeMap<String, Value> = BTreeMap::new();
     fields.insert(WORKFLOW_TYPE.into(), field_string(&row.workflow_type_name));
     fields.insert(START_TIME.into(), field_int(row.start_time));
@@ -112,13 +129,25 @@ fn create_visibility_message(row: &VisibilityWriteRow, op: VisibilityOperation) 
     fields.insert(TASK_LIST.into(), field_string(&row.task_list));
     fields.insert(IS_CRON.into(), field_bool(row.is_cron));
     fields.insert(NUM_CLUSTERS.into(), field_int(i64::from(row.num_clusters)));
-    fields.insert(CLUSTER_ATTRIBUTE_SCOPE.into(), field_string(&row.cluster_attribute_scope));
-    fields.insert(CLUSTER_ATTRIBUTE_NAME.into(), field_string(&row.cluster_attribute_name));
+    fields.insert(
+        CLUSTER_ATTRIBUTE_SCOPE.into(),
+        field_string(&row.cluster_attribute_scope),
+    );
+    fields.insert(
+        CLUSTER_ATTRIBUTE_NAME.into(),
+        field_string(&row.cluster_attribute_name),
+    );
     fields.insert(UPDATE_TIME.into(), field_int(row.update_time));
     fields.insert(SHARD_ID.into(), field_int(row.shard_id));
     fields.insert(CRON_SCHEDULE.into(), field_string(&row.cron_schedule));
-    fields.insert(EXECUTION_STATUS.into(), field_int(i64::from(row.request_execution_status)));
-    fields.insert(SCHEDULED_EXECUTION_TIME.into(), field_int(row.scheduled_execution_time));
+    fields.insert(
+        EXECUTION_STATUS.into(),
+        field_int(i64::from(row.request_execution_status)),
+    );
+    fields.insert(
+        SCHEDULED_EXECUTION_TIME.into(),
+        field_int(row.scheduled_execution_time),
+    );
     if !row.memo.is_empty() {
         fields.insert(MEMO.into(), field_binary(&row.memo));
         fields.insert(ENCODING.into(), field_string(&row.encoding));
@@ -138,7 +167,13 @@ fn create_visibility_message(row: &VisibilityWriteRow, op: VisibilityOperation) 
         VisibilityOperation::UpsertSearchAttributes => OP_UPSERT_SEARCH_ATTRIBUTES,
     };
     let fields = fields.into_iter().map(|(k, v)| kv(&k, v)).collect();
-    encode_message(MESSAGE_TYPE_INDEX, row, Some(row.task_id), Some(fields), Some(op))
+    encode_message(
+        MESSAGE_TYPE_INDEX,
+        row,
+        Some(row.task_id),
+        Some(fields),
+        Some(op),
+    )
 }
 
 /// Go `getVisibilityMessageForUninitializedWorkflow`.
@@ -152,7 +187,12 @@ fn uninitialized_message(row: &VisibilityWriteRow) -> (String, Vec<u8>) {
 }
 
 /// Go `getVisibilityMessageForDeletion`.
-fn deletion_message(domain_id: &str, workflow_id: &str, run_id: &str, task_id: i64) -> (String, Vec<u8>) {
+fn deletion_message(
+    domain_id: &str,
+    workflow_id: &str,
+    run_id: &str,
+    task_id: i64,
+) -> (String, Vec<u8>) {
     (
         workflow_id.to_owned(),
         cadence_thrift::encode_visibility_delete(domain_id, workflow_id, run_id, task_id),
@@ -211,12 +251,22 @@ impl KafkaProducer {
         tls: Option<Arc<rustls::ClientConfig>>,
         sasl: Option<rskafka::client::SaslConfig>,
     ) -> Self {
-        Self { brokers, topic, tls, sasl, connected: OnceCell::new(), partition_clients: Mutex::new(HashMap::new()) }
+        Self {
+            brokers,
+            topic,
+            tls,
+            sasl,
+            connected: OnceCell::new(),
+            partition_clients: Mutex::new(HashMap::new()),
+        }
     }
 
     /// Go `NewSyncProducer` connects at construction: establish the connection eagerly.
     pub async fn connect_eager(&self) -> anyhow::Result<()> {
-        self.connected.get_or_try_init(|| self.connect()).await.map(|_| ())
+        self.connected
+            .get_or_try_init(|| self.connect())
+            .await
+            .map(|_| ())
     }
 
     async fn connect(&self) -> anyhow::Result<Connected> {
@@ -238,15 +288,34 @@ impl KafkaProducer {
             .iter()
             .find(|t| t.name == self.topic)
             .ok_or_else(|| anyhow::anyhow!("kafka topic {} not found", self.topic))?;
-        Ok(Connected { client, partitions: i32::try_from(topic.partitions.len())? })
+        Ok(Connected {
+            client,
+            partitions: i32::try_from(topic.partitions.len())?,
+        })
     }
 
-    async fn partition_client(&self, c: &Connected, partition: i32) -> anyhow::Result<Arc<PartitionClient>> {
-        if let Some(p) = self.partition_clients.lock().map_err(|_| anyhow::anyhow!("poisoned"))?.get(&partition) {
+    async fn partition_client(
+        &self,
+        c: &Connected,
+        partition: i32,
+    ) -> anyhow::Result<Arc<PartitionClient>> {
+        if let Some(p) = self
+            .partition_clients
+            .lock()
+            .map_err(|_| anyhow::anyhow!("poisoned"))?
+            .get(&partition)
+        {
             return Ok(p.clone());
         }
-        let created = Arc::new(c.client.partition_client(self.topic.clone(), partition, UnknownTopicHandling::Error).await?);
-        self.partition_clients.lock().map_err(|_| anyhow::anyhow!("poisoned"))?.insert(partition, created.clone());
+        let created = Arc::new(
+            c.client
+                .partition_client(self.topic.clone(), partition, UnknownTopicHandling::Error)
+                .await?,
+        );
+        self.partition_clients
+            .lock()
+            .map_err(|_| anyhow::anyhow!("poisoned"))?
+            .insert(partition, created.clone());
         Ok(created)
     }
 
@@ -254,12 +323,23 @@ impl KafkaProducer {
         let connected = self.connected.get_or_try_init(|| self.connect()).await?;
         let partition = sarama_partition(key.as_bytes(), connected.partitions);
         let client = self.partition_client(connected, partition).await?;
-        let record = Record { key: Some(key.as_bytes().to_vec()), value: Some(value), headers: BTreeMap::new(), timestamp: chrono::Utc::now() };
-        if let Err(e) = client.produce(vec![record], Compression::NoCompression).await {
+        let record = Record {
+            key: Some(key.as_bytes().to_vec()),
+            value: Some(value),
+            headers: BTreeMap::new(),
+            timestamp: chrono::Utc::now(),
+        };
+        if let Err(e) = client
+            .produce(vec![record], Compression::NoCompression)
+            .await
+        {
             if let Ok(mut m) = self.partition_clients.lock() {
                 m.remove(&partition);
             }
-            anyhow::bail!("failed to publish message to kafka topic {}: {e}", self.topic);
+            anyhow::bail!(
+                "failed to publish message to kafka topic {}: {e}",
+                self.topic
+            );
         }
         Ok(())
     }
@@ -285,7 +365,9 @@ const KAFKA_PRODUCER_RETRY_MAX: u32 = 3;
 #[async_trait::async_trait]
 impl MessageProducer for KafkaProducer {
     async fn publish(&self, key: &str, value: Vec<u8>) -> Result<(), PersistenceError> {
-        self.send(key, value).await.map_err(|e| PersistenceError::Internal(e.to_string()))
+        self.send(key, value)
+            .await
+            .map_err(|e| PersistenceError::Internal(e.to_string()))
     }
 }
 
@@ -316,10 +398,17 @@ impl VisibilityWriter for EsVisibilityWriter {
     fn upsert(&self) -> Result<(), PersistenceError> {
         Ok(())
     }
-    async fn delete_async(&self, _domain_id: String, _run_id: String) -> Result<(), PersistenceError> {
+    async fn delete_async(
+        &self,
+        _domain_id: String,
+        _run_id: String,
+    ) -> Result<(), PersistenceError> {
         Ok(())
     }
-    async fn record_uninitialized_row(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+    async fn record_uninitialized_row(
+        &self,
+        row: VisibilityWriteRow,
+    ) -> Result<(), PersistenceError> {
         let (k, v) = uninitialized_message(&row);
         self.producer.publish(&k, v).await
     }
@@ -327,7 +416,13 @@ impl VisibilityWriter for EsVisibilityWriter {
         let (k, v) = create_visibility_message(&row, VisibilityOperation::UpsertSearchAttributes);
         self.producer.publish(&k, v).await
     }
-    async fn delete_row(&self, domain_id: String, workflow_id: String, run_id: String, task_id: i64) -> Result<(), PersistenceError> {
+    async fn delete_row(
+        &self,
+        domain_id: String,
+        workflow_id: String,
+        run_id: String,
+        task_id: i64,
+    ) -> Result<(), PersistenceError> {
         let (k, v) = deletion_message(&domain_id, &workflow_id, &run_id, task_id);
         self.producer.publish(&k, v).await
     }
@@ -340,7 +435,10 @@ pub struct HybridVisibilityWriter {
 }
 
 impl HybridVisibilityWriter {
-    pub fn new(mgrs: HashMap<String, Arc<dyn VisibilityWriter>>, write_mode: Arc<dyn Fn() -> String + Send + Sync>) -> Self {
+    pub fn new(
+        mgrs: HashMap<String, Arc<dyn VisibilityWriter>>,
+        write_mode: Arc<dyn Fn() -> String + Send + Sync>,
+    ) -> Self {
         Self { mgrs, write_mode }
     }
 
@@ -374,7 +472,10 @@ impl HybridVisibilityWriter {
         if errors.is_empty() {
             Ok(())
         } else {
-            Err(PersistenceError::Internal(format!("Error writing to visibility: {}", errors.join("; "))))
+            Err(PersistenceError::Internal(format!(
+                "Error writing to visibility: {}",
+                errors.join("; ")
+            )))
         }
     }
 }
@@ -405,10 +506,17 @@ impl VisibilityWriter for HybridVisibilityWriter {
     fn upsert(&self) -> Result<(), PersistenceError> {
         Ok(())
     }
-    async fn delete_async(&self, domain_id: String, run_id: String) -> Result<(), PersistenceError> {
+    async fn delete_async(
+        &self,
+        domain_id: String,
+        run_id: String,
+    ) -> Result<(), PersistenceError> {
         self.delete_row(domain_id, String::new(), run_id, 0).await
     }
-    async fn record_uninitialized_row(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+    async fn record_uninitialized_row(
+        &self,
+        row: VisibilityWriteRow,
+    ) -> Result<(), PersistenceError> {
         let (targets, mut errors) = self.plan();
         for t in targets {
             if let Err(e) = self.mgrs[&t].record_uninitialized_row(row.clone()).await {
@@ -426,10 +534,24 @@ impl VisibilityWriter for HybridVisibilityWriter {
         }
         Self::finish(errors)
     }
-    async fn delete_row(&self, domain_id: String, workflow_id: String, run_id: String, task_id: i64) -> Result<(), PersistenceError> {
+    async fn delete_row(
+        &self,
+        domain_id: String,
+        workflow_id: String,
+        run_id: String,
+        task_id: i64,
+    ) -> Result<(), PersistenceError> {
         let (targets, mut errors) = self.plan();
         for t in targets {
-            if let Err(e) = self.mgrs[&t].delete_row(domain_id.clone(), workflow_id.clone(), run_id.clone(), task_id).await {
+            if let Err(e) = self.mgrs[&t]
+                .delete_row(
+                    domain_id.clone(),
+                    workflow_id.clone(),
+                    run_id.clone(),
+                    task_id,
+                )
+                .await
+            {
                 errors.push(e.to_string());
             }
         }
@@ -443,13 +565,21 @@ mod tests {
 
     #[test]
     fn partitioner_matches_sarama() {
-        assert_eq!(sarama_partition(b"", 3), (0x811c_9dc5u32 as i32).wrapping_rem(3).abs());
+        assert_eq!(
+            sarama_partition(b"", 3),
+            (0x811c_9dc5u32 as i32).wrapping_rem(3).abs()
+        );
         assert_eq!(sarama_partition(b"a", 0), 0);
     }
 
     #[test]
     fn message_has_version_prefix_and_key() {
-        let row = VisibilityWriteRow { workflow_id: "wf".into(), run_id: "r".into(), domain_id: "d".into(), ..Default::default() };
+        let row = VisibilityWriteRow {
+            workflow_id: "wf".into(),
+            run_id: "r".into(),
+            domain_id: "d".into(),
+            ..Default::default()
+        };
         let (k, v) = create_visibility_message(&row, VisibilityOperation::RecordStarted);
         assert_eq!(k, "wf");
         assert_eq!(v[0], 0x59);
@@ -478,7 +608,10 @@ mod tests {
             start_time: 1_796_241_178_929_688_969,
             task_id: 47,
             search_attributes: BTreeMap::from([
-                ("CadenceChangeVersion".into(), br#"["initial version-3"]"#.to_vec()),
+                (
+                    "CadenceChangeVersion".into(),
+                    br#"["initial version-3"]"#.to_vec(),
+                ),
                 ("CustomKeywordField".into(), br#""canaryTest""#.to_vec()),
             ]),
             ..Default::default()
@@ -501,14 +634,22 @@ mod tests {
         let (key, payload) = &messages[0];
         assert_eq!(key, "wf");
         assert_eq!(payload[0], 0x59);
-        let message = cadence_thrift::value::read_struct(&mut cadence_thrift::Reader::new(&payload[1..])).unwrap();
+        let message =
+            cadence_thrift::value::read_struct(&mut cadence_thrift::Reader::new(&payload[1..]))
+                .unwrap();
         assert_eq!(message.get(50), Some(&Value::I64(47)));
-        assert_eq!(message.get(70), Some(&Value::I32(OP_UPSERT_SEARCH_ATTRIBUTES)));
+        assert_eq!(
+            message.get(70),
+            Some(&Value::I32(OP_UPSERT_SEARCH_ATTRIBUTES))
+        );
         let Some(Value::Map(fields)) = message.get(60) else {
             panic!("missing visibility fields");
         };
         for expected in expected_fields {
-            assert!(fields.contains(&expected), "missing visibility field {expected:?}");
+            assert!(
+                fields.contains(&expected),
+                "missing visibility field {expected:?}"
+            );
         }
     }
 
@@ -519,11 +660,21 @@ mod tests {
         let mut m: HashMap<String, Arc<dyn VisibilityWriter>> = HashMap::new();
         m.insert("db".into(), Arc::new(EsVisibilityWriter::new(db.clone())));
         let h = HybridVisibilityWriter::new(m.clone(), Arc::new(|| "es".to_string()));
-        h.record_started_async(VisibilityWriteRow { workflow_id: "w".into(), ..Default::default() }).await.unwrap();
+        h.record_started_async(VisibilityWriteRow {
+            workflow_id: "w".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
         assert_eq!(db.0.lock().unwrap().len(), 1);
         m.insert("es".into(), Arc::new(EsVisibilityWriter::new(es.clone())));
         let h = HybridVisibilityWriter::new(m, Arc::new(|| "es, db".to_string()));
-        h.record_started_async(VisibilityWriteRow { workflow_id: "w".into(), ..Default::default() }).await.unwrap();
+        h.record_started_async(VisibilityWriteRow {
+            workflow_id: "w".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
         assert_eq!(es.0.lock().unwrap().len(), 1);
         assert_eq!(db.0.lock().unwrap().len(), 2);
     }

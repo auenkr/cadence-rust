@@ -30,7 +30,9 @@ pub fn shard_error_to_history(e: ShardContextError) -> HistoryError {
         ShardContextError::ShardClosed { .. } => {
             cadence_api::errors::ShardOwnershipLostError::new("shard closed").into()
         }
-        ShardContextError::ShardOwnershipLost(m) => cadence_api::errors::ShardOwnershipLostError::new(m).into(),
+        ShardContextError::ShardOwnershipLost(m) => {
+            cadence_api::errors::ShardOwnershipLostError::new(m).into()
+        }
         other => HistoryError::internal(other.to_string()),
     }
 }
@@ -80,18 +82,23 @@ impl ShardFactory {
         let env = &self.env;
         let id = shard_id as u32;
         let store = &env.persistence.shard_store;
-        let existing = store.get_shard(id).map_err(|e| HistoryError::internal(e.to_string()))?;
+        let existing = store
+            .get_shard(id)
+            .map_err(|e| HistoryError::internal(e.to_string()))?;
         if existing.is_none() {
             store
                 .create_shard(id, &env.identity)
                 .map_err(|e| HistoryError::internal(e.to_string()))?;
         }
-        let info = env.persistence.shard_persistence.get_shard(shard_id).map_err(shard_error_to_history)?;
+        let info = env
+            .persistence
+            .shard_persistence
+            .get_shard(shard_id)
+            .map_err(shard_error_to_history)?;
         let cfg = &env.config;
         let clock = env.clock.clone();
-        let time_source: Arc<dyn Fn() -> i64 + Send + Sync> = Arc::new(move || {
-            crate::engine::deps::TimeSource::now(&*clock)
-        });
+        let time_source: Arc<dyn Fn() -> i64 + Send + Sync> =
+            Arc::new(move || crate::engine::deps::TimeSource::now(&*clock));
         ShardContext::acquire(
             info,
             &env.identity,
@@ -130,22 +137,31 @@ pub struct DomainActiveClusterManager {
 }
 
 impl DomainActiveClusterManager {
-    pub fn new(domains: Arc<HistoryDomainCache>, executions: Arc<dyn GoExecutionStore>, num_shards: i32) -> Self {
-        let domain_fn: crate::wiring::assembly::active_cluster_manager::DomainIdToDomainFn = Arc::new(move |id: &str| {
-            let entry = crate::engine::deps::DomainCache::get_domain_by_id(&*domains, id)?;
-            let active_active = domains
-                .inner()
-                .get_domain_by_id(id)
-                .map_err(|e| HistoryError::internal(e.to_string()))?
-                .replication
-                .active_clusters
-                .as_ref()
-                .and_then(|ac| ac.active_clusters_by_cluster_attribute.as_ref())
-                .is_some_and(|scopes| !scopes.is_empty());
-            Ok((entry, active_active))
-        });
+    pub fn new(
+        domains: Arc<HistoryDomainCache>,
+        executions: Arc<dyn GoExecutionStore>,
+        num_shards: i32,
+    ) -> Self {
+        let domain_fn: crate::wiring::assembly::active_cluster_manager::DomainIdToDomainFn =
+            Arc::new(move |id: &str| {
+                let entry = crate::engine::deps::DomainCache::get_domain_by_id(&*domains, id)?;
+                let active_active = domains
+                    .inner()
+                    .get_domain_by_id(id)
+                    .map_err(|e| HistoryError::internal(e.to_string()))?
+                    .replication
+                    .active_clusters
+                    .as_ref()
+                    .and_then(|ac| ac.active_clusters_by_cluster_attribute.as_ref())
+                    .is_some_and(|scopes| !scopes.is_empty());
+                Ok((entry, active_active))
+            });
         Self {
-            inner: crate::wiring::assembly::active_cluster_manager::ActiveClusterManagerImpl::new(domain_fn, Arc::new(executions), num_shards),
+            inner: crate::wiring::assembly::active_cluster_manager::ActiveClusterManagerImpl::new(
+                domain_fn,
+                Arc::new(executions),
+                num_shards,
+            ),
         }
     }
 }
@@ -160,12 +176,28 @@ fn history_to_task_error(e: HistoryError) -> task::TaskError {
 
 #[async_trait]
 impl crate::engine::runtime::ActiveClusterManager for DomainActiveClusterManager {
-    async fn active_cluster_by_workflow(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> HResult<String> {
-        self.inner.get_active_cluster_info_by_workflow(domain_id, workflow_id, run_id).await.map(|i| i.active_cluster_name)
+    async fn active_cluster_by_workflow(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> HResult<String> {
+        self.inner
+            .get_active_cluster_info_by_workflow(domain_id, workflow_id, run_id)
+            .await
+            .map(|i| i.active_cluster_name)
     }
 
-    async fn failover_version_by_workflow(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> HResult<Option<i64>> {
-        self.inner.get_active_cluster_info_by_workflow(domain_id, workflow_id, run_id).await.map(|i| Some(i.failover_version))
+    async fn failover_version_by_workflow(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> HResult<Option<i64>> {
+        self.inner
+            .get_active_cluster_info_by_workflow(domain_id, workflow_id, run_id)
+            .await
+            .map(|i| Some(i.failover_version))
     }
 
     async fn active_cluster_selection_policy_for_workflow(
@@ -174,7 +206,9 @@ impl crate::engine::runtime::ActiveClusterManager for DomainActiveClusterManager
         workflow_id: &str,
         run_id: &str,
     ) -> HResult<Option<cadence_api::types::ActiveClusterSelectionPolicy>> {
-        self.inner.get_active_cluster_selection_policy_for_workflow(domain_id, workflow_id, run_id).await
+        self.inner
+            .get_active_cluster_selection_policy_for_workflow(domain_id, workflow_id, run_id)
+            .await
     }
 }
 
@@ -189,7 +223,10 @@ impl task::ActiveClusterManager for DomainActiveClusterManager {
         self.inner
             .get_active_cluster_info_by_workflow(domain_id, workflow_id, run_id)
             .await
-            .map(|i| task::ActiveClusterInfo { active_cluster_name: i.active_cluster_name, failover_version: i.failover_version })
+            .map(|i| task::ActiveClusterInfo {
+                active_cluster_name: i.active_cluster_name,
+                failover_version: i.failover_version,
+            })
             .map_err(history_to_task_error)
     }
 
@@ -204,7 +241,10 @@ impl task::ActiveClusterManager for DomainActiveClusterManager {
             .await
             .map(|p| {
                 p.map(|p| task::ActiveClusterSelectionPolicy {
-                    cluster_attribute: p.cluster_attribute.map(|a| task::ClusterAttribute { scope: a.scope, name: a.name }),
+                    cluster_attribute: p.cluster_attribute.map(|a| task::ClusterAttribute {
+                        scope: a.scope,
+                        name: a.name,
+                    }),
                 })
             })
             .map_err(history_to_task_error)
@@ -237,7 +277,9 @@ impl TaskReinjector for ReinjectorSlot {
     ) -> Result<(), task::TaskError> {
         match self.inner.get() {
             Some(r) => r.reinject_history_tasks(ctx, tasks).await,
-            None => Err(task::TaskError::InternalService("task reinjector not bound to queue processors".into())),
+            None => Err(task::TaskError::InternalService(
+                "task reinjector not bound to queue processors".into(),
+            )),
         }
     }
 }
@@ -261,7 +303,12 @@ impl ShardTaskReinjector {
         executions: Arc<dyn GoExecutionStore>,
         current_cluster: String,
     ) -> Arc<Self> {
-        Arc::new(Self { shard, domain_cache, executions, current_cluster })
+        Arc::new(Self {
+            shard,
+            domain_cache,
+            executions,
+            current_cluster,
+        })
     }
 }
 
@@ -366,8 +413,11 @@ fn to_pc_task(t: &dyn task::PersistenceTask) -> Result<PcTask, task::TaskError> 
 }
 
 fn blob(r: Result<Vec<u8>, impl std::fmt::Display>) -> Result<pc::DataBlob, task::TaskError> {
-    r.map(|data| pc::DataBlob { encoding: "thriftrw".to_string(), data })
-        .map_err(|e| task::TaskError::InternalService(format!("encode task: {e}")))
+    r.map(|data| pc::DataBlob {
+        encoding: "thriftrw".to_string(),
+        data,
+    })
+    .map_err(|e| task::TaskError::InternalService(format!("encode task: {e}")))
 }
 
 #[async_trait]
@@ -379,7 +429,9 @@ impl TaskReinjector for ShardTaskReinjector {
     ) -> Result<(), task::TaskError> {
         let closed = |s: &ShardContext| match s.closed_error() {
             Some(ShardContextError::ShardClosed { closed_at_nanos }) => {
-                Some(task::TaskError::ShardClosed { closed_at: task::Time(closed_at_nanos) })
+                Some(task::TaskError::ShardClosed {
+                    closed_at: task::Time(closed_at_nanos),
+                })
             }
             _ => None,
         };
@@ -387,7 +439,8 @@ impl TaskReinjector for ShardTaskReinjector {
             return Err(e);
         }
         // Group by (domain, workflow); Go iterates a map, order is not significant.
-        let mut by_exec: std::collections::BTreeMap<(String, String), Vec<PcTask>> = Default::default();
+        let mut by_exec: std::collections::BTreeMap<(String, String), Vec<PcTask>> =
+            Default::default();
         let mut domains = std::collections::HashMap::new();
         for t in &tasks {
             by_exec
@@ -417,8 +470,13 @@ impl TaskReinjector for ShardTaskReinjector {
                     PcTask::Timer(t) => tm.push(t),
                 }
             }
-            let mut slots: Vec<(i64, i64)> = tr.iter().map(|t| (0, t.visibility_time_unix_nanos)).collect();
-            self.shard.allocate_transfer_ids(&mut slots, &mut max_read_level).map_err(shard_err)?;
+            let mut slots: Vec<(i64, i64)> = tr
+                .iter()
+                .map(|t| (0, t.visibility_time_unix_nanos))
+                .collect();
+            self.shard
+                .allocate_transfer_ids(&mut slots, &mut max_read_level)
+                .map_err(shard_err)?;
             for (t, s) in tr.iter_mut().zip(&slots) {
                 t.task_id = s.0;
                 t.visibility_time_unix_nanos = s.1;
@@ -431,7 +489,9 @@ impl TaskReinjector for ShardTaskReinjector {
                     self.current_cluster.clone()
                 };
                 let mut slot = [(0i64, t.visibility_timestamp_unix_nanos)];
-                self.shard.allocate_timer_ids(&cluster, &mut slot).map_err(shard_err)?;
+                self.shard
+                    .allocate_timer_ids(&cluster, &mut slot)
+                    .map_err(shard_err)?;
                 t.task_id = slot[0].0;
                 t.visibility_timestamp_unix_nanos = slot[0].1;
             }
@@ -453,7 +513,13 @@ impl TaskReinjector for ShardTaskReinjector {
             });
         }
         if !rows.is_empty() {
-            tasks_by_category.insert(pc::HistoryTaskCategory { category_type: 1, category_id: 1 }, rows);
+            tasks_by_category.insert(
+                pc::HistoryTaskCategory {
+                    category_type: 1,
+                    category_id: 1,
+                },
+                rows,
+            );
         }
         let mut rows = Vec::new();
         for t in &timer {
@@ -462,12 +528,19 @@ impl TaskReinjector for ShardTaskReinjector {
                 task_type: t.task_type,
                 task_id: t.task_id,
                 data: blob(
-                    sqlblobs::timer_task_to_struct(t).and_then(|s| sqlblobs::Encoding::ThriftRW.encode(&s)),
+                    sqlblobs::timer_task_to_struct(t)
+                        .and_then(|s| sqlblobs::Encoding::ThriftRW.encode(&s)),
                 )?,
             });
         }
         if !rows.is_empty() {
-            tasks_by_category.insert(pc::HistoryTaskCategory { category_type: 2, category_id: 2 }, rows);
+            tasks_by_category.insert(
+                pc::HistoryTaskCategory {
+                    category_type: 2,
+                    category_id: 2,
+                },
+                rows,
+            );
         }
 
         if let Some(e) = closed(&self.shard) {
@@ -490,7 +563,9 @@ impl TaskReinjector for ShardTaskReinjector {
             Err(pc::PersistenceError::ShardOwnershipLost { .. }) => {
                 tracing::warn!("Closing shard: ReinjectHistoryTasks failed due to stolen shard.");
                 self.shard.close_shard(None);
-                Err(task::TaskError::ShardOwnershipLost("ReinjectHistoryTasks: shard ownership lost".into()))
+                Err(task::TaskError::ShardOwnershipLost(
+                    "ReinjectHistoryTasks: shard ownership lost".into(),
+                ))
             }
             Err(e) => {
                 tracing::error!(error = %e, "Failed to re-inject history DLQ tasks into the executions table.");
@@ -509,7 +584,9 @@ impl task::Service for ShardService {
     fn get_domain_metrics_scope_cache(&self) -> Arc<dyn task::DomainMetricsScopeCache> {
         self.scopes.clone()
     }
-    fn get_history_task_dlq_manager(&self) -> Arc<dyn crate::taskdlq::processor::HistoryTaskDLQManager> {
+    fn get_history_task_dlq_manager(
+        &self,
+    ) -> Arc<dyn crate::taskdlq::processor::HistoryTaskDLQManager> {
         self.dlq.clone()
     }
 }
@@ -541,7 +618,9 @@ impl TaskShardContext {
 
 fn to_shard_category(c: task::HistoryTaskCategory) -> ShardCategory {
     match c {
-        task::HistoryTaskCategory::Transfer | task::HistoryTaskCategory::CrossCluster => ShardCategory::Transfer,
+        task::HistoryTaskCategory::Transfer | task::HistoryTaskCategory::CrossCluster => {
+            ShardCategory::Transfer
+        }
         task::HistoryTaskCategory::Timer => ShardCategory::Timer,
         task::HistoryTaskCategory::Replication => ShardCategory::Replication,
     }
@@ -580,8 +659,13 @@ impl task::ShardContext for TaskShardContext {
         category: task::HistoryTaskCategory,
         cluster: &str,
     ) -> task::HistoryTaskKey {
-        let k = self.shard.update_if_needed_and_get_queue_max_read_level(to_shard_category(category), cluster);
-        task::HistoryTaskKey { scheduled_time: task::Time(k.scheduled_time_nanos), task_id: k.task_id }
+        let k = self
+            .shard
+            .update_if_needed_and_get_queue_max_read_level(to_shard_category(category), cluster);
+        task::HistoryTaskKey {
+            scheduled_time: task::Time(k.scheduled_time_nanos),
+            task_id: k.task_id,
+        }
     }
     fn as_task_reinjector(&self) -> Arc<dyn TaskReinjector> {
         self.reinjector.clone()

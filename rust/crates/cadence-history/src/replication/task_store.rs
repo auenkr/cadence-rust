@@ -72,7 +72,12 @@ impl<T: Clone> BoundedAckCache<T> {
 
     /// `Get`.
     pub fn get(&self, seq: i64) -> Option<T> {
-        self.inner.lock().unwrap().items.get(&seq).map(|(t, _)| t.clone())
+        self.inner
+            .lock()
+            .unwrap()
+            .items
+            .get(&seq)
+            .map(|(t, _)| t.clone())
     }
 
     /// `Ack`: removes items up to and including `level`; returns (freed size, count).
@@ -117,7 +122,9 @@ pub fn replication_task_byte_size(t: &ReplicationTask) -> u64 {
         size += a.workflow_id.as_ref().map_or(0, |s| s.len()) as u64;
         size += a.run_id.as_ref().map_or(0, |s| s.len()) as u64;
         if let Some(items) = &a.version_history_items {
-            size += (items.len() * (8 + std::mem::size_of::<cadence_api::types::VersionHistoryItem>())) as u64;
+            size += (items.len()
+                * (8 + std::mem::size_of::<cadence_api::types::VersionHistoryItem>()))
+                as u64;
         }
         size += blob_size(&a.events);
         size += blob_size(&a.new_run_events);
@@ -133,7 +140,8 @@ pub fn replication_task_byte_size(t: &ReplicationTask) -> u64 {
         size += a.last_failure_details.as_ref().map_or(0, |d| d.len()) as u64;
         if let Some(vh) = &a.version_history {
             size += vh.branch_token.len() as u64;
-            size += (vh.items.len() * std::mem::size_of::<cadence_api::types::VersionHistoryItem>()) as u64;
+            size += (vh.items.len() * std::mem::size_of::<cadence_api::types::VersionHistoryItem>())
+                as u64;
         }
     }
     if let Some(a) = &t.failover_marker_attributes {
@@ -185,7 +193,10 @@ impl TaskStore {
         for name in remote_clusters {
             clusters.insert(
                 name,
-                BoundedAckCache::new(config.replicator_cache_capacity(), config.replicator_cache_max_size() as u64),
+                BoundedAckCache::new(
+                    config.replicator_cache_capacity(),
+                    config.replicator_cache_max_size() as u64,
+                ),
             );
         }
         let retry_policy = ExponentialRetryPolicy::new(Duration::from_millis(100))
@@ -206,15 +217,33 @@ impl TaskStore {
 
     fn record_cache_size(&self, cluster: &str, count: usize) {
         let shard = self.shard_id.to_string();
-        let tags = [("shard_id", shard.as_str()), ("cluster", cluster), ("cache_type", "replication")];
-        self.metrics.record_timer(SCOPE, "cache_size", &tags, Duration::from_nanos(count as u64));
-        self.metrics.record_histogram_value(SCOPE, "cache_size_histogram", &tags, count as f64);
-        self.metrics.update_gauge(SCOPE, "cache_size_gauge", &tags, count as f64);
+        let tags = [
+            ("shard_id", shard.as_str()),
+            ("cluster", cluster),
+            ("cache_type", "replication"),
+        ];
+        self.metrics.record_timer(
+            SCOPE,
+            "cache_size",
+            &tags,
+            Duration::from_nanos(count as u64),
+        );
+        self.metrics
+            .record_histogram_value(SCOPE, "cache_size_histogram", &tags, count as f64);
+        self.metrics
+            .update_gauge(SCOPE, "cache_size_gauge", &tags, count as f64);
     }
 
     /// `Get`. `Ok(None)` means the task must be ignored.
-    pub async fn get(&self, cluster: &str, info: &HistoryTask) -> Result<Option<Arc<ReplicationTask>>> {
-        let cache = self.clusters.get(cluster).ok_or(ReplicationError::UnknownCluster)?;
+    pub async fn get(
+        &self,
+        cluster: &str,
+        info: &HistoryTask,
+    ) -> Result<Option<Arc<ReplicationTask>>> {
+        let cache = self
+            .clusters
+            .get(cluster)
+            .ok_or(ReplicationError::UnknownCluster)?;
         let domain = self
             .domains
             .get_domain_by_id(&info.info().domain_id)
@@ -223,13 +252,23 @@ impl TaskStore {
             return Ok(None);
         }
         let shard = self.shard_id.to_string();
-        let tags = [("shard_id", shard.as_str()), ("cluster", cluster), ("cache_type", "replication")];
+        let tags = [
+            ("shard_id", shard.as_str()),
+            ("cluster", cluster),
+            ("cache_type", "replication"),
+        ];
         self.metrics.inc_counter(SCOPE, "cache_requests", &tags);
         let start = self.time_source.now_nanos();
         let result = self.get_inner(cluster, cache, info, &tags).await;
         let elapsed = (self.time_source.now_nanos() - start).max(0) as u64;
-        self.metrics.record_timer(SCOPE, "cache_latency", &tags, Duration::from_nanos(elapsed));
-        self.metrics.exponential_histogram(SCOPE, "exponential_cache_latency", &tags, Duration::from_nanos(elapsed));
+        self.metrics
+            .record_timer(SCOPE, "cache_latency", &tags, Duration::from_nanos(elapsed));
+        self.metrics.exponential_histogram(
+            SCOPE,
+            "exponential_cache_latency",
+            &tags,
+            Duration::from_nanos(elapsed),
+        );
         result
     }
 
@@ -287,7 +326,11 @@ impl TaskStore {
                 }
             }
             let shard = self.shard_id.to_string();
-            let tags = [("shard_id", shard.as_str()), ("cluster", target.as_str()), ("cache_type", "replication")];
+            let tags = [
+                ("shard_id", shard.as_str()),
+                ("cluster", target.as_str()),
+                ("cache_type", "replication"),
+            ];
             match cache.put(task_id, task.clone(), size) {
                 Err(AckCacheError::Full) => {
                     self.metrics.inc_counter(SCOPE, "cache_full", &tags);
@@ -305,7 +348,10 @@ impl TaskStore {
 
     /// `Ack`.
     pub fn ack(&self, cluster: &str, last_task_id: i64) -> Result<()> {
-        let cache = self.clusters.get(cluster).ok_or(ReplicationError::UnknownCluster)?;
+        let cache = self
+            .clusters
+            .get(cluster)
+            .ok_or(ReplicationError::UnknownCluster)?;
         let _ = cache.ack(last_task_id);
         self.record_cache_size(cluster, cache.count());
         Ok(())
@@ -313,9 +359,15 @@ impl TaskStore {
 
     fn get_domain(&self, task: &ReplicationTask) -> Result<Option<super::deps::DomainEntry>> {
         let ids = [
-            task.history_task_v2_attributes.as_ref().and_then(|a| a.domain_id.clone()),
-            task.sync_activity_task_attributes.as_ref().and_then(|a| a.domain_id.clone()),
-            task.failover_marker_attributes.as_ref().and_then(|a| a.domain_id.clone()),
+            task.history_task_v2_attributes
+                .as_ref()
+                .and_then(|a| a.domain_id.clone()),
+            task.sync_activity_task_attributes
+                .as_ref()
+                .and_then(|a| a.domain_id.clone()),
+            task.failover_marker_attributes
+                .as_ref()
+                .and_then(|a| a.domain_id.clone()),
         ];
         for id in ids.into_iter().flatten() {
             if !id.is_empty() {

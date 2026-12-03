@@ -80,11 +80,17 @@ impl TaskExecutorImpl {
                 .sync_activity(req.clone(), REPLICATION_TIMEOUT)
                 .await
         } else {
-            self.history_engine.sync_activity(req.clone(), REPLICATION_TIMEOUT).await
+            self.history_engine
+                .sync_activity(req.clone(), REPLICATION_TIMEOUT)
+                .await
         }
     }
 
-    async fn history_replication_action(&self, local: bool, req: &ReplicateEventsV2Request) -> Result<()> {
+    async fn history_replication_action(
+        &self,
+        local: bool,
+        req: &ReplicateEventsV2Request,
+    ) -> Result<()> {
         if !local {
             self.shard
                 .client_bean()
@@ -100,18 +106,23 @@ impl TaskExecutorImpl {
 
     /// `handleActivityTask`.
     async fn handle_activity_task(&self, task: &ReplicationTask, force_apply: bool) -> Result<()> {
-        let attr = task.sync_activity_task_attributes.clone().unwrap_or_default();
+        let attr = task
+            .sync_activity_task_attributes
+            .clone()
+            .unwrap_or_default();
         let workflow_id = attr.workflow_id.clone().unwrap_or_default();
-        if !self
-            .filter_task(attr.domain_id.as_deref().unwrap_or_default(), force_apply)?
-        {
+        if !self.filter_task(attr.domain_id.as_deref().unwrap_or_default(), force_apply)? {
             return Ok(());
         }
 
         let start = Instant::now();
         let result = self.handle_activity_task_inner(attr, &workflow_id).await;
-        self.metrics
-            .record_timer(SYNC_ACTIVITY_TASK_SCOPE, "cadence_latency", &[], start.elapsed());
+        self.metrics.record_timer(
+            SYNC_ACTIVITY_TASK_SCOPE,
+            "cadence_latency",
+            &[],
+            start.elapsed(),
+        );
         self.metrics.exponential_histogram(
             SYNC_ACTIVITY_TASK_SCOPE,
             "cadence_latency_histogram",
@@ -137,8 +148,11 @@ impl TaskExecutorImpl {
             Some(r) => r.clone(),
             None => return Err(err),
         };
-        self.metrics
-            .inc_counter(REREPLICATION_BY_ACTIVITY_SCOPE, "cadence_client_requests", &[]);
+        self.metrics.inc_counter(
+            REREPLICATION_BY_ACTIVITY_SCOPE,
+            "cadence_client_requests",
+            &[],
+        );
         let start = Instant::now();
         // Go stops these (deferred) stopwatches when the function returns, so
         // they cover the resend and the final retry.
@@ -205,9 +219,7 @@ impl TaskExecutorImpl {
         force_apply: bool,
     ) -> Result<()> {
         let attr = task.history_task_v2_attributes.clone().unwrap_or_default();
-        if !self
-            .filter_task(attr.domain_id.as_deref().unwrap_or_default(), force_apply)?
-        {
+        if !self.filter_task(attr.domain_id.as_deref().unwrap_or_default(), force_apply)? {
             return Ok(());
         }
         let start = Instant::now();
@@ -252,8 +264,11 @@ impl TaskExecutorImpl {
             Some(r) => r.clone(),
             None => return Err(err),
         };
-        self.metrics
-            .inc_counter(REREPLICATION_BY_HISTORY_SCOPE, "cadence_client_requests", &[]);
+        self.metrics.inc_counter(
+            REREPLICATION_BY_HISTORY_SCOPE,
+            "cadence_client_requests",
+            &[],
+        );
         let start = Instant::now();
         let result = async {
             match self.resend(&retry_err).await {
@@ -334,7 +349,8 @@ impl TaskExecutor for TaskExecutorImpl {
         match replication_task.task_type {
             Some(ReplicationTaskType::SyncActivity) => (
                 SYNC_ACTIVITY_TASK_SCOPE,
-                self.handle_activity_task(replication_task, force_apply).await,
+                self.handle_activity_task(replication_task, force_apply)
+                    .await,
             ),
             Some(ReplicationTaskType::HistoryV2) => (
                 HISTORY_REPLICATION_V2_TASK_SCOPE,
@@ -347,7 +363,10 @@ impl TaskExecutor for TaskExecutorImpl {
             ),
             _ => {
                 tracing::error!("Unknown task type.");
-                (REPLICATOR_SCOPE, Err(ReplicationError::unknown_replication_task()))
+                (
+                    REPLICATOR_SCOPE,
+                    Err(ReplicationError::unknown_replication_task()),
+                )
             }
         }
     }

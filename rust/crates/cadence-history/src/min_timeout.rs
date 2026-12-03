@@ -60,9 +60,15 @@ pub async fn ensure_min_timeout<T>(
     match write_bound(deadline, Instant::now()) {
         WriteBound::None => write.await,
         WriteBound::Expired => Err(PersistenceError::CallerDeadlineExpired),
-        WriteBound::Within(limit) => tokio::time::timeout(limit, write)
-            .await
-            .unwrap_or_else(|_| Err(PersistenceError::Timeout("context deadline exceeded".into()))),
+        WriteBound::Within(limit) => {
+            tokio::time::timeout(limit, write)
+                .await
+                .unwrap_or_else(|_| {
+                    Err(PersistenceError::Timeout(
+                        "context deadline exceeded".into(),
+                    ))
+                })
+        }
     }
 }
 
@@ -75,8 +81,14 @@ mod tests {
         let now = Instant::now();
         assert_eq!(write_bound(None, now), WriteBound::None);
         assert_eq!(write_bound(Some(now), now), WriteBound::Expired);
-        assert_eq!(write_bound(Some(now + Duration::from_millis(5)), now), WriteBound::Within(MIN_CONTEXT_TIMEOUT));
-        assert_eq!(write_bound(Some(now + Duration::from_millis(999)), now), WriteBound::Within(MIN_CONTEXT_TIMEOUT));
+        assert_eq!(
+            write_bound(Some(now + Duration::from_millis(5)), now),
+            WriteBound::Within(MIN_CONTEXT_TIMEOUT)
+        );
+        assert_eq!(
+            write_bound(Some(now + Duration::from_millis(999)), now),
+            WriteBound::Within(MIN_CONTEXT_TIMEOUT)
+        );
         assert_eq!(
             write_bound(Some(now + Duration::from_secs(3)), now),
             WriteBound::Within(Duration::from_secs(3))
@@ -104,7 +116,11 @@ mod tests {
                 .await
             })
             .await;
-        assert_eq!(out, Ok(7), "write finishing inside the 1s minimum must not be cancelled");
+        assert_eq!(
+            out,
+            Ok(7),
+            "write finishing inside the 1s minimum must not be cancelled"
+        );
     }
 
     #[tokio::test]

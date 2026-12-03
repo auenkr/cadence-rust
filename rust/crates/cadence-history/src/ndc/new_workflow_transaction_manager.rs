@@ -16,7 +16,9 @@ pub struct TransactionManagerForNewWorkflow<'a> {
 
 impl<'a> TransactionManagerForNewWorkflow<'a> {
     pub fn new(transaction_manager: &'a dyn NdcTransactionManager) -> Self {
-        Self { transaction_manager }
+        Self {
+            transaction_manager,
+        }
     }
 
     /// Go `dispatchForNewWorkflow`. Takes ownership of `target_workflow` and releases it.
@@ -26,7 +28,8 @@ impl<'a> TransactionManagerForNewWorkflow<'a> {
         mut target_workflow: Box<dyn NdcWorkflow>,
     ) -> NdcResult<()> {
         let info = target_workflow.mutable_state().get_execution_info();
-        let (domain_id, workflow_id, target_run_id) = (info.domain_id, info.workflow_id, info.run_id);
+        let (domain_id, workflow_id, target_run_id) =
+            (info.domain_id, info.workflow_id, info.run_id);
 
         // Go returns without releasing target on these early paths and relies on the
         // caller's deferred release; Rust moves the workflow in, so release it here.
@@ -54,10 +57,11 @@ impl<'a> TransactionManagerForNewWorkflow<'a> {
             );
         }
 
-        let current_workflow = match self
-            .transaction_manager
-            .load_ndc_workflow(&domain_id, &workflow_id, &current_run_id)
-        {
+        let current_workflow = match self.transaction_manager.load_ndc_workflow(
+            &domain_id,
+            &workflow_id,
+            &current_run_id,
+        ) {
             Ok(w) => w,
             Err(e) => {
                 target_workflow.release(Some(&e));
@@ -82,7 +86,10 @@ impl<'a> TransactionManagerForNewWorkflow<'a> {
                 target_workflow,
             );
         }
-        if !current_workflow.mutable_state().is_workflow_execution_running() {
+        if !current_workflow
+            .mutable_state()
+            .is_workflow_execution_running()
+        {
             return self.execute_transaction(
                 now,
                 NdcTransactionPolicy::CreateAsCurrent,
@@ -160,7 +167,9 @@ impl<'a> TransactionManagerForNewWorkflow<'a> {
         target: &mut dyn NdcWorkflow,
     ) -> NdcResult<()> {
         let policy = {
-            let current = current_workflow.as_ref().expect("current workflow required");
+            let current = current_workflow
+                .as_ref()
+                .expect("current workflow required");
             target.suppress_by(current.as_ref())?
         };
         if policy != TransactionPolicy::Passive {
@@ -187,7 +196,10 @@ impl<'a> TransactionManagerForNewWorkflow<'a> {
             0,
             WorkflowRequestMode::Replicated,
         ) {
-            Ok(()) => { target.mutable_state_mut().transaction_committed(); Ok(()) },
+            Ok(()) => {
+                target.mutable_state_mut().transaction_committed();
+                Ok(())
+            }
             Err(NdcError::WorkflowExecutionAlreadyStarted(_)) => Ok(()),
             Err(e) => Err(e),
         }
@@ -219,18 +231,18 @@ impl<'a> TransactionManagerForNewWorkflow<'a> {
         mut target_workflow: Box<dyn NdcWorkflow>,
     ) -> NdcResult<()> {
         let outcome = guarded(|| match policy {
-            NdcTransactionPolicy::CreateAsCurrent => self.create_as_current(
-                now,
-                current_workflow.as_deref(),
-                target_workflow.as_mut(),
-            ),
+            NdcTransactionPolicy::CreateAsCurrent => {
+                self.create_as_current(now, current_workflow.as_deref(), target_workflow.as_mut())
+            }
             NdcTransactionPolicy::CreateAsZombie => {
                 self.create_as_zombie(now, &mut current_workflow, target_workflow.as_mut())
             }
             NdcTransactionPolicy::SuppressCurrentAndCreateAsCurrent => self
                 .suppress_current_and_create_as_current(
                     now,
-                    current_workflow.as_deref_mut().expect("current workflow required"),
+                    current_workflow
+                        .as_deref_mut()
+                        .expect("current workflow required"),
                     target_workflow.as_mut(),
                 ),
             other => Err(NdcError::internal(format!(
@@ -278,7 +290,10 @@ mod tests {
         let target = Box::new(LogWorkflow::new("target", &log, "target-run"));
         let mgr = TransactionManagerForNewWorkflow::new(&tm);
         mgr.dispatch_for_new_workflow(1, target).unwrap();
-        assert_eq!(log_of(&log), vec!["tm:get_current_workflow_run_id", "target:release(ok)"]);
+        assert_eq!(
+            log_of(&log),
+            vec!["tm:get_current_workflow_run_id", "target:release(ok)"]
+        );
     }
 
     #[test]
@@ -313,7 +328,9 @@ mod tests {
                 "tm:load_ndc_workflow(current-run)".to_string(),
                 "target:happens_after(current-run)".to_string(),
                 "target:persist_non_start".to_string(),
-                format!("target:create(WorkflowIdReuse,{CREATE_BLOB},\"current-run\",4321,Replicated)"),
+                format!(
+                    "target:create(WorkflowIdReuse,{CREATE_BLOB},\"current-run\",4321,Replicated)"
+                ),
                 "current:release(ok)".to_string(),
                 "target:release(ok)".to_string(),
             ]
@@ -352,14 +369,17 @@ mod tests {
         let l = log_of(&log);
         assert!(l.contains(&"target:persist_non_start".to_string()));
         assert!(l.contains(&"target:reapply".to_string()));
-        assert!(l.contains(&format!("target:create(Zombie,{CREATE_BLOB},\"\",0,Replicated)")));
+        assert!(l.contains(&format!(
+            "target:create(Zombie,{CREATE_BLOB},\"\",0,Replicated)"
+        )));
         assert!(l.contains(&"current:release(ok)".to_string()));
         assert_eq!(l.last().unwrap(), "target:release(ok)");
     }
 
     #[test]
     fn dispatch_for_new_workflow_suppress_current_and_create_as_current() {
-        let (log, tm, mut target, mut current) = setup("current-run", EventType::WorkflowExecutionStarted);
+        let (log, tm, mut target, mut current) =
+            setup("current-run", EventType::WorkflowExecutionStarted);
         target.happens_after_result = true;
         current.ms.running = true;
         current.suppress_policy = TransactionPolicy::Active;

@@ -18,7 +18,10 @@ async fn read_replication_tasks_first_read_uses_batch_size() {
     assert_eq!(got, tasks);
     assert!(!more);
     // inclusive min = readLevel+1, exclusive max = maxReadLevel+1
-    assert_eq!(*exec.read_calls.lock().unwrap(), vec![(SHARD, 51, 101, BATCH)]);
+    assert_eq!(
+        *exec.read_calls.lock().unwrap(),
+        vec![(SHARD, 51, 101, BATCH)]
+    );
 }
 
 #[tokio::test]
@@ -38,7 +41,10 @@ async fn read_propagates_persistence_error_and_has_more() {
     let exec = Arc::new(FakeExec::default());
     *exec.read_result.lock().unwrap() = Some(Err(ReplicationError::Other("db down".into())));
     let reader = TaskReader::new(SHARD, exec.clone());
-    assert_eq!(reader.read(0, 10, BATCH).await.unwrap_err().to_string(), "db down");
+    assert_eq!(
+        reader.read(0, 10, BATCH).await.unwrap_err().to_string(),
+        "db down"
+    );
     *exec.read_result.lock().unwrap() = Some(Ok((vec![history_task(1)], true)));
     assert!(reader.read(0, 10, BATCH).await.unwrap().1);
 }

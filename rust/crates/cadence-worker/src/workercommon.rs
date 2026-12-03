@@ -14,10 +14,8 @@ pub const WORKFLOW_START_RETRY_MAXIMUM: Duration = Duration::from_secs(60);
 /// with Go's 1s, 2s, 4s ... capped-at-60s exponential schedule. The Go helper
 /// retries every error and runs with a background context, so cancellation is
 /// intentionally owned by the surrounding worker process.
-pub async fn start_workflow_with_retry<F, Fut, E>(
-    startup_delay: Duration,
-    mut start_workflow: F,
-) where
+pub async fn start_workflow_with_retry<F, Fut, E>(startup_delay: Duration, mut start_workflow: F)
+where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<(), E>>,
 {

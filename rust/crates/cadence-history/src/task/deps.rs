@@ -279,7 +279,10 @@ impl TaskError {
     }
     /// Go `persistence.IsTransientError`.
     pub fn is_persistence_transient(&self) -> bool {
-        matches!(self, TaskError::ServiceBusy(_) | TaskError::ContextDeadlineExceeded)
+        matches!(
+            self,
+            TaskError::ServiceBusy(_) | TaskError::ContextDeadlineExceeded
+        )
     }
 }
 
@@ -304,40 +307,116 @@ pub mod tag {
     use std::fmt::Display;
 
     fn t(key: &'static str, v: impl Display) -> Tag {
-        Tag { key, value: v.to_string() }
+        Tag {
+            key,
+            value: v.to_string(),
+        }
     }
-    pub fn shard_id(v: i32) -> Tag { t("shard-id", v) }
-    pub fn task_id(v: i64) -> Tag { t("queue-task-id", v) }
-    pub fn task_visibility_timestamp(v: i64) -> Tag { t("queue-task-visibility-timestamp", v) }
-    pub fn failover_version(v: i64) -> Tag { t("failover-version", v) }
-    pub fn task_type(v: i32) -> Tag { t("queue-task-type", v) }
-    pub fn workflow_domain_id(v: &str) -> Tag { t("wf-domain-id", v) }
-    pub fn workflow_domain_name(v: &str) -> Tag { t("wf-domain-name", v) }
-    pub fn workflow_id(v: &str) -> Tag { t("wf-id", v) }
-    pub fn workflow_run_id(v: &str) -> Tag { t("wf-run-id", v) }
-    pub fn workflow_event_id(v: i64) -> Tag { t("wf-event-id", v) }
-    pub fn workflow_next_event_id(v: i64) -> Tag { t("wf-next-event-id", v) }
-    pub fn workflow_schedule_id(v: i64) -> Tag { t("wf-schedule-id", v) }
-    pub fn workflow_timer_id(v: &str) -> Tag { t("wf-timer-id", v) }
-    pub fn workflow_activity_id(v: &str) -> Tag { t("wf-activity-id", v) }
-    pub fn error(e: &dyn Display) -> Tag { t("error", e) }
-    pub fn attempt_count(v: i64) -> Tag { t("attempt-count", v) }
-    pub fn schedule_attempt(v: i64) -> Tag { t("attempt", v) }
-    pub fn attempt(v: i64) -> Tag { t("attempt", v) }
-    pub fn timestamp(v: Time) -> Tag { t("timestamp", v.0) }
-    pub fn counter(v: usize) -> Tag { t("counter", v) }
-    pub fn cluster_name(v: &str) -> Tag { t("cluster-name", v) }
-    pub fn key(v: &str) -> Tag { t("key", v) }
-    pub fn value(v: &str) -> Tag { t("value", v) }
-    pub fn dynamic(k: &'static str, v: impl std::fmt::Debug) -> Tag { Tag { key: k, value: format!("{v:?}") } }
-    pub fn timer_task_status(v: i32) -> Tag { t("timer-task-status", v) }
-    pub fn activity_timeout_type(v: i32) -> Tag { t("timeout-type", v) }
-    pub fn lifecycle(v: &'static str) -> Tag { Tag { key: "lifecycle", value: v.to_string() } }
-    pub fn life_cycle_started() -> Tag { lifecycle("Started") }
-    pub fn life_cycle_stopped() -> Tag { lifecycle("Stopped") }
-    pub fn life_cycle_stop_timedout() -> Tag { lifecycle("StopTimedout") }
-    pub fn life_cycle_processing_failed() -> Tag { lifecycle("ProcessingFailed") }
-    pub fn operation_critical() -> Tag { Tag { key: "operation-result", value: "OperationCritical".into() } }
+    pub fn shard_id(v: i32) -> Tag {
+        t("shard-id", v)
+    }
+    pub fn task_id(v: i64) -> Tag {
+        t("queue-task-id", v)
+    }
+    pub fn task_visibility_timestamp(v: i64) -> Tag {
+        t("queue-task-visibility-timestamp", v)
+    }
+    pub fn failover_version(v: i64) -> Tag {
+        t("failover-version", v)
+    }
+    pub fn task_type(v: i32) -> Tag {
+        t("queue-task-type", v)
+    }
+    pub fn workflow_domain_id(v: &str) -> Tag {
+        t("wf-domain-id", v)
+    }
+    pub fn workflow_domain_name(v: &str) -> Tag {
+        t("wf-domain-name", v)
+    }
+    pub fn workflow_id(v: &str) -> Tag {
+        t("wf-id", v)
+    }
+    pub fn workflow_run_id(v: &str) -> Tag {
+        t("wf-run-id", v)
+    }
+    pub fn workflow_event_id(v: i64) -> Tag {
+        t("wf-event-id", v)
+    }
+    pub fn workflow_next_event_id(v: i64) -> Tag {
+        t("wf-next-event-id", v)
+    }
+    pub fn workflow_schedule_id(v: i64) -> Tag {
+        t("wf-schedule-id", v)
+    }
+    pub fn workflow_timer_id(v: &str) -> Tag {
+        t("wf-timer-id", v)
+    }
+    pub fn workflow_activity_id(v: &str) -> Tag {
+        t("wf-activity-id", v)
+    }
+    pub fn error(e: &dyn Display) -> Tag {
+        t("error", e)
+    }
+    pub fn attempt_count(v: i64) -> Tag {
+        t("attempt-count", v)
+    }
+    pub fn schedule_attempt(v: i64) -> Tag {
+        t("attempt", v)
+    }
+    pub fn attempt(v: i64) -> Tag {
+        t("attempt", v)
+    }
+    pub fn timestamp(v: Time) -> Tag {
+        t("timestamp", v.0)
+    }
+    pub fn counter(v: usize) -> Tag {
+        t("counter", v)
+    }
+    pub fn cluster_name(v: &str) -> Tag {
+        t("cluster-name", v)
+    }
+    pub fn key(v: &str) -> Tag {
+        t("key", v)
+    }
+    pub fn value(v: &str) -> Tag {
+        t("value", v)
+    }
+    pub fn dynamic(k: &'static str, v: impl std::fmt::Debug) -> Tag {
+        Tag {
+            key: k,
+            value: format!("{v:?}"),
+        }
+    }
+    pub fn timer_task_status(v: i32) -> Tag {
+        t("timer-task-status", v)
+    }
+    pub fn activity_timeout_type(v: i32) -> Tag {
+        t("timeout-type", v)
+    }
+    pub fn lifecycle(v: &'static str) -> Tag {
+        Tag {
+            key: "lifecycle",
+            value: v.to_string(),
+        }
+    }
+    pub fn life_cycle_started() -> Tag {
+        lifecycle("Started")
+    }
+    pub fn life_cycle_stopped() -> Tag {
+        lifecycle("Stopped")
+    }
+    pub fn life_cycle_stop_timedout() -> Tag {
+        lifecycle("StopTimedout")
+    }
+    pub fn life_cycle_processing_failed() -> Tag {
+        lifecycle("ProcessingFailed")
+    }
+    pub fn operation_critical() -> Tag {
+        Tag {
+            key: "operation-result",
+            value: "OperationCritical".into(),
+        }
+    }
 }
 
 /// TODO(link): replace by log::Logger
@@ -455,16 +534,25 @@ pub trait MetricsClient: Send + Sync {
 }
 
 pub fn domain_tag(name: &str) -> Tag {
-    Tag { key: "domain", value: name.to_string() }
+    Tag {
+        key: "domain",
+        value: name.to_string(),
+    }
 }
 pub fn domain_unknown_tag() -> Tag {
     domain_tag("_unknown_")
 }
 pub fn workflow_type_tag(name: &str) -> Tag {
-    Tag { key: "workflowType", value: name.to_string() }
+    Tag {
+        key: "workflowType",
+        value: name.to_string(),
+    }
 }
 pub fn decision_type_tag(name: &str) -> Tag {
-    Tag { key: "decisionType", value: name.to_string() }
+    Tag {
+        key: "decisionType",
+        value: name.to_string(),
+    }
 }
 pub fn get_task_list_tag(name: &str, kind: TaskListKind) -> Tag {
     // Go common.GetTaskListTag collapses sticky/ephemeral names to avoid cardinality blowup.
@@ -473,7 +561,10 @@ pub fn get_task_list_tag(name: &str, kind: TaskListKind) -> Tag {
         TaskListKind::Sticky => "__sticky__".to_string(),
         TaskListKind::Ephemeral => "__ephemeral__".to_string(),
     };
-    Tag { key: "tasklist", value: v }
+    Tag {
+        key: "tasklist",
+        value: v,
+    }
 }
 
 /// Cache of domain-tagged scopes (`shard.GetService().GetDomainMetricsScopeCache()`).
@@ -695,15 +786,24 @@ impl HistoryTaskCategory {
 impl HistoryTaskKey {
     /// `NewHistoryTaskKey`
     pub fn new(scheduled_time: Time, task_id: i64) -> HistoryTaskKey {
-        HistoryTaskKey { scheduled_time, task_id }
+        HistoryTaskKey {
+            scheduled_time,
+            task_id,
+        }
     }
     /// `NewImmediateTaskKey`
     pub fn new_immediate_task_key(task_id: i64) -> HistoryTaskKey {
-        HistoryTaskKey { scheduled_time: Time(0), task_id }
+        HistoryTaskKey {
+            scheduled_time: Time(0),
+            task_id,
+        }
     }
     /// `MaximumHistoryTaskKey`
     pub fn maximum() -> HistoryTaskKey {
-        HistoryTaskKey { scheduled_time: Time(i64::MAX), task_id: i64::MAX }
+        HistoryTaskKey {
+            scheduled_time: Time(i64::MAX),
+            task_id: i64::MAX,
+        }
     }
     /// `HistoryTaskKey.Compare`
     pub fn compare(&self, b: &HistoryTaskKey) -> i32 {
@@ -716,9 +816,15 @@ impl HistoryTaskKey {
     /// `HistoryTaskKey.Next`
     pub fn next(&self) -> HistoryTaskKey {
         if self.task_id == i64::MAX {
-            return HistoryTaskKey { scheduled_time: Time(self.scheduled_time.0.saturating_add(1)), task_id: 0 };
+            return HistoryTaskKey {
+                scheduled_time: Time(self.scheduled_time.0.saturating_add(1)),
+                task_id: 0,
+            };
         }
-        HistoryTaskKey { scheduled_time: self.scheduled_time, task_id: self.task_id + 1 }
+        HistoryTaskKey {
+            scheduled_time: self.scheduled_time,
+            task_id: self.task_id + 1,
+        }
     }
     pub fn get_scheduled_time(&self) -> Time {
         self.scheduled_time
@@ -759,7 +865,10 @@ pub trait PersistenceTask: Send + Sync + Debug {
     fn get_task_id(&self) -> i64;
     fn get_visibility_timestamp(&self) -> Time;
     fn get_task_key(&self) -> HistoryTaskKey {
-        HistoryTaskKey { scheduled_time: self.get_visibility_timestamp(), task_id: self.get_task_id() }
+        HistoryTaskKey {
+            scheduled_time: self.get_visibility_timestamp(),
+            task_id: self.get_task_id(),
+        }
     }
     /// Owned shared copy of the task (Go passes the interface value around).
     fn clone_arc(&self) -> Arc<dyn PersistenceTask>;
@@ -814,7 +923,12 @@ define_ptask!(DecisionTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_TYPE_DE
     { target_domain_id: String, task_list: String, schedule_id: i64,
       original_task_list: String, original_task_list_kind: TaskListKind }, { fn get_original_task_list(&self) -> String { self.original_task_list.clone() }
       fn get_original_task_list_kind(&self) -> TaskListKind { self.original_task_list_kind } });
-define_ptask!(CloseExecutionTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_TYPE_CLOSE_EXECUTION, {});
+define_ptask!(
+    CloseExecutionTask,
+    HistoryTaskCategory::Transfer,
+    TRANSFER_TASK_TYPE_CLOSE_EXECUTION,
+    {}
+);
 define_ptask!(CancelExecutionTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_TYPE_CANCEL_EXECUTION,
     { target_domain_id: String, target_workflow_id: String, target_run_id: String,
       target_child_workflow_only: bool, initiated_id: i64 });
@@ -823,11 +937,26 @@ define_ptask!(SignalExecutionTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_
       target_child_workflow_only: bool, initiated_id: i64 });
 define_ptask!(StartChildExecutionTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_TYPE_START_CHILD_EXECUTION,
     { target_domain_id: String, target_workflow_id: String, initiated_id: i64, task_list: String });
-define_ptask!(RecordWorkflowStartedTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_TYPE_RECORD_WORKFLOW_STARTED, {});
-define_ptask!(ResetWorkflowTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_TYPE_RESET_WORKFLOW, {});
+define_ptask!(
+    RecordWorkflowStartedTask,
+    HistoryTaskCategory::Transfer,
+    TRANSFER_TASK_TYPE_RECORD_WORKFLOW_STARTED,
+    {}
+);
+define_ptask!(
+    ResetWorkflowTask,
+    HistoryTaskCategory::Transfer,
+    TRANSFER_TASK_TYPE_RESET_WORKFLOW,
+    {}
+);
 define_ptask!(UpsertWorkflowSearchAttributesTask, HistoryTaskCategory::Transfer,
     TRANSFER_TASK_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES, { task_list: String });
-define_ptask!(RecordWorkflowClosedTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_TYPE_RECORD_WORKFLOW_CLOSED, {});
+define_ptask!(
+    RecordWorkflowClosedTask,
+    HistoryTaskCategory::Transfer,
+    TRANSFER_TASK_TYPE_RECORD_WORKFLOW_CLOSED,
+    {}
+);
 define_ptask!(RecordChildExecutionCompletedTask, HistoryTaskCategory::Transfer,
     TRANSFER_TASK_TYPE_RECORD_CHILD_EXECUTION_COMPLETED,
     { target_domain_id: String, target_workflow_id: String, target_run_id: String });
@@ -839,8 +968,18 @@ define_ptask!(DecisionTimeoutTask, HistoryTaskCategory::Timer, TASK_TYPE_DECISIO
 define_ptask!(ActivityTimeoutTask, HistoryTaskCategory::Timer, TASK_TYPE_ACTIVITY_TIMEOUT,
     { event_id: i64, attempt: i64, timeout_type: i32 });
 define_ptask!(UserTimerTask, HistoryTaskCategory::Timer, TASK_TYPE_USER_TIMER, { event_id: i64 });
-define_ptask!(WorkflowTimeoutTask, HistoryTaskCategory::Timer, TASK_TYPE_WORKFLOW_TIMEOUT, {});
-define_ptask!(DeleteHistoryEventTask, HistoryTaskCategory::Timer, TASK_TYPE_DELETE_HISTORY_EVENT, {});
+define_ptask!(
+    WorkflowTimeoutTask,
+    HistoryTaskCategory::Timer,
+    TASK_TYPE_WORKFLOW_TIMEOUT,
+    {}
+);
+define_ptask!(
+    DeleteHistoryEventTask,
+    HistoryTaskCategory::Timer,
+    TASK_TYPE_DELETE_HISTORY_EVENT,
+    {}
+);
 define_ptask!(ActivityRetryTimerTask, HistoryTaskCategory::Timer, TASK_TYPE_ACTIVITY_RETRY_TIMER,
     { event_id: i64, attempt: i64 });
 define_ptask!(WorkflowBackoffTimerTask, HistoryTaskCategory::Timer, TASK_TYPE_WORKFLOW_BACKOFF_TIMER,
@@ -881,7 +1020,9 @@ pub use cadence_common::backoff::NO_INTERVAL;
 /// Go `policy.ComputeNextDelay(0, attempt)`; `done` (-1ns) collapses to zero.
 pub fn compute_next_delay(policy: &RetryPolicy, elapsed: Duration, attempt: usize) -> Duration {
     let mut rng = rand::thread_rng();
-    policy.compute_next_delay(&mut rng, elapsed, attempt).unwrap_or(Duration::ZERO)
+    policy
+        .compute_next_delay(&mut rng, elapsed, attempt)
+        .unwrap_or(Duration::ZERO)
 }
 
 /// Go `backoff.JitDuration`.
@@ -905,7 +1046,10 @@ pub struct ThrottleRetry {
 
 impl ThrottleRetry {
     pub fn new(policy: RetryPolicy, is_retryable: fn(&TaskError) -> bool) -> Self {
-        ThrottleRetry { policy, is_retryable }
+        ThrottleRetry {
+            policy,
+            is_retryable,
+        }
     }
 
     /// Go `ThrottleRetry.Do`.
@@ -926,7 +1070,8 @@ impl ThrottleRetry {
             }
             let next = {
                 let mut rng = rand::thread_rng();
-                self.policy.compute_next_delay(&mut rng, start.elapsed(), attempt)
+                self.policy
+                    .compute_next_delay(&mut rng, start.elapsed(), attempt)
             };
             match next {
                 None => return Err(err),
@@ -954,118 +1099,173 @@ pub const HISTORY_TASK_DLQ_MODE_SHADOW: &str = "shadow";
 
 /// TODO(link): replace by common::metrics typed identifiers.
 pub mod metrics {
- pub const DATA_INCONSISTENT_COUNTER: &str = "DATA_INCONSISTENT_COUNTER";
- pub const HISTORY_TASK_DLQ_PAGE_SIZE_BYTES: &str = "HISTORY_TASK_DLQ_PAGE_SIZE_BYTES";
- pub const HISTORY_TASK_DLQ_PROCESSOR_SCOPE: &str = "HISTORY_TASK_DLQ_PROCESSOR_SCOPE";
- pub const HISTORY_TASK_DLQ_REINJECT_FAILURES_COUNTER: &str = "HISTORY_TASK_DLQ_REINJECT_FAILURES_COUNTER";
- pub const STALE_MUTABLE_STATE_COUNTER: &str = "STALE_MUTABLE_STATE_COUNTER";
- pub const TASK_ATTEMPT_PER_DOMAIN_COUNTS_HISTOGRAM: &str = "TASK_ATTEMPT_PER_DOMAIN_COUNTS_HISTOGRAM";
- pub const TASK_ATTEMPT_TIMER_PER_DOMAIN: &str = "TASK_ATTEMPT_TIMER_PER_DOMAIN";
- pub const TASK_DISCARDED_PER_DOMAIN: &str = "TASK_DISCARDED_PER_DOMAIN";
- pub const TASK_FAILURES_PER_DOMAIN: &str = "TASK_FAILURES_PER_DOMAIN";
- pub const TASK_LATENCY_PER_DOMAIN: &str = "TASK_LATENCY_PER_DOMAIN";
- pub const TASK_LATENCY_PER_DOMAIN_HISTOGRAM: &str = "TASK_LATENCY_PER_DOMAIN_HISTOGRAM";
- pub const TASK_LATENCY_PER_TASK_LIST_HISTOGRAM: &str = "TASK_LATENCY_PER_TASK_LIST_HISTOGRAM";
- pub const TASK_LIST_NOT_OWNED_BY_HOST_COUNTER_PER_DOMAIN: &str = "TASK_LIST_NOT_OWNED_BY_HOST_COUNTER_PER_DOMAIN";
- pub const TASK_NOT_ACTIVE_COUNTER_PER_DOMAIN: &str = "TASK_NOT_ACTIVE_COUNTER_PER_DOMAIN";
- pub const TASK_PENDING_ACTIVE_COUNTER_PER_DOMAIN: &str = "TASK_PENDING_ACTIVE_COUNTER_PER_DOMAIN";
- pub const TASK_PRIORITY_ASSIGNER_SCOPE: &str = "TASK_PRIORITY_ASSIGNER_SCOPE";
- pub const TASK_PROCESSING_LATENCY_PER_DOMAIN: &str = "TASK_PROCESSING_LATENCY_PER_DOMAIN";
- pub const TASK_PROCESSING_LATENCY_PER_DOMAIN_HISTOGRAM: &str = "TASK_PROCESSING_LATENCY_PER_DOMAIN_HISTOGRAM";
- pub const TASK_PROCESSING_LATENCY_PER_TASK_LIST_HISTOGRAM: &str = "TASK_PROCESSING_LATENCY_PER_TASK_LIST_HISTOGRAM";
- pub const TASK_QUEUE_LATENCY_PER_DOMAIN: &str = "TASK_QUEUE_LATENCY_PER_DOMAIN";
- pub const TASK_QUEUE_LATENCY_PER_DOMAIN_HISTOGRAM: &str = "TASK_QUEUE_LATENCY_PER_DOMAIN_HISTOGRAM";
- pub const TASK_QUEUE_LATENCY_PER_TASK_LIST_HISTOGRAM: &str = "TASK_QUEUE_LATENCY_PER_TASK_LIST_HISTOGRAM";
- pub const TASK_REDISPATCH_QUEUE_PENDING_TASKS_HISTOGRAM: &str = "TASK_REDISPATCH_QUEUE_PENDING_TASKS_HISTOGRAM";
- pub const TASK_REDISPATCH_QUEUE_PENDING_TASKS_TIMER: &str = "TASK_REDISPATCH_QUEUE_PENDING_TASKS_TIMER";
- pub const TASK_REQUESTS_PER_DOMAIN: &str = "TASK_REQUESTS_PER_DOMAIN";
- pub const TASK_REQUESTS_PER_TASK_LIST: &str = "TASK_REQUESTS_PER_TASK_LIST";
- pub const TASK_SCHEDULER_ALLOWED_COUNTER_PER_DOMAIN: &str = "TASK_SCHEDULER_ALLOWED_COUNTER_PER_DOMAIN";
- pub const TASK_SCHEDULER_RATE_LIMITER_SCOPE: &str = "TASK_SCHEDULER_RATE_LIMITER_SCOPE";
- pub const TASK_SCHEDULER_THROTTLED_COUNTER_PER_DOMAIN: &str = "TASK_SCHEDULER_THROTTLED_COUNTER_PER_DOMAIN";
- pub const TASK_SCHEDULE_LATENCY_PER_DOMAIN: &str = "TASK_SCHEDULE_LATENCY_PER_DOMAIN";
- pub const TASK_SCHEDULE_LATENCY_PER_TASK_LIST_HISTOGRAM: &str = "TASK_SCHEDULE_LATENCY_PER_TASK_LIST_HISTOGRAM";
- pub const TASK_STANDBY_RETRY_COUNTER_PER_DOMAIN: &str = "TASK_STANDBY_RETRY_COUNTER_PER_DOMAIN";
- pub const TASK_UNSUPPORTED_PER_DOMAIN: &str = "TASK_UNSUPPORTED_PER_DOMAIN";
- pub const TASK_WORKFLOW_BUSY_PER_DOMAIN: &str = "TASK_WORKFLOW_BUSY_PER_DOMAIN";
- pub const TIMER_TASK_THROTTLED_COUNTER: &str = "TIMER_TASK_THROTTLED_COUNTER";
- pub const TRANSFER_TASK_MISSING_EVENT_COUNTER_PER_DOMAIN: &str = "TRANSFER_TASK_MISSING_EVENT_COUNTER_PER_DOMAIN";
- pub const TRANSFER_TASK_THROTTLED_COUNTER: &str = "TRANSFER_TASK_THROTTLED_COUNTER";
- pub const TIMER_ACTIVE_QUEUE_PROCESSOR_SCOPE: &str = "TIMER_ACTIVE_QUEUE_PROCESSOR_SCOPE";
- pub const TIMER_ACTIVE_TASK_ACTIVITY_RETRY_TIMER_SCOPE: &str = "TIMER_ACTIVE_TASK_ACTIVITY_RETRY_TIMER_SCOPE";
- pub const TIMER_ACTIVE_TASK_ACTIVITY_TIMEOUT_SCOPE: &str = "TIMER_ACTIVE_TASK_ACTIVITY_TIMEOUT_SCOPE";
- pub const TIMER_ACTIVE_TASK_DECISION_TIMEOUT_SCOPE: &str = "TIMER_ACTIVE_TASK_DECISION_TIMEOUT_SCOPE";
- pub const TIMER_ACTIVE_TASK_DELETE_HISTORY_EVENT_SCOPE: &str = "TIMER_ACTIVE_TASK_DELETE_HISTORY_EVENT_SCOPE";
- pub const TIMER_ACTIVE_TASK_USER_TIMER_SCOPE: &str = "TIMER_ACTIVE_TASK_USER_TIMER_SCOPE";
- pub const TIMER_ACTIVE_TASK_WORKFLOW_BACKOFF_TIMER_SCOPE: &str = "TIMER_ACTIVE_TASK_WORKFLOW_BACKOFF_TIMER_SCOPE";
- pub const TIMER_ACTIVE_TASK_WORKFLOW_TIMEOUT_SCOPE: &str = "TIMER_ACTIVE_TASK_WORKFLOW_TIMEOUT_SCOPE";
- pub const TIMER_STANDBY_QUEUE_PROCESSOR_SCOPE: &str = "TIMER_STANDBY_QUEUE_PROCESSOR_SCOPE";
- pub const TIMER_STANDBY_TASK_ACTIVITY_RETRY_TIMER_SCOPE: &str = "TIMER_STANDBY_TASK_ACTIVITY_RETRY_TIMER_SCOPE";
- pub const TIMER_STANDBY_TASK_ACTIVITY_TIMEOUT_SCOPE: &str = "TIMER_STANDBY_TASK_ACTIVITY_TIMEOUT_SCOPE";
- pub const TIMER_STANDBY_TASK_DECISION_TIMEOUT_SCOPE: &str = "TIMER_STANDBY_TASK_DECISION_TIMEOUT_SCOPE";
- pub const TIMER_STANDBY_TASK_DELETE_HISTORY_EVENT_SCOPE: &str = "TIMER_STANDBY_TASK_DELETE_HISTORY_EVENT_SCOPE";
- pub const TIMER_STANDBY_TASK_USER_TIMER_SCOPE: &str = "TIMER_STANDBY_TASK_USER_TIMER_SCOPE";
- pub const TIMER_STANDBY_TASK_WORKFLOW_BACKOFF_TIMER_SCOPE: &str = "TIMER_STANDBY_TASK_WORKFLOW_BACKOFF_TIMER_SCOPE";
- pub const TIMER_STANDBY_TASK_WORKFLOW_TIMEOUT_SCOPE: &str = "TIMER_STANDBY_TASK_WORKFLOW_TIMEOUT_SCOPE";
- pub const TRANSFER_ACTIVE_QUEUE_PROCESSOR_SCOPE: &str = "TRANSFER_ACTIVE_QUEUE_PROCESSOR_SCOPE";
- pub const TRANSFER_ACTIVE_TASK_ACTIVITY_SCOPE: &str = "TRANSFER_ACTIVE_TASK_ACTIVITY_SCOPE";
- pub const TRANSFER_ACTIVE_TASK_APPLY_PARENT_CLOSE_POLICY_SCOPE: &str = "TRANSFER_ACTIVE_TASK_APPLY_PARENT_CLOSE_POLICY_SCOPE";
- pub const TRANSFER_ACTIVE_TASK_CANCEL_EXECUTION_SCOPE: &str = "TRANSFER_ACTIVE_TASK_CANCEL_EXECUTION_SCOPE";
- pub const TRANSFER_ACTIVE_TASK_CLOSE_EXECUTION_SCOPE: &str = "TRANSFER_ACTIVE_TASK_CLOSE_EXECUTION_SCOPE";
- pub const TRANSFER_ACTIVE_TASK_DECISION_SCOPE: &str = "TRANSFER_ACTIVE_TASK_DECISION_SCOPE";
- pub const TRANSFER_ACTIVE_TASK_RECORD_CHILD_EXECUTION_COMPLETED_SCOPE: &str = "TRANSFER_ACTIVE_TASK_RECORD_CHILD_EXECUTION_COMPLETED_SCOPE";
- pub const TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_CLOSED_SCOPE: &str = "TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_CLOSED_SCOPE";
- pub const TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE: &str = "TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE";
- pub const TRANSFER_ACTIVE_TASK_RESET_WORKFLOW_SCOPE: &str = "TRANSFER_ACTIVE_TASK_RESET_WORKFLOW_SCOPE";
- pub const TRANSFER_ACTIVE_TASK_SIGNAL_EXECUTION_SCOPE: &str = "TRANSFER_ACTIVE_TASK_SIGNAL_EXECUTION_SCOPE";
- pub const TRANSFER_ACTIVE_TASK_START_CHILD_EXECUTION_SCOPE: &str = "TRANSFER_ACTIVE_TASK_START_CHILD_EXECUTION_SCOPE";
- pub const TRANSFER_ACTIVE_TASK_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_SCOPE: &str = "TRANSFER_ACTIVE_TASK_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_SCOPE";
- pub const TRANSFER_STANDBY_QUEUE_PROCESSOR_SCOPE: &str = "TRANSFER_STANDBY_QUEUE_PROCESSOR_SCOPE";
- pub const TRANSFER_STANDBY_TASK_ACTIVITY_SCOPE: &str = "TRANSFER_STANDBY_TASK_ACTIVITY_SCOPE";
- pub const TRANSFER_STANDBY_TASK_APPLY_PARENT_CLOSE_POLICY_SCOPE: &str = "TRANSFER_STANDBY_TASK_APPLY_PARENT_CLOSE_POLICY_SCOPE";
- pub const TRANSFER_STANDBY_TASK_CANCEL_EXECUTION_SCOPE: &str = "TRANSFER_STANDBY_TASK_CANCEL_EXECUTION_SCOPE";
- pub const TRANSFER_STANDBY_TASK_CLOSE_EXECUTION_SCOPE: &str = "TRANSFER_STANDBY_TASK_CLOSE_EXECUTION_SCOPE";
- pub const TRANSFER_STANDBY_TASK_DECISION_SCOPE: &str = "TRANSFER_STANDBY_TASK_DECISION_SCOPE";
- pub const TRANSFER_STANDBY_TASK_RECORD_CHILD_EXECUTION_COMPLETED_SCOPE: &str = "TRANSFER_STANDBY_TASK_RECORD_CHILD_EXECUTION_COMPLETED_SCOPE";
- pub const TRANSFER_STANDBY_TASK_RECORD_WORKFLOW_CLOSED_SCOPE: &str = "TRANSFER_STANDBY_TASK_RECORD_WORKFLOW_CLOSED_SCOPE";
- pub const TRANSFER_STANDBY_TASK_RECORD_WORKFLOW_STARTED_SCOPE: &str = "TRANSFER_STANDBY_TASK_RECORD_WORKFLOW_STARTED_SCOPE";
- pub const TRANSFER_STANDBY_TASK_RESET_WORKFLOW_SCOPE: &str = "TRANSFER_STANDBY_TASK_RESET_WORKFLOW_SCOPE";
- pub const TRANSFER_STANDBY_TASK_SIGNAL_EXECUTION_SCOPE: &str = "TRANSFER_STANDBY_TASK_SIGNAL_EXECUTION_SCOPE";
- pub const TRANSFER_STANDBY_TASK_START_CHILD_EXECUTION_SCOPE: &str = "TRANSFER_STANDBY_TASK_START_CHILD_EXECUTION_SCOPE";
- pub const TRANSFER_STANDBY_TASK_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_SCOPE: &str = "TRANSFER_STANDBY_TASK_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_SCOPE";
+    pub const DATA_INCONSISTENT_COUNTER: &str = "DATA_INCONSISTENT_COUNTER";
+    pub const HISTORY_TASK_DLQ_PAGE_SIZE_BYTES: &str = "HISTORY_TASK_DLQ_PAGE_SIZE_BYTES";
+    pub const HISTORY_TASK_DLQ_PROCESSOR_SCOPE: &str = "HISTORY_TASK_DLQ_PROCESSOR_SCOPE";
+    pub const HISTORY_TASK_DLQ_REINJECT_FAILURES_COUNTER: &str =
+        "HISTORY_TASK_DLQ_REINJECT_FAILURES_COUNTER";
+    pub const STALE_MUTABLE_STATE_COUNTER: &str = "STALE_MUTABLE_STATE_COUNTER";
+    pub const TASK_ATTEMPT_PER_DOMAIN_COUNTS_HISTOGRAM: &str =
+        "TASK_ATTEMPT_PER_DOMAIN_COUNTS_HISTOGRAM";
+    pub const TASK_ATTEMPT_TIMER_PER_DOMAIN: &str = "TASK_ATTEMPT_TIMER_PER_DOMAIN";
+    pub const TASK_DISCARDED_PER_DOMAIN: &str = "TASK_DISCARDED_PER_DOMAIN";
+    pub const TASK_FAILURES_PER_DOMAIN: &str = "TASK_FAILURES_PER_DOMAIN";
+    pub const TASK_LATENCY_PER_DOMAIN: &str = "TASK_LATENCY_PER_DOMAIN";
+    pub const TASK_LATENCY_PER_DOMAIN_HISTOGRAM: &str = "TASK_LATENCY_PER_DOMAIN_HISTOGRAM";
+    pub const TASK_LATENCY_PER_TASK_LIST_HISTOGRAM: &str = "TASK_LATENCY_PER_TASK_LIST_HISTOGRAM";
+    pub const TASK_LIST_NOT_OWNED_BY_HOST_COUNTER_PER_DOMAIN: &str =
+        "TASK_LIST_NOT_OWNED_BY_HOST_COUNTER_PER_DOMAIN";
+    pub const TASK_NOT_ACTIVE_COUNTER_PER_DOMAIN: &str = "TASK_NOT_ACTIVE_COUNTER_PER_DOMAIN";
+    pub const TASK_PENDING_ACTIVE_COUNTER_PER_DOMAIN: &str =
+        "TASK_PENDING_ACTIVE_COUNTER_PER_DOMAIN";
+    pub const TASK_PRIORITY_ASSIGNER_SCOPE: &str = "TASK_PRIORITY_ASSIGNER_SCOPE";
+    pub const TASK_PROCESSING_LATENCY_PER_DOMAIN: &str = "TASK_PROCESSING_LATENCY_PER_DOMAIN";
+    pub const TASK_PROCESSING_LATENCY_PER_DOMAIN_HISTOGRAM: &str =
+        "TASK_PROCESSING_LATENCY_PER_DOMAIN_HISTOGRAM";
+    pub const TASK_PROCESSING_LATENCY_PER_TASK_LIST_HISTOGRAM: &str =
+        "TASK_PROCESSING_LATENCY_PER_TASK_LIST_HISTOGRAM";
+    pub const TASK_QUEUE_LATENCY_PER_DOMAIN: &str = "TASK_QUEUE_LATENCY_PER_DOMAIN";
+    pub const TASK_QUEUE_LATENCY_PER_DOMAIN_HISTOGRAM: &str =
+        "TASK_QUEUE_LATENCY_PER_DOMAIN_HISTOGRAM";
+    pub const TASK_QUEUE_LATENCY_PER_TASK_LIST_HISTOGRAM: &str =
+        "TASK_QUEUE_LATENCY_PER_TASK_LIST_HISTOGRAM";
+    pub const TASK_REDISPATCH_QUEUE_PENDING_TASKS_HISTOGRAM: &str =
+        "TASK_REDISPATCH_QUEUE_PENDING_TASKS_HISTOGRAM";
+    pub const TASK_REDISPATCH_QUEUE_PENDING_TASKS_TIMER: &str =
+        "TASK_REDISPATCH_QUEUE_PENDING_TASKS_TIMER";
+    pub const TASK_REQUESTS_PER_DOMAIN: &str = "TASK_REQUESTS_PER_DOMAIN";
+    pub const TASK_REQUESTS_PER_TASK_LIST: &str = "TASK_REQUESTS_PER_TASK_LIST";
+    pub const TASK_SCHEDULER_ALLOWED_COUNTER_PER_DOMAIN: &str =
+        "TASK_SCHEDULER_ALLOWED_COUNTER_PER_DOMAIN";
+    pub const TASK_SCHEDULER_RATE_LIMITER_SCOPE: &str = "TASK_SCHEDULER_RATE_LIMITER_SCOPE";
+    pub const TASK_SCHEDULER_THROTTLED_COUNTER_PER_DOMAIN: &str =
+        "TASK_SCHEDULER_THROTTLED_COUNTER_PER_DOMAIN";
+    pub const TASK_SCHEDULE_LATENCY_PER_DOMAIN: &str = "TASK_SCHEDULE_LATENCY_PER_DOMAIN";
+    pub const TASK_SCHEDULE_LATENCY_PER_TASK_LIST_HISTOGRAM: &str =
+        "TASK_SCHEDULE_LATENCY_PER_TASK_LIST_HISTOGRAM";
+    pub const TASK_STANDBY_RETRY_COUNTER_PER_DOMAIN: &str = "TASK_STANDBY_RETRY_COUNTER_PER_DOMAIN";
+    pub const TASK_UNSUPPORTED_PER_DOMAIN: &str = "TASK_UNSUPPORTED_PER_DOMAIN";
+    pub const TASK_WORKFLOW_BUSY_PER_DOMAIN: &str = "TASK_WORKFLOW_BUSY_PER_DOMAIN";
+    pub const TIMER_TASK_THROTTLED_COUNTER: &str = "TIMER_TASK_THROTTLED_COUNTER";
+    pub const TRANSFER_TASK_MISSING_EVENT_COUNTER_PER_DOMAIN: &str =
+        "TRANSFER_TASK_MISSING_EVENT_COUNTER_PER_DOMAIN";
+    pub const TRANSFER_TASK_THROTTLED_COUNTER: &str = "TRANSFER_TASK_THROTTLED_COUNTER";
+    pub const TIMER_ACTIVE_QUEUE_PROCESSOR_SCOPE: &str = "TIMER_ACTIVE_QUEUE_PROCESSOR_SCOPE";
+    pub const TIMER_ACTIVE_TASK_ACTIVITY_RETRY_TIMER_SCOPE: &str =
+        "TIMER_ACTIVE_TASK_ACTIVITY_RETRY_TIMER_SCOPE";
+    pub const TIMER_ACTIVE_TASK_ACTIVITY_TIMEOUT_SCOPE: &str =
+        "TIMER_ACTIVE_TASK_ACTIVITY_TIMEOUT_SCOPE";
+    pub const TIMER_ACTIVE_TASK_DECISION_TIMEOUT_SCOPE: &str =
+        "TIMER_ACTIVE_TASK_DECISION_TIMEOUT_SCOPE";
+    pub const TIMER_ACTIVE_TASK_DELETE_HISTORY_EVENT_SCOPE: &str =
+        "TIMER_ACTIVE_TASK_DELETE_HISTORY_EVENT_SCOPE";
+    pub const TIMER_ACTIVE_TASK_USER_TIMER_SCOPE: &str = "TIMER_ACTIVE_TASK_USER_TIMER_SCOPE";
+    pub const TIMER_ACTIVE_TASK_WORKFLOW_BACKOFF_TIMER_SCOPE: &str =
+        "TIMER_ACTIVE_TASK_WORKFLOW_BACKOFF_TIMER_SCOPE";
+    pub const TIMER_ACTIVE_TASK_WORKFLOW_TIMEOUT_SCOPE: &str =
+        "TIMER_ACTIVE_TASK_WORKFLOW_TIMEOUT_SCOPE";
+    pub const TIMER_STANDBY_QUEUE_PROCESSOR_SCOPE: &str = "TIMER_STANDBY_QUEUE_PROCESSOR_SCOPE";
+    pub const TIMER_STANDBY_TASK_ACTIVITY_RETRY_TIMER_SCOPE: &str =
+        "TIMER_STANDBY_TASK_ACTIVITY_RETRY_TIMER_SCOPE";
+    pub const TIMER_STANDBY_TASK_ACTIVITY_TIMEOUT_SCOPE: &str =
+        "TIMER_STANDBY_TASK_ACTIVITY_TIMEOUT_SCOPE";
+    pub const TIMER_STANDBY_TASK_DECISION_TIMEOUT_SCOPE: &str =
+        "TIMER_STANDBY_TASK_DECISION_TIMEOUT_SCOPE";
+    pub const TIMER_STANDBY_TASK_DELETE_HISTORY_EVENT_SCOPE: &str =
+        "TIMER_STANDBY_TASK_DELETE_HISTORY_EVENT_SCOPE";
+    pub const TIMER_STANDBY_TASK_USER_TIMER_SCOPE: &str = "TIMER_STANDBY_TASK_USER_TIMER_SCOPE";
+    pub const TIMER_STANDBY_TASK_WORKFLOW_BACKOFF_TIMER_SCOPE: &str =
+        "TIMER_STANDBY_TASK_WORKFLOW_BACKOFF_TIMER_SCOPE";
+    pub const TIMER_STANDBY_TASK_WORKFLOW_TIMEOUT_SCOPE: &str =
+        "TIMER_STANDBY_TASK_WORKFLOW_TIMEOUT_SCOPE";
+    pub const TRANSFER_ACTIVE_QUEUE_PROCESSOR_SCOPE: &str = "TRANSFER_ACTIVE_QUEUE_PROCESSOR_SCOPE";
+    pub const TRANSFER_ACTIVE_TASK_ACTIVITY_SCOPE: &str = "TRANSFER_ACTIVE_TASK_ACTIVITY_SCOPE";
+    pub const TRANSFER_ACTIVE_TASK_APPLY_PARENT_CLOSE_POLICY_SCOPE: &str =
+        "TRANSFER_ACTIVE_TASK_APPLY_PARENT_CLOSE_POLICY_SCOPE";
+    pub const TRANSFER_ACTIVE_TASK_CANCEL_EXECUTION_SCOPE: &str =
+        "TRANSFER_ACTIVE_TASK_CANCEL_EXECUTION_SCOPE";
+    pub const TRANSFER_ACTIVE_TASK_CLOSE_EXECUTION_SCOPE: &str =
+        "TRANSFER_ACTIVE_TASK_CLOSE_EXECUTION_SCOPE";
+    pub const TRANSFER_ACTIVE_TASK_DECISION_SCOPE: &str = "TRANSFER_ACTIVE_TASK_DECISION_SCOPE";
+    pub const TRANSFER_ACTIVE_TASK_RECORD_CHILD_EXECUTION_COMPLETED_SCOPE: &str =
+        "TRANSFER_ACTIVE_TASK_RECORD_CHILD_EXECUTION_COMPLETED_SCOPE";
+    pub const TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_CLOSED_SCOPE: &str =
+        "TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_CLOSED_SCOPE";
+    pub const TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE: &str =
+        "TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE";
+    pub const TRANSFER_ACTIVE_TASK_RESET_WORKFLOW_SCOPE: &str =
+        "TRANSFER_ACTIVE_TASK_RESET_WORKFLOW_SCOPE";
+    pub const TRANSFER_ACTIVE_TASK_SIGNAL_EXECUTION_SCOPE: &str =
+        "TRANSFER_ACTIVE_TASK_SIGNAL_EXECUTION_SCOPE";
+    pub const TRANSFER_ACTIVE_TASK_START_CHILD_EXECUTION_SCOPE: &str =
+        "TRANSFER_ACTIVE_TASK_START_CHILD_EXECUTION_SCOPE";
+    pub const TRANSFER_ACTIVE_TASK_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_SCOPE: &str =
+        "TRANSFER_ACTIVE_TASK_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_SCOPE";
+    pub const TRANSFER_STANDBY_QUEUE_PROCESSOR_SCOPE: &str =
+        "TRANSFER_STANDBY_QUEUE_PROCESSOR_SCOPE";
+    pub const TRANSFER_STANDBY_TASK_ACTIVITY_SCOPE: &str = "TRANSFER_STANDBY_TASK_ACTIVITY_SCOPE";
+    pub const TRANSFER_STANDBY_TASK_APPLY_PARENT_CLOSE_POLICY_SCOPE: &str =
+        "TRANSFER_STANDBY_TASK_APPLY_PARENT_CLOSE_POLICY_SCOPE";
+    pub const TRANSFER_STANDBY_TASK_CANCEL_EXECUTION_SCOPE: &str =
+        "TRANSFER_STANDBY_TASK_CANCEL_EXECUTION_SCOPE";
+    pub const TRANSFER_STANDBY_TASK_CLOSE_EXECUTION_SCOPE: &str =
+        "TRANSFER_STANDBY_TASK_CLOSE_EXECUTION_SCOPE";
+    pub const TRANSFER_STANDBY_TASK_DECISION_SCOPE: &str = "TRANSFER_STANDBY_TASK_DECISION_SCOPE";
+    pub const TRANSFER_STANDBY_TASK_RECORD_CHILD_EXECUTION_COMPLETED_SCOPE: &str =
+        "TRANSFER_STANDBY_TASK_RECORD_CHILD_EXECUTION_COMPLETED_SCOPE";
+    pub const TRANSFER_STANDBY_TASK_RECORD_WORKFLOW_CLOSED_SCOPE: &str =
+        "TRANSFER_STANDBY_TASK_RECORD_WORKFLOW_CLOSED_SCOPE";
+    pub const TRANSFER_STANDBY_TASK_RECORD_WORKFLOW_STARTED_SCOPE: &str =
+        "TRANSFER_STANDBY_TASK_RECORD_WORKFLOW_STARTED_SCOPE";
+    pub const TRANSFER_STANDBY_TASK_RESET_WORKFLOW_SCOPE: &str =
+        "TRANSFER_STANDBY_TASK_RESET_WORKFLOW_SCOPE";
+    pub const TRANSFER_STANDBY_TASK_SIGNAL_EXECUTION_SCOPE: &str =
+        "TRANSFER_STANDBY_TASK_SIGNAL_EXECUTION_SCOPE";
+    pub const TRANSFER_STANDBY_TASK_START_CHILD_EXECUTION_SCOPE: &str =
+        "TRANSFER_STANDBY_TASK_START_CHILD_EXECUTION_SCOPE";
+    pub const TRANSFER_STANDBY_TASK_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_SCOPE: &str =
+        "TRANSFER_STANDBY_TASK_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_SCOPE";
 }
 
 // TODO(link): replace by config::Config.
 pub trait HistoryConfig: Send + Sync {
- fn enable_debug_mode(&self)->bool;
- fn enable_task_info_log_by_domain_id(&self,domain:&str)->bool;
- fn enable_drop_stuck_task_by_domain_id(&self,domain:&str)->bool;
- fn task_process_rps(&self)->i64;
- fn task_critical_retry_count(&self)->i32;
- fn number_of_shards(&self)->i32;
- fn task_scheduler_global_domain_rps(&self,domain:&str)->i32;
- fn task_scheduler_enable_rate_limiter(&self)->BoolPropertyFn;
- fn task_scheduler_enable_rate_limiter_shadow_mode(&self)->BoolPropertyFnWithDomainFilter;
+    fn enable_debug_mode(&self) -> bool;
+    fn enable_task_info_log_by_domain_id(&self, domain: &str) -> bool;
+    fn enable_drop_stuck_task_by_domain_id(&self, domain: &str) -> bool;
+    fn task_process_rps(&self) -> i64;
+    fn task_critical_retry_count(&self) -> i32;
+    fn number_of_shards(&self) -> i32;
+    fn task_scheduler_global_domain_rps(&self, domain: &str) -> i32;
+    fn task_scheduler_enable_rate_limiter(&self) -> BoolPropertyFn;
+    fn task_scheduler_enable_rate_limiter_shadow_mode(&self) -> BoolPropertyFnWithDomainFilter;
 }
 // TODO(link): replace by shard::Controller.
-pub trait ShardController: Send + Sync {fn num_shards(&self)->usize;}
+pub trait ShardController: Send + Sync {
+    fn num_shards(&self) -> usize;
+}
 // TODO(link): replace by resource::Resource.
 pub trait Service: Send + Sync {
- fn get_domain_metrics_scope_cache(&self)->Arc<dyn DomainMetricsScopeCache>;
- fn get_history_task_dlq_manager(&self)->Arc<dyn crate::taskdlq::processor::HistoryTaskDLQManager>;
+    fn get_domain_metrics_scope_cache(&self) -> Arc<dyn DomainMetricsScopeCache>;
+    fn get_history_task_dlq_manager(
+        &self,
+    ) -> Arc<dyn crate::taskdlq::processor::HistoryTaskDLQManager>;
 }
 // TODO(link): replace by shard::Context.
 pub trait ShardContext: Send + Sync {
- fn get_shard_id(&self)->i32;
- fn get_time_source(&self)->Arc<dyn TimeSource>;
- fn get_config(&self)->Arc<dyn HistoryConfig>;
- fn get_domain_cache(&self)->Arc<dyn DomainCache>;
- fn get_cluster_metadata(&self)->Arc<dyn ClusterMetadata>;
- fn get_active_cluster_manager(&self)->Arc<dyn ActiveClusterManager>;
- fn get_metrics_client(&self)->Arc<dyn MetricsClient>;
- fn get_service(&self)->Arc<dyn Service>;
- fn get_logger(&self)->Logger;
- fn update_if_needed_and_get_queue_max_read_level(&self,category:HistoryTaskCategory,cluster:&str)->HistoryTaskKey;
- /// Go `shard.Context` is itself a `TaskReinjector`.
- fn as_task_reinjector(&self)->Arc<dyn crate::taskdlq::interface::TaskReinjector>;
+    fn get_shard_id(&self) -> i32;
+    fn get_time_source(&self) -> Arc<dyn TimeSource>;
+    fn get_config(&self) -> Arc<dyn HistoryConfig>;
+    fn get_domain_cache(&self) -> Arc<dyn DomainCache>;
+    fn get_cluster_metadata(&self) -> Arc<dyn ClusterMetadata>;
+    fn get_active_cluster_manager(&self) -> Arc<dyn ActiveClusterManager>;
+    fn get_metrics_client(&self) -> Arc<dyn MetricsClient>;
+    fn get_service(&self) -> Arc<dyn Service>;
+    fn get_logger(&self) -> Logger;
+    fn update_if_needed_and_get_queue_max_read_level(
+        &self,
+        category: HistoryTaskCategory,
+        cluster: &str,
+    ) -> HistoryTaskKey;
+    /// Go `shard.Context` is itself a `TaskReinjector`.
+    fn as_task_reinjector(&self) -> Arc<dyn crate::taskdlq::interface::TaskReinjector>;
 }

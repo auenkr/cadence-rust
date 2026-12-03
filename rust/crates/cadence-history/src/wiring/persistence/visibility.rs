@@ -62,9 +62,13 @@ pub trait VisibilityWriter: Send + Sync {
     async fn record_closed_async(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError>;
     fn record_uninitialized(&self) -> Result<(), PersistenceError>;
     fn upsert(&self) -> Result<(), PersistenceError>;
-    async fn delete_async(&self, domain_id: String, run_id: String) -> Result<(), PersistenceError>;
+    async fn delete_async(&self, domain_id: String, run_id: String)
+        -> Result<(), PersistenceError>;
     /// Go `RecordWorkflowExecutionUninitialized` (row-carrying form used by the ES store).
-    async fn record_uninitialized_row(&self, _row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+    async fn record_uninitialized_row(
+        &self,
+        _row: VisibilityWriteRow,
+    ) -> Result<(), PersistenceError> {
         self.record_uninitialized()
     }
     /// Go `UpsertWorkflowExecution`.
@@ -72,7 +76,13 @@ pub trait VisibilityWriter: Send + Sync {
         self.upsert()
     }
     /// Go `DeleteWorkflowExecution` (ES needs workflowID and the task id as document version).
-    async fn delete_row(&self, domain_id: String, _workflow_id: String, run_id: String, _task_id: i64) -> Result<(), PersistenceError> {
+    async fn delete_row(
+        &self,
+        domain_id: String,
+        _workflow_id: String,
+        run_id: String,
+        _task_id: i64,
+    ) -> Result<(), PersistenceError> {
         self.delete_async(domain_id, run_id).await
     }
 }
@@ -97,7 +107,11 @@ impl VisibilityWriter for SqlVisibilityWriter {
         }
         self.upsert()
     }
-    async fn delete_async(&self, domain_id: String, run_id: String) -> Result<(), PersistenceError> {
+    async fn delete_async(
+        &self,
+        domain_id: String,
+        run_id: String,
+    ) -> Result<(), PersistenceError> {
         SqlVisibilityWriter::delete_async(self, domain_id, run_id).await
     }
 }
@@ -109,7 +123,9 @@ pub struct CassandraVisibilityWriter {
 }
 
 impl CassandraVisibilityWriter {
-    pub fn new(store: cadence_persistence::history_visibility_cassandra::CassandraVisibilityStore) -> Self {
+    pub fn new(
+        store: cadence_persistence::history_visibility_cassandra::CassandraVisibilityStore,
+    ) -> Self {
         Self { store }
     }
 }
@@ -118,7 +134,9 @@ impl CassandraVisibilityWriter {
 const OPEN_EXECUTION_TTL_BUFFER: i64 = 86_400;
 const DEFAULT_CLOSE_TTL_SECONDS: i64 = 86_400;
 
-fn cassandra_row(row: &VisibilityWriteRow) -> cadence_persistence::history_visibility_cassandra::CassandraVisibilityRow {
+fn cassandra_row(
+    row: &VisibilityWriteRow,
+) -> cadence_persistence::history_visibility_cassandra::CassandraVisibilityRow {
     let (close_time, status, history_length) = row.closed.unwrap_or((0, 0, 0));
     cadence_persistence::history_visibility_cassandra::CassandraVisibilityRow {
         domain_id: row.domain_id.clone(),
@@ -152,7 +170,10 @@ impl VisibilityWriter for CassandraVisibilityWriter {
     async fn record_started_async(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
         let store = self.store.clone();
         tokio::task::spawn_blocking(move || {
-            store.insert_visibility(row.workflow_timeout_seconds + OPEN_EXECUTION_TTL_BUFFER, &cassandra_row(&row))
+            store.insert_visibility(
+                row.workflow_timeout_seconds + OPEN_EXECUTION_TTL_BUFFER,
+                &cassandra_row(&row),
+            )
         })
         .await
         .map_err(join_err)?
@@ -165,7 +186,11 @@ impl VisibilityWriter for CassandraVisibilityWriter {
         }
         let store = self.store.clone();
         tokio::task::spawn_blocking(move || {
-            let retention = if row.retention_seconds == 0 { DEFAULT_CLOSE_TTL_SECONDS } else { row.retention_seconds };
+            let retention = if row.retention_seconds == 0 {
+                DEFAULT_CLOSE_TTL_SECONDS
+            } else {
+                row.retention_seconds
+            };
             store.update_visibility(retention, &cassandra_row(&row))
         })
         .await
@@ -177,7 +202,9 @@ impl VisibilityWriter for CassandraVisibilityWriter {
     }
     /// Go nosql store: `ErrVisibilityOperationNotSupported`.
     fn upsert(&self) -> Result<(), PersistenceError> {
-        Err(PersistenceError::Internal(VISIBILITY_OPERATION_NOT_SUPPORTED.into()))
+        Err(PersistenceError::Internal(
+            VISIBILITY_OPERATION_NOT_SUPPORTED.into(),
+        ))
     }
     async fn upsert_row(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
         if row.is_noop_db_upsert() {
@@ -185,9 +212,15 @@ impl VisibilityWriter for CassandraVisibilityWriter {
         }
         self.upsert()
     }
-    async fn delete_async(&self, domain_id: String, run_id: String) -> Result<(), PersistenceError> {
+    async fn delete_async(
+        &self,
+        domain_id: String,
+        run_id: String,
+    ) -> Result<(), PersistenceError> {
         let store = self.store.clone();
-        tokio::task::spawn_blocking(move || store.delete_visibility(&domain_id, &run_id)).await.map_err(join_err)?
+        tokio::task::spawn_blocking(move || store.delete_visibility(&domain_id, &run_id))
+            .await
+            .map_err(join_err)?
     }
 }
 
@@ -293,7 +326,9 @@ impl SqlVisibilityWriter {
             time_value(d, row.scheduled_execution_time)?,
         ];
         let sql = started_sql(d);
-        self.backend.autocommit_once(|tx: &mut dyn SqlTx| tx.execute(&sql, &params)).map(|_| ())
+        self.backend
+            .autocommit_once(|tx: &mut dyn SqlTx| tx.execute(&sql, &params))
+            .map(|_| ())
     }
 
     /// Go `RecordWorkflowExecutionClosed` (`ReplaceIntoVisibility`); fails with the
@@ -326,7 +361,9 @@ impl SqlVisibilityWriter {
             time_value(d, row.scheduled_execution_time)?,
         ];
         let sql = closed_sql(d);
-        let affected = self.backend.autocommit_once(|tx: &mut dyn SqlTx| tx.execute(&sql, &params))?;
+        let affected = self
+            .backend
+            .autocommit_once(|tx: &mut dyn SqlTx| tx.execute(&sql, &params))?;
         if affected > 2 {
             // either adds a new row or deletes the old row and adds a new row
             return Err(PersistenceError::Internal(format!(
@@ -343,7 +380,9 @@ impl SqlVisibilityWriter {
 
     /// Go `UpsertWorkflowExecution`: not supported by the SQL visibility store.
     pub fn upsert(&self) -> Result<(), PersistenceError> {
-        Err(PersistenceError::Internal(VISIBILITY_OPERATION_NOT_SUPPORTED.into()))
+        Err(PersistenceError::Internal(
+            VISIBILITY_OPERATION_NOT_SUPPORTED.into(),
+        ))
     }
 
     /// Go `DeleteWorkflowExecution` (`DeleteFromVisibility`).
@@ -351,21 +390,31 @@ impl SqlVisibilityWriter {
         self.backend.delete_visibility(domain_id, run_id)
     }
 
-    pub async fn record_started_async(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+    pub async fn record_started_async(
+        &self,
+        row: VisibilityWriteRow,
+    ) -> Result<(), PersistenceError> {
         let w = self.clone();
         tokio::task::spawn_blocking(move || w.record_started(&row))
             .await
             .map_err(|e| PersistenceError::Internal(e.to_string()))?
     }
 
-    pub async fn record_closed_async(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+    pub async fn record_closed_async(
+        &self,
+        row: VisibilityWriteRow,
+    ) -> Result<(), PersistenceError> {
         let w = self.clone();
         tokio::task::spawn_blocking(move || w.record_closed(&row))
             .await
             .map_err(|e| PersistenceError::Internal(e.to_string()))?
     }
 
-    pub async fn delete_async(&self, domain_id: String, run_id: String) -> Result<(), PersistenceError> {
+    pub async fn delete_async(
+        &self,
+        domain_id: String,
+        run_id: String,
+    ) -> Result<(), PersistenceError> {
         let w = self.clone();
         tokio::task::spawn_blocking(move || w.delete(&domain_id, &run_id))
             .await
@@ -417,11 +466,18 @@ impl VisibilityWriter for RateLimitedVisibilityWriter {
     fn upsert(&self) -> Result<(), PersistenceError> {
         self.inner.upsert()
     }
-    async fn delete_async(&self, domain_id: String, run_id: String) -> Result<(), PersistenceError> {
+    async fn delete_async(
+        &self,
+        domain_id: String,
+        run_id: String,
+    ) -> Result<(), PersistenceError> {
         self.check()?;
         self.inner.delete_async(domain_id, run_id).await
     }
-    async fn record_uninitialized_row(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+    async fn record_uninitialized_row(
+        &self,
+        row: VisibilityWriteRow,
+    ) -> Result<(), PersistenceError> {
         self.check()?;
         self.inner.record_uninitialized_row(row).await
     }
@@ -429,9 +485,17 @@ impl VisibilityWriter for RateLimitedVisibilityWriter {
         self.check()?;
         self.inner.upsert_row(row).await
     }
-    async fn delete_row(&self, domain_id: String, workflow_id: String, run_id: String, task_id: i64) -> Result<(), PersistenceError> {
+    async fn delete_row(
+        &self,
+        domain_id: String,
+        workflow_id: String,
+        run_id: String,
+        task_id: i64,
+    ) -> Result<(), PersistenceError> {
         self.check()?;
-        self.inner.delete_row(domain_id, workflow_id, run_id, task_id).await
+        self.inner
+            .delete_row(domain_id, workflow_id, run_id, task_id)
+            .await
     }
 }
 
@@ -442,7 +506,9 @@ mod tests {
     #[test]
     fn sql_templates_match_go_shapes() {
         assert!(started_sql(Dialect::MySql).starts_with("INSERT IGNORE INTO executions_visibility"));
-        assert!(started_sql(Dialect::Postgres).ends_with("ON CONFLICT (domain_id, run_id) DO NOTHING"));
+        assert!(
+            started_sql(Dialect::Postgres).ends_with("ON CONFLICT (domain_id, run_id) DO NOTHING")
+        );
         assert!(closed_sql(Dialect::MySql).starts_with("REPLACE INTO executions_visibility"));
         assert!(closed_sql(Dialect::Postgres).contains("$18"));
         assert_eq!(placeholders(Dialect::MySql, 3, 0, 0), "?, ?, ?");

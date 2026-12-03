@@ -218,7 +218,11 @@ pub fn data_blob_out(blob: t::DataBlob) -> cadence_proto::api::DataBlob {
 pub fn version_history_out(value: t::VersionHistory) -> pa::VersionHistory {
     pa::VersionHistory {
         branch_token: value.branch_token,
-        items: value.items.into_iter().map(version_history_item_out).collect(),
+        items: value
+            .items
+            .into_iter()
+            .map(version_history_item_out)
+            .collect(),
     }
 }
 
@@ -250,7 +254,11 @@ fn ts_out(v: Option<i64>) -> Option<prost_types::Timestamp> {
 /// `ToDomainTaskAttributes` uses. Proto enums are the Go enums shifted by one.
 pub fn domain_in(
     d: cadence_proto::api::Domain,
-) -> (t::DomainInfo, t::DomainConfiguration, t::DomainReplicationConfiguration) {
+) -> (
+    t::DomainInfo,
+    t::DomainConfiguration,
+    t::DomainReplicationConfiguration,
+) {
     let shifted = |v: i32| if v <= 0 { None } else { Some(v - 1) };
     let info = t::DomainInfo {
         name: d.name,
@@ -300,19 +308,21 @@ pub fn domain_in(
                 isolation_groups: by_name.into_values().collect(),
             }
         }),
-        async_workflow_config: d.async_workflow_config.map(|c| t::AsyncWorkflowConfiguration {
-            enabled: c.enabled,
-            predefined_queue_name: c.predefined_queue_name,
-            queue_type: c.queue_type,
-            queue_config: c.queue_config.map(|b| t::DataBlob {
-                encoding_type: match b.encoding_type {
-                    1 => Some(e::EncodingType::ThriftRW),
-                    2 => Some(e::EncodingType::JSON),
-                    _ => None,
-                },
-                data: b.data,
+        async_workflow_config: d
+            .async_workflow_config
+            .map(|c| t::AsyncWorkflowConfiguration {
+                enabled: c.enabled,
+                predefined_queue_name: c.predefined_queue_name,
+                queue_type: c.queue_type,
+                queue_config: c.queue_config.map(|b| t::DataBlob {
+                    encoding_type: match b.encoding_type {
+                        1 => Some(e::EncodingType::ThriftRW),
+                        2 => Some(e::EncodingType::JSON),
+                        _ => None,
+                    },
+                    data: b.data,
+                }),
             }),
-        }),
         history_archival_status: shifted(d.history_archival_status)
             .and_then(e::ArchivalStatus::from_i32),
         history_archival_uri: d.history_archival_uri,
@@ -350,7 +360,12 @@ pub fn domain_in(
                                 })
                                 .collect()
                         });
-                        (k, t::ClusterAttributeScope { cluster_attributes: attrs })
+                        (
+                            k,
+                            t::ClusterAttributeScope {
+                                cluster_attributes: attrs,
+                            },
+                        )
                     })
                     .collect(),
             ),
@@ -377,24 +392,26 @@ fn domain_out(a: &t::DomainTaskAttributes) -> cadence_proto::api::Domain {
         workflow_execution_retention_period: Some(cadence_proto::convert::duration(
             i64::from(config.workflow_execution_retention_period_in_days) * 86400,
         )),
-        bad_binaries: config.bad_binaries.map(|b| cadence_proto::api::BadBinaries {
-            binaries: b
-                .binaries
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(k, v)| {
-                    let v = v.unwrap_or_default();
-                    (
-                        k,
-                        cadence_proto::api::BadBinaryInfo {
-                            reason: v.reason,
-                            operator: v.operator,
-                            created_time: v.created_time_nano.map(timestamp_from_nanos),
-                        },
-                    )
-                })
-                .collect(),
-        }),
+        bad_binaries: config
+            .bad_binaries
+            .map(|b| cadence_proto::api::BadBinaries {
+                binaries: b
+                    .binaries
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(k, v)| {
+                        let v = v.unwrap_or_default();
+                        (
+                            k,
+                            cadence_proto::api::BadBinaryInfo {
+                                reason: v.reason,
+                                operator: v.operator,
+                                created_time: v.created_time_nano.map(timestamp_from_nanos),
+                            },
+                        )
+                    })
+                    .collect(),
+            }),
         history_archival_status: archival(config.history_archival_status),
         history_archival_uri: config.history_archival_uri,
         visibility_archival_status: archival(config.visibility_archival_status),
@@ -433,41 +450,44 @@ fn domain_out(a: &t::DomainTaskAttributes) -> cadence_proto::api::Domain {
         }),
         // Go FromActiveClusters: only the by-cluster-attribute map is mapped; an
         // empty attribute map becomes None (Go `len > 0`).
-        active_clusters: repl.active_clusters.map(|ac| cadence_proto::api::ActiveClusters {
-            active_clusters_by_cluster_attribute: ac
-                .active_clusters_by_cluster_attribute
-                .map(|m| {
-                    m.into_iter()
-                        .map(|(k, scope)| {
-                            (
-                                k,
-                                cadence_proto::api::ClusterAttributeScope {
-                                    cluster_attributes: scope
-                                        .cluster_attributes
-                                        .filter(|a| !a.is_empty())
-                                        .map(|a| {
-                                            a.into_iter()
-                                                .map(|(n, i)| {
-                                                    (
-                                                        n,
-                                                        cadence_proto::api::ActiveClusterInfo {
-                                                            active_cluster_name: i
-                                                                .active_cluster_name,
-                                                            failover_version: i.failover_version,
-                                                        },
-                                                    )
-                                                })
-                                                .collect()
-                                        })
-                                        .unwrap_or_default(),
-                                },
-                            )
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            ..Default::default()
-        }),
+        active_clusters: repl
+            .active_clusters
+            .map(|ac| cadence_proto::api::ActiveClusters {
+                active_clusters_by_cluster_attribute: ac
+                    .active_clusters_by_cluster_attribute
+                    .map(|m| {
+                        m.into_iter()
+                            .map(|(k, scope)| {
+                                (
+                                    k,
+                                    cadence_proto::api::ClusterAttributeScope {
+                                        cluster_attributes: scope
+                                            .cluster_attributes
+                                            .filter(|a| !a.is_empty())
+                                            .map(|a| {
+                                                a.into_iter()
+                                                    .map(|(n, i)| {
+                                                        (
+                                                            n,
+                                                            cadence_proto::api::ActiveClusterInfo {
+                                                                active_cluster_name: i
+                                                                    .active_cluster_name,
+                                                                failover_version: i
+                                                                    .failover_version,
+                                                            },
+                                                        )
+                                                    })
+                                                    .collect()
+                                            })
+                                            .unwrap_or_default(),
+                                    },
+                                )
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                ..Default::default()
+            }),
         // failover_info: Go's DescribeDomainResponse built from task attributes has no
         // FailoverInfo, so it stays None.
         ..Default::default()
@@ -495,16 +515,20 @@ pub fn replication_task_out(task: t::ReplicationTask) -> pa::ReplicationTask {
             },
         ))
     } else if let Some(a) = task.sync_activity_task_attributes {
-        let last_failure = a.last_failure_reason.map(|reason| cadence_proto::api::Failure {
-            reason,
-            details: a.last_failure_details.unwrap_or_default(),
-            options: a.last_failure_options.map(|o| cadence_proto::api::FailureOptions {
-                failure_category: o.failure_category.map_or(0, |v| v as i32 + 1),
-                next_retry_interval: o
-                    .next_retry_interval_seconds
-                    .map(|s| cadence_proto::convert::duration(i64::from(s))),
-            }),
-        });
+        let last_failure = a
+            .last_failure_reason
+            .map(|reason| cadence_proto::api::Failure {
+                reason,
+                details: a.last_failure_details.unwrap_or_default(),
+                options: a
+                    .last_failure_options
+                    .map(|o| cadence_proto::api::FailureOptions {
+                        failure_category: o.failure_category.map_or(0, |v| v as i32 + 1),
+                        next_retry_interval: o
+                            .next_retry_interval_seconds
+                            .map(|s| cadence_proto::convert::duration(i64::from(s))),
+                    }),
+            });
         Some(Attributes::SyncActivityTaskAttributes(
             pa::SyncActivityTaskAttributes {
                 domain_id: a.domain_id.unwrap_or_default(),
@@ -523,19 +547,21 @@ pub fn replication_task_out(task: t::ReplicationTask) -> pa::ReplicationTask {
             },
         ))
     } else if let Some(a) = task.history_task_v2_attributes {
-        Some(Attributes::HistoryTaskV2Attributes(pa::HistoryTaskV2Attributes {
-            task_id: a.task_id.unwrap_or_default(),
-            domain_id: a.domain_id.unwrap_or_default(),
-            workflow_execution: execution_out(a.workflow_id, a.run_id),
-            version_history_items: a
-                .version_history_items
-                .unwrap_or_default()
-                .into_iter()
-                .map(version_history_item_out)
-                .collect(),
-            events: a.events.map(data_blob_out),
-            new_run_events: a.new_run_events.map(data_blob_out),
-        }))
+        Some(Attributes::HistoryTaskV2Attributes(
+            pa::HistoryTaskV2Attributes {
+                task_id: a.task_id.unwrap_or_default(),
+                domain_id: a.domain_id.unwrap_or_default(),
+                workflow_execution: execution_out(a.workflow_id, a.run_id),
+                version_history_items: a
+                    .version_history_items
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(version_history_item_out)
+                    .collect(),
+                events: a.events.map(data_blob_out),
+                new_run_events: a.new_run_events.map(data_blob_out),
+            },
+        ))
     } else {
         task.failover_marker_attributes.map(|a| {
             Attributes::FailoverMarkerAttributes(pa::FailoverMarkerAttributes {
@@ -557,14 +583,18 @@ pub fn replication_tasks_out(tasks: Vec<t::ReplicationTask>) -> Vec<pa::Replicat
     tasks.into_iter().map(replication_task_out).collect()
 }
 
-pub fn replication_messages_out(messages: api_admin::ReplicationMessages) -> pa::ReplicationMessages {
+pub fn replication_messages_out(
+    messages: api_admin::ReplicationMessages,
+) -> pa::ReplicationMessages {
     pa::ReplicationMessages {
         replication_tasks: replication_tasks_out(messages.replication_tasks),
         last_retrieved_message_id: messages.last_retrieved_message_id,
         has_more: messages.has_more,
-        sync_shard_status: messages.sync_shard_status.map(|status| pa::SyncShardStatus {
-            timestamp: ts_out(status.timestamp),
-        }),
+        sync_shard_status: messages
+            .sync_shard_status
+            .map(|status| pa::SyncShardStatus {
+                timestamp: ts_out(status.timestamp),
+            }),
     }
 }
 

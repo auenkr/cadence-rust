@@ -312,7 +312,9 @@ pub async fn get_dlq_replication_messages(
 /// return the cached `lastCount`; a 5 minute loop refreshes the cache.
 fn domain_dlq_count(
     state: &AppState,
-    persistence: &std::sync::Arc<dyn cadence_persistence::matching_domain_metadata::DomainMetadataPersistence>,
+    persistence: &std::sync::Arc<
+        dyn cadence_persistence::matching_domain_metadata::DomainMetadataPersistence,
+    >,
     force_fetch: bool,
 ) -> Result<i64, ProxyError> {
     let cache = state.admin.domain_dlq_last_count.clone();
@@ -491,14 +493,17 @@ pub async fn reapply_events(
                     workflow_id: execution.workflow_id.clone(),
                     run_id: execution.run_id.clone(),
                 }),
-                events: request.events.as_ref().map(|blob| cadence_proto::api::DataBlob {
-                    encoding_type: match blob.encoding_type {
-                        Some(cadence_api::enums::EncodingType::ThriftRW) => 1,
-                        Some(cadence_api::enums::EncodingType::JSON) => 2,
-                        _ => 0,
-                    },
-                    data: blob.data.clone(),
-                }),
+                events: request
+                    .events
+                    .as_ref()
+                    .map(|blob| cadence_proto::api::DataBlob {
+                        encoding_type: match blob.encoding_type {
+                            Some(cadence_api::enums::EncodingType::ThriftRW) => 1,
+                            Some(cadence_api::enums::EncodingType::JSON) => 2,
+                            _ => 0,
+                        },
+                        data: blob.data.clone(),
+                    }),
             }))
             .await;
         match result {
@@ -507,7 +512,10 @@ pub async fn reapply_events(
                 if attempt < 10 && status.message().contains("is not owned by this host") =>
             {
                 attempt += 1;
-                tokio::time::sleep(std::time::Duration::from_millis(100 * u64::from(attempt.min(8)))).await;
+                tokio::time::sleep(std::time::Duration::from_millis(
+                    100 * u64::from(attempt.min(8)),
+                ))
+                .await;
             }
             Err(status) => return Err(internal(status)),
         }
@@ -618,7 +626,9 @@ mod tests {
             }
         }
         let p = std::sync::Arc::new(P(AtomicI64::new(0), Default::default()));
-        let dynp: std::sync::Arc<dyn cadence_persistence::matching_domain_metadata::DomainMetadataPersistence> = p.clone();
+        let dynp: std::sync::Arc<
+            dyn cadence_persistence::matching_domain_metadata::DomainMetadataPersistence,
+        > = p.clone();
         let state = AppState::default();
         assert_eq!(domain_dlq_count(&state, &dynp, false).unwrap(), 1);
         p.1.store(true, Ordering::SeqCst);

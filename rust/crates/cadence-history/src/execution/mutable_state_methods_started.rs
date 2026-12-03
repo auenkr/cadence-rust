@@ -9,11 +9,17 @@
 use cadence_api::enums::{ContinueAsNewInitiator, EventType, TaskListKind};
 use cadence_api::service_types::{HistoryEvent, WorkflowExecutionStartedEventAttributes};
 use cadence_api::tasks::ContinueAsNewWorkflowExecutionDecisionAttributes;
-use cadence_api::types::{ResetPoints, StartWorkflowExecutionRequest, TaskList, WorkflowExecution, WorkflowType};
+use cadence_api::types::{
+    ResetPoints, StartWorkflowExecutionRequest, TaskList, WorkflowExecution, WorkflowType,
+};
 use cadence_persistence::history_contract::WorkflowRequest;
 
-use super::mutable_state_builder::{TypedMutableState, EMPTY_EVENT_ID, EMPTY_VERSION, FIRST_EVENT_ID};
-use super::mutable_state_methods_common::{internal_err, Result, CLOSE_STATUS_NONE, WORKFLOW_STATE_CREATED};
+use super::mutable_state_builder::{
+    TypedMutableState, EMPTY_EVENT_ID, EMPTY_VERSION, FIRST_EVENT_ID,
+};
+use super::mutable_state_methods_common::{
+    internal_err, Result, CLOSE_STATUS_NONE, WORKFLOW_STATE_CREATED,
+};
 use super::mutable_state_methods_decision::{DecisionEnv, EMPTY_UUID};
 use crate::engine::types::{HistoryStartWorkflowExecutionRequest, ParentExecutionInfo};
 
@@ -86,7 +92,10 @@ pub fn build_started_event_attributes(
         cron_schedule: request.cron_schedule.clone(),
         cron_overlap_policy: request.cron_overlap_policy,
         last_completion_result: start_request.last_completion_result.clone(),
-        continued_failure_reason: start_request.continued_failure_reason.clone().unwrap_or_default(),
+        continued_failure_reason: start_request
+            .continued_failure_reason
+            .clone()
+            .unwrap_or_default(),
         continued_failure_details: start_request.continued_failure_details.clone(),
         initiator: start_request.continue_as_new_initiator,
         first_decision_task_backoff_seconds: start_request.first_decision_task_backoff_seconds,
@@ -149,9 +158,12 @@ impl TypedMutableState {
             Some(t) => t.name.clone(),
             None => prev.workflow_type_name.clone(),
         };
-        let w_type = WorkflowType { name: workflow_type };
+        let w_type = WorkflowType {
+            name: workflow_type,
+        };
 
-        let mut decision_timeout = (prev.decision_start_to_close_timeout_nanos / NANOS_PER_SECOND) as i32;
+        let mut decision_timeout =
+            (prev.decision_start_to_close_timeout_nanos / NANOS_PER_SECOND) as i32;
         if let Some(t) = attributes.task_start_to_close_timeout_seconds {
             decision_timeout = t;
         }
@@ -163,7 +175,8 @@ impl TypedMutableState {
             task_list: Some(tl),
             workflow_type: Some(w_type),
             task_start_to_close_timeout_seconds: Some(decision_timeout),
-            execution_start_to_close_timeout_seconds: attributes.execution_start_to_close_timeout_seconds,
+            execution_start_to_close_timeout_seconds: attributes
+                .execution_start_to_close_timeout_seconds,
             input: attributes.input.clone(),
             header: attributes.header.clone(),
             retry_policy: attributes.retry_policy.clone(),
@@ -186,7 +199,11 @@ impl TypedMutableState {
             continued_failure_details: attributes.failure_details.clone(),
             continue_as_new_initiator: attributes.initiator,
             first_decision_task_backoff_seconds: attributes.backoff_start_interval_in_seconds,
-            partition_config: prev.partition_config.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            partition_config: prev
+                .partition_config
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
             ..Default::default()
         };
 
@@ -220,9 +237,10 @@ impl TypedMutableState {
             &execution.run_id,
             first_scheduled_time_nanos,
         );
-        let event = self.add_history_event(env.now_nanos, EventType::WorkflowExecutionStarted, |e| {
-            e.workflow_execution_started_event_attributes = Some(attrs);
-        })?;
+        let event =
+            self.add_history_event(env.now_nanos, EventType::WorkflowExecutionStarted, |e| {
+                e.workflow_execution_started_event_attributes = Some(attrs);
+            })?;
         self.replicate_workflow_execution_started_event(
             env,
             parent_domain_id.as_deref(),
@@ -266,11 +284,15 @@ impl TypedMutableState {
             &execution.run_id,
             env.now_nanos,
         );
-        let event = self.add_history_event(env.now_nanos, EventType::WorkflowExecutionStarted, |e| {
-            e.workflow_execution_started_event_attributes = Some(attrs);
-        })?;
+        let event =
+            self.add_history_event(env.now_nanos, EventType::WorkflowExecutionStarted, |e| {
+                e.workflow_execution_started_event_attributes = Some(attrs);
+            })?;
 
-        let parent_domain_id = start_request.parent_execution_info.as_ref().map(|p| p.domain_uuid.clone());
+        let parent_domain_id = start_request
+            .parent_execution_info
+            .as_ref()
+            .map(|p| p.domain_uuid.clone());
         self.replicate_workflow_execution_started_event(
             env,
             parent_domain_id.as_deref(),
@@ -325,7 +347,10 @@ impl TypedMutableState {
         start_event: &HistoryEvent,
         generate_delayed_decision_tasks: bool,
     ) -> Result<()> {
-        let Some(a) = start_event.workflow_execution_started_event_attributes.as_ref() else {
+        let Some(a) = start_event
+            .workflow_execution_started_event_attributes
+            .as_ref()
+        else {
             return internal_err("WorkflowExecutionStarted event is missing attributes");
         };
         let mut request_id = request_id.to_string();
@@ -349,13 +374,26 @@ impl TypedMutableState {
         if self.execution_info.first_execution_run_id.is_empty() {
             self.execution_info.first_execution_run_id = run_id.to_string();
         }
-        self.execution_info.task_list = a.task_list.as_ref().map(|t| t.name.clone()).unwrap_or_default();
-        self.execution_info.task_list_kind =
-            a.task_list.as_ref().and_then(|t| t.kind).map(|k| k as i32).unwrap_or_default();
-        self.execution_info.workflow_type_name =
-            a.workflow_type.as_ref().map(|t| t.name.clone()).unwrap_or_default();
-        self.execution_info.workflow_timeout_nanos =
-            i64::from(a.execution_start_to_close_timeout_seconds.unwrap_or_default()) * NANOS_PER_SECOND;
+        self.execution_info.task_list = a
+            .task_list
+            .as_ref()
+            .map(|t| t.name.clone())
+            .unwrap_or_default();
+        self.execution_info.task_list_kind = a
+            .task_list
+            .as_ref()
+            .and_then(|t| t.kind)
+            .map(|k| k as i32)
+            .unwrap_or_default();
+        self.execution_info.workflow_type_name = a
+            .workflow_type
+            .as_ref()
+            .map(|t| t.name.clone())
+            .unwrap_or_default();
+        self.execution_info.workflow_timeout_nanos = i64::from(
+            a.execution_start_to_close_timeout_seconds
+                .unwrap_or_default(),
+        ) * NANOS_PER_SECOND;
         self.execution_info.decision_start_to_close_timeout_nanos =
             i64::from(a.task_start_to_close_timeout_seconds.unwrap_or_default()) * NANOS_PER_SECOND;
         let ts = start_event.timestamp.unwrap_or_default();
@@ -415,30 +453,47 @@ impl TypedMutableState {
         if let Some(m) = a.memo.as_ref().and_then(|m| m.fields.as_ref()) {
             self.execution_info.memo = m.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         }
-        if let Some(sa) = a.search_attributes.as_ref().and_then(|s| s.indexed_fields.as_ref()) {
-            self.execution_info.search_attributes = sa.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        if let Some(sa) = a
+            .search_attributes
+            .as_ref()
+            .and_then(|s| s.indexed_fields.as_ref())
+        {
+            self.execution_info.search_attributes =
+                sa.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         }
         if let Some(pc) = a.partition_config.as_ref() {
-            self.execution_info.partition_config = pc.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            self.execution_info.partition_config =
+                pc.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         }
         // Go `executionInfo.ActiveClusterSelectionPolicy = event.ActiveClusterSelectionPolicy`.
-        self.execution_info.active_cluster_selection_policy = match a.active_cluster_selection_policy.as_ref() {
-            Some(policy) => {
-                use cadence_persistence::sqlblobs::Encoding;
-                use cadence_thrift::ToThrift;
-                let data = Encoding::ThriftRW
-                    .encode_versioned(&policy.to_thrift())
-                    .map_err(|e| super::mutable_state_builder::TypedMutableStateError::Internal(format!("encode active cluster selection policy: {e}")))?;
-                Some(cadence_persistence::history_contract::DataBlob { encoding: "thriftrw".to_string(), data })
-            }
-            None => None,
-        };
+        self.execution_info.active_cluster_selection_policy =
+            match a.active_cluster_selection_policy.as_ref() {
+                Some(policy) => {
+                    use cadence_persistence::sqlblobs::Encoding;
+                    use cadence_thrift::ToThrift;
+                    let data = Encoding::ThriftRW
+                        .encode_versioned(&policy.to_thrift())
+                        .map_err(|e| {
+                            super::mutable_state_builder::TypedMutableStateError::Internal(format!(
+                                "encode active cluster selection policy: {e}"
+                            ))
+                        })?;
+                    Some(cadence_persistence::history_contract::DataBlob {
+                        encoding: "thriftrw".to_string(),
+                        data,
+                    })
+                }
+                None => None,
+            };
         // Not wired: writeEventToCache.
         if !self.suppress_task_generation {
             self.run_task_generator(0, |g| g.generate_workflow_start_tasks(ts, start_event))?;
             self.run_task_generator(0, |g| g.generate_record_workflow_started_tasks(start_event))?;
         }
-        if !self.suppress_task_generation && generate_delayed_decision_tasks && a.first_decision_task_backoff_seconds.unwrap_or_default() > 0 {
+        if !self.suppress_task_generation
+            && generate_delayed_decision_tasks
+            && a.first_decision_task_backoff_seconds.unwrap_or_default() > 0
+        {
             self.run_task_generator(0, |g| g.generate_delayed_decision_tasks(start_event))?;
         }
         Ok(())
@@ -453,9 +508,22 @@ mod started_parity_tests {
 
     struct Domains;
     impl TaskGeneratorDomains for Domains {
-        fn domain_id_by_name(&self, name: &str) -> std::result::Result<String, TypedMutableStateError> { Ok(format!("id-{name}")) }
-        fn retention_days(&self, _: &str, _: &str) -> std::result::Result<Option<i32>, TypedMutableStateError> { Ok(Some(3)) }
-        fn is_global_domain(&self, _: &str) -> std::result::Result<bool, TypedMutableStateError> { Ok(false) }
+        fn domain_id_by_name(
+            &self,
+            name: &str,
+        ) -> std::result::Result<String, TypedMutableStateError> {
+            Ok(format!("id-{name}"))
+        }
+        fn retention_days(
+            &self,
+            _: &str,
+            _: &str,
+        ) -> std::result::Result<Option<i32>, TypedMutableStateError> {
+            Ok(Some(3))
+        }
+        fn is_global_domain(&self, _: &str) -> std::result::Result<bool, TypedMutableStateError> {
+            Ok(false)
+        }
     }
 
     /// Go `AddWorkflowExecutionStartedEvent` passes generateDelayedDecisionTasks=false; the
@@ -464,14 +532,29 @@ mod started_parity_tests {
     fn add_started_event_does_not_generate_delayed_decision_tasks() {
         let mut s = TypedMutableState::new();
         s.task_gen_env.domains = Some(std::sync::Arc::new(Domains));
-        let mut env = StartedEnv { now_nanos: 1_000, domain_id: "d".into(), domain_name: "dn".into(), ..Default::default() };
+        let mut env = StartedEnv {
+            now_nanos: 1_000,
+            domain_id: "d".into(),
+            domain_name: "dn".into(),
+            ..Default::default()
+        };
         let req = HistoryStartWorkflowExecutionRequest {
-            start_request: Some(StartWorkflowExecutionRequest { request_id: "r".into(), ..Default::default() }),
+            start_request: Some(StartWorkflowExecutionRequest {
+                request_id: "r".into(),
+                ..Default::default()
+            }),
             first_decision_task_backoff_seconds: Some(5),
             ..Default::default()
         };
-        let exec = WorkflowExecution { workflow_id: "w".into(), run_id: "run".into() };
-        s.add_workflow_execution_started_event(&mut env, &exec, &req).unwrap();
-        assert!(!s.timer_tasks.iter().any(|t| matches!(t.kind, TaskKind::WorkflowBackoff { .. })));
+        let exec = WorkflowExecution {
+            workflow_id: "w".into(),
+            run_id: "run".into(),
+        };
+        s.add_workflow_execution_started_event(&mut env, &exec, &req)
+            .unwrap();
+        assert!(!s
+            .timer_tasks
+            .iter()
+            .any(|t| matches!(t.kind, TaskKind::WorkflowBackoff { .. })));
     }
 }

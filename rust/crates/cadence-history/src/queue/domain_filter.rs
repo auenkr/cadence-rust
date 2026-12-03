@@ -9,7 +9,10 @@ pub struct DomainFilter {
 
 impl DomainFilter {
     pub fn new(domain_ids: HashSet<String>, reverse_match: bool) -> DomainFilter {
-        DomainFilter { domain_ids, reverse_match }
+        DomainFilter {
+            domain_ids,
+            reverse_match,
+        }
     }
 
     pub fn filter(&self, domain_id: &str) -> bool {
@@ -54,8 +57,16 @@ impl DomainFilter {
             return f;
         }
         if self.reverse_match && f2.reverse_match {
-            let ids = self.domain_ids.iter().filter(|id| f2.domain_ids.contains(*id)).cloned().collect();
-            return DomainFilter { domain_ids: ids, reverse_match: true };
+            let ids = self
+                .domain_ids
+                .iter()
+                .filter(|id| f2.domain_ids.contains(*id))
+                .cloned()
+                .collect();
+            return DomainFilter {
+                domain_ids: ids,
+                reverse_match: true,
+            };
         }
         let (mut filter, include) = if self.reverse_match {
             (self.copy(), &f2.domain_ids)

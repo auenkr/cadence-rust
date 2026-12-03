@@ -4,9 +4,10 @@ use crate::engine::types::{
     HistoryDescribeWorkflowExecutionRequest, HistoryQueryWorkflowRequest,
     HistoryQueryWorkflowResponse, HistoryReapplyEventsRequest, HistoryRefreshWorkflowTasksRequest,
     HistoryRequestCancelWorkflowExecutionRequest, HistoryResetStickyTaskListRequest,
-    HistoryResetStickyTaskListResponse, HistoryResetWorkflowExecutionRequest, HistorySignalWithStartWorkflowExecutionRequest,
-    HistorySignalWorkflowExecutionRequest, HistoryStartWorkflowExecutionRequest,
-    HistoryTerminateWorkflowExecutionRequest, ParentExecutionInfo, ScheduleDecisionTaskRequest,
+    HistoryResetStickyTaskListResponse, HistoryResetWorkflowExecutionRequest,
+    HistorySignalWithStartWorkflowExecutionRequest, HistorySignalWorkflowExecutionRequest,
+    HistoryStartWorkflowExecutionRequest, HistoryTerminateWorkflowExecutionRequest,
+    ParentExecutionInfo, ScheduleDecisionTaskRequest,
 };
 use cadence_thrift::protocol::Error;
 use cadence_thrift::value::{Fields, FromThrift, Struct, ToThrift};
@@ -299,7 +300,10 @@ impl ToThrift for ScheduleDecisionTaskRequest {
 
 impl FromThrift for HistoryResetWorkflowExecutionRequest {
     fn from_thrift(s: &Struct) -> Result<Self, Error> {
-        Ok(Self { domain_uuid: s.req_string(10, "")?, reset_request: s.opt_struct(20)? })
+        Ok(Self {
+            domain_uuid: s.req_string(10, "")?,
+            reset_request: s.opt_struct(20)?,
+        })
     }
 }
 
@@ -346,7 +350,8 @@ mod tests {
             external_workflow_execution: Some(we()),
             child_workflow_only: true,
         };
-        let back = HistoryRequestCancelWorkflowExecutionRequest::from_thrift(&r.to_thrift()).unwrap();
+        let back =
+            HistoryRequestCancelWorkflowExecutionRequest::from_thrift(&r.to_thrift()).unwrap();
         assert_eq!(back.external_initiated_event_id, Some(7));
         assert!(back.child_workflow_only);
         assert_eq!(back.external_workflow_execution.unwrap().workflow_id, "wf");
@@ -378,7 +383,10 @@ mod tests {
         assert_eq!(back.expiration_timestamp, Some(99));
         assert_eq!(back.continued_failure_details, vec![1, 2]);
         assert_eq!(back.first_decision_task_backoff_seconds, Some(5));
-        assert_eq!(back.partition_config.get("k").map(String::as_str), Some("v"));
+        assert_eq!(
+            back.partition_config.get("k").map(String::as_str),
+            Some("v")
+        );
         let p = back.parent_execution_info.unwrap();
         assert_eq!(p.initiated_id, 4);
         assert_eq!(p.domain, "pn");

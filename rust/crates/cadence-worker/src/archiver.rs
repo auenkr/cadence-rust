@@ -2,6 +2,9 @@
 
 use std::time::Duration;
 
+pub mod activities;
+pub mod client_worker;
+pub mod replay_metrics;
 pub mod request;
 pub mod util;
 pub mod workflow;

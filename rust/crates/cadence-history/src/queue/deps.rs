@@ -35,8 +35,13 @@ impl Time {
 /// on `task.Key` become matches on this enum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TaskKey {
-    Transfer { task_id: i64 },
-    Timer { visibility_timestamp: Time, task_id: i64 },
+    Transfer {
+        task_id: i64,
+    },
+    Timer {
+        visibility_timestamp: Time,
+        task_id: i64,
+    },
 }
 
 impl TaskKey {
@@ -45,8 +50,14 @@ impl TaskKey {
         match (self, other) {
             (TaskKey::Transfer { task_id: a }, TaskKey::Transfer { task_id: b }) => a < b,
             (
-                TaskKey::Timer { visibility_timestamp: ta, task_id: ia },
-                TaskKey::Timer { visibility_timestamp: tb, task_id: ib },
+                TaskKey::Timer {
+                    visibility_timestamp: ta,
+                    task_id: ia,
+                },
+                TaskKey::Timer {
+                    visibility_timestamp: tb,
+                    task_id: ib,
+                },
             ) => {
                 if ta == tb {
                     ia < ib
@@ -54,7 +65,10 @@ impl TaskKey {
                     ta.before(*tb)
                 }
             }
-            _ => panic!("comparing task keys of different kinds: {:?} vs {:?}", self, other),
+            _ => panic!(
+                "comparing task keys of different kinds: {:?} vs {:?}",
+                self, other
+            ),
         }
     }
 }
@@ -206,11 +220,17 @@ pub struct HistoryTaskKey {
 impl HistoryTaskKey {
     /// Go `persistence.NewImmediateTaskKey`.
     pub fn immediate(task_id: i64) -> Self {
-        HistoryTaskKey { scheduled_time: Time::ZERO, task_id }
+        HistoryTaskKey {
+            scheduled_time: Time::ZERO,
+            task_id,
+        }
     }
     /// Go `persistence.NewHistoryTaskKey`.
     pub fn new(scheduled_time: Time, task_id: i64) -> Self {
-        HistoryTaskKey { scheduled_time, task_id }
+        HistoryTaskKey {
+            scheduled_time,
+            task_id,
+        }
     }
 }
 
@@ -233,7 +253,10 @@ pub trait ShardContext: Send + Sync {
     fn get_current_time(&self, _cluster: &str) -> Time {
         self.now()
     }
-    async fn get_history_tasks(&self, req: GetHistoryTasksRequest) -> Result<GetHistoryTasksResponse, QueueError>;
+    async fn get_history_tasks(
+        &self,
+        req: GetHistoryTasksRequest,
+    ) -> Result<GetHistoryTasksResponse, QueueError>;
     /// Go readers take the shard RLock in `getImmediateTaskMaxReadLevel`, so they wait for an
     /// in-flight task write (which notifies before `updateMaxReadLevelLocked`) to finish.
     async fn wait_in_flight_task_writes(&self) {}

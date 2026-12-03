@@ -11,17 +11,18 @@
 
 use std::sync::Arc;
 
+use crate::config::Config;
+use crate::decision::task_handler::{ErrorKind, OperationError, TaskHandler};
+use crate::wiring::assembly::engine_decision_ops::EngineOps;
 use async_trait::async_trait;
 use cadence_api::enums::{DecisionTaskFailedCause, EventType, TimeoutType};
 use cadence_api::errors::{EventAlreadyStartedError, WorkflowExecutionAlreadyCompletedError};
 use cadence_api::service_types::HistoryEvent;
 use cadence_api::tasks::{
-    DecisionTaskCompletedEventAttributes, DecisionTaskFailedEventAttributes, DecisionTaskScheduledEventAttributes,
-    DecisionTaskStartedEventAttributes, DecisionTaskTimedOutEventAttributes, RespondDecisionTaskCompletedRequest,
+    DecisionTaskCompletedEventAttributes, DecisionTaskFailedEventAttributes,
+    DecisionTaskScheduledEventAttributes, DecisionTaskStartedEventAttributes,
+    DecisionTaskTimedOutEventAttributes, RespondDecisionTaskCompletedRequest,
 };
-use crate::config::Config;
-use crate::decision::task_handler::{ErrorKind, OperationError, TaskHandler};
-use crate::wiring::assembly::engine_decision_ops::EngineOps;
 use cadence_api::tasktoken::JsonTaskTokenSerializer;
 use cadence_api::types::{TaskList, WorkflowExecution};
 
@@ -30,10 +31,12 @@ use crate::engine::deps_ms::MutableState;
 use crate::engine::runtime::DecisionHandler;
 use crate::engine::types::{
     HistoryRespondDecisionTaskCompletedRequest, HistoryRespondDecisionTaskCompletedResponse,
-    HistoryRespondDecisionTaskFailedRequest, RecordDecisionTaskStartedRequest, RecordDecisionTaskStartedResponse,
-    ScheduleDecisionTaskRequest, TransientDecisionInfo,
+    HistoryRespondDecisionTaskFailedRequest, RecordDecisionTaskStartedRequest,
+    RecordDecisionTaskStartedResponse, ScheduleDecisionTaskRequest, TransientDecisionInfo,
 };
-use crate::wiring::assembly::engine_cache::{EngineCore, EngineExecutionCache, EngineExecutionContext};
+use crate::wiring::assembly::engine_cache::{
+    EngineCore, EngineExecutionCache, EngineExecutionContext,
+};
 use crate::wiring::assembly::engine_state::{EngineMutableState, Inner, EMPTY_VERSION};
 
 /// Go `emptyUuid`.
@@ -61,7 +64,10 @@ fn err_deserializing_token() -> HistoryError {
 
 /// Go workflow.ErrAlreadyCompleted (workflow/errors.go:39): WorkflowExecutionAlreadyCompletedError.
 fn already_completed_err() -> HistoryError {
-    WorkflowExecutionAlreadyCompletedError { message: "workflow execution already completed".into() }.into()
+    WorkflowExecutionAlreadyCompletedError {
+        message: "workflow execution already completed".into(),
+    }
+    .into()
 }
 
 #[cfg(test)]
@@ -70,7 +76,10 @@ mod respond_parity_tests {
 
     #[test]
     fn go_error_messages_and_types() {
-        assert_eq!(err_deserializing_token().to_string(), HistoryError::bad_request("error deserializing task token").to_string());
+        assert_eq!(
+            err_deserializing_token().to_string(),
+            HistoryError::bad_request("error deserializing task token").to_string()
+        );
         assert!(already_completed_err().is_workflow_already_completed());
     }
 }
@@ -83,14 +92,19 @@ impl Inner {
     /// Go `FailDecision`.
     pub(super) fn fail_decision(&mut self, increment_attempt: bool, now_nanos: i64) {
         self.clear_stickyness();
-        let attempt = if increment_attempt { self.pc_exec.decision_attempt + 1 } else { 0 };
+        let attempt = if increment_attempt {
+            self.pc_exec.decision_attempt + 1
+        } else {
+            0
+        };
         self.pc_exec.decision_version = EMPTY_VERSION;
         self.pc_exec.decision_schedule_id = EMPTY_EVENT_ID;
         self.pc_exec.decision_started_id = EMPTY_EVENT_ID;
         self.pc_exec.decision_request_id = EMPTY_UUID.to_string();
         self.pc_exec.decision_timeout_nanos = 0;
         self.pc_exec.decision_started_time_unix_nanos = 0;
-        self.pc_exec.decision_scheduled_time_unix_nanos = if increment_attempt { now_nanos } else { 0 };
+        self.pc_exec.decision_scheduled_time_unix_nanos =
+            if increment_attempt { now_nanos } else { 0 };
         self.pc_exec.decision_attempt = attempt;
         self.pc_exec.decision_original_scheduled_time_unix_nanos = 0;
         self.mirror_decision();
@@ -105,8 +119,11 @@ impl EngineMutableState {
         if g.pc_exec.decision_schedule_id != schedule_id || schedule_id == EMPTY_EVENT_ID {
             return None;
         }
-        let task_list =
-            if g.exec.sticky_task_list.is_empty() { g.exec.task_list.clone() } else { g.exec.sticky_task_list.clone() };
+        let task_list = if g.exec.sticky_task_list.is_empty() {
+            g.exec.task_list.clone()
+        } else {
+            g.exec.sticky_task_list.clone()
+        };
         Some(DecisionSnapshot {
             version: g.pc_exec.decision_version,
             schedule_id,
@@ -127,12 +144,19 @@ impl EngineMutableState {
         let params = self.params.clone();
         let mut g = self.inner.lock().unwrap();
         if g.pc_exec.decision_schedule_id != EMPTY_EVENT_ID {
-            return Err(invalid_action("DecisionTaskScheduled (pending decision)", g.next_event_id));
+            return Err(invalid_action(
+                "DecisionTaskScheduled (pending decision)",
+                g.next_event_id,
+            ));
         }
         if !sticky {
             g.clear_stickyness();
         }
-        let task_list = if sticky { g.exec.sticky_task_list.clone() } else { g.exec.task_list.clone() };
+        let task_list = if sticky {
+            g.exec.sticky_task_list.clone()
+        } else {
+            g.exec.task_list.clone()
+        };
         let timeout_nanos = g.pc_exec.decision_start_to_close_timeout_nanos;
         if g.has_buffered() {
             // Buffered events make the decision a fresh (non transient) one.
@@ -144,16 +168,23 @@ impl EngineMutableState {
         if attempt == 0 {
             let tl = task_list.clone();
             let ev = g.push_event(EventType::DecisionTaskScheduled, now, |e| {
-                e.decision_task_scheduled_event_attributes = Some(DecisionTaskScheduledEventAttributes {
-                    task_list: Some(TaskList { name: tl, ..Default::default() }),
-                    start_to_close_timeout_seconds: Some((timeout_nanos / 1_000_000_000) as i32),
-                    attempt,
-                });
+                e.decision_task_scheduled_event_attributes =
+                    Some(DecisionTaskScheduledEventAttributes {
+                        task_list: Some(TaskList {
+                            name: tl,
+                            ..Default::default()
+                        }),
+                        start_to_close_timeout_seconds: Some(
+                            (timeout_nanos / 1_000_000_000) as i32,
+                        ),
+                        attempt,
+                    });
             });
             schedule_id = ev.event_id;
         }
         // ReplicateDecisionTaskScheduledEvent
-        let original = if attempt == 0 || g.pc_exec.decision_original_scheduled_time_unix_nanos == 0 {
+        let original = if attempt == 0 || g.pc_exec.decision_original_scheduled_time_unix_nanos == 0
+        {
             now
         } else {
             g.pc_exec.decision_original_scheduled_time_unix_nanos
@@ -205,11 +236,15 @@ impl EngineMutableState {
                 let timeout = g.pc_exec.decision_timeout_nanos;
                 let tl = task_list.to_string();
                 let ev = g.push_event(EventType::DecisionTaskScheduled, now, |e| {
-                    e.decision_task_scheduled_event_attributes = Some(DecisionTaskScheduledEventAttributes {
-                        task_list: Some(TaskList { name: tl, ..Default::default() }),
-                        start_to_close_timeout_seconds: Some((timeout / 1_000_000_000) as i32),
-                        attempt: 0,
-                    });
+                    e.decision_task_scheduled_event_attributes =
+                        Some(DecisionTaskScheduledEventAttributes {
+                            task_list: Some(TaskList {
+                                name: tl,
+                                ..Default::default()
+                            }),
+                            start_to_close_timeout_seconds: Some((timeout / 1_000_000_000) as i32),
+                            attempt: 0,
+                        });
                 });
                 sid = ev.event_id;
                 attempt = 0;
@@ -217,11 +252,12 @@ impl EngineMutableState {
             if attempt == 0 {
                 let (rid, ident) = (request_id.to_string(), identity.to_string());
                 let ev = g.push_event(EventType::DecisionTaskStarted, now, |e| {
-                    e.decision_task_started_event_attributes = Some(DecisionTaskStartedEventAttributes {
-                        scheduled_event_id: sid,
-                        identity: ident,
-                        request_id: rid,
-                    });
+                    e.decision_task_started_event_attributes =
+                        Some(DecisionTaskStartedEventAttributes {
+                            scheduled_event_id: sid,
+                            identity: ident,
+                            request_id: rid,
+                        });
                 });
                 started_id = ev.event_id;
             }
@@ -237,16 +273,25 @@ impl EngineMutableState {
             g.gen_decision_start_tasks(sid);
         }
         let sid = self.inner.lock().unwrap().pc_exec.decision_schedule_id;
-        self.decision_info(sid).ok_or_else(|| HistoryError::internal("decision vanished after start"))
+        self.decision_info(sid)
+            .ok_or_else(|| HistoryError::internal("decision vanished after start"))
     }
 
     /// `executionInfo.DecisionOriginalScheduledTimestamp`.
     pub fn decision_original_scheduled_nanos(&self) -> i64 {
-        self.inner.lock().unwrap().pc_exec.decision_original_scheduled_time_unix_nanos
+        self.inner
+            .lock()
+            .unwrap()
+            .pc_exec
+            .decision_original_scheduled_time_unix_nanos
     }
 
     pub fn set_decision_original_scheduled_nanos(&self, nanos: i64) {
-        self.inner.lock().unwrap().pc_exec.decision_original_scheduled_time_unix_nanos = nanos;
+        self.inner
+            .lock()
+            .unwrap()
+            .pc_exec
+            .decision_original_scheduled_time_unix_nanos = nanos;
     }
 
     pub fn decision_schedule_id(&self) -> i64 {
@@ -305,38 +350,51 @@ impl EngineMutableState {
             // Transient decision: materialise its scheduled and started events.
             let attempt = g.pc_exec.decision_attempt;
             let timeout = g.pc_exec.decision_timeout_nanos;
-            let task_list =
-                if g.exec.sticky_task_list.is_empty() { g.exec.task_list.clone() } else { g.exec.sticky_task_list.clone() };
+            let task_list = if g.exec.sticky_task_list.is_empty() {
+                g.exec.task_list.clone()
+            } else {
+                g.exec.sticky_task_list.clone()
+            };
             let scheduled_ns = g.pc_exec.decision_scheduled_time_unix_nanos;
             let started_ns = g.pc_exec.decision_started_time_unix_nanos;
             let ev = g.push_event(EventType::DecisionTaskScheduled, scheduled_ns, |e| {
-                e.decision_task_scheduled_event_attributes = Some(DecisionTaskScheduledEventAttributes {
-                    task_list: Some(TaskList { name: task_list, ..Default::default() }),
-                    start_to_close_timeout_seconds: Some((timeout / 1_000_000_000) as i32),
-                    attempt,
-                });
+                e.decision_task_scheduled_event_attributes =
+                    Some(DecisionTaskScheduledEventAttributes {
+                        task_list: Some(TaskList {
+                            name: task_list,
+                            ..Default::default()
+                        }),
+                        start_to_close_timeout_seconds: Some((timeout / 1_000_000_000) as i32),
+                        attempt,
+                    });
             });
             sid = ev.event_id;
             let request_id = g.pc_exec.decision_request_id.clone();
             let ident = identity.to_string();
             let ev = g.push_event(EventType::DecisionTaskStarted, started_ns, |e| {
-                e.decision_task_started_event_attributes = Some(DecisionTaskStartedEventAttributes {
-                    scheduled_event_id: sid,
-                    identity: ident,
-                    request_id,
-                });
+                e.decision_task_started_event_attributes =
+                    Some(DecisionTaskStartedEventAttributes {
+                        scheduled_event_id: sid,
+                        identity: ident,
+                        request_id,
+                    });
             });
             stid = ev.event_id;
         }
-        let (ctx, ident, checksum) = (execution_context.to_vec(), identity.to_string(), binary_checksum.to_string());
+        let (ctx, ident, checksum) = (
+            execution_context.to_vec(),
+            identity.to_string(),
+            binary_checksum.to_string(),
+        );
         let completed = g.push_event(EventType::DecisionTaskCompleted, now_ns, |e| {
-            e.decision_task_completed_event_attributes = Some(DecisionTaskCompletedEventAttributes {
-                execution_context: ctx,
-                scheduled_event_id: sid,
-                started_event_id: stid,
-                identity: ident,
-                binary_checksum: checksum,
-            });
+            e.decision_task_completed_event_attributes =
+                Some(DecisionTaskCompletedEventAttributes {
+                    execution_context: ctx,
+                    scheduled_event_id: sid,
+                    started_event_id: stid,
+                    identity: ident,
+                    binary_checksum: checksum,
+                });
         });
         // Go `addBinaryCheckSumIfNotExists` (+ GenerateWorkflowSearchAttrTasks when
         // advanced visibility writing is enabled).
@@ -376,12 +434,18 @@ impl EngineMutableState {
     ) -> HResult<()> {
         let now = self.now();
         let mut g = self.inner.lock().unwrap();
-        if g.pc_exec.decision_schedule_id != schedule_id || g.pc_exec.decision_started_id != started_id {
+        if g.pc_exec.decision_schedule_id != schedule_id
+            || g.pc_exec.decision_started_id != started_id
+        {
             return Err(invalid_action("DecisionTaskFailed", g.next_event_id));
         }
         // Only record the event when the decision is not a transient retry.
         if g.pc_exec.decision_attempt == 0 {
-            let (details, identity, checksum) = (details.to_vec(), identity.to_string(), binary_checksum.to_string());
+            let (details, identity, checksum) = (
+                details.to_vec(),
+                identity.to_string(),
+                binary_checksum.to_string(),
+            );
             g.push_event(EventType::DecisionTaskFailed, now, |e| {
                 e.decision_task_failed_event_attributes = Some(DecisionTaskFailedEventAttributes {
                     scheduled_event_id: schedule_id,
@@ -402,17 +466,23 @@ impl EngineMutableState {
     pub fn add_decision_task_schedule_to_start_timeout(&self, schedule_id: i64) -> HResult<()> {
         let now = self.now();
         let mut g = self.inner.lock().unwrap();
-        if g.pc_exec.decision_schedule_id != schedule_id || g.pc_exec.decision_started_id != EMPTY_EVENT_ID {
-            return Err(invalid_action("DecisionTaskTimedOut (schedule to start)", g.next_event_id));
+        if g.pc_exec.decision_schedule_id != schedule_id
+            || g.pc_exec.decision_started_id != EMPTY_EVENT_ID
+        {
+            return Err(invalid_action(
+                "DecisionTaskTimedOut (schedule to start)",
+                g.next_event_id,
+            ));
         }
         if g.pc_exec.decision_attempt == 0 {
             g.push_event(EventType::DecisionTaskTimedOut, now, |e| {
-                e.decision_task_timed_out_event_attributes = Some(DecisionTaskTimedOutEventAttributes {
-                    scheduled_event_id: schedule_id,
-                    started_event_id: 0,
-                    timeout_type: Some(TimeoutType::ScheduleToStart),
-                    ..Default::default()
-                });
+                e.decision_task_timed_out_event_attributes =
+                    Some(DecisionTaskTimedOutEventAttributes {
+                        scheduled_event_id: schedule_id,
+                        started_event_id: 0,
+                        timeout_type: Some(TimeoutType::ScheduleToStart),
+                        ..Default::default()
+                    });
             });
         }
         // A schedule-to-start timeout does not increment the attempt.
@@ -421,18 +491,28 @@ impl EngineMutableState {
     }
 
     /// Go `createRecordDecisionTaskStartedResponse`.
-    pub fn record_started_response(&self, d: &DecisionSnapshot, identity: &str) -> RecordDecisionTaskStartedResponse {
+    pub fn record_started_response(
+        &self,
+        d: &DecisionSnapshot,
+        identity: &str,
+    ) -> RecordDecisionTaskStartedResponse {
         let sticky = self.is_sticky_task_list_enabled();
         let g = self.inner.lock().unwrap();
         let mut resp = RecordDecisionTaskStartedResponse {
-            workflow_type: Some(cadence_api::types::WorkflowType { name: g.exec.workflow_type_name.clone() }),
-            previous_started_event_id: (g.last_processed_event != EMPTY_EVENT_ID).then_some(g.last_processed_event),
+            workflow_type: Some(cadence_api::types::WorkflowType {
+                name: g.exec.workflow_type_name.clone(),
+            }),
+            previous_started_event_id: (g.last_processed_event != EMPTY_EVENT_ID)
+                .then_some(g.last_processed_event),
             scheduled_event_id: d.schedule_id,
             started_event_id: d.started_id,
             next_event_id: g.next_event_id,
             attempt: d.attempt,
             sticky_execution_enabled: sticky,
-            workflow_execution_task_list: Some(TaskList { name: g.exec.task_list.clone(), ..Default::default() }),
+            workflow_execution_task_list: Some(TaskList {
+                name: g.exec.task_list.clone(),
+                ..Default::default()
+            }),
             scheduled_timestamp: Some(d.scheduled_nanos),
             started_timestamp: Some(d.started_nanos),
             history_size: g.history_size,
@@ -445,11 +525,18 @@ impl EngineMutableState {
                 timestamp: Some(d.scheduled_nanos),
                 event_type: Some(EventType::DecisionTaskScheduled),
                 version: d.version,
-                decision_task_scheduled_event_attributes: Some(DecisionTaskScheduledEventAttributes {
-                    task_list: Some(TaskList { name: d.task_list.clone(), ..Default::default() }),
-                    start_to_close_timeout_seconds: Some((d.timeout_nanos / 1_000_000_000) as i32),
-                    attempt: d.attempt,
-                }),
+                decision_task_scheduled_event_attributes: Some(
+                    DecisionTaskScheduledEventAttributes {
+                        task_list: Some(TaskList {
+                            name: d.task_list.clone(),
+                            ..Default::default()
+                        }),
+                        start_to_close_timeout_seconds: Some(
+                            (d.timeout_nanos / 1_000_000_000) as i32,
+                        ),
+                        attempt: d.attempt,
+                    },
+                ),
                 ..Default::default()
             };
             let started = HistoryEvent {
@@ -464,7 +551,10 @@ impl EngineMutableState {
                 }),
                 ..Default::default()
             };
-            resp.decision_info = Some(TransientDecisionInfo { scheduled_event: Some(scheduled), started_event: Some(started) });
+            resp.decision_info = Some(TransientDecisionInfo {
+                scheduled_event: Some(scheduled),
+                started_event: Some(started),
+            });
         }
         let branch = match &g.version_histories {
             Some(vh) => vh
@@ -521,7 +611,11 @@ fn decision_attempts_exceeded_message(cause: Option<&str>, details: &[u8]) -> St
     format!(
         "Decision attempt exceeds limit. Last decision failure cause and details: {} - [{}]",
         cause.unwrap_or_default(),
-        details.iter().map(u8::to_string).collect::<Vec<_>>().join(" ")
+        details
+            .iter()
+            .map(u8::to_string)
+            .collect::<Vec<_>>()
+            .join(" ")
     )
 }
 
@@ -581,15 +675,28 @@ pub fn supports_consistent_query(client_impl: &str, feature_version: &str) -> bo
         return false;
     }
     let value = feature_version.strip_prefix('v').unwrap_or(feature_version);
-    let (numbers, metadata) = value.split_once('+').map_or((value, None), |(n, m)| (n, Some(m)));
+    let (numbers, metadata) = value
+        .split_once('+')
+        .map_or((value, None), |(n, m)| (n, Some(m)));
     if metadata.is_some_and(|m| {
-        m.split('.').any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'~')))
+        m.split('.').any(|p| {
+            p.is_empty()
+                || !p
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'~'))
+        })
     }) {
         return false;
     }
     let segments = numbers
         .split('.')
-        .map(|p| if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) { None } else { p.parse::<u64>().ok() })
+        .map(|p| {
+            if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
+                None
+            } else {
+                p.parse::<u64>().ok()
+            }
+        })
         .collect::<Option<Vec<_>>>();
     segments.is_some_and(|s| (s[0], s.get(1).copied().unwrap_or_default()) >= (1, 5))
 }
@@ -609,16 +716,37 @@ struct Outcome<T> {
 }
 
 impl EngineDecisionHandler {
-    pub fn new(cache: Arc<EngineExecutionCache>, core: Arc<EngineCore>, config: Arc<Config>) -> Self {
-        Self { cache, core, config }
+    pub fn new(
+        cache: Arc<EngineExecutionCache>,
+        core: Arc<EngineCore>,
+        config: Arc<Config>,
+    ) -> Self {
+        Self {
+            cache,
+            core,
+            config,
+        }
     }
 
     /// Go `handlerImpl.getActiveDomainByWorkflow`.
-    async fn ensure_active_domain(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> HResult<()> {
-        let active = self.core.active_cluster_manager.active_cluster_by_workflow(domain_id, workflow_id, run_id).await?;
+    async fn ensure_active_domain(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> HResult<()> {
+        let active = self
+            .core
+            .active_cluster_manager
+            .active_cluster_by_workflow(domain_id, workflow_id, run_id)
+            .await?;
         let domain = self.core.domains.get_domain_by_id(domain_id)?;
         let current = self.core.cluster_metadata.get_current_cluster_name();
-        if active == current { Ok(()) } else { Err(domain.new_domain_not_active_error(&current, &active)) }
+        if active == current {
+            Ok(())
+        } else {
+            Err(domain.new_domain_not_active_error(&current, &active))
+        }
     }
 
     /// Go `HandleDecisionTaskCompleted` (retry loop of `workflow.UpdateWithAction`
@@ -650,11 +778,18 @@ impl EngineDecisionHandler {
             let original = state.decision_original_scheduled_nanos();
             let timeout = (self.config.decision_heartbeat_timeout)(&domain_name);
             let now = self.core.clock.now();
-            let timed_out = heartbeat && original > 0 && now > original.saturating_add(timeout.as_nanos() as i64);
+            let timed_out = heartbeat
+                && original > 0
+                && now > original.saturating_add(timeout.as_nanos() as i64);
             let headers = CLIENT_HEADERS.try_with(|h| h.clone()).unwrap_or_default();
-            state.set_client_info(&headers.library_version, &headers.feature_version, &headers.client_impl);
+            state.set_client_info(
+                &headers.library_version,
+                &headers.feature_version,
+                &headers.client_impl,
+            );
             let mut has_unhandled: bool;
-            let mut local_dispatch: Vec<crate::engine::types::ActivityLocalDispatchInfo> = Vec::new();
+            let mut local_dispatch: Vec<crate::engine::types::ActivityLocalDispatchInfo> =
+                Vec::new();
             if timed_out {
                 state.add_decision_timed_out(d.schedule_id, d.started_id)?;
                 state.clear_sticky();
@@ -669,10 +804,17 @@ impl EngineDecisionHandler {
                     (self.config.max_auto_reset_points)(&domain_name).max(0) as usize,
                     (self.core.advanced_visibility_writing)(),
                 )?;
-                match req.sticky_attributes.as_ref().and_then(|s| s.worker_task_list.as_ref()).filter(|t| !t.name.is_empty())
+                match req
+                    .sticky_attributes
+                    .as_ref()
+                    .and_then(|s| s.worker_task_list.as_ref())
+                    .filter(|t| !t.name.is_empty())
                 {
                     Some(tl) => {
-                        let timeout = req.sticky_attributes.as_ref().and_then(|s| s.schedule_to_start_timeout_seconds);
+                        let timeout = req
+                            .sticky_attributes
+                            .as_ref()
+                            .and_then(|s| s.schedule_to_start_timeout_seconds);
                         state.set_sticky(&tl.name, timeout.unwrap_or(0));
                     }
                     None => state.clear_sticky(),
@@ -695,22 +837,26 @@ impl EngineDecisionHandler {
                     (
                         true,
                         Some("BAD_BINARY"),
-                        Some(format!("binary {} is already marked as bad deployment", req.binary_checksum)),
+                        Some(format!(
+                            "binary {} is already marked as bad deployment",
+                            req.binary_checksum
+                        )),
                         false,
                         false,
                     )
                 } else {
-                    let semaphore_lookups = if (self.config.enable_distributed_semaphore)(&domain_name) {
-                        let sem_domain_id = state.inner.lock().unwrap().exec.domain_id.clone();
-                        super::engine_decision_ops::resolve_semaphore_lookups(
-                            &*self.core.semaphore_metadata,
-                            &sem_domain_id,
-                            &decisions,
-                        )
-                        .await
-                    } else {
-                        Default::default()
-                    };
+                    let semaphore_lookups =
+                        if (self.config.enable_distributed_semaphore)(&domain_name) {
+                            let sem_domain_id = state.inner.lock().unwrap().exec.domain_id.clone();
+                            super::engine_decision_ops::resolve_semaphore_lookups(
+                                &*self.core.semaphore_metadata,
+                                &sem_domain_id,
+                                &decisions,
+                            )
+                            .await
+                        } else {
+                            Default::default()
+                        };
                     let ops = EngineOps {
                         semaphore_lookups,
                         state: &state,
@@ -721,8 +867,9 @@ impl EngineDecisionHandler {
                         completed_id,
                     };
                     let mut handler = TaskHandler::new(ops, req.identity.clone(), completed_id);
-                    local_dispatch =
-                        handler.handle_decisions(&req.execution_context, &mut decisions).map_err(history_error)?;
+                    local_dispatch = handler
+                        .handle_decisions(&req.execution_context, &mut decisions)
+                        .map_err(history_error)?;
                     (
                         handler.fail_decision,
                         handler.fail_decision_cause,
@@ -819,7 +966,13 @@ impl EngineDecisionHandler {
                 }
                 impl crate::decision::handler::QueryObserver for Obs {
                     fn worker_not_supports_consistent_query(&self, _error: &str) {}
-                    fn invalid_query_state(&self, _id: &str, _state: crate::query::TerminationType, _error: &str) {}
+                    fn invalid_query_state(
+                        &self,
+                        _id: &str,
+                        _state: crate::query::TerminationType,
+                        _error: &str,
+                    ) {
+                    }
                     fn check_blob_size(&self, answer: &[u8]) -> Result<(), String> {
                         let _ = self.warn;
                         if answer.len() > self.error {
@@ -833,8 +986,9 @@ impl EngineDecisionHandler {
                     error: (self.config.blob_size_limit_error)(&domain_name) as usize,
                 };
                 let results = req.query_results.clone().unwrap_or_default();
-                let version_error = (!supports_consistent_query(&headers.client_impl, &headers.feature_version))
-                    .then_some("client version not supported");
+                let version_error =
+                    (!supports_consistent_query(&headers.client_impl, &headers.feature_version))
+                        .then_some("client version not supported");
                 crate::decision::handler::handle_buffered_queries(
                     &state.queries.0,
                     &obs,
@@ -847,7 +1001,9 @@ impl EngineDecisionHandler {
                 );
             }
             if timed_out {
-                return Err(HistoryError::entity_not_exists("decision heartbeat timeout"));
+                return Err(HistoryError::entity_not_exists(
+                    "decision heartbeat timeout",
+                ));
             }
             if !state.is_workflow_execution_running() {
                 // Go: closed workflow, nothing to dispatch.
@@ -878,7 +1034,9 @@ impl EngineDecisionHandler {
         context: &Arc<EngineExecutionContext>,
         new_run: &Arc<EngineMutableState>,
     ) -> HResult<()> {
-        context.update_with_new_run(self.core.clock.now(), new_run).await
+        context
+            .update_with_new_run(self.core.clock.now(), new_run)
+            .await
     }
 
     /// Go `workflow.UpdateWithAction` (the closure here is synchronous).
@@ -891,12 +1049,27 @@ impl EngineDecisionHandler {
         let t0 = std::time::Instant::now();
         let (context, release) = self.cache.get_or_create(domain_id, execution).await?;
         if crate::decision_trace::enabled() {
-            let loaded = crate::engine::deps::ExecutionContext::get_workflow_execution(&*context).is_some();
-            crate::decision_trace!("f_lock_acquired", execution.workflow_id, execution.run_id, "lock_wait_ms={:.3} state_cached={}", t0.elapsed().as_secs_f64() * 1000.0, loaded);
+            let loaded =
+                crate::engine::deps::ExecutionContext::get_workflow_execution(&*context).is_some();
+            crate::decision_trace!(
+                "f_lock_acquired",
+                execution.workflow_id,
+                execution.run_id,
+                "lock_wait_ms={:.3} state_cached={}",
+                t0.elapsed().as_secs_f64() * 1000.0,
+                loaded
+            );
         }
         let result = self.run(&context, &mut action).await;
         release(result.as_ref().err());
-        crate::decision_trace!("f2_update_done", execution.workflow_id, execution.run_id, "total_ms={:.3} ok={}", t0.elapsed().as_secs_f64() * 1000.0, result.is_ok());
+        crate::decision_trace!(
+            "f2_update_done",
+            execution.workflow_id,
+            execution.run_id,
+            "total_ms={:.3} ok={}",
+            t0.elapsed().as_secs_f64() * 1000.0,
+            result.is_ok()
+        );
         result
     }
 
@@ -944,13 +1117,24 @@ impl DecisionHandler for EngineDecisionHandler {
         request: &RecordDecisionTaskStartedRequest,
     ) -> HResult<RecordDecisionTaskStartedResponse> {
         let execution = request.workflow_execution.clone().unwrap_or_default();
-        self.ensure_active_domain(&request.domain_uuid, &execution.workflow_id, &execution.run_id).await?;
+        self.ensure_active_domain(
+            &request.domain_uuid,
+            &execution.workflow_id,
+            &execution.run_id,
+        )
+        .await?;
         let poll = request.poll_request.clone().unwrap_or_default();
         let identity = poll.identity.clone();
-        let task_list = poll.task_list.as_ref().map(|t| t.name.clone()).unwrap_or_default();
+        let task_list = poll
+            .task_list
+            .as_ref()
+            .map(|t| t.name.clone())
+            .unwrap_or_default();
         self.update(&request.domain_uuid, &execution, |state| {
             if !state.is_workflow_execution_running() {
-                return Err(HistoryError::entity_not_exists("workflow execution already completed"));
+                return Err(HistoryError::entity_not_exists(
+                    "workflow execution already completed",
+                ));
             }
             let schedule_id = request.schedule_id;
             let decision = state.decision_info(schedule_id);
@@ -958,16 +1142,33 @@ impl DecisionHandler for EngineDecisionHandler {
                 // The cached mutable state may be stale: reload and retry.
                 return Err(HistoryError::StaleState);
             }
-            let d = decision.ok_or_else(|| HistoryError::entity_not_exists("Decision task not found."))?;
+            let d = decision
+                .ok_or_else(|| HistoryError::entity_not_exists("Decision task not found."))?;
             if d.started_id != EMPTY_EVENT_ID {
                 if d.request_id == request.request_id {
                     // Duplicate delivery of the same poll: answer without updating.
-                    return Ok(Outcome { noop: true, create_decision: false, value: state.record_started_response(&d, &identity) });
+                    return Ok(Outcome {
+                        noop: true,
+                        create_decision: false,
+                        value: state.record_started_response(&d, &identity),
+                    });
                 }
-                return Err(EventAlreadyStartedError { message: "Decision task already started.".into() }.into());
+                return Err(EventAlreadyStartedError {
+                    message: "Decision task already started.".into(),
+                }
+                .into());
             }
-            let d = state.add_decision_task_started(schedule_id, &request.request_id, &task_list, &identity)?;
-            Ok(Outcome { noop: false, create_decision: false, value: state.record_started_response(&d, &identity) })
+            let d = state.add_decision_task_started(
+                schedule_id,
+                &request.request_id,
+                &task_list,
+                &identity,
+            )?;
+            Ok(Outcome {
+                noop: false,
+                create_decision: false,
+                value: state.record_started_response(&d, &identity),
+            })
         })
         .await
     }
@@ -982,23 +1183,47 @@ impl DecisionHandler for EngineDecisionHandler {
             .ok_or_else(|| HistoryError::bad_request("Missing complete request."))?;
         let token = JsonTaskTokenSerializer::deserialize(&req.task_token)
             .map_err(|_| err_deserializing_token())?;
-        let execution = WorkflowExecution { workflow_id: token.workflow_id.clone(), run_id: token.run_id.clone() };
-        self.ensure_active_domain(&request.domain_uuid, &execution.workflow_id, &execution.run_id).await?;
-        let (context, release) = self.cache.get_or_create(&request.domain_uuid, &execution).await?;
-        let result = self.completed_run(&context, &req, token.schedule_id, token.schedule_attempt).await;
+        let execution = WorkflowExecution {
+            workflow_id: token.workflow_id.clone(),
+            run_id: token.run_id.clone(),
+        };
+        self.ensure_active_domain(
+            &request.domain_uuid,
+            &execution.workflow_id,
+            &execution.run_id,
+        )
+        .await?;
+        let (context, release) = self
+            .cache
+            .get_or_create(&request.domain_uuid, &execution)
+            .await?;
+        let result = self
+            .completed_run(&context, &req, token.schedule_id, token.schedule_attempt)
+            .await;
         release(result.as_ref().err());
         result
     }
 
-    async fn handle_decision_task_failed(&self, request: &HistoryRespondDecisionTaskFailedRequest) -> HResult<()> {
+    async fn handle_decision_task_failed(
+        &self,
+        request: &HistoryRespondDecisionTaskFailedRequest,
+    ) -> HResult<()> {
         let failed = request
             .failed_request
             .clone()
             .ok_or_else(|| HistoryError::bad_request("Missing failed request."))?;
         let token = JsonTaskTokenSerializer::deserialize(&failed.task_token)
             .map_err(|_| err_deserializing_token())?;
-        let execution = WorkflowExecution { workflow_id: token.workflow_id.clone(), run_id: token.run_id.clone() };
-        self.ensure_active_domain(&request.domain_uuid, &execution.workflow_id, &execution.run_id).await?;
+        let execution = WorkflowExecution {
+            workflow_id: token.workflow_id.clone(),
+            run_id: token.run_id.clone(),
+        };
+        self.ensure_active_domain(
+            &request.domain_uuid,
+            &execution.workflow_id,
+            &execution.run_id,
+        )
+        .await?;
         self.update(&request.domain_uuid, &execution, |state| {
             if !state.is_workflow_execution_running() {
                 return Err(already_completed_err());
@@ -1017,23 +1242,45 @@ impl DecisionHandler for EngineDecisionHandler {
             )?;
             // A terminated workflow must not schedule a new decision.
             let running = state.is_workflow_execution_running();
-            Ok(Outcome { noop: false, create_decision: running, value: () })
+            Ok(Outcome {
+                noop: false,
+                create_decision: running,
+                value: (),
+            })
         })
         .await
     }
 
-    async fn handle_decision_task_scheduled(&self, request: &ScheduleDecisionTaskRequest) -> HResult<()> {
+    async fn handle_decision_task_scheduled(
+        &self,
+        request: &ScheduleDecisionTaskRequest,
+    ) -> HResult<()> {
         let execution = request.workflow_execution.clone().unwrap_or_default();
-        self.ensure_active_domain(&request.domain_uuid, &execution.workflow_id, &execution.run_id).await?;
+        self.ensure_active_domain(
+            &request.domain_uuid,
+            &execution.workflow_id,
+            &execution.run_id,
+        )
+        .await?;
         self.update(&request.domain_uuid, &execution, |state| {
             if !state.is_workflow_execution_running() {
-                return Err(HistoryError::entity_not_exists("workflow execution already completed"));
+                return Err(HistoryError::entity_not_exists(
+                    "workflow execution already completed",
+                ));
             }
             if state.has_processed_or_pending_decision() {
-                return Ok(Outcome { noop: true, create_decision: false, value: () });
+                return Ok(Outcome {
+                    noop: true,
+                    create_decision: false,
+                    value: (),
+                });
             }
             state.add_decision_task_scheduled(false)?;
-            Ok(Outcome { noop: false, create_decision: false, value: () })
+            Ok(Outcome {
+                noop: false,
+                create_decision: false,
+                value: (),
+            })
         })
         .await
     }
@@ -1062,7 +1309,12 @@ impl super::engine_state::Inner {
         if bin_checksum.is_empty() {
             return Ok(());
         }
-        let mut curr = self.exec.auto_reset_points.clone().map(|p| p.points).unwrap_or_default();
+        let mut curr = self
+            .exec
+            .auto_reset_points
+            .clone()
+            .map(|p| p.points)
+            .unwrap_or_default();
         let mut recent: Vec<String> = curr.iter().map(|p| p.binary_checksum.clone()).collect();
         if recent.iter().any(|c| c == bin_checksum) {
             return Ok(());
@@ -1085,12 +1337,20 @@ impl super::engine_state::Inner {
         let data = Encoding::ThriftRW
             .encode_versioned(&points.to_thrift())
             .map_err(|e| HistoryError::internal(format!("encode auto reset points: {e}")))?;
-        self.pc_exec.auto_reset_points =
-            Some(cadence_persistence::history_contract::DataBlob { encoding: "thriftrw".to_string(), data });
+        self.pc_exec.auto_reset_points = Some(cadence_persistence::history_contract::DataBlob {
+            encoding: "thriftrw".to_string(),
+            data,
+        });
         self.exec.auto_reset_points = Some(points);
-        let bytes = serde_json::to_vec(&recent).map_err(|e| HistoryError::internal(e.to_string()))?;
-        self.pc_exec.search_attributes.insert("BinaryChecksums".to_string(), bytes.clone());
-        self.exec.search_attributes.get_or_insert_with(Default::default).insert("BinaryChecksums".to_string(), bytes);
+        let bytes =
+            serde_json::to_vec(&recent).map_err(|e| HistoryError::internal(e.to_string()))?;
+        self.pc_exec
+            .search_attributes
+            .insert("BinaryChecksums".to_string(), bytes.clone());
+        self.exec
+            .search_attributes
+            .get_or_insert_with(Default::default)
+            .insert("BinaryChecksums".to_string(), bytes);
         self.dirty = true;
         if advanced_visibility_writing {
             self.gen_search_attr_task();

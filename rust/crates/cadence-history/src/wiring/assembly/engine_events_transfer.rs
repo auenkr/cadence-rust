@@ -19,11 +19,16 @@ use crate::engine::deps::{HResult, HistoryError, EMPTY_EVENT_ID};
 use crate::wiring::assembly::engine_state::{decode, EngineMutableState, Inner};
 
 fn invalid(what: &str, next_event_id: i64) -> HistoryError {
-    HistoryError::internal(format!("unable to add {what}: invalid action at next event id {next_event_id}"))
+    HistoryError::internal(format!(
+        "unable to add {what}: invalid action at next event id {next_event_id}"
+    ))
 }
 
 fn execution(workflow_id: &str, run_id: &str) -> WorkflowExecution {
-    WorkflowExecution { workflow_id: workflow_id.to_string(), run_id: run_id.to_string() }
+    WorkflowExecution {
+        workflow_id: workflow_id.to_string(),
+        run_id: run_id.to_string(),
+    }
 }
 
 impl EngineMutableState {
@@ -44,7 +49,9 @@ impl EngineMutableState {
         let blob = {
             let g = self.inner.lock().unwrap();
             let c = g.pc_children.get(&initiated_id).ok_or_else(|| {
-                HistoryError::internal(format!("unable to find child workflow with initiated id: {initiated_id}"))
+                HistoryError::internal(format!(
+                    "unable to find child workflow with initiated id: {initiated_id}"
+                ))
             })?;
             pc::DataBlob {
                 encoding: if c.initiated_event_encoding.is_empty() {
@@ -73,22 +80,26 @@ impl EngineMutableState {
     ) -> HResult<()> {
         let now_ns = self.now();
         let mut g = self.inner.lock().unwrap();
-        let workflow_type = match (g.children.get(&initiated_id), g.pc_children.get(&initiated_id)) {
-            (Some(ci), Some(pci)) if ci.started_id == EMPTY_EVENT_ID => {
-                WorkflowType { name: pci.workflow_type_name.clone() }
-            }
+        let workflow_type = match (
+            g.children.get(&initiated_id),
+            g.pc_children.get(&initiated_id),
+        ) {
+            (Some(ci), Some(pci)) if ci.started_id == EMPTY_EVENT_ID => WorkflowType {
+                name: pci.workflow_type_name.clone(),
+            },
             _ => return Err(invalid("ChildWorkflowExecutionStarted", g.next_event_id)),
         };
         let domain = domain.to_string();
         let started_exec = exec.clone();
         let event = g.push_event(EventType::ChildWorkflowExecutionStarted, now_ns, |e| {
-            e.child_workflow_execution_started_event_attributes = Some(ChildWorkflowExecutionStartedEventAttributes {
-                domain,
-                initiated_event_id: initiated_id,
-                workflow_execution: Some(started_exec),
-                workflow_type: Some(workflow_type),
-                header,
-            });
+            e.child_workflow_execution_started_event_attributes =
+                Some(ChildWorkflowExecutionStartedEventAttributes {
+                    domain,
+                    initiated_event_id: initiated_id,
+                    workflow_execution: Some(started_exec),
+                    workflow_type: Some(workflow_type),
+                    header,
+                });
         });
         let run_id = exec.run_id.clone();
         if let Some(ci) = g.children.get_mut(&initiated_id) {
@@ -109,7 +120,12 @@ impl EngineMutableState {
         let mut g = self.inner.lock().unwrap();
         match g.children.get(&initiated_id) {
             Some(ci) if ci.started_id == EMPTY_EVENT_ID => {}
-            _ => return Err(invalid("StartChildWorkflowExecutionFailed", g.next_event_id)),
+            _ => {
+                return Err(invalid(
+                    "StartChildWorkflowExecutionFailed",
+                    g.next_event_id,
+                ))
+            }
         }
         g.push_event(EventType::StartChildWorkflowExecutionFailed, now_ns, |e| {
             e.start_child_workflow_execution_failed_event_attributes =
@@ -137,17 +153,24 @@ impl EngineMutableState {
         let now_ns = self.now();
         let mut g = self.inner.lock().unwrap();
         if !self.has_request_cancel(&g, initiated_id) {
-            return Err(invalid("ExternalWorkflowExecutionCancelRequested", g.next_event_id));
+            return Err(invalid(
+                "ExternalWorkflowExecutionCancelRequested",
+                g.next_event_id,
+            ));
         }
         let (d, exec) = (domain.to_string(), execution(workflow_id, run_id));
-        g.push_event(EventType::ExternalWorkflowExecutionCancelRequested, now_ns, |e| {
-            e.external_workflow_execution_cancel_requested_event_attributes =
-                Some(ExternalWorkflowExecutionCancelRequestedEventAttributes {
-                    initiated_event_id: initiated_id,
-                    domain: d,
-                    workflow_execution: Some(exec),
-                });
-        });
+        g.push_event(
+            EventType::ExternalWorkflowExecutionCancelRequested,
+            now_ns,
+            |e| {
+                e.external_workflow_execution_cancel_requested_event_attributes =
+                    Some(ExternalWorkflowExecutionCancelRequestedEventAttributes {
+                        initiated_event_id: initiated_id,
+                        domain: d,
+                        workflow_execution: Some(exec),
+                    });
+            },
+        );
         g.pc_cancels.remove(&initiated_id);
         g.upsert_cancels.remove(&initiated_id);
         g.deleted_request_cancels.insert(initiated_id);
@@ -167,9 +190,16 @@ impl EngineMutableState {
         let now_ns = self.now();
         let mut g = self.inner.lock().unwrap();
         if !self.has_signal(&g, initiated_id) {
-            return Err(invalid("ExternalWorkflowExecutionSignaled", g.next_event_id));
+            return Err(invalid(
+                "ExternalWorkflowExecutionSignaled",
+                g.next_event_id,
+            ));
         }
-        let (d, exec, c) = (domain.to_string(), execution(workflow_id, run_id), control.to_vec());
+        let (d, exec, c) = (
+            domain.to_string(),
+            execution(workflow_id, run_id),
+            control.to_vec(),
+        );
         g.push_event(EventType::ExternalWorkflowExecutionSignaled, now_ns, |e| {
             e.external_workflow_execution_signaled_event_attributes =
                 Some(ExternalWorkflowExecutionSignaledEventAttributes {
@@ -198,7 +228,10 @@ impl EngineMutableState {
         let now_ns = self.now();
         let mut g = self.inner.lock().unwrap();
         if !self.has_request_cancel(&g, initiated_id) {
-            return Err(invalid("RequestCancelExternalWorkflowExecutionFailed", g.next_event_id));
+            return Err(invalid(
+                "RequestCancelExternalWorkflowExecutionFailed",
+                g.next_event_id,
+            ));
         }
         let (d, exec) = (domain.to_string(), execution(workflow_id, run_id));
         g.push_event(EventType::RequestCancelExternalWorkflowExecutionFailed, now_ns, |e| {
@@ -232,9 +265,16 @@ impl EngineMutableState {
         let now_ns = self.now();
         let mut g = self.inner.lock().unwrap();
         if !self.has_signal(&g, initiated_id) {
-            return Err(invalid("SignalExternalWorkflowExecutionFailed", g.next_event_id));
+            return Err(invalid(
+                "SignalExternalWorkflowExecutionFailed",
+                g.next_event_id,
+            ));
         }
-        let (d, exec, c) = (domain.to_string(), execution(workflow_id, run_id), control.to_vec());
+        let (d, exec, c) = (
+            domain.to_string(),
+            execution(workflow_id, run_id),
+            control.to_vec(),
+        );
         g.push_event(EventType::SignalExternalWorkflowExecutionFailed, now_ns, |e| {
             e.signal_external_workflow_execution_failed_event_attributes =
                 Some(SignalExternalWorkflowExecutionFailedEventAttributes {

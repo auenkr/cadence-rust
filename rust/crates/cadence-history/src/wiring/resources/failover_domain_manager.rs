@@ -50,7 +50,9 @@ impl PersistenceDomainManager {
                         return Err(e);
                     }
                     std::thread::sleep(delay);
-                    delay = Duration::from_secs_f64(delay.as_secs_f64() * UPDATE_DOMAIN_RETRY_COEFFICIENT);
+                    delay = Duration::from_secs_f64(
+                        delay.as_secs_f64() * UPDATE_DOMAIN_RETRY_COEFFICIENT,
+                    );
                     attempt += 1;
                 }
             }
@@ -65,7 +67,9 @@ impl DomainManager for PersistenceDomainManager {
         domain_id: &str,
         failover_version: i64,
     ) -> Result<bool, String> {
-        let this = Self { persistence: self.persistence.clone() };
+        let this = Self {
+            persistence: self.persistence.clone(),
+        };
         let id = domain_id.to_string();
         tokio::task::spawn_blocking(move || this.clean_blocking(&id, failover_version))
             .await

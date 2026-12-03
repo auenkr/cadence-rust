@@ -6,8 +6,8 @@ use super::task_executor::TaskExecutor;
 use super::test_support::*;
 use async_trait::async_trait;
 use cadence_api::admin::{
-    GetDLQReplicationMessagesRequest, GetReplicationMessagesRequest, GetReplicationMessagesResponse,
-    ReplicationTaskInfo,
+    GetDLQReplicationMessagesRequest, GetReplicationMessagesRequest,
+    GetReplicationMessagesResponse, ReplicationTaskInfo,
 };
 use cadence_api::types::ReplicationTask;
 use std::collections::HashMap;
@@ -142,12 +142,22 @@ struct Fx {
 fn fixture_with(executor: FakeExecutor) -> Fx {
     let exec = Arc::new(FakeExec::default());
     let admin = Arc::new(FakeAdmin::default());
-    let shard = Arc::new(Shard { exec: exec.clone(), bean: Arc::new(Bean { admin: admin.clone() }) });
+    let shard = Arc::new(Shard {
+        exec: exec.clone(),
+        bean: Arc::new(Bean {
+            admin: admin.clone(),
+        }),
+    });
     let executor = Arc::new(executor);
     let mut m: HashMap<String, Arc<dyn TaskExecutor>> = HashMap::new();
     m.insert(SRC.into(), executor.clone());
     let handler = DlqHandlerImpl::new(shard, Arc::new(NoopMetrics), m);
-    Fx { exec, admin, executor, handler }
+    Fx {
+        exec,
+        admin,
+        executor,
+        handler,
+    }
 }
 
 fn fixture() -> Fx {
@@ -168,11 +178,20 @@ fn dlq(id: i64, task: Option<ReplicationTask>) -> ReplicationDlqTask {
 }
 
 fn rt(id: i64) -> ReplicationTask {
-    ReplicationTask { source_task_id: Some(id), ..Default::default() }
+    ReplicationTask {
+        source_task_id: Some(id),
+        ..Default::default()
+    }
 }
 
-fn dlq_resp(tasks: Vec<ReplicationDlqTask>, token: &[u8]) -> Result<GetReplicationTasksFromDlqResponse> {
-    Ok(GetReplicationTasksFromDlqResponse { tasks, next_page_token: token.to_vec() })
+fn dlq_resp(
+    tasks: Vec<ReplicationDlqTask>,
+    token: &[u8],
+) -> Result<GetReplicationTasksFromDlqResponse> {
+    Ok(GetReplicationTasksFromDlqResponse {
+        tasks,
+        next_page_token: token.to_vec(),
+    })
 }
 
 #[tokio::test]
@@ -234,8 +253,11 @@ async fn read_messages_with_ack_level_ok() {
     let f = fixture();
     *f.exec.dlq_read_result.lock().unwrap() = Some(dlq_resp(vec![dlq(123, None)], b"token"));
     *f.admin.result.lock().unwrap() = Some(Ok(vec![rt(123)]));
-    let (tasks, infos, token) =
-        f.handler.read_messages(SRC, 123, 12, b"token".to_vec()).await.unwrap();
+    let (tasks, infos, token) = f
+        .handler
+        .read_messages(SRC, 123, 12, b"token".to_vec())
+        .await
+        .unwrap();
     assert_eq!(tasks[0].as_ref().unwrap(), &rt(123));
     assert_eq!(infos.len(), 1);
     assert_eq!(infos[0].workflow_id, "workflowID");
@@ -250,9 +272,14 @@ async fn read_messages_with_ack_level_ok() {
 #[tokio::test]
 async fn read_messages_get_tasks_from_dlq_failed() {
     let f = fixture();
-    *f.exec.dlq_read_result.lock().unwrap() =
-        Some(Err(ReplicationError::Other("GetReplicationTasksFromDLQFailed".into())));
-    let err = f.handler.read_messages(SRC, 123, 12, b"token".to_vec()).await.unwrap_err();
+    *f.exec.dlq_read_result.lock().unwrap() = Some(Err(ReplicationError::Other(
+        "GetReplicationTasksFromDLQFailed".into(),
+    )));
+    let err = f
+        .handler
+        .read_messages(SRC, 123, 12, b"token".to_vec())
+        .await
+        .unwrap_err();
     assert_eq!(err.to_string(), "GetReplicationTasksFromDLQFailed");
 }
 
@@ -260,7 +287,11 @@ async fn read_messages_get_tasks_from_dlq_failed() {
 async fn read_messages_invalid_cluster() {
     let f = fixture();
     *f.exec.dlq_read_result.lock().unwrap() = Some(dlq_resp(vec![dlq(1, None)], b""));
-    let err = f.handler.read_messages("invalidCluster", 123, 12, b"token".to_vec()).await.unwrap_err();
+    let err = f
+        .handler
+        .read_messages("invalidCluster", 123, 12, b"token".to_vec())
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("invalidCluster"));
 }
 
@@ -268,9 +299,14 @@ async fn read_messages_invalid_cluster() {
 async fn read_messages_get_dlq_replication_messages_failed() {
     let f = fixture();
     *f.exec.dlq_read_result.lock().unwrap() = Some(dlq_resp(vec![dlq(1, None)], b""));
-    *f.admin.result.lock().unwrap() =
-        Some(Err(ReplicationError::Other("GetDLQReplicationMessagesFailed".into())));
-    let err = f.handler.read_messages(SRC, 123, 12, b"token".to_vec()).await.unwrap_err();
+    *f.admin.result.lock().unwrap() = Some(Err(ReplicationError::Other(
+        "GetDLQReplicationMessagesFailed".into(),
+    )));
+    let err = f
+        .handler
+        .read_messages(SRC, 123, 12, b"token".to_vec())
+        .await
+        .unwrap_err();
     assert_eq!(err.to_string(), "GetDLQReplicationMessagesFailed");
 }
 
@@ -329,7 +365,10 @@ async fn read_messages_missing_from_remote() {
 async fn purge_messages_success_and_error() {
     let f = fixture();
     f.handler.purge_messages(SRC, 1).await.unwrap();
-    assert_eq!(f.exec.dlq_delete_calls.lock().unwrap()[0], (0, SRC.to_string(), 0, 2));
+    assert_eq!(
+        f.exec.dlq_delete_calls.lock().unwrap()[0],
+        (0, SRC.to_string(), 0, 2)
+    );
     *f.exec.dlq_delete_result.lock().unwrap() = Some(ReplicationError::Other("error".into()));
     assert!(f.handler.purge_messages(SRC, 1).await.is_err());
 }
@@ -342,24 +381,41 @@ async fn merge_messages_ok() {
     let token = f.handler.merge_messages(SRC, 2, 1, vec![]).await.unwrap();
     assert!(token.is_empty());
     assert_eq!(f.executor.executed.lock().unwrap().len(), 1);
-    assert_eq!(f.exec.dlq_read_calls.lock().unwrap()[0], (0, SRC.to_string(), 0, 3, 1, vec![]));
+    assert_eq!(
+        f.exec.dlq_read_calls.lock().unwrap()[0],
+        (0, SRC.to_string(), 0, 3, 1, vec![])
+    );
     // purged through the highest raw task id (2), even though task 2 was not hydrated
-    assert_eq!(f.exec.dlq_delete_calls.lock().unwrap()[0], (0, SRC.to_string(), 0, 3));
+    assert_eq!(
+        f.exec.dlq_delete_calls.lock().unwrap()[0],
+        (0, SRC.to_string(), 0, 3)
+    );
 }
 
 #[tokio::test]
 async fn merge_messages_invalid_cluster() {
     let f = fixture();
-    let err = f.handler.merge_messages("invalid", 1, 1, vec![]).await.unwrap_err();
-    assert!(matches!(err, ReplicationError::BadRequest(ref m) if m == "Invalid target cluster name."));
+    let err = f
+        .handler
+        .merge_messages("invalid", 1, 1, vec![])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, ReplicationError::BadRequest(ref m) if m == "Invalid target cluster name.")
+    );
 }
 
 #[tokio::test]
 async fn merge_messages_get_tasks_from_dlq_failed() {
     let f = fixture();
-    *f.exec.dlq_read_result.lock().unwrap() =
-        Some(Err(ReplicationError::Other("GetReplicationTasksFromDLQFailed".into())));
-    let err = f.handler.merge_messages(SRC, 1, 1, vec![]).await.unwrap_err();
+    *f.exec.dlq_read_result.lock().unwrap() = Some(Err(ReplicationError::Other(
+        "GetReplicationTasksFromDLQFailed".into(),
+    )));
+    let err = f
+        .handler
+        .merge_messages(SRC, 1, 1, vec![])
+        .await
+        .unwrap_err();
     assert_eq!(err.to_string(), "GetReplicationTasksFromDLQFailed");
 }
 
@@ -367,9 +423,14 @@ async fn merge_messages_get_tasks_from_dlq_failed() {
 async fn merge_messages_range_delete_failed() {
     let f = fixture();
     *f.exec.dlq_read_result.lock().unwrap() = Some(dlq_resp(vec![], b""));
-    *f.exec.dlq_delete_result.lock().unwrap() =
-        Some(ReplicationError::Other("RangeDeleteReplicationTaskFromDLQFailed".into()));
-    let err = f.handler.merge_messages(SRC, 1, 1, vec![]).await.unwrap_err();
+    *f.exec.dlq_delete_result.lock().unwrap() = Some(ReplicationError::Other(
+        "RangeDeleteReplicationTaskFromDLQFailed".into(),
+    ));
+    let err = f
+        .handler
+        .merge_messages(SRC, 1, 1, vec![])
+        .await
+        .unwrap_err();
     assert_eq!(err.to_string(), "RangeDeleteReplicationTaskFromDLQFailed");
 }
 
@@ -381,7 +442,11 @@ async fn merge_messages_execute_failed() {
     });
     *f.exec.dlq_read_result.lock().unwrap() = Some(dlq_resp(vec![dlq(1, None)], b""));
     *f.admin.result.lock().unwrap() = Some(Ok(vec![rt(1)]));
-    let err = f.handler.merge_messages(SRC, 2, 1, vec![]).await.unwrap_err();
+    let err = f
+        .handler
+        .merge_messages(SRC, 2, 1, vec![])
+        .await
+        .unwrap_err();
     assert_eq!(err.to_string(), "executeFailed");
     // nothing purged when execution fails
     assert!(f.exec.dlq_delete_calls.lock().unwrap().is_empty());

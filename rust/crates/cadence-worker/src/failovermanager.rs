@@ -4,6 +4,8 @@ pub mod domain;
 pub mod failover_v2;
 pub mod rebalance_v2;
 pub mod shared;
+pub mod v2;
+pub mod workflow;
 
 pub const TASK_LIST: &str = "cadence-sys-failoverManager-tasklist";
 pub const LEGACY_WORKFLOW_TYPE: &str = "cadence-sys-failoverManager-workflow";
@@ -18,6 +20,40 @@ pub const GET_DOMAINS_FOR_FAILOVER_V2_ACTIVITY: &str =
     "cadence-sys-getDomainsForFailoverV2-activity";
 pub const GET_DOMAINS_FOR_REBALANCE_V2_ACTIVITY: &str =
     "cadence-sys-getDomainsForRebalanceV2-activity";
+
+/// Go `FailoverManager.Start` registrations: 4 workflows and 6 activities on
+/// `cadence-system` / `cadence-sys-failoverManager-tasklist`.
+pub fn register_sdk(
+    workflows: &mut crate::sdk::registry::Registry,
+    activities: &mut crate::sdk::activity::ActivityRegistry,
+    fc: workflow::FailoverContext,
+) {
+    workflows.register_workflow(LEGACY_WORKFLOW_TYPE, workflow::failover_workflow);
+    workflows.register_workflow(REBALANCE_WORKFLOW_TYPE, workflow::rebalance_workflow);
+    workflows.register_workflow(FAILOVER_V2_WORKFLOW_TYPE, v2::failover_workflow_v2);
+    workflows.register_workflow(REBALANCE_V2_WORKFLOW_TYPE, v2::rebalance_workflow_v2);
+    macro_rules! act {
+        ($name:expr, $f:path) => {{
+            let fc = fc.clone();
+            activities.register($name, move |c, i| $f(fc.clone(), c, i));
+        }};
+    }
+    act!(FAILOVER_ACTIVITY, workflow::failover_activity);
+    act!(GET_DOMAINS_ACTIVITY, workflow::get_domains_activity);
+    act!(
+        GET_REBALANCE_DOMAINS_ACTIVITY,
+        workflow::get_domains_for_rebalance_activity
+    );
+    act!(FAILOVER_V2_ACTIVITY, v2::failover_activity_v2);
+    act!(
+        GET_DOMAINS_FOR_FAILOVER_V2_ACTIVITY,
+        v2::get_domains_for_failover_v2_activity
+    );
+    act!(
+        GET_DOMAINS_FOR_REBALANCE_V2_ACTIVITY,
+        v2::get_domains_for_rebalance_v2_activity
+    );
+}
 
 pub fn registrations() -> [crate::runtime::WorkflowRegistration; 4] {
     use crate::runtime::WorkflowRegistration;

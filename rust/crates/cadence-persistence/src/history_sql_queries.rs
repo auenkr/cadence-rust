@@ -485,7 +485,16 @@ mod tests {
                 ] {
                     assert_eq!(
                         workflow_state_map_statement(d, m, o, 3),
-                        build_workflow_state_map_statement(d, m, o, if o == WorkflowMapOperation::DeleteKeys { 3 } else { 0 })
+                        build_workflow_state_map_statement(
+                            d,
+                            m,
+                            o,
+                            if o == WorkflowMapOperation::DeleteKeys {
+                                3
+                            } else {
+                                0
+                            }
+                        )
                     );
                 }
             }

@@ -203,7 +203,8 @@ impl LimiterCollection for SimpleCollection {
         }
         let rps = self.rps.clone();
         let k = key.to_string();
-        let l: Arc<dyn Limiter> = Arc::new(DynamicRateLimiter::new(Box::new(move || rps(&k) as f64)));
+        let l: Arc<dyn Limiter> =
+            Arc::new(DynamicRateLimiter::new(Box::new(move || rps(&k) as f64)));
         m.insert(key.to_string(), l.clone());
         l
     }

@@ -51,7 +51,8 @@ pub struct EngineCore {
     pub state_params: Arc<dyn Fn(&str) -> StateParams + Send + Sync>,
     /// Filled once the shard's `HistoryEngine` exists; used to notify the queue
     /// processors of new tasks (Go `shard.taskNotifier.notifyTasks`).
-    pub engine_slot: Arc<std::sync::OnceLock<std::sync::Weak<crate::engine::runtime::HistoryEngine>>>,
+    pub engine_slot:
+        Arc<std::sync::OnceLock<std::sync::Weak<crate::engine::runtime::HistoryEngine>>>,
     /// `config.EnableStrongIdempotencySanityCheck(domainName)`.
     pub strong_idempotency_sanity_check: Arc<dyn Fn(&str) -> bool + Send + Sync>,
     /// `config.EnableStrongIdempotency(domainName)`; gates workflow request rows.
@@ -63,7 +64,8 @@ pub struct EngineCore {
     /// Go `shard.GetActiveClusterManager()`.
     pub active_cluster_manager: Arc<dyn crate::engine::runtime::ActiveClusterManager>,
     /// Go `clientBean.GetRemoteAdminClient`.
-    pub remote_admin_clients: Arc<crate::wiring::resources::replication_clients::RemoteAdminClients>,
+    pub remote_admin_clients:
+        Arc<crate::wiring::resources::replication_clients::RemoteAdminClients>,
     /// Go `semaphoreMetadataManager`.
     pub semaphore_metadata: Arc<dyn cadence_persistence::SemaphorePersistence>,
     /// Go `shard.GetClusterMetadata()`.
@@ -79,7 +81,10 @@ pub struct EngineCore {
 /// Go `isNotifyTaskNeeded` for a non-nil error: `DuplicateRequestError` means no new tasks
 /// were written; otherwise `IsOperationPossiblySuccessfulError`.
 pub(super) fn notify_needed_on_error(err: &pc::PersistenceError) -> bool {
-    if matches!(err, pc::PersistenceError::DuplicateRequest { .. } | pc::PersistenceError::CallerDeadlineExpired) {
+    if matches!(
+        err,
+        pc::PersistenceError::DuplicateRequest { .. } | pc::PersistenceError::CallerDeadlineExpired
+    ) {
         return false;
     }
     crate::common::is_operation_possibly_successful_error(Some(err))
@@ -129,8 +134,16 @@ impl EngineCore {
             return;
         }
         let (timer_shadow, transfer_shadow) = (self.cached_queue_reader_shadow)();
-        let timer_ids: Vec<i64> = if timer_shadow { timer.iter().map(|t| t.task_id).collect() } else { vec![] };
-        let transfer_ids: Vec<i64> = if transfer_shadow { transfer.iter().map(|t| t.task_id).collect() } else { vec![] };
+        let timer_ids: Vec<i64> = if timer_shadow {
+            timer.iter().map(|t| t.task_id).collect()
+        } else {
+            vec![]
+        };
+        let transfer_ids: Vec<i64> = if transfer_shadow {
+            transfer.iter().map(|t| t.task_id).collect()
+        } else {
+            vec![]
+        };
         if timer_ids.is_empty() && transfer_ids.is_empty() {
             return;
         }
@@ -140,14 +153,28 @@ impl EngineCore {
         );
     }
 
-    pub(super) fn notify_tasks_with(&self, transfer: &[pc::TransferTask], timer: &[pc::TimerTask], persistence_error: bool) {
+    pub(super) fn notify_tasks_with(
+        &self,
+        transfer: &[pc::TransferTask],
+        timer: &[pc::TimerTask],
+        persistence_error: bool,
+    ) {
         notify_tasks_via(&self.engine_slot, transfer, timer, persistence_error);
     }
 
     /// Arms a [`WriteCancelGuard`] for a task-bearing persistence write about to be issued.
     /// Borrows the task lists (no copy per write): they outlive the guard in every caller.
-    pub(super) fn write_cancel_guard<'a>(&'a self, transfer: &'a [pc::TransferTask], timer: &'a [pc::TimerTask]) -> WriteCancelGuard<'a> {
-        WriteCancelGuard { engine_slot: &self.engine_slot, transfer, timer, armed: true }
+    pub(super) fn write_cancel_guard<'a>(
+        &'a self,
+        transfer: &'a [pc::TransferTask],
+        timer: &'a [pc::TimerTask],
+    ) -> WriteCancelGuard<'a> {
+        WriteCancelGuard {
+            engine_slot: &self.engine_slot,
+            transfer,
+            timer,
+            armed: true,
+        }
     }
 }
 
@@ -188,10 +215,21 @@ fn notify_tasks_via(
     persistence_error: bool,
 ) {
     use crate::engine::notify_tasks::{NotifiedTask, NotifyTaskInfo};
-    tracing::debug!(transfer = transfer.len(), timer = timer.len(), has_engine = engine_slot.get().is_some(), "notify queues of new tasks");
-    let Some(engine) = engine_slot.get().and_then(std::sync::Weak::upgrade) else { return };
+    tracing::debug!(
+        transfer = transfer.len(),
+        timer = timer.len(),
+        has_engine = engine_slot.get().is_some(),
+        "notify queues of new tasks"
+    );
+    let Some(engine) = engine_slot.get().and_then(std::sync::Weak::upgrade) else {
+        return;
+    };
     let info_of = |d: &str, w: &str, r: &str, tasks: Vec<NotifiedTask>| {
-        let mut info = NotifyTaskInfo { tasks, persistence_error, ..Default::default() };
+        let mut info = NotifyTaskInfo {
+            tasks,
+            persistence_error,
+            ..Default::default()
+        };
         info.execution_info.domain_id = d.to_string();
         info.execution_info.workflow_id = w.to_string();
         info.execution_info.run_id = r.to_string();
@@ -199,25 +237,41 @@ fn notify_tasks_via(
     };
     if let Some(first) = transfer.first() {
         let tasks = transfer.iter().map(NotifiedTask::from_transfer).collect();
-        engine.notify_new_transfer_tasks(&info_of(&first.domain_id, &first.workflow_id, &first.run_id, tasks));
+        engine.notify_new_transfer_tasks(&info_of(
+            &first.domain_id,
+            &first.workflow_id,
+            &first.run_id,
+            tasks,
+        ));
     }
     if let Some(first) = timer.first() {
         let tasks = timer.iter().map(NotifiedTask::from_timer).collect();
-        engine.notify_new_timer_tasks(&info_of(&first.domain_id, &first.workflow_id, &first.run_id, tasks));
+        engine.notify_new_timer_tasks(&info_of(
+            &first.domain_id,
+            &first.workflow_id,
+            &first.run_id,
+            tasks,
+        ));
     }
 }
 
 /// Go carries the persistence error ShardID into `convertError`; the owner lookup needs it.
 pub(super) fn shard_err(shard_id: i32) -> impl Fn(ShardContextError) -> HistoryError + Copy {
     move |e| match e {
-        ShardContextError::ShardOwnershipLost(m) => HistoryError::PersistenceShardOwnershipLost { message: m, shard_id: Some(shard_id) },
+        ShardContextError::ShardOwnershipLost(m) => HistoryError::PersistenceShardOwnershipLost {
+            message: m,
+            shard_id: Some(shard_id),
+        },
         other => HistoryError::internal(other.to_string()),
     }
 }
 
 pub(super) fn task_blob(data: Result<Vec<u8>, impl std::fmt::Display>) -> HResult<pc::DataBlob> {
-    data.map(|data| pc::DataBlob { encoding: "thriftrw".to_string(), data })
-        .map_err(|e| HistoryError::internal(format!("encode task: {e}")))
+    data.map(|data| pc::DataBlob {
+        encoding: "thriftrw".to_string(),
+        data,
+    })
+    .map_err(|e| HistoryError::internal(format!("encode task: {e}")))
 }
 
 /// Go `execution.contextImpl` (read side).
@@ -248,7 +302,11 @@ pub(super) struct NewWorkflowWrite<'a> {
 }
 
 impl EngineExecutionContext {
-    pub(super) fn new(core: Arc<EngineCore>, domain_id: &str, execution: &WorkflowExecution) -> Arc<Self> {
+    pub(super) fn new(
+        core: Arc<EngineCore>,
+        domain_id: &str,
+        execution: &WorkflowExecution,
+    ) -> Arc<Self> {
         Arc::new(Self {
             domain_id: domain_id.to_string(),
             execution: execution.clone(),
@@ -284,7 +342,9 @@ impl EngineExecutionContext {
         let mut attempt = 0;
         let state = loop {
             if attempt == CHECKSUM_ERROR_RETRY_COUNT {
-                return Err(HistoryError::internal("mutable state could not be loaded after multiple attempts"));
+                return Err(HistoryError::internal(
+                    "mutable state could not be loaded after multiple attempts",
+                ));
             }
             let snapshot = core
                 .executions
@@ -300,13 +360,15 @@ impl EngineExecutionContext {
             let domain = core.domains.get_domain_by_id(&self.domain_id)?;
             let ttl = (core.sticky_ttl_nanos)(&domain.info.name);
             let clock = core.clock.clone();
-            let state = Arc::new(EngineMutableState::from_snapshot(
-                snapshot,
-                (*domain).clone(),
-                ttl,
-                Arc::new(move || clock.now()),
-            )?
-            .with_params((core.state_params)(&self.domain_id)));
+            let state = Arc::new(
+                EngineMutableState::from_snapshot(
+                    snapshot,
+                    (*domain).clone(),
+                    ttl,
+                    Arc::new(move || clock.now()),
+                )?
+                .with_params((core.state_params)(&self.domain_id)),
+            );
             // Go `Load` checksum invalidation + `VerifyAndRepairWorkflowIfNeeded`.
             let outcome = state.verify_loaded_checksum(core);
             if outcome == super::engine_checksum::ChecksumLoadOutcome::Mismatch
@@ -332,11 +394,17 @@ impl EngineExecutionContext {
         let version = self
             .core
             .active_cluster_manager
-            .failover_version_by_workflow(&self.domain_id, &self.execution.workflow_id, &self.execution.run_id)
+            .failover_version_by_workflow(
+                &self.domain_id,
+                &self.execution.workflow_id,
+                &self.execution.run_id,
+            )
             .await?;
         if let Some(v) = version {
             state.update_current_version(v, false)?;
-            state.start_transaction_handle_decision_failover(crate::wiring::assembly::engine_state::EMPTY_VERSION)?;
+            state.start_transaction_handle_decision_failover(
+                crate::wiring::assembly::engine_state::EMPTY_VERSION,
+            )?;
         }
         Ok(())
     }
@@ -365,22 +433,38 @@ impl EngineExecutionContext {
         use crate::execution::context::PersistedBlob;
         if events.events.is_empty() {
             return if new_branch {
-                Err(HistoryError::internal("cannot persist first workflow events with empty events"))
+                Err(HistoryError::internal(
+                    "cannot persist first workflow events with empty events",
+                ))
             } else {
                 Ok(PersistedBlob::default())
             };
         }
         self.core.domains.get_domain_name(&events.key.domain_id)?;
-        let transaction_id = self.core.shard.generate_task_id().map_err(shard_err(self.core.shard.shard_id()))?;
-        let manager = SqlHistoryManager::new(self.core.history_v2.clone(), self.core.shard.shard_id())
-            .with_transaction_size_limit(self.core.transaction_size_limit.clone());
+        let transaction_id = self
+            .core
+            .shard
+            .generate_task_id()
+            .map_err(shard_err(self.core.shard.shard_id()))?;
+        let manager =
+            SqlHistoryManager::new(self.core.history_v2.clone(), self.core.shard.shard_id())
+                .with_transaction_size_limit(self.core.transaction_size_limit.clone());
         let cleanup = if new_branch {
-            format!("{}:{}:{}", events.key.domain_id, events.key.workflow_id, events.key.run_id)
+            format!(
+                "{}:{}:{}",
+                events.key.domain_id, events.key.workflow_id, events.key.run_id
+            )
         } else {
             String::new()
         };
         let data_blob = manager
-            .append_history_nodes(&events.branch_token, &events.events, transaction_id, new_branch, &cleanup)
+            .append_history_nodes(
+                &events.branch_token,
+                &events.events,
+                transaction_id,
+                new_branch,
+                &cleanup,
+            )
             .await
             .map_err(to_history_error)?;
         Ok(PersistedBlob {
@@ -408,28 +492,43 @@ impl EngineExecutionContext {
     /// Go `UpdateWorkflowExecutionWithNewAsActive` with the new run's mutable state:
     /// the closed current run and the new run are written in one update (shared by the
     /// ContinueAsNew decision and the timer-driven workflow retry / cron).
-    pub(super) async fn update_with_new_run(&self, now: i64, new_run: &Arc<EngineMutableState>) -> HResult<()> {
+    pub(super) async fn update_with_new_run(
+        &self,
+        now: i64,
+        new_run: &Arc<EngineMutableState>,
+    ) -> HResult<()> {
         let core = &self.core;
         let info = {
             let g = new_run.inner.lock().unwrap();
             format!("{}:{}", g.pc_exec.workflow_id, g.pc_exec.run_id)
         };
         let mut txn = new_run.close_transaction(now, true)?;
-        let (size, last, _blob) = crate::wiring::assembly::engine_start::append_new_branch(core, &mut txn, &info).await?;
+        let (size, last, _blob) =
+            crate::wiring::assembly::engine_start::append_new_branch(core, &mut txn, &info).await?;
         self.update_with_new_transaction(now, txn).await?;
         new_run.finish_transaction(size, last);
         Ok(())
     }
 
     /// Go `UpdateWorkflowExecutionWithNewAsActive`.
-    pub(super) async fn update_with_new_transaction(&self, now: i64, new_txn: ClosedTxn) -> HResult<()> {
+    pub(super) async fn update_with_new_transaction(
+        &self,
+        now: i64,
+        new_txn: ClosedTxn,
+    ) -> HResult<()> {
         let prepared = self.prepare_active_update(now).await?;
         let shard = &self.core.shard;
         let gate = shard.lock_task_writes().await;
         let (snapshot, max_read_level, transfer, timer) =
             crate::wiring::assembly::engine_start::snapshot_of(&self.core, new_txn)?;
-        let new_workflow = NewWorkflowWrite { snapshot, transfer: &transfer, timer: &timer };
-        let completed = self.write_update(prepared, now, true, Some(new_workflow), &gate).await?;
+        let new_workflow = NewWorkflowWrite {
+            snapshot,
+            transfer: &transfer,
+            timer: &timer,
+        };
+        let completed = self
+            .write_update(prepared, now, true, Some(new_workflow), &gate)
+            .await?;
         shard.update_max_read_level(max_read_level);
         drop(gate);
         self.finish_update(completed);
@@ -448,14 +547,17 @@ impl EngineExecutionContext {
     async fn persist(&self, state: Arc<EngineMutableState>, now: i64, active: bool) -> HResult<()> {
         let prepared = self.prepare_update(state, now, active, false).await?;
         let gate = self.core.shard.lock_task_writes().await;
-        let completed = self.write_update(prepared, now, active, None, &gate).await?;
+        let completed = self
+            .write_update(prepared, now, active, None, &gate)
+            .await?;
         drop(gate);
         self.finish_update(completed);
         Ok(())
     }
 
     pub(super) async fn prepare_active_update(&self, now: i64) -> HResult<PreparedUpdate> {
-        self.prepare_update(self.load_state().await?, now, true, true).await
+        self.prepare_update(self.load_state().await?, now, true, true)
+            .await
     }
 
     /// Prepare the workflow mutation and persist its history before entering the shard write gate.
@@ -482,8 +584,12 @@ impl EngineExecutionContext {
             } else {
                 None
             };
-            let ids = shard.generate_task_ids(txn.events.len()).map_err(shard_err(shard.shard_id()))?;
-            let transaction_id = shard.generate_task_id().map_err(shard_err(shard.shard_id()))?;
+            let ids = shard
+                .generate_task_ids(txn.events.len())
+                .map_err(shard_err(shard.shard_id()))?;
+            let transaction_id = shard
+                .generate_task_id()
+                .map_err(shard_err(shard.shard_id()))?;
             drop(history_id_gate);
             for (ev, id) in txn.events.iter_mut().zip(ids.iter()) {
                 ev.task_id = *id;
@@ -500,14 +606,30 @@ impl EngineExecutionContext {
             if let Some(id) = last_event_task_id {
                 txn.mutation.execution_info.last_event_task_id = id;
             }
-            txn.mutation.last_write_version =
-                txn.events.last().map(|e| e.version).unwrap_or(txn.mutation.last_write_version);
+            txn.mutation.last_write_version = txn
+                .events
+                .last()
+                .map(|e| e.version)
+                .unwrap_or(txn.mutation.last_write_version);
         }
 
         let transfer_slots = vec![(0, 0); txn.transfer.len()];
-        let timer_slots = txn.timer.iter().map(|t| (0, t.visibility_timestamp_unix_nanos)).collect();
-        let completion = UpdateCompletion { state, history_size, last_event_task_id };
-        Ok(PreparedUpdate { txn, transfer_slots, timer_slots, completion })
+        let timer_slots = txn
+            .timer
+            .iter()
+            .map(|t| (0, t.visibility_timestamp_unix_nanos))
+            .collect();
+        let completion = UpdateCompletion {
+            state,
+            history_size,
+            last_event_task_id,
+        };
+        Ok(PreparedUpdate {
+            txn,
+            transfer_slots,
+            timer_slots,
+            completion,
+        })
     }
 
     pub(super) async fn write_update(
@@ -520,16 +642,26 @@ impl EngineExecutionContext {
     ) -> HResult<UpdateCompletion> {
         let core = &self.core;
         let shard = &core.shard;
-        let PreparedUpdate { mut txn, mut transfer_slots, mut timer_slots, completion } = prepared;
+        let PreparedUpdate {
+            mut txn,
+            mut transfer_slots,
+            mut timer_slots,
+            completion,
+        } = prepared;
         let mut max_read_level = 0i64;
-        shard.allocate_transfer_ids(&mut transfer_slots, &mut max_read_level).map_err(shard_err(shard.shard_id()))?;
-        shard.allocate_timer_ids(&core.current_cluster, &mut timer_slots).map_err(shard_err(shard.shard_id()))?;
+        shard
+            .allocate_transfer_ids(&mut transfer_slots, &mut max_read_level)
+            .map_err(shard_err(shard.shard_id()))?;
+        shard
+            .allocate_timer_ids(&core.current_cluster, &mut timer_slots)
+            .map_err(shard_err(shard.shard_id()))?;
 
         let mut transfer_tasks = Vec::with_capacity(transfer_slots.len());
         for (t, slot) in txn.transfer.iter_mut().zip(transfer_slots.iter()) {
             t.task_id = slot.0;
             t.visibility_time_unix_nanos = slot.1;
-            let s = transfer_task_to_struct(t).map_err(|e| HistoryError::internal(e.to_string()))?;
+            let s =
+                transfer_task_to_struct(t).map_err(|e| HistoryError::internal(e.to_string()))?;
             transfer_tasks.push(pc::Task {
                 visibility_timestamp_unix_nanos: slot.1,
                 task_type: t.task_type,
@@ -558,36 +690,60 @@ impl EngineExecutionContext {
             txn.mutation.execution_info.close_status,
             &mut new_snapshot,
         )?;
-        let replication_tasks =
-            crate::wiring::assembly::engine_start::replication_rows(core, &mut txn.replication, &mut max_read_level)?;
+        let replication_tasks = crate::wiring::assembly::engine_start::replication_rows(
+            core,
+            &mut txn.replication,
+            &mut max_read_level,
+        )?;
         if !replication_tasks.is_empty() {
-            txn.mutation
-                .tasks_by_category
-                .insert(pc::HistoryTaskCategory { category_type: 1, category_id: 3 }, replication_tasks);
+            txn.mutation.tasks_by_category.insert(
+                pc::HistoryTaskCategory {
+                    category_type: 1,
+                    category_id: 3,
+                },
+                replication_tasks,
+            );
         }
         if !transfer_tasks.is_empty() {
-            txn.mutation
-                .tasks_by_category
-                .insert(pc::HistoryTaskCategory { category_type: 1, category_id: 1 }, transfer_tasks);
+            txn.mutation.tasks_by_category.insert(
+                pc::HistoryTaskCategory {
+                    category_type: 1,
+                    category_id: 1,
+                },
+                transfer_tasks,
+            );
         }
         if !timer_tasks.is_empty() {
-            txn.mutation
-                .tasks_by_category
-                .insert(pc::HistoryTaskCategory { category_type: 2, category_id: 2 }, timer_tasks);
+            txn.mutation.tasks_by_category.insert(
+                pc::HistoryTaskCategory {
+                    category_type: 2,
+                    category_id: 2,
+                },
+                timer_tasks,
+            );
         }
 
         let request = pc::UpdateWorkflowExecutionRequest {
             shard_id: shard.shard_id(),
             range_id: shard.range_id(),
-            mode: if active { pc::UpdateWorkflowMode::UpdateCurrent } else { pc::UpdateWorkflowMode::IgnoreCurrent },
+            mode: if active {
+                pc::UpdateWorkflowMode::UpdateCurrent
+            } else {
+                pc::UpdateWorkflowMode::IgnoreCurrent
+            },
             update_workflow_mutation: txn.mutation,
             new_workflow_snapshot: new_snapshot,
             workflow_request_mode: pc::WorkflowRequestMode::New,
             current_timestamp_unix_nanos: now,
         };
         let mut cancel_guard = core.write_cancel_guard(&txn.transfer, &txn.timer);
-        let mut new_guard = new_tasks.as_ref().map(|(t, tm)| core.write_cancel_guard(t, tm));
-        let write_result = crate::min_timeout::ensure_min_timeout(core.executions.update_workflow_execution(request)).await;
+        let mut new_guard = new_tasks
+            .as_ref()
+            .map(|(t, tm)| core.write_cancel_guard(t, tm));
+        let write_result = crate::min_timeout::ensure_min_timeout(
+            core.executions.update_workflow_execution(request),
+        )
+        .await;
         cancel_guard.disarm();
         if let Some(g) = new_guard.as_mut() {
             g.disarm();
@@ -598,7 +754,11 @@ impl EngineExecutionContext {
                 let traced = crate::decision_trace::enabled()
                     && txn.transfer.iter().any(|t| t.task_type == 0);
                 if traced {
-                    crate::decision_trace!("a_decision_scheduled_committed", self.execution.workflow_id, self.execution.run_id);
+                    crate::decision_trace!(
+                        "a_decision_scheduled_committed",
+                        self.execution.workflow_id,
+                        self.execution.run_id
+                    );
                 }
                 // Go readers block on the shard lock until the level advanced, so advance it before notifying:
                 // otherwise the woken transfer pump reads a stale level, misses the task and stalls ~40ms.
@@ -608,7 +768,11 @@ impl EngineExecutionContext {
                     core.notify_tasks(t, tm);
                 }
                 if traced {
-                    crate::decision_trace!("b_transfer_notified", self.execution.workflow_id, self.execution.run_id);
+                    crate::decision_trace!(
+                        "b_transfer_notified",
+                        self.execution.workflow_id,
+                        self.execution.run_id
+                    );
                 }
                 Ok(completion)
             }
@@ -617,7 +781,10 @@ impl EngineExecutionContext {
                 if let Some((t, tm)) = new_tasks {
                     core.notify_tasks_after_failed_write(&e, t, tm);
                 }
-                if matches!(e, cadence_persistence::history_contract::PersistenceError::ShardOwnershipLost { .. }) {
+                if matches!(
+                    e,
+                    cadence_persistence::history_contract::PersistenceError::ShardOwnershipLost { .. }
+                ) {
                     shard.close_shard(None);
                 }
                 if write_outcome_unknown(&e) {
@@ -629,22 +796,27 @@ impl EngineExecutionContext {
     }
 
     pub(super) fn finish_update(&self, completed: UpdateCompletion) {
-        let UpdateCompletion { state, history_size, last_event_task_id } = completed;
+        let UpdateCompletion {
+            state,
+            history_size,
+            last_event_task_id,
+        } = completed;
         state.finish_transaction(history_size, last_event_task_id);
         // Go execution/context.go updateWorkflowExecutionWithNew: every successful
         // mutation wakes history long polls, including close and continue-as-new.
         let info = state.get_execution_info();
-        self.core.notify_history_event(crate::engine::runtime::HistoryNotification {
-            domain_id: self.domain_id.clone(),
-            workflow_id: self.execution.workflow_id.clone(),
-            run_id: self.execution.run_id.clone(),
-            last_first_event_id: state.get_last_first_event_id(),
-            next_event_id: state.get_next_event_id(),
-            previous_started_event_id: state.get_previous_started_event_id(),
-            workflow_state: info.state,
-            workflow_close_state: info.close_status,
-            version_histories: state.get_version_histories().unwrap_or_default(),
-        });
+        self.core
+            .notify_history_event(crate::engine::runtime::HistoryNotification {
+                domain_id: self.domain_id.clone(),
+                workflow_id: self.execution.workflow_id.clone(),
+                run_id: self.execution.run_id.clone(),
+                last_first_event_id: state.get_last_first_event_id(),
+                next_event_id: state.get_next_event_id(),
+                previous_started_event_id: state.get_previous_started_event_id(),
+                workflow_state: info.state,
+                workflow_close_state: info.close_status,
+                version_histories: state.get_version_histories().unwrap_or_default(),
+            });
     }
 }
 
@@ -657,7 +829,11 @@ impl ExecutionContext for EngineExecutionContext {
         self.execution.clone()
     }
     fn get_workflow_execution(&self) -> Option<MutableStateRef> {
-        self.state.lock().unwrap().clone().map(|s| s as MutableStateRef)
+        self.state
+            .lock()
+            .unwrap()
+            .clone()
+            .map(|s| s as MutableStateRef)
     }
     async fn load_workflow_execution(&self) -> HResult<MutableStateRef> {
         Ok(self.load_state().await? as MutableStateRef)
@@ -704,7 +880,12 @@ struct CacheMap<V> {
 
 impl<V> CacheMap<V> {
     fn new() -> Self {
-        Self { map: HashMap::new(), by_created: BTreeMap::new(), by_access: BTreeMap::new(), seq: 0 }
+        Self {
+            map: HashMap::new(),
+            by_created: BTreeMap::new(),
+            by_access: BTreeMap::new(),
+            seq: 0,
+        }
     }
     fn len(&self) -> usize {
         self.map.len()
@@ -733,7 +914,15 @@ impl<V> CacheMap<V> {
         let seq = self.seq;
         self.by_created.insert((entry.created, seq), key.clone());
         self.by_access.insert((accessed, seq), key.clone());
-        self.map.insert(key, Slot { entry, created_seq: seq, accessed, access_seq: seq });
+        self.map.insert(
+            key,
+            Slot {
+                entry,
+                created_seq: seq,
+                accessed,
+                access_seq: seq,
+            },
+        );
     }
     /// Update-on-access: move the entry to the most recently used position.
     fn touch(&mut self, key: &Key, now: i64) {
@@ -769,7 +958,9 @@ fn make_cache_room<V>(entries: &mut CacheMap<V>, now: i64, ttl: i64, max: usize)
             .values()
             .find(|k| !is_pinned(&entries.map[*k].entry))
             .cloned();
-        let Some(oldest) = oldest else { return false; };
+        let Some(oldest) = oldest else {
+            return false;
+        };
         entries.remove(&oldest);
     }
     true
@@ -777,12 +968,18 @@ fn make_cache_room<V>(entries: &mut CacheMap<V>, now: i64, ttl: i64, max: usize)
 
 #[cfg(test)]
 mod evict_tests {
-    use std::sync::atomic::Ordering;
     use super::*;
+    use std::sync::atomic::Ordering;
 
-    fn key(n: &str) -> Key { ("d".into(), n.into(), "r".into()) }
+    fn key(n: &str) -> Key {
+        ("d".into(), n.into(), "r".into())
+    }
     fn entry(created: i64) -> Arc<CacheEntry<()>> {
-        Arc::new(CacheEntry { lock: Arc::new(tokio::sync::Mutex::new(())), context: (), created })
+        Arc::new(CacheEntry {
+            lock: Arc::new(tokio::sync::Mutex::new(())),
+            context: (),
+            created,
+        })
     }
     fn map(items: &[(&str, i64, i64)]) -> CacheMap<()> {
         let mut m = CacheMap::new();
@@ -858,7 +1055,10 @@ mod evict_tests {
     #[test]
     fn full_of_pinned_entries_fails() {
         let mut entries = map(&[("a", 0, 1), ("b", 0, 2)]);
-        let pins: Vec<_> = ["a", "b"].iter().map(|n| entries.get(&key(n)).unwrap().lock.clone()).collect();
+        let pins: Vec<_> = ["a", "b"]
+            .iter()
+            .map(|n| entries.get(&key(n)).unwrap().lock.clone())
+            .collect();
         assert!(!make_cache_room(&mut entries, 1, 0, 2));
         assert_eq!(entries.len(), 2);
         drop(pins);
@@ -869,11 +1069,20 @@ mod evict_tests {
     #[tokio::test]
     async fn release_after_error_clears_context_and_unpins() {
         use crate::wiring::assembly::real_engine_harness::{Harness, DOMAIN_ID};
-        let h = Harness::build_with_config(|_| {}, |config| {
-            config.history_cache_max_size = Arc::new(|| 1);
-        });
-        let a = WorkflowExecution { workflow_id: "a".into(), run_id: uuid::Uuid::new_v4().to_string() };
-        let b = WorkflowExecution { workflow_id: "b".into(), run_id: uuid::Uuid::new_v4().to_string() };
+        let h = Harness::build_with_config(
+            |_| {},
+            |config| {
+                config.history_cache_max_size = Arc::new(|| 1);
+            },
+        );
+        let a = WorkflowExecution {
+            workflow_id: "a".into(),
+            run_id: uuid::Uuid::new_v4().to_string(),
+        };
+        let b = WorkflowExecution {
+            workflow_id: "b".into(),
+            run_id: uuid::Uuid::new_v4().to_string(),
+        };
         let (_, release) = h.cache.acquire(DOMAIN_ID, &a, false).await.unwrap();
         assert!(h.cache.acquire(DOMAIN_ID, &b, false).await.is_err());
         release(Some(&HistoryError::internal("boom")));
@@ -885,11 +1094,17 @@ mod evict_tests {
     #[tokio::test]
     async fn configured_cache_capacity_and_ttl_apply_to_real_contexts() {
         use crate::wiring::assembly::real_engine_harness::{Harness, DOMAIN_ID};
-        let h = Harness::build_with_config(|_| {}, |config| {
-            config.history_cache_max_size = Arc::new(|| 2);
-            config.history_cache_ttl = Arc::new(|| std::time::Duration::from_secs(1));
-        });
-        let execution = |id: &str| WorkflowExecution { workflow_id: id.into(), run_id: uuid::Uuid::new_v4().to_string() };
+        let h = Harness::build_with_config(
+            |_| {},
+            |config| {
+                config.history_cache_max_size = Arc::new(|| 2);
+                config.history_cache_ttl = Arc::new(|| std::time::Duration::from_secs(1));
+            },
+        );
+        let execution = |id: &str| WorkflowExecution {
+            workflow_id: id.into(),
+            run_id: uuid::Uuid::new_v4().to_string(),
+        };
         let first = execution("first");
         let second = execution("second");
         let third = execution("third");
@@ -963,20 +1178,34 @@ impl EngineExecutionCache {
     }
 
     pub fn new(core: Arc<EngineCore>, config: Arc<crate::config::Config>) -> Arc<Self> {
-        Arc::new(Self { core, entries: Mutex::new(CacheMap::new()), config })
+        Arc::new(Self {
+            core,
+            entries: Mutex::new(CacheMap::new()),
+            config,
+        })
     }
 
     /// Go `validateWorkflowExecutionInfo`: fills the current run id when empty.
-    pub(super) async fn validate(&self, domain_id: &str, execution: &WorkflowExecution) -> HResult<WorkflowExecution> {
+    pub(super) async fn validate(
+        &self,
+        domain_id: &str,
+        execution: &WorkflowExecution,
+    ) -> HResult<WorkflowExecution> {
         if execution.workflow_id.is_empty() {
-            return Err(HistoryError::bad_request("Can't load workflow execution.  WorkflowId not set."));
+            return Err(HistoryError::bad_request(
+                "Can't load workflow execution.  WorkflowId not set.",
+            ));
         }
         let mut execution = execution.clone();
         if execution.run_id.is_empty() {
             let current = self
                 .core
                 .executions
-                .get_current_execution(self.core.shard.shard_id(), domain_id.to_string(), execution.workflow_id.clone())
+                .get_current_execution(
+                    self.core.shard.shard_id(),
+                    domain_id.to_string(),
+                    execution.workflow_id.clone(),
+                )
                 .await
                 .map_err(to_history_error)?;
             execution.run_id = current.run_id;
@@ -992,9 +1221,18 @@ impl EngineExecutionCache {
         self.core.metrics.scope(
             scope,
             vec![
-                Tag { key: "cache_type", value: "mutablestate".to_string() },
-                Tag { key: "source_cluster", value: "none".to_string() },
-                Tag { key: "shard_id", value: self.core.shard.shard_id().to_string() },
+                Tag {
+                    key: "cache_type",
+                    value: "mutablestate".to_string(),
+                },
+                Tag {
+                    key: "source_cluster",
+                    value: "none".to_string(),
+                },
+                Tag {
+                    key: "shard_id",
+                    value: self.core.shard.shard_id().to_string(),
+                },
             ],
         )
     }
@@ -1005,9 +1243,18 @@ impl EngineExecutionCache {
         self.core.metrics.scope(
             "HistoryExecutionCacheScope",
             vec![
-                Tag { key: "cache_type", value: "lru".to_string() },
-                Tag { key: "source_cluster", value: "none".to_string() },
-                Tag { key: "shard_id", value: self.core.shard.shard_id().to_string() },
+                Tag {
+                    key: "cache_type",
+                    value: "lru".to_string(),
+                },
+                Tag {
+                    key: "source_cluster",
+                    value: "none".to_string(),
+                },
+                Tag {
+                    key: "shard_id",
+                    value: self.core.shard.shard_id().to_string(),
+                },
             ],
         )
     }
@@ -1015,11 +1262,18 @@ impl EngineExecutionCache {
     /// Returns the entry and whether it was newly created (a cache miss).
     /// The returned lock Arc is cloned while the map mutex is held, which pins the entry against
     /// eviction (Go pins on Get/PutIfNotExist before taking the workflow lock).
-    fn entry(&self, key: &Key, domain_id: &str, execution: &WorkflowExecution) -> HResult<(Arc<Entry>, Arc<tokio::sync::Mutex<()>>, bool)> {
+    fn entry(
+        &self,
+        key: &Key,
+        domain_id: &str,
+        execution: &WorkflowExecution,
+    ) -> HResult<(Arc<Entry>, Arc<tokio::sync::Mutex<()>>, bool)> {
         let lru = self.lru_scope();
         let mut entries = self.entries.lock().unwrap();
         let now = self.core.clock.now();
-        let ttl = (self.config.history_cache_ttl)().as_nanos().min(i64::MAX as u128) as i64;
+        let ttl = (self.config.history_cache_ttl)()
+            .as_nanos()
+            .min(i64::MAX as u128) as i64;
         if let Some(e) = entries.get(key).cloned() {
             if is_pinned(&e) || ttl == 0 || now <= e.created.saturating_add(ttl) {
                 lru.inc_counter("BaseCacheHit");
@@ -1033,7 +1287,9 @@ impl EngineExecutionCache {
         let before = entries.len();
         if !make_cache_room(&mut entries, now, ttl, max_size) {
             lru.inc_counter("BaseCacheFullCounter");
-            return Err(HistoryError::internal("cache capacity is fully occupied with pinned elements"));
+            return Err(HistoryError::internal(
+                "cache capacity is fully occupied with pinned elements",
+            ));
         }
         lru.add_counter("BaseCacheEvictCounter", (before - entries.len()) as i64);
         let entry = Arc::new(Entry {
@@ -1055,7 +1311,13 @@ impl EngineExecutionCache {
         execution: &WorkflowExecution,
         force_clear: bool,
     ) -> HResult<(Arc<EngineExecutionContext>, ReleaseFunc)> {
-        self.acquire_in("HistoryCacheGetOrCreateScope", domain_id, execution, force_clear).await
+        self.acquire_in(
+            "HistoryCacheGetOrCreateScope",
+            domain_id,
+            execution,
+            force_clear,
+        )
+        .await
     }
 
     /// Go `getOrCreateWorkflowExecutionInternal` with the caller's metrics scope.
@@ -1066,7 +1328,11 @@ impl EngineExecutionCache {
         execution: &WorkflowExecution,
         force_clear: bool,
     ) -> HResult<(Arc<EngineExecutionContext>, ReleaseFunc)> {
-        let key = (domain_id.to_string(), execution.workflow_id.clone(), execution.run_id.clone());
+        let key = (
+            domain_id.to_string(),
+            execution.workflow_id.clone(),
+            execution.run_id.clone(),
+        );
         let (entry, pin, created) = self.entry(&key, domain_id, execution)?;
         if created {
             self.cache_scope(scope).inc_counter("CacheMissCounter");
@@ -1138,10 +1404,15 @@ impl ExecutionCache for EngineExecutionCache {
                 return Err(e);
             }
         };
-        let key = (domain_id.to_string(), execution.workflow_id.clone(), execution.run_id.clone());
+        let key = (
+            domain_id.to_string(),
+            execution.workflow_id.clone(),
+            execution.run_id.clone(),
+        );
         let hit = self.entries.lock().unwrap().contains_key(&key);
         // The context loaded from the DB is never cached (Go comment).
-        let from_db: ExecutionContextRef = EngineExecutionContext::new(self.core.clone(), domain_id, &execution);
+        let from_db: ExecutionContextRef =
+            EngineExecutionContext::new(self.core.clone(), domain_id, &execution);
         if hit {
             let (cached, release) = self.acquire_in(SCOPE, domain_id, &execution, false).await?;
             Ok((cached, from_db, release, true))
@@ -1158,7 +1429,10 @@ impl ExecutionCache for EngineExecutionCache {
         workflow_id: &str,
     ) -> HResult<ReleaseFunc> {
         // Empty run id is the key of the "current workflow" lock; always cleared on release.
-        let execution = WorkflowExecution { workflow_id: workflow_id.to_string(), run_id: String::new() };
+        let execution = WorkflowExecution {
+            workflow_id: workflow_id.to_string(),
+            run_id: String::new(),
+        };
         const SCOPE: &str = "HistoryCacheGetOrCreateCurrentScope";
         let metrics = self.cache_scope(SCOPE);
         metrics.inc_counter("CacheRequests");
@@ -1186,10 +1460,22 @@ impl EngineWorkflowUpdater {
         &self,
         domain_id: &str,
         workflow_id: &str,
-    ) -> HResult<(Arc<EngineExecutionContext>, Arc<EngineMutableState>, ReleaseFunc)> {
+    ) -> HResult<(
+        Arc<EngineExecutionContext>,
+        Arc<EngineMutableState>,
+        ReleaseFunc,
+    )> {
         for _ in 0..CONDITIONAL_RETRY_COUNT {
-            let (context, release) =
-                self.cache.get_or_create(domain_id, &WorkflowExecution { workflow_id: workflow_id.to_string(), ..Default::default() }).await?;
+            let (context, release) = self
+                .cache
+                .get_or_create(
+                    domain_id,
+                    &WorkflowExecution {
+                        workflow_id: workflow_id.to_string(),
+                        ..Default::default()
+                    },
+                )
+                .await?;
             let state = match context.load_state().await {
                 Ok(s) => s,
                 Err(e) => {
@@ -1204,7 +1490,11 @@ impl EngineWorkflowUpdater {
             let current = self
                 .core
                 .executions
-                .get_current_execution(self.core.shard.shard_id(), domain_id.to_string(), workflow_id.to_string())
+                .get_current_execution(
+                    self.core.shard.shard_id(),
+                    domain_id.to_string(),
+                    workflow_id.to_string(),
+                )
                 .await;
             match current {
                 Err(e) => {
@@ -1212,11 +1502,15 @@ impl EngineWorkflowUpdater {
                     release(Some(&e));
                     return Err(e);
                 }
-                Ok(c) if c.run_id == context.get_execution().run_id => return Ok((context, state, release)),
+                Ok(c) if c.run_id == context.get_execution().run_id => {
+                    return Ok((context, state, release))
+                }
                 Ok(_) => release(None),
             }
         }
-        Err(HistoryError::internal("unable to locate current workflow execution"))
+        Err(HistoryError::internal(
+            "unable to locate current workflow execution",
+        ))
     }
 
     /// Go `updateHelper`.
@@ -1241,7 +1535,10 @@ impl EngineWorkflowUpdater {
                 }
                 Err(e) => return Err(e),
             };
-            let UpdateAction { noop, create_decision } = post;
+            let UpdateAction {
+                noop,
+                create_decision,
+            } = post;
             if noop {
                 return Ok(());
             }
@@ -1323,13 +1620,19 @@ mod notify_tests {
     /// definitive failures and duplicate requests do not.
     #[test]
     fn notify_needed_matches_go() {
-        assert!(notify_needed_on_error(&pc::PersistenceError::Timeout("t".into())));
-        assert!(!notify_needed_on_error(&pc::PersistenceError::ShardOwnershipLost {
-            shard_id: 1,
-            expected_range_id: 1,
-            actual_range_id: 2,
-        }));
-        assert!(!notify_needed_on_error(&pc::PersistenceError::ConditionFailed("x".into())));
+        assert!(notify_needed_on_error(&pc::PersistenceError::Timeout(
+            "t".into()
+        )));
+        assert!(!notify_needed_on_error(
+            &pc::PersistenceError::ShardOwnershipLost {
+                shard_id: 1,
+                expected_range_id: 1,
+                actual_range_id: 2,
+            }
+        ));
+        assert!(!notify_needed_on_error(
+            &pc::PersistenceError::ConditionFailed("x".into())
+        ));
     }
 }
 
@@ -1341,8 +1644,14 @@ mod range_renew_tests {
     /// while a write timeout (unknown outcome) still does.
     #[test]
     fn expired_caller_deadline_does_not_renew_range() {
-        assert!(!write_outcome_unknown(&pc::PersistenceError::CallerDeadlineExpired));
-        assert!(!notify_needed_on_error(&pc::PersistenceError::CallerDeadlineExpired));
-        assert!(write_outcome_unknown(&pc::PersistenceError::Timeout("t".into())));
+        assert!(!write_outcome_unknown(
+            &pc::PersistenceError::CallerDeadlineExpired
+        ));
+        assert!(!notify_needed_on_error(
+            &pc::PersistenceError::CallerDeadlineExpired
+        ));
+        assert!(write_outcome_unknown(&pc::PersistenceError::Timeout(
+            "t".into()
+        )));
     }
 }

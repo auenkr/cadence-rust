@@ -10,7 +10,9 @@ use cadence_proto::api::history_event::Attributes as A;
 
 use super::converter;
 use super::core::*;
-use super::features::{apply_local_marker, run_pending_local_activity, CADENCE_CHANGE_VERSION, LOCAL_ACTIVITY_MARKER};
+use super::features::{
+    apply_local_marker, run_pending_local_activity, CADENCE_CHANGE_VERSION, LOCAL_ACTIVITY_MARKER,
+};
 use super::registry::{Registry, WorkflowFuture};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,18 +141,25 @@ fn decision_key(e: &pb::HistoryEvent) -> Option<DKey> {
 struct Run {
     core: CoreRef,
     fut: Option<WorkflowFuture>,
+    /// Go root coroutine `keptBlocked` starts false: its first call is progress.
+    root_started: bool,
 }
 
 impl Run {
     /// Poll the workflow, then settle local activities like Go does: replayed
     /// `LocalActivity` markers resolve pending tasks, live batches run them.
-    fn drive(&mut self, replaying: bool, decision_events: &[pb::HistoryEvent]) -> Result<(), ReplayError> {
+    fn drive(
+        &mut self,
+        replaying: bool,
+        decision_events: &[pb::HistoryEvent],
+    ) -> Result<(), ReplayError> {
         self.poll_once();
         if replaying {
             for e in decision_events {
                 if let Some(A::MarkerRecordedEventAttributes(m)) = attrs(e) {
                     if m.marker_name == LOCAL_ACTIVITY_MARKER
-                        && apply_local_marker(&self.core, m).map_err(ReplayError::NonDeterministic)?
+                        && apply_local_marker(&self.core, m)
+                            .map_err(ReplayError::NonDeterministic)?
                     {
                         self.poll_once();
                     }
@@ -164,35 +173,134 @@ impl Run {
         Ok(())
     }
 
+    /// Go `dispatcherImpl.ExecuteUntilAllBlocked` followed by the result
+    /// check in `syncWorkflowDefinition.Execute`. The coroutine list is the
+    /// root followed by spawned coroutines in creation order; coroutines
+    /// spawned during a pass are appended and called in that same pass. A
+    /// pass is "all blocked" when no coroutine closed, every call kept
+    /// blocked (no `unblocked()`), and the spawn sequence is unchanged. The
+    /// root's result completes the workflow only after the loop, as in Go.
     fn poll_once(&mut self) {
-        let Some(fut) = self.fut.as_mut() else {
+        if self.fut.is_none() {
             return;
-        };
+        }
+        let mut root_result = None;
+        loop {
+            let mut all_blocked = true;
+            let last_sequence = self.core.borrow().coroutines.sequence;
+            if self.fut.is_some() {
+                let before = super::coroutine::unblocked_count();
+                let first = !self.root_started;
+                self.root_started = true;
+                match self.poll_root() {
+                    RootPoll::Pending => {
+                        if first || super::coroutine::unblocked_count() != before {
+                            all_blocked = false;
+                        }
+                    }
+                    RootPoll::Done(r) => {
+                        root_result = Some(r);
+                        all_blocked = false;
+                    }
+                    RootPoll::Panicked => return,
+                }
+            }
+            let mut list = std::mem::take(&mut self.core.borrow_mut().coroutines.spawned);
+            let mut i = 0;
+            loop {
+                {
+                    let mut c = self.core.borrow_mut();
+                    list.append(&mut c.coroutines.spawned);
+                }
+                if i >= list.len() {
+                    break;
+                }
+                let before = super::coroutine::unblocked_count();
+                match self.poll_coroutine(&mut list[i]) {
+                    Ok(true) => {
+                        drop(list.remove(i));
+                        all_blocked = false;
+                    }
+                    Ok(false) => {
+                        if super::coroutine::unblocked_count() != before {
+                            all_blocked = false;
+                        }
+                        i += 1;
+                    }
+                    Err(()) => return,
+                }
+            }
+            let empty = list.is_empty() && self.fut.is_none();
+            {
+                let mut c = self.core.borrow_mut();
+                list.append(&mut c.coroutines.spawned);
+                c.coroutines.spawned = list;
+                all_blocked = all_blocked && last_sequence == c.coroutines.sequence;
+            }
+            if all_blocked || empty {
+                break;
+            }
+        }
+        if let Some(r) = root_result {
+            self.core.borrow_mut().complete(r);
+        }
+    }
+
+    /// Ok(true) = finished; Err = panicked (workflow failed).
+    fn poll_coroutine(&mut self, co: &mut super::coroutine::Coroutine) -> Result<bool, ()> {
         let waker = noop_waker();
         let mut cx = Context::from_waker(&waker);
-        let polled = catch_unwind(AssertUnwindSafe(|| {
-            Pin::as_mut(fut).poll(&mut cx)
-        }));
-        match polled {
-            Ok(Poll::Pending) => {}
-            Ok(Poll::Ready(result)) => {
-                self.fut = None;
-                self.core.borrow_mut().complete(result);
-            }
+        match catch_unwind(AssertUnwindSafe(|| Pin::as_mut(co).poll(&mut cx))) {
+            Ok(Poll::Ready(())) => Ok(true),
+            Ok(Poll::Pending) => Ok(false),
             Err(panic) => {
                 self.fut = None;
-                let msg = panic
-                    .downcast_ref::<&str>()
-                    .map(|s| (*s).to_owned())
-                    .or_else(|| panic.downcast_ref::<String>().cloned())
-                    .unwrap_or_else(|| "panic".to_owned());
-                let details = converter::encode(&msg).unwrap_or_default();
-                self.core
-                    .borrow_mut()
-                    .fail(REASON_PANIC.to_owned(), details);
+                self.core.borrow_mut().coroutines.spawned.clear();
+                self.fail_panic(panic);
+                Err(())
             }
         }
     }
+
+    fn fail_panic(&mut self, panic: Box<dyn std::any::Any + Send>) {
+        let msg = panic
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "panic".to_owned());
+        let details = converter::encode(&msg).unwrap_or_default();
+        self.core
+            .borrow_mut()
+            .fail(REASON_PANIC.to_owned(), details);
+    }
+
+    fn poll_root(&mut self) -> RootPoll {
+        let Some(fut) = self.fut.as_mut() else {
+            return RootPoll::Pending;
+        };
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        let polled = catch_unwind(AssertUnwindSafe(|| Pin::as_mut(fut).poll(&mut cx)));
+        match polled {
+            Ok(Poll::Pending) => RootPoll::Pending,
+            Ok(Poll::Ready(result)) => {
+                self.fut = None;
+                RootPoll::Done(result)
+            }
+            Err(panic) => {
+                self.fut = None;
+                self.core.borrow_mut().coroutines.spawned.clear();
+                self.fail_panic(panic);
+                RootPoll::Panicked
+            }
+        }
+    }
+}
+
+enum RootPoll {
+    Pending,
+    Done(WorkflowResult),
+    Panicked,
 }
 
 fn apply_reply_event(core: &mut Core, e: &pb::HistoryEvent) -> Result<(), ReplayError> {
@@ -221,7 +329,11 @@ fn apply_reply_event(core: &mut Core, e: &pb::HistoryEvent) -> Result<(), Replay
             Err(ActivityError::TimedOut(a.timeout_type)),
         ),
         A::ActivityTaskCanceledEventAttributes(a) => {
-            if let Some(id) = core.activity_by_scheduled.get(&a.scheduled_event_id).cloned() {
+            if let Some(id) = core
+                .activity_by_scheduled
+                .get(&a.scheduled_event_id)
+                .cloned()
+            {
                 if let Some(d) = &a.details {
                     core.activity_cancel_details.insert(id, d.data.clone());
                 }
@@ -229,13 +341,25 @@ fn apply_reply_event(core: &mut Core, e: &pb::HistoryEvent) -> Result<(), Replay
             resolve_activity(core, a.scheduled_event_id, Err(ActivityError::Canceled))
         }
         A::TimerFiredEventAttributes(a) => {
+            let mut fired = false;
             if let Some(slot) = core.timers.get_mut(&a.timer_id) {
                 if slot.is_none() {
                     *slot = Some(TimerOutcome::Fired);
+                    fired = true;
                 }
+            }
+            if fired {
+                core.stamp(format!("t:{}", a.timer_id));
             }
         }
         A::WorkflowExecutionSignaledEventAttributes(a) => {
+            if core
+                .signals
+                .get(&a.signal_name)
+                .is_none_or(|q| q.is_empty())
+            {
+                core.stamp(format!("s:{}", a.signal_name));
+            }
             core.signals
                 .entry(a.signal_name.clone())
                 .or_default()
@@ -251,10 +375,15 @@ fn apply_reply_event(core: &mut Core, e: &pb::HistoryEvent) -> Result<(), Replay
 
 fn resolve_activity(core: &mut Core, scheduled_event_id: i64, result: ActivityResult) {
     if let Some(id) = core.activity_by_scheduled.get(&scheduled_event_id).cloned() {
+        let mut resolved = false;
         if let Some(slot) = core.activities.get_mut(&id) {
             if slot.is_none() {
                 *slot = Some(result);
+                resolved = true;
             }
+        }
+        if resolved {
+            core.stamp(format!("a:{id}"));
         }
     }
 }
@@ -368,8 +497,7 @@ pub fn process_decision_task(
     input: TaskInput,
 ) -> Result<TaskOutput, ReplayError> {
     let events = &input.events;
-    let Some(A::WorkflowExecutionStartedEventAttributes(started)) =
-        events.first().and_then(attrs)
+    let Some(A::WorkflowExecutionStartedEventAttributes(started)) = events.first().and_then(attrs)
     else {
         return Err(ReplayError::Internal(
             "history does not start with WorkflowExecutionStarted".into(),
@@ -378,7 +506,8 @@ pub fn process_decision_task(
     let wf = registry
         .workflow(&input.workflow_type)
         .ok_or_else(|| ReplayError::UnknownWorkflowType(input.workflow_type.clone()))?;
-    let secs = |d: &Option<prost_types::Duration>| d.as_ref().map(|d| d.seconds as i32).unwrap_or(0);
+    let secs =
+        |d: &Option<prost_types::Duration>| d.as_ref().map(|d| d.seconds as i32).unwrap_or(0);
     let core = Core::new_ref(WorkflowInfo {
         workflow_id: input.workflow_id.clone(),
         run_id: input.run_id.clone(),
@@ -402,6 +531,16 @@ pub fn process_decision_task(
                     .collect()
             })
             .unwrap_or_default(),
+        memo: started
+            .memo
+            .as_ref()
+            .map(|m| {
+                m.fields
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.data.clone()))
+                    .collect()
+            })
+            .unwrap_or_default(),
     });
     let workflow_input = started
         .input
@@ -412,10 +551,12 @@ pub fn process_decision_task(
     let mut run = Run {
         core: core.clone(),
         fut: Some(wf(WorkflowContext { core: core.clone() }, workflow_input)),
+        root_started: false,
     };
 
     let len = events.len();
-    let is_started = |e: &pb::HistoryEvent| matches!(attrs(e), Some(A::DecisionTaskStartedEventAttributes(_)));
+    let is_started =
+        |e: &pb::HistoryEvent| matches!(attrs(e), Some(A::DecisionTaskStartedEventAttributes(_)));
     let mut i = 0usize;
     let mut ran_any = false;
     while i < len {

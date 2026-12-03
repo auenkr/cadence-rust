@@ -6,7 +6,7 @@
 use async_trait::async_trait;
 use cadence_api::admin::ReplicationMessages;
 use cadence_api::enums::EncodingType;
-use cadence_api::errors::{ServiceBusyError, RetryTaskV2Error};
+use cadence_api::errors::{RetryTaskV2Error, ServiceBusyError};
 use cadence_api::types::DataBlob;
 use cadence_api::CadenceError;
 use cadence_persistence::history_contract::{
@@ -45,7 +45,9 @@ pub fn map_persistence_error(e: PersistenceError) -> ReplicationError {
         PersistenceError::InvalidArgument(m) | PersistenceError::InvalidPersistenceRequest(m) => {
             ReplicationError::BadRequest(m)
         }
-        PersistenceError::Internal(m) | PersistenceError::DbUnavailable(m) => ReplicationError::Transient(m),
+        PersistenceError::Internal(m) | PersistenceError::DbUnavailable(m) => {
+            ReplicationError::Transient(m)
+        }
         other => ReplicationError::Other(format!("{other:?}")),
     }
 }
@@ -56,7 +58,9 @@ fn map_read_error(e: HistoryReadError) -> ReplicationError {
         HistoryReadError::DataInconsistency(m) => ReplicationError::InternalDataInconsistency(m),
         HistoryReadError::InvalidRequest(m) => ReplicationError::BadRequest(m),
         HistoryReadError::ServiceBusy(m) => ReplicationError::ServiceBusy(m),
-        HistoryReadError::Internal(m) | HistoryReadError::DbUnavailable(m) => ReplicationError::Transient(m),
+        HistoryReadError::Internal(m) | HistoryReadError::DbUnavailable(m) => {
+            ReplicationError::Transient(m)
+        }
         HistoryReadError::Timeout(m) => ReplicationError::Other(m),
     }
 }
@@ -66,14 +70,19 @@ pub fn replication_error_to_history_error(e: ReplicationError) -> HistoryError {
     match e {
         ReplicationError::BadRequest(m) => HistoryError::bad_request(m),
         ReplicationError::MissingVersionHistories => HistoryError::MissingVersionHistories,
-        ReplicationError::ServiceBusy(m) => {
-            ServiceBusyError { message: m, reason: None }.into()
+        ReplicationError::ServiceBusy(m) => ServiceBusyError {
+            message: m,
+            reason: None,
         }
+        .into(),
         ReplicationError::EntityNotExists(m) => HistoryError::entity_not_exists(m),
         ReplicationError::InternalDataInconsistency(m) | ReplicationError::Transient(m) => {
             HistoryError::internal(m)
         }
-        ReplicationError::ShardOwnershipLost(m) => HistoryError::PersistenceShardOwnershipLost { message: m, shard_id: None },
+        ReplicationError::ShardOwnershipLost(m) => HistoryError::PersistenceShardOwnershipLost {
+            message: m,
+            shard_id: None,
+        },
         ReplicationError::DeadlineExceeded(_) => HistoryError::DeadlineExceeded,
         ReplicationError::RetryTaskV2(e) => retry_task_v2(e),
         other => HistoryError::Other(other.to_string()),
@@ -97,8 +106,10 @@ impl SqlExecutionManager {
     }
 }
 
-const REPLICATION_CATEGORY: HistoryTaskCategory =
-    HistoryTaskCategory { category_type: 1, category_id: 3 };
+const REPLICATION_CATEGORY: HistoryTaskCategory = HistoryTaskCategory {
+    category_type: 1,
+    category_id: 3,
+};
 
 fn dlq_info_of(task: &PReplicationTask) -> DlqTaskInfo {
     DlqTaskInfo {
@@ -132,7 +143,10 @@ fn to_history_task(task_id: i64, t: PReplicationTask) -> HistoryTask {
             branch_token: t.branch_token,
             new_run_branch_token: t.new_run_branch_token,
         },
-        1 => HistoryTask::SyncActivity { info, scheduled_id: t.scheduled_id },
+        1 => HistoryTask::SyncActivity {
+            info,
+            scheduled_id: t.scheduled_id,
+        },
         2 => HistoryTask::FailoverMarker { info },
         _ => HistoryTask::Unknown { info },
     }
@@ -242,7 +256,10 @@ impl ExecutionManager for SqlExecutionManager {
             tasks: page
                 .tasks
                 .iter()
-                .map(|t| ReplicationDlqTask { info: Some(dlq_info_of(t)), task: None })
+                .map(|t| ReplicationDlqTask {
+                    info: Some(dlq_info_of(t)),
+                    task: None,
+                })
                 .collect(),
             next_page_token: page.next_page_token,
         })
@@ -327,13 +344,15 @@ impl ShardAckLevelStore {
 
 impl AckLevelStore for ShardAckLevelStore {
     fn update_if_needed_and_get_queue_max_read_level(&self, cluster: &str) -> i64 {
-        self.shard.update_if_needed_and_get_queue_max_read_level(cluster)
+        self.shard
+            .update_if_needed_and_get_queue_max_read_level(cluster)
     }
     fn get_queue_cluster_ack_level(&self, cluster: &str) -> i64 {
         self.shard.get_queue_cluster_ack_level(cluster)
     }
     fn update_queue_cluster_ack_level(&self, cluster: &str, ack_level: i64) -> Result<()> {
-        self.shard.update_queue_cluster_ack_level(cluster, ack_level)
+        self.shard
+            .update_queue_cluster_ack_level(cluster, ack_level)
     }
 }
 
@@ -363,7 +382,12 @@ impl TaskReaderApi for SqlTaskReader {
             return Ok((Vec::new(), false));
         }
         SqlExecutionManager::new(self.store.clone())
-            .get_replication_tasks(self.shard_id, read_level + 1, max_read_level + 1, batch_size)
+            .get_replication_tasks(
+                self.shard_id,
+                read_level + 1,
+                max_read_level + 1,
+                batch_size,
+            )
             .await
     }
 }
@@ -383,7 +407,11 @@ impl SqlHistoryProvider {
         history: Arc<dyn HistoryManager>,
         domains: Arc<dyn DomainCache>,
     ) -> Self {
-        Self { shard_id, history, domains }
+        Self {
+            shard_id,
+            history,
+            domains,
+        }
     }
 
     async fn events_blob(

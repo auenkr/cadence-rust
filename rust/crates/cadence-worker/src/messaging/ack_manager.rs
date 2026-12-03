@@ -13,7 +13,12 @@ pub struct AckManager {
 impl AckManager {
     /// Go `NewContinuousAckManager`.
     pub fn new_continuous() -> Self {
-        Self { outstanding: HashMap::new(), read_level: -1, ack_level: -1, log_incontinuous_err: true }
+        Self {
+            outstanding: HashMap::new(),
+            read_level: -1,
+            ack_level: -1,
+            log_incontinuous_err: true,
+        }
     }
 
     /// Go `ReadItem`.
@@ -25,12 +30,16 @@ impl AckManager {
             ));
         }
         if self.outstanding.contains_key(&item_id) {
-            return Err(format!("already present in outstanding items but hasn't added itemID:{item_id}"));
+            return Err(format!(
+                "already present in outstanding items but hasn't added itemID:{item_id}"
+            ));
         }
         self.read_level = item_id;
         if self.ack_level == -1 {
             self.ack_level = item_id - 1;
-            eprintln!("this is the very first itemID being read in this ackManager taskID={item_id}");
+            eprintln!(
+                "this is the very first itemID being read in this ackManager taskID={item_id}"
+            );
         }
         self.outstanding.insert(item_id, false);
         Ok(())
@@ -78,7 +87,10 @@ pub struct PartitionAckManager {
 
 impl PartitionAckManager {
     pub fn add_message(&mut self, partition: i32, offset: i64) {
-        let am = self.managers.entry(partition).or_insert_with(AckManager::new_continuous);
+        let am = self
+            .managers
+            .entry(partition)
+            .or_insert_with(AckManager::new_continuous);
         if let Err(e) = am.read_item(offset) {
             eprintln!("potential bug when adding message to ackManager partition={partition} taskID={offset}: {e}");
         }
@@ -87,7 +99,9 @@ impl PartitionAckManager {
     pub fn complete_message(&mut self, partition: i32, offset: i64) -> Result<i64, String> {
         match self.managers.get_mut(&partition) {
             Some(am) => Ok(am.ack_item(offset)),
-            None => Err("Failed to complete an message that hasn't been added to the partition".into()),
+            None => {
+                Err("Failed to complete an message that hasn't been added to the partition".into())
+            }
         }
     }
 }

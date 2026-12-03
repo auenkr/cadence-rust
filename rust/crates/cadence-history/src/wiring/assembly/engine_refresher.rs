@@ -49,8 +49,14 @@ impl MutableStateTaskRefresher for EngineTaskRefresher {
             let g = state.inner.lock().unwrap();
             (
                 !g.exec.is_running(),
-                g.pc_cancels.iter().map(|(k, v)| (*k, v.initiated_event_batch_id)).collect::<Vec<_>>(),
-                g.pc_signals.iter().map(|(k, v)| (*k, v.initiated_event_batch_id)).collect::<Vec<_>>(),
+                g.pc_cancels
+                    .iter()
+                    .map(|(k, v)| (*k, v.initiated_event_batch_id))
+                    .collect::<Vec<_>>(),
+                g.pc_signals
+                    .iter()
+                    .map(|(k, v)| (*k, v.initiated_event_batch_id))
+                    .collect::<Vec<_>>(),
                 g.exec.domain_id.clone(),
             )
         };
@@ -61,7 +67,9 @@ impl MutableStateTaskRefresher for EngineTaskRefresher {
             None
         };
         if closed && completion.is_none() {
-            return Err(HistoryError::internal("unable to get workflow completion event"));
+            return Err(HistoryError::internal(
+                "unable to get workflow completion event",
+            ));
         }
         let mut initiated: BTreeMap<i64, HistoryEvent> = BTreeMap::new();
         for (id, batch) in cancels.into_iter().chain(signals) {
@@ -70,7 +78,11 @@ impl MutableStateTaskRefresher for EngineTaskRefresher {
                 .await?
                 .into_iter()
                 .find(|e| e.event_id == id)
-                .ok_or_else(|| HistoryError::internal(format!("unable to find initiated event {id} while refreshing tasks")))?;
+                .ok_or_else(|| {
+                    HistoryError::internal(format!(
+                        "unable to find initiated event {id} while refreshing tasks"
+                    ))
+                })?;
             initiated.insert(id, event);
         }
         // Target domain ids are resolved before the (synchronous) generation.
@@ -89,7 +101,13 @@ impl MutableStateTaskRefresher for EngineTaskRefresher {
             .unwrap_or_default();
             targets.insert(*id, self.target_domain_id(&own_domain, &name)?);
         }
-        state.refresh_tasks_sync(start_timestamp, &start_event, completion.as_ref(), &initiated, &targets)
+        state.refresh_tasks_sync(
+            start_timestamp,
+            &start_event,
+            completion.as_ref(),
+            &initiated,
+            &targets,
+        )
     }
 }
 
@@ -107,7 +125,10 @@ impl EngineMutableState {
     ) -> HResult<()> {
         let sticky = self.is_sticky_task_list_enabled();
         let params = self.params.clone();
-        let attrs = start_event.workflow_execution_started_event_attributes.clone().unwrap_or_default();
+        let attrs = start_event
+            .workflow_execution_started_event_attributes
+            .clone()
+            .unwrap_or_default();
         let backoff = attrs.first_decision_task_backoff_seconds.unwrap_or(0) as i64;
         let mut g = self.inner.lock().unwrap();
 
@@ -124,11 +145,17 @@ impl EngineMutableState {
                 None | Some(ContinueAsNewInitiator::CronSchedule) => BACKOFF_TYPE_CRON,
                 Some(ContinueAsNewInitiator::RetryPolicy) => BACKOFF_TYPE_RETRY,
                 Some(_) => {
-                    return Err(HistoryError::internal("encounter continue as new iterator & first decision delay not 0"))
+                    return Err(HistoryError::internal(
+                        "encounter continue as new iterator & first decision delay not 0",
+                    ))
                 }
             };
             let start_ts = start_event.timestamp.unwrap_or(0);
-            g.gen_delayed_decision_timer(start_ts + backoff * NANOS, backoff_type, start_event.version);
+            g.gen_delayed_decision_timer(
+                start_ts + backoff * NANOS,
+                backoff_type,
+                start_event.version,
+            );
         }
 
         // refreshTasksForWorkflowClose / RecordWorkflowStarted
@@ -188,29 +215,59 @@ impl EngineMutableState {
         }
 
         // refreshTasksForRequestCancelExternalWorkflow
-        let cancels: Vec<(i64, i64)> = g.pc_cancels.iter().map(|(id, c)| (*id, c.version)).collect();
+        let cancels: Vec<(i64, i64)> = g
+            .pc_cancels
+            .iter()
+            .map(|(id, c)| (*id, c.version))
+            .collect();
         for (id, version) in cancels {
-            let event = initiated.get(&id).ok_or_else(|| HistoryError::internal("missing initiated event"))?;
+            let event = initiated
+                .get(&id)
+                .ok_or_else(|| HistoryError::internal("missing initiated event"))?;
             let a = event
                 .request_cancel_external_workflow_execution_initiated_event_attributes
                 .clone()
-                .ok_or_else(|| HistoryError::internal("missing request cancel initiated attributes"))?;
+                .ok_or_else(|| {
+                    HistoryError::internal("missing request cancel initiated attributes")
+                })?;
             let exec = a.workflow_execution.unwrap_or_default();
             let domain = targets.get(&id).cloned().unwrap_or_default();
-            g.gen_external_task(true, id, version, &domain, &exec.workflow_id, &exec.run_id, a.child_workflow_only);
+            g.gen_external_task(
+                true,
+                id,
+                version,
+                &domain,
+                &exec.workflow_id,
+                &exec.run_id,
+                a.child_workflow_only,
+            );
         }
 
         // refreshTasksForSignalExternalWorkflow (the Rust attributes do not carry ChildWorkflowOnly)
-        let signals: Vec<(i64, i64)> = g.pc_signals.iter().map(|(id, s)| (*id, s.version)).collect();
+        let signals: Vec<(i64, i64)> = g
+            .pc_signals
+            .iter()
+            .map(|(id, s)| (*id, s.version))
+            .collect();
         for (id, version) in signals {
-            let event = initiated.get(&id).ok_or_else(|| HistoryError::internal("missing initiated event"))?;
+            let event = initiated
+                .get(&id)
+                .ok_or_else(|| HistoryError::internal("missing initiated event"))?;
             let a = event
                 .signal_external_workflow_execution_initiated_event_attributes
                 .clone()
                 .ok_or_else(|| HistoryError::internal("missing signal initiated attributes"))?;
             let exec = a.workflow_execution.unwrap_or_default();
             let domain = targets.get(&id).cloned().unwrap_or_default();
-            g.gen_external_task(false, id, version, &domain, &exec.workflow_id, &exec.run_id, false);
+            g.gen_external_task(
+                false,
+                id,
+                version,
+                &domain,
+                &exec.workflow_id,
+                &exec.run_id,
+                false,
+            );
         }
         g.dirty = true;
         Ok(())

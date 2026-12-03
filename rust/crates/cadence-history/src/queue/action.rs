@@ -62,7 +62,10 @@ impl Action {
         }
     }
     pub fn new_reset_action() -> Action {
-        Action { reset_action_attributes: Some(ResetActionAttributes), ..Self::base(ActionType::Reset) }
+        Action {
+            reset_action_attributes: Some(ResetActionAttributes),
+            ..Self::base(ActionType::Reset)
+        }
     }
     pub fn new_get_state_action() -> Action {
         Action {
@@ -71,7 +74,10 @@ impl Action {
         }
     }
     pub fn new_get_tasks_action() -> Action {
-        Action { get_tasks_attributes: Some(GetTasksAttributes), ..Self::base(ActionType::GetTasks) }
+        Action {
+            get_tasks_attributes: Some(GetTasksAttributes),
+            ..Self::base(ActionType::GetTasks)
+        }
     }
     pub fn new_update_tasks_action(task_responses: Vec<CrossClusterTaskResponse>) -> Action {
         Action {

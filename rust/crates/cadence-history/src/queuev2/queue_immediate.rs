@@ -12,7 +12,9 @@ use super::deps::*;
 use super::interface::{Daemon, Queue};
 use super::queue_base::{new_queue_base, Options, QueueBase};
 use super::queue_reader::QueueReader;
-use super::virtual_queue::{DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED};
+use super::virtual_queue::{
+    DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED,
+};
 
 pub struct ImmediateQueue {
     pub base: Arc<QueueBase>,
@@ -71,7 +73,8 @@ impl ImmediateQueue {
     async fn process_poll_timer(&self, poll_timer: &Arc<dyn Timer>) {
         let opts = &self.base.options;
         let last = *self.last_poll_time.lock().unwrap();
-        let backoff = chrono::Duration::from_std((opts.poll_backoff_interval)()).unwrap_or_default();
+        let backoff =
+            chrono::Duration::from_std((opts.poll_backoff_interval)()).unwrap_or_default();
         if last + backoff < self.base.time_source.now() {
             let new_tasks = self.base.process_new_tasks().await;
             if new_tasks {
@@ -93,7 +96,10 @@ impl ImmediateQueue {
             (opts.max_poll_interval)(),
             (opts.max_poll_interval_jitter_coefficient)(),
         ));
-        let mut alert_rx = self.base.take_alert_rx().expect("alert receiver already taken");
+        let mut alert_rx = self
+            .base
+            .take_alert_rx()
+            .expect("alert receiver already taken");
         let update_timer = self
             .base
             .update_queue_state_timer()
@@ -139,16 +145,25 @@ impl Daemon for ImmediateQueue {
         {
             return;
         }
-        self.base.logger.info("History queue state changed LifeCycleStarting");
+        self.base
+            .logger
+            .info("History queue state changed LifeCycleStarting");
 
         self.base.start().await;
 
-        let rx = self.notify_rx.lock().unwrap().take().expect("notify receiver taken");
+        let rx = self
+            .notify_rx
+            .lock()
+            .unwrap()
+            .take()
+            .expect("notify receiver taken");
         let me = self.weak.upgrade().expect("queue dropped");
         *self.shutdown.lock().unwrap() = Some(tokio::spawn(me.process_event_loop(rx)));
 
         self.notify();
-        self.base.logger.info("History queue state changed LifeCycleStarted");
+        self.base
+            .logger
+            .info("History queue state changed LifeCycleStarted");
     }
 
     async fn stop(&self) {
@@ -164,7 +179,9 @@ impl Daemon for ImmediateQueue {
         {
             return;
         }
-        self.base.logger.info("History queue state changed LifeCycleStopping");
+        self.base
+            .logger
+            .info("History queue state changed LifeCycleStopping");
 
         self.ctx.cancel();
         let h = self.shutdown.lock().unwrap().take();
@@ -173,7 +190,9 @@ impl Daemon for ImmediateQueue {
         }
 
         self.base.stop().await;
-        self.base.logger.info("History queue state changed LifeCycleStopped");
+        self.base
+            .logger
+            .info("History queue state changed LifeCycleStopped");
     }
 }
 

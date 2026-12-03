@@ -17,7 +17,9 @@ use super::queue_reader::{
 };
 use super::queue_reader_cached_base::*;
 use super::range::Range;
-use super::virtual_queue::{DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED};
+use super::virtual_queue::{
+    DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED,
+};
 
 #[derive(Clone)]
 pub struct ScheduledCacheQueueReaderOptions {
@@ -403,7 +405,12 @@ impl CachedQueueReader for CachedScheduledQueueReader {
         self.b
             .logger
             .info("Cached Queue Reader state changed LifeCycleStarting");
-        let rx = self.prefetch_rx.lock().unwrap().take().expect("receiver taken");
+        let rx = self
+            .prefetch_rx
+            .lock()
+            .unwrap()
+            .take()
+            .expect("receiver taken");
         let me = self.weak.upgrade().expect("reader dropped");
         *self.handle.lock().unwrap() = Some(tokio::spawn(me.prefetch_loop(rx)));
     }
@@ -449,7 +456,8 @@ impl CachedQueueReader for CachedScheduledQueueReader {
 
         let mut g = self.b.lock();
         let now = self.b.clock.now();
-        let (mut injected, mut buffered, mut dropped_below, mut dropped_upper) = (0i64, 0i64, 0i64, 0i64);
+        let (mut injected, mut buffered, mut dropped_below, mut dropped_upper) =
+            (0i64, 0i64, 0i64, 0i64);
 
         let mut covered: Vec<PTask> = Vec::new();
         for t in tasks {
@@ -507,8 +515,10 @@ impl CachedQueueReader for CachedScheduledQueueReader {
             }
         }
 
-        self.b.emit_inject_status_count(INJECT_STATUS_INJECTED, injected);
-        self.b.emit_inject_status_count(INJECT_STATUS_BUFFERED, buffered);
+        self.b
+            .emit_inject_status_count(INJECT_STATUS_INJECTED, injected);
+        self.b
+            .emit_inject_status_count(INJECT_STATUS_BUFFERED, buffered);
         self.b
             .emit_inject_status_count(INJECT_STATUS_DROPPED_BELOW, dropped_below);
         self.b

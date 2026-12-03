@@ -8,9 +8,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use cadence_api::{enums::WorkflowIDReusePolicy, service_types as st, types as t};
-use cadence_common::cloud_archiver::go_history_batch as go_history_batch_base;
 use cadence_common::archiver::{ArchiveHistoryRequest, ArchiverError, HistoryBatchSource};
-use cadence_persistence::history_reader::{read_history_branch, HistoryNodeStore, HistoryReadError, ReadHistoryBranchRequest};
+use cadence_common::cloud_archiver::go_history_batch as go_history_batch_base;
+use cadence_persistence::history_reader::{
+    read_history_branch, HistoryNodeStore, HistoryReadError, ReadHistoryBranchRequest,
+};
 use serde_json::{json, Value};
 
 /// Go `types.*` enums marshal as text; the history is serialised with `to_go_json_value`
@@ -19,7 +21,10 @@ fn go_history_batch(batch: Value) -> Value {
     go_history_batch_base(batch)
 }
 
-use super::archiver_client::{AllowLimiter, ArchivalSignaler, ArchiveRequest, ArchiverClient, ArchivalTarget, FileInlineArchivers};
+use super::archiver_client::{
+    AllowLimiter, ArchivalSignaler, ArchivalTarget, ArchiveRequest, ArchiverClient,
+    FileInlineArchivers,
+};
 use crate::config::Config;
 use crate::wiring::resources::cluster::ClusterMetadataImpl;
 use crate::wiring::resources::membership::MembershipResolver;
@@ -51,7 +56,11 @@ pub struct HistoryNodeBatchSource {
 impl HistoryBatchSource for HistoryNodeBatchSource {
     /// Go `readHistory` = `ReadFullPageV2EventsByBatch`: reads `ReadHistoryBranch` pages from
     /// `first_event_id` until `historyPageSize` events were read or the token is exhausted.
-    fn read_page(&self, request: &ArchiveHistoryRequest, first_event_id: i64) -> Result<Vec<Value>, ArchiverError> {
+    fn read_page(
+        &self,
+        request: &ArchiveHistoryRequest,
+        first_event_id: i64,
+    ) -> Result<Vec<Value>, ArchiverError> {
         let mut batches: Vec<Value> = Vec::new();
         let mut events = 0_i64;
         let mut token = Vec::new();
@@ -72,7 +81,8 @@ impl HistoryBatchSource for HistoryNodeBatchSource {
             for b in resp.batches.into_iter().filter(|b| !b.is_empty()) {
                 events += b.len() as i64;
                 batches.push(go_history_batch(
-                    cadence_api::enums::to_go_json_value(&st::History { events: b }).map_err(|e| ArchiverError::Other(e.to_string()))?,
+                    cadence_api::enums::to_go_json_value(&st::History { events: b })
+                        .map_err(|e| ArchiverError::Other(e.to_string()))?,
                 ));
             }
             if events >= HISTORY_PAGE_SIZE || resp.next_page_token.is_empty() {
@@ -86,7 +96,10 @@ impl HistoryBatchSource for HistoryNodeBatchSource {
         self.allow_incomplete
     }
 
-    fn read_all(&self, request: &ArchiveHistoryRequest) -> Result<Option<Vec<Value>>, ArchiverError> {
+    fn read_all(
+        &self,
+        request: &ArchiveHistoryRequest,
+    ) -> Result<Option<Vec<Value>>, ArchiverError> {
         let mut batches: Vec<Vec<st::HistoryEvent>> = Vec::new();
         let mut token = Vec::new();
         loop {
@@ -109,7 +122,9 @@ impl HistoryBatchSource for HistoryNodeBatchSource {
                 // Go: EntityNotExists on the first read fails (skipped by the caller), later it ends the iteration.
                 Err(HistoryReadError::EntityNotExists(_)) if batches.is_empty() => return Ok(None),
                 Err(HistoryReadError::EntityNotExists(_)) => break,
-                Err(HistoryReadError::InvalidRequest(m)) => return Err(ArchiverError::BadRequest(m)),
+                Err(HistoryReadError::InvalidRequest(m)) => {
+                    return Err(ArchiverError::BadRequest(m))
+                }
                 Err(e) => return Err(ArchiverError::Internal(e.to_string())),
             }
         }
@@ -133,12 +148,21 @@ impl HistoryBatchSource for HistoryNodeBatchSource {
 
 /// Archive options of the inline archivers (Go `archiveHistoryInline`): only the metrics client of
 /// the archiver container; no `ProgressManager` and no `NonRetriableError` option is passed.
-pub fn inline_archive_options(metrics: Arc<dyn cadence_common::cloud_archiver::ArchiverMetrics>) -> cadence_common::cloud_archiver::ArchiveOptions {
-    cadence_common::cloud_archiver::ArchiveOptions { metrics, non_retriable_error: None, progress_manager: None }
+pub fn inline_archive_options(
+    metrics: Arc<dyn cadence_common::cloud_archiver::ArchiverMetrics>,
+) -> cadence_common::cloud_archiver::ArchiveOptions {
+    cadence_common::cloud_archiver::ArchiveOptions {
+        metrics,
+        non_retriable_error: None,
+        progress_manager: None,
+    }
 }
 
 /// Go `archiver.IsHistoryMutated` with `isLast = true` (the whole history is read).
-pub fn is_history_mutated(request: &ArchiveHistoryRequest, batches: &[Vec<st::HistoryEvent>]) -> bool {
+pub fn is_history_mutated(
+    request: &ArchiveHistoryRequest,
+    batches: &[Vec<st::HistoryEvent>],
+) -> bool {
     let Some(last) = batches.last().and_then(|b| b.last()) else {
         return false;
     };
@@ -162,7 +186,11 @@ fn close_status_text(v: i32) -> String {
 }
 
 fn bytes_map(m: &std::collections::BTreeMap<String, Vec<u8>>) -> Value {
-    Value::Object(m.iter().map(|(k, v)| (k.clone(), Value::String(cadence_api::b64::encode_bytes(v)))).collect())
+    Value::Object(
+        m.iter()
+            .map(|(k, v)| (k.clone(), Value::String(cadence_api::b64::encode_bytes(v))))
+            .collect(),
+    )
 }
 
 /// SDK default data converter encoding of Go `archiver.ArchiveRequest` (no json tags, so Go field
@@ -173,7 +201,11 @@ pub fn encode_archive_request(r: &ArchiveRequest) -> Vec<u8> {
         Some(fields) if fields.is_empty() => json!({}),
         Some(fields) => json!({ "fields": bytes_map(fields) }),
     };
-    let search_attributes = if r.search_attributes.is_empty() { Value::Null } else { bytes_map(&r.search_attributes) };
+    let search_attributes = if r.search_attributes.is_empty() {
+        Value::Null
+    } else {
+        bytes_map(&r.search_attributes)
+    };
     let targets: Vec<i32> = r
         .targets
         .iter()
@@ -214,12 +246,20 @@ pub struct FrontendArchivalSignaler {
     pub cluster: Arc<ClusterMetadataImpl>,
 }
 
-fn build_request(workflow_id: &str, request: &ArchiveRequest) -> st::SignalWithStartWorkflowExecutionRequest {
+fn build_request(
+    workflow_id: &str,
+    request: &ArchiveRequest,
+) -> st::SignalWithStartWorkflowExecutionRequest {
     st::SignalWithStartWorkflowExecutionRequest {
         domain: SYSTEM_LOCAL_DOMAIN_NAME.into(),
         workflow_id: workflow_id.into(),
-        workflow_type: Some(t::WorkflowType { name: ARCHIVAL_WORKFLOW_FN_NAME.into() }),
-        task_list: Some(t::TaskList { name: DECISION_TASK_LIST.into(), ..Default::default() }),
+        workflow_type: Some(t::WorkflowType {
+            name: ARCHIVAL_WORKFLOW_FN_NAME.into(),
+        }),
+        task_list: Some(t::TaskList {
+            name: DECISION_TASK_LIST.into(),
+            ..Default::default()
+        }),
         input: b"null\n".to_vec(), // workflowArgs = nil
         execution_start_to_close_timeout_seconds: Some(WORKFLOW_START_TO_CLOSE_SECONDS),
         task_start_to_close_timeout_seconds: Some(WORKFLOW_TASK_START_TO_CLOSE_SECONDS),
@@ -234,21 +274,40 @@ fn build_request(workflow_id: &str, request: &ArchiveRequest) -> st::SignalWithS
 
 #[async_trait]
 impl ArchivalSignaler for FrontendArchivalSignaler {
-    async fn signal_with_start(&self, workflow_id: &str, request: &ArchiveRequest, timeout: Duration) -> Result<(), String> {
+    async fn signal_with_start(
+        &self,
+        workflow_id: &str,
+        request: &ArchiveRequest,
+        timeout: Duration,
+    ) -> Result<(), String> {
         let meta = self.cluster.metadata();
-        let info = meta.clusters.get(&meta.current_cluster_name).ok_or_else(|| "current cluster info not found".to_string())?;
-        let channel = cadence_service_core::grpc_tls::endpoint_channel(&info.rpc_address, None).map_err(|e| e.to_string())?;
-        let proto = cadence_proto::convert::client::signal_with_start_request_out(build_request(workflow_id, request));
+        let info = meta
+            .clusters
+            .get(&meta.current_cluster_name)
+            .ok_or_else(|| "current cluster info not found".to_string())?;
+        let channel = cadence_service_core::grpc_tls::endpoint_channel(&info.rpc_address, None)
+            .map_err(|e| e.to_string())?;
+        let proto = cadence_proto::convert::client::signal_with_start_request_out(build_request(
+            workflow_id,
+            request,
+        ));
         let mut r = tonic::Request::new(proto);
         r.set_timeout(timeout);
-        for (k, v) in [("rpc-service", info.rpc_name.as_str()), ("rpc-caller", "cadence-history"), ("rpc-encoding", "proto")] {
+        for (k, v) in [
+            ("rpc-service", info.rpc_name.as_str()),
+            ("rpc-caller", "cadence-history"),
+            ("rpc-encoding", "proto"),
+        ] {
             if let Ok(v) = tonic::metadata::MetadataValue::try_from(v) {
                 r.metadata_mut().insert(k, v);
             }
         }
         cadence_service_core::header_forwarding::apply_caller_type(r.metadata_mut());
         let mut c = cadence_proto::api::workflow_api_client::WorkflowApiClient::new(channel);
-        c.signal_with_start_workflow_execution(r).await.map(|_| ()).map_err(|s| s.message().to_string())
+        c.signal_with_start_workflow_execution(r)
+            .await
+            .map(|_| ())
+            .map_err(|s| s.message().to_string())
     }
 }
 
@@ -273,14 +332,31 @@ pub fn build_client(
     history_nodes: Arc<dyn HistoryNodeStore>,
     provider: Arc<cadence_common::archiver::ArchiverProvider>,
 ) -> ArchiverClient {
-    let (c1, c2, c3, c4) = (config.clone(), config.clone(), config.clone(), config.clone());
+    let (c1, c2, c3, c4) = (
+        config.clone(),
+        config.clone(),
+        config.clone(),
+        config.clone(),
+    );
     let (m1, m2) = (membership.clone(), membership);
     let (g1, g2) = (config.clone(), config.clone());
     ArchiverClient::new(
         Box::new(move || (c1.num_archive_system_workflows)()),
         AllowLimiter::new(move || (c2.archive_request_rps)()),
-        AllowLimiter::new(move || per_member((c3.archive_inline_history_global_rps)(), (g1.archive_inline_history_rps)(), &m1)),
-        AllowLimiter::new(move || per_member((c4.archive_inline_visibility_global_rps)(), (g2.archive_inline_visibility_rps)(), &m2)),
+        AllowLimiter::new(move || {
+            per_member(
+                (c3.archive_inline_history_global_rps)(),
+                (g1.archive_inline_history_rps)(),
+                &m1,
+            )
+        }),
+        AllowLimiter::new(move || {
+            per_member(
+                (c4.archive_inline_visibility_global_rps)(),
+                (g2.archive_inline_visibility_rps)(),
+                &m2,
+            )
+        }),
         Arc::new(FileInlineArchivers {
             history_nodes: Some(history_nodes),
             allow_incomplete: Some(config.allow_archiving_incomplete_history.clone()),
@@ -296,7 +372,12 @@ mod tests {
     use cadence_api::enums::EventType;
 
     fn ev(id: i64, version: i64) -> st::HistoryEvent {
-        st::HistoryEvent { event_id: id, version, event_type: Some(EventType::WorkflowExecutionStarted), ..Default::default() }
+        st::HistoryEvent {
+            event_id: id,
+            version,
+            event_type: Some(EventType::WorkflowExecutionStarted),
+            ..Default::default()
+        }
     }
 
     fn req(next: i64, version: i64) -> ArchiveHistoryRequest {
@@ -317,14 +398,22 @@ mod tests {
         let b = vec![vec![ev(1, 1), ev(2, 1), ev(3, 1)]];
         assert!(!is_history_mutated(&req(4, 1), &b));
         assert!(is_history_mutated(&req(5, 1), &b), "next event id mismatch");
-        assert!(is_history_mutated(&req(4, 2), &b), "last version below close version");
-        assert!(is_history_mutated(&req(4, 0), &b), "last version above close version");
+        assert!(
+            is_history_mutated(&req(4, 2), &b),
+            "last version below close version"
+        );
+        assert!(
+            is_history_mutated(&req(4, 0), &b),
+            "last version above close version"
+        );
         assert!(!is_history_mutated(&req(4, 1), &[]));
     }
 
     #[test]
     fn inline_options_have_no_progress_manager_or_non_retriable_error() {
-        let o = inline_archive_options(Arc::new(cadence_common::cloud_archiver::NoopArchiverMetrics));
+        let o = inline_archive_options(Arc::new(
+            cadence_common::cloud_archiver::NoopArchiverMetrics,
+        ));
         assert!(o.progress_manager.is_none());
         assert!(o.non_retriable_error.is_none());
     }
@@ -377,7 +466,10 @@ mod tests {
         assert_eq!(q.signal_name, "cadence-archival-signal");
         assert_eq!(q.execution_start_to_close_timeout_seconds, Some(2_592_000));
         assert_eq!(q.task_start_to_close_timeout_seconds, Some(60));
-        assert_eq!(q.workflow_id_reuse_policy, Some(WorkflowIDReusePolicy::AllowDuplicate));
+        assert_eq!(
+            q.workflow_id_reuse_policy,
+            Some(WorkflowIDReusePolicy::AllowDuplicate)
+        );
         assert_eq!(q.input, b"null\n");
     }
 

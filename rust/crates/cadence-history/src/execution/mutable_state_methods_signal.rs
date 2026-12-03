@@ -7,8 +7,10 @@ use std::collections::BTreeMap;
 use cadence_api::enums::{EventType, SignalExternalWorkflowExecutionFailedCause};
 use cadence_api::service_types::{HistoryEvent, WorkflowExecutionSignaledEventAttributes};
 use cadence_api::tasks::{
-    ExternalWorkflowExecutionSignaledEventAttributes, SignalExternalWorkflowExecutionDecisionAttributes,
-    SignalExternalWorkflowExecutionFailedEventAttributes, SignalExternalWorkflowExecutionInitiatedEventAttributes,
+    ExternalWorkflowExecutionSignaledEventAttributes,
+    SignalExternalWorkflowExecutionDecisionAttributes,
+    SignalExternalWorkflowExecutionFailedEventAttributes,
+    SignalExternalWorkflowExecutionInitiatedEventAttributes,
 };
 use cadence_api::types::WorkflowExecution;
 
@@ -42,14 +44,19 @@ impl TypedMutableState {
         request_id: &str,
     ) -> Result<HistoryEvent> {
         self.check_mutability()?;
-        let event = self.add_history_event(timestamp_unix_nanos, EventType::WorkflowExecutionSignaled, |e| {
-            e.workflow_execution_signaled_event_attributes = Some(WorkflowExecutionSignaledEventAttributes {
-                signal_name: signal_name.to_string(),
-                input: input.to_vec(),
-                identity: identity.to_string(),
-                request_id: request_id.to_string(),
-            });
-        })?;
+        let event = self.add_history_event(
+            timestamp_unix_nanos,
+            EventType::WorkflowExecutionSignaled,
+            |e| {
+                e.workflow_execution_signaled_event_attributes =
+                    Some(WorkflowExecutionSignaledEventAttributes {
+                        signal_name: signal_name.to_string(),
+                        input: input.to_vec(),
+                        identity: identity.to_string(),
+                        request_id: request_id.to_string(),
+                    });
+            },
+        )?;
         self.replicate_workflow_execution_signaled(&event)?;
         Ok(event)
     }
@@ -69,7 +76,11 @@ impl TypedMutableState {
     /// Go `insertWorkflowRequest`: only when strong idempotency is enabled and
     /// the request id is non-empty; duplicates are kept once.
     pub(crate) fn insert_signal_workflow_request(&mut self, request_id: &str, version: i64) {
-        self.insert_workflow_request(request_id, version, cadence_persistence::history_contract::WORKFLOW_REQUEST_TYPE_SIGNAL);
+        self.insert_workflow_request(
+            request_id,
+            version,
+            cadence_persistence::history_contract::WORKFLOW_REQUEST_TYPE_SIGNAL,
+        );
     }
 
     /// Go `insertWorkflowRequest` for any request type.
@@ -77,15 +88,21 @@ impl TypedMutableState {
         if !self.task_gen_env.enable_strong_idempotency || request_id.is_empty() {
             return;
         }
-        if self.insert_workflow_requests.iter().any(|r| r.request_id == request_id && r.version == version && r.request_type == signal) {
+        if self
+            .insert_workflow_requests
+            .iter()
+            .any(|r| r.request_id == request_id && r.version == version && r.request_type == signal)
+        {
             return;
         }
-        self.insert_workflow_requests.push(cadence_persistence::history_contract::WorkflowRequest {
-            request_id: request_id.to_string(),
-            version,
-            request_type: signal,
-            data: Default::default(),
-        });
+        self.insert_workflow_requests.push(
+            cadence_persistence::history_contract::WorkflowRequest {
+                request_id: request_id.to_string(),
+                version,
+                request_type: signal,
+                data: Default::default(),
+            },
+        );
     }
 
     /// Go `AddExternalWorkflowExecutionSignaled`.
@@ -124,8 +141,14 @@ impl TypedMutableState {
     }
 
     /// Go `ReplicateExternalWorkflowExecutionSignaled`.
-    pub fn replicate_external_workflow_execution_signaled(&mut self, event: &HistoryEvent) -> Result<()> {
-        let Some(a) = event.external_workflow_execution_signaled_event_attributes.as_ref() else {
+    pub fn replicate_external_workflow_execution_signaled(
+        &mut self,
+        event: &HistoryEvent,
+    ) -> Result<()> {
+        let Some(a) = event
+            .external_workflow_execution_signaled_event_attributes
+            .as_ref()
+        else {
             return internal_err("ExternalWorkflowExecutionSignaled event is missing attributes");
         };
         self.delete_pending_signal(a.initiated_event_id)
@@ -172,9 +195,17 @@ impl TypedMutableState {
     }
 
     /// Go `ReplicateSignalExternalWorkflowExecutionFailedEvent`.
-    pub fn replicate_signal_external_workflow_execution_failed_event(&mut self, event: &HistoryEvent) -> Result<()> {
-        let Some(a) = event.signal_external_workflow_execution_failed_event_attributes.as_ref() else {
-            return internal_err("SignalExternalWorkflowExecutionFailed event is missing attributes");
+    pub fn replicate_signal_external_workflow_execution_failed_event(
+        &mut self,
+        event: &HistoryEvent,
+    ) -> Result<()> {
+        let Some(a) = event
+            .signal_external_workflow_execution_failed_event_attributes
+            .as_ref()
+        else {
+            return internal_err(
+                "SignalExternalWorkflowExecutionFailed event is missing attributes",
+            );
         };
         self.delete_pending_signal(a.initiated_event_id)
     }
@@ -220,8 +251,13 @@ impl TypedMutableState {
         event: &HistoryEvent,
         signal_request_id: &str,
     ) -> Result<SignalInfo> {
-        let Some(a) = event.signal_external_workflow_execution_initiated_event_attributes.as_ref() else {
-            return internal_err("SignalExternalWorkflowExecutionInitiated event is missing attributes");
+        let Some(a) = event
+            .signal_external_workflow_execution_initiated_event_attributes
+            .as_ref()
+        else {
+            return internal_err(
+                "SignalExternalWorkflowExecutionInitiated event is missing attributes",
+            );
         };
         let si = SignalInfo {
             version: event.version,
@@ -252,10 +288,12 @@ mod insert_request_tests {
 
     fn signaled(request_id: &str) -> HistoryEvent {
         HistoryEvent {
-            workflow_execution_signaled_event_attributes: Some(WorkflowExecutionSignaledEventAttributes {
-                request_id: request_id.to_string(),
-                ..Default::default()
-            }),
+            workflow_execution_signaled_event_attributes: Some(
+                WorkflowExecutionSignaledEventAttributes {
+                    request_id: request_id.to_string(),
+                    ..Default::default()
+                },
+            ),
             ..Default::default()
         }
     }
@@ -264,29 +302,49 @@ mod insert_request_tests {
     fn signal_failed_event_keeps_control() {
         let mut s = TypedMutableState::new();
         s.execution_info.state = 1; // running
-        s.update_signal(SignalInfo { initiated_id: 9, ..Default::default() });
+        s.update_signal(SignalInfo {
+            initiated_id: 9,
+            ..Default::default()
+        });
         let failed = s
             .add_signal_external_workflow_execution_failed_event(
-                1, 4, 9, "d", "w", "r", b"ctl",
+                1,
+                4,
+                9,
+                "d",
+                "w",
+                "r",
+                b"ctl",
                 SignalExternalWorkflowExecutionFailedCause::UnknownExternalWorkflowExecution,
             )
             .unwrap();
-        assert_eq!(failed.signal_external_workflow_execution_failed_event_attributes.unwrap().control, b"ctl".to_vec());
+        assert_eq!(
+            failed
+                .signal_external_workflow_execution_failed_event_attributes
+                .unwrap()
+                .control,
+            b"ctl".to_vec()
+        );
     }
 
     #[test]
     fn signal_initiated_attributes_roundtrip_child_workflow_only() {
-        let a = SignalExternalWorkflowExecutionInitiatedEventAttributes { child_workflow_only: true, ..Default::default() };
+        let a = SignalExternalWorkflowExecutionInitiatedEventAttributes {
+            child_workflow_only: true,
+            ..Default::default()
+        };
         let json = serde_json::to_string(&a).unwrap();
         assert!(json.contains("childWorkflowOnly"));
-        let back: SignalExternalWorkflowExecutionInitiatedEventAttributes = serde_json::from_str(&json).unwrap();
+        let back: SignalExternalWorkflowExecutionInitiatedEventAttributes =
+            serde_json::from_str(&json).unwrap();
         assert!(back.child_workflow_only);
     }
 
     #[test]
     fn signal_request_not_recorded_when_strong_idempotency_off() {
         let mut s = TypedMutableState::new();
-        s.replicate_workflow_execution_signaled(&signaled("r1")).unwrap();
+        s.replicate_workflow_execution_signaled(&signaled("r1"))
+            .unwrap();
         assert_eq!(s.execution_info.signal_count, 1);
         assert!(s.insert_workflow_requests.is_empty());
     }
@@ -295,9 +353,12 @@ mod insert_request_tests {
     fn signal_request_recorded_once_when_enabled() {
         let mut s = TypedMutableState::new();
         s.task_gen_env.enable_strong_idempotency = true;
-        s.replicate_workflow_execution_signaled(&signaled("r1")).unwrap();
-        s.replicate_workflow_execution_signaled(&signaled("r1")).unwrap();
-        s.replicate_workflow_execution_signaled(&signaled("")).unwrap();
+        s.replicate_workflow_execution_signaled(&signaled("r1"))
+            .unwrap();
+        s.replicate_workflow_execution_signaled(&signaled("r1"))
+            .unwrap();
+        s.replicate_workflow_execution_signaled(&signaled(""))
+            .unwrap();
         assert_eq!(s.execution_info.signal_count, 3);
         assert_eq!(s.insert_workflow_requests.len(), 1);
         assert_eq!(s.insert_workflow_requests[0].request_id, "r1");

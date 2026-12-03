@@ -18,7 +18,7 @@ use crate::sdk::registry::Registry;
 
 use super::activities::{FixShardConfigParams, FixShardConfigResults, SHARD_CORRUPT_KEYS_QUERY};
 use super::aggregators::{ShardFixResultAggregator, ShardScanResultAggregator};
-use super::coroutine::{go_error_string, Dispatcher};
+use super::coroutine::go_error_string;
 use super::types::*;
 
 pub const SHARD_REPORT_QUERY: &str = "shard_report";
@@ -182,11 +182,11 @@ pub async fn scanner_workflow(ctx: WorkflowContext, name: &str, params: ScannerW
         return Ok(None);
     }
 
-    let d = Dispatcher::default();
     let shards = Rc::new(shards);
     for idx in 0..resolved.generic.concurrency {
-        let (ctx, d2, shards, cfg) = (ctx.clone(), d.clone(), shards.clone(), resolved.clone());
-        d.go(async move {
+        let (ctx2, shards, cfg) = (ctx.clone(), shards.clone(), resolved.clone());
+        ctx.go(async move {
+            let ctx = ctx2;
             let g = &cfg.generic;
             for batch in batches_of(g.activity_batch_size, g.concurrency, &shards, idx) {
                 let r = ctx
@@ -205,11 +205,11 @@ pub async fn scanner_workflow(ctx: WorkflowContext, name: &str, params: ScannerW
                 match r {
                     Err(e) => {
                         let msg = ScanReportError { reports: None, error_str: Some(go_error_string(&e)) };
-                        d2.send(&ctx, SCAN_SHARD_REPORT_CHAN, &msg);
+                        ctx.signal_channel(SCAN_SHARD_REPORT_CHAN).send(&msg);
                         return;
                     }
                     Ok(reports) => {
-                        d2.send(&ctx, SCAN_SHARD_REPORT_CHAN, &ScanReportError { reports, error_str: None });
+                        ctx.signal_channel(SCAN_SHARD_REPORT_CHAN).send(&ScanReportError { reports, error_str: None });
                     }
                 }
             }
@@ -219,7 +219,7 @@ pub async fn scanner_workflow(ctx: WorkflowContext, name: &str, params: ScannerW
     let main = async {
         let mut i = 0;
         while i < shards.len() {
-            let report: ScanReportError = d.receive(&ctx, SCAN_SHARD_REPORT_CHAN).await;
+            let report: ScanReportError = ctx.signal_channel(SCAN_SHARD_REPORT_CHAN).receive::<ScanReportError>().await.expect("decode channel value");
             if let Some(e) = report.error_str {
                 return Err(go_err(e));
             }
@@ -230,7 +230,7 @@ pub async fn scanner_workflow(ctx: WorkflowContext, name: &str, params: ScannerW
         }
         Ok(())
     };
-    d.run(&ctx, main).await?;
+    main.await?;
 
     let (summary, aggregate, stats) = {
         let a = agg.borrow();
@@ -314,11 +314,11 @@ pub async fn fixer_workflow(ctx: WorkflowContext, name: &str, params: FixerWorkf
         enabled = out.enabled_invariants;
     }
 
-    let d = Dispatcher::default();
     let entries = Rc::new(keys.corrupted_keys);
     for idx in 0..resolved.concurrency {
-        let (ctx, d2, entries, enabled) = (ctx.clone(), d.clone(), entries.clone(), enabled.clone());
-        d.go(async move {
+        let (ctx2, entries, enabled) = (ctx.clone(), entries.clone(), enabled.clone());
+        ctx.go(async move {
+            let ctx = ctx2;
             for batch in batches_of(resolved.activity_batch_size, resolved.concurrency, &entries, idx) {
                 let r = ctx
                     .execute_activity(
@@ -335,11 +335,11 @@ pub async fn fixer_workflow(ctx: WorkflowContext, name: &str, params: FixerWorkf
                 match r {
                     Err(e) => {
                         let msg = FixReportError { reports: None, error_str: Some(go_error_string(&e)) };
-                        d2.send(&ctx, FIX_SHARD_REPORT_CHAN, &msg);
+                        ctx.signal_channel(FIX_SHARD_REPORT_CHAN).send(&msg);
                         return;
                     }
                     Ok(reports) => {
-                        d2.send(&ctx, FIX_SHARD_REPORT_CHAN, &FixReportError { reports, error_str: None });
+                        ctx.signal_channel(FIX_SHARD_REPORT_CHAN).send(&FixReportError { reports, error_str: None });
                     }
                 }
             }
@@ -349,7 +349,7 @@ pub async fn fixer_workflow(ctx: WorkflowContext, name: &str, params: FixerWorkf
     let main = async {
         let mut i = 0;
         while i < entries.len() {
-            let report: FixReportError = d.receive(&ctx, FIX_SHARD_REPORT_CHAN).await;
+            let report: FixReportError = ctx.signal_channel(FIX_SHARD_REPORT_CHAN).receive::<FixReportError>().await.expect("decode channel value");
             if let Some(e) = report.error_str {
                 return Err(go_err(e));
             }
@@ -360,7 +360,7 @@ pub async fn fixer_workflow(ctx: WorkflowContext, name: &str, params: FixerWorkf
         }
         Ok(())
     };
-    d.run(&ctx, main).await?;
+    main.await?;
     Ok(None)
 }
 
