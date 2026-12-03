@@ -70,7 +70,7 @@ jobs:
       - name: Build Rust all-in-one image
         if: matrix.arm == 'rust'
         run: |
-          docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=.rust-bin -t cadence-rust:ci . > out/rust-build.log 2>&1 || { tail -60 out/rust-build.log; exit 1; }
+          docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=.rust-bin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . > out/rust-build.log 2>&1 || { tail -60 out/rust-build.log; exit 1; }
           docker run --rm --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 | tee out/rust-binary.sha256
           { echo '### Rust binaries'; echo '```'; cat out/rust-binary.sha256; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           docker build -f rust/docker/Dockerfile.auto-setup -t cadence-rustall:ci . > out/rust-allinone-build.log 2>&1 || { tail -40 out/rust-allinone-build.log; exit 1; }

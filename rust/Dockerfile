@@ -1,18 +1,21 @@
-# Rust Cadence server image. It is NOT based on the Go image: it is built on its own
-# alpine base with the same file layout, user (cadence:1000), ENV, EXPOSE, ENTRYPOINT
-# (/docker-entrypoint.sh), CMD (/start-cadence.sh), dockerize, config_template.yaml,
-# dynamicconfig, credentials and schema as upstream `go/Dockerfile` (cadence-server target).
-# Every binary is Rust: cadence-server (frontend/matching), cadence-history (dispatched by
-# rust/docker/cadence-server-dispatch.sh), cadence-sql-tool, cadence-cassandra-tool and a
-# minimal `cadence` CLI (domain register/describe for auto-setup).
-# The only Go binary left anywhere is the Worker, added by rust/docker/Dockerfile.auto-setup
-# behind CADENCE_WORKER_IMPL (see that file).
-# Build (context = repo root, go/ submodule checked out for schema/config/IDL):
-#   docker build -f rust/Dockerfile -t cadence-rust:ci .
+# Rust Cadence server image. The final stage is NOT based on the Go image: it is built on its
+# own alpine base with the same file layout, user (cadence:1000), ENV, EXPOSE, ENTRYPOINT
+# (/docker-entrypoint.sh), CMD (/start-cadence.sh) as upstream `go/Dockerfile` (cadence-auto-setup).
+# From the Go image stage it copies ONLY the Go tool binaries (cadence CLI, cadence-sql-tool,
+# cadence-cassandra-tool, dockerize) and the schema/config files; there is no Go server binary.
+# cadence-server = rust/docker/cadence-server-dispatch.sh -> Rust cadence-server-real
+# (frontend/matching) or Rust cadence-history. The Go Worker server is only added by
+# rust/docker/Dockerfile.auto-setup behind CADENCE_WORKER_IMPL (see that file).
+# Build (context = repo root):
+#   docker build -f go/Dockerfile --target cadence-auto-setup -t cadence-go:ci go
+#   docker build -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci .
+ARG GO_IMAGE=cadence-go:ci
 ARG ALPINE_IMAGE=alpine:3.24
 
 FROM rust:1-alpine AS chef
-RUN apk add --no-cache musl-dev gcc g++ make cmake perl git pkgconf openssl-dev openssl-libs-static linux-headers
+# cmake/build-base/openssl-dev/cyrus-sasl-dev = alpine names of Debian cmake, build-essential, libssl-dev,
+# libsasl2-dev (needed by rdkafka in the Rust Worker, branch worker-port).
+RUN apk add --no-cache musl-dev gcc g++ make build-base cmake perl git pkgconf openssl-dev openssl-libs-static linux-headers cyrus-sasl-dev
 RUN cargo install cargo-chef --locked --version 0.1.68
 WORKDIR /src
 
@@ -51,7 +54,7 @@ ARG HEAP_PROFILE=0
 RUN if [ -n "$JE_LG_VADDR" ]; then export je_cv_lg_vaddr=$JE_LG_VADDR; fi; \
     if [ "$PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none RUSTFLAGS="$RUSTFLAGS -C force-frame-pointers=yes"; fi; \
     HF=""; if [ "$HEAP_PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none; HF=",cadence-history/heap-profile"; fi; \
-    rustc -vV > /rustc-vV.txt && cargo build --locked --release -p cadence-server -p cadence-history --bins --features jemalloc-default,cadence-history/jemalloc-default$HF \
+    rustc -vV > /rustc-vV.txt && cargo build --locked --release -p cadence-server -p cadence-history --features jemalloc-default,cadence-history/jemalloc-default$HF \
     && sha256sum target/release/cadence-server target/release/cadence-history > /cadence-server.sha256 \
     && (find target/release/build -path "*tikv-jemalloc-sys*" -name jemalloc_internal_defs.h -exec cat {} + > /jemalloc-defs.h 2>/dev/null; true)
 
@@ -64,38 +67,27 @@ COPY --from=builder /cadence-server.sha256 /cadence-server.sha256
 COPY --from=builder /rustc-vV.txt /rustc-vV.txt
 COPY --from=builder /jemalloc-defs.h /jemalloc-defs.h
 
-# Same dockerize release as upstream go/Dockerfile.
-FROM ${ALPINE_IMAGE} AS dockerize
-ARG TARGETARCH=amd64
-ENV DOCKERIZE_VERSION=v0.9.3
-RUN apk add --no-cache openssl \
-    && wget -q https://github.com/jwilder/dockerize/releases/download/$DOCKERIZE_VERSION/dockerize-linux-$TARGETARCH-$DOCKERIZE_VERSION.tar.gz \
-    && tar -C /usr/local/bin -xzf dockerize-linux-$TARGETARCH-$DOCKERIZE_VERSION.tar.gz \
-    && rm dockerize-linux-$TARGETARCH-$DOCKERIZE_VERSION.tar.gz \
-    && chown root:root /usr/local/bin/dockerize
+# Go image: source of the Go tool binaries and schema/config files only.
+FROM ${GO_IMAGE} AS go
 
 FROM ${ALPINE_IMAGE} AS final
 RUN apk add --update --no-cache ca-certificates tzdata bash curl \
     && addgroup -g 1000 cadence && adduser -u 1000 -G cadence -s /bin/sh -D cadence
 ENV CADENCE_HOME=/etc/cadence
 RUN mkdir -p /etc/cadence
-COPY --from=dockerize --chown=cadence:cadence /usr/local/bin/dockerize /usr/local/bin
+COPY --from=go --chown=cadence:cadence /usr/local/bin/dockerize /usr/local/bin/cadence /usr/local/bin/cadence-sql-tool /usr/local/bin/cadence-cassandra-tool /usr/local/bin/
+COPY --from=go --chown=cadence:cadence /etc/cadence/schema /etc/cadence/schema
+COPY --from=go --chown=cadence:cadence /etc/cadence/dynamicconfig /etc/cadence/dynamicconfig
+COPY --from=go --chown=cadence:cadence /etc/cadence/credentials /etc/cadence/credentials
+COPY --from=go --chown=cadence:cadence /etc/cadence/config_template.yaml /etc/cadence/config_template.yaml
+COPY --from=go --chown=cadence:cadence /docker-entrypoint.sh /docker-entrypoint.sh
+COPY --from=go --chown=cadence:cadence /start-cadence.sh /start-cadence.sh
 COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-server /usr/local/bin/cadence-server-real
 COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-history /usr/local/bin/cadence-history
-COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-sql-tool /usr/local/bin/cadence-sql-tool
-COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence-cassandra-tool /usr/local/bin/cadence-cassandra-tool
-COPY --from=builder --chown=cadence:cadence /src/rust/target/release/cadence /usr/local/bin/cadence
 COPY --chown=cadence:cadence rust/docker/cadence-server-dispatch.sh /usr/local/bin/cadence-server
-COPY --chown=cadence:cadence go/schema /etc/cadence/schema
-COPY --chown=cadence:cadence go/docker/entrypoint.sh /docker-entrypoint.sh
-COPY --chown=cadence:cadence go/docker/start-cadence.sh /start-cadence.sh
-COPY --chown=cadence:cadence go/config/dynamicconfig /etc/cadence/dynamicconfig
-COPY --chown=cadence:cadence go/config/credentials /etc/cadence/credentials
-COPY --chown=cadence:cadence go/docker/config_template.yaml /etc/cadence/config_template.yaml
 COPY --from=builder /cadence-server.sha256 /etc/cadence/cadence-server.sha256
 COPY --chown=cadence:cadence rust/docker/cadence-auto-setup.sh /usr/local/bin/cadence-auto-setup.sh
 RUN mkdir -p /etc/cadence/config && chown cadence:cadence /etc/cadence/config \
-    && chmod 0700 /docker-entrypoint.sh /start-cadence.sh \
     && chmod 0755 /usr/local/bin/cadence-server /usr/local/bin/cadence-auto-setup.sh
 WORKDIR /etc/cadence
 ENV SERVICES="history,matching,frontend,worker" \

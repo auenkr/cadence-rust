@@ -1,8 +1,9 @@
 # All-in-one Rust Cadence image: drop-in for ubercadence/server:<tag>-auto-setup.
-# Frontend, Matching, History, schema tools and the auto-setup CLI are Rust (cadence-rust:ci,
-# see rust/Dockerfile, which is not based on any Go image).
+# Frontend, Matching and History are Rust (cadence-rust:ci, see rust/Dockerfile: own alpine
+# base, only the Go tool binaries cadence/cadence-sql-tool/cadence-cassandra-tool + schema
+# are copied from the Go image).
 #
-# Worker switch (the ONLY Go binary): the Rust Worker is being ported separately (branch
+# Worker switch (the ONLY Go server binary): the Rust Worker is being ported separately (branch
 # worker-port). Until it lands, the Worker process is the Go cadence-server binary copied
 # from GO_IMAGE to /usr/local/bin/cadence-server-go. start-cadence-all.sh picks the Worker
 # implementation at runtime with CADENCE_WORKER_IMPL:

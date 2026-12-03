@@ -1,7 +1,7 @@
 #!/bin/bash
 # Rust image replacement for Go `cadence-server start --auto-setup` schema setup.
-# Uses the Rust cadence-sql-tool / cadence-cassandra-tool / cadence CLI shipped in the Rust image
-# (no Go binaries). Driven by the same env as config_template.yaml.
+# Uses the cadence-sql-tool / cadence-cassandra-tool that ship in the Go base image
+# (no Go cadence-server binary needed). Driven by the same env as config_template.yaml.
 set -eu
 
 DB="$(echo "${DB:-cassandra}" | tr '[:upper:]' '[:lower:]')"
