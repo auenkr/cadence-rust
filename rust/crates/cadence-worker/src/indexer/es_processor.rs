@@ -270,6 +270,7 @@ mod tests {
     async fn after_routes_statuses() {
         let state = State {
             map_to_kafka_msg: Mutex::new(HashMap::new()),
+            metrics: crate::metrics::noop(),
         };
         let c = Arc::new(Count::default());
         for k in ["a", "b", "c", "d", "e"] {
@@ -277,7 +278,7 @@ mod tests {
                 .map_to_kafka_msg
                 .lock()
                 .unwrap()
-                .insert(k.into(), msg(&c));
+                .insert(k.into(), (msg(&c), std::time::Instant::now()));
         }
         let items = vec![
             ItemResult {
