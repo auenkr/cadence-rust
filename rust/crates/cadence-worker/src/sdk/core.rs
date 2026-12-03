@@ -116,6 +116,8 @@ pub struct WorkflowInfo {
     pub original_run_id: String,
     /// Indexed search attributes (raw JSON payload bytes), updated by upserts.
     pub search_attributes: std::collections::BTreeMap<String, Vec<u8>>,
+    /// Go `WorkflowInfo.Memo` fields (raw payload bytes).
+    pub memo: std::collections::BTreeMap<String, Vec<u8>>,
 }
 
 #[derive(Clone, Debug, Default)]

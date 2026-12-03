@@ -4,6 +4,7 @@ pub mod domain;
 pub mod failover_v2;
 pub mod rebalance_v2;
 pub mod shared;
+pub mod workflow;
 
 pub const TASK_LIST: &str = "cadence-sys-failoverManager-tasklist";
 pub const LEGACY_WORKFLOW_TYPE: &str = "cadence-sys-failoverManager-workflow";

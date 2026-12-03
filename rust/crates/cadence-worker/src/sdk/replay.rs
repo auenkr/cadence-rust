@@ -505,6 +505,11 @@ pub fn process_decision_task(
                     .collect()
             })
             .unwrap_or_default(),
+        memo: started
+            .memo
+            .as_ref()
+            .map(|m| m.fields.iter().map(|(k, v)| (k.clone(), v.data.clone())).collect())
+            .unwrap_or_default(),
     });
     let workflow_input = started
         .input
