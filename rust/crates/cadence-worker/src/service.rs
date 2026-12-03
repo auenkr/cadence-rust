@@ -386,6 +386,7 @@ async fn start_scanner(
         let db = stores.task_store();
         let mut opts = sc::tasklist_scavenger::Options::from_dynconfig(dynamic.clone());
         opts.domain_name = sc::tasklist_scavenger::domain_name_lookup(stores.domain_metadata.clone());
+        let metrics = metrics.clone();
         let mut activities = crate::sdk::activity::ActivityRegistry::default();
         activities.register(sc::SCAVENGER_ACTIVITY_TYPE, move |ctx, _| {
             sc::tasklist_scavenger::activity(ctx, db.clone(), metrics.clone(), opts.clone())
@@ -393,9 +394,40 @@ async fn start_scanner(
         let mut workflows = crate::sdk::registry::Registry::default();
         sc::daemon_workflows::register_sdk(&mut workflows);
         handles.extend(spawn_worker(
-            client,
+            client.clone(),
             crate::workercommon::SYSTEM_DOMAIN,
             sc::TASK_LIST,
+            workflows,
+            activities,
+            identity,
+            stop,
+        ));
+    }
+    if dynamic.bool("worker.historyScannerEnabled", false) {
+        sc::spawn_start(client.clone(), sc::HISTORY_START, sc::HISTORY_WORKFLOW_TYPE);
+        let resolver = crate::membership::history_resolver(svc).await?;
+        let deps = std::sync::Arc::new(sc::history_scavenger::Deps {
+            db: stores.history_v2.clone(),
+            describe: sc::history_scavenger::grpc_describe(resolver),
+            domain_name: sc::tasklist_scavenger::domain_name_lookup(stores.domain_metadata.clone()),
+            metrics: metrics.clone(),
+            max_retention_days: {
+                let d = dynamic.clone();
+                std::sync::Arc::new(move || d.int("system.maxRetentionDays", 30))
+            },
+        });
+        let d = dynamic.clone();
+        let mut activities = crate::sdk::activity::ActivityRegistry::default();
+        activities.register(sc::HISTORY_SCAVENGER_ACTIVITY_TYPE, move |ctx, _| {
+            let rps = d.int("worker.scannerPersistenceMaxQPS", 5);
+            sc::history_scavenger::activity(ctx, deps.clone(), rps)
+        });
+        let mut workflows = crate::sdk::registry::Registry::default();
+        sc::daemon_workflows::register_sdk(&mut workflows);
+        handles.extend(spawn_worker(
+            client.clone(),
+            crate::workercommon::SYSTEM_DOMAIN,
+            sc::HISTORY_TASK_LIST,
             workflows,
             activities,
             identity,

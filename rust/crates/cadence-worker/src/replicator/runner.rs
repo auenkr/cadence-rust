@@ -224,10 +224,6 @@ pub async fn start(
     metrics: crate::metrics::Sink,
     shutdown: watch::Receiver<bool>,
 ) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
-    use cadence_matching::matching_peer_provider::MatchingPeerProvider;
-    use cadence_matching::matching_ringpop_provider::MatchingRingpopProvider;
-    use std::net::{IpAddr, SocketAddr};
-
     let current = svc
         .cluster_metadata
         .as_ref()
@@ -235,19 +231,8 @@ pub async fn start(
         .map(|m| m.current_cluster_name.clone())
         .unwrap_or_default();
     let remotes = crate::service::remote_endpoints(svc);
-    let rpc = svc.services.get("worker").map(|s| s.rpc.clone()).unwrap_or_default();
-    let ip: IpAddr = if rpc.bind_on_ip.is_empty() { "127.0.0.1".parse()? } else { rpc.bind_on_ip.parse()? };
-    let port = if rpc.port > 0 { rpc.port } else { 7939 };
-    let grpc_port = if rpc.grpc_port > 0 { rpc.grpc_port } else { 7839 };
-    let addr = SocketAddr::new(ip, port);
-    let provider = Arc::new(MatchingRingpopProvider::new(svc.ringpop.clone(), WORKER_SERVICE, addr, grpc_port)?);
-    let handler = provider.handler();
-    let mut handles = vec![tokio::spawn(async move {
-        if let Err(e) = cadence_matching::tchannel::serve_ringpop(addr, handler).await {
-            eprintln!("worker ringpop listener stopped: {e}");
-        }
-    })];
-    provider.start().await.map_err(|e| anyhow::anyhow!("starting worker Ringpop membership: {e}"))?;
+    let provider = crate::membership::provider(svc).await?;
+    let mut handles = Vec::new();
 
     let persistence = crate::persistence::open_async(svc).await?.domain_metadata;
     let manager: Arc<dyn FrontendDomainManager> = Arc::new(
@@ -287,7 +272,7 @@ pub async fn start(
 }
 
 /// Ringpop service name of the worker role.
-pub const WORKER_SERVICE: &str = "cadence-worker";
+pub const WORKER_SERVICE: &str = crate::membership::WORKER_SERVICE;
 
 #[cfg(test)]
 mod tests {

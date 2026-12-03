@@ -17,6 +17,7 @@ pub mod esanalyzer;
 pub mod failovermanager;
 pub mod indexer;
 pub mod launcher;
+pub mod membership;
 pub mod messaging;
 pub mod metrics;
 pub mod parentclosepolicy;

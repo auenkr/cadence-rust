@@ -1,5 +1,6 @@
 //! Scanner and fixer system workflow names from Go `scanner`.
 pub mod daemon_workflows;
+pub mod history_scavenger;
 pub mod tasklist;
 pub mod tasklist_scavenger;
 pub mod shard_batches;
