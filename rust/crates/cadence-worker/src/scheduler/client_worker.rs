@@ -79,14 +79,15 @@ fn create_worker(
     WorkerHandle { stop, tasks }
 }
 
-async fn list_domains(client: &crate::client::CadenceClient) -> Result<Vec<pb::Domain>, tonic::Status> {
+async fn list_domains(client: &crate::client::CadenceClient) -> Result<Vec<pb::Domain>, String> {
     let mut out = Vec::new();
     let mut token = Vec::new();
     loop {
         let resp = client
             .domain_api()
             .list_domains(tonic::Request::new(pb::ListDomainsRequest { page_size: 1000, next_page_token: token }))
-            .await?
+            .await
+            .map_err(|e| e.to_string())?
             .into_inner();
         out.extend(resp.domains);
         if resp.next_page_token.is_empty() {

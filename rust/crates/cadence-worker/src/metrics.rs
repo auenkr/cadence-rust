@@ -148,31 +148,6 @@ pub const REPLICATOR_LATENCY_NS: &str = "replicator_latency_ns";
 pub const REPLICATOR_DLQ_FAILURES: &str = "replicator_dlq_enqueue_fails";
 pub const DOMAIN_REPLICATION_ENQUEUE_DLQ_COUNT: &str = "domain_replication_dlq_enqueue_requests";
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use cadence_service_core::matching_metrics::RecordingMetricSink;
-
-    #[test]
-    fn counter_carries_operation_and_domain_tag() {
-        let sink = RecordingMetricSink::default();
-        inc_counter(&sink, DOMAIN_REPLICATION_TASK_SCOPE, DOMAIN_REPLICATION_ENQUEUE_DLQ_COUNT, &[("domain", "d")]);
-        let ev = sink.events();
-        assert_eq!(ev[0].name, "domain_replication_dlq_enqueue_requests");
-        assert_eq!(ev[0].tags["operation"], "DomainReplicationTask");
-        assert_eq!(ev[0].tags["domain"], "d");
-    }
-
-    #[test]
-    fn timer_and_histogram_emit_both() {
-        let sink = RecordingMetricSink::default();
-        record_timer_and_histogram(&sink, "X", REPLICATOR_LATENCY, REPLICATOR_LATENCY_NS, Duration::from_millis(3));
-        let ev = sink.events();
-        assert_eq!(ev.len(), 2);
-        assert_eq!(ev[1].histogram, Some(HistogramSpec::GoLow1ms100s));
-    }
-}
-
 /// Go `scope.ExponentialHistogram(name, d)` with the metric's own buckets.
 pub fn record_histogram_tagged(
     sink: &dyn MetricSink,
@@ -199,4 +174,29 @@ pub fn add_counter_untagged_op(sink: &dyn MetricSink, name: &'static str, delta:
         t.insert((*k).to_owned(), (*v).to_owned());
     }
     sink.record(MetricEvent { name, kind: MetricKind::Counter, value: MetricValue::Count(delta), tags: t, histogram: None });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadence_service_core::matching_metrics::RecordingMetricSink;
+
+    #[test]
+    fn counter_carries_operation_and_domain_tag() {
+        let sink = RecordingMetricSink::default();
+        inc_counter(&sink, DOMAIN_REPLICATION_TASK_SCOPE, DOMAIN_REPLICATION_ENQUEUE_DLQ_COUNT, &[("domain", "d")]);
+        let ev = sink.events();
+        assert_eq!(ev[0].name, "domain_replication_dlq_enqueue_requests");
+        assert_eq!(ev[0].tags["operation"], "DomainReplicationTask");
+        assert_eq!(ev[0].tags["domain"], "d");
+    }
+
+    #[test]
+    fn timer_and_histogram_emit_both() {
+        let sink = RecordingMetricSink::default();
+        record_timer_and_histogram(&sink, "X", REPLICATOR_LATENCY, REPLICATOR_LATENCY_NS, Duration::from_millis(3));
+        let ev = sink.events();
+        assert_eq!(ev.len(), 2);
+        assert_eq!(ev[1].histogram, Some(HistogramSpec::GoLow1ms100s));
+    }
 }
