@@ -1,0 +1,245 @@
+//! Go `common/reconciliation/entity/types.go`. JSON field names follow the Go
+//! structs (embedded `Execution` is flattened, `[]byte` is base64).
+use serde::{Deserialize, Serialize};
+
+/// Go persistence workflow states (`WorkflowStateCreated`..`WorkflowStateCorrupted`).
+pub const WORKFLOW_STATE_CREATED: i32 = 0;
+pub const WORKFLOW_STATE_RUNNING: i32 = 1;
+pub const WORKFLOW_STATE_COMPLETED: i32 = 2;
+pub const WORKFLOW_STATE_ZOMBIE: i32 = 3;
+pub const WORKFLOW_STATE_VOID: i32 = 4;
+pub const WORKFLOW_STATE_CORRUPTED: i32 = 5;
+
+pub(crate) mod b64 {
+    use base64::Engine;
+    use serde::{Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(v: &[u8], s: S) -> Result<S::Ok, S::Error> {
+        if v.is_empty() {
+            s.serialize_none()
+        } else {
+            s.serialize_str(&base64::engine::general_purpose::STANDARD.encode(v))
+        }
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+        let o: Option<String> = Option::deserialize(d)?;
+        match o {
+            None => Ok(Vec::new()),
+            Some(s) => base64::engine::general_purpose::STANDARD.decode(s).map_err(serde::de::Error::custom),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Execution {
+    #[serde(rename = "ShardID")]
+    pub shard_id: i32,
+    #[serde(rename = "DomainID")]
+    pub domain_id: String,
+    #[serde(rename = "WorkflowID")]
+    pub workflow_id: String,
+    #[serde(rename = "RunID")]
+    pub run_id: String,
+    #[serde(rename = "State")]
+    pub state: i32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConcreteExecution {
+    #[serde(rename = "BranchToken", with = "b64", default)]
+    pub branch_token: Vec<u8>,
+    #[serde(rename = "TreeID")]
+    pub tree_id: String,
+    #[serde(rename = "BranchID")]
+    pub branch_id: String,
+    #[serde(flatten)]
+    pub execution: Execution,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CurrentExecution {
+    #[serde(rename = "CurrentRunID")]
+    pub current_run_id: String,
+    #[serde(flatten)]
+    pub execution: Execution,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Timer {
+    #[serde(rename = "ShardID")]
+    pub shard_id: i32,
+    #[serde(rename = "WorkflowID")]
+    pub workflow_id: String,
+    #[serde(rename = "DomainID")]
+    pub domain_id: String,
+    #[serde(rename = "RunID")]
+    pub run_id: String,
+    #[serde(rename = "VisibilityTimestamp")]
+    pub visibility_timestamp: chrono::DateTime<chrono::Utc>,
+    #[serde(rename = "TaskID")]
+    pub task_id: i64,
+    #[serde(rename = "TaskType")]
+    pub task_type: i32,
+    #[serde(rename = "TimeoutType")]
+    pub timeout_type: i32,
+    #[serde(rename = "EventID")]
+    pub event_id: i64,
+    #[serde(rename = "ScheduleAttempt")]
+    pub schedule_attempt: i64,
+    #[serde(rename = "Version")]
+    pub version: i64,
+}
+
+impl Default for Timer {
+    fn default() -> Self {
+        Self {
+            shard_id: 0,
+            workflow_id: String::new(),
+            domain_id: String::new(),
+            run_id: String::new(),
+            visibility_timestamp: chrono::DateTime::<chrono::Utc>::from_timestamp(-62135596800, 0).unwrap_or_default(),
+            task_id: 0,
+            task_type: 0,
+            timeout_type: 0,
+            event_id: 0,
+            schedule_attempt: 0,
+            version: 0,
+        }
+    }
+}
+
+/// Go `entity.Entity`.
+pub trait Entity: Serialize + serde::de::DeserializeOwned + Clone + Send + Sync + 'static {
+    fn validate(&self) -> Result<(), String>;
+    fn shard_id(&self) -> i32;
+    fn domain_id(&self) -> &str;
+    fn into_any(self) -> AnyEntity;
+}
+
+/// The Go `interface{}` execution passed to invariants.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AnyEntity {
+    Concrete(ConcreteExecution),
+    Current(CurrentExecution),
+    Timer(Timer),
+}
+
+impl Serialize for AnyEntity {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            AnyEntity::Concrete(e) => e.serialize(s),
+            AnyEntity::Current(e) => e.serialize(s),
+            AnyEntity::Timer(e) => e.serialize(s),
+        }
+    }
+}
+
+fn validate_execution(e: &Execution) -> Result<(), String> {
+    if e.shard_id < 0 {
+        return Err(format!("invalid ShardID: {}", e.shard_id));
+    }
+    if e.domain_id.is_empty() {
+        return Err("empty DomainID".into());
+    }
+    if e.workflow_id.is_empty() {
+        return Err("empty WorkflowID".into());
+    }
+    if e.run_id.is_empty() {
+        return Err("empty RunID".into());
+    }
+    if e.state < WORKFLOW_STATE_CREATED || e.state > WORKFLOW_STATE_CORRUPTED {
+        return Err(format!("unknown workflow state: {}", e.state));
+    }
+    Ok(())
+}
+
+impl Entity for ConcreteExecution {
+    fn validate(&self) -> Result<(), String> {
+        validate_execution(&self.execution)?;
+        if self.branch_token.is_empty() {
+            return Err("empty BranchToken".into());
+        }
+        if self.tree_id.is_empty() {
+            return Err("empty TreeID".into());
+        }
+        if self.branch_id.is_empty() {
+            return Err("empty BranchID".into());
+        }
+        Ok(())
+    }
+    fn shard_id(&self) -> i32 {
+        self.execution.shard_id
+    }
+    fn domain_id(&self) -> &str {
+        &self.execution.domain_id
+    }
+    fn into_any(self) -> AnyEntity {
+        AnyEntity::Concrete(self)
+    }
+}
+
+impl Entity for CurrentExecution {
+    fn validate(&self) -> Result<(), String> {
+        validate_execution(&self.execution)?;
+        if self.current_run_id.is_empty() {
+            return Err("empty CurrentRunID".into());
+        }
+        Ok(())
+    }
+    fn shard_id(&self) -> i32 {
+        self.execution.shard_id
+    }
+    fn domain_id(&self) -> &str {
+        &self.execution.domain_id
+    }
+    fn into_any(self) -> AnyEntity {
+        AnyEntity::Current(self)
+    }
+}
+
+impl Entity for Timer {
+    fn validate(&self) -> Result<(), String> {
+        if self.shard_id < 0 {
+            return Err(format!("invalid ShardID: {}", self.shard_id));
+        }
+        if self.domain_id.is_empty() {
+            return Err("empty DomainID".into());
+        }
+        if self.workflow_id.is_empty() {
+            return Err("empty WorkflowID".into());
+        }
+        if self.run_id.is_empty() {
+            return Err("empty RunID".into());
+        }
+        Ok(())
+    }
+    fn shard_id(&self) -> i32 {
+        self.shard_id
+    }
+    fn domain_id(&self) -> &str {
+        &self.domain_id
+    }
+    fn into_any(self) -> AnyEntity {
+        AnyEntity::Timer(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concrete_json_matches_go_shape() {
+        let c = ConcreteExecution {
+            branch_token: vec![1, 2],
+            tree_id: "t".into(),
+            branch_id: "b".into(),
+            execution: Execution { shard_id: 3, domain_id: "d".into(), workflow_id: "w".into(), run_id: "r".into(), state: 1 },
+        };
+        let v = serde_json::to_value(&c).unwrap();
+        assert_eq!(v["BranchToken"], "AQI=");
+        assert_eq!(v["ShardID"], 3);
+        assert_eq!(serde_json::from_value::<ConcreteExecution>(v).unwrap(), c);
+        assert!(c.validate().is_ok());
+        assert!(ConcreteExecution::default().validate().is_err());
+    }
+}

@@ -84,6 +84,10 @@ pub struct Config {
     /// Go `common/config.Config.Kafka` (`kafkaConfig.go`): clusters, topics and applications.
     #[serde(default)]
     pub kafka: KafkaConfig,
+    /// Go `blobstore` section (`filestore.outputDirectory`), used by the
+    /// worker shard scanners; kept as raw YAML.
+    #[serde(default)]
+    pub blobstore: Option<serde_yaml::Value>,
 }
 
 /// Go `config.KafkaConfig`.

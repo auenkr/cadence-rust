@@ -1,0 +1,6 @@
+//! Port of Go `common/reconciliation` (entities, invariants, fetchers and
+//! scan-output stores) plus the file blobstore (`common/blobstore`).
+pub mod blobstore;
+pub mod entity;
+pub mod invariant;
+pub mod store;

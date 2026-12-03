@@ -23,6 +23,7 @@ pub mod metrics;
 pub mod parentclosepolicy;
 pub mod parentclosepolicy_processor;
 pub mod persistence;
+pub mod reconciliation;
 pub mod replicator;
 pub mod runtime;
 pub mod scanner;
