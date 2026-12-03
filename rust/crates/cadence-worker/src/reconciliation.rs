@@ -7,3 +7,4 @@ pub mod invariant;
 pub mod store;
 pub mod domain_cache;
 pub mod invariants;
+pub mod stale_workflow;
