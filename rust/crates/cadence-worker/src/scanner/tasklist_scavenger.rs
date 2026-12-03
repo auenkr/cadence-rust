@@ -47,8 +47,8 @@ pub fn domain_name_lookup(
     })
 }
 
-fn lookup(f: &DomainNameFn, domain_id: &str) -> Result<String, MatchingTaskStoreError> {
-    f(domain_id).map_err(|message| MatchingTaskStoreError::Backend { kind: BackendErrorKind::Internal, message })
+fn lookup(f: &DomainNameFn, domain_id: &impl std::fmt::Display) -> Result<String, MatchingTaskStoreError> {
+    f(&domain_id.to_string()).map_err(|message| MatchingTaskStoreError::Backend { kind: BackendErrorKind::Internal, message })
 }
 
 impl Default for Options {
