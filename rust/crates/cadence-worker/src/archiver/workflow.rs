@@ -293,7 +293,7 @@ async fn handle_history_request(ctx: &WorkflowContext, request: &ArchiveRequest,
     };
     let (d, r) = (delete.clone(), request.clone());
     let deleted = ctx
-        .execute_local_activity(DELETE_ACTIVITY_TYPE, &lao, move || d(&r).map(|()| None::<()>))
+        .execute_local_activity_err_only(DELETE_ACTIVITY_TYPE, &lao, move || d(&r))
         .await;
     if let Err(e) = deleted {
         if log {

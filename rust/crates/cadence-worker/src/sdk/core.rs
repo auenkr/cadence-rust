@@ -179,6 +179,9 @@ pub struct Core {
     pub cancel_by_initiated: HashMap<i64, Option<String>>,
     pub(crate) local_pending: std::collections::VecDeque<super::features::LocalTask>,
     pub local_results: HashMap<String, Option<ActivityResult>>,
+    /// Go `needRetryError`: local activity id -> (backoff ns, attempt) when
+    /// the marker carries a backoff the workflow must sleep before retrying.
+    pub(crate) local_need_retry: HashMap<String, (i64, i32)>,
     pub(crate) query_handlers: HashMap<String, QueryHandler>,
     /// `workflow.Go` coroutines (see `coroutine.rs`).
     pub coroutines: super::coroutine::Coroutines,
@@ -694,14 +697,14 @@ impl Future for ActivityFuture {
     type Output = ActivityResult;
     fn poll(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
         if let Some(r) = self.immediate.take() {
-            return Poll::Ready(r);
+            return super::coroutine::ready(r);
         }
         let Some(core) = self.core.clone() else {
             return Poll::Pending;
         };
         let outcome = core.borrow().activities.get(&self.id).cloned().flatten();
         match outcome {
-            Some(r) => Poll::Ready(r),
+            Some(r) => super::coroutine::ready(r),
             None => Poll::Pending,
         }
     }
@@ -725,12 +728,12 @@ impl Future for TimerFuture {
     type Output = Result<(), ActivityError>;
     fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
         let Some(core) = &self.core else {
-            return Poll::Ready(Ok(()));
+            return super::coroutine::ready(Ok(()));
         };
         let outcome = core.borrow().timers.get(&self.id).copied().flatten();
         match outcome {
-            Some(TimerOutcome::Fired) => Poll::Ready(Ok(())),
-            Some(TimerOutcome::Canceled) => Poll::Ready(Err(ActivityError::Canceled)),
+            Some(TimerOutcome::Fired) => super::coroutine::ready(Ok(())),
+            Some(TimerOutcome::Canceled) => super::coroutine::ready(Err(ActivityError::Canceled)),
             None => Poll::Pending,
         }
     }
@@ -744,7 +747,7 @@ impl Future for CancelledFuture {
     type Output = ();
     fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<()> {
         if self.core.borrow().cancel_requested {
-            Poll::Ready(())
+            super::coroutine::ready(())
         } else {
             Poll::Pending
         }
@@ -795,7 +798,7 @@ impl<T: DeserializeOwned> Future for SignalFuture<T> {
             .get_mut(&self.name)
             .and_then(|q| q.pop_front());
         match data {
-            Some(d) => Poll::Ready(converter::decode(&d).ok()),
+            Some(d) => super::coroutine::ready(converter::decode(&d).ok()),
             None => Poll::Pending,
         }
     }

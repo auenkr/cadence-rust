@@ -139,6 +139,8 @@ fn decision_key(e: &pb::HistoryEvent) -> Option<DKey> {
 struct Run {
     core: CoreRef,
     fut: Option<WorkflowFuture>,
+    /// Go root coroutine `keptBlocked` starts false: its first call is progress.
+    root_started: bool,
 }
 
 impl Run {
@@ -164,40 +166,76 @@ impl Run {
         Ok(())
     }
 
-    /// Go `ExecuteUntilAllBlocked`: poll the root workflow, then each
-    /// coroutine in creation order, until a full pass makes no progress.
+    /// Go `dispatcherImpl.ExecuteUntilAllBlocked` followed by the result
+    /// check in `syncWorkflowDefinition.Execute`. The coroutine list is the
+    /// root followed by spawned coroutines in creation order; coroutines
+    /// spawned during a pass are appended and called in that same pass. A
+    /// pass is "all blocked" when no coroutine closed, every call kept
+    /// blocked (no `unblocked()`), and the spawn sequence is unchanged. The
+    /// root's result completes the workflow only after the loop, as in Go.
     fn poll_once(&mut self) {
+        if self.fut.is_none() {
+            return;
+        }
+        let mut root_result = None;
         loop {
-            if self.fut.is_none() {
-                return;
-            }
-            let before = self.core.borrow().coroutines.progress;
-            let decisions_before = self.core.borrow().decisions.len();
-            self.poll_root();
-            if self.fut.is_none() {
-                return;
+            let mut all_blocked = true;
+            let last_sequence = self.core.borrow().coroutines.sequence;
+            if self.fut.is_some() {
+                let before = super::coroutine::unblocked_count();
+                let first = !self.root_started;
+                self.root_started = true;
+                match self.poll_root() {
+                    RootPoll::Pending => {
+                        if first || super::coroutine::unblocked_count() != before {
+                            all_blocked = false;
+                        }
+                    }
+                    RootPoll::Done(r) => {
+                        root_result = Some(r);
+                        all_blocked = false;
+                    }
+                    RootPoll::Panicked => return,
+                }
             }
             let mut list = std::mem::take(&mut self.core.borrow_mut().coroutines.spawned);
             let mut i = 0;
-            while i < list.len() {
+            loop {
+                {
+                    let mut c = self.core.borrow_mut();
+                    list.append(&mut c.coroutines.spawned);
+                }
+                if i >= list.len() {
+                    break;
+                }
+                let before = super::coroutine::unblocked_count();
                 match self.poll_coroutine(&mut list[i]) {
                     Ok(true) => {
                         drop(list.remove(i));
+                        all_blocked = false;
                     }
-                    Ok(false) => i += 1,
+                    Ok(false) => {
+                        if super::coroutine::unblocked_count() != before {
+                            all_blocked = false;
+                        }
+                        i += 1;
+                    }
                     Err(()) => return,
                 }
             }
+            let empty = list.is_empty() && self.fut.is_none();
             {
                 let mut c = self.core.borrow_mut();
-                let spawned = std::mem::take(&mut c.coroutines.spawned);
-                list.extend(spawned);
+                list.append(&mut c.coroutines.spawned);
                 c.coroutines.spawned = list;
+                all_blocked = all_blocked && last_sequence == c.coroutines.sequence;
             }
-            let c = self.core.borrow();
-            if c.coroutines.progress == before && c.decisions.len() == decisions_before {
-                return;
+            if all_blocked || empty {
+                break;
             }
+        }
+        if let Some(r) = root_result {
+            self.core.borrow_mut().complete(r);
         }
     }
 
@@ -229,9 +267,9 @@ impl Run {
             .fail(REASON_PANIC.to_owned(), details);
     }
 
-    fn poll_root(&mut self) {
+    fn poll_root(&mut self) -> RootPoll {
         let Some(fut) = self.fut.as_mut() else {
-            return;
+            return RootPoll::Pending;
         };
         let waker = noop_waker();
         let mut cx = Context::from_waker(&waker);
@@ -239,18 +277,25 @@ impl Run {
             Pin::as_mut(fut).poll(&mut cx)
         }));
         match polled {
-            Ok(Poll::Pending) => {}
+            Ok(Poll::Pending) => RootPoll::Pending,
             Ok(Poll::Ready(result)) => {
                 self.fut = None;
-                self.core.borrow_mut().coroutines.spawned.clear();
-                self.core.borrow_mut().complete(result);
+                RootPoll::Done(result)
             }
             Err(panic) => {
                 self.fut = None;
+                self.core.borrow_mut().coroutines.spawned.clear();
                 self.fail_panic(panic);
+                RootPoll::Panicked
             }
         }
     }
+}
+
+enum RootPoll {
+    Pending,
+    Done(WorkflowResult),
+    Panicked,
 }
 
 fn apply_reply_event(core: &mut Core, e: &pb::HistoryEvent) -> Result<(), ReplayError> {
@@ -470,6 +515,7 @@ pub fn process_decision_task(
     let mut run = Run {
         core: core.clone(),
         fut: Some(wf(WorkflowContext { core: core.clone() }, workflow_input)),
+        root_started: false,
     };
 
     let len = events.len();

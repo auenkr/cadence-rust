@@ -1370,3 +1370,221 @@ mod domain_deprecation_workflow {
         assert!(matches!(parts[3].as_bytes()[0], b'8' | b'9' | b'a' | b'b'));
     }
 }
+
+// ------------------------------------------------- coroutine dispatcher order
+//
+// Ports of go.uber.org/cadence internal/internal_coroutines_test.go: the same
+// workflow code must produce the same interleaving as Go's dispatcher.
+
+mod go_dispatcher_order {
+    use super::*;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static HISTORY: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn log(s: impl Into<String>) {
+        HISTORY.with(|h| h.borrow_mut().push(s.into()));
+    }
+
+    fn run(wf: fn(WorkflowContext, Vec<u8>) -> std::pin::Pin<Box<dyn std::future::Future<Output = WorkflowResult>>>) -> Vec<String> {
+        HISTORY.with(|h| h.borrow_mut().clear());
+        let mut r = Registry::default();
+        r.register_workflow("co", wf);
+        let out = process_decision_task(&r, input("co", first_task())).unwrap();
+        assert!(
+            matches!(
+                out.decisions.last().and_then(|d| d.attributes.as_ref()),
+                Some(DA::CompleteWorkflowExecutionDecisionAttributes(_))
+            ),
+            "workflow must complete in one task"
+        );
+        HISTORY.with(|h| h.borrow().clone())
+    }
+
+    #[test]
+    fn non_blocking_children() {
+        let h = run(|ctx, _| {
+            Box::pin(async move {
+                for i in 0..10 {
+                    ctx.go(async move { log(format!("child-{i}")) });
+                }
+                log("root");
+                Ok(None)
+            })
+        });
+        let mut want = vec!["root".to_owned()];
+        want.extend((0..10).map(|i| format!("child-{i}")));
+        assert_eq!(h, want);
+    }
+
+    #[test]
+    fn nonbuffered_channel() {
+        let h = run(|ctx, _| {
+            Box::pin(async move {
+                let c1 = ctx.new_channel::<String>();
+                let c = c1.clone();
+                ctx.go(async move {
+                    log("child-start");
+                    let v = c.receive().await.expect("more");
+                    log(format!("child-end-{v}"));
+                });
+                log("root-before-channel-put");
+                c1.send("value1".into()).await;
+                log("root-after-channel-put");
+                Ok(None)
+            })
+        });
+        assert_eq!(
+            h,
+            ["root-before-channel-put", "child-start", "child-end-value1", "root-after-channel-put"]
+        );
+    }
+
+    #[test]
+    fn buffered_channel_put() {
+        let h = run(|ctx, _| {
+            Box::pin(async move {
+                let c1 = ctx.new_buffered_channel::<String>(1);
+                let c = c1.clone();
+                ctx.go(async move {
+                    log("child-start");
+                    let v1 = c.receive().await.expect("more");
+                    log(format!("child-end-{v1}"));
+                    let v2 = c.receive().await.unwrap_or_default();
+                    log(format!("child-end-{v2}"));
+                });
+                log("root-before-channel-put");
+                c1.send("value1".into()).await;
+                log("root-after-channel-put1");
+                c1.send("value2".into()).await;
+                log("root-after-channel-put2");
+                Ok(None)
+            })
+        });
+        assert_eq!(
+            h,
+            [
+                "root-before-channel-put",
+                "root-after-channel-put1",
+                "child-start",
+                "child-end-value1",
+                "child-end-value2",
+                "root-after-channel-put2",
+            ]
+        );
+    }
+
+    #[test]
+    fn buffered_channel_get() {
+        let h = run(|ctx, _| {
+            Box::pin(async move {
+                let c1 = ctx.new_channel::<String>();
+                let c2 = ctx.new_buffered_channel::<String>(2);
+                for n in 1..=2 {
+                    let (c1, c2) = (c1.clone(), c2.clone());
+                    ctx.go(async move {
+                        log(format!("child{n}-start"));
+                        c2.send(format!("bar{n}")).await;
+                        log(format!("child{n}-get"));
+                        let v = c1.receive().await.expect("more");
+                        log(format!("child{n}-end-{v}"));
+                    });
+                }
+                log("root-before-channel-get1");
+                c2.receive().await;
+                log("root-before-channel-get2");
+                c2.receive().await;
+                log("root-before-channel-put");
+                c1.send("value1".into()).await;
+                log("root-after-channel-put1");
+                c1.send("value2".into()).await;
+                log("root-after-channel-put2");
+                Ok(None)
+            })
+        });
+        assert_eq!(
+            h,
+            [
+                "root-before-channel-get1",
+                "child1-start",
+                "child1-get",
+                "child2-start",
+                "child2-get",
+                "root-before-channel-get2",
+                "root-before-channel-put",
+                "root-after-channel-put1",
+                "root-after-channel-put2",
+                "child1-end-value1",
+                "child2-end-value2",
+            ]
+        );
+    }
+
+    #[test]
+    fn channel_close() {
+        let h = run(|ctx, _| {
+            Box::pin(async move {
+                let jobs = ctx.new_buffered_channel::<i32>(5);
+                let done = ctx.new_channel::<bool>();
+                let (j, d) = (jobs.clone(), done.clone());
+                ctx.go(async move {
+                    loop {
+                        match j.receive().await {
+                            Some(v) => log(format!("received job {v}")),
+                            None => {
+                                log("received all jobs");
+                                d.send(true).await;
+                                return;
+                            }
+                        }
+                    }
+                });
+                for n in 1..=3 {
+                    jobs.send(n).await;
+                    log(format!("sent job {n}"));
+                }
+                jobs.close();
+                log("sent all jobs");
+                done.receive().await;
+                log("done");
+                Ok(None)
+            })
+        });
+        assert_eq!(
+            h,
+            [
+                "sent job 1",
+                "sent job 2",
+                "sent job 3",
+                "sent all jobs",
+                "received job 1",
+                "received job 2",
+                "received job 3",
+                "received all jobs",
+                "done",
+            ]
+        );
+    }
+
+    /// Go writes no `resultJson` for an error-only local activity.
+    #[test]
+    fn err_only_local_activity_marker_has_no_result_json() {
+        let mut r = Registry::default();
+        r.register_workflow("la0", |ctx: WorkflowContext, _| async move {
+            let options = super::super::features::LocalActivityOptions {
+                schedule_to_close: Duration::from_secs(10),
+                ..Default::default()
+            };
+            ctx.execute_local_activity_err_only("la", &options, || Ok(())).await?;
+            Ok(None)
+        });
+        let out = process_decision_task(&r, input("la0", first_task())).unwrap();
+        let Some(DA::RecordMarkerDecisionAttributes(m)) = &out.decisions[0].attributes else {
+            panic!("expected marker");
+        };
+        let json: serde_json::Value = converter::decode(&m.details.as_ref().unwrap().data).unwrap();
+        assert!(json.get("resultJson").is_none(), "{json}");
+    }
+}

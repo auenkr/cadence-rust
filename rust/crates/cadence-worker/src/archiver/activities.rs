@@ -36,7 +36,10 @@ fn custom(reason: &str) -> ActivityFailure {
 fn is_transient(e: &PersistenceError) -> bool {
     matches!(
         e,
-        PersistenceError::Internal(_) | PersistenceError::ServiceBusy(_) | PersistenceError::Timeout(_)
+        PersistenceError::Internal(_)
+            | PersistenceError::ServiceBusy(_)
+            | PersistenceError::Timeout(_)
+            | PersistenceError::DbUnavailable(_)
     )
 }
 
@@ -44,10 +47,20 @@ fn decode_input(input: &[u8]) -> Result<ArchiveRequest, ActivityFailure> {
     crate::sdk::converter::decode(input).map_err(|e| ActivityFailure::generic(e.to_string()))
 }
 
-/// Go archivers wrap non-transient failures with the NonRetriableError
-/// option; only transient history reads stay retryable.
-fn is_retryable(e: &ArchiverError) -> bool {
-    matches!(e, ArchiverError::Internal(_))
+/// Go archivers wrap failures with the NonRetriableError option:
+/// * filestore history: unless `persistence.IsTransientError` (only a
+///   transient history read qualifies, tracked by `NodeBatchSource`);
+/// * filestore visibility: always;
+/// * cloud (s3/gstorage): unless the store error is retryable, which the
+///   provider reports as `ArchiverError::Internal`.
+fn is_retryable(e: &ArchiverError, uri: &str, transient_read: bool) -> bool {
+    let file = cadence_common::archiver::parse_uri(uri)
+        .map(|u| u.scheme == "file")
+        .unwrap_or(false);
+    match (file, transient_read) {
+        (true, read) => read && matches!(e, ArchiverError::Internal(_)),
+        (false, _) => matches!(e, ArchiverError::Internal(_)),
+    }
 }
 
 /// Go `uploadHistoryActivity`.
@@ -61,10 +74,12 @@ pub async fn upload_history_activity(c: BootstrapContainer, input: Vec<u8>) -> A
         eprintln!("archiver: failed to get history archiver: no history node store");
         return Err(custom(ERR_UPLOAD_NON_RETRIABLE));
     };
+    let transient = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let source = NodeBatchSource {
         store: nodes,
         shard_id: request.shard_id as i32,
         allow_incomplete: (c.allow_incomplete)(),
+        transient_read: transient.clone(),
     };
     let req = ArchiveHistoryRequest {
         domain_id: request.domain_id.clone(),
@@ -82,9 +97,10 @@ pub async fn upload_history_activity(c: BootstrapContainer, input: Vec<u8>) -> A
     })
     .await
     .map_err(|e| ActivityFailure::generic(e.to_string()))?;
+    let transient_read = transient.load(std::sync::atomic::Ordering::SeqCst);
     match result {
         Ok(()) => Ok(None),
-        Err(e) if is_retryable(&e) => {
+        Err(e) if is_retryable(&e, &request.uri, transient_read) => {
             eprintln!("archiver: got retryable error from history archiver: {e}");
             Err(custom(e.message()))
         }
@@ -171,7 +187,7 @@ pub async fn archive_visibility_activity(c: BootstrapContainer, input: Vec<u8>) 
     .map_err(|e| ActivityFailure::generic(e.to_string()))?;
     match result {
         Ok(()) => Ok(None),
-        Err(e) if is_retryable(&e) => {
+        Err(e) if is_retryable(&e, &request.visibility_uri, false) => {
             eprintln!("archiver: got retryable error from visibility archiver: {e}");
             Err(custom(e.message()))
         }
@@ -194,14 +210,31 @@ struct NodeBatchSource {
     store: Arc<dyn HistoryNodeStore>,
     shard_id: i32,
     allow_incomplete: bool,
+    /// Set when a read failed with a Go `persistence.IsTransientError` error.
+    transient_read: Arc<std::sync::atomic::AtomicBool>,
 }
 
 fn map_read_err(e: HistoryReadError) -> ArchiverError {
     match e {
         HistoryReadError::EntityNotExists(m) => ArchiverError::EntityNotExists(m),
         HistoryReadError::InvalidRequest(m) => ArchiverError::BadRequest(m),
-        e => ArchiverError::Internal(e.to_string()),
+        e @ (HistoryReadError::Internal(_)
+        | HistoryReadError::ServiceBusy(_)
+        | HistoryReadError::Timeout(_)
+        | HistoryReadError::DbUnavailable(_)) => ArchiverError::Internal(e.to_string()),
+        e => ArchiverError::Other(e.to_string()),
     }
+}
+
+/// Go `persistence.IsTransientError`.
+fn is_transient_read(e: &HistoryReadError) -> bool {
+    matches!(
+        e,
+        HistoryReadError::Internal(_)
+            | HistoryReadError::ServiceBusy(_)
+            | HistoryReadError::Timeout(_)
+            | HistoryReadError::DbUnavailable(_)
+    )
 }
 
 fn to_batch(events: Vec<cadence_api::service_types::HistoryEvent>) -> Result<Value, ArchiverError> {
@@ -224,7 +257,11 @@ impl HistoryBatchSource for NodeBatchSource {
                 next_page_token: token,
                 shard_id: self.shard_id,
             };
-            let resp = read_history_branch(self.store.as_ref(), &req).map_err(map_read_err)?;
+            let resp = read_history_branch(self.store.as_ref(), &req).map_err(|e| {
+                self.transient_read
+                    .store(is_transient_read(&e), std::sync::atomic::Ordering::SeqCst);
+                map_read_err(e)
+            })?;
             for b in resp.batches.into_iter().filter(|b| !b.is_empty()) {
                 events += b.len() as i64;
                 batches.push(to_batch(b)?);

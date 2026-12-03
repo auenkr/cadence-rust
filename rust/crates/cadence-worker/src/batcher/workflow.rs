@@ -97,7 +97,7 @@ pub async fn batch_workflow_v2(ctx: WorkflowContext, input: Vec<u8>) -> Workflow
                 if signal.concurrency > 0 {
                     params.concurrency = signal.concurrency;
                 }
-                return Poll::Ready(Selected::Tune);
+                return crate::sdk::coroutine::ready(Selected::Tune);
             }
             Poll::Pending
         })
