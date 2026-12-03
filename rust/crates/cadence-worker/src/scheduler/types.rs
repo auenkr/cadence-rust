@@ -696,8 +696,7 @@ mod tests {
 
     #[test]
     fn state_json_always_emits_times_and_skips_deleted() {
-        let mut st = SchedulerWorkflowState::default();
-        st.deleted = true;
+        let st = SchedulerWorkflowState { deleted: true, ..Default::default() };
         let s = serde_json::to_string(&st).unwrap();
         assert_eq!(
             s,
