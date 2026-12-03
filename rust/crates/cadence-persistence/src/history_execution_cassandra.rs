@@ -197,6 +197,9 @@ impl GoExecutionStore for CassandraExecutionStore {
     async fn select_timer_tasks(&self, s: i32, a: i64, b: i64, c: i32) -> Result<Vec<TimerTask>, PersistenceError> {
         self.blocking(move |d| t::select_timer_tasks(&d, s, a, b, c)).await
     }
+    async fn select_timer_tasks_page(&self, s: i32, a: i64, b: i64, c: i32, tok: Vec<u8>) -> Result<(Vec<TimerTask>, Vec<u8>), PersistenceError> {
+        self.blocking(move |d| t::select_timer_tasks_page(&d, s, a, b, c, &tok)).await
+    }
     async fn complete_timer_task(&self, s: i32, vis: i64, id: i64) -> Result<(), PersistenceError> {
         self.blocking(move |d| t::complete_timer_task(&d, s, vis, id)).await
     }

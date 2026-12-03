@@ -115,8 +115,9 @@ impl Retryer {
         .await
     }
 
-    pub async fn select_timer_tasks(&self, min_ns: i64, max_ns: i64, page_size: i32) -> Result<Vec<TimerTask>, PersistenceError> {
-        retry(|| self.exec.select_timer_tasks(self.shard_id, min_ns, max_ns, page_size)).await
+    /// Go `GetHistoryTasks` (timer category) with the store's page token.
+    pub async fn get_timer_tasks(&self, min_ns: i64, max_ns: i64, page_size: i32, token: Vec<u8>) -> Result<(Vec<TimerTask>, Vec<u8>), PersistenceError> {
+        retry(|| self.exec.select_timer_tasks_page(self.shard_id, min_ns, max_ns, page_size, token.clone())).await
     }
 
     pub async fn complete_timer_task(&self, ts_ns: i64, task_id: i64) -> Result<(), PersistenceError> {
@@ -252,8 +253,7 @@ pub async fn current_execution_page(r: &Retryer, page_size: i32, token: Option<V
     Ok((out, (!resp.next_page_token.is_empty()).then_some(resp.next_page_token)))
 }
 
-/// Go `getUserTimers` page fetch over `[min, max)`. The Rust store has no
-/// page token, so the token carries the last (timestamp, task id) seen.
+/// Go `getUserTimers` page fetch over `[min, max)` using the store's page token.
 pub async fn user_timer_page(
     r: &Retryer,
     min_ns: i64,
@@ -261,22 +261,9 @@ pub async fn user_timer_page(
     page_size: i32,
     token: Option<Vec<u8>>,
 ) -> Result<Page<Timer>, String> {
-    let after: Option<(i64, i64)> = match &token {
-        Some(t) => Some(serde_json::from_slice(t).map_err(|e| e.to_string())?),
-        None => None,
-    };
-    let start = after.map(|(ts, _)| ts).unwrap_or(min_ns);
-    let tasks = r.select_timer_tasks(start, max_ns, page_size).await.map_err(|e| e.to_string())?;
-    let full = page_size > 0 && tasks.len() >= page_size as usize;
-    let mut last = None;
+    let (tasks, next) = r.get_timer_tasks(min_ns, max_ns, page_size, token.unwrap_or_default()).await.map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     for t in tasks {
-        if let Some(a) = after {
-            if (t.visibility_timestamp_unix_nanos, t.task_id) <= a {
-                continue;
-            }
-        }
-        last = Some((t.visibility_timestamp_unix_nanos, t.task_id));
         if t.task_type != TASK_TYPE_USER_TIMER {
             continue;
         }
@@ -292,9 +279,5 @@ pub async fn user_timer_page(
         super::entity::Entity::validate(&timer)?;
         out.push(timer);
     }
-    let next = match (full, last) {
-        (true, Some(l)) => Some(serde_json::to_vec(&l).map_err(|e| e.to_string())?),
-        _ => None,
-    };
-    Ok((out, next))
+    Ok((out, (!next.is_empty()).then_some(next)))
 }
