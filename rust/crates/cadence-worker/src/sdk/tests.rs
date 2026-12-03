@@ -2003,7 +2003,8 @@ async fn failover_v1_records_version_and_schedules_get_domains() {
         fm::TASK_LIST,
         params,
     );
-    assert_eq!(d.len(), 2, "{d:?}");
+    // GetVersion: Version marker + CadenceChangeVersion upsert, then the activity.
+    assert_eq!(d.len(), 3, "{d:?}");
     assert!(
         matches!(
             d[0].attributes,
@@ -2011,8 +2012,15 @@ async fn failover_v1_records_version_and_schedules_get_domains() {
         ),
         "{d:?}"
     );
-    let Some(DA::ScheduleActivityTaskDecisionAttributes(a)) = &d[1].attributes else {
-        panic!("expected schedule activity, got {:?}", d[1]);
+    assert!(
+        matches!(
+            d[1].attributes,
+            Some(DA::UpsertWorkflowSearchAttributesDecisionAttributes(_))
+        ),
+        "{d:?}"
+    );
+    let Some(DA::ScheduleActivityTaskDecisionAttributes(a)) = &d[2].attributes else {
+        panic!("expected schedule activity, got {:?}", d[2]);
     };
     assert_eq!(a.activity_type.as_ref().unwrap().name, fm::GET_DOMAINS_ACTIVITY);
     let sent: serde_json::Value = serde_json::from_slice(&a.input.as_ref().unwrap().data).unwrap();
@@ -2269,8 +2277,20 @@ async fn diagnostics_starter_starts_child_and_answers_query() {
         run_id: "r".into(),
     })
     .unwrap();
+    let A::WorkflowExecutionStartedEventAttributes(mut st) = started_with(dg::TASK_LIST, data)
+    else {
+        unreachable!()
+    };
+    st.execution_start_to_close_timeout = Some(prost_types::Duration {
+        seconds: 600,
+        nanos: 0,
+    });
+    st.task_start_to_close_timeout = Some(prost_types::Duration {
+        seconds: 10,
+        nanos: 0,
+    });
     let events = vec![
-        ev(1, started_with(dg::TASK_LIST, data)),
+        ev(1, A::WorkflowExecutionStartedEventAttributes(st)),
         ev(2, dt_sched()),
         ev(3, dt_started()),
     ];
