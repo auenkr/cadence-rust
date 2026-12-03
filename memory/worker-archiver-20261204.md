@@ -14,3 +14,10 @@
 
 ## Left
 - Scheduler port: go/service/worker/scheduler/{workflow.go, activity.go, client_worker.go WorkerManager}. Types and cron already exist in scheduler/.
+
+## 2026-12-04 session 2 (branch worker-archiver)
+- DONE step 1 (c9f7e02ed + clippy fix): Go dispatcherImpl order + channelImpl port, LA retry (getRetryBackoffWithNowTime, ExpirationInterval, needRetry/timer reschedule), err-only LA marker (no resultJson), scheme-aware archiver retryability, Go dispatcher tests ported. CI green: https://github.com/auenkr/cadence-rust/actions/runs/47194615085
+- DONE step 2 partial: activity metrics (cadence_latency/_ns + archiver_non_retryable_error, operation=Archiver*Activity, domain tag). CI green: https://github.com/auenkr/cadence-rust/actions/runs/47196288479
+- LEFT step 2: replay-aware workflow/pump/handler metrics (ArchiverScope, ArchiverPumpScope, ArchiverArchivalWorkflowScope; Go replay_metrics_client.go suppresses during replay).
+- LEFT step 3: scheduler port (go/service/worker/scheduler workflow.go 1035 lines, activity.go, client_worker.go) - needs SDK selector, query handler, ContinueAsNew, cancellable activity ctx. Not started.
+- Step 4: workspace/query/tls-format failures are PRE-EXISTING on master (rustfmt diffs in cadence-matching/src/grpc_matching.rs, master run 47186572518); branch run 47190303031 had 0 diffs. Note only.
