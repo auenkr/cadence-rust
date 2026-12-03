@@ -5,3 +5,5 @@ pub mod entity;
 pub mod fetcher;
 pub mod invariant;
 pub mod store;
+pub mod domain_cache;
+pub mod invariants;
