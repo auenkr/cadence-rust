@@ -545,6 +545,7 @@ fn start_indexer(
         "worker.ESProcessorFlushInterval",
         std::time::Duration::from_secs(1),
     );
+    config.metrics = crate::metrics::worker_metrics_sink(svc);
     let vis = |es: &cadence_service_core::config::ElasticSearchConfig| {
         es.indices.get("visibility").cloned().unwrap_or_default()
     };

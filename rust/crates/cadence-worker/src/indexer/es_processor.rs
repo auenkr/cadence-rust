@@ -9,7 +9,16 @@ use super::bulk::{
 };
 use super::es_response::{is_response_retriable, is_response_success};
 use super::message::decode;
+use super::{
+    ES_PROCESSOR_CORRUPTED_DATA, ES_PROCESSOR_FAILURES, ES_PROCESSOR_PROCESS_MSG_LATENCY,
+    ES_PROCESSOR_PROCESS_MSG_LATENCY_HISTOGRAM, ES_PROCESSOR_REQUESTS, ES_PROCESSOR_RETRIES,
+    ES_PROCESSOR_SCOPE,
+};
 use crate::messaging::Message;
+use crate::metrics::Sink;
+
+/// Go `kafkaMessageWithMetrics`: the message plus its add time.
+type Pending = (Message, std::time::Instant);
 
 /// Go `ESProcessorImpl`.
 pub struct EsProcessor {
@@ -18,11 +27,16 @@ pub struct EsProcessor {
 }
 
 struct State {
-    map_to_kafka_msg: Mutex<HashMap<String, Message>>,
+    map_to_kafka_msg: Mutex<HashMap<String, Pending>>,
+    metrics: Sink,
 }
 
 impl State {
-    fn get(&self, key: &str) -> Option<Message> {
+    fn inc(&self, name: &'static str) {
+        crate::metrics::inc_counter(self.metrics.as_ref(), ES_PROCESSOR_SCOPE, name, &[]);
+    }
+
+    fn get(&self, key: &str) -> Option<Pending> {
         self.map_to_kafka_msg
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -32,12 +46,22 @@ impl State {
 
     /// Go `ackKafkaMsgHelper`.
     async fn complete(&self, key: &str, nack: bool) {
-        let Some(msg) = self.get(key) else { return };
+        let Some((msg, start)) = self.get(key) else {
+            return;
+        };
         let _ = if nack {
             msg.nack().await
         } else {
             msg.ack().await
         };
+        // Go kafkaMessageWithMetrics.Ack/Nack: stopwatch from Add + histogram.
+        crate::metrics::record_timer_and_histogram(
+            self.metrics.as_ref(),
+            ES_PROCESSOR_SCOPE,
+            ES_PROCESSOR_PROCESS_MSG_LATENCY,
+            ES_PROCESSOR_PROCESS_MSG_LATENCY_HISTOGRAM,
+            start.elapsed(),
+        );
         self.map_to_kafka_msg
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -46,7 +70,7 @@ impl State {
 
     /// Go `getMsgWithInfo`.
     fn info(&self, key: &str) -> (String, String, String) {
-        match self.get(key).map(|m| decode(&m.value)) {
+        match self.get(key).map(|(m, _)| decode(&m.value)) {
             Some(Ok(m)) => (
                 m.workflow_id().into(),
                 m.run_id().into(),
@@ -66,6 +90,14 @@ impl State {
         requests: Vec<BulkRequest>,
         result: Result<Vec<ItemResult>, GenericError>,
     ) {
+        // Go bulkBeforeAction (counted once per commit, here with the after callback).
+        crate::metrics::add_counter(
+            self.metrics.as_ref(),
+            ES_PROCESSOR_SCOPE,
+            ES_PROCESSOR_REQUESTS,
+            requests.len() as i64,
+            &[],
+        );
         let items = match result {
             Err(err) => {
                 let retryable = is_response_retriable(err.status);
@@ -75,6 +107,7 @@ impl State {
                             "Error commit bulk request. ES request failed and is retryable error={} request={}",
                             err.details, request.id
                         );
+                        self.inc(ES_PROCESSOR_FAILURES);
                         continue;
                     }
                     let key = &request.key;
@@ -88,16 +121,22 @@ impl State {
                         }
                         self.complete(key, false).await;
                         continue;
-                    } else if err.status == 404 && request.request_type == RequestType::Delete {
-                        eprintln!("Document has been deleted. Acknowledging to prevent retry. wid={wid} rid={rid} domain={domain}");
-                        self.complete(key, false).await;
-                        continue;
+                    } else if err.status == 404 {
+                        if request.request_type == RequestType::Delete {
+                            eprintln!("Document has been deleted. Acknowledging to prevent retry. wid={wid} rid={rid} domain={domain}");
+                            self.complete(key, false).await;
+                            continue;
+                        }
+                        // Go: a non-delete 404 logs "Get request source err." and counts corrupted data.
+                        eprintln!("Get request source err. request={}", request.id);
+                        self.inc(ES_PROCESSOR_CORRUPTED_DATA);
                     }
                     eprintln!(
                         "Error commit bulk request. ES request failed and is not retryable status={} wid={wid} rid={rid} domain={domain}",
                         err.status
                     );
                     self.complete(key, true).await;
+                    self.inc(ES_PROCESSOR_FAILURES);
                 }
                 return;
             }
@@ -121,6 +160,7 @@ impl State {
                 self.complete(key, true).await;
             } else {
                 eprintln!("ES request retried. status={}", item.status);
+                self.inc(ES_PROCESSOR_RETRIES);
             }
         }
     }
@@ -128,9 +168,10 @@ impl State {
 
 impl EsProcessor {
     /// Go `newESProcessor` + `Start`.
-    pub fn start(endpoint: EsEndpoint, params: BulkParams) -> Self {
+    pub fn start(endpoint: EsEndpoint, params: BulkParams, metrics: Sink) -> Self {
         let state = Arc::new(State {
             map_to_kafka_msg: Mutex::new(HashMap::new()),
+            metrics,
         });
         let s = state.clone();
         let after: AfterFn = Arc::new(move |reqs, res| {
@@ -154,7 +195,7 @@ impl EsProcessor {
             if map.contains_key(&key) {
                 true
             } else {
-                map.insert(key.clone(), kafka_msg.clone());
+                map.insert(key.clone(), (kafka_msg.clone(), std::time::Instant::now()));
                 false
             }
         };
@@ -327,6 +368,7 @@ mod tests {
                 bulk_size: 1 << 25,
                 flush_interval: Duration::from_secs(3600),
             },
+            crate::metrics::noop(),
         );
         let c = Arc::new(Count::default());
         p.add(req(RequestType::Index, "k"), "k".into(), msg(&c))
