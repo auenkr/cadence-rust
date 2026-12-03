@@ -7,6 +7,9 @@ name: Rust image (Go-free) auto-setup e2e
 # Worker is not started (SERVICES without worker): the Go worker is only in Dockerfile.auto-setup.
 on:
   workflow_dispatch:
+  # workflow_dispatch needs the file on master; until merged, push a `tools-e2e-*` branch to run it.
+  push:
+    branches: ['tools-e2e-*']
 concurrency:
   group: rust-image-tools-e2e-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: true
