@@ -91,7 +91,7 @@ on:
         options: [mysql, postgres, cassandra]
         default: mysql
       trace_decision:
-        description: Diagnostic - true enables decision tracing, sql-digest-on enables MySQL statement capture (off by default: it inflates A/A noise, see memory/evidence/mysql-sqltrace-overhead-20261203.md)
+        description: 'Diagnostic - true enables decision tracing, sql-digest-on enables MySQL statement capture (off by default, it inflates A/A noise; see memory/evidence/mysql-sqltrace-overhead-20261203.md)'
         type: choice
         options: ['false', 'true', sql-digest-on]
         default: 'false'
