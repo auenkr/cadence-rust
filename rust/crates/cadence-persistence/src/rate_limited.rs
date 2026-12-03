@@ -191,6 +191,10 @@ impl GoExecutionStore for RateLimitedExecutionStore {
         self.check()?;
         self.inner.select_timer_tasks(shard_id, min_timestamp, max_timestamp, batch_size).await
     }
+    async fn select_timer_tasks_page(&self, shard_id: i32, min_timestamp: i64, max_timestamp: i64, batch_size: i32, next_page_token: Vec<u8>) -> Result<(Vec<TimerTask>, Vec<u8>), PersistenceError> {
+        self.check()?;
+        self.inner.select_timer_tasks_page(shard_id, min_timestamp, max_timestamp, batch_size, next_page_token).await
+    }
     async fn complete_timer_task(&self, shard_id: i32, visibility_timestamp: i64, task_id: i64) -> Result<(), PersistenceError> {
         self.check()?;
         self.inner.complete_timer_task(shard_id, visibility_timestamp, task_id).await
@@ -632,6 +636,10 @@ impl DomainMetadataPersistence for RateLimitedDomainMetadata {
     fn enqueue_domain_replication_message(&self, payload: Vec<u8>) -> Result<i64, String> {
         self.check()?;
         self.inner.enqueue_domain_replication_message(payload)
+    }
+    fn enqueue_domain_replication_dlq_message(&self, payload: Vec<u8>) -> Result<i64, String> {
+        self.check()?;
+        self.inner.enqueue_domain_replication_dlq_message(payload)
     }
     fn read_domain_replication_messages(&self, last_message_id: i64, max_count: usize) -> Result<Vec<DomainReplicationQueueMessage>, String> {
         self.check()?;

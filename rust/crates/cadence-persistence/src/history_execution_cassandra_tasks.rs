@@ -332,8 +332,19 @@ pub(crate) fn get_replication_tasks(driver: &CassandraBlockingSession, shard: i3
 }
 
 pub(crate) fn select_timer_tasks(driver: &CassandraBlockingSession, shard: i32, min: i64, max: i64, batch: i32) -> Result<Vec<TimerTask>, E> {
-    select_timers(driver, shard, min, max, batch, &[])?
-        .0
+    Ok(select_timer_tasks_page(driver, shard, min, max, batch, &[])?.0)
+}
+
+pub(crate) fn select_timer_tasks_page(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    min: i64,
+    max: i64,
+    batch: i32,
+    token: &[u8],
+) -> Result<(Vec<TimerTask>, Vec<u8>), E> {
+    let (rows, next) = select_timers(driver, shard, min, max, batch, token)?;
+    let tasks = rows
         .iter()
         .map(|raw| {
             let mut t = sqlblobs::timer_task_from_struct(&decode_struct(&raw.blob)?).map_err(internal)?;
@@ -341,7 +352,8 @@ pub(crate) fn select_timer_tasks(driver: &CassandraBlockingSession, shard: i32, 
             t.visibility_timestamp_unix_nanos = raw.visibility_nanos;
             Ok(t)
         })
-        .collect()
+        .collect::<Result<Vec<_>, E>>()?;
+    Ok((tasks, next))
 }
 
 pub(crate) fn get_history_tasks(driver: &CassandraBlockingSession, range: TaskRange, category: HistoryTaskCategory) -> Result<Vec<Task>, E> {

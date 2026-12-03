@@ -84,6 +84,10 @@ pub struct Config {
     /// Go `common/config.Config.Kafka` (`kafkaConfig.go`): clusters, topics and applications.
     #[serde(default)]
     pub kafka: KafkaConfig,
+    /// Go `blobstore` section (`filestore.outputDirectory`), used by the
+    /// worker shard scanners; kept as raw YAML.
+    #[serde(default)]
+    pub blobstore: Option<serde_yaml::Value>,
 }
 
 /// Go `config.KafkaConfig`.
@@ -784,6 +788,19 @@ pub struct ElasticSearchConfig {
     pub password: String,
     #[serde(default, rename = "customHeaders")]
     pub custom_headers: HashMap<String, String>,
+    /// Go `ConsumerName`: overrides the indexer Kafka consumer group.
+    #[serde(default, rename = "consumerName")]
+    pub consumer_name: String,
+    /// Go `Migration`.
+    #[serde(default)]
+    pub migration: VisibilityMigration,
+}
+
+/// Go `config.VisibilityMigration`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VisibilityMigration {
+    #[serde(default)]
+    pub enabled: bool,
 }
 
 /// Go `url.URL` as YAML-decoded by Cadence (`scheme`/`host`/`path`).

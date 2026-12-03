@@ -9,7 +9,8 @@ use crate::{
     matching_blob::{self as blob, BlobEncoding, TaskListData},
     matching_sqlite::StorageError,
     matching_task_store::{
-        AllocatedTask, BackendErrorKind, MatchingTaskStore, Result, TaskListKey, TaskListRecord,
+        AllocatedTask, BackendErrorKind, ListTaskListPage, MatchingTaskStore, OrphanTask, Result,
+        TaskListKey, TaskListListItem, TaskListPageToken, TaskListRecord,
     },
 };
 use mysql::{
@@ -815,6 +816,12 @@ fn mysql_database_index(logical_shard: usize, endpoint_count: usize) -> usize {
     }
 }
 
+// Go sql/sqlplugin/mysql/task.go listTaskListQry / getOrphanTaskQry.
+/// Columns: domain_id, range_id, name, task_type, data, data_encoding.
+type ListTaskListRow = (Vec<u8>, i64, String, i32, Vec<u8>, String);
+const LIST_TASK_LISTS: &str = "SELECT domain_id, range_id, name, task_type, data, data_encoding FROM task_lists WHERE shard_id = ? AND ((domain_id = ? AND name = ? AND task_type > ?) OR (domain_id=? AND name > ?) OR (domain_id > ?)) ORDER BY domain_id,name,task_type LIMIT ?";
+const GET_ORPHAN_TASKS: &str = "SELECT task_id, domain_id, task_list_name, task_type FROM tasks AS t WHERE NOT EXISTS ( SELECT domain_id, name, task_type FROM task_lists AS tl WHERE t.domain_id=tl.domain_id and t.task_list_name=tl.name and t.task_type=tl.task_type ) LIMIT ?;";
+
 impl MatchingTaskStore for MySqlTaskStore {
     fn fetch_latest_config(
         &self,
@@ -1187,6 +1194,62 @@ impl MatchingTaskStore for MySqlTaskStore {
             return Err(StorageError::DeleteCount(affected as usize));
         }
         Ok(())
+    }
+
+    fn list_task_list(&self, page_size: usize, token: Option<&TaskListPageToken>) -> Result<ListTaskListPage> {
+        let mut token = token.cloned().unwrap_or_default();
+        loop {
+            let shard = token.shard_id;
+            let pool = &self.pools[mysql_database_index(shard as usize, self.pools.len())];
+            let dom = token.domain_id.as_bytes().to_vec();
+            let mut connection = pool.checkout()?;
+            let discard = connection.discard.clone();
+            let out: Vec<ListTaskListRow> = connection
+                .exec(LIST_TASK_LISTS, (shard, dom.clone(), token.name.clone(), token.task_type, dom.clone(), token.name.clone(), dom, page_size as i64))
+                .map_err(|e| normalize_mysql_error_on_lease(e, &discard))?;
+            if out.is_empty() {
+                if (shard as usize) + 1 < self.n_shards {
+                    token = TaskListPageToken { shard_id: shard + 1, ..Default::default() };
+                    continue;
+                }
+                return Ok(ListTaskListPage::default());
+            }
+            let mut items = Vec::with_capacity(out.len());
+            for (d, range_id, name, task_type, data, encoding) in out {
+                let domain_id = Uuid::from_slice(&d).map_err(|e| StorageError::Backend { kind: BackendErrorKind::Internal, message: e.to_string() })?;
+                let rec = Self::decode_task_list_row((range_id, data, encoding))?;
+                items.push(TaskListListItem { key: TaskListKey { domain_id, name, task_type }, range_id, data: rec.data });
+            }
+            let next = if items.len() >= page_size {
+                let last = items.last().expect("non-empty");
+                Some(TaskListPageToken { shard_id: shard, domain_id: last.key.domain_id, name: last.key.name.clone(), task_type: last.key.task_type })
+            } else if (shard as usize) + 1 < self.n_shards {
+                Some(TaskListPageToken { shard_id: shard + 1, ..Default::default() })
+            } else {
+                None
+            };
+            return Ok(ListTaskListPage { items, next });
+        }
+    }
+
+    fn get_orphan_tasks(&self, limit: i64) -> Result<Vec<OrphanTask>> {
+        if limit == 0 {
+            return Err(StorageError::MissingLimit);
+        }
+        if self.pools.len() > 1 {
+            return Err(StorageError::Backend { kind: BackendErrorKind::Internal, message: "invalid dbShardID -1 shouldn't be used to SelectContext, there must be a bug".into() });
+        }
+        let mut connection = self.pools[0].checkout()?;
+        let discard = connection.discard.clone();
+        let raw: Vec<(i64, Vec<u8>, String, i32)> = connection
+            .exec(GET_ORPHAN_TASKS, (limit,))
+            .map_err(|e| normalize_mysql_error_on_lease(e, &discard))?;
+        raw.into_iter()
+            .map(|(task_id, d, name, task_type)| {
+                let domain_id = Uuid::from_slice(&d).map_err(|e| StorageError::Backend { kind: BackendErrorKind::Internal, message: e.to_string() })?;
+                Ok(OrphanTask { key: TaskListKey { domain_id, name, task_type }, task_id })
+            })
+            .collect()
     }
 }
 

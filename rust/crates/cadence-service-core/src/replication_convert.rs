@@ -56,16 +56,26 @@ pub fn replication_task_in(task: pa::ReplicationTask) -> Result<t::ReplicationTa
     match task.attributes {
         None => {}
         Some(Attributes::DomainTaskAttributes(a)) => {
-            // History never emits domain tasks (they come from the domain
-            // replication queue), so only the scalar attributes are mapped.
+            // Go `ToDomainTaskAttributes`: info/config/replication config come
+            // from `ToDescribeDomainResponseDomain(t.Domain)` (nil domain ->
+            // nil sections).
+            let (info, config, replication_config) = match a.domain {
+                Some(d) => {
+                    let (i, c, r) = domain_in(d);
+                    (Some(i), Some(c), Some(r))
+                }
+                None => (None, None, None),
+            };
             out.domain_task_attributes = Some(t::DomainTaskAttributes {
                 domain_operation: enum_in(a.domain_operation, e::DomainOperation::from_i32)
                     .map_err(status)?,
                 id: a.id,
+                info,
+                config,
+                replication_config,
                 config_version: a.config_version,
                 failover_version: a.failover_version,
                 previous_failover_version: a.previous_failover_version,
-                ..Default::default()
             });
         }
         Some(Attributes::SyncShardStatusTaskAttributes(a)) => {
@@ -234,6 +244,119 @@ fn execution_out(
 
 fn ts_out(v: Option<i64>) -> Option<prost_types::Timestamp> {
     v.map(timestamp_from_nanos)
+}
+
+/// Go `ToDescribeDomainResponseDomain`, keeping the three sections that
+/// `ToDomainTaskAttributes` uses. Proto enums are the Go enums shifted by one.
+pub fn domain_in(
+    d: cadence_proto::api::Domain,
+) -> (t::DomainInfo, t::DomainConfiguration, t::DomainReplicationConfiguration) {
+    let shifted = |v: i32| if v <= 0 { None } else { Some(v - 1) };
+    let info = t::DomainInfo {
+        name: d.name,
+        status: shifted(d.status).and_then(e::DomainStatus::from_i32),
+        description: d.description,
+        owner_email: d.owner_email,
+        // Go: proto maps decode as nil when empty.
+        data: (!d.data.is_empty()).then_some(d.data),
+        uuid: d.id,
+    };
+    let config = t::DomainConfiguration {
+        // Go common.DurationToDays: truncating division by 24h; nil -> 0.
+        workflow_execution_retention_period_in_days: d
+            .workflow_execution_retention_period
+            .map_or(0, |p| (p.seconds / 86400) as i32),
+        emit_metric: true,
+        bad_binaries: d.bad_binaries.map(|b| t::BadBinaries {
+            binaries: Some(
+                b.binaries
+                    .into_iter()
+                    .map(|(k, v)| {
+                        (
+                            k,
+                            Some(t::BadBinaryInfo {
+                                reason: v.reason,
+                                operator: v.operator,
+                                created_time_nano: nanos(v.created_time),
+                            }),
+                        )
+                    })
+                    .collect(),
+            ),
+        }),
+        isolation_groups: d.isolation_groups.map(|c| {
+            // Go builds a map keyed by name (last duplicate wins).
+            let mut by_name = std::collections::BTreeMap::new();
+            for g in c.isolation_groups {
+                by_name.insert(
+                    g.name.clone(),
+                    t::IsolationGroupPartition {
+                        name: g.name,
+                        state: e::IsolationGroupState::from_i32(g.state),
+                    },
+                );
+            }
+            t::IsolationGroupConfiguration {
+                isolation_groups: by_name.into_values().collect(),
+            }
+        }),
+        async_workflow_config: d.async_workflow_config.map(|c| t::AsyncWorkflowConfiguration {
+            enabled: c.enabled,
+            predefined_queue_name: c.predefined_queue_name,
+            queue_type: c.queue_type,
+            queue_config: c.queue_config.map(|b| t::DataBlob {
+                encoding_type: match b.encoding_type {
+                    1 => Some(e::EncodingType::ThriftRW),
+                    2 => Some(e::EncodingType::JSON),
+                    _ => None,
+                },
+                data: b.data,
+            }),
+        }),
+        history_archival_status: shifted(d.history_archival_status)
+            .and_then(e::ArchivalStatus::from_i32),
+        history_archival_uri: d.history_archival_uri,
+        visibility_archival_status: shifted(d.visibility_archival_status)
+            .and_then(e::ArchivalStatus::from_i32),
+        visibility_archival_uri: d.visibility_archival_uri,
+    };
+    let replication = t::DomainReplicationConfiguration {
+        active_cluster_name: d.active_cluster_name,
+        clusters: d
+            .clusters
+            .into_iter()
+            .map(|c| t::ClusterReplicationConfiguration {
+                cluster_name: c.cluster_name,
+            })
+            .collect(),
+        active_clusters: d.active_clusters.map(|ac| t::ActiveClusters {
+            active_clusters_by_region: None,
+            active_clusters_by_cluster_attribute: Some(
+                ac.active_clusters_by_cluster_attribute
+                    .into_iter()
+                    .map(|(k, scope)| {
+                        let attrs = (!scope.cluster_attributes.is_empty()).then(|| {
+                            scope
+                                .cluster_attributes
+                                .into_iter()
+                                .map(|(n, i)| {
+                                    (
+                                        n,
+                                        t::ActiveClusterInfo {
+                                            active_cluster_name: i.active_cluster_name,
+                                            failover_version: i.failover_version,
+                                        },
+                                    )
+                                })
+                                .collect()
+                        });
+                        (k, t::ClusterAttributeScope { cluster_attributes: attrs })
+                    })
+                    .collect(),
+            ),
+        }),
+    };
+    (info, config, replication)
 }
 
 /// Go `FromDomainTaskAttributes` / `FromDescribeDomainResponseDomain`. Go builds a

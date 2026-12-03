@@ -441,6 +441,40 @@ impl MySqlDomainMetadataStore {
             .map_err(query_error)
     }
 
+    /// Go `sqlQueueStore.EnqueueMessageToDLQ`: lock the last DLQ row and
+    /// insert at its ID + 1 (-1 when empty).
+    pub fn enqueue_domain_replication_dlq_message(
+        &self,
+        payload: Vec<u8>,
+    ) -> Result<i64, MatchingDomainMetadataError> {
+        use mysql_async::prelude::Queryable;
+        let deadline = Instant::now() + GO_DOMAIN_PERSISTENCE_TIMEOUT;
+        self.pool
+            .query_until(deadline, move |connection| {
+                Box::pin(async move {
+                    let mut transaction = connection
+                        .start_transaction(mysql_async::TxOpts::default())
+                        .await?;
+                    let last_id: Option<i64> = transaction
+                        .exec_first(
+                            "SELECT message_id FROM queue WHERE queue_type=? ORDER BY message_id DESC LIMIT 1 FOR UPDATE",
+                            (GO_DOMAIN_REPLICATION_DLQ_TYPE,),
+                        )
+                        .await?;
+                    let id = last_id.unwrap_or(-1) + 1;
+                    transaction
+                        .exec_drop(
+                            "INSERT INTO queue (queue_type, message_id, message_payload) VALUES (?, ?, ?)",
+                            (GO_DOMAIN_REPLICATION_DLQ_TYPE, id, payload),
+                        )
+                        .await?;
+                    transaction.commit().await?;
+                    Ok(id)
+                })
+            })
+            .map_err(query_error)
+    }
+
     /// Read ordered queue rows after `last_message_id`, matching Go's SQL
     /// QueueStore cursor semantics.
     pub fn read_domain_replication_messages(
@@ -953,6 +987,11 @@ impl crate::matching_domain_metadata::DomainMetadataPersistence for MySqlDomainM
 
     fn enqueue_domain_replication_message(&self, payload: Vec<u8>) -> Result<i64, String> {
         MySqlDomainMetadataStore::enqueue_domain_replication_message(self, payload)
+            .map_err(|error| error.to_string())
+    }
+
+    fn enqueue_domain_replication_dlq_message(&self, payload: Vec<u8>) -> Result<i64, String> {
+        MySqlDomainMetadataStore::enqueue_domain_replication_dlq_message(self, payload)
             .map_err(|error| error.to_string())
     }
 

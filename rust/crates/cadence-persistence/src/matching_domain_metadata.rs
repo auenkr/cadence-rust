@@ -252,6 +252,12 @@ pub trait DomainMetadataPersistence: std::fmt::Debug + Send + Sync {
         Err("domain replication queue is unavailable for this persistence backend".into())
     }
 
+    /// Go `QueueStore.EnqueueMessageToDLQ` on the domain replication DLQ
+    /// (queue type -1): next ID is the last DLQ message ID + 1.
+    fn enqueue_domain_replication_dlq_message(&self, _payload: Vec<u8>) -> Result<i64, String> {
+        Err("domain replication DLQ is unavailable for this persistence backend".into())
+    }
+
     fn read_domain_replication_messages(
         &self,
         _last_message_id: i64,

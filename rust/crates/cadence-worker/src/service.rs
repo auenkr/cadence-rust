@@ -1,0 +1,720 @@
+//! Worker process lifecycle boundary.
+
+use crate::runtime::{Lifecycle, WorkflowRegistry};
+
+#[derive(Debug)]
+pub struct WorkerService {
+    lifecycle: Lifecycle,
+    registry: WorkflowRegistry,
+}
+
+impl Default for WorkerService {
+    fn default() -> Self {
+        let mut registry = WorkflowRegistry::default();
+        let _ = registry.register(crate::parentclosepolicy::registration());
+        let _ = registry.register(crate::archiver::registrations());
+        let _ = registry.register(crate::domaindeprecation::registration());
+        for registration in crate::failovermanager::registrations() {
+            let _ = registry.register(registration);
+        }
+        let _ = registry.register(crate::scheduler::registration());
+        for registration in crate::batcher::registrations() {
+            let _ = registry.register(registration);
+        }
+        for registration in crate::scanner::registrations() {
+            let _ = registry.register(registration);
+        }
+        Self {
+            lifecycle: Lifecycle::default(),
+            registry,
+        }
+    }
+}
+
+impl WorkerService {
+    pub fn registrations(&self) -> impl Iterator<Item = &crate::runtime::WorkflowRegistration> {
+        self.registry.iter()
+    }
+
+    /// Start the enabled pollers in Go `service.go` order and block until the
+    /// process receives SIGINT/SIGTERM or `stop()` is called. Modules whose
+    /// Go workflows are not yet ported to the SDK runtime stay disabled and
+    /// are logged.
+    pub fn start(&self, svc: &cadence_service_core::config::Config) -> anyhow::Result<()> {
+        self.start_with_config(svc, &crate::config::Config::default())
+    }
+
+    pub fn start_with_config(
+        &self,
+        svc: &cadence_service_core::config::Config,
+        config: &crate::config::Config,
+    ) -> anyhow::Result<()> {
+        if !self.lifecycle.start() {
+            anyhow::bail!("worker service is already started or stopped")
+        }
+        let runtime = tokio::runtime::Runtime::new()?;
+        runtime.block_on(self.run(svc, config))
+    }
+
+    async fn run(
+        &self,
+        svc: &cadence_service_core::config::Config,
+        config: &crate::config::Config,
+    ) -> anyhow::Result<()> {
+        eprintln!("worker starting");
+        let endpoint = frontend_endpoint(svc)?;
+        let client = crate::client::CadenceClient::connect_lazy(&endpoint)?;
+        let identity = format!("{}@cadence-worker", std::process::id());
+        let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+        let mut tasks = Vec::new();
+
+        ensure_domain_exists(&client, crate::workercommon::SYSTEM_DOMAIN).await;
+        let dynamic = crate::dynconfig::WorkerDynamicConfig::load(svc);
+        let metrics = crate::metrics::worker_metrics_sink(svc);
+        let mut indexers: Vec<IndexerHandle> = Vec::new();
+        for module in startup_plan(config) {
+            match module.state {
+                ModuleState::Disabled => eprintln!("worker module {} disabled by config", module.name),
+                ModuleState::NotPorted => {
+                    eprintln!("worker module {} not started: not ported to the Rust runtime", module.name)
+                }
+                ModuleState::Run => {
+                    if module.name == "indexer" {
+                        match start_indexer(svc, &dynamic) {
+                            Ok(Some(h)) => {
+                                indexers.push(h);
+                                eprintln!("worker module indexer started");
+                            }
+                            Ok(None) => eprintln!("worker module indexer not configured"),
+                            Err(e) => anyhow::bail!("fail to start indexer: {e}"),
+                        }
+                    }
+                    if module.name == "scanner" {
+                        tasks.extend(
+                            start_scanner(svc, client.clone(), &identity, &dynamic, metrics.clone(), &stop_rx)
+                                .await
+                                .map_err(|e| anyhow::anyhow!("fail to start scanner: {e}"))?,
+                        );
+                        eprintln!("worker module scanner started");
+                    }
+                    if module.name == "replicator" {
+                        let d = dynamic.clone();
+                        tasks.extend(
+                            crate::replicator::runner::start(
+                                svc,
+                                dynamic.duration("worker.replicationTaskMaxRetryDuration", std::time::Duration::from_secs(600)),
+                                std::sync::Arc::new(move || d.bool("system.enableDomainAuditLogging", false)),
+                                metrics.clone(),
+                                stop_rx.clone(),
+                            )
+                            .await
+                            .map_err(|e| anyhow::anyhow!("fail to start replicator: {e}"))?,
+                        );
+                        eprintln!("worker module replicator started");
+                    }
+                    if module.name == "batcher" {
+                        ensure_domain_exists(&client, BATCHER_DOMAIN).await;
+                        tasks.extend(self.start_batcher(svc, &endpoint, client.clone(), &identity, &stop_rx)?);
+                        eprintln!("worker module batcher started");
+                    }
+                    if module.name == "domaindeprecation" {
+                        tasks.extend(self.start_domain_deprecation(
+                            svc, &endpoint, client.clone(), &identity, &stop_rx,
+                        )?);
+                        eprintln!("worker module domaindeprecation started");
+                    }
+                    if module.name == "parentclosepolicy" {
+                        tasks.extend(self.start_parent_close_policy(
+                            svc, &endpoint, client.clone(), config, &identity, &stop_rx,
+                        )?);
+                        eprintln!("worker module parentclosepolicy started");
+                    }
+                }
+            }
+        }
+        eprintln!("worker started");
+        wait_for_shutdown(&self.lifecycle).await;
+        let _ = stop_tx.send(true);
+        for i in indexers {
+            match i {
+                IndexerHandle::Single(i) => i.stop().await,
+                IndexerHandle::Dual(i) => i.stop().await,
+            }
+        }
+        for t in tasks {
+            let _ = t.await;
+        }
+        self.lifecycle.stop();
+        eprintln!("worker stopped");
+        Ok(())
+    }
+
+    /// Go `startBatcher`: one worker on the batcher domain and task list.
+    fn start_batcher(
+        &self,
+        svc: &cadence_service_core::config::Config,
+        frontend: &str,
+        client: crate::client::CadenceClient,
+        identity: &str,
+        stop: &tokio::sync::watch::Receiver<bool>,
+    ) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
+        let backend = batcher_backend(svc, frontend, &client)?;
+        let mut activities = crate::sdk::activity::ActivityRegistry::default();
+        crate::batcher::activity::register_activities(&mut activities, backend);
+        let mut workflows = crate::sdk::registry::Registry::default();
+        crate::batcher::workflow::register_sdk(&mut workflows);
+        Ok(spawn_worker(client, BATCHER_DOMAIN, crate::batcher::TASK_LIST, workflows, activities, identity, stop))
+    }
+
+    /// Go `startDomainDeprecation`. The Go worker also serves the batcher
+    /// workflows and activities through the SDK's global registry, because the
+    /// deprecation workflow starts `BatchWorkflowV2` as a child on its own
+    /// task list.
+    fn start_domain_deprecation(
+        &self,
+        svc: &cadence_service_core::config::Config,
+        frontend: &str,
+        client: crate::client::CadenceClient,
+        identity: &str,
+        stop: &tokio::sync::watch::Receiver<bool>,
+    ) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
+        use crate::domaindeprecation as dd;
+        let channel = tonic::transport::Endpoint::from_shared(frontend.to_owned())?.connect_lazy();
+        let remotes = remote_endpoints(svc);
+        let backend = std::sync::Arc::new(dd::activity::GrpcBackend::new(
+            channel,
+            current_cluster(svc),
+            std::sync::Arc::new(move |cluster: &str| {
+                let endpoint = remotes.get(cluster)?;
+                Some(tonic::transport::Endpoint::from_shared(endpoint.clone()).ok()?.connect_lazy())
+            }),
+            client.clone(),
+        ));
+        let mut activities = crate::sdk::activity::ActivityRegistry::default();
+        dd::activity::register_activities(&mut activities, backend);
+        crate::batcher::activity::register_activities(&mut activities, batcher_backend(svc, frontend, &client)?);
+        let mut workflows = crate::sdk::registry::Registry::default();
+        dd::workflow::register_sdk(&mut workflows);
+        crate::batcher::workflow::register_sdk(&mut workflows);
+        Ok(spawn_worker(
+            client,
+            crate::workercommon::SYSTEM_DOMAIN,
+            dd::TASK_LIST,
+            workflows,
+            activities,
+            identity,
+            stop,
+        ))
+    }
+
+    fn start_parent_close_policy(
+        &self,
+        svc: &cadence_service_core::config::Config,
+        frontend: &str,
+        client: crate::client::CadenceClient,
+        config: &crate::config::Config,
+        identity: &str,
+        stop: &tokio::sync::watch::Receiver<bool>,
+    ) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
+        use crate::parentclosepolicy as pcp;
+        let history_channel = tonic::transport::Endpoint::from_shared(history_endpoint(svc))?
+            .connect_lazy();
+        let remotes = remote_endpoints(svc);
+        let backend = std::sync::Arc::new(crate::parentclosepolicy_processor::GrpcBackend::new(
+            history_channel,
+            client.clone(),
+            std::sync::Arc::new(move |cluster: &str| {
+                remotes
+                    .get(cluster)
+                    .and_then(|e| crate::client::CadenceClient::connect_lazy(e).ok())
+            }),
+        ));
+        let _ = frontend;
+        let mut activities = crate::sdk::activity::ActivityRegistry::default();
+        crate::parentclosepolicy_processor::register_activity(
+            &mut activities,
+            backend,
+            config.parent_close_policy_system_workflows.max(1) as usize,
+        );
+        let mut workflows = crate::sdk::registry::Registry::default();
+        pcp::register_sdk(&mut workflows);
+        let decision = crate::sdk::decision_poller::DecisionWorker::new(
+            client.clone(),
+            std::sync::Arc::new(workflows),
+            crate::sdk::decision_poller::PollerOptions {
+                domain: crate::workercommon::SYSTEM_DOMAIN.to_owned(),
+                task_list: pcp::TASK_LIST.to_owned(),
+                identity: identity.to_owned(),
+                binary_checksum: String::new(),
+            },
+        );
+        let activity = crate::sdk::activity::ActivityWorker::new(
+            client,
+            std::sync::Arc::new(activities),
+            crate::sdk::activity::ActivityPollerOptions {
+                domain: crate::workercommon::SYSTEM_DOMAIN.to_owned(),
+                task_list: pcp::TASK_LIST.to_owned(),
+                identity: identity.to_owned(),
+            },
+        );
+        Ok(vec![
+            tokio::spawn(decision.run(stop.clone())),
+            tokio::spawn(activity.run(stop.clone())),
+        ])
+    }
+
+    pub fn stop(&self) -> bool {
+        self.lifecycle.stop()
+    }
+}
+
+enum IndexerHandle {
+    Single(crate::indexer::Indexer),
+    Dual(crate::indexer::DualIndexer),
+}
+
+/// Go `startIndexer` with the `shouldStartIndexer` gate and ES/OS selection.
+fn start_indexer(
+    svc: &cadence_service_core::config::Config,
+    dynamic: &crate::dynconfig::WorkerDynamicConfig,
+) -> Result<Option<IndexerHandle>, String> {
+    use crate::indexer::{DualIndexer, Indexer, IndexerConfig};
+    let p = &svc.persistence;
+    let write_store = dynamic.string("system.writeVisibilityStoreName", "db");
+    if write_store == "off" || p.advanced_visibility_store.is_empty() {
+        return Ok(None);
+    }
+    let es_of = |name: &str| p.datastores.get(name).and_then(|d| d.elasticsearch.clone());
+    let advanced = p.advanced_visibility_store.as_str();
+    // Go: os-visibility uses OS as primary; with migration the ES store is
+    // the secondary (DualIndexer). pinot only indexes when migrating.
+    let (primary, secondary) = match advanced {
+        "os-visibility" => {
+            let os = es_of(advanced).ok_or("missing os-visibility elasticsearch config")?;
+            if os.migration.enabled {
+                (os, es_of("es-visibility"))
+            } else {
+                (os, None)
+            }
+        }
+        "pinot-visibility" => {
+            let Some(es) = es_of("es-visibility") else { return Ok(None) };
+            if !es.migration.enabled {
+                return Ok(None);
+            }
+            (es, None)
+        }
+        _ => match es_of(advanced) {
+            Some(es) => (es, None),
+            None => return Ok(None),
+        },
+    };
+    let d = dynamic.clone();
+    let mut config = IndexerConfig::with_defaults(std::sync::Arc::new(move || {
+        (d.bool("frontend.enableQueryAttributeValidation", true), d.valid_search_attributes())
+    }));
+    config.indexer_concurrency = dynamic.int("worker.indexerConcurrency", 1000).max(1) as usize;
+    config.es_processor_num_of_workers = dynamic.int("worker.ESProcessorNumOfWorkers", 1).max(1) as usize;
+    config.es_processor_bulk_actions = dynamic.int("worker.ESProcessorBulkActions", 1000);
+    config.es_processor_bulk_size = dynamic.int("worker.ESProcessorBulkSize", 2 << 24);
+    config.es_processor_flush_interval =
+        dynamic.duration("worker.ESProcessorFlushInterval", std::time::Duration::from_secs(1));
+    let vis = |es: &cadence_service_core::config::ElasticSearchConfig| {
+        es.indices.get("visibility").cloned().unwrap_or_default()
+    };
+    let handle = match secondary {
+        Some(sec) => {
+            let i = DualIndexer::new(
+                config, &svc.kafka, &primary, &sec, &vis(&primary), &vis(&sec), &primary.consumer_name, &sec.consumer_name,
+            )?;
+            i.start()?;
+            IndexerHandle::Dual(i)
+        }
+        None => {
+            let i = Indexer::new(config, &svc.kafka, &primary, &vis(&primary), &primary.consumer_name, "visibility-processor")?;
+            i.start()?;
+            IndexerHandle::Single(i)
+        }
+    };
+    Ok(Some(handle))
+}
+
+fn current_cluster(svc: &cadence_service_core::config::Config) -> String {
+    svc.cluster_metadata
+        .as_ref()
+        .or(svc.legacy_cluster_metadata.as_ref())
+        .map(|m| m.current_cluster_name.clone())
+        .unwrap_or_default()
+}
+
+fn batcher_backend(
+    svc: &cadence_service_core::config::Config,
+    frontend: &str,
+    client: &crate::client::CadenceClient,
+) -> anyhow::Result<std::sync::Arc<crate::batcher::grpc::GrpcBackend>> {
+    let channel = tonic::transport::Endpoint::from_shared(frontend.to_owned())?.connect_lazy();
+    let remotes = remote_endpoints(svc);
+    Ok(std::sync::Arc::new(crate::batcher::grpc::GrpcBackend::new(
+        channel,
+        client.clone(),
+        current_cluster(svc),
+        std::sync::Arc::new(move |cluster: &str| {
+            let endpoint = remotes.get(cluster)?;
+            Some(tonic::transport::Endpoint::from_shared(endpoint.clone()).ok()?.connect_lazy())
+        }),
+    )))
+}
+
+
+/// Go `scanner.Start` (task-list scanner part): SQL default store and
+/// `worker.taskListScannerEnabled`, shard scanners and the history scanner.
+async fn start_scanner(
+    svc: &cadence_service_core::config::Config,
+    client: crate::client::CadenceClient,
+    identity: &str,
+    dynamic: &crate::dynconfig::WorkerDynamicConfig,
+    metrics: crate::metrics::Sink,
+    stop: &tokio::sync::watch::Receiver<bool>,
+) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
+    use crate::scanner as sc;
+    let stores = crate::persistence::open_async(svc).await?;
+    let mut handles = Vec::new();
+    let is_sql = stores.raw.history_sql_backend.is_some();
+    handles.extend(start_shard_scanners(svc, &stores, client.clone(), identity, dynamic, metrics.clone(), stop)?);
+    if is_sql && dynamic.bool("worker.taskListScannerEnabled", true) {
+        sc::spawn_start(client.clone(), sc::TASK_LIST_START, sc::TASK_LIST_WORKFLOW_TYPE);
+        let db = stores.task_store();
+        let mut opts = sc::tasklist_scavenger::Options::from_dynconfig(dynamic.clone());
+        opts.domain_name = sc::tasklist_scavenger::domain_name_lookup(stores.domain_metadata.clone());
+        let metrics = metrics.clone();
+        let mut activities = crate::sdk::activity::ActivityRegistry::default();
+        activities.register(sc::SCAVENGER_ACTIVITY_TYPE, move |ctx, _| {
+            sc::tasklist_scavenger::activity(ctx, db.clone(), metrics.clone(), opts.clone())
+        });
+        let mut workflows = crate::sdk::registry::Registry::default();
+        sc::daemon_workflows::register_sdk(&mut workflows);
+        handles.extend(spawn_worker(
+            client.clone(),
+            crate::workercommon::SYSTEM_DOMAIN,
+            sc::TASK_LIST,
+            workflows,
+            activities,
+            identity,
+            stop,
+        ));
+    }
+    if dynamic.bool("worker.historyScannerEnabled", false) {
+        sc::spawn_start(client.clone(), sc::HISTORY_START, sc::HISTORY_WORKFLOW_TYPE);
+        let resolver = crate::membership::history_resolver(svc).await?;
+        let deps = std::sync::Arc::new(sc::history_scavenger::Deps {
+            db: stores.history_v2.clone(),
+            describe: sc::history_scavenger::grpc_describe(resolver),
+            domain_name: sc::tasklist_scavenger::domain_name_lookup(stores.domain_metadata.clone()),
+            metrics: metrics.clone(),
+            max_retention_days: {
+                let d = dynamic.clone();
+                std::sync::Arc::new(move || d.int("system.maxRetentionDays", 30))
+            },
+        });
+        let d = dynamic.clone();
+        let mut activities = crate::sdk::activity::ActivityRegistry::default();
+        activities.register(sc::HISTORY_SCAVENGER_ACTIVITY_TYPE, move |ctx, _| {
+            let rps = d.int("worker.scannerPersistenceMaxQPS", 5);
+            sc::history_scavenger::activity(ctx, deps.clone(), rps)
+        });
+        let mut workflows = crate::sdk::registry::Registry::default();
+        sc::daemon_workflows::register_sdk(&mut workflows);
+        handles.extend(spawn_worker(
+            client.clone(),
+            crate::workercommon::SYSTEM_DOMAIN,
+            sc::HISTORY_TASK_LIST,
+            workflows,
+            activities,
+            identity,
+            stop,
+        ));
+    }
+    Ok(handles)
+}
+
+/// Go `Scanner.Start` shard-scanner loop (`startShardScanner` per
+/// `ShardScanners` entry: concrete, current, timers). Go registers every
+/// shardscanner workflow/activity globally and keys the activity contexts by
+/// workflow type, so each task-list worker gets the full registry.
+fn start_shard_scanners(
+    svc: &cadence_service_core::config::Config,
+    stores: &crate::persistence::WorkerStores,
+    client: crate::client::CadenceClient,
+    identity: &str,
+    dynamic: &crate::dynconfig::WorkerDynamicConfig,
+    metrics: crate::metrics::Sink,
+    stop: &tokio::sync::watch::Receiver<bool>,
+) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
+    use crate::scanner as sc;
+    use crate::scanner::shardscanner::activities::{Kind, ShardScannerContext};
+    use std::sync::Arc;
+    let blobstore: Option<Arc<dyn crate::reconciliation::blobstore::Client>> =
+        match crate::reconciliation::blobstore::FileClient::from_config(svc.blobstore.as_ref()) {
+            Ok(c) => Some(Arc::new(c)),
+            Err(e) => {
+                eprintln!("shardscanner blobstore unavailable: {e}");
+                None
+            }
+        };
+    let domain_cache: Arc<dyn crate::reconciliation::domain_cache::DomainCache> = Arc::new(
+        crate::reconciliation::domain_cache::PersistenceDomainCache::new(stores.domain_metadata.clone()),
+    );
+    let mut contexts = std::collections::HashMap::new();
+    let mut task_lists = Vec::new();
+    for (i, t) in sc::shardscanner::hooks::ScanType::ALL.into_iter().enumerate() {
+        let (scan_opts, fix_opts) = (sc::EXECUTIONS_START_OPTIONS[2 * i], sc::EXECUTIONS_START_OPTIONS[2 * i + 1]);
+        let ctx = |kind, operation| {
+            Arc::new(ShardScannerContext {
+                kind,
+                scan_type: t,
+                dynamic: dynamic.clone(),
+                sink: metrics.clone(),
+                operation,
+                exec: stores.executions.clone(),
+                history: stores.raw.history_node_store.clone(),
+                blobstore: blobstore.clone(),
+                domain_cache: domain_cache.clone(),
+                client: client.clone(),
+            })
+        };
+        if t.scanner_enabled(dynamic) {
+            contexts.insert(t.scanner_wf_type().to_owned(), ctx(Kind::Scanner, "ExecutionsScanner"));
+            let params = sc::executions::ScannerWorkflowParams {
+                shards: sc::shards::Shards {
+                    list: None,
+                    range: Some(sc::shards::ShardRange { min: 0, max: svc.persistence.num_history_shards }),
+                },
+                ..Default::default()
+            };
+            sc::spawn_start_with_input(
+                client.clone(),
+                scan_opts,
+                t.scanner_wf_type(),
+                Some(crate::sdk::converter::encode(&params)?),
+            );
+            task_lists.push(scan_opts.task_list);
+        }
+        if t.fixer_enabled(dynamic) {
+            contexts.insert(t.fixer_wf_type().to_owned(), ctx(Kind::Fixer, "ExecutionsFixer"));
+            let params = sc::executions::FixerWorkflowParams {
+                scanner_workflow_workflow_id: scan_opts.workflow_id.to_owned(),
+                ..Default::default()
+            };
+            sc::spawn_start_with_input(
+                client.clone(),
+                fix_opts,
+                t.fixer_wf_type(),
+                Some(crate::sdk::converter::encode(&params)?),
+            );
+            task_lists.push(fix_opts.task_list);
+        }
+    }
+    let contexts = Arc::new(contexts);
+    let mut handles = Vec::new();
+    for tl in task_lists {
+        let mut activities = crate::sdk::activity::ActivityRegistry::default();
+        sc::shardscanner::activities::register(&mut activities, contexts.clone());
+        let mut workflows = crate::sdk::registry::Registry::default();
+        sc::shardscanner::workflows::register(&mut workflows);
+        handles.extend(spawn_worker(
+            client.clone(),
+            crate::workercommon::SYSTEM_DOMAIN,
+            tl,
+            workflows,
+            activities,
+            identity,
+            stop,
+        ));
+    }
+    Ok(handles)
+}
+
+/// One decision worker plus one activity worker on a domain and task list.
+fn spawn_worker(
+    client: crate::client::CadenceClient,
+    domain: &str,
+    task_list: &str,
+    workflows: crate::sdk::registry::Registry,
+    activities: crate::sdk::activity::ActivityRegistry,
+    identity: &str,
+    stop: &tokio::sync::watch::Receiver<bool>,
+) -> Vec<tokio::task::JoinHandle<()>> {
+    let decision = crate::sdk::decision_poller::DecisionWorker::new(
+        client.clone(),
+        std::sync::Arc::new(workflows),
+        crate::sdk::decision_poller::PollerOptions {
+            domain: domain.to_owned(),
+            task_list: task_list.to_owned(),
+            identity: identity.to_owned(),
+            binary_checksum: String::new(),
+        },
+    );
+    let activity = crate::sdk::activity::ActivityWorker::new(
+        client,
+        std::sync::Arc::new(activities),
+        crate::sdk::activity::ActivityPollerOptions {
+            domain: domain.to_owned(),
+            task_list: task_list.to_owned(),
+            identity: identity.to_owned(),
+        },
+    );
+    vec![tokio::spawn(decision.run(stop.clone())), tokio::spawn(activity.run(stop.clone()))]
+}
+
+/// Go `constants.BatcherLocalDomainName`.
+pub const BATCHER_DOMAIN: &str = "cadence-batcher";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ModuleState {
+    Run,
+    Disabled,
+    NotPorted,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Module {
+    pub name: &'static str,
+    pub state: ModuleState,
+}
+
+/// Go `service.go` startup order with its config gates. Only modules whose
+/// workflows run on the SDK runtime are `Run`.
+pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
+    use ModuleState::*;
+    let gated = |enabled: bool| if enabled { NotPorted } else { Disabled };
+    vec![
+        Module { name: "scanner", state: Run },
+        Module { name: "fixer", state: NotPorted },
+        Module { name: "indexer", state: Run },
+        Module { name: "replicator", state: Run },
+        Module { name: "diagnostics", state: NotPorted },
+        Module { name: "domaindeprecation", state: Run },
+        Module { name: "archiver", state: NotPorted },
+        Module { name: "batcher", state: if config.enable_batcher { Run } else { Disabled } },
+        Module { name: "scheduler", state: gated(config.enable_scheduler) },
+        Module {
+            name: "parentclosepolicy",
+            state: if config.enable_parent_close_policy_worker { Run } else { Disabled },
+        },
+        Module { name: "esanalyzer", state: gated(config.enable_es_analyzer) },
+        Module { name: "failovermanager", state: gated(config.enable_failover_manager) },
+        Module { name: "asyncworkflow", state: gated(config.enable_async_workflow_consumption) },
+    ]
+}
+
+/// Go builds the public client from the current cluster's `rpcAddress`.
+pub fn frontend_endpoint(svc: &cadence_service_core::config::Config) -> anyhow::Result<String> {
+    let meta = svc
+        .cluster_metadata
+        .as_ref()
+        .or(svc.legacy_cluster_metadata.as_ref())
+        .ok_or_else(|| anyhow::anyhow!("ClusterGroupMetadata cannot be empty"))?;
+    let info = meta
+        .cluster_group
+        .get(&meta.current_cluster_name)
+        .or_else(|| meta.cluster_information.get(&meta.current_cluster_name))
+        .ok_or_else(|| anyhow::anyhow!("current cluster {} not in cluster group", meta.current_cluster_name))?;
+    Ok(endpoint_url(&info.rpc_address))
+}
+
+fn endpoint_url(address: &str) -> String {
+    if address.contains("://") {
+        address.to_owned()
+    } else {
+        format!("http://{address}")
+    }
+}
+
+/// Remote clusters' frontend addresses keyed by cluster name.
+pub fn remote_endpoints(
+    svc: &cadence_service_core::config::Config,
+) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    if let Some(meta) = svc.cluster_metadata.as_ref().or(svc.legacy_cluster_metadata.as_ref()) {
+        for (name, info) in meta.cluster_group.iter().chain(meta.cluster_information.iter()) {
+            // Go cluster.NewMetadata drops disabled clusters before
+            // computing remote clusters.
+            if info.enabled && *name != meta.current_cluster_name && !info.rpc_address.is_empty() {
+                out.entry(name.clone()).or_insert_with(|| endpoint_url(&info.rpc_address));
+            }
+        }
+    }
+    out
+}
+
+/// History address: first-host routing only; shard-owner routing through
+/// membership is not ported (single history host deployments).
+pub fn history_endpoint(svc: &cadence_service_core::config::Config) -> String {
+    let rpc = svc.services.get("history").map(|s| s.rpc.clone()).unwrap_or_default();
+    let host = if rpc.bind_on_ip.is_empty() || rpc.bind_on_ip == "0.0.0.0" {
+        "127.0.0.1".to_owned()
+    } else {
+        rpc.bind_on_ip
+    };
+    let port = if rpc.grpc_port == 0 { 7934 } else { rpc.grpc_port };
+    format!("http://{host}:{port}")
+}
+
+async fn ensure_domain_exists(client: &crate::client::CadenceClient, domain: &str) {
+    use cadence_proto::api::describe_domain_request::DescribeBy;
+    let mut api = client.domain_api();
+    let result = api
+        .describe_domain(tonic::Request::new(cadence_proto::api::DescribeDomainRequest {
+            describe_by: Some(DescribeBy::Name(domain.to_owned())),
+        }))
+        .await;
+    match result {
+        Ok(_) => {}
+        Err(s) if s.code() == tonic::Code::NotFound => eprintln!(
+            "system domain {domain} does not exist; persistence-level registration with the fixed system domain ID is not ported, pollers will retry until it exists"
+        ),
+        Err(s) => eprintln!("failed to verify if system domain {domain} exists: {s}"),
+    }
+}
+
+async fn wait_for_shutdown(lifecycle: &Lifecycle) {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut term = signal(SignalKind::terminate()).ok();
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(500));
+    loop {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => return,
+            _ = async { match term.as_mut() { Some(t) => { t.recv().await; } None => std::future::pending().await } } => return,
+            _ = tick.tick() => {
+                if lifecycle.state() != crate::runtime::State::Running { return; }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plan_follows_go_order_and_gates() {
+        let mut c = crate::config::Config {
+            enable_batcher: false,
+            ..Default::default()
+        };
+        let plan = startup_plan(&c);
+        let names: Vec<_> = plan.iter().map(|m| m.name).collect();
+        assert_eq!(names[0], "scanner");
+        assert_eq!(names[9], "parentclosepolicy");
+        assert_eq!(plan[7].state, ModuleState::Disabled);
+        assert_eq!(plan[9].state, ModuleState::Run);
+        c.enable_parent_close_policy_worker = false;
+        assert_eq!(startup_plan(&c)[9].state, ModuleState::Disabled);
+    }
+
+    #[test]
+    fn endpoint_gets_http_scheme() {
+        assert_eq!(endpoint_url("localhost:7833"), "http://localhost:7833");
+        assert_eq!(endpoint_url("https://x:1"), "https://x:1");
+    }
+}
