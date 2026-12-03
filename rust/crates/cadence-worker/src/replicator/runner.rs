@@ -29,6 +29,7 @@ pub struct ProcessorDeps {
     pub manager: Arc<dyn FrontendDomainManager>,
     pub persistence: Arc<dyn DomainMetadataPersistence>,
     pub max_retry: Duration,
+    pub metrics: crate::metrics::Sink,
 }
 
 /// Go `getWaitDuration`: 1s jittered by 0.2.
@@ -124,15 +125,33 @@ async fn fetch(
 /// keep the old cursor if a DLQ publish fails.
 async fn process_batch(deps: &ProcessorDeps, tasks: Vec<ReplicationTask>, last: i64) -> Result<Cursor, String> {
     for task in &tasks {
+        use crate::metrics as m;
         let manager = deps.manager.clone();
         let attrs = task.domain_task_attributes.clone();
+        let sink = deps.metrics.clone();
         let applied = throttle_retry(
             deps.max_retry,
-            || match &attrs {
-                Some(a) => execute(manager.as_ref(), a),
-                None => Err(FrontendDomainError::Invalid(
-                    super::domain_replication_processor::MISSING_DOMAIN_ATTRIBUTE_MESSAGE.into(),
-                )),
+            || {
+                // Go handleDomainReplicationTask.
+                m::inc_counter(sink.as_ref(), m::DOMAIN_REPLICATION_TASK_SCOPE, m::REPLICATOR_MESSAGES, &[]);
+                let started = Instant::now();
+                let result = match &attrs {
+                    Some(a) => execute(manager.as_ref(), a),
+                    None => Err(FrontendDomainError::Invalid(
+                        super::domain_replication_processor::MISSING_DOMAIN_ATTRIBUTE_MESSAGE.into(),
+                    )),
+                };
+                if result.is_err() {
+                    m::inc_counter(sink.as_ref(), m::DOMAIN_REPLICATION_TASK_SCOPE, m::REPLICATOR_FAILURES, &[]);
+                }
+                m::record_timer_and_histogram(
+                    sink.as_ref(),
+                    m::DOMAIN_REPLICATION_TASK_SCOPE,
+                    m::REPLICATOR_LATENCY,
+                    m::REPLICATOR_LATENCY_NS,
+                    started.elapsed(),
+                );
+                result
             },
             |e| is_transient_retryable_error(error_kind(e)),
         )
@@ -140,15 +159,34 @@ async fn process_batch(deps: &ProcessorDeps, tasks: Vec<ReplicationTask>, last: 
         if applied.is_ok() {
             continue;
         }
-        require_domain_attributes(task.domain_task_attributes.as_ref()).map_err(str::to_string)?;
         let payload = encode_task(task);
         let persistence = deps.persistence.clone();
-        throttle_retry(
+        let domain_name = task
+            .domain_task_attributes
+            .as_ref()
+            .and_then(|a| a.info.as_ref())
+            .map(|i| i.name.clone())
+            .unwrap_or_default();
+        // Go putDomainReplicationTaskToDLQ inside throttleRetry.Do.
+        let dlq = throttle_retry(
             deps.max_retry,
-            || persistence.enqueue_domain_replication_dlq_message(payload.clone()),
+            || {
+                require_domain_attributes(task.domain_task_attributes.as_ref()).map_err(str::to_string)?;
+                m::inc_counter(
+                    sink.as_ref(),
+                    m::DOMAIN_REPLICATION_TASK_SCOPE,
+                    m::DOMAIN_REPLICATION_ENQUEUE_DLQ_COUNT,
+                    &[("domain", &domain_name)],
+                );
+                persistence.enqueue_domain_replication_dlq_message(payload.clone())
+            },
             |_| true,
         )
-        .await?;
+        .await;
+        if let Err(e) = dlq {
+            m::inc_counter(sink.as_ref(), m::DOMAIN_REPLICATION_TASK_SCOPE, m::REPLICATOR_DLQ_FAILURES, &[]);
+            return Err(e);
+        }
     }
     Ok(Cursor { last_processed_message_id: last, last_retrieved_message_id: last })
 }
@@ -183,6 +221,7 @@ pub async fn start(
     svc: &cadence_service_core::config::Config,
     max_retry: Duration,
     enable_audit: Arc<dyn Fn() -> bool + Send + Sync>,
+    metrics: crate::metrics::Sink,
     shutdown: watch::Receiver<bool>,
 ) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
     use cadence_matching::matching_peer_provider::MatchingPeerProvider;
@@ -255,6 +294,7 @@ pub async fn start(
             manager: manager.clone(),
             persistence: persistence.clone(),
             max_retry,
+            metrics: metrics.clone(),
         };
         handles.push(tokio::spawn(run_processor(deps, shutdown.clone())));
     }

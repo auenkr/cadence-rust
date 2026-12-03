@@ -70,6 +70,7 @@ impl WorkerService {
 
         ensure_domain_exists(&client, crate::workercommon::SYSTEM_DOMAIN).await;
         let dynamic = crate::dynconfig::WorkerDynamicConfig::load(svc);
+        let metrics = crate::metrics::worker_metrics_sink(svc);
         let mut indexers: Vec<IndexerHandle> = Vec::new();
         for module in startup_plan(config) {
             match module.state {
@@ -95,6 +96,7 @@ impl WorkerService {
                                 svc,
                                 dynamic.duration("worker.replicationTaskMaxRetryDuration", std::time::Duration::from_secs(600)),
                                 std::sync::Arc::new(move || d.bool("system.enableDomainAuditLogging", false)),
+                                metrics.clone(),
                                 stop_rx.clone(),
                             )
                             .await
@@ -458,7 +460,9 @@ pub fn remote_endpoints(
     let mut out = std::collections::HashMap::new();
     if let Some(meta) = svc.cluster_metadata.as_ref().or(svc.legacy_cluster_metadata.as_ref()) {
         for (name, info) in meta.cluster_group.iter().chain(meta.cluster_information.iter()) {
-            if *name != meta.current_cluster_name && !info.rpc_address.is_empty() {
+            // Go cluster.NewMetadata drops disabled clusters before
+            // computing remote clusters.
+            if info.enabled && *name != meta.current_cluster_name && !info.rpc_address.is_empty() {
                 out.entry(name.clone()).or_insert_with(|| endpoint_url(&info.rpc_address));
             }
         }
