@@ -13,5 +13,5 @@
 ## Validation
 
 - [Frontend profile](https://github.com/auenkr/cadence-rust/actions/runs/47042678813), head `fc1c502b32c6ddc16c159cbc90448c35f510ead0`. Adds `profile=frontend` using the existing measurement-window perf harness. The Rust source tree is identical to the reproduction. Pending.
-- [Fresh-target rust-ci](https://github.com/auenkr/cadence-rust/actions/runs/47042915805), head `623351dbd778be7aa5b838b0d819794f55122b7c`. The patch filters the owned decision-response map in place. Pending.
+- [Fresh-target rust-ci](https://github.com/auenkr/cadence-rust/actions/runs/47042915805), head `623351dbd778be7aa5b838b0d819794f55122b7c`. The patch filters the owned decision-response map in place. Passed formatting, workspace clippy and workspace tests.
 - [Unprofiled same-runner comparison](https://github.com/auenkr/cadence-rust/actions/runs/47042919299), head `623351dbd778be7aa5b838b0d819794f55122b7c`, same reproduction inputs plus `control_ref=1c1ef3f5c+aa`. The control is the baseline binary and the fourth arm repeats the candidate to estimate noise. Pending. The paired job checks out the workflow ref directly, so this was dispatched on the candidate branch. The initial master dispatch [47042892481](https://github.com/auenkr/cadence-rust/actions/runs/47042892481) was cancelled because its paired job ignores `source_ref`.
