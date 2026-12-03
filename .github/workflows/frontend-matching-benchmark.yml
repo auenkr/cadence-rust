@@ -237,12 +237,17 @@ jobs:
           mkdir -p out
           mkdir /tmp/gobuild
           rsync -a --exclude .git go/ /tmp/gobuild/
-          git -C /tmp/gobuild init -q
+          git -C /tmp/gobuild init -q -b ci
+          # Reproducible build stamp: upstream get-ldflags.sh embeds wall-clock BuildDate/BuildTimeUnix
+          # (metrics version tags only); pin them in this throwaway copy.
+          sed -i "s/^BUILD_DATE=.*/BUILD_DATE=2000-01-01-00:00:00/; s/^BUILD_TS_UNIX=.*/BUILD_TS_UNIX=946684800/" /tmp/gobuild/scripts/get-ldflags.sh
+          grep -q '^BUILD_TS_UNIX=946684800$' /tmp/gobuild/scripts/get-ldflags.sh
           if [ "$BENCH_TRACE_DECISION" = true ]; then
             git -C /tmp/gobuild apply "$GITHUB_WORKSPACE/tests/frontend-gate/benchmark/go-queuev2-trace.patch"
           fi
           git -C /tmp/gobuild add -A >/dev/null
-          git -C /tmp/gobuild -c user.email=ci@example.com -c user.name=ci commit -qm ci
+          # Fixed author/committer dates => identical commit hash and vcs.time stamped by buildvcs (reproducible Go binary).
+          GIT_AUTHOR_DATE='2000-01-01T00:00:00Z' GIT_COMMITTER_DATE='2000-01-01T00:00:00Z' git -C /tmp/gobuild -c user.email=ci@example.com -c user.name=ci commit -qm ci
           docker build -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci /tmp/gobuild > out/go-image-build.log 2>&1 || { tail -60 out/go-image-build.log; exit 1; }
           docker image inspect cadence-go:ci --format '{{.Id}} {{.Size}}' > out/go-image.txt
           docker run --entrypoint sha256sum cadence-go:ci /usr/local/bin/cadence-server > out/go-binary.sha256
