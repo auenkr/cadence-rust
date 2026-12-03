@@ -380,6 +380,11 @@ async fn handle_visibility_request(ctx: &WorkflowContext, request: &ArchiveReque
 }
 
 
+/// Go `workflow.Now(ctx).Sub(start)`.
+fn nanos_since(ctx: &WorkflowContext, start: i64) -> Duration {
+    Duration::from_nanos(ctx.now_nanos().saturating_sub(start).max(0) as u64)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -403,7 +408,3 @@ mod tests {
     }
 }
 
-/// Go `workflow.Now(ctx).Sub(start)`.
-fn nanos_since(ctx: &WorkflowContext, start: i64) -> Duration {
-    Duration::from_nanos(ctx.now_nanos().saturating_sub(start).max(0) as u64)
-}
