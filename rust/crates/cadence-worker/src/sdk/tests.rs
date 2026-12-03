@@ -1989,3 +1989,304 @@ async fn rebalance_v2_schedules_get_domains_activity() {
         fm::GET_DOMAINS_FOR_REBALANCE_V2_ACTIVITY
     );
 }
+
+// --- system workflow replays: failover V1, scheduler, diagnostics ---
+
+#[tokio::test]
+async fn failover_v1_records_version_and_schedules_get_domains() {
+    use crate::failovermanager as fm;
+    let params = br#"{"TargetCluster":"c2","SourceCluster":"c1"}"#.to_vec();
+    let d = first_decision(
+        &failover_registry(),
+        fm::LEGACY_WORKFLOW_TYPE,
+        fm::TASK_LIST,
+        params,
+    );
+    assert_eq!(d.len(), 2, "{d:?}");
+    assert!(
+        matches!(
+            d[0].attributes,
+            Some(DA::RecordMarkerDecisionAttributes(_))
+        ),
+        "{d:?}"
+    );
+    let Some(DA::ScheduleActivityTaskDecisionAttributes(a)) = &d[1].attributes else {
+        panic!("expected schedule activity, got {:?}", d[1]);
+    };
+    assert_eq!(a.activity_type.as_ref().unwrap().name, fm::GET_DOMAINS_ACTIVITY);
+    let sent: serde_json::Value = serde_json::from_slice(&a.input.as_ref().unwrap().data).unwrap();
+    assert_eq!(sent["TargetCluster"], "c2");
+    assert_eq!(sent["SourceCluster"], "c1");
+}
+
+#[tokio::test]
+async fn failover_v1_rejects_same_source_and_target() {
+    use crate::failovermanager as fm;
+    let params = br#"{"TargetCluster":"c1","SourceCluster":"c1"}"#.to_vec();
+    let d = first_decision(
+        &failover_registry(),
+        fm::LEGACY_WORKFLOW_TYPE,
+        fm::TASK_LIST,
+        params,
+    );
+    assert_eq!(d.len(), 1, "{d:?}");
+    let Some(DA::FailWorkflowExecutionDecisionAttributes(f)) = &d[0].attributes else {
+        panic!("expected fail, got {d:?}");
+    };
+    let fl = f.failure.as_ref().unwrap();
+    let msg = format!("{} {}", fl.reason, String::from_utf8_lossy(&fl.details));
+    assert!(
+        msg.contains(crate::failovermanager::workflow::ERR_MSG_TARGET_CLUSTER_IS_SAME_AS_SOURCE),
+        "{msg}"
+    );
+}
+
+#[tokio::test]
+async fn failover_v1_state_query_answers_initialized() {
+    use crate::failovermanager as fm;
+    let params = br#"{"TargetCluster":"c2","SourceCluster":"c1"}"#.to_vec();
+    let events = vec![
+        ev(1, started_with(fm::TASK_LIST, params)),
+        ev(2, dt_sched()),
+        ev(3, dt_started()),
+    ];
+    let mut task = input(fm::LEGACY_WORKFLOW_TYPE, events);
+    task.queries = vec![Query {
+        id: "1".into(),
+        query_type: crate::failovermanager::workflow::QUERY_TYPE.into(),
+        args: Vec::new(),
+    }];
+    let out = process_decision_task(&failover_registry(), task).unwrap();
+    let body = out.query_results[0].1.clone().unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["State"], crate::failovermanager::workflow::WORKFLOW_INITIALIZED);
+    assert_eq!(v["TargetCluster"], "c2");
+}
+
+#[tokio::test]
+async fn rebalance_v1_schedules_get_rebalance_domains() {
+    use crate::failovermanager as fm;
+    let d = first_decision(
+        &failover_registry(),
+        fm::REBALANCE_WORKFLOW_TYPE,
+        fm::TASK_LIST,
+        b"{}".to_vec(),
+    );
+    let a = scheduled_activity(&d);
+    assert_eq!(
+        a.activity_type.as_ref().unwrap().name,
+        fm::GET_REBALANCE_DOMAINS_ACTIVITY
+    );
+}
+
+fn scheduler_registry(fired: std::rc::Rc<std::cell::Cell<u32>>) -> Registry {
+    use crate::scheduler::workflow::{scheduler_workflow, CounterFn, ProcessFireFn};
+    let mut r = Registry::default();
+    r.register_workflow(crate::scheduler::WORKFLOW_TYPE, move |ctx, i| {
+        let counter: CounterFn = std::rc::Rc::new(|_, _, _| {});
+        let f = fired.clone();
+        let fire: ProcessFireFn = std::rc::Rc::new(move |_| {
+            f.set(f.get() + 1);
+            Ok(Default::default())
+        });
+        scheduler_workflow(ctx, i, counter, fire)
+    });
+    r
+}
+
+fn scheduler_input(cron: &str) -> Vec<u8> {
+    let mut i = crate::scheduler::types::SchedulerWorkflowInput {
+        domain: "d".into(),
+        schedule_id: "s".into(),
+        ..Default::default()
+    };
+    i.spec.cron_expression = cron.into();
+    converter::encode(&i).unwrap()
+}
+
+fn scheduler_first_decision(r: &Registry, data: Vec<u8>) -> (Vec<pb::Decision>, Vec<u8>) {
+    let t = pb::HistoryEvent {
+        event_time: Some(prost_types::Timestamp {
+            seconds: 1_767_225_600, // 2026-01-01T00:00:00Z
+            nanos: 0,
+        }),
+        ..Default::default()
+    };
+    let with_time = |id, a| pb::HistoryEvent {
+        event_id: id,
+        attributes: Some(a),
+        ..t.clone()
+    };
+    let events = vec![
+        with_time(1, started_with(crate::scheduler::TASK_LIST, data)),
+        with_time(2, dt_sched()),
+        with_time(3, dt_started()),
+    ];
+    let mut task = input(crate::scheduler::WORKFLOW_TYPE, events);
+    task.queries = vec![Query {
+        id: "1".into(),
+        query_type: crate::scheduler::QUERY_DESCRIBE.into(),
+        args: Vec::new(),
+    }];
+    let out = process_decision_task(r, task).unwrap();
+    let q = out.query_results[0].1.clone().unwrap();
+    (out.decisions, q)
+}
+
+#[tokio::test]
+async fn scheduler_first_task_upserts_and_waits_for_next_fire() {
+    let fired = std::rc::Rc::new(std::cell::Cell::new(0));
+    let r = scheduler_registry(fired.clone());
+    let (d, q) = scheduler_first_decision(&r, scheduler_input("*/5 * * * *"));
+    assert_eq!(fired.get(), 0, "no fire before the first cron tick");
+    assert!(
+        d.iter().any(|d| matches!(
+            d.attributes,
+            Some(DA::UpsertWorkflowSearchAttributesDecisionAttributes(_))
+        )),
+        "{d:?}"
+    );
+    assert!(
+        d.iter()
+            .any(|d| matches!(d.attributes, Some(DA::StartTimerDecisionAttributes(_)))),
+        "{d:?}"
+    );
+    assert!(!d.iter().any(|d| matches!(
+        d.attributes,
+        Some(DA::FailWorkflowExecutionDecisionAttributes(_))
+            | Some(DA::CompleteWorkflowExecutionDecisionAttributes(_))
+    )));
+    let v: serde_json::Value = serde_json::from_slice(&q).unwrap();
+    assert!(v.is_object(), "{v}");
+}
+
+#[tokio::test]
+async fn scheduler_invalid_cron_fails_workflow() {
+    let r = scheduler_registry(Default::default());
+    let events = vec![
+        ev(
+            1,
+            started_with(crate::scheduler::TASK_LIST, scheduler_input("not a cron")),
+        ),
+        ev(2, dt_sched()),
+        ev(3, dt_started()),
+    ];
+    let out = process_decision_task(&r, input(crate::scheduler::WORKFLOW_TYPE, events)).unwrap();
+    let fail = out.decisions.iter().find_map(|d| match &d.attributes {
+        Some(DA::FailWorkflowExecutionDecisionAttributes(f)) => Some(f),
+        _ => None,
+    });
+    let f = fail.unwrap_or_else(|| panic!("{:?}", out.decisions));
+    let fl = f.failure.as_ref().unwrap();
+    let msg = format!("{} {}", fl.reason, String::from_utf8_lossy(&fl.details));
+    assert!(msg.contains("invalid cron expression"), "{msg}");
+}
+
+fn diagnostics_registry() -> Registry {
+    let dc = crate::diagnostics::workflow::DiagnosticsContext {
+        client: crate::client::CadenceClient::connect_lazy("http://127.0.0.1:1").unwrap(),
+        metrics: crate::metrics::noop(),
+        kafka: None,
+        cluster: "c1".into(),
+    };
+    let mut r = Registry::default();
+    let mut acts = super::activity::ActivityRegistry::default();
+    crate::diagnostics::workflow::register_sdk(&mut r, &mut acts, dc);
+    r
+}
+
+fn diagnostics_input() -> Vec<u8> {
+    converter::encode(&crate::diagnostics::DiagnosticsWorkflowInput {
+        domain: "d".into(),
+        workflow_id: "w".into(),
+        run_id: "r".into(),
+    })
+    .unwrap()
+}
+
+#[tokio::test]
+async fn diagnostics_workflow_schedules_identify_issues() {
+    use crate::diagnostics as dg;
+    let d = first_decision(
+        &diagnostics_registry(),
+        dg::WORKFLOW_TYPE,
+        dg::TASK_LIST,
+        diagnostics_input(),
+    );
+    let a = scheduled_activity(&d);
+    assert_eq!(a.activity_type.as_ref().unwrap().name, dg::IDENTIFY_ISSUES_ACTIVITY);
+    let sent: serde_json::Value = serde_json::from_slice(&a.input.as_ref().unwrap().data).unwrap();
+    assert_eq!(sent["Domain"], "d");
+}
+
+#[tokio::test]
+async fn diagnostics_workflow_runs_root_cause_after_identify() {
+    use crate::diagnostics as dg;
+    let events = vec![
+        ev(1, started_with(dg::TASK_LIST, diagnostics_input())),
+        ev(2, dt_sched()),
+        ev(3, dt_started()),
+        ev(4, dt_completed()),
+        ev(5, activity_scheduled("0")),
+        ev(
+            6,
+            A::ActivityTaskStartedEventAttributes(pb::ActivityTaskStartedEventAttributes {
+                scheduled_event_id: 5,
+                ..Default::default()
+            }),
+        ),
+        ev(
+            7,
+            A::ActivityTaskCompletedEventAttributes(pb::ActivityTaskCompletedEventAttributes {
+                scheduled_event_id: 5,
+                started_event_id: 6,
+                result: Some(pb::Payload {
+                    data: b"null\n".to_vec(),
+                }),
+                ..Default::default()
+            }),
+        ),
+        ev(8, dt_sched()),
+        ev(9, dt_started()),
+    ];
+    let out =
+        process_decision_task(&diagnostics_registry(), input(dg::WORKFLOW_TYPE, events)).unwrap();
+    let a = scheduled_activity(&out.decisions);
+    assert_eq!(
+        a.activity_type.as_ref().unwrap().name,
+        dg::ROOT_CAUSE_ISSUES_ACTIVITY
+    );
+}
+
+#[tokio::test]
+async fn diagnostics_starter_starts_child_and_answers_query() {
+    use crate::diagnostics as dg;
+    let data = converter::encode(&dg::DiagnosticsStarterWorkflowInput {
+        domain: "d".into(),
+        identity: "me".into(),
+        workflow_id: "w".into(),
+        run_id: "r".into(),
+    })
+    .unwrap();
+    let events = vec![
+        ev(1, started_with(dg::TASK_LIST, data)),
+        ev(2, dt_sched()),
+        ev(3, dt_started()),
+    ];
+    let mut task = input(dg::STARTER_WORKFLOW_TYPE, events);
+    task.queries = vec![Query {
+        id: "1".into(),
+        query_type: dg::QUERY_REPORT.into(),
+        args: Vec::new(),
+    }];
+    let out = process_decision_task(&diagnostics_registry(), task).unwrap();
+    assert_eq!(out.decisions.len(), 1, "{:?}", out.decisions);
+    let Some(DA::StartChildWorkflowExecutionDecisionAttributes(c)) = &out.decisions[0].attributes
+    else {
+        panic!("expected start child, got {:?}", out.decisions);
+    };
+    assert_eq!(c.workflow_type.as_ref().unwrap().name, dg::WORKFLOW_TYPE);
+    let v: serde_json::Value =
+        serde_json::from_slice(&out.query_results[0].1.clone().unwrap()).unwrap();
+    assert_eq!(v["DiagnosticsCompleted"], false);
+}
