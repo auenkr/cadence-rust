@@ -212,6 +212,36 @@ impl WorkerService {
                         )?);
                         eprintln!("worker module domaindeprecation started");
                     }
+                    if module.name == "diagnostics" {
+                        // Go: messagingClient exists only with advanced visibility.
+                        let kafka = (dynamic.string("system.writeVisibilityStoreName", "db")
+                            != "off"
+                            && !svc.persistence.advanced_visibility_store.is_empty())
+                        .then(|| svc.kafka.clone());
+                        let dc = crate::diagnostics::workflow::DiagnosticsContext {
+                            client: client.clone(),
+                            metrics: metrics.clone(),
+                            kafka,
+                            cluster: current_cluster(svc),
+                        };
+                        let mut workflows = crate::sdk::registry::Registry::default();
+                        let mut activities = crate::sdk::activity::ActivityRegistry::default();
+                        crate::diagnostics::workflow::register_sdk(
+                            &mut workflows,
+                            &mut activities,
+                            dc,
+                        );
+                        tasks.extend(spawn_worker(
+                            client.clone(),
+                            crate::workercommon::SYSTEM_DOMAIN,
+                            crate::diagnostics::TASK_LIST,
+                            workflows,
+                            activities,
+                            &identity,
+                            &stop_rx,
+                        ));
+                        eprintln!("worker module diagnostics started");
+                    }
                     if module.name == "failovermanager" {
                         // Go: `if s.config.EnableFailoverManager()` (dynamic
                         // system.enableFailoverManager, default true).
@@ -695,7 +725,7 @@ pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
         },
         Module {
             name: "diagnostics",
-            state: NotPorted,
+            state: Run,
         },
         Module {
             name: "domaindeprecation",
