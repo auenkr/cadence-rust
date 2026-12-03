@@ -2,5 +2,6 @@
 //! scan-output stores) plus the file blobstore (`common/blobstore`).
 pub mod blobstore;
 pub mod entity;
+pub mod fetcher;
 pub mod invariant;
 pub mod store;

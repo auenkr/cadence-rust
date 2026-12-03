@@ -193,7 +193,7 @@ impl<E: Entity> BlobstoreIterator<E> {
         !self.buffered.is_empty() || self.pending_err.is_some()
     }
 
-    pub fn next(&mut self) -> Result<Option<ScanOutputEntity<E>>, String> {
+    pub fn next_entity(&mut self) -> Result<Option<ScanOutputEntity<E>>, String> {
         if let Some(e) = self.pending_err.take() {
             self.next_page = None;
             return Err(e);
@@ -266,7 +266,7 @@ mod tests {
         let mut it = BlobstoreIterator::<CurrentExecution>::new(client, keys);
         let mut n = 0;
         while it.has_next() {
-            assert_eq!(it.next().unwrap().unwrap().execution.execution.shard_id, n);
+            assert_eq!(it.next_entity().unwrap().unwrap().execution.execution.shard_id, n);
             n += 1;
         }
         assert_eq!(n, 7);
