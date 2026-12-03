@@ -17,3 +17,8 @@
 ## Pending
 - DONE: release v0.3.0 (https://github.com/auenkr/cadence-rust/releases/tag/v0.3.0) and images tag 01e48933e6ad + latest (publish run 47074103795); e2e 47059876469 and benchmark 47059819414 success.
 - Council round 2 on the rewritten report.
+
+## 2026-12-04 compaction checkpoint
+- Scope: tools/CLI stay Go; zero-Go servers incl. Rust Worker. Image Go-free except tools (master 45b9f8a19).
+- Workers (Opus low, 2): `worker-port` (shardscanner + reconciliation parity, StaleWorkflow), `worker-archiver` (SDK selector/query/CAN, replay metrics, scheduler, grpc_matching rustfmt).
+- Next: failover manager, ES analyzer, async/diagnostics workflows, indexer metrics; merge both branches; Rust-worker e2e; Opus council to 10/10.
