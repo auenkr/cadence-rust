@@ -63,11 +63,13 @@ impl FailoverV2Params {
 }
 
 /// Go `DomainSnapshot`: the pre-failover state needed to restore a domain.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
 pub struct DomainSnapshot {
     pub domain_name: String,
     /// Empty when the domain-level active cluster did not move.
     pub previous_active_cluster: String,
+    #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub previous_cluster_attributes: Vec<ClusterAttributePreference>,
 }
 
