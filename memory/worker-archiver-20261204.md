@@ -63,3 +63,11 @@
   - task 3: ES analyzer domain lookup via domain cache/persistence
   - task 4: scheduler and failover V1 replay tests
   - rustfmt fixes
+
+## Session 8 (2026-12-04, Opus 5.5 sub-agent)
+- Replay tests (sdk/tests.rs): failover V1 (Version marker + CadenceChangeVersion upsert + getDomains activity; same-cluster params fail; "state" query = initialized), rebalance V1 schedules getRebalanceDomains, scheduler (first task upserts SAs + starts timer, describe query; invalid cron fails), diagnostics (identifyIssues -> rootCauseIssues; starter starts child + report query).
+- Indexer metrics parity (Go indexer.go/esProcessor.go): IndexProcessor scope (corrupted_data on decode/unknown type/unregistered field/attr decode error; process_msg_latency timer + _ns histogram per message), ESProcessor scope (requests, errors, retries, corrupted_data on non-delete 404, add->ack/nack latency timer+histogram). IndexerConfig.metrics wired from service.rs. Deviation: es_processor_requests is counted in the after callback (same count, Go counts in Before).
+- ES analyzer: domain ID from persisted domain store get_domain (Go domainCache); falls back to frontend DescribeDomain only if the store fails to open.
+- rustfmt: all non-scanner diffs applied (commit 733634091). workspace-format still exit 1 only for scanner/* (excluded from this task).
+- CI green (clippy+test+fmt job, package=cadence-worker), head 733634091: https://github.com/auenkr/cadence-rust/actions/runs/47226703782
+- LEFT: scanner/ rustfmt; mixed-cluster archival/scheduler gate; ES analyzer Pinot mode.
