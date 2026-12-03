@@ -12,6 +12,23 @@
 
 ## Validation
 
-- [Frontend profile](https://github.com/auenkr/cadence-rust/actions/runs/47042678813), head `fc1c502b32c6ddc16c159cbc90448c35f510ead0`. Adds `profile=frontend` using the existing measurement-window perf harness. The Rust source tree is identical to the reproduction. Pending.
+- [Frontend profile](https://github.com/auenkr/cadence-rust/actions/runs/47042678813), head `fc1c502b32c6ddc16c159cbc90448c35f510ead0`. Adds `profile=frontend` using the existing measurement-window perf harness. Success. The Rust source tree is identical to the reproduction. Frame-pointer build Frontend SHA256 `a6950e62133bd037b45165379ca44eb64a69d3fdedc6cf8486be562a4594f12e` (also the control and A/A binary).
 - [Fresh-target rust-ci](https://github.com/auenkr/cadence-rust/actions/runs/47042915805), head `623351dbd778be7aa5b838b0d819794f55122b7c`. The patch filters the owned decision-response map in place. Passed formatting, workspace clippy and workspace tests.
 - [Unprofiled same-runner comparison](https://github.com/auenkr/cadence-rust/actions/runs/47042919299), head `623351dbd778be7aa5b838b0d819794f55122b7c`, same reproduction inputs plus `control_ref=1c1ef3f5c+aa`. The control is the baseline binary and the fourth arm repeats the candidate to estimate noise. Pending. The paired job checks out the workflow ref directly, so this was dispatched on the candidate branch. The initial master dispatch [47042892481](https://github.com/auenkr/cadence-rust/actions/runs/47042892481) was cancelled because its paired job ignores `source_ref`.
+
+## Captured Frontend CPU profile
+
+On AMD EPYC 9V45, Go Frontend CPU seconds were 12.730, 12.614 and 13.212. The Rust profile arm used 18.001, 18.425 and 18.405 seconds. The median gap was 5.675 seconds (+44.6%). The same Rust binary without a profiler had medians of 18.188 (control) and 18.008 (A/A), so the gap persists with the recorder off. The binary still has frame pointers in those arms.
+
+Inclusive weighted perf shares from `paired-benchmark/profile-*-rust-c4.folded`:
+
+| Frame | Rep 0 | Rep 1 | Rep 2 |
+|---|---:|---:|---:|
+| PollForDecisionTaskResponse serialize to JSON value | 8.39% | 8.35% | 8.45% |
+| PollForDecisionTaskResponse deserialize from JSON value | 16.23% | 16.38% | 16.13% |
+| shape_decision_poll_response | 4.86% | 5.04% | 5.04% |
+| PollForDecisionTaskResponse ToThrift | 2.14% | 1.98% | 2.23% |
+| GetWorkflowExecutionHistoryResponse encode_resp | 0.14% | 0.31% | 0.15% |
+| history_blob::decode | 14.74% | 14.54% | 14.74% |
+
+The Rust-specific JSON round trip and response shaping account for about 29.6% of sampled Frontend CPU, equivalent to about 5.4 CPU-s at this run's median if the samples represent the cgroup interval. This is the same order as the measured 5.675 CPU-s gap. The Go decision response also decodes persistence history and encodes Thrift, and its native handler does not perform the intervening JSON conversion or field-filter clone. The profile establishes where Rust spends the extra work. Estimating the savings from removing the complete JSON round trip would still require a controlled test. The patch on this branch targets only the filtering clone, so the profile bounds the expected gain to a small portion of the gap.
