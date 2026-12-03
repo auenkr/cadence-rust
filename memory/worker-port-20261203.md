@@ -21,3 +21,9 @@
 
 ## Image note
 rdkafka needs librdkafka build deps (cmake, build-essential, libssl-dev; libsasl2-dev for SASL) in rust/Dockerfile builder stage. Not edited.
+
+## 2026-12-04 reconciliation (step 3)
+- Ported common/reconciliation: entity, invariant manager, store/blobstore writer+iterator, file blobstore, fetchers+retryer, domain cache, invariants (HistoryExists, InactiveDomainExists, OpenCurrentExecution, ConcreteExecutionExists, MismatchedRecords, HistoryInvalid, TimerInvalid).
+- Simplifications: retention sampling ignored; timer paging has no store token (JSON ts/task_id token); history client single routed call.
+- CI: 47190484704 success; 47192443099 fail (clippy, fixed); 47194134029 fail (clippy, fixed); 47194972547 SUCCESS at 3aff1fb6d.
+- LEFT: StaleWorkflow invariant; step 4 shardscanner (scanner/fixer workflows, activities, aggregators, query handlers, executions/timers scanners, fixer worker wiring in service.rs); final full-workspace CI.
