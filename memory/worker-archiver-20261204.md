@@ -46,3 +46,20 @@
 - DONE (CI green run 47217039653 https://github.com/auenkr/cadence-rust/actions/runs/47217039653): async workflow consumption — asyncworkflow/queue.rs (Go queue provider + kafka queue config/decoder, consumer group `<topic>-asyncwf-consumer`, DLQ `<topic>-dlq`), asyncworkflow/consumer.rs (Go queue/consumer: 100 loops, ThrottleRetry, AlreadyStarted=success, metrics scope AsyncWorkflowConsumer), asyncworkflow.rs ConsumerManager (60s refresh, dynconfig worker.enableAsyncWorkflowConsumption, gauge async_workflow_consumer_count) wired in service.rs (module Run when enabled).
 - NOT DONE (left for next worker): diagnostics workflows (go/service/worker/diagnostics workflow.go, parent_workflow.go, activities.go, module.go, analytics emitter; only constants + invariants ported; startup_plan diagnostics=NotPorted); indexer metrics parity audit; ES analyzer domain lookup via domain cache instead of frontend; replay tests for scheduler workflow and failover V1 workflows.
 - go/service/worker packages: all have Rust modules (archiver, asyncworkflow, batcher, diagnostics[partial], domaindeprecation, esanalyzer, failovermanager, indexer, parentclosepolicy, replicator, scanner[other worker], scheduler, workercommon). Partial: diagnostics.
+
+## Session 7 (2026-12-04): diagnostics port
+- Added `rust/crates/cadence-worker/src/diagnostics/workflow.rs`, a line-by-line port of Go diagnostics:
+  - DiagnosticsWorkflow and DiagnosticsStarterWorkflow (query, child workflow, usage emit)
+  - identifyIssues / rootCauseIssues / emitUsageLogs activities
+  - timeout/failure/retry/timeoutrisk/antipatterns Check+RootCause with Go JSON metadata shapes
+  - metrics diagnostics_workflow_count/_success/_execution_latency(_ns)
+  - Kafka usage emitter
+- service.rs: diagnostics module is now Run (SYSTEM_DOMAIN, diagnostics-wf-tasklist). Kafka is only used when advanced visibility is on, same as Go messagingClient.
+- CI run 47220443791 (head ecdac386d): clippy 0, tests 0 (5 new unit tests pass), conclusion success.
+  - workspace-format lane exit 1 (non-blocking): rustfmt diffs in asyncworkflow/*, diagnostics/workflow.rs, scanner/*, service.rs. Needs a CI-side `cargo fmt` fix commit.
+- LEFT:
+  - diagnostics SDK replay tests in sdk/tests.rs
+  - task 2: indexer metrics parity
+  - task 3: ES analyzer domain lookup via domain cache/persistence
+  - task 4: scheduler and failover V1 replay tests
+  - rustfmt fixes
