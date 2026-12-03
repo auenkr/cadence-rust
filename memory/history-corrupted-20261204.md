@@ -146,3 +146,10 @@ rust/crates/cadence-matching/src/matching_registry.rs:3772:    // The non-zero t
 rust/crates/cadence-matching/src/matching_registry.rs:3782:    // and partition-config cases are not ported here (see inventory).
 rust/crates/cadence-matching/src/matching_registry.rs:3939:    // AddTask cannot persist and returns errShutdown. The standby-domain branch is not ported.
 ```
+
+## CI (code head 4e5f8e6c9)
+- cadence-history: success https://github.com/auenkr/cadence-rust/actions/runs/47228378868
+- cadence-persistence: success https://github.com/auenkr/cadence-rust/actions/runs/47228383868
+- full workspace: success
+
+[exited with code 0] https://github.com/auenkr/cadence-rust/actions/runs/47229959012
