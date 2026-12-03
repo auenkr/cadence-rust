@@ -28,6 +28,7 @@ pub mod decision_poller;
 pub mod features;
 pub mod registry;
 pub mod replay;
+pub mod selector;
 
 #[cfg(test)]
 mod tests;

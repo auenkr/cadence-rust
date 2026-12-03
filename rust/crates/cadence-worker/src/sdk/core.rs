@@ -668,6 +668,17 @@ impl ActivityFuture {
         &self.id
     }
 
+    /// Go `Future.IsReady`.
+    pub fn ready(&self) -> bool {
+        if self.immediate.is_some() {
+            return true;
+        }
+        match &self.core {
+            Some(core) => matches!(core.borrow().activities.get(&self.id), Some(Some(_))),
+            None => false,
+        }
+    }
+
     /// Request cancellation (Go: cancelling the activity context).
     pub fn cancel(&self) {
         if let Some(core) = &self.core {
@@ -716,6 +727,14 @@ pub struct TimerFuture {
 }
 
 impl TimerFuture {
+    /// Go `Future.IsReady`.
+    pub fn ready(&self) -> bool {
+        match &self.core {
+            Some(core) => matches!(core.borrow().timers.get(&self.id), Some(Some(_))),
+            None => true,
+        }
+    }
+
     pub fn cancel(&self) {
         if let Some(core) = &self.core {
             core.borrow_mut().cancel_timer(&self.id);
@@ -761,6 +780,15 @@ pub struct SignalChannel {
 }
 
 impl SignalChannel {
+    /// A signal is buffered (Go `receiveAsyncImpl` would succeed).
+    pub fn has_pending(&self) -> bool {
+        self.core
+            .borrow()
+            .signals
+            .get(&self.name)
+            .is_some_and(|q| !q.is_empty())
+    }
+
     /// Go `ReceiveAsync`: pop a buffered signal without blocking.
     pub fn receive_async<T: DeserializeOwned>(&self) -> Option<T> {
         let data = self

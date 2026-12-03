@@ -1589,3 +1589,84 @@ mod go_dispatcher_order {
         assert!(json.get("resultJson").is_none(), "{json}");
     }
 }
+
+/// Go `Selector` over a timer and a signal channel: the signal wins, the timer
+/// is cancelled, and the value is consumed like the Go case callback.
+async fn selector_workflow(ctx: WorkflowContext, _: Vec<u8>) -> WorkflowResult {
+    let timer = ctx.timer(Duration::from_secs(60));
+    let ch = ctx.signal_channel("sig");
+    let mut sel = super::selector::Selector::new();
+    let t = sel.add(&timer);
+    let s = sel.add(&ch);
+    let picked = sel.select().await;
+    timer.cancel();
+    if picked == Some(t) {
+        return Ok(Some(converter::encode(&"timer").unwrap()));
+    }
+    assert_eq!(picked, Some(s));
+    let v: String = ch.receive_async().unwrap();
+    Ok(Some(converter::encode(&v).unwrap()))
+}
+
+#[test]
+fn selector_picks_signal_and_cancels_timer() {
+    let mut r = Registry::default();
+    r.register_workflow("sel", selector_workflow);
+    let first = vec![ev(1, started("tl")), ev(2, dt_sched()), ev(3, dt_started())];
+    let out = process_decision_task(&r, input("sel", first)).unwrap();
+    assert_eq!(out.decisions.len(), 1);
+    assert!(matches!(out.decisions[0].attributes, Some(DA::StartTimerDecisionAttributes(_))));
+
+    let second = vec![
+        ev(1, started("tl")),
+        ev(2, dt_sched()),
+        ev(3, dt_started()),
+        ev(4, dt_completed()),
+        ev(
+            5,
+            A::TimerStartedEventAttributes(pb::TimerStartedEventAttributes {
+                timer_id: "0".into(),
+                ..Default::default()
+            }),
+        ),
+        ev(6, signal("sig", converter::encode(&"hello").unwrap())),
+        ev(7, dt_sched()),
+        ev(8, dt_started()),
+    ];
+    let out = process_decision_task(&r, input("sel", second)).unwrap();
+    assert_eq!(out.decisions.len(), 2, "{:?}", out.decisions);
+    assert!(matches!(out.decisions[0].attributes, Some(DA::CancelTimerDecisionAttributes(_))));
+    let Some(DA::CompleteWorkflowExecutionDecisionAttributes(c)) = &out.decisions[1].attributes else {
+        panic!("expected complete");
+    };
+    assert_eq!(c.result.as_ref().unwrap().data, b"\"hello\"\n");
+}
+
+/// Ready cases are taken in the order they were added (Go first pass).
+async fn selector_order_workflow(ctx: WorkflowContext, _: Vec<u8>) -> WorkflowResult {
+    let a = ctx.signal_channel("a");
+    let b = ctx.signal_channel("b");
+    let mut sel = super::selector::Selector::new();
+    sel.add(&b);
+    sel.add(&a);
+    let picked = sel.select().await.unwrap();
+    Ok(Some(converter::encode(&picked).unwrap()))
+}
+
+#[test]
+fn selector_first_ready_case_in_add_order() {
+    let mut r = Registry::default();
+    r.register_workflow("selo", selector_order_workflow);
+    let events = vec![
+        ev(1, started("tl")),
+        ev(2, signal("a", converter::encode(&1).unwrap())),
+        ev(3, signal("b", converter::encode(&2).unwrap())),
+        ev(4, dt_sched()),
+        ev(5, dt_started()),
+    ];
+    let out = process_decision_task(&r, input("selo", events)).unwrap();
+    let Some(DA::CompleteWorkflowExecutionDecisionAttributes(c)) = &out.decisions[0].attributes else {
+        panic!("expected complete");
+    };
+    assert_eq!(c.result.as_ref().unwrap().data, b"0\n");
+}
