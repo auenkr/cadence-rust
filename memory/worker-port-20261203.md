@@ -9,7 +9,7 @@
 - indexer (indexer.go, esProcessor.go, migration_indexer.go): PORTED; unit tests (decode/doc, after routing, dup key); wired in service.rs; missing: metrics, mixed e2e with Kafka+ES
 - messaging/kafka consumer + ack manager + DLQ: PORTED; unit-tested only
 - dynamic config (file-based): PORTED (dynconfig.rs)
-- replicator (domain replication processor): decision helpers only; MISSING remote admin client, membership ownership, persistence apply, DLQ
+- replicator: DONE 2026-12-04 (31d957a9c+lock). cadence-worker/src/replicator/runner.rs: worker joins Ringpop as `cadence-worker` (TChannel rpc.port default 7939), owner check via Ring over members' matching_host, remote AdminApiClient GetDomainReplicationMessages (10s), apply via PersistedFrontendDomainManager (describe(uuid) warms cache first), throttle retry 1s up to worker.replicationTaskMaxRetryDuration (10m), BadRequest(Invalid) not retried, DLQ via new DomainMetadataPersistence::enqueue_domain_replication_dlq_message (mysql/postgres/cassandra; ThriftRW 0x59 payload), cursor kept when DLQ fails. replication_convert::domain_in now maps full proto Domain. CI: persistence 47177105780 OK, service-core 47177112921 OK, worker 47180119057 OK. Not yet: metrics, mixed-cluster XDC test; remote_endpoints does not filter disabled clusters.
 - scanner/fixer: workflows registered; daemon start NOT PORTED
 - archiver: registered; daemon start NOT PORTED
 - batcher, domaindeprecation, parentclosepolicy: RUN
@@ -17,4 +17,4 @@
 - persistence factory for worker: MISSING
 
 ## Image note
-rdkafka needs librdkafka build deps (cmake, C toolchain, libssl-dev, libsasl2-dev optional) in rust/Dockerfile builder stage. Not edited.
+rdkafka needs librdkafka build deps (cmake, build-essential, libssl-dev; libsasl2-dev for SASL) in rust/Dockerfile builder stage. Not edited.
