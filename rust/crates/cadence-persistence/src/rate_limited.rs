@@ -633,6 +633,10 @@ impl DomainMetadataPersistence for RateLimitedDomainMetadata {
         self.check()?;
         self.inner.enqueue_domain_replication_message(payload)
     }
+    fn enqueue_domain_replication_dlq_message(&self, payload: Vec<u8>) -> Result<i64, String> {
+        self.check()?;
+        self.inner.enqueue_domain_replication_dlq_message(payload)
+    }
     fn read_domain_replication_messages(&self, last_message_id: i64, max_count: usize) -> Result<Vec<DomainReplicationQueueMessage>, String> {
         self.check()?;
         self.inner.read_domain_replication_messages(last_message_id, max_count)
