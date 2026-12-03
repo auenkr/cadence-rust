@@ -676,7 +676,6 @@ pub struct Module {
 /// workflows run on the SDK runtime are `Run`.
 pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
     use ModuleState::*;
-    let gated = |enabled: bool| if enabled { NotPorted } else { Disabled };
     vec![
         Module {
             name: "scanner",

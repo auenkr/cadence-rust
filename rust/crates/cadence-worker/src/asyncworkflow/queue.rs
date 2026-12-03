@@ -255,7 +255,8 @@ mod tests {
         config.connection.sasl.algorithm = "md5".into();
         assert!(Queue::new(config)
             .create_consumer()
-            .unwrap_err()
+            .err()
+            .unwrap()
             .contains("unknown SASL algorithm md5"));
     }
 }

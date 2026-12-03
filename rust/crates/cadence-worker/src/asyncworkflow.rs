@@ -171,7 +171,7 @@ impl ConsumerManager {
         let count = consumer_manager::refresh_consumers(
             &entries,
             &mut self.active,
-            |id| {
+            |id| -> Result<(), ()> {
                 eprintln!("Starting consumer async-wf-queue-id={id}");
                 let q = queues.get(id).ok_or(())?;
                 let inner = q.create_consumer().map_err(|e| {
