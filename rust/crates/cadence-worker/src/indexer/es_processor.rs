@@ -61,7 +61,7 @@ impl State {
                     }
                     let (wid, rid, domain) = self.info(key);
                     if err.status == 409 {
-                        if rand::random::<u32>() % 100 == 0 {
+                        if rand::random::<u32>().is_multiple_of(100) {
                             eprintln!("Request encountered a version conflict. Acknowledging to prevent retry. wid={wid} rid={rid} domain={domain}");
                         }
                         self.complete(key, false).await;

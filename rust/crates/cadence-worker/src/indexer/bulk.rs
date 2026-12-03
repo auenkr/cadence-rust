@@ -326,7 +326,7 @@ impl Worker {
         }
         let reqs = self.buf.clone();
         let mut retry = 0u32;
-        let mut last_items: Option<Vec<ItemResult>> = None;
+        let mut last_items: Option<Vec<ItemResult>>;
         let outcome: Result<(), (i32, bool, String)> = loop {
             let attempt = self.buf.clone();
             let res = self.endpoint.bulk(self.body(&attempt)).await;
