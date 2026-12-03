@@ -91,9 +91,10 @@ on:
         options: [mysql, postgres, cassandra]
         default: mysql
       trace_decision:
-        description: Diagnostic - trace queue v2 permits in Go and Rust and decision timings in Rust
-        type: boolean
-        default: false
+        description: Diagnostic - true enables decision tracing, sql-digest-on enables MySQL statement capture (off by default: it inflates A/A noise, see memory/evidence/mysql-sqltrace-overhead-20261203.md)
+        type: choice
+        options: ['false', 'true', sql-digest-on]
+        default: 'false'
 concurrency:
   # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
   group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ github.run_id }}
@@ -232,7 +233,7 @@ jobs:
           python3 -m py_compile tests/frontend-gate/benchmark/paired-run.py
       - name: Build Go server image
         env:
-          BENCH_TRACE_DECISION: ${{ inputs.trace_decision }}
+          BENCH_TRACE_DECISION: ${{ inputs.trace_decision == 'true' }}
         run: |
           mkdir -p out
           mkdir /tmp/gobuild
@@ -318,7 +319,7 @@ jobs:
           CONCURRENCY: ${{ inputs.concurrency || '1,16,64' }}
           PAYLOAD_BYTES: ${{ inputs.payload_bytes || 1024 }}
           BENCH_SQL_SLOW_MS: ''  # input removed: GitHub caps workflow_dispatch at 25 inputs
-          BENCH_TRACE_DECISION: ${{ inputs.trace_decision }}
+          BENCH_TRACE_DECISION: ${{ inputs.trace_decision == 'true' }}
           BENCH_AA_ARM: ${{ endsWith(inputs.control_ref, '+aa') }}
           BENCH_DYNAMIC_CONFIG_EXTRA: ${{ inputs.dynamic_config_extra }}
           TARGET_RATE: ${{ inputs.target_rate }}
@@ -327,6 +328,7 @@ jobs:
           python3 -u tests/frontend-gate/benchmark/paired-run.py \
             --requests "$REQUESTS" --warmup "$WARMUP" \
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
+            ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
