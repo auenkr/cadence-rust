@@ -4,7 +4,8 @@
 # per group from the same generated config:
 #   history            -> cadence-history (Rust)      (runs --auto-setup schema setup first)
 #   matching, frontend -> cadence-server-real (Rust), one process each
-#   worker             -> cadence-server-go (Go Worker, not ported to Rust)
+#   worker             -> CADENCE_WORKER_IMPL: auto|rust|go (see rust/docker/Dockerfile.auto-setup);
+#                         Rust cadence-worker when present, else the Go cadence-server-go
 # The container exits when any process exits, so Docker's restart policy can restart it.
 set -eu
 
@@ -38,7 +39,13 @@ for svc in matching frontend; do
   fi
 done
 if want worker; then
-  cadence-server-go "${ARGS[@]}" --services=worker &
+  case "${CADENCE_WORKER_IMPL:-auto}" in
+    rust) worker_bin=cadence-worker ;;
+    go) worker_bin=cadence-server-go ;;
+    *) if command -v cadence-worker >/dev/null 2>&1; then worker_bin=cadence-worker; else worker_bin=cadence-server-go; fi ;;
+  esac
+  echo "worker implementation: $worker_bin" >&2
+  "$worker_bin" "${ARGS[@]}" --services=worker &
   pids+=($!)
 fi
 
