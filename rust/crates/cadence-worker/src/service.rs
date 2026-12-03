@@ -68,7 +68,14 @@ impl WorkerService {
         let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
         let mut tasks = Vec::new();
 
-        ensure_domain_exists(&client, crate::workercommon::SYSTEM_DOMAIN).await;
+        let domain_stores = crate::persistence::open_async(svc).await?;
+        let current_cluster = svc
+            .cluster_metadata
+            .as_ref()
+            .or(svc.legacy_cluster_metadata.as_ref())
+            .map(|m| m.current_cluster_name.clone())
+            .unwrap_or_default();
+        ensure_domain_exists(&domain_stores, &current_cluster, crate::workercommon::SYSTEM_DOMAIN).await?;
         let dynamic = crate::dynconfig::WorkerDynamicConfig::load(svc);
         let metrics = crate::metrics::worker_metrics_sink(svc);
         let mut indexers: Vec<IndexerHandle> = Vec::new();
@@ -113,7 +120,7 @@ impl WorkerService {
                         eprintln!("worker module replicator started");
                     }
                     if module.name == "batcher" {
-                        ensure_domain_exists(&client, BATCHER_DOMAIN).await;
+                        ensure_domain_exists(&domain_stores, &current_cluster, BATCHER_DOMAIN).await?;
                         tasks.extend(self.start_batcher(svc, &endpoint, client.clone(), &identity, &stop_rx)?);
                         eprintln!("worker module batcher started");
                     }
@@ -660,21 +667,113 @@ pub fn history_endpoint(svc: &cadence_service_core::config::Config) -> String {
     format!("http://{host}:{port}")
 }
 
-async fn ensure_domain_exists(client: &crate::client::CadenceClient, domain: &str) {
-    use cadence_proto::api::describe_domain_request::DescribeBy;
-    let mut api = client.domain_api();
-    let result = api
-        .describe_domain(tonic::Request::new(cadence_proto::api::DescribeDomainRequest {
-            describe_by: Some(DescribeBy::Name(domain.to_owned())),
-        }))
-        .await;
-    match result {
-        Ok(_) => {}
-        Err(s) if s.code() == tonic::Code::NotFound => eprintln!(
-            "system domain {domain} does not exist; persistence-level registration with the fixed system domain ID is not ported, pollers will retry until it exists"
-        ),
-        Err(s) => eprintln!("failed to verify if system domain {domain} exists: {s}"),
+/// Go `Service.ensureDomainExists`: DomainManager.GetDomain by name; on
+/// EntityNotExists register the local system domain through persistence;
+/// any other error is fatal.
+async fn ensure_domain_exists(
+    stores: &crate::persistence::WorkerStores,
+    current_cluster: &str,
+    domain: &str,
+) -> anyhow::Result<()> {
+    use cadence_persistence::matching_domain_metadata::DomainReadError;
+    let dm = stores.domain_metadata.clone();
+    let name = domain.to_owned();
+    let read = tokio::task::spawn_blocking(move || dm.get_domain_typed(Some(&name), None)).await?;
+    match read {
+        Ok(_) => Ok(()),
+        Err(DomainReadError::NotFound(_)) => {
+            eprintln!("domain {domain} does not exist, attempting to register domain");
+            register_system_domain(stores, current_cluster, domain).await
+        }
+        Err(DomainReadError::Other(e)) => anyhow::bail!("failed to verify if system domain exists: {e}"),
     }
+}
+
+/// Go `common/constants`: SystemDomainID / BatcherDomainID / ShadowerDomainID.
+fn system_domain_id(domain: &str) -> &'static str {
+    match domain {
+        crate::workercommon::SYSTEM_DOMAIN => "32049b68-7872-4094-8e63-d0dd59896a83",
+        BATCHER_DOMAIN => "3116607e-419b-4783-85fc-47726a4c3fe9",
+        "cadence-shadower" => "59c51119-1b41-4a28-986d-d6e377716f82",
+        _ => "",
+    }
+}
+
+/// Go `Service.registerSystemDomain`.
+async fn register_system_domain(
+    stores: &crate::persistence::WorkerStores,
+    current_cluster: &str,
+    domain: &str,
+) -> anyhow::Result<()> {
+    use cadence_api::types::{
+        ClusterReplicationConfiguration, DomainConfiguration, DomainInfo, DomainReplicationConfiguration,
+    };
+    use cadence_persistence::matching_domain_metadata::MatchingDomainMetadata;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as i64)
+        .unwrap_or_default();
+    let dm = stores.domain_metadata.clone();
+    let mut metadata = MatchingDomainMetadata {
+        info: DomainInfo {
+            name: domain.to_owned(),
+            uuid: system_domain_id(domain).to_owned(),
+            description: "Cadence internal system domain".to_owned(),
+            status: Some(cadence_api::enums::DomainStatus::Registered),
+            ..DomainInfo::default()
+        },
+        configuration: DomainConfiguration {
+            // constants.SystemDomainRetentionDays
+            workflow_execution_retention_period_in_days: 7,
+            emit_metric: true,
+            ..DomainConfiguration::default()
+        },
+        replication: DomainReplicationConfiguration {
+            active_cluster_name: current_cluster.to_owned(),
+            // cluster.GetOrUseDefaultClusters(current, nil)
+            clusters: vec![ClusterReplicationConfiguration { cluster_name: current_cluster.to_owned() }],
+            active_clusters: None,
+        },
+        is_global_domain: false,
+        archival_bucket: String::new(),
+        status_raw: 0,
+        archival_status_raw: 0,
+        history_archival_status_raw: 0,
+        visibility_archival_status_raw: 0,
+        config_version: 0,
+        notification_version: 0,
+        failover_notification_version: 0,
+        // constants.EmptyVersion
+        failover_version: -24,
+        // common.InitialPreviousFailoverVersion
+        previous_failover_version: -1,
+        failover_end_time_nanos: None,
+        last_updated_time_nanos: now,
+        bad_binaries: None,
+        isolation_groups: None,
+        async_workflow_config: None,
+        active_clusters_config: None,
+        decoded_bad_binaries: None,
+        decoded_isolation_groups: None,
+        decoded_async_workflow_config: None,
+        config_decode_error: None,
+    };
+    let name = domain.to_owned();
+    let result = tokio::task::spawn_blocking(move || {
+        let version = dm.metadata_version()?;
+        metadata.notification_version = version;
+        match dm.create_domain(&metadata, version) {
+            Ok(()) => Ok(()),
+            // Go: *types.DomainAlreadyExistsError -> return
+            Err(e) if dm.get_domain(Some(&name), None).is_ok() => {
+                eprintln!("system domain {name} already exists: {e}");
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
+    })
+    .await?;
+    result.map_err(|e| anyhow::anyhow!("failed to register system domain: {e}"))
 }
 
 async fn wait_for_shutdown(lifecycle: &Lifecycle) {
