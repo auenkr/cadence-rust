@@ -247,6 +247,17 @@ impl KafkaConsumer {
     /// Go `clientImpl.NewConsumer(app, consumerName)`.
     pub fn new(cfg: &KafkaConfig, app: &str, consumer_name: &str) -> Result<Self, String> {
         let topics = app_topics(cfg, app)?;
+        Self::with_topics(topics, consumer_name, &cfg.tls, &cfg.sasl)
+    }
+
+    /// Go `kafka.NewKafkaConsumer(dlqProducer, brokers, topic, group, ...)`
+    /// with explicit topic, brokers and DLQ (async workflow queues).
+    pub fn with_topics(
+        topics: AppTopics,
+        consumer_name: &str,
+        tls: &KafkaTls,
+        sasl: &KafkaSasl,
+    ) -> Result<Self, String> {
         let session = Arc::new(Session {
             generation: AtomicI64::new(0),
             manager: Mutex::new(PartitionAckManager::default()),
@@ -260,7 +271,7 @@ impl KafkaConsumer {
             .set("auto.offset.reset", "earliest")
             .set("partition.assignment.strategy", "range")
             .set("fetch.max.bytes", (30 * 1024 * 1024).to_string());
-        apply_auth(&mut cc, &cfg.tls, &cfg.sasl)?;
+        apply_auth(&mut cc, tls, sasl)?;
         let consumer: StreamConsumer<GroupContext> = cc
             .create_with_context(GroupContext {
                 session: session.clone(),
@@ -270,7 +281,7 @@ impl KafkaConsumer {
 
         let mut pc = ClientConfig::new();
         pc.set("bootstrap.servers", topics.dlq_brokers.join(","));
-        apply_auth(&mut pc, &cfg.tls, &cfg.sasl)?;
+        apply_auth(&mut pc, tls, sasl)?;
         let producer: FutureProducer = pc.create().map_err(|e| e.to_string())?;
 
         let (tx, rx) = mpsc::channel(RCV_BUFFER_SIZE);

@@ -155,6 +155,21 @@ impl WorkerService {
                             eprintln!("worker module archiver not started: cluster not configured for archival");
                         }
                     }
+                    if module.name == "asyncworkflow" {
+                        let provider = crate::asyncworkflow::queue::Provider::new(
+                            &svc.async_workflow_queues,
+                        )
+                        .map_err(|e| anyhow::anyhow!("failed to create async queue provider: {e}"))?;
+                        let stores = crate::persistence::open_async(svc).await?;
+                        let manager = crate::asyncworkflow::ConsumerManager::new(
+                            std::sync::Arc::new(provider),
+                            stores.domain_metadata.clone(),
+                            client.clone(),
+                            metrics.clone(),
+                            dynamic.clone(),
+                        );
+                        tasks.push(manager.start(stop_rx.clone()));
+                    }
                     if module.name == "scheduler" {
                         let domains_store = match crate::persistence::open_async(svc).await {
                             Ok(stores) => Some(stores.domain_metadata.clone()),
@@ -725,7 +740,11 @@ pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
         },
         Module {
             name: "asyncworkflow",
-            state: gated(config.enable_async_workflow_consumption),
+            state: if config.enable_async_workflow_consumption {
+                Run
+            } else {
+                Disabled
+            },
         },
     ]
 }

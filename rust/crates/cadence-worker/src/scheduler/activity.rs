@@ -288,7 +288,7 @@ struct RpcStatus {
     details: Vec<prost_types::Any>,
 }
 
-fn status_detail(status: &tonic::Status) -> Option<prost_types::Any> {
+pub(crate) fn status_detail(status: &tonic::Status) -> Option<prost_types::Any> {
     RpcStatus::decode(status.details())
         .ok()
         .and_then(|s| s.details.into_iter().next())
@@ -304,7 +304,7 @@ fn is_entity_not_exists(status: &tonic::Status) -> bool {
 }
 
 /// Go `errors.As(err, *types.WorkflowExecutionAlreadyStartedError)`.
-fn already_started_run_id(status: &tonic::Status) -> Option<String> {
+pub(crate) fn already_started_run_id(status: &tonic::Status) -> Option<String> {
     if status.code() != tonic::Code::AlreadyExists {
         return None;
     }
