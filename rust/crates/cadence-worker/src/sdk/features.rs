@@ -1403,6 +1403,7 @@ mod retry_backoff_tests {
         let now = 1_000_000_000_000_i64;
         let min = 60_000_000_000_i64;
         // (max_attempts, exp_interval, attempt, reason, expire, initial, max, result)
+        #[allow(clippy::type_complexity)]
         let cases: [(i32, i64, i32, &str, Option<i64>, i64, i64, i64); 7] = [
             (0, 0, 0, "", None, 0, 0, NO_RETRY_BACKOFF),
             (5, 0, 5, "", None, 0, 0, NO_RETRY_BACKOFF),

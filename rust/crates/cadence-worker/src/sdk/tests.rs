@@ -1388,6 +1388,7 @@ mod go_dispatcher_order {
         HISTORY.with(|h| h.borrow_mut().push(s.into()));
     }
 
+    #[allow(clippy::type_complexity)]
     fn run(wf: fn(WorkflowContext, Vec<u8>) -> std::pin::Pin<Box<dyn std::future::Future<Output = WorkflowResult>>>) -> Vec<String> {
         HISTORY.with(|h| h.borrow_mut().clear());
         let mut r = Registry::default();
