@@ -62,6 +62,11 @@ impl WorkerDynamicConfig {
         dc::boolean(self.values(key), None, default)
     }
 
+    /// Go `GetBoolPropertyFilteredByDomain(key)(domainName)`.
+    pub fn bool_domain(&self, key: &str, domain: &str, default: bool) -> bool {
+        dc::boolean(self.values(key), Some(domain), default)
+    }
+
     pub fn string(&self, key: &str, default: &str) -> String {
         dc::string(self.values(key), default)
     }

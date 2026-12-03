@@ -41,6 +41,8 @@ pub struct ActivityInfo {
     pub activity_type: String,
     pub workflow_id: String,
     pub run_id: String,
+    /// Go `activity.Info.WorkflowType.Name`.
+    pub workflow_type: String,
     pub workflow_domain: String,
     pub attempt: i32,
     pub heartbeat_details: Option<Vec<u8>>,
@@ -153,6 +155,7 @@ impl ActivityWorker {
                 activity_type: name.clone(),
                 workflow_id: execution.workflow_id,
                 run_id: execution.run_id,
+                workflow_type: task.workflow_type.as_ref().map(|t| t.name.clone()).unwrap_or_default(),
                 workflow_domain: task.workflow_domain.clone(),
                 attempt: task.attempt,
                 heartbeat_details: task.heartbeat_details.clone().map(|p| p.data),

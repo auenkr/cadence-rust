@@ -21,6 +21,7 @@ pub struct CadenceClient {
     inner: WorkerApiClient<Channel>,
     frontend: WorkflowApiClient<Channel>,
     domain: cadence_proto::api::domain_api_client::DomainApiClient<Channel>,
+    visibility: cadence_proto::api::visibility_api_client::VisibilityApiClient<Channel>,
 }
 
 impl CadenceClient {
@@ -51,6 +52,7 @@ impl CadenceClient {
         Self {
             inner: WorkerApiClient::new(channel.clone()),
             domain: cadence_proto::api::domain_api_client::DomainApiClient::new(channel.clone()),
+            visibility: cadence_proto::api::visibility_api_client::VisibilityApiClient::new(channel.clone()),
             frontend: WorkflowApiClient::new(channel),
         }
     }
@@ -62,6 +64,10 @@ impl CadenceClient {
 
     pub fn domain_api(&self) -> cadence_proto::api::domain_api_client::DomainApiClient<Channel> {
         self.domain.clone()
+    }
+
+    pub fn visibility_api(&self) -> cadence_proto::api::visibility_api_client::VisibilityApiClient<Channel> {
+        self.visibility.clone()
     }
 
     pub fn workflow_api(&self) -> WorkflowApiClient<Channel> {

@@ -87,6 +87,23 @@ pub fn update_gauge(sink: &dyn MetricSink, operation: &str, name: &'static str, 
     });
 }
 
+/// Go `scope.Tagged(...).UpdateGauge(name, value)`.
+pub fn update_gauge_tagged(
+    sink: &dyn MetricSink,
+    operation: &str,
+    name: &'static str,
+    value: f64,
+    extra: &[(&str, &str)],
+) {
+    sink.record(MetricEvent {
+        name,
+        kind: MetricKind::Gauge,
+        value: MetricValue::Number(value),
+        tags: tags(operation, extra),
+        histogram: None,
+    });
+}
+
 pub fn record_timer(sink: &dyn MetricSink, operation: &str, name: &'static str, d: Duration) {
     sink.record(MetricEvent {
         name,
