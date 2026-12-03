@@ -729,6 +729,7 @@ dependencies = [
  "serde_yaml",
  "tokio",
  "tonic",
+ "uuid",
 ]
 
 [[package]]

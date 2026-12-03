@@ -817,6 +817,8 @@ fn mysql_database_index(logical_shard: usize, endpoint_count: usize) -> usize {
 }
 
 // Go sql/sqlplugin/mysql/task.go listTaskListQry / getOrphanTaskQry.
+/// Columns: domain_id, range_id, name, task_type, data, data_encoding.
+type ListTaskListRow = (Vec<u8>, i64, String, i32, Vec<u8>, String);
 const LIST_TASK_LISTS: &str = "SELECT domain_id, range_id, name, task_type, data, data_encoding FROM task_lists WHERE shard_id = ? AND ((domain_id = ? AND name = ? AND task_type > ?) OR (domain_id=? AND name > ?) OR (domain_id > ?)) ORDER BY domain_id,name,task_type LIMIT ?";
 const GET_ORPHAN_TASKS: &str = "SELECT task_id, domain_id, task_list_name, task_type FROM tasks AS t WHERE NOT EXISTS ( SELECT domain_id, name, task_type FROM task_lists AS tl WHERE t.domain_id=tl.domain_id and t.task_list_name=tl.name and t.task_type=tl.task_type ) LIMIT ?;";
 
@@ -1202,7 +1204,7 @@ impl MatchingTaskStore for MySqlTaskStore {
             let dom = token.domain_id.as_bytes().to_vec();
             let mut connection = pool.checkout()?;
             let discard = connection.discard.clone();
-            let out: Vec<(Vec<u8>, i64, String, i32, Vec<u8>, String)> = connection
+            let out: Vec<ListTaskListRow> = connection
                 .exec(LIST_TASK_LISTS, (shard, dom.clone(), token.name.clone(), token.task_type, dom.clone(), token.name.clone(), dom, page_size as i64))
                 .map_err(|e| normalize_mysql_error_on_lease(e, &discard))?;
             if out.is_empty() {
