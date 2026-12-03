@@ -3,6 +3,9 @@
 ## CI evidence
 - Full workspace after merging worker-core: run 47168446262 SUCCESS
 - Indexer + Kafka + dynconfig wiring, package=cadence-worker: https://github.com/auenkr/cadence-rust/actions/runs/47174071118 SUCCESS, head 70a360ff2
+- Replicator metrics/disabled clusters: https://github.com/auenkr/cadence-rust/actions/runs/47181933103
+- TL scavenger runs: https://github.com/auenkr/cadence-rust/actions/runs/47184331380 , https://github.com/auenkr/cadence-rust/actions/runs/47185606672
+- Full workspace at b618d3ce3: https://github.com/auenkr/cadence-rust/actions/runs/47186803371 SUCCESS
 - Earlier failed run 47172809756 (clippy; fixed)
 
 ## Module checklist (Go service/worker sub-package: ported / tested / missing)

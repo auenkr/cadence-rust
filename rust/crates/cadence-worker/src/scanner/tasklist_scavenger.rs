@@ -25,6 +25,30 @@ pub struct Options {
     pub enable_cleaning: Arc<dyn Fn() -> bool + Send + Sync>,
     pub max_tasks_per_job: Arc<dyn Fn() -> usize + Send + Sync>,
     pub executor_poll_interval: Duration,
+    /// Go `cache.DomainCache.GetDomainName`, looked up before each
+    /// persistence call (db.go); a lookup error fails that call.
+    pub domain_name: DomainNameFn,
+}
+
+pub type DomainNameFn = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+
+/// Caching `DomainNameFn` over domain metadata persistence (Go domain cache).
+pub fn domain_name_lookup(
+    md: Arc<dyn cadence_persistence::matching_domain_metadata::DomainMetadataPersistence>,
+) -> DomainNameFn {
+    let cache: Arc<Mutex<std::collections::HashMap<String, String>>> = Arc::default();
+    Arc::new(move |id: &str| {
+        if let Some(n) = cache.lock().unwrap().get(id) {
+            return Ok(n.clone());
+        }
+        let d = md.get_domain(None, Some(id))?;
+        cache.lock().unwrap().insert(id.to_string(), d.info.name.clone());
+        Ok(d.info.name)
+    })
+}
+
+fn lookup(f: &DomainNameFn, domain_id: &str) -> Result<String, MatchingTaskStoreError> {
+    f(domain_id).map_err(|message| MatchingTaskStoreError::Backend { kind: BackendErrorKind::Internal, message })
 }
 
 impl Default for Options {
@@ -35,6 +59,7 @@ impl Default for Options {
             enable_cleaning: Arc::new(|| false),
             max_tasks_per_job: Arc::new(|| 256),
             executor_poll_interval: Duration::from_secs(60),
+            domain_name: Arc::new(|_| Ok(String::new())),
         }
     }
 }
@@ -59,6 +84,7 @@ impl Options {
                 dc.int("worker.scannerMaxTasksProcessedPerTasklistJob", 256).max(0) as usize
             }),
             executor_poll_interval: Duration::from_secs(60),
+            domain_name: Arc::new(|_| Ok(String::new())),
         }
     }
 }
@@ -307,8 +333,12 @@ impl Scavenger {
             }
             let db = self.db.clone();
             let key = item.key.clone();
+            let dn = self.opts.domain_name.clone();
             let tasks = self
-                .retry_forever(move || db.get_tasks(&key, -1, i64::MAX, batch as i64))
+                .retry_forever(move || {
+                    lookup(&dn, &key.domain_id)?;
+                    db.get_tasks(&key, -1, i64::MAX, batch as i64)
+                })
                 .await;
             let tasks = match tasks {
                 Ok(t) => t,
@@ -338,8 +368,12 @@ impl Scavenger {
                     processed = p;
                     let db = self.db.clone();
                     let key = item.key.clone();
+                    let dn = self.opts.domain_name.clone();
                     let r = self
-                        .retry_forever(move || db.complete_tasks_less_than(&key, through_task_id, limit as i64))
+                        .retry_forever(move || {
+                            lookup(&dn, &key.domain_id)?;
+                            db.complete_tasks_less_than(&key, through_task_id, limit as i64)
+                        })
                         .await;
                     if let Err(e) = r {
                         eprintln!("scavenger.deleteHandler {}: {e}", item.key.name);
@@ -366,7 +400,16 @@ impl Scavenger {
         let db = self.db.clone();
         let key: TaskListKey = item.key.clone();
         let range = item.range_id;
-        let r = self.retry(move || db.delete_task_list(&key, range), |_, e| throttled(e)).await;
+        let dn = self.opts.domain_name.clone();
+        let r = self
+            .retry(
+                move || {
+                    lookup(&dn, &key.domain_id)?;
+                    db.delete_task_list(&key, range)
+                },
+                |_, e| throttled(e),
+            )
+            .await;
         match r {
             Ok(()) => {
                 self.stats.tl_deleted.fetch_add(1, Ordering::SeqCst);
@@ -391,7 +434,13 @@ impl Scavenger {
         let n = tasks.len();
         for t in tasks {
             let db = self.db.clone();
-            let r = self.retry_forever(move || db.complete_task(&t.key, t.task_id)).await;
+            let dn = self.opts.domain_name.clone();
+            let r = self
+                .retry_forever(move || {
+                    lookup(&dn, &t.key.domain_id)?;
+                    db.complete_task(&t.key, t.task_id)
+                })
+                .await;
             match r {
                 Ok(()) => {}
                 Err(e) if throttled(&e) => return Status::Defer,

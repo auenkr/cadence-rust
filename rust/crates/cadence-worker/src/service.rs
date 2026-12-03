@@ -384,7 +384,8 @@ async fn start_scanner(
     if is_sql && dynamic.bool("worker.taskListScannerEnabled", true) {
         sc::spawn_start(client.clone(), sc::TASK_LIST_START, sc::TASK_LIST_WORKFLOW_TYPE);
         let db = stores.task_store();
-        let opts = sc::tasklist_scavenger::Options::from_dynconfig(dynamic.clone());
+        let mut opts = sc::tasklist_scavenger::Options::from_dynconfig(dynamic.clone());
+        opts.domain_name = sc::tasklist_scavenger::domain_name_lookup(stores.domain_metadata.clone());
         let mut activities = crate::sdk::activity::ActivityRegistry::default();
         activities.register(sc::SCAVENGER_ACTIVITY_TYPE, move |ctx, _| {
             sc::tasklist_scavenger::activity(ctx, db.clone(), metrics.clone(), opts.clone())
