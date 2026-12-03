@@ -112,6 +112,42 @@ pub struct AllocatedTask {
     pub data: TaskData,
 }
 
+/// Go `ListTaskList` page token (SQL `taskListPageToken`). The first page
+/// starts at shard 0, nil domain, empty name and task type `math.MinInt16`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskListPageToken {
+    pub shard_id: i32,
+    pub domain_id: Uuid,
+    pub name: String,
+    pub task_type: i32,
+}
+
+impl Default for TaskListPageToken {
+    fn default() -> Self {
+        Self { shard_id: 0, domain_id: Uuid::nil(), name: String::new(), task_type: i16::MIN as i32 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskListListItem {
+    pub key: TaskListKey,
+    pub range_id: i64,
+    pub data: TaskListData,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ListTaskListPage {
+    pub items: Vec<TaskListListItem>,
+    pub next: Option<TaskListPageToken>,
+}
+
+/// Go `GetOrphanTasks` row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrphanTask {
+    pub key: TaskListKey,
+    pub task_id: i64,
+}
+
 /// Persistence operations consumed by `DurableTaskQueue`.
 ///
 /// `create_tasks_with_domains` retains Go's cross-domain task row key behavior:
@@ -183,6 +219,26 @@ pub trait MatchingTaskStore: Send + Sync {
         limit: i64,
     ) -> Result<usize>;
     fn delete_task_list(&self, key: &TaskListKey, range: i64) -> Result<()>;
+
+    /// Go `TaskManager.ListTaskList` (used by the worker task-list scavenger).
+    fn list_task_list(
+        &self,
+        _page_size: usize,
+        _token: Option<&TaskListPageToken>,
+    ) -> Result<ListTaskListPage> {
+        Err(StorageError::Backend {
+            kind: BackendErrorKind::Internal,
+            message: "ListTaskList is not supported by this task store".into(),
+        })
+    }
+
+    /// Go `TaskManager.GetOrphanTasks`.
+    fn get_orphan_tasks(&self, _limit: i64) -> Result<Vec<OrphanTask>> {
+        Err(StorageError::Backend {
+            kind: BackendErrorKind::Internal,
+            message: "GetOrphanTasks is not supported by this task store".into(),
+        })
+    }
 }
 
 /// Helpers that pin Rust SQL text to the Go source that defines it.

@@ -8,7 +8,8 @@ use crate::{
     matching_blob::{self as blob, BlobEncoding, TaskListData},
     matching_sqlite::StorageError,
     matching_task_store::{
-        AllocatedTask, BackendErrorKind, MatchingTaskStore, Result, TaskListKey, TaskListRecord,
+        AllocatedTask, BackendErrorKind, ListTaskListPage, MatchingTaskStore, OrphanTask, Result,
+        TaskListKey, TaskListListItem, TaskListPageToken, TaskListRecord,
     },
 };
 use openssl::{
@@ -505,6 +506,10 @@ impl PostgresTaskStore {
     }
 }
 
+// Go sql/sqlplugin/postgres/task.go listTaskListQry / getOrphanTaskQry.
+const LIST_TASK_LISTS: &str = "SELECT domain_id, range_id, name, task_type, data, data_encoding FROM task_lists WHERE shard_id = $1 AND ((domain_id = $2 AND name = $3 AND task_type > $4) OR (domain_id=$5 AND name > $6) OR (domain_id > $7)) ORDER BY domain_id,name,task_type LIMIT $8";
+const GET_ORPHAN_TASKS: &str = "SELECT task_id, domain_id, task_list_name, task_type FROM tasks AS t WHERE NOT EXISTS ( SELECT domain_id, name, task_type FROM task_lists AS tl WHERE t.domain_id=tl.domain_id and t.task_list_name=tl.name and t.task_type=tl.task_type ) LIMIT $1;";
+
 impl MatchingTaskStore for PostgresTaskStore {
     fn fetch_latest_config(
         &self,
@@ -833,6 +838,70 @@ impl MatchingTaskStore for PostgresTaskStore {
             return Err(StorageError::DeleteCount(affected as usize));
         }
         Ok(())
+    }
+
+    fn list_task_list(&self, page_size: usize, token: Option<&TaskListPageToken>) -> Result<ListTaskListPage> {
+        let mut token = token.cloned().unwrap_or_default();
+        loop {
+            let shard = token.shard_id;
+            let pool = &self.pools[database_index(shard as usize, self.use_multiple_databases)];
+            let tt = i16::try_from(token.task_type).unwrap_or(i16::MIN);
+            let dom = token.domain_id.as_bytes().as_slice();
+            let limit = page_size as i64;
+            let params: &[&(dyn ToSql + Sync)] = &[&shard, &dom, &token.name, &tt, &dom, &token.name, &dom, &limit];
+            let mut client = pool.checkout()?;
+            let rows = client.query(LIST_TASK_LISTS, params).map_err(|e| { client.poison_if_closed(&e); normalize_postgres_error(e) })?;
+            let mut out = Vec::with_capacity(rows.len());
+            for r in rows {
+                let d: Vec<u8> = r.try_get(0).map_err(normalize_postgres_error)?;
+                let tt: i16 = r.try_get(3).map_err(normalize_postgres_error)?;
+                out.push((d, r.try_get::<_, i64>(1).map_err(normalize_postgres_error)?, r.try_get::<_, String>(2).map_err(normalize_postgres_error)?, tt as i32, r.try_get::<_, Vec<u8>>(4).map_err(normalize_postgres_error)?, r.try_get::<_, String>(5).map_err(normalize_postgres_error)?));
+            }
+            if out.is_empty() {
+                if (shard as usize) + 1 < self.n_shards {
+                    token = TaskListPageToken { shard_id: shard + 1, ..Default::default() };
+                    continue;
+                }
+                return Ok(ListTaskListPage::default());
+            }
+            let mut items = Vec::with_capacity(out.len());
+            for (d, range_id, name, task_type, data, encoding) in out {
+                let domain_id = Uuid::from_slice(&d).map_err(|e| StorageError::Backend { kind: BackendErrorKind::Internal, message: e.to_string() })?;
+                let rec = Self::decode_task_list_row((range_id, data, encoding))?;
+                items.push(TaskListListItem { key: TaskListKey { domain_id, name, task_type }, range_id, data: rec.data });
+            }
+            let next = if items.len() >= page_size {
+                let last = items.last().expect("non-empty");
+                Some(TaskListPageToken { shard_id: shard, domain_id: last.key.domain_id, name: last.key.name.clone(), task_type: last.key.task_type })
+            } else if (shard as usize) + 1 < self.n_shards {
+                Some(TaskListPageToken { shard_id: shard + 1, ..Default::default() })
+            } else {
+                None
+            };
+            return Ok(ListTaskListPage { items, next });
+        }
+    }
+
+    fn get_orphan_tasks(&self, limit: i64) -> Result<Vec<OrphanTask>> {
+        if limit == 0 {
+            return Err(StorageError::MissingLimit);
+        }
+        if self.pools.len() > 1 {
+            return Err(StorageError::Backend { kind: BackendErrorKind::Internal, message: "invalid dbShardID -1 shouldn't be used to SelectContext, there must be a bug".into() });
+        }
+        let mut client = self.pools[0].checkout()?;
+        let rows = client.query(GET_ORPHAN_TASKS, &[&limit]).map_err(|e| { client.poison_if_closed(&e); normalize_postgres_error(e) })?;
+        let mut raw = Vec::with_capacity(rows.len());
+        for r in rows {
+            let tt: i16 = r.try_get(3).map_err(normalize_postgres_error)?;
+            raw.push((r.try_get::<_, i64>(0).map_err(normalize_postgres_error)?, r.try_get::<_, Vec<u8>>(1).map_err(normalize_postgres_error)?, r.try_get::<_, String>(2).map_err(normalize_postgres_error)?, tt as i32));
+        }
+        raw.into_iter()
+            .map(|(task_id, d, name, task_type)| {
+                let domain_id = Uuid::from_slice(&d).map_err(|e| StorageError::Backend { kind: BackendErrorKind::Internal, message: e.to_string() })?;
+                Ok(OrphanTask { key: TaskListKey { domain_id, name, task_type }, task_id })
+            })
+            .collect()
     }
 }
 
