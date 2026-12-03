@@ -117,12 +117,13 @@ pub fn start(
     workflows.register_workflow(WORKFLOW_TYPE, move |ctx, input| {
         let config = wf_config.clone();
         let c = wf_container.clone();
+        let sink = c.metrics.clone();
         let delete: DeleteHistoryFn = Rc::new(move |request| {
             let handle = tokio::runtime::Handle::current();
             tokio::task::block_in_place(|| handle.block_on(activities::delete_history_activity(&c, request)))
                 .map_err(|reason| LocalFailure { reason, details: Vec::new() })
         });
-        async move { archival_workflow(ctx, input, config.as_ref(), delete).await }
+        async move { archival_workflow(ctx, input, config.as_ref(), delete, sink).await }
     });
 
     let mut acts = crate::sdk::activity::ActivityRegistry::default();

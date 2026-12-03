@@ -176,6 +176,11 @@ pub fn add_counter_untagged_op(sink: &dyn MetricSink, name: &'static str, delta:
     sink.record(MetricEvent { name, kind: MetricKind::Counter, value: MetricValue::Count(delta), tags: t, histogram: None });
 }
 
+/// Go tally `Timer.Record` with the scope's tags.
+pub fn record_timer_tagged_only(sink: &dyn MetricSink, operation: &str, name: &'static str, d: Duration, extra: &[(&str, &str)]) {
+    sink.record(MetricEvent { name, kind: MetricKind::Timer, value: MetricValue::Duration(d), tags: tags(operation, extra), histogram: None });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
