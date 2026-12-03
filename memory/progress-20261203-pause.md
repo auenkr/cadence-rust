@@ -9,7 +9,11 @@
 ## In flight (CI on master 7eb271962)
 - rust-ci full: 47059861282; rust-ci frontend: 47059560193; drop-in e2e: 47059876469; validation benchmark (3-arm vs 1c1ef3f5c+aa): 47059819414.
 
+## Since resume (2026-12-03)
+- rust-ci full 47059861282 and frontend 47059560193: success on master 7eb271962.
+- Section 3 of memory/benchmark-results-1c1ef3f5c-20261203.md rewritten from same-runner evidence (f00be5c17).
+- progress-dashboard.html and its AGENTS.md rule removed by user request (c1a105b02).
+
 ## Pending
 - User asked: after everything is green, publish release v0.3.0 and update all Docker images (docker-hub-publish.yml).
-- Rewrite section 3 of memory/benchmark-results-1c1ef3f5c-20261203.md from same-runner evidence (see summary of council findings: parity cells, per-run Go hashes, cgroup-total memory metric, rounding fixes, c64 advantage as range).
 - Council round 2 on the rewritten report.
