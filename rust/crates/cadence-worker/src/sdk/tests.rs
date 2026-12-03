@@ -2080,14 +2080,14 @@ async fn rebalance_v1_schedules_get_rebalance_domains() {
     );
 }
 
-fn scheduler_registry(fired: std::rc::Rc<std::cell::Cell<u32>>) -> Registry {
+fn scheduler_registry(fired: std::sync::Arc<AtomicU32>) -> Registry {
     use crate::scheduler::workflow::{scheduler_workflow, CounterFn, ProcessFireFn};
     let mut r = Registry::default();
     r.register_workflow(crate::scheduler::WORKFLOW_TYPE, move |ctx, i| {
         let counter: CounterFn = std::rc::Rc::new(|_, _, _| {});
         let f = fired.clone();
         let fire: ProcessFireFn = std::rc::Rc::new(move |_| {
-            f.set(f.get() + 1);
+            f.fetch_add(1, Ordering::SeqCst);
             Ok(Default::default())
         });
         scheduler_workflow(ctx, i, counter, fire)
@@ -2136,10 +2136,10 @@ fn scheduler_first_decision(r: &Registry, data: Vec<u8>) -> (Vec<pb::Decision>, 
 
 #[tokio::test]
 async fn scheduler_first_task_upserts_and_waits_for_next_fire() {
-    let fired = std::rc::Rc::new(std::cell::Cell::new(0));
+    let fired = std::sync::Arc::new(AtomicU32::new(0));
     let r = scheduler_registry(fired.clone());
     let (d, q) = scheduler_first_decision(&r, scheduler_input("*/5 * * * *"));
-    assert_eq!(fired.get(), 0, "no fire before the first cron tick");
+    assert_eq!(fired.load(Ordering::SeqCst), 0, "no fire before the first cron tick");
     assert!(
         d.iter().any(|d| matches!(
             d.attributes,
