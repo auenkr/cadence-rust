@@ -27,3 +27,9 @@ rdkafka needs librdkafka build deps (cmake, build-essential, libssl-dev; libsasl
 - Simplifications: retention sampling ignored; timer paging has no store token (JSON ts/task_id token); history client single routed call.
 - CI: 47190484704 success; 47192443099 fail (clippy, fixed); 47194134029 fail (clippy, fixed); 47194972547 SUCCESS at 3aff1fb6d.
 - LEFT: StaleWorkflow invariant; step 4 shardscanner (scanner/fixer workflows, activities, aggregators, query handlers, executions/timers scanners, fixer worker wiring in service.rs); final full-workspace CI.
+
+## 2026-12-04 shardscanner progress (head 5d29397f7)
+- Done: types+aggregators (48a73f64c), pagination iterator + ShardScanner/ShardFixer (607ca03e4), in-module workflow.Go dispatcher + Go err.Error() strings (5d29397f7, scanner/shardscanner/coroutine.rs).
+- CI cadence-worker clippy+test PASS: https://github.com/auenkr/cadence-rust/actions/runs/47199096577 (607ca03e4), https://github.com/auenkr/cadence-rust/actions/runs/47199827432 (5d29397f7). query/tls/workspace-format exit 1 are pre-existing, unrelated lanes.
+- LEFT: activities.rs (config/scanShard/corruptedKeys/fixerConfig/fixShard/emitMetrics), hooks.rs (concrete/current/timers), workflows.rs (scanner+fixer, query handlers, Go getBatchIndices with batchSize 0 => one batch), service.rs wiring per Go Scanner.Start; helpers needed: tagged gauge in metrics.rs, dynconfig bool_domain, CadenceClient visibility_api.
+- Gaps to document: channel uses core.signals buffer (name collision with external signal of same name); SDK ActivityFailure::generic JSON-encodes details while Go sends raw bytes (decoder accepts both); TimeoutType names mapped from proto ints; Go nil timer iterator panics -> Rust error; query JSON map key order.
