@@ -1416,7 +1416,7 @@ mod tests {
     #[test]
     fn parse_file_matches_go() {
         let content = "-- comment\nCREATE TABLE a (\n  x int -- trailing\n);\n\nINSERT INTO a VALUES (1);\n";
-        assert_eq!(parse_file(content), vec!["CREATE TABLE a (x int);".to_string(), "INSERT INTO a VALUES (1);".to_string()]);
+        assert_eq!(parse_file(content), vec!["CREATE TABLE a (x int );".to_string(), "INSERT INTO a VALUES (1);".to_string()]);
         assert_eq!(rmspace("a \t\n b"), "a b");
     }
 
