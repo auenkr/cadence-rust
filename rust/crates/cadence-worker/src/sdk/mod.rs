@@ -23,6 +23,7 @@
 pub mod activity;
 pub mod converter;
 pub mod core;
+pub mod coroutine;
 pub mod decision_poller;
 pub mod features;
 pub mod registry;

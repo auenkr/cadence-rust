@@ -180,6 +180,8 @@ pub struct Core {
     pub(crate) local_pending: std::collections::VecDeque<super::features::LocalTask>,
     pub local_results: HashMap<String, Option<ActivityResult>>,
     pub(crate) query_handlers: HashMap<String, QueryHandler>,
+    /// `workflow.Go` coroutines (see `coroutine.rs`).
+    pub coroutines: super::coroutine::Coroutines,
 }
 
 pub type CoreRef = Rc<RefCell<Core>>;

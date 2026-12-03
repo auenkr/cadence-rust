@@ -112,6 +112,20 @@ impl WorkerService {
                         );
                         eprintln!("worker module replicator started");
                     }
+                    if module.name == "archiver" {
+                        let section = crate::archiver::client_worker::ArchivalSection::from_yaml(svc.archival.as_ref());
+                        if crate::archiver::client_worker::cluster_configured_for_archival(&section, &dynamic) {
+                            let stores = crate::persistence::open_async(svc)
+                                .await
+                                .map_err(|e| anyhow::anyhow!("fail to start archiver: {e}"))?;
+                            tasks.extend(crate::archiver::client_worker::start(
+                                svc, &stores, client.clone(), &identity, &dynamic, &stop_rx,
+                            ));
+                            eprintln!("worker module archiver started");
+                        } else {
+                            eprintln!("worker module archiver not started: cluster not configured for archival");
+                        }
+                    }
                     if module.name == "batcher" {
                         ensure_domain_exists(&client, BATCHER_DOMAIN).await;
                         tasks.extend(self.start_batcher(svc, &endpoint, client.clone(), &identity, &stop_rx)?);
@@ -405,7 +419,7 @@ async fn start_scanner(
 }
 
 /// One decision worker plus one activity worker on a domain and task list.
-fn spawn_worker(
+pub(crate) fn spawn_worker(
     client: crate::client::CadenceClient,
     domain: &str,
     task_list: &str,
@@ -464,7 +478,7 @@ pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
         Module { name: "replicator", state: Run },
         Module { name: "diagnostics", state: NotPorted },
         Module { name: "domaindeprecation", state: Run },
-        Module { name: "archiver", state: NotPorted },
+        Module { name: "archiver", state: Run },
         Module { name: "batcher", state: if config.enable_batcher { Run } else { Disabled } },
         Module { name: "scheduler", state: gated(config.enable_scheduler) },
         Module {

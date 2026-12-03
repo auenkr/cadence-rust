@@ -164,7 +164,72 @@ impl Run {
         Ok(())
     }
 
+    /// Go `ExecuteUntilAllBlocked`: poll the root workflow, then each
+    /// coroutine in creation order, until a full pass makes no progress.
     fn poll_once(&mut self) {
+        loop {
+            if self.fut.is_none() {
+                return;
+            }
+            let before = self.core.borrow().coroutines.progress;
+            let decisions_before = self.core.borrow().decisions.len();
+            self.poll_root();
+            if self.fut.is_none() {
+                return;
+            }
+            let mut list = std::mem::take(&mut self.core.borrow_mut().coroutines.spawned);
+            let mut i = 0;
+            while i < list.len() {
+                match self.poll_coroutine(&mut list[i]) {
+                    Ok(true) => {
+                        list.remove(i);
+                    }
+                    Ok(false) => i += 1,
+                    Err(()) => return,
+                }
+            }
+            {
+                let mut c = self.core.borrow_mut();
+                let spawned = std::mem::take(&mut c.coroutines.spawned);
+                list.extend(spawned);
+                c.coroutines.spawned = list;
+            }
+            let c = self.core.borrow();
+            if c.coroutines.progress == before && c.decisions.len() == decisions_before {
+                return;
+            }
+        }
+    }
+
+    /// Ok(true) = finished; Err = panicked (workflow failed).
+    fn poll_coroutine(&mut self, co: &mut super::coroutine::Coroutine) -> Result<bool, ()> {
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        match catch_unwind(AssertUnwindSafe(|| Pin::as_mut(co).poll(&mut cx))) {
+            Ok(Poll::Ready(())) => Ok(true),
+            Ok(Poll::Pending) => Ok(false),
+            Err(panic) => {
+                self.fut = None;
+                self.core.borrow_mut().coroutines.spawned.clear();
+                self.fail_panic(panic);
+                Err(())
+            }
+        }
+    }
+
+    fn fail_panic(&mut self, panic: Box<dyn std::any::Any + Send>) {
+        let msg = panic
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "panic".to_owned());
+        let details = converter::encode(&msg).unwrap_or_default();
+        self.core
+            .borrow_mut()
+            .fail(REASON_PANIC.to_owned(), details);
+    }
+
+    fn poll_root(&mut self) {
         let Some(fut) = self.fut.as_mut() else {
             return;
         };
@@ -177,19 +242,12 @@ impl Run {
             Ok(Poll::Pending) => {}
             Ok(Poll::Ready(result)) => {
                 self.fut = None;
+                self.core.borrow_mut().coroutines.spawned.clear();
                 self.core.borrow_mut().complete(result);
             }
             Err(panic) => {
                 self.fut = None;
-                let msg = panic
-                    .downcast_ref::<&str>()
-                    .map(|s| (*s).to_owned())
-                    .or_else(|| panic.downcast_ref::<String>().cloned())
-                    .unwrap_or_else(|| "panic".to_owned());
-                let details = converter::encode(&msg).unwrap_or_default();
-                self.core
-                    .borrow_mut()
-                    .fail(REASON_PANIC.to_owned(), details);
+                self.fail_panic(panic);
             }
         }
     }
