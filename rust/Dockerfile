@@ -14,8 +14,8 @@ ARG ALPINE_IMAGE=alpine:3.24
 
 FROM rust:1-alpine AS chef
 # cmake/build-base/openssl-dev/cyrus-sasl-dev = alpine names of Debian cmake, build-essential, libssl-dev,
-# libsasl2-dev (needed by rdkafka in the Rust Worker, branch worker-port).
-RUN apk add --no-cache musl-dev gcc g++ make build-base cmake perl git pkgconf openssl-dev openssl-libs-static linux-headers cyrus-sasl-dev
+# libsasl2-dev (needed by rdkafka in the Rust Worker); rdkafka-sys configure also needs bash + zlib.
+RUN apk add --no-cache musl-dev gcc g++ make build-base cmake perl git pkgconf openssl-dev openssl-libs-static linux-headers cyrus-sasl-dev bash zlib-dev zlib-static
 RUN cargo install cargo-chef --locked --version 0.1.68
 WORKDIR /src
 
