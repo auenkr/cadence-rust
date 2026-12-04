@@ -2,7 +2,7 @@ name: SQLite e2e (Rust frontend+history+matching on Go development_sqlite config
 # Starts the Rust services on SQLite with Go's own dev config layering
 # (base.yaml + development.yaml + development_sqlite.yaml via --env development --zone sqlite),
 # schema installed by Go's cadence-sql-tool (Makefile install-schema-sqlite), then runs cadence-samples.
-# Worker is not started: the Rust cadence-worker binary is not migrated yet (cli::not_migrated).
+# The Rust cadence-worker (--services=worker) is started too.
 on:
   workflow_dispatch:
     inputs:
@@ -37,9 +37,9 @@ jobs:
           mkdir -p out
           git rev-parse HEAD > out/head-sha.txt
           set +e
-          cargo build --manifest-path rust/Cargo.toml -p cadence-server -p cadence-history > out/cargo-build.log 2>&1
+          cargo build --manifest-path rust/Cargo.toml -p cadence-server -p cadence-history -p cadence-worker > out/cargo-build.log 2>&1
           r=$?; echo $r > out/cargo-build.exit; tail -40 out/cargo-build.log; test $r = 0 || exit $r
-          sha256sum "$CARGO_TARGET_DIR/debug/cadence-server" "$CARGO_TARGET_DIR/debug/cadence-history" | tee out/rust-binaries.sha256
+          sha256sum "$CARGO_TARGET_DIR/debug/cadence-server" "$CARGO_TARGET_DIR/debug/cadence-history" "$CARGO_TARGET_DIR/debug/cadence-worker" | tee out/rust-binaries.sha256
       - name: Build Go tools (sql-tool, CLI) and samples
         run: |
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-sql-tool" ./cmd/tools/sql)
@@ -77,8 +77,10 @@ jobs:
           nohup $T/cadence-server $common start --services frontend > $GITHUB_WORKSPACE/out/frontend.log 2>&1 &
           for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/7833) 2>/dev/null && break; sleep 3; done
           sleep 5
-          pgrep -af "cadence-(server|history)" | tee out-ps.txt
-          test "$(pgrep -fc "$T/cadence-")" = 3
+          nohup $T/cadence-worker $common start --services worker > $GITHUB_WORKSPACE/out/worker.log 2>&1 &
+          sleep 5
+          pgrep -af "cadence-(server|history|worker)" | tee out-ps.txt
+          test "$(pgrep -fc "$T/cadence-")" = 4
       - name: Register domain
         run: |
           cli=$GITHUB_WORKSPACE/out/cadence-cli
@@ -87,6 +89,19 @@ jobs:
           done
           sleep 10
           $cli $CLI_FLAGS domain describe | tee out/domain.txt
+      - name: Worker checks
+        run: |
+          cli=$GITHUB_WORKSPACE/out/cadence-cli
+          tail -40 out/worker.log
+          grep -qi panic out/worker.log && { echo "worker panicked"; exit 1; } || true
+          pgrep -f "$CARGO_TARGET_DIR/debug/cadence-worker" > /dev/null
+          sleep 30
+          $cli --address 127.0.0.1:7833 --transport grpc --domain cadence-system domain describe 2>&1 | tee out/system-domain.txt
+          $cli --address 127.0.0.1:7833 --transport grpc --domain cadence-system workflow list --open --pagesize 50 2>&1 | tee out/system-wfs.txt || true
+          for w in cadence-sys-tl-scanner; do
+            grep -q "$w" out/system-wfs.txt && echo "OK $w" || { echo "MISSING $w"; fail=1; }
+          done
+          test -z "${fail:-}"
       - name: Run SDK samples
         run: |
           cli=$GITHUB_WORKSPACE/out/cadence-cli
