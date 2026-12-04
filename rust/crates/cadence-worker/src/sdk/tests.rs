@@ -1852,6 +1852,7 @@ fn es_analyzer_registry() -> Registry {
         domains: None,
         http: reqwest::Client::new(),
         es: None,
+        pinot: None,
         dynamic: Default::default(),
         metrics: crate::metrics::noop(),
     });
