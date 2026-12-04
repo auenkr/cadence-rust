@@ -35,3 +35,7 @@
 - history 47236602894: success
 - frontend 47237689823: cancelled externally
 - workspace 47238446989, 47238909447: both cancelled externally (no failing step, not the concurrency group); still needs a green workspace run
+
+## 2026-12-04 fmt fix + green CI
+- 5dc201d8c applied rustfmt diffs (pinot_visibility.rs, workflow_visibility.rs), formatting only.
+- Full-workspace rust-ci GREEN: https://github.com/auenkr/cadence-rust/actions/runs/47240515661 (head 5dc201d8c): fmt=0, clippy=0, test=0, job clippy-test success. (query/tls/workspace-format.exit=1 are informational sub-checks; fmt gate passed.)
