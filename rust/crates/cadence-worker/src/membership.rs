@@ -44,6 +44,12 @@ impl WorkerMembership {
         Ok(hosts)
     }
 
+    /// Go `Resolver.MemberCount(service.Worker)`.
+    pub fn member_count(&self) -> Result<usize, ()> {
+        let snapshot = self.provider.snapshot();
+        Ok(snapshot.members.iter().filter(|m| m.matching_host(WORKER_SERVICE).is_some()).count())
+    }
+
     /// Go `Resolver.Subscribe`: fires on every ring membership change.
     pub async fn subscribe(
         &self,

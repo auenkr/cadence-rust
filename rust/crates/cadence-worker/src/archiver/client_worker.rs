@@ -118,7 +118,7 @@ pub fn start(
     let d = dynamic.clone();
     let container = BootstrapContainer {
         history_v2: stores.history_v2.clone(),
-        history_nodes: stores.raw.history_node_store.clone(),
+        history_nodes: stores.history_nodes.clone(),
         provider: Arc::new(provider),
         allow_incomplete: Arc::new(move || d.bool("worker.AllowArchivingIncompleteHistory", false)),
         metrics,

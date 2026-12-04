@@ -19,13 +19,18 @@ pub struct WorkerStores {
     pub history_v2: Arc<dyn GoHistoryV2Store>,
     /// Go DomainManager mutation boundary (replicator, deprecation).
     pub domain_metadata: Arc<dyn DomainMetadataPersistence>,
+    /// Go TaskManager/ConfigStore behind the worker persistence rate limiter.
+    pub task_store: Arc<dyn cadence_persistence::matching_task_store::MatchingTaskStore>,
+    /// History node reads behind the worker persistence rate limiter.
+    pub history_nodes:
+        Option<Arc<dyn cadence_persistence::history_reader::HistoryNodeStore>>,
 }
 
 impl WorkerStores {
     pub fn task_store(
         &self,
     ) -> Arc<dyn cadence_persistence::matching_task_store::MatchingTaskStore> {
-        self.raw.task_store.clone()
+        self.task_store.clone()
     }
 }
 
@@ -68,11 +73,22 @@ pub fn from_raw(raw: ConfiguredMatchingStores) -> anyhow::Result<WorkerStores> {
         .domain_metadata_persistence
         .clone()
         .ok_or_else(|| anyhow::anyhow!("domain metadata persistence unavailable"))?;
+    // Go `client.NewFactory`: every manager of the datastore shares one
+    // dynamic limiter built from worker.persistence(Global)MaxQPS.
+    use crate::persistence_ratelimit as rl;
+    let gate = rl::Gate(rl::shared_limiter());
+    let history_nodes = raw.history_node_store.clone().map(|inner| {
+        Arc::new(rl::LimitedNodes { inner, gate: gate.clone() })
+            as Arc<dyn cadence_persistence::history_reader::HistoryNodeStore>
+    });
+    let task_store = Arc::new(rl::LimitedTasks { inner: raw.task_store.clone(), gate: gate.clone() });
     Ok(WorkerStores {
+        executions: Arc::new(rl::LimitedExecutions { inner: executions, gate: gate.clone() }),
+        history_v2: Arc::new(rl::LimitedHistory { inner: history_v2, gate: gate.clone() }),
+        domain_metadata: Arc::new(rl::LimitedDomains { inner: domain_metadata, gate }),
+        task_store,
+        history_nodes,
         raw: Arc::new(raw),
-        executions,
-        history_v2,
-        domain_metadata,
     })
 }
 
