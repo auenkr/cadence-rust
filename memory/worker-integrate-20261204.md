@@ -28,7 +28,29 @@ Branch `worker-integrate` = origin/master + origin/worker-port (f987f4b36), merg
   parentclosepolicy started. cadence-sys-tl-scanner-workflow ran to COMPLETED. All SDK samples passed, and so did the
   frontend+matching+worker restart.
 
+## Session 2 (2026-12-04): merge worker-archiver, Rust default, archival e2e
+- Merged origin/worker-archiver (conflicts in membership/metrics/service/scanner resolved). The shardscanner coroutine runner
+  is unified onto sdk/coroutine.rs (SignalChannel::send + mark_unblocked); scanner/shardscanner/coroutine.rs keeps only go_error_string.
+- service.rs: local `cluster_name` (it shadowed `current_cluster()`), ensure_domain_exists for system and batcher kept.
+- Rust worker is the default (rust/docker/Dockerfile.auto-setup no longer has GO_IMAGE/cadence-server-go).
+- e2e workflow: new `db` (mysql|postgres|cassandra) and `archival` inputs, plus domainDefaults archival URIs and filestore modes
+  (Go history refuses to start with archival enabled and no domainDefaults URI/provider).
+- BUG FOUND by e2e (archival lane showed no pollers): the Rust worker client (`cadence-worker/src/client.rs`) sent every gRPC
+  request without a deadline, and the Rust frontend returns InvalidArgument "Context timeout is not set." for long polls (as
+  Go does). Fix: `req()` sets 10s, `req_long()` sets 150s for polls, as in the Go client. Poll loops now log each distinct
+  error once.
+- CI at head e92ab347b:
+  - rust-ci full workspace: https://github.com/auenkr/cadence-rust/actions/runs/47262081780 success
+  - e2e rust worker, mysql, archival on: https://github.com/auenkr/cadence-rust/actions/runs/47262077011 success
+  - e2e rust worker, mysql, archival off: https://github.com/auenkr/cadence-rust/actions/runs/47267335093 success
+  - e2e rust worker, postgres, archival on: https://github.com/auenkr/cadence-rust/actions/runs/47267326041 success
+  - e2e rust worker, cassandra, archival on: https://github.com/auenkr/cadence-rust/actions/runs/47267330657 FAILURE
+  - control, GO worker, cassandra, archival off: https://github.com/auenkr/cadence-rust/actions/runs/47273449617 FAILURE (same cause)
+  - Cassandra cause (not worker related): Rust matching returns Internal "DefaultDomainCache encounter case where domain exists
+    but cannot be loaded" for polls on any domain (even cadence-samples), also with the Go worker. The bug is in Rust matching's
+    domain cache on Cassandra (rust/crates/cadence-matching/src/matching_engine_context_native.rs ~701,
+    matching_control_context_native.rs ~371). Belongs to the matching service parity work, not fixed here.
+
 ## Left
-- Archival: the e2e compose has no archival, and the Rust worker reports "archiver not started: not ported" (worker-archiver branch).
-- Modules not ported: fixer, diagnostics, failovermanager, asyncworkflow.
-- The e2e uses a single DB (MySQL). Cassandra/Postgres worker lanes are not run.
+- Cassandra lane: Rust matching domain cache cannot load Cassandra domains (see above).
+- Modules not ported: fixer (log says so), and any others the worker logs as not ported.
