@@ -200,15 +200,27 @@ mod tests {
     #[test]
     fn options_match_go() {
         assert_eq!(get_options(&attrs(&[])), Ok(AuthOption::IamAuthN));
-        assert_eq!(get_options(&attrs(&[("iamAuthN", "")])), Ok(AuthOption::IamAuthN));
-        assert_eq!(get_options(&attrs(&[("iamAuthN", "false")])), Ok(AuthOption::None));
+        assert_eq!(
+            get_options(&attrs(&[("iamAuthN", "")])),
+            Ok(AuthOption::IamAuthN)
+        );
+        assert_eq!(
+            get_options(&attrs(&[("iamAuthN", "false")])),
+            Ok(AuthOption::None)
+        );
         assert_eq!(
             get_options(&attrs(&[("iamAuthN", "x")])),
             Err("invalid iamAuthN value".into())
         );
         assert_eq!(get_dial_options(&attrs(&[])), Ok(IpType::Psc));
-        assert_eq!(get_dial_options(&attrs(&[("ipType", "public")])), Ok(IpType::Public));
-        assert_eq!(get_dial_options(&attrs(&[("ipType", "private")])), Ok(IpType::Private));
+        assert_eq!(
+            get_dial_options(&attrs(&[("ipType", "public")])),
+            Ok(IpType::Public)
+        );
+        assert_eq!(
+            get_dial_options(&attrs(&[("ipType", "private")])),
+            Ok(IpType::Private)
+        );
         assert_eq!(
             get_dial_options(&attrs(&[("ipType", "")])),
             Err("invalid ipType".into())
@@ -217,10 +229,20 @@ mod tests {
 
     #[test]
     fn dsn_matches_go() {
-        let a = attrs(&[("iamAuthN", "true"), ("ipType", "psc"), ("tx_isolation", "read-committed")]);
-        let dsn = build_dsn("u", "p", "cloudsql-mysql-1", "proj:reg:inst", "db", &a, || {
-            unreachable!()
-        })
+        let a = attrs(&[
+            ("iamAuthN", "true"),
+            ("ipType", "psc"),
+            ("tx_isolation", "read-committed"),
+        ]);
+        let dsn = build_dsn(
+            "u",
+            "p",
+            "cloudsql-mysql-1",
+            "proj:reg:inst",
+            "db",
+            &a,
+            || unreachable!(),
+        )
         .unwrap();
         assert_eq!(
             dsn,
@@ -233,8 +255,17 @@ mod tests {
 
     #[test]
     fn service_account_matches_go() {
-        assert_eq!(service_account_username(false, || unreachable!()), Err("missing User".into()));
-        assert_eq!(service_account_username(true, || Ok("me@x.iam".into())), Ok("me".into()));
-        assert_eq!(service_account_username(true, || Ok("@x".into())), Err("missing User".into()));
+        assert_eq!(
+            service_account_username(false, || unreachable!()),
+            Err("missing User".into())
+        );
+        assert_eq!(
+            service_account_username(true, || Ok("me@x.iam".into())),
+            Ok("me".into())
+        );
+        assert_eq!(
+            service_account_username(true, || Ok("@x".into())),
+            Err("missing User".into())
+        );
     }
 }

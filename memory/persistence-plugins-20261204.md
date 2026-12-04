@@ -22,4 +22,4 @@ with them fails at startup with `not supported plugin <name>, only supported: ..
 - sqlite real persistence CI test beyond existing matching_sqlite tests.
 
 ## CI
-(see below)
+- cadence-persistence: https://github.com/auenkr/cadence-rust/actions/runs/47243811968 success (clippy+test; fmt gate 0)
