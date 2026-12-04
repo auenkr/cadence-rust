@@ -98,6 +98,13 @@ impl WorkerService {
                             Err(e) => anyhow::bail!("fail to start indexer: {e}"),
                         }
                     }
+                    if module.name == "fixer" {
+                        tasks.extend(
+                            start_fixer_workflow_worker(svc, client.clone(), &identity, metrics.clone(), &stop_rx)
+                                .await?,
+                        );
+                        eprintln!("worker module fixer started");
+                    }
                     if module.name == "scanner" {
                         tasks.extend(
                             start_scanner(
@@ -689,6 +696,42 @@ async fn start_scanner(
     Ok(handles)
 }
 
+/// Go `Service.startFixerWorkflowWorker`: a cadence-system worker on
+/// `CheckDataCorruptionWorkflowTaskList` with the data corruption workflow.
+async fn start_fixer_workflow_worker(
+    svc: &cadence_service_core::config::Config,
+    client: crate::client::CadenceClient,
+    identity: &str,
+    metrics: crate::metrics::Sink,
+    stop: &tokio::sync::watch::Receiver<bool>,
+) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
+    use crate::scanner::data_corruption as dc;
+    let stores = crate::persistence::open_async(svc).await?;
+    let domain_cache: std::sync::Arc<dyn crate::reconciliation::domain_cache::DomainCache> =
+        std::sync::Arc::new(crate::reconciliation::domain_cache::PersistenceDomainCache::new(
+            stores.domain_metadata.clone(),
+        ));
+    let context = std::sync::Arc::new(dc::DataCorruptionContext {
+        exec: stores.executions.clone(),
+        history: stores.raw.history_node_store.clone(),
+        domain_cache,
+        sink: metrics,
+    });
+    let mut activities = crate::sdk::activity::ActivityRegistry::default();
+    dc::register_activities(&mut activities, context);
+    let mut workflows = crate::sdk::registry::Registry::default();
+    dc::register_workflows(&mut workflows);
+    Ok(spawn_worker(
+        client,
+        crate::workercommon::SYSTEM_DOMAIN,
+        dc::TASK_LIST,
+        workflows,
+        activities,
+        identity,
+        stop,
+    ))
+}
+
 /// Go `Scanner.Start` shard-scanner loop (`startShardScanner` per
 /// `ShardScanners` entry: concrete, current, timers). Go registers every
 /// shardscanner workflow/activity globally and keys the activity contexts by
@@ -848,7 +891,7 @@ pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
         },
         Module {
             name: "fixer",
-            state: NotPorted,
+            state: Run,
         },
         Module {
             name: "indexer",
