@@ -1107,13 +1107,6 @@ impl MatchingDomainCache {
             }
         }
         records.sort_by_key(|record| record.notification_version);
-        eprintln!(
-            "DOMAIN_CACHE_DEBUG metadata_version={metadata_version} records={:?}",
-            records
-                .iter()
-                .map(|r| (r.info.name.clone(), r.info.uuid.clone(), r.notification_version))
-                .collect::<Vec<_>>()
-        );
         let old = self.cache.read().expect("domain cache lock");
         let mut next = CacheState {
             by_id: old.by_id.clone(),
