@@ -4,10 +4,6 @@ name: SQLite e2e (Rust frontend+history+matching on Go development_sqlite config
 # schema installed by Go's cadence-sql-tool (Makefile install-schema-sqlite), then runs cadence-samples.
 # Worker is not started: the Rust cadence-worker binary is not migrated yet (cli::not_migrated).
 on:
-  # push on the feature branch only: workflow_dispatch needs the file on master first.
-  push:
-    branches: [sqlite-e2e]
-    paths: ['.github/workflows/sqlite-e2e.yml', 'rust/**']
   workflow_dispatch:
     inputs:
       samples_ref:
