@@ -17,4 +17,4 @@ Base origin/master a05a98384. Comment-only code change; no logic change.
 | matching_shard_distributor NoopShardExecutor (mode 0) | real-impl selection | chosen by config mode, as Go |
 | cadence-frontend src | no unimplemented!/TODO/"not ported" in non-test code | grep |
 
-CI: see below.
+CI (head 7e60b5f27): cadence-history https://github.com/auenkr/cadence-rust/actions/runs/47232903597 success; workspace https://github.com/auenkr/cadence-rust/actions/runs/47232908644 success.
