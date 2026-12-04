@@ -10,7 +10,7 @@ Done:
 - Config store and domain audit already had sqlite paths.
 - Tests: rewrite, datetime, transaction, and shard conformance on go/schema/sqlite.
 CI: persistence https://github.com/auenkr/cadence-rust/actions/runs/47247799006 (clippy/test/fmt success);
-workspace https://github.com/auenkr/cadence-rust/actions/runs/47248666760.
+workspace https://github.com/auenkr/cadence-rust/actions/runs/47248666760 (clippy/test/fmt success).
 Left:
 - No CI job yet starts the servers on sqlite and runs a workflow end to end.
 - Execution/visibility conformance tests on sqlite.
