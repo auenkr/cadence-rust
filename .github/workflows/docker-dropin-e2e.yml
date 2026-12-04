@@ -149,10 +149,11 @@ jobs:
           fi
           test -z "${fail:-}"
       - name: Run SDK samples
+        timeout-minutes: 20
         run: |
           cat > /tmp/lib.sh <<'EOF'
           cli=$GITHUB_WORKSPACE/out/cadence-cli
-          C() { $cli $CLI_FLAGS "$@"; }
+          C() { timeout 60 $cli $CLI_FLAGS "$@"; echo "[C rc=$? $*]" >&2; }
           # wf_line <id-prefix>: newest list line (open+closed) mentioning that prefix
           wf_lines() { { C workflow list --open --more --pagesize 200; C workflow list --more --pagesize 200; } 2>&1 | grep -- "$1" || true; }
           wf_id() { wf_lines "$1" | grep -o "$1[0-9a-f-]*" | head -1; }
