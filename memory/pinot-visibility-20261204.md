@@ -33,5 +33,5 @@
 - service-core run 47236422063: failure, 2 test expectation bugs (not escaping `<`, range constant). Fixed.
 - service-core rerun 47237466458
 - history 47236602894: success
-- frontend 47237689823
-- workspace: see final report
+- frontend 47237689823: cancelled externally
+- workspace 47238446989, 47238909447: both cancelled externally (no failing step, not the concurrency group); still needs a green workspace run
