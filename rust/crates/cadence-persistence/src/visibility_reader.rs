@@ -384,18 +384,23 @@ pub enum SqlParam {
 pub enum SqlDialect {
     MySql,
     Postgres,
+    /// Go's sqlite plugin reuses the MySQL visibility templates with plain
+    /// `?` time operands; DATETIMEs are fixed-width UTC text, so the reader
+    /// binds and parses them itself.
+    Sqlite,
 }
 
 impl SqlDialect {
     fn placeholder(self, n: usize) -> String {
         match self {
-            Self::MySql => "?".into(),
+            Self::MySql | Self::Sqlite => "?".into(),
             Self::Postgres => format!("${n}"),
         }
     }
     fn time_param(self, n: usize) -> String {
         match self {
             Self::MySql => "TIMESTAMPADD(MICROSECOND, ?, '1970-01-01 00:00:00')".into(),
+            Self::Sqlite => "?".into(),
             Self::Postgres => format!(
                 "(TIMESTAMP '1970-01-01 00:00:00' + ${n}::bigint * INTERVAL '1 microsecond')"
             ),
@@ -404,6 +409,7 @@ impl SqlDialect {
     fn time_col(self, col: &str) -> String {
         match self {
             Self::MySql => format!("TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', {col})"),
+            Self::Sqlite => format!("COALESCE({col}, '')"),
             Self::Postgres => format!("(EXTRACT(EPOCH FROM {col})::numeric * 1000000)::bigint"),
         }
     }
