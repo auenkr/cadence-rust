@@ -43,3 +43,9 @@ ESAnalyzer (step 2), Rust esanalyzer/workflow.rs vs Go workflow.go + domainWorkf
 
 ## Not audited line by line (OPEN, next worker)
 parentclosepolicy (processor body), replicator, indexer, scheduler, scanner/* (shardscanner, tasklist scavenger domain tag), failovermanager (rebalance cluster order), domaindeprecation, diagnostics, asyncworkflow, archiver, service.go.
+
+## CI (part 2, head 47fcd4b10)
+- rust-ci cadence-worker: https://github.com/auenkr/cadence-rust/actions/runs/47432680246 success
+- rust-ci full workspace: https://github.com/auenkr/cadence-rust/actions/runs/47433647651 success
+- docker-dropin-e2e mysql (worker_impl=rust): https://github.com/auenkr/cadence-rust/actions/runs/47433652761 success
+- docker-dropin-e2e cassandra: first run 47433658442 failed in "Build CLI and samples" (Go proxy download stream error, infra); rerun https://github.com/auenkr/cadence-rust/actions/runs/47442773509 success
