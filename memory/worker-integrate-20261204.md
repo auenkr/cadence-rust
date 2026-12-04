@@ -54,3 +54,20 @@ Branch `worker-integrate` = origin/master + origin/worker-port (f987f4b36), merg
 ## Left
 - Cassandra lane: Rust matching domain cache cannot load Cassandra domains (see above).
 - Modules not ported: fixer (log says so), and any others the worker logs as not ported.
+
+## Session 3 (2026-12-04): postgres SDK-sample hang
+- Hang: docker-dropin-e2e db=postgres worker_impl=rust at 8ff69e6eb stuck in "Run SDK samples" until the 90 min cap
+  (47339829549 and one earlier rerun). Logs: all sample workers ran, helloworld/timer workflows started and the timer
+  workflow completed; system-wfs-all was empty; the Rust frontend logged ~14k dynamic-config read warnings (~5/s) for
+  45 min, i.e. the CLI `workflow list --more` kept calling the frontend without returning. No panic or DB error.
+- Root cause NOT conclusively identified (no diff in postgres visibility/list code between e92ab347b and 8ff69e6eb;
+  suspect an intermittent CLI list call that never returns). Mitigation d7928e2a5: sample step `timeout-minutes: 20`
+  and every CLI call wrapped in `timeout 60` (a stuck list call is killed and retried by wait_for).
+- Cassandra at 8ff69e6eb: go worker https://github.com/auenkr/cadence-rust/actions/runs/47339818401 success;
+  rust worker https://github.com/auenkr/cadence-rust/actions/runs/47339823678 success; full CI
+  https://github.com/auenkr/cadence-rust/actions/runs/47339835946 success.
+- At d7928e2a5 (workflow change only):
+  - postgres rust worker https://github.com/auenkr/cadence-rust/actions/runs/47355978113 success
+  - postgres rust worker (repeat) https://github.com/auenkr/cadence-rust/actions/runs/47365963088 success
+  - mysql rust worker https://github.com/auenkr/cadence-rust/actions/runs/47365970613 success
+  - rust-ci full workspace https://github.com/auenkr/cadence-rust/actions/runs/47365979525 success
