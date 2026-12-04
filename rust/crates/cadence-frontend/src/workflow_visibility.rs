@@ -146,7 +146,10 @@ impl ProductionBackend {
     }
 
     /// The Pinot binding when this request's domain reads from Pinot.
-    fn pinot_for_read(&self, request: &serde_json::Value) -> Option<crate::pinot_visibility::PinotBinding> {
+    fn pinot_for_read(
+        &self,
+        request: &serde_json::Value,
+    ) -> Option<crate::pinot_visibility::PinotBinding> {
         let binding = self.pinot.as_ref()?;
         let domain = str_field(request, "domain").unwrap_or_default();
         binding.selected_for(&domain).then(|| binding.clone())

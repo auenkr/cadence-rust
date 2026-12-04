@@ -36,7 +36,12 @@ pub struct PinotBinding {
 /// Go `chooseVisibilityManagerForRead`: true when the first configured
 /// read store is pinot.
 pub fn read_store_selects_pinot(configured: &str) -> bool {
-    configured.split(',').next().unwrap_or_default().trim().eq_ignore_ascii_case("pinot")
+    configured
+        .split(',')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .eq_ignore_ascii_case("pinot")
 }
 
 fn map_err(e: PinotError) -> CadenceError {
@@ -47,35 +52,55 @@ fn map_err(e: PinotError) -> CadenceError {
 }
 
 fn str_field(v: &serde_json::Value, k: &str) -> Option<String> {
-    v.get(k).and_then(serde_json::Value::as_str).map(str::to_string)
+    v.get(k)
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string)
 }
 
 fn token_bytes(request: &serde_json::Value) -> Result<Vec<u8>, CadenceError> {
     match request.get("nextPageToken") {
-        Some(v @ serde_json::Value::String(s)) if !s.is_empty() => cadence_api::b64::deserialize_bytes(v.clone())
-            .map_err(|e| bad_request(format!("invalid token: {e}"))),
+        Some(v @ serde_json::Value::String(s)) if !s.is_empty() => {
+            cadence_api::b64::deserialize_bytes(v.clone())
+                .map_err(|e| bad_request(format!("invalid token: {e}")))
+        }
         _ => Ok(Vec::new()),
     }
 }
 
 /// Go `convertVisibilityWorkflowExecutionInfo` for a Pinot record.
 pub fn info_to_execution(info: &VisibilityInfo) -> st::WorkflowExecutionInfo {
-    let execution_ns = if info.execution_time_ns == 0 { info.start_time_ns } else { info.execution_time_ns };
+    let execution_ns = if info.execution_time_ns == 0 {
+        info.start_time_ns
+    } else {
+        info.execution_time_ns
+    };
     // Go logs and continues on memo decode failure; a nil blob yields an empty memo.
     let memo = match &info.memo {
-        Some(b) => cadence_persistence::visibility_reader::decode_memo(&b.data, &b.encoding).ok().flatten(),
+        Some(b) => cadence_persistence::visibility_reader::decode_memo(&b.data, &b.encoding)
+            .ok()
+            .flatten(),
         None => None,
     }
     .or_else(|| Some(ty::Memo::default()));
     let indexed: HashMap<String, Vec<u8>> = info.indexed_fields().into_iter().collect();
     let mut out = st::WorkflowExecutionInfo {
-        execution: Some(ty::WorkflowExecution { workflow_id: info.workflow_id.clone(), run_id: info.run_id.clone() }),
-        workflow_type: Some(ty::WorkflowType { name: info.type_name.clone() }),
+        execution: Some(ty::WorkflowExecution {
+            workflow_id: info.workflow_id.clone(),
+            run_id: info.run_id.clone(),
+        }),
+        workflow_type: Some(ty::WorkflowType {
+            name: info.type_name.clone(),
+        }),
         start_time: Some(info.start_time_ns),
         execution_time: Some(execution_ns),
         memo,
-        search_attributes: Some(ty::SearchAttributes { indexed_fields: Some(indexed) }),
-        task_list: Some(ty::TaskList { name: info.task_list.clone(), ..Default::default() }),
+        search_attributes: Some(ty::SearchAttributes {
+            indexed_fields: Some(indexed),
+        }),
+        task_list: Some(ty::TaskList {
+            name: info.task_list.clone(),
+            ..Default::default()
+        }),
         is_cron: info.is_cron,
         cron_schedule: Some(String::new()),
         execution_status: Some(WorkflowExecutionStatus::Pending),
@@ -97,7 +122,10 @@ impl PinotBinding {
 
     fn store(&self) -> PinotVisibilityStore {
         let cols = (self.optimized_columns)();
-        PinotVisibilityStore::new(self.client.clone(), VisibilityQueryValidator::new((self.attrs)(), Some(cols)))
+        PinotVisibilityStore::new(
+            self.client.clone(),
+            VisibilityQueryValidator::new((self.attrs)(), Some(cols)),
+        )
     }
 
     fn list_json(resp: ListResponse) -> Result<serde_json::Value, CadenceError> {
@@ -108,18 +136,29 @@ impl PinotBinding {
     }
 
     /// `ListWorkflowExecutions` / `ScanWorkflowExecutions` / `CountWorkflowExecutions`.
-    pub async fn query_op(&self, request: &serde_json::Value, count: bool) -> Result<serde_json::Value, CadenceError> {
+    pub async fn query_op(
+        &self,
+        request: &serde_json::Value,
+        count: bool,
+    ) -> Result<serde_json::Value, CadenceError> {
         let store = self.store();
         let domain_id = str_field(request, "domainUUID").unwrap_or_default();
         let query = str_field(request, "query").unwrap_or_default();
-        let page_size = request.get("pageSize").and_then(serde_json::Value::as_i64).unwrap_or(0) as i32;
+        let page_size = request
+            .get("pageSize")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0) as i32;
         let token = token_bytes(request)?;
         tokio::task::spawn_blocking(move || {
             if count {
                 let count = store.count(&domain_id, &query).map_err(map_err)?;
                 to_json(&st::CountWorkflowExecutionsResponse { count })
             } else {
-                Self::list_json(store.list_by_query(&domain_id, &query, page_size, &token).map_err(map_err)?)
+                Self::list_json(
+                    store
+                        .list_by_query(&domain_id, &query, page_size, &token)
+                        .map_err(map_err)?,
+                )
             }
         })
         .await
@@ -127,13 +166,23 @@ impl PinotBinding {
     }
 
     /// `ListOpen/ListClosed(+ByWorkflowID/ByType/ByStatus)`.
-    pub async fn open_closed(&self, request: &serde_json::Value, closed: bool) -> Result<serde_json::Value, CadenceError> {
+    pub async fn open_closed(
+        &self,
+        request: &serde_json::Value,
+        closed: bool,
+    ) -> Result<serde_json::Value, CadenceError> {
         let store = self.store();
         let req = ListRequest {
             domain_uuid: str_field(request, "domainUUID").unwrap_or_default(),
             domain: str_field(request, "domain").unwrap_or_default(),
-            earliest_ns: request.get("earliestTime").and_then(serde_json::Value::as_i64).unwrap_or(0),
-            latest_ns: request.get("latestTime").and_then(serde_json::Value::as_i64).unwrap_or(i64::MAX),
+            earliest_ns: request
+                .get("earliestTime")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0),
+            latest_ns: request
+                .get("latestTime")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(i64::MAX),
             page_size: request
                 .get("pageSize")
                 .or_else(|| request.get("maximumPageSize"))
@@ -144,7 +193,8 @@ impl PinotBinding {
         let status = match request.get("status").filter(|v| !v.is_null()) {
             Some(v) if closed => Some(
                 serde_json::from_value::<WorkflowExecutionCloseStatus>(v.clone())
-                    .map_err(|e| bad_request(format!("invalid close status: {e}")))? as i32,
+                    .map_err(|e| bad_request(format!("invalid close status: {e}")))?
+                    as i32,
             ),
             _ => None,
         };
@@ -169,9 +219,18 @@ impl PinotBinding {
     }
 
     /// Go `GetClosedWorkflowExecution`.
-    pub async fn get_closed(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> Result<st::WorkflowExecutionInfo, CadenceError> {
+    pub async fn get_closed(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> Result<st::WorkflowExecutionInfo, CadenceError> {
         let store = self.store();
-        let (d, w, r) = (domain_id.to_string(), workflow_id.to_string(), run_id.to_string());
+        let (d, w, r) = (
+            domain_id.to_string(),
+            workflow_id.to_string(),
+            run_id.to_string(),
+        );
         let info = tokio::task::spawn_blocking(move || store.get_closed_execution(&d, &w, &r))
             .await
             .map_err(|e| internal(e.to_string()))?
@@ -203,7 +262,10 @@ mod tests {
             status: Some(1),
             close_time_ns: 9_000_000,
             history_length: 3,
-            search_attributes: serde_json::json!({"CustomIntField": 1.0}).as_object().unwrap().clone(),
+            search_attributes: serde_json::json!({"CustomIntField": 1.0})
+                .as_object()
+                .unwrap()
+                .clone(),
             ..Default::default()
         };
         let out = info_to_execution(&info);
@@ -212,7 +274,10 @@ mod tests {
         assert_eq!(out.history_length, 3);
         assert_eq!(out.memo, Some(ty::Memo::default()));
         assert_eq!(out.scheduled_execution_time, Some(ZERO_TIME_UNIX_NANO));
-        assert_eq!(out.search_attributes.unwrap().indexed_fields.unwrap()["CustomIntField"], b"1".to_vec());
+        assert_eq!(
+            out.search_attributes.unwrap().indexed_fields.unwrap()["CustomIntField"],
+            b"1".to_vec()
+        );
         assert_eq!(out.close_status, Some(WorkflowExecutionCloseStatus::Failed));
     }
 }
