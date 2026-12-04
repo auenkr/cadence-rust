@@ -22,3 +22,9 @@ Pinot:
 Not ported: matching launcher.rs `scheduler_enabled` still static flag / CADENCE_ENABLE_SCHEDULER (untouched, matching handler usage not dynamic).
 
 CI: see below (filled after runs).
+
+## CI (all success)
+- rust-ci package=cadence-worker: https://github.com/auenkr/cadence-rust/actions/runs/47379822548
+- rust-ci full workspace: https://github.com/auenkr/cadence-rust/actions/runs/47380957690
+- docker-dropin-e2e db=mysql worker_impl=rust: https://github.com/auenkr/cadence-rust/actions/runs/47380963938
+Head SHA tested: the commit before this memory update.
