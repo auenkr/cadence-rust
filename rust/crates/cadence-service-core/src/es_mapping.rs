@@ -239,19 +239,31 @@ impl EsMappingClient for HttpEsClient {
     }
 }
 
+/// ES/OS datastore key for the advanced visibility store. Go
+/// `cmd/server/cadence/server.go`: a `pinot-visibility` store only sets up an
+/// ES client when `pinot.migration.enabled` (triple-write migration).
+pub fn es_store_key(persistence: &crate::config::PersistenceConfig) -> Option<&'static str> {
+    match persistence.advanced_visibility_store.as_str() {
+        "" => None,
+        "os-visibility" => Some("os-visibility"),
+        crate::pinot::PINOT_VISIBILITY_STORE_NAME => persistence
+            .datastores
+            .get(crate::pinot::PINOT_VISIBILITY_STORE_NAME)
+            .and_then(|d| d.pinot.as_ref())
+            .filter(|p| p.migration.enabled)
+            .map(|_| "es-visibility"),
+        _ => Some("es-visibility"),
+    }
+}
+
 /// Go `setupESClient`/`setupOSClient` selection: `os-visibility` uses its own store, anything
 /// else (including empty) reads `es-visibility`. Returns None when no advanced visibility store
 /// is configured (Go: "Skip updating OpenSearch/ElasticSearch mapping").
 pub fn from_persistence(
     persistence: &crate::config::PersistenceConfig,
 ) -> Result<Option<EsVisibility>, String> {
-    if persistence.advanced_visibility_store.is_empty() {
+    let Some(key) = es_store_key(persistence) else {
         return Ok(None);
-    }
-    let key = if persistence.advanced_visibility_store == "os-visibility" {
-        "os-visibility"
-    } else {
-        "es-visibility"
     };
     let cfg = persistence
         .datastores
@@ -270,13 +282,8 @@ pub fn from_persistence(
 pub fn search_client_from_persistence(
     persistence: &crate::config::PersistenceConfig,
 ) -> Result<Option<(HttpEsClient, String)>, String> {
-    if persistence.advanced_visibility_store.is_empty() {
+    let Some(key) = es_store_key(persistence) else {
         return Ok(None);
-    }
-    let key = if persistence.advanced_visibility_store == "os-visibility" {
-        "os-visibility"
-    } else {
-        "es-visibility"
     };
     let cfg = persistence
         .datastores
