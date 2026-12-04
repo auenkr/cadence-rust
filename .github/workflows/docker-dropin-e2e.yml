@@ -21,6 +21,9 @@ on:
       archival:
         description: Enable static filestore history+visibility archival (true/false) and check the archiver worker
         default: 'false'
+      canary:
+        description: Also run canary.yml (same db) and canary-advanced.yml in parallel (true/false)
+        default: 'true'
 concurrency:
   # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
   group: docker-dropin-e2e-${{ github.ref }}-${{ github.run_id }}
@@ -230,3 +233,12 @@ jobs:
           name: docker-dropin-e2e-out
           path: out
           retention-days: 3
+  # Canary suites run in parallel with the drop-in e2e job (user rule 2026-12-04: e2e includes both canaries).
+  canary:
+    if: ${{ inputs.canary != 'false' }}
+    uses: ./.github/workflows/canary.yml
+    with:
+      database: ${{ inputs.db || 'mysql' }}
+  canary-advanced:
+    if: ${{ inputs.canary != 'false' }}
+    uses: ./.github/workflows/canary-advanced.yml
