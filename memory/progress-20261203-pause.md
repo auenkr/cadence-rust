@@ -35,3 +35,10 @@
 - Cassandra: no matching bug; e2e check expected tl-scanner which Go only starts for SQL stores. Green 47339818401 (go worker), 47339823678 (rust worker).
 - Postgres+rust worker hung twice in "Run SDK samples" (47339829549): frontend hammered by repeated `workflow list --more`, no panic. Root cause NOT found; workflow now has step timeout 20m + `timeout 60` per CLI call; green 47355978113, 47365963088; mysql 47365970613; full CI 47365979525.
 - Next: root-cause postgres list loop (likely next-page token never empty in Rust frontend/postgres visibility); then Opus council to 10/10; Cloud SQL connector; worker Pinot hooks; launcher scheduler dynconfig; workspace rustfmt; benchmark + release.
+
+## 2026-12-05 checkpoint
+- Merged pg-list-loop (040d3333e), worker-dynconfig-pinot (c830548b9), e2e-canary.
+- Full CI on c830548b9: 47389855615 success.
+- First all-Rust (zero Go servers) canary: run 47381080056 — drop-in e2e + canary + canary-advanced, Go and Rust arms, all success (mysql).
+- e2e now = drop-in + canary + canary-advanced in parallel; release gate = benchmark + all e2e lanes.
+- Running: paging-parity worker, rust-worker-lanes worker. Open: Cloud SQL connector scope (asked user).
