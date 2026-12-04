@@ -339,6 +339,11 @@ try:
                 env.update(MYSQL_SEEDS=host, MYSQL_USER=my_user, MYSQL_PWD=my_pass)
             else:
                 env.update(POSTGRES_SEEDS=host, POSTGRES_USER=my_user, POSTGRES_PWD=my_pass)
+        if plugin != 'cassandra':
+            # The lane pre-creates EMPTY databases; the helper treats an existing database as initialized.
+            for db in ('cadence', 'cadence_visibility'):
+                subprocess.run(['cadence-sql-tool', '--plugin', plugin, '--ep', host, '-p', dbport, '-u', my_user, '--pw', my_pass,
+                                '--db', db, 'setup-schema', '-v', '0.0'], capture_output=True, text=True, timeout=120)
         r = subprocess.run(['bash', str(root / 'rust/docker/cadence-auto-setup.sh')], capture_output=True, text=True, env=env, timeout=600)
         (work / 'schema-setup.log').write_text(r.stdout + r.stderr)
         record('schema-setup', r.returncode == 0, r.stdout + r.stderr)
