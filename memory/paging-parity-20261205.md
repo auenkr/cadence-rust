@@ -5,3 +5,10 @@ All four callers operate on `InMemoryExecutionStore` rows (executions.rs visibil
 ## scheduler_enabled
 Go: dynamic config `worker.enableScheduler`, default false (constants.go:5120; frontend config.go:218, handler_schedule.go:216). Removed env CADENCE_ENABLE_SCHEDULER and static cfg flag from matching launcher; `schedule_gate` in yarpc.rs now uses `scheduler_enabled_for_domain` (dynamic config per domain). Tests: handlers.rs per-domain on/off, yarpc.rs schedule_gate_tests.
 ## CI
+Head SHA 4985cba74a5ac4c1f1da42b4a597b05a9cbc761a (all runs on this SHA):
+- rust-ci cadence-service-core: https://github.com/auenkr/cadence-rust/actions/runs/47390641417 success
+- rust-ci cadence-matching: https://github.com/auenkr/cadence-rust/actions/runs/47390648109 success
+- rust-ci full workspace: https://github.com/auenkr/cadence-rust/actions/runs/47390654363 success
+- docker-dropin-e2e db=postgres worker_impl=rust: https://github.com/auenkr/cadence-rust/actions/runs/47392824755 success
+- docker-dropin-e2e db=cassandra worker_impl=rust: https://github.com/auenkr/cadence-rust/actions/runs/47392830718 success
+(canary input not on master yet, so dispatched without it.)
