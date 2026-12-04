@@ -22,3 +22,10 @@
 - Scope: tools/CLI stay Go; zero-Go servers incl. Rust Worker. Image Go-free except tools (master 45b9f8a19).
 - Workers (Opus low, 2): `worker-port` (shardscanner + reconciliation parity, StaleWorkflow), `worker-archiver` (SDK selector/query/CAN, replay metrics, scheduler, grpc_matching rustfmt).
 - Next: failover manager, ES analyzer, async/diagnostics workflows, indexer metrics; merge both branches; Rust-worker e2e; Opus council to 10/10.
+
+## 2026-12-04 pause (user request)
+- Merged to master today: history-corrupted-parity, history-markers, pinot-visibility, shard-distributor (out-of-scope note), persistence-plugins (cloudsql DSN), sqlite-full, sqlite-e2e (470e904e0).
+- NOT merged: `worker-integrate` head 0973e2e9d (worker-port + worker-archiver, Rust worker default, no Go server in image). e2e green MySQL (47262077011, 47267335093) + Postgres (47267326041); full CI 47262081780.
+- Blocker: Cassandra e2e fails in Rust matching domain cache ("domain exists but cannot be loaded", matching_engine_context_native.rs:701, matching_control_context_native.rs:371), also with Go worker (47273449617).
+- Left: fix Cassandra matching cache; fixer module not ported; merge worker-integrate; add worker to sqlite-e2e; Cloud SQL connector; worker Pinot hooks; launcher scheduler dynconfig; workspace rustfmt cleanup; Opus council to 10/10; benchmark + release.
+- Workers: 1 Sonnet 5.5 at a time from now on.
