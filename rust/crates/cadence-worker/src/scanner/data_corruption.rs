@@ -14,7 +14,7 @@ use crate::reconciliation::entity::{AnyEntity, Execution};
 use crate::reconciliation::fetcher::{concrete_execution, ExecutionRequest, Retryer};
 use crate::reconciliation::invariant::{FixResult, FixResultType, Invariant};
 use crate::reconciliation::invariants::{HistoryExists, OpenCurrentExecution};
-use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput, ActivityRegistry};
+use crate::sdk::activity::{ActivityContext, ActivityOutput, ActivityRegistry};
 use crate::sdk::converter;
 use crate::sdk::core::{ActivityOptions, WorkflowContext, WorkflowError, WorkflowResult};
 use crate::sdk::registry::Registry;
