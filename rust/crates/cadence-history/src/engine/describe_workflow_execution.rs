@@ -67,7 +67,11 @@ pub async fn create_describe_workflow_execution_response(
     let start_event = mutable_state.get_start_event().await?;
     let mut completion_event = None;
     if execution_info.state == WORKFLOW_STATE_COMPLETED {
-        completion_event = Some(mutable_state.get_completion_event().await?);
+        let ev = mutable_state.get_completion_event().await?;
+        if ev.timestamp.unwrap_or_default() == 0 {
+            tracing::warn!(event_id = ev.event_id, event_type = ?ev.event_type, next_event_id = mutable_state.get_next_event_id(), "DIAG completion event has no timestamp");
+        }
+        completion_event = Some(ev);
     }
     let history_length = mutable_state.get_next_event_id() - FIRST_EVENT_ID;
     result.workflow_execution_info = Some(map_workflow_execution_info(
