@@ -568,6 +568,14 @@ pub fn open_configured_default_store(
                 domain_metadata_persistence: Some(domain_metadata_persistence),
             })
         }
+        cadence_persistence::cloudsql_mysql::PLUGIN_NAME => {
+            // Go validates connector options and the DSN user before dialing.
+            cadence_persistence::cloudsql_mysql::validate(&sql.user, &sql.connect_attributes)
+                .map_err(|e| anyhow::anyhow!(e))?;
+            anyhow::bail!(
+                "SQL plugin \"cloudsql-mysql\" requires the Cloud SQL connector dialer, which is not ported yet"
+            )
+        }
         other => anyhow::bail!(
             "Matching task persistence does not support SQL plugin {other:?}; supported plugins are sqlite, mysql, and postgres"
         ),

@@ -6,6 +6,7 @@
 
 pub mod cassandra;
 pub mod cassandra_errors;
+pub mod cloudsql_mysql;
 pub mod config_store;
 pub mod domain_audit;
 pub mod domain_replication;
