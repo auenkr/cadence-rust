@@ -161,7 +161,20 @@ pub fn format_rfc3339_us(us: i64) -> String {
 
 /// Parses the `Z`-suffixed RFC3339 forms produced by Go for UTC times.
 pub fn parse_rfc3339_us(text: &str) -> Option<i64> {
-    let text = text.strip_suffix('Z')?;
+    // Go `time.Time.UnmarshalJSON` accepts `Z` or a numeric `+hh:mm` offset.
+    let (text, offset_us) = if let Some(t) = text.strip_suffix('Z') {
+        (t, 0i64)
+    } else {
+        let pos = text.rfind(['+', '-'])?;
+        let (t, off) = text.split_at(pos);
+        let sign = if off.starts_with('-') { -1 } else { 1 };
+        let (oh, om) = off[1..].split_once(':')?;
+        if oh.len() != 2 || om.len() != 2 {
+            return None;
+        }
+        let secs = oh.parse::<i64>().ok()? * 3600 + om.parse::<i64>().ok()? * 60;
+        (t, sign * secs * 1_000_000)
+    };
     let (date, time) = text.split_once('T')?;
     let mut dp = date.splitn(3, '-');
     let y: i64 = dp.next()?.parse().ok()?;
@@ -181,8 +194,14 @@ pub fn parse_rfc3339_us(text: &str) -> Option<i64> {
     let mut padded = format!("{frac:0<9}");
     padded.truncate(6);
     let micro: i64 = padded.parse().ok()?;
-    Some((days_from_civil(y, m, d) * 86_400 + hh * 3600 + mm * 60 + ss) * 1_000_000 + micro)
+    Some(
+        (days_from_civil(y, m, d) * 86_400 + hh * 3600 + mm * 60 + ss) * 1_000_000 + micro
+            - offset_us,
+    )
 }
+
+/// Go zero `time.Time` (0001-01-01T00:00:00Z) in microseconds.
+const GO_ZERO_TIME_US: i64 = -62_135_596_800_000_000;
 
 pub fn serialize_page_token(token: &PageToken) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({
@@ -195,11 +214,19 @@ pub fn serialize_page_token(token: &PageToken) -> Vec<u8> {
 pub fn deserialize_page_token(data: &[u8]) -> Result<PageToken, VisibilityError> {
     let value: serde_json::Value =
         serde_json::from_slice(data).map_err(|e| VisibilityError::Internal(e.to_string()))?;
-    let time = value
-        .get("Time")
-        .and_then(serde_json::Value::as_str)
-        .and_then(parse_rfc3339_us)
-        .ok_or_else(|| VisibilityError::Internal("invalid visibility page token".into()))?;
+    // Go `json.Unmarshal` into a struct: `null` and absent fields leave zero values.
+    let time = match value.get("Time") {
+        None | Some(serde_json::Value::Null) => GO_ZERO_TIME_US,
+        Some(v) => v
+            .as_str()
+            .and_then(parse_rfc3339_us)
+            .ok_or_else(|| VisibilityError::Internal("invalid visibility page token".into()))?,
+    };
+    if !value.is_object() && !value.is_null() {
+        return Err(VisibilityError::Internal(
+            "invalid visibility page token".into(),
+        ));
+    }
     let run_id = value
         .get("RunID")
         .and_then(serde_json::Value::as_str)
@@ -316,6 +343,28 @@ mod tests {
         assert_eq!(
             parse_rfc3339_us("2023-11-14T22:13:20Z"),
             Some(1_700_000_000_000_000)
+        );
+    }
+
+    #[test]
+    fn page_token_decodes_like_go_json() {
+        // numeric offset, absent Time, null token
+        assert_eq!(
+            parse_rfc3339_us("2023-11-14T23:13:20.5+01:00"),
+            Some(1_700_000_000_500_000)
+        );
+        assert_eq!(
+            parse_rfc3339_us("2023-11-14T21:13:20-01:00"),
+            Some(1_700_000_000_000_000)
+        );
+        let t = deserialize_page_token(br#"{"RunID":"x"}"#).unwrap();
+        assert_eq!((t.time_us, t.run_id.as_str()), (GO_ZERO_TIME_US, "x"));
+        assert_eq!(deserialize_page_token(b"null").unwrap().time_us, GO_ZERO_TIME_US);
+        assert!(deserialize_page_token(b"5").is_err());
+        assert!(deserialize_page_token(br#"{"Time":"bad"}"#).is_err());
+        assert_eq!(
+            format_rfc3339_us(GO_ZERO_TIME_US),
+            "0001-01-01T00:00:00Z"
         );
     }
 

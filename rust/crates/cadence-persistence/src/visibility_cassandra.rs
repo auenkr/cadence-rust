@@ -211,8 +211,9 @@ impl CassandraVisibilityStore {
             PagingState::new_from_raw_bytes(token.to_vec())
         };
         let domain = Self::domain(&filter.domain_id)?;
-        let from = CqlTimestamp(earliest_us.div_euclid(1000));
-        let to = CqlTimestamp(latest_us.div_euclid(1000));
+        // Go UnixNanoToDBTimestamp: truncating division.
+        let from = CqlTimestamp(earliest_us / 1000);
+        let to = CqlTimestamp(latest_us / 1000);
         let session = self.driver.session();
         let (result, response) = self
             .driver
