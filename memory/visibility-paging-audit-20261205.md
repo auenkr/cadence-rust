@@ -13,3 +13,9 @@
 Not audited in depth: frontend ListWorkflowExecutions/Scan/Count handlers (query-based; unsupported on SQL like Go).
 ## CI
 (see below)
+Code head a62f7e2b8 (all runs on it):
+- rust-ci cadence-persistence https://github.com/auenkr/cadence-rust/actions/runs/47403564787 success
+- rust-ci full workspace https://github.com/auenkr/cadence-rust/actions/runs/47403577730 success
+- docker-dropin-e2e mysql/rust canary=true https://github.com/auenkr/cadence-rust/actions/runs/47403583447 success
+- docker-dropin-e2e postgres/rust canary=true https://github.com/auenkr/cadence-rust/actions/runs/47403588901 success
+- docker-dropin-e2e cassandra/rust canary=true https://github.com/auenkr/cadence-rust/actions/runs/47403593486 success
