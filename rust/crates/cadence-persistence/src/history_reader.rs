@@ -163,7 +163,13 @@ pub fn decode_active_cluster_selection_policy(
             )))
         }
     };
-    let top = read_struct(&mut Reader::new(&raw))
+    // Go `codec.NewThriftRWEncoder` prefixes every blob with preamble 0x59 (never a valid
+    // thrift field type), so a leading 0x59 is unambiguous.
+    let raw = match raw.first() {
+        Some(0x59) => &raw[1..],
+        _ => &raw[..],
+    };
+    let top = read_struct(&mut Reader::new(raw))
         .map_err(|e| HistoryReadError::DataInconsistency(e.to_string()))?;
     let text = |s: &cadence_thrift::value::Struct, id: i16| match s.get(id) {
         Some(Value::Bytes(b)) => String::from_utf8_lossy(b).into_owned(),
@@ -496,6 +502,23 @@ pub fn read_history_branch(
 mod tests {
     use super::*;
     use cadence_api::service_types::HistoryEvent;
+
+    #[test]
+    fn policy_blob_with_go_preamble_0x59_decodes() {
+        // Go writes preamble 0x59 before the thriftrw struct.
+        let mut blob = vec![0x59, 0x0c, 0x00, 0x01];
+        for (id, text) in [(1u8, "region"), (2u8, "region1")] {
+            blob.extend([0x0b, 0x00, id]);
+            blob.extend((text.len() as u32).to_be_bytes());
+            blob.extend(text.as_bytes());
+        }
+        blob.extend([0x00, 0x00]);
+        let decoded = decode_active_cluster_selection_policy(&blob, "thriftrw").unwrap();
+        assert_eq!(
+            decoded.cluster_attribute,
+            Some(("region".to_owned(), "region1".to_owned()))
+        );
+    }
 
     #[derive(Debug)]
     struct Fixed(Vec<HistoryNodeRow>);

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use cadence_api::service_types::HistoryEvent;
 use cadence_api::types::VersionHistoryItem;
 use cadence_persistence::history_contract as pc;
+use cadence_thrift::ToThrift;
 use cadence_persistence::sqlblobs::{
     activity_info_to_struct, child_execution_info_to_struct, timer_info_to_struct, Encoding,
 };
@@ -276,6 +277,20 @@ impl EngineMutableState {
             g.last_processed_event,
             g.history_size,
         );
+        // Go `ExecutionManager` `SerializeActiveClusterSelectionPolicy`: nil -> nil blob,
+        // otherwise thriftrw (with the 0x59 preamble). Persisted as the policy row on create.
+        if g.pc_exec.active_cluster_selection_policy.is_none() {
+            if let Some(policy) = g.exec.active_cluster_selection_policy.clone() {
+                let data = Encoding::ThriftRW
+                    .encode_versioned(&policy.to_thrift())
+                    .map_err(|e| {
+                        HistoryError::internal(format!(
+                            "encode active cluster selection policy: {e}"
+                        ))
+                    })?;
+                g.pc_exec.active_cluster_selection_policy = Some(blob(data));
+            }
+        }
         g.pc_exec.state = state;
         g.pc_exec.close_status = close_status;
         g.pc_exec.signal_count = signal_count;
@@ -639,6 +654,36 @@ mod tests {
 
     fn types(c: &ClosedTxn) -> Vec<EventType> {
         c.events.iter().filter_map(|e| e.event_type).collect()
+    }
+
+    #[test]
+    fn close_serializes_active_cluster_selection_policy_with_preamble() {
+        let s = state(false, 0, 100);
+        {
+            let mut g = s.inner.lock().unwrap();
+            g.exec.active_cluster_selection_policy =
+                Some(cadence_api::types::ActiveClusterSelectionPolicy {
+                    cluster_attribute: Some(cadence_api::types::ClusterAttribute {
+                        scope: "region".into(),
+                        name: "region1".into(),
+                    }),
+                });
+        }
+        let closed = s.close_transaction(1_700_000_000_000_000_000, true).unwrap();
+        let _ = closed;
+        let g = s.inner.lock().unwrap();
+        let b = g.pc_exec.active_cluster_selection_policy.clone().unwrap();
+        assert_eq!(b.encoding, "thriftrw");
+        assert_eq!(b.data[0], 0x59);
+        let decoded = cadence_persistence::history_reader::decode_active_cluster_selection_policy(
+            &b.data,
+            &b.encoding,
+        )
+        .unwrap();
+        assert_eq!(
+            decoded.cluster_attribute,
+            Some(("region".to_owned(), "region1".to_owned()))
+        );
     }
 
     #[test]
