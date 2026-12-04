@@ -51,6 +51,7 @@ pub struct ProductionBackend {
     pub(crate) visibility:
         Option<std::sync::Arc<dyn cadence_persistence::visibility_reader::VisibilityStore>>,
     pub(crate) es: Option<crate::workflow_visibility::EsBinding>,
+    pub(crate) pinot: Option<crate::pinot_visibility::PinotBinding>,
     pub(crate) list_sampler: Option<std::sync::Arc<crate::workflow_visibility::ListSampler>>,
     header_rules: std::sync::Arc<Vec<cadence_service_core::header_forwarding::HeaderRule>>,
     pub(crate) history_page_size:
@@ -232,6 +233,7 @@ impl ProductionBackend {
             history_page_size: None,
             visibility: None,
             es: None,
+            pinot: None,
             list_sampler: None,
             domains: None,
             header_rules: Default::default(),
@@ -1387,6 +1389,46 @@ pub fn build_workflow_api(
                 }),
             ),
         ));
+    }
+    if let Some(cfg) = ctx.config.persistence.pinot_visibility() {
+        let state = ctx.state.clone();
+        let cols_overlay = ctx.state.admin.dynamic_config.clone();
+        let store_overlay = ctx.state.admin.dynamic_config.clone();
+        backend = backend.with_pinot_visibility(crate::pinot_visibility::PinotBinding {
+            client: cadence_service_core::pinot::client::PinotClient::from_config(
+                &cfg.broker,
+                &cfg.table,
+                &cfg.service_name,
+            ),
+            attrs: std::sync::Arc::new(move || {
+                cadence_service_core::admin::valid_search_attributes(&state.admin)
+            }),
+            optimized_columns: std::sync::Arc::new(move || {
+                cols_overlay.lock().map_or_else(
+                    |_| Default::default(),
+                    |o| {
+                        cadence_persistence::dynamic_config::map_property(
+                            o.property_values("frontend.pinotOptimizedQueryColumns"),
+                            Default::default(),
+                        )
+                        .into_keys()
+                        .collect()
+                    },
+                )
+            }),
+            read_store: std::sync::Arc::new(move |domain: &str| {
+                store_overlay.lock().map_or_else(
+                    |_| "es".to_owned(),
+                    |o| {
+                        cadence_persistence::dynamic_config::string_domain(
+                            o.property_values("system.readVisibilityStoreName"),
+                            domain,
+                            "es",
+                        )
+                    },
+                )
+            }),
+        });
     }
     match cadence_service_core::es_mapping::search_client_from_persistence(&ctx.config.persistence)
     {

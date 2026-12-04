@@ -140,6 +140,18 @@ fn token_bytes(request: &serde_json::Value) -> Result<Vec<u8>, CadenceError> {
 }
 
 impl ProductionBackend {
+    pub fn with_pinot_visibility(mut self, binding: crate::pinot_visibility::PinotBinding) -> Self {
+        self.pinot = Some(binding);
+        self
+    }
+
+    /// The Pinot binding when this request's domain reads from Pinot.
+    fn pinot_for_read(&self, request: &serde_json::Value) -> Option<crate::pinot_visibility::PinotBinding> {
+        let binding = self.pinot.as_ref()?;
+        let domain = str_field(request, "domain").unwrap_or_default();
+        binding.selected_for(&domain).then(|| binding.clone())
+    }
+
     pub fn with_es_visibility(mut self, binding: EsBinding) -> Self {
         self.es = Some(binding);
         self
@@ -151,6 +163,9 @@ impl ProductionBackend {
         request: &serde_json::Value,
         op: EsOp,
     ) -> Result<serde_json::Value, CadenceError> {
+        if let Some(pinot) = self.pinot_for_read(request) {
+            return pinot.query_op(request, matches!(op, EsOp::Count)).await;
+        }
         let Some(binding) = self.es_for_read(request) else {
             return Err(not_supported());
         };
@@ -289,6 +304,9 @@ impl ProductionBackend {
         request: &serde_json::Value,
         closed: bool,
     ) -> Result<serde_json::Value, CadenceError> {
+        if let Some(pinot) = self.pinot_for_read(request) {
+            return pinot.open_closed(request, closed).await;
+        }
         if self.es_for_read(request).is_some() {
             return self.es_open_closed(request, closed).await;
         }
