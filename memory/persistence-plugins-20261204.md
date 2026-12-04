@@ -24,4 +24,4 @@ with them fails at startup with `not supported plugin <name>, only supported: ..
 ## CI
 - cadence-persistence: https://github.com/auenkr/cadence-rust/actions/runs/47243811968 success (clippy+test; fmt gate 0)
 - cadence-matching: https://github.com/auenkr/cadence-rust/actions/runs/47244785279 success
-- full workspace: https://github.com/auenkr/cadence-rust/actions/runs/47244790398 (see job result)
+- full workspace: https://github.com/auenkr/cadence-rust/actions/runs/47244790398 success
