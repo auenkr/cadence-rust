@@ -933,6 +933,11 @@ pub fn gates_from_dynamic(
         "system.enableParentClosePolicyWorker",
         base.enable_parent_close_policy_worker,
     );
+    // Go `NumParentClosePolicySystemWorkflows` (history.numParentClosePolicySystemWorkflows, 10).
+    c.parent_close_policy_system_workflows = dynamic.int(
+        "history.numParentClosePolicySystemWorkflows",
+        base.parent_close_policy_system_workflows as i64,
+    ) as i32;
     c.enable_es_analyzer = dynamic.bool("system.enableESAnalyzer", base.enable_es_analyzer);
     c.enable_failover_manager =
         dynamic.bool("system.enableFailoverManager", base.enable_failover_manager);
@@ -1268,6 +1273,25 @@ mod tests {
         assert_eq!(state(&plan, "failovermanager"), ModuleState::Disabled);
         assert_eq!(state(&plan, "asyncworkflow"), ModuleState::Disabled);
         assert_eq!(state(&plan, "esanalyzer"), ModuleState::Run);
+    }
+
+    #[test]
+    fn parent_close_policy_workflow_count_is_dynamic() {
+        let d = crate::dynconfig::WorkerDynamicConfig::from_yaml_for_test(
+            "history.numParentClosePolicySystemWorkflows:\n- value: 4\n",
+        );
+        assert_eq!(
+            gates_from_dynamic(&d, &Default::default()).parent_close_policy_system_workflows,
+            4
+        );
+        assert_eq!(
+            gates_from_dynamic(
+                &crate::dynconfig::WorkerDynamicConfig::from_yaml_for_test(""),
+                &Default::default()
+            )
+            .parent_close_policy_system_workflows,
+            10
+        );
     }
 
     fn pinot_cfg(migration: bool) -> cadence_service_core::config::Config {

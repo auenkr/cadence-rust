@@ -25,3 +25,27 @@ Status: PARTIAL. Batcher audited line by line; other packages audited at the nam
 - docker-dropin-e2e mysql: https://github.com/auenkr/cadence-rust/actions/runs/47418984020
 - docker-dropin-e2e cassandra: https://github.com/auenkr/cadence-rust/actions/runs/47418989461 (Go canary-advanced baseline failed)
 - Head SHA: see final message.
+
+## Part 2 (branch worker-parity-audit-2)
+Config keys (step 1):
+| Key | Verdict |
+|---|---|
+| history.numParentClosePolicySystemWorkflows (10) | fixed: Rust used a static facade value; now `gates_from_dynamic` reads the dynamic key (service.rs, test parent_close_policy_workflow_count_is_dynamic) |
+| history.adminOperationToken | Go stores it in batcher/domaindeprecation Config but never calls it in worker; no behaviour -> match (N/A) |
+| worker.throttledLogRPS | Go only rate-limits the throttled logger; Rust logs via eprintln, no throttled logger -> N/A, no observable behaviour |
+| worker.persistenceMaxQPS (500) / persistenceGlobalMaxQPS (0) | OPEN: Go wraps worker persistence clients in a rate limiter; Rust persistence.rs has none. Needs a rate-limited persistence wrapper |
+| ESAnalyzer* (TimeWindow, MaxNumDomains, MaxNumWorkflowTypes, LimitToTypes, EnableAvgDurationBasedChecks, LimitToDomains, NumWorkflowsToRefresh, BufferWaitTime, MinNumWorkflowsForAvg, DurationWarnThresholds) | Go declares them in esanalyzer.Config but only ESAnalyzerPause, ESAnalyzerWorkflowVersionDomains and ESAnalyzerWorkflowTypeDomains are read (grep of go/service/worker/esanalyzer). There is NO stuck-workflow or avg-duration check in this Go version, so nothing to port -> match |
+
+ESAnalyzer (step 2), Rust esanalyzer/workflow.rs vs Go workflow.go + domainWorkflowTypeCountWorkflow.go:
+- workflow ids/types, activity names, options (sched-to-start 1m, start-to-close 5m, retry 10s/1.7/5m/exp 10m), cron `*/10` (timeout 10m) and `*/5` (timeout 5m), startup delay 10s, AlreadyStarted handling, pause check, all-domains-failed errors, ES/Pinot paths: match.
+- Pinot mode (type count + versions) present: match.
+- Diff noted (not changed): Go ES uses the domain cache, Rust reads the domain table; same ID.
+
+## Not audited line by line (OPEN, next worker)
+parentclosepolicy (processor body), replicator, indexer, scheduler, scanner/* (shardscanner, tasklist scavenger domain tag), failovermanager (rebalance cluster order), domaindeprecation, diagnostics, asyncworkflow, archiver, service.go.
+
+## CI (part 2, head 47fcd4b10)
+- rust-ci cadence-worker: https://github.com/auenkr/cadence-rust/actions/runs/47432680246 success
+- rust-ci full workspace: https://github.com/auenkr/cadence-rust/actions/runs/47433647651 success
+- docker-dropin-e2e mysql (worker_impl=rust): https://github.com/auenkr/cadence-rust/actions/runs/47433652761 success
+- docker-dropin-e2e cassandra: first run 47433658442 failed in "Build CLI and samples" (Go proxy download stream error, infra); rerun https://github.com/auenkr/cadence-rust/actions/runs/47442773509 success
