@@ -1,7 +1,7 @@
 name: Go canary suite (Go image vs Rust image)
 # Runs upstream go/cmd/canary (mode all: worker + cron sanity every 30s) against
 # the auto-setup image. Arm go = upstream Go image (baseline), arm rust = Rust
-# History+Matching+Frontend image (Go Worker). Single cluster, MySQL, no ES/archival,
+# all-Rust image (Frontend, History, Matching, Worker). Single cluster, MySQL, no ES/archival,
 # so searchAttributes/batch/archival cases are excluded as upstream README says.
 on:
   push:
@@ -19,8 +19,22 @@ on:
         description: ignore cached Rust binaries and rebuild them
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      minutes:
+        type: string
+        description: canary run time in minutes
+        default: "12"
+      database:
+        type: string
+        description: database for the cluster (mysql, postgres, cassandra)
+        default: mysql
+      fresh_build:
+        description: ignore cached Rust binaries and rebuild them
+        type: boolean
+        default: false
 concurrency:
-  group: canary-${{ github.ref }}
+  group: canary-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: true
 jobs:
   canary:

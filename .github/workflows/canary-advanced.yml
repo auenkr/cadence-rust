@@ -14,8 +14,18 @@ on:
         type: boolean
         default: false
 
+  workflow_call:
+    inputs:
+      minutes:
+        type: string
+        description: Canary run time in minutes
+        default: "12"
+      fresh_build:
+        description: Ignore cached Rust binaries and rebuild them
+        type: boolean
+        default: false
 concurrency:
-  group: canary-advanced-${{ github.ref }}
+  group: canary-advanced-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
