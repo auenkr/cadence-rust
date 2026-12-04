@@ -350,6 +350,7 @@ impl VisibilityStore for SqliteReadStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history_contract::*;
     use crate::history_sql_sqlite::SqlitePool;
     use std::sync::Arc;
 
@@ -375,4 +376,105 @@ mod tests {
         ));
         assert!(matches!(store.get_shard(9).await, Err(E::EntityNotExists(_))));
     }
+
+    const DOMAIN: &str = "3ec5a1a6-6b0e-4a43-9f4b-0f5f1b6f7a10";
+    const RUN: &str = "5a1c9e0e-2d8e-4d0f-9b51-3c6a2b9a1e11";
+
+    fn execution_store(backend: SqlBackend) -> crate::sql_workflow_store::SqlWorkflowStore {
+        crate::sql_workflow_store::SqlWorkflowStore::new(backend, crate::sqlblobs::Encoding::ThriftRW, 1, 1)
+    }
+
+    fn snapshot(run: &str) -> WorkflowSnapshot {
+        WorkflowSnapshot {
+            execution_info: WorkflowExecutionInfo {
+                domain_id: DOMAIN.into(),
+                workflow_id: "sqlite-wf".into(),
+                run_id: run.into(),
+                first_execution_run_id: run.into(),
+                create_request_id: "req-1".into(),
+                state: 1,
+                next_event_id: 3,
+                ..Default::default()
+            },
+            start_version: -24,
+            last_write_version: -24,
+            ..Default::default()
+        }
+    }
+
+    fn create_request(range_id: i64, snap: WorkflowSnapshot) -> CreateWorkflowExecutionRequest {
+        CreateWorkflowExecutionRequest {
+            shard_id: 1,
+            range_id,
+            mode: CreateWorkflowMode::BrandNew,
+            previous_run_id: String::new(),
+            previous_last_write_version: 0,
+            new_workflow_snapshot: snap,
+            workflow_request_mode: WorkflowRequestMode::New,
+            current_timestamp_unix_nanos: 0,
+        }
+    }
+
+    fn update_request(range_id: i64, condition: i64, next_event_id: i64) -> UpdateWorkflowExecutionRequest {
+        let snap = snapshot(RUN);
+        UpdateWorkflowExecutionRequest {
+            shard_id: 1,
+            range_id,
+            mode: UpdateWorkflowMode::UpdateCurrent,
+            update_workflow_mutation: WorkflowMutation {
+                execution_info: WorkflowExecutionInfo { next_event_id, ..snap.execution_info },
+                start_version: snap.start_version,
+                last_write_version: snap.last_write_version,
+                condition,
+                ..Default::default()
+            },
+            new_workflow_snapshot: None,
+            workflow_request_mode: WorkflowRequestMode::New,
+            current_timestamp_unix_nanos: 0,
+        }
+    }
+
+    /// Mirrors Go persistence-tests ExecutionManagerSuite create/get/update/
+    /// condition/range cases on go/schema/sqlite.
+    #[tokio::test]
+    async fn execution_conformance_on_go_sqlite_schema() {
+        let backend = backend();
+        SqliteShardStore::new(backend.clone())
+            .create_shard(ShardRow { shard_id: 1, range_id: 1, data: vec![], data_encoding: "thriftrw".into() })
+            .await
+            .unwrap();
+        let store = execution_store(backend);
+        let created = store.create(&create_request(1, snapshot(RUN))).unwrap();
+        assert_eq!(created.run_id, RUN);
+        // TestCreateWorkflowExecutionBrandNew: second brand-new create is rejected.
+        let other = "6b2d0f1f-3e9f-4e10-8c62-4d7b3caa2f22";
+        assert!(matches!(
+            store.create(&create_request(1, snapshot(other))),
+            Err(PersistenceError::WorkflowAlreadyStarted { .. })
+        ));
+        // TestCreateWorkflowExecutionWithShardRangeMismatch.
+        assert!(matches!(
+            store.create(&create_request(9, snapshot(other))),
+            Err(PersistenceError::ShardOwnershipLost { .. })
+        ));
+        let current = store.get_current(1, DOMAIN, "sqlite-wf").unwrap();
+        assert_eq!((current.run_id.as_str(), current.state), (RUN, 1));
+        assert_eq!(current.create_request_id, "req-1");
+        let got = store.get(1, DOMAIN, "sqlite-wf", RUN).unwrap();
+        assert_eq!(got.execution_info.next_event_id, 3);
+        // TestUpdateWorkflow: wrong condition fails, right condition succeeds.
+        assert!(matches!(store.update(&update_request(1, 99, 5)), Err(PersistenceError::ConditionFailed(_))));
+        store.update(&update_request(1, 3, 5)).unwrap();
+        assert_eq!(store.get(1, DOMAIN, "sqlite-wf", RUN).unwrap().execution_info.next_event_id, 5);
+        // Range id mismatch on update.
+        assert!(matches!(
+            store.update(&update_request(2, 5, 6)),
+            Err(PersistenceError::ShardOwnershipLost { .. })
+        ));
+        assert!(matches!(
+            store.get_current(1, DOMAIN, "missing"),
+            Err(PersistenceError::EntityNotExists(_))
+        ));
+    }
 }
+
