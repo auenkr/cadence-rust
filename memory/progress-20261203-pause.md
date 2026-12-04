@@ -29,3 +29,9 @@
 - Blocker: Cassandra e2e fails in Rust matching domain cache ("domain exists but cannot be loaded", matching_engine_context_native.rs:701, matching_control_context_native.rs:371), also with Go worker (47273449617).
 - Left: fix Cassandra matching cache; fixer module not ported; merge worker-integrate; add worker to sqlite-e2e; Cloud SQL connector; worker Pinot hooks; launcher scheduler dynconfig; workspace rustfmt cleanup; Opus council to 10/10; benchmark + release.
 - Workers: 1 Sonnet 5.5 at a time from now on.
+
+## 2026-12-04 pause #2 (user request)
+- Merged worker-integrate (ff0619155) to master: Rust worker default, fixer wired, worker in sqlite-e2e.
+- Cassandra: no matching bug; e2e check expected tl-scanner which Go only starts for SQL stores. Green 47339818401 (go worker), 47339823678 (rust worker).
+- Postgres+rust worker hung twice in "Run SDK samples" (47339829549): frontend hammered by repeated `workflow list --more`, no panic. Root cause NOT found; workflow now has step timeout 20m + `timeout 60` per CLI call; green 47355978113, 47365963088; mysql 47365970613; full CI 47365979525.
+- Next: root-cause postgres list loop (likely next-page token never empty in Rust frontend/postgres visibility); then Opus council to 10/10; Cloud SQL connector; worker Pinot hooks; launcher scheduler dynconfig; workspace rustfmt; benchmark + release.
