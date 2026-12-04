@@ -3,6 +3,7 @@
 pub mod domain_dlq;
 pub mod engine_ndc;
 pub mod es_visibility;
+pub mod pinot_visibility;
 pub mod kafka_auth;
 pub mod queues;
 pub mod replication;

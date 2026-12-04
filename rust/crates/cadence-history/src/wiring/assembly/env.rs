@@ -128,6 +128,7 @@ impl HistoryEnv {
         } = params;
         let membership = Arc::new(MembershipResolver::new(who_am_i.clone(), hosts));
         let advanced_visibility_store = persistence.advanced_visibility_store.clone();
+        let pinot_visibility = persistence.pinot_visibility().cloned();
         let active = cluster.current_cluster_name.clone();
         let semaphore_metadata =
             cadence_matching::matching_task_store::open_configured_semaphore_store(&persistence)
@@ -245,7 +246,8 @@ impl HistoryEnv {
             let visibility_backend = stores
                 .history_visibility_sql_backend
                 .clone()
-                .unwrap_or_else(|| backend.clone());
+                .ok_or_else(|| anyhow::anyhow!("History requires a SQLite, MySQL, PostgreSQL or Cassandra default store"))?;
+            let visibility_backend = stores.history_visibility_sql_backend.clone().unwrap_or_else(|| backend.clone());
             (
                 Arc::new(SqlWorkflowStore::new(
                     backend.clone(),
@@ -269,6 +271,7 @@ impl HistoryEnv {
                 let cfg = config.clone();
                 Arc::new(move || (cfg.write_visibility_store_name)())
             },
+            pinot_visibility.as_ref(),
         )
         .await?;
         // Go persistence/client/factory.go: every manager is wrapped by the

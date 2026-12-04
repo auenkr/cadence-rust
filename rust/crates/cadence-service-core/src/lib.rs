@@ -31,6 +31,8 @@ pub mod ringpop_tchannel;
 pub mod schedule_flow;
 pub mod scheduler_wire;
 pub mod service;
+pub mod sql_clause;
+pub mod pinot;
 pub mod tchannel_json_client;
 pub mod workflow_api;
 pub mod yarpc;

@@ -884,8 +884,9 @@ fn strings(values: &[KeyedBlob<String>]) -> Vec<(Value, DataBlob)> {
         .map(|v| (Value::Text(v.key.clone()), v.value.clone()))
         .collect()
 }
+/// Go `checkWorkflowState`: Created, Running, Completed, Zombie or Corrupted (Void=4 rejected).
 fn check_state(state: i32) -> Result<(), PersistenceError> {
-    if !(0..=4).contains(&state) {
+    if !matches!(state, 0..=3 | 5) {
         Err(internal(format!("unknown workflow state: {state}")))
     } else {
         Ok(())
@@ -1804,5 +1805,20 @@ impl SqlWorkflowStore {
             }
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod check_state_tests {
+    use super::check_state;
+
+    #[test]
+    fn check_state_matches_go_check_workflow_state() {
+        for s in [0, 1, 2, 3, 5] {
+            assert!(check_state(s).is_ok(), "state {s}");
+        }
+        for s in [-1, 4, 6] {
+            assert!(check_state(s).unwrap_err().to_string().contains("unknown workflow state"), "state {s}");
+        }
     }
 }

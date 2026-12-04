@@ -5,8 +5,9 @@
 //! Each trait/struct carries the Go name and exposes only the methods used by
 //! `engine` and `handler`. Receivers are `&self` (Go pointer semantics; the
 //! implementation owns its interior mutability).
-// TODO(link): replace every item in this module by the real port once the
-// owning package lands (see the `TODO(link)` marker on each item).
+// Production implementations of these traits live in wiring/assembly (real domain
+// cache, execution cache, persistence, metrics); remaining `TODO(link)` notes mark
+// type-location cleanups only, not behaviour stubs (memory/history-markers-20261204.md).
 
 use std::collections::HashMap;
 use std::sync::Arc;

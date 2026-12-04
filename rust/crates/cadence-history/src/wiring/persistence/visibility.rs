@@ -520,4 +520,75 @@ mod tests {
         assert!(time_value(Dialect::Postgres, 0).is_ok());
         assert!(time_value(Dialect::MySql, 1_700_000_000_000_000_000).is_ok());
     }
+
+    /// Mirrors Go persistence-tests DBVisibilityPersistenceSuite (TestBasicVisibility,
+    /// TestFilteringByWorkflowID, TestGetClosedExecution, TestDelete) on go/schema/sqlite.
+    #[tokio::test]
+    async fn sqlite_visibility_conformance_on_go_schema() {
+        use cadence_persistence::history_sql_sqlite::SqlitePool;
+        use cadence_persistence::history_sqlite_stores::SqliteReadStore;
+        use cadence_persistence::visibility_reader::{VisibilityFilter, VisibilityStore};
+        let pool = SqlitePool::open("", "rwc", std::time::Duration::from_secs(60), "memory").unwrap();
+        let backend = SqlBackend::sqlite(std::sync::Arc::new(pool));
+        backend
+            .autocommit(|tx| {
+                for stmt in include_str!("../../../../../../go/schema/sqlite/visibility/schema.sql").split(';') {
+                    if !stmt.trim().is_empty() {
+                        tx.execute(stmt, &[])?;
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+        let writer = SqlVisibilityWriter::new(backend.clone());
+        let reader = SqliteReadStore::new(backend);
+        let domain = "8f2d0a8e-0a3b-4b6c-9c4c-1d2e3f405162";
+        let start = 1_700_000_000_123_456_000i64;
+        let row = |wf: &str, run: &str| VisibilityWriteRow {
+            domain_id: domain.into(),
+            workflow_id: wf.into(),
+            run_id: run.into(),
+            start_time: start,
+            execution_time: start,
+            workflow_type_name: "visibility-workflow".into(),
+            encoding: "thriftrw".into(),
+            update_time: start,
+            ..Default::default()
+        };
+        let r1 = row("vis-wf-1", "11111111-1111-4111-8111-111111111111");
+        let r2 = row("vis-wf-2", "22222222-2222-4222-8222-222222222222");
+        writer.record_started(&r1).unwrap();
+        writer.record_started(&r2).unwrap();
+        // InsertIntoVisibility keeps the existing row.
+        writer.record_started(&r1).unwrap();
+        let filter = |closed: bool, wf: Option<&str>| VisibilityFilter {
+            domain_id: domain.into(),
+            closed,
+            workflow_id: wf.map(Into::into),
+            min_start_time_us: start / 1000 - 10_000_000,
+            max_start_time_us: start / 1000 + 10_000_000,
+            page_size: 10,
+            ..Default::default()
+        };
+        let open = reader.select(&filter(false, None)).unwrap();
+        assert_eq!(open.len(), 2);
+        assert_eq!(open[0].start_time_us, start / 1000);
+        let one = reader.select(&filter(false, Some("vis-wf-2"))).unwrap();
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].run_id, r2.run_id);
+        let closed_row = VisibilityWriteRow { closed: Some((start + 5_000_000_000, 1, 7)), ..r1.clone() };
+        writer.record_closed(&closed_row).unwrap();
+        assert_eq!(reader.select(&filter(false, None)).unwrap().len(), 1);
+        let closed = reader.select(&filter(true, None)).unwrap();
+        assert_eq!(closed.len(), 1);
+        assert_eq!(closed[0].close_status, Some(1));
+        assert_eq!(closed[0].history_length, Some(7));
+        assert_eq!(closed[0].close_time_us, Some((start + 5_000_000_000) / 1000));
+        let got = reader.get_closed(domain, &r1.run_id).unwrap().unwrap();
+        assert_eq!(got.workflow_id, "vis-wf-1");
+        assert!(reader.get_closed(domain, &r2.run_id).unwrap().is_none());
+        reader.admin_delete(domain, &r1.run_id).unwrap();
+        assert!(reader.get_closed(domain, &r1.run_id).unwrap().is_none());
+    }
 }
+

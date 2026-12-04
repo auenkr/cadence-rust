@@ -359,13 +359,31 @@ pub fn open_configured_default_store(
                 metadata.clone();
             let domain_metadata_persistence: Arc<dyn cadence_persistence::matching_domain_metadata::DomainMetadataPersistence> =
                 metadata;
+            // Go's sqlite plugin serves every store from the same database
+            // through the shared SQL layer (sqlite.DB embeds mysql.DB).
+            let open_pool = |database_name: &str| {
+                cadence_persistence::history_sql_sqlite::SqlitePool::open(
+                    database_name,
+                    &sqlite.mode,
+                    sqlite.busy_timeout,
+                    &sqlite.journal_mode,
+                )
+                .map(Arc::new)
+                .map_err(|e| anyhow::anyhow!("open SQLite history store {database_name:?}: {e}"))
+            };
+            let backend = cadence_persistence::history_sql_backend::SqlBackend::sqlite(open_pool(&sqlite.database_name)?);
+            let vis_backend = match separate_visibility_sql(persistence, sql) {
+                Some(v) => cadence_persistence::history_sql_backend::SqlBackend::sqlite(open_pool(&v.database_name)?),
+                None => backend.clone(),
+            };
+            let reads = Arc::new(cadence_persistence::history_sqlite_stores::SqliteReadStore::new(backend.clone()));
             Ok(ConfiguredMatchingStores {
-                history_sql_backend: None,
-                history_visibility_sql_backend: None,
-                history_shard_store: None,
+                history_sql_backend: Some(backend.clone()),
+                history_visibility_sql_backend: Some(vis_backend.clone()),
+                history_shard_store: Some(Arc::new(cadence_persistence::history_sqlite_stores::SqliteShardStore::new(backend))),
                 history_cassandra: None,
-                history_node_store: None,
-                visibility_store: None,
+                history_node_store: Some(reads),
+                visibility_store: Some(Arc::new(cadence_persistence::history_sqlite_stores::SqliteReadStore::new(vis_backend))),
                 domain_id_parse: crate::matching_domain_uuid::DomainIdParse::GoogleUuidPanic,
                 native_task_store: task_store.clone(),
                 task_store,
@@ -568,6 +586,14 @@ pub fn open_configured_default_store(
                 domain_persistence: Some(domain_persistence),
                 domain_metadata_persistence: Some(domain_metadata_persistence),
             })
+        }
+        cadence_persistence::cloudsql_mysql::PLUGIN_NAME => {
+            // Go validates connector options and the DSN user before dialing.
+            cadence_persistence::cloudsql_mysql::validate(&sql.user, &sql.connect_attributes)
+                .map_err(|e| anyhow::anyhow!(e))?;
+            anyhow::bail!(
+                "SQL plugin \"cloudsql-mysql\" requires the Cloud SQL connector dialer, which is not ported yet"
+            )
         }
         other => anyhow::bail!(
             "Matching task persistence does not support SQL plugin {other:?}; supported plugins are sqlite, mysql, and postgres"

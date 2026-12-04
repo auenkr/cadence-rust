@@ -1,5 +1,6 @@
 //! `mutable_state_builder_methods_completed.go` on [`TypedMutableState`].
-//! `GetCompletionEvent` needs the events cache and is not ported yet.
+//! `GetCompletionEvent` (events cache) and `AddContinueAsNewEvent` live on the production
+//! `EngineMutableState` (wiring/assembly/engine_state.rs, engine_continue.rs).
 
 use cadence_api::enums::EventType;
 use cadence_api::service_types::HistoryEvent;
@@ -113,8 +114,8 @@ impl TypedMutableState {
         self.generate_workflow_close_tasks(event)
     }
 
-    /// Go `ReplicateWorkflowExecutionContinuedAsNewEvent` (writeEventToCache not
-    /// wired; `AddContinueAsNewEvent` itself is not ported).
+    /// Go `ReplicateWorkflowExecutionContinuedAsNewEvent`. The production path is
+    /// `EngineMutableState` (wiring/assembly/engine_continue.rs, writeEventToCache in engine_events.rs).
     pub fn replicate_workflow_execution_continued_as_new_event(
         &mut self,
         first_event_id: i64,

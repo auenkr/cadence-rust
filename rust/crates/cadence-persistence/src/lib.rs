@@ -7,6 +7,7 @@
 pub mod caller_type;
 pub mod cassandra;
 pub mod cassandra_errors;
+pub mod cloudsql_mysql;
 pub mod config_store;
 pub mod domain_audit;
 pub mod domain_replication;
@@ -79,8 +80,10 @@ pub mod matching_domain_postgres;
 pub mod matching_retry;
 
 pub mod history_sql_backend;
-pub mod history_tree_token;
+pub mod history_sql_sqlite;
+pub mod history_sqlite_stores;
 pub mod sql_history_store;
+pub mod history_tree_token;
 
 pub mod history_task_sql;
 

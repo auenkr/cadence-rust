@@ -18,6 +18,9 @@ pub struct SqlBackend(Backend);
 enum Backend {
     MySql(Arc<SyncConnectionPool>),
     Postgres(Arc<PostgresConnectionPool>),
+    /// Go's sqlite plugin embeds the MySQL DB, so this backend reports the
+    /// MySQL dialect; `history_sql_sqlite` applies Go's sqlite overrides.
+    Sqlite(Arc<crate::history_sql_sqlite::SqlitePool>),
 }
 #[derive(Clone, Debug)]
 pub enum Value {
@@ -316,9 +319,15 @@ impl SqlBackend {
     pub fn postgres(store: &PostgresTaskStore) -> Self {
         Self(Backend::Postgres(store.history_pool()))
     }
+    pub fn sqlite(pool: Arc<crate::history_sql_sqlite::SqlitePool>) -> Self {
+        Self(Backend::Sqlite(pool))
+    }
+    pub fn is_sqlite(&self) -> bool {
+        matches!(self.0, Backend::Sqlite(_))
+    }
     pub fn dialect(&self) -> Dialect {
         match &self.0 {
-            Backend::MySql(_) => Dialect::MySql,
+            Backend::MySql(_) | Backend::Sqlite(_) => Dialect::MySql,
             Backend::Postgres(_) => Dialect::Postgres,
         }
     }
@@ -369,6 +378,7 @@ impl SqlBackend {
     ) -> Result<T, PersistenceError> {
         sql_stats::count(&sql_stats::AUTOCOMMITS);
         blocking(|| match &self.0 {
+            Backend::Sqlite(pool) => pool.autocommit(&mut run),
             Backend::MySql(pool) => {
                 let mut attempt = 0;
                 loop {
@@ -407,6 +417,7 @@ impl SqlBackend {
         run: impl FnOnce(&mut dyn SqlTx) -> Result<T, PersistenceError>,
     ) -> Result<T, PersistenceError> {
         match &self.0 {
+            Backend::Sqlite(pool) => pool.transaction(run),
             Backend::MySql(pool) => {
                 // A connection broken by a DB restart must not return to the pool
                 // (Go database/sql drops connections that report driver.ErrBadConn
