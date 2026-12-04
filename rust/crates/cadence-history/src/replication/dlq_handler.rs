@@ -39,7 +39,11 @@ pub trait DlqHandler: Daemon {
         last_message_id: i64,
         page_size: usize,
         page_token: Vec<u8>,
-    ) -> Result<(Vec<Option<ReplicationTask>>, Vec<ReplicationTaskInfo>, Vec<u8>)>;
+    ) -> Result<(
+        Vec<Option<ReplicationTask>>,
+        Vec<ReplicationTaskInfo>,
+        Vec<u8>,
+    )>;
     async fn purge_messages(&self, source_cluster: &str, last_message_id: i64) -> Result<()>;
     async fn merge_messages(
         &self,
@@ -101,7 +105,10 @@ impl DlqHandlerImpl {
             self.metrics.update_gauge(
                 DLQ_STATS_SCOPE,
                 "replication_dlq_size",
-                &[("source_cluster", source_cluster.as_str()), ("instance", shard_tag.as_str())],
+                &[
+                    ("source_cluster", source_cluster.as_str()),
+                    ("instance", shard_tag.as_str()),
+                ],
                 size as f64,
             );
             if size > 0 {
@@ -140,7 +147,11 @@ impl DlqHandlerImpl {
         last_message_id: i64,
         page_size: usize,
         page_token: Vec<u8>,
-    ) -> Result<(Vec<Option<ReplicationTask>>, Vec<ReplicationTaskInfo>, Vec<u8>)> {
+    ) -> Result<(
+        Vec<Option<ReplicationTask>>,
+        Vec<ReplicationTaskInfo>,
+        Vec<u8>,
+    )> {
         let resp = self
             .shard
             .execution_manager()
@@ -172,7 +183,9 @@ impl DlqHandlerImpl {
             let info = match task.info {
                 Some(i) => i,
                 None => {
-                    return Err(ReplicationError::Other("nil task info in DLQ response".into()))
+                    return Err(ReplicationError::Other(
+                        "nil task info in DLQ response".into(),
+                    ))
                 }
             };
             let ti = replication_task_info_from_dlq(&info);
@@ -186,7 +199,10 @@ impl DlqHandlerImpl {
         }
 
         if !need_hydration.is_empty() {
-            let remote = self.shard.client_bean().remote_admin_client(source_cluster)?;
+            let remote = self
+                .shard
+                .client_bean()
+                .remote_admin_client(source_cluster)?;
             let tasks = remote
                 .get_dlq_replication_messages(GetDLQReplicationMessagesRequest {
                     task_infos: need_hydration,
@@ -219,7 +235,12 @@ impl Daemon for DlqHandlerImpl {
     fn start(&self) {
         if self
             .status
-            .compare_exchange(STATUS_INITIALIZED, STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_INITIALIZED,
+                STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -233,7 +254,12 @@ impl Daemon for DlqHandlerImpl {
     fn stop(&self) {
         if self
             .status
-            .compare_exchange(STATUS_STARTED, STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_STARTED,
+                STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -250,7 +276,12 @@ impl DlqHandler for DlqHandlerImpl {
         if force_fetch || missing {
             self.fetch_and_emit_message_count().await?;
         }
-        Ok(self.latest_counts.lock().unwrap().clone().unwrap_or_default())
+        Ok(self
+            .latest_counts
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_default())
     }
 
     async fn read_messages(
@@ -259,7 +290,11 @@ impl DlqHandler for DlqHandlerImpl {
         last_message_id: i64,
         page_size: usize,
         page_token: Vec<u8>,
-    ) -> Result<(Vec<Option<ReplicationTask>>, Vec<ReplicationTaskInfo>, Vec<u8>)> {
+    ) -> Result<(
+        Vec<Option<ReplicationTask>>,
+        Vec<ReplicationTaskInfo>,
+        Vec<u8>,
+    )> {
         self.read_messages_with_ack_level(source_cluster, last_message_id, page_size, page_token)
             .await
     }

@@ -1,13 +1,20 @@
 //! Port of engineimpl/notify_tasks.go.
-use std::collections::HashMap;
 use super::{deps::*, runtime::*};
+use std::collections::HashMap;
 
 /// Persistence task kind carried by `hcommon.NotifyTaskInfo.Tasks`.
 #[derive(Clone, Debug)]
 pub enum NotifiedTaskKind {
     Generic,
-    HistoryReplication { branch_token: Vec<u8>, new_run_branch_token: Vec<u8>, first_event_id: i64, next_event_id: i64 },
-    SyncActivity { scheduled_id: i64 },
+    HistoryReplication {
+        branch_token: Vec<u8>,
+        new_run_branch_token: Vec<u8>,
+        first_event_id: i64,
+        next_event_id: i64,
+    },
+    SyncActivity {
+        scheduled_id: i64,
+    },
     FailoverMarker,
     Unknown,
 }
@@ -66,10 +73,21 @@ pub struct NotifyTaskInfo {
 }
 /// `events.PersistedBlob` (lookup key + payload).
 #[derive(Clone)]
-pub struct PersistedBlobRef { pub branch_token: Vec<u8>, pub first_event_id: i64, pub events: Vec<HistoryEvent> }
+pub struct PersistedBlobRef {
+    pub branch_token: Vec<u8>,
+    pub first_event_id: i64,
+    pub events: Vec<HistoryEvent>,
+}
 /// `events.PersistedBlobs.Find`
-pub fn find_blob(blobs: &[PersistedBlobRef], branch_token: &[u8], first_event_id: i64) -> Option<PersistedBlobRef> {
-    blobs.iter().find(|b| b.branch_token == branch_token && b.first_event_id == first_event_id).cloned()
+pub fn find_blob(
+    blobs: &[PersistedBlobRef],
+    branch_token: &[u8],
+    first_event_id: i64,
+) -> Option<PersistedBlobRef> {
+    blobs
+        .iter()
+        .find(|b| b.branch_token == branch_token && b.first_event_id == first_event_id)
+        .cloned()
 }
 
 impl HistoryEngine {
@@ -79,15 +97,28 @@ impl HistoryEngine {
     }
     /// `NotifyNewTransferTasks`
     pub fn notify_new_transfer_tasks(&self, info: &NotifyTaskInfo) {
-        self.notify_queue(HistoryTaskCategory::Transfer, "transfer processor not found", info);
+        self.notify_queue(
+            HistoryTaskCategory::Transfer,
+            "transfer processor not found",
+            info,
+        );
     }
     /// `NotifyNewTimerTasks`
     pub fn notify_new_timer_tasks(&self, info: &NotifyTaskInfo) {
-        self.notify_queue(HistoryTaskCategory::Timer, "timer processor not found", info);
+        self.notify_queue(
+            HistoryTaskCategory::Timer,
+            "timer processor not found",
+            info,
+        );
     }
     fn notify_queue(&self, category: HistoryTaskCategory, missing: &str, info: &NotifyTaskInfo) {
-        let Some(task) = info.tasks.first() else { return };
-        let cluster_name = match self.cluster_metadata.cluster_name_for_failover_version(task.version) {
+        let Some(task) = info.tasks.first() else {
+            return;
+        };
+        let cluster_name = match self
+            .cluster_metadata
+            .cluster_name_for_failover_version(task.version)
+        {
             Ok(name) => name,
             Err(err) => {
                 tracing::warn!(error = %err, value = task.version, task_id = task.task_id, "cluster name for failover version not found");
@@ -106,12 +137,18 @@ impl HistoryEngine {
             match self.hydrate_replication_task(task, info).await {
                 Ok(Some(h)) => self.replication_task_store.put(h),
                 Ok(None) => {}
-                Err(err) => tracing::error!(error = %err, "failed to preemptively hydrate replication task"),
+                Err(err) => {
+                    tracing::error!(error = %err, "failed to preemptively hydrate replication task")
+                }
             }
         }
     }
     /// `hydrateReplicationTask`
-    async fn hydrate_replication_task(&self, task: &NotifiedTask, info: &NotifyTaskInfo) -> HResult<Option<cadence_api::types::ReplicationTask>> {
+    async fn hydrate_replication_task(
+        &self,
+        task: &NotifiedTask,
+        info: &NotifyTaskInfo,
+    ) -> HResult<Option<cadence_api::types::ReplicationTask>> {
         let exec = &info.execution_info;
         let mut ti = cadence_api::admin::ReplicationTaskInfo {
             domain_id: exec.domain_id.clone(),
@@ -124,31 +161,42 @@ impl HistoryEngine {
         };
         let (branch, new_branch);
         match &task.kind {
-            NotifiedTaskKind::HistoryReplication { branch_token, new_run_branch_token, first_event_id, next_event_id } => {
+            NotifiedTaskKind::HistoryReplication {
+                branch_token,
+                new_run_branch_token,
+                first_event_id,
+                next_event_id,
+            } => {
                 branch = branch_token.clone();
                 new_branch = new_run_branch_token.clone();
                 ti.first_event_id = *first_event_id;
                 ti.next_event_id = *next_event_id;
             }
             NotifiedTaskKind::SyncActivity { scheduled_id } => {
-                branch = Vec::new(); new_branch = Vec::new();
+                branch = Vec::new();
+                new_branch = Vec::new();
                 ti.scheduled_id = *scheduled_id;
             }
-            NotifiedTaskKind::FailoverMarker => { branch = Vec::new(); new_branch = Vec::new(); }
+            NotifiedTaskKind::FailoverMarker => {
+                branch = Vec::new();
+                new_branch = Vec::new();
+            }
             _ => return Err(HistoryError::Other("unknown replication task".into())),
         }
         let history = find_blob(&info.history, &branch, ti.first_event_id);
         let new_run_history = find_blob(&info.history, &new_branch, FIRST_EVENT_ID);
-        self.replication_hydrator.hydrate_immediate(ImmediateHydration {
-            is_running: exec.is_running(),
-            version_histories: info.version_histories.clone(),
-            activities: info.activities.clone(),
-            history,
-            new_run_history,
-            info: ti,
-            branch_token: branch,
-            new_run_branch_token: new_branch,
-        }).await
+        self.replication_hydrator
+            .hydrate_immediate(ImmediateHydration {
+                is_running: exec.is_running(),
+                version_histories: info.version_histories.clone(),
+                activities: info.activities.clone(),
+                history,
+                new_run_history,
+                info: ti,
+                branch_token: branch,
+                new_run_branch_token: new_branch,
+            })
+            .await
     }
 }
 
@@ -160,9 +208,16 @@ mod full_task_tests {
     #[test]
     fn transfer_notification_carries_full_persisted_task() {
         let t = pc::TransferTask {
-            domain_id: "d".into(), workflow_id: "w".into(), run_id: "r".into(),
-            task_id: 42, task_type: 0, version: 7, visibility_time_unix_nanos: 99,
-            target_domain_id: "td".into(), task_list: "tl".into(), schedule_id: 5,
+            domain_id: "d".into(),
+            workflow_id: "w".into(),
+            run_id: "r".into(),
+            task_id: 42,
+            task_type: 0,
+            version: 7,
+            visibility_time_unix_nanos: 99,
+            target_domain_id: "td".into(),
+            task_list: "tl".into(),
+            schedule_id: 5,
             ..Default::default()
         };
         let n = NotifiedTask::from_transfer(&t);
@@ -173,13 +228,23 @@ mod full_task_tests {
     #[test]
     fn timer_notification_carries_full_persisted_task() {
         let t = pc::TimerTask {
-            domain_id: "d".into(), workflow_id: "w".into(), run_id: "r".into(),
-            task_id: 43, task_type: 2, version: 8, visibility_timestamp_unix_nanos: 100,
-            event_id: 9, schedule_attempt: 1, timeout_type: 3,
+            domain_id: "d".into(),
+            workflow_id: "w".into(),
+            run_id: "r".into(),
+            task_id: 43,
+            task_type: 2,
+            version: 8,
+            visibility_timestamp_unix_nanos: 100,
+            event_id: 9,
+            schedule_attempt: 1,
+            timeout_type: 3,
             ..Default::default()
         };
         let n = NotifiedTask::from_timer(&t);
         assert_eq!(n.full, Some(FullPersistedTask::Timer(t.clone())));
-        assert_eq!((n.task_id, n.task_type, n.visibility_timestamp), (43, 2, 100));
+        assert_eq!(
+            (n.task_id, n.task_type, n.visibility_timestamp),
+            (43, 2, 100)
+        );
     }
 }

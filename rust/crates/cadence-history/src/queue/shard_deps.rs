@@ -7,9 +7,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use super::deps::{
-    HistoryTaskCategory, PersistenceTask, QueueError, ShardContext, TaskRef, Time,
-};
+use super::deps::{HistoryTaskCategory, PersistenceTask, QueueError, ShardContext, TaskRef, Time};
 use super::util::PersistenceProcessingQueueState;
 
 /// Go `persistence.FailoverLevel` (task keys flattened to the key kinds' fields).
@@ -30,10 +28,16 @@ pub struct HistoryKey {
 }
 impl HistoryKey {
     pub fn immediate(task_id: i64) -> Self {
-        HistoryKey { scheduled_time: Time::ZERO, task_id }
+        HistoryKey {
+            scheduled_time: Time::ZERO,
+            task_id,
+        }
     }
     pub fn new(scheduled_time: Time, task_id: i64) -> Self {
-        HistoryKey { scheduled_time, task_id }
+        HistoryKey {
+            scheduled_time,
+            task_id,
+        }
     }
 }
 
@@ -57,8 +61,9 @@ pub enum QueueType {
 }
 
 /// Go `task.Filter`.
-pub type TaskFilter =
-    Arc<dyn Fn(Arc<dyn PersistenceTask>) -> super::deps::BoxFut<Result<bool, QueueError>> + Send + Sync>;
+pub type TaskFilter = Arc<
+    dyn Fn(Arc<dyn PersistenceTask>) -> super::deps::BoxFut<Result<bool, QueueError>> + Send + Sync,
+>;
 
 /// Wraps `task.NewHistoryTask(...)` (+ `InitializeLoggerForTask`): builds an executable task.
 /// The shard, executor, processor, redispatcher and critical retry count are captured by the closure.
@@ -96,10 +101,22 @@ pub trait QueueShardContext: ShardContext {
     /// `GetQueueAckLevel(category)`
     fn get_queue_ack_level(&self, category: HistoryTaskCategory) -> HistoryKey;
     /// `GetQueueClusterAckLevel(category, cluster)`
-    fn get_queue_cluster_ack_level(&self, category: HistoryTaskCategory, cluster: &str) -> HistoryKey;
+    fn get_queue_cluster_ack_level(
+        &self,
+        category: HistoryTaskCategory,
+        cluster: &str,
+    ) -> HistoryKey;
     /// `UpdateIfNeededAndGetQueueMaxReadLevel(category, cluster)`
-    fn update_if_needed_and_get_queue_max_read_level(&self, category: HistoryTaskCategory, cluster: &str) -> HistoryKey;
-    async fn update_queue_ack_level(&self, category: HistoryTaskCategory, key: HistoryKey) -> Result<(), QueueError>;
+    fn update_if_needed_and_get_queue_max_read_level(
+        &self,
+        category: HistoryTaskCategory,
+        cluster: &str,
+    ) -> HistoryKey;
+    async fn update_queue_ack_level(
+        &self,
+        category: HistoryTaskCategory,
+        key: HistoryKey,
+    ) -> Result<(), QueueError>;
     async fn update_queue_cluster_ack_level(
         &self,
         category: HistoryTaskCategory,
@@ -107,13 +124,19 @@ pub trait QueueShardContext: ShardContext {
         key: HistoryKey,
     ) -> Result<(), QueueError>;
 
-    fn get_transfer_processing_queue_states(&self, cluster: &str) -> Vec<PersistenceProcessingQueueState>;
+    fn get_transfer_processing_queue_states(
+        &self,
+        cluster: &str,
+    ) -> Vec<PersistenceProcessingQueueState>;
     async fn update_transfer_processing_queue_states(
         &self,
         cluster: &str,
         states: Vec<PersistenceProcessingQueueState>,
     ) -> Result<(), QueueError>;
-    fn get_timer_processing_queue_states(&self, cluster: &str) -> Vec<PersistenceProcessingQueueState>;
+    fn get_timer_processing_queue_states(
+        &self,
+        cluster: &str,
+    ) -> Vec<PersistenceProcessingQueueState>;
     async fn update_timer_processing_queue_states(
         &self,
         cluster: &str,
@@ -127,10 +150,17 @@ pub trait QueueShardContext: ShardContext {
         failover_id: &str,
         level: FailoverLevel,
     ) -> Result<(), QueueError>;
-    async fn delete_failover_level(&self, category: HistoryTaskCategory, failover_id: &str) -> Result<(), QueueError>;
+    async fn delete_failover_level(
+        &self,
+        category: HistoryTaskCategory,
+        failover_id: &str,
+    ) -> Result<(), QueueError>;
 
     /// `GetExecutionManager().RangeCompleteHistoryTask`: returns `TasksCompleted`.
-    async fn range_complete_history_task(&self, req: RangeCompleteHistoryTaskRequest) -> Result<i64, QueueError>;
+    async fn range_complete_history_task(
+        &self,
+        req: RangeCompleteHistoryTaskRequest,
+    ) -> Result<i64, QueueError>;
 }
 
 /// Go `persistence.HasMoreRowsToDelete`.

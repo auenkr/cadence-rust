@@ -18,14 +18,19 @@ use std::time::{Duration, Instant};
 use cadence_api::errors::{BadRequestError, ServiceBusyError};
 use cadence_api::service_types::HistoryEvent;
 use cadence_persistence::history_contract::{
-    ConflictResolveWorkflowExecutionRequest, ConflictResolveWorkflowMode, CreateWorkflowExecutionRequest,
-    CreateWorkflowMode, DataBlob, GoExecutionStore, GoHistoryV2Store, HistoryBranchRange, HistoryBranchRequest,
-    HistoryTaskCategory, PersistenceError, Task, UpdateWorkflowExecutionRequest, UpdateWorkflowMode,
-    WorkflowMutation, WorkflowRequest, WorkflowRequestMode, WorkflowSnapshot,
+    ConflictResolveWorkflowExecutionRequest, ConflictResolveWorkflowMode,
+    CreateWorkflowExecutionRequest, CreateWorkflowMode, DataBlob, GoExecutionStore,
+    GoHistoryV2Store, HistoryBranchRange, HistoryBranchRequest, HistoryTaskCategory,
+    PersistenceError, Task, UpdateWorkflowExecutionRequest, UpdateWorkflowMode, WorkflowMutation,
+    WorkflowRequest, WorkflowRequestMode, WorkflowSnapshot,
 };
-use cadence_persistence::history_reader::{read_history_branch, HistoryNodeStore, ReadHistoryBranchRequest};
+use cadence_persistence::history_reader::{
+    read_history_branch, HistoryNodeStore, ReadHistoryBranchRequest,
+};
 
-use crate::engine::deps::{DomainCache, HResult, HistoryError, PersistenceAlreadyStarted, WorkflowRequestType};
+use crate::engine::deps::{
+    DomainCache, HResult, HistoryError, PersistenceAlreadyStarted, WorkflowRequestType,
+};
 use crate::execution::cache::ExecutionCacheBackend;
 use crate::execution::context::{
     ConflictContextStore, PersistedBlob, TransactionState, WorkflowContextStore, WorkflowEvents,
@@ -56,20 +61,35 @@ fn now_unix_nanos() -> i64 {
 /// `persistence` error -> History error (Go keeps the typed persistence errors).
 pub fn to_history_error(err: PersistenceError) -> HistoryError {
     match err {
-        PersistenceError::ShardOwnershipLost { shard_id, .. } => HistoryError::PersistenceShardOwnershipLost { shard_id: Some(shard_id), message: err.to_string() },
-        PersistenceError::ConditionFailed(m) => HistoryError::ConditionFailed(m),
-        PersistenceError::WorkflowAlreadyStarted { message, start_request_id, run_id, state, close_status, last_write_version } => {
-            HistoryError::PersistenceAlreadyStarted(Box::new(PersistenceAlreadyStarted {
-                msg: message,
-                start_request_id,
-                run_id,
-                state,
-                close_status,
-                last_write_version,
-            }))
+        PersistenceError::ShardOwnershipLost { shard_id, .. } => {
+            HistoryError::PersistenceShardOwnershipLost {
+                shard_id: Some(shard_id),
+                message: err.to_string(),
+            }
         }
-        PersistenceError::CurrentWorkflowConditionFailed(m) => HistoryError::CurrentWorkflowConditionFailed(m),
-        PersistenceError::DuplicateRequest { request_type, run_id } => HistoryError::DuplicateRequest {
+        PersistenceError::ConditionFailed(m) => HistoryError::ConditionFailed(m),
+        PersistenceError::WorkflowAlreadyStarted {
+            message,
+            start_request_id,
+            run_id,
+            state,
+            close_status,
+            last_write_version,
+        } => HistoryError::PersistenceAlreadyStarted(Box::new(PersistenceAlreadyStarted {
+            msg: message,
+            start_request_id,
+            run_id,
+            state,
+            close_status,
+            last_write_version,
+        })),
+        PersistenceError::CurrentWorkflowConditionFailed(m) => {
+            HistoryError::CurrentWorkflowConditionFailed(m)
+        }
+        PersistenceError::DuplicateRequest {
+            request_type,
+            run_id,
+        } => HistoryError::DuplicateRequest {
             request_type: match request_type {
                 1 => WorkflowRequestType::Signal,
                 2 => WorkflowRequestType::Cancel,
@@ -80,12 +100,18 @@ pub fn to_history_error(err: PersistenceError) -> HistoryError {
         },
         PersistenceError::EntityNotExists(m) => HistoryError::entity_not_exists(m),
         PersistenceError::AlreadyExists(m) => HistoryError::Other(m),
-        PersistenceError::InvalidPersistenceRequest(m) | PersistenceError::InvalidArgument(m) => HistoryError::bad_request(m),
-        PersistenceError::InternalDataInconsistency(m) | PersistenceError::Internal(m) => HistoryError::internal(m),
+        PersistenceError::InvalidPersistenceRequest(m) | PersistenceError::InvalidArgument(m) => {
+            HistoryError::bad_request(m)
+        }
+        PersistenceError::InternalDataInconsistency(m) | PersistenceError::Internal(m) => {
+            HistoryError::internal(m)
+        }
         PersistenceError::Timeout(m) => HistoryError::PersistenceTimeout(m),
         PersistenceError::CallerDeadlineExpired => HistoryError::DeadlineExceeded,
         PersistenceError::TransactionSizeLimit(m) => HistoryError::TransactionSizeLimit(m),
-        PersistenceError::ServiceBusy(m) | PersistenceError::DbUnavailable(m) => HistoryError::internal(m),
+        PersistenceError::ServiceBusy(m) | PersistenceError::DbUnavailable(m) => {
+            HistoryError::internal(m)
+        }
     }
 }
 
@@ -93,9 +119,15 @@ pub fn to_history_error(err: PersistenceError) -> HistoryError {
 pub fn to_ndc_error(err: PersistenceError) -> NdcError {
     match err {
         PersistenceError::EntityNotExists(m) => NdcError::EntityNotExists(m),
-        PersistenceError::WorkflowAlreadyStarted { message, .. } => NdcError::WorkflowExecutionAlreadyStarted(message),
-        PersistenceError::InvalidPersistenceRequest(m) | PersistenceError::InvalidArgument(m) => NdcError::bad_request(m),
-        PersistenceError::InternalDataInconsistency(m) | PersistenceError::Internal(m) => NdcError::internal(m),
+        PersistenceError::WorkflowAlreadyStarted { message, .. } => {
+            NdcError::WorkflowExecutionAlreadyStarted(message)
+        }
+        PersistenceError::InvalidPersistenceRequest(m) | PersistenceError::InvalidArgument(m) => {
+            NdcError::bad_request(m)
+        }
+        PersistenceError::InternalDataInconsistency(m) | PersistenceError::Internal(m) => {
+            NdcError::internal(m)
+        }
         other => NdcError::Other(other.to_string()),
     }
 }
@@ -109,7 +141,12 @@ fn history_to_ndc(err: HistoryError) -> NdcError {
 
 fn is_transient(err: &PersistenceError) -> bool {
     // Go `IsTransientError` minus timeouts (create/update paths never retry timeouts).
-    matches!(err, PersistenceError::Internal(_) | PersistenceError::ServiceBusy(_) | PersistenceError::DbUnavailable(_))
+    matches!(
+        err,
+        PersistenceError::Internal(_)
+            | PersistenceError::ServiceBusy(_)
+            | PersistenceError::DbUnavailable(_)
+    )
 }
 
 /// Go `persistence.IsTransientError` exactly: also retries `TimeoutError` (read and append paths).
@@ -137,7 +174,10 @@ where
     retry_policy(op, is_transient_with_timeout).await
 }
 
-async fn retry_policy<T, F, Fut>(mut op: F, retryable: fn(&PersistenceError) -> bool) -> Result<T, PersistenceError>
+async fn retry_policy<T, F, Fut>(
+    mut op: F,
+    retryable: fn(&PersistenceError) -> bool,
+) -> Result<T, PersistenceError>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<T, PersistenceError>>,
@@ -177,7 +217,10 @@ pub struct SqlHistoryManager {
 /// Go `constants.DefaultTransactionSizeLimit`.
 pub const DEFAULT_TRANSACTION_SIZE_LIMIT: i64 = 14 * 1024 * 1024;
 
-pub(crate) fn branch_request(shard_id: i32, token: &[u8]) -> Result<HistoryBranchRequest, PersistenceError> {
+pub(crate) fn branch_request(
+    shard_id: i32,
+    token: &[u8],
+) -> Result<HistoryBranchRequest, PersistenceError> {
     let branch = cadence_persistence::history_branch::decode(token)
         .map_err(|e| PersistenceError::InvalidPersistenceRequest(e.to_string()))?;
     Ok(HistoryBranchRequest {
@@ -187,7 +230,11 @@ pub(crate) fn branch_request(shard_id: i32, token: &[u8]) -> Result<HistoryBranc
         ancestors: branch
             .ancestors
             .into_iter()
-            .map(|r| HistoryBranchRange { branch_id: r.branch_id, begin_node_id: r.begin_node_id, end_node_id: r.end_node_id })
+            .map(|r| HistoryBranchRange {
+                branch_id: r.branch_id,
+                begin_node_id: r.begin_node_id,
+                end_node_id: r.end_node_id,
+            })
             .collect(),
         ..Default::default()
     })
@@ -195,33 +242,55 @@ pub(crate) fn branch_request(shard_id: i32, token: &[u8]) -> Result<HistoryBranc
 
 impl SqlHistoryManager {
     pub fn new(store: Arc<dyn GoHistoryV2Store>, shard_id: i32) -> Self {
-        Self { store, shard_id, transaction_size_limit: Arc::new(|| DEFAULT_TRANSACTION_SIZE_LIMIT) }
+        Self {
+            store,
+            shard_id,
+            transaction_size_limit: Arc::new(|| DEFAULT_TRANSACTION_SIZE_LIMIT),
+        }
     }
 
-    pub fn with_transaction_size_limit(mut self, limit: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
+    pub fn with_transaction_size_limit(
+        mut self,
+        limit: Arc<dyn Fn() -> i64 + Send + Sync>,
+    ) -> Self {
         self.transaction_size_limit = limit;
         self
     }
 
     /// Go `ForkHistoryBranch`: returns the new branch token.
-    pub async fn fork_history_branch(&self, fork_token: &[u8], fork_node_id: i64, info: &str) -> Result<Vec<u8>, PersistenceError> {
+    pub async fn fork_history_branch(
+        &self,
+        fork_token: &[u8],
+        fork_node_id: i64,
+        info: &str,
+    ) -> Result<Vec<u8>, PersistenceError> {
         if fork_node_id <= 1 {
-            return Err(PersistenceError::InvalidPersistenceRequest("ForkNodeID must be > 1".into()));
+            return Err(PersistenceError::InvalidPersistenceRequest(
+                "ForkNodeID must be > 1".into(),
+            ));
         }
         let mut request = branch_request(self.shard_id, fork_token)?;
         request.info = info.to_string();
         request.current_timestamp_unix_nanos = now_unix_nanos();
         let new_branch_id = uuid::Uuid::new_v4().to_string();
-        let forked = self.store.fork_history_branch(request, fork_node_id, new_branch_id).await?;
-        let token = cadence_persistence::history_branch::encode(&cadence_api::types::HistoryBranch {
-            tree_id: forked.tree_id,
-            branch_id: forked.branch_id,
-            ancestors: forked
-                .ancestors
-                .into_iter()
-                .map(|r| cadence_api::types::HistoryBranchRange { branch_id: r.branch_id, begin_node_id: r.begin_node_id, end_node_id: r.end_node_id })
-                .collect(),
-        });
+        let forked = self
+            .store
+            .fork_history_branch(request, fork_node_id, new_branch_id)
+            .await?;
+        let token =
+            cadence_persistence::history_branch::encode(&cadence_api::types::HistoryBranch {
+                tree_id: forked.tree_id,
+                branch_id: forked.branch_id,
+                ancestors: forked
+                    .ancestors
+                    .into_iter()
+                    .map(|r| cadence_api::types::HistoryBranchRange {
+                        branch_id: r.branch_id,
+                        begin_node_id: r.begin_node_id,
+                        end_node_id: r.end_node_id,
+                    })
+                    .collect(),
+            });
         Ok(token)
     }
 
@@ -237,7 +306,10 @@ impl SqlHistoryManager {
         validate_history_event_batch(events)?;
         let first = &events[0];
         let encoded = cadence_thrift::history_blob::encode_slice(events);
-        let blob = DataBlob { encoding: "thriftrw".to_string(), data: encoded.data };
+        let blob = DataBlob {
+            encoding: "thriftrw".to_string(),
+            data: encoded.data,
+        };
         let size = blob.data.len() as i64;
         let size_limit = (self.transaction_size_limit)();
         if size > size_limit {
@@ -265,7 +337,9 @@ fn validate_history_event_batch(events: &[HistoryEvent]) -> Result<(), Persisten
         PersistenceError::InvalidPersistenceRequest("events to be appended cannot be empty".into())
     })?;
     if first.event_id <= 0 {
-        return Err(PersistenceError::InvalidPersistenceRequest("eventID cannot be less than 1".into()));
+        return Err(PersistenceError::InvalidPersistenceRequest(
+            "eventID cannot be less than 1".into(),
+        ));
     }
     let version = first.version;
     let mut expected_id = first.event_id;
@@ -299,9 +373,17 @@ pub struct SqlBranchManagerEnv {
 
 impl BranchManagerEnv for SqlBranchManagerEnv {
     fn get_domain_name(&self, domain_id: &str) -> NdcResult<String> {
-        self.domains.get_domain_name(domain_id).map_err(history_to_ndc)
+        self.domains
+            .get_domain_name(domain_id)
+            .map_err(history_to_ndc)
     }
-    fn fork_history_branch(&self, token: &[u8], node_id: i64, info: &str, _domain_name: &str) -> NdcResult<Vec<u8>> {
+    fn fork_history_branch(
+        &self,
+        token: &[u8],
+        node_id: i64,
+        info: &str,
+        _domain_name: &str,
+    ) -> NdcResult<Vec<u8>> {
         block_on(self.history.fork_history_branch(token, node_id, info)).map_err(to_ndc_error)
     }
     fn now_nanos(&self) -> i64 {
@@ -317,9 +399,17 @@ pub struct SqlWorkflowResetterEnv {
 
 impl WorkflowResetterEnv for SqlWorkflowResetterEnv {
     fn get_domain_name(&self, domain_id: &str) -> NdcResult<String> {
-        self.domains.get_domain_name(domain_id).map_err(history_to_ndc)
+        self.domains
+            .get_domain_name(domain_id)
+            .map_err(history_to_ndc)
     }
-    fn fork_history_branch(&self, token: &[u8], node_id: i64, info: &str, _domain_name: &str) -> NdcResult<Vec<u8>> {
+    fn fork_history_branch(
+        &self,
+        token: &[u8],
+        node_id: i64,
+        info: &str,
+        _domain_name: &str,
+    ) -> NdcResult<Vec<u8>> {
         block_on(self.history.fork_history_branch(token, node_id, info)).map_err(to_ndc_error)
     }
 }
@@ -333,7 +423,12 @@ impl WorkflowResetterEnv for SqlWorkflowResetterEnv {
 pub trait TransactionManagerCollaborators: Send + Sync {
     fn current_cluster_name(&self) -> String;
     fn active_cluster_name(&self, ms: &dyn NdcMutableState) -> NdcResult<String>;
-    fn load_workflow(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> NdcResult<Box<dyn NdcWorkflow>>;
+    fn load_workflow(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> NdcResult<Box<dyn NdcWorkflow>>;
     #[allow(clippy::too_many_arguments)]
     fn reset_workflow(
         &self,
@@ -365,9 +460,17 @@ pub struct SqlTransactionManagerEnv {
 
 impl TransactionManagerEnv for SqlTransactionManagerEnv {
     fn get_domain_name(&self, domain_id: &str) -> NdcResult<String> {
-        self.domains.get_domain_name(domain_id).map_err(history_to_ndc)
+        self.domains
+            .get_domain_name(domain_id)
+            .map_err(history_to_ndc)
     }
-    fn get_workflow_execution(&self, domain_id: &str, _domain_name: &str, workflow_id: &str, run_id: &str) -> NdcResult<()> {
+    fn get_workflow_execution(
+        &self,
+        domain_id: &str,
+        _domain_name: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> NdcResult<()> {
         block_on(retry_transient_read(|| {
             self.executions.get_workflow_execution(
                 self.shard_id,
@@ -380,9 +483,18 @@ impl TransactionManagerEnv for SqlTransactionManagerEnv {
         .map(|_| ())
         .map_err(to_ndc_error)
     }
-    fn get_current_execution(&self, domain_id: &str, _domain_name: &str, workflow_id: &str) -> NdcResult<String> {
+    fn get_current_execution(
+        &self,
+        domain_id: &str,
+        _domain_name: &str,
+        workflow_id: &str,
+    ) -> NdcResult<String> {
         block_on(retry_transient_read(|| {
-            self.executions.get_current_execution(self.shard_id, domain_id.to_string(), workflow_id.to_string())
+            self.executions.get_current_execution(
+                self.shard_id,
+                domain_id.to_string(),
+                workflow_id.to_string(),
+            )
         }))
         .map(|c| c.run_id)
         .map_err(to_ndc_error)
@@ -393,8 +505,14 @@ impl TransactionManagerEnv for SqlTransactionManagerEnv {
     fn get_active_cluster_name(&self, ms: &dyn NdcMutableState) -> NdcResult<String> {
         self.collaborators.active_cluster_name(ms)
     }
-    fn load_workflow(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> NdcResult<Box<dyn NdcWorkflow>> {
-        self.collaborators.load_workflow(domain_id, workflow_id, run_id)
+    fn load_workflow(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> NdcResult<Box<dyn NdcWorkflow>> {
+        self.collaborators
+            .load_workflow(domain_id, workflow_id, run_id)
     }
     fn reset_workflow(
         &self,
@@ -445,7 +563,14 @@ pub struct SqlHistoryPager {
 
 impl SqlHistoryPager {
     /// Same contract as `RebuildContext::page`; an `Err` is a message for the caller to wrap.
-    pub fn page(&self, branch: &[u8], first: i64, next: i64, token: Vec<u8>, page_size: usize) -> Result<HistoryBatchPage, HistoryError> {
+    pub fn page(
+        &self,
+        branch: &[u8],
+        first: i64,
+        next: i64,
+        token: Vec<u8>,
+        page_size: usize,
+    ) -> Result<HistoryBatchPage, HistoryError> {
         let nodes = self.nodes.clone();
         let request = ReadHistoryBranchRequest {
             branch_token: branch.to_vec(),
@@ -455,9 +580,14 @@ impl SqlHistoryPager {
             next_page_token: token,
             shard_id: self.shard_id,
         };
-        let response = tokio::task::block_in_place(|| read_history_branch(nodes.as_ref(), &request))
-            .map_err(|e| HistoryError::Other(e.to_string()))?;
-        Ok(HistoryBatchPage { batches: response.batches, next_token: response.next_page_token, size: response.size })
+        let response =
+            tokio::task::block_in_place(|| read_history_branch(nodes.as_ref(), &request))
+                .map_err(|e| HistoryError::Other(e.to_string()))?;
+        Ok(HistoryBatchPage {
+            batches: response.batches,
+            next_token: response.next_page_token,
+            size: response.size,
+        })
     }
 }
 
@@ -488,13 +618,30 @@ pub trait WorkflowContextHooks<M: TransactionState> {
     fn build_state(&mut self, snapshot: WorkflowSnapshot, domain: &str) -> Result<M, M::Error>;
     async fn verify_and_repair(&mut self, state: &mut M) -> Result<bool, M::Error>;
     async fn flush_as_active(&mut self, state: &mut M, now: i64) -> Result<(), M::Error>;
-    fn notify_snapshot(&mut self, snapshot: Option<&WorkflowSnapshot>, history: &[PersistedBlob], persistence_error: bool);
-    fn notify_mutation(&mut self, mutation: &WorkflowMutation, history: &[PersistedBlob], persistence_error: bool);
+    fn notify_snapshot(
+        &mut self,
+        snapshot: Option<&WorkflowSnapshot>,
+        history: &[PersistedBlob],
+        persistence_error: bool,
+    );
+    fn notify_mutation(
+        &mut self,
+        mutation: &WorkflowMutation,
+        history: &[PersistedBlob],
+        persistence_error: bool,
+    );
     fn notify_history(&mut self, state: &M);
     fn emit_loaded_stats(&mut self, domain: &str, state: &M);
     fn emit_session_stats(&mut self, domain: &str);
     fn emit_history_stats(&mut self, domain: &str, size: i64, count: i64);
-    fn emit_large_workflow_stats(&mut self, domain: &str, blob_size: i64, old_count: i64, old_size: i64, new_count: i64);
+    fn emit_large_workflow_stats(
+        &mut self,
+        domain: &str,
+        blob_size: i64,
+        old_count: i64,
+        old_size: i64,
+        new_count: i64,
+    );
     fn emit_completion_stats(&mut self, domain: &str, state: &M);
     fn merge_continue_as_new_replication_tasks(
         &mut self,
@@ -504,11 +651,19 @@ pub trait WorkflowContextHooks<M: TransactionState> {
     ) -> Result<(), M::Error>;
     async fn reapply_events(&mut self, batches: &[WorkflowEvents]) -> Result<(), M::Error>;
     /// Go `GetActiveClusterInfoByWorkflow(...).FailoverVersion` (None: not available).
-    async fn active_failover_version(&mut self, _key: &WorkflowExecutionKey) -> Result<Option<i64>, M::Error> { Ok(None) }
+    async fn active_failover_version(
+        &mut self,
+        _key: &WorkflowExecutionKey,
+    ) -> Result<Option<i64>, M::Error> {
+        Ok(None)
+    }
     /// Go shard `allocateTransferIDs` / `allocateTimerIDs`: assigns task IDs
     /// (and visibility timestamps) to the encoded tasks of one write image
     /// before the write. The hook remembers what to publish after commit.
-    fn allocate_task_ids(&mut self, tasks: &mut BTreeMap<HistoryTaskCategory, Vec<Task>>) -> Result<(), M::Error>;
+    fn allocate_task_ids(
+        &mut self,
+        tasks: &mut BTreeMap<HistoryTaskCategory, Vec<Task>>,
+    ) -> Result<(), M::Error>;
     /// Go holds the shard lock from task-id allocation until the write and the
     /// read-level update finish: acquire it before `allocate_task_ids`; it is
     /// released by `tasks_committed` / `write_failed`.
@@ -541,7 +696,16 @@ impl<M, H> SqlWorkflowContextStore<M, H> {
         hooks: H,
     ) -> Self {
         let shard_id = history.shard_id;
-        Self { executions, history, domains, shard_id, range_id, transaction_ids, hooks, _state: PhantomData }
+        Self {
+            executions,
+            history,
+            domains,
+            shard_id,
+            range_id,
+            transaction_ids,
+            hooks,
+            _state: PhantomData,
+        }
     }
 }
 
@@ -555,7 +719,9 @@ where
         self.hooks.now_nanos()
     }
     fn domain_name(&self, domain_id: &str) -> Result<String, M::Error> {
-        self.domains.get_domain_name(domain_id).map_err(M::Error::from)
+        self.domains
+            .get_domain_name(domain_id)
+            .map_err(M::Error::from)
     }
     fn internal_error(&self, message: &'static str) -> M::Error {
         HistoryError::internal(message).into()
@@ -576,7 +742,11 @@ where
     fn cleared(&mut self) {
         self.hooks.cleared()
     }
-    async fn get_workflow_with_retry(&mut self, key: &WorkflowExecutionKey, domain: &str) -> Result<M, M::Error> {
+    async fn get_workflow_with_retry(
+        &mut self,
+        key: &WorkflowExecutionKey,
+        domain: &str,
+    ) -> Result<M, M::Error> {
         let range_id = (self.range_id)();
         let snapshot = retry_transient_read(|| {
             self.executions.get_workflow_execution(
@@ -591,7 +761,10 @@ where
         .map_err(|e| M::Error::from(to_history_error(e)))?;
         self.hooks.build_state(snapshot, domain)
     }
-    async fn active_failover_version(&mut self, key: &WorkflowExecutionKey) -> Result<Option<i64>, M::Error> {
+    async fn active_failover_version(
+        &mut self,
+        key: &WorkflowExecutionKey,
+    ) -> Result<Option<i64>, M::Error> {
         self.hooks.active_failover_version(key).await
     }
     async fn verify_and_repair(&mut self, state: &mut M) -> Result<bool, M::Error> {
@@ -630,7 +803,10 @@ where
     ) -> Result<(), M::Error> {
         let mut snapshot = snapshot.clone();
         self.hooks.begin_task_write().await;
-        if let Err(e) = self.hooks.allocate_task_ids(&mut snapshot.tasks_by_category) {
+        if let Err(e) = self
+            .hooks
+            .allocate_task_ids(&mut snapshot.tasks_by_category)
+        {
             self.hooks.write_failed(&e);
             return Err(e);
         }
@@ -648,7 +824,12 @@ where
                 current_timestamp_unix_nanos: now_unix_nanos(),
             };
             let executions = executions.clone();
-            async move { crate::min_timeout::ensure_min_timeout(executions.create_workflow_execution(request)).await }
+            async move {
+                crate::min_timeout::ensure_min_timeout(
+                    executions.create_workflow_execution(request),
+                )
+                .await
+            }
         })
         .await;
         match result {
@@ -674,10 +855,13 @@ where
         let mut mutation = mutation.clone();
         let mut new_snapshot = new_workflow.cloned();
         self.hooks.begin_task_write().await;
-        let allocated = self.hooks.allocate_task_ids(&mut mutation.tasks_by_category).and_then(|_| match new_snapshot.as_mut() {
-            Some(s) => self.hooks.allocate_task_ids(&mut s.tasks_by_category),
-            None => Ok(()),
-        });
+        let allocated = self
+            .hooks
+            .allocate_task_ids(&mut mutation.tasks_by_category)
+            .and_then(|_| match new_snapshot.as_mut() {
+                Some(s) => self.hooks.allocate_task_ids(&mut s.tasks_by_category),
+                None => Ok(()),
+            });
         if let Err(e) = allocated {
             self.hooks.write_failed(&e);
             return Err(e);
@@ -695,7 +879,12 @@ where
                 current_timestamp_unix_nanos: now_unix_nanos(),
             };
             let executions = executions.clone();
-            async move { crate::min_timeout::ensure_min_timeout(executions.update_workflow_execution(request)).await }
+            async move {
+                crate::min_timeout::ensure_min_timeout(
+                    executions.update_workflow_execution(request),
+                )
+                .await
+            }
         })
         .await;
         match result {
@@ -710,11 +899,23 @@ where
             }
         }
     }
-    fn notify_snapshot(&mut self, snapshot: Option<&WorkflowSnapshot>, history: &[PersistedBlob], persistence_error: bool) {
-        self.hooks.notify_snapshot(snapshot, history, persistence_error)
+    fn notify_snapshot(
+        &mut self,
+        snapshot: Option<&WorkflowSnapshot>,
+        history: &[PersistedBlob],
+        persistence_error: bool,
+    ) {
+        self.hooks
+            .notify_snapshot(snapshot, history, persistence_error)
     }
-    fn notify_mutation(&mut self, mutation: &WorkflowMutation, history: &[PersistedBlob], persistence_error: bool) {
-        self.hooks.notify_mutation(mutation, history, persistence_error)
+    fn notify_mutation(
+        &mut self,
+        mutation: &WorkflowMutation,
+        history: &[PersistedBlob],
+        persistence_error: bool,
+    ) {
+        self.hooks
+            .notify_mutation(mutation, history, persistence_error)
     }
     fn notify_history(&mut self, state: &M) {
         self.hooks.notify_history(state)
@@ -728,8 +929,16 @@ where
     fn emit_history_stats(&mut self, domain: &str, size: i64, count: i64) {
         self.hooks.emit_history_stats(domain, size, count)
     }
-    fn emit_large_workflow_stats(&mut self, domain: &str, blob_size: i64, old_count: i64, old_size: i64, new_count: i64) {
-        self.hooks.emit_large_workflow_stats(domain, blob_size, old_count, old_size, new_count)
+    fn emit_large_workflow_stats(
+        &mut self,
+        domain: &str,
+        blob_size: i64,
+        old_count: i64,
+        old_size: i64,
+        new_count: i64,
+    ) {
+        self.hooks
+            .emit_large_workflow_stats(domain, blob_size, old_count, old_size, new_count)
     }
     fn emit_completion_stats(&mut self, domain: &str, state: &M) {
         self.hooks.emit_completion_stats(domain, state)
@@ -740,7 +949,8 @@ where
         mutation: &mut WorkflowMutation,
         new_workflow: Option<&mut WorkflowSnapshot>,
     ) -> Result<(), M::Error> {
-        self.hooks.merge_continue_as_new_replication_tasks(mode, mutation, new_workflow)
+        self.hooks
+            .merge_continue_as_new_replication_tasks(mode, mutation, new_workflow)
     }
     async fn reapply_events(&mut self, batches: &[WorkflowEvents]) -> Result<(), M::Error> {
         self.hooks.reapply_events(batches).await
@@ -765,15 +975,17 @@ where
         let mut new = new.cloned();
         let mut current = current.cloned();
         self.hooks.begin_task_write().await;
-        let allocated = self.hooks.allocate_task_ids(&mut reset.tasks_by_category).and_then(|_| {
-            match new.as_mut() {
+        let allocated = self
+            .hooks
+            .allocate_task_ids(&mut reset.tasks_by_category)
+            .and_then(|_| match new.as_mut() {
                 Some(s) => self.hooks.allocate_task_ids(&mut s.tasks_by_category),
                 None => Ok(()),
-            }
-        }).and_then(|_| match current.as_mut() {
-            Some(m) => self.hooks.allocate_task_ids(&mut m.tasks_by_category),
-            None => Ok(()),
-        });
+            })
+            .and_then(|_| match current.as_mut() {
+                Some(m) => self.hooks.allocate_task_ids(&mut m.tasks_by_category),
+                None => Ok(()),
+            });
         if let Err(e) = allocated {
             self.hooks.write_failed(&e);
             return Err(e);
@@ -788,7 +1000,11 @@ where
             workflow_request_mode: WorkflowRequestMode::New,
             current_timestamp_unix_nanos: now_unix_nanos(),
         };
-        match crate::min_timeout::ensure_min_timeout(self.executions.conflict_resolve_workflow_execution(request)).await {
+        match crate::min_timeout::ensure_min_timeout(
+            self.executions.conflict_resolve_workflow_execution(request),
+        )
+        .await
+        {
             Ok(_) => {
                 self.hooks.tasks_committed();
                 Ok(())
@@ -818,7 +1034,13 @@ pub struct CacheSlot {
 
 impl CacheSlot {
     fn new(key: WorkflowExecutionKey) -> Arc<Self> {
-        Arc::new(Self { key, locked: Mutex::new(false), wake: Condvar::new(), payload: Mutex::new(None), cleared: AtomicBool::new(false) })
+        Arc::new(Self {
+            key,
+            locked: Mutex::new(false),
+            wake: Condvar::new(),
+            payload: Mutex::new(None),
+            cleared: AtomicBool::new(false),
+        })
     }
     pub fn was_cleared(&self) -> bool {
         self.cleared.load(Ordering::Acquire)
@@ -853,7 +1075,15 @@ impl SqlExecutionCacheBackend {
         max_size: usize,
         ttl: Duration,
     ) -> Self {
-        Self { entries: Mutex::new(HashMap::new()), max_size, ttl, domains, executions, shard_id, metrics: None }
+        Self {
+            entries: Mutex::new(HashMap::new()),
+            max_size,
+            ttl,
+            domains,
+            executions,
+            shard_id,
+            metrics: None,
+        }
     }
 
     fn evict(&self, entries: &mut HashMap<WorkflowExecutionKey, CacheEntry>) {
@@ -861,7 +1091,11 @@ impl SqlExecutionCacheBackend {
         let ttl = self.ttl;
         entries.retain(|_, e| e.pins > 0 || now.duration_since(e.last_access) < ttl);
         while entries.len() >= self.max_size {
-            let oldest = entries.iter().filter(|(_, e)| e.pins == 0).min_by_key(|(_, e)| e.last_access).map(|(k, _)| k.clone());
+            let oldest = entries
+                .iter()
+                .filter(|(_, e)| e.pins == 0)
+                .min_by_key(|(_, e)| e.last_access)
+                .map(|(k, _)| k.clone());
             match oldest {
                 Some(key) => {
                     entries.remove(&key);
@@ -891,7 +1125,11 @@ impl ExecutionCacheBackend for SqlExecutionCacheBackend {
             entry.slot.clone()
         })
     }
-    fn put_if_not_exist(&mut self, key: &WorkflowExecutionKey, context: Self::Context) -> Result<Self::Context, Self::Error> {
+    fn put_if_not_exist(
+        &mut self,
+        key: &WorkflowExecutionKey,
+        context: Self::Context,
+    ) -> Result<Self::Context, Self::Error> {
         let mut entries = self.entries.lock().expect("cache poisoned");
         if let Some(entry) = entries.get_mut(key) {
             entry.pins += 1;
@@ -900,15 +1138,29 @@ impl ExecutionCacheBackend for SqlExecutionCacheBackend {
         }
         self.evict(&mut entries);
         if entries.len() >= self.max_size {
-            return Err(ServiceBusyError::new("cache capacity is fully occupied by pinned elements").into());
+            return Err(ServiceBusyError::new(
+                "cache capacity is fully occupied by pinned elements",
+            )
+            .into());
         }
-        entries.insert(key.clone(), CacheEntry { slot: context.clone(), pins: 1, last_access: Instant::now() });
+        entries.insert(
+            key.clone(),
+            CacheEntry {
+                slot: context.clone(),
+                pins: 1,
+                last_access: Instant::now(),
+            },
+        );
         Ok(context)
     }
     fn new_context(&mut self, key: &WorkflowExecutionKey) -> Self::Context {
         CacheSlot::new(key.clone())
     }
-    fn lock(&mut self, context: &Self::Context, timeout: Option<Duration>) -> Result<(), Self::Error> {
+    fn lock(
+        &mut self,
+        context: &Self::Context,
+        timeout: Option<Duration>,
+    ) -> Result<(), Self::Error> {
         let mut locked = context.locked.lock().expect("slot poisoned");
         match timeout {
             None => {
@@ -947,12 +1199,19 @@ impl ExecutionCacheBackend for SqlExecutionCacheBackend {
     fn domain_name(&self, id: &str) -> Result<String, Self::Error> {
         self.domains.get_domain_name(id)
     }
-    fn current_execution_with_retry(&mut self, domain_id: &str, _domain_name: &str, workflow_id: &str) -> Result<String, Self::Error> {
+    fn current_execution_with_retry(
+        &mut self,
+        domain_id: &str,
+        _domain_name: &str,
+        workflow_id: &str,
+    ) -> Result<String, Self::Error> {
         let executions = self.executions.clone();
         let shard = self.shard_id;
-        block_on(retry_transient_read(|| executions.get_current_execution(shard, domain_id.to_string(), workflow_id.to_string())))
-            .map(|c| c.run_id)
-            .map_err(to_history_error)
+        block_on(retry_transient_read(|| {
+            executions.get_current_execution(shard, domain_id.to_string(), workflow_id.to_string())
+        }))
+        .map(|c| c.run_id)
+        .map_err(to_history_error)
     }
     fn valid_run_id(&self, id: &str) -> bool {
         uuid::Uuid::parse_str(id).is_ok()
@@ -973,7 +1232,11 @@ mod xrfix_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn event(id: i64, version: i64) -> HistoryEvent {
-        HistoryEvent { event_id: id, version, ..Default::default() }
+        HistoryEvent {
+            event_id: id,
+            version,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -995,7 +1258,13 @@ mod xrfix_tests {
         let calls = AtomicUsize::new(0);
         let r: Result<i32, PersistenceError> = retry_transient_read(|| {
             let n = calls.fetch_add(1, Ordering::SeqCst);
-            async move { if n < 1 { Err(PersistenceError::Timeout("t".into())) } else { Ok(1) } }
+            async move {
+                if n < 1 {
+                    Err(PersistenceError::Timeout("t".into()))
+                } else {
+                    Ok(1)
+                }
+            }
         })
         .await;
         assert_eq!(r.unwrap(), 1);

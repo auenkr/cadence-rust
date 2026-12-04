@@ -84,6 +84,10 @@ pub struct Config {
     /// Go `common/config.Config.Kafka` (`kafkaConfig.go`): clusters, topics and applications.
     #[serde(default)]
     pub kafka: KafkaConfig,
+    /// Go `blobstore` section (`filestore.outputDirectory`), used by the
+    /// worker shard scanners; kept as raw YAML.
+    #[serde(default)]
+    pub blobstore: Option<serde_yaml::Value>,
 }
 
 /// Go `config.KafkaConfig`.
@@ -162,20 +166,37 @@ impl KafkaConfig {
     /// Go `KafkaConfig.GetTopicsForApplication`/`GetKafkaClusterForTopic`/
     /// `GetBrokersForKafkaCluster` plus the `NewKafkaClient` ":9092" default port.
     pub fn producer_target(&self, app: &str) -> Result<(String, Vec<String>), String> {
-        let topics = self.applications.get(app).ok_or_else(|| format!("Missing Topics Config for application {app}"))?;
+        let topics = self
+            .applications
+            .get(app)
+            .ok_or_else(|| format!("Missing Topics Config for application {app}"))?;
         let topic = &topics.topic;
-        let topic_cfg = self.topics.get(topic).ok_or_else(|| format!("Missing Topic Config for Topic {topic}"))?;
-        let cluster = self
-            .clusters
-            .get(&topic_cfg.cluster)
-            .ok_or_else(|| format!("Missing Kafka Cluster Config for Cluster {}", topic_cfg.cluster))?;
+        let topic_cfg = self
+            .topics
+            .get(topic)
+            .ok_or_else(|| format!("Missing Topic Config for Topic {topic}"))?;
+        let cluster = self.clusters.get(&topic_cfg.cluster).ok_or_else(|| {
+            format!(
+                "Missing Kafka Cluster Config for Cluster {}",
+                topic_cfg.cluster
+            )
+        })?;
         if cluster.brokers.is_empty() {
-            return Err(format!("Missing Kafka Brokers Config for Cluster {}", topic_cfg.cluster));
+            return Err(format!(
+                "Missing Kafka Brokers Config for Cluster {}",
+                topic_cfg.cluster
+            ));
         }
         let brokers = cluster
             .brokers
             .iter()
-            .map(|b| if b.contains(':') { b.clone() } else { format!("{b}:9092") })
+            .map(|b| {
+                if b.contains(':') {
+                    b.clone()
+                } else {
+                    format!("{b}:9092")
+                }
+            })
             .collect();
         Ok((topic.clone(), brokers))
     }
@@ -821,6 +842,19 @@ pub struct ElasticSearchConfig {
     pub password: String,
     #[serde(default, rename = "customHeaders")]
     pub custom_headers: HashMap<String, String>,
+    /// Go `ConsumerName`: overrides the indexer Kafka consumer group.
+    #[serde(default, rename = "consumerName")]
+    pub consumer_name: String,
+    /// Go `Migration`.
+    #[serde(default)]
+    pub migration: VisibilityMigration,
+}
+
+/// Go `config.VisibilityMigration`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VisibilityMigration {
+    #[serde(default)]
+    pub enabled: bool,
 }
 
 /// Go `url.URL` as YAML-decoded by Cadence (`scheme`/`host`/`path`).

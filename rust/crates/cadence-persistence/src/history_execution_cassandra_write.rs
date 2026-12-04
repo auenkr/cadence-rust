@@ -17,11 +17,11 @@ use crate::history_execution_cassandra::{
 use crate::matching_cassandra_exec::{bound, BoundValues};
 use crate::sqlblobs::{self, Encoding};
 use chrono::{DateTime, Utc};
-use scylla::statement::batch::{Batch, BatchType};
 use scylla::cluster::metadata::{CollectionType, ColumnType};
 use scylla::serialize::value::SerializeValue;
 use scylla::serialize::writers::{CellWriter, WrittenCellProof};
 use scylla::serialize::SerializationError;
+use scylla::statement::batch::{Batch, BatchType};
 use scylla::value::{CqlTimestamp, CqlValue, Row};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -88,7 +88,9 @@ fn ts(nanos: i64) -> Option<CqlValue> {
     if nanos == 0 {
         None
     } else {
-        Some(CqlValue::Timestamp(CqlTimestamp(nanos.div_euclid(1_000_000))))
+        Some(CqlValue::Timestamp(CqlTimestamp(
+            nanos.div_euclid(1_000_000),
+        )))
     }
 }
 fn uu(v: &str) -> Result<Option<CqlValue>, E> {
@@ -102,7 +104,9 @@ fn uu_bytes(v: &[u8]) -> Option<CqlValue> {
     Uuid::from_slice(v).ok().map(CqlValue::Uuid)
 }
 fn strs(v: &[String]) -> Option<CqlValue> {
-    Some(CqlValue::List(v.iter().map(|x| CqlValue::Text(x.clone())).collect()))
+    Some(CqlValue::List(
+        v.iter().map(|x| CqlValue::Text(x.clone())).collect(),
+    ))
 }
 fn secs(nanos: i64) -> i32 {
     (nanos / 1_000_000_000) as i32
@@ -130,26 +134,49 @@ pub(crate) struct Filled(pub CqlValue);
 
 fn fill(v: CqlValue, typ: &ColumnType) -> CqlValue {
     match (v, typ) {
-        (CqlValue::UserDefinedType { fields, .. }, ColumnType::UserDefinedType { definition, .. }) => CqlValue::UserDefinedType {
+        (
+            CqlValue::UserDefinedType { fields, .. },
+            ColumnType::UserDefinedType { definition, .. },
+        ) => CqlValue::UserDefinedType {
             keyspace: definition.keyspace.to_string(),
             name: definition.name.to_string(),
             fields,
         },
-        (CqlValue::List(xs), ColumnType::Collection { typ: CollectionType::List(e), .. }) => {
-            CqlValue::List(xs.into_iter().map(|x| fill(x, e)).collect())
-        }
-        (CqlValue::Set(xs), ColumnType::Collection { typ: CollectionType::Set(e), .. }) => {
-            CqlValue::Set(xs.into_iter().map(|x| fill(x, e)).collect())
-        }
-        (CqlValue::Map(xs), ColumnType::Collection { typ: CollectionType::Map(k, e), .. }) => {
-            CqlValue::Map(xs.into_iter().map(|(a, b)| (fill(a, k), fill(b, e))).collect())
-        }
+        (
+            CqlValue::List(xs),
+            ColumnType::Collection {
+                typ: CollectionType::List(e),
+                ..
+            },
+        ) => CqlValue::List(xs.into_iter().map(|x| fill(x, e)).collect()),
+        (
+            CqlValue::Set(xs),
+            ColumnType::Collection {
+                typ: CollectionType::Set(e),
+                ..
+            },
+        ) => CqlValue::Set(xs.into_iter().map(|x| fill(x, e)).collect()),
+        (
+            CqlValue::Map(xs),
+            ColumnType::Collection {
+                typ: CollectionType::Map(k, e),
+                ..
+            },
+        ) => CqlValue::Map(
+            xs.into_iter()
+                .map(|(a, b)| (fill(a, k), fill(b, e)))
+                .collect(),
+        ),
         (other, _) => other,
     }
 }
 
 impl SerializeValue for Filled {
-    fn serialize<'b>(&self, typ: &ColumnType, writer: CellWriter<'b>) -> Result<WrittenCellProof<'b>, SerializationError> {
+    fn serialize<'b>(
+        &self,
+        typ: &ColumnType,
+        writer: CellWriter<'b>,
+    ) -> Result<WrittenCellProof<'b>, SerializationError> {
         fill(self.0.clone(), typ).serialize(typ, writer)
     }
 }
@@ -174,11 +201,33 @@ impl Stmts {
     }
 }
 
-pub(crate) fn key_values(shard: i32, row_type: i32, domain: Uuid, workflow: &str, run: Uuid, task_id: i64) -> BoundValues {
-    vec![bound(shard), bound(row_type), bound(domain), bound(workflow.to_owned()), bound(run), bound(vis_ts()), bound(task_id)]
+pub(crate) fn key_values(
+    shard: i32,
+    row_type: i32,
+    domain: Uuid,
+    workflow: &str,
+    run: Uuid,
+    task_id: i64,
+) -> BoundValues {
+    vec![
+        bound(shard),
+        bound(row_type),
+        bound(domain),
+        bound(workflow.to_owned()),
+        bound(run),
+        bound(vis_ts()),
+        bound(task_id),
+    ]
 }
 fn exec_key(shard: i32, domain: Uuid, workflow: &str, run: Uuid) -> BoundValues {
-    key_values(shard, ROW_TYPE_EXECUTION, domain, workflow, run, EXECUTION_TASK_ID)
+    key_values(
+        shard,
+        ROW_TYPE_EXECUTION,
+        domain,
+        workflow,
+        run,
+        EXECUTION_TASK_ID,
+    )
 }
 
 // ---------------------------------------------------------------- execution UDT
@@ -193,14 +242,23 @@ fn exec_fields(info: &WorkflowExecutionInfo) -> Result<Fields, E> {
         ("parent_workflow_id", s(&info.parent_workflow_id)),
         ("parent_run_id", uu(&info.parent_run_id)?),
         ("initiated_id", l(info.initiated_id)),
-        ("completion_event_batch_id", l(info.completion_event_batch_id)),
+        (
+            "completion_event_batch_id",
+            l(info.completion_event_batch_id),
+        ),
         ("completion_event", b(&blob_data(&info.completion_event))),
-        ("completion_event_data_encoding", s(&blob_enc(&info.completion_event))),
+        (
+            "completion_event_data_encoding",
+            s(&blob_enc(&info.completion_event)),
+        ),
         ("task_list", s(&info.task_list)),
         ("task_list_kind", i(info.task_list_kind)),
         ("workflow_type_name", s(&info.workflow_type_name)),
         ("workflow_timeout", i(secs(info.workflow_timeout_nanos))),
-        ("decision_task_timeout", i(secs(info.decision_start_to_close_timeout_nanos))),
+        (
+            "decision_task_timeout",
+            i(secs(info.decision_start_to_close_timeout_nanos)),
+        ),
         ("execution_context", b(&info.execution_context)),
         ("state", i(info.state)),
         ("close_status", i(info.close_status)),
@@ -219,18 +277,33 @@ fn exec_fields(info: &WorkflowExecutionInfo) -> Result<Fields, E> {
         ("decision_request_id", s(&info.decision_request_id)),
         ("decision_timeout", i(secs(info.decision_timeout_nanos))),
         ("decision_attempt", l(info.decision_attempt)),
-        ("decision_timestamp", l(info.decision_started_time_unix_nanos)),
-        ("decision_scheduled_timestamp", l(info.decision_scheduled_time_unix_nanos)),
-        ("decision_original_scheduled_timestamp", l(info.decision_original_scheduled_time_unix_nanos)),
+        (
+            "decision_timestamp",
+            l(info.decision_started_time_unix_nanos),
+        ),
+        (
+            "decision_scheduled_timestamp",
+            l(info.decision_scheduled_time_unix_nanos),
+        ),
+        (
+            "decision_original_scheduled_timestamp",
+            l(info.decision_original_scheduled_time_unix_nanos),
+        ),
         ("cancel_requested", bo(info.cancel_requested)),
         ("cancel_request_id", s(&info.cancel_request_id)),
         ("sticky_task_list", s(&info.sticky_task_list)),
-        ("sticky_schedule_to_start_timeout", i(secs(info.sticky_schedule_to_start_timeout_nanos))),
+        (
+            "sticky_schedule_to_start_timeout",
+            i(secs(info.sticky_schedule_to_start_timeout_nanos)),
+        ),
         ("client_library_version", s(&info.client_library_version)),
         ("client_feature_version", s(&info.client_feature_version)),
         ("client_impl", s(&info.client_impl)),
         ("auto_reset_points", b(&blob_data(&info.auto_reset_points))),
-        ("auto_reset_points_encoding", s(&blob_enc(&info.auto_reset_points))),
+        (
+            "auto_reset_points_encoding",
+            s(&blob_enc(&info.auto_reset_points)),
+        ),
         ("attempt", i(info.attempt)),
         ("has_retry_policy", bo(info.has_retry_policy)),
         ("init_interval", i(secs(info.initial_interval_nanos))),
@@ -244,25 +317,45 @@ fn exec_fields(info: &WorkflowExecutionInfo) -> Result<Fields, E> {
         ("branch_token", b(&info.branch_token)),
         ("cron_schedule", s(&info.cron_schedule)),
         ("cron_overlap_policy", i(info.cron_overlap_policy)),
-        ("expiration_seconds", i(secs(info.expiration_interval_nanos))),
+        (
+            "expiration_seconds",
+            i(secs(info.expiration_interval_nanos)),
+        ),
         (
             "search_attributes",
             Some(CqlValue::Map(
-                info.search_attributes.iter().map(|(k, v)| (CqlValue::Text(k.clone()), CqlValue::Blob(v.clone()))).collect(),
+                info.search_attributes
+                    .iter()
+                    .map(|(k, v)| (CqlValue::Text(k.clone()), CqlValue::Blob(v.clone())))
+                    .collect(),
             )),
         ),
         (
             "memo",
-            Some(CqlValue::Map(info.memo.iter().map(|(k, v)| (CqlValue::Text(k.clone()), CqlValue::Blob(v.clone()))).collect())),
+            Some(CqlValue::Map(
+                info.memo
+                    .iter()
+                    .map(|(k, v)| (CqlValue::Text(k.clone()), CqlValue::Blob(v.clone())))
+                    .collect(),
+            )),
         ),
         (
             "partition_config",
             Some(CqlValue::Map(
-                info.partition_config.iter().map(|(k, v)| (CqlValue::Text(k.clone()), CqlValue::Text(v.clone()))).collect(),
+                info.partition_config
+                    .iter()
+                    .map(|(k, v)| (CqlValue::Text(k.clone()), CqlValue::Text(v.clone())))
+                    .collect(),
             )),
         ),
-        ("active_cluster_selection_policy", b(&blob_data(&info.active_cluster_selection_policy))),
-        ("active_cluster_selection_policy_encoding", s(&blob_enc(&info.active_cluster_selection_policy))),
+        (
+            "active_cluster_selection_policy",
+            b(&blob_data(&info.active_cluster_selection_policy)),
+        ),
+        (
+            "active_cluster_selection_policy_encoding",
+            s(&blob_enc(&info.active_cluster_selection_policy)),
+        ),
     ])
 }
 
@@ -287,7 +380,11 @@ fn checksum_fields(blob: &Option<DataBlob>) -> Fields {
             }
         }
     }
-    vec![("version", i(version)), ("flavor", i(flavor)), ("value", b(&value))]
+    vec![
+        ("version", i(version)),
+        ("flavor", i(flavor)),
+        ("value", b(&value)),
+    ]
 }
 
 fn checksum_blob(version: i32, flavor: i32, value: Vec<u8>) -> Option<DataBlob> {
@@ -295,19 +392,36 @@ fn checksum_blob(version: i32, flavor: i32, value: Vec<u8>) -> Option<DataBlob> 
         return None;
     }
     use cadence_thrift::{value::Struct, Value};
-    let st = Struct { fields: vec![(1, Value::I32(version)), (2, Value::I32(flavor)), (3, Value::Bytes(value))] };
-    Encoding::ThriftRW.encode(&st).ok().map(|data| DataBlob { encoding: Encoding::ThriftRW.as_str().to_owned(), data })
+    let st = Struct {
+        fields: vec![
+            (1, Value::I32(version)),
+            (2, Value::I32(flavor)),
+            (3, Value::Bytes(value)),
+        ],
+    };
+    Encoding::ThriftRW.encode(&st).ok().map(|data| DataBlob {
+        encoding: Encoding::ThriftRW.as_str().to_owned(),
+        data,
+    })
 }
 
 // ---------------------------------------------------------------- map UDTs
 
 pub(crate) fn decode_struct(blob: &DataBlob) -> Result<cadence_thrift::value::Struct, E> {
-    Encoding::parse(&blob.encoding).and_then(|e| e.decode(&blob.data)).map_err(internal)
+    Encoding::parse(&blob.encoding)
+        .and_then(|e| e.decode(&blob.data))
+        .map_err(internal)
 }
 
-fn activity_fields(key: i64, v: &KeyedBlob<i64>, hb: Option<&ActivityHeartbeat>) -> Result<Fields, E> {
+fn activity_fields(
+    key: i64,
+    v: &KeyedBlob<i64>,
+    hb: Option<&ActivityHeartbeat>,
+) -> Result<Fields, E> {
     let a = sqlblobs::activity_info_from_struct(&decode_struct(&v.value)?).map_err(internal)?;
-    let (details, hb_time) = hb.map(|h| (h.details.clone(), h.updated_time_unix_nanos)).unwrap_or_default();
+    let (details, hb_time) = hb
+        .map(|h| (h.details.clone(), h.updated_time_unix_nanos))
+        .unwrap_or_default();
     Ok(vec![
         ("version", l(a.version)),
         ("schedule_id", l(key)),
@@ -320,9 +434,18 @@ fn activity_fields(key: i64, v: &KeyedBlob<i64>, hb: Option<&ActivityHeartbeat>)
         ("activity_id", s(&a.activity_id)),
         ("request_id", s(&a.request_id)),
         ("details", b(&details)),
-        ("schedule_to_start_timeout", i(a.schedule_to_start_timeout_seconds)),
-        ("schedule_to_close_timeout", i(a.schedule_to_close_timeout_seconds)),
-        ("start_to_close_timeout", i(a.start_to_close_timeout_seconds)),
+        (
+            "schedule_to_start_timeout",
+            i(a.schedule_to_start_timeout_seconds),
+        ),
+        (
+            "schedule_to_close_timeout",
+            i(a.schedule_to_close_timeout_seconds),
+        ),
+        (
+            "start_to_close_timeout",
+            i(a.start_to_close_timeout_seconds),
+        ),
         ("heart_beat_timeout", i(a.heartbeat_timeout_seconds)),
         ("cancel_requested", bo(a.cancel_requested)),
         ("cancel_request_id", l(a.cancel_request_id)),
@@ -344,7 +467,10 @@ fn activity_fields(key: i64, v: &KeyedBlob<i64>, hb: Option<&ActivityHeartbeat>)
         ("last_worker_identity", s(&a.retry_last_worker_identity)),
         ("last_failure_details", b(&a.retry_last_failure_details)),
         ("last_failure_category", i(a.retry_last_failure_category)),
-        ("last_retry_interval_seconds", i(a.retry_last_retry_interval_seconds)),
+        (
+            "last_retry_interval_seconds",
+            i(a.retry_last_retry_interval_seconds),
+        ),
         ("event_data_encoding", s(&a.scheduled_event_encoding)),
     ])
 }
@@ -361,7 +487,8 @@ fn timer_fields(key: &str, v: &KeyedBlob<String>) -> Result<Fields, E> {
 }
 
 fn child_fields(key: i64, v: &KeyedBlob<i64>) -> Result<Fields, E> {
-    let c = sqlblobs::child_execution_info_from_struct(&decode_struct(&v.value)?).map_err(internal)?;
+    let c =
+        sqlblobs::child_execution_info_from_struct(&decode_struct(&v.value)?).map_err(internal)?;
     Ok(vec![
         ("version", l(c.version)),
         ("initiated_id", l(key)),
@@ -381,7 +508,8 @@ fn child_fields(key: i64, v: &KeyedBlob<i64>) -> Result<Fields, E> {
 }
 
 fn request_cancel_fields(key: i64, v: &KeyedBlob<i64>) -> Result<Fields, E> {
-    let r = sqlblobs::request_cancel_info_from_struct(&decode_struct(&v.value)?).map_err(internal)?;
+    let r =
+        sqlblobs::request_cancel_info_from_struct(&decode_struct(&v.value)?).map_err(internal)?;
     Ok(vec![
         ("version", l(r.version)),
         ("initiated_id", l(key)),
@@ -416,11 +544,14 @@ fn semaphore_fields(v: &SemaphoreInfoRecord) -> Fields {
 
 /// Go `prepareSemaphoreInfosForWorkflowTxn`: later entries with the same initiated id win.
 fn semaphore_entries(infos: &[SemaphoreInfoRecord]) -> Vec<(CqlValue, Fields)> {
-    let mut m: std::collections::BTreeMap<i64, &SemaphoreInfoRecord> = std::collections::BTreeMap::new();
+    let mut m: std::collections::BTreeMap<i64, &SemaphoreInfoRecord> =
+        std::collections::BTreeMap::new();
     for v in infos {
         m.insert(v.initiated_id, v);
     }
-    m.into_iter().map(|(k, v)| (CqlValue::BigInt(k), semaphore_fields(v))).collect()
+    m.into_iter()
+        .map(|(k, v)| (CqlValue::BigInt(k), semaphore_fields(v)))
+        .collect()
 }
 
 #[derive(Clone, Copy)]
@@ -446,8 +577,20 @@ impl MapKind {
 }
 
 /// Pushes `UPDATE executions SET <map>[ ? ] = {..}, last_updated_time = ? WHERE key`.
-fn push_map_upsert(st: &mut Stmts, kind: MapKind, map_key: CqlValue, fields: Fields, key: BoundValues, now: DateTime<Utc>) {
-    let text = format!("UPDATE executions SET {}[ ? ] = {}, last_updated_time = ? {}", kind.column(), lit(&fields), KEY_WHERE);
+fn push_map_upsert(
+    st: &mut Stmts,
+    kind: MapKind,
+    map_key: CqlValue,
+    fields: Fields,
+    key: BoundValues,
+    now: DateTime<Utc>,
+) {
+    let text = format!(
+        "UPDATE executions SET {}[ ? ] = {}, last_updated_time = ? {}",
+        kind.column(),
+        lit(&fields),
+        KEY_WHERE
+    );
     let mut v: BoundValues = vec![bound(map_key)];
     bind_fields(&mut v, fields);
     v.push(bound(now));
@@ -455,15 +598,34 @@ fn push_map_upsert(st: &mut Stmts, kind: MapKind, map_key: CqlValue, fields: Fie
     st.push(text, v);
 }
 fn push_map_delete(st: &mut Stmts, kind: MapKind, map_key: CqlValue, key: BoundValues) {
-    let text = format!("DELETE {}[ ? ] FROM executions {}", kind.column(), KEY_WHERE);
+    let text = format!(
+        "DELETE {}[ ? ] FROM executions {}",
+        kind.column(),
+        KEY_WHERE
+    );
     let mut v: BoundValues = vec![bound(map_key)];
     v.extend(key);
     st.push(text, v);
 }
 /// Whole-map replacement (Go reset*).
-fn push_map_reset(st: &mut Stmts, kind: MapKind, entries: Vec<(CqlValue, Fields)>, key: BoundValues, now: DateTime<Utc>) {
-    let text = format!("UPDATE executions SET {} = ?, last_updated_time = ? {}", kind.column(), KEY_WHERE);
-    let map = CqlValue::Map(entries.into_iter().map(|(k, f)| (k, udt_value(f))).collect());
+fn push_map_reset(
+    st: &mut Stmts,
+    kind: MapKind,
+    entries: Vec<(CqlValue, Fields)>,
+    key: BoundValues,
+    now: DateTime<Utc>,
+) {
+    let text = format!(
+        "UPDATE executions SET {} = ?, last_updated_time = ? {}",
+        kind.column(),
+        KEY_WHERE
+    );
+    let map = CqlValue::Map(
+        entries
+            .into_iter()
+            .map(|(k, f)| (k, udt_value(f)))
+            .collect(),
+    );
     let mut v: BoundValues = vec![bound(Filled(map)), bound(now)];
     v.extend(key);
     st.push(text, v);
@@ -481,23 +643,40 @@ pub(crate) struct ExecWrite<'a> {
     pub workflow_timer_tasks: &'a [HistoryTaskKey],
 }
 
-fn push_workflow_timer_tasks(st: &mut Stmts, keys: &[HistoryTaskKey], key: &BoundValuesFn, now: DateTime<Utc>) {
+fn push_workflow_timer_tasks(
+    st: &mut Stmts,
+    keys: &[HistoryTaskKey],
+    key: &BoundValuesFn,
+    now: DateTime<Utc>,
+) {
     if keys.is_empty() {
         return;
     }
-    let tuples: Vec<(DateTime<Utc>, i64)> = keys.iter().map(|k| (nanos_ts(k.version), k.task_id)).collect();
+    let tuples: Vec<(DateTime<Utc>, i64)> = keys
+        .iter()
+        .map(|k| (nanos_ts(k.version), k.task_id))
+        .collect();
     let mut v: BoundValues = vec![bound(tuples), bound(now)];
     v.extend(key());
     st.push(format!("UPDATE executions SET workflow_timer_tasks = workflow_timer_tasks + ?, last_updated_time = ? {KEY_WHERE}"), v);
 }
 type BoundValuesFn = dyn Fn() -> BoundValues;
 
-fn push_signal_requested(st: &mut Stmts, add: &[String], remove: &[String], key: &BoundValuesFn, now: DateTime<Utc>) -> Result<(), E> {
+fn push_signal_requested(
+    st: &mut Stmts,
+    add: &[String],
+    remove: &[String],
+    key: &BoundValuesFn,
+    now: DateTime<Utc>,
+) -> Result<(), E> {
     for (ids, op) in [(add, "+"), (remove, "-")] {
         if ids.is_empty() {
             continue;
         }
-        let set: Vec<Uuid> = ids.iter().map(|x| parse_uuid(x)).collect::<Result<_, _>>()?;
+        let set: Vec<Uuid> = ids
+            .iter()
+            .map(|x| parse_uuid(x))
+            .collect::<Result<_, _>>()?;
         let mut v: BoundValues = vec![bound(set), bound(now)];
         v.extend(key());
         st.push(format!("UPDATE executions SET signal_requested = signal_requested {op} ?, last_updated_time = ? {KEY_WHERE}"), v);
@@ -523,7 +702,13 @@ pub(crate) fn push_create_execution(
         lit(&fields),
         lit(&cks)
     );
-    let mut v: BoundValues = vec![bound(shard), bound(domain), bound(workflow.to_owned()), bound(run), bound(ROW_TYPE_EXECUTION)];
+    let mut v: BoundValues = vec![
+        bound(shard),
+        bound(domain),
+        bound(workflow.to_owned()),
+        bound(run),
+        bound(ROW_TYPE_EXECUTION),
+    ];
     bind_fields(&mut v, fields);
     v.push(bound(w.info.next_event_id));
     v.push(bound(vis_ts()));
@@ -541,19 +726,54 @@ pub(crate) fn push_create_execution(
         move || exec_key(shard, domain, &wf, run)
     });
     for a in &snapshot.activity_infos {
-        push_map_upsert(st, MapKind::Activity, CqlValue::BigInt(a.key), activity_fields(a.key, a, w.heartbeats.get(&a.key))?, keyf(), now);
+        push_map_upsert(
+            st,
+            MapKind::Activity,
+            CqlValue::BigInt(a.key),
+            activity_fields(a.key, a, w.heartbeats.get(&a.key))?,
+            keyf(),
+            now,
+        );
     }
     for t in &snapshot.timer_infos {
-        push_map_upsert(st, MapKind::Timer, CqlValue::Text(t.key.clone()), timer_fields(&t.key, t)?, keyf(), now);
+        push_map_upsert(
+            st,
+            MapKind::Timer,
+            CqlValue::Text(t.key.clone()),
+            timer_fields(&t.key, t)?,
+            keyf(),
+            now,
+        );
     }
     for c in &snapshot.child_execution_infos {
-        push_map_upsert(st, MapKind::Child, CqlValue::BigInt(c.key), child_fields(c.key, c)?, keyf(), now);
+        push_map_upsert(
+            st,
+            MapKind::Child,
+            CqlValue::BigInt(c.key),
+            child_fields(c.key, c)?,
+            keyf(),
+            now,
+        );
     }
     for r in &snapshot.request_cancel_infos {
-        push_map_upsert(st, MapKind::RequestCancel, CqlValue::BigInt(r.key), request_cancel_fields(r.key, r)?, keyf(), now);
+        push_map_upsert(
+            st,
+            MapKind::RequestCancel,
+            CqlValue::BigInt(r.key),
+            request_cancel_fields(r.key, r)?,
+            keyf(),
+            now,
+        );
     }
     for g in &snapshot.signal_infos {
-        push_map_upsert(st, MapKind::Signal, CqlValue::BigInt(g.key), signal_fields(g.key, g)?, keyf(), now);
+        push_map_upsert(
+            st,
+            MapKind::Signal,
+            CqlValue::BigInt(g.key),
+            signal_fields(g.key, g)?,
+            keyf(),
+            now,
+        );
     }
     for (k, f) in semaphore_entries(&snapshot.semaphore_infos) {
         push_map_upsert(st, MapKind::Semaphore, k, f, keyf(), now);
@@ -640,16 +860,33 @@ pub(crate) fn push_mutation(
     if !m.rewrite_activity_infos.is_empty() {
         let mut entries = Vec::new();
         for a in &m.rewrite_activity_infos {
-            entries.push((CqlValue::BigInt(a.key), activity_fields(a.key, a, m.activity_heartbeats.get(&a.key))?));
+            entries.push((
+                CqlValue::BigInt(a.key),
+                activity_fields(a.key, a, m.activity_heartbeats.get(&a.key))?,
+            ));
         }
         push_map_reset(st, MapKind::Activity, entries, keyf(), now);
     } else {
         for a in &m.upsert_activity_infos {
-            push_map_upsert(st, MapKind::Activity, CqlValue::BigInt(a.key), activity_fields(a.key, a, m.activity_heartbeats.get(&a.key))?, keyf(), now);
+            push_map_upsert(
+                st,
+                MapKind::Activity,
+                CqlValue::BigInt(a.key),
+                activity_fields(a.key, a, m.activity_heartbeats.get(&a.key))?,
+                keyf(),
+                now,
+            );
         }
         for key in &m.delete_activity_infos {
             if m.sentinel_write_enabled {
-                push_map_upsert(st, MapKind::Activity, CqlValue::BigInt(*key), vec![("schedule_id", l(ACTIVITY_SENTINEL_SCHEDULE_ID))], keyf(), now);
+                push_map_upsert(
+                    st,
+                    MapKind::Activity,
+                    CqlValue::BigInt(*key),
+                    vec![("schedule_id", l(ACTIVITY_SENTINEL_SCHEDULE_ID))],
+                    keyf(),
+                    now,
+                );
             } else {
                 push_map_delete(st, MapKind::Activity, CqlValue::BigInt(*key), keyf());
             }
@@ -663,11 +900,25 @@ pub(crate) fn push_mutation(
         push_map_reset(st, MapKind::Timer, entries, keyf(), now);
     } else {
         for t in &m.upsert_timer_infos {
-            push_map_upsert(st, MapKind::Timer, CqlValue::Text(t.key.clone()), timer_fields(&t.key, t)?, keyf(), now);
+            push_map_upsert(
+                st,
+                MapKind::Timer,
+                CqlValue::Text(t.key.clone()),
+                timer_fields(&t.key, t)?,
+                keyf(),
+                now,
+            );
         }
         for key in &m.delete_timer_infos {
             if m.sentinel_write_enabled {
-                push_map_upsert(st, MapKind::Timer, CqlValue::Text(key.clone()), vec![("timer_id", s(""))], keyf(), now);
+                push_map_upsert(
+                    st,
+                    MapKind::Timer,
+                    CqlValue::Text(key.clone()),
+                    vec![("timer_id", s(""))],
+                    keyf(),
+                    now,
+                );
             } else {
                 push_map_delete(st, MapKind::Timer, CqlValue::Text(key.clone()), keyf());
             }
@@ -675,19 +926,40 @@ pub(crate) fn push_mutation(
     }
     push_workflow_timer_tasks(st, &m.workflow_timer_tasks, &keyf, now);
     for c in &m.upsert_child_execution_infos {
-        push_map_upsert(st, MapKind::Child, CqlValue::BigInt(c.key), child_fields(c.key, c)?, keyf(), now);
+        push_map_upsert(
+            st,
+            MapKind::Child,
+            CqlValue::BigInt(c.key),
+            child_fields(c.key, c)?,
+            keyf(),
+            now,
+        );
     }
     for k in &m.delete_child_execution_infos {
         push_map_delete(st, MapKind::Child, CqlValue::BigInt(*k), keyf());
     }
     for r in &m.upsert_request_cancel_infos {
-        push_map_upsert(st, MapKind::RequestCancel, CqlValue::BigInt(r.key), request_cancel_fields(r.key, r)?, keyf(), now);
+        push_map_upsert(
+            st,
+            MapKind::RequestCancel,
+            CqlValue::BigInt(r.key),
+            request_cancel_fields(r.key, r)?,
+            keyf(),
+            now,
+        );
     }
     for k in &m.delete_request_cancel_infos {
         push_map_delete(st, MapKind::RequestCancel, CqlValue::BigInt(*k), keyf());
     }
     for g in &m.upsert_signal_infos {
-        push_map_upsert(st, MapKind::Signal, CqlValue::BigInt(g.key), signal_fields(g.key, g)?, keyf(), now);
+        push_map_upsert(
+            st,
+            MapKind::Signal,
+            CqlValue::BigInt(g.key),
+            signal_fields(g.key, g)?,
+            keyf(),
+            now,
+        );
     }
     for k in &m.delete_signal_infos {
         push_map_delete(st, MapKind::Signal, CqlValue::BigInt(*k), keyf());
@@ -698,14 +970,25 @@ pub(crate) fn push_mutation(
     for k in &m.delete_semaphore_infos {
         push_map_delete(st, MapKind::Semaphore, CqlValue::BigInt(*k), keyf());
     }
-    push_signal_requested(st, &m.upsert_signal_requested_ids, &m.delete_signal_requested_ids, &keyf, now)?;
+    push_signal_requested(
+        st,
+        &m.upsert_signal_requested_ids,
+        &m.delete_signal_requested_ids,
+        &keyf,
+        now,
+    )?;
     Ok(())
 }
 
 fn push_delete_buffered(st: &mut Stmts, key: BoundValues, now: DateTime<Utc>) {
     let mut v: BoundValues = vec![bound(now)];
     v.extend(key);
-    st.push(format!("UPDATE executions SET buffered_events_list = [], last_updated_time = ? {KEY_WHERE}"), v);
+    st.push(
+        format!(
+            "UPDATE executions SET buffered_events_list = [], last_updated_time = ? {KEY_WHERE}"
+        ),
+        v,
+    );
 }
 
 /// Go `resetWorkflowExecutionAndMapsAndEventBuffer`.
@@ -726,14 +1009,26 @@ pub(crate) fn push_reset(
         heartbeats: &snapshot.activity_heartbeats,
         workflow_timer_tasks: &snapshot.workflow_timer_tasks,
     };
-    push_update_execution(st, shard, domain, workflow, run, &w, snapshot.condition, now)?;
+    push_update_execution(
+        st,
+        shard,
+        domain,
+        workflow,
+        run,
+        &w,
+        snapshot.condition,
+        now,
+    )?;
     let wf = workflow.to_owned();
     let keyf = move || exec_key(shard, domain, &wf, run);
     push_delete_buffered(st, keyf(), now);
 
     let mut activities = Vec::new();
     for a in &snapshot.activity_infos {
-        activities.push((CqlValue::BigInt(a.key), activity_fields(a.key, a, snapshot.activity_heartbeats.get(&a.key))?));
+        activities.push((
+            CqlValue::BigInt(a.key),
+            activity_fields(a.key, a, snapshot.activity_heartbeats.get(&a.key))?,
+        ));
     }
     push_map_reset(st, MapKind::Activity, activities, keyf(), now);
     let mut timers = Vec::new();
@@ -748,7 +1043,9 @@ pub(crate) fn push_reset(
         // Go resetChildExecutionInfoMap uses emptyRunID when started_run_id is empty.
         for (name, value) in f.iter_mut() {
             if *name == "started_run_id" && value.is_none() {
-                *value = Some(CqlValue::Uuid(Uuid::from_u128(0x30000000_0000_f000_f000_000000000000)));
+                *value = Some(CqlValue::Uuid(Uuid::from_u128(
+                    0x30000000_0000_f000_f000_000000000000,
+                )));
             }
         }
         children.push((CqlValue::BigInt(c.key), f));
@@ -764,11 +1061,24 @@ pub(crate) fn push_reset(
         signals.push((CqlValue::BigInt(g.key), signal_fields(g.key, g)?));
     }
     push_map_reset(st, MapKind::Signal, signals, keyf(), now);
-    push_map_reset(st, MapKind::Semaphore, semaphore_entries(&snapshot.semaphore_infos), keyf(), now);
-    let set: Vec<Uuid> = snapshot.signal_requested_ids.iter().map(|x| parse_uuid(x)).collect::<Result<_, _>>()?;
+    push_map_reset(
+        st,
+        MapKind::Semaphore,
+        semaphore_entries(&snapshot.semaphore_infos),
+        keyf(),
+        now,
+    );
+    let set: Vec<Uuid> = snapshot
+        .signal_requested_ids
+        .iter()
+        .map(|x| parse_uuid(x))
+        .collect::<Result<_, _>>()?;
     let mut v: BoundValues = vec![bound(set), bound(now)];
     v.extend(keyf());
-    st.push(format!("UPDATE executions SET signal_requested = ?, last_updated_time = ? {KEY_WHERE}"), v);
+    st.push(
+        format!("UPDATE executions SET signal_requested = ?, last_updated_time = ? {KEY_WHERE}"),
+        v,
+    );
     Ok(())
 }
 
@@ -785,7 +1095,11 @@ pub(crate) struct CurrentRow {
 pub(crate) enum CurrentWrite {
     Noop,
     Insert(CurrentRow),
-    Update { row: CurrentRow, current_run_id: String, previous: Option<(i64, i32)> },
+    Update {
+        row: CurrentRow,
+        current_run_id: String,
+        previous: Option<(i64, i32)>,
+    },
 }
 
 pub(crate) fn current_row(info: &WorkflowExecutionInfo, last_write_version: i64) -> CurrentRow {
@@ -798,11 +1112,25 @@ pub(crate) fn current_row(info: &WorkflowExecutionInfo, last_write_version: i64)
     }
 }
 
-pub(crate) fn push_current(st: &mut Stmts, shard: i32, domain: Uuid, workflow: &str, write: &CurrentWrite, now: DateTime<Utc>) -> Result<(), E> {
+pub(crate) fn push_current(
+    st: &mut Stmts,
+    shard: i32,
+    domain: Uuid,
+    workflow: &str,
+    write: &CurrentWrite,
+    now: DateTime<Utc>,
+) -> Result<(), E> {
     match write {
         CurrentWrite::Noop => {}
         CurrentWrite::Insert(r) => {
-            let mut v = key_values(shard, ROW_TYPE_EXECUTION, domain, workflow, PERMANENT_RUN_ID, EXECUTION_TASK_ID);
+            let mut v = key_values(
+                shard,
+                ROW_TYPE_EXECUTION,
+                domain,
+                workflow,
+                PERMANENT_RUN_ID,
+                EXECUTION_TASK_ID,
+            );
             v.push(bound(parse_uuid(&r.run_id)?));
             v.push(bound(parse_uuid(&r.run_id)?));
             v.push(bound(uu(&r.create_request_id)?));
@@ -816,9 +1144,15 @@ pub(crate) fn push_current(st: &mut Stmts, shard: i32, domain: Uuid, workflow: &
                 v,
             );
         }
-        CurrentWrite::Update { row, current_run_id, previous } => {
+        CurrentWrite::Update {
+            row,
+            current_run_id,
+            previous,
+        } => {
             if current_run_id.is_empty() {
-                return Err(E::InvalidPersistenceRequest("CurrentWorkflowWriteModeUpdate require Condition.CurrentRunID".into()));
+                return Err(E::InvalidPersistenceRequest(
+                    "CurrentWorkflowWriteModeUpdate require Condition.CurrentRunID".into(),
+                ));
             }
             let mut v: BoundValues = vec![
                 bound(parse_uuid(&row.run_id)?),
@@ -830,7 +1164,14 @@ pub(crate) fn push_current(st: &mut Stmts, shard: i32, domain: Uuid, workflow: &
                 bound(row.state),
                 bound(now),
             ];
-            v.extend(key_values(shard, ROW_TYPE_EXECUTION, domain, workflow, PERMANENT_RUN_ID, EXECUTION_TASK_ID));
+            v.extend(key_values(
+                shard,
+                ROW_TYPE_EXECUTION,
+                domain,
+                workflow,
+                PERMANENT_RUN_ID,
+                EXECUTION_TASK_ID,
+            ));
             v.push(bound(parse_uuid(current_run_id)?));
             let mut text = "UPDATE executions USING TTL 0 SET current_run_id = ?, execution = {run_id: ?, create_request_id: ?, state: ?, close_status: ?}, workflow_last_write_version = ?, workflow_state = ?, last_updated_time = ? WHERE shard_id = ? and type = ? and domain_id = ? and workflow_id = ? and run_id = ? and visibility_ts = ? and task_id = ? IF current_run_id = ?".to_owned();
             if let Some((version, state)) = previous {
@@ -864,7 +1205,10 @@ pub(crate) fn push_requests(
         let request_id = parse_uuid(&r.request_id)?;
         // Go `toRequestRowType`: start/signal/cancel/reset map to consecutive row types.
         if !(0..=3).contains(&r.request_type) {
-            return Err(E::InvalidPersistenceRequest(format!("unknown workflow request type {}", r.request_type)));
+            return Err(E::InvalidPersistenceRequest(format!(
+                "unknown workflow request type {}",
+                r.request_type
+            )));
         }
         let row_type = ROW_TYPE_REQUEST_START + r.request_type;
         for task_id in [-EMPTY_REQUEST_VERSION, -r.version] {
@@ -878,9 +1222,24 @@ pub(crate) fn push_requests(
     Ok(())
 }
 
-pub(crate) fn push_policy(st: &mut Stmts, shard: i32, domain: Uuid, workflow: &str, run: Uuid, policy: &Option<DataBlob>, now: DateTime<Utc>) {
+pub(crate) fn push_policy(
+    st: &mut Stmts,
+    shard: i32,
+    domain: Uuid,
+    workflow: &str,
+    run: Uuid,
+    policy: &Option<DataBlob>,
+    now: DateTime<Utc>,
+) {
     let Some(p) = policy else { return };
-    let mut v = key_values(shard, ROW_TYPE_POLICY, domain, workflow, run, POLICY_TASK_ID);
+    let mut v = key_values(
+        shard,
+        ROW_TYPE_POLICY,
+        domain,
+        workflow,
+        run,
+        POLICY_TASK_ID,
+    );
     v.push(bound(now));
     v.push(bound(p.data.clone()));
     v.push(bound(p.encoding.clone()));
@@ -892,15 +1251,31 @@ pub(crate) fn push_policy(st: &mut Stmts, shard: i32, domain: Uuid, workflow: &s
 
 pub(crate) fn push_lease(st: &mut Stmts, shard: i32, range_id: i64, now: DateTime<Utc>) {
     let mut v: BoundValues = vec![bound(range_id), bound(now)];
-    v.extend(key_values(shard, ROW_TYPE_SHARD, SHARD_DOMAIN, SHARD_WORKFLOW, SHARD_RUN, SHARD_TASK_ID));
+    v.extend(key_values(
+        shard,
+        ROW_TYPE_SHARD,
+        SHARD_DOMAIN,
+        SHARD_WORKFLOW,
+        SHARD_RUN,
+        SHARD_TASK_ID,
+    ));
     v.push(bound(range_id));
-    st.push(format!("UPDATE executions SET range_id = ?, last_updated_time = ? {KEY_WHERE} IF range_id = ?"), v);
+    st.push(
+        format!(
+            "UPDATE executions SET range_id = ?, last_updated_time = ? {KEY_WHERE} IF range_id = ?"
+        ),
+        v,
+    );
 }
 
 // ---------------------------------------------------------------- task rows
 
 pub(crate) fn transfer_fields(t: &TransferTask) -> Result<Fields, E> {
-    let target_domains: Vec<CqlValue> = t.target_domain_ids.iter().map(|x| parse_uuid(x).map(CqlValue::Uuid)).collect::<Result<_, _>>()?;
+    let target_domains: Vec<CqlValue> = t
+        .target_domain_ids
+        .iter()
+        .map(|x| parse_uuid(x).map(CqlValue::Uuid))
+        .collect::<Result<_, _>>()?;
     Ok(vec![
         ("domain_id", uu(&t.domain_id)?),
         ("workflow_id", s(&t.workflow_id)),
@@ -910,12 +1285,18 @@ pub(crate) fn transfer_fields(t: &TransferTask) -> Result<Fields, E> {
         ("target_domain_id", uu(&t.target_domain_id)?),
         ("target_domain_ids", Some(CqlValue::Set(target_domains))),
         ("target_workflow_id", s(&t.target_workflow_id)),
-        ("target_run_id", Some(CqlValue::Uuid(if t.target_run_id.is_empty() {
-            Uuid::from_u128(0x30000000_2000_f000_f000_000000000000)
-        } else {
-            parse_uuid(&t.target_run_id)?
-        }))),
-        ("target_child_workflow_only", bo(t.target_child_workflow_only)),
+        (
+            "target_run_id",
+            Some(CqlValue::Uuid(if t.target_run_id.is_empty() {
+                Uuid::from_u128(0x30000000_2000_f000_f000_000000000000)
+            } else {
+                parse_uuid(&t.target_run_id)?
+            })),
+        ),
+        (
+            "target_child_workflow_only",
+            bo(t.target_child_workflow_only),
+        ),
         ("task_list", s(&t.task_list)),
         ("type", i(t.task_type)),
         ("schedule_id", l(t.schedule_id)),
@@ -978,10 +1359,24 @@ pub(crate) fn push_task_row(
         "INSERT INTO executions (shard_id, type, domain_id, workflow_id, run_id, {column}, data, data_encoding, visibility_ts, task_id, created_time) VALUES(?, ?, ?, ?, ?, {}, ?, ?, ?, ?, ?)",
         lit(&fields)
     );
-    let mut v: BoundValues = vec![bound(shard), bound(row_type), bound(ids.0), bound(ids.1.to_owned()), bound(ids.2)];
+    let mut v: BoundValues = vec![
+        bound(shard),
+        bound(row_type),
+        bound(ids.0),
+        bound(ids.1.to_owned()),
+        bound(ids.2),
+    ];
     bind_fields(&mut v, fields);
-    v.push(bound(if blob.data.is_empty() { None } else { Some(blob.data.clone()) }));
-    v.push(bound(if blob.encoding.is_empty() { None } else { Some(blob.encoding.clone()) }));
+    v.push(bound(if blob.data.is_empty() {
+        None
+    } else {
+        Some(blob.data.clone())
+    }));
+    v.push(bound(if blob.encoding.is_empty() {
+        None
+    } else {
+        Some(blob.encoding.clone())
+    }));
     v.push(bound(ms_ts(visibility_ms)));
     v.push(bound(task_id));
     v.push(bound(now));
@@ -1003,7 +1398,13 @@ pub(crate) fn push_tasks_by_category(
     Ok(())
 }
 
-pub(crate) fn push_one_task(st: &mut Stmts, shard: i32, category: &HistoryTaskCategory, task: &Task, now: DateTime<Utc>) -> Result<(), E> {
+pub(crate) fn push_one_task(
+    st: &mut Stmts,
+    shard: i32,
+    category: &HistoryTaskCategory,
+    task: &Task,
+    now: DateTime<Utc>,
+) -> Result<(), E> {
     let decoded = decode_struct(&task.data);
     match (category.category_type, category.category_id) {
         (1, 1) => {
@@ -1071,9 +1472,15 @@ pub(crate) fn run_batch(driver: &CassandraBlockingSession, st: Stmts) -> Result<
         values.push(v);
     }
     let session = driver.session();
-    let result = driver.run(session.batch(&batch, values)).map_err(internal)?;
+    let result = driver
+        .run(session.batch(&batch, values))
+        .map_err(internal)?;
     let rows = result.into_rows_result().map_err(internal)?;
-    let names: Vec<String> = rows.column_specs().iter().map(|c| c.name().to_owned()).collect();
+    let names: Vec<String> = rows
+        .column_specs()
+        .iter()
+        .map(|c| c.name().to_owned())
+        .collect();
     let mut out = Vec::new();
     for row in rows.rows::<Row>().map_err(internal)? {
         let row = row.map_err(internal)?;
@@ -1083,7 +1490,10 @@ pub(crate) fn run_batch(driver: &CassandraBlockingSession, st: Stmts) -> Result<
 }
 
 pub(crate) fn applied(rows: &[RowMap]) -> bool {
-    rows.first().and_then(|r| r.get("[applied]")).and_then(|v| v.as_ref()).is_some_and(|v| matches!(v, CqlValue::Boolean(true)))
+    rows.first()
+        .and_then(|r| r.get("[applied]"))
+        .and_then(|v| v.as_ref())
+        .is_some_and(|v| matches!(v, CqlValue::Boolean(true)))
 }
 
 pub(crate) fn cell<'a>(row: &'a RowMap, name: &str) -> Option<&'a CqlValue> {
@@ -1134,26 +1544,37 @@ pub(crate) fn get_ts_nanos(v: Option<&CqlValue>) -> i64 {
 }
 pub(crate) fn get_strs(v: Option<&CqlValue>) -> Vec<String> {
     match v {
-        Some(CqlValue::List(xs) | CqlValue::Set(xs)) => xs.iter().map(|x| get_str(Some(x))).collect(),
+        Some(CqlValue::List(xs) | CqlValue::Set(xs)) => {
+            xs.iter().map(|x| get_str(Some(x))).collect()
+        }
         _ => Vec::new(),
     }
 }
 /// UDT value -> `field name -> value` view.
 pub(crate) fn udt_map(v: Option<&CqlValue>) -> HashMap<&str, &CqlValue> {
     match v {
-        Some(CqlValue::UserDefinedType { fields, .. }) => fields.iter().filter_map(|(n, x)| x.as_ref().map(|x| (n.as_str(), x))).collect(),
+        Some(CqlValue::UserDefinedType { fields, .. }) => fields
+            .iter()
+            .filter_map(|(n, x)| x.as_ref().map(|x| (n.as_str(), x)))
+            .collect(),
         _ => HashMap::new(),
     }
 }
 fn byte_map(v: Option<&CqlValue>) -> std::collections::BTreeMap<String, Vec<u8>> {
     match v {
-        Some(CqlValue::Map(entries)) => entries.iter().map(|(k, x)| (get_str(Some(k)), get_blob(Some(x)))).collect(),
+        Some(CqlValue::Map(entries)) => entries
+            .iter()
+            .map(|(k, x)| (get_str(Some(k)), get_blob(Some(x))))
+            .collect(),
         _ => Default::default(),
     }
 }
 fn string_map(v: Option<&CqlValue>) -> std::collections::BTreeMap<String, String> {
     match v {
-        Some(CqlValue::Map(entries)) => entries.iter().map(|(k, x)| (get_str(Some(k)), get_str(Some(x)))).collect(),
+        Some(CqlValue::Map(entries)) => entries
+            .iter()
+            .map(|(k, x)| (get_str(Some(k)), get_str(Some(x))))
+            .collect(),
         _ => Default::default(),
     }
 }
@@ -1195,13 +1616,21 @@ pub(crate) fn cas_error(rows: &[RowMap], c: &CasContext<'_>) -> E {
                 break;
             }
         } else if (ROW_TYPE_REQUEST_START..=ROW_TYPE_REQUEST_START + 3).contains(&row_type) {
-            dup_request = Some((row_type - ROW_TYPE_REQUEST_START, get_str(cell(row, "current_run_id"))));
+            dup_request = Some((
+                row_type - ROW_TYPE_REQUEST_START,
+                get_str(cell(row, "current_run_id")),
+            ));
         } else if row_type == ROW_TYPE_EXECUTION {
             let row_run = get_str(cell(row, "run_id"));
             if row_run == PERMANENT_RUN_ID.to_string() {
                 if c.create.is_some() && c.current_insert {
                     current_exists = Some(row);
-                } else if let Some(CurrentWrite::Update { current_run_id, previous, .. }) = c.requested_current {
+                } else if let Some(CurrentWrite::Update {
+                    current_run_id,
+                    previous,
+                    ..
+                }) = c.requested_current
+                {
                     let actual_run = get_str(cell(row, "current_run_id"));
                     if !current_run_id.is_empty() && *current_run_id != actual_run {
                         run_mismatch = Some(actual_run);
@@ -1224,7 +1653,9 @@ pub(crate) fn cas_error(rows: &[RowMap], c: &CasContext<'_>) -> E {
                     // update path (Go): only a non-empty conditional run id that differs is a mismatch
                     let actual_run = get_str(cell(row, "current_run_id"));
                     let conditional = match c.requested_current {
-                        Some(CurrentWrite::Update { current_run_id, .. }) => current_run_id.as_str(),
+                        Some(CurrentWrite::Update { current_run_id, .. }) => {
+                            current_run_id.as_str()
+                        }
                         _ => "",
                     };
                     if !conditional.is_empty() && actual_run != conditional {
@@ -1235,24 +1666,38 @@ pub(crate) fn cas_error(rows: &[RowMap], c: &CasContext<'_>) -> E {
                 if c.create.is_some() {
                     concrete_exists = Some(row);
                 } else {
-                    next_event_mismatch = get_i64(cell(row, "next_event_id")).filter(|actual| *actual != c.previous_next_event_id);
+                    next_event_mismatch = get_i64(cell(row, "next_event_id"))
+                        .filter(|actual| *actual != c.previous_next_event_id);
                 }
             }
         }
     }
     if let Some(actual) = range_mismatch {
-        return E::ShardOwnershipLost { shard_id: c.shard, expected_range_id: c.request_range_id, actual_range_id: actual };
+        return E::ShardOwnershipLost {
+            shard_id: c.shard,
+            expected_range_id: c.request_range_id,
+            actual_range_id: actual,
+        };
     }
     if let Some((request_type, run_id)) = dup_request {
         // Go `DuplicateRequestError{RequestType, RunID}` from the existing request row.
-        return E::DuplicateRequest { request_type, run_id };
+        return E::DuplicateRequest {
+            request_type,
+            run_id,
+        };
     }
     if let (Some(row), Some(info)) = (current_exists, c.create) {
         let exec = udt_map(cell(row, "execution"));
         let run = get_str(cell(row, "current_run_id"));
-        let message = format!("Workflow execution already running. WorkflowId: {}, RunId: {}", c.workflow_id, run);
+        let message = format!(
+            "Workflow execution already running. WorkflowId: {}, RunId: {}",
+            c.workflow_id, run
+        );
         if exec.is_empty() {
-            return E::CurrentWorkflowConditionFailed(format!("Workflow execution already running. WorkflowId: {}", c.workflow_id));
+            return E::CurrentWorkflowConditionFailed(format!(
+                "Workflow execution already running. WorkflowId: {}",
+                c.workflow_id
+            ));
         }
         let _ = info;
         return E::WorkflowAlreadyStarted {
@@ -1287,7 +1732,10 @@ pub(crate) fn cas_error(rows: &[RowMap], c: &CasContext<'_>) -> E {
         let exec = udt_map(cell(row, "execution"));
         let _ = exec;
         return E::WorkflowAlreadyStarted {
-            message: format!("Workflow execution already running. WorkflowId: {}, RunId: {}", c.workflow_id, c.run_id),
+            message: format!(
+                "Workflow execution already running. WorkflowId: {}, RunId: {}",
+                c.workflow_id, c.run_id
+            ),
             start_request_id: info.create_request_id.clone(),
             run_id: c.run_id.to_owned(),
             state: info.state,
@@ -1377,8 +1825,12 @@ pub(crate) fn parse_execution_info(udt: &HashMap<&str, &CqlValue>) -> WorkflowEx
         decision_timeout_nanos: nanos_secs("decision_timeout"),
         decision_attempt: get_i64(g("decision_attempt")).unwrap_or_default(),
         decision_started_time_unix_nanos: get_i64(g("decision_timestamp")).unwrap_or_default(),
-        decision_scheduled_time_unix_nanos: get_i64(g("decision_scheduled_timestamp")).unwrap_or_default(),
-        decision_original_scheduled_time_unix_nanos: get_i64(g("decision_original_scheduled_timestamp")).unwrap_or_default(),
+        decision_scheduled_time_unix_nanos: get_i64(g("decision_scheduled_timestamp"))
+            .unwrap_or_default(),
+        decision_original_scheduled_time_unix_nanos: get_i64(g(
+            "decision_original_scheduled_timestamp",
+        ))
+        .unwrap_or_default(),
         cancel_requested: get_bool(g("cancel_requested")),
         cancel_request_id: get_str(g("cancel_request_id")),
         task_list: get_str(g("task_list")),
@@ -1407,19 +1859,27 @@ pub(crate) fn parse_execution_info(udt: &HashMap<&str, &CqlValue>) -> WorkflowEx
         memo: byte_map(g("memo")),
         search_attributes: byte_map(g("search_attributes")),
         partition_config: string_map(g("partition_config")),
-        active_cluster_selection_policy: blob("active_cluster_selection_policy", "active_cluster_selection_policy_encoding"),
+        active_cluster_selection_policy: blob(
+            "active_cluster_selection_policy",
+            "active_cluster_selection_policy_encoding",
+        ),
         history_size: get_i64(g("history_size")).unwrap_or_default(),
         is_cron: !get_str(g("cron_schedule")).is_empty(),
     }
 }
 
 fn encode_blob(st: &cadence_thrift::value::Struct) -> Result<DataBlob, E> {
-    Ok(DataBlob { encoding: Encoding::ThriftRW.as_str().to_owned(), data: Encoding::ThriftRW.encode(st).map_err(internal)? })
+    Ok(DataBlob {
+        encoding: Encoding::ThriftRW.as_str().to_owned(),
+        data: Encoding::ThriftRW.encode(st).map_err(internal)?,
+    })
 }
 
 fn map_entries(v: Option<&CqlValue>) -> Vec<(&CqlValue, HashMap<&str, &CqlValue>)> {
     match v {
-        Some(CqlValue::Map(entries)) => entries.iter().map(|(k, x)| (k, udt_map(Some(x)))).collect(),
+        Some(CqlValue::Map(entries)) => {
+            entries.iter().map(|(k, x)| (k, udt_map(Some(x)))).collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -1442,7 +1902,10 @@ pub(crate) fn parse_workflow_timer_tasks(v: Option<&CqlValue>) -> Vec<HistoryTas
 }
 
 /// Go `SelectWorkflowTimerTasks`: reads the `workflow_timer_tasks` set of the execution row; missing row -> empty.
-pub(crate) fn select_workflow_timer_tasks(driver: &CassandraBlockingSession, req: SelectWorkflowTimerTasksRequest) -> Result<Vec<HistoryTaskKey>, E> {
+pub(crate) fn select_workflow_timer_tasks(
+    driver: &CassandraBlockingSession,
+    req: SelectWorkflowTimerTasksRequest,
+) -> Result<Vec<HistoryTaskKey>, E> {
     let session = driver.session();
     let result = driver
         .run(session.query_unpaged(
@@ -1451,16 +1914,26 @@ pub(crate) fn select_workflow_timer_tasks(driver: &CassandraBlockingSession, req
         ))
         .map_err(internal)?;
     let rows = result.into_rows_result().map_err(internal)?;
-    let names: Vec<String> = rows.column_specs().iter().map(|c| c.name().to_owned()).collect();
+    let names: Vec<String> = rows
+        .column_specs()
+        .iter()
+        .map(|c| c.name().to_owned())
+        .collect();
     let Some(row) = rows.maybe_first_row::<Row>().map_err(internal)? else {
         return Ok(Vec::new());
     };
     let row: RowMap = names.into_iter().zip(row.columns).collect();
-    Ok(parse_workflow_timer_tasks(cell(&row, "workflow_timer_tasks")))
+    Ok(parse_workflow_timer_tasks(cell(
+        &row,
+        "workflow_timer_tasks",
+    )))
 }
 
 /// Go `CreateHistoryTasks` (nosql): transfer and timer tasks only, one logged batch guarded by the shard range id.
-pub(crate) fn create_history_tasks(driver: &CassandraBlockingSession, req: CreateHistoryTasksRequest) -> Result<(), E> {
+pub(crate) fn create_history_tasks(
+    driver: &CassandraBlockingSession,
+    req: CreateHistoryTasksRequest,
+) -> Result<(), E> {
     validate_history_task_categories(&req)?;
     if req.tasks_by_category.values().all(|t| t.is_empty()) {
         return Ok(());
@@ -1496,7 +1969,11 @@ pub(crate) fn history_tasks_cas_error(rows: &[RowMap], shard: i32, range_id: i64
         .and_then(|r| get_i64(cell(r, "range_id")))
         .filter(|a| *a != range_id)
         .unwrap_or(-1);
-    E::ShardOwnershipLost { shard_id: shard, expected_range_id: range_id, actual_range_id: actual }
+    E::ShardOwnershipLost {
+        shard_id: shard,
+        expected_range_id: range_id,
+        actual_range_id: actual,
+    }
 }
 
 pub(crate) fn read_execution(
@@ -1514,11 +1991,19 @@ pub(crate) fn read_execution(
         ))
         .map_err(internal)?;
     let rows = result.into_rows_result().map_err(internal)?;
-    let names: Vec<String> = rows.column_specs().iter().map(|c| c.name().to_owned()).collect();
+    let names: Vec<String> = rows
+        .column_specs()
+        .iter()
+        .map(|c| c.name().to_owned())
+        .collect();
     let row = rows
         .maybe_first_row::<Row>()
         .map_err(internal)?
-        .ok_or_else(|| E::EntityNotExists(format!("Workflow execution not found.  WorkflowId: {workflow}, RunId: {run}")))?;
+        .ok_or_else(|| {
+            E::EntityNotExists(format!(
+                "Workflow execution not found.  WorkflowId: {workflow}, RunId: {run}"
+            ))
+        })?;
     let row: RowMap = names.into_iter().zip(row.columns).collect();
     let exec = udt_map(cell(&row, "execution"));
     let mut info = parse_execution_info(&exec);
@@ -1527,11 +2012,20 @@ pub(crate) fn read_execution(
     let last_write_version = get_i64(cell(&row, "workflow_last_write_version")).unwrap_or(-24);
     info.last_write_version = last_write_version;
 
-    let mut snapshot = WorkflowSnapshot { execution_info: info, start_version: last_write_version, last_write_version, condition: next_event_id, ..Default::default() };
+    let mut snapshot = WorkflowSnapshot {
+        execution_info: info,
+        start_version: last_write_version,
+        last_write_version,
+        condition: next_event_id,
+        ..Default::default()
+    };
     let vh = get_blob(cell(&row, "version_histories"));
     let vh_enc = get_str(cell(&row, "version_histories_encoding"));
     if !vh.is_empty() || !vh_enc.is_empty() {
-        snapshot.version_histories = Some(DataBlob { encoding: vh_enc, data: vh });
+        snapshot.version_histories = Some(DataBlob {
+            encoding: vh_enc,
+            data: vh,
+        });
     }
     for (k, a) in map_entries(cell(&row, "activity_map")) {
         let g = |n: &str| a.get(n).copied();
@@ -1578,10 +2072,16 @@ pub(crate) fn read_execution(
             retry_last_failure_category: get_i32(g("last_failure_category")),
             retry_last_retry_interval_seconds: get_i32(g("last_retry_interval_seconds")),
         };
-        snapshot.activity_infos.push(KeyedBlob { key, value: encode_blob(&sqlblobs::activity_info_to_struct(&info))? });
+        snapshot.activity_infos.push(KeyedBlob {
+            key,
+            value: encode_blob(&sqlblobs::activity_info_to_struct(&info))?,
+        });
         snapshot.activity_heartbeats.insert(
             key,
-            ActivityHeartbeat { details: get_blob(g("details")), updated_time_unix_nanos: get_ts_nanos(g("last_hb_updated_time")) },
+            ActivityHeartbeat {
+                details: get_blob(g("details")),
+                updated_time_unix_nanos: get_ts_nanos(g("last_hb_updated_time")),
+            },
         );
     }
     for (k, t) in map_entries(cell(&row, "timer_map")) {
@@ -1596,12 +2096,19 @@ pub(crate) fn read_execution(
             expiry_time_unix_nanos: get_ts_nanos(g("expiry_time")),
             task_id: get_i64(g("task_id")).unwrap_or_default(),
         };
-        snapshot.timer_infos.push(KeyedBlob { key: get_str(Some(k)), value: encode_blob(&sqlblobs::timer_info_to_struct(&info))? });
+        snapshot.timer_infos.push(KeyedBlob {
+            key: get_str(Some(k)),
+            value: encode_blob(&sqlblobs::timer_info_to_struct(&info))?,
+        });
     }
     for (k, c) in map_entries(cell(&row, "child_executions_map")) {
         let g = |n: &str| c.get(n).copied();
         let started_run = match g("started_run_id") {
-            Some(CqlValue::Uuid(u)) if *u != Uuid::from_u128(0x30000000_0000_f000_f000_000000000000) => u.as_bytes().to_vec(),
+            Some(CqlValue::Uuid(u))
+                if *u != Uuid::from_u128(0x30000000_0000_f000_f000_000000000000) =>
+            {
+                u.as_bytes().to_vec()
+            }
             _ => Vec::new(),
         };
         let info = ChildExecutionInfo {
@@ -1620,7 +2127,10 @@ pub(crate) fn read_execution(
             workflow_type_name: get_str(g("workflow_type_name")),
             parent_close_policy: get_i32(g("parent_close_policy")),
         };
-        snapshot.child_execution_infos.push(KeyedBlob { key: get_i64(Some(k)).unwrap_or_default(), value: encode_blob(&sqlblobs::child_execution_info_to_struct(&info))? });
+        snapshot.child_execution_infos.push(KeyedBlob {
+            key: get_i64(Some(k)).unwrap_or_default(),
+            value: encode_blob(&sqlblobs::child_execution_info_to_struct(&info))?,
+        });
     }
     for (k, r) in map_entries(cell(&row, "request_cancel_map")) {
         let g = |n: &str| r.get(n).copied();
@@ -1629,7 +2139,10 @@ pub(crate) fn read_execution(
             initiated_event_batch_id: get_i64(g("initiated_event_batch_id")).unwrap_or_default(),
             cancel_request_id: get_str(g("cancel_request_id")),
         };
-        snapshot.request_cancel_infos.push(KeyedBlob { key: get_i64(Some(k)).unwrap_or_default(), value: encode_blob(&sqlblobs::request_cancel_info_to_struct(&info))? });
+        snapshot.request_cancel_infos.push(KeyedBlob {
+            key: get_i64(Some(k)).unwrap_or_default(),
+            value: encode_blob(&sqlblobs::request_cancel_info_to_struct(&info))?,
+        });
     }
     for (k, sg) in map_entries(cell(&row, "signal_map")) {
         let g = |n: &str| sg.get(n).copied();
@@ -1641,7 +2154,10 @@ pub(crate) fn read_execution(
             input: get_blob(g("input")),
             control: get_blob(g("control")),
         };
-        snapshot.signal_infos.push(KeyedBlob { key: get_i64(Some(k)).unwrap_or_default(), value: encode_blob(&sqlblobs::signal_info_to_struct(&info))? });
+        snapshot.signal_infos.push(KeyedBlob {
+            key: get_i64(Some(k)).unwrap_or_default(),
+            value: encode_blob(&sqlblobs::signal_info_to_struct(&info))?,
+        });
     }
     for (_, sm) in map_entries(cell(&row, "semaphore_map")) {
         let g = |n: &str| sm.get(n).copied();
@@ -1661,7 +2177,11 @@ pub(crate) fn read_execution(
             snapshot.buffered_events.push(DataBlob {
                 encoding: {
                     let e = get_str(m.get("encoding_type").copied());
-                    if e.is_empty() { "thriftrw".to_owned() } else { e }
+                    if e.is_empty() {
+                        "thriftrw".to_owned()
+                    } else {
+                        e
+                    }
                 },
                 data: get_blob(m.get("data").copied()),
             });
@@ -1669,7 +2189,11 @@ pub(crate) fn read_execution(
     }
     snapshot.workflow_timer_tasks = parse_workflow_timer_tasks(cell(&row, "workflow_timer_tasks"));
     let ck = udt_map(cell(&row, "checksum"));
-    snapshot.checksum = checksum_blob(get_i32(ck.get("version").copied()), get_i32(ck.get("flavor").copied()), get_blob(ck.get("value").copied()));
+    snapshot.checksum = checksum_blob(
+        get_i32(ck.get("version").copied()),
+        get_i32(ck.get("flavor").copied()),
+        get_blob(ck.get("value").copied()),
+    );
     Ok(snapshot)
 }
 
@@ -1692,26 +2216,51 @@ struct Ids {
     run: Uuid,
 }
 fn ids(info: &WorkflowExecutionInfo) -> Result<Ids, E> {
-    Ok(Ids { domain: parse_uuid(&info.domain_id)?, workflow: info.workflow_id.clone(), run: parse_uuid(&info.run_id)? })
+    Ok(Ids {
+        domain: parse_uuid(&info.domain_id)?,
+        workflow: info.workflow_id.clone(),
+        run: parse_uuid(&info.run_id)?,
+    })
 }
 
 /// Go `assertNotCurrentExecution`.
-fn assert_not_current(driver: &CassandraBlockingSession, shard: i32, domain: Uuid, workflow: &str, run: &str) -> Result<(), E> {
+fn assert_not_current(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    domain: Uuid,
+    workflow: &str,
+    run: &str,
+) -> Result<(), E> {
     let session = driver.session();
-    let values = key_values(shard, ROW_TYPE_EXECUTION, domain, workflow, PERMANENT_RUN_ID, EXECUTION_TASK_ID);
+    let values = key_values(
+        shard,
+        ROW_TYPE_EXECUTION,
+        domain,
+        workflow,
+        PERMANENT_RUN_ID,
+        EXECUTION_TASK_ID,
+    );
     let result = driver
         .run(session.query_unpaged("SELECT current_run_id FROM executions WHERE shard_id = ? and type = ? and domain_id = ? and workflow_id = ? and run_id = ? and visibility_ts = ? and task_id = ?", &values[..]))
         .map_err(internal)?;
     let rows = result.into_rows_result().map_err(internal)?;
-    if let Some((current,)) = rows.maybe_first_row::<(Option<Uuid>,)>().map_err(internal)? {
+    if let Some((current,)) = rows
+        .maybe_first_row::<(Option<Uuid>,)>()
+        .map_err(internal)?
+    {
         if current.map(|u| u.to_string()).as_deref() == Some(run) {
-            return Err(E::ConditionFailed(format!("Assertion on current record failed. Current run ID is not expected: {run}")));
+            return Err(E::ConditionFailed(format!(
+                "Assertion on current record failed. Current run ID is not expected: {run}"
+            )));
         }
     }
     Ok(())
 }
 
-pub(crate) fn create_workflow_execution(driver: &CassandraBlockingSession, req: CreateWorkflowExecutionRequest) -> Result<CurrentExecution, E> {
+pub(crate) fn create_workflow_execution(
+    driver: &CassandraBlockingSession,
+    req: CreateWorkflowExecutionRequest,
+) -> Result<CurrentExecution, E> {
     let snapshot = &req.new_workflow_snapshot;
     let info = &snapshot.execution_info;
     let id = ids(info)?;
@@ -1719,7 +2268,11 @@ pub(crate) fn create_workflow_execution(driver: &CassandraBlockingSession, req: 
     let row = current_row(info, snapshot.last_write_version);
     let write = match req.mode {
         CreateWorkflowMode::Zombie => CurrentWrite::Noop,
-        CreateWorkflowMode::ContinueAsNew => CurrentWrite::Update { row, current_run_id: req.previous_run_id.clone(), previous: None },
+        CreateWorkflowMode::ContinueAsNew => CurrentWrite::Update {
+            row,
+            current_run_id: req.previous_run_id.clone(),
+            previous: None,
+        },
         CreateWorkflowMode::WorkflowIdReuse => CurrentWrite::Update {
             row,
             current_run_id: req.previous_run_id.clone(),
@@ -1728,10 +2281,37 @@ pub(crate) fn create_workflow_execution(driver: &CassandraBlockingSession, req: 
         CreateWorkflowMode::BrandNew => CurrentWrite::Insert(row),
     };
     let mut st = Stmts::default();
-    push_policy(&mut st, req.shard_id, id.domain, &id.workflow, id.run, &info.active_cluster_selection_policy, now);
-    push_requests(&mut st, req.shard_id, id.domain, &id.workflow, &info.run_id, snapshot.last_write_version, &snapshot.workflow_requests, req.workflow_request_mode, now)?;
+    push_policy(
+        &mut st,
+        req.shard_id,
+        id.domain,
+        &id.workflow,
+        id.run,
+        &info.active_cluster_selection_policy,
+        now,
+    );
+    push_requests(
+        &mut st,
+        req.shard_id,
+        id.domain,
+        &id.workflow,
+        &info.run_id,
+        snapshot.last_write_version,
+        &snapshot.workflow_requests,
+        req.workflow_request_mode,
+        now,
+    )?;
     push_current(&mut st, req.shard_id, id.domain, &id.workflow, &write, now)?;
-    push_create_execution(&mut st, req.shard_id, id.domain, &id.workflow, id.run, &snapshot_write(snapshot), snapshot, now)?;
+    push_create_execution(
+        &mut st,
+        req.shard_id,
+        id.domain,
+        &id.workflow,
+        id.run,
+        &snapshot_write(snapshot),
+        snapshot,
+        now,
+    )?;
     push_tasks_by_category(&mut st, req.shard_id, &snapshot.tasks_by_category, now)?;
     push_lease(&mut st, req.shard_id, req.range_id, now);
     let rows = run_batch(driver, st)?;
@@ -1756,14 +2336,23 @@ pub(crate) fn create_workflow_execution(driver: &CassandraBlockingSession, req: 
     })
 }
 
-pub(crate) fn update_workflow_execution(driver: &CassandraBlockingSession, req: UpdateWorkflowExecutionRequest) -> Result<(), E> {
+pub(crate) fn update_workflow_execution(
+    driver: &CassandraBlockingSession,
+    req: UpdateWorkflowExecutionRequest,
+) -> Result<(), E> {
     let m = &req.update_workflow_mutation;
     let id = ids(&m.execution_info)?;
     let now = nanos_ts(req.current_timestamp_unix_nanos);
     let write = match req.mode {
         UpdateWorkflowMode::IgnoreCurrent => CurrentWrite::Noop,
         UpdateWorkflowMode::BypassCurrent => {
-            assert_not_current(driver, req.shard_id, id.domain, &id.workflow, &m.execution_info.run_id)?;
+            assert_not_current(
+                driver,
+                req.shard_id,
+                id.domain,
+                &id.workflow,
+                &m.execution_info.run_id,
+            )?;
             CurrentWrite::Noop
         }
         UpdateWorkflowMode::UpdateCurrent => {
@@ -1771,20 +2360,69 @@ pub(crate) fn update_workflow_execution(driver: &CassandraBlockingSession, req: 
                 Some(s) => current_row(&s.execution_info, s.last_write_version),
                 None => current_row(&m.execution_info, m.last_write_version),
             };
-            CurrentWrite::Update { row, current_run_id: m.execution_info.run_id.clone(), previous: None }
+            CurrentWrite::Update {
+                row,
+                current_run_id: m.execution_info.run_id.clone(),
+                previous: None,
+            }
         }
     };
     let mut st = Stmts::default();
-    push_requests(&mut st, req.shard_id, id.domain, &id.workflow, &m.execution_info.run_id, m.last_write_version, &m.workflow_requests, req.workflow_request_mode, now)?;
+    push_requests(
+        &mut st,
+        req.shard_id,
+        id.domain,
+        &id.workflow,
+        &m.execution_info.run_id,
+        m.last_write_version,
+        &m.workflow_requests,
+        req.workflow_request_mode,
+        now,
+    )?;
     if let Some(s) = &req.new_workflow_snapshot {
-        push_requests(&mut st, req.shard_id, id.domain, &id.workflow, &s.execution_info.run_id, s.last_write_version, &s.workflow_requests, req.workflow_request_mode, now)?;
+        push_requests(
+            &mut st,
+            req.shard_id,
+            id.domain,
+            &id.workflow,
+            &s.execution_info.run_id,
+            s.last_write_version,
+            &s.workflow_requests,
+            req.workflow_request_mode,
+            now,
+        )?;
     }
     push_current(&mut st, req.shard_id, id.domain, &id.workflow, &write, now)?;
-    push_mutation(&mut st, req.shard_id, id.domain, &id.workflow, id.run, m, now)?;
+    push_mutation(
+        &mut st,
+        req.shard_id,
+        id.domain,
+        &id.workflow,
+        id.run,
+        m,
+        now,
+    )?;
     if let Some(s) = &req.new_workflow_snapshot {
         let nid = ids(&s.execution_info)?;
-        push_policy(&mut st, req.shard_id, nid.domain, &nid.workflow, nid.run, &s.execution_info.active_cluster_selection_policy, now);
-        push_create_execution(&mut st, req.shard_id, nid.domain, &nid.workflow, nid.run, &snapshot_write(s), s, now)?;
+        push_policy(
+            &mut st,
+            req.shard_id,
+            nid.domain,
+            &nid.workflow,
+            nid.run,
+            &s.execution_info.active_cluster_selection_policy,
+            now,
+        );
+        push_create_execution(
+            &mut st,
+            req.shard_id,
+            nid.domain,
+            &nid.workflow,
+            nid.run,
+            &snapshot_write(s),
+            s,
+            now,
+        )?;
     }
     push_tasks_by_category(&mut st, req.shard_id, &m.tasks_by_category, now)?;
     if let Some(s) = &req.new_workflow_snapshot {
@@ -1805,13 +2443,22 @@ pub(crate) fn update_workflow_execution(driver: &CassandraBlockingSession, req: 
     finish_batch(rows, &ctx)
 }
 
-pub(crate) fn conflict_resolve_workflow_execution(driver: &CassandraBlockingSession, req: ConflictResolveWorkflowExecutionRequest) -> Result<(), E> {
+pub(crate) fn conflict_resolve_workflow_execution(
+    driver: &CassandraBlockingSession,
+    req: ConflictResolveWorkflowExecutionRequest,
+) -> Result<(), E> {
     let reset = &req.reset_workflow_snapshot;
     let rid = ids(&reset.execution_info)?;
     let now = nanos_ts(req.current_timestamp_unix_nanos);
     let write = match req.mode {
         ConflictResolveWorkflowMode::BypassCurrent => {
-            assert_not_current(driver, req.shard_id, rid.domain, &rid.workflow, &reset.execution_info.run_id)?;
+            assert_not_current(
+                driver,
+                req.shard_id,
+                rid.domain,
+                &rid.workflow,
+                &reset.execution_info.run_id,
+            )?;
             CurrentWrite::Noop
         }
         ConflictResolveWorkflowMode::UpdateCurrent => {
@@ -1823,26 +2470,92 @@ pub(crate) fn conflict_resolve_workflow_execution(driver: &CassandraBlockingSess
                 Some(s) => current_row(&s.execution_info, s.last_write_version),
                 None => current_row(&reset.execution_info, reset.last_write_version),
             };
-            CurrentWrite::Update { row, current_run_id: condition, previous: None }
+            CurrentWrite::Update {
+                row,
+                current_run_id: condition,
+                previous: None,
+            }
         }
     };
     let mut st = Stmts::default();
-    push_requests(&mut st, req.shard_id, rid.domain, &rid.workflow, &reset.execution_info.run_id, reset.last_write_version, &reset.workflow_requests, req.workflow_request_mode, now)?;
+    push_requests(
+        &mut st,
+        req.shard_id,
+        rid.domain,
+        &rid.workflow,
+        &reset.execution_info.run_id,
+        reset.last_write_version,
+        &reset.workflow_requests,
+        req.workflow_request_mode,
+        now,
+    )?;
     if let Some(s) = &req.new_workflow_snapshot {
-        push_requests(&mut st, req.shard_id, rid.domain, &rid.workflow, &s.execution_info.run_id, s.last_write_version, &s.workflow_requests, req.workflow_request_mode, now)?;
+        push_requests(
+            &mut st,
+            req.shard_id,
+            rid.domain,
+            &rid.workflow,
+            &s.execution_info.run_id,
+            s.last_write_version,
+            &s.workflow_requests,
+            req.workflow_request_mode,
+            now,
+        )?;
     }
     if let Some(m) = &req.current_workflow_mutation {
-        push_requests(&mut st, req.shard_id, rid.domain, &rid.workflow, &m.execution_info.run_id, m.last_write_version, &m.workflow_requests, req.workflow_request_mode, now)?;
+        push_requests(
+            &mut st,
+            req.shard_id,
+            rid.domain,
+            &rid.workflow,
+            &m.execution_info.run_id,
+            m.last_write_version,
+            &m.workflow_requests,
+            req.workflow_request_mode,
+            now,
+        )?;
     }
-    push_current(&mut st, req.shard_id, rid.domain, &rid.workflow, &write, now)?;
+    push_current(
+        &mut st,
+        req.shard_id,
+        rid.domain,
+        &rid.workflow,
+        &write,
+        now,
+    )?;
     if let Some(m) = &req.current_workflow_mutation {
         let cid = ids(&m.execution_info)?;
-        push_mutation(&mut st, req.shard_id, cid.domain, &cid.workflow, cid.run, m, now)?;
+        push_mutation(
+            &mut st,
+            req.shard_id,
+            cid.domain,
+            &cid.workflow,
+            cid.run,
+            m,
+            now,
+        )?;
     }
-    push_reset(&mut st, req.shard_id, rid.domain, &rid.workflow, rid.run, reset, now)?;
+    push_reset(
+        &mut st,
+        req.shard_id,
+        rid.domain,
+        &rid.workflow,
+        rid.run,
+        reset,
+        now,
+    )?;
     if let Some(s) = &req.new_workflow_snapshot {
         let nid = ids(&s.execution_info)?;
-        push_create_execution(&mut st, req.shard_id, nid.domain, &nid.workflow, nid.run, &snapshot_write(s), s, now)?;
+        push_create_execution(
+            &mut st,
+            req.shard_id,
+            nid.domain,
+            &nid.workflow,
+            nid.run,
+            &snapshot_write(s),
+            s,
+            now,
+        )?;
     }
     push_tasks_by_category(&mut st, req.shard_id, &reset.tasks_by_category, now)?;
     if let Some(s) = &req.new_workflow_snapshot {
@@ -1866,7 +2579,13 @@ pub(crate) fn conflict_resolve_workflow_execution(driver: &CassandraBlockingSess
     finish_batch(rows, &ctx)
 }
 
-pub(crate) fn get_workflow_execution(driver: &CassandraBlockingSession, shard: i32, domain: &str, workflow: &str, run: &str) -> Result<WorkflowSnapshot, E> {
+pub(crate) fn get_workflow_execution(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    domain: &str,
+    workflow: &str,
+    run: &str,
+) -> Result<WorkflowSnapshot, E> {
     read_execution(driver, shard, domain, workflow, run)
 }
 
@@ -1875,7 +2594,14 @@ mod semaphore_and_history_task_tests {
     use super::*;
 
     fn rec(id: i64, name: &str) -> SemaphoreInfoRecord {
-        SemaphoreInfoRecord { version: 3, initiated_id: id, semaphore_name: name.into(), owner_id: "o".into(), token_id: 2, acquire_deadline_unix_nanos: 5_000_000 }
+        SemaphoreInfoRecord {
+            version: 3,
+            initiated_id: id,
+            semaphore_name: name.into(),
+            owner_id: "o".into(),
+            token_id: 2,
+            acquire_deadline_unix_nanos: 5_000_000,
+        }
     }
 
     #[test]
@@ -1884,41 +2610,101 @@ mod semaphore_and_history_task_tests {
         assert_eq!(e.len(), 2);
         assert_eq!(e[0].0, CqlValue::BigInt(4));
         assert_eq!(e[1].0, CqlValue::BigInt(7));
-        assert_eq!(e[1].1[2], ("semaphore_name", Some(CqlValue::Text("b".into()))));
+        assert_eq!(
+            e[1].1[2],
+            ("semaphore_name", Some(CqlValue::Text("b".into())))
+        );
     }
 
     #[test]
     fn semaphore_fields_match_udt_order() {
         let f = semaphore_fields(&rec(7, "a"));
         let names: Vec<&str> = f.iter().map(|x| x.0).collect();
-        assert_eq!(names, ["version", "initiated_id", "semaphore_name", "owner_id", "token_id", "acquire_deadline"]);
+        assert_eq!(
+            names,
+            [
+                "version",
+                "initiated_id",
+                "semaphore_name",
+                "owner_id",
+                "token_id",
+                "acquire_deadline"
+            ]
+        );
         assert_eq!(f[4].1, Some(CqlValue::Int(2)));
         assert_eq!(f[5].1, Some(CqlValue::Timestamp(CqlTimestamp(5))));
     }
 
     #[test]
     fn parse_workflow_timer_tasks_reads_tuples() {
-        let v = CqlValue::Set(vec![CqlValue::Tuple(vec![Some(CqlValue::Timestamp(CqlTimestamp(9))), Some(CqlValue::BigInt(11))])]);
-        assert_eq!(parse_workflow_timer_tasks(Some(&v)), vec![HistoryTaskKey { task_id: 11, version: 9_000_000 }]);
+        let v = CqlValue::Set(vec![CqlValue::Tuple(vec![
+            Some(CqlValue::Timestamp(CqlTimestamp(9))),
+            Some(CqlValue::BigInt(11)),
+        ])]);
+        assert_eq!(
+            parse_workflow_timer_tasks(Some(&v)),
+            vec![HistoryTaskKey {
+                task_id: 11,
+                version: 9_000_000
+            }]
+        );
         assert!(parse_workflow_timer_tasks(None).is_empty());
     }
 
     #[test]
     fn create_history_tasks_rejects_unsupported_category() {
         let mut req = CreateHistoryTasksRequest::default();
-        req.tasks_by_category.insert(HistoryTaskCategory { category_type: 1, category_id: 3 }, vec![]);
-        assert!(matches!(validate_history_task_categories(&req), Err(E::InvalidArgument(_))));
+        req.tasks_by_category.insert(
+            HistoryTaskCategory {
+                category_type: 1,
+                category_id: 3,
+            },
+            vec![],
+        );
+        assert!(matches!(
+            validate_history_task_categories(&req),
+            Err(E::InvalidArgument(_))
+        ));
         let mut ok = CreateHistoryTasksRequest::default();
-        ok.tasks_by_category.insert(HistoryTaskCategory { category_type: 1, category_id: 1 }, vec![]);
-        ok.tasks_by_category.insert(HistoryTaskCategory { category_type: 2, category_id: 2 }, vec![]);
+        ok.tasks_by_category.insert(
+            HistoryTaskCategory {
+                category_type: 1,
+                category_id: 1,
+            },
+            vec![],
+        );
+        ok.tasks_by_category.insert(
+            HistoryTaskCategory {
+                category_type: 2,
+                category_id: 2,
+            },
+            vec![],
+        );
         assert!(validate_history_task_categories(&ok).is_ok());
     }
 
     #[test]
     fn history_tasks_cas_error_reports_actual_range_or_minus_one() {
-        let shard_row: RowMap = [("type".to_owned(), Some(CqlValue::Int(ROW_TYPE_SHARD))), ("range_id".to_owned(), Some(CqlValue::BigInt(9)))].into_iter().collect();
-        assert!(matches!(history_tasks_cas_error(&[shard_row], 1, 5), E::ShardOwnershipLost { actual_range_id: 9, .. }));
-        assert!(matches!(history_tasks_cas_error(&[], 1, 5), E::ShardOwnershipLost { actual_range_id: -1, .. }));
+        let shard_row: RowMap = [
+            ("type".to_owned(), Some(CqlValue::Int(ROW_TYPE_SHARD))),
+            ("range_id".to_owned(), Some(CqlValue::BigInt(9))),
+        ]
+        .into_iter()
+        .collect();
+        assert!(matches!(
+            history_tasks_cas_error(&[shard_row], 1, 5),
+            E::ShardOwnershipLost {
+                actual_range_id: 9,
+                ..
+            }
+        ));
+        assert!(matches!(
+            history_tasks_cas_error(&[], 1, 5),
+            E::ShardOwnershipLost {
+                actual_range_id: -1,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -1935,13 +2721,22 @@ mod semaphore_and_history_task_tests {
         };
         for offset in 0..4 {
             let row: RowMap = [
-                ("type".to_owned(), Some(CqlValue::Int(ROW_TYPE_REQUEST_START + offset))),
-                ("current_run_id".to_owned(), Some(CqlValue::Text("existing-run".into()))),
+                (
+                    "type".to_owned(),
+                    Some(CqlValue::Int(ROW_TYPE_REQUEST_START + offset)),
+                ),
+                (
+                    "current_run_id".to_owned(),
+                    Some(CqlValue::Text("existing-run".into())),
+                ),
             ]
             .into_iter()
             .collect();
             match cas_error(&[row], &ctx) {
-                E::DuplicateRequest { request_type, run_id } => {
+                E::DuplicateRequest {
+                    request_type,
+                    run_id,
+                } => {
                     assert_eq!(request_type, offset);
                     assert_eq!(run_id, "existing-run");
                 }
@@ -1951,14 +2746,29 @@ mod semaphore_and_history_task_tests {
     }
 
     fn update_ctx<'a>(current: Option<&'a CurrentWrite>) -> CasContext<'a> {
-        CasContext { shard: 1, request_range_id: 5, workflow_id: "wf", run_id: "run", create: None, current_insert: false, requested_current: current, previous_next_event_id: 7 }
+        CasContext {
+            shard: 1,
+            request_range_id: 5,
+            workflow_id: "wf",
+            run_id: "run",
+            create: None,
+            current_insert: false,
+            requested_current: current,
+            previous_next_event_id: 7,
+        }
     }
 
     fn current_row_map(run: &str) -> RowMap {
         [
             ("type".to_owned(), Some(CqlValue::Int(ROW_TYPE_EXECUTION))),
-            ("run_id".to_owned(), Some(CqlValue::Text(PERMANENT_RUN_ID.to_string()))),
-            ("current_run_id".to_owned(), Some(CqlValue::Text(run.into()))),
+            (
+                "run_id".to_owned(),
+                Some(CqlValue::Text(PERMANENT_RUN_ID.to_string())),
+            ),
+            (
+                "current_run_id".to_owned(),
+                Some(CqlValue::Text(run.into())),
+            ),
         ]
         .into_iter()
         .collect()
@@ -1967,8 +2777,14 @@ mod semaphore_and_history_task_tests {
     #[test]
     fn update_cas_run_id_mismatch_requires_nonempty_differing_condition() {
         // Go: empty conditional run id never produces a run-id mismatch.
-        assert!(!matches!(cas_error(&[current_row_map("other")], &update_ctx(None)), E::CurrentWorkflowConditionFailed(_)));
-        assert!(matches!(cas_error(&[current_row_map("other")], &update_ctx(None)), E::ConditionFailed(_)));
+        assert!(!matches!(
+            cas_error(&[current_row_map("other")], &update_ctx(None)),
+            E::CurrentWorkflowConditionFailed(_)
+        ));
+        assert!(matches!(
+            cas_error(&[current_row_map("other")], &update_ctx(None)),
+            E::ConditionFailed(_)
+        ));
     }
 
     #[test]
@@ -1981,7 +2797,9 @@ mod semaphore_and_history_task_tests {
         .into_iter()
         .collect();
         match cas_error(&[row], &update_ctx(None)) {
-            E::ConditionFailed(m) => assert!(m.starts_with("Failed to update mutable state. ShardID: 1, RangeID: 5")),
+            E::ConditionFailed(m) => {
+                assert!(m.starts_with("Failed to update mutable state. ShardID: 1, RangeID: 5"))
+            }
             other => panic!("unexpected {other:?}"),
         }
     }

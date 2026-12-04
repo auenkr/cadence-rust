@@ -14,7 +14,12 @@ pub struct ProcessingQueueState {
 
 impl ProcessingQueueState {
     /// Go `NewProcessingQueueState` (read level starts at ack level).
-    pub fn new(level: i32, ack_level: TaskKey, max_level: TaskKey, domain_filter: DomainFilter) -> Self {
+    pub fn new(
+        level: i32,
+        ack_level: TaskKey,
+        max_level: TaskKey,
+        domain_filter: DomainFilter,
+    ) -> Self {
         Self::new_full(level, ack_level, ack_level, max_level, domain_filter)
     }
 
@@ -26,7 +31,13 @@ impl ProcessingQueueState {
         max_level: TaskKey,
         domain_filter: DomainFilter,
     ) -> Self {
-        ProcessingQueueState { level, ack_level, read_level, max_level, domain_filter }
+        ProcessingQueueState {
+            level,
+            ack_level,
+            read_level,
+            max_level,
+            domain_filter,
+        }
     }
 
     pub fn level(&self) -> i32 {

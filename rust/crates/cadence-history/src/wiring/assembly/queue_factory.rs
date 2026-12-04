@@ -53,7 +53,10 @@ impl QueueFactory for ExecQueueFactory {
         ctx: &ShardBuildCtx,
     ) -> anyhow::Result<HashMap<HistoryTaskCategory, Arc<dyn QueueProcessor>>> {
         match self.provider.queue_exec(ctx)? {
-            Some(exec) => Ok(build_queue_processors(QueueDeps { processors: HashMap::new(), exec: Some(exec) })),
+            Some(exec) => Ok(build_queue_processors(QueueDeps {
+                processors: HashMap::new(),
+                exec: Some(exec),
+            })),
             None => {
                 tracing::error!(
                     shard_id = ctx.shard.shard_id(),

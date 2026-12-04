@@ -10,7 +10,9 @@ use cadence_api::enums::EventType;
 use cadence_api::service_types::HistoryEvent;
 
 use super::mutable_state_builder::{TypedMutableState, TypedMutableStateError};
-use super::mutable_state_task_generator::{MutableStateTaskGenerator, TaskGeneratorDomains, TypedTaskGeneratorState};
+use super::mutable_state_task_generator::{
+    MutableStateTaskGenerator, TaskGeneratorDomains, TypedTaskGeneratorState,
+};
 use crate::mutable_state_builder_ext as ext;
 
 pub(crate) type Result<T> = std::result::Result<T, TypedMutableStateError>;
@@ -59,7 +61,9 @@ impl TypedMutableState {
 
     /// Go `createCallerError`.
     pub(crate) fn create_caller_error(&self, op: &str) -> TypedMutableStateError {
-        TypedMutableStateError::BadRequest(format!("invalid history builder state for action: {op}"))
+        TypedMutableStateError::BadRequest(format!(
+            "invalid history builder state for action: {op}"
+        ))
     }
 
     /// Go `ClearStickyness`.
@@ -72,7 +76,11 @@ impl TypedMutableState {
     }
 
     /// Go `WorkflowExecutionInfo.UpdateWorkflowStateCloseStatus`.
-    pub fn update_workflow_state_close_status(&mut self, state: i32, close_status: i32) -> Result<()> {
+    pub fn update_workflow_state_close_status(
+        &mut self,
+        state: i32,
+        close_status: i32,
+    ) -> Result<()> {
         let cur = self.execution_info.state;
         let cur_close = self.execution_info.close_status;
         let bad = || -> Result<()> {
@@ -91,8 +99,12 @@ impl TypedMutableState {
                     }
                 }
                 WORKFLOW_STATE_COMPLETED => {
-                    if ![CLOSE_STATUS_TERMINATED, CLOSE_STATUS_TIMED_OUT, CLOSE_STATUS_CONTINUED_AS_NEW]
-                        .contains(&close_status)
+                    if ![
+                        CLOSE_STATUS_TERMINATED,
+                        CLOSE_STATUS_TIMED_OUT,
+                        CLOSE_STATUS_CONTINUED_AS_NEW,
+                    ]
+                    .contains(&close_status)
                     {
                         return bad();
                     }
@@ -114,7 +126,9 @@ impl TypedMutableState {
                 _ => return unknown(),
             },
             WORKFLOW_STATE_COMPLETED => match state {
-                WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING | WORKFLOW_STATE_ZOMBIE => return bad(),
+                WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING | WORKFLOW_STATE_ZOMBIE => {
+                    return bad()
+                }
                 WORKFLOW_STATE_COMPLETED => {
                     if close_status != cur_close {
                         return bad();
@@ -158,11 +172,16 @@ impl TypedMutableState {
 
     /// Go `checkAndClearTimerFiredEvent` (method form): searches buffered
     /// events, update-buffered events, then the history builder events.
-    pub(crate) fn check_and_clear_timer_fired_event_in_state(&mut self, timer_id: &str) -> Option<HistoryEvent> {
+    pub(crate) fn check_and_clear_timer_fired_event_in_state(
+        &mut self,
+        timer_id: &str,
+    ) -> Option<HistoryEvent> {
         if let Some(e) = check_and_clear_timer_fired_event(&mut self.buffered_events, timer_id) {
             return Some(e);
         }
-        if let Some(e) = check_and_clear_timer_fired_event(&mut self.update_buffered_events, timer_id) {
+        if let Some(e) =
+            check_and_clear_timer_fired_event(&mut self.update_buffered_events, timer_id)
+        {
             return Some(e);
         }
         check_and_clear_timer_fired_event(&mut self.history_events, timer_id)
@@ -236,12 +255,16 @@ impl TypedMutableState {
     pub(crate) fn run_task_generator<R>(
         &mut self,
         decision_schedule_to_start_timeout_nanos: i64,
-        f: impl FnOnce(&mut MutableStateTaskGenerator<'_, TypedTaskGeneratorState<'_, DomainsRef>>) -> Result<R>,
+        f: impl FnOnce(
+            &mut MutableStateTaskGenerator<'_, TypedTaskGeneratorState<'_, DomainsRef>>,
+        ) -> Result<R>,
     ) -> Result<R> {
         let domains = DomainsRef(self.task_gen_env.domains.clone());
-        self.run_task_generator_with(&domains, decision_schedule_to_start_timeout_nanos, |adapter| {
-            f(&mut MutableStateTaskGenerator { state: adapter })
-        })
+        self.run_task_generator_with(
+            &domains,
+            decision_schedule_to_start_timeout_nanos,
+            |adapter| f(&mut MutableStateTaskGenerator { state: adapter }),
+        )
     }
 
     /// Same as [`Self::run_task_generator`] but with a caller-supplied domain
@@ -265,19 +288,30 @@ impl TypedMutableState {
             rng ^= rng << 13;
             rng ^= rng >> 7;
             rng ^= rng << 17;
-            if upper <= 0 { 0 } else { (rng % upper as u64) as i64 }
+            if upper <= 0 {
+                0
+            } else {
+                (rng % upper as u64) as i64
+            }
         };
         let (result, transfer, timer, timer_status) = {
             let mut adapter = TypedTaskGeneratorState::new(self, domains, &mut random);
-            adapter.decision_schedule_to_start_timeout_nanos = decision_schedule_to_start_timeout_nanos;
+            adapter.decision_schedule_to_start_timeout_nanos =
+                decision_schedule_to_start_timeout_nanos;
             let result = f(&mut adapter);
-            (result, adapter.transfer_tasks, adapter.timer_tasks, adapter.activity_timer_status)
+            (
+                result,
+                adapter.transfer_tasks,
+                adapter.timer_tasks,
+                adapter.activity_timer_status,
+            )
         };
         for (schedule_id, (timer_task_status, last_heartbeat_visibility)) in timer_status {
             if let Some(activity) = self.pending_activity_info_ids.get_mut(&schedule_id) {
                 activity.timer_task_status = timer_task_status;
                 activity.last_heartbeat_timeout_visibility_in_seconds = last_heartbeat_visibility;
-                self.update_activity_infos.insert(schedule_id, activity.clone());
+                self.update_activity_infos
+                    .insert(schedule_id, activity.clone());
             }
         }
         self.task_gen_env.rng_state = rng;
@@ -291,7 +325,9 @@ impl TypedMutableState {
         if !self.execution_info.sticky_task_list.is_empty() {
             return self.execution_info.sticky_schedule_to_start_timeout_nanos;
         }
-        if self.execution_info.decision_attempt < self.task_gen_env.normal_schedule_to_start_max_attempts {
+        if self.execution_info.decision_attempt
+            < self.task_gen_env.normal_schedule_to_start_max_attempts
+        {
             return self.task_gen_env.normal_schedule_to_start_timeout_nanos;
         }
         0
@@ -305,7 +341,10 @@ impl TypedMutableState {
 }
 
 /// Go package-level `checkAndClearTimerFiredEvent`.
-pub fn check_and_clear_timer_fired_event(events: &mut Vec<HistoryEvent>, timer_id: &str) -> Option<HistoryEvent> {
+pub fn check_and_clear_timer_fired_event(
+    events: &mut Vec<HistoryEvent>,
+    timer_id: &str,
+) -> Option<HistoryEvent> {
     let idx = events.iter().position(|event| {
         matches!(event.event_type, Some(EventType::TimerFired))
             && event

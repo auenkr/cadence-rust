@@ -14,7 +14,8 @@ use crate::queuev2::deps::QueueEnv;
 use crate::queuev2::predicate::Predicate;
 use crate::queuev2::queue_mem::new_in_mem_queue;
 use crate::queuev2::queue_reader::{
-    GetTaskProgress, GetTaskRequest, GetTaskResponse, LookAHeadRequest, LookAHeadResponse, QueueReader,
+    GetTaskProgress, GetTaskRequest, GetTaskResponse, LookAHeadRequest, LookAHeadResponse,
+    QueueReader,
 };
 use crate::queuev2::queue_reader_cached_base::{CachedQueueReader, CachedQueueReaderOptions};
 use crate::queuev2::queue_reader_cached_immediate::new_cached_immediate_queue_reader_with_options;
@@ -91,7 +92,11 @@ impl t::ShardContext for TaskShard {
     fn get_logger(&self) -> t::Logger {
         t::Logger::new()
     }
-    fn update_if_needed_and_get_queue_max_read_level(&self, _: t::HistoryTaskCategory, _: &str) -> t::HistoryTaskKey {
+    fn update_if_needed_and_get_queue_max_read_level(
+        &self,
+        _: t::HistoryTaskCategory,
+        _: &str,
+    ) -> t::HistoryTaskKey {
         unimplemented!()
     }
     fn as_task_reinjector(&self) -> Arc<dyn crate::taskdlq::interface::TaskReinjector> {
@@ -131,14 +136,23 @@ impl ti::Executor for RecExecutor {
         let info = task.get_info();
         let any = info.as_any();
         let seen = if let Some(x) = any.downcast_ref::<t::DecisionTask>() {
-            format!("decision:{}:{}:{}", x.task_list, x.schedule_id, x.task_data.task_id)
+            format!(
+                "decision:{}:{}:{}",
+                x.task_list, x.schedule_id, x.task_data.task_id
+            )
         } else if let Some(x) = any.downcast_ref::<t::UserTimerTask>() {
             format!("user-timer:{}:{}", x.event_id, x.task_data.task_id)
         } else {
             "unknown".to_string()
         };
         self.seen.lock().unwrap().push(seen);
-        (ti::ExecuteResponse { scope: t::noop_scope(), is_active_task: true }, Ok(()))
+        (
+            ti::ExecuteResponse {
+                scope: t::noop_scope(),
+                is_active_task: true,
+            },
+            Ok(()),
+        )
     }
     fn stop(&self) {}
 }
@@ -220,13 +234,24 @@ impl v2::ShardContext for V2Shard {
     fn get_execution_manager(&self) -> Arc<dyn v2::ExecutionManager> {
         unimplemented!()
     }
-    fn get_queue_state(&self, _: v2::HistoryTaskCategory) -> Result<v2::TypesQueueState, v2::DepError> {
+    fn get_queue_state(
+        &self,
+        _: v2::HistoryTaskCategory,
+    ) -> Result<v2::TypesQueueState, v2::DepError> {
         unimplemented!()
     }
-    fn update_queue_state(&self, _: v2::HistoryTaskCategory, _: v2::TypesQueueState) -> Result<(), v2::DepError> {
+    fn update_queue_state(
+        &self,
+        _: v2::HistoryTaskCategory,
+        _: v2::TypesQueueState,
+    ) -> Result<(), v2::DepError> {
         unimplemented!()
     }
-    fn update_if_needed_and_get_queue_max_read_level(&self, _: v2::HistoryTaskCategory, _: &str) -> v2::HistoryTaskKey {
+    fn update_if_needed_and_get_queue_max_read_level(
+        &self,
+        _: v2::HistoryTaskCategory,
+        _: &str,
+    ) -> v2::HistoryTaskKey {
         unimplemented!()
     }
     fn get_current_cluster_name(&self) -> String {
@@ -273,13 +298,26 @@ fn timer_task(task_id: i64) -> pc::TimerTask {
 }
 
 /// Builds a v2 task through the env exactly as `queuev2` does and submits it to the processor.
-fn run_through_env(ptask: v2::PTask, queue_type: v2::QueueType, exec: Arc<RecExecutor>) -> v2::HTask {
+fn run_through_env(
+    ptask: v2::PTask,
+    queue_type: v2::QueueType,
+    exec: Arc<RecExecutor>,
+) -> v2::HTask {
     let env = env();
     let shard: Arc<dyn v2::ShardContext> = Arc::new(V2Shard);
     let processor: Arc<dyn v2::Processor> = V2ProcessorAdapter::new(Arc::new(RunProcessor));
-    let rescheduler = env.new_rescheduler(&shard, processor.clone(), Arc::new(Log), Arc::new(Scope));
+    let rescheduler =
+        env.new_rescheduler(&shard, processor.clone(), Arc::new(Log), Arc::new(Scope));
     let executor: Arc<dyn v2::TaskExecutor> = V2ExecutorAdapter::new(exec);
-    let task = env.new_history_task(&shard, ptask.clone(), queue_type, executor, processor.clone(), rescheduler, Arc::new(Log));
+    let task = env.new_history_task(
+        &shard,
+        ptask.clone(),
+        queue_type,
+        executor,
+        processor.clone(),
+        rescheduler,
+        Arc::new(Log),
+    );
     assert_eq!(task.get_task_key(), ptask.get_task_key());
     assert_eq!(task.state(), v2::TaskState::Pending);
     assert!(processor.try_submit(task.clone()).unwrap());
@@ -292,7 +330,10 @@ async fn transfer_task_executes_end_to_end() {
     let n = NotifiedTask::from_transfer(&transfer_task(42));
     let ptask = notified_to_ptask(&n).expect("full transfer task");
     let task = run_through_env(ptask, v2::QueueType::Transfer, exec.clone());
-    assert_eq!(*exec.seen.lock().unwrap(), vec!["decision:tl:2:42".to_string()]);
+    assert_eq!(
+        *exec.seen.lock().unwrap(),
+        vec!["decision:tl:2:42".to_string()]
+    );
     assert_eq!(task.state(), v2::TaskState::Acked);
     assert_eq!(task.get_task_key(), v2::HistoryTaskKey::new_immediate(42));
 }
@@ -303,9 +344,15 @@ async fn timer_task_executes_end_to_end() {
     let n = NotifiedTask::from_timer(&timer_task(43));
     let ptask = notified_to_ptask(&n).expect("full timer task");
     let task = run_through_env(ptask, v2::QueueType::Timer, exec.clone());
-    assert_eq!(*exec.seen.lock().unwrap(), vec!["user-timer:5:43".to_string()]);
+    assert_eq!(
+        *exec.seen.lock().unwrap(),
+        vec!["user-timer:5:43".to_string()]
+    );
     assert_eq!(task.state(), v2::TaskState::Acked);
-    assert_eq!(task.get_task_key(), v2::HistoryTaskKey::new(v2::unix_nano_time(NOW), 43));
+    assert_eq!(
+        task.get_task_key(),
+        v2::HistoryTaskKey::new(v2::unix_nano_time(NOW), 43)
+    );
 }
 
 // ------------------------------------------------------------------ cached reader
@@ -344,7 +391,11 @@ fn req(min: i64, max: i64) -> GetTaskRequest {
         exclusive_max_task_key: v2::HistoryTaskKey::new_immediate(max),
     };
     GetTaskRequest {
-        progress: GetTaskProgress { range, next_page_token: None, next_task_key: range.inclusive_min_task_key },
+        progress: GetTaskProgress {
+            range,
+            next_page_token: None,
+            next_task_key: range.inclusive_min_task_key,
+        },
         predicate: Predicate::new_universal(),
         page_size: 100,
     }
@@ -377,7 +428,8 @@ async fn single_slice_notification_reserves_one_load_permit() {
     let processor: Arc<dyn v2::Processor> = V2ProcessorAdapter::new(Arc::new(RunProcessor));
     let logger: Arc<dyn v2::Logger> = Arc::new(Log);
     let scope: Arc<dyn v2::MetricsScope> = Arc::new(Scope);
-    let rescheduler = env().new_rescheduler(&shard, processor.clone(), logger.clone(), scope.clone());
+    let rescheduler =
+        env().new_rescheduler(&shard, processor.clone(), logger.clone(), scope.clone());
     let limiter = Arc::new(CountingLimiter::default());
     let queue = new_virtual_queue(
         processor,
@@ -466,7 +518,10 @@ async fn cached_reader_serves_notified_tasks_and_falls_back_to_db() {
     assert_eq!(db.reads.load(Ordering::SeqCst), 0);
     let ids: Vec<i64> = resp.tasks.iter().map(|x| x.get_task_id()).collect();
     assert_eq!(ids, vec![11, 12]);
-    let row = resp.tasks[0].as_any().and_then(|a| a.downcast_ref::<SqlHistoryTask>()).unwrap();
+    let row = resp.tasks[0]
+        .as_any()
+        .and_then(|a| a.downcast_ref::<SqlHistoryTask>())
+        .unwrap();
     assert_eq!(row.transfer_task().unwrap().task_list, "tl");
 
     // Task 10 was evicted: a range starting below the cache lower bound reads the DB.
@@ -489,5 +544,7 @@ async fn timer_gate_fires_at_earliest_update() {
     assert!(gate.update(v2::unix_nano_time(NOW + 1_000_000_000)));
     assert!(gate.update(v2::unix_nano_time(NOW - 1)));
     assert!(!gate.update(v2::unix_nano_time(NOW + 5)));
-    tokio::time::timeout(Duration::from_secs(5), gate.fired()).await.expect("gate fired");
+    tokio::time::timeout(Duration::from_secs(5), gate.fired())
+        .await
+        .expect("gate fired");
 }

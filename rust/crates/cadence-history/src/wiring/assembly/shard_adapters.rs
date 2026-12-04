@@ -15,7 +15,9 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 
 use crate::queue::config::QueueConfig;
-use crate::queue::deps::{self as q, GetHistoryTasksRequest, GetHistoryTasksResponse, QueueError, Time};
+use crate::queue::deps::{
+    self as q, GetHistoryTasksRequest, GetHistoryTasksResponse, QueueError, Time,
+};
 use crate::queue::shard_deps::{
     FailoverLevel as QFailoverLevel, HistoryKey, ProcessorConfig, QueueShardContext,
     RangeCompleteHistoryTaskRequest,
@@ -34,11 +36,17 @@ fn qcat(c: q::HistoryTaskCategory) -> sc::HistoryTaskCategory {
 }
 
 fn to_sc_key(k: HistoryKey) -> sc::HistoryTaskKey {
-    sc::HistoryTaskKey { scheduled_time_nanos: k.scheduled_time.unix_nano(), task_id: k.task_id }
+    sc::HistoryTaskKey {
+        scheduled_time_nanos: k.scheduled_time.unix_nano(),
+        task_id: k.task_id,
+    }
 }
 
 fn from_sc_key(k: sc::HistoryTaskKey) -> HistoryKey {
-    HistoryKey { scheduled_time: Time(k.scheduled_time_nanos), task_id: k.task_id }
+    HistoryKey {
+        scheduled_time: Time(k.scheduled_time_nanos),
+        task_id: k.task_id,
+    }
 }
 
 /// Maps shard errors onto the queue error kinds (`ErrShardClosed` and ownership
@@ -97,7 +105,12 @@ impl RealQueueShardContext {
         cluster: &str,
         shard_states: Vec<sc::ProcessingQueueState>,
     ) -> Vec<PersistenceProcessingQueueState> {
-        if let Some(c) = self.last_states.lock().unwrap().get(&(transfer, cluster.to_string())) {
+        if let Some(c) = self
+            .last_states
+            .lock()
+            .unwrap()
+            .get(&(transfer, cluster.to_string()))
+        {
             let same = c.len() == shard_states.len()
                 && c.iter().zip(&shard_states).all(|(a, b)| {
                     a.level == b.level
@@ -138,7 +151,10 @@ impl RealQueueShardContext {
                 domain_filter_reverse_match: s.domain_filter.reverse_match,
             })
             .collect();
-        self.last_states.lock().unwrap().insert((transfer, cluster.to_string()), states);
+        self.last_states
+            .lock()
+            .unwrap()
+            .insert((transfer, cluster.to_string()), states);
         out
     }
 }
@@ -160,7 +176,10 @@ impl q::ShardContext for RealQueueShardContext {
     fn get_current_time(&self, cluster: &str) -> Time {
         Time(self.shard.get_current_time(cluster))
     }
-    async fn get_history_tasks(&self, req: GetHistoryTasksRequest) -> Result<GetHistoryTasksResponse, QueueError> {
+    async fn get_history_tasks(
+        &self,
+        req: GetHistoryTasksRequest,
+    ) -> Result<GetHistoryTasksResponse, QueueError> {
         if let Some(e) = self.shard.closed_error() {
             return Err(map_shard_err(e));
         }
@@ -178,7 +197,11 @@ impl QueueShardContext for RealQueueShardContext {
     }
     fn remote_cluster_names(&self) -> Vec<String> {
         let current = self.cluster.current_cluster_name();
-        self.cluster.enabled_cluster_names().into_iter().filter(|c| *c != current).collect()
+        self.cluster
+            .enabled_cluster_names()
+            .into_iter()
+            .filter(|c| *c != current)
+            .collect()
     }
     fn enabled_cluster_names(&self) -> Vec<String> {
         self.cluster.enabled_cluster_names()
@@ -199,14 +222,34 @@ impl QueueShardContext for RealQueueShardContext {
     fn get_queue_ack_level(&self, category: q::HistoryTaskCategory) -> HistoryKey {
         from_sc_key(self.shard.get_queue_ack_level(qcat(category)))
     }
-    fn get_queue_cluster_ack_level(&self, category: q::HistoryTaskCategory, cluster: &str) -> HistoryKey {
-        from_sc_key(self.shard.get_queue_cluster_ack_level(qcat(category), cluster))
+    fn get_queue_cluster_ack_level(
+        &self,
+        category: q::HistoryTaskCategory,
+        cluster: &str,
+    ) -> HistoryKey {
+        from_sc_key(
+            self.shard
+                .get_queue_cluster_ack_level(qcat(category), cluster),
+        )
     }
-    fn update_if_needed_and_get_queue_max_read_level(&self, category: q::HistoryTaskCategory, cluster: &str) -> HistoryKey {
-        from_sc_key(self.shard.update_if_needed_and_get_queue_max_read_level(qcat(category), cluster))
+    fn update_if_needed_and_get_queue_max_read_level(
+        &self,
+        category: q::HistoryTaskCategory,
+        cluster: &str,
+    ) -> HistoryKey {
+        from_sc_key(
+            self.shard
+                .update_if_needed_and_get_queue_max_read_level(qcat(category), cluster),
+        )
     }
-    async fn update_queue_ack_level(&self, category: q::HistoryTaskCategory, key: HistoryKey) -> Result<(), QueueError> {
-        self.shard.update_queue_ack_level(qcat(category), to_sc_key(key)).map_err(map_shard_err)
+    async fn update_queue_ack_level(
+        &self,
+        category: q::HistoryTaskCategory,
+        key: HistoryKey,
+    ) -> Result<(), QueueError> {
+        self.shard
+            .update_queue_ack_level(qcat(category), to_sc_key(key))
+            .map_err(map_shard_err)
     }
     async fn update_queue_cluster_ack_level(
         &self,
@@ -219,8 +262,15 @@ impl QueueShardContext for RealQueueShardContext {
             .map_err(map_shard_err)
     }
 
-    fn get_transfer_processing_queue_states(&self, cluster: &str) -> Vec<PersistenceProcessingQueueState> {
-        self.states_to_persistence(true, cluster, self.shard.get_transfer_processing_queue_states(cluster))
+    fn get_transfer_processing_queue_states(
+        &self,
+        cluster: &str,
+    ) -> Vec<PersistenceProcessingQueueState> {
+        self.states_to_persistence(
+            true,
+            cluster,
+            self.shard.get_transfer_processing_queue_states(cluster),
+        )
     }
     async fn update_transfer_processing_queue_states(
         &self,
@@ -228,10 +278,19 @@ impl QueueShardContext for RealQueueShardContext {
         states: Vec<PersistenceProcessingQueueState>,
     ) -> Result<(), QueueError> {
         let s = self.states_from_persistence(true, cluster, states);
-        self.shard.update_transfer_processing_queue_states(cluster, s).map_err(map_shard_err)
+        self.shard
+            .update_transfer_processing_queue_states(cluster, s)
+            .map_err(map_shard_err)
     }
-    fn get_timer_processing_queue_states(&self, cluster: &str) -> Vec<PersistenceProcessingQueueState> {
-        self.states_to_persistence(false, cluster, self.shard.get_timer_processing_queue_states(cluster))
+    fn get_timer_processing_queue_states(
+        &self,
+        cluster: &str,
+    ) -> Vec<PersistenceProcessingQueueState> {
+        self.states_to_persistence(
+            false,
+            cluster,
+            self.shard.get_timer_processing_queue_states(cluster),
+        )
     }
     async fn update_timer_processing_queue_states(
         &self,
@@ -239,7 +298,9 @@ impl QueueShardContext for RealQueueShardContext {
         states: Vec<PersistenceProcessingQueueState>,
     ) -> Result<(), QueueError> {
         let s = self.states_from_persistence(false, cluster, states);
-        self.shard.update_timer_processing_queue_states(cluster, s).map_err(map_shard_err)
+        self.shard
+            .update_timer_processing_queue_states(cluster, s)
+            .map_err(map_shard_err)
     }
 
     fn get_all_failover_levels(&self, category: q::HistoryTaskCategory) -> Vec<QFailoverLevel> {
@@ -264,7 +325,10 @@ impl QueueShardContext for RealQueueShardContext {
         level: QFailoverLevel,
     ) -> Result<(), QueueError> {
         let cat = qcat(category);
-        self.failover_domains.lock().unwrap().insert((cat, failover_id.to_string()), level.domain_ids.clone());
+        self.failover_domains
+            .lock()
+            .unwrap()
+            .insert((cat, failover_id.to_string()), level.domain_ids.clone());
         self.shard.update_failover_level(
             cat,
             failover_id,
@@ -277,14 +341,24 @@ impl QueueShardContext for RealQueueShardContext {
         );
         Ok(())
     }
-    async fn delete_failover_level(&self, category: q::HistoryTaskCategory, failover_id: &str) -> Result<(), QueueError> {
+    async fn delete_failover_level(
+        &self,
+        category: q::HistoryTaskCategory,
+        failover_id: &str,
+    ) -> Result<(), QueueError> {
         let cat = qcat(category);
-        self.failover_domains.lock().unwrap().remove(&(cat, failover_id.to_string()));
+        self.failover_domains
+            .lock()
+            .unwrap()
+            .remove(&(cat, failover_id.to_string()));
         self.shard.delete_failover_level(cat, failover_id);
         Ok(())
     }
 
-    async fn range_complete_history_task(&self, req: RangeCompleteHistoryTaskRequest) -> Result<i64, QueueError> {
+    async fn range_complete_history_task(
+        &self,
+        req: RangeCompleteHistoryTaskRequest,
+    ) -> Result<i64, QueueError> {
         self.tasks.range_complete_history_task(req).await
     }
 }
@@ -330,7 +404,15 @@ impl RealQueueV2ShardContext {
         metrics: Arc<dyn v2::MetricsClient>,
         cluster: Arc<dyn sc::ClusterInfo>,
     ) -> Arc<Self> {
-        Arc::new(Self { shard, exec, time_source, config, logger, metrics, cluster })
+        Arc::new(Self {
+            shard,
+            exec,
+            time_source,
+            config,
+            logger,
+            metrics,
+            cluster,
+        })
     }
 }
 
@@ -356,9 +438,18 @@ impl v2::ShardContext for RealQueueV2ShardContext {
     fn get_execution_manager(&self) -> Arc<dyn v2::ExecutionManager> {
         self.exec.clone()
     }
-    fn get_queue_state(&self, c: v2::HistoryTaskCategory) -> Result<v2::TypesQueueState, v2::DepError> {
-        let s = self.shard.get_queue_state(v2_cat(c)).map_err(|e| e.to_string())?;
-        let key = |k: sc::TaskKey| v2::TypesTaskKey { task_id: k.task_id, scheduled_time_nano: k.scheduled_time_nano };
+    fn get_queue_state(
+        &self,
+        c: v2::HistoryTaskCategory,
+    ) -> Result<v2::TypesQueueState, v2::DepError> {
+        let s = self
+            .shard
+            .get_queue_state(v2_cat(c))
+            .map_err(|e| e.to_string())?;
+        let key = |k: sc::TaskKey| v2::TypesTaskKey {
+            task_id: k.task_id,
+            scheduled_time_nano: k.scheduled_time_nano,
+        };
         let vqs = s
             .virtual_queue_states
             .iter()
@@ -366,23 +457,45 @@ impl v2::ShardContext for RealQueueV2ShardContext {
                 let slices = slices
                     .iter()
                     .map(|sl| v2::TypesVirtualSliceState {
-                        task_range: v2::TypesTaskRange { inclusive_min: key(sl.inclusive_min), exclusive_max: key(sl.exclusive_max) },
+                        task_range: v2::TypesTaskRange {
+                            inclusive_min: key(sl.inclusive_min),
+                            exclusive_max: key(sl.exclusive_max),
+                        },
                         predicate: sl.predicate.as_ref().map(|p| match p {
                             sc::QueuePredicate::Universal => v2::TypesPredicate::Universal,
                             sc::QueuePredicate::Empty => v2::TypesPredicate::Empty,
-                            sc::QueuePredicate::DomainId { domain_ids, is_exclusive } => {
-                                v2::TypesPredicate::DomainId { domain_ids: domain_ids.clone(), is_exclusive: *is_exclusive }
-                            }
+                            sc::QueuePredicate::DomainId {
+                                domain_ids,
+                                is_exclusive,
+                            } => v2::TypesPredicate::DomainId {
+                                domain_ids: domain_ids.clone(),
+                                is_exclusive: *is_exclusive,
+                            },
                         }),
                     })
                     .collect();
-                (*id, v2::TypesVirtualQueueState { virtual_slice_states: slices })
+                (
+                    *id,
+                    v2::TypesVirtualQueueState {
+                        virtual_slice_states: slices,
+                    },
+                )
             })
             .collect();
-        Ok(v2::TypesQueueState { virtual_queue_states: vqs, exclusive_max_read_level: key(s.exclusive_max_read_level) })
+        Ok(v2::TypesQueueState {
+            virtual_queue_states: vqs,
+            exclusive_max_read_level: key(s.exclusive_max_read_level),
+        })
     }
-    fn update_queue_state(&self, c: v2::HistoryTaskCategory, s: v2::TypesQueueState) -> Result<(), v2::DepError> {
-        let key = |k: &v2::TypesTaskKey| sc::TaskKey { task_id: k.task_id, scheduled_time_nano: k.scheduled_time_nano };
+    fn update_queue_state(
+        &self,
+        c: v2::HistoryTaskCategory,
+        s: v2::TypesQueueState,
+    ) -> Result<(), v2::DepError> {
+        let key = |k: &v2::TypesTaskKey| sc::TaskKey {
+            task_id: k.task_id,
+            scheduled_time_nano: k.scheduled_time_nano,
+        };
         let virtual_queue_states = s
             .virtual_queue_states
             .iter()
@@ -396,9 +509,13 @@ impl v2::ShardContext for RealQueueV2ShardContext {
                         predicate: sl.predicate.as_ref().map(|p| match p {
                             v2::TypesPredicate::Universal => sc::QueuePredicate::Universal,
                             v2::TypesPredicate::Empty => sc::QueuePredicate::Empty,
-                            v2::TypesPredicate::DomainId { domain_ids, is_exclusive } => {
-                                sc::QueuePredicate::DomainId { domain_ids: domain_ids.clone(), is_exclusive: *is_exclusive }
-                            }
+                            v2::TypesPredicate::DomainId {
+                                domain_ids,
+                                is_exclusive,
+                            } => sc::QueuePredicate::DomainId {
+                                domain_ids: domain_ids.clone(),
+                                is_exclusive: *is_exclusive,
+                            },
                         }),
                     })
                     .collect();
@@ -406,17 +523,33 @@ impl v2::ShardContext for RealQueueV2ShardContext {
             })
             .collect();
         self.shard
-            .update_queue_state(v2_cat(c), sc::QueueState { exclusive_max_read_level: key(&s.exclusive_max_read_level), virtual_queue_states })
+            .update_queue_state(
+                v2_cat(c),
+                sc::QueueState {
+                    exclusive_max_read_level: key(&s.exclusive_max_read_level),
+                    virtual_queue_states,
+                },
+            )
             .map_err(|e| e.to_string())
     }
-    fn update_if_needed_and_get_queue_max_read_level(&self, c: v2::HistoryTaskCategory, cluster: &str) -> v2::HistoryTaskKey {
+    fn update_if_needed_and_get_queue_max_read_level(
+        &self,
+        c: v2::HistoryTaskCategory,
+        cluster: &str,
+    ) -> v2::HistoryTaskKey {
         let cat = v2_cat(c);
-        sc_to_v2_key(cat, self.shard.update_if_needed_and_get_queue_max_read_level(cat, cluster))
+        sc_to_v2_key(
+            cat,
+            self.shard
+                .update_if_needed_and_get_queue_max_read_level(cat, cluster),
+        )
     }
     fn get_current_cluster_name(&self) -> String {
         self.cluster.current_cluster_name()
     }
-    fn wait_for_task_writes(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+    fn wait_for_task_writes(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
         Box::pin(async move {
             drop(self.shard.lock_task_writes().await);
         })

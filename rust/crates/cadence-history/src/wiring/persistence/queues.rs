@@ -104,7 +104,11 @@ impl SqlHistoryTask {
                     domain_id: t.domain_id.clone(),
                     workflow_id: t.workflow_id.clone(),
                     run_id: t.run_id.clone(),
-                    task_id: if task.task_id != 0 { task.task_id } else { t.task_id },
+                    task_id: if task.task_id != 0 {
+                        task.task_id
+                    } else {
+                        t.task_id
+                    },
                     task_type: t.task_type,
                     version: t.version,
                     visibility_nanos: if task.visibility_timestamp_unix_nanos != 0 {
@@ -187,13 +191,22 @@ impl q::PersistenceTask for SqlHistoryTask {
 }
 
 fn v2_category(c: v2::HistoryTaskCategory) -> pc::HistoryTaskCategory {
-    pc::HistoryTaskCategory { category_type: c.category_type, category_id: c.category_id }
+    pc::HistoryTaskCategory {
+        category_type: c.category_type,
+        category_id: c.category_id,
+    }
 }
 
 fn v1_category(c: q::HistoryTaskCategory) -> pc::HistoryTaskCategory {
     match c {
-        q::HistoryTaskCategory::Transfer => pc::HistoryTaskCategory { category_type: 1, category_id: 1 },
-        q::HistoryTaskCategory::Timer => pc::HistoryTaskCategory { category_type: 2, category_id: 2 },
+        q::HistoryTaskCategory::Transfer => pc::HistoryTaskCategory {
+            category_type: 1,
+            category_id: 1,
+        },
+        q::HistoryTaskCategory::Timer => pc::HistoryTaskCategory {
+            category_type: 2,
+            category_id: 2,
+        },
     }
 }
 
@@ -221,8 +234,14 @@ fn query(
 
 fn v2_bounds(min: &v2::HistoryTaskKey, max: &v2::HistoryTaskKey) -> ((i64, i64), (i64, i64)) {
     (
-        (v2::time_unix_nano(&min.get_scheduled_time()), min.get_task_id()),
-        (v2::time_unix_nano(&max.get_scheduled_time()), max.get_task_id()),
+        (
+            v2::time_unix_nano(&min.get_scheduled_time()),
+            min.get_task_id(),
+        ),
+        (
+            v2::time_unix_nano(&max.get_scheduled_time()),
+            max.get_task_id(),
+        ),
     )
 }
 
@@ -254,7 +273,11 @@ impl v2::ExecutionManager for SqlExecutionManager {
             req.page_size as i64,
             req.next_page_token.unwrap_or_default(),
         );
-        let page = self.store.get_history_task_page(q).await.map_err(|e| e.to_string())?;
+        let page = self
+            .store
+            .get_history_task_page(q)
+            .await
+            .map_err(|e| e.to_string())?;
         let tasks = page
             .tasks
             .iter()
@@ -262,7 +285,11 @@ impl v2::ExecutionManager for SqlExecutionManager {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(v2::GetHistoryTasksResponse {
             tasks,
-            next_page_token: if page.next_page_token.is_empty() { None } else { Some(page.next_page_token) },
+            next_page_token: if page.next_page_token.is_empty() {
+                None
+            } else {
+                Some(page.next_page_token)
+            },
         })
     }
 
@@ -272,9 +299,22 @@ impl v2::ExecutionManager for SqlExecutionManager {
     ) -> Result<v2::RangeCompleteHistoryTaskResponse, v2::DepError> {
         let category = v2_category(req.task_category);
         let (min, max) = v2_bounds(&req.inclusive_min_task_key, &req.exclusive_max_task_key);
-        let q = query(req.shard_id.unwrap_or(self.shard_id), category, min, max, req.page_size, Vec::new());
-        let n = self.store.range_complete_history_task_page(q).await.map_err(|e| e.to_string())?;
-        Ok(v2::RangeCompleteHistoryTaskResponse { tasks_completed: n as i64 })
+        let q = query(
+            req.shard_id.unwrap_or(self.shard_id),
+            category,
+            min,
+            max,
+            req.page_size,
+            Vec::new(),
+        );
+        let n = self
+            .store
+            .range_complete_history_task_page(q)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(v2::RangeCompleteHistoryTaskResponse {
+            tasks_completed: n as i64,
+        })
     }
 }
 
@@ -288,8 +328,18 @@ pub struct SqlQueueShardContext {
 }
 
 impl SqlQueueShardContext {
-    pub fn new(store: Arc<dyn GoExecutionStore>, shard_id: i32, range_size_bits: u32, enable_debug_mode: bool) -> Self {
-        Self { store, shard_id, range_size_bits, enable_debug_mode }
+    pub fn new(
+        store: Arc<dyn GoExecutionStore>,
+        shard_id: i32,
+        range_size_bits: u32,
+        enable_debug_mode: bool,
+    ) -> Self {
+        Self {
+            store,
+            shard_id,
+            range_size_bits,
+            enable_debug_mode,
+        }
     }
 
     /// `GetExecutionManager().RangeCompleteHistoryTask` (returns `TasksCompleted`).
@@ -300,8 +350,14 @@ impl SqlQueueShardContext {
         let q = query(
             req.shard_id,
             v1_category(req.task_category),
-            (req.inclusive_min_task_key.scheduled_time.unix_nano(), req.inclusive_min_task_key.task_id),
-            (req.exclusive_max_task_key.scheduled_time.unix_nano(), req.exclusive_max_task_key.task_id),
+            (
+                req.inclusive_min_task_key.scheduled_time.unix_nano(),
+                req.inclusive_min_task_key.task_id,
+            ),
+            (
+                req.exclusive_max_task_key.scheduled_time.unix_nano(),
+                req.exclusive_max_task_key.task_id,
+            ),
             req.page_size,
             Vec::new(),
         );
@@ -340,8 +396,14 @@ impl q::ShardContext for SqlQueueShardContext {
         let q = query(
             req.shard_id,
             category.clone(),
-            (req.inclusive_min_task_key.scheduled_time.unix_nano(), req.inclusive_min_task_key.task_id),
-            (req.exclusive_max_task_key.scheduled_time.unix_nano(), req.exclusive_max_task_key.task_id),
+            (
+                req.inclusive_min_task_key.scheduled_time.unix_nano(),
+                req.inclusive_min_task_key.task_id,
+            ),
+            (
+                req.exclusive_max_task_key.scheduled_time.unix_nano(),
+                req.exclusive_max_task_key.task_id,
+            ),
             req.page_size,
             req.next_page_token,
         );
@@ -353,9 +415,15 @@ impl q::ShardContext for SqlQueueShardContext {
         let tasks = page
             .tasks
             .iter()
-            .map(|t| SqlHistoryTask::decode(category.clone(), t).map(|t| Arc::new(t) as Arc<dyn q::PersistenceTask>))
+            .map(|t| {
+                SqlHistoryTask::decode(category.clone(), t)
+                    .map(|t| Arc::new(t) as Arc<dyn q::PersistenceTask>)
+            })
             .collect::<Result<Vec<_>, _>>()
             .map_err(q::QueueError::Other)?;
-        Ok(q::GetHistoryTasksResponse { tasks, next_page_token: page.next_page_token })
+        Ok(q::GetHistoryTasksResponse {
+            tasks,
+            next_page_token: page.next_page_token,
+        })
     }
 }

@@ -16,8 +16,8 @@ use async_trait::async_trait;
 use cadence_api::errors::{
     AccessDeniedError, BadRequestError, CancellationAlreadyRequestedError,
     ClientVersionNotSupportedError, DomainNotActiveError, EntityNotExistsError,
-    InternalServiceError, LimitExceededError, QueryFailedError, ServiceBusyError, EventAlreadyStartedError,
-    ShardOwnershipLostError, WorkflowExecutionAlreadyCompletedError,
+    EventAlreadyStartedError, InternalServiceError, LimitExceededError, QueryFailedError,
+    ServiceBusyError, ShardOwnershipLostError, WorkflowExecutionAlreadyCompletedError,
     WorkflowExecutionAlreadyStartedError,
 };
 use cadence_api::CadenceError;
@@ -54,7 +54,10 @@ pub enum HistoryError {
     Canceled,
     /// `persistence.DuplicateRequestError`
     #[error("Request has already been applied to runID: {run_id}")]
-    DuplicateRequest { request_type: WorkflowRequestType, run_id: String },
+    DuplicateRequest {
+        request_type: WorkflowRequestType,
+        run_id: String,
+    },
     /// `persistence.WorkflowExecutionAlreadyStartedError`
     #[error("{0}")]
     PersistenceAlreadyStarted(Box<PersistenceAlreadyStarted>),
@@ -69,12 +72,18 @@ pub enum HistoryError {
     ShardAlreadyExist(String),
     /// `persistence.ShardOwnershipLostError` (`ShardID` when the persistence layer knows it).
     #[error("{message}")]
-    PersistenceShardOwnershipLost { message: String, shard_id: Option<i32> },
+    PersistenceShardOwnershipLost {
+        message: String,
+        shard_id: Option<i32>,
+    },
     /// `persistence.TimeoutError`
     #[error("{0}")]
     PersistenceTimeout(String),
     #[error("{message}")]
-    CurrentBranchChanged { message: String, current_branch_token: Vec<u8> },
+    CurrentBranchChanged {
+        message: String,
+        current_branch_token: Vec<u8>,
+    },
     #[error("sticky worker unavailable")]
     StickyWorkerUnavailable,
     #[error("version histories do not exist")]
@@ -94,12 +103,17 @@ pub type HResult<T> = Result<T, HistoryError>;
 
 /// Go `activecluster.ClusterAttributeNotFoundError.Error()`: `%s` of a `*types.ClusterAttribute`
 /// (no `String` method): `&{Scope Name}`, or `%!s(*types.ClusterAttribute=<nil>)` for nil.
-pub fn cluster_attribute_not_found_message(domain_id: &str, attribute: Option<&cadence_api::types::ClusterAttribute>) -> String {
+pub fn cluster_attribute_not_found_message(
+    domain_id: &str,
+    attribute: Option<&cadence_api::types::ClusterAttribute>,
+) -> String {
     let attr = match attribute {
         Some(a) => format!("&{{{} {}}}", a.scope, a.name),
         None => "%!s(*types.ClusterAttribute=<nil>)".to_owned(),
     };
-    format!("could not find cluster attribute {attr} in the domain {domain_id}'s active cluster config")
+    format!(
+        "could not find cluster attribute {attr} in the domain {domain_id}'s active cluster config"
+    )
 }
 
 macro_rules! history_error_from {
@@ -131,7 +145,11 @@ impl HistoryError {
         InternalServiceError::new(msg).into()
     }
     pub fn entity_not_exists(msg: impl Into<String>) -> Self {
-        EntityNotExistsError { message: msg.into(), ..Default::default() }.into()
+        EntityNotExistsError {
+            message: msg.into(),
+            ..Default::default()
+        }
+        .into()
     }
     pub fn is_entity_not_exists(&self) -> bool {
         matches!(self, HistoryError::Cadence(e) if matches!(&**e, CadenceError::EntityNotExists(_)))
@@ -144,7 +162,10 @@ impl HistoryError {
     }
     /// `persistence.IsTimeoutError`
     pub fn is_timeout(&self) -> bool {
-        matches!(self, HistoryError::PersistenceTimeout(_) | HistoryError::DeadlineExceeded)
+        matches!(
+            self,
+            HistoryError::PersistenceTimeout(_) | HistoryError::DeadlineExceeded
+        )
     }
     /// `execution.IsConflictError`
     pub fn is_conflict_error(&self) -> bool {
@@ -332,10 +353,22 @@ impl DomainCacheEntry {
         attribute: Option<&cadence_api::types::ClusterAttribute>,
     ) -> Option<(String, i64)> {
         match attribute {
-            None => self.active_clusters.iter().find(|(a, _)| a.is_none()).map(|(_, c)| (c.clone(), self.failover_version)),
+            None => self
+                .active_clusters
+                .iter()
+                .find(|(a, _)| a.is_none())
+                .map(|(_, c)| (c.clone(), self.failover_version)),
             Some(attr) => {
-                let (_, cluster) = self.active_clusters.iter().find(|(a, _)| a.as_ref() == Some(attr))?;
-                let version = self.active_cluster_versions.iter().find(|(a, _)| a == attr).map(|(_, v)| *v).unwrap_or(self.failover_version);
+                let (_, cluster) = self
+                    .active_clusters
+                    .iter()
+                    .find(|(a, _)| a.as_ref() == Some(attr))?;
+                let version = self
+                    .active_cluster_versions
+                    .iter()
+                    .find(|(a, _)| a == attr)
+                    .map(|(_, v)| *v)
+                    .unwrap_or(self.failover_version);
                 Some((cluster.clone(), version))
             }
         }
@@ -351,7 +384,12 @@ impl DomainCacheEntry {
     }
     /// `getActiveClusters` (Go `domainCache.go`): sorted attribute-scope cluster names, empty unless active-active.
     pub fn active_cluster_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = self.active_clusters.iter().filter(|(a, _)| a.is_some()).map(|(_, c)| c.clone()).collect();
+        let mut names: Vec<String> = self
+            .active_clusters
+            .iter()
+            .filter(|(a, _)| a.is_some())
+            .map(|(_, c)| c.clone())
+            .collect();
         names.sort();
         names
     }
@@ -446,7 +484,11 @@ pub type Fut<'a, T> = BoxFuture<'a, HResult<T>>;
 
 pub type Map<K, V> = HashMap<K, V>;
 
-impl From<CadenceError> for HistoryError { fn from(error: CadenceError) -> Self { Self::Cadence(Box::new(error)) } }
+impl From<CadenceError> for HistoryError {
+    fn from(error: CadenceError) -> Self {
+        Self::Cadence(Box::new(error))
+    }
+}
 
 #[cfg(test)]
 mod active_cluster_lookup_tests {
@@ -456,51 +498,117 @@ mod active_cluster_lookup_tests {
     /// domainCache_test NewDomainNotActiveError: active-active form fills ActiveClusters (sorted) and uses the `%v` message.
     #[test]
     fn domain_not_active_error_active_active_form() {
-        let mut entry = DomainCacheEntry { active_clusters: vec![(None, "c0".into()), (Some(attr("region", "us")), "c2".into()), (Some(attr("region", "eu")), "c1".into())], ..Default::default() };
+        let mut entry = DomainCacheEntry {
+            active_clusters: vec![
+                (None, "c0".into()),
+                (Some(attr("region", "us")), "c2".into()),
+                (Some(attr("region", "eu")), "c1".into()),
+            ],
+            ..Default::default()
+        };
         entry.info.name = "d".into();
-        let HistoryError::Cadence(e) = entry.new_domain_not_active_error("c9", "c2") else { panic!() };
-        let CadenceError::DomainNotActive(e) = *e else { panic!() };
+        let HistoryError::Cadence(e) = entry.new_domain_not_active_error("c9", "c2") else {
+            panic!()
+        };
+        let CadenceError::DomainNotActive(e) = *e else {
+            panic!()
+        };
         assert_eq!(e.active_clusters, vec!["c1".to_string(), "c2".to_string()]);
         assert_eq!(e.message, "Domain: d is active in cluster(s): [c1 c2], while current cluster c9 is a standby cluster. Operation active cluster: c2");
-        assert_eq!((e.current_cluster.as_str(), e.active_cluster.as_str(), e.domain_name.as_str()), ("c9", "c2", "d"));
+        assert_eq!(
+            (
+                e.current_cluster.as_str(),
+                e.active_cluster.as_str(),
+                e.domain_name.as_str()
+            ),
+            ("c9", "c2", "d")
+        );
     }
 
     #[test]
     fn domain_not_active_error_plain_form() {
-        let mut entry = DomainCacheEntry { active_clusters: vec![(None, "c0".into())], ..Default::default() };
+        let mut entry = DomainCacheEntry {
+            active_clusters: vec![(None, "c0".into())],
+            ..Default::default()
+        };
         entry.info.name = "d".into();
-        let HistoryError::Cadence(e) = entry.new_domain_not_active_error("c9", "c0") else { panic!() };
-        let CadenceError::DomainNotActive(e) = *e else { panic!() };
+        let HistoryError::Cadence(e) = entry.new_domain_not_active_error("c9", "c0") else {
+            panic!()
+        };
+        let CadenceError::DomainNotActive(e) = *e else {
+            panic!()
+        };
         assert!(e.active_clusters.is_empty());
-        assert_eq!(e.message, "Domain: d is active in cluster: c0, while current cluster c9 is a standby cluster.");
+        assert_eq!(
+            e.message,
+            "Domain: d is active in cluster: c0, while current cluster c9 is a standby cluster."
+        );
     }
 
     fn attr(scope: &str, name: &str) -> ClusterAttribute {
-        ClusterAttribute { scope: scope.into(), name: name.into() }
+        ClusterAttribute {
+            scope: scope.into(),
+            name: name.into(),
+        }
     }
 
     /// activecluster manager_test: GetActiveClusterInfoByClusterAttribute table.
     #[test]
     fn get_active_cluster_info_by_cluster_attribute() {
         let entry = DomainCacheEntry {
-            active_clusters: vec![(None, "c0".into()), (Some(attr("region", "us")), "c1".into()), (Some(attr("region", "eu")), "c2".into())],
+            active_clusters: vec![
+                (None, "c0".into()),
+                (Some(attr("region", "us")), "c1".into()),
+                (Some(attr("region", "eu")), "c2".into()),
+            ],
             failover_version: 7,
             active_cluster_versions: vec![(attr("region", "us"), 11), (attr("region", "eu"), 12)],
             ..Default::default()
         };
-        assert_eq!(entry.get_active_cluster_info_by_cluster_attribute(None), Some(("c0".into(), 7)));
-        assert_eq!(entry.get_active_cluster_info_by_cluster_attribute(Some(&attr("region", "us"))), Some(("c1".into(), 11)));
-        assert_eq!(entry.get_active_cluster_info_by_cluster_attribute(Some(&attr("region", "eu"))), Some(("c2".into(), 12)));
-        assert_eq!(entry.get_active_cluster_info_by_cluster_attribute(Some(&attr("region", "asia"))), None);
-        assert_eq!(entry.get_active_cluster_info_by_cluster_attribute(Some(&attr("zone", "us"))), None);
-        let plain = DomainCacheEntry { active_clusters: vec![(None, "c0".into())], failover_version: 3, ..Default::default() };
-        assert_eq!(plain.get_active_cluster_info_by_cluster_attribute(Some(&attr("region", "us"))), None);
-        assert_eq!(plain.get_active_cluster_info_by_cluster_attribute(None), Some(("c0".into(), 3)));
+        assert_eq!(
+            entry.get_active_cluster_info_by_cluster_attribute(None),
+            Some(("c0".into(), 7))
+        );
+        assert_eq!(
+            entry.get_active_cluster_info_by_cluster_attribute(Some(&attr("region", "us"))),
+            Some(("c1".into(), 11))
+        );
+        assert_eq!(
+            entry.get_active_cluster_info_by_cluster_attribute(Some(&attr("region", "eu"))),
+            Some(("c2".into(), 12))
+        );
+        assert_eq!(
+            entry.get_active_cluster_info_by_cluster_attribute(Some(&attr("region", "asia"))),
+            None
+        );
+        assert_eq!(
+            entry.get_active_cluster_info_by_cluster_attribute(Some(&attr("zone", "us"))),
+            None
+        );
+        let plain = DomainCacheEntry {
+            active_clusters: vec![(None, "c0".into())],
+            failover_version: 3,
+            ..Default::default()
+        };
+        assert_eq!(
+            plain.get_active_cluster_info_by_cluster_attribute(Some(&attr("region", "us"))),
+            None
+        );
+        assert_eq!(
+            plain.get_active_cluster_info_by_cluster_attribute(None),
+            Some(("c0".into(), 3))
+        );
     }
 
     #[test]
     fn duplicate_request_message_matches_go() {
-        let e = HistoryError::DuplicateRequest { request_type: WorkflowRequestType::Signal, run_id: "r1".into() };
-        assert_eq!(e.to_string(), "Request has already been applied to runID: r1");
+        let e = HistoryError::DuplicateRequest {
+            request_type: WorkflowRequestType::Signal,
+            run_id: "r1".into(),
+        };
+        assert_eq!(
+            e.to_string(),
+            "Request has already been applied to runID: r1"
+        );
     }
 }

@@ -26,7 +26,10 @@ fn count(ts: &TaskStore, cluster: &str) -> usize {
 #[tokio::test]
 async fn get_error_on_unknown_cluster() {
     let ts = store(FakeDomains::default(), FakeHydrator::default());
-    let err = ts.get("unknown cluster", &history_task(11)).await.unwrap_err();
+    let err = ts
+        .get("unknown cluster", &history_task(11))
+        .await
+        .unwrap_err();
     assert!(matches!(err, ReplicationError::UnknownCluster));
 }
 
@@ -40,7 +43,11 @@ async fn get_error_resolving_domain() {
 #[tokio::test]
 async fn get_skips_task_for_domains_not_belonging_to_polling_cluster() {
     let ts = store(FakeDomains::test_domain(), FakeHydrator::default());
-    assert!(ts.get(CLUSTER_B, &history_task(11)).await.unwrap().is_none());
+    assert!(ts
+        .get(CLUSTER_B, &history_task(11))
+        .await
+        .unwrap()
+        .is_none());
 }
 
 #[tokio::test]
@@ -65,7 +72,10 @@ async fn get_returns_non_cached_replication_task_by_hydrating_it() {
 #[tokio::test]
 async fn get_fails_to_hydrate_replication_task() {
     let mut h = FakeHydrator::default();
-    h.0.insert(11, Err(ReplicationError::Other("error hydrating task".into())));
+    h.0.insert(
+        11,
+        Err(ReplicationError::Other("error hydrating task".into())),
+    );
     let ts = store(FakeDomains::test_domain(), h);
     let err = ts.get(CLUSTER_A, &history_task(11)).await.unwrap_err();
     assert_eq!(err.to_string(), "error hydrating task");
@@ -75,7 +85,11 @@ async fn get_fails_to_hydrate_replication_task() {
 #[tokio::test]
 async fn get_hydrator_returns_nothing_is_ignored() {
     let ts = store(FakeDomains::test_domain(), FakeHydrator::default());
-    assert!(ts.get(CLUSTER_A, &history_task(11)).await.unwrap().is_none());
+    assert!(ts
+        .get(CLUSTER_A, &history_task(11))
+        .await
+        .unwrap()
+        .is_none());
 }
 
 #[test]
@@ -109,7 +123,10 @@ fn put_hydrated_task_into_appropriate_cache() {
 #[test]
 fn put_hydrated_task_without_domain_info_puts_it_to_all_caches() {
     let ts = store(FakeDomains::test_domain(), FakeHydrator::default());
-    ts.put(Some(Arc::new(ReplicationTask { source_task_id: Some(123), ..Default::default() })));
+    ts.put(Some(Arc::new(ReplicationTask {
+        source_task_id: Some(123),
+        ..Default::default()
+    })));
     assert_eq!(count(&ts, CLUSTER_A), 1);
     assert_eq!(count(&ts, CLUSTER_B), 1);
 }
@@ -144,7 +161,10 @@ fn ack_removes_tasks_up_to_level() {
 #[test]
 fn ack_error_on_unknown_cluster() {
     let ts = store(FakeDomains::default(), FakeHydrator::default());
-    assert!(matches!(ts.ack("unknown cluster", 0), Err(ReplicationError::UnknownCluster)));
+    assert!(matches!(
+        ts.ack("unknown cluster", 0),
+        Err(ReplicationError::UnknownCluster)
+    ));
 }
 
 #[test]

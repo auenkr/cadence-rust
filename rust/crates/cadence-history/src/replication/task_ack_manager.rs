@@ -3,6 +3,7 @@ use cadence_api::admin::ReplicationMessages;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::deps::HistoryTask;
 use super::deps::{
     ReplicationConfig, ReplicationError, ReplicationMessagesSizeFn, ReplicationMetrics, Result,
     TimeSource, EMPTY_MESSAGE_ID,
@@ -10,7 +11,6 @@ use super::deps::{
 use super::dynamic_task_batch_sizer::DynamicTaskBatchSizer;
 use super::task_reader::TaskReaderApi;
 use super::task_store::TaskStore;
-use super::deps::HistoryTask;
 
 const SCOPE: &str = "ReplicatorQueueProcessor";
 
@@ -77,7 +77,9 @@ impl TaskAckManager {
         polling_cluster: &str,
         last_read_task_id: i64,
     ) -> Result<ReplicationMessages> {
-        let result = self.get_tasks_inner(polling_cluster, last_read_task_id).await;
+        let result = self
+            .get_tasks_inner(polling_cluster, last_read_task_id)
+            .await;
         match &result {
             Ok(r) => self.dynamic_task_batch_sizer.analyse(None, Some(r)),
             Err(e) => self.dynamic_task_batch_sizer.analyse(Some(e), None),
@@ -99,12 +101,22 @@ impl TaskAckManager {
 
         let start = self.time_source.now_nanos();
         let result = self
-            .get_tasks_body(polling_cluster, previous_read_task_id, last_read_task_id, &tags)
+            .get_tasks_body(
+                polling_cluster,
+                previous_read_task_id,
+                last_read_task_id,
+                &tags,
+            )
             .await;
         let elapsed = (self.time_source.now_nanos() - start).max(0) as u64;
-        self.metrics.record_timer(SCOPE, "task_latency", &tags, Duration::from_nanos(elapsed));
         self.metrics
-            .exponential_histogram(SCOPE, "task_latency_histogram", &tags, Duration::from_nanos(elapsed));
+            .record_timer(SCOPE, "task_latency", &tags, Duration::from_nanos(elapsed));
+        self.metrics.exponential_histogram(
+            SCOPE,
+            "task_latency_histogram",
+            &tags,
+            Duration::from_nanos(elapsed),
+        );
         result
     }
 
@@ -116,7 +128,12 @@ impl TaskAckManager {
         tags: &[(&str, &str)],
     ) -> Result<GetTasksResult> {
         let batch_size = self.dynamic_task_batch_sizer.value();
-        self.metrics.update_gauge(SCOPE, "replication_tasks_batch_size", tags, batch_size as f64);
+        self.metrics.update_gauge(
+            SCOPE,
+            "replication_tasks_batch_size",
+            tags,
+            batch_size as f64,
+        );
 
         let max_read_level = self
             .ack_levels
@@ -126,9 +143,24 @@ impl TaskAckManager {
             .read(last_read_task_id, max_read_level, batch_size)
             .await?;
         let tasks_fetched = task_infos.len();
-        self.metrics.record_timer(SCOPE, "replication_tasks_fetched", tags, Duration::from_nanos(tasks_fetched as u64));
-        self.metrics.record_histogram_value(SCOPE, "replication_tasks_fetched_histogram", tags, tasks_fetched as f64);
-        self.metrics.add_counter(SCOPE, "replication_tasks_fetched_counter", tags, tasks_fetched as i64);
+        self.metrics.record_timer(
+            SCOPE,
+            "replication_tasks_fetched",
+            tags,
+            Duration::from_nanos(tasks_fetched as u64),
+        );
+        self.metrics.record_histogram_value(
+            SCOPE,
+            "replication_tasks_fetched_histogram",
+            tags,
+            tasks_fetched as f64,
+        );
+        self.metrics.add_counter(
+            SCOPE,
+            "replication_tasks_fetched_counter",
+            tags,
+            tasks_fetched as i64,
+        );
 
         let mut msgs = ReplicationMessages {
             replication_tasks: Vec::with_capacity(task_infos.len()),
@@ -146,14 +178,31 @@ impl TaskAckManager {
             };
 
         let lag_raw = max_read_level - oldest_unprocessed_task_id;
-        self.metrics.record_timer(SCOPE, "replication_tasks_lag_raw", tags, Duration::from_nanos(lag_raw.max(0) as u64));
-        self.metrics.record_histogram_value(SCOPE, "replication_tasks_lag_raw_histogram", tags, lag_raw as f64);
-        self.metrics.update_gauge(SCOPE, "replication_tasks_lag_raw_gauge", tags, lag_raw as f64);
+        self.metrics.record_timer(
+            SCOPE,
+            "replication_tasks_lag_raw",
+            tags,
+            Duration::from_nanos(lag_raw.max(0) as u64),
+        );
+        self.metrics.record_histogram_value(
+            SCOPE,
+            "replication_tasks_lag_raw_histogram",
+            tags,
+            lag_raw as f64,
+        );
+        self.metrics.update_gauge(
+            SCOPE,
+            "replication_tasks_lag_raw_gauge",
+            tags,
+            lag_raw as f64,
+        );
         self.metrics.record_histogram_duration(
             SCOPE,
             "replication_tasks_delay",
             tags,
-            Duration::from_nanos((self.time_source.now_nanos() - oldest_unprocessed_task_timestamp).max(0) as u64),
+            Duration::from_nanos(
+                (self.time_source.now_nanos() - oldest_unprocessed_task_timestamp).max(0) as u64,
+            ),
         );
 
         for info in &task_infos {
@@ -184,19 +233,64 @@ impl TaskAckManager {
         let is_shrunk = self.shrink_messages_by_size(&mut msgs)?;
 
         let replication_lag = max_read_level - msgs.last_retrieved_message_id;
-        self.metrics.record_timer(SCOPE, "replication_tasks_lag", tags, Duration::from_nanos(replication_lag.max(0) as u64));
-        self.metrics.record_histogram_value(SCOPE, "replication_tasks_lag_histogram", tags, replication_lag as f64);
-        self.metrics.update_gauge(SCOPE, "replication_tasks_lag_gauge", tags, replication_lag as f64);
+        self.metrics.record_timer(
+            SCOPE,
+            "replication_tasks_lag",
+            tags,
+            Duration::from_nanos(replication_lag.max(0) as u64),
+        );
+        self.metrics.record_histogram_value(
+            SCOPE,
+            "replication_tasks_lag_histogram",
+            tags,
+            replication_lag as f64,
+        );
+        self.metrics.update_gauge(
+            SCOPE,
+            "replication_tasks_lag_gauge",
+            tags,
+            replication_lag as f64,
+        );
 
         let tasks_returned = msgs.replication_tasks.len();
-        self.metrics.record_timer(SCOPE, "replication_tasks_returned", tags, Duration::from_nanos(tasks_returned as u64));
-        self.metrics.update_gauge(SCOPE, "replication_tasks_returned_gauge", tags, tasks_returned as f64);
-        self.metrics.add_counter(SCOPE, "replication_tasks_returned_counter", tags, tasks_returned as i64);
+        self.metrics.record_timer(
+            SCOPE,
+            "replication_tasks_returned",
+            tags,
+            Duration::from_nanos(tasks_returned as u64),
+        );
+        self.metrics.update_gauge(
+            SCOPE,
+            "replication_tasks_returned_gauge",
+            tags,
+            tasks_returned as f64,
+        );
+        self.metrics.add_counter(
+            SCOPE,
+            "replication_tasks_returned_counter",
+            tags,
+            tasks_returned as i64,
+        );
 
         let tasks_returned_diff = task_infos.len() as i64 - tasks_returned as i64;
-        self.metrics.record_timer(SCOPE, "replication_tasks_returned_diff", tags, Duration::from_nanos(tasks_returned_diff.max(0) as u64));
-        self.metrics.update_gauge(SCOPE, "replication_tasks_returned_diff_gauge", tags, tasks_returned_diff as f64);
-        self.metrics.add_counter(SCOPE, "replication_tasks_returned_diff_counter", tags, tasks_returned_diff);
+        self.metrics.record_timer(
+            SCOPE,
+            "replication_tasks_returned_diff",
+            tags,
+            Duration::from_nanos(tasks_returned_diff.max(0) as u64),
+        );
+        self.metrics.update_gauge(
+            SCOPE,
+            "replication_tasks_returned_diff_gauge",
+            tags,
+            tasks_returned_diff as f64,
+        );
+        self.metrics.add_counter(
+            SCOPE,
+            "replication_tasks_returned_diff_counter",
+            tags,
+            tasks_returned_diff,
+        );
 
         self.ack_level(polling_cluster, last_read_task_id);
 

@@ -640,6 +640,21 @@ pub trait GoExecutionStore: Send + Sync {
         max_timestamp: i64,
         batch_size: i32,
     ) -> Result<Vec<TimerTask>, PersistenceError>;
+    /// Go `GetHistoryTasks` (timer category) with the store's own page token:
+    /// returns the page and the next token (empty when done).
+    async fn select_timer_tasks_page(
+        &self,
+        shard_id: i32,
+        min_timestamp: i64,
+        max_timestamp: i64,
+        batch_size: i32,
+        next_page_token: Vec<u8>,
+    ) -> Result<(Vec<TimerTask>, Vec<u8>), PersistenceError> {
+        let _ = next_page_token;
+        Err(PersistenceError::Internal(format!(
+            "select_timer_tasks_page not supported (shard {shard_id}, {min_timestamp}..{max_timestamp}, {batch_size})"
+        )))
+    }
     async fn complete_timer_task(
         &self,
         shard_id: i32,

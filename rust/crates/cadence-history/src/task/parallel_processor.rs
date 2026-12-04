@@ -84,7 +84,10 @@ impl ParallelTaskProcessor {
         Self::with_monitor_tick(options, DEFAULT_MONITOR_TICK)
     }
 
-    pub fn with_monitor_tick(options: ParallelTaskProcessorOptions, monitor_tick: Duration) -> Self {
+    pub fn with_monitor_tick(
+        options: ParallelTaskProcessorOptions,
+        monitor_tick: Duration,
+    ) -> Self {
         let (tx, rx) = mpsc::channel(options.queue_size.max(1));
         let (shutdown_tx, _) = watch::channel(false);
         Self {
@@ -142,7 +145,9 @@ impl ProcInner {
 
     async fn execute_task(&self, task: TaskRef, worker_shutdown: &watch::Receiver<bool>) {
         tracing::debug!("parallel processor worker executing task");
-        let run = AssertUnwindSafe(self.run_with_retry(&task, worker_shutdown)).catch_unwind().await;
+        let run = AssertUnwindSafe(self.run_with_retry(&task, worker_shutdown))
+            .catch_unwind()
+            .await;
         tracing::debug!(result = ?run.as_ref().map(|r| r.as_ref().map_err(|e| e.to_string())).map_err(|_| "panic"), "parallel processor task finished");
         match run {
             Ok(Ok(())) => task.ack(),
@@ -227,7 +232,12 @@ impl Daemon for ParallelTaskProcessor {
     async fn start(&self) {
         let i = &self.inner;
         if i.status
-            .compare_exchange(STATUS_INITIALIZED, STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_INITIALIZED,
+                STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -242,7 +252,12 @@ impl Daemon for ParallelTaskProcessor {
     async fn stop(&self) {
         let i = &self.inner;
         if i.status
-            .compare_exchange(STATUS_STARTED, STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_STARTED,
+                STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -360,7 +375,10 @@ impl<K: Hash + Eq + Clone> WrrPool<K> {
             return c;
         }
         let (tx, rx) = mpsc::channel(self.buffer_size.max(1));
-        let c = Arc::new(TaskChannel { tx, rx: Mutex::new(rx) });
+        let c = Arc::new(TaskChannel {
+            tx,
+            rx: Mutex::new(rx),
+        });
         map.insert(key.clone(), (c.clone(), weight));
         self.update_schedule(&map);
         c
@@ -374,7 +392,12 @@ impl<K: Hash + Eq + Clone> WrrPool<K> {
     }
 
     fn all_channels(&self) -> Vec<Arc<TaskChannel>> {
-        self.map.lock().unwrap().values().map(|(c, _)| c.clone()).collect()
+        self.map
+            .lock()
+            .unwrap()
+            .values()
+            .map(|(c, _)| c.clone())
+            .collect()
     }
 
     fn schedule(&self) -> Arc<IwrrSchedule> {
@@ -536,7 +559,12 @@ impl<K: Hash + Eq + Clone + Send + Sync + 'static> Daemon for WeightedRoundRobin
     async fn start(&self) {
         let i = &self.inner;
         if i.status
-            .compare_exchange(STATUS_INITIALIZED, STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_INITIALIZED,
+                STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -552,7 +580,12 @@ impl<K: Hash + Eq + Clone + Send + Sync + 'static> Daemon for WeightedRoundRobin
     async fn stop(&self) {
         let i = &self.inner;
         if i.status
-            .compare_exchange(STATUS_STARTED, STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_STARTED,
+                STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -658,7 +691,10 @@ mod tests {
     async fn nack_on_non_retryable() {
         let p = proc(1);
         p.start().await;
-        let t = Arc::new(T { fail_times: AtomicUsize::new(10), ..Default::default() });
+        let t = Arc::new(T {
+            fail_times: AtomicUsize::new(10),
+            ..Default::default()
+        });
         p.submit(t.clone()).await.unwrap();
         wait_for(|| t.nacked.load(Ordering::SeqCst)).await;
         assert_eq!(t.execs.load(Ordering::SeqCst), 1);
@@ -670,7 +706,11 @@ mod tests {
     async fn retry_then_success() {
         let p = proc(1);
         p.start().await;
-        let t = Arc::new(T { fail_times: AtomicUsize::new(2), retryable: true, ..Default::default() });
+        let t = Arc::new(T {
+            fail_times: AtomicUsize::new(2),
+            retryable: true,
+            ..Default::default()
+        });
         p.submit(t.clone()).await.unwrap();
         wait_for(|| t.acked.load(Ordering::SeqCst)).await;
         assert_eq!(t.execs.load(Ordering::SeqCst), 3);
@@ -681,7 +721,10 @@ mod tests {
     async fn panic_recovery_nacks() {
         let p = proc(1);
         p.start().await;
-        let t = Arc::new(T { panic: true, ..Default::default() });
+        let t = Arc::new(T {
+            panic: true,
+            ..Default::default()
+        });
         p.submit(t.clone()).await.unwrap();
         wait_for(|| t.nacked.load(Ordering::SeqCst)).await;
         assert!(t.nack_err.lock().unwrap().is_none());
@@ -699,7 +742,9 @@ mod tests {
         p.start().await;
         let t = Arc::new(T::default());
         p.submit(t.clone()).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(1), p.stop()).await.expect("stop before monitor startup must not lose shutdown");
+        tokio::time::timeout(Duration::from_secs(1), p.stop())
+            .await
+            .expect("stop before monitor startup must not lose shutdown");
         assert!(t.nacked.load(Ordering::SeqCst));
         assert!(!t.acked.load(Ordering::SeqCst));
         let r = p.submit(Arc::new(T::default())).await;
@@ -717,7 +762,11 @@ mod tests {
                 dispatcher_count: 1,
                 task_to_channel_key_fn: Arc::new(|t: &TaskRef| {
                     // key encoded through a downcast-free trick: use pointer-free hash via test map
-                    KEYS.with(|k| *k.borrow().get(&(Arc::as_ptr(t) as *const () as usize)).unwrap())
+                    KEYS.with(|k| {
+                        *k.borrow()
+                            .get(&(Arc::as_ptr(t) as *const () as usize))
+                            .unwrap()
+                    })
                 }),
                 channel_key_to_weight_fn: Arc::new(|k| if *k == 1 { 3 } else { 1 }),
             },
@@ -749,7 +798,10 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn wrr_honors_weights() {
-        let rec = Arc::new(Recorder { order: Mutex::new(vec![]), tasks: Mutex::new(HashMap::new()) });
+        let rec = Arc::new(Recorder {
+            order: Mutex::new(vec![]),
+            tasks: Mutex::new(HashMap::new()),
+        });
         let s = wrr(rec.clone(), 10);
         // enqueue before start so the dispatcher sees all tasks at once
         for key in [1u32, 2] {
@@ -770,7 +822,10 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn wrr_try_submit_full_and_closed() {
-        let rec = Arc::new(Recorder { order: Mutex::new(vec![]), tasks: Mutex::new(HashMap::new()) });
+        let rec = Arc::new(Recorder {
+            order: Mutex::new(vec![]),
+            tasks: Mutex::new(HashMap::new()),
+        });
         let s = wrr(rec.clone(), 1);
         let mk = |key: u32| -> TaskRef {
             let t: TaskRef = Arc::new(T::default());
@@ -787,7 +842,9 @@ mod tests {
         rec.tasks.lock().unwrap().insert(id, 2);
         assert!(s.try_submit(a_ref).unwrap());
         assert!(!s.try_submit(mk(2)).unwrap()); // dispatcher has not run yet (current_thread)
-        tokio::time::timeout(Duration::from_secs(1), s.stop()).await.expect("stop before dispatcher startup must not lose shutdown");
+        tokio::time::timeout(Duration::from_secs(1), s.stop())
+            .await
+            .expect("stop before dispatcher startup must not lose shutdown");
         assert!(a.nacked.load(Ordering::SeqCst));
         assert_eq!(s.try_submit(mk(2)), Err(SubmitError::SchedulerClosed));
         assert_eq!(s.submit(mk(2)).await, Err(SubmitError::SchedulerClosed));

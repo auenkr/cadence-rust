@@ -1,7 +1,7 @@
 //! Port of `go/service/history/failover/coordinator.go`.
 use super::*;
-use cadence_common::jitter::jit_duration;
 use cadence_api::types::FailoverMarkerAttributes;
+use cadence_common::jitter::jit_duration;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -103,7 +103,10 @@ impl CoordinatorImpl {
         self.p.time_source.now_nanos()
     }
 
-    async fn receive_failover_markers_loop(self: Arc<Self>, mut rx: mpsc::Receiver<ReceiveRequest>) {
+    async fn receive_failover_markers_loop(
+        self: Arc<Self>,
+        mut rx: mpsc::Receiver<ReceiveRequest>,
+    ) {
         let mut ticker = tokio::time::interval(CLEANUP_MARKER_INTERVAL);
         ticker.tick().await; // Go's ticker first fires after one interval.
         loop {
@@ -119,15 +122,21 @@ impl CoordinatorImpl {
         jit_duration(
             &mut rand::thread_rng(),
             self.p.config.notify_failover_marker_interval(),
-            self.p.config.notify_failover_marker_timer_jitter_coefficient(),
+            self.p
+                .config
+                .notify_failover_marker_timer_jitter_coefficient(),
         )
     }
 
-    async fn notify_failover_marker_loop(self: Arc<Self>, mut rx: mpsc::Receiver<NotificationRequest>) {
+    async fn notify_failover_marker_loop(
+        self: Arc<Self>,
+        mut rx: mpsc::Receiver<NotificationRequest>,
+    ) {
         let sleep = tokio::time::sleep(self.next_notify_interval());
         tokio::pin!(sleep);
         // Keyed by (domain_id, failover_version) like Go's FailoverMarkerAttributes mask.
-        let mut request_by_marker: HashMap<(Option<String>, Option<i64>), ReceiveRequest> = HashMap::new();
+        let mut request_by_marker: HashMap<(Option<String>, Option<i64>), ReceiveRequest> =
+            HashMap::new();
         loop {
             tokio::select! {
                 _ = self.shutdown.cancelled() => return,
@@ -159,23 +168,29 @@ impl CoordinatorImpl {
                     domain_id = %domain_id, local = record.failover_version, marker = marker_version,
                     "Dropped failover marker: local failover version is greater than marker version"
                 );
-                self.p.metrics.inc_counter(FailoverMetric::DroppedRegressedDomain, None);
+                self.p
+                    .metrics
+                    .inc_counter(FailoverMetric::DroppedRegressedDomain, None);
                 return;
             }
         }
 
         let now = self.now();
-        let record = recorder.entry(domain_id.clone()).or_insert_with(|| FailoverRecord {
-            failover_version: marker_version,
-            shards: HashSet::new(),
-            last_updated_time: 0,
-            first_seen_time: now,
-            first_marker_creation_time: 0,
-        });
+        let record = recorder
+            .entry(domain_id.clone())
+            .or_insert_with(|| FailoverRecord {
+                failover_version: marker_version,
+                shards: HashSet::new(),
+                last_updated_time: 0,
+                first_seen_time: now,
+                first_marker_creation_time: 0,
+            });
         record.last_updated_time = self.now();
         // skip non-positive values so a single bad marker can't poison the minimum
         let ct = marker.creation_time.unwrap_or_default();
-        if ct > 0 && (record.first_marker_creation_time == 0 || ct < record.first_marker_creation_time) {
+        if ct > 0
+            && (record.first_marker_creation_time == 0 || ct < record.first_marker_creation_time)
+        {
             record.first_marker_creation_time = ct;
         }
         for shard_id in &request.shard_ids {
@@ -187,7 +202,9 @@ impl CoordinatorImpl {
             Err(e) => {
                 tracing::error!(domain_id = %domain_id, error = %e,
                     "Coordinator failed to get domain name while recording failover markers from request");
-                self.p.metrics.inc_counter(FailoverMetric::CadenceFailures, Some(""));
+                self.p
+                    .metrics
+                    .inc_counter(FailoverMetric::CadenceFailures, Some(""));
                 return;
             }
         };
@@ -197,20 +214,28 @@ impl CoordinatorImpl {
             let first_marker_creation_time = record.first_marker_creation_time;
             let failover_version = record.failover_version;
             let clean_start = self.now();
-            let result = self.p.domain_manager.clean_pending_active_state(&domain_id, failover_version).await;
+            let result = self
+                .p
+                .domain_manager
+                .clean_pending_active_state(&domain_id, failover_version)
+                .await;
             let clean_duration = nanos(self.now() - clean_start);
             let updated = match result {
                 Ok(u) => u,
                 Err(e) => {
                     tracing::error!(domain_id = %domain_id, error = %e,
                         "Coordinator failed to update domain after receiving failover markers from all shards");
-                    self.p.metrics.inc_counter(FailoverMetric::CadenceFailures, None);
+                    self.p
+                        .metrics
+                        .inc_counter(FailoverMetric::CadenceFailures, None);
                     return;
                 }
             };
             recorder.remove(&domain_id);
             // reset the gauge so it does not linger at the last partial count
-            self.p.metrics.update_gauge(FailoverMetric::MarkerCount, Some(&domain_name), 0.0);
+            self.p
+                .metrics
+                .update_gauge(FailoverMetric::MarkerCount, Some(&domain_name), 0.0);
             if !updated {
                 // another path already cleared pending-active; avoid misleading log/latency
                 return;
@@ -218,8 +243,16 @@ impl CoordinatorImpl {
             let now = self.now();
             // earliest marker creation time across all shards for the full failover duration
             let failover_duration = nanos(now - first_marker_creation_time);
-            self.p.metrics.record_timer(FailoverMetric::GracefulFailoverLatency, Some(&domain_name), failover_duration);
-            self.p.metrics.record_timer(FailoverMetric::GracefulFailoverLatencyHistogram, Some(&domain_name), failover_duration);
+            self.p.metrics.record_timer(
+                FailoverMetric::GracefulFailoverLatency,
+                Some(&domain_name),
+                failover_duration,
+            );
+            self.p.metrics.record_timer(
+                FailoverMetric::GracefulFailoverLatencyHistogram,
+                Some(&domain_name),
+                failover_duration,
+            );
             tracing::info!(
                 domain_name = %domain_name, failover_version = ?marker.failover_version,
                 failover_duration_seconds = failover_duration.as_secs_f64(),
@@ -229,7 +262,10 @@ impl CoordinatorImpl {
             );
         } else {
             self.p.metrics.update_gauge(
-                FailoverMetric::MarkerCount, Some(&domain_name), record.shards.len() as f64);
+                FailoverMetric::MarkerCount,
+                Some(&domain_name),
+                record.shards.len() as f64,
+            );
         }
     }
 
@@ -248,10 +284,20 @@ impl CoordinatorImpl {
         }
         let tokens: Vec<FailoverMarkerToken> = request_by_marker
             .values()
-            .map(|r| FailoverMarkerToken { shard_ids: r.shard_ids.clone(), failover_marker: r.marker.clone() })
+            .map(|r| FailoverMarkerToken {
+                shard_ids: r.shard_ids.clone(),
+                failover_marker: r.marker.clone(),
+            })
             .collect();
-        if let Err(e) = self.p.history_client.notify_failover_markers(tokens, NOTIFY_REMOTE_COORDINATOR_TIMEOUT).await {
-            self.p.metrics.inc_counter(FailoverMetric::NotificationFailure, None);
+        if let Err(e) = self
+            .p
+            .history_client
+            .notify_failover_markers(tokens, NOTIFY_REMOTE_COORDINATOR_TIMEOUT)
+            .await
+        {
+            self.p
+                .metrics
+                .inc_counter(FailoverMetric::NotificationFailure, None);
             tracing::error!(error = %e, "Failed to notify failover markers");
             return Err(e);
         }
@@ -271,7 +317,10 @@ fn aggregate_notification_requests(
         let mask = (marker.domain_id.clone(), marker.failover_version);
         let req = request_by_marker
             .entry(mask)
-            .or_insert_with(|| ReceiveRequest { shard_ids: vec![], marker: marker.clone() });
+            .or_insert_with(|| ReceiveRequest {
+                shard_ids: vec![],
+                marker: marker.clone(),
+            });
         req.shard_ids.push(request.shard_id);
     }
 }
@@ -280,7 +329,12 @@ impl Coordinator for CoordinatorImpl {
     fn start(self: Arc<Self>) {
         if self
             .status
-            .compare_exchange(DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_INITIALIZED,
+                DAEMON_STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -299,7 +353,12 @@ impl Coordinator for CoordinatorImpl {
     fn stop(&self) {
         if self
             .status
-            .compare_exchange(DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_STARTED,
+                DAEMON_STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -310,7 +369,11 @@ impl Coordinator for CoordinatorImpl {
     }
 
     fn notify_failover_markers(&self, shard_id: i32, markers: Vec<FailoverMarkerAttributes>) {
-        tracing::info!(shard_id, markers = markers.len(), "failover-marker-coordinator-notify");
+        tracing::info!(
+            shard_id,
+            markers = markers.len(),
+            "failover-marker-coordinator-notify"
+        );
         // Go blocks on a full channel; here we await via a spawned send.
         let tx = self.notification_tx.clone();
         let req = NotificationRequest { shard_id, markers };
@@ -341,7 +404,9 @@ impl Coordinator for CoordinatorImpl {
             }
             std::thread::yield_now();
         };
-        let record = recorder.get(domain_id).ok_or(FailoverError::EntityNotExists)?;
+        let record = recorder
+            .get(domain_id)
+            .ok_or(FailoverError::EntityNotExists)?;
         let pending_shards = (0..self.p.config.number_of_shards() as i32)
             .filter(|i| !record.shards.contains(i))
             .collect();

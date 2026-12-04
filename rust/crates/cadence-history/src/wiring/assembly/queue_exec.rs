@@ -12,7 +12,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use crate::queue::deps as q;
-use crate::queue::shard_deps::{HistoryTaskFactory, QueueShardContext, QueueType as QQueueType, TaskFilter};
+use crate::queue::shard_deps::{
+    HistoryTaskFactory, QueueShardContext, QueueType as QQueueType, TaskFilter,
+};
 use crate::queue::task_allocator::TaskAllocator;
 use crate::queue::timer_queue_processor::{TimerQueueDeps, TimerQueueProcessor};
 use crate::queue::transfer_queue_processor::{TransferQueueDeps, TransferQueueProcessor};
@@ -66,7 +68,9 @@ impl DynamicRateLimiter {
 impl q::Limiter for DynamicRateLimiter {
     async fn wait(&self, timeout: Duration) -> Result<(), q::QueueError> {
         match self.reserve(timeout) {
-            None => Err(q::QueueError::Other("rate: Wait(n=1) would exceed context deadline".into())),
+            None => Err(q::QueueError::Other(
+                "rate: Wait(n=1) would exceed context deadline".into(),
+            )),
             Some((wait, _)) => {
                 if !wait.is_zero() {
                     tokio::time::sleep(wait).await;
@@ -92,10 +96,16 @@ mod dynamic_rate_limiter_tests {
     }
     impl Reference {
         fn reserve(&mut self, now: i64) -> i64 {
-            let t = (self.tokens + (now - self.last).max(0) as f64 / 1e9 * self.rate).min(self.burst) - 1.0;
+            let t = (self.tokens + (now - self.last).max(0) as f64 / 1e9 * self.rate)
+                .min(self.burst)
+                - 1.0;
             self.tokens = t;
             self.last = now;
-            if t < 0.0 { ((-t / self.rate) * 1e9) as i64 } else { 0 }
+            if t < 0.0 {
+                ((-t / self.rate) * 1e9) as i64
+            } else {
+                0
+            }
         }
     }
 
@@ -104,7 +114,10 @@ mod dynamic_rate_limiter_tests {
         let l = DynamicRateLimiter::new(Arc::new(|| 20));
         let t0 = 1_700_000_000_000_000_000i64;
         for _ in 0..20 {
-            assert_eq!(l.reserve_at(t0, Duration::from_secs(1)).unwrap().0, Duration::ZERO);
+            assert_eq!(
+                l.reserve_at(t0, Duration::from_secs(1)).unwrap().0,
+                Duration::ZERO
+            );
         }
         let w = l.reserve_at(t0, Duration::from_secs(1)).unwrap().0;
         assert!((w.as_secs_f64() - 0.05).abs() < 1e-6, "{w:?}");
@@ -116,26 +129,39 @@ mod dynamic_rate_limiter_tests {
     #[test]
     fn zero_rps_rejects() {
         let l = DynamicRateLimiter::new(Arc::new(|| 0));
-        assert!(l.reserve_at(1_700_000_000_000_000_000, Duration::from_secs(10)).is_none());
+        assert!(l
+            .reserve_at(1_700_000_000_000_000_000, Duration::from_secs(10))
+            .is_none());
     }
 
     #[test]
     fn replay_request_series_matches_reference_and_never_waits_longer() {
         let l = DynamicRateLimiter::new(Arc::new(|| 20));
         let t0 = 1_700_000_000_000_000_000i64;
-        let mut r = Reference { rate: 20.0, burst: 20.0, tokens: 20.0, last: t0 };
+        let mut r = Reference {
+            rate: 20.0,
+            burst: 20.0,
+            tokens: 20.0,
+            last: t0,
+        };
         // bursty / sparse / closely packed arrivals (ms offsets)
         let mut now = t0;
-        for (i, gap_ms) in [0, 0, 1, 2, 0, 3, 40, 0, 0, 120, 1, 1, 1, 500, 0, 0, 0, 0, 7, 7, 7, 900, 0, 1]
-            .iter()
-            .cycle()
-            .take(400)
-            .enumerate()
+        for (i, gap_ms) in [
+            0, 0, 1, 2, 0, 3, 40, 0, 0, 120, 1, 1, 1, 500, 0, 0, 0, 0, 7, 7, 7, 900, 0, 1,
+        ]
+        .iter()
+        .cycle()
+        .take(400)
+        .enumerate()
         {
             now += gap_ms * MS;
             let want = r.reserve(now);
             let got = l.reserve_at(now, Duration::MAX).unwrap().0.as_nanos() as i64;
-            assert!((got - want).abs() <= 1, "req {i} now+{}ms: got {got} want {want}", (now - t0) / MS);
+            assert!(
+                (got - want).abs() <= 1,
+                "req {i} now+{}ms: got {got} want {want}",
+                (now - t0) / MS
+            );
             // Go sleeps then proceeds; the sleeping caller does not advance the limiter clock.
         }
     }
@@ -148,7 +174,10 @@ mod dynamic_rate_limiter_tests {
         let (d, res) = l.reserve_at(t0, Duration::MAX).unwrap();
         assert_eq!(d, Duration::from_secs(1));
         l.cancel(&res);
-        assert_eq!(l.reserve_at(t0, Duration::MAX).unwrap().0, Duration::from_secs(1));
+        assert_eq!(
+            l.reserve_at(t0, Duration::MAX).unwrap().0,
+            Duration::from_secs(1)
+        );
     }
 }
 
@@ -189,7 +218,9 @@ fn from_task_err(e: t::TaskError) -> q::QueueError {
 
 fn to_task_err(e: q::QueueError) -> t::TaskError {
     match e {
-        q::QueueError::ShardClosed(_) => t::TaskError::ShardClosed { closed_at: t::Time::ZERO },
+        q::QueueError::ShardClosed(_) => t::TaskError::ShardClosed {
+            closed_at: t::Time::ZERO,
+        },
         q::QueueError::EntityNotExists(m) => t::TaskError::EntityNotExists(m),
         other => t::TaskError::Other(other.to_string()),
     }
@@ -223,7 +254,11 @@ pub struct TaskInfoAdapter {
 /// transfer tasks whose target run is unspecified; executors must see "" so the
 /// RPC targets the current run (signal/cancel by workflow id only).
 fn target_run_id(stored: &str) -> String {
-    if stored == "30000000-0000-f000-f000-000000000002" { String::new() } else { stored.to_string() }
+    if stored == "30000000-0000-f000-f000-000000000002" {
+        String::new()
+    } else {
+        stored.to_string()
+    }
 }
 
 #[cfg(test)]
@@ -249,36 +284,149 @@ fn typed_task(inner: &Arc<dyn q::PersistenceTask>) -> Option<Arc<dyn t::Persiste
     use crate::wiring::persistence::queues::SqlHistoryTask;
     let row = inner.as_any()?.downcast_ref::<SqlHistoryTask>()?;
     if let Some(x) = row.transfer_task() {
-        let wf = t::WorkflowIdentifier { domain_id: x.domain_id.clone(), workflow_id: x.workflow_id.clone(), run_id: x.run_id.clone() };
-        let td = t::TaskData { version: x.version, task_id: inner.get_task_id(), visibility_timestamp: t::Time(inner.get_visibility_timestamp().0) };
+        let wf = t::WorkflowIdentifier {
+            domain_id: x.domain_id.clone(),
+            workflow_id: x.workflow_id.clone(),
+            run_id: x.run_id.clone(),
+        };
+        let td = t::TaskData {
+            version: x.version,
+            task_id: inner.get_task_id(),
+            visibility_timestamp: t::Time(inner.get_visibility_timestamp().0),
+        };
         let (wf, td) = (|| wf.clone(), || td.clone());
         return Some(match x.task_type {
-            0 => Arc::new(t::DecisionTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), task_list: x.task_list.clone(), schedule_id: x.schedule_id, original_task_list: x.original_task_list.clone(), original_task_list_kind: tl_kind(x.original_task_list_kind) }) as Arc<dyn t::PersistenceTask>,
-            1 => Arc::new(t::ActivityTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), task_list: x.task_list.clone(), schedule_id: x.schedule_id, original_task_list: x.original_task_list.clone(), original_task_list_kind: tl_kind(x.original_task_list_kind) }),
-            2 => Arc::new(t::CloseExecutionTask { workflow_identifier: wf(), task_data: td() }),
-            3 => Arc::new(t::CancelExecutionTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), target_workflow_id: x.target_workflow_id.clone(), target_run_id: target_run_id(&x.target_run_id), target_child_workflow_only: x.target_child_workflow_only, initiated_id: x.schedule_id }),
-            4 => Arc::new(t::StartChildExecutionTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), target_workflow_id: x.target_workflow_id.clone(), initiated_id: x.schedule_id, task_list: x.task_list.clone() }),
-            5 => Arc::new(t::SignalExecutionTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), target_workflow_id: x.target_workflow_id.clone(), target_run_id: target_run_id(&x.target_run_id), target_child_workflow_only: x.target_child_workflow_only, initiated_id: x.schedule_id }),
-            6 => Arc::new(t::RecordWorkflowStartedTask { workflow_identifier: wf(), task_data: td() }),
-            7 => Arc::new(t::ResetWorkflowTask { workflow_identifier: wf(), task_data: td() }),
-            8 => Arc::new(t::UpsertWorkflowSearchAttributesTask { workflow_identifier: wf(), task_data: td(), task_list: x.task_list.clone() }),
-            9 => Arc::new(t::RecordWorkflowClosedTask { workflow_identifier: wf(), task_data: td() }),
-            10 => Arc::new(t::RecordChildExecutionCompletedTask { workflow_identifier: wf(), task_data: td(), target_domain_id: x.target_domain_id.clone(), target_workflow_id: x.target_workflow_id.clone(), target_run_id: target_run_id(&x.target_run_id) }),
-            11 => Arc::new(t::ApplyParentClosePolicyTask { workflow_identifier: wf(), task_data: td(), target_domain_ids: x.target_domain_ids.clone() }),
+            0 => Arc::new(t::DecisionTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+                target_domain_id: x.target_domain_id.clone(),
+                task_list: x.task_list.clone(),
+                schedule_id: x.schedule_id,
+                original_task_list: x.original_task_list.clone(),
+                original_task_list_kind: tl_kind(x.original_task_list_kind),
+            }) as Arc<dyn t::PersistenceTask>,
+            1 => Arc::new(t::ActivityTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+                target_domain_id: x.target_domain_id.clone(),
+                task_list: x.task_list.clone(),
+                schedule_id: x.schedule_id,
+                original_task_list: x.original_task_list.clone(),
+                original_task_list_kind: tl_kind(x.original_task_list_kind),
+            }),
+            2 => Arc::new(t::CloseExecutionTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+            }),
+            3 => Arc::new(t::CancelExecutionTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+                target_domain_id: x.target_domain_id.clone(),
+                target_workflow_id: x.target_workflow_id.clone(),
+                target_run_id: target_run_id(&x.target_run_id),
+                target_child_workflow_only: x.target_child_workflow_only,
+                initiated_id: x.schedule_id,
+            }),
+            4 => Arc::new(t::StartChildExecutionTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+                target_domain_id: x.target_domain_id.clone(),
+                target_workflow_id: x.target_workflow_id.clone(),
+                initiated_id: x.schedule_id,
+                task_list: x.task_list.clone(),
+            }),
+            5 => Arc::new(t::SignalExecutionTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+                target_domain_id: x.target_domain_id.clone(),
+                target_workflow_id: x.target_workflow_id.clone(),
+                target_run_id: target_run_id(&x.target_run_id),
+                target_child_workflow_only: x.target_child_workflow_only,
+                initiated_id: x.schedule_id,
+            }),
+            6 => Arc::new(t::RecordWorkflowStartedTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+            }),
+            7 => Arc::new(t::ResetWorkflowTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+            }),
+            8 => Arc::new(t::UpsertWorkflowSearchAttributesTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+                task_list: x.task_list.clone(),
+            }),
+            9 => Arc::new(t::RecordWorkflowClosedTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+            }),
+            10 => Arc::new(t::RecordChildExecutionCompletedTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+                target_domain_id: x.target_domain_id.clone(),
+                target_workflow_id: x.target_workflow_id.clone(),
+                target_run_id: target_run_id(&x.target_run_id),
+            }),
+            11 => Arc::new(t::ApplyParentClosePolicyTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+                target_domain_ids: x.target_domain_ids.clone(),
+            }),
             _ => return None,
         });
     }
     let x = row.timer_task()?;
-    let wf = t::WorkflowIdentifier { domain_id: x.domain_id.clone(), workflow_id: x.workflow_id.clone(), run_id: x.run_id.clone() };
-    let td = t::TaskData { version: x.version, task_id: inner.get_task_id(), visibility_timestamp: t::Time(inner.get_visibility_timestamp().0) };
+    let wf = t::WorkflowIdentifier {
+        domain_id: x.domain_id.clone(),
+        workflow_id: x.workflow_id.clone(),
+        run_id: x.run_id.clone(),
+    };
+    let td = t::TaskData {
+        version: x.version,
+        task_id: inner.get_task_id(),
+        visibility_timestamp: t::Time(inner.get_visibility_timestamp().0),
+    };
     Some(match x.task_type {
-        0 => Arc::new(t::DecisionTimeoutTask { workflow_identifier: wf, task_data: td, event_id: x.event_id, schedule_attempt: x.schedule_attempt, timeout_type: x.timeout_type }) as Arc<dyn t::PersistenceTask>,
-        1 => Arc::new(t::ActivityTimeoutTask { workflow_identifier: wf, task_data: td, event_id: x.event_id, attempt: x.schedule_attempt, timeout_type: x.timeout_type }),
-        2 => Arc::new(t::UserTimerTask { workflow_identifier: wf, task_data: td, event_id: x.event_id }),
-        3 => Arc::new(t::WorkflowTimeoutTask { workflow_identifier: wf, task_data: td }),
-        4 => Arc::new(t::DeleteHistoryEventTask { workflow_identifier: wf, task_data: td }),
-        5 => Arc::new(t::ActivityRetryTimerTask { workflow_identifier: wf, task_data: td, event_id: x.event_id, attempt: x.schedule_attempt }),
-        6 => Arc::new(t::WorkflowBackoffTimerTask { workflow_identifier: wf, task_data: td, event_id: x.event_id, timeout_type: x.timeout_type }),
+        0 => Arc::new(t::DecisionTimeoutTask {
+            workflow_identifier: wf,
+            task_data: td,
+            event_id: x.event_id,
+            schedule_attempt: x.schedule_attempt,
+            timeout_type: x.timeout_type,
+        }) as Arc<dyn t::PersistenceTask>,
+        1 => Arc::new(t::ActivityTimeoutTask {
+            workflow_identifier: wf,
+            task_data: td,
+            event_id: x.event_id,
+            attempt: x.schedule_attempt,
+            timeout_type: x.timeout_type,
+        }),
+        2 => Arc::new(t::UserTimerTask {
+            workflow_identifier: wf,
+            task_data: td,
+            event_id: x.event_id,
+        }),
+        3 => Arc::new(t::WorkflowTimeoutTask {
+            workflow_identifier: wf,
+            task_data: td,
+        }),
+        4 => Arc::new(t::DeleteHistoryEventTask {
+            workflow_identifier: wf,
+            task_data: td,
+        }),
+        5 => Arc::new(t::ActivityRetryTimerTask {
+            workflow_identifier: wf,
+            task_data: td,
+            event_id: x.event_id,
+            attempt: x.schedule_attempt,
+        }),
+        6 => Arc::new(t::WorkflowBackoffTimerTask {
+            workflow_identifier: wf,
+            task_data: td,
+            event_id: x.event_id,
+            timeout_type: x.timeout_type,
+        }),
         _ => return None,
     })
 }
@@ -309,10 +457,16 @@ impl t::PersistenceTask for TaskInfoAdapter {
         self
     }
     fn get_original_task_list(&self) -> String {
-        self.typed.as_ref().map(|x| x.get_original_task_list()).unwrap_or_default()
+        self.typed
+            .as_ref()
+            .map(|x| x.get_original_task_list())
+            .unwrap_or_default()
     }
     fn get_original_task_list_kind(&self) -> t::TaskListKind {
-        self.typed.as_ref().map(|x| x.get_original_task_list_kind()).unwrap_or_default()
+        self.typed
+            .as_ref()
+            .map(|x| x.get_original_task_list_kind())
+            .unwrap_or_default()
     }
     fn get_task_category(&self) -> t::HistoryTaskCategory {
         to_task_category(self.inner.get_task_category())
@@ -394,7 +548,9 @@ impl q::Task for QueueTaskAdapter {
         let task_id = t::PersistenceTask::get_task_id(&*self.inner);
         match from_task_category(t::PersistenceTask::get_task_category(&*self.inner)) {
             q::HistoryTaskCategory::Timer => q::TaskKey::Timer {
-                visibility_timestamp: q::Time(t::PersistenceTask::get_visibility_timestamp(&*self.inner).0),
+                visibility_timestamp: q::Time(
+                    t::PersistenceTask::get_visibility_timestamp(&*self.inner).0,
+                ),
                 task_id,
             },
             q::HistoryTaskCategory::Transfer => q::TaskKey::Transfer { task_id },
@@ -500,7 +656,8 @@ fn to_task_filter(filter: TaskFilter) -> ti::Filter {
             .downcast_ref::<TaskInfoAdapter>()
             .ok_or_else(|| t::TaskError::Other("unexpected persistence task type".into()))?;
         let fut = filter(adapter.inner().clone());
-        tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(fut)).map_err(to_task_err)
+        tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(fut))
+            .map_err(to_task_err)
     })
 }
 
@@ -517,20 +674,22 @@ pub struct HistoryTaskFactoryDeps {
 
 /// Builds the closure the queue processors use as `task.NewHistoryTask`.
 pub fn new_history_task_factory(deps: HistoryTaskFactoryDeps) -> HistoryTaskFactory {
-    Arc::new(move |info: Arc<dyn q::PersistenceTask>, queue_type: QQueueType, filter: TaskFilter| {
-        let task = new_history_task(
-            deps.shard.clone(),
-            TaskInfoAdapter::new(info),
-            to_task_queue_type(queue_type),
-            deps.logger.clone(),
-            to_task_filter(filter),
-            deps.executor.clone(),
-            deps.processor.clone(),
-            deps.redispatcher.clone(),
-            deps.critical_retry_count.clone(),
-        );
-        QueueTaskAdapter::new(task) as q::TaskRef
-    })
+    Arc::new(
+        move |info: Arc<dyn q::PersistenceTask>, queue_type: QQueueType, filter: TaskFilter| {
+            let task = new_history_task(
+                deps.shard.clone(),
+                TaskInfoAdapter::new(info),
+                to_task_queue_type(queue_type),
+                deps.logger.clone(),
+                to_task_filter(filter),
+                deps.executor.clone(),
+                deps.processor.clone(),
+                deps.redispatcher.clone(),
+                deps.critical_retry_count.clone(),
+            );
+            QueueTaskAdapter::new(task) as q::TaskRef
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -538,7 +697,8 @@ pub fn new_history_task_factory(deps: HistoryTaskFactoryDeps) -> HistoryTaskFact
 // ---------------------------------------------------------------------------
 
 /// Creates a `task::Redispatcher` for one processor (Go `task.NewRedispatcher`).
-pub type TaskRedispatcherFactory = Arc<dyn Fn(ti::QueueType) -> Arc<dyn ti::Redispatcher> + Send + Sync>;
+pub type TaskRedispatcherFactory =
+    Arc<dyn Fn(ti::QueueType) -> Arc<dyn ti::Redispatcher> + Send + Sync>;
 
 /// Dependencies shared by the transfer and timer processors of one shard.
 #[derive(Clone)]
@@ -570,8 +730,14 @@ struct Prepared {
 
 /// Pre-builds the redispatchers (one per processor; the queue constructors ask for the standby
 /// ones in `remote_cluster_names()` order) so each task factory and its queue share the same instance.
-fn prepare(common: &QueueExecCommon, active_type: ti::QueueType, standby_type: ti::QueueType, ex: CategoryExecutors) -> Prepared {
-    let make_factory = |executor: Arc<dyn ti::Executor>, redispatcher: Arc<dyn ti::Redispatcher>| {
+fn prepare(
+    common: &QueueExecCommon,
+    active_type: ti::QueueType,
+    standby_type: ti::QueueType,
+    ex: CategoryExecutors,
+) -> Prepared {
+    let make_factory = |executor: Arc<dyn ti::Executor>,
+                        redispatcher: Arc<dyn ti::Redispatcher>| {
         new_history_task_factory(HistoryTaskFactoryDeps {
             shard: common.task_shard.clone(),
             executor,
@@ -588,7 +754,11 @@ fn prepare(common: &QueueExecCommon, active_type: ti::QueueType, standby_type: t
     let mut standby_task_factories = HashMap::new();
     let mut standby_queue_redispatchers = VecDeque::new();
     for cluster in common.queue_shard.remote_cluster_names() {
-        let executor = ex.standby.get(&cluster).unwrap_or_else(|| panic!("missing standby executor for {cluster}")).clone();
+        let executor = ex
+            .standby
+            .get(&cluster)
+            .unwrap_or_else(|| panic!("missing standby executor for {cluster}"))
+            .clone();
         let rd = (common.redispatcher_factory)(standby_type);
         standby_task_factories.insert(cluster, make_factory(executor, rd.clone()));
         standby_queue_redispatchers.push_back(rd);
@@ -600,7 +770,11 @@ fn prepare(common: &QueueExecCommon, active_type: ti::QueueType, standby_type: t
         match qt {
             QQueueType::ActiveTransfer | QQueueType::ActiveTimer => active_q.clone(),
             QQueueType::StandbyTransfer | QQueueType::StandbyTimer => {
-                let rd = standby_q.lock().unwrap().pop_front().expect("standby redispatcher");
+                let rd = standby_q
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .expect("standby redispatcher");
                 RedispatcherAdapter::new(rd)
             }
         }
@@ -619,8 +793,16 @@ fn rate_limiter_factory() -> Arc<dyn Fn(q::IntFn) -> Arc<dyn q::Limiter> + Send 
 }
 
 /// Go `NewTransferQueueProcessor` wired to real task executors.
-pub fn build_transfer_queue_processor(common: &QueueExecCommon, executors: CategoryExecutors) -> Arc<TransferQueueProcessor> {
-    let p = prepare(common, ti::QueueType::ActiveTransfer, ti::QueueType::StandbyTransfer, executors);
+pub fn build_transfer_queue_processor(
+    common: &QueueExecCommon,
+    executors: CategoryExecutors,
+) -> Arc<TransferQueueProcessor> {
+    let p = prepare(
+        common,
+        ti::QueueType::ActiveTransfer,
+        ti::QueueType::StandbyTransfer,
+        executors,
+    );
     TransferQueueProcessor::new(TransferQueueDeps {
         shard: common.queue_shard.clone(),
         task_processor: p.task_processor,
@@ -634,8 +816,16 @@ pub fn build_transfer_queue_processor(common: &QueueExecCommon, executors: Categ
 }
 
 /// Go `NewTimerQueueProcessor` wired to real task executors.
-pub fn build_timer_queue_processor(common: &QueueExecCommon, executors: CategoryExecutors) -> Arc<TimerQueueProcessor> {
-    let p = prepare(common, ti::QueueType::ActiveTimer, ti::QueueType::StandbyTimer, executors);
+pub fn build_timer_queue_processor(
+    common: &QueueExecCommon,
+    executors: CategoryExecutors,
+) -> Arc<TimerQueueProcessor> {
+    let p = prepare(
+        common,
+        ti::QueueType::ActiveTimer,
+        ti::QueueType::StandbyTimer,
+        executors,
+    );
     TimerQueueProcessor::new(TimerQueueDeps {
         shard: common.queue_shard.clone(),
         task_processor: p.task_processor,

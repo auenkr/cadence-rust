@@ -329,10 +329,16 @@ struct Checksum {
 type ApiEnums = BTreeMap<String, BTreeMap<String, String>>;
 fn api_enums() -> &'static ApiEnums {
     static ENUMS: std::sync::OnceLock<ApiEnums> = std::sync::OnceLock::new();
-    ENUMS.get_or_init(|| serde_json::from_str(include_str!("mutable_state_api_enums.json")).expect("Go enum JSON names"))
+    ENUMS.get_or_init(|| {
+        serde_json::from_str(include_str!("mutable_state_api_enums.json"))
+            .expect("Go enum JSON names")
+    })
 }
 fn enum_text(kind: &str, value: i64) -> String {
-    api_enums().get(kind).and_then(|values| values.get(&value.to_string())).cloned()
+    api_enums()
+        .get(kind)
+        .and_then(|values| values.get(&value.to_string()))
+        .cloned()
         .unwrap_or_else(|| format!("{kind}({value})"))
 }
 
@@ -654,8 +660,7 @@ fn api<T: Serialize>(value: &T, kind: &'static str) -> HResult<ApiJson> {
 }
 type ApiSchema = BTreeMap<String, Vec<(String, String, bool)>>;
 fn api_schema() -> &'static ApiSchema {
-    static SCHEMA: std::sync::OnceLock<ApiSchema> =
-        std::sync::OnceLock::new();
+    static SCHEMA: std::sync::OnceLock<ApiSchema> = std::sync::OnceLock::new();
     SCHEMA.get_or_init(|| {
         serde_json::from_str(include_str!("mutable_state_api_schema.json"))
             .expect("Go API JSON field schema")
@@ -868,4 +873,3 @@ mod tests {
         );
     }
 }
-

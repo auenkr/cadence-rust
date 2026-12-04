@@ -25,7 +25,9 @@ pub fn classify_execution_error(error: &ExecutionError) -> CassandraErrorKind {
             RequestAttemptError::DbError(DbError::Overloaded, _) => CassandraErrorKind::Throttled,
             RequestAttemptError::DbError(DbError::Unavailable { .. }, message)
                 if message.contains("Cannot perform LWT operation")
-                    || message.to_lowercase().contains("cannot achieve consistency level") =>
+                    || message
+                        .to_lowercase()
+                        .contains("cannot achieve consistency level") =>
             {
                 CassandraErrorKind::DbUnavailable
             }
@@ -52,7 +54,10 @@ mod tests {
 
     #[test]
     fn categories() {
-        assert_eq!(classify(&attempt(DbError::Overloaded, "x")), CassandraErrorKind::Throttled);
+        assert_eq!(
+            classify(&attempt(DbError::Overloaded, "x")),
+            CassandraErrorKind::Throttled
+        );
         assert_eq!(
             classify(&attempt(
                 DbError::Unavailable {

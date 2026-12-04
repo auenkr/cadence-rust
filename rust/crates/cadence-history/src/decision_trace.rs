@@ -9,7 +9,9 @@ static START: OnceLock<Instant> = OnceLock::new();
 #[inline]
 pub fn enabled() -> bool {
     *ENABLED.get_or_init(|| {
-        let on = std::env::var("CADENCE_TRACE_DECISION").map(|v| v == "1" || v == "true").unwrap_or(false);
+        let on = std::env::var("CADENCE_TRACE_DECISION")
+            .map(|v| v == "1" || v == "true")
+            .unwrap_or(false);
         if on {
             let _ = START.set(Instant::now());
         }

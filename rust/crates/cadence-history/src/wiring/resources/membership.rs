@@ -14,7 +14,10 @@ pub struct MembershipResolver {
 
 impl MembershipResolver {
     pub fn new(who_am_i: impl Into<String>, hosts: Vec<Host>) -> Self {
-        Self { who_am_i: who_am_i.into(), ring: RwLock::new(Ring::new(hosts)) }
+        Self {
+            who_am_i: who_am_i.into(),
+            ring: RwLock::new(Ring::new(hosts)),
+        }
     }
     /// Replace the member set (called on every membership change event).
     pub fn update_hosts(&self, hosts: Vec<Host>) {
@@ -32,7 +35,8 @@ impl MembershipResolver {
     }
     /// True when this host owns `key` (shard ownership check in the controller).
     pub fn owns(&self, key: &str) -> bool {
-        self.lookup(key).is_some_and(|h| h.identity() == self.who_am_i)
+        self.lookup(key)
+            .is_some_and(|h| h.identity() == self.who_am_i)
     }
 }
 
@@ -40,7 +44,11 @@ impl MembershipResolver {
 mod tests {
     use super::*;
     fn host(a: &str) -> Host {
-        Host { address: a.into(), identity: a.into(), grpc_address: String::new() }
+        Host {
+            address: a.into(),
+            identity: a.into(),
+            grpc_address: String::new(),
+        }
     }
     #[test]
     fn single_member_owns_everything() {

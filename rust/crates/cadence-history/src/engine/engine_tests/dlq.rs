@@ -30,18 +30,34 @@ impl ReplicationDLQHandler for FakeDlqHandler {
 }
 
 fn task(id: i64) -> ReplicationTask {
-    ReplicationTask { source_task_id: Some(id), ..Default::default() }
+    ReplicationTask {
+        source_task_id: Some(id),
+        ..Default::default()
+    }
 }
 
 fn info(id: i64) -> ReplicationTaskInfo {
-    ReplicationTaskInfo { task_id: id, ..Default::default() }
+    ReplicationTaskInfo {
+        task_id: id,
+        ..Default::default()
+    }
 }
 
-async fn run_read(tasks: Vec<Option<ReplicationTask>>, infos: Vec<ReplicationTaskInfo>) -> ReadDLQMessagesResponse {
+async fn run_read(
+    tasks: Vec<Option<ReplicationTask>>,
+    infos: Vec<ReplicationTaskInfo>,
+) -> ReadDLQMessagesResponse {
     let mut engine = nop_engine();
     engine.replication_dlq_handler = Arc::new(FakeDlqHandler { tasks, info: infos });
-    let request = ReadDLQMessagesRequest { dlq_type: Some(DLQType::Replication), source_cluster: "source".into(), ..Default::default() };
-    engine.read_dlq_messages(&request).await.expect("read_dlq_messages")
+    let request = ReadDLQMessagesRequest {
+        dlq_type: Some(DLQType::Replication),
+        source_cluster: "source".into(),
+        ..Default::default()
+    };
+    engine
+        .read_dlq_messages(&request)
+        .await
+        .expect("read_dlq_messages")
 }
 
 fn ids(tasks: &[ReplicationTask]) -> Vec<Option<i64>> {
@@ -64,10 +80,20 @@ async fn read_dlq_messages_drops_nil_tasks_all_hydrated() {
 
 #[tokio::test]
 async fn read_dlq_messages_drops_nil_tasks_nil_task_is_dropped() {
-    let resp = run_read(vec![Some(task(1)), None, Some(task(3))], vec![info(1), info(2), info(3)]).await;
+    let resp = run_read(
+        vec![Some(task(1)), None, Some(task(3))],
+        vec![info(1), info(2), info(3)],
+    )
+    .await;
     assert_eq!(ids(&resp.replication_tasks), vec![Some(1), Some(3)]);
     // The full set of tasks is still represented by their info entries.
-    assert_eq!(resp.replication_tasks_info.iter().map(|i| i.task_id).collect::<Vec<_>>(), vec![1, 2, 3]);
+    assert_eq!(
+        resp.replication_tasks_info
+            .iter()
+            .map(|i| i.task_id)
+            .collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
     // The response must be serializable.
     serde_json::to_string(&resp).expect("serialize response");
 }
@@ -82,18 +108,33 @@ async fn read_dlq_messages_drops_nil_tasks_only_nil_tasks() {
 #[tokio::test]
 async fn read_dlq_messages_defaults_dlq_type_to_invalid() {
     let mut engine = nop_engine();
-    engine.replication_dlq_handler = Arc::new(FakeDlqHandler { tasks: vec![], info: vec![] });
-    let resp = engine.read_dlq_messages(&ReadDLQMessagesRequest::default()).await.unwrap();
+    engine.replication_dlq_handler = Arc::new(FakeDlqHandler {
+        tasks: vec![],
+        info: vec![],
+    });
+    let resp = engine
+        .read_dlq_messages(&ReadDLQMessagesRequest::default())
+        .await
+        .unwrap();
     assert_eq!(resp.dlq_type, Some(DLQType::Invalid));
 }
 
 #[tokio::test]
 async fn count_purge_merge_dlq_delegate_to_handler() {
     let mut engine = nop_engine();
-    engine.replication_dlq_handler = Arc::new(FakeDlqHandler { tasks: vec![], info: vec![] });
+    engine.replication_dlq_handler = Arc::new(FakeDlqHandler {
+        tasks: vec![],
+        info: vec![],
+    });
     assert!(engine.count_dlq_messages(true).await.unwrap().is_empty());
-    engine.purge_dlq_messages(&PurgeDLQMessagesRequest::default()).await.unwrap();
-    let merged = engine.merge_dlq_messages(&MergeDLQMessagesRequest::default()).await.unwrap();
+    engine
+        .purge_dlq_messages(&PurgeDLQMessagesRequest::default())
+        .await
+        .unwrap();
+    let merged = engine
+        .merge_dlq_messages(&MergeDLQMessagesRequest::default())
+        .await
+        .unwrap();
     assert!(merged.next_page_token.is_empty());
 }
 
@@ -101,7 +142,14 @@ async fn count_purge_merge_dlq_delegate_to_handler() {
 fn convert_to_replication_task_maps_types() {
     use crate::engine::dlq_operations::convert_to_replication_task;
     for (task_type, ok) in [(0, true), (1, true), (2, true), (9, false)] {
-        let info = ReplicationTaskInfo { task_type, ..Default::default() };
-        assert_eq!(convert_to_replication_task(&info).is_ok(), ok, "task_type {task_type}");
+        let info = ReplicationTaskInfo {
+            task_type,
+            ..Default::default()
+        };
+        assert_eq!(
+            convert_to_replication_task(&info).is_ok(),
+            ok,
+            "task_type {task_type}"
+        );
     }
 }

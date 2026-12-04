@@ -36,7 +36,9 @@ pub struct FailoverDomainEntry {
 impl FailoverDomainEntry {
     /// `DomainReplicationConfig.IsActiveActive`
     pub fn is_active_active(&self) -> bool {
-        self.active_cluster_scopes.as_ref().is_some_and(|s| !s.is_empty())
+        self.active_cluster_scopes
+            .as_ref()
+            .is_some_and(|s| !s.is_empty())
     }
 
     /// `DomainCacheEntry.IsActiveIn`
@@ -73,7 +75,8 @@ pub struct FailoverMarkerTask {
 }
 
 /// Callbacks registered on the domain cache.
-pub type DomainChangedFn = Arc<dyn Fn(Vec<FailoverDomainEntry>) -> BoxFuture<'static, ()> + Send + Sync>;
+pub type DomainChangedFn =
+    Arc<dyn Fn(Vec<FailoverDomainEntry>) -> BoxFuture<'static, ()> + Send + Sync>;
 /// `lockTaskProcessingForDomainUpdate` as a prepare callback.
 pub type DomainLockFn = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
 
@@ -93,19 +96,36 @@ pub trait DomainFailoverHost: Send + Sync {
     /// The host owns the catch-up function: it lists all domains, calls [`catch_up_entries`]
     /// with `initial_notification_version` and, when the result is non-empty, invokes `lock`
     /// followed by `changed(entries)`.
-    fn register_domain_change_callback(&self, shard_name: &str, initial_notification_version: i64, lock: DomainLockFn, changed: DomainChangedFn);
+    fn register_domain_change_callback(
+        &self,
+        shard_name: &str,
+        initial_notification_version: i64,
+        lock: DomainLockFn,
+        changed: DomainChangedFn,
+    );
 }
 
 /// The ordering and filtering part of `catchUpFn`: sort by notification version and keep the
 /// domains with `NotificationVersion >= initialNotificationVersion`.
-pub fn catch_up_entries(mut domains: Vec<FailoverDomainEntry>, initial_notification_version: i64) -> Vec<FailoverDomainEntry> {
+pub fn catch_up_entries(
+    mut domains: Vec<FailoverDomainEntry>,
+    initial_notification_version: i64,
+) -> Vec<FailoverDomainEntry> {
     domains.sort_by_key(|d| d.notification_version);
-    domains.into_iter().filter(|d| d.notification_version >= initial_notification_version).collect()
+    domains
+        .into_iter()
+        .filter(|d| d.notification_version >= initial_notification_version)
+        .collect()
 }
 
 /// `activeClusterAttributesIn`: (scope, name) pairs of an active-active domain that are active in `cluster`.
-pub fn active_cluster_attributes_in(entry: &FailoverDomainEntry, cluster: &str) -> Vec<(String, String)> {
-    let Some(scopes) = &entry.active_cluster_scopes else { return Vec::new() };
+pub fn active_cluster_attributes_in(
+    entry: &FailoverDomainEntry,
+    cluster: &str,
+) -> Vec<(String, String)> {
+    let Some(scopes) = &entry.active_cluster_scopes else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for (scope, attrs) in scopes {
         for (name, active) in attrs {
@@ -153,7 +173,10 @@ impl HistoryEngine {
         }
         tracing::debug!("domain_change_cb_inner: reading shard notification version");
         let shard_notification_version = host.domain_notification_version();
-        tracing::debug!(shard_notification_version, "domain_change_cb_inner: got version");
+        tracing::debug!(
+            shard_notification_version,
+            "domain_change_cb_inner: got version"
+        );
         let mut failover_active_passive: HashSet<String> = HashSet::new();
         let mut failover_active_active: HashSet<String> = HashSet::new();
         // dlq partitions collect the domain and cluster-attribute pairs that were failed over.
@@ -169,12 +192,24 @@ impl HistoryEngine {
                 && next.active_cluster_name == self.current_cluster_name
             {
                 failover_active_passive.insert(next.id.clone());
-                dlq_partitions.push(FailoverDlqPartition { domain_id: next.id.clone(), cluster_attribute_scope: String::new(), cluster_attribute_name: String::new() });
+                dlq_partitions.push(FailoverDlqPartition {
+                    domain_id: next.id.clone(),
+                    cluster_attribute_scope: String::new(),
+                    cluster_attribute_name: String::new(),
+                });
             }
-            if next.is_active_active() && domain_failover_notification_version >= shard_notification_version && next.is_active_in(&self.current_cluster_name) {
+            if next.is_active_active()
+                && domain_failover_notification_version >= shard_notification_version
+                && next.is_active_in(&self.current_cluster_name)
+            {
                 failover_active_active.insert(next.id.clone());
-                for (scope, name) in active_cluster_attributes_in(next, &self.current_cluster_name) {
-                    dlq_partitions.push(FailoverDlqPartition { domain_id: next.id.clone(), cluster_attribute_scope: scope, cluster_attribute_name: name });
+                for (scope, name) in active_cluster_attributes_in(next, &self.current_cluster_name)
+                {
+                    dlq_partitions.push(FailoverDlqPartition {
+                        domain_id: next.id.clone(),
+                        cluster_attribute_scope: scope,
+                        cluster_attribute_name: name,
+                    });
                 }
             }
         }
@@ -199,7 +234,11 @@ impl HistoryEngine {
         }
 
         tracing::debug!("domain_change_cb_inner: generating failover markers");
-        let failover_marker_tasks = self.generate_graceful_failover_tasks_for_domain_update_callback(shard_notification_version, next_domains);
+        let failover_marker_tasks = self
+            .generate_graceful_failover_tasks_for_domain_update_callback(
+                shard_notification_version,
+                next_domains,
+            );
         if !failover_marker_tasks.is_empty() {
             if let Err(e) = host.replicate_failover_markers(failover_marker_tasks).await {
                 tracing::error!(error = %e, "Failed to insert failover marker to replication queue.");
@@ -208,7 +247,9 @@ impl HistoryEngine {
             }
         }
         tracing::debug!("domain_change_cb_inner: updating notification version");
-        let _ = host.update_domain_notification_version(next_domains[next_domains.len() - 1].notification_version + 1);
+        let _ = host.update_domain_notification_version(
+            next_domains[next_domains.len() - 1].notification_version + 1,
+        );
     }
 
     /// `notifyQueues`
@@ -217,11 +258,25 @@ impl HistoryEngine {
         // the fake tasks will not be actually used, we just need to make sure
         // its length > 0 and has correct timestamp, to trigger a db scan
         let fake_decision_task = NotifyTaskInfo {
-            tasks: vec![NotifiedTask { version: 0, task_id: 0, task_type: 0, visibility_timestamp: 0, kind: NotifiedTaskKind::Generic, full: None }],
+            tasks: vec![NotifiedTask {
+                version: 0,
+                task_id: 0,
+                task_type: 0,
+                visibility_timestamp: 0,
+                kind: NotifiedTaskKind::Generic,
+                full: None,
+            }],
             ..Default::default()
         };
         let fake_decision_timeout_task = NotifyTaskInfo {
-            tasks: vec![NotifiedTask { version: 0, task_id: 0, task_type: 0, visibility_timestamp: now, kind: NotifiedTaskKind::Generic, full: None }],
+            tasks: vec![NotifiedTask {
+                version: 0,
+                task_id: 0,
+                task_type: 0,
+                visibility_timestamp: now,
+                kind: NotifiedTaskKind::Generic,
+                full: None,
+            }],
             ..Default::default()
         };
         let Some(transfer) = self.queue_processors.get(&HistoryTaskCategory::Transfer) else {
@@ -237,7 +292,11 @@ impl HistoryEngine {
     }
 
     /// `generateGracefulFailoverTasksForDomainUpdateCallback`
-    pub fn generate_graceful_failover_tasks_for_domain_update_callback(&self, shard_notification_version: i64, next_domains: &[FailoverDomainEntry]) -> Vec<FailoverMarkerTask> {
+    pub fn generate_graceful_failover_tasks_for_domain_update_callback(
+        &self,
+        shard_notification_version: i64,
+        next_domains: &[FailoverDomainEntry],
+    ) -> Vec<FailoverMarkerTask> {
         // handle graceful failover on active to passive
         // make sure task processor failover the domain before inserting the failover marker
         let mut tasks = Vec::new();
@@ -247,7 +306,10 @@ impl HistoryEngine {
                 continue;
             }
             let previous_failover_version = next.previous_failover_version;
-            let previous_cluster_name = match self.cluster_metadata.cluster_name_for_failover_version(previous_failover_version) {
+            let previous_cluster_name = match self
+                .cluster_metadata
+                .cluster_name_for_failover_version(previous_failover_version)
+            {
                 Ok(name) => name,
                 Err(e) if previous_failover_version != INITIAL_PREVIOUS_FAILOVER_VERSION => {
                     tracing::error!(domain_id = %next.id, error = %e, "Failed to handle graceful failover");
@@ -262,7 +324,10 @@ impl HistoryEngine {
                 && previous_cluster_name == self.current_cluster_name
             {
                 // the visibility timestamp will be set in shard context
-                tasks.push(FailoverMarkerTask { version: next.failover_version, domain_id: next.id.clone() });
+                tasks.push(FailoverMarkerTask {
+                    version: next.failover_version,
+                    domain_id: next.id.clone(),
+                });
             }
         }
         tasks
@@ -285,7 +350,12 @@ impl HistoryEngine {
     }
 
     /// `failoverPredicate`
-    pub fn failover_predicate(&self, shard_notification_version: i64, next: &FailoverDomainEntry, action: impl FnOnce()) {
+    pub fn failover_predicate(
+        &self,
+        shard_notification_version: i64,
+        next: &FailoverDomainEntry,
+        action: impl FnOnce(),
+    ) {
         if next.is_global_domain
             && !next.is_active_active()
             && next.failover_notification_version >= shard_notification_version

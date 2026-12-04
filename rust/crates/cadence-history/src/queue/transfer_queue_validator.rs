@@ -5,10 +5,11 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use super::deps::{
-    DurationFn, MetricsScope, NotifyTaskInfo, PersistenceTask, TaskKey, TaskRef, Time, WorkflowExecutionInfo,
-};
 use super::constants::DEFAULT_PROCESSING_QUEUE_LEVEL;
+use super::deps::{
+    DurationFn, MetricsScope, NotifyTaskInfo, PersistenceTask, TaskKey, TaskRef, Time,
+    WorkflowExecutionInfo,
+};
 use super::processing_queue::min_task_key;
 use super::processing_queue_collection::ProcessingQueueCollection;
 use super::util::MAXIMUM_TRANSFER_TASK_KEY;
@@ -77,7 +78,8 @@ impl TransferQueueValidator {
                 value = %dump,
                 "Too many pending transfer tasks, dropping new tasks"
             );
-            self.metrics_scope.add_counter("QueueValidatorDropTaskCounter", dropped.len() as i64);
+            self.metrics_scope
+                .add_counter("QueueValidatorDropTaskCounter", dropped.len() as i64);
         }
 
         for t in &info.tasks[..num_to_add] {
@@ -86,7 +88,11 @@ impl TransferQueueValidator {
             let fp = info.persistence_error || t.get_task_id() <= v.min_read_task_id;
             v.pending_task_infos.insert(
                 t.get_task_id(),
-                PendingTaskInfo { execution_info: exec.clone(), task: t.clone(), potential_false_positive: fp },
+                PendingTaskInfo {
+                    execution_info: exec.clone(),
+                    task: t.clone(),
+                    potential_false_positive: fp,
+                },
             );
         }
     }
@@ -110,7 +116,8 @@ impl TransferQueueValidator {
             if let Some(expected) = v.max_read_levels.get(&queue_level) {
                 if expected.less(&read_level) {
                     tracing::error!("Transfer queue processor load request is not continuous");
-                    self.metrics_scope.inc_counter("QueueValidatorInvalidLoadCounter");
+                    self.metrics_scope
+                        .inc_counter("QueueValidatorInvalidLoadCounter");
                 }
             }
         }
@@ -125,7 +132,8 @@ impl TransferQueueValidator {
     }
 
     fn validate_pending_tasks(&self, v: &mut Inner, collections: &[ProcessingQueueCollection]) {
-        self.metrics_scope.inc_counter("QueueValidatorValidationCounter");
+        self.metrics_scope
+            .inc_counter("QueueValidatorValidationCounter");
 
         let mut min_read_level = MAXIMUM_TRANSFER_TASK_KEY;
         for c in collections {
@@ -140,7 +148,12 @@ impl TransferQueueValidator {
             TaskKey::Transfer { task_id } => task_id,
             other => panic!("expected transfer task key, got {:?}", other),
         };
-        let lost: Vec<i64> = v.pending_task_infos.keys().copied().filter(|id| *id <= min_read_task_id).collect();
+        let lost: Vec<i64> = v
+            .pending_task_infos
+            .keys()
+            .copied()
+            .filter(|id| *id <= min_read_task_id)
+            .collect();
         for id in lost {
             let info = v.pending_task_infos.remove(&id).unwrap();
             tracing::error!(
@@ -154,7 +167,8 @@ impl TransferQueueValidator {
                 potential_false_positive = info.potential_false_positive,
                 "Failed to load transfer task"
             );
-            self.metrics_scope.inc_counter("QueueValidatorLostTaskCounter");
+            self.metrics_scope
+                .inc_counter("QueueValidatorLostTaskCounter");
         }
         v.min_read_task_id = min_read_task_id;
     }

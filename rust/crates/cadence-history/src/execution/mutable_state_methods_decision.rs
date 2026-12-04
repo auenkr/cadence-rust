@@ -16,7 +16,9 @@
 //! Timeouts stored on `WorkflowExecutionInfo` are in nanoseconds
 //! (`decision_timeout_nanos`), the Go `DecisionInfo.DecisionTimeout` is seconds.
 
-use cadence_api::enums::{DecisionTaskFailedCause, DecisionTaskTimedOutCause, EventType, TimeoutType};
+use cadence_api::enums::{
+    DecisionTaskFailedCause, DecisionTaskTimedOutCause, EventType, TimeoutType,
+};
 use cadence_api::service_types::HistoryEvent;
 use cadence_api::tasks::{
     DecisionTaskCompletedEventAttributes, DecisionTaskFailedEventAttributes,
@@ -26,9 +28,11 @@ use cadence_api::tasks::{
 use cadence_api::types::{ResetPointInfo, ResetPoints, TaskList};
 use cadence_persistence::history_contract::WorkflowRequest;
 
-use super::mutable_state_builder::{TypedMutableState, TypedMutableStateError, EMPTY_EVENT_ID, EMPTY_VERSION};
+use super::mutable_state_builder::{
+    TypedMutableState, TypedMutableStateError, EMPTY_EVENT_ID, EMPTY_VERSION,
+};
 use super::mutable_state_methods_common::{
-    internal_err, Result, WORKFLOW_STATE_RUNNING, WORKFLOW_STATE_ZOMBIE, CLOSE_STATUS_NONE,
+    internal_err, Result, CLOSE_STATUS_NONE, WORKFLOW_STATE_RUNNING, WORKFLOW_STATE_ZOMBIE,
 };
 use crate::mutable_state::DecisionInfo;
 
@@ -132,7 +136,9 @@ impl TypedMutableState {
             schedule_timestamp: 0,
             task_list: String::new(),
             // Keep the last original scheduled timestamp for heartbeat decisions.
-            original_schedule_timestamp: self.execution_info.decision_original_scheduled_time_unix_nanos,
+            original_schedule_timestamp: self
+                .execution_info
+                .decision_original_scheduled_time_unix_nanos,
         };
         self.update_decision(&reset);
     }
@@ -166,8 +172,18 @@ impl TypedMutableState {
     pub(crate) fn emit_decision_attempt_critical(&self, attempt: i64) {
         let domain_id = self.execution_info.domain_id.as_str();
         if let Some(m) = &self.task_gen_env.metrics {
-            m.record_timer("WorkflowContextScope", "DecisionAttemptTimer", domain_id, attempt);
-            m.int_exponential_histogram("WorkflowContextScope", "DecisionAttemptHistogram", domain_id, attempt);
+            m.record_timer(
+                "WorkflowContextScope",
+                "DecisionAttemptTimer",
+                domain_id,
+                attempt,
+            );
+            m.int_exponential_histogram(
+                "WorkflowContextScope",
+                "DecisionAttemptHistogram",
+                domain_id,
+                attempt,
+            );
         }
         tracing::warn!(
             domain_id = domain_id,
@@ -314,7 +330,11 @@ impl TypedMutableState {
         bypass_task_generation: bool,
     ) -> Result<DecisionInfo> {
         self.check_mutability()?;
-        self.add_decision_task_scheduled_event_as_heartbeat(env, bypass_task_generation, env.now_nanos)
+        self.add_decision_task_scheduled_event_as_heartbeat(
+            env,
+            bypass_task_generation,
+            env.now_nanos,
+        )
     }
 
     /// Go `AddDecisionTaskScheduledEventAsHeartbeat`.
@@ -326,8 +346,10 @@ impl TypedMutableState {
     ) -> Result<DecisionInfo> {
         let op = "add-decisiontask-scheduled-event";
         self.check_mutability()?;
-        self.task_gen_env.normal_schedule_to_start_timeout_nanos = env.normal_schedule_to_start_timeout_nanos;
-        self.task_gen_env.normal_schedule_to_start_max_attempts = env.normal_schedule_to_start_max_attempts;
+        self.task_gen_env.normal_schedule_to_start_timeout_nanos =
+            env.normal_schedule_to_start_timeout_nanos;
+        self.task_gen_env.normal_schedule_to_start_max_attempts =
+            env.normal_schedule_to_start_max_attempts;
         if self.has_pending_decision() {
             return Err(self.create_internal_server_error(op));
         }
@@ -354,13 +376,18 @@ impl TypedMutableState {
         if self.execution_info.decision_attempt == 0 || use_non_transient {
             let attempt = self.execution_info.decision_attempt;
             let tl = task_list.clone();
-            let event = self.add_history_event(env.now_nanos, EventType::DecisionTaskScheduled, |e| {
-                e.decision_task_scheduled_event_attributes = Some(DecisionTaskScheduledEventAttributes {
-                    task_list: Some(TaskList { name: tl, ..Default::default() }),
-                    start_to_close_timeout_seconds: Some(timeout_secs),
-                    attempt,
-                });
-            })?;
+            let event =
+                self.add_history_event(env.now_nanos, EventType::DecisionTaskScheduled, |e| {
+                    e.decision_task_scheduled_event_attributes =
+                        Some(DecisionTaskScheduledEventAttributes {
+                            task_list: Some(TaskList {
+                                name: tl,
+                                ..Default::default()
+                            }),
+                            start_to_close_timeout_seconds: Some(timeout_secs),
+                            attempt,
+                        });
+                })?;
             schedule_id = event.event_id;
             schedule_time = event.timestamp.unwrap_or_default();
             self.execution_info.decision_attempt = 0;
@@ -413,7 +440,9 @@ impl TypedMutableState {
         self.update_decision(&decision);
         if !bypass_task_generation && !self.suppress_task_generation {
             let timeout = self.env_decision_schedule_to_start_timeout_nanos();
-            self.run_task_generator(timeout, |g| g.generate_decision_schedule_tasks(decision.schedule_id))?;
+            self.run_task_generator(timeout, |g| {
+                g.generate_decision_schedule_tasks(decision.schedule_id)
+            })?;
         }
         Ok(decision)
     }
@@ -429,7 +458,9 @@ impl TypedMutableState {
             schedule_id: self.get_next_event_id(),
             started_id: EMPTY_EVENT_ID,
             request_id: EMPTY_UUID.to_string(),
-            start_to_close_timeout_seconds: nanos_to_secs(self.execution_info.decision_start_to_close_timeout_nanos),
+            start_to_close_timeout_seconds: nanos_to_secs(
+                self.execution_info.decision_start_to_close_timeout_nanos,
+            ),
             task_list: self.execution_info.task_list.clone(),
             attempt: self.execution_info.decision_attempt,
             schedule_timestamp: env.now_nanos,
@@ -437,9 +468,13 @@ impl TypedMutableState {
             ..DecisionInfo::default()
         };
         self.update_decision(&decision);
-        if self.suppress_task_generation { return Ok(()); }
+        if self.suppress_task_generation {
+            return Ok(());
+        }
         let timeout = self.env_decision_schedule_to_start_timeout_nanos();
-        self.run_task_generator(timeout, |g| g.generate_decision_schedule_tasks(decision.schedule_id))
+        self.run_task_generator(timeout, |g| {
+            g.generate_decision_schedule_tasks(decision.schedule_id)
+        })
     }
 
     /// Go `AddDecisionTaskStartedEvent`; `task_list_name`/`identity` are the
@@ -466,16 +501,23 @@ impl TypedMutableState {
         let use_non_transient = self.should_update_last_write_version();
 
         // First check to see if new events came since transient decision was scheduled
-        if decision.attempt > 0 && (decision.schedule_id != self.get_next_event_id() || use_non_transient) {
+        if decision.attempt > 0
+            && (decision.schedule_id != self.get_next_event_id() || use_non_transient)
+        {
             let timeout = decision.start_to_close_timeout_seconds;
             let tl = task_list_name.to_string();
-            let schedule_event = self.add_history_event(env.now_nanos, EventType::DecisionTaskScheduled, |e| {
-                e.decision_task_scheduled_event_attributes = Some(DecisionTaskScheduledEventAttributes {
-                    task_list: Some(TaskList { name: tl, ..Default::default() }),
-                    start_to_close_timeout_seconds: Some(timeout),
-                    attempt: 0,
-                });
-            })?;
+            let schedule_event =
+                self.add_history_event(env.now_nanos, EventType::DecisionTaskScheduled, |e| {
+                    e.decision_task_scheduled_event_attributes =
+                        Some(DecisionTaskScheduledEventAttributes {
+                            task_list: Some(TaskList {
+                                name: tl,
+                                ..Default::default()
+                            }),
+                            start_to_close_timeout_seconds: Some(timeout),
+                            attempt: 0,
+                        });
+                })?;
             schedule_id = schedule_event.event_id;
             decision.attempt = 0;
         }
@@ -485,13 +527,15 @@ impl TypedMutableState {
             let sid = schedule_id;
             let rid = request_id.to_string();
             let ident = identity.to_string();
-            let started = self.add_history_event(env.now_nanos, EventType::DecisionTaskStarted, |e| {
-                e.decision_task_started_event_attributes = Some(DecisionTaskStartedEventAttributes {
-                    scheduled_event_id: sid,
-                    identity: ident,
-                    request_id: rid,
-                });
-            })?;
+            let started =
+                self.add_history_event(env.now_nanos, EventType::DecisionTaskStarted, |e| {
+                    e.decision_task_started_event_attributes =
+                        Some(DecisionTaskStartedEventAttributes {
+                            scheduled_event_id: sid,
+                            identity: ident,
+                            request_id: rid,
+                        });
+                })?;
             started_id = started.event_id;
             start_time = started.timestamp.unwrap_or_default();
             event = Some(started);
@@ -554,22 +598,26 @@ impl TypedMutableState {
     pub fn check_resettable(&self) -> Result<()> {
         if !self.pending_child_execution_info_ids.is_empty() {
             return Err(TypedMutableStateError::BadRequest(
-                "it is not allowed resetting to a point that workflow has pending child types.".into(),
+                "it is not allowed resetting to a point that workflow has pending child types."
+                    .into(),
             ));
         }
         if !self.pending_request_cancel_info_ids.is_empty() {
             return Err(TypedMutableStateError::BadRequest(
-                "it is not allowed resetting to a point that workflow has pending request cancel.".into(),
+                "it is not allowed resetting to a point that workflow has pending request cancel."
+                    .into(),
             ));
         }
         if !self.pending_signal_info_ids.is_empty() {
             return Err(TypedMutableStateError::BadRequest(
-                "it is not allowed resetting to a point that workflow has pending signals to send.".into(),
+                "it is not allowed resetting to a point that workflow has pending signals to send."
+                    .into(),
             ));
         }
         if !self.semaphore_state.pending.is_empty() {
             return Err(TypedMutableStateError::BadRequest(
-                "it is not allowed resetting to a point that workflow has pending semaphore holds.".into(),
+                "it is not allowed resetting to a point that workflow has pending semaphore holds."
+                    .into(),
             ));
         }
         Ok(())
@@ -598,37 +646,52 @@ impl TypedMutableState {
             let task_list = self.execution_info.task_list.clone();
             let timeout = decision.start_to_close_timeout_seconds;
             let attempt = decision.attempt;
-            let scheduled = self.add_history_event(decision.schedule_timestamp, EventType::DecisionTaskScheduled, |e| {
-                e.decision_task_scheduled_event_attributes = Some(DecisionTaskScheduledEventAttributes {
-                    task_list: Some(TaskList { name: task_list, ..Default::default() }),
-                    start_to_close_timeout_seconds: Some(timeout),
-                    attempt,
-                });
-            })?;
+            let scheduled = self.add_history_event(
+                decision.schedule_timestamp,
+                EventType::DecisionTaskScheduled,
+                |e| {
+                    e.decision_task_scheduled_event_attributes =
+                        Some(DecisionTaskScheduledEventAttributes {
+                            task_list: Some(TaskList {
+                                name: task_list,
+                                ..Default::default()
+                            }),
+                            start_to_close_timeout_seconds: Some(timeout),
+                            attempt,
+                        });
+                },
+            )?;
             let sid = scheduled.event_id;
             let rid = decision.request_id.clone();
             let ident = request.identity.clone();
-            let started = self.add_history_event(decision.started_timestamp, EventType::DecisionTaskStarted, |e| {
-                e.decision_task_started_event_attributes = Some(DecisionTaskStartedEventAttributes {
-                    scheduled_event_id: sid,
-                    identity: ident,
-                    request_id: rid,
-                });
-            })?;
+            let started = self.add_history_event(
+                decision.started_timestamp,
+                EventType::DecisionTaskStarted,
+                |e| {
+                    e.decision_task_started_event_attributes =
+                        Some(DecisionTaskStartedEventAttributes {
+                            scheduled_event_id: sid,
+                            identity: ident,
+                            request_id: rid,
+                        });
+                },
+            )?;
             started_event_id = started.event_id;
         }
 
         // Now write the completed event
         let started_id = started_event_id;
-        let event = self.add_history_event(env.now_nanos, EventType::DecisionTaskCompleted, |e| {
-            e.decision_task_completed_event_attributes = Some(DecisionTaskCompletedEventAttributes {
-                execution_context: request.execution_context.clone(),
-                scheduled_event_id: schedule_event_id,
-                started_event_id: started_id,
-                identity: request.identity.clone(),
-                binary_checksum: request.binary_checksum.clone(),
-            });
-        })?;
+        let event =
+            self.add_history_event(env.now_nanos, EventType::DecisionTaskCompleted, |e| {
+                e.decision_task_completed_event_attributes =
+                    Some(DecisionTaskCompletedEventAttributes {
+                        execution_context: request.execution_context.clone(),
+                        scheduled_event_id: schedule_event_id,
+                        started_event_id: started_id,
+                        identity: request.identity.clone(),
+                        binary_checksum: request.binary_checksum.clone(),
+                    });
+            })?;
         self.after_add_decision_task_completed_event(env, &event, max_reset_points)?;
         Ok(event)
     }
@@ -717,22 +780,27 @@ impl TypedMutableState {
         reset_request_id: &str,
     ) -> Result<HistoryEvent> {
         self.add_history_event(timestamp, EventType::DecisionTaskTimedOut, |e| {
-            e.decision_task_timed_out_event_attributes = Some(DecisionTaskTimedOutEventAttributes {
-                scheduled_event_id: schedule_event_id,
-                started_event_id,
-                timeout_type: Some(timeout_type),
-                base_run_id: base_run_id.to_string(),
-                new_run_id: new_run_id.to_string(),
-                fork_event_version,
-                reason: reason.to_string(),
-                cause: Some(cause),
-                request_id: reset_request_id.to_string(),
-            });
+            e.decision_task_timed_out_event_attributes =
+                Some(DecisionTaskTimedOutEventAttributes {
+                    scheduled_event_id: schedule_event_id,
+                    started_event_id,
+                    timeout_type: Some(timeout_type),
+                    base_run_id: base_run_id.to_string(),
+                    new_run_id: new_run_id.to_string(),
+                    fork_event_version,
+                    reason: reason.to_string(),
+                    cause: Some(cause),
+                    request_id: reset_request_id.to_string(),
+                });
         })
     }
 
     /// Go `ReplicateDecisionTaskTimedOutEvent`.
-    pub fn replicate_decision_task_timed_out_event(&mut self, env: &DecisionEnv, event: &HistoryEvent) -> Result<()> {
+    pub fn replicate_decision_task_timed_out_event(
+        &mut self,
+        env: &DecisionEnv,
+        event: &HistoryEvent,
+    ) -> Result<()> {
         let Some(attrs) = event.decision_task_timed_out_event_attributes.as_ref() else {
             return internal_err("DecisionTaskTimedOut event is missing attributes");
         };
@@ -783,10 +851,12 @@ impl TypedMutableState {
             event = Some(e);
         } else {
             let synthetic = HistoryEvent {
-                decision_task_timed_out_event_attributes: Some(DecisionTaskTimedOutEventAttributes {
-                    timeout_type: Some(TimeoutType::ScheduleToStart),
-                    ..Default::default()
-                }),
+                decision_task_timed_out_event_attributes: Some(
+                    DecisionTaskTimedOutEventAttributes {
+                        timeout_type: Some(TimeoutType::ScheduleToStart),
+                        ..Default::default()
+                    },
+                ),
                 ..Default::default()
             };
             self.replicate_decision_task_timed_out_event(env, &synthetic)?;
@@ -868,9 +938,13 @@ impl TypedMutableState {
         // Only emit DecisionTaskFailedEvent for the very first time
         let mut event = None;
         if dt.attempt == 0 {
-            event = Some(self.add_history_event(env.now_nanos, EventType::DecisionTaskFailed, |e| {
-                e.decision_task_failed_event_attributes = Some(attr);
-            })?);
+            event = Some(self.add_history_event(
+                env.now_nanos,
+                EventType::DecisionTaskFailed,
+                |e| {
+                    e.decision_task_failed_event_attributes = Some(attr);
+                },
+            )?);
         }
         self.replicate_decision_task_failed_event(env, event.as_ref())?;
         // always clear decision attempt for reset
@@ -959,9 +1033,14 @@ impl TypedMutableState {
             use cadence_thrift::ToThrift;
             let data = Encoding::ThriftRW
                 .encode_versioned(&points.to_thrift())
-                .map_err(|e| TypedMutableStateError::Internal(format!("encode auto reset points: {e}")))?;
+                .map_err(|e| {
+                    TypedMutableStateError::Internal(format!("encode auto reset points: {e}"))
+                })?;
             self.execution_info.auto_reset_points =
-                Some(cadence_persistence::history_contract::DataBlob { encoding: "thriftrw".to_string(), data });
+                Some(cadence_persistence::history_contract::DataBlob {
+                    encoding: "thriftrw".to_string(),
+                    data,
+                });
         }
         env.auto_reset_points = Some(points);
 
@@ -984,10 +1063,12 @@ mod decision_tests {
     fn completed_event(id: i64, checksum: &str) -> HistoryEvent {
         HistoryEvent {
             event_id: id,
-            decision_task_completed_event_attributes: Some(cadence_api::tasks::DecisionTaskCompletedEventAttributes {
-                binary_checksum: checksum.to_string(),
-                ..Default::default()
-            }),
+            decision_task_completed_event_attributes: Some(
+                cadence_api::tasks::DecisionTaskCompletedEventAttributes {
+                    binary_checksum: checksum.to_string(),
+                    ..Default::default()
+                },
+            ),
             ..Default::default()
         }
     }
@@ -996,7 +1077,9 @@ mod decision_tests {
     fn check_resettable_rejects_pending_semaphore_holds() {
         let mut ms = TypedMutableState::new();
         assert!(ms.check_resettable().is_ok());
-        ms.semaphore_state.pending.insert(5, super::super::semaphore::SemaphoreInfo::default());
+        ms.semaphore_state
+            .pending
+            .insert(5, super::super::semaphore::SemaphoreInfo::default());
         match ms.check_resettable() {
             Err(TypedMutableStateError::BadRequest(m)) => {
                 assert_eq!(m, "it is not allowed resetting to a point that workflow has pending semaphore holds.");
@@ -1010,10 +1093,13 @@ mod decision_tests {
         let mut ms = TypedMutableState::new();
         ms.execution_info.run_id = "run".into();
         let mut e = env();
-        ms.add_binary_checksum_if_not_exists(&mut e, &completed_event(4, "a"), 2).unwrap();
+        ms.add_binary_checksum_if_not_exists(&mut e, &completed_event(4, "a"), 2)
+            .unwrap();
         // empty and duplicate checksums are no-ops
-        ms.add_binary_checksum_if_not_exists(&mut e, &completed_event(5, ""), 2).unwrap();
-        ms.add_binary_checksum_if_not_exists(&mut e, &completed_event(6, "a"), 2).unwrap();
+        ms.add_binary_checksum_if_not_exists(&mut e, &completed_event(5, ""), 2)
+            .unwrap();
+        ms.add_binary_checksum_if_not_exists(&mut e, &completed_event(6, "a"), 2)
+            .unwrap();
         let p = e.auto_reset_points.clone().unwrap().points;
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].first_decision_completed_id, 4);
@@ -1024,11 +1110,20 @@ mod decision_tests {
         assert_eq!(blob.encoding, "thriftrw");
         assert!(!blob.data.is_empty());
         // the max cap rotates out the oldest point
-        ms.add_binary_checksum_if_not_exists(&mut e, &completed_event(7, "b"), 2).unwrap();
-        ms.add_binary_checksum_if_not_exists(&mut e, &completed_event(8, "c"), 2).unwrap();
-        let names: Vec<_> = e.auto_reset_points.unwrap().points.into_iter().map(|p| p.binary_checksum).collect();
+        ms.add_binary_checksum_if_not_exists(&mut e, &completed_event(7, "b"), 2)
+            .unwrap();
+        ms.add_binary_checksum_if_not_exists(&mut e, &completed_event(8, "c"), 2)
+            .unwrap();
+        let names: Vec<_> = e
+            .auto_reset_points
+            .unwrap()
+            .points
+            .into_iter()
+            .map(|p| p.binary_checksum)
+            .collect();
         assert_eq!(names, vec!["b", "c"]);
-        let sa: Vec<String> = serde_json::from_slice(&ms.execution_info.search_attributes[BINARY_CHECKSUMS]).unwrap();
+        let sa: Vec<String> =
+            serde_json::from_slice(&ms.execution_info.search_attributes[BINARY_CHECKSUMS]).unwrap();
         assert_eq!(sa, vec!["b", "c"]);
     }
 
@@ -1037,10 +1132,22 @@ mod decision_tests {
         let mut ms = TypedMutableState::new();
         ms.execution_info.state = WORKFLOW_STATE_RUNNING;
         let e = env();
-        let err = ms.add_decision_task_started_event(&e, 99, "r", "tl", "id").unwrap_err();
-        assert!(err.to_string().contains("add-decisiontask-started-event operation failed"), "{err}");
-        let err = ms.add_decision_task_timed_out_event(&e, 99, 100).unwrap_err();
-        assert!(err.to_string().contains("add-decisiontask-timedout-event operation failed"), "{err}");
+        let err = ms
+            .add_decision_task_started_event(&e, 99, "r", "tl", "id")
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("add-decisiontask-started-event operation failed"),
+            "{err}"
+        );
+        let err = ms
+            .add_decision_task_timed_out_event(&e, 99, 100)
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("add-decisiontask-timedout-event operation failed"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -1055,17 +1162,24 @@ mod decision_tests {
         });
         ms.set_history_tree("tree-1").unwrap();
         assert!(ms.execution_info.branch_token.is_empty());
-        assert!(!ms.version_histories.unwrap().histories[0].branch_token.is_empty());
+        assert!(!ms.version_histories.unwrap().histories[0]
+            .branch_token
+            .is_empty());
     }
 
     fn env() -> DecisionEnv {
-        DecisionEnv { now_nanos: 1_000_000_000, ..Default::default() }
+        DecisionEnv {
+            now_nanos: 1_000_000_000,
+            ..Default::default()
+        }
     }
 
     fn scheduled() -> (TypedMutableState, DecisionEnv, DecisionInfo) {
         let mut ms = TypedMutableState::new();
         let env = env();
-        let di = ms.add_decision_task_scheduled_event(&env, true).expect("schedule");
+        let di = ms
+            .add_decision_task_scheduled_event(&env, true)
+            .expect("schedule");
         (ms, env, di)
     }
 
@@ -1082,13 +1196,22 @@ mod decision_tests {
     struct Rec(std::sync::Mutex<Vec<String>>);
     impl super::super::mutable_state_methods_common::MutableStateMetrics for Rec {
         fn record_timer(&self, scope: &str, metric: &str, d: &str, v: i64) {
-            self.0.lock().unwrap().push(format!("timer {scope} {metric} {d} {v}"));
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("timer {scope} {metric} {d} {v}"));
         }
         fn int_exponential_histogram(&self, scope: &str, metric: &str, d: &str, v: i64) {
-            self.0.lock().unwrap().push(format!("hist {scope} {metric} {d} {v}"));
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("hist {scope} {metric} {d} {v}"));
         }
         fn inc_counter(&self, scope: &str, metric: &str, d: &str, _t: Option<(&str, &str)>) {
-            self.0.lock().unwrap().push(format!("count {scope} {metric} {d}"));
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("count {scope} {metric} {d}"));
         }
     }
 
@@ -1103,10 +1226,13 @@ mod decision_tests {
         env.decision_retry_critical_attempts = 2;
         ms.fail_decision(&env, true); // attempt 2 >= 2
         let got = rec.0.lock().unwrap().clone();
-        assert_eq!(got, vec![
-            "timer WorkflowContextScope DecisionAttemptTimer d1 2".to_string(),
-            "hist WorkflowContextScope DecisionAttemptHistogram d1 2".to_string(),
-        ]);
+        assert_eq!(
+            got,
+            vec![
+                "timer WorkflowContextScope DecisionAttemptTimer d1 2".to_string(),
+                "hist WorkflowContextScope DecisionAttemptHistogram d1 2".to_string(),
+            ]
+        );
     }
 
     #[test]
@@ -1169,7 +1295,9 @@ mod decision_tests {
     #[test]
     fn start_unknown_schedule_id_fails() {
         let (mut ms, env, _) = scheduled();
-        assert!(ms.add_decision_task_started_event(&env, 99, "r", "tl", "w").is_err());
+        assert!(ms
+            .add_decision_task_started_event(&env, 99, "r", "tl", "w")
+            .is_err());
     }
 
     #[test]
@@ -1197,7 +1325,9 @@ mod decision_tests {
     #[test]
     fn timeout_happy_path() {
         let (mut ms, env, schedule_id, started_id) = started();
-        let ev = ms.add_decision_task_timed_out_event(&env, schedule_id, started_id).expect("timeout");
+        let ev = ms
+            .add_decision_task_timed_out_event(&env, schedule_id, started_id)
+            .expect("timeout");
         assert_eq!(ev.event_type, Some(EventType::DecisionTaskTimedOut));
         assert_eq!(ms.execution_info.decision_started_id, EMPTY_EVENT_ID);
         assert_eq!(ms.execution_info.decision_schedule_id, EMPTY_EVENT_ID);
@@ -1239,19 +1369,21 @@ mod decision_tests {
 
 #[cfg(test)]
 mod first_decision_tests {
+    use super::super::mutable_state_task_generator::TaskKind;
     use super::*;
     use cadence_api::enums::ContinueAsNewInitiator;
     use cadence_api::service_types::WorkflowExecutionStartedEventAttributes;
-    use super::super::mutable_state_task_generator::TaskKind;
 
     fn start(backoff: i32, initiator: Option<ContinueAsNewInitiator>) -> HistoryEvent {
         HistoryEvent {
             timestamp: Some(5_000_000_000),
-            workflow_execution_started_event_attributes: Some(WorkflowExecutionStartedEventAttributes {
-                first_decision_task_backoff_seconds: Some(backoff),
-                initiator,
-                ..Default::default()
-            }),
+            workflow_execution_started_event_attributes: Some(
+                WorkflowExecutionStartedEventAttributes {
+                    first_decision_task_backoff_seconds: Some(backoff),
+                    initiator,
+                    ..Default::default()
+                },
+            ),
             ..Default::default()
         }
     }
@@ -1260,7 +1392,9 @@ mod first_decision_tests {
         ms.timer_tasks
             .iter()
             .filter_map(|t| match t.kind {
-                TaskKind::WorkflowBackoff { timeout_type } => Some((timeout_type, t.visibility_timestamp_unix_nanos)),
+                TaskKind::WorkflowBackoff { timeout_type } => {
+                    Some((timeout_type, t.visibility_timestamp_unix_nanos))
+                }
                 _ => None,
             })
             .collect()
@@ -1269,8 +1403,13 @@ mod first_decision_tests {
     #[test]
     fn zero_backoff_schedules_decision() {
         let mut ms = TypedMutableState::new();
-        let env = DecisionEnv { now_nanos: 1_000_000_000, ..Default::default() };
-        assert!(ms.add_first_decision_task_scheduled(&env, &start(0, None)).unwrap());
+        let env = DecisionEnv {
+            now_nanos: 1_000_000_000,
+            ..Default::default()
+        };
+        assert!(ms
+            .add_first_decision_task_scheduled(&env, &start(0, None))
+            .unwrap());
         assert!(ms.has_pending_decision());
         assert!(backoff_type(&ms).is_empty());
     }
@@ -1283,8 +1422,13 @@ mod first_decision_tests {
             (Some(ContinueAsNewInitiator::RetryPolicy), 0),
         ] {
             let mut ms = TypedMutableState::new();
-            let env = DecisionEnv { now_nanos: 1_000_000_000, ..Default::default() };
-            assert!(!ms.add_first_decision_task_scheduled(&env, &start(10, init)).unwrap());
+            let env = DecisionEnv {
+                now_nanos: 1_000_000_000,
+                ..Default::default()
+            };
+            assert!(!ms
+                .add_first_decision_task_scheduled(&env, &start(10, init))
+                .unwrap());
             assert!(!ms.has_pending_decision());
             assert_eq!(backoff_type(&ms), vec![(ty, Some(15_000_000_000))]);
         }

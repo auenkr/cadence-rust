@@ -1030,7 +1030,9 @@ impl Matching {
                             duration("matching.taskIsolationDuration", 200_000_000);
                         drop(config);
                         let drained = name.as_deref().ok_or(()).and_then(|name| {
-                            domains.is_isolation_group_drained(name, group.as_bytes()).map_err(|_| ())
+                            domains
+                                .is_isolation_group_drained(name, group.as_bytes())
+                                .map_err(|_| ())
                         });
                         let partition = partitions.get();
                         let partition_id = TaskListName::parse(&task_list)
@@ -4263,7 +4265,10 @@ pub fn inbound_headers(
     headers
         .iter()
         .filter_map(|(name, value)| {
-            Some((name.as_str().to_ascii_lowercase(), value.to_str().ok()?.to_owned()))
+            Some((
+                name.as_str().to_ascii_lowercase(),
+                value.to_str().ok()?.to_owned(),
+            ))
         })
         .collect()
 }

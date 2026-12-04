@@ -21,7 +21,12 @@ pub enum VisibilityError {
 impl std::fmt::Display for VisibilityError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::EntityNotExists(m) | Self::BadRequest(m) | Self::Internal(m) | Self::ServiceBusy(m) | Self::Timeout(m) | Self::DbUnavailable(m) => f.write_str(m),
+            Self::EntityNotExists(m)
+            | Self::BadRequest(m)
+            | Self::Internal(m)
+            | Self::ServiceBusy(m)
+            | Self::Timeout(m)
+            | Self::DbUnavailable(m) => f.write_str(m),
         }
     }
 }

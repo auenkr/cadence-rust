@@ -19,7 +19,16 @@ const RUN: &str = "22222222-2222-2222-2222-222222222222";
 const SHARD0_WF: &str = "6d89f939-e6a4-4c26-a0ed-626ce27bcc9c"; // belongs to shard 0 of 2
 const SHARD1_WF: &str = "abc"; // belongs to shard 1 of 2
 
-type Resend = (String, String, String, String, Option<i64>, Option<i64>, Option<i64>, Option<i64>);
+type Resend = (
+    String,
+    String,
+    String,
+    String,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+);
 
 #[derive(Default)]
 struct Calls {
@@ -96,7 +105,10 @@ impl HistoryResender for Resender {
         c: Option<i64>,
         e: Option<i64>,
     ) -> Result<()> {
-        self.calls.lock().unwrap().push((remote.into(), d.into(), w.into(), r.into(), a, b, c, e));
+        self.calls
+            .lock()
+            .unwrap()
+            .push((remote.into(), d.into(), w.into(), r.into(), a, b, c, e));
         match self.result.lock().unwrap().clone() {
             Some(e) => Err(e),
             None => Ok(()),
@@ -130,7 +142,13 @@ fn fixture_with(domains: FakeDomains) -> Fixture {
         Arc::new(EngineFake(engine.clone())),
         Arc::new(NoopMetrics),
     );
-    Fixture { exec, engine, client, resender, shard }
+    Fixture {
+        exec,
+        engine,
+        client,
+        resender,
+        shard,
+    }
 }
 fn fixture() -> Fixture {
     fixture_with(FakeDomains::test_domain())
@@ -191,7 +209,10 @@ fn history_task_v2(wf: &str) -> (ReplicationTask, ReplicateEventsV2Request) {
         },
         ReplicateEventsV2Request {
             domain_uuid: Some(DOMAIN.into()),
-            workflow_execution: WorkflowExecution { workflow_id: wf.into(), run_id: RUN.into() },
+            workflow_execution: WorkflowExecution {
+                workflow_id: wf.into(),
+                run_id: RUN.into(),
+            },
             ..Default::default()
         },
     )
@@ -211,7 +232,10 @@ fn repl_req_eq(a: &ReplicateEventsV2Request, b: &ReplicateEventsV2Request) -> bo
 // TestConvertRetryTaskV2Error_OK / _NotOK
 #[test]
 fn convert_retry_task_v2_error() {
-    assert!(to_retry_task_v2_error(&ReplicationError::RetryTaskV2(RetryTaskV2Error::default())).is_some());
+    assert!(
+        to_retry_task_v2_error(&ReplicationError::RetryTaskV2(RetryTaskV2Error::default()))
+            .is_some()
+    );
     assert!(to_retry_task_v2_error(&ReplicationError::BadRequest(String::new())).is_none());
 }
 
@@ -231,7 +255,10 @@ async fn filter_task() {
     let mut domains = FakeDomains::default();
     domains.0.insert(
         DOMAIN.into(),
-        DomainEntry { name: "d".into(), replication_clusters: vec![CLUSTER_B.into()] },
+        DomainEntry {
+            name: "d".into(),
+            replication_clusters: vec![CLUSTER_B.into()],
+        },
     );
     let f = fixture_with(domains);
     let (_, r) = f.exec.execute(&task, false).await;
@@ -279,7 +306,10 @@ fn script(t: &Target, v: Vec<Result<()>>) {
 #[tokio::test]
 async fn sync_activity_retry_task_v2_error_success() {
     let f = fixture();
-    script(&f.engine, vec![Err(ReplicationError::RetryTaskV2(retry_err())), Ok(())]);
+    script(
+        &f.engine,
+        vec![Err(ReplicationError::RetryTaskV2(retry_err())), Ok(())],
+    );
     let (task, _) = activity_task(SHARD0_WF);
     let (_, r) = f.exec.execute(&task, true).await;
     assert!(r.is_ok());
@@ -291,7 +321,10 @@ async fn sync_activity_retry_task_v2_error_success() {
 #[tokio::test]
 async fn sync_activity_retry_task_v2_error_skip_task() {
     let f = fixture();
-    script(&f.engine, vec![Err(ReplicationError::RetryTaskV2(retry_err()))]);
+    script(
+        &f.engine,
+        vec![Err(ReplicationError::RetryTaskV2(retry_err()))],
+    );
     *f.resender.result.lock().unwrap() = Some(ReplicationError::SkipTask);
     let (task, _) = activity_task(SHARD0_WF);
     let (_, r) = f.exec.execute(&task, true).await;
@@ -304,7 +337,10 @@ async fn sync_activity_retry_task_v2_error_skip_task() {
 #[tokio::test]
 async fn sync_activity_retry_task_v2_error_error() {
     let f = fixture();
-    script(&f.engine, vec![Err(ReplicationError::RetryTaskV2(retry_err()))]);
+    script(
+        &f.engine,
+        vec![Err(ReplicationError::RetryTaskV2(retry_err()))],
+    );
     *f.resender.result.lock().unwrap() = Some(ReplicationError::Other("some error".into()));
     let (task, _) = activity_task(SHARD0_WF);
     let (_, r) = f.exec.execute(&task, true).await;
@@ -333,7 +369,10 @@ async fn history_v2_same_shard() {
 #[tokio::test]
 async fn history_v2_retry_task_err_success() {
     let f = fixture();
-    script(&f.engine, vec![Err(ReplicationError::RetryTaskV2(retry_err())), Ok(())]);
+    script(
+        &f.engine,
+        vec![Err(ReplicationError::RetryTaskV2(retry_err())), Ok(())],
+    );
     let (task, _) = history_task_v2(SHARD0_WF);
     let (_, r) = f.exec.execute(&task, true).await;
     assert!(r.is_ok());
@@ -345,7 +384,10 @@ async fn history_v2_retry_task_err_success() {
 #[tokio::test]
 async fn history_v2_retry_task_err_skip_task() {
     let f = fixture();
-    script(&f.engine, vec![Err(ReplicationError::RetryTaskV2(retry_err()))]);
+    script(
+        &f.engine,
+        vec![Err(ReplicationError::RetryTaskV2(retry_err()))],
+    );
     *f.resender.result.lock().unwrap() = Some(ReplicationError::SkipTask);
     let (task, _) = history_task_v2(SHARD0_WF);
     let (_, r) = f.exec.execute(&task, true).await;
@@ -357,7 +399,10 @@ async fn history_v2_retry_task_err_skip_task() {
 #[tokio::test]
 async fn history_v2_retry_task_err_error() {
     let f = fixture();
-    script(&f.engine, vec![Err(ReplicationError::RetryTaskV2(retry_err()))]);
+    script(
+        &f.engine,
+        vec![Err(ReplicationError::RetryTaskV2(retry_err()))],
+    );
     *f.resender.result.lock().unwrap() = Some(ReplicationError::Other("some error".into()));
     let (task, _) = history_task_v2(SHARD0_WF);
     let (_, r) = f.exec.execute(&task, true).await;
@@ -432,7 +477,10 @@ async fn failover_replication_task_nil_attributes() {
         ..Default::default()
     };
     let (_, r) = f.exec.execute(&task, true).await;
-    assert!(r.unwrap_err().to_string().contains("empty failover marker attributes"));
+    assert!(r
+        .unwrap_err()
+        .to_string()
+        .contains("empty failover marker attributes"));
     assert!(f.shard.markers.lock().unwrap().is_empty());
 }
 
@@ -442,5 +490,7 @@ async fn unknown_task() {
     let f = fixture();
     let (scope, r) = f.exec.execute(&ReplicationTask::default(), true).await;
     assert_eq!(scope, REPLICATOR_SCOPE);
-    assert!(matches!(r.unwrap_err(), ReplicationError::BadRequest(m) if m == "unknown replication task"));
+    assert!(
+        matches!(r.unwrap_err(), ReplicationError::BadRequest(m) if m == "unknown replication task")
+    );
 }

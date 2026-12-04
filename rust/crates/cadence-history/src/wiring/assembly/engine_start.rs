@@ -22,17 +22,21 @@ use cadence_persistence::matching_domain_metadata::MatchingDomainMetadata;
 use cadence_persistence::sqlblobs::{timer_task_to_struct, transfer_task_to_struct, Encoding};
 
 use crate::engine::deps::{
-    CreateWorkflowMode, CreateWorkflowRequestMode, DomainCacheEntry, ExecutionContextRef, HResult, HistoryError,
-    MutableStateRef, EMPTY_EVENT_ID, WORKFLOW_STATE_CREATED,
+    CreateWorkflowMode, CreateWorkflowRequestMode, DomainCacheEntry, ExecutionContextRef, HResult,
+    HistoryError, MutableStateRef, EMPTY_EVENT_ID, WORKFLOW_STATE_CREATED,
 };
 use crate::engine::notify_tasks::PersistedBlobRef;
 use crate::engine::register_domain_failover_callback::{
     DomainChangedFn, DomainFailoverHost, DomainLockFn, FailoverDlqPartition, FailoverDomainEntry,
     FailoverMarkerTask,
 };
-use crate::engine::start_workflow_execution::{ActiveClusterInfo, NewRunSnapshot, StartLimits, WorkflowStartHost};
+use crate::engine::start_workflow_execution::{
+    ActiveClusterInfo, NewRunSnapshot, StartLimits, WorkflowStartHost,
+};
 use crate::engine::types::HistoryStartWorkflowExecutionRequest;
-use crate::wiring::assembly::engine_cache::{shard_err, task_blob, EngineCore, EngineExecutionContext};
+use crate::wiring::assembly::engine_cache::{
+    shard_err, task_blob, EngineCore, EngineExecutionContext,
+};
 use crate::wiring::assembly::engine_close::ClosedTxn;
 use crate::wiring::assembly::engine_state::{EngineMutableState, StateParams, EMPTY_VERSION};
 use crate::wiring::assembly::engine_tasks::{BACKOFF_TYPE_CRON, BACKOFF_TYPE_RETRY};
@@ -66,12 +70,16 @@ impl EngineMutableState {
             last_write_version: failover_version,
             ..Default::default()
         };
-        let state = Self::from_snapshot(snapshot, domain, sticky_ttl_nanos, now_nanos)?.with_params(params);
+        let state =
+            Self::from_snapshot(snapshot, domain, sticky_ttl_nanos, now_nanos)?.with_params(params);
         {
             let mut g = state.inner.lock().unwrap();
             g.version_histories = Some(cadence_api::types::VersionHistories {
                 current_version_history_index: 0,
-                histories: vec![cadence_persistence::version_history::new_history(branch_token, &[])],
+                histories: vec![cadence_persistence::version_history::new_history(
+                    branch_token,
+                    &[],
+                )],
             });
             g.current_version = failover_version;
         }
@@ -119,7 +127,8 @@ impl EngineMutableState {
             parent_initiated_event_id: parent.as_ref().map(|p| p.initiated_id),
             task_list: start.task_list.clone(),
             input: start.input.clone(),
-            execution_start_to_close_timeout_seconds: start.execution_start_to_close_timeout_seconds,
+            execution_start_to_close_timeout_seconds: start
+                .execution_start_to_close_timeout_seconds,
             task_start_to_close_timeout_seconds: start.task_start_to_close_timeout_seconds,
             initiator: request.continue_as_new_initiator,
             continued_failure_reason: request.continued_failure_reason.clone().unwrap_or_default(),
@@ -127,7 +136,9 @@ impl EngineMutableState {
             last_completion_result: request.last_completion_result.clone(),
             original_execution_run_id: run_id.clone(),
             identity: start.identity.clone(),
-            first_execution_run_id: prev.map(|p| p.first_run_id.clone()).unwrap_or_else(|| run_id.clone()),
+            first_execution_run_id: prev
+                .map(|p| p.first_run_id.clone())
+                .unwrap_or_else(|| run_id.clone()),
             continued_execution_run_id: prev.map(|p| p.prev_run_id.clone()).unwrap_or_default(),
             parent_workflow_domain_id: parent.as_ref().map(|p| p.domain_uuid.clone()),
             first_scheduled_time_nano: match prev {
@@ -156,8 +167,16 @@ impl EngineMutableState {
         let version = event.version;
         let timeout_secs = start.execution_start_to_close_timeout_seconds.unwrap_or(0) as i64;
         let decision_timeout_secs = start.task_start_to_close_timeout_seconds.unwrap_or(0) as i64;
-        let task_list = start.task_list.as_ref().map(|t| t.name.clone()).unwrap_or_default();
-        let type_name = start.workflow_type.as_ref().map(|t| t.name.clone()).unwrap_or_default();
+        let task_list = start
+            .task_list
+            .as_ref()
+            .map(|t| t.name.clone())
+            .unwrap_or_default();
+        let type_name = start
+            .workflow_type
+            .as_ref()
+            .map(|t| t.name.clone())
+            .unwrap_or_default();
         {
             let i = &mut g.pc_exec;
             i.create_request_id = start.request_id.clone();
@@ -212,10 +231,18 @@ impl EngineMutableState {
             if let Some(m) = start.memo.as_ref().and_then(|m| m.fields.as_ref()) {
                 i.memo = m.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             }
-            if let Some(sa) = start.search_attributes.as_ref().and_then(|s| s.indexed_fields.as_ref()) {
+            if let Some(sa) = start
+                .search_attributes
+                .as_ref()
+                .and_then(|s| s.indexed_fields.as_ref())
+            {
                 i.search_attributes = sa.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             }
-            i.partition_config = request.partition_config.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            i.partition_config = request
+                .partition_config
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
         }
         // The close transaction copies `last_processed_event` back into the
         // execution info; a run without a first decision (child workflow) must keep
@@ -245,7 +272,10 @@ impl EngineMutableState {
             e.attempt = p.attempt;
             e.has_retry_policy = p.has_retry_policy;
             e.memo = start.memo.as_ref().and_then(|m| m.fields.clone());
-            e.search_attributes = start.search_attributes.as_ref().and_then(|s| s.indexed_fields.clone());
+            e.search_attributes = start
+                .search_attributes
+                .as_ref()
+                .and_then(|s| s.indexed_fields.clone());
             e.partition_config = Some(request.partition_config.clone());
             e.cron_overlap_policy = start.cron_overlap_policy;
             e.active_cluster_selection_policy = start.active_cluster_selection_policy.clone();
@@ -268,7 +298,10 @@ impl EngineMutableState {
 
     /// Go `AddFirstDecisionTaskScheduled`.
     pub(super) fn first_decision(&self, start_event: &HistoryEvent) -> HResult<()> {
-        let attrs = start_event.workflow_execution_started_event_attributes.clone().unwrap_or_default();
+        let attrs = start_event
+            .workflow_execution_started_event_attributes
+            .clone()
+            .unwrap_or_default();
         let backoff = attrs.first_decision_task_backoff_seconds.unwrap_or(0) as i64;
         if backoff == 0 {
             return self.add_decision_task_scheduled(false);
@@ -277,12 +310,18 @@ impl EngineMutableState {
             None | Some(ContinueAsNewInitiator::CronSchedule) => BACKOFF_TYPE_CRON,
             Some(ContinueAsNewInitiator::RetryPolicy) => BACKOFF_TYPE_RETRY,
             Some(_) => {
-                return Err(HistoryError::internal("encounter continue as new iterator & first decision delay not 0"))
+                return Err(HistoryError::internal(
+                    "encounter continue as new iterator & first decision delay not 0",
+                ))
             }
         };
         let start_ts = start_event.timestamp.unwrap_or(0);
         let mut g = self.inner.lock().unwrap();
-        g.gen_delayed_decision_timer(start_ts + backoff * NANOS, backoff_type, start_event.version);
+        g.gen_delayed_decision_timer(
+            start_ts + backoff * NANOS,
+            backoff_type,
+            start_event.version,
+        );
         Ok(())
     }
 }
@@ -307,12 +346,16 @@ pub(super) async fn append_new_branch(
     info: &str,
 ) -> HResult<(i64, Option<i64>, PersistedBlobRef)> {
     let shard = &core.shard;
-    let ids = shard.generate_task_ids(txn.events.len()).map_err(shard_err(shard.shard_id()))?;
+    let ids = shard
+        .generate_task_ids(txn.events.len())
+        .map_err(shard_err(shard.shard_id()))?;
     for (ev, id) in txn.events.iter_mut().zip(ids.iter()) {
         ev.task_id = *id;
     }
     let last = ids.last().copied();
-    let transaction_id = shard.generate_task_id().map_err(shard_err(shard.shard_id()))?;
+    let transaction_id = shard
+        .generate_task_id()
+        .map_err(shard_err(shard.shard_id()))?;
     let manager = SqlHistoryManager::new(core.history_v2.clone(), shard.shard_id())
         .with_transaction_size_limit(core.transaction_size_limit.clone());
     let blob = manager
@@ -328,7 +371,11 @@ pub(super) async fn append_new_branch(
     Ok((
         size,
         last,
-        PersistedBlobRef { branch_token: txn.branch_token.clone(), first_event_id: first, events: txn.events.clone() },
+        PersistedBlobRef {
+            branch_token: txn.branch_token.clone(),
+            first_event_id: first,
+            events: txn.events.clone(),
+        },
     ))
 }
 
@@ -340,7 +387,9 @@ pub(super) fn replication_rows(
     max_read_level: &mut i64,
 ) -> HResult<Vec<pc::Task>> {
     let mut slots: Vec<(i64, i64)> = vec![(0, 0); tasks.len()];
-    core.shard.allocate_transfer_ids(&mut slots, max_read_level).map_err(shard_err(core.shard.shard_id()))?;
+    core.shard
+        .allocate_transfer_ids(&mut slots, max_read_level)
+        .map_err(shard_err(core.shard.shard_id()))?;
     let mut rows = Vec::with_capacity(tasks.len());
     for (t, slot) in tasks.iter_mut().zip(slots.iter()) {
         t.task_id = slot.0;
@@ -358,14 +407,29 @@ pub(super) fn replication_rows(
 }
 
 #[allow(clippy::type_complexity)]
-pub(super) fn snapshot_of(core: &EngineCore, mut txn: ClosedTxn) -> HResult<(pc::WorkflowSnapshot, i64, Vec<pc::TransferTask>, Vec<pc::TimerTask>)> {
+pub(super) fn snapshot_of(
+    core: &EngineCore,
+    mut txn: ClosedTxn,
+) -> HResult<(
+    pc::WorkflowSnapshot,
+    i64,
+    Vec<pc::TransferTask>,
+    Vec<pc::TimerTask>,
+)> {
     let shard = &core.shard;
     let mut max_read_level = 0i64;
     let mut transfer_slots: Vec<(i64, i64)> = txn.transfer.iter().map(|_| (0, 0)).collect();
-    shard.allocate_transfer_ids(&mut transfer_slots, &mut max_read_level).map_err(shard_err(shard.shard_id()))?;
-    let mut timer_slots: Vec<(i64, i64)> =
-        txn.timer.iter().map(|t| (0, t.visibility_timestamp_unix_nanos)).collect();
-    shard.allocate_timer_ids(&core.current_cluster, &mut timer_slots).map_err(shard_err(shard.shard_id()))?;
+    shard
+        .allocate_transfer_ids(&mut transfer_slots, &mut max_read_level)
+        .map_err(shard_err(shard.shard_id()))?;
+    let mut timer_slots: Vec<(i64, i64)> = txn
+        .timer
+        .iter()
+        .map(|t| (0, t.visibility_timestamp_unix_nanos))
+        .collect();
+    shard
+        .allocate_timer_ids(&core.current_cluster, &mut timer_slots)
+        .map_err(shard_err(shard.shard_id()))?;
     let mut transfer_tasks = Vec::new();
     for (t, slot) in txn.transfer.iter_mut().zip(transfer_slots.iter()) {
         t.task_id = slot.0;
@@ -405,19 +469,31 @@ pub(super) fn snapshot_of(core: &EngineCore, mut txn: ClosedTxn) -> HResult<(pc:
         ..Default::default()
     };
     if !transfer_tasks.is_empty() {
-        snapshot
-            .tasks_by_category
-            .insert(pc::HistoryTaskCategory { category_type: 1, category_id: 1 }, transfer_tasks);
+        snapshot.tasks_by_category.insert(
+            pc::HistoryTaskCategory {
+                category_type: 1,
+                category_id: 1,
+            },
+            transfer_tasks,
+        );
     }
     if !timer_tasks.is_empty() {
-        snapshot
-            .tasks_by_category
-            .insert(pc::HistoryTaskCategory { category_type: 2, category_id: 2 }, timer_tasks);
+        snapshot.tasks_by_category.insert(
+            pc::HistoryTaskCategory {
+                category_type: 2,
+                category_id: 2,
+            },
+            timer_tasks,
+        );
     }
     if !replication_tasks.is_empty() {
-        snapshot
-            .tasks_by_category
-            .insert(pc::HistoryTaskCategory { category_type: 1, category_id: 3 }, replication_tasks);
+        snapshot.tasks_by_category.insert(
+            pc::HistoryTaskCategory {
+                category_type: 1,
+                category_id: 3,
+            },
+            replication_tasks,
+        );
     }
     Ok((snapshot, max_read_level, txn.transfer, txn.timer))
 }
@@ -473,7 +549,8 @@ impl WorkflowStartHost for EngineStartHost {
             workflow_id_max_length: (c.workflow_id_max_length)(domain) as usize,
             task_list_name_max_length: (c.task_list_name_max_length)(domain) as usize,
             workflow_type_max_length: (c.workflow_type_max_length)(domain) as usize,
-            max_decision_start_to_close_seconds: (c.max_decision_start_to_close_seconds)(domain) as i32,
+            max_decision_start_to_close_seconds: (c.max_decision_start_to_close_seconds)(domain)
+                as i32,
         }
     }
 
@@ -482,7 +559,9 @@ impl WorkflowStartHost for EngineStartHost {
     }
 
     fn enable_cleanup_orphaned_history_branch(&self, domain: &str) -> bool {
-        (self.config.enable_cleanup_orphaned_history_branch_on_workflow_creation)(domain)
+        (self
+            .config
+            .enable_cleanup_orphaned_history_branch_on_workflow_creation)(domain)
     }
 
     fn has_visibility(&self) -> bool {
@@ -497,8 +576,13 @@ impl WorkflowStartHost for EngineStartHost {
         // activecluster.managerImpl.GetActiveClusterInfoByClusterAttribute
         let entry = self.core.domains.get_domain_by_id(domain_id)?;
         match entry.get_active_cluster_info_by_cluster_attribute(attribute) {
-            Some((active_cluster_name, failover_version)) => Ok(ActiveClusterInfo { active_cluster_name, failover_version }),
-            None => Err(HistoryError::ClusterAttributeNotFound(crate::engine::deps::cluster_attribute_not_found_message(domain_id, attribute))),
+            Some((active_cluster_name, failover_version)) => Ok(ActiveClusterInfo {
+                active_cluster_name,
+                failover_version,
+            }),
+            None => Err(HistoryError::ClusterAttributeNotFound(
+                crate::engine::deps::cluster_attribute_not_found_message(domain_id, attribute),
+            )),
         }
     }
 
@@ -508,7 +592,10 @@ impl WorkflowStartHost for EngineStartHost {
         workflow_id: &str,
         run_id: &str,
     ) -> HResult<Option<cadence_api::types::ActiveClusterSelectionPolicy>> {
-        self.core.active_cluster_manager.active_cluster_selection_policy_for_workflow(domain_id, workflow_id, run_id).await
+        self.core
+            .active_cluster_manager
+            .active_cluster_selection_policy_for_workflow(domain_id, workflow_id, run_id)
+            .await
     }
 
     fn new_mutable_state(
@@ -531,15 +618,26 @@ impl WorkflowStartHost for EngineStartHost {
         Ok(Arc::new(state) as MutableStateRef)
     }
 
-    fn new_execution_context(&self, domain_id: &str, execution: &WorkflowExecution) -> ExecutionContextRef {
+    fn new_execution_context(
+        &self,
+        domain_id: &str,
+        execution: &WorkflowExecution,
+    ) -> ExecutionContextRef {
         EngineExecutionContext::new(self.core.clone(), domain_id, execution) as ExecutionContextRef
     }
 
-    fn close_transaction_as_snapshot(&self, state: &MutableStateRef, now: i64) -> HResult<NewRunSnapshot> {
+    fn close_transaction_as_snapshot(
+        &self,
+        state: &MutableStateRef,
+        now: i64,
+    ) -> HResult<NewRunSnapshot> {
         let state = downcast_state(state)?;
         let txn = state.close_transaction(now, true)?;
-        Ok(Arc::new(NewRunTxn { state, txn: Mutex::new(Some(txn)), history: Mutex::new((0, None)) })
-            as NewRunSnapshot)
+        Ok(Arc::new(NewRunTxn {
+            state,
+            txn: Mutex::new(Some(txn)),
+            history: Mutex::new((0, None)),
+        }) as NewRunSnapshot)
     }
 
     async fn persist_start_workflow_batch_events(
@@ -554,7 +652,8 @@ impl WorkflowStartHost for EngineStartHost {
             .unwrap()
             .take()
             .ok_or_else(|| HistoryError::internal("start transaction already persisted"))?;
-        let (size, last, blob) = append_new_branch(&self.core, &mut txn, &execution_info_string(context)).await?;
+        let (size, last, blob) =
+            append_new_branch(&self.core, &mut txn, &execution_info_string(context)).await?;
         *new_run.history.lock().unwrap() = (size, last);
         *new_run.txn.lock().unwrap() = Some(txn);
         Ok(blob)
@@ -603,8 +702,13 @@ impl WorkflowStartHost for EngineStartHost {
             },
             current_timestamp_unix_nanos: self.core.clock.now(),
         };
-        let mut cancel_guard = self.core.write_cancel_guard(&notify_transfer, &notify_timer);
-        let write_result = crate::min_timeout::ensure_min_timeout(self.core.executions.create_workflow_execution(request)).await;
+        let mut cancel_guard = self
+            .core
+            .write_cancel_guard(&notify_transfer, &notify_timer);
+        let write_result = crate::min_timeout::ensure_min_timeout(
+            self.core.executions.create_workflow_execution(request),
+        )
+        .await;
         cancel_guard.disarm();
         match write_result {
             Ok(_) => {
@@ -619,7 +723,8 @@ impl WorkflowStartHost for EngineStartHost {
                 Ok(())
             }
             Err(e) => {
-                self.core.notify_tasks_after_failed_write(&e, &notify_transfer, &notify_timer);
+                self.core
+                    .notify_tasks_after_failed_write(&e, &notify_transfer, &notify_timer);
                 if matches!(e, pc::PersistenceError::ShardOwnershipLost { .. }) {
                     shard.close_shard(None);
                 }
@@ -642,7 +747,8 @@ impl WorkflowStartHost for EngineStartHost {
         let new_ctx = downcast_context(new_context)?;
         let state = downcast_state(new_state)?;
         let mut txn = state.close_transaction(now, true)?;
-        let (size, last, _blob) = append_new_branch(&self.core, &mut txn, &execution_info_string(new_context)).await?;
+        let (size, last, _blob) =
+            append_new_branch(&self.core, &mut txn, &execution_info_string(new_context)).await?;
         running_ctx.update_with_new_transaction(now, txn).await?;
         state.finish_transaction(size, last);
         new_ctx.set_state(state);
@@ -689,7 +795,12 @@ impl EngineFailoverHost {
         executions: Arc<dyn cadence_persistence::history_contract::GoExecutionStore>,
         dlq_processor: Option<Arc<dyn crate::taskdlq::Processor>>,
     ) -> Arc<Self> {
-        Arc::new(Self { shard, domains, executions, dlq_processor })
+        Arc::new(Self {
+            shard,
+            domains,
+            executions,
+            dlq_processor,
+        })
     }
 }
 
@@ -754,7 +865,9 @@ impl DomainFailoverHost for EngineFailoverHost {
     }
 
     fn update_domain_notification_version(&self, version: i64) -> HResult<()> {
-        self.shard.update_domain_notification_version(version).map_err(shard_err(self.shard.shard_id()))
+        self.shard
+            .update_domain_notification_version(version)
+            .map_err(shard_err(self.shard.shard_id()))
     }
 
     /// Go `shard.ReplicateFailoverMarkers`.
@@ -765,7 +878,9 @@ impl DomainFailoverHost for EngineFailoverHost {
             return Err(shard_err(self.shard.shard_id())(e));
         }
         let mut max_read_level = 0i64;
-        self.shard.allocate_transfer_ids(&mut slots, &mut max_read_level).map_err(shard_err(self.shard.shard_id()))?;
+        self.shard
+            .allocate_transfer_ids(&mut slots, &mut max_read_level)
+            .map_err(shard_err(self.shard.shard_id()))?;
         let tasks = markers
             .iter()
             .zip(slots.iter())
@@ -780,7 +895,11 @@ impl DomainFailoverHost for EngineFailoverHost {
                 self.shard.update_max_read_level(max_read_level);
                 Ok(())
             }
-            Err(e @ cadence_persistence::history_contract::PersistenceError::ShardOwnershipLost { .. }) => {
+            Err(
+                e @ cadence_persistence::history_contract::PersistenceError::ShardOwnershipLost {
+                    ..
+                },
+            ) => {
                 self.shard.close_shard(None);
                 Err(to_history_error(e))
             }
@@ -818,27 +937,39 @@ impl DomainFailoverHost for EngineFailoverHost {
         lock: DomainLockFn,
         changed: DomainChangedFn,
     ) {
-        use cadence_matching::matching_domain_cache::{CatchUpCallback, DomainChangeCallback, PrepareCallback};
+        use cadence_matching::matching_domain_cache::{
+            CatchUpCallback, DomainChangeCallback, PrepareCallback,
+        };
         let handle = tokio::runtime::Handle::current();
         let prepare: PrepareCallback = Arc::new(|| {});
-        let on_changed: DomainChangeCallback = Arc::new(move |domains: &[MatchingDomainMetadata]| {
-            let entries: Vec<FailoverDomainEntry> = domains.iter().map(failover_entry).collect();
-            let (lock, changed) = (lock.clone(), changed.clone());
-            handle.spawn(async move {
-                lock().await;
-                changed(entries).await;
+        let on_changed: DomainChangeCallback =
+            Arc::new(move |domains: &[MatchingDomainMetadata]| {
+                let entries: Vec<FailoverDomainEntry> =
+                    domains.iter().map(failover_entry).collect();
+                let (lock, changed) = (lock.clone(), changed.clone());
+                handle.spawn(async move {
+                    lock().await;
+                    changed(entries).await;
+                });
             });
-        });
         let catch_up: CatchUpCallback = Arc::new(move |all, _prepare, on_changed| {
-            let mut metas: Vec<MatchingDomainMetadata> =
-                all.iter().filter(|m| m.notification_version >= initial_notification_version).cloned().collect();
+            let mut metas: Vec<MatchingDomainMetadata> = all
+                .iter()
+                .filter(|m| m.notification_version >= initial_notification_version)
+                .cloned()
+                .collect();
             if metas.is_empty() {
                 return;
             }
             metas.sort_by_key(|m| m.notification_version);
             on_changed(&metas);
         });
-        self.domains.inner().register_callback(shard_name.to_string(), catch_up, prepare, on_changed);
+        self.domains.inner().register_callback(
+            shard_name.to_string(),
+            catch_up,
+            prepare,
+            on_changed,
+        );
     }
 }
 
@@ -848,18 +979,33 @@ mod failover_marker_tests {
 
     #[test]
     fn failover_marker_task_is_replication_failover_marker_row() {
-        let m = FailoverMarkerTask { version: 7, domain_id: "11111111-2222-3333-4444-555555555555".into() };
+        let m = FailoverMarkerTask {
+            version: 7,
+            domain_id: "11111111-2222-3333-4444-555555555555".into(),
+        };
         let t = failover_marker_task(&m, 42, 1_000).unwrap();
-        assert_eq!((t.task_id, t.task_type, t.visibility_timestamp_unix_nanos), (42, 2, 1_000));
-        let v = Encoding::parse(&t.data.encoding).unwrap().decode(&t.data.data).unwrap();
+        assert_eq!(
+            (t.task_id, t.task_type, t.visibility_timestamp_unix_nanos),
+            (42, 2, 1_000)
+        );
+        let v = Encoding::parse(&t.data.encoding)
+            .unwrap()
+            .decode(&t.data.data)
+            .unwrap();
         let rt = cadence_persistence::sqlblobs::replication_task_from_struct(&v).unwrap();
         assert_eq!(rt.domain_id, m.domain_id);
-        assert_eq!((rt.version, rt.task_type, rt.creation_time_unix_nanos), (7, 2, 1_000));
+        assert_eq!(
+            (rt.version, rt.task_type, rt.creation_time_unix_nanos),
+            (7, 2, 1_000)
+        );
     }
 
     #[test]
     fn failover_marker_task_rejects_bad_domain_id() {
-        let m = FailoverMarkerTask { version: 1, domain_id: "not-a-uuid".into() };
+        let m = FailoverMarkerTask {
+            version: 1,
+            domain_id: "not-a-uuid".into(),
+        };
         assert!(failover_marker_task(&m, 1, 1).is_err());
     }
 }
@@ -871,21 +1017,46 @@ mod start_event_cache_tests {
 
     #[test]
     fn start_event_is_cached_under_real_workflow_id() {
-        let cache = crate::events::new_shard_events_cache(512, std::time::Duration::from_secs(3600));
+        let cache =
+            crate::events::new_shard_events_cache(512, std::time::Duration::from_secs(3600));
         let domain = DomainCacheEntry {
-            info: DomainInfo { id: "domain-id".into(), name: "test-domain".into(), status: 0 },
+            info: DomainInfo {
+                id: "domain-id".into(),
+                name: "test-domain".into(),
+                status: 0,
+            },
             ..Default::default()
         };
-        let params = StateParams { events_cache: Some(cache.clone()), ..StateParams::default() };
-        let state = EngineMutableState::new_for_start(domain, 0, "run", 0, Arc::new(|| 1_700_000_000_000_000_000), params).unwrap();
-        let execution = WorkflowExecution { workflow_id: "wf".into(), run_id: "run".into() };
+        let params = StateParams {
+            events_cache: Some(cache.clone()),
+            ..StateParams::default()
+        };
+        let state = EngineMutableState::new_for_start(
+            domain,
+            0,
+            "run",
+            0,
+            Arc::new(|| 1_700_000_000_000_000_000),
+            params,
+        )
+        .unwrap();
+        let execution = WorkflowExecution {
+            workflow_id: "wf".into(),
+            run_id: "run".into(),
+        };
         let request = HistoryStartWorkflowExecutionRequest {
             start_request: Some(Default::default()),
             ..Default::default()
         };
         state.start_event(&execution, &request).unwrap();
         // Go writes the start event after ReplicateWorkflowExecutionStartedEvent (real workflow id).
-        assert_eq!(cache.get_cached("domain-id", "wf", "run", 1).unwrap().event_type, Some(EventType::WorkflowExecutionStarted));
+        assert_eq!(
+            cache
+                .get_cached("domain-id", "wf", "run", 1)
+                .unwrap()
+                .event_type,
+            Some(EventType::WorkflowExecutionStarted)
+        );
         assert!(cache.get_cached("domain-id", "", "run", 1).is_none());
     }
 }

@@ -290,7 +290,10 @@ pub async fn call_thrift(
         if let Some(internal) =
             cadence_persistence::caller_type::outbound_internal_default(has_caller_type)
         {
-            encoded_headers.push((cadence_persistence::caller_type::CALLER_TYPE_HEADER, internal));
+            encoded_headers.push((
+                cadence_persistence::caller_type::CALLER_TYPE_HEADER,
+                internal,
+            ));
         }
         let arg2 = headers16(&encoded_headers)?;
         let mut head = vec![1];

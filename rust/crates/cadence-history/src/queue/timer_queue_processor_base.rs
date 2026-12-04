@@ -20,25 +20,32 @@ use tokio::task::JoinHandle;
 use super::action::ActionType;
 use super::constants::{DEFAULT_PROCESSING_QUEUE_LEVEL, GRACEFUL_SHUTDOWN_TIMEOUT};
 use super::deps::{
-    Daemon, GetHistoryTasksRequest, HistoryTaskCategory, HistoryTaskKey, Limiter, MetricsScope, PersistenceTask,
-    QueueError, Redispatcher, ShardContext, TaskInitializer, TaskKey, TaskProcessor, TaskRef, Time,
+    Daemon, GetHistoryTasksRequest, HistoryTaskCategory, HistoryTaskKey, Limiter, MetricsScope,
+    PersistenceTask, QueueError, Redispatcher, ShardContext, TaskInitializer, TaskKey,
+    TaskProcessor, TaskRef, Time,
 };
 use super::processing_queue::min_task_key;
 use super::processing_queue_state::ProcessingQueueState;
 use super::processor_base::{
-    ActionNotification, ProcessorBase, QueueShutdownFn, UpdateClusterAckLevelFn, UpdateMaxReadLevelFn,
-    UpdateProcessingQueueStatesFn, DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED,
+    ActionNotification, ProcessorBase, QueueShutdownFn, UpdateClusterAckLevelFn,
+    UpdateMaxReadLevelFn, UpdateProcessingQueueStatesFn, DAEMON_STATUS_INITIALIZED,
+    DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED,
 };
 use super::processor_options::QueueProcessorOptions;
 use super::split_policy::LookAheadFunc;
 use super::timer_gate::TimerGate;
 use super::transfer_queue_processor_base::LOAD_QUEUE_TASK_THROTTLE_RETRY_DELAY;
-use super::util::{jit_duration, new_timer_task_key, retry_persistence_operation, MAXIMUM_TIMER_TASK_KEY};
+use super::util::{
+    jit_duration, new_timer_task_key, retry_persistence_operation, MAXIMUM_TIMER_TASK_KEY,
+};
 
 /// `task.Key.(timerTaskKey).visibilityTimestamp`
 pub fn timer_visibility_timestamp(k: TaskKey) -> Time {
     match k {
-        TaskKey::Timer { visibility_timestamp, .. } => visibility_timestamp,
+        TaskKey::Timer {
+            visibility_timestamp,
+            ..
+        } => visibility_timestamp,
         other => panic!("expected timer task key, got {:?}", other),
     }
 }
@@ -116,7 +123,10 @@ impl TimerQueueProcessorBase {
             task_initializer,
             cluster_name,
             timer_gate,
-            poll: StdMutex::new(PollState { backoff_timer: HashMap::new(), next_poll_time: HashMap::new() }),
+            poll: StdMutex::new(PollState {
+                backoff_timer: HashMap::new(),
+                next_poll_time: HashMap::new(),
+            }),
             new_timer_tx,
             new_timer_rx: StdMutex::new(Some(new_timer_rx)),
             new_time: StdMutex::new(Time::ZERO),
@@ -129,7 +139,12 @@ impl TimerQueueProcessorBase {
         if self
             .base
             .status
-            .compare_exchange(DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_INITIALIZED,
+                DAEMON_STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -154,9 +169,16 @@ impl TimerQueueProcessorBase {
             self.upsert_poll_time(level, new_poll_time);
         }
 
-        let new_timer_rx = self.new_timer_rx.lock().unwrap().take().expect("receiver taken once");
+        let new_timer_rx = self
+            .new_timer_rx
+            .lock()
+            .unwrap()
+            .take()
+            .expect("receiver taken once");
         let t = self.clone();
-        self.base.shutdown_wg.spawn(async move { t.processor_pump(new_timer_rx).await });
+        self.base
+            .shutdown_wg
+            .spawn(async move { t.processor_pump(new_timer_rx).await });
         tracing::info!("Timer queue processor state changed: started");
     }
 
@@ -166,7 +188,12 @@ impl TimerQueueProcessorBase {
         if self
             .base
             .status
-            .compare_exchange(DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_STARTED,
+                DAEMON_STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -183,7 +210,10 @@ impl TimerQueueProcessorBase {
         }
 
         self.base.shutdown_wg.close();
-        if tokio::time::timeout(GRACEFUL_SHUTDOWN_TIMEOUT, self.base.shutdown_wg.wait()).await.is_err() {
+        if tokio::time::timeout(GRACEFUL_SHUTDOWN_TIMEOUT, self.base.shutdown_wg.wait())
+            .await
+            .is_err()
+        {
             tracing::warn!("timerQueueProcessorBase timed out on shut down");
         }
 
@@ -193,8 +223,18 @@ impl TimerQueueProcessorBase {
 
     async fn processor_pump(self: Arc<Self>, mut new_timer_rx: mpsc::Receiver<()>) {
         let opts = self.base.options.clone();
-        let ack_d = || jit_duration((opts.update_ack_interval)(), (opts.update_ack_interval_jitter_coefficient)());
-        let split_d = || jit_duration((opts.split_queue_interval)(), (opts.split_queue_interval_jitter_coefficient)());
+        let ack_d = || {
+            jit_duration(
+                (opts.update_ack_interval)(),
+                (opts.update_ack_interval_jitter_coefficient)(),
+            )
+        };
+        let split_d = || {
+            jit_duration(
+                (opts.split_queue_interval)(),
+                (opts.split_queue_interval_jitter_coefficient)(),
+            )
+        };
 
         let update_ack_timer = tokio::time::sleep(ack_d());
         tokio::pin!(update_ack_timer);
@@ -257,16 +297,22 @@ impl TimerQueueProcessorBase {
                 // process for this queue collection has finished
                 // it's possible that new queue will be added to this collection later though,
                 // pollTime will be updated after split/merge
-                tracing::debug!(queue_level = level, "Active queue is nil for timer queue at this level");
+                tracing::debug!(
+                    queue_level = level,
+                    "Active queue is nil for timer queue at this level"
+                );
                 continue;
             }
 
             self.upsert_poll_time(
                 level,
-                self.base.shard.get_current_time(&self.cluster_name).add(jit_duration(
-                    (self.base.options.max_poll_interval)(),
-                    (self.base.options.max_poll_interval_jitter_coefficient)(),
-                )),
+                self.base
+                    .shard
+                    .get_current_time(&self.cluster_name)
+                    .add(jit_duration(
+                        (self.base.options.max_poll_interval)(),
+                        (self.base.options.max_poll_interval_jitter_coefficient)(),
+                    )),
             );
 
             let (active_id, mut read_level, mut max_read_level, domain_filter) = {
@@ -280,7 +326,12 @@ impl TimerQueueProcessorBase {
             };
             let mut next_page_token: Vec<u8> = Vec::new();
 
-            if let Some(progress) = self.processing_queue_read_progress.lock().unwrap().remove(&level) {
+            if let Some(progress) = self
+                .processing_queue_read_progress
+                .lock()
+                .unwrap()
+                .remove(&level)
+            {
                 if progress.current_queue_id == active_id {
                     read_level = progress.read_level;
                     max_read_level = progress.max_read_level;
@@ -298,7 +349,13 @@ impl TimerQueueProcessorBase {
                 continue;
             }
 
-            if self.base.rate_limiter.wait(LOAD_QUEUE_TASK_THROTTLE_RETRY_DELAY).await.is_err() {
+            if self
+                .base
+                .rate_limiter
+                .wait(LOAD_QUEUE_TASK_THROTTLE_RETRY_DELAY)
+                .await
+                .is_err()
+            {
                 if level == DEFAULT_PROCESSING_QUEUE_LEVEL {
                     self.upsert_poll_time(level, Time::ZERO);
                 } else {
@@ -307,7 +364,10 @@ impl TimerQueueProcessorBase {
                 continue;
             }
 
-            let resp = match self.read_and_filter_tasks(read_level, max_read_level, next_page_token).await {
+            let resp = match self
+                .read_and_filter_tasks(read_level, max_read_level, next_page_token)
+                .await
+            {
                 Ok(r) => r,
                 Err(e) => {
                     tracing::error!(error = %e, "Processor unable to retrieve tasks");
@@ -327,15 +387,22 @@ impl TimerQueueProcessorBase {
 
                 if info.is_corrupted() {
                     tracing::error!(task = ?info, "Processing queue encountered a corrupted task");
-                    self.base.metrics_scope.inc_counter("CorruptedHistoryTaskCounter");
+                    self.base
+                        .metrics_scope
+                        .inc_counter("CorruptedHistoryTaskCounter");
                     continue;
                 }
 
                 let task = (self.task_initializer)(info.clone());
-                tasks.insert(new_timer_task_key(info.get_visibility_timestamp(), info.get_task_id()), task.clone());
+                tasks.insert(
+                    new_timer_task_key(info.get_visibility_timestamp(), info.get_task_id()),
+                    task.clone(),
+                );
                 // shard level metrics for the duration between a task being written to a queue and being fetched from it
                 let lat = now.sub_nanos(info.get_visibility_timestamp()).max(0) as u64;
-                self.base.metrics_scope.record_timer("TaskEnqueueToFetchLatency", Duration::from_nanos(lat));
+                self.base
+                    .metrics_scope
+                    .record_timer("TaskEnqueueToFetchLatency", Duration::from_nanos(lat));
                 match self.base.submit_task(task).await {
                     // only err here is due to the fact that processor has been shutdown
                     // return instead of continue
@@ -364,7 +431,10 @@ impl TimerQueueProcessorBase {
                     // upsertPollTime whenever there are new tasks
                     let look_ahead_timestamp = resp.look_ahead_timestamp;
                     self.upsert_poll_time(level, look_ahead_timestamp);
-                    new_read_level = Some(min_task_key(max_read_level, new_timer_task_key(look_ahead_timestamp, 0)));
+                    new_read_level = Some(min_task_key(
+                        max_read_level,
+                        new_timer_task_key(look_ahead_timestamp, 0),
+                    ));
                 }
                 // else we have no idea when the next poll should happen
                 // rely on notifyNewTask to trigger the next poll even for non-default queue.
@@ -391,7 +461,10 @@ impl TimerQueueProcessorBase {
             }
             // Go passes a nil newReadLevel through (and would dereference it); keep the current read level instead.
             let new_read_level = new_read_level.unwrap_or_else(|| {
-                colls[i].active_queue().map(|q| q.state().read_level()).unwrap_or(read_level)
+                colls[i]
+                    .active_queue()
+                    .map(|q| q.state().read_level())
+                    .unwrap_or(read_level)
             });
             colls[i].add_tasks(tasks, new_read_level);
         }
@@ -402,16 +475,21 @@ impl TimerQueueProcessorBase {
         let opts = self.base.options.clone();
         let look_ahead: LookAheadFunc = Arc::new(move |key: TaskKey, domain_id: &str| {
             new_timer_task_key(
-                timer_visibility_timestamp(key).add((opts.split_look_ahead_duration_by_domain_id)(domain_id)),
+                timer_visibility_timestamp(key)
+                    .add((opts.split_look_ahead_duration_by_domain_id)(domain_id)),
                 0,
             )
         });
         let split_policy = self.base.initialize_split_policy(Some(look_ahead));
 
         let mut colls = self.base.processing_queue_collections.lock().await;
-        self.base.split_processing_queue_collection(&mut colls, split_policy.as_deref(), |level, t| {
-            self.upsert_poll_time(level, t);
-        });
+        self.base.split_processing_queue_collection(
+            &mut colls,
+            split_policy.as_deref(),
+            |level, t| {
+                self.upsert_poll_time(level, t);
+            },
+        );
     }
 
     /// Go `updateTimerGates`.
@@ -419,7 +497,10 @@ impl TimerQueueProcessorBase {
         let opts = self.base.options.clone();
         let max_redispatch_queue_size = (opts.max_redispatch_queue_size)() as usize;
         if self.base.redispatcher.size() > max_redispatch_queue_size {
-            self.base.redispatcher.redispatch(max_redispatch_queue_size).await;
+            self.base
+                .redispatcher
+                .redispatch(max_redispatch_queue_size)
+                .await;
             if self.base.redispatcher.size() > max_redispatch_queue_size {
                 // if redispatcher still has a large number of tasks
                 // this only happens when system is under very high load
@@ -440,7 +521,8 @@ impl TimerQueueProcessorBase {
         {
             let mut p = self.poll.lock().unwrap();
             let now = self.base.shard.get_current_time(&self.cluster_name);
-            let entries: Vec<(i32, Time)> = p.next_poll_time.iter().map(|(l, t)| (*l, *t)).collect();
+            let entries: Vec<(i32, Time)> =
+                p.next_poll_time.iter().map(|(l, t)| (*l, *t)).collect();
             for (level, poll_time) in entries {
                 if !now.before(poll_time) {
                     levels.insert(level);
@@ -480,11 +562,12 @@ impl TimerQueueProcessorBase {
     async fn handle_action_notification(&self, notification: ActionNotification) {
         let is_reset = matches!(notification.action.action_type, ActionType::Reset);
         let mut colls = self.base.processing_queue_collections.lock().await;
-        self.base.handle_action_notification(&mut colls, notification, || {
-            if is_reset {
-                self.upsert_poll_time(DEFAULT_PROCESSING_QUEUE_LEVEL, Time::ZERO);
-            }
-        });
+        self.base
+            .handle_action_notification(&mut colls, notification, || {
+                if is_reset {
+                    self.upsert_poll_time(DEFAULT_PROCESSING_QUEUE_LEVEL, Time::ZERO);
+                }
+            });
     }
 
     /// Go `readAndFilterTasks`.
@@ -495,7 +578,9 @@ impl TimerQueueProcessorBase {
         next_page_token: Vec<u8>,
     ) -> Result<FilteredTimerTasksResponse, QueueError> {
         let batch = (self.base.options.batch_size)();
-        let mut resp_tasks = self.get_timer_tasks(read_level, max_read_level, next_page_token, batch).await?;
+        let mut resp_tasks = self
+            .get_timer_tasks(read_level, max_read_level, next_page_token, batch)
+            .await?;
 
         let mut look_ahead_timestamp = Time::ZERO;
         let mut filtered_tasks: Vec<Arc<dyn PersistenceTask>> = Vec::new();
@@ -512,7 +597,10 @@ impl TimerQueueProcessorBase {
 
         if resp_tasks.1.is_empty() && look_ahead_timestamp == Time::ZERO {
             // only look ahead within the processing queue boundary
-            match self.read_look_ahead_task(max_read_level, MAXIMUM_TIMER_TASK_KEY).await {
+            match self
+                .read_look_ahead_task(max_read_level, MAXIMUM_TIMER_TASK_KEY)
+                .await
+            {
                 Err(_) => {
                     // we don't know if look ahead task exists or not, but we know if it exists,
                     // it's visibility timestamp is larger than or equal to maxReadLevel.
@@ -544,7 +632,9 @@ impl TimerQueueProcessorBase {
         look_ahead_start_level: TaskKey,
         look_ahead_max_level: TaskKey,
     ) -> Result<Option<Arc<dyn PersistenceTask>>, QueueError> {
-        let (mut tasks, _) = self.get_timer_tasks(look_ahead_start_level, look_ahead_max_level, Vec::new(), 1).await?;
+        let (mut tasks, _) = self
+            .get_timer_tasks(look_ahead_start_level, look_ahead_max_level, Vec::new(), 1)
+            .await?;
         if tasks.len() == 1 {
             return Ok(tasks.pop());
         }
@@ -588,7 +678,11 @@ impl TimerQueueProcessorBase {
             // return true, but somewhere probably have bug creating empty timerTask.
             tracing::warn!("Timer task has timestamp zero");
         }
-        !self.base.shard.get_current_time(&self.cluster_name).before(expiry_time)
+        !self
+            .base
+            .shard
+            .get_current_time(&self.cluster_name)
+            .before(expiry_time)
     }
 
     /// Go `notifyNewTimers`.
@@ -644,7 +738,9 @@ impl TimerQueueProcessorBase {
             return;
         }
 
-        self.base.metrics_scope.inc_counter("ProcessingQueueThrottledCounter");
+        self.base
+            .metrics_scope
+            .inc_counter("ProcessingQueueThrottledCounter");
         tracing::info!(queue_level = level, "Throttled processing queue");
         let backoff = jit_duration(
             (self.base.options.poll_backoff_interval)(),

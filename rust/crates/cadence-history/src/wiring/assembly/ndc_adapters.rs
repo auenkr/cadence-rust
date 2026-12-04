@@ -29,33 +29,37 @@ use cadence_api::service_types::HistoryEvent;
 use cadence_api::types::WorkflowExecution;
 
 use crate::engine::deps::{ClusterMetadata, ExecutionCache, HResult, HistoryError};
-use crate::engine::runtime::{ResetWorkflow, Replicator, WorkflowResetter};
-use crate::wiring::assembly::engine_resetter::EngineWorkflowResetter;
+use crate::engine::runtime::{Replicator, ResetWorkflow, WorkflowResetter};
 use crate::engine::types as et;
 use crate::execution::context::WorkflowEvents;
 use crate::ndc::activity_replicator::{ActivityReplicator, ActivityReplicatorImpl};
 use crate::ndc::branch_manager::BranchManagerEnv;
 use crate::ndc::conflict_resolver::NdcStateRebuilder;
+use crate::ndc::events_reapplier::EventsReapplierImpl;
 use crate::ndc::history_replicator::{
     HistoryReplicator, HistoryReplicatorEnv, HistoryReplicatorImpl, NdcStateBuilder,
 };
 use crate::ndc::replication_task::HistoryBatchDeserializer;
-use crate::ndc::events_reapplier::EventsReapplierImpl;
 use crate::ndc::transaction_manager::{NdcTransactionManager, TransactionManagerImpl};
-use crate::wiring::assembly::ndc_workflow::history_to_ndc;
-use crate::wiring::persistence::engine_ndc::{block_on, SqlTransactionManagerEnv, TransactionManagerCollaborators};
 use crate::ndc::workflow_resetter::WorkflowResetterEnv;
 use crate::ndc::{
     NdcClusterMetadata, NdcError, NdcExecutionCache, NdcMutableState, NdcResult, NdcWorkflow,
     ReplicateEventsV2Request, SyncActivityRequest,
 };
 use crate::shard_context::ShardContext;
-use crate::wiring::assembly::engine_cache::{EngineCore, EngineExecutionCache, EngineExecutionContext};
-use crate::wiring::assembly::ndc_workflow::EngineNdcExecutionCache;
+use crate::wiring::assembly::engine_cache::{
+    EngineCore, EngineExecutionCache, EngineExecutionContext,
+};
+use crate::wiring::assembly::engine_resetter::EngineWorkflowResetter;
 use crate::wiring::assembly::ndc_rebuild::{
     EngineTaskDomains, NdcRebuildEnv, RebuildPager, SqlNdcStateRebuilder, UnavailableRebuildPager,
 };
 use crate::wiring::assembly::ndc_state::OwnedNdcMutableState;
+use crate::wiring::assembly::ndc_workflow::history_to_ndc;
+use crate::wiring::assembly::ndc_workflow::EngineNdcExecutionCache;
+use crate::wiring::persistence::engine_ndc::{
+    block_on, SqlTransactionManagerEnv, TransactionManagerCollaborators,
+};
 use crate::wiring::persistence::engine_ndc::{
     SqlBranchManagerEnv, SqlHistoryManager, SqlHistoryPager, SqlWorkflowResetterEnv,
 };
@@ -111,8 +115,9 @@ impl HistoryBatchDeserializer for ThriftBatchDeserializer {
             encoding_type: Some(cadence_api::enums::EncodingType::ThriftRW),
             data: data.to_vec(),
         };
-        cadence_thrift::history_blob::decode(&blob)
-            .map_err(|e| NdcError::bad_request(format!("unable to deserialize history events: {e}")))
+        cadence_thrift::history_blob::decode(&blob).map_err(|e| {
+            NdcError::bad_request(format!("unable to deserialize history events: {e}"))
+        })
     }
 }
 
@@ -126,16 +131,30 @@ pub struct TypedNdcStateBuilder;
 struct NameOnlyDomains(Arc<dyn crate::engine::deps::DomainCache>);
 
 impl crate::execution::mutable_state_task_generator::TaskGeneratorDomains for NameOnlyDomains {
-    fn domain_id_by_name(&self, name: &str) -> Result<String, crate::execution::mutable_state_builder::TypedMutableStateError> {
+    fn domain_id_by_name(
+        &self,
+        name: &str,
+    ) -> Result<String, crate::execution::mutable_state_builder::TypedMutableStateError> {
         self.0
             .get_domain(name)
             .map(|e| e.info.id.clone())
-            .map_err(|e| crate::execution::mutable_state_builder::TypedMutableStateError::Internal(e.to_string()))
+            .map_err(|e| {
+                crate::execution::mutable_state_builder::TypedMutableStateError::Internal(
+                    e.to_string(),
+                )
+            })
     }
-    fn retention_days(&self, _d: &str, _w: &str) -> Result<Option<i32>, crate::execution::mutable_state_builder::TypedMutableStateError> {
+    fn retention_days(
+        &self,
+        _d: &str,
+        _w: &str,
+    ) -> Result<Option<i32>, crate::execution::mutable_state_builder::TypedMutableStateError> {
         Ok(None)
     }
-    fn is_global_domain(&self, _d: &str) -> Result<bool, crate::execution::mutable_state_builder::TypedMutableStateError> {
+    fn is_global_domain(
+        &self,
+        _d: &str,
+    ) -> Result<bool, crate::execution::mutable_state_builder::TypedMutableStateError> {
         Ok(false)
     }
 }
@@ -156,12 +175,23 @@ impl NdcStateBuilder for DomainAwareNdcStateBuilder {
         events: &[HistoryEvent],
         new_events: &[HistoryEvent],
     ) -> NdcResult<Option<Box<dyn NdcMutableState>>> {
-        if let Some(owned) = mutable_state.as_any_mut().and_then(|a| a.downcast_mut::<OwnedNdcMutableState>()) {
+        if let Some(owned) = mutable_state
+            .as_any_mut()
+            .and_then(|a| a.downcast_mut::<OwnedNdcMutableState>())
+        {
             if owned.typed_mut().task_gen_env.domains.is_none() {
-                owned.typed_mut().task_gen_env.domains = Some(Arc::new(NameOnlyDomains(self.domains.clone())));
+                owned.typed_mut().task_gen_env.domains =
+                    Some(Arc::new(NameOnlyDomains(self.domains.clone())));
             }
         }
-        TypedNdcStateBuilder.apply_events(mutable_state, domain_id, request_id, execution, events, new_events)
+        TypedNdcStateBuilder.apply_events(
+            mutable_state,
+            domain_id,
+            request_id,
+            execution,
+            events,
+            new_events,
+        )
     }
 }
 
@@ -179,7 +209,9 @@ impl NdcStateBuilder for TypedNdcStateBuilder {
         let owned = mutable_state
             .as_any_mut()
             .and_then(|a| a.downcast_mut::<OwnedNdcMutableState>())
-            .ok_or_else(|| NdcError::internal("NdcStateBuilder requires an OwnedNdcMutableState"))?;
+            .ok_or_else(|| {
+                NdcError::internal("NdcStateBuilder requires an OwnedNdcMutableState")
+            })?;
         // Go: the new run id comes from the continued-as-new event; workflow id is shared.
         let new_execution = if new_events.is_empty() {
             None
@@ -188,7 +220,10 @@ impl NdcStateBuilder for TypedNdcStateBuilder {
                 .iter()
                 .rev()
                 .find(|e| e.event_type == Some(EventType::WorkflowExecutionContinuedAsNew))
-                .and_then(|e| e.workflow_execution_continued_as_new_event_attributes.as_ref())
+                .and_then(|e| {
+                    e.workflow_execution_continued_as_new_event_attributes
+                        .as_ref()
+                })
                 .map(|a| WorkflowExecution {
                     workflow_id: execution.workflow_id.clone(),
                     run_id: a.new_execution_run_id.clone(),
@@ -196,26 +231,29 @@ impl NdcStateBuilder for TypedNdcStateBuilder {
         };
         let now = owned.now_nanos();
         let env = owned.task_gen_env().clone();
-        let new_typed = crate::execution::state_builder::StateBuilder::apply_events_typed_with_new_run(
-            owned.typed_mut(),
-            domain_id,
-            request_id,
-            execution,
-            events,
-            new_execution.as_ref(),
-            new_events,
-        )
-        .map_err(|e| {
-            use crate::execution::state_builder::StateBuilderError as E;
-            match e {
-                E::UnknownEventType | E::InvalidEvent { .. } => NdcError::bad_request(e.to_string()),
-                other => NdcError::internal(other.to_string()),
-            }
-        })?;
+        let new_typed =
+            crate::execution::state_builder::StateBuilder::apply_events_typed_with_new_run(
+                owned.typed_mut(),
+                domain_id,
+                request_id,
+                execution,
+                events,
+                new_execution.as_ref(),
+                new_events,
+            )
+            .map_err(|e| {
+                use crate::execution::state_builder::StateBuilderError as E;
+                match e {
+                    E::UnknownEventType | E::InvalidEvent { .. } => {
+                        NdcError::bad_request(e.to_string())
+                    }
+                    other => NdcError::internal(other.to_string()),
+                }
+            })?;
         Ok(match (new_typed, new_execution) {
-            (Some(typed), Some(exec)) => {
-                Some(Box::new(OwnedNdcMutableState::from_typed(domain_id, &exec, typed, now, env)) as Box<dyn NdcMutableState>)
-            }
+            (Some(typed), Some(exec)) => Some(Box::new(OwnedNdcMutableState::from_typed(
+                domain_id, &exec, typed, now, env,
+            )) as Box<dyn NdcMutableState>),
             _ => None,
         })
     }
@@ -225,13 +263,19 @@ impl NdcStateBuilder for TypedNdcStateBuilder {
 pub(super) fn new_state_rebuilder(core: &EngineCore) -> SqlNdcStateRebuilder {
     let state_params = core.state_params.clone();
     let pager: Arc<dyn RebuildPager> = match (core.state_params)("").history_nodes {
-        Some(nodes) => Arc::new(SqlHistoryPager { nodes, shard_id: core.shard.shard_id() }),
+        Some(nodes) => Arc::new(SqlHistoryPager {
+            nodes,
+            shard_id: core.shard.shard_id(),
+        }),
         None => Arc::new(UnavailableRebuildPager),
     };
     SqlNdcStateRebuilder::new(NdcRebuildEnv {
         pager,
         domains: core.domains.clone(),
-        task_domains: Arc::new(EngineTaskDomains { domains: core.domains.clone(), state_params: state_params.clone() }),
+        task_domains: Arc::new(EngineTaskDomains {
+            domains: core.domains.clone(),
+            state_params: state_params.clone(),
+        }),
         state_params,
         advanced_visibility_writing: core.advanced_visibility_writing.clone(),
     })
@@ -265,9 +309,19 @@ impl TransactionManagerCollaborators for EngineTransactionCollaborators {
     }
 
     /// Go `GetOrCreateWorkflowExecution` + `LoadWorkflowExecution` (release on failure).
-    fn load_workflow(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> NdcResult<Box<dyn NdcWorkflow>> {
-        let execution = WorkflowExecution { workflow_id: workflow_id.to_string(), run_id: run_id.to_string() };
-        let mut workflow = self.cache.get_or_create_workflow_execution(domain_id, &execution)?;
+    fn load_workflow(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> NdcResult<Box<dyn NdcWorkflow>> {
+        let execution = WorkflowExecution {
+            workflow_id: workflow_id.to_string(),
+            run_id: run_id.to_string(),
+        };
+        let mut workflow = self
+            .cache
+            .get_or_create_workflow_execution(domain_id, &execution)?;
         if let Err(err) = workflow.load_workflow_execution(None) {
             workflow.release(Some(&err));
             return Err(err);
@@ -296,7 +350,11 @@ impl TransactionManagerCollaborators for EngineTransactionCollaborators {
         let context = current
             .engine_context()
             .and_then(|c| c.downcast::<EngineExecutionContext>().ok())
-            .ok_or_else(|| NdcError::internal("reset_workflow: current workflow has no engine execution context"))?;
+            .ok_or_else(|| {
+                NdcError::internal(
+                    "reset_workflow: current workflow has no engine execution context",
+                )
+            })?;
         let state = block_on(context.load_state()).map_err(history_to_ndc)?;
         let resetter = EngineWorkflowResetter::new(self.core.clone(), self.engine_cache.clone());
         let request = ResetWorkflow {
@@ -330,10 +388,18 @@ pub struct EngineNdcTransactionManager {
 }
 
 impl EngineNdcTransactionManager {
-    pub fn new(core: Arc<EngineCore>, cache: EngineNdcExecutionCache, engine_cache: Arc<dyn ExecutionCache>) -> Self {
+    pub fn new(
+        core: Arc<EngineCore>,
+        cache: EngineNdcExecutionCache,
+        engine_cache: Arc<dyn ExecutionCache>,
+    ) -> Self {
         let shard = core.shard.clone();
         let range_shard = shard.clone();
-        let collaborators = Arc::new(EngineTransactionCollaborators { core: core.clone(), cache, engine_cache });
+        let collaborators = Arc::new(EngineTransactionCollaborators {
+            core: core.clone(),
+            cache,
+            engine_cache,
+        });
         Self {
             env: SqlTransactionManagerEnv {
                 executions: core.executions.clone(),
@@ -362,19 +428,38 @@ impl NdcTransactionManager for EngineNdcTransactionManager {
         target: Box<dyn NdcWorkflow>,
         new_workflow: Option<Box<dyn NdcWorkflow>>,
     ) -> NdcResult<()> {
-        self.inner().update_workflow(now_nanos, is_workflow_rebuilt, target, new_workflow)
+        self.inner()
+            .update_workflow(now_nanos, is_workflow_rebuilt, target, new_workflow)
     }
-    fn backfill_workflow(&self, now_nanos: i64, target: Box<dyn NdcWorkflow>, events: &WorkflowEvents) -> NdcResult<()> {
+    fn backfill_workflow(
+        &self,
+        now_nanos: i64,
+        target: Box<dyn NdcWorkflow>,
+        events: &WorkflowEvents,
+    ) -> NdcResult<()> {
         self.inner().backfill_workflow(now_nanos, target, events)
     }
-    fn check_workflow_exists(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> NdcResult<bool> {
-        self.inner().check_workflow_exists(domain_id, workflow_id, run_id)
+    fn check_workflow_exists(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> NdcResult<bool> {
+        self.inner()
+            .check_workflow_exists(domain_id, workflow_id, run_id)
     }
     fn get_current_workflow_run_id(&self, domain_id: &str, workflow_id: &str) -> NdcResult<String> {
-        self.inner().get_current_workflow_run_id(domain_id, workflow_id)
+        self.inner()
+            .get_current_workflow_run_id(domain_id, workflow_id)
     }
-    fn load_ndc_workflow(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> NdcResult<Box<dyn NdcWorkflow>> {
-        self.inner().load_ndc_workflow(domain_id, workflow_id, run_id)
+    fn load_ndc_workflow(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> NdcResult<Box<dyn NdcWorkflow>> {
+        self.inner()
+            .load_ndc_workflow(domain_id, workflow_id, run_id)
     }
 }
 
@@ -420,10 +505,18 @@ impl EngineNdcEnv {
                 ),
                 engine_cache,
             ),
-            state_builder: DomainAwareNdcStateBuilder { domains: core.domains.clone() },
+            state_builder: DomainAwareNdcStateBuilder {
+                domains: core.domains.clone(),
+            },
             state_rebuilder: new_state_rebuilder(core),
-            branch_env: SqlBranchManagerEnv { history: history.clone(), domains: core.domains.clone() },
-            resetter_env: SqlWorkflowResetterEnv { history, domains: core.domains.clone() },
+            branch_env: SqlBranchManagerEnv {
+                history: history.clone(),
+                domains: core.domains.clone(),
+            },
+            resetter_env: SqlWorkflowResetterEnv {
+                history,
+                domains: core.domains.clone(),
+            },
             clock: core.clock.clone(),
         }
     }
@@ -457,7 +550,11 @@ impl HistoryReplicatorEnv for EngineNdcEnv {
     fn now_nanos(&self) -> i64 {
         self.clock.now()
     }
-    fn new_mutable_state(&self, domain_id: &str, execution: &WorkflowExecution) -> NdcResult<Box<dyn NdcMutableState>> {
+    fn new_mutable_state(
+        &self,
+        domain_id: &str,
+        execution: &WorkflowExecution,
+    ) -> NdcResult<Box<dyn NdcMutableState>> {
         // Go `NewMutableStateBuilderWithVersionHistories(.., EmptyVersion)`: one empty version history.
         Ok(Box::new(new_state_with_empty_version_histories(
             domain_id,
@@ -486,7 +583,10 @@ fn new_state_with_empty_version_histories(
     );
     state.typed_mut().version_histories = Some(cadence_api::types::VersionHistories {
         current_version_history_index: 0,
-        histories: vec![cadence_persistence::version_history::new_history(Vec::new(), &[])],
+        histories: vec![cadence_persistence::version_history::new_history(
+            Vec::new(),
+            &[],
+        )],
     });
     state
 }
@@ -530,7 +630,9 @@ fn ndc_to_history_error(err: NdcError) -> HistoryError {
         NdcError::BadRequest(e) => HistoryError::bad_request(e.to_string()),
         NdcError::Internal(e) => HistoryError::internal(e.to_string()),
         NdcError::EntityNotExists(m) => HistoryError::entity_not_exists(m),
-        NdcError::WorkflowExecutionAlreadyStarted(m) | NdcError::Other(m) => HistoryError::internal(m),
+        NdcError::WorkflowExecutionAlreadyStarted(m) | NdcError::Other(m) => {
+            HistoryError::internal(m)
+        }
     }
 }
 
@@ -547,7 +649,9 @@ impl NdcReplicator {
         engine_cache: Arc<EngineExecutionCache>,
         cluster: Arc<dyn ClusterMetadata>,
     ) -> Self {
-        Self { env: Arc::new(EngineNdcEnv::new(core, engine_cache, cluster)) }
+        Self {
+            env: Arc::new(EngineNdcEnv::new(core, engine_cache, cluster)),
+        }
     }
 }
 
@@ -569,7 +673,8 @@ impl Replicator for NdcReplicator {
         let env = self.env.clone();
         let request = to_ndc_sync_activity(request);
         tokio::task::spawn_blocking(move || {
-            ActivityReplicatorImpl::new(env.execution_cache(), env.cluster_metadata()).sync_activity(&request)
+            ActivityReplicatorImpl::new(env.execution_cache(), env.cluster_metadata())
+                .sync_activity(&request)
         })
         .await
         .map_err(|e| HistoryError::internal(format!("ndc sync activity task failed: {e}")))?
@@ -584,9 +689,14 @@ mod empty_version_histories_tests {
 
     #[test]
     fn replicator_new_state_has_empty_current_version_history() {
-        let exec = WorkflowExecution { workflow_id: "w".into(), run_id: "r".into() };
+        let exec = WorkflowExecution {
+            workflow_id: "w".into(),
+            run_id: "r".into(),
+        };
         let state = new_state_with_empty_version_histories("d", &exec, 1);
-        let h = state.get_version_histories().expect("version histories present");
+        let h = state
+            .get_version_histories()
+            .expect("version histories present");
         assert_eq!(h.current_version_history_index, 0);
         assert_eq!(h.histories.len(), 1);
         assert!(h.histories[0].items.is_empty());

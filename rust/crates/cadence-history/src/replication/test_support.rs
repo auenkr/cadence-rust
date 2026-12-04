@@ -140,7 +140,12 @@ impl ReplicationConfig for TestConfig {
 }
 
 pub fn unknown_task(id: i64) -> HistoryTask {
-    HistoryTask::Unknown { info: TaskInfo { task_id: id, ..Default::default() } }
+    HistoryTask::Unknown {
+        info: TaskInfo {
+            task_id: id,
+            ..Default::default()
+        },
+    }
 }
 
 // ---- shared fixtures (task_ack_manager_test.go vars) ----------------------
@@ -158,7 +163,11 @@ pub const CLUSTER_B: &str = "cluster-B";
 pub const CLUSTER_C: &str = "cluster-C";
 
 pub fn task_info(id: i64) -> TaskInfo {
-    TaskInfo { task_id: id, domain_id: TEST_DOMAIN_ID.into(), ..Default::default() }
+    TaskInfo {
+        task_id: id,
+        domain_id: TEST_DOMAIN_ID.into(),
+        ..Default::default()
+    }
 }
 
 /// `testTask11` / `testTask13` (HistoryReplicationTask).
@@ -173,11 +182,16 @@ pub fn history_task(id: i64) -> HistoryTask {
 }
 /// `testTask12` (SyncActivityTask).
 pub fn sync_task(id: i64) -> HistoryTask {
-    HistoryTask::SyncActivity { info: task_info(id), scheduled_id: 0 }
+    HistoryTask::SyncActivity {
+        info: task_info(id),
+        scheduled_id: 0,
+    }
 }
 /// `testTask14` (FailoverMarkerTask).
 pub fn failover_task(id: i64) -> HistoryTask {
-    HistoryTask::FailoverMarker { info: task_info(id) }
+    HistoryTask::FailoverMarker {
+        info: task_info(id),
+    }
 }
 
 pub fn hydrated_history(id: i64) -> ReplicationTask {
@@ -221,7 +235,10 @@ impl FakeDomains {
         let mut m = HashMap::new();
         m.insert(
             TEST_DOMAIN_ID.to_string(),
-            DomainEntry { name: TEST_DOMAIN_NAME.into(), replication_clusters: vec![CLUSTER_A.into()] },
+            DomainEntry {
+                name: TEST_DOMAIN_NAME.into(),
+                replication_clusters: vec![CLUSTER_A.into()],
+            },
         );
         Self(m)
     }
@@ -287,12 +304,31 @@ impl ExecutionManager for FakeExec {
         max: i64,
         page_size: usize,
     ) -> Result<(Vec<HistoryTask>, bool)> {
-        self.read_calls.lock().unwrap().push((shard_id, min, max, page_size));
-        self.read_result.lock().unwrap().clone().unwrap_or(Ok((vec![], false)))
+        self.read_calls
+            .lock()
+            .unwrap()
+            .push((shard_id, min, max, page_size));
+        self.read_result
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or(Ok((vec![], false)))
     }
-    async fn range_complete_replication_task(&self, shard_id: i32, max: i64, page_size: usize) -> Result<usize> {
-        self.range_complete_calls.lock().unwrap().push((shard_id, max, page_size));
-        self.range_complete_result.lock().unwrap().clone().unwrap_or(Ok(0))
+    async fn range_complete_replication_task(
+        &self,
+        shard_id: i32,
+        max: i64,
+        page_size: usize,
+    ) -> Result<usize> {
+        self.range_complete_calls
+            .lock()
+            .unwrap()
+            .push((shard_id, max, page_size));
+        self.range_complete_result
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or(Ok(0))
     }
     async fn put_replication_task_to_dlq(&self, req: PutReplicationTaskToDlqRequest) -> Result<()> {
         self.put_dlq.lock().unwrap().push(req);
@@ -313,10 +349,14 @@ impl ExecutionManager for FakeExec {
         batch_size: usize,
         token: Vec<u8>,
     ) -> Result<GetReplicationTasksFromDlqResponse> {
-        self.dlq_read_calls
-            .lock()
-            .unwrap()
-            .push((shard_id, source.to_string(), read_level, max_read_level, batch_size, token));
+        self.dlq_read_calls.lock().unwrap().push((
+            shard_id,
+            source.to_string(),
+            read_level,
+            max_read_level,
+            batch_size,
+            token,
+        ));
         self.dlq_read_result
             .lock()
             .unwrap()
@@ -330,7 +370,10 @@ impl ExecutionManager for FakeExec {
         begin: i64,
         end: i64,
     ) -> Result<()> {
-        self.dlq_delete_calls.lock().unwrap().push((shard_id, source.to_string(), begin, end));
+        self.dlq_delete_calls
+            .lock()
+            .unwrap()
+            .push((shard_id, source.to_string(), begin, end));
         match self.dlq_delete_result.lock().unwrap().clone() {
             Some(e) => Err(e),
             None => Ok(()),
@@ -352,9 +395,18 @@ pub struct FakeReader(pub Option<Vec<HistoryTask>>);
 
 #[async_trait]
 impl super::task_reader::TaskReaderApi for FakeReader {
-    async fn read(&self, read_level: i64, max_read_level: i64, batch_size: usize) -> Result<(Vec<HistoryTask>, bool)> {
+    async fn read(
+        &self,
+        read_level: i64,
+        max_read_level: i64,
+        batch_size: usize,
+    ) -> Result<(Vec<HistoryTask>, bool)> {
         let all = match &self.0 {
-            None => return Err(ReplicationError::Other("error reading replication tasks".into())),
+            None => {
+                return Err(ReplicationError::Other(
+                    "error reading replication tasks".into(),
+                ))
+            }
             Some(a) => a,
         };
         let mut has_more = false;
@@ -380,7 +432,12 @@ impl super::task_reader::TaskReaderApi for FakeReader {
 /// `fakeDynamicTaskBatchSizer`.
 pub struct FixedBatch(pub usize);
 impl super::dynamic_task_batch_sizer::DynamicTaskBatchSizer for FixedBatch {
-    fn analyse(&self, _: Option<&ReplicationError>, _: Option<&super::task_ack_manager::GetTasksResult>) {}
+    fn analyse(
+        &self,
+        _: Option<&ReplicationError>,
+        _: Option<&super::task_ack_manager::GetTasksResult>,
+    ) {
+    }
     fn value(&self) -> usize {
         self.0
     }
@@ -412,7 +469,9 @@ impl ClientBean for NoBean {
         Err(ReplicationError::Other(format!("no admin client for {c}")))
     }
     fn remote_frontend_client(&self, c: &str) -> Result<Arc<dyn FrontendClient>> {
-        Err(ReplicationError::Other(format!("no frontend client for {c}")))
+        Err(ReplicationError::Other(format!(
+            "no frontend client for {c}"
+        )))
     }
 }
 
@@ -482,7 +541,9 @@ impl ShardContext for FakeShard {
         super::task_ack_manager::AckLevelStore::get_queue_cluster_ack_level(self, c)
     }
     fn update_if_needed_and_get_queue_max_read_level(&self, c: &str) -> i64 {
-        super::task_ack_manager::AckLevelStore::update_if_needed_and_get_queue_max_read_level(self, c)
+        super::task_ack_manager::AckLevelStore::update_if_needed_and_get_queue_max_read_level(
+            self, c,
+        )
     }
     fn update_queue_cluster_ack_level(&self, c: &str, a: i64) -> Result<()> {
         super::task_ack_manager::AckLevelStore::update_queue_cluster_ack_level(self, c, a)

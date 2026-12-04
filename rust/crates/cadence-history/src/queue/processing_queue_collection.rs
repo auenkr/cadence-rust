@@ -17,7 +17,11 @@ impl ProcessingQueueCollection {
     /// Go `NewProcessingQueueCollection`.
     pub fn new(level: i32, mut queues: Vec<ProcessingQueue>) -> Self {
         sort_processing_queue(&mut queues);
-        let mut c = ProcessingQueueCollection { level, queues, active_queue: None };
+        let mut c = ProcessingQueueCollection {
+            level,
+            queues,
+            active_queue: None,
+        };
         c.reset_active_queue();
         c
     }
@@ -26,9 +30,13 @@ impl ProcessingQueueCollection {
     pub fn new_collections(states: Vec<ProcessingQueueState>) -> Vec<ProcessingQueueCollection> {
         let mut map: HashMap<i32, Vec<ProcessingQueue>> = HashMap::new();
         for s in states {
-            map.entry(s.level).or_default().push(ProcessingQueue::new(s));
+            map.entry(s.level)
+                .or_default()
+                .push(ProcessingQueue::new(s));
         }
-        map.into_iter().map(|(level, queues)| Self::new(level, queues)).collect()
+        map.into_iter()
+            .map(|(level, queues)| Self::new(level, queues))
+            .collect()
     }
 
     pub fn level(&self) -> i32 {
@@ -45,8 +53,14 @@ impl ProcessingQueueCollection {
     }
 
     pub fn add_tasks(&mut self, tasks: HashMap<TaskKey, TaskRef>, new_read_level: TaskKey) {
-        let id = self.active_queue.expect("AddTasks called without an active queue");
-        let q = self.queues.iter_mut().find(|q| q.id == id).expect("active queue missing");
+        let id = self
+            .active_queue
+            .expect("AddTasks called without an active queue");
+        let q = self
+            .queues
+            .iter_mut()
+            .find(|q| q.id == id)
+            .expect("active queue missing");
         q.add_tasks(tasks, new_read_level);
         if task_key_equals(&q.state().read_level, &q.state().max_level) {
             self.reset_active_queue();
@@ -115,8 +129,10 @@ impl ProcessingQueueCollection {
 
     pub fn merge(&mut self, mut incoming: Vec<ProcessingQueue>) {
         sort_processing_queue(&mut incoming);
-        let mut current: Vec<Option<ProcessingQueue>> =
-            std::mem::take(&mut self.queues).into_iter().map(Some).collect();
+        let mut current: Vec<Option<ProcessingQueue>> = std::mem::take(&mut self.queues)
+            .into_iter()
+            .map(Some)
+            .collect();
         let mut incoming: Vec<Option<ProcessingQueue>> = incoming.into_iter().map(Some).collect();
 
         let mut new_queues: Vec<ProcessingQueue> = Vec::new();
@@ -130,9 +146,19 @@ impl ProcessingQueueCollection {
             new_queues.extend(merged);
 
             let overlap_current = ci + 1 != current.len()
-                && current[ci + 1].as_ref().unwrap().state().ack_level.less(&last.state().max_level);
+                && current[ci + 1]
+                    .as_ref()
+                    .unwrap()
+                    .state()
+                    .ack_level
+                    .less(&last.state().max_level);
             let overlap_incoming = ii + 1 != incoming.len()
-                && incoming[ii + 1].as_ref().unwrap().state().ack_level.less(&last.state().max_level);
+                && incoming[ii + 1]
+                    .as_ref()
+                    .unwrap()
+                    .state()
+                    .ack_level
+                    .less(&last.state().max_level);
 
             if !overlap_current && !overlap_incoming {
                 new_queues.push(last);
@@ -151,7 +177,11 @@ impl ProcessingQueueCollection {
         self.queues = new_queues;
 
         for i in 0..self.queues.len().saturating_sub(1) {
-            if self.queues[i + 1].state().ack_level.less(&self.queues[i].state().max_level) {
+            if self.queues[i + 1]
+                .state()
+                .ack_level
+                .less(&self.queues[i].state().max_level)
+            {
                 let mut msg = String::new();
                 for q in &self.queues {
                     msg += &format!("{:?} ", q.state());

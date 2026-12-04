@@ -108,6 +108,43 @@ impl PostgresDomainMetadataStore {
         })
     }
 
+    /// Go `sqlQueueStore.EnqueueMessageToDLQ`: lock the last DLQ row and
+    /// insert at its ID + 1 (-1 when empty).
+    pub fn enqueue_domain_replication_dlq_message(
+        &self,
+        payload: Vec<u8>,
+    ) -> Result<i64, MatchingDomainMetadataError> {
+        crate::matching_postgres::outside_runtime(|| {
+            let started = Instant::now();
+            let timeout = DEFAULT_TIMEOUT;
+            let mut client = self
+                .pool
+                .checkout_with_timeout(timeout)
+                .map_err(checkout_error)?;
+            let mut transaction = client.transaction().map_err(domain_error)?;
+            set_statement_timeout(&mut transaction, timeout.saturating_sub(started.elapsed()))?;
+            let last_id = transaction
+                .query_opt(
+                    "SELECT message_id FROM queue WHERE queue_type=$1 ORDER BY message_id DESC LIMIT 1 FOR UPDATE",
+                    &[&GO_DOMAIN_REPLICATION_DLQ_TYPE],
+                )
+                .map_err(domain_error)?
+                .map(|row| row.try_get::<_, i64>(0))
+                .transpose()
+                .map_err(domain_error)?
+                .unwrap_or(-1);
+            let id = last_id + 1;
+            transaction
+                .execute(
+                    "INSERT INTO queue (queue_type, message_id, message_payload) VALUES ($1, $2, $3)",
+                    &[&GO_DOMAIN_REPLICATION_DLQ_TYPE, &id, &payload],
+                )
+                .map_err(domain_error)?;
+            transaction.commit().map_err(domain_error)?;
+            Ok(id)
+        })
+    }
+
     /// Read ordered queue rows after `last_message_id`, matching Go's SQL
     /// QueueStore cursor semantics.
     pub fn read_domain_replication_messages(
@@ -1008,6 +1045,11 @@ impl crate::matching_domain_metadata::DomainMetadataPersistence for PostgresDoma
 
     fn enqueue_domain_replication_message(&self, payload: Vec<u8>) -> Result<i64, String> {
         PostgresDomainMetadataStore::enqueue_domain_replication_message(self, payload)
+            .map_err(|error| error.to_string())
+    }
+
+    fn enqueue_domain_replication_dlq_message(&self, payload: Vec<u8>) -> Result<i64, String> {
+        PostgresDomainMetadataStore::enqueue_domain_replication_dlq_message(self, payload)
             .map_err(|error| error.to_string())
     }
 

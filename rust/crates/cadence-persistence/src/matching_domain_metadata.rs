@@ -252,6 +252,12 @@ pub trait DomainMetadataPersistence: std::fmt::Debug + Send + Sync {
         Err("domain replication queue is unavailable for this persistence backend".into())
     }
 
+    /// Go `QueueStore.EnqueueMessageToDLQ` on the domain replication DLQ
+    /// (queue type -1): next ID is the last DLQ message ID + 1.
+    fn enqueue_domain_replication_dlq_message(&self, _payload: Vec<u8>) -> Result<i64, String> {
+        Err("domain replication DLQ is unavailable for this persistence backend".into())
+    }
+
     fn read_domain_replication_messages(
         &self,
         _last_message_id: i64,
@@ -310,7 +316,8 @@ pub trait DomainMetadataPersistence: std::fmt::Debug + Send + Sync {
         }
         let rows = self.read_domain_replication_dlq(first, last_message_id, page_size)?;
         let next = if !rows.is_empty() && rows.len() >= page_size {
-            rows.last().map_or(Vec::new(), |row| row.id.to_le_bytes().to_vec())
+            rows.last()
+                .map_or(Vec::new(), |row| row.id.to_le_bytes().to_vec())
         } else {
             Vec::new()
         };
@@ -964,11 +971,8 @@ impl CassandraDomainMetadataStore {
             self.driver
                 .run(session.query_single_page(query, (0_i32,), paging_state))
         } else {
-            self.driver.run(session.query_unpaged_with_paging_state(
-                query,
-                (0_i32,),
-                paging_state,
-            ))
+            self.driver
+                .run(session.query_unpaged_with_paging_state(query, (0_i32,), paging_state))
         }
         .map_err(|error| MatchingDomainMetadataError::Cassandra(error.to_string()))?;
         let rows = result

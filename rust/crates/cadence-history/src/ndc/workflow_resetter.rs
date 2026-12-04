@@ -133,7 +133,8 @@ impl<'a> WorkflowResetterImpl<'a> {
             let ms = base_workflow.mutable_state();
             let mut branch_token = ms.get_current_branch_token()?;
             if let Some(histories) = ms.get_version_histories() {
-                let item: VersionHistoryItem = new_item(base_last_event_id, base_last_event_version);
+                let item: VersionHistoryItem =
+                    new_item(base_last_event_id, base_last_event_version);
                 match histories.find_first_by_item(&item) {
                     Ok((_, vh)) => branch_token = vh.branch_token.clone(),
                     Err(_) => {
@@ -225,7 +226,12 @@ mod tests {
         ) -> NdcResult<()> {
             unimplemented!()
         }
-        fn backfill_workflow(&self, _n: i64, _t: Box<dyn NdcWorkflow>, _e: &WorkflowEvents) -> NdcResult<()> {
+        fn backfill_workflow(
+            &self,
+            _n: i64,
+            _t: Box<dyn NdcWorkflow>,
+            _e: &WorkflowEvents,
+        ) -> NdcResult<()> {
             unimplemented!()
         }
         fn check_workflow_exists(&self, _d: &str, _w: &str, _r: &str) -> NdcResult<bool> {
@@ -280,8 +286,16 @@ mod tests {
         fn get_domain_name(&self, _d: &str) -> NdcResult<String> {
             Ok("test-domainName".into())
         }
-        fn fork_history_branch(&self, token: &[u8], node: i64, info: &str, name: &str) -> NdcResult<Vec<u8>> {
-            self.forks.borrow_mut().push((token.to_vec(), node, info.into(), name.into()));
+        fn fork_history_branch(
+            &self,
+            token: &[u8],
+            node: i64,
+            info: &str,
+            name: &str,
+        ) -> NdcResult<Vec<u8>> {
+            self.forks
+                .borrow_mut()
+                .push((token.to_vec(), node, info.into(), name.into()));
             Ok(b"other random branch token".to_vec())
         }
     }
@@ -315,15 +329,31 @@ mod tests {
             loads: RefCell::new(Vec::new()),
         };
         let rebuilder = MockRebuilder::default();
-        let env = MockEnv { forks: RefCell::new(Vec::new()) };
-        let mut new_wf = MockWorkflow { ms: MockMs::default(), calls: new_calls.clone() };
-        let mut resetter =
-            WorkflowResetterImpl::new(&env, &tm, &rebuilder, DOMAIN, WF, BASE_RUN, &mut new_wf, NEW_RUN);
+        let env = MockEnv {
+            forks: RefCell::new(Vec::new()),
+        };
+        let mut new_wf = MockWorkflow {
+            ms: MockMs::default(),
+            calls: new_calls.clone(),
+        };
+        let mut resetter = WorkflowResetterImpl::new(
+            &env,
+            &tm,
+            &rebuilder,
+            DOMAIN,
+            WF,
+            BASE_RUN,
+            &mut new_wf,
+            NEW_RUN,
+        );
         let rebuilt = resetter
             .reset_workflow(42, base_event_id, version, base_event_id + 12, version + 3)
             .unwrap();
         drop(rebuilt);
-        assert_eq!(*tm.loads.borrow(), vec![(DOMAIN.to_string(), WF.to_string(), BASE_RUN.to_string())]);
+        assert_eq!(
+            *tm.loads.borrow(),
+            vec![(DOMAIN.to_string(), WF.to_string(), BASE_RUN.to_string())]
+        );
         assert_eq!(
             *rebuilder.calls.borrow(),
             vec![(
@@ -346,7 +376,11 @@ mod tests {
         );
         assert_eq!(new_calls.borrow().history_size, Some(9999));
         assert_eq!(new_calls.borrow().cleared, 1);
-        assert_eq!(base_calls.borrow().released, Some(None), "base release called");
+        assert_eq!(
+            base_calls.borrow().released,
+            Some(None),
+            "base release called"
+        );
     }
 
     /// Go `TestResetWorkflow_Error`: base event id is past the version history.
@@ -361,14 +395,30 @@ mod tests {
             loads: RefCell::new(Vec::new()),
         };
         let rebuilder = MockRebuilder::default();
-        let env = MockEnv { forks: RefCell::new(Vec::new()) };
-        let mut new_wf = MockWorkflow { ms: MockMs::default(), calls: new_calls };
-        let mut resetter =
-            WorkflowResetterImpl::new(&env, &tm, &rebuilder, DOMAIN, WF, BASE_RUN, &mut new_wf, NEW_RUN);
+        let env = MockEnv {
+            forks: RefCell::new(Vec::new()),
+        };
+        let mut new_wf = MockWorkflow {
+            ms: MockMs::default(),
+            calls: new_calls,
+        };
+        let mut resetter = WorkflowResetterImpl::new(
+            &env,
+            &tm,
+            &rebuilder,
+            DOMAIN,
+            WF,
+            BASE_RUN,
+            &mut new_wf,
+            NEW_RUN,
+        );
         let incoming_first = base_event_id + 12;
         let incoming_version = version + 3;
-        let res = resetter.reset_workflow(0, base_event_id, version, incoming_first, incoming_version);
-        let Err(err) = res else { panic!("expected error") };
+        let res =
+            resetter.reset_workflow(0, base_event_id, version, incoming_first, incoming_version);
+        let Err(err) = res else {
+            panic!("expected error")
+        };
         assert_eq!(
             err,
             new_ndc_retry_task_error_with_hint(

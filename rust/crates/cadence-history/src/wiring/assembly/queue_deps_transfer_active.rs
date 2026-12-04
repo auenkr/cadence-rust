@@ -37,33 +37,42 @@ use crate::engine::deps_ms::MutableState as EngineMs;
 use crate::engine::runtime::HistoryEngine;
 use crate::engine::types as et;
 use crate::task::deps::{
-    metrics, ptask_type, tag, ActiveClusterSelectionPolicy, ClusterAttribute, BytesMap, DomainCache, DomainCacheEntry, Logger,
-    MetricsScope, PersistenceTask, Result as TaskResult, TaskError, TaskListKind, Time, TimeSource,
+    metrics, ptask_type, tag, ActiveClusterSelectionPolicy, BytesMap, ClusterAttribute,
+    DomainCache, DomainCacheEntry, Logger, MetricsScope, PersistenceTask, Result as TaskResult,
+    TaskError, TaskListKind, Time, TimeSource,
 };
 use crate::task::transfer_active_task_executor as ta;
 use crate::task::transfer_active_task_executor::{
-    ActiveActivityInfo, ActiveDecisionInfo, ActiveExecutionInfo, ActiveMutableState, ActiveTransferContext,
-    ChildExecutionInfo, CloseEvent, CloseEventType, FrontendStartRequest, HistoryRequestCancelRequest,
-    HistorySignalRequest, HistoryStartWorkflowRequest, HistoryTerminateRequest, ParentClosePolicy,
-    ParentClosePolicyRequest, RecordChildExecutionCompletedRequest, RemoveSignalMutableStateRequest,
-    RequestCancelInfo, ResetPointInfo, ResetVersionHistory, ScheduleDecisionTaskRequest, SignalInfo,
-    StartChildAttributes, StartChildRetryPolicy, TransferActiveDependencies, WorkflowExecutionRef, WorkflowResetRequest,
+    ActiveActivityInfo, ActiveDecisionInfo, ActiveExecutionInfo, ActiveMutableState,
+    ActiveTransferContext, ChildExecutionInfo, CloseEvent, CloseEventType, FrontendStartRequest,
+    HistoryRequestCancelRequest, HistorySignalRequest, HistoryStartWorkflowRequest,
+    HistoryTerminateRequest, ParentClosePolicy, ParentClosePolicyRequest,
+    RecordChildExecutionCompletedRequest, RemoveSignalMutableStateRequest, RequestCancelInfo,
+    ResetPointInfo, ResetVersionHistory, ScheduleDecisionTaskRequest, SignalInfo,
+    StartChildAttributes, StartChildRetryPolicy, TransferActiveDependencies, WorkflowExecutionRef,
+    WorkflowResetRequest,
 };
-use crate::wiring::resources::domain_cache::HistoryDomainCache;
 use crate::task::transfer_task_executor_base::{DecisionState, StartEvent};
+use crate::wiring::resources::domain_cache::HistoryDomainCache;
 
 fn he(e: HistoryError) -> TaskError {
     match e {
         HistoryError::Cadence(c) => match *c {
             CadenceError::EntityNotExists(x) => TaskError::EntityNotExists(x.message),
             CadenceError::ServiceBusy(x) => TaskError::ServiceBusy(x.message),
-            CadenceError::WorkflowAlreadyCompleted(x) => TaskError::WorkflowExecutionAlreadyCompleted(x.to_string()),
-            CadenceError::WorkflowAlreadyStarted(x) => TaskError::WorkflowExecutionAlreadyStarted(x.to_string()),
+            CadenceError::WorkflowAlreadyCompleted(x) => {
+                TaskError::WorkflowExecutionAlreadyCompleted(x.to_string())
+            }
+            CadenceError::WorkflowAlreadyStarted(x) => {
+                TaskError::WorkflowExecutionAlreadyStarted(x.to_string())
+            }
             other => TaskError::InternalService(other.to_string()),
         },
         HistoryError::DeadlineExceeded => TaskError::ContextDeadlineExceeded,
         HistoryError::Canceled => TaskError::ContextCanceled,
-        HistoryError::PersistenceShardOwnershipLost { message: m, .. } => TaskError::ShardOwnershipLost(m),
+        HistoryError::PersistenceShardOwnershipLost { message: m, .. } => {
+            TaskError::ShardOwnershipLost(m)
+        }
         other => {
             let text = other.to_string();
             // Persistence "Workflow execution not found" for a deleted execution is an expected EntityNotExists (Go task handling).
@@ -87,7 +96,8 @@ fn reset_err(e: HistoryError) -> TaskError {
     }
 }
 
-type HistoryClientChannel = cadence_proto::history::history_api_client::HistoryApiClient<tonic::transport::Channel>;
+type HistoryClientChannel =
+    cadence_proto::history::history_api_client::HistoryApiClient<tonic::transport::Channel>;
 
 enum Route {
     Local(Arc<HistoryEngine>),
@@ -105,7 +115,10 @@ fn remote_err(s: tonic::Status) -> TaskError {
 }
 
 fn pb_exec(e: &WorkflowExecutionRef) -> Option<cadence_proto::api::WorkflowExecution> {
-    Some(cadence_proto::api::WorkflowExecution { workflow_id: e.workflow_id.clone(), run_id: e.run_id.clone() })
+    Some(cadence_proto::api::WorkflowExecution {
+        workflow_id: e.workflow_id.clone(),
+        run_id: e.run_id.clone(),
+    })
 }
 
 enum ForwardError {
@@ -124,7 +137,10 @@ fn pe(e: cadence_persistence::history_contract::PersistenceError) -> TaskError {
 }
 
 fn api_execution(e: &WorkflowExecutionRef) -> Option<WorkflowExecution> {
-    Some(WorkflowExecution::new(e.workflow_id.clone(), e.run_id.clone()))
+    Some(WorkflowExecution::new(
+        e.workflow_id.clone(),
+        e.run_id.clone(),
+    ))
 }
 
 fn map_policy(v: i32) -> ParentClosePolicy {
@@ -154,10 +170,15 @@ pub struct EngineActiveMutableState {
 
 impl EngineActiveMutableState {
     pub fn new(state: Arc<EngineMutableState>, domain_cache: Arc<HistoryDomainCache>) -> Arc<Self> {
-        Arc::new(Self { state, domain_cache })
+        Arc::new(Self {
+            state,
+            domain_cache,
+        })
     }
 
-    fn child_from_pc(c: &cadence_persistence::history_contract::ChildExecutionInfo) -> ChildExecutionInfo {
+    fn child_from_pc(
+        c: &cadence_persistence::history_contract::ChildExecutionInfo,
+    ) -> ChildExecutionInfo {
         ChildExecutionInfo {
             version: c.version,
             started_id: c.started_id,
@@ -234,9 +255,17 @@ impl ActiveMutableState for EngineActiveMutableState {
             is_continued_as_new: i.close_status == 5,
             cron_schedule: i.cron_schedule,
             memo: i.memo.map(|m| m.into_iter().collect::<BytesMap>()),
-            search_attributes: i.search_attributes.map(|m| m.into_iter().collect::<BytesMap>()).unwrap_or_default(),
-            active_cluster_selection_policy: i.active_cluster_selection_policy.map(|p| ActiveClusterSelectionPolicy {
-                cluster_attribute: p.cluster_attribute.map(|a| ClusterAttribute { scope: a.scope, name: a.name }),
+            search_attributes: i
+                .search_attributes
+                .map(|m| m.into_iter().collect::<BytesMap>())
+                .unwrap_or_default(),
+            active_cluster_selection_policy: i.active_cluster_selection_policy.map(|p| {
+                ActiveClusterSelectionPolicy {
+                    cluster_attribute: p.cluster_attribute.map(|a| ClusterAttribute {
+                        scope: a.scope,
+                        name: a.name,
+                    }),
+                }
             }),
         }
     }
@@ -257,14 +286,19 @@ impl ActiveMutableState for EngineActiveMutableState {
 
     fn decision_info(&self, schedule_id: i64) -> Option<ActiveDecisionInfo> {
         let g = self.state.inner.lock().unwrap();
-        (g.pc_exec.decision_schedule_id == schedule_id).then(|| ActiveDecisionInfo { version: g.pc_exec.decision_version })
+        (g.pc_exec.decision_schedule_id == schedule_id).then(|| ActiveDecisionInfo {
+            version: g.pc_exec.decision_version,
+        })
     }
 
     fn request_cancel_info(&self, initiated_id: i64) -> Option<RequestCancelInfo> {
         // Go mutableState.GetRequestCancelInfo reads the live pending map, not the load-time
         // snapshot: a cached mutable state gains cancel infos from later decisions.
         let g = self.state.inner.lock().unwrap();
-        g.pc_cancels.get(&initiated_id).map(|i| RequestCancelInfo { version: i.version, cancel_request_id: i.cancel_request_id.clone() })
+        g.pc_cancels.get(&initiated_id).map(|i| RequestCancelInfo {
+            version: i.version,
+            cancel_request_id: i.cancel_request_id.clone(),
+        })
     }
 
     fn signal_info(&self, initiated_id: i64) -> Option<SignalInfo> {
@@ -286,7 +320,10 @@ impl ActiveMutableState for EngineActiveMutableState {
 
     fn pending_child_execution_infos(&self) -> BTreeMap<i64, ChildExecutionInfo> {
         let g = self.state.inner.lock().unwrap();
-        g.pc_children.iter().map(|(k, c)| (*k, Self::child_from_pc(c))).collect()
+        g.pc_children
+            .iter()
+            .map(|(k, c)| (*k, Self::child_from_pc(c)))
+            .collect()
     }
 
     fn has_parent_execution(&self) -> bool {
@@ -304,24 +341,39 @@ impl ActiveMutableState for EngineActiveMutableState {
 
     fn current_version_history(&self) -> TaskResult<Option<Arc<dyn ResetVersionHistory>>> {
         // Go `versionHistories.GetCurrentVersionHistory`.
-        let Some(vh) = EngineMs::get_version_histories(&*self.state) else { return Ok(None) };
+        let Some(vh) = EngineMs::get_version_histories(&*self.state) else {
+            return Ok(None);
+        };
         match vh.histories.get(vh.current_version_history_index as usize) {
-            Some(h) => Ok(Some(Arc::new(CurrentVersionHistory { history: h.clone() }) as Arc<dyn ResetVersionHistory>)),
-            None => Err(TaskError::InternalService("current version history index out of range".into())),
+            Some(h) => Ok(Some(Arc::new(CurrentVersionHistory { history: h.clone() })
+                as Arc<dyn ResetVersionHistory>)),
+            None => Err(TaskError::InternalService(
+                "current version history index out of range".into(),
+            )),
         }
     }
 
-    fn find_auto_reset_point(&self, time_source: &dyn TimeSource, domain: &DomainCacheEntry) -> Option<(String, ResetPointInfo)> {
+    fn find_auto_reset_point(
+        &self,
+        time_source: &dyn TimeSource,
+        domain: &DomainCacheEntry,
+    ) -> Option<(String, ResetPointInfo)> {
         // execution.FindAutoResetPoint(timeSource, &domainEntry.GetConfig().BadBinaries, AutoResetPoints)
         let points = EngineMs::get_execution_info(&*self.state).auto_reset_points?;
         if points.points.is_empty() {
             return None;
         }
-        let meta = self.domain_cache.inner().get_domain_by_id(&domain.info.id).ok()?;
+        let meta = self
+            .domain_cache
+            .inner()
+            .get_domain_by_id(&domain.info.id)
+            .ok()?;
         let binaries = meta.decoded_bad_binaries.as_ref()?.binaries.as_ref()?;
         let now = time_source.now().0;
         for p in &points.points {
-            let Some(Some(bin)) = binaries.get(&p.binary_checksum) else { continue };
+            let Some(Some(bin)) = binaries.get(&p.binary_checksum) else {
+                continue;
+            };
             if !p.resettable {
                 continue;
             }
@@ -340,28 +392,73 @@ impl ActiveMutableState for EngineActiveMutableState {
         None
     }
 
-    fn add_child_workflow_execution_started_event(&self, domain: &str, execution: &WorkflowExecutionRef, attributes: &StartChildAttributes, initiated_id: i64) -> TaskResult<()> {
-        let header = attributes
-            .header
-            .as_ref()
-            .map(|h| api::Header { fields: Some(h.iter().map(|(k, v)| (k.clone(), v.clone())).collect()) });
+    fn add_child_workflow_execution_started_event(
+        &self,
+        domain: &str,
+        execution: &WorkflowExecutionRef,
+        attributes: &StartChildAttributes,
+        initiated_id: i64,
+    ) -> TaskResult<()> {
+        let header = attributes.header.as_ref().map(|h| api::Header {
+            fields: Some(h.iter().map(|(k, v)| (k.clone(), v.clone())).collect()),
+        });
         let exec = WorkflowExecution::new(execution.workflow_id.clone(), execution.run_id.clone());
-        self.state.add_child_started(domain, &exec, initiated_id, header).map_err(he)
+        self.state
+            .add_child_started(domain, &exec, initiated_id, header)
+            .map_err(he)
     }
-    fn add_start_child_workflow_execution_failed_event(&self, initiated_id: i64, _attributes: &StartChildAttributes) -> TaskResult<()> {
+    fn add_start_child_workflow_execution_failed_event(
+        &self,
+        initiated_id: i64,
+        _attributes: &StartChildAttributes,
+    ) -> TaskResult<()> {
         self.state.add_start_child_failed(initiated_id).map_err(he)
     }
-    fn add_external_workflow_execution_cancel_requested(&self, initiated_id: i64, domain: &str, workflow_id: &str, run_id: &str) -> TaskResult<()> {
-        self.state.add_external_cancel_requested(initiated_id, domain, workflow_id, run_id).map_err(he)
+    fn add_external_workflow_execution_cancel_requested(
+        &self,
+        initiated_id: i64,
+        domain: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> TaskResult<()> {
+        self.state
+            .add_external_cancel_requested(initiated_id, domain, workflow_id, run_id)
+            .map_err(he)
     }
-    fn add_external_workflow_execution_signaled(&self, initiated_id: i64, domain: &str, workflow_id: &str, run_id: &str, control: &[u8]) -> TaskResult<()> {
-        self.state.add_external_signaled(initiated_id, domain, workflow_id, run_id, control).map_err(he)
+    fn add_external_workflow_execution_signaled(
+        &self,
+        initiated_id: i64,
+        domain: &str,
+        workflow_id: &str,
+        run_id: &str,
+        control: &[u8],
+    ) -> TaskResult<()> {
+        self.state
+            .add_external_signaled(initiated_id, domain, workflow_id, run_id, control)
+            .map_err(he)
     }
-    fn add_request_cancel_external_workflow_execution_failed_event(&self, initiated_id: i64, domain: &str, workflow_id: &str, run_id: &str) -> TaskResult<()> {
-        self.state.add_request_cancel_external_failed(initiated_id, domain, workflow_id, run_id).map_err(he)
+    fn add_request_cancel_external_workflow_execution_failed_event(
+        &self,
+        initiated_id: i64,
+        domain: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> TaskResult<()> {
+        self.state
+            .add_request_cancel_external_failed(initiated_id, domain, workflow_id, run_id)
+            .map_err(he)
     }
-    fn add_signal_external_workflow_execution_failed_event(&self, initiated_id: i64, domain: &str, workflow_id: &str, run_id: &str, control: &[u8]) -> TaskResult<()> {
-        self.state.add_signal_external_failed(initiated_id, domain, workflow_id, run_id, control).map_err(he)
+    fn add_signal_external_workflow_execution_failed_event(
+        &self,
+        initiated_id: i64,
+        domain: &str,
+        workflow_id: &str,
+        run_id: &str,
+        control: &[u8],
+    ) -> TaskResult<()> {
+        self.state
+            .add_signal_external_failed(initiated_id, domain, workflow_id, run_id, control)
+            .map_err(he)
     }
 
     fn schedule_decision(&self) -> TaskResult<()> {
@@ -373,24 +470,35 @@ impl ActiveMutableState for EngineActiveMutableState {
     }
 
     async fn completion_event(&self) -> TaskResult<CloseEvent> {
-        let event = EngineMs::get_completion_event(&*self.state).await.map_err(he)?;
-        let attrs = event.workflow_execution_continued_as_new_event_attributes.as_ref();
+        let event = EngineMs::get_completion_event(&*self.state)
+            .await
+            .map_err(he)?;
+        let attrs = event
+            .workflow_execution_continued_as_new_event_attributes
+            .as_ref();
         Ok(CloseEvent {
             event_id: event.event_id,
             event_type: event_type_of(&event),
             timestamp: event.timestamp.unwrap_or_default(),
             continued_as_new_attributes_present: attrs.is_some(),
-            continued_as_new_failure_reason: attrs.and_then(|a| a.failure_reason.clone()).unwrap_or_default(),
+            continued_as_new_failure_reason: attrs
+                .and_then(|a| a.failure_reason.clone())
+                .unwrap_or_default(),
             full_event: Some(Arc::new(event.clone())),
         })
     }
 
     async fn start_event(&self) -> TaskResult<StartEvent> {
         let event = EngineMs::get_start_event(&*self.state).await.map_err(he)?;
-        let attrs = event.workflow_execution_started_event_attributes.as_ref().ok_or(TaskError::MissingWorkflowStartEvent)?;
+        let attrs = event
+            .workflow_execution_started_event_attributes
+            .as_ref()
+            .ok_or(TaskError::MissingWorkflowStartEvent)?;
         Ok(StartEvent {
             timestamp: event.timestamp.unwrap_or_default(),
-            first_decision_task_backoff_seconds: attrs.first_decision_task_backoff_seconds.unwrap_or_default(),
+            first_decision_task_backoff_seconds: attrs
+                .first_decision_task_backoff_seconds
+                .unwrap_or_default(),
             headers: attrs
                 .header
                 .as_ref()
@@ -399,9 +507,17 @@ impl ActiveMutableState for EngineActiveMutableState {
         })
     }
 
-    async fn child_execution_initiated_event(&self, initiated_id: i64) -> TaskResult<StartChildAttributes> {
-        let a = self.state.decode_child_initiated_event(initiated_id).map_err(he)?;
-        let fields = |m: Option<std::collections::HashMap<String, Vec<u8>>>| m.map(|m| m.into_iter().collect::<BytesMap>());
+    async fn child_execution_initiated_event(
+        &self,
+        initiated_id: i64,
+    ) -> TaskResult<StartChildAttributes> {
+        let a = self
+            .state
+            .decode_child_initiated_event(initiated_id)
+            .map_err(he)?;
+        let fields = |m: Option<std::collections::HashMap<String, Vec<u8>>>| {
+            m.map(|m| m.into_iter().collect::<BytesMap>())
+        };
         Ok(StartChildAttributes {
             domain: a.domain,
             workflow_id: a.workflow_id,
@@ -440,14 +556,20 @@ impl ResetVersionHistory for CurrentVersionHistory {
     fn get_event_version(&self, event_id: i64) -> TaskResult<i64> {
         // Go `VersionHistory.GetEventVersion`.
         if event_id < 1 {
-            return Err(TaskError::InternalService(format!("invalid event id {event_id}")));
+            return Err(TaskError::InternalService(format!(
+                "invalid event id {event_id}"
+            )));
         }
         self.history
             .items
             .iter()
             .find(|i| event_id <= i.event_id)
             .map(|i| i.version)
-            .ok_or_else(|| TaskError::InternalService(format!("event id {event_id} not found in version history")))
+            .ok_or_else(|| {
+                TaskError::InternalService(format!(
+                    "event id {event_id} not found in version history"
+                ))
+            })
     }
     fn get_branch_token(&self) -> Vec<u8> {
         self.history.branch_token.clone()
@@ -467,7 +589,10 @@ pub struct EngineActiveTransferContext {
 impl EngineActiveTransferContext {
     async fn load(&self) -> TaskResult<Arc<EngineActiveMutableState>> {
         let state = self.context.load_state().await.map_err(he)?;
-        Ok(EngineActiveMutableState::new(state, self.domain_cache.clone()))
+        Ok(EngineActiveMutableState::new(
+            state,
+            self.domain_cache.clone(),
+        ))
     }
 }
 
@@ -553,7 +678,12 @@ pub struct TransferActiveDepsImpl {
 impl TransferActiveDepsImpl {
     pub fn new(env: Arc<HistoryEnv>, cache: Arc<EngineExecutionCache>) -> Arc<Self> {
         let domains = env.domain_cache.clone() as Arc<dyn DomainCache>;
-        Arc::new(Self { env, domains, cache, registry: OnceLock::new() })
+        Arc::new(Self {
+            env,
+            domains,
+            cache,
+            registry: OnceLock::new(),
+        })
     }
 
     /// Must be called once after the `ShardRegistry` has been built (history client calls).
@@ -562,21 +692,37 @@ impl TransferActiveDepsImpl {
     }
 
     /// gRPC client of the History host owning the workflow's shard (Go history client redirect).
-    fn owner_client(&self, registry: &Arc<ShardRegistry>, workflow_id: &str) -> Result<HistoryClientChannel, ForwardError> {
+    fn owner_client(
+        &self,
+        registry: &Arc<ShardRegistry>,
+        workflow_id: &str,
+    ) -> Result<HistoryClientChannel, ForwardError> {
         let shard = registry.shard_id_for_workflow(workflow_id);
         let owner = self
             .env
             .membership
             .lookup(&crate::lookup::shard_key(shard as i32))
-            .ok_or_else(|| ForwardError::Task(TaskError::InternalService("no history hosts in the membership ring".into())))?;
+            .ok_or_else(|| {
+                ForwardError::Task(TaskError::InternalService(
+                    "no history hosts in the membership ring".into(),
+                ))
+            })?;
         if owner.identity() == self.env.membership.who_am_i() {
-            return Err(ForwardError::NotOwned(format!("Shard {shard} ownership is changing")));
+            return Err(ForwardError::NotOwned(format!(
+                "Shard {shard} ownership is changing"
+            )));
         }
         if owner.grpc_address.is_empty() {
-            return Err(ForwardError::Task(TaskError::InternalService(format!("history host {} has no gRPC address", owner.address))));
+            return Err(ForwardError::Task(TaskError::InternalService(format!(
+                "history host {} has no gRPC address",
+                owner.address
+            ))));
         }
-        let channel = cadence_service_core::grpc_tls::endpoint_channel(&owner.grpc_address, crate::client_tls::history_client_tls().as_ref())
-            .map_err(|e| ForwardError::Task(TaskError::InternalService(e.to_string())))?;
+        let channel = cadence_service_core::grpc_tls::endpoint_channel(
+            &owner.grpc_address,
+            crate::client_tls::history_client_tls().as_ref(),
+        )
+        .map_err(|e| ForwardError::Task(TaskError::InternalService(e.to_string())))?;
         Ok(cadence_proto::history::history_api_client::HistoryApiClient::new(channel))
     }
 
@@ -612,13 +758,22 @@ impl TransferActiveDepsImpl {
         let request = cadence_proto::history::StartWorkflowExecutionRequest {
             request: Some(cadence_proto::convert::start_out(start.clone())),
             domain_id: r.domain_uuid.clone(),
-            parent_execution_info: r.parent_execution_info.as_ref().map(|p| cadence_proto::api::ParentExecutionInfo {
-                domain_id: p.domain_uuid.clone(),
-                domain_name: p.domain.clone(),
-                workflow_execution: Some(cadence_proto::api::WorkflowExecution { workflow_id: p.execution.workflow_id.clone(), run_id: p.execution.run_id.clone() }),
-                initiated_id: p.initiated_id,
+            parent_execution_info: r.parent_execution_info.as_ref().map(|p| {
+                cadence_proto::api::ParentExecutionInfo {
+                    domain_id: p.domain_uuid.clone(),
+                    domain_name: p.domain.clone(),
+                    workflow_execution: Some(cadence_proto::api::WorkflowExecution {
+                        workflow_id: p.execution.workflow_id.clone(),
+                        run_id: p.execution.run_id.clone(),
+                    }),
+                    initiated_id: p.initiated_id,
+                }
             }),
-            partition_config: r.partition_config.iter().map(|(k, v)| (k.clone(), String::from_utf8_lossy(v).into_owned())).collect(),
+            partition_config: r
+                .partition_config
+                .iter()
+                .map(|(k, v)| (k.clone(), String::from_utf8_lossy(v).into_owned()))
+                .collect(),
             ..Default::default()
         };
         // yarpc requires a TTL on outbound calls (Go sets a context deadline).
@@ -630,7 +785,9 @@ impl TransferActiveDepsImpl {
                 let m = s.message().to_string();
                 Err(match s.code() {
                     tonic::Code::Aborted => ForwardError::NotOwned(m),
-                    tonic::Code::AlreadyExists => ForwardError::Task(TaskError::WorkflowExecutionAlreadyStarted(m)),
+                    tonic::Code::AlreadyExists => {
+                        ForwardError::Task(TaskError::WorkflowExecutionAlreadyStarted(m))
+                    }
                     tonic::Code::NotFound => ForwardError::Task(TaskError::EntityNotExists(m)),
                     tonic::Code::ResourceExhausted => ForwardError::Task(TaskError::ServiceBusy(m)),
                     _ => ForwardError::Task(TaskError::InternalService(m)),
@@ -640,23 +797,42 @@ impl TransferActiveDepsImpl {
     }
 
     fn partition_config(config: &BytesMap) -> std::collections::HashMap<String, String> {
-        config.iter().map(|(k, v)| (k.clone(), String::from_utf8_lossy(v).into_owned())).collect()
+        config
+            .iter()
+            .map(|(k, v)| (k.clone(), String::from_utf8_lossy(v).into_owned()))
+            .collect()
     }
 }
 
-fn to_api_start(a: &StartChildAttributes, domain: &str, request_id: &str, policy: Option<&ActiveClusterSelectionPolicy>) -> api::StartWorkflowExecutionRequest {
-    let to_fields = |m: &Option<BytesMap>| m.as_ref().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+fn to_api_start(
+    a: &StartChildAttributes,
+    domain: &str,
+    request_id: &str,
+    policy: Option<&ActiveClusterSelectionPolicy>,
+) -> api::StartWorkflowExecutionRequest {
+    let to_fields = |m: &Option<BytesMap>| {
+        m.as_ref()
+            .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+    };
     api::StartWorkflowExecutionRequest {
         domain: domain.to_string(),
         workflow_id: a.workflow_id.clone(),
-        workflow_type: Some(api::WorkflowType { name: a.workflow_type.clone() }),
-        task_list: Some(api::TaskList { name: a.task_list.clone(), kind: None, base_name: String::new() }),
+        workflow_type: Some(api::WorkflowType {
+            name: a.workflow_type.clone(),
+        }),
+        task_list: Some(api::TaskList {
+            name: a.task_list.clone(),
+            kind: None,
+            base_name: String::new(),
+        }),
         input: a.input.clone(),
         execution_start_to_close_timeout_seconds: a.execution_start_to_close_timeout_seconds,
         task_start_to_close_timeout_seconds: a.task_start_to_close_timeout_seconds,
         identity: ta::IDENTITY_HISTORY_SERVICE.to_string(),
         request_id: request_id.to_string(),
-        workflow_id_reuse_policy: a.workflow_id_reuse_policy.and_then(cadence_api::enums::WorkflowIDReusePolicy::from_i32),
+        workflow_id_reuse_policy: a
+            .workflow_id_reuse_policy
+            .and_then(cadence_api::enums::WorkflowIDReusePolicy::from_i32),
         retry_policy: a.retry_policy.as_ref().map(|r| api::RetryPolicy {
             initial_interval_in_seconds: r.initial_interval_seconds,
             backoff_coefficient: r.backoff_coefficient,
@@ -667,16 +843,27 @@ fn to_api_start(a: &StartChildAttributes, domain: &str, request_id: &str, policy
             ..Default::default()
         }),
         cron_schedule: a.cron_schedule.clone(),
-        cron_overlap_policy: a.cron_overlap_policy.and_then(cadence_api::enums::CronOverlapPolicy::from_i32),
+        cron_overlap_policy: a
+            .cron_overlap_policy
+            .and_then(cadence_api::enums::CronOverlapPolicy::from_i32),
         delay_start_seconds: a.delay_start_seconds,
         jitter_start_seconds: a.jitter_start_seconds,
         first_run_at_timestamp: a.first_run_at_timestamp,
         active_cluster_selection_policy: policy.map(|p| api::ActiveClusterSelectionPolicy {
-            cluster_attribute: p.cluster_attribute.as_ref().map(|c| api::ClusterAttribute { scope: c.scope.clone(), name: c.name.clone() }),
+            cluster_attribute: p.cluster_attribute.as_ref().map(|c| api::ClusterAttribute {
+                scope: c.scope.clone(),
+                name: c.name.clone(),
+            }),
         }),
-        memo: to_fields(&a.memo).map(|fields| api::Memo { fields: Some(fields) }),
-        search_attributes: to_fields(&a.search_attributes).map(|f| api::SearchAttributes { indexed_fields: Some(f) }),
-        header: to_fields(&a.header).map(|fields| api::Header { fields: Some(fields) }),
+        memo: to_fields(&a.memo).map(|fields| api::Memo {
+            fields: Some(fields),
+        }),
+        search_attributes: to_fields(&a.search_attributes).map(|f| api::SearchAttributes {
+            indexed_fields: Some(f),
+        }),
+        header: to_fields(&a.header).map(|fields| api::Header {
+            fields: Some(fields),
+        }),
     }
 }
 
@@ -690,11 +877,17 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
         timeout: Duration,
     ) -> TaskResult<Arc<dyn ActiveTransferContext>> {
         let execution = WorkflowExecution::new(workflow_id.to_string(), run_id.to_string());
-        let (context, release) = tokio::time::timeout(timeout, self.cache.get_or_create(domain_id, &execution))
-            .await
-            .map_err(|_| TaskError::ContextDeadlineExceeded)?
-            .map_err(he)?;
-        Ok(Arc::new(EngineActiveTransferContext { context, release, released: AtomicBool::new(false), domain_cache: self.env.domain_cache.clone() }))
+        let (context, release) =
+            tokio::time::timeout(timeout, self.cache.get_or_create(domain_id, &execution))
+                .await
+                .map_err(|_| TaskError::ContextDeadlineExceeded)?
+                .map_err(he)?;
+        Ok(Arc::new(EngineActiveTransferContext {
+            context,
+            release,
+            released: AtomicBool::new(false),
+            domain_cache: self.env.domain_cache.clone(),
+        }))
     }
 
     fn allow_internal(&self, _domain_id: &str, _workflow_id: &str) -> bool {
@@ -702,23 +895,31 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
         true
     }
 
-    async fn record_child_execution_completed(&self, r: RecordChildExecutionCompletedRequest) -> TaskResult<()> {
+    async fn record_child_execution_completed(
+        &self,
+        r: RecordChildExecutionCompletedRequest,
+    ) -> TaskResult<()> {
         let engine = match self.route(&r.workflow_execution.workflow_id).await? {
             Route::Local(e) => e,
             Route::Remote(mut c) => {
                 let event = match r.completion_event.full_event.as_deref().cloned() {
-                    Some(ev) => Some(cadence_proto::convert::history::event(ev).map_err(|s| TaskError::InternalService(s.message().to_string()))?),
+                    Some(ev) => Some(
+                        cadence_proto::convert::history::event(ev)
+                            .map_err(|s| TaskError::InternalService(s.message().to_string()))?,
+                    ),
                     None => None,
                 };
                 return c
-                    .record_child_execution_completed(cadence_proto::history::RecordChildExecutionCompletedRequest {
-                        domain_id: r.domain_uuid,
-                        workflow_execution: pb_exec(&r.workflow_execution),
-                        initiated_id: r.initiated_id,
-                        completed_execution: pb_exec(&r.completed_execution),
-                        completion_event: event,
-                        started_id: crate::engine::deps::EMPTY_EVENT_ID,
-                    })
+                    .record_child_execution_completed(
+                        cadence_proto::history::RecordChildExecutionCompletedRequest {
+                            domain_id: r.domain_uuid,
+                            workflow_execution: pb_exec(&r.workflow_execution),
+                            initiated_id: r.initiated_id,
+                            completed_execution: pb_exec(&r.completed_execution),
+                            completion_event: event,
+                            started_id: crate::engine::deps::EMPTY_EVENT_ID,
+                        },
+                    )
                     .await
                     .map(|_| ())
                     .map_err(remote_err);
@@ -738,27 +939,36 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
             .map_err(he)
     }
 
-    async fn request_cancel_workflow_execution(&self, r: HistoryRequestCancelRequest) -> TaskResult<()> {
+    async fn request_cancel_workflow_execution(
+        &self,
+        r: HistoryRequestCancelRequest,
+    ) -> TaskResult<()> {
         let engine = match self.route(&r.workflow_execution.workflow_id).await? {
             Route::Local(e) => e,
             Route::Remote(mut c) => {
                 return c
-                    .request_cancel_workflow_execution(cadence_proto::history::RequestCancelWorkflowExecutionRequest {
-                        domain_id: r.domain_uuid,
-                        cancel_request: Some(cadence_proto::api::RequestCancelWorkflowExecutionRequest {
-                            domain: r.domain,
-                            workflow_execution: pb_exec(&r.workflow_execution),
-                            identity: r.identity,
-                            request_id: r.request_id,
-                            first_execution_run_id: r.first_execution_run_id,
-                            ..Default::default()
-                        }),
-                        external_execution_info: r.external_workflow_execution.as_ref().map(|e| cadence_proto::api::ExternalExecutionInfo {
-                            workflow_execution: pb_exec(e),
-                            initiated_id: r.external_initiated_event_id.unwrap_or_default(),
-                        }),
-                        child_workflow_only: r.child_workflow_only,
-                    })
+                    .request_cancel_workflow_execution(
+                        cadence_proto::history::RequestCancelWorkflowExecutionRequest {
+                            domain_id: r.domain_uuid,
+                            cancel_request: Some(
+                                cadence_proto::api::RequestCancelWorkflowExecutionRequest {
+                                    domain: r.domain,
+                                    workflow_execution: pb_exec(&r.workflow_execution),
+                                    identity: r.identity,
+                                    request_id: r.request_id,
+                                    first_execution_run_id: r.first_execution_run_id,
+                                    ..Default::default()
+                                },
+                            ),
+                            external_execution_info: r.external_workflow_execution.as_ref().map(
+                                |e| cadence_proto::api::ExternalExecutionInfo {
+                                    workflow_execution: pb_exec(e),
+                                    initiated_id: r.external_initiated_event_id.unwrap_or_default(),
+                                },
+                            ),
+                            child_workflow_only: r.child_workflow_only,
+                        },
+                    )
                     .await
                     .map(|_| ())
                     .map_err(remote_err);
@@ -767,15 +977,20 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
         engine
             .request_cancel_workflow_execution(&et::HistoryRequestCancelWorkflowExecutionRequest {
                 domain_uuid: r.domain_uuid,
-                cancel_request: Some(cadence_api::service_types::RequestCancelWorkflowExecutionRequest {
-                    domain: r.domain,
-                    workflow_execution: api_execution(&r.workflow_execution),
-                    identity: r.identity,
-                    request_id: r.request_id,
-                    ..Default::default()
-                }),
+                cancel_request: Some(
+                    cadence_api::service_types::RequestCancelWorkflowExecutionRequest {
+                        domain: r.domain,
+                        workflow_execution: api_execution(&r.workflow_execution),
+                        identity: r.identity,
+                        request_id: r.request_id,
+                        ..Default::default()
+                    },
+                ),
                 external_initiated_event_id: r.external_initiated_event_id,
-                external_workflow_execution: r.external_workflow_execution.as_ref().and_then(api_execution),
+                external_workflow_execution: r
+                    .external_workflow_execution
+                    .as_ref()
+                    .and_then(api_execution),
                 child_workflow_only: r.child_workflow_only,
             })
             .await
@@ -787,20 +1002,25 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
             Route::Local(e) => e,
             Route::Remote(mut c) => {
                 return c
-                    .signal_workflow_execution(cadence_proto::history::SignalWorkflowExecutionRequest {
-                        request: Some(cadence_proto::api::SignalWorkflowExecutionRequest {
-                            domain: r.domain,
-                            workflow_execution: pb_exec(&r.workflow_execution),
-                            identity: r.identity,
-                            request_id: r.request_id,
-                            signal_name: r.signal_name,
-                            signal_input: cadence_proto::convert::payload(r.input),
-                            control: r.control,
-                        }),
-                        domain_id: r.domain_uuid,
-                        external_workflow_execution: r.external_workflow_execution.as_ref().and_then(pb_exec),
-                        child_workflow_only: r.child_workflow_only,
-                    })
+                    .signal_workflow_execution(
+                        cadence_proto::history::SignalWorkflowExecutionRequest {
+                            request: Some(cadence_proto::api::SignalWorkflowExecutionRequest {
+                                domain: r.domain,
+                                workflow_execution: pb_exec(&r.workflow_execution),
+                                identity: r.identity,
+                                request_id: r.request_id,
+                                signal_name: r.signal_name,
+                                signal_input: cadence_proto::convert::payload(r.input),
+                                control: r.control,
+                            }),
+                            domain_id: r.domain_uuid,
+                            external_workflow_execution: r
+                                .external_workflow_execution
+                                .as_ref()
+                                .and_then(pb_exec),
+                            child_workflow_only: r.child_workflow_only,
+                        },
+                    )
                     .await
                     .map(|_| ())
                     .map_err(remote_err);
@@ -818,23 +1038,31 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
                     request_id: r.request_id,
                     control: r.control,
                 }),
-                external_workflow_execution: r.external_workflow_execution.as_ref().and_then(api_execution),
+                external_workflow_execution: r
+                    .external_workflow_execution
+                    .as_ref()
+                    .and_then(api_execution),
                 child_workflow_only: r.child_workflow_only,
             })
             .await
             .map_err(he)
     }
 
-    async fn remove_signal_mutable_state(&self, r: RemoveSignalMutableStateRequest) -> TaskResult<()> {
+    async fn remove_signal_mutable_state(
+        &self,
+        r: RemoveSignalMutableStateRequest,
+    ) -> TaskResult<()> {
         let engine = match self.route(&r.workflow_execution.workflow_id).await? {
             Route::Local(e) => e,
             Route::Remote(mut c) => {
                 return c
-                    .remove_signal_mutable_state(cadence_proto::history::RemoveSignalMutableStateRequest {
-                        domain_id: r.domain_uuid,
-                        workflow_execution: pb_exec(&r.workflow_execution),
-                        request_id: r.request_id,
-                    })
+                    .remove_signal_mutable_state(
+                        cadence_proto::history::RemoveSignalMutableStateRequest {
+                            domain_id: r.domain_uuid,
+                            workflow_execution: pb_exec(&r.workflow_execution),
+                            request_id: r.request_id,
+                        },
+                    )
                     .await
                     .map(|_| ())
                     .map_err(remote_err);
@@ -852,7 +1080,12 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
 
     async fn start_workflow_execution(&self, r: HistoryStartWorkflowRequest) -> TaskResult<String> {
         let workflow_id = r.request.attributes.workflow_id.clone();
-        let start = to_api_start(&r.request.attributes, &r.request.domain, &r.request.request_id, r.request.active_cluster_selection_policy.as_ref());
+        let start = to_api_start(
+            &r.request.attributes,
+            &r.request.domain,
+            &r.request.request_id,
+            r.request.active_cluster_selection_policy.as_ref(),
+        );
         // Go history client `executeWithRedirect`: when another host owns the target shard,
         // forward the call to the owner and retry on ownership changes.
         let registry = self
@@ -864,15 +1097,25 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
         let engine = loop {
             match registry.engine_for_workflow(&workflow_id).await {
                 Ok(engine) => break engine,
-                Err(HistoryError::Cadence(c)) if matches!(*c, CadenceError::ShardOwnershipLost(_)) => {
+                Err(HistoryError::Cadence(c))
+                    if matches!(*c, CadenceError::ShardOwnershipLost(_)) =>
+                {
                     attempt += 1;
-                    match self.forward_start(&registry, &workflow_id, &r, &start).await {
+                    match self
+                        .forward_start(&registry, &workflow_id, &r, &start)
+                        .await
+                    {
                         Ok(run_id) => return Ok(run_id),
                         Err(ForwardError::NotOwned(m)) if attempt < 10 => {
                             let _ = m;
-                            tokio::time::sleep(Duration::from_millis(100 * u64::from(attempt.min(8)))).await;
+                            tokio::time::sleep(Duration::from_millis(
+                                100 * u64::from(attempt.min(8)),
+                            ))
+                            .await;
                         }
-                        Err(ForwardError::NotOwned(m)) => return Err(TaskError::ShardOwnershipLost(m)),
+                        Err(ForwardError::NotOwned(m)) => {
+                            return Err(TaskError::ShardOwnershipLost(m))
+                        }
                         Err(ForwardError::Task(e)) => return Err(e),
                     }
                 }
@@ -927,19 +1170,24 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
             Route::Local(e) => e,
             Route::Remote(mut c) => {
                 return c
-                    .terminate_workflow_execution(cadence_proto::history::TerminateWorkflowExecutionRequest {
-                        request: Some(cadence_proto::api::TerminateWorkflowExecutionRequest {
-                            domain: r.domain,
-                            workflow_execution: pb_exec(&r.workflow_execution),
-                            reason: r.reason,
-                            identity: r.identity,
-                            first_execution_run_id: r.first_execution_run_id,
-                            ..Default::default()
-                        }),
-                        domain_id: r.domain_uuid,
-                        external_workflow_execution: r.external_workflow_execution.as_ref().and_then(pb_exec),
-                        child_workflow_only: r.child_workflow_only,
-                    })
+                    .terminate_workflow_execution(
+                        cadence_proto::history::TerminateWorkflowExecutionRequest {
+                            request: Some(cadence_proto::api::TerminateWorkflowExecutionRequest {
+                                domain: r.domain,
+                                workflow_execution: pb_exec(&r.workflow_execution),
+                                reason: r.reason,
+                                identity: r.identity,
+                                first_execution_run_id: r.first_execution_run_id,
+                                ..Default::default()
+                            }),
+                            domain_id: r.domain_uuid,
+                            external_workflow_execution: r
+                                .external_workflow_execution
+                                .as_ref()
+                                .and_then(pb_exec),
+                            child_workflow_only: r.child_workflow_only,
+                        },
+                    )
                     .await
                     .map(|_| ())
                     .map_err(remote_err);
@@ -955,7 +1203,10 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
                     identity: r.identity,
                     ..Default::default()
                 }),
-                external_workflow_execution: r.external_workflow_execution.as_ref().and_then(api_execution),
+                external_workflow_execution: r
+                    .external_workflow_execution
+                    .as_ref()
+                    .and_then(api_execution),
                 child_workflow_only: r.child_workflow_only,
             })
             .await
@@ -979,7 +1230,10 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
         })
     }
 
-    async fn send_parent_close_policy_request(&self, request: ParentClosePolicyRequest) -> TaskResult<()> {
+    async fn send_parent_close_policy_request(
+        &self,
+        request: ParentClosePolicyRequest,
+    ) -> TaskResult<()> {
         crate::wiring::assembly::parent_close_policy_client::send(&self.env, request).await
     }
 
@@ -990,14 +1244,25 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
             .as_any()
             .and_then(|a| a.downcast_ref::<EngineActiveTransferContext>())
             .map(|c| c.context.clone())
-            .ok_or_else(|| TaskError::InternalService("reset workflow: current context is not an engine context".into()))?;
+            .ok_or_else(|| {
+                TaskError::InternalService(
+                    "reset workflow: current context is not an engine context".into(),
+                )
+            })?;
         let state = request
             .current_mutable_state
             .as_any()
             .and_then(|a| a.downcast_ref::<EngineActiveMutableState>())
             .map(|s| s.state.clone())
-            .ok_or_else(|| TaskError::InternalService("reset workflow: current mutable state is not an engine state".into()))?;
-        let resetter = super::engine_resetter::EngineWorkflowResetter::new(self.cache.core(), self.cache.clone());
+            .ok_or_else(|| {
+                TaskError::InternalService(
+                    "reset workflow: current mutable state is not an engine state".into(),
+                )
+            })?;
+        let resetter = super::engine_resetter::EngineWorkflowResetter::new(
+            self.cache.core(),
+            self.cache.clone(),
+        );
         let reset = crate::engine::runtime::ResetWorkflow {
             domain_id: request.domain_id,
             workflow_id: request.workflow_id,
@@ -1015,10 +1280,18 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
             events: Vec::new(),
             skip_signal_reapply: request.skip_signal_reapply,
         };
-        crate::engine::runtime::WorkflowResetter::reset_workflow(&resetter, reset).await.map_err(reset_err)
+        crate::engine::runtime::WorkflowResetter::reset_workflow(&resetter, reset)
+            .await
+            .map_err(reset_err)
     }
 
-    async fn get_current_execution(&self, domain_id: &str, workflow_id: &str, _domain_name: &str, shard_id: i32) -> TaskResult<String> {
+    async fn get_current_execution(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        _domain_name: &str,
+        shard_id: i32,
+    ) -> TaskResult<String> {
         self.env
             .persistence
             .executions
@@ -1028,13 +1301,20 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
             .map_err(pe)
     }
 
-    fn get_child_execution_domain_id(&self, child: &ChildExecutionInfo, parent_domain: &DomainCacheEntry) -> TaskResult<String> {
+    fn get_child_execution_domain_id(
+        &self,
+        child: &ChildExecutionInfo,
+        parent_domain: &DomainCacheEntry,
+    ) -> TaskResult<String> {
         // execution.GetChildExecutionDomainID
         if !child.domain_id.is_empty() {
             return Ok(child.domain_id.clone());
         }
         if !child.domain_name.is_empty() {
-            return self.domains.get_domain(&child.domain_name).map(|d| d.info.id.clone());
+            return self
+                .domains
+                .get_domain(&child.domain_name)
+                .map(|d| d.info.id.clone());
         }
         Ok(parent_domain.info.id.clone())
     }
@@ -1042,7 +1322,10 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
     fn advanced_visibility_writing_enabled(&self) -> bool {
         // common.IsAdvancedVisibilityWritingEnabled
         self.env.config.is_advanced_vis_config_exist
-            && !matches!((self.env.config.write_visibility_store_name)().as_str(), "db" | "off")
+            && !matches!(
+                (self.env.config.write_visibility_store_name)().as_str(),
+                "db" | "off"
+            )
     }
 
     fn enable_parent_close_policy_worker(&self) -> bool {
@@ -1068,11 +1351,19 @@ mod reset_err_tests {
 
     #[test]
     fn bad_request_stays_non_retryable_and_others_map_like_he() {
-        match reset_err(HistoryError::bad_request("Can not reset workflow with pending child workflows")) {
+        match reset_err(HistoryError::bad_request(
+            "Can not reset workflow with pending child workflows",
+        )) {
             TaskError::BadRequest(m) => assert!(m.contains("pending child")),
             other => panic!("unexpected {other:?}"),
         }
-        assert!(matches!(reset_err(HistoryError::DeadlineExceeded), TaskError::ContextDeadlineExceeded));
-        assert!(matches!(reset_err(HistoryError::internal("x")), TaskError::InternalService(_)));
+        assert!(matches!(
+            reset_err(HistoryError::DeadlineExceeded),
+            TaskError::ContextDeadlineExceeded
+        ));
+        assert!(matches!(
+            reset_err(HistoryError::internal("x")),
+            TaskError::InternalService(_)
+        ));
     }
 }

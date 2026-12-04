@@ -37,7 +37,10 @@ pub trait VirtualQueue: Daemon {
     async fn merge_with_last_slice(&self, slice: Arc<dyn VirtualSlice>);
     async fn append_slices(&self, slices: SliceVec);
     async fn iterate_slices(&self, f: &mut (dyn for<'a> FnMut(&'a Arc<dyn VirtualSlice>) + Send));
-    async fn clear_slices(&self, f: &mut (dyn for<'a> FnMut(&'a Arc<dyn VirtualSlice>) -> bool + Send));
+    async fn clear_slices(
+        &self,
+        f: &mut (dyn for<'a> FnMut(&'a Arc<dyn VirtualSlice>) -> bool + Send),
+    );
     /// `f` returns (remaining slices, split).
     async fn split_slices(
         &self,
@@ -269,7 +272,10 @@ impl VirtualQueue for VirtualQueueImpl {
         }
     }
 
-    async fn clear_slices(&self, f: &mut (dyn for<'a> FnMut(&'a Arc<dyn VirtualSlice>) -> bool + Send)) {
+    async fn clear_slices(
+        &self,
+        f: &mut (dyn for<'a> FnMut(&'a Arc<dyn VirtualSlice>) -> bool + Send),
+    ) {
         let mut inner = self.inner.lock().await;
         for slice in &inner.virtual_slices {
             if f(slice) {
@@ -354,7 +360,11 @@ impl VirtualQueueImpl {
         }
 
         let mut inner = self.inner.lock().await;
-        crate::pump_trace!("v2_vq_locked", "slice_to_read={}", inner.slice_to_read.is_some());
+        crate::pump_trace!(
+            "v2_vq_locked",
+            "slice_to_read={}",
+            inner.slice_to_read.is_some()
+        );
 
         let slice_to_read = match &inner.slice_to_read {
             None => return,
@@ -399,13 +409,21 @@ impl VirtualQueueImpl {
             Err(e) => {
                 self.logger
                     .error(&format!("Virtual queue failed to get tasks error={e}"));
-                self.pause_controller.pause(TASK_READER_ERROR_BACKOFF_INTERVAL);
+                self.pause_controller
+                    .pause(TASK_READER_ERROR_BACKOFF_INTERVAL);
                 return;
             }
         };
-        self.logger
-            .debug(&format!("got tasks from virtual queue counter={}", tasks.len()));
-        crate::pump_trace!("v3_got_tasks", "count={} paused={}", tasks.len(), self.pause_controller.is_paused());
+        self.logger.debug(&format!(
+            "got tasks from virtual queue counter={}",
+            tasks.len()
+        ));
+        crate::pump_trace!(
+            "v3_got_tasks",
+            "count={} paused={}",
+            tasks.len(),
+            self.pause_controller.is_paused()
+        );
 
         self.monitor.set_slice_pending_task_count(
             &slice_to_read,

@@ -1,0 +1,480 @@
+//! Go `scanner/tasklist/{scavenger,handler,db}.go` and `scanner/executor`:
+//! the task-list scavenger run by `TaskListScavengerActivity`.
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use cadence_persistence::matching_task_store::{
+    BackendErrorKind, MatchingTaskStore, MatchingTaskStoreError, TaskListKey, TaskListListItem,
+};
+
+use super::tasklist::{decide_batch, BatchDecision, TaskInfo, TaskListInfo};
+use crate::metrics::{self, Sink};
+
+pub const EXECUTOR_MAX_DEFERRED_TASKS: usize = 10_000;
+pub const TASK_LIST_BATCH_SIZE: usize = 32;
+pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
+pub const SCOPE: &str = "tasklistscavenger";
+
+/// Go `tasklist.Options` resolved from dynamic config on each use.
+#[derive(Clone)]
+pub struct Options {
+    pub get_orphan_tasks_page_size: Arc<dyn Fn() -> usize + Send + Sync>,
+    pub task_batch_size: Arc<dyn Fn() -> usize + Send + Sync>,
+    pub enable_cleaning: Arc<dyn Fn() -> bool + Send + Sync>,
+    pub max_tasks_per_job: Arc<dyn Fn() -> usize + Send + Sync>,
+    pub executor_poll_interval: Duration,
+    /// Go `cache.DomainCache.GetDomainName`, looked up before each
+    /// persistence call (db.go); a lookup error fails that call.
+    pub domain_name: DomainNameFn,
+}
+
+pub type DomainNameFn = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+
+/// Caching `DomainNameFn` over domain metadata persistence (Go domain cache).
+pub fn domain_name_lookup(
+    md: Arc<dyn cadence_persistence::matching_domain_metadata::DomainMetadataPersistence>,
+) -> DomainNameFn {
+    let cache: Arc<Mutex<std::collections::HashMap<String, String>>> = Arc::default();
+    Arc::new(move |id: &str| {
+        if let Some(n) = cache.lock().unwrap().get(id) {
+            return Ok(n.clone());
+        }
+        let d = md.get_domain(None, Some(id))?;
+        cache.lock().unwrap().insert(id.to_string(), d.info.name.clone());
+        Ok(d.info.name)
+    })
+}
+
+fn lookup(f: &DomainNameFn, domain_id: &impl std::fmt::Display) -> Result<String, MatchingTaskStoreError> {
+    f(&domain_id.to_string()).map_err(|message| MatchingTaskStoreError::Backend { kind: BackendErrorKind::Internal, message })
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            get_orphan_tasks_page_size: Arc::new(|| 1000),
+            task_batch_size: Arc::new(|| 16),
+            enable_cleaning: Arc::new(|| false),
+            max_tasks_per_job: Arc::new(|| 256),
+            executor_poll_interval: Duration::from_secs(60),
+            domain_name: Arc::new(|_| Ok(String::new())),
+        }
+    }
+}
+
+impl Options {
+    /// Go `service.go` TaskListScannerOptions from dynamic config.
+    pub fn from_dynconfig(dc: crate::dynconfig::WorkerDynamicConfig) -> Self {
+        let d1 = dc.clone();
+        let d2 = dc.clone();
+        let d3 = dc.clone();
+        Self {
+            get_orphan_tasks_page_size: Arc::new(move || {
+                d1.int("worker.scannerGetOrphanTasksPageSize", 1000).max(0) as usize
+            }),
+            task_batch_size: Arc::new(move || {
+                d2.int("worker.scannerBatchSizeForTasklistHandler", 1000).max(0) as usize
+            }),
+            enable_cleaning: Arc::new(move || {
+                d3.bool("worker.enableCleaningOrphanTaskInTasklistScavenger", false)
+            }),
+            max_tasks_per_job: Arc::new(move || {
+                dc.int("worker.scannerMaxTasksProcessedPerTasklistJob", 256).max(0) as usize
+            }),
+            executor_poll_interval: Duration::from_secs(60),
+            domain_name: Arc::new(|_| Ok(String::new())),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Done,
+    Err,
+    Defer,
+}
+
+enum Job {
+    TaskList(TaskListListItem),
+    Orphans,
+}
+
+#[derive(Default)]
+struct Stats {
+    tl_processed: AtomicI64,
+    tl_deleted: AtomicI64,
+    task_processed: AtomicI64,
+    task_deleted: AtomicI64,
+}
+
+/// Go `Scavenger`.
+pub struct Scavenger {
+    db: Arc<dyn MatchingTaskStore>,
+    metrics: Sink,
+    opts: Options,
+    alive: AtomicBool,
+    stats: Stats,
+    queue: Mutex<(VecDeque<Job>, usize)>,
+    notify: tokio::sync::Notify,
+    outstanding: AtomicI64,
+}
+
+fn throttled(e: &MatchingTaskStoreError) -> bool {
+    matches!(e, MatchingTaskStoreError::Backend { kind: BackendErrorKind::Throttled, .. })
+}
+
+fn nanos_to_time(n: i64) -> Option<SystemTime> {
+    if n <= 0 {
+        None
+    } else {
+        Some(UNIX_EPOCH + Duration::from_nanos(n as u64))
+    }
+}
+
+impl Scavenger {
+    pub fn new(db: Arc<dyn MatchingTaskStore>, metrics: Sink, opts: Options) -> Arc<Self> {
+        Arc::new(Self {
+            db,
+            metrics,
+            opts,
+            alive: AtomicBool::new(false),
+            stats: Stats::default(),
+            queue: Mutex::new((VecDeque::new(), 0)),
+            notify: tokio::sync::Notify::new(),
+            outstanding: AtomicI64::new(0),
+        })
+    }
+
+    pub fn alive(&self) -> bool {
+        self.alive.load(Ordering::SeqCst)
+    }
+
+    /// Go `Start`: executor workers plus the `run` loop.
+    pub fn start(self: &Arc<Self>) {
+        if self.alive.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        for _ in 0..TASK_LIST_BATCH_SIZE {
+            let s = self.clone();
+            tokio::spawn(async move { s.worker().await });
+        }
+        let s = self.clone();
+        tokio::spawn(async move { s.run().await });
+        metrics::inc_counter(&*self.metrics, SCOPE, "started", &[]);
+    }
+
+    pub fn stop(&self) {
+        if !self.alive.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        metrics::inc_counter(&*self.metrics, SCOPE, "stopped", &[]);
+        self.notify.notify_waiters();
+    }
+
+    fn submit(&self, job: Job) -> bool {
+        if !self.alive() {
+            return false;
+        }
+        self.queue.lock().unwrap_or_else(|e| e.into_inner()).0.push_back(job);
+        self.outstanding.fetch_add(1, Ordering::SeqCst);
+        self.notify.notify_one();
+        true
+    }
+
+    async fn worker(self: Arc<Self>) {
+        while self.alive() {
+            let job = self.queue.lock().unwrap_or_else(|e| e.into_inner()).0.pop_front();
+            let Some(job) = job else {
+                tokio::select! {
+                    _ = self.notify.notified() => {}
+                    _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+                }
+                continue;
+            };
+            let status = match &job {
+                Job::TaskList(item) => self.delete_handler(item).await,
+                Job::Orphans => self.complete_orphan_tasks_handler().await,
+            };
+            if status == Status::Defer {
+                let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+                if q.1 < EXECUTOR_MAX_DEFERRED_TASKS {
+                    q.1 += 1;
+                    q.0.push_back(job);
+                    drop(q);
+                    metrics::inc_counter(&*self.metrics, SCOPE, "executor_deferred", &[]);
+                    continue;
+                }
+                drop(q);
+                metrics::inc_counter(&*self.metrics, SCOPE, "executor_dropped", &[]);
+            }
+            self.outstanding.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    async fn run(self: Arc<Self>) {
+        if (self.opts.enable_cleaning)() {
+            self.submit(Job::Orphans);
+        }
+        let mut token = None;
+        let ok = loop {
+            let db = self.db.clone();
+            let t = token.clone();
+            let resp = self
+                .retry_forever(move || db.list_task_list(TASK_LIST_BATCH_SIZE, t.as_ref()))
+                .await;
+            let page = match resp {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("listTaskList error: {e}");
+                    break false;
+                }
+            };
+            let mut stopped = false;
+            for item in page.items {
+                self.stats.tl_processed.fetch_add(1, Ordering::SeqCst);
+                if !self.submit(Job::TaskList(item)) {
+                    stopped = true;
+                    break;
+                }
+            }
+            if stopped {
+                break false;
+            }
+            token = page.next;
+            if token.is_none() {
+                break true;
+            }
+        };
+        if ok {
+            self.await_executor().await;
+        }
+        self.emit_stats();
+        self.stop();
+    }
+
+    async fn await_executor(&self) {
+        let mut outstanding = self.outstanding.load(Ordering::SeqCst);
+        let mut ticker = tokio::time::interval(self.opts.executor_poll_interval);
+        ticker.tick().await;
+        while outstanding > 0 {
+            if !self.alive() {
+                return;
+            }
+            ticker.tick().await;
+            outstanding = self.outstanding.load(Ordering::SeqCst);
+            metrics::update_gauge(&*self.metrics, SCOPE, "tasklist_outstanding", outstanding as f64);
+        }
+    }
+
+    fn emit_stats(&self) {
+        let g = |n: &'static str, v: &AtomicI64| {
+            metrics::update_gauge(&*self.metrics, SCOPE, n, v.load(Ordering::SeqCst) as f64)
+        };
+        g("task_processed", &self.stats.task_processed);
+        g("task_deleted", &self.stats.task_deleted);
+        g("tasklist_processed", &self.stats.tl_processed);
+        g("tasklist_deleted", &self.stats.tl_deleted);
+    }
+
+    /// Go `retryForever`: 250ms exponential backoff capped at 30s, no
+    /// expiry, retrying only while the scavenger is alive.
+    async fn retry_forever<T, F>(&self, op: F) -> Result<T, MatchingTaskStoreError>
+    where
+        T: Send + 'static,
+        F: Fn() -> Result<T, MatchingTaskStoreError> + Send + Sync + Clone + 'static,
+    {
+        self.retry(op, |s, _| s.alive()).await
+    }
+
+    async fn retry<T, F>(
+        &self,
+        op: F,
+        retryable: impl Fn(&Self, &MatchingTaskStoreError) -> bool,
+    ) -> Result<T, MatchingTaskStoreError>
+    where
+        T: Send + 'static,
+        F: Fn() -> Result<T, MatchingTaskStoreError> + Send + Sync + Clone + 'static,
+    {
+        let mut backoff = Duration::from_millis(250);
+        loop {
+            let f = op.clone();
+            let r = tokio::task::spawn_blocking(f).await.unwrap_or_else(|e| {
+                Err(MatchingTaskStoreError::Backend {
+                    kind: BackendErrorKind::Internal,
+                    message: e.to_string(),
+                })
+            });
+            match r {
+                Ok(v) => return Ok(v),
+                Err(e) if retryable(self, &e) => {
+                    tokio::time::sleep(backoff).await;
+                    backoff = (backoff * 2).min(Duration::from_secs(30));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    /// Go `deleteHandler`.
+    async fn delete_handler(&self, item: &TaskListListItem) -> Status {
+        let info = TaskListInfo {
+            name: item.key.name.clone(),
+            last_updated: nanos_to_time(item.data.last_updated_nanos).unwrap_or(UNIX_EPOCH),
+        };
+        let batch = (self.opts.task_batch_size)();
+        let max = (self.opts.max_tasks_per_job)();
+        let mut processed = 0usize;
+        let mut deleted = 0usize;
+        let status = loop {
+            if processed >= max {
+                break Status::Defer;
+            }
+            let db = self.db.clone();
+            let key = item.key.clone();
+            let dn = self.opts.domain_name.clone();
+            let tasks = self
+                .retry_forever(move || {
+                    lookup(&dn, &key.domain_id)?;
+                    db.get_tasks(&key, -1, i64::MAX, batch as i64)
+                })
+                .await;
+            let tasks = match tasks {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("scavenger.deleteHandler {}: {e}", item.key.name);
+                    break Status::Err;
+                }
+            };
+            let infos: Vec<TaskInfo> = tasks
+                .iter()
+                .map(|t| TaskInfo { task_id: t.task_id, expiry: nanos_to_time(t.data.expiry_nanos) })
+                .collect();
+            match decide_batch(&info, &infos, batch, processed, max, SystemTime::now()) {
+                BatchDecision::DeleteIdleTaskList => {
+                    self.try_delete_task_list(item).await;
+                    break Status::Done;
+                }
+                BatchDecision::Done { processed: p } => {
+                    processed += p;
+                    break Status::Done;
+                }
+                BatchDecision::Defer { processed: p } => {
+                    processed = p;
+                    break Status::Defer;
+                }
+                BatchDecision::CompleteExpired { through_task_id, limit, processed: p, try_delete_task_list } => {
+                    processed = p;
+                    let db = self.db.clone();
+                    let key = item.key.clone();
+                    let dn = self.opts.domain_name.clone();
+                    let r = self
+                        .retry_forever(move || {
+                            lookup(&dn, &key.domain_id)?;
+                            db.complete_tasks_less_than(&key, through_task_id, limit as i64)
+                        })
+                        .await;
+                    if let Err(e) = r {
+                        eprintln!("scavenger.deleteHandler {}: {e}", item.key.name);
+                        break Status::Err;
+                    }
+                    deleted += limit;
+                    if try_delete_task_list {
+                        if super::tasklist::task_list_is_idle_and_deletable(&info, SystemTime::now()) {
+                            self.try_delete_task_list(item).await;
+                        }
+                        break Status::Done;
+                    }
+                }
+            }
+        };
+        self.stats.task_deleted.fetch_add(deleted as i64, Ordering::SeqCst);
+        self.stats.task_processed.fetch_add(processed as i64, Ordering::SeqCst);
+        status
+    }
+
+    /// Go `tryDeleteTaskList` after its prefix and grace checks: conditional
+    /// delete by range ID, retried only on service-busy.
+    async fn try_delete_task_list(&self, item: &TaskListListItem) {
+        let db = self.db.clone();
+        let key: TaskListKey = item.key.clone();
+        let range = item.range_id;
+        let dn = self.opts.domain_name.clone();
+        let r = self
+            .retry(
+                move || {
+                    lookup(&dn, &key.domain_id)?;
+                    db.delete_task_list(&key, range)
+                },
+                |_, e| throttled(e),
+            )
+            .await;
+        match r {
+            Ok(()) => {
+                self.stats.tl_deleted.fetch_add(1, Ordering::SeqCst);
+                eprintln!("tasklist deleted: {} {} {}", item.key.domain_id, item.key.name, item.key.task_type);
+            }
+            Err(e) => eprintln!("deleteTaskList error: {e}"),
+        }
+    }
+
+    /// Go `completeOrphanTasksHandler`.
+    async fn complete_orphan_tasks_handler(&self) -> Status {
+        let batch = (self.opts.get_orphan_tasks_page_size)();
+        let db = self.db.clone();
+        let tasks = match self.retry_forever(move || db.get_orphan_tasks(batch as i64)).await {
+            Ok(t) => t,
+            Err(e) if throttled(&e) => return Status::Defer,
+            Err(_) => {
+                eprintln!("scavenger.completeOrphanTasksHandler error getting orphan tasks");
+                return Status::Err;
+            }
+        };
+        let n = tasks.len();
+        for t in tasks {
+            let db = self.db.clone();
+            let dn = self.opts.domain_name.clone();
+            let r = self
+                .retry_forever(move || {
+                    lookup(&dn, &t.key.domain_id)?;
+                    db.complete_task(&t.key, t.task_id)
+                })
+                .await;
+            match r {
+                Ok(()) => {}
+                Err(e) if throttled(&e) => return Status::Defer,
+                Err(_) => return Status::Err,
+            }
+            self.stats.task_deleted.fetch_add(1, Ordering::SeqCst);
+            self.stats.task_processed.fetch_add(1, Ordering::SeqCst);
+        }
+        if n < batch {
+            Status::Done
+        } else {
+            Status::Defer
+        }
+    }
+}
+
+/// Go `TaskListScavengerActivity`: start the scavenger and heartbeat every
+/// 10s while it is alive; stop it if the activity is cancelled.
+pub async fn activity(
+    ctx: crate::sdk::activity::ActivityContext,
+    db: Arc<dyn MatchingTaskStore>,
+    metrics: Sink,
+    opts: Options,
+) -> crate::sdk::activity::ActivityOutput {
+    let s = Scavenger::new(db, metrics, opts);
+    eprintln!("Starting task list scavenger");
+    s.start();
+    while s.alive() {
+        let _ = ctx.record_heartbeat(None).await;
+        if ctx.is_cancelled() {
+            s.stop();
+            return Err(crate::sdk::activity::ActivityFailure::Canceled);
+        }
+        tokio::time::sleep(HEARTBEAT_INTERVAL).await;
+    }
+    Ok(None)
+}

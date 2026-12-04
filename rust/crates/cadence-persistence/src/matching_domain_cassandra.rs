@@ -86,15 +86,27 @@ impl CassandraDomainMetadataPersistence {
     /// surfaced as a condition failure, matching Go's current NoSQL queue
     /// behavior.
     pub fn enqueue_domain_replication_message(&self, payload: Vec<u8>) -> Result<i64, String> {
+        self.enqueue_queue_message(DOMAIN_REPLICATION_QUEUE_TYPE, payload, false)
+    }
+
+    /// Go `nosqlQueueStore.EnqueueMessageToDLQ`: ensure the DLQ metadata row,
+    /// then insert at last DLQ message ID + 1 (ack levels are not consulted).
+    pub fn enqueue_domain_replication_dlq_message(&self, payload: Vec<u8>) -> Result<i64, String> {
+        self.enqueue_queue_message(DOMAIN_REPLICATION_DLQ_TYPE, payload, true)
+    }
+
+    fn enqueue_queue_message(
+        &self,
+        queue_type: i32,
+        payload: Vec<u8>,
+        dlq: bool,
+    ) -> Result<i64, String> {
         use std::collections::HashMap;
         let session = self.driver.session();
         let current_time = Utc::now();
         let ack_result = self
             .driver
-            .run(session.query_unpaged(
-                DOMAIN_QUEUE_METADATA_SELECT,
-                (DOMAIN_REPLICATION_QUEUE_TYPE,),
-            ))
+            .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
             .map_err(|error| error.to_string())?;
         let ack_rows = ack_result
             .into_rows_result()
@@ -110,7 +122,7 @@ impl CassandraDomainMetadataPersistence {
                 .driver
                 .run(session.query_unpaged(
                     DOMAIN_QUEUE_METADATA_INSERT,
-                    (DOMAIN_REPLICATION_QUEUE_TYPE, empty, 0_i64, current_time),
+                    (queue_type, empty, 0_i64, current_time),
                 ))
                 .map_err(|error| error.to_string())?;
             let rows = result
@@ -124,10 +136,7 @@ impl CassandraDomainMetadataPersistence {
             let _ = applied; // another writer may have initialized the row; the read below is authoritative.
             let result = self
                 .driver
-                .run(session.query_unpaged(
-                    DOMAIN_QUEUE_METADATA_SELECT,
-                    (DOMAIN_REPLICATION_QUEUE_TYPE,),
-                ))
+                .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
                 .map_err(|error| error.to_string())?;
             let rows = result
                 .into_rows_result()
@@ -139,7 +148,7 @@ impl CassandraDomainMetadataPersistence {
         };
         let last_result = self
             .driver
-            .run(session.query_unpaged(DOMAIN_QUEUE_LAST_ID, (DOMAIN_REPLICATION_QUEUE_TYPE,)))
+            .run(session.query_unpaged(DOMAIN_QUEUE_LAST_ID, (queue_type,)))
             .map_err(|error| error.to_string())?;
         let rows = last_result
             .into_rows_result()
@@ -149,16 +158,19 @@ impl CassandraDomainMetadataPersistence {
             .map_err(|error| error.to_string())?
             .map(|(id,)| id)
             .unwrap_or(-1);
-        let id = crate::matching_domain_mysql::next_domain_replication_message_id(
-            last_id,
-            ack_levels.values().copied(),
-        );
+        let id = if dlq {
+            last_id + 1
+        } else {
+            crate::matching_domain_mysql::next_domain_replication_message_id(
+                last_id,
+                ack_levels.values().copied(),
+            )
+        };
         let result = self
             .driver
-            .run(session.query_unpaged(
-                DOMAIN_QUEUE_INSERT,
-                (DOMAIN_REPLICATION_QUEUE_TYPE, id, payload, current_time),
-            ))
+            .run(
+                session.query_unpaged(DOMAIN_QUEUE_INSERT, (queue_type, id, payload, current_time)),
+            )
             .map_err(|error| error.to_string())?;
         let rows = result
             .into_rows_result()
@@ -242,8 +254,13 @@ impl CassandraDomainMetadataPersistence {
         last_message_id: i64,
         page_size: usize,
         page_token: &[u8],
-    ) -> Result<(Vec<crate::matching_domain_metadata::DomainReplicationDlqMessage>, Vec<u8>), String>
-    {
+    ) -> Result<
+        (
+            Vec<crate::matching_domain_metadata::DomainReplicationDlqMessage>,
+            Vec<u8>,
+        ),
+        String,
+    > {
         let page_size = i32::try_from(page_size).map_err(|error| error.to_string())?;
         let mut statement = Statement::new(DOMAIN_DLQ_READ_PAGED);
         statement.set_page_size(page_size);
@@ -872,6 +889,10 @@ impl DomainMetadataPersistence for CassandraDomainMetadataPersistence {
         CassandraDomainMetadataPersistence::enqueue_domain_replication_message(self, payload)
     }
 
+    fn enqueue_domain_replication_dlq_message(&self, payload: Vec<u8>) -> Result<i64, String> {
+        CassandraDomainMetadataPersistence::enqueue_domain_replication_dlq_message(self, payload)
+    }
+
     fn read_domain_replication_messages(
         &self,
         last_message_id: i64,
@@ -906,8 +927,13 @@ impl DomainMetadataPersistence for CassandraDomainMetadataPersistence {
         last_message_id: i64,
         page_size: usize,
         page_token: &[u8],
-    ) -> Result<(Vec<crate::matching_domain_metadata::DomainReplicationDlqMessage>, Vec<u8>), String>
-    {
+    ) -> Result<
+        (
+            Vec<crate::matching_domain_metadata::DomainReplicationDlqMessage>,
+            Vec<u8>,
+        ),
+        String,
+    > {
         CassandraDomainMetadataPersistence::read_domain_replication_dlq_page(
             self,
             first_message_id,
@@ -980,9 +1006,10 @@ fn domain_dlq_paging_state(page_token: &[u8]) -> PagingState {
 
 fn domain_dlq_next_page_token(paging_response: PagingStateResponse) -> Vec<u8> {
     match paging_response.into_paging_control_flow() {
-        std::ops::ControlFlow::Continue(state) => {
-            state.as_bytes_slice().map(|b| b.to_vec()).unwrap_or_default()
-        }
+        std::ops::ControlFlow::Continue(state) => state
+            .as_bytes_slice()
+            .map(|b| b.to_vec())
+            .unwrap_or_default(),
         std::ops::ControlFlow::Break(()) => Vec::new(),
     }
 }

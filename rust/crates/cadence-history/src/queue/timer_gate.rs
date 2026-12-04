@@ -45,7 +45,12 @@ impl RealTimerGate {
         let (tx, rx) = mpsc::channel(1);
         Arc::new(RealTimerGate {
             now,
-            inner: Arc::new(StdMutex::new(RealInner { fire_time: Time::ZERO, active: false, gen: 0, handle: None })),
+            inner: Arc::new(StdMutex::new(RealInner {
+                fire_time: Time::ZERO,
+                active: false,
+                gen: 0,
+                handle: None,
+            })),
             tx,
             rx: tokio::sync::Mutex::new(rx),
         })
@@ -139,7 +144,10 @@ impl EventTimerGate {
     pub fn new(current_time: Time) -> Arc<Self> {
         let (tx, rx) = mpsc::channel(1);
         Arc::new(EventTimerGate {
-            inner: StdMutex::new(EventInner { current_time, fire_time: Time::ZERO }),
+            inner: StdMutex::new(EventInner {
+                current_time,
+                fire_time: Time::ZERO,
+            }),
             tx,
             rx: tokio::sync::Mutex::new(rx),
         })

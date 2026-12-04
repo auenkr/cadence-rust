@@ -4,9 +4,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use super::deps::{
-    Daemon, MetricsScope, PersistenceTask, Result, ShardContext, TaskError, Time,
-};
+use super::deps::{Daemon, MetricsScope, PersistenceTask, Result, ShardContext, TaskError, Time};
 
 /// `ctask.State`
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

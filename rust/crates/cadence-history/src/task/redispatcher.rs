@@ -11,7 +11,10 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::deps::*;
-use super::history_task::{REDISPATCH_BACKOFF_COEFFICIENT, REDISPATCH_FAILURE_BACKOFF_INTERVAL, REDISPATCH_MAX_BACKOFF_INTERVAL};
+use super::history_task::{
+    REDISPATCH_BACKOFF_COEFFICIENT, REDISPATCH_FAILURE_BACKOFF_INTERVAL,
+    REDISPATCH_MAX_BACKOFF_INTERVAL,
+};
 use super::interface::*;
 
 const DEFAULT_BUFFER_SIZE: i64 = 200;
@@ -47,7 +50,9 @@ impl PartialOrd for RedispatchTask {
 impl Ord for RedispatchTask {
     /// min-heap by redispatch time (`redispatchTaskCompareLess`)
     fn cmp(&self, o: &Self) -> CmpOrdering {
-        o.redispatch_time.cmp(&self.redispatch_time).then(o.seq.cmp(&self.seq))
+        o.redispatch_time
+            .cmp(&self.redispatch_time)
+            .then(o.seq.cmp(&self.seq))
     }
 }
 
@@ -65,7 +70,11 @@ impl State {
     fn add(&mut self, priority: i32, task: Arc<dyn Task>, t: Time) {
         self.next_seq += 1;
         let seq = self.next_seq;
-        self.get_or_create_pq(priority).push(RedispatchTask { task, redispatch_time: t, seq });
+        self.get_or_create_pq(priority).push(RedispatchTask {
+            task,
+            redispatch_time: t,
+            seq,
+        });
     }
     fn size(&self) -> usize {
         self.pq_map.values().map(|q| q.len()).sum()
@@ -146,7 +155,8 @@ impl RedispatcherImpl {
         let mut st = self.state.lock().await;
         // deferred: close doneCh
         let done = notification.done.take();
-        self.redispatch_locked(&mut st, notification.target_size).await;
+        self.redispatch_locked(&mut st, notification.target_size)
+            .await;
         if let Some(d) = done {
             let _ = d.send(());
         }
@@ -157,10 +167,14 @@ impl RedispatcherImpl {
             return;
         }
         let queue_size = st.size() as i64;
-        self.metrics_scope
-            .record_timer(metrics::TASK_REDISPATCH_QUEUE_PENDING_TASKS_TIMER, Duration::from_nanos(queue_size as u64));
-        self.metrics_scope
-            .int_exponential_histogram(metrics::TASK_REDISPATCH_QUEUE_PENDING_TASKS_HISTOGRAM, queue_size as usize);
+        self.metrics_scope.record_timer(
+            metrics::TASK_REDISPATCH_QUEUE_PENDING_TASKS_TIMER,
+            Duration::from_nanos(queue_size as u64),
+        );
+        self.metrics_scope.int_exponential_histogram(
+            metrics::TASK_REDISPATCH_QUEUE_PENDING_TASKS_HISTOGRAM,
+            queue_size as usize,
+        );
 
         let target_redispatched = queue_size + DEFAULT_BUFFER_SIZE - target_size;
         if target_redispatched <= 0 {
@@ -177,7 +191,9 @@ impl RedispatcherImpl {
         for priority in priorities {
             #[allow(clippy::while_let_loop)]
             loop {
-                let Some(pq) = st.pq_map.get_mut(&priority) else { break };
+                let Some(pq) = st.pq_map.get_mut(&priority) else {
+                    break;
+                };
                 if pq.is_empty()
                     || total_redispatched >= target_redispatched
                     || *st.task_ch_full.get(&priority).unwrap_or(&false)
@@ -204,12 +220,16 @@ impl RedispatcherImpl {
                     if self.is_stopped() {
                         break;
                     }
-                    self.logger.error("Failed to redispatch task", &[tag::error(e)]);
+                    self.logger
+                        .error("Failed to redispatch task", &[tag::error(e)]);
                 }
                 st.pq_map.get_mut(&priority).unwrap().pop();
                 let new_priority = item.task.priority();
                 if err.is_some() || !submitted {
-                    let t = self.time_source.now().add(REDISPATCH_FAILURE_BACKOFF_INTERVAL);
+                    let t = self
+                        .time_source
+                        .now()
+                        .add(REDISPATCH_FAILURE_BACKOFF_INTERVAL);
                     st.add(new_priority, item.task.clone(), t);
                 }
                 if err.is_none() && !submitted {
@@ -236,21 +256,38 @@ impl Daemon for RedispatcherImpl {
     async fn start(&self) {
         if self
             .status
-            .compare_exchange(DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_INITIALIZED,
+                DAEMON_STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
         }
-        let rx = self.redispatch_rx.lock().unwrap().take().expect("redispatch receiver");
+        let rx = self
+            .redispatch_rx
+            .lock()
+            .unwrap()
+            .take()
+            .expect("redispatch receiver");
         let me = self.weak_self.upgrade().expect("redispatcher dropped");
-        *self.handle.lock().unwrap() = Some(tokio::spawn(async move { me.redispatch_loop(rx).await }));
-        self.logger.info("Task redispatcher started.", &[tag::life_cycle_started()]);
+        *self.handle.lock().unwrap() =
+            Some(tokio::spawn(async move { me.redispatch_loop(rx).await }));
+        self.logger
+            .info("Task redispatcher started.", &[tag::life_cycle_started()]);
     }
 
     async fn stop(&self) {
         if self
             .status
-            .compare_exchange(DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_STARTED,
+                DAEMON_STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -259,11 +296,18 @@ impl Daemon for RedispatcherImpl {
         self.timer_gate.stop();
         let h = self.handle.lock().unwrap().take();
         if let Some(h) = h {
-            if tokio::time::timeout(Duration::from_secs(60), h).await.is_err() {
-                self.logger.warn("Task redispatcher timedout on shutdown.", &[tag::life_cycle_stop_timedout()]);
+            if tokio::time::timeout(Duration::from_secs(60), h)
+                .await
+                .is_err()
+            {
+                self.logger.warn(
+                    "Task redispatcher timedout on shutdown.",
+                    &[tag::life_cycle_stop_timedout()],
+                );
             }
         }
-        self.logger.info("Task redispatcher stopped.", &[tag::life_cycle_stopped()]);
+        self.logger
+            .info("Task redispatcher stopped.", &[tag::life_cycle_stopped()]);
     }
 }
 
@@ -300,7 +344,10 @@ impl Redispatcher for RedispatcherImpl {
 
     async fn redispatch(&self, target_size: usize) {
         let (tx, rx) = oneshot::channel();
-        let ntf = RedispatchNotification { target_size: target_size as i64, done: Some(tx) };
+        let ntf = RedispatchNotification {
+            target_size: target_size as i64,
+            done: Some(tx),
+        };
         tokio::select! {
             r = self.redispatch_tx.send(ntf) => {
                 if r.is_ok() {

@@ -19,10 +19,10 @@ use crate::engine::runtime::HistoryEngine;
 use crate::shard::ShardController;
 use crate::shard_context::ShardContext;
 use crate::task::deps::MetricsScope as _;
-use crate::wiring::resources::metrics::Scope;
 use crate::wiring::assembly::engine_factory::build_engine;
 use crate::wiring::assembly::env::{HistoryEnv, QueueFactory, ReplicationFactory, ShardBuildCtx};
 use crate::wiring::assembly::shard_factory::{ShardFactory, TaskShardContext};
+use crate::wiring::resources::metrics::Scope;
 
 /// Everything created for one owned shard.
 pub struct ShardEntry {
@@ -49,7 +49,13 @@ struct LifecycleState {
 
 impl Lifecycle {
     fn new() -> Arc<Self> {
-        Arc::new(Self { state: Mutex::new(LifecycleState { closed: false, stopped: false, entry: std::sync::Weak::new() }) })
+        Arc::new(Self {
+            state: Mutex::new(LifecycleState {
+                closed: false,
+                stopped: false,
+                entry: std::sync::Weak::new(),
+            }),
+        })
     }
 
     /// Claims the (single) engine stop; false when it was already claimed.
@@ -93,7 +99,10 @@ pub fn check_ownership(shard_id: u32, who_am_i: &str, owner: Option<&Host>) -> H
         ))),
         Some(h) if h.identity() == who_am_i => Ok(()),
         Some(h) => Err(cadence_api::errors::ShardOwnershipLostError::with_owner(
-            format!("Shard {shard_id} is not owned by this host, owner: {}", h.address),
+            format!(
+                "Shard {shard_id} is not owned by this host, owner: {}",
+                h.address
+            ),
             h.address.clone(),
         )
         .into()),
@@ -102,7 +111,10 @@ pub fn check_ownership(shard_id: u32, who_am_i: &str, owner: Option<&Host>) -> H
 
 /// Go `handlerImpl.convertError` for `*persistence.ShardOwnershipLostError`: `CreateShardOwnershipLostError(self, owner)`.
 /// A failed ring lookup yields an empty owner (Go passes an empty `HostInfo`).
-pub fn shard_ownership_lost_error(who_am_i: &str, owner: Option<&Host>) -> cadence_api::errors::ShardOwnershipLostError {
+pub fn shard_ownership_lost_error(
+    who_am_i: &str,
+    owner: Option<&Host>,
+) -> cadence_api::errors::ShardOwnershipLostError {
     cadence_api::errors::ShardOwnershipLostError::with_owner(
         format!("Shard is not owned by host: {who_am_i}"),
         owner.map(|h| h.address.clone()).unwrap_or_default(),
@@ -116,9 +128,10 @@ pub fn convert_shard_ownership_lost(
     lookup: impl Fn(i32) -> Option<Host>,
 ) -> HistoryError {
     match e {
-        HistoryError::PersistenceShardOwnershipLost { shard_id: Some(shard_id), .. } => {
-            shard_ownership_lost_error(who_am_i, lookup(shard_id).as_ref()).into()
-        }
+        HistoryError::PersistenceShardOwnershipLost {
+            shard_id: Some(shard_id),
+            ..
+        } => shard_ownership_lost_error(who_am_i, lookup(shard_id).as_ref()).into(),
         other => other,
     }
 }
@@ -128,7 +141,10 @@ type Cell = Arc<OnceCell<Arc<ShardEntry>>>;
 /// Go `removeHistoryShardItem` identity compare: only the item registered for this acquisition
 /// (`mine`) is removed; a replaced shard's late callback never removes its successor. A shard that
 /// closes while still initializing is removed too (its cell is not yet published).
-fn remove_matches(current: Option<&Cell>, mine: &std::sync::Weak<OnceCell<Arc<ShardEntry>>>) -> bool {
+fn remove_matches(
+    current: Option<&Cell>,
+    mine: &std::sync::Weak<OnceCell<Arc<ShardEntry>>>,
+) -> bool {
     current.is_some_and(|c| std::ptr::eq(Arc::as_ptr(c), mine.as_ptr()))
 }
 
@@ -158,7 +174,11 @@ impl ShardRegistry {
             entries: Arc::new(Mutex::new(HashMap::new())),
             num_shards,
             runtime: OnceLock::new(),
-            metrics_scope: Scope::new(env.metrics_registry.clone(), "HistoryShardController", vec![]),
+            metrics_scope: Scope::new(
+                env.metrics_registry.clone(),
+                "HistoryShardController",
+                vec![],
+            ),
             env,
         })
     }
@@ -172,19 +192,29 @@ impl ShardRegistry {
     }
 
     /// Engine for the shard owning `workflow_id`, creating the shard lazily.
-    pub async fn engine_for_workflow(&self, workflow_id: &str) -> Result<Arc<HistoryEngine>, HistoryError> {
-        self.engine_for_shard(self.shard_id_for_workflow(workflow_id)).await
+    pub async fn engine_for_workflow(
+        &self,
+        workflow_id: &str,
+    ) -> Result<Arc<HistoryEngine>, HistoryError> {
+        self.engine_for_shard(self.shard_id_for_workflow(workflow_id))
+            .await
     }
 
-    pub async fn engine_for_shard(&self, shard_id: u32) -> Result<Arc<HistoryEngine>, HistoryError> {
+    pub async fn engine_for_shard(
+        &self,
+        shard_id: u32,
+    ) -> Result<Arc<HistoryEngine>, HistoryError> {
         // Go `GetEngineForShard`: latency timer + exponential histogram.
         let start = std::time::Instant::now();
         let res = self.entry_for_shard(shard_id).await;
         let elapsed = start.elapsed();
-        self.metrics_scope.record_timer("GetEngineForShardLatency", elapsed);
-        self.metrics_scope.exponential_histogram("GetEngineForShardLatencyHistogram", elapsed);
+        self.metrics_scope
+            .record_timer("GetEngineForShardLatency", elapsed);
+        self.metrics_scope
+            .exponential_histogram("GetEngineForShardLatencyHistogram", elapsed);
         if res.is_err() {
-            self.metrics_scope.inc_counter("GetEngineForShardErrorCounter");
+            self.metrics_scope
+                .inc_counter("GetEngineForShardErrorCounter");
         }
         Ok(res?.engine.clone())
     }
@@ -203,7 +233,10 @@ impl ShardRegistry {
                 self.num_shards
             )));
         }
-        let owner = self.env.membership.lookup(&crate::lookup::shard_key(shard_id as i32));
+        let owner = self
+            .env
+            .membership
+            .lookup(&crate::lookup::shard_key(shard_id as i32));
         if let Err(e) = check_ownership(shard_id, self.env.membership.who_am_i(), owner.as_ref()) {
             // Not (or no longer) ours: drop any stale local state.
             self.close_shard(shard_id);
@@ -213,12 +246,19 @@ impl ShardRegistry {
             let mut guard = self.entries.lock().unwrap();
             guard.entry(shard_id).or_default().clone()
         };
-        let entry = cell.get_or_try_init(|| self.create_entry(shard_id, Arc::downgrade(&cell))).await?;
-        self.metrics_scope.update_gauge("NumShardsGauge", self.owned_shard_ids().len() as f64);
+        let entry = cell
+            .get_or_try_init(|| self.create_entry(shard_id, Arc::downgrade(&cell)))
+            .await?;
+        self.metrics_scope
+            .update_gauge("NumShardsGauge", self.owned_shard_ids().len() as f64);
         Ok(entry.clone())
     }
 
-    async fn create_entry(&self, shard_id: u32, my_cell: std::sync::Weak<OnceCell<Arc<ShardEntry>>>) -> HResult<Arc<ShardEntry>> {
+    async fn create_entry(
+        &self,
+        shard_id: u32,
+        my_cell: std::sync::Weak<OnceCell<Arc<ShardEntry>>>,
+    ) -> HResult<Arc<ShardEntry>> {
         let env = self.env.clone();
         let factory = self.factory.clone();
         let queues = self.queues.clone();
@@ -241,7 +281,11 @@ impl ShardRegistry {
                 // Go `shardClosedCallback`.
                 closed_scope.inc_counter("ShardClosedCounter");
                 closed_scope.inc_counter("ShardItemRemovedCounter");
-                tracing::info!(shard_id = closed, reason = "shardClosedCallback", "Shard controller state changed: stopping shard");
+                tracing::info!(
+                    shard_id = closed,
+                    reason = "shardClosedCallback",
+                    "Shard controller state changed: stopping shard"
+                );
                 // Go `removeEngineForShard(shardID, shardItem)` only removes the item that owns the closing
                 // context: a late callback of a replaced shard must not tear down its healthy successor.
                 // Keep the removed cell alive until `on_closed` has upgraded the entry: dropping the
@@ -270,8 +314,12 @@ impl ShardRegistry {
                 core: core.clone(),
                 cache: cache.clone(),
             };
-            let queue_processors = queues.build_queue_processors(&ctx).map_err(|e| HistoryError::internal(e.to_string()))?;
-            let parts = replication.build_replication(&ctx).map_err(|e| HistoryError::internal(e.to_string()))?;
+            let queue_processors = queues
+                .build_queue_processors(&ctx)
+                .map_err(|e| HistoryError::internal(e.to_string()))?;
+            let parts = replication
+                .build_replication(&ctx)
+                .map_err(|e| HistoryError::internal(e.to_string()))?;
             let engine = build_engine(&env, &shard, core, cache, queue_processors, parts);
             let _ = ctx.engine_slot.set(Arc::downgrade(&engine));
             Ok(Arc::new(ShardEntry {
@@ -311,17 +359,27 @@ impl ShardRegistry {
 
     fn stop_engine_unclaimed(&self, entry: &Arc<ShardEntry>) {
         let engine = entry.engine.clone();
-        match tokio::runtime::Handle::try_current().ok().or_else(|| self.runtime.get().cloned()) {
+        match tokio::runtime::Handle::try_current()
+            .ok()
+            .or_else(|| self.runtime.get().cloned())
+        {
             Some(h) => {
                 h.spawn(async move { engine.stop().await });
             }
-            None => tracing::warn!(shard_id = entry.shard_id, "no tokio runtime: engine not stopped"),
+            None => tracing::warn!(
+                shard_id = entry.shard_id,
+                "no tokio runtime: engine not stopped"
+            ),
         }
     }
 
     pub fn owned_shard_ids(&self) -> Vec<u32> {
         let guard = self.entries.lock().unwrap();
-        let mut ids: Vec<u32> = guard.iter().filter(|(_, c)| c.get().is_some()).map(|(k, _)| *k).collect();
+        let mut ids: Vec<u32> = guard
+            .iter()
+            .filter(|(_, c)| c.get().is_some())
+            .map(|(k, _)| *k)
+            .collect();
         ids.sort_unstable();
         ids
     }
@@ -335,8 +393,10 @@ impl ShardRegistry {
             tracing::info!(shard_id, "removeEngineForShard called");
             self.stop_engine(&entry);
             let elapsed = start.elapsed();
-            self.metrics_scope.record_timer("RemoveEngineForShardLatency", elapsed);
-            self.metrics_scope.exponential_histogram("RemoveEngineForShardLatencyHistogram", elapsed);
+            self.metrics_scope
+                .record_timer("RemoveEngineForShardLatency", elapsed);
+            self.metrics_scope
+                .exponential_histogram("RemoveEngineForShardLatencyHistogram", elapsed);
             tracing::info!(shard_id, "removeEngineForShard completed");
             entry.shard.close_shard(None);
         }
@@ -345,11 +405,19 @@ impl ShardRegistry {
     /// Call after the membership ring changed: closes shards this host no longer owns.
     pub fn on_membership_change(&self, (added, removed, updated): (usize, usize, usize)) {
         self.metrics_scope.inc_counter("MembershipChangedCounter");
-        tracing::info!(hosts_added = added, hosts_removed = removed, hosts_updated = updated, "Ring membership changed");
+        tracing::info!(
+            hosts_added = added,
+            hosts_removed = removed,
+            hosts_updated = updated,
+            "Ring membership changed"
+        );
         let who = self.env.membership.who_am_i().to_string();
         let ids: Vec<u32> = self.entries.lock().unwrap().keys().copied().collect();
         for id in ids {
-            let owner = self.env.membership.lookup(&crate::lookup::shard_key(id as i32));
+            let owner = self
+                .env
+                .membership
+                .lookup(&crate::lookup::shard_key(id as i32));
             if check_ownership(id, &who, owner.as_ref()).is_err() {
                 self.close_shard(id);
             }
@@ -359,9 +427,15 @@ impl ShardRegistry {
     /// Go `controller.acquireShards`: eagerly acquires every shard this host owns, using
     /// `history.acquireShardConcurrency` workers (min 1); lookup failures and creation errors are
     /// logged and skipped. Stops early when `shutting_down` is set.
-    pub async fn acquire_shards(self: &Arc<Self>, shutting_down: &Arc<std::sync::atomic::AtomicBool>) {
+    pub async fn acquire_shards(
+        self: &Arc<Self>,
+        shutting_down: &Arc<std::sync::atomic::AtomicBool>,
+    ) {
         use std::sync::atomic::Ordering;
-        tracing::info!(num_shards = self.owned_shard_ids().len(), "Acquiring shards");
+        tracing::info!(
+            num_shards = self.owned_shard_ids().len(),
+            "Acquiring shards"
+        );
         self.metrics_scope.inc_counter("AcquireShardsCounter");
         let _timer = scopeguard_timer(self.metrics_scope.clone(), std::time::Instant::now());
         let next = Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -369,7 +443,12 @@ impl ShardRegistry {
         let who = self.env.membership.who_am_i().to_string();
         let mut workers = Vec::with_capacity(concurrency);
         for _ in 0..concurrency {
-            let (reg, next, flag, who) = (self.clone(), next.clone(), shutting_down.clone(), who.clone());
+            let (reg, next, flag, who) = (
+                self.clone(),
+                next.clone(),
+                shutting_down.clone(),
+                who.clone(),
+            );
             workers.push(tokio::spawn(async move {
                 loop {
                     let id = next.fetch_add(1, Ordering::SeqCst);
@@ -392,7 +471,8 @@ impl ShardRegistry {
         for w in workers {
             let _ = w.await;
         }
-        self.metrics_scope.update_gauge("NumShardsGauge", self.owned_shard_ids().len() as f64);
+        self.metrics_scope
+            .update_gauge("NumShardsGauge", self.owned_shard_ids().len() as f64);
         tracing::info!(num_shards = self.owned_shard_ids().len(), "Acquired shards");
     }
 
@@ -424,7 +504,13 @@ impl ShardRegistry {
 
     /// Closes every shard (service shutdown).
     pub fn close_all(&self) {
-        let drained: Vec<Cell> = self.entries.lock().unwrap().drain().map(|(_, c)| c).collect();
+        let drained: Vec<Cell> = self
+            .entries
+            .lock()
+            .unwrap()
+            .drain()
+            .map(|(_, c)| c)
+            .collect();
         for cell in drained {
             if let Some(entry) = cell.get() {
                 self.stop_engine(entry);
@@ -439,7 +525,8 @@ impl Drop for AcquireTimer {
     fn drop(&mut self) {
         let d = self.1.elapsed();
         self.0.record_timer("AcquireShardsLatency", d);
-        self.0.exponential_histogram("AcquireShardsLatencyHistogram", d);
+        self.0
+            .exponential_histogram("AcquireShardsLatencyHistogram", d);
     }
 }
 fn scopeguard_timer(s: Scope, start: std::time::Instant) -> AcquireTimer {
@@ -453,22 +540,57 @@ mod tests {
     #[test]
     fn convert_shard_ownership_lost_fills_owner() {
         use crate::engine::deps::HistoryError;
-        let lost = |id| HistoryError::PersistenceShardOwnershipLost { message: "x".into(), shard_id: id };
-        let host = Host { address: "10.0.0.2:7934".into(), identity: String::new(), grpc_address: String::new() };
-        let HistoryError::Cadence(c) = convert_shard_ownership_lost(lost(Some(7)), "me:7934", |id| { assert_eq!(id, 7); Some(host.clone()) }) else { panic!() };
-        let cadence_api::CadenceError::ShardOwnershipLost(e) = *c else { panic!() };
-        assert_eq!((e.message.as_str(), e.owner.as_str()), ("Shard is not owned by host: me:7934", "10.0.0.2:7934"));
+        let lost = |id| HistoryError::PersistenceShardOwnershipLost {
+            message: "x".into(),
+            shard_id: id,
+        };
+        let host = Host {
+            address: "10.0.0.2:7934".into(),
+            identity: String::new(),
+            grpc_address: String::new(),
+        };
+        let HistoryError::Cadence(c) =
+            convert_shard_ownership_lost(lost(Some(7)), "me:7934", |id| {
+                assert_eq!(id, 7);
+                Some(host.clone())
+            })
+        else {
+            panic!()
+        };
+        let cadence_api::CadenceError::ShardOwnershipLost(e) = *c else {
+            panic!()
+        };
+        assert_eq!(
+            (e.message.as_str(), e.owner.as_str()),
+            ("Shard is not owned by host: me:7934", "10.0.0.2:7934")
+        );
         // lookup failure: Go passes an empty HostInfo -> empty owner
-        let HistoryError::Cadence(c) = convert_shard_ownership_lost(lost(Some(7)), "me:7934", |_| None) else { panic!() };
-        let cadence_api::CadenceError::ShardOwnershipLost(e) = *c else { panic!() };
+        let HistoryError::Cadence(c) =
+            convert_shard_ownership_lost(lost(Some(7)), "me:7934", |_| None)
+        else {
+            panic!()
+        };
+        let cadence_api::CadenceError::ShardOwnershipLost(e) = *c else {
+            panic!()
+        };
         assert_eq!(e.owner, "");
         // other errors and unknown shard ids pass through
-        assert!(matches!(convert_shard_ownership_lost(lost(None), "me", |_| None), HistoryError::PersistenceShardOwnershipLost { .. }));
-        assert!(matches!(convert_shard_ownership_lost(HistoryError::internal("i"), "me", |_| None), HistoryError::Cadence(_)));
+        assert!(matches!(
+            convert_shard_ownership_lost(lost(None), "me", |_| None),
+            HistoryError::PersistenceShardOwnershipLost { .. }
+        ));
+        assert!(matches!(
+            convert_shard_ownership_lost(HistoryError::internal("i"), "me", |_| None),
+            HistoryError::Cadence(_)
+        ));
     }
 
     fn host(identity: &str, address: &str) -> Host {
-        Host { address: address.into(), identity: identity.into(), grpc_address: String::new() }
+        Host {
+            address: address.into(),
+            identity: identity.into(),
+            grpc_address: String::new(),
+        }
     }
 
     #[test]
@@ -491,8 +613,12 @@ mod tests {
     fn foreign_shard_reports_owner_address() {
         let err = check_ownership(3, "a", Some(&host("b", "b:7934"))).unwrap_err();
         assert!(err.to_string().contains("b:7934"), "{err}");
-        let HistoryError::Cadence(c) = &err else { panic!("expected cadence error") };
-        let cadence_api::CadenceError::ShardOwnershipLost(x) = &**c else { panic!("expected ownership lost") };
+        let HistoryError::Cadence(c) = &err else {
+            panic!("expected cadence error")
+        };
+        let cadence_api::CadenceError::ShardOwnershipLost(x) = &**c else {
+            panic!("expected ownership lost")
+        };
         assert_eq!(x.owner, "b:7934");
     }
 

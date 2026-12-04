@@ -15,9 +15,10 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use super::action::{Action, ActionResult, ActionType, GetStateActionResult, ResetActionResult};
+use super::constants::DEFAULT_PROCESSING_QUEUE_LEVEL;
 use super::deps::{
-    BoxFut, Limiter, MetricScopeIdx, MetricsScope, QueueError, Redispatcher, ShardContext, TaskKey, TaskProcessor,
-    TaskRef,
+    BoxFut, Limiter, MetricScopeIdx, MetricsScope, QueueError, Redispatcher, ShardContext, TaskKey,
+    TaskProcessor, TaskRef,
 };
 use super::domain_filter::DomainFilter;
 use super::processing_queue::{min_task_key, ProcessingQueue};
@@ -25,10 +26,9 @@ use super::processing_queue_collection::ProcessingQueueCollection;
 use super::processing_queue_state::ProcessingQueueState;
 use super::processor_options::QueueProcessorOptions;
 use super::split_policy::{
-    AggregatedSplitPolicy, LookAheadFunc, PendingTaskSplitPolicy, ProcessingQueueSplitPolicy, RandomSplitPolicy,
-    StuckTaskSplitPolicy,
+    AggregatedSplitPolicy, LookAheadFunc, PendingTaskSplitPolicy, ProcessingQueueSplitPolicy,
+    RandomSplitPolicy, StuckTaskSplitPolicy,
 };
-use super::constants::DEFAULT_PROCESSING_QUEUE_LEVEL;
 use super::util::{MAXIMUM_TIMER_TASK_KEY, MAXIMUM_TRANSFER_TASK_KEY};
 
 pub const WARN_PENDING_TASKS: i64 = 2000;
@@ -38,7 +38,8 @@ pub const DAEMON_STATUS_STARTED: i32 = 1;
 pub const DAEMON_STATUS_STOPPED: i32 = 2;
 
 pub type UpdateMaxReadLevelFn = Arc<dyn Fn() -> TaskKey + Send + Sync>;
-pub type UpdateClusterAckLevelFn = Arc<dyn Fn(TaskKey) -> BoxFut<Result<(), QueueError>> + Send + Sync>;
+pub type UpdateClusterAckLevelFn =
+    Arc<dyn Fn(TaskKey) -> BoxFut<Result<(), QueueError>> + Send + Sync>;
 pub type UpdateProcessingQueueStatesFn =
     Arc<dyn Fn(Vec<ProcessingQueueState>) -> BoxFut<Result<(), QueueError>> + Send + Sync>;
 pub type QueueShutdownFn = Arc<dyn Fn() -> BoxFut<Result<(), QueueError>> + Send + Sync>;
@@ -144,24 +145,29 @@ impl ProcessorBase {
             tracing::warn!(number = total_pending, "Too many pending tasks.");
         }
         let (timer_name, hist_name) = pending_tasks_metric_names(self.options.metric_scope);
-        self.metrics_scope.record_timer(timer_name, Duration::from_nanos(total_pending as u64));
-        self.metrics_scope.int_exponential_histogram(hist_name, total_pending);
+        self.metrics_scope
+            .record_timer(timer_name, Duration::from_nanos(total_pending as u64));
+        self.metrics_scope
+            .int_exponential_histogram(hist_name, total_pending);
 
-        if let (true, Some(update_states)) =
-            ((self.options.enable_persist_queue_states)(), self.update_processing_queue_states.as_ref())
-        {
+        if let (true, Some(update_states)) = (
+            (self.options.enable_persist_queue_states)(),
+            self.update_processing_queue_states.as_ref(),
+        ) {
             let states = Self::get_processing_queue_states(colls)
                 .get_state_action_result
                 .expect("get state result")
                 .states;
             if let Err(e) = update_states(states).await {
                 tracing::error!(error = %e, "Error persisting processing queue states");
-                self.metrics_scope.inc_counter("AckLevelUpdateFailedCounter");
+                self.metrics_scope
+                    .inc_counter("AckLevelUpdateFailedCounter");
                 return (false, Some(min_ack_level), Some(e));
             }
         } else if let Err(e) = (self.update_cluster_ack_level)(min_ack_level).await {
             tracing::error!(error = %e, "Error updating ack level for shard");
-            self.metrics_scope.inc_counter("AckLevelUpdateFailedCounter");
+            self.metrics_scope
+                .inc_counter("AckLevelUpdateFailedCounter");
             return (false, Some(min_ack_level), Some(e));
         }
 
@@ -169,7 +175,10 @@ impl ProcessorBase {
     }
 
     /// Go `initializeSplitPolicy`.
-    pub fn initialize_split_policy(&self, look_ahead: Option<LookAheadFunc>) -> Option<Box<dyn ProcessingQueueSplitPolicy>> {
+    pub fn initialize_split_policy(
+        &self,
+        look_ahead: Option<LookAheadFunc>,
+    ) -> Option<Box<dyn ProcessingQueueSplitPolicy>> {
         if !(self.options.enable_split)() {
             return None;
         }
@@ -177,7 +186,10 @@ impl ProcessorBase {
         let mut policies: Vec<Box<dyn ProcessingQueueSplitPolicy>> = Vec::new();
         let max_new_queue_level = (self.options.split_max_level)() as i32;
 
-        match convert_dynamic_config_map_property_to_int_map(&(self.options.pending_task_split_threshold)()) {
+        match convert_dynamic_config_map_property_to_int_map(&(self
+            .options
+            .pending_task_split_threshold)(
+        )) {
             Err(e) => tracing::error!(error = %e, "Failed to convert pending task threshold"),
             Ok(th) => policies.push(Box::new(PendingTaskSplitPolicy::new(
                 th,
@@ -188,7 +200,10 @@ impl ProcessorBase {
             ))),
         }
 
-        match convert_dynamic_config_map_property_to_int_map(&(self.options.stuck_task_split_threshold)()) {
+        match convert_dynamic_config_map_property_to_int_map(&(self
+            .options
+            .stuck_task_split_threshold)(
+        )) {
             Err(e) => tracing::error!(error = %e, "Failed to convert stuck task threshold"),
             Ok(th) => policies.push(Box::new(StuckTaskSplitPolicy::new(
                 th,
@@ -271,10 +286,16 @@ impl ProcessorBase {
                 max_level = c.level();
             }
         }
-        self.metrics_scope.record_timer("ProcessingQueueNumTimer", Duration::from_nanos(num as u64));
-        self.metrics_scope.int_exponential_histogram("ProcessingQueueNumHistogram", num);
-        self.metrics_scope.record_timer("ProcessingQueueMaxLevelTimer", Duration::from_nanos(max_level as u64));
-        self.metrics_scope.int_exponential_histogram("ProcessingQueueMaxLevelHistogram", max_level as i64);
+        self.metrics_scope
+            .record_timer("ProcessingQueueNumTimer", Duration::from_nanos(num as u64));
+        self.metrics_scope
+            .int_exponential_histogram("ProcessingQueueNumHistogram", num);
+        self.metrics_scope.record_timer(
+            "ProcessingQueueMaxLevelTimer",
+            Duration::from_nanos(max_level as u64),
+        );
+        self.metrics_scope
+            .int_exponential_histogram("ProcessingQueueMaxLevelHistogram", max_level as i64);
     }
 
     /// Go `addAction`: None when the processor is shut down or `ctx` is cancelled.
@@ -285,7 +306,11 @@ impl ProcessorBase {
     ) -> Option<oneshot::Receiver<Result<Option<ActionResult>, QueueError>>> {
         let (result_tx, result_rx) = oneshot::channel();
         let ctx = ctx.unwrap_or_default();
-        let n = ActionNotification { ctx: ctx.clone(), action, result_tx };
+        let n = ActionNotification {
+            ctx: ctx.clone(),
+            action,
+            result_tx,
+        };
         tokio::select! {
             r = self.action_notify_tx.send(n) => r.ok().map(|_| result_rx),
             _ = self.shutdown_ch.cancelled() => None,
@@ -306,7 +331,13 @@ impl ProcessorBase {
                 Err(e) => (None, Some(e)),
             },
             ActionType::GetState => (Some(Self::get_processing_queue_states(colls)), None),
-            other => (None, Some(QueueError::Other(format!("unknown queue action type: {:?}", other)))),
+            other => (
+                None,
+                Some(QueueError::Other(format!(
+                    "unknown queue action type: {:?}",
+                    other
+                ))),
+            ),
         };
 
         let failed = err.is_some();
@@ -339,12 +370,10 @@ impl ProcessorBase {
         };
 
         let max_read_level = match self.options.metric_scope {
-            MetricScopeIdx::TransferActiveQueueProcessorScope | MetricScopeIdx::TransferStandbyQueueProcessorScope => {
-                MAXIMUM_TRANSFER_TASK_KEY
-            }
-            MetricScopeIdx::TimerActiveQueueProcessorScope | MetricScopeIdx::TimerStandbyQueueProcessorScope => {
-                MAXIMUM_TIMER_TASK_KEY
-            }
+            MetricScopeIdx::TransferActiveQueueProcessorScope
+            | MetricScopeIdx::TransferStandbyQueueProcessorScope => MAXIMUM_TRANSFER_TASK_KEY,
+            MetricScopeIdx::TimerActiveQueueProcessorScope
+            | MetricScopeIdx::TimerStandbyQueueProcessorScope => MAXIMUM_TIMER_TASK_KEY,
             // Go leaves the key nil here, which would panic on first use.
             other => panic!("unsupported metric scope for reset: {:?}", other),
         };
@@ -407,10 +436,14 @@ pub fn convert_dynamic_config_map_property_to_int_map(
 ) -> Result<HashMap<i32, i64>, String> {
     let mut out = HashMap::new();
     for (k, v) in m {
-        let level: i32 = k.parse().map_err(|_| format!("failed to convert key {} to int", k))?;
+        let level: i32 = k
+            .parse()
+            .map_err(|_| format!("failed to convert key {} to int", k))?;
         let val = match v {
             serde_json::Value::Number(n) if n.is_i64() => n.as_i64().unwrap(),
-            serde_json::Value::Number(n) if n.as_f64().map(|f| f.fract() == 0.0).unwrap_or(false) => {
+            serde_json::Value::Number(n)
+                if n.as_f64().map(|f| f.fract() == 0.0).unwrap_or(false) =>
+            {
                 n.as_f64().unwrap() as i64
             }
             _ => return Err(format!("failed to convert value {} to int", v)),
@@ -423,23 +456,29 @@ pub fn convert_dynamic_config_map_property_to_int_map(
 /// Go `getPendingTasksMetricIdx` / `getPendingTasksHistogramIdx` (metric names).
 pub fn pending_tasks_metric_names(scope: MetricScopeIdx) -> (&'static str, &'static str) {
     match scope {
-        MetricScopeIdx::TimerActiveQueueProcessorScope => {
-            ("ShardInfoTimerActivePendingTasksTimer", "ShardInfoTimerActivePendingTasksHistogram")
-        }
-        MetricScopeIdx::TimerStandbyQueueProcessorScope => {
-            ("ShardInfoTimerStandbyPendingTasksTimer", "ShardInfoTimerStandbyPendingTasksHistogram")
-        }
-        MetricScopeIdx::TransferActiveQueueProcessorScope => {
-            ("ShardInfoTransferActivePendingTasksTimer", "ShardInfoTransferActivePendingTasksHistogram")
-        }
-        MetricScopeIdx::TransferStandbyQueueProcessorScope => {
-            ("ShardInfoTransferStandbyPendingTasksTimer", "ShardInfoTransferStandbyPendingTasksHistogram")
-        }
-        MetricScopeIdx::CrossClusterQueueProcessorScope => {
-            ("ShardInfoCrossClusterPendingTasksTimer", "ShardInfoCrossClusterPendingTasksHistogram")
-        }
-        MetricScopeIdx::ReplicatorQueueProcessorScope => {
-            ("ShardInfoReplicationPendingTasksTimer", "ShardInfoReplicationPendingTasksHistogram")
-        }
+        MetricScopeIdx::TimerActiveQueueProcessorScope => (
+            "ShardInfoTimerActivePendingTasksTimer",
+            "ShardInfoTimerActivePendingTasksHistogram",
+        ),
+        MetricScopeIdx::TimerStandbyQueueProcessorScope => (
+            "ShardInfoTimerStandbyPendingTasksTimer",
+            "ShardInfoTimerStandbyPendingTasksHistogram",
+        ),
+        MetricScopeIdx::TransferActiveQueueProcessorScope => (
+            "ShardInfoTransferActivePendingTasksTimer",
+            "ShardInfoTransferActivePendingTasksHistogram",
+        ),
+        MetricScopeIdx::TransferStandbyQueueProcessorScope => (
+            "ShardInfoTransferStandbyPendingTasksTimer",
+            "ShardInfoTransferStandbyPendingTasksHistogram",
+        ),
+        MetricScopeIdx::CrossClusterQueueProcessorScope => (
+            "ShardInfoCrossClusterPendingTasksTimer",
+            "ShardInfoCrossClusterPendingTasksHistogram",
+        ),
+        MetricScopeIdx::ReplicatorQueueProcessorScope => (
+            "ShardInfoReplicationPendingTasksTimer",
+            "ShardInfoReplicationPendingTasksHistogram",
+        ),
     }
 }

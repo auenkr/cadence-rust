@@ -182,8 +182,10 @@ impl scylla::serialize::value::SerializeValue for CassandraTextOrBlob {
         &self,
         typ: &scylla::frame::response::result::ColumnType,
         writer: scylla::serialize::writers::CellWriter<'b>,
-    ) -> Result<scylla::serialize::writers::WrittenCellProof<'b>, scylla::serialize::SerializationError>
-    {
+    ) -> Result<
+        scylla::serialize::writers::WrittenCellProof<'b>,
+        scylla::serialize::SerializationError,
+    > {
         if is_blob_column(typ) {
             self.0.as_bytes().serialize(typ, writer)
         } else {

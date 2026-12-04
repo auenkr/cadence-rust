@@ -31,7 +31,10 @@ impl<'a> ActivityReplicatorImpl<'a> {
         execution_cache: &'a dyn NdcExecutionCache,
         cluster_metadata: &'a dyn NdcClusterMetadata,
     ) -> Self {
-        Self { execution_cache, cluster_metadata }
+        Self {
+            execution_cache,
+            cluster_metadata,
+        }
     }
 
     fn sync_activity_inner(
@@ -74,9 +77,10 @@ impl<'a> ActivityReplicatorImpl<'a> {
                 return Ok(());
             }
         }
-        let reset_activity_timer_task_status =
-            !self.cluster_metadata.is_version_from_same_cluster(version, ai.version)
-                || ai.attempt < request.attempt;
+        let reset_activity_timer_task_status = !self
+            .cluster_metadata
+            .is_version_from_same_cluster(version, ai.version)
+            || ai.attempt < request.attempt;
         let attempt_incremented = ai.attempt < request.attempt;
         let activity_not_started = request.started_id == EMPTY_EVENT_ID;
 
@@ -126,7 +130,11 @@ impl<'a> ActivityReplicatorImpl<'a> {
     ) -> NdcResult<bool> {
         let histories = match mutable_state.get_version_histories() {
             Some(h) => h,
-            None => return Err(NdcError::internal("The workflow version histories is corrupted.")),
+            None => {
+                return Err(NdcError::internal(
+                    "The workflow version histories is corrupted.",
+                ))
+            }
         };
         if mutable_state.get_workflow_state() == WorkflowState::Completed {
             return Ok(false);

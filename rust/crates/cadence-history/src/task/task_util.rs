@@ -13,7 +13,11 @@ pub fn err_domain_entry_not_found() -> TaskError {
 }
 
 /// `InitializeLoggerForTask`
-pub fn initialize_logger_for_task(shard_id: i32, task: &dyn PersistenceTask, logger: &Logger) -> Logger {
+pub fn initialize_logger_for_task(
+    shard_id: i32,
+    task: &dyn PersistenceTask,
+    logger: &Logger,
+) -> Logger {
     logger.with_tags(vec![
         tag::shard_id(shard_id),
         tag::task_id(task.get_task_id()),
@@ -31,12 +35,14 @@ pub fn get_transfer_task_metrics_scope(task_type: i32, is_active: bool) -> Scope
     use metrics::*;
     let pick = |a: ScopeIdx, s: ScopeIdx| if is_active { a } else { s };
     match task_type {
-        ptask_type::TRANSFER_TASK_TYPE_ACTIVITY_TASK => {
-            pick(TRANSFER_ACTIVE_TASK_ACTIVITY_SCOPE, TRANSFER_STANDBY_TASK_ACTIVITY_SCOPE)
-        }
-        ptask_type::TRANSFER_TASK_TYPE_DECISION_TASK => {
-            pick(TRANSFER_ACTIVE_TASK_DECISION_SCOPE, TRANSFER_STANDBY_TASK_DECISION_SCOPE)
-        }
+        ptask_type::TRANSFER_TASK_TYPE_ACTIVITY_TASK => pick(
+            TRANSFER_ACTIVE_TASK_ACTIVITY_SCOPE,
+            TRANSFER_STANDBY_TASK_ACTIVITY_SCOPE,
+        ),
+        ptask_type::TRANSFER_TASK_TYPE_DECISION_TASK => pick(
+            TRANSFER_ACTIVE_TASK_DECISION_SCOPE,
+            TRANSFER_STANDBY_TASK_DECISION_SCOPE,
+        ),
         ptask_type::TRANSFER_TASK_TYPE_CLOSE_EXECUTION => pick(
             TRANSFER_ACTIVE_TASK_CLOSE_EXECUTION_SCOPE,
             TRANSFER_STANDBY_TASK_CLOSE_EXECUTION_SCOPE,
@@ -57,9 +63,10 @@ pub fn get_transfer_task_metrics_scope(task_type: i32, is_active: bool) -> Scope
             TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE,
             TRANSFER_STANDBY_TASK_RECORD_WORKFLOW_STARTED_SCOPE,
         ),
-        ptask_type::TRANSFER_TASK_TYPE_RESET_WORKFLOW => {
-            pick(TRANSFER_ACTIVE_TASK_RESET_WORKFLOW_SCOPE, TRANSFER_STANDBY_TASK_RESET_WORKFLOW_SCOPE)
-        }
+        ptask_type::TRANSFER_TASK_TYPE_RESET_WORKFLOW => pick(
+            TRANSFER_ACTIVE_TASK_RESET_WORKFLOW_SCOPE,
+            TRANSFER_STANDBY_TASK_RESET_WORKFLOW_SCOPE,
+        ),
         ptask_type::TRANSFER_TASK_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES => pick(
             TRANSFER_ACTIVE_TASK_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_SCOPE,
             TRANSFER_STANDBY_TASK_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_SCOPE,
@@ -76,7 +83,10 @@ pub fn get_transfer_task_metrics_scope(task_type: i32, is_active: bool) -> Scope
             TRANSFER_ACTIVE_TASK_APPLY_PARENT_CLOSE_POLICY_SCOPE,
             TRANSFER_STANDBY_TASK_APPLY_PARENT_CLOSE_POLICY_SCOPE,
         ),
-        _ => pick(TRANSFER_ACTIVE_QUEUE_PROCESSOR_SCOPE, TRANSFER_STANDBY_QUEUE_PROCESSOR_SCOPE),
+        _ => pick(
+            TRANSFER_ACTIVE_QUEUE_PROCESSOR_SCOPE,
+            TRANSFER_STANDBY_QUEUE_PROCESSOR_SCOPE,
+        ),
     }
 }
 
@@ -85,18 +95,22 @@ pub fn get_timer_task_metric_scope(task_type: i32, is_active: bool) -> ScopeIdx 
     use metrics::*;
     let pick = |a: ScopeIdx, s: ScopeIdx| if is_active { a } else { s };
     match task_type {
-        ptask_type::TASK_TYPE_DECISION_TIMEOUT => {
-            pick(TIMER_ACTIVE_TASK_DECISION_TIMEOUT_SCOPE, TIMER_STANDBY_TASK_DECISION_TIMEOUT_SCOPE)
-        }
-        ptask_type::TASK_TYPE_ACTIVITY_TIMEOUT => {
-            pick(TIMER_ACTIVE_TASK_ACTIVITY_TIMEOUT_SCOPE, TIMER_STANDBY_TASK_ACTIVITY_TIMEOUT_SCOPE)
-        }
-        ptask_type::TASK_TYPE_USER_TIMER => {
-            pick(TIMER_ACTIVE_TASK_USER_TIMER_SCOPE, TIMER_STANDBY_TASK_USER_TIMER_SCOPE)
-        }
-        ptask_type::TASK_TYPE_WORKFLOW_TIMEOUT => {
-            pick(TIMER_ACTIVE_TASK_WORKFLOW_TIMEOUT_SCOPE, TIMER_STANDBY_TASK_WORKFLOW_TIMEOUT_SCOPE)
-        }
+        ptask_type::TASK_TYPE_DECISION_TIMEOUT => pick(
+            TIMER_ACTIVE_TASK_DECISION_TIMEOUT_SCOPE,
+            TIMER_STANDBY_TASK_DECISION_TIMEOUT_SCOPE,
+        ),
+        ptask_type::TASK_TYPE_ACTIVITY_TIMEOUT => pick(
+            TIMER_ACTIVE_TASK_ACTIVITY_TIMEOUT_SCOPE,
+            TIMER_STANDBY_TASK_ACTIVITY_TIMEOUT_SCOPE,
+        ),
+        ptask_type::TASK_TYPE_USER_TIMER => pick(
+            TIMER_ACTIVE_TASK_USER_TIMER_SCOPE,
+            TIMER_STANDBY_TASK_USER_TIMER_SCOPE,
+        ),
+        ptask_type::TASK_TYPE_WORKFLOW_TIMEOUT => pick(
+            TIMER_ACTIVE_TASK_WORKFLOW_TIMEOUT_SCOPE,
+            TIMER_STANDBY_TASK_WORKFLOW_TIMEOUT_SCOPE,
+        ),
         ptask_type::TASK_TYPE_DELETE_HISTORY_EVENT => pick(
             TIMER_ACTIVE_TASK_DELETE_HISTORY_EVENT_SCOPE,
             TIMER_STANDBY_TASK_DELETE_HISTORY_EVENT_SCOPE,
@@ -109,7 +123,10 @@ pub fn get_timer_task_metric_scope(task_type: i32, is_active: bool) -> ScopeIdx 
             TIMER_ACTIVE_TASK_WORKFLOW_BACKOFF_TIMER_SCOPE,
             TIMER_STANDBY_TASK_WORKFLOW_BACKOFF_TIMER_SCOPE,
         ),
-        _ => pick(TIMER_ACTIVE_QUEUE_PROCESSOR_SCOPE, TIMER_STANDBY_QUEUE_PROCESSOR_SCOPE),
+        _ => pick(
+            TIMER_ACTIVE_QUEUE_PROCESSOR_SCOPE,
+            TIMER_STANDBY_QUEUE_PROCESSOR_SCOPE,
+        ),
     }
 }
 
@@ -125,24 +142,39 @@ pub fn verify_task_version(
     let domain_entry = match shard.get_domain_cache().get_domain_by_id(domain_id) {
         Ok(e) => e,
         Err(e) => {
-            logger.debug(&format!("Cannot find domainID: {}, err: {:?}.", domain_id, e), &[]);
+            logger.debug(
+                &format!("Cannot find domainID: {}, err: {:?}.", domain_id, e),
+                &[],
+            );
             return Err(e);
         }
     };
     if !domain_entry.is_global_domain() {
-        logger.debug(&format!("DomainID: {} is not active, task: {:?} version check pass", domain_id, task), &[]);
+        logger.debug(
+            &format!(
+                "DomainID: {} is not active, task: {:?} version check pass",
+                domain_id, task
+            ),
+            &[],
+        );
         return Ok(true);
     } else if version != task_version {
-        logger.debug(&format!(
-            "DomainID: {} is active, task: {:?} version != target version: {}.",
-            domain_id, task, version
-        ), &[]);
+        logger.debug(
+            &format!(
+                "DomainID: {} is active, task: {:?} version != target version: {}.",
+                domain_id, task, version
+            ),
+            &[],
+        );
         return Ok(false);
     }
-    logger.debug(&format!(
-        "DomainID: {} is active, task: {:?} version == target version: {}.",
-        domain_id, task, version
-    ), &[]);
+    logger.debug(
+        &format!(
+            "DomainID: {} is active, task: {:?} version == target version: {}.",
+            domain_id, task, version
+        ),
+        &[],
+    );
     Ok(true)
 }
 
@@ -203,7 +235,11 @@ pub async fn load_mutable_state(
 /// `timeoutWorkflow`
 pub fn timeout_workflow(ms: &dyn MutableState, event_batch_first_event_id: i64) -> Result<()> {
     if let Some(decision) = ms.get_in_flight_decision() {
-        fail_decision(ms, &decision, DECISION_TASK_FAILED_CAUSE_FORCE_CLOSE_DECISION)?;
+        fail_decision(
+            ms,
+            &decision,
+            DECISION_TASK_FAILED_CAUSE_FORCE_CLOSE_DECISION,
+        )?;
     }
     ms.add_timeout_workflow_event(event_batch_first_event_id)
 }
@@ -216,10 +252,19 @@ pub async fn retry_workflow(
     attrs: &ContinueAsNewWorkflowExecutionDecisionAttributes,
 ) -> Result<Arc<dyn MutableState>> {
     if let Some(decision) = ms.get_in_flight_decision() {
-        fail_decision(ms, &decision, DECISION_TASK_FAILED_CAUSE_FORCE_CLOSE_DECISION)?;
+        fail_decision(
+            ms,
+            &decision,
+            DECISION_TASK_FAILED_CAUSE_FORCE_CLOSE_DECISION,
+        )?;
     }
-    ms.add_continue_as_new_event(event_batch_first_event_id, EMPTY_EVENT_ID, parent_domain_name, attrs)
-        .await
+    ms.add_continue_as_new_event(
+        event_batch_first_event_id,
+        EMPTY_EVENT_ID,
+        parent_domain_name,
+        attrs,
+    )
+    .await
 }
 
 /// `getWorkflowExecution`
@@ -232,8 +277,13 @@ pub fn get_workflow_execution(task_info: &dyn PersistenceTask) -> WorkflowIdenti
 }
 
 /// `shouldPushToMatching`
-pub async fn should_push_to_matching(shard: &Arc<dyn ShardContext>, task_info: &dyn PersistenceTask) -> Result<bool> {
-    let domain_entry = shard.get_domain_cache().get_domain_by_id(task_info.get_domain_id())?;
+pub async fn should_push_to_matching(
+    shard: &Arc<dyn ShardContext>,
+    task_info: &dyn PersistenceTask,
+) -> Result<bool> {
+    let domain_entry = shard
+        .get_domain_cache()
+        .get_domain_by_id(task_info.get_domain_id())?;
     if !domain_entry.replication_config.is_active_active() {
         // Preserve the behavior of active-standby and local domains. Always push to matching
         return Ok(true);
@@ -255,7 +305,10 @@ pub async fn get_cluster_attributes_for_task(
     shard: &Arc<dyn ShardContext>,
     task_info: &dyn PersistenceTask,
 ) -> Result<Option<ClusterAttribute>> {
-    let domain_entry = match shard.get_domain_cache().get_domain_by_id(task_info.get_domain_id()) {
+    let domain_entry = match shard
+        .get_domain_cache()
+        .get_domain_by_id(task_info.get_domain_id())
+    {
         Ok(e) => e,
         Err(e) => return Err(TaskError::Joined(vec![err_domain_entry_not_found(), e])),
     };
@@ -272,7 +325,12 @@ pub async fn get_cluster_attributes_for_task(
         .await;
     match policy {
         Ok(Some(p)) => Ok(p.cluster_attribute),
-        Ok(None) => Err(TaskError::Joined(vec![err_active_cluster_selection_policy_not_found()])),
-        Err(e) => Err(TaskError::Joined(vec![err_active_cluster_selection_policy_not_found(), e])),
+        Ok(None) => Err(TaskError::Joined(vec![
+            err_active_cluster_selection_policy_not_found(),
+        ])),
+        Err(e) => Err(TaskError::Joined(vec![
+            err_active_cluster_selection_policy_not_found(),
+            e,
+        ])),
     }
 }

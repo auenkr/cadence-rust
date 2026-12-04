@@ -13,14 +13,19 @@ pub struct ClusterMetadataImpl {
 
 impl ClusterMetadataImpl {
     pub fn new(metadata: Metadata) -> Self {
-        Self { inner: Arc::new(metadata) }
+        Self {
+            inner: Arc::new(metadata),
+        }
     }
     pub fn metadata(&self) -> &Metadata {
         &self.inner
     }
     /// Names of all enabled remote clusters (`GetRemoteClusterInfo` keys).
     pub fn remote_cluster_names(&self) -> Vec<String> {
-        self.inner.remote_clusters().map(|(n, _)| n.clone()).collect()
+        self.inner
+            .remote_clusters()
+            .map(|(n, _)| n.clone())
+            .collect()
     }
 }
 

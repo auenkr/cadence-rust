@@ -4,14 +4,26 @@ use cadence_api::service_types::HistoryEvent;
 use cadence_api::types::{DataBlob, VersionHistory, WorkflowExecution};
 use cadence_persistence::version_history::EMPTY_VERSION;
 
-use super::{ReplicateEventsV2Request, NdcClusterMetadata, NdcError, NdcResult};
+use super::{NdcClusterMetadata, NdcError, NdcResult, ReplicateEventsV2Request};
 
-pub fn err_invalid_domain_id() -> NdcError { NdcError::bad_request("invalid domain ID") }
-pub fn err_invalid_execution() -> NdcError { NdcError::bad_request("invalid execution") }
-pub fn err_invalid_run_id() -> NdcError { NdcError::bad_request("invalid run ID") }
-pub fn err_event_id_mismatch() -> NdcError { NdcError::bad_request("event ID mismatch") }
-pub fn err_event_version_mismatch() -> NdcError { NdcError::bad_request("event version mismatch") }
-pub fn err_no_new_run_history() -> NdcError { NdcError::bad_request("no new run history events") }
+pub fn err_invalid_domain_id() -> NdcError {
+    NdcError::bad_request("invalid domain ID")
+}
+pub fn err_invalid_execution() -> NdcError {
+    NdcError::bad_request("invalid execution")
+}
+pub fn err_invalid_run_id() -> NdcError {
+    NdcError::bad_request("invalid run ID")
+}
+pub fn err_event_id_mismatch() -> NdcError {
+    NdcError::bad_request("event ID mismatch")
+}
+pub fn err_event_version_mismatch() -> NdcError {
+    NdcError::bad_request("event version mismatch")
+}
+pub fn err_no_new_run_history() -> NdcError {
+    NdcError::bad_request("no new run history events")
+}
 pub fn err_last_event_is_not_continue_as_new() -> NdcError {
     NdcError::bad_request("last event is not continue as new")
 }
@@ -50,7 +62,10 @@ impl ReplicationTask {
     ) -> NdcResult<Self> {
         let (events, new_events) = validate_replicate_events_request(serializer, request)?;
         let domain_id = request.domain_uuid.clone();
-        let execution = request.workflow_execution.clone().ok_or_else(err_invalid_execution)?;
+        let execution = request
+            .workflow_execution
+            .clone()
+            .ok_or_else(err_invalid_execution)?;
         let version_history = VersionHistory {
             branch_token: Vec::new(),
             items: request.version_history_items.clone(),
@@ -81,22 +96,50 @@ impl ReplicationTask {
         })
     }
 
-    pub fn get_domain_id(&self) -> &str { &self.domain_id }
-    pub fn get_execution(&self) -> &WorkflowExecution { &self.execution }
-    pub fn get_workflow_id(&self) -> &str { &self.execution.workflow_id }
-    pub fn get_run_id(&self) -> &str { &self.execution.run_id }
-    pub fn get_event_time(&self) -> i64 { self.event_time_nanos }
-    pub fn get_first_event(&self) -> &HistoryEvent { &self.first_event }
-    pub fn get_last_event(&self) -> &HistoryEvent { &self.last_event }
-    pub fn get_version(&self) -> i64 { self.version }
-    pub fn get_source_cluster(&self) -> &str { &self.source_cluster }
-    pub fn get_events(&self) -> &[HistoryEvent] { &self.events }
-    pub fn get_new_events(&self) -> &[HistoryEvent] { &self.new_events }
-    pub fn get_version_history(&self) -> &VersionHistory { &self.version_history }
+    pub fn get_domain_id(&self) -> &str {
+        &self.domain_id
+    }
+    pub fn get_execution(&self) -> &WorkflowExecution {
+        &self.execution
+    }
+    pub fn get_workflow_id(&self) -> &str {
+        &self.execution.workflow_id
+    }
+    pub fn get_run_id(&self) -> &str {
+        &self.execution.run_id
+    }
+    pub fn get_event_time(&self) -> i64 {
+        self.event_time_nanos
+    }
+    pub fn get_first_event(&self) -> &HistoryEvent {
+        &self.first_event
+    }
+    pub fn get_last_event(&self) -> &HistoryEvent {
+        &self.last_event
+    }
+    pub fn get_version(&self) -> i64 {
+        self.version
+    }
+    pub fn get_source_cluster(&self) -> &str {
+        &self.source_cluster
+    }
+    pub fn get_events(&self) -> &[HistoryEvent] {
+        &self.events
+    }
+    pub fn get_new_events(&self) -> &[HistoryEvent] {
+        &self.new_events
+    }
+    pub fn get_version_history(&self) -> &VersionHistory {
+        &self.version_history
+    }
 
     pub fn is_workflow_reset(&self) -> bool {
-        let (base_run_id, new_run_id, base_event_version, is_reset) = self.get_workflow_reset_metadata();
-        !base_run_id.is_empty() && base_event_version != EMPTY_VERSION && !new_run_id.is_empty() && is_reset
+        let (base_run_id, new_run_id, base_event_version, is_reset) =
+            self.get_workflow_reset_metadata();
+        !base_run_id.is_empty()
+            && base_event_version != EMPTY_VERSION
+            && !new_run_id.is_empty()
+            && is_reset
     }
 
     /// Returns `(baseRunID, newRunID, baseEventVersion, isReset)`.
@@ -137,7 +180,12 @@ impl ReplicationTask {
             return Err(err_no_new_run_history());
         }
         let new_history_events = self.new_events.clone();
-        let attrs = match (&self.last_event.event_type, &self.last_event.workflow_execution_continued_as_new_event_attributes) {
+        let attrs = match (
+            &self.last_event.event_type,
+            &self
+                .last_event
+                .workflow_execution_continued_as_new_event_attributes,
+        ) {
             (Some(EventType::WorkflowExecutionContinuedAsNew), Some(a)) => a.clone(),
             _ => return Err(err_last_event_is_not_continue_as_new()),
         };
@@ -187,7 +235,10 @@ pub fn validate_replicate_events_request(
     if !validate_uuid(&request.domain_uuid) {
         return Err(err_invalid_domain_id());
     }
-    let execution = request.workflow_execution.as_ref().ok_or_else(err_invalid_execution)?;
+    let execution = request
+        .workflow_execution
+        .as_ref()
+        .ok_or_else(err_invalid_execution)?;
     if !validate_uuid(&execution.run_id) {
         return Err(err_invalid_run_id());
     }

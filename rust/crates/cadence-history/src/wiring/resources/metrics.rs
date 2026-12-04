@@ -46,7 +46,13 @@ impl MetricsRegistry {
             k.push('}');
         }
     }
-    fn with_key<R>(scope: &str, name: &str, tags: &[(String, String)], suffix: &str, f: impl FnOnce(&str) -> R) -> R {
+    fn with_key<R>(
+        scope: &str,
+        name: &str,
+        tags: &[(String, String)],
+        suffix: &str,
+        f: impl FnOnce(&str) -> R,
+    ) -> R {
         KEY_BUF.with(|buf| match buf.try_borrow_mut() {
             Ok(mut k) => {
                 Self::write_key(&mut k, scope, name, tags, suffix);
@@ -87,10 +93,17 @@ impl MetricsRegistry {
         self.add(scope, name, tags, "_sum", v);
     }
     pub fn snapshot(&self) -> BTreeMap<String, f64> {
-        self.values.lock().unwrap().iter().map(|(k, v)| (k.clone(), *v)).collect()
+        self.values
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), *v))
+            .collect()
     }
     pub fn get(&self, scope: &str, name: &str) -> f64 {
-        Self::with_key(scope, name, &[], "", |k| self.values.lock().unwrap().get(k).copied().unwrap_or(0.0))
+        Self::with_key(scope, name, &[], "", |k| {
+            self.values.lock().unwrap().get(k).copied().unwrap_or(0.0)
+        })
     }
 }
 
@@ -105,7 +118,11 @@ pub struct Scope {
 
 impl Scope {
     pub fn new(reg: Arc<MetricsRegistry>, scope: &str, tags: Vec<(String, String)>) -> Self {
-        Self { reg, scope: scope.to_string(), tags }
+        Self {
+            reg,
+            scope: scope.to_string(),
+            tags,
+        }
     }
     fn counter(&self, n: &str, d: f64) {
         self.reg.add(&self.scope, n, &self.tags, "", d);
@@ -116,7 +133,11 @@ impl Scope {
     fn with(&self, extra: Vec<(String, String)>) -> Scope {
         let mut tags = self.tags.clone();
         tags.extend(extra);
-        Scope { reg: self.reg.clone(), scope: self.scope.clone(), tags }
+        Scope {
+            reg: self.reg.clone(),
+            scope: self.scope.clone(),
+            tags,
+        }
     }
 }
 
@@ -146,7 +167,13 @@ impl task::MetricsScope for Scope {
         self.reg.set(&self.scope, name, &self.tags, v)
     }
     fn tagged(&self, tags: Vec<task::Tag>) -> Arc<dyn task::MetricsScope> {
-        Arc::new(self.with(tags.into_iter().map(|t| (t.key.to_string(), t.value)).collect()))
+        Arc::new(
+            self.with(
+                tags.into_iter()
+                    .map(|t| (t.key.to_string(), t.value))
+                    .collect(),
+            ),
+        )
     }
 }
 
@@ -201,7 +228,11 @@ impl q2::MetricsScope for Scope {
     fn int_exponential_histogram(&self, name: &str, v: i64) {
         self.obs(name, v as f64)
     }
-    fn start_timer_with_exponential_histogram(&self, timer: &str, hist: &str) -> Box<dyn q2::Stopwatch> {
+    fn start_timer_with_exponential_histogram(
+        &self,
+        timer: &str,
+        hist: &str,
+    ) -> Box<dyn q2::Stopwatch> {
         Box::new(Stopwatch {
             scope: self.clone(),
             timer: timer.to_string(),
@@ -210,7 +241,13 @@ impl q2::MetricsScope for Scope {
         })
     }
     fn tagged(&self, tags: &[(&str, String)]) -> Arc<dyn q2::MetricsScope> {
-        Arc::new(self.with(tags.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()))
+        Arc::new(
+            self.with(
+                tags.iter()
+                    .map(|(k, v)| (k.to_string(), v.clone()))
+                    .collect(),
+            ),
+        )
     }
 }
 
@@ -234,7 +271,9 @@ impl task::MetricsClient for MetricsClientImpl {
         Arc::new(Scope::new(
             self.reg.clone(),
             scope,
-            tags.into_iter().map(|t| (t.key.to_string(), t.value)).collect(),
+            tags.into_iter()
+                .map(|t| (t.key.to_string(), t.value))
+                .collect(),
         ))
     }
 }
@@ -249,7 +288,9 @@ impl q2::MetricsClient for MetricsClientImpl {
 }
 
 fn to_owned_tags(tags: Tags<'_>) -> Vec<(String, String)> {
-    tags.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    tags.iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect()
 }
 
 impl ReplicationMetrics for MetricsClientImpl {
@@ -257,22 +298,26 @@ impl ReplicationMetrics for MetricsClientImpl {
         self.reg.add(scope, name, &to_owned_tags(tags), "", 1.0);
     }
     fn add_counter(&self, scope: &str, name: &str, tags: Tags<'_>, delta: i64) {
-        self.reg.add(scope, name, &to_owned_tags(tags), "", delta as f64);
+        self.reg
+            .add(scope, name, &to_owned_tags(tags), "", delta as f64);
     }
     fn update_gauge(&self, scope: &str, name: &str, tags: Tags<'_>, value: f64) {
         self.reg.set(scope, name, &to_owned_tags(tags), value);
     }
     fn record_timer(&self, scope: &str, name: &str, tags: Tags<'_>, d: Duration) {
-        self.reg.observe(scope, name, &to_owned_tags(tags), d.as_secs_f64());
+        self.reg
+            .observe(scope, name, &to_owned_tags(tags), d.as_secs_f64());
     }
     fn record_histogram_value(&self, scope: &str, name: &str, tags: Tags<'_>, value: f64) {
         self.reg.observe(scope, name, &to_owned_tags(tags), value);
     }
     fn record_histogram_duration(&self, scope: &str, name: &str, tags: Tags<'_>, d: Duration) {
-        self.reg.observe(scope, name, &to_owned_tags(tags), d.as_secs_f64());
+        self.reg
+            .observe(scope, name, &to_owned_tags(tags), d.as_secs_f64());
     }
     fn exponential_histogram(&self, scope: &str, name: &str, tags: Tags<'_>, d: Duration) {
-        self.reg.observe(scope, name, &to_owned_tags(tags), d.as_secs_f64());
+        self.reg
+            .observe(scope, name, &to_owned_tags(tags), d.as_secs_f64());
     }
 }
 
@@ -289,24 +334,43 @@ fn failover_name(m: FailoverMetric) -> &'static str {
 }
 
 fn domain_tags(domain: Option<&str>) -> Vec<(String, String)> {
-    domain.map(|d| vec![("domain".to_string(), d.to_string())]).unwrap_or_default()
+    domain
+        .map(|d| vec![("domain".to_string(), d.to_string())])
+        .unwrap_or_default()
 }
 
 impl FailoverMetrics for MetricsClientImpl {
     fn inc_counter(&self, metric: FailoverMetric, domain: Option<&str>) {
-        self.reg.add("FailoverMarker", failover_name(metric), &domain_tags(domain), "", 1.0);
+        self.reg.add(
+            "FailoverMarker",
+            failover_name(metric),
+            &domain_tags(domain),
+            "",
+            1.0,
+        );
     }
     fn update_gauge(&self, metric: FailoverMetric, domain: Option<&str>, value: f64) {
-        self.reg.set("FailoverMarker", failover_name(metric), &domain_tags(domain), value);
+        self.reg.set(
+            "FailoverMarker",
+            failover_name(metric),
+            &domain_tags(domain),
+            value,
+        );
     }
     fn record_timer(&self, metric: FailoverMetric, domain: Option<&str>, d: Duration) {
-        self.reg.observe("FailoverMarker", failover_name(metric), &domain_tags(domain), d.as_secs_f64());
+        self.reg.observe(
+            "FailoverMarker",
+            failover_name(metric),
+            &domain_tags(domain),
+            d.as_secs_f64(),
+        );
     }
 }
 
 impl crate::engine::runtime::EngineMetrics for MetricsClientImpl {
     fn stale_mutable_state(&self, operation: &str) {
-        self.reg.add(operation, "StaleMutableStateCounter", &[], "", 1.0);
+        self.reg
+            .add(operation, "StaleMutableStateCounter", &[], "", 1.0);
     }
     fn activity_e2e_latency(
         &self,
@@ -327,10 +391,16 @@ impl crate::engine::runtime::EngineMetrics for MetricsClientImpl {
             ("activityType".to_string(), activity_type.to_string()),
             ("tasklist".to_string(), task_list.to_string()),
         ];
-        self.reg.observe(operation, "ActivityE2ELatency", &tags, (now - started_time).max(0) as f64 / 1e9);
+        self.reg.observe(
+            operation,
+            "ActivityE2ELatency",
+            &tags,
+            (now - started_time).max(0) as f64 / 1e9,
+        );
     }
     fn replication_latency(&self, operation: &str, elapsed: Duration) {
-        self.reg.observe(operation, "ReplicationLatency", &[], elapsed.as_secs_f64());
+        self.reg
+            .observe(operation, "ReplicationLatency", &[], elapsed.as_secs_f64());
     }
 }
 
@@ -344,10 +414,17 @@ pub struct DomainMetricsScopeCacheImpl {
 
 impl task::DomainMetricsScopeCache for DomainMetricsScopeCacheImpl {
     fn get(&self, domain_id: &str, scope: task::ScopeIdx) -> Option<Arc<dyn task::MetricsScope>> {
-        self.scopes.lock().unwrap().get(&(domain_id.to_string(), scope)).cloned()
+        self.scopes
+            .lock()
+            .unwrap()
+            .get(&(domain_id.to_string(), scope))
+            .cloned()
     }
     fn put(&self, domain_id: &str, scope: task::ScopeIdx, s: Arc<dyn task::MetricsScope>) {
-        self.scopes.lock().unwrap().insert((domain_id.to_string(), scope), s);
+        self.scopes
+            .lock()
+            .unwrap()
+            .insert((domain_id.to_string(), scope), s);
     }
 }
 
@@ -357,7 +434,11 @@ pub struct ArchiverMetricsAdapter(pub Arc<MetricsRegistry>);
 
 impl ArchiverMetricsAdapter {
     fn scope(&self, scope: &str, domain: &str) -> Scope {
-        Scope::new(self.0.clone(), scope, vec![("domain".to_owned(), domain.to_owned())])
+        Scope::new(
+            self.0.clone(),
+            scope,
+            vec![("domain".to_owned(), domain.to_owned())],
+        )
     }
 }
 

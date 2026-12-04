@@ -87,7 +87,8 @@ impl<'a> BranchManager<'a> {
                 .get_version_histories()
                 .ok_or_else(NdcError::missing_version_histories)?;
             let (idx, item) = local.find_lca_history(incoming)?;
-            let item = item.ok_or_else(|| NdcError::bad_request("version history LCA not found"))?;
+            let item =
+                item.ok_or_else(|| NdcError::bad_request("version history LCA not found"))?;
             Ok((idx as i32, item))
         };
         let result = find(workflow)?;

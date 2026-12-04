@@ -12,7 +12,10 @@ fn state(prev: i64, last: i64, tasks: usize, has_more: bool, shrunk: bool) -> Ge
     GetTasksResult {
         previous_read_task_id: prev,
         last_read_task_id: last,
-        msgs: ReplicationMessages { has_more, ..Default::default() },
+        msgs: ReplicationMessages {
+            has_more,
+            ..Default::default()
+        },
         task_infos: (0..tasks as i64).map(unknown_task).collect(),
         is_shrunk: shrunk,
     }

@@ -18,7 +18,13 @@ pub struct HostLimiter {
 pub struct HostLimiterPermit(#[allow(dead_code)] Option<OwnedSemaphorePermit>);
 
 pub fn new_host_limiter(limit: i32) -> HostLimiter {
-    HostLimiter { sem: if limit > 0 { Some(Arc::new(Semaphore::new(limit as usize))) } else { None } }
+    HostLimiter {
+        sem: if limit > 0 {
+            Some(Arc::new(Semaphore::new(limit as usize)))
+        } else {
+            None
+        },
+    }
 }
 
 impl HostLimiter {

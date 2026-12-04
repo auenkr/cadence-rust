@@ -37,18 +37,117 @@ use Kind::*;
 
 type Table = &'static [(Kind, i16)];
 
-const START: Table = &[(BadRequest, 1), (Internal, 2), (AlreadyStarted, 3), (ShardOwnershipLost, 4), (DomainNotActive, 5), (LimitExceeded, 6), (ServiceBusy, 7)];
-const SIGNAL_WITH_START: Table = &[(BadRequest, 1), (Internal, 2), (ShardOwnershipLost, 3), (DomainNotActive, 4), (LimitExceeded, 5), (ServiceBusy, 6), (AlreadyStarted, 7)];
-const SIGNAL: Table = &[(BadRequest, 1), (Internal, 2), (EntityNotExists, 3), (ShardOwnershipLost, 4), (DomainNotActive, 5), (ServiceBusy, 6), (LimitExceeded, 7), (AlreadyCompleted, 8)];
-const TERMINATE: Table = &[(BadRequest, 1), (Internal, 2), (EntityNotExists, 3), (ShardOwnershipLost, 4), (DomainNotActive, 5), (LimitExceeded, 6), (ServiceBusy, 7), (AlreadyCompleted, 8)];
-const CANCEL: Table = &[(BadRequest, 1), (Internal, 2), (EntityNotExists, 3), (ShardOwnershipLost, 4), (CancelAlready, 5), (DomainNotActive, 6), (LimitExceeded, 7), (ServiceBusy, 8), (AlreadyCompleted, 10)];
-const STICKY: Table = &[(BadRequest, 1), (Internal, 2), (EntityNotExists, 3), (ShardOwnershipLost, 4), (LimitExceeded, 5), (ServiceBusy, 6), (AlreadyCompleted, 7)];
-const QUERY: Table = &[(BadRequest, 1), (Internal, 2), (EntityNotExists, 3), (QueryFailed, 4), (LimitExceeded, 5), (ServiceBusy, 6), (ClientVersion, 7)];
-const RESET: Table = &[(BadRequest, 1), (Internal, 2), (EntityNotExists, 3), (ShardOwnershipLost, 4), (DomainNotActive, 5), (LimitExceeded, 6), (ServiceBusy, 7)];
-const DESCRIBE: Table = &[(BadRequest, 1), (Internal, 2), (EntityNotExists, 3), (ShardOwnershipLost, 4), (LimitExceeded, 5), (ServiceBusy, 6)];
-const REAPPLY: Table = &[(BadRequest, 1), (Internal, 2), (DomainNotActive, 3), (LimitExceeded, 4), (ServiceBusy, 5), (ShardOwnershipLost, 6), (EntityNotExists, 7)];
-const REFRESH: Table = &[(BadRequest, 1), (Internal, 2), (DomainNotActive, 3), (ShardOwnershipLost, 4), (ServiceBusy, 5), (EntityNotExists, 6)];
-const SCHEDULE: Table = &[(BadRequest, 1), (Internal, 2), (EntityNotExists, 3), (ShardOwnershipLost, 4), (DomainNotActive, 5), (LimitExceeded, 6), (ServiceBusy, 7), (AlreadyCompleted, 8)];
+const START: Table = &[
+    (BadRequest, 1),
+    (Internal, 2),
+    (AlreadyStarted, 3),
+    (ShardOwnershipLost, 4),
+    (DomainNotActive, 5),
+    (LimitExceeded, 6),
+    (ServiceBusy, 7),
+];
+const SIGNAL_WITH_START: Table = &[
+    (BadRequest, 1),
+    (Internal, 2),
+    (ShardOwnershipLost, 3),
+    (DomainNotActive, 4),
+    (LimitExceeded, 5),
+    (ServiceBusy, 6),
+    (AlreadyStarted, 7),
+];
+const SIGNAL: Table = &[
+    (BadRequest, 1),
+    (Internal, 2),
+    (EntityNotExists, 3),
+    (ShardOwnershipLost, 4),
+    (DomainNotActive, 5),
+    (ServiceBusy, 6),
+    (LimitExceeded, 7),
+    (AlreadyCompleted, 8),
+];
+const TERMINATE: Table = &[
+    (BadRequest, 1),
+    (Internal, 2),
+    (EntityNotExists, 3),
+    (ShardOwnershipLost, 4),
+    (DomainNotActive, 5),
+    (LimitExceeded, 6),
+    (ServiceBusy, 7),
+    (AlreadyCompleted, 8),
+];
+const CANCEL: Table = &[
+    (BadRequest, 1),
+    (Internal, 2),
+    (EntityNotExists, 3),
+    (ShardOwnershipLost, 4),
+    (CancelAlready, 5),
+    (DomainNotActive, 6),
+    (LimitExceeded, 7),
+    (ServiceBusy, 8),
+    (AlreadyCompleted, 10),
+];
+const STICKY: Table = &[
+    (BadRequest, 1),
+    (Internal, 2),
+    (EntityNotExists, 3),
+    (ShardOwnershipLost, 4),
+    (LimitExceeded, 5),
+    (ServiceBusy, 6),
+    (AlreadyCompleted, 7),
+];
+const QUERY: Table = &[
+    (BadRequest, 1),
+    (Internal, 2),
+    (EntityNotExists, 3),
+    (QueryFailed, 4),
+    (LimitExceeded, 5),
+    (ServiceBusy, 6),
+    (ClientVersion, 7),
+];
+const RESET: Table = &[
+    (BadRequest, 1),
+    (Internal, 2),
+    (EntityNotExists, 3),
+    (ShardOwnershipLost, 4),
+    (DomainNotActive, 5),
+    (LimitExceeded, 6),
+    (ServiceBusy, 7),
+];
+const DESCRIBE: Table = &[
+    (BadRequest, 1),
+    (Internal, 2),
+    (EntityNotExists, 3),
+    (ShardOwnershipLost, 4),
+    (LimitExceeded, 5),
+    (ServiceBusy, 6),
+];
+const REAPPLY: Table = &[
+    (BadRequest, 1),
+    (Internal, 2),
+    (DomainNotActive, 3),
+    (LimitExceeded, 4),
+    (ServiceBusy, 5),
+    (ShardOwnershipLost, 6),
+    (EntityNotExists, 7),
+];
+const REFRESH: Table = &[
+    (BadRequest, 1),
+    (Internal, 2),
+    (DomainNotActive, 3),
+    (ShardOwnershipLost, 4),
+    (ServiceBusy, 5),
+    (EntityNotExists, 6),
+];
+const SCHEDULE: Table = &[
+    (BadRequest, 1),
+    (Internal, 2),
+    (EntityNotExists, 3),
+    (ShardOwnershipLost, 4),
+    (DomainNotActive, 5),
+    (LimitExceeded, 6),
+    (ServiceBusy, 7),
+    (AlreadyCompleted, 8),
+];
 
 /// A thrift exception with its full body.
 #[derive(Debug, Clone)]
@@ -97,15 +196,18 @@ fn kind_of(e: &HistoryError) -> Kind {
 
 fn msg_body(message: &str) -> Struct {
     let mut s = Struct::default();
-    s.fields.push((1, Value::Bytes(message.as_bytes().to_vec())));
+    s.fields
+        .push((1, Value::Bytes(message.as_bytes().to_vec())));
     s
 }
 
 fn shard_lost_body(x: &ShardOwnershipLostError) -> Struct {
     // history.thrift ShardOwnershipLostError: 10 message, 20 owner.
     let mut s = Struct::default();
-    s.fields.push((10, Value::Bytes(x.message.as_bytes().to_vec())));
-    s.fields.push((20, Value::Bytes(x.owner.as_bytes().to_vec())));
+    s.fields
+        .push((10, Value::Bytes(x.message.as_bytes().to_vec())));
+    s.fields
+        .push((20, Value::Bytes(x.owner.as_bytes().to_vec())));
     s
 }
 
@@ -159,7 +261,12 @@ pub fn rich_exception(table: &[(Kind, i16)], e: &HistoryError) -> Rich {
         },
         _ => e.to_string(),
     };
-    Rich { name: exception_name(k), fid, msg, body: body_of(k, e) }
+    Rich {
+        name: exception_name(k),
+        fid,
+        msg,
+        body: body_of(k, e),
+    }
 }
 
 fn ok(body: Option<Struct>) -> G1Outcome {
@@ -170,7 +277,11 @@ fn ok(body: Option<Struct>) -> G1Outcome {
     G1Outcome::Ok(s)
 }
 
-fn finish<T>(r: Result<T, HistoryError>, table: Table, f: impl FnOnce(T) -> Option<Struct>) -> G1Outcome {
+fn finish<T>(
+    r: Result<T, HistoryError>,
+    table: Table,
+    f: impl FnOnce(T) -> Option<Struct>,
+) -> G1Outcome {
     match r {
         Ok(v) => ok(f(v)),
         Err(e) => G1Outcome::Exception(rich_exception(table, &e)),
@@ -186,39 +297,73 @@ fn request<T: FromThrift>(args: &Struct) -> Result<T, String> {
 }
 
 /// Rich variant. `method` is the bare method name (last `::` segment).
-pub async fn dispatch_rich(state: &ServerState, method: &str, args: &Struct) -> Option<Result<G1Outcome, String>> {
+pub async fn dispatch_rich(
+    state: &ServerState,
+    method: &str,
+    args: &Struct,
+) -> Option<Result<G1Outcome, String>> {
     let h = &state.handler;
     Some(match method {
         "StartWorkflowExecution" => match request(args) {
-            Ok(r) => Ok(finish(h.start_workflow_execution(Some(&r)).await, START, |v| Some(v.to_thrift()))),
+            Ok(r) => Ok(finish(
+                h.start_workflow_execution(Some(&r)).await,
+                START,
+                |v| Some(v.to_thrift()),
+            )),
             Err(e) => Err(e),
         },
         "SignalWithStartWorkflowExecution" => match request(args) {
-            Ok(r) => Ok(finish(h.signal_with_start_workflow_execution(Some(&r)).await, SIGNAL_WITH_START, |v| Some(v.to_thrift()))),
+            Ok(r) => Ok(finish(
+                h.signal_with_start_workflow_execution(Some(&r)).await,
+                SIGNAL_WITH_START,
+                |v| Some(v.to_thrift()),
+            )),
             Err(e) => Err(e),
         },
         "SignalWorkflowExecution" => match request(args) {
-            Ok(r) => Ok(finish(h.signal_workflow_execution(Some(&r)).await, SIGNAL, |()| None)),
+            Ok(r) => Ok(finish(
+                h.signal_workflow_execution(Some(&r)).await,
+                SIGNAL,
+                |()| None,
+            )),
             Err(e) => Err(e),
         },
         "TerminateWorkflowExecution" => match request(args) {
-            Ok(r) => Ok(finish(h.terminate_workflow_execution(Some(&r)).await, TERMINATE, |()| None)),
+            Ok(r) => Ok(finish(
+                h.terminate_workflow_execution(Some(&r)).await,
+                TERMINATE,
+                |()| None,
+            )),
             Err(e) => Err(e),
         },
         "RequestCancelWorkflowExecution" => match request(args) {
-            Ok(r) => Ok(finish(h.request_cancel_workflow_execution(Some(&r)).await, CANCEL, |()| None)),
+            Ok(r) => Ok(finish(
+                h.request_cancel_workflow_execution(Some(&r)).await,
+                CANCEL,
+                |()| None,
+            )),
             Err(e) => Err(e),
         },
         "ResetStickyTaskList" => match request(args) {
-            Ok(r) => Ok(finish(h.reset_sticky_task_list(Some(&r)).await, STICKY, |v| Some(v.to_thrift()))),
+            Ok(r) => Ok(finish(
+                h.reset_sticky_task_list(Some(&r)).await,
+                STICKY,
+                |v| Some(v.to_thrift()),
+            )),
             Err(e) => Err(e),
         },
         "QueryWorkflow" => match request(args) {
-            Ok(r) => Ok(finish(h.query_workflow(Some(&r)).await, QUERY, |v| Some(v.to_thrift()))),
+            Ok(r) => Ok(finish(h.query_workflow(Some(&r)).await, QUERY, |v| {
+                Some(v.to_thrift())
+            })),
             Err(e) => Err(e),
         },
         "DescribeWorkflowExecution" => match request(args) {
-            Ok(r) => Ok(finish(h.describe_workflow_execution(Some(&r)).await, DESCRIBE, |v| Some(v.to_thrift()))),
+            Ok(r) => Ok(finish(
+                h.describe_workflow_execution(Some(&r)).await,
+                DESCRIBE,
+                |v| Some(v.to_thrift()),
+            )),
             Err(e) => Err(e),
         },
         "ReapplyEvents" => match request(args) {
@@ -226,15 +371,27 @@ pub async fn dispatch_rich(state: &ServerState, method: &str, args: &Struct) -> 
             Err(e) => Err(e),
         },
         "RefreshWorkflowTasks" => match request(args) {
-            Ok(r) => Ok(finish(h.refresh_workflow_tasks(Some(&r)).await, REFRESH, |()| None)),
+            Ok(r) => Ok(finish(
+                h.refresh_workflow_tasks(Some(&r)).await,
+                REFRESH,
+                |()| None,
+            )),
             Err(e) => Err(e),
         },
         "ScheduleDecisionTask" => match request(args) {
-            Ok(r) => Ok(finish(h.schedule_decision_task(Some(&r)).await, SCHEDULE, |()| None)),
+            Ok(r) => Ok(finish(
+                h.schedule_decision_task(Some(&r)).await,
+                SCHEDULE,
+                |()| None,
+            )),
             Err(e) => Err(e),
         },
         "ResetWorkflowExecution" => match request(args) {
-            Ok(r) => Ok(finish(h.reset_workflow_execution(Some(&r)).await, RESET, |v| Some(v.to_thrift()))),
+            Ok(r) => Ok(finish(
+                h.reset_workflow_execution(Some(&r)).await,
+                RESET,
+                |v| Some(v.to_thrift()),
+            )),
             Err(e) => Err(e),
         },
         _ => return None,
@@ -243,7 +400,11 @@ pub async fn dispatch_rich(state: &ServerState, method: &str, args: &Struct) -> 
 
 /// `None` means the method is not handled here. Declared exceptions are
 /// reduced to `Outcome::Exception(name, fid, message)`.
-pub async fn dispatch(state: &ServerState, method: &str, args: &Struct) -> Option<Result<Outcome, String>> {
+pub async fn dispatch(
+    state: &ServerState,
+    method: &str,
+    args: &Struct,
+) -> Option<Result<Outcome, String>> {
     let r = dispatch_rich(state, method, args).await?;
     Some(r.map(|o| match o {
         G1Outcome::Ok(s) => Outcome::Ok(s),
@@ -266,7 +427,10 @@ mod tests {
         assert_eq!((r.name, r.fid), ("BadRequestError", 1));
         let r = rich_exception(CANCEL, &he(LimitExceededError::new("x").into()));
         assert_eq!(r.fid, 7);
-        let r = rich_exception(SIGNAL_WITH_START, &he(ShardOwnershipLostError::new("lost").into()));
+        let r = rich_exception(
+            SIGNAL_WITH_START,
+            &he(ShardOwnershipLostError::new("lost").into()),
+        );
         assert_eq!((r.name, r.fid), ("ShardOwnershipLostError", 3));
         assert_eq!(r.body.get(10), Some(&Value::Bytes(b"lost".to_vec())));
     }

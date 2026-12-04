@@ -117,7 +117,10 @@ impl FromDynamic for Duration {
     fn from_dynamic(v: &Value) -> Option<Self> {
         match v {
             Value::String(s) => parse_go_duration(s),
-            Value::Number(n) => n.as_f64().filter(|f| *f >= 0.0).map(Duration::from_secs_f64),
+            Value::Number(n) => n
+                .as_f64()
+                .filter(|f| *f >= 0.0)
+                .map(Duration::from_secs_f64),
             _ => None,
         }
     }
@@ -208,7 +211,11 @@ impl Collection {
         Arc::new(move || Self::lookup(&c, &k, &Filters::default(), &default))
     }
 
-    pub fn prop_domain<T: FromDynamic>(&self, key: &str, default: impl DefaultValue<T>) -> PropDomain<T> {
+    pub fn prop_domain<T: FromDynamic>(
+        &self,
+        key: &str,
+        default: impl DefaultValue<T>,
+    ) -> PropDomain<T> {
         let (c, k) = (self.client.clone(), key.to_string());
         let default: T = default.into_default();
         Arc::new(move |domain: &str| {
@@ -220,7 +227,11 @@ impl Collection {
         })
     }
 
-    pub fn prop_domain_id<T: FromDynamic>(&self, key: &str, default: impl DefaultValue<T>) -> PropDomain<T> {
+    pub fn prop_domain_id<T: FromDynamic>(
+        &self,
+        key: &str,
+        default: impl DefaultValue<T>,
+    ) -> PropDomain<T> {
         let (c, k) = (self.client.clone(), key.to_string());
         let default: T = default.into_default();
         Arc::new(move |domain_id: &str| {
@@ -232,7 +243,11 @@ impl Collection {
         })
     }
 
-    pub fn prop_shard<T: FromDynamic>(&self, key: &str, default: impl DefaultValue<T>) -> PropShard<T> {
+    pub fn prop_shard<T: FromDynamic>(
+        &self,
+        key: &str,
+        default: impl DefaultValue<T>,
+    ) -> PropShard<T> {
         let (c, k) = (self.client.clone(), key.to_string());
         let default: T = default.into_default();
         Arc::new(move |shard_id: i32| {

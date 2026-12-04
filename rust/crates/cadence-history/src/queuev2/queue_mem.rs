@@ -117,7 +117,10 @@ impl InMemQueue for InMemQueueImpl {
         if trimmed {
             self.tasks.truncate(max_size as usize);
         }
-        (self.tasks[self.tasks.len() - 1].get_task_key().next(), trimmed)
+        (
+            self.tasks[self.tasks.len() - 1].get_task_key().next(),
+            trimmed,
+        )
     }
 
     fn l_trim_by_size(&mut self, max_size: i64) -> (HistoryTaskKey, bool) {

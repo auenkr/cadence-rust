@@ -58,7 +58,12 @@ pub struct TtlChannel<V> {
 impl<V> TtlChannel<V> {
     pub fn new(buffer_size: usize) -> Self {
         let (tx, rx) = mpsc::channel(buffer_size.max(1));
-        Self { tx, rx: Mutex::new(rx), last_write_secs: AtomicI64::new(0), ref_count: AtomicI32::new(0) }
+        Self {
+            tx,
+            rx: Mutex::new(rx),
+            last_write_secs: AtomicI64::new(0),
+            ref_count: AtomicI32::new(0),
+        }
     }
     pub fn inc_ref(&self) {
         self.ref_count.fetch_add(1, Ordering::SeqCst);
@@ -70,10 +75,15 @@ impl<V> TtlChannel<V> {
         self.ref_count.load(Ordering::SeqCst)
     }
     pub fn last_write_time(&self) -> Time {
-        Time(self.last_write_secs.load(Ordering::SeqCst).saturating_mul(1_000_000_000))
+        Time(
+            self.last_write_secs
+                .load(Ordering::SeqCst)
+                .saturating_mul(1_000_000_000),
+        )
     }
     pub fn update_last_write_time(&self, now: Time) {
-        self.last_write_secs.store(now.0.div_euclid(1_000_000_000), Ordering::SeqCst);
+        self.last_write_secs
+            .store(now.0.div_euclid(1_000_000_000), Ordering::SeqCst);
     }
     pub fn sender(&self) -> &mpsc::Sender<V> {
         &self.tx
@@ -92,7 +102,9 @@ impl<V> TtlChannel<V> {
         self.tx.max_capacity()
     }
     pub fn should_cleanup(&self, now: Time, ttl: Duration) -> bool {
-        now.0 - self.last_write_time().0 > ttl.as_nanos() as i64 && self.is_empty() && self.ref_count() == 0
+        now.0 - self.last_write_time().0 > ttl.as_nanos() as i64
+            && self.is_empty()
+            && self.ref_count() == 0
     }
 }
 
@@ -112,19 +124,35 @@ impl<V: Clone> IwrrSchedule<V> {
     pub fn new(items: impl IntoIterator<Item = (V, i64)>) -> Self {
         let mut items: Vec<(V, i64)> = items.into_iter().filter(|(_, w)| *w > 0).collect();
         if items.is_empty() {
-            return Self { items, max_weight: 0, total_len: 0 };
+            return Self {
+                items,
+                max_weight: 0,
+                total_len: 0,
+            };
         }
         let total_len = items.iter().map(|(_, w)| *w).sum();
         items.sort_by_key(|(_, w)| *w);
         let max_weight = items.last().map(|(_, w)| *w).unwrap_or(0);
-        Self { items, max_weight, total_len }
+        Self {
+            items,
+            max_weight,
+            total_len,
+        }
     }
 
     pub fn iter(self: &Arc<Self>) -> IwrrIterator<V> {
         if self.items.is_empty() {
-            return IwrrIterator { schedule: self.clone(), round: 0, index: 0 };
+            return IwrrIterator {
+                schedule: self.clone(),
+                round: 0,
+                index: 0,
+            };
         }
-        IwrrIterator { schedule: self.clone(), round: self.max_weight - 1, index: self.items.len() as i64 - 1 }
+        IwrrIterator {
+            schedule: self.clone(),
+            round: self.max_weight - 1,
+            index: self.items.len() as i64 - 1,
+        }
     }
 
     /// Total virtual length (sum of weights).
@@ -201,7 +229,9 @@ impl<K, V> PathGuard<K, V> {
     pub fn finish(&self, delta: i64) {
         for i in (0..self.nodes.len() - 1).rev() {
             self.nodes[i].drain_self_first.store(true, Ordering::SeqCst);
-            self.nodes[i].children_item_count.fetch_add(delta, Ordering::SeqCst);
+            self.nodes[i]
+                .children_item_count
+                .fetch_add(delta, Ordering::SeqCst);
         }
     }
 }
@@ -248,8 +278,14 @@ impl<K: Hash + Eq + Clone, V> IwrrNode<K, V> {
     /// Navigates / creates the nodes along `path` (Go `executeAtPath` without the callback). The
     /// leaf's `drainSelfFirst` is cleared as in Go; the caller runs its operation on `leaf().channel()`
     /// and then calls `finish(delta)`.
-    pub fn acquire_path(self: &Arc<Self>, path: &[WeightedKey<K>], buffer_size: usize) -> PathGuard<K, V> {
-        let mut guard = PathGuard { nodes: vec![self.clone()] };
+    pub fn acquire_path(
+        self: &Arc<Self>,
+        path: &[WeightedKey<K>],
+        buffer_size: usize,
+    ) -> PathGuard<K, V> {
+        let mut guard = PathGuard {
+            nodes: vec![self.clone()],
+        };
         let mut cur = self.clone();
         for wk in path {
             let fast = {
@@ -312,7 +348,9 @@ impl<K: Hash + Eq + Clone, V> IwrrNode<K, V> {
 
     /// Go `updateScheduleLocked` (caller holds the children write lock).
     fn update_schedule_locked(&self, children: &Children<K, V>) {
-        let schedule = Arc::new(IwrrSchedule::new(children.values().map(|(n, w)| (n.clone(), *w))));
+        let schedule = Arc::new(IwrrSchedule::new(
+            children.values().map(|(n, w)| (n.clone(), *w)),
+        ));
         *self.schedule.lock().unwrap() = schedule;
     }
 
@@ -364,11 +402,16 @@ impl<K: Hash + Eq + Clone, V> IwrrNode<K, V> {
             if ch.is_empty() {
                 return self.c.should_cleanup(now, ttl);
             }
-            ch.iter().map(|(k, (n, _))| (k.clone(), n.clone())).collect()
+            ch.iter()
+                .map(|(k, (n, _))| (k.clone(), n.clone()))
+                .collect()
         };
 
-        let keys_to_remove: Vec<K> =
-            snapshot.iter().filter(|(_, child)| child.cleanup(now, ttl)).map(|(k, _)| k.clone()).collect();
+        let keys_to_remove: Vec<K> = snapshot
+            .iter()
+            .filter(|(_, child)| child.cleanup(now, ttl))
+            .map(|(k, _)| k.clone())
+            .collect();
         if keys_to_remove.is_empty() {
             return false;
         }
@@ -446,7 +489,10 @@ impl<K: Hash + Eq + Clone> Drop for RootRef<K> {
 }
 
 impl<K: Hash + Eq + Clone + Send + Sync + 'static> HierarchicalWeightedRoundRobinTaskPool<K> {
-    pub fn new(time_source: Arc<dyn TimeSource>, options: HierarchicalWeightedRoundRobinTaskPoolOptions<K>) -> Self {
+    pub fn new(
+        time_source: Arc<dyn TimeSource>,
+        options: HierarchicalWeightedRoundRobinTaskPoolOptions<K>,
+    ) -> Self {
         Self {
             inner: Arc::new(PoolInner {
                 status: AtomicI32::new(STATUS_INITIALIZED),
@@ -461,7 +507,15 @@ impl<K: Hash + Eq + Clone + Send + Sync + 'static> HierarchicalWeightedRoundRobi
 
     pub fn start(&self) {
         let i = &self.inner;
-        if i.status.compare_exchange(STATUS_INITIALIZED, STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        if i.status
+            .compare_exchange(
+                STATUS_INITIALIZED,
+                STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
+            .is_err()
+        {
             return;
         }
         let me = i.clone();
@@ -471,7 +525,15 @@ impl<K: Hash + Eq + Clone + Send + Sync + 'static> HierarchicalWeightedRoundRobi
 
     pub async fn stop(&self) {
         let i = &self.inner;
-        if i.status.compare_exchange(STATUS_STARTED, STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        if i.status
+            .compare_exchange(
+                STATUS_STARTED,
+                STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
+            .is_err()
+        {
             return;
         }
         i.ctx.cancel();
@@ -551,7 +613,9 @@ impl<K: Hash + Eq + Clone + Send + Sync + 'static> HierarchicalWeightedRoundRobi
 
 impl<K: Hash + Eq + Clone + Send + Sync + 'static> PoolInner<K> {
     async fn cleanup_loop(self: Arc<Self>) {
-        let mut ticker = tokio::time::interval(Duration::from_secs((DEFAULT_IDLE_CHANNEL_TTL_IN_SECONDS / 2) as u64));
+        let mut ticker = tokio::time::interval(Duration::from_secs(
+            (DEFAULT_IDLE_CHANNEL_TTL_IN_SECONDS / 2) as u64,
+        ));
         ticker.tick().await;
         loop {
             tokio::select! {
@@ -655,7 +719,9 @@ impl<K: Hash + Eq + Clone + Send + Sync + 'static> SchedInner<K> {
             if self.is_stopped() {
                 return;
             }
-            let Some(task) = self.pool.try_dequeue() else { return };
+            let Some(task) = self.pool.try_dequeue() else {
+                return;
+            };
             if let Err(e) = self.processor.submit(task.clone()).await {
                 tracing::error!("fail to submit task to processor: {e}");
                 task.nack(Some(TaskError::Other(e.to_string())));
@@ -671,10 +737,20 @@ impl<K: Hash + Eq + Clone + Send + Sync + 'static> SchedInner<K> {
 }
 
 #[async_trait]
-impl<K: Hash + Eq + Clone + Send + Sync + 'static> Daemon for HierarchicalWeightedRoundRobinTaskScheduler<K> {
+impl<K: Hash + Eq + Clone + Send + Sync + 'static> Daemon
+    for HierarchicalWeightedRoundRobinTaskScheduler<K>
+{
     async fn start(&self) {
         let i = &self.inner;
-        if i.status.compare_exchange(STATUS_INITIALIZED, STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        if i.status
+            .compare_exchange(
+                STATUS_INITIALIZED,
+                STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
+            .is_err()
+        {
             return;
         }
         i.pool.start();
@@ -685,7 +761,15 @@ impl<K: Hash + Eq + Clone + Send + Sync + 'static> Daemon for HierarchicalWeight
 
     async fn stop(&self) {
         let i = &self.inner;
-        if i.status.compare_exchange(STATUS_STARTED, STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        if i.status
+            .compare_exchange(
+                STATUS_STARTED,
+                STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
+            .is_err()
+        {
             return;
         }
         i.cancel.cancel();
@@ -693,7 +777,9 @@ impl<K: Hash + Eq + Clone + Send + Sync + 'static> Daemon for HierarchicalWeight
         let handle = i.handle.lock().unwrap().take();
         if let Some(h) = handle {
             if tokio::time::timeout(SHUTDOWN_WAIT, h).await.is_err() {
-                tracing::warn!("Hierarchical weighted round robin task scheduler timedout on shutdown.");
+                tracing::warn!(
+                    "Hierarchical weighted round robin task scheduler timedout on shutdown."
+                );
             }
         }
         // Wait for in-flight Submit/TrySubmit calls that passed the stopped check before draining.
@@ -718,7 +804,11 @@ mod tests {
     }
     impl T {
         fn new(id: u32) -> Arc<T> {
-            Arc::new(T { id, acked: AtomicBool::new(false), nacked: AtomicBool::new(false) })
+            Arc::new(T {
+                id,
+                acked: AtomicBool::new(false),
+                nacked: AtomicBool::new(false),
+            })
         }
     }
     impl super::super::parallel_processor::CommonTask for T {
@@ -747,7 +837,10 @@ mod tests {
     }
 
     fn wk(key: &str, weight: i64) -> WeightedKey<String> {
-        WeightedKey { key: key.to_string(), weight }
+        WeightedKey {
+            key: key.to_string(),
+            weight,
+        }
     }
 
     #[test]
@@ -757,7 +850,10 @@ mod tests {
         let mut it = s.iter();
         let got: Vec<_> = std::iter::from_fn(|| it.try_next()).collect();
         assert_eq!(got, vec!["a", "a", "a", "b"]);
-        assert!(Arc::new(IwrrSchedule::<u8>::new(Vec::new())).iter().try_next().is_none());
+        assert!(Arc::new(IwrrSchedule::<u8>::new(Vec::new()))
+            .iter()
+            .try_next()
+            .is_none());
     }
 
     #[test]
@@ -841,12 +937,20 @@ mod tests {
     #[tokio::test]
     async fn pool_enqueue_dequeue_and_validation() {
         let p = pool(1);
-        assert_eq!(p.enqueue(T::new(100)).await, Err(HierarchicalTaskError::WeightMustBeGreaterThanZero));
-        assert_eq!(p.try_enqueue(T::new(100)), Err(HierarchicalTaskError::WeightMustBeGreaterThanZero));
+        assert_eq!(
+            p.enqueue(T::new(100)).await,
+            Err(HierarchicalTaskError::WeightMustBeGreaterThanZero)
+        );
+        assert_eq!(
+            p.try_enqueue(T::new(100)),
+            Err(HierarchicalTaskError::WeightMustBeGreaterThanZero)
+        );
         assert_eq!(p.try_enqueue(T::new(2)), Ok(true));
         assert_eq!(p.try_enqueue(T::new(4)), Ok(false));
         p.enqueue(T::new(1)).await.unwrap();
-        let mut got: Vec<u32> = std::iter::from_fn(|| p.try_dequeue()).map(|t| id_of(&t)).collect();
+        let mut got: Vec<u32> = std::iter::from_fn(|| p.try_dequeue())
+            .map(|t| id_of(&t))
+            .collect();
         got.sort();
         assert_eq!(got, vec![1, 2]);
         assert!(p.try_dequeue().is_none());
@@ -890,7 +994,9 @@ mod tests {
             proc,
             HierarchicalWeightedRoundRobinTaskPoolOptions {
                 buffer_size: 4,
-                task_to_weighted_keys_fn: Arc::new(|t: &TaskRef| vec![wk(&format!("k{}", id_of(t) % 3), 1)]),
+                task_to_weighted_keys_fn: Arc::new(|t: &TaskRef| {
+                    vec![wk(&format!("k{}", id_of(t) % 3), 1)]
+                }),
             },
         )
     }
@@ -916,8 +1022,14 @@ mod tests {
         assert_eq!(got, (0..10).collect::<Vec<_>>());
         s.stop().await;
         s.stop().await;
-        assert_eq!(s.submit(T::new(1)).await, Err(HierarchicalTaskError::SchedulerClosed));
-        assert_eq!(s.try_submit(T::new(1)).await, Err(HierarchicalTaskError::SchedulerClosed));
+        assert_eq!(
+            s.submit(T::new(1)).await,
+            Err(HierarchicalTaskError::SchedulerClosed)
+        );
+        assert_eq!(
+            s.try_submit(T::new(1)).await,
+            Err(HierarchicalTaskError::SchedulerClosed)
+        );
     }
 
     #[tokio::test]

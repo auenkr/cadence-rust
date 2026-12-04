@@ -17,17 +17,18 @@ use super::engine_cache::{EngineExecutionCache, EngineExecutionContext};
 use super::engine_state::EngineMutableState;
 use super::engine_timer::SeqTimer;
 use super::env::HistoryEnv;
-use cadence_api::enums::TimeoutType;
 use super::queue_deps::TransferDepsImpl;
 use crate::engine::deps::{HistoryError, ReleaseFunc, WorkflowExecution};
 use crate::engine::deps_ms::MutableState as _;
 use crate::task::deps::{BytesMap, PersistenceTask, Result as TaskResult, TaskError, Time};
-use crate::task::timer_active_task_executor::{
-    TimerActiveDependencies, TimerActivityInfo, TimerDecisionInfo, TimerSequenceId, TimerType, TimerWorkflow, UserTimerInfo,
-};
 use crate::task::standby_task_util::HistoryResendInfo;
+use crate::task::timer_active_task_executor::{
+    TimerActiveDependencies, TimerActivityInfo, TimerDecisionInfo, TimerSequenceId, TimerType,
+    TimerWorkflow, UserTimerInfo,
+};
 use crate::task::timer_standby_task_executor::StandbyTimerWorkflow;
 use crate::task::transfer_task_executor_base::{AddMatchingTaskRequest, TransferDependencies};
+use cadence_api::enums::TimeoutType;
 
 fn seq(t: SeqTimer) -> TimerSequenceId {
     TimerSequenceId {
@@ -56,7 +57,9 @@ fn he(e: HistoryError) -> TaskError {
     match e {
         HistoryError::DeadlineExceeded => TaskError::ContextDeadlineExceeded,
         HistoryError::Canceled => TaskError::ContextCanceled,
-        HistoryError::PersistenceShardOwnershipLost { message: m, .. } => TaskError::ShardOwnershipLost(m),
+        HistoryError::PersistenceShardOwnershipLost { message: m, .. } => {
+            TaskError::ShardOwnershipLost(m)
+        }
         other => {
             let text = other.to_string();
             if text.contains("not exist") || text.starts_with("Workflow execution not found") {
@@ -98,10 +101,19 @@ impl TimerWorkflow for EngineTimerWorkflow {
         self.state.seq_user_timers().into_iter().map(seq).collect()
     }
     fn activity_timers(&self) -> Vec<TimerSequenceId> {
-        self.state.seq_activity_timers().into_iter().map(seq).collect()
+        self.state
+            .seq_activity_timers()
+            .into_iter()
+            .map(seq)
+            .collect()
     }
     fn user_timer_info(&self, event_id: i64) -> Option<UserTimerInfo> {
-        self.state.user_timer_by_started_id(event_id).map(|(timer_id, started_id)| UserTimerInfo { timer_id, started_id })
+        self.state
+            .user_timer_by_started_id(event_id)
+            .map(|(timer_id, started_id)| UserTimerInfo {
+                timer_id,
+                started_id,
+            })
     }
     fn activity_info(&self, event_id: i64) -> Option<TimerActivityInfo> {
         let a = self.state.get_activity_info(event_id)?;
@@ -145,46 +157,77 @@ impl TimerWorkflow for EngineTimerWorkflow {
         self.state.add_timer_fired(id).map_err(he)
     }
     fn update_activity(&self, info: TimerActivityInfo) -> TaskResult<()> {
-        self.state.set_activity_timer_status(info.schedule_id, info.timer_task_status).map_err(he)
+        self.state
+            .set_activity_timer_status(info.schedule_id, info.timer_task_status)
+            .map_err(he)
     }
     fn retry_activity(&self, info: &TimerActivityInfo, timer_type: TimerType) -> TaskResult<bool> {
         let Some(a) = self.state.engine_activity_info(info.schedule_id) else {
-            return Err(TaskError::InternalService(format!("activity {} not found", info.schedule_id)));
+            return Err(TaskError::InternalService(format!(
+                "activity {} not found",
+                info.schedule_id
+            )));
         };
         let reason = format!("cadenceInternal:Timeout {}", timeout_type(timer_type));
-        self.state.retry_activity(&a, &reason, &[], None).map_err(he)
+        self.state
+            .retry_activity(&a, &reason, &[], None)
+            .map_err(he)
     }
-    fn add_activity_task_timed_out_event(&self, info: &TimerActivityInfo, timer_type: TimerType) -> TaskResult<()> {
+    fn add_activity_task_timed_out_event(
+        &self,
+        info: &TimerActivityInfo,
+        timer_type: TimerType,
+    ) -> TaskResult<()> {
         let t = match timer_type {
             TimerType::StartToClose => TimeoutType::StartToClose,
             TimerType::ScheduleToStart => TimeoutType::ScheduleToStart,
             TimerType::ScheduleToClose => TimeoutType::ScheduleToClose,
             TimerType::Heartbeat => TimeoutType::Heartbeat,
         };
-        self.state.add_activity_timed_out(info.schedule_id, info.started_id, t).map_err(he)
+        self.state
+            .add_activity_timed_out(info.schedule_id, info.started_id, t)
+            .map_err(he)
     }
     fn sticky(&self) -> bool {
         self.state.is_sticky_task_list_enabled()
     }
     fn add_decision_task_timed_out_event(&self, info: &TimerDecisionInfo) -> TaskResult<()> {
-        self.state.add_decision_timed_out(info.schedule_id, info.started_id).map_err(he)
+        self.state
+            .add_decision_timed_out(info.schedule_id, info.started_id)
+            .map_err(he)
     }
-    fn add_decision_task_schedule_to_start_timeout_event(&self, schedule_id: i64) -> TaskResult<()> {
-        self.state.add_decision_task_schedule_to_start_timeout(schedule_id).map_err(he)
+    fn add_decision_task_schedule_to_start_timeout_event(
+        &self,
+        schedule_id: i64,
+    ) -> TaskResult<()> {
+        self.state
+            .add_decision_task_schedule_to_start_timeout(schedule_id)
+            .map_err(he)
     }
     fn decision_attempt(&self) -> i64 {
-        self.state.get_pending_decision().map(|d| d.attempt).unwrap_or(0)
+        self.state
+            .get_pending_decision()
+            .map(|d| d.attempt)
+            .unwrap_or(0)
     }
     fn terminate_decision_attempts_exceeded(&self, message: &str) -> TaskResult<()> {
         self.state
-            .terminate_workflow(self.state.get_next_event_id(), "DECISION_ATTEMPTS_EXCEEDS_LIMIT", message.as_bytes(), "history-service")
+            .terminate_workflow(
+                self.state.get_next_event_id(),
+                "DECISION_ATTEMPTS_EXCEEDS_LIMIT",
+                message.as_bytes(),
+                "history-service",
+            )
             .map_err(he)
     }
     fn has_processed_or_pending_decision(&self) -> bool {
         self.state.has_processed_or_pending_decision()
     }
     fn decision_schedule_id(&self) -> i64 {
-        self.state.get_pending_decision().map(|d| d.schedule_id).unwrap_or(0)
+        self.state
+            .get_pending_decision()
+            .map(|d| d.schedule_id)
+            .unwrap_or(0)
     }
     fn add_upsert_workflow_search_attributes_task(&self) -> TaskResult<()> {
         self.state.add_search_attributes_task();
@@ -195,7 +238,9 @@ impl TimerWorkflow for EngineTimerWorkflow {
         if self.state.has_pending_decision() {
             return Ok(());
         }
-        self.state.add_decision_task_scheduled_event(false).map_err(he)
+        self.state
+            .add_decision_task_scheduled_event(false)
+            .map_err(he)
     }
     async fn update_workflow_execution_as_active(&self, now: Time) -> TaskResult<()> {
         self.context.update_as_active(now.0).await.map_err(he)
@@ -221,10 +266,19 @@ impl TimerWorkflow for EngineTimerWorkflow {
         self.state.force_close_in_flight_decision().map_err(he)?;
         self.state.add_timeout_workflow(first_event_id).map_err(he)
     }
-    async fn retry_workflow(&self, first_event_id: i64, backoff: Duration, cron: bool, reason: &str) -> TaskResult<()> {
+    async fn retry_workflow(
+        &self,
+        first_event_id: i64,
+        backoff: Duration,
+        cron: bool,
+        reason: &str,
+    ) -> TaskResult<()> {
         // Go `GetStartEvent`: the synchronous builder needs the start event loaded (found by the history-gatescen gate).
         self.state.preload_start_event().await;
-        let new_run = self.state.retry_workflow_new_run(first_event_id, backoff, cron, reason).map_err(he)?;
+        let new_run = self
+            .state
+            .retry_workflow_new_run(first_event_id, backoff, cron, reason)
+            .map_err(he)?;
         *self.new_run.lock().unwrap() = Some(new_run);
         Ok(())
     }
@@ -235,11 +289,21 @@ impl TimerWorkflow for EngineTimerWorkflow {
             .unwrap()
             .take()
             .ok_or_else(|| TaskError::InternalService("no new run to persist".into()))?;
-        self.context.update_with_new_run(now.0, &new_run).await.map_err(he)
+        self.context
+            .update_with_new_run(now.0, &new_run)
+            .await
+            .map_err(he)
     }
     async fn activity_scheduled_domain(&self, event_id: i64) -> TaskResult<String> {
-        let ev = self.state.get_activity_scheduled_event(event_id).await.map_err(he)?;
-        match ev.activity_task_scheduled_event_attributes.and_then(|a| a.domain) {
+        let ev = self
+            .state
+            .get_activity_scheduled_event(event_id)
+            .await
+            .map_err(he)?;
+        match ev
+            .activity_task_scheduled_event_attributes
+            .and_then(|a| a.domain)
+        {
             Some(d) if !d.is_empty() => Ok(d),
             _ => Ok(self.state.get_domain_entry().info.name.clone()),
         }
@@ -263,19 +327,30 @@ impl StandbyTimerWorkflow for EngineTimerWorkflow {
         self.state.get_last_write_version().map_err(he)
     }
     fn history_resend_info(&self) -> TaskResult<HistoryResendInfo> {
-        let histories = self.state.get_version_histories().ok_or(TaskError::MissingVersionHistories)?;
+        let histories = self
+            .state
+            .get_version_histories()
+            .ok_or(TaskError::MissingVersionHistories)?;
         let current = histories
             .histories
             .get(histories.current_version_history_index as usize)
             .ok_or_else(|| TaskError::Other("current version history index out of range".into()))?;
-        let last = current.items.last().ok_or_else(|| TaskError::Other("version history is empty".into()))?;
-        Ok(HistoryResendInfo { last_event_id: Some(last.event_id), last_event_version: Some(last.version) })
+        let last = current
+            .items
+            .last()
+            .ok_or_else(|| TaskError::Other("version history is empty".into()))?;
+        Ok(HistoryResendInfo {
+            last_event_id: Some(last.event_id),
+            last_event_version: Some(last.version),
+        })
     }
     fn create_next_activity_timer(&self) -> TaskResult<bool> {
         Ok(self.state.create_next_activity_timer_task())
     }
     fn update_current_version(&self, version: i64, force: bool) -> TaskResult<()> {
-        self.state.update_current_version(version, force).map_err(he)
+        self.state
+            .update_current_version(version, force)
+            .map_err(he)
     }
     async fn update_workflow_execution_as_passive(&self, now: Time) -> TaskResult<()> {
         self.context.update_as_passive(now.0).await.map_err(he)
@@ -292,9 +367,17 @@ pub(super) async fn load_engine_timer_workflow(
         workflow_id: task.get_workflow_id().to_string(),
         run_id: task.get_run_id().to_string(),
     };
-    let (context, release) = cache.get_or_create(task.get_domain_id(), &execution).await.map_err(he)?;
+    let (context, release) = cache
+        .get_or_create(task.get_domain_id(), &execution)
+        .await
+        .map_err(he)?;
     match context.load_state().await {
-        Ok(state) => Ok(Some(Arc::new(EngineTimerWorkflow { state, context, release, new_run: std::sync::Mutex::new(None) }))),
+        Ok(state) => Ok(Some(Arc::new(EngineTimerWorkflow {
+            state,
+            context,
+            release,
+            new_run: std::sync::Mutex::new(None),
+        }))),
         Err(e) => {
             release(Some(&e));
             match he(e) {
@@ -315,14 +398,24 @@ pub struct TimerActiveDepsImpl {
 impl TimerActiveDepsImpl {
     pub fn new(env: Arc<HistoryEnv>, cache: Arc<EngineExecutionCache>) -> Arc<Self> {
         let matching = TransferDepsImpl::new(env.clone());
-        Arc::new(Self { env, cache, matching })
+        Arc::new(Self {
+            env,
+            cache,
+            matching,
+        })
     }
 }
 
 #[async_trait]
 impl TimerActiveDependencies for TimerActiveDepsImpl {
-    async fn load_workflow(&self, task: &dyn PersistenceTask, _event_id: i64) -> TaskResult<Option<Arc<dyn TimerWorkflow>>> {
-        Ok(load_engine_timer_workflow(&self.cache, task).await?.map(|w| w as Arc<dyn TimerWorkflow>))
+    async fn load_workflow(
+        &self,
+        task: &dyn PersistenceTask,
+        _event_id: i64,
+    ) -> TaskResult<Option<Arc<dyn TimerWorkflow>>> {
+        Ok(load_engine_timer_workflow(&self.cache, task)
+            .await?
+            .map(|w| w as Arc<dyn TimerWorkflow>))
     }
 
     fn resurrection_check_min_delay(&self, domain: &str) -> Duration {
@@ -330,7 +423,10 @@ impl TimerActiveDependencies for TimerActiveDepsImpl {
     }
 
     fn activity_max_schedule_to_start_timeout_for_retry(&self, domain: &str) -> Duration {
-        (self.env.config.activity_max_schedule_to_start_timeout_for_retry)(domain)
+        (self
+            .env
+            .config
+            .activity_max_schedule_to_start_timeout_for_retry)(domain)
     }
 
     fn decision_retry_max_attempts(&self, domain: &str) -> i32 {
@@ -343,11 +439,17 @@ impl TimerActiveDependencies for TimerActiveDepsImpl {
 
     fn advanced_visibility_writing_enabled(&self) -> bool {
         // Go `AdvancedVisibilityWritingMode() != "off"`: advanced store configured and written to.
-        self.env.config.is_advanced_vis_config_exist && !matches!((self.env.config.write_visibility_store_name)().as_str(), "db" | "off")
+        self.env.config.is_advanced_vis_config_exist
+            && !matches!(
+                (self.env.config.write_visibility_store_name)().as_str(),
+                "db" | "off"
+            )
     }
 
     fn delete_history_event_context_timeout(&self) -> Duration {
-        Duration::from_secs(u64::try_from((self.env.config.delete_history_event_context_timeout)()).unwrap_or(0))
+        Duration::from_secs(
+            u64::try_from((self.env.config.delete_history_event_context_timeout)()).unwrap_or(0),
+        )
     }
 
     async fn add_activity_task(&self, request: AddMatchingTaskRequest) -> TaskResult<()> {

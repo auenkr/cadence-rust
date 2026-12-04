@@ -1,0 +1,277 @@
+//! Go `common/reconciliation/store`: scan/fix output entities, the blobstore
+//! writer (pagination.Writer + throttle retry) and the blobstore iterator.
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use super::blobstore::{Blob, Client};
+use super::entity::Entity;
+use super::invariant::{ManagerCheckResult, ManagerFixResult};
+
+pub const SEPARATOR_TOKEN: &[u8] = b"\r\n";
+pub const TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_RETRIES: u32 = 3;
+const INITIAL_RETRY_DELAY: Duration = Duration::from_secs(2);
+const MAX_RETRY_DELAY: Duration = Duration::from_secs(30);
+
+/// Go `store.Extension`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Extension {
+    #[serde(rename = "skipped")]
+    Skipped,
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "fixed")]
+    Fixed,
+    #[serde(rename = "corrupted")]
+    Corrupted,
+}
+
+impl Extension {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Extension::Skipped => "skipped",
+            Extension::Failed => "failed",
+            Extension::Fixed => "fixed",
+            Extension::Corrupted => "corrupted",
+        }
+    }
+}
+
+/// Go `store.Keys`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Keys {
+    #[serde(rename = "UUID")]
+    pub uuid: String,
+    #[serde(rename = "MinPage")]
+    pub min_page: i64,
+    #[serde(rename = "MaxPage")]
+    pub max_page: i64,
+    #[serde(rename = "Extension")]
+    pub extension: Extension,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScanOutputEntity<E> {
+    #[serde(rename = "Execution")]
+    pub execution: E,
+    #[serde(rename = "Result")]
+    pub result: ManagerCheckResult,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FixOutputEntity<E> {
+    #[serde(rename = "Execution")]
+    pub execution: E,
+    #[serde(rename = "Input")]
+    pub input: ScanOutputEntity<E>,
+    #[serde(rename = "Result")]
+    pub result: ManagerFixResult,
+}
+
+pub fn page_number_to_key(uuid: &str, extension: Extension, page: i64) -> String {
+    format!("{uuid}_{page}.{}", extension.as_str())
+}
+
+/// Go `NewBlobstoreWriter` (`ExecutionWriter`).
+pub struct BlobstoreWriter<T> {
+    client: Arc<dyn Client>,
+    uuid: String,
+    extension: Extension,
+    flush_threshold: usize,
+    entities: Vec<T>,
+    current_page: i64,
+    flushed_pages: Vec<i64>,
+}
+
+impl<T: Serialize> BlobstoreWriter<T> {
+    pub fn new(uuid: String, extension: Extension, client: Arc<dyn Client>, flush_threshold: usize) -> Self {
+        Self { client, uuid, extension, flush_threshold, entities: Vec::new(), current_page: 0, flushed_pages: Vec::new() }
+    }
+
+    pub async fn add(&mut self, e: T) -> Result<(), String> {
+        self.entities.push(e);
+        if self.entities.len() <= self.flush_threshold {
+            return Ok(());
+        }
+        self.flush_page().await
+    }
+
+    /// Go `Flush` (`FlushIfNotEmpty`).
+    pub async fn flush(&mut self) -> Result<(), String> {
+        if self.entities.is_empty() {
+            return Ok(());
+        }
+        self.flush_page().await
+    }
+
+    pub fn flushed_keys(&self) -> Option<Keys> {
+        Some(Keys {
+            uuid: self.uuid.clone(),
+            min_page: *self.flushed_pages.first()?,
+            max_page: *self.flushed_pages.last()?,
+            extension: self.extension,
+        })
+    }
+
+    async fn flush_page(&mut self) -> Result<(), String> {
+        let key = page_number_to_key(&self.uuid, self.extension, self.current_page);
+        let mut body = Vec::new();
+        for e in &self.entities {
+            body.extend(serde_json::to_vec(e).map_err(|e| e.to_string())?);
+            body.extend_from_slice(SEPARATOR_TOKEN);
+        }
+        let blob = Blob { tags: Default::default(), body };
+        put_with_retry(self.client.clone(), key, blob).await?;
+        self.flushed_pages.push(self.current_page);
+        self.current_page += 1;
+        self.entities.clear();
+        Ok(())
+    }
+}
+
+/// Go `backoff.ThrottleRetry` with all errors retryable: exponential from 2s
+/// capped at 30s, at most 3 attempts within 2*Timeout.
+async fn put_with_retry(client: Arc<dyn Client>, key: String, blob: Blob) -> Result<(), String> {
+    let start = tokio::time::Instant::now();
+    let expiration = TIMEOUT * 2;
+    let mut delay = INITIAL_RETRY_DELAY;
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let (c, k, b) = (client.clone(), key.clone(), blob.clone());
+        let r = match tokio::time::timeout(TIMEOUT, tokio::task::spawn_blocking(move || c.put(&k, &b))).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => Err(e.to_string()),
+            Err(_) => Err("context deadline exceeded".into()),
+        };
+        let err = match r {
+            Ok(()) => return Ok(()),
+            Err(e) => e,
+        };
+        if attempt >= MAX_RETRIES || start.elapsed() + delay > expiration {
+            return Err(err);
+        }
+        tokio::time::sleep(delay).await;
+        delay = (delay * 2).min(MAX_RETRY_DELAY);
+    }
+}
+
+/// Go `NewBlobstoreIterator` (`ScanOutputIterator`).
+pub struct BlobstoreIterator<E> {
+    client: Arc<dyn Client>,
+    keys: Keys,
+    next_page: Option<i64>,
+    buffered: std::collections::VecDeque<ScanOutputEntity<E>>,
+    pending_err: Option<String>,
+}
+
+impl<E: Entity> BlobstoreIterator<E> {
+    pub fn new(client: Arc<dyn Client>, keys: Keys) -> Self {
+        let mut it = Self { client, next_page: Some(keys.min_page), keys, buffered: Default::default(), pending_err: None };
+        it.advance();
+        it
+    }
+
+    /// Go pagination.Iterator: fetch pages until one yields entities or the
+    /// pages run out; a fetch error is surfaced by the next `next()`.
+    fn advance(&mut self) {
+        while self.buffered.is_empty() && self.pending_err.is_none() {
+            let Some(index) = self.next_page else { return };
+            match fetch_page::<E>(&*self.client, &self.keys, index) {
+                Ok(entities) => {
+                    self.buffered.extend(entities);
+                    self.next_page = if index + 1 > self.keys.max_page { None } else { Some(index + 1) };
+                }
+                Err(e) => self.pending_err = Some(e),
+            }
+        }
+    }
+
+    /// Go `HasNext() == (nextError == nil)`: a fetch error or the end of the
+    /// pages ends iteration silently.
+    pub fn has_next(&self) -> bool {
+        !self.buffered.is_empty()
+    }
+
+    pub fn next_entity(&mut self) -> Result<Option<ScanOutputEntity<E>>, String> {
+        if let Some(e) = self.pending_err.take() {
+            self.next_page = None;
+            return Err(e);
+        }
+        let item = self.buffered.pop_front();
+        self.advance();
+        if item.is_none() {
+            return Err("iterator has no more entities".into());
+        }
+        Ok(item)
+    }
+}
+
+fn fetch_page<E: Entity>(client: &dyn Client, keys: &Keys, index: i64) -> Result<Vec<ScanOutputEntity<E>>, String> {
+    let blob = client.get(&page_number_to_key(&keys.uuid, keys.extension, index))?;
+    let mut out = Vec::new();
+    for part in split(&blob.body, SEPARATOR_TOKEN) {
+        if part.is_empty() {
+            continue;
+        }
+        let soe: ScanOutputEntity<E> = serde_json::from_slice(part).map_err(|e| e.to_string())?;
+        soe.execution.validate()?;
+        out.push(soe);
+    }
+    Ok(out)
+}
+
+fn split<'a>(data: &'a [u8], sep: &[u8]) -> Vec<&'a [u8]> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut i = 0;
+    while i + sep.len() <= data.len() {
+        if &data[i..i + sep.len()] == sep {
+            out.push(&data[start..i]);
+            i += sep.len();
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push(&data[start..]);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::blobstore::FileClient;
+    use super::super::entity::{CurrentExecution, Execution};
+    use super::super::invariant::CheckResultType;
+    use super::*;
+
+    #[tokio::test]
+    async fn writer_iterator_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("recon-{}", uuid::Uuid::new_v4()));
+        let client: Arc<dyn Client> = Arc::new(FileClient::new(Some(dir.to_str().unwrap())).unwrap());
+        let mut w = BlobstoreWriter::new("u".into(), Extension::Corrupted, client.clone(), 2);
+        assert!(w.flushed_keys().is_none());
+        for i in 0..7 {
+            let e = CurrentExecution {
+                current_run_id: "c".into(),
+                execution: Execution { shard_id: i, domain_id: "d".into(), workflow_id: "w".into(), run_id: "r".into(), state: 1 },
+            };
+            let r = ManagerCheckResult { check_result_type: CheckResultType::Corrupted, determining_invariant_type: None, check_results: None };
+            w.add(ScanOutputEntity { execution: e, result: r }).await.unwrap();
+        }
+        w.flush().await.unwrap();
+        let keys = w.flushed_keys().unwrap();
+        assert_eq!((keys.min_page, keys.max_page), (0, 2));
+        assert!(dir.join("u_0.corrupted").exists());
+        let mut it = BlobstoreIterator::<CurrentExecution>::new(client, keys);
+        let mut n = 0;
+        while it.has_next() {
+            assert_eq!(it.next_entity().unwrap().unwrap().execution.execution.shard_id, n);
+            n += 1;
+        }
+        assert_eq!(n, 7);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

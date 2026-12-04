@@ -97,30 +97,41 @@ impl TaskProcessorImpl {
         let first_retry_policy = ExponentialRetryPolicy::new(
             config.replication_task_processor_error_retry_wait(shard_id),
         )
-        .with_maximum_attempts(config.replication_task_processor_error_retry_max_attempts(shard_id));
+        .with_maximum_attempts(
+            config.replication_task_processor_error_retry_max_attempts(shard_id),
+        );
         let second_retry_policy = ExponentialRetryPolicy::new(
             config.replication_task_processor_error_second_retry_wait(shard_id),
         )
-        .with_maximum_interval(config.replication_task_processor_error_second_retry_max_wait(shard_id))
+        .with_maximum_interval(
+            config.replication_task_processor_error_second_retry_max_wait(shard_id),
+        )
         .with_expiration_interval(
             config.replication_task_processor_error_second_retry_expiration(shard_id),
         );
         let first_max = config.replication_task_processor_error_retry_max_attempts(shard_id);
-        let task_retry_policy =
-            MultiPhasesRetryPolicy::new(vec![(first_retry_policy, first_max), (second_retry_policy, 0)]);
+        let task_retry_policy = MultiPhasesRetryPolicy::new(vec![
+            (first_retry_policy, first_max),
+            (second_retry_policy, 0),
+        ]);
 
         let dlq_retry_policy =
             ExponentialRetryPolicy::new(DLQ_ERROR_RETRY_WAIT).with_expiration_interval(NO_INTERVAL);
 
-        let no_task_backoff_policy =
-            ExponentialRetryPolicy::new(config.replication_task_processor_no_task_retry_wait(shard_id))
-                .with_backoff_coefficient(1.0)
-                .with_expiration_interval(NO_INTERVAL);
+        let no_task_backoff_policy = ExponentialRetryPolicy::new(
+            config.replication_task_processor_no_task_retry_wait(shard_id),
+        )
+        .with_backoff_coefficient(1.0)
+        .with_expiration_interval(NO_INTERVAL);
         let no_task_retrier = Retrier::new(no_task_backoff_policy);
 
         let (sync_shard_tx, sync_shard_rx) = mpsc::channel(1);
-        let shard_rate_limiter: Arc<dyn Limiter> =
-            { let c = config.clone(); Arc::new(SimpleRateLimiter::dynamic(Box::new(move || c.replication_task_processor_shard_qps()))) };
+        let shard_rate_limiter: Arc<dyn Limiter> = {
+            let c = config.clone();
+            Arc::new(SimpleRateLimiter::dynamic(Box::new(move || {
+                c.replication_task_processor_shard_qps()
+            })))
+        };
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             current_cluster: shard.current_cluster_name(),
@@ -165,8 +176,12 @@ impl TaskProcessorImpl {
             let request = Request {
                 token: ReplicationToken {
                     shard_id: self.shard_id(),
-                    last_retrieved_message_id: self.last_retrieved_message_id.load(Ordering::SeqCst),
-                    last_processed_message_id: self.last_processed_message_id.load(Ordering::SeqCst),
+                    last_retrieved_message_id: self
+                        .last_retrieved_message_id
+                        .load(Ordering::SeqCst),
+                    last_processed_message_id: self
+                        .last_processed_message_id
+                        .load(Ordering::SeqCst),
                 },
                 resp_chan: resp_tx,
             };
@@ -212,8 +227,10 @@ impl TaskProcessorImpl {
         let next = |s: &Self| {
             jit_duration(
                 &mut rand::thread_rng(),
-                s.config.replication_task_processor_cleanup_interval(shard_id),
-                s.config.replication_task_processor_cleanup_jitter_coefficient(shard_id),
+                s.config
+                    .replication_task_processor_cleanup_interval(shard_id),
+                s.config
+                    .replication_task_processor_cleanup_jitter_coefficient(shard_id),
             )
         };
         let timer = tokio::time::sleep(next(&self));
@@ -241,8 +258,15 @@ impl TaskProcessorImpl {
                 min_ack_level = ack_level;
             }
         }
-        tracing::debug!(read_level = min_ack_level, "Cleaning up replication task queue.");
-        self.metrics.inc_counter("ReplicationTaskCleanup", "replication_task_cleanup_count", &[]);
+        tracing::debug!(
+            read_level = min_ack_level,
+            "Cleaning up replication task queue."
+        );
+        self.metrics.inc_counter(
+            "ReplicationTaskCleanup",
+            "replication_task_cleanup_count",
+            &[],
+        );
         let max_read_level = self
             .shard
             .update_if_needed_and_get_queue_max_read_level(&self.current_cluster);
@@ -254,16 +278,28 @@ impl TaskProcessorImpl {
             &tags,
             Duration::from_nanos(lag_count.max(0) as u64),
         );
-        self.metrics
-            .record_histogram_value(FETCHER_SCOPE, "replication_tasks_lag_histogram", &tags, lag_count as f64);
-        self.metrics
-            .update_gauge(FETCHER_SCOPE, "replication_tasks_lag_gauge", &tags, lag_count as f64);
+        self.metrics.record_histogram_value(
+            FETCHER_SCOPE,
+            "replication_tasks_lag_histogram",
+            &tags,
+            lag_count as f64,
+        );
+        self.metrics.update_gauge(
+            FETCHER_SCOPE,
+            "replication_tasks_lag_gauge",
+            &tags,
+            lag_count as f64,
+        );
         loop {
             let page_size = self.config.replicator_task_delete_batch_size();
             let completed = self
                 .shard
                 .execution_manager()
-                .range_complete_replication_task(self.shard_id(), min_ack_level.wrapping_add(1), page_size)
+                .range_complete_replication_task(
+                    self.shard_id(),
+                    min_ack_level.wrapping_add(1),
+                    page_size,
+                )
                 .await?;
             // `persistence.HasMoreRowsToDelete`
             let has_more = page_size > 0 && completed >= page_size;
@@ -277,7 +313,9 @@ impl TaskProcessorImpl {
     /// `processResponse`.
     async fn process_response(&self, response: ReplicationMessages) {
         // non-blocking hand-off of the sync shard status (drops it if the loop is busy)
-        let _ = self.sync_shard_tx.try_send(response.sync_shard_status.clone());
+        let _ = self
+            .sync_shard_tx
+            .try_send(response.sync_shard_status.clone());
 
         let tags = [("target_cluster", self.source_cluster.as_str())];
         let batch_request_start = Instant::now();
@@ -303,8 +341,12 @@ impl TaskProcessorImpl {
             tokio::time::sleep(backoff).await;
         } else {
             let applied_latency = batch_request_start.elapsed();
-            self.metrics
-                .record_timer(FETCHER_SCOPE, "replication_tasks_applied_latency", &tags, applied_latency);
+            self.metrics.record_timer(
+                FETCHER_SCOPE,
+                "replication_tasks_applied_latency",
+                &tags,
+                applied_latency,
+            );
             self.metrics.exponential_histogram(
                 FETCHER_SCOPE,
                 "replication_tasks_applied_latency_histogram",
@@ -331,7 +373,10 @@ impl TaskProcessorImpl {
     }
 
     /// `syncShardStatusLoop`.
-    async fn sync_shard_status_loop(self: Arc<Self>, mut rx: mpsc::Receiver<Option<SyncShardStatus>>) {
+    async fn sync_shard_status_loop(
+        self: Arc<Self>,
+        mut rx: mpsc::Receiver<Option<SyncShardStatus>>,
+    ) {
         let next = |s: &Self| {
             jit_duration(
                 &mut rand::thread_rng(),
@@ -370,7 +415,11 @@ impl TaskProcessorImpl {
         if age > DROP_SYNC_SHARD_TASK_TIME_THRESHOLD.as_nanos() as i64 {
             return Ok(());
         }
-        self.metrics.inc_counter("HistorySyncShardStatus", "sync_shard_from_remote_counter", &[]);
+        self.metrics.inc_counter(
+            "HistorySyncShardStatus",
+            "sync_shard_from_remote_counter",
+            &[],
+        );
         self.history_engine
             .sync_shard_status(
                 SyncShardStatusRequest {
@@ -478,14 +527,29 @@ impl TaskProcessorImpl {
         ];
         let processing = Duration::from_nanos(now.saturating_sub(start_time).max(0) as u64);
         let e2e = Duration::from_nanos(
-            now.saturating_sub(replication_task.creation_time.unwrap_or_default()).max(0) as u64,
+            now.saturating_sub(replication_task.creation_time.unwrap_or_default())
+                .max(0) as u64,
         );
-        self.metrics.exponential_histogram(scope, "task_processing_latency_histogram", &tags, processing);
-        self.metrics.exponential_histogram(scope, "exponential_replication_task_latency", &tags, e2e);
-        self.metrics.record_timer(scope, "task_processing_latency", &tags, processing);
-        self.metrics.record_timer(scope, "replication_task_latency", &tags, e2e);
+        self.metrics.exponential_histogram(
+            scope,
+            "task_processing_latency_histogram",
+            &tags,
+            processing,
+        );
+        self.metrics.exponential_histogram(
+            scope,
+            "exponential_replication_task_latency",
+            &tags,
+            e2e,
+        );
+        self.metrics
+            .record_timer(scope, "task_processing_latency", &tags, processing);
+        self.metrics
+            .record_timer(scope, "replication_task_latency", &tags, e2e);
 
-        let threshold = self.config.replication_task_processor_latency_log_threshold();
+        let threshold = self
+            .config
+            .replication_task_processor_latency_log_threshold();
         if !threshold.is_zero() && e2e >= threshold {
             let (workflow_id, run_id) = match &replication_task.history_task_v2_attributes {
                 Some(a) => (
@@ -504,23 +568,31 @@ impl TaskProcessorImpl {
             );
         }
 
-        self.metrics.inc_counter(scope, "replication_tasks_applied_per_domain", &tags);
+        self.metrics
+            .inc_counter(scope, "replication_tasks_applied_per_domain", &tags);
         let shard = self.shard_id().to_string();
         let shard_tags = [
             ("target_cluster", self.source_cluster.as_str()),
             ("instance", shard.as_str()),
         ];
-        self.metrics.inc_counter(scope, "replication_tasks_applied", &shard_tags);
+        self.metrics
+            .inc_counter(scope, "replication_tasks_applied", &shard_tags);
         Ok(())
     }
 
     /// `putReplicationTaskToDLQ`.
-    async fn put_replication_task_to_dlq(&self, request: PutReplicationTaskToDlqRequest) -> Result<()> {
+    async fn put_replication_task_to_dlq(
+        &self,
+        request: PutReplicationTaskToDlqRequest,
+    ) -> Result<()> {
         let shard = self.shard_id().to_string();
         self.metrics.update_gauge(
             "ReplicationDLQStats",
             "replication_dlq_max_level_gauge",
-            &[("target_cluster", self.source_cluster.as_str()), ("instance", shard.as_str())],
+            &[
+                ("target_cluster", self.source_cluster.as_str()),
+                ("instance", shard.as_str()),
+            ],
             request.task_info.task_id as f64,
         );
         throttle_retry(
@@ -534,7 +606,8 @@ impl TaskProcessorImpl {
                     .await;
                 if let Err(e) = &res {
                     tracing::error!(error = %e, "Failed to put replication task to DLQ.");
-                    self.metrics.inc_counter(FETCHER_SCOPE, "replication_dlq_failed", &[]);
+                    self.metrics
+                        .inc_counter(FETCHER_SCOPE, "replication_dlq_failed", &[]);
                 }
                 res
             },
@@ -606,13 +679,18 @@ impl TaskProcessorImpl {
                     shard_id: self.shard_id(),
                 })
             }
-            _ => Err(ReplicationError::Other("unknown replication task type".into())),
+            _ => Err(ReplicationError::Other(
+                "unknown replication task type".into(),
+            )),
         }
     }
 
     /// `triggerDataInconsistencyScan`.
     #[allow(dead_code)]
-    async fn trigger_data_inconsistency_scan(&self, replication_task: &ReplicationTask) -> Result<()> {
+    async fn trigger_data_inconsistency_scan(
+        &self,
+        replication_task: &ReplicationTask,
+    ) -> Result<()> {
         let (failover_version, domain_id, workflow_id, run_id) =
             if let Some(attr) = &replication_task.history_task_v2_attributes {
                 let items = attr.version_history_items.clone().unwrap_or_default();
@@ -637,8 +715,13 @@ impl TaskProcessorImpl {
             } else {
                 return Ok(());
             };
-        let cluster_name = self.shard.cluster_name_for_failover_version(failover_version)?;
-        let client = self.shard.client_bean().remote_frontend_client(&cluster_name)?;
+        let cluster_name = self
+            .shard
+            .cluster_name_for_failover_version(failover_version)?;
+        let client = self
+            .shard
+            .client_bean()
+            .remote_frontend_client(&cluster_name)?;
         let fix_execution = serde_json::json!({
             "DomainID": domain_id,
             "WorkflowID": workflow_id,
@@ -663,7 +746,8 @@ impl TaskProcessorImpl {
     fn update_failure_metric(&self, scope: &str, err: &ReplicationError, shard_id: i32) {
         let shard = shard_id.to_string();
         let tags = [("instance", shard.as_str())];
-        self.metrics.inc_counter(scope, "replicator_failures", &tags);
+        self.metrics
+            .inc_counter(scope, "replicator_failures", &tags);
         let name = match err {
             ReplicationError::ShardOwnershipLost(_) => "cadence_err_shard_ownership_lost_counter",
             ReplicationError::BadRequest(_) => "cadence_err_bad_request_counter",
@@ -698,7 +782,8 @@ impl TaskProcessorImpl {
         let jittered = jit_duration(
             &mut rand::thread_rng(),
             wait,
-            self.config.replication_task_processor_start_wait_jitter_coefficient(shard_id),
+            self.config
+                .replication_task_processor_start_wait_jitter_coefficient(shard_id),
         );
         tokio::time::sleep(jittered).await;
     }
@@ -708,7 +793,12 @@ impl Daemon for TaskProcessorImpl {
     fn start(&self) {
         if self
             .status
-            .compare_exchange(STATUS_INITIALIZED, STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_INITIALIZED,
+                STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -729,7 +819,12 @@ impl Daemon for TaskProcessorImpl {
     fn stop(&self) {
         if self
             .status
-            .compare_exchange(STATUS_STARTED, STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                STATUS_STARTED,
+                STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -739,7 +834,10 @@ impl Daemon for TaskProcessorImpl {
         let handles: Vec<_> = self.tasks.lock().unwrap().drain(..).collect();
         tokio::spawn(async move {
             let all = futures_util::future::join_all(handles);
-            if tokio::time::timeout(Duration::from_secs(10), all).await.is_err() {
+            if tokio::time::timeout(Duration::from_secs(10), all)
+                .await
+                .is_err()
+            {
                 tracing::warn!("ReplicationTaskProcessor timed out on shutdown.");
             } else {
                 tracing::info!("ReplicationTaskProcessor shutdown completed");

@@ -275,7 +275,10 @@ where
                 caller_type.as_deref(),
                 cadence_service_core::header_forwarding::INBOUND_HEADERS.scope(
                     inbound,
-                    GRPC_CALLER.scope((headers, deadline), async move { inner.call(request).await }),
+                    GRPC_CALLER.scope(
+                        (headers, deadline),
+                        async move { inner.call(request).await },
+                    ),
                 ),
             )
             .await

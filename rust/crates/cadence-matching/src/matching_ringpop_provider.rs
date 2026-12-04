@@ -273,8 +273,7 @@ impl cadence_service_core::admin::ClusterMembership for RingpopClusterMembership
             .members
             .iter()
             .find(|member| {
-                member.address == address
-                    || member.tchannel_address().as_deref() == Some(address)
+                member.address == address || member.tchannel_address().as_deref() == Some(address)
             })
             .and_then(|member| member.matching_host("cadence-history")))
     }
@@ -288,8 +287,7 @@ impl cadence_service_core::admin::ClusterMembership for RingpopClusterMembership
             .members
             .iter()
             .find(|member| {
-                member.address == address
-                    || member.tchannel_address().as_deref() == Some(address)
+                member.address == address || member.tchannel_address().as_deref() == Some(address)
             })
             .and_then(|member| member.matching_host("cadence-matching")))
     }

@@ -64,7 +64,8 @@ fn mkdir_all(path: &str, mode: u32) -> Result<(), ArchiverError> {
     }
     #[cfg(not(unix))]
     let _ = mode;
-    b.create(path).map_err(|e| ArchiverError::Other(e.to_string()))
+    b.create(path)
+        .map_err(|e| ArchiverError::Other(e.to_string()))
 }
 
 /// Go `util.WriteFile`: remove the old file, create anew, write.
@@ -105,13 +106,20 @@ pub struct ArchiveHistoryRequest {
 /// Go `types.History` JSON object (`{"events":[...]}`). `Ok(None)` = history no longer exists
 /// (Go `EntityNotExistsError`: the archive is skipped, not failed).
 pub trait HistoryBatchSource {
-    fn read_all(&self, request: &ArchiveHistoryRequest) -> Result<Option<Vec<Value>>, ArchiverError>;
+    fn read_all(
+        &self,
+        request: &ArchiveHistoryRequest,
+    ) -> Result<Option<Vec<Value>>, ArchiverError>;
 
     /// Go `historyIterator.readHistory`: one full page (`ReadFullPageV2EventsByBatch`, page size
     /// [`HISTORY_PAGE_SIZE`]) of batches starting at `first_event_id`. A branch without events
     /// from there is `EntityNotExists`. The default slices [`Self::read_all`]; persistence-backed
     /// sources override it to page through the store.
-    fn read_page(&self, request: &ArchiveHistoryRequest, first_event_id: i64) -> Result<Vec<Value>, ArchiverError> {
+    fn read_page(
+        &self,
+        request: &ArchiveHistoryRequest,
+        first_event_id: i64,
+    ) -> Result<Vec<Value>, ArchiverError> {
         let all = self.read_all(request)?.unwrap_or_default();
         let page = page_from(&all, first_event_id);
         if page.is_empty() {
@@ -136,7 +144,11 @@ pub(crate) fn page_from(all: &[Value], first_event_id: i64) -> Vec<Value> {
     let mut out = Vec::new();
     for b in all {
         let evs = b.get("events").and_then(Value::as_array);
-        let first = evs.and_then(|e| e.first()).and_then(|e| e.get("eventId")).and_then(Value::as_i64).unwrap_or(0);
+        let first = evs
+            .and_then(|e| e.first())
+            .and_then(|e| e.get("eventId"))
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
         if first < first_event_id {
             continue;
         }
@@ -181,7 +193,11 @@ pub fn filestore_archive_history(
         &request.run_id,
         request.close_failover_version,
     );
-    write_file(&Path::new(&uri.path).join(filename), &encoded, cfg.file_mode)
+    write_file(
+        &Path::new(&uri.path).join(filename),
+        &encoded,
+        cfg.file_mode,
+    )
 }
 
 /// Go `archiver.ArchiveVisibilityRequest` (serialized with Go field names, like Go's tagless JSON).
@@ -241,8 +257,16 @@ fn base64_std(data: &[u8]) -> String {
             | u32::from(*c.get(2).unwrap_or(&0));
         out.push(T[(n >> 18) as usize & 63] as char);
         out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -311,7 +335,10 @@ mod tests {
 
     struct Src(Vec<Value>);
     impl HistoryBatchSource for Src {
-        fn read_all(&self, _r: &ArchiveHistoryRequest) -> Result<Option<Vec<Value>>, ArchiverError> {
+        fn read_all(
+            &self,
+            _r: &ArchiveHistoryRequest,
+        ) -> Result<Option<Vec<Value>>, ArchiverError> {
             Ok(Some(self.0.clone()))
         }
     }

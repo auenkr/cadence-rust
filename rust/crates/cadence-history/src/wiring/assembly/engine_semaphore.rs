@@ -34,7 +34,9 @@ impl SemaphoreExecution for Exec<'_> {
 
     fn check_mutability(&self, operation: &'static str) -> Result<(), SemaphoreOpError> {
         if self.g.exec.state == WORKFLOW_STATE_COMPLETED {
-            return Err(SemaphoreOpError::Internal(format!("{operation}: workflow execution is not mutable")));
+            return Err(SemaphoreOpError::Internal(format!(
+                "{operation}: workflow execution is not mutable"
+            )));
         }
         Ok(())
     }
@@ -45,18 +47,24 @@ impl SemaphoreExecution for Exec<'_> {
         &self.g.exec.run_id
     }
     fn add_semaphore_event(&mut self, attributes: SemaphoreEventAttributes) -> SemaphoreEvent {
-        let SemaphoreEventAttributes::AcquireInitiated { decision_completed_event_id, semaphore_name, wait_timeout_seconds } =
-            attributes.clone()
+        let SemaphoreEventAttributes::AcquireInitiated {
+            decision_completed_event_id,
+            semaphore_name,
+            wait_timeout_seconds,
+        } = attributes.clone()
         else {
             unreachable!("engine only adds SemaphoreAcquireInitiated events");
         };
-        let ev = self.g.push_event(EventType::SemaphoreAcquireInitiated, self.now_ns, |e| {
-            e.semaphore_acquire_initiated_event_attributes = Some(SemaphoreAcquireInitiatedEventAttributes {
-                semaphore_name,
-                wait_timeout_seconds: Some(wait_timeout_seconds),
-                decision_task_completed_event_id: decision_completed_event_id,
+        let ev = self
+            .g
+            .push_event(EventType::SemaphoreAcquireInitiated, self.now_ns, |e| {
+                e.semaphore_acquire_initiated_event_attributes =
+                    Some(SemaphoreAcquireInitiatedEventAttributes {
+                        semaphore_name,
+                        wait_timeout_seconds: Some(wait_timeout_seconds),
+                        decision_task_completed_event_id: decision_completed_event_id,
+                    });
             });
-        });
         SemaphoreEvent {
             id: ev.event_id,
             version: ev.version,
@@ -74,7 +82,10 @@ impl SemaphoreExecution for Exec<'_> {
         SemaphoreOpError::Internal("unable to get semaphore info".into())
     }
     fn log_missing_hold(&mut self, initiated_id: i64) {
-        tracing::error!(initiated_id, "unable to find semaphore hold event ID in mutable state");
+        tracing::error!(
+            initiated_id,
+            "unable to find semaphore hold event ID in mutable state"
+        );
         self.g.log_data_inconsistency();
     }
 }
@@ -105,7 +116,12 @@ impl EngineMutableState {
 
     /// Whether the run holds or waits for `name` (Go `GetSemaphoreInfoByName`).
     pub fn has_semaphore_named(&self, name: &str) -> bool {
-        self.inner.lock().unwrap().semaphores.get_semaphore_info_by_name(name).is_some()
+        self.inner
+            .lock()
+            .unwrap()
+            .semaphores
+            .get_semaphore_info_by_name(name)
+            .is_some()
     }
 }
 
@@ -162,26 +178,57 @@ mod decision_tests {
     struct Store;
     #[async_trait]
     impl cadence_persistence::SemaphorePersistence for Store {
-        async fn create_semaphore(&self, _: &str, _: &str, _: i32, _: i32) -> Result<SemaphoreMetadata, SemaphoreError> {
+        async fn create_semaphore(
+            &self,
+            _: &str,
+            _: &str,
+            _: i32,
+            _: i32,
+        ) -> Result<SemaphoreMetadata, SemaphoreError> {
             unimplemented!()
         }
-        async fn get_semaphore_metadata(&self, _: &str, name: &str) -> Result<SemaphoreMetadata, AcquireError> {
+        async fn get_semaphore_metadata(
+            &self,
+            _: &str,
+            name: &str,
+        ) -> Result<SemaphoreMetadata, AcquireError> {
             match name {
-                "ok" => Ok(SemaphoreMetadata { size: 1, bucket_size: 1 }),
-                "missing" => Err(AcquireError::NotFound(cadence_api::errors::EntityNotExistsError::new("nope"))),
+                "ok" => Ok(SemaphoreMetadata {
+                    size: 1,
+                    bucket_size: 1,
+                }),
+                "missing" => Err(AcquireError::NotFound(
+                    cadence_api::errors::EntityNotExistsError::new("nope"),
+                )),
                 _ => Err(AcquireError::Internal("boom".into())),
             }
         }
         async fn scan_semaphore_bucket(
-            &self, _: &str, _: &str, _: i32, _: usize, _: Option<&[u8]>,
+            &self,
+            _: &str,
+            _: &str,
+            _: i32,
+            _: usize,
+            _: Option<&[u8]>,
         ) -> Result<cadence_persistence::semaphores::SemaphoreBucketPage, AcquireError> {
             unimplemented!()
         }
-        async fn get_semaphore_ownership_by_token(&self, _: &str, _: &str, _: i32, _: i32) -> Result<String, AcquireError> {
+        async fn get_semaphore_ownership_by_token(
+            &self,
+            _: &str,
+            _: &str,
+            _: i32,
+            _: i32,
+        ) -> Result<String, AcquireError> {
             unimplemented!()
         }
         async fn grant_semaphore_token(
-            &self, _: &str, _: &str, _: i32, _: i32, _: &str,
+            &self,
+            _: &str,
+            _: &str,
+            _: i32,
+            _: i32,
+            _: &str,
         ) -> Result<cadence_persistence::semaphores::GrantOutcome, AcquireError> {
             unimplemented!()
         }
@@ -200,7 +247,12 @@ mod decision_tests {
 
     #[tokio::test]
     async fn lookups_map_found_missing_and_failed() {
-        let ds = vec![acquire("ok"), acquire("missing"), acquire("other"), acquire("ok")];
+        let ds = vec![
+            acquire("ok"),
+            acquire("missing"),
+            acquire("other"),
+            acquire("ok"),
+        ];
         let m = resolve_semaphore_lookups(&Store, "d", &ds).await;
         assert_eq!(m.len(), 3);
         assert_eq!(m["ok"], SemaphoreLookup::Found);

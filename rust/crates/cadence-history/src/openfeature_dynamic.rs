@@ -21,7 +21,10 @@ pub struct OpenFeatureDynamicClient {
 
 impl OpenFeatureDynamicClient {
     pub fn new(cluster_name: impl Into<String>) -> Self {
-        Self { client: OpenFeatureClient::new(), cluster_name: cluster_name.into() }
+        Self {
+            client: OpenFeatureClient::new(),
+            cluster_name: cluster_name.into(),
+        }
     }
 
     /// Go `toEvalContext` (filter names are `Filter.String()`).
@@ -46,7 +49,8 @@ impl OpenFeatureDynamicClient {
             ctx.insert("taskType".to_string(), Value::from(v));
         }
         if !self.cluster_name.is_empty() {
-            ctx.entry("clusterName".to_string()).or_insert_with(|| Value::from(self.cluster_name.clone()));
+            ctx.entry("clusterName".to_string())
+                .or_insert_with(|| Value::from(self.cluster_name.clone()));
         }
         ctx
     }
@@ -54,7 +58,9 @@ impl OpenFeatureDynamicClient {
 
 impl DynamicClient for OpenFeatureDynamicClient {
     fn get_value(&self, key: &str, filters: &Filters) -> Option<Value> {
-        let (v, err) = self.client.get_value_with_filters(key, Value::Null, &self.context(filters));
+        let (v, err) = self
+            .client
+            .get_value_with_filters(key, Value::Null, &self.context(filters));
         err.is_none().then_some(v).filter(|v| !v.is_null())
     }
 
@@ -67,7 +73,9 @@ impl DynamicClient for OpenFeatureDynamicClient {
             }
             DynKind::Float => {
                 let (v, e) = self.client.get_float_value(key, 0.0, &ctx);
-                e.is_none().then(|| serde_json::Number::from_f64(v).map(Value::Number)).flatten()
+                e.is_none()
+                    .then(|| serde_json::Number::from_f64(v).map(Value::Number))
+                    .flatten()
             }
             DynKind::Bool => {
                 let (v, e) = self.client.get_bool_value(key, false, &ctx);
@@ -110,7 +118,17 @@ mod tests {
             task_type: None,
         });
         let keys: Vec<_> = ctx.keys().map(String::as_str).collect();
-        assert_eq!(keys, ["clusterName", "domainID", "domainName", "shardID", "taskListName", "workflowID"]);
+        assert_eq!(
+            keys,
+            [
+                "clusterName",
+                "domainID",
+                "domainName",
+                "shardID",
+                "taskListName",
+                "workflowID"
+            ]
+        );
         assert_eq!(ctx["shardID"], Value::from(3));
     }
 

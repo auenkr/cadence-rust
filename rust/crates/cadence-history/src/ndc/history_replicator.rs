@@ -53,7 +53,11 @@ pub trait HistoryReplicatorEnv {
     fn resetter_env(&self) -> &dyn WorkflowResetterEnv;
     fn now_nanos(&self) -> i64;
     /// Go `domainCache.GetDomainByID` + `NewMutableStateBuilderWithVersionHistories(.., EmptyVersion)`.
-    fn new_mutable_state(&self, domain_id: &str, execution: &WorkflowExecution) -> NdcResult<Box<dyn NdcMutableState>>;
+    fn new_mutable_state(
+        &self,
+        domain_id: &str,
+        execution: &WorkflowExecution,
+    ) -> NdcResult<Box<dyn NdcMutableState>>;
     /// Go `uuid.New()`.
     fn new_request_id(&self) -> String {
         uuid::Uuid::new_v4().to_string()
@@ -112,11 +116,17 @@ impl<'a> HistoryReplicatorImpl<'a> {
         match load {
             Ok(()) => {
                 // Sanity check to make only 3DC mutable state here
-                if slot.as_ref().unwrap().mutable_state().get_version_histories().is_none() {
+                if slot
+                    .as_ref()
+                    .unwrap()
+                    .mutable_state()
+                    .get_version_histories()
+                    .is_none()
+                {
                     return Err(NdcError::missing_version_histories());
                 }
-                let (do_continue, branch_index) =
-                    self.apply_non_start_events_prepare_branch(slot.as_mut().unwrap().as_mut(), task)?;
+                let (do_continue, branch_index) = self
+                    .apply_non_start_events_prepare_branch(slot.as_mut().unwrap().as_mut(), task)?;
                 if !do_continue {
                     self.env.inc_duplicate_replication_events();
                     return Ok(());
@@ -141,8 +151,10 @@ impl<'a> HistoryReplicatorImpl<'a> {
             }
             Err(NdcError::EntityNotExists(_)) => {
                 // mutable state not created, check if is workflow reset
-                let mutable_state =
-                    self.apply_non_start_events_missing_mutable_state(slot.as_mut().unwrap().as_mut(), task)?;
+                let mutable_state = self.apply_non_start_events_missing_mutable_state(
+                    slot.as_mut().unwrap().as_mut(),
+                    task,
+                )?;
                 let wf = slot.take().unwrap();
                 self.apply_non_start_events_reset_workflow(wf, mutable_state, task)
             }
@@ -151,8 +163,15 @@ impl<'a> HistoryReplicatorImpl<'a> {
         }
     }
 
-    fn apply_start_events(&self, mut workflow: Box<dyn NdcWorkflow>, task: &ReplicationTask) -> NdcResult<()> {
-        let mut mutable_state = match self.env.new_mutable_state(task.get_domain_id(), task.get_execution()) {
+    fn apply_start_events(
+        &self,
+        mut workflow: Box<dyn NdcWorkflow>,
+        task: &ReplicationTask,
+    ) -> NdcResult<()> {
+        let mut mutable_state = match self
+            .env
+            .new_mutable_state(task.get_domain_id(), task.get_execution())
+        {
             Ok(m) => m,
             Err(e) => {
                 workflow.release(Some(&e));
@@ -170,17 +189,23 @@ impl<'a> HistoryReplicatorImpl<'a> {
             task.get_events(),
             task.get_new_events(),
         ) {
-            self.env
-                .log_error("nDCHistoryReplicator unable to apply events when applyStartEvents", &e);
+            self.env.log_error(
+                "nDCHistoryReplicator unable to apply events when applyStartEvents",
+                &e,
+            );
             workflow.release(Some(&e));
             return Err(e);
         }
         workflow.replace_mutable_state(mutable_state);
-        let result = self.env.transaction_manager().create_workflow(task.get_event_time(), workflow);
+        let result = self
+            .env
+            .transaction_manager()
+            .create_workflow(task.get_event_time(), workflow);
         match &result {
-            Err(e) => self
-                .env
-                .log_error("nDCHistoryReplicator unable to create workflow when applyStartEvents", e),
+            Err(e) => self.env.log_error(
+                "nDCHistoryReplicator unable to create workflow when applyStartEvents",
+                e,
+            ),
             Ok(()) => self.notify(task.get_source_cluster(), task.get_event_time()),
         }
         result
@@ -264,21 +289,22 @@ impl<'a> HistoryReplicatorImpl<'a> {
 
         let new_workflow = match new_mutable_state {
             Some(ms) => {
-            let info = ms.get_execution_info();
-            let execution = WorkflowExecution {
-                workflow_id: info.workflow_id.clone(),
-                run_id: info.run_id.clone(),
-            };
-            match self.env
-                .execution_cache()
-                .new_workflow(&info.domain_id, &execution, ms, true)
-            {
-                Ok(workflow) => Some(workflow),
-                Err(error) => {
-                    workflow.release(Some(&error));
-                    return Err(error);
+                let info = ms.get_execution_info();
+                let execution = WorkflowExecution {
+                    workflow_id: info.workflow_id.clone(),
+                    run_id: info.run_id.clone(),
+                };
+                match self
+                    .env
+                    .execution_cache()
+                    .new_workflow(&info.domain_id, &execution, ms, true)
+                {
+                    Ok(workflow) => Some(workflow),
+                    Err(error) => {
+                        workflow.release(Some(&error));
+                        return Err(error);
+                    }
                 }
-            }
             }
             None => None,
         };
@@ -306,10 +332,15 @@ impl<'a> HistoryReplicatorImpl<'a> {
         task: &ReplicationTask,
     ) -> NdcResult<()> {
         if !task.get_new_events().is_empty() {
-            return self.apply_non_start_events_to_none_current_branch_with_continue_as_new(slot, task);
+            return self
+                .apply_non_start_events_to_none_current_branch_with_continue_as_new(slot, task);
         }
         let wf = slot.take().unwrap();
-        self.apply_non_start_events_to_none_current_branch_without_continue_as_new(wf, branch_index, task)
+        self.apply_non_start_events_to_none_current_branch_without_continue_as_new(
+            wf,
+            branch_index,
+            task,
+        )
     }
 
     fn apply_non_start_events_to_none_current_branch_without_continue_as_new(
@@ -319,7 +350,10 @@ impl<'a> HistoryReplicatorImpl<'a> {
         task: &ReplicationTask,
     ) -> NdcResult<()> {
         let prepared = (|| -> NdcResult<Vec<u8>> {
-            let item = new_item(task.get_last_event().event_id, task.get_last_event().version);
+            let item = new_item(
+                task.get_last_event().event_id,
+                task.get_last_event().version,
+            );
             let histories = workflow
                 .mutable_state_mut()
                 .get_version_histories_mut()
@@ -346,10 +380,11 @@ impl<'a> HistoryReplicatorImpl<'a> {
             branch_token,
             events: task.get_events().to_vec(),
         };
-        let result = self
-            .env
-            .transaction_manager()
-            .backfill_workflow(task.get_event_time(), workflow, &events);
+        let result = self.env.transaction_manager().backfill_workflow(
+            task.get_event_time(),
+            workflow,
+            &events,
+        );
         if let Err(e) = &result {
             self.env.log_error(
                 "nDCHistoryReplicator unable to backfill workflow when applyNonStartEventsToNoneCurrentBranch",
@@ -480,7 +515,10 @@ impl<'a> HistoryReplicatorImpl<'a> {
         workflow.replace_mutable_state(mutable_state);
         // Go wraps with NoopReleaseFn and relies on the outer deferred release; the
         // transaction manager releases the owned workflow here instead.
-        let result = self.env.transaction_manager().create_workflow(task.get_event_time(), workflow);
+        let result = self
+            .env
+            .transaction_manager()
+            .create_workflow(task.get_event_time(), workflow);
         match &result {
             Err(e) => self.env.log_error(
                 "nDCHistoryReplicator unable to create workflow when applyNonStartEventsResetWorkflow",

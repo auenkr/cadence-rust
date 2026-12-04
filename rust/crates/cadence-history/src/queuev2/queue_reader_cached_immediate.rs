@@ -11,7 +11,9 @@ use super::queue_reader::{
     GetTaskRequest, GetTaskResponse, LookAHeadRequest, LookAHeadResponse, QueueReader,
 };
 use super::queue_reader_cached_base::*;
-use super::virtual_queue::{DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED};
+use super::virtual_queue::{
+    DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED,
+};
 
 pub struct CachedImmediateQueueReader {
     b: CachedQueueReaderBase,
@@ -190,7 +192,8 @@ impl CachedQueueReader for CachedImmediateQueueReader {
             to_put.push(t.clone());
         }
 
-        self.b.emit_inject_status_count(INJECT_STATUS_INJECTED, injected);
+        self.b
+            .emit_inject_status_count(INJECT_STATUS_INJECTED, injected);
         self.b
             .emit_inject_status_count(INJECT_STATUS_DROPPED_BELOW, dropped_below);
 

@@ -779,7 +779,8 @@ mod tests {
             .await
             .unwrap();
         assert!(capture.lock().unwrap().is_none());
-        let tasks = MatchingTaskStoreBytes::get_tasks(store.as_ref(), &key, 0, i64::MAX, 10).unwrap();
+        let tasks =
+            MatchingTaskStoreBytes::get_tasks(store.as_ref(), &key, 0, i64::MAX, 10).unwrap();
         assert_eq!(tasks.len(), 1);
         engine.registry.shutdown(now).await.unwrap();
     }

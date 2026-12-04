@@ -12,7 +12,10 @@ use tokio::task::JoinHandle;
 use super::membership::MembershipResolver;
 
 fn hosts_for(members: &[PeerMember], service: &str) -> Vec<Host> {
-    members.iter().filter_map(|m| m.matching_host(service)).collect()
+    members
+        .iter()
+        .filter_map(|m| m.matching_host(service))
+        .collect()
 }
 
 /// Pull the current Ringpop snapshot into the resolver once.
@@ -32,7 +35,10 @@ pub async fn spawn_membership_feed(
     provider: Arc<MatchingRingpopProvider>,
     service: String,
 ) -> Result<JoinHandle<()>, String> {
-    let mut rx = provider.subscribe(&service).await.map_err(|e| e.to_string())?;
+    let mut rx = provider
+        .subscribe(&service)
+        .await
+        .map_err(|e| e.to_string())?;
     refresh_from_snapshot(&resolver, &provider, &service);
     Ok(tokio::spawn(async move {
         while matches!(rx.recv().await, Ok(_) | Err(RecvError::Lagged(_))) {

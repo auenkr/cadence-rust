@@ -623,7 +623,9 @@ mod tests {
         let mut r = row(1, 1, 1);
         r.data = Vec::new();
         let err = read_history_branch(&Fixed(vec![r]), &request(vec![])).unwrap_err();
-        assert!(matches!(&err, HistoryReadError::DataInconsistency(m) if m == "corrupted history event batch, empty events"));
+        assert!(
+            matches!(&err, HistoryReadError::DataInconsistency(m) if m == "corrupted history event batch, empty events")
+        );
     }
 
     #[test]

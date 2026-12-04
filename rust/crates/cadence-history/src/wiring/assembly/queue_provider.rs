@@ -20,7 +20,9 @@ use futures_util::FutureExt;
 
 use super::controller::ShardRegistry;
 use super::env::ShardBuildCtx;
-use super::queue_allocator_adapters::{new_history_task_allocator, HistoryQueueActiveClusterManager, HistoryQueueDomainCache};
+use super::queue_allocator_adapters::{
+    new_history_task_allocator, HistoryQueueActiveClusterManager, HistoryQueueDomainCache,
+};
 use super::queue_deps::{CleanupDepsImpl, TransferDepsImpl};
 use super::queue_deps_standby::{TimerStandbyDepsImpl, TransferStandbyDepsImpl};
 use super::queue_deps_timer_active::TimerActiveDepsImpl;
@@ -28,34 +30,38 @@ use super::queue_deps_transfer_active::TransferActiveDepsImpl;
 use super::queue_exec::{CategoryExecutors, QueueExecCommon, TaskRedispatcherFactory};
 use super::queue_factory::QueueExecProvider;
 use super::queue_policy::{processor_config, queue_config};
-use super::queues::QueueExec;
-use super::resender::HistoryResenderImpl;
 use super::queue_v2_adapters::{V2ProcessorAdapter, V2QueueEnv};
 use super::queue_v2_wiring::{queue_v2_config, QueueV2Exec, TracingV2Logger};
+use super::queues::QueueExec;
+use super::resender::HistoryResenderImpl;
 use super::shard_adapters::{RealQueueShardContext, RealQueueV2ShardContext};
-use crate::wiring::persistence::queues::SqlExecutionManager;
 use super::shard_factory::{ShardClusterInfo, TaskShardContext};
 use crate::config::Config;
 use crate::queue::deps as q;
-use crate::queue::shard_deps::QueueShardContext;
 use crate::queue::processor_base::convert_dynamic_config_map_property_to_int_map;
-use crate::replication::deps::{ClientBean, DomainCache as ReplDomainCache, HistoryClient, HistoryResender};
+use crate::queue::shard_deps::QueueShardContext;
+use crate::replication::deps::{
+    ClientBean, DomainCache as ReplDomainCache, HistoryClient, HistoryResender,
+};
 use crate::task::deps as t;
+use crate::task::hierarchical_wrr::{
+    HierarchicalWeightedRoundRobinTaskPoolOptions, HierarchicalWeightedRoundRobinTaskScheduler,
+    WeightedKey as HierarchicalWeightedKey,
+};
 use crate::task::interface as ti;
 use crate::task::parallel_processor::{
     CommonProcessor, CommonTask, ParallelTaskProcessor, ParallelTaskProcessorOptions, TaskRef,
     WeightedRoundRobinTaskScheduler, WeightedRoundRobinTaskSchedulerOptions,
 };
-use crate::task::hierarchical_wrr::{
-    HierarchicalWeightedRoundRobinTaskPoolOptions, HierarchicalWeightedRoundRobinTaskScheduler, WeightedKey as HierarchicalWeightedKey,
-};
 use crate::task::priority_assigner::new_priority_assigner;
 use crate::task::processor::{
-    get_domain_priority_weight, new_processor, task_to_weighted_keys, DomainPriorityKey, SchedulerConfig, SchedulerKey,
+    get_domain_priority_weight, new_processor, task_to_weighted_keys, DomainPriorityKey,
+    SchedulerConfig, SchedulerKey,
 };
 use crate::task::rate_limited_processor::new_rate_limited_processor;
 use crate::task::redispatcher::{new_redispatcher, RedispatcherOptions};
 use crate::task::task_rate_limiter::new_rate_limiter;
+use crate::wiring::persistence::queues::SqlExecutionManager;
 use crate::wiring::persistence::queues::SqlQueueShardContext;
 use crate::wiring::resources::metrics::Scope;
 use crate::wiring::resources::replication_clients::ReplicationClientBean;
@@ -70,9 +76,14 @@ impl SchedulerConfig for SchedulerCfg {
     fn task_list_nice_value(&self, domain: &str, task_list: &str) -> i32 {
         (self.0.task_list_nice_value)(domain, task_list) as i32
     }
-    fn task_scheduler_domain_round_robin_weights(&self, domain: &str) -> t::Result<HashMap<i32, i32>> {
+    fn task_scheduler_domain_round_robin_weights(
+        &self,
+        domain: &str,
+    ) -> t::Result<HashMap<i32, i32>> {
         let raw: HashMap<String, serde_json::Value> =
-            (self.0.task_scheduler_domain_round_robin_weights)(domain).into_iter().collect();
+            (self.0.task_scheduler_domain_round_robin_weights)(domain)
+                .into_iter()
+                .collect();
         convert_dynamic_config_map_property_to_int_map(&raw)
             .map(|m| m.into_iter().map(|(k, v)| (k, v as i32)).collect())
             .map_err(t::TaskError::Other)
@@ -143,23 +154,40 @@ impl ti::Processor for SchedulerProcessor {
     async fn submit(&self, task: Arc<dyn ti::Task>) -> t::Result<()> {
         let task = SchedTask::wrap(task);
         match &self.scheduler {
-            SchedulerImpl::Flat(s) => s.submit(task).await.map_err(|e| t::TaskError::Other(e.to_string())),
-            SchedulerImpl::Hierarchical(s) => s.submit(task).await.map_err(|e| t::TaskError::Other(e.to_string())),
+            SchedulerImpl::Flat(s) => s
+                .submit(task)
+                .await
+                .map_err(|e| t::TaskError::Other(e.to_string())),
+            SchedulerImpl::Hierarchical(s) => s
+                .submit(task)
+                .await
+                .map_err(|e| t::TaskError::Other(e.to_string())),
         }
     }
     async fn try_submit(&self, task: Arc<dyn ti::Task>) -> t::Result<bool> {
         let task = SchedTask::wrap(task);
         match &self.scheduler {
-            SchedulerImpl::Flat(s) => s.try_submit(task).map_err(|e| t::TaskError::Other(e.to_string())),
-            SchedulerImpl::Hierarchical(s) => s.try_submit(task).await.map_err(|e| t::TaskError::Other(e.to_string())),
+            SchedulerImpl::Flat(s) => s
+                .try_submit(task)
+                .map_err(|e| t::TaskError::Other(e.to_string())),
+            SchedulerImpl::Hierarchical(s) => s
+                .try_submit(task)
+                .await
+                .map_err(|e| t::TaskError::Other(e.to_string())),
         }
     }
 }
 
 fn domain_priority_key(task: &TaskRef) -> DomainPriorityKey {
     match task.as_any().and_then(|a| a.downcast_ref::<SchedTask>()) {
-        Some(s) => DomainPriorityKey { domain_id: s.0.get_domain_id().to_string(), priority: s.0.priority() },
-        None => DomainPriorityKey { domain_id: String::new(), priority: 0 },
+        Some(s) => DomainPriorityKey {
+            domain_id: s.0.get_domain_id().to_string(),
+            priority: s.0.priority(),
+        },
+        None => DomainPriorityKey {
+            domain_id: String::new(),
+            priority: 0,
+        },
     }
 }
 
@@ -188,10 +216,18 @@ pub fn build_scheduler(
                 buffer_size: (config.task_scheduler_queue_size)().max(0) as usize,
                 task_to_weighted_keys_fn: Arc::new(move |task: &TaskRef| {
                     match task.as_any().and_then(|a| a.downcast_ref::<SchedTask>()) {
-                        Some(s) => task_to_weighted_keys(s.0.as_ref(), cfg.as_ref(), key_domains.as_ref(), &key_logger)
-                            .into_iter()
-                            .map(|k| HierarchicalWeightedKey { key: k.key, weight: k.weight as i64 })
-                            .collect(),
+                        Some(s) => task_to_weighted_keys(
+                            s.0.as_ref(),
+                            cfg.as_ref(),
+                            key_domains.as_ref(),
+                            &key_logger,
+                        )
+                        .into_iter()
+                        .map(|k| HierarchicalWeightedKey {
+                            key: k.key,
+                            weight: k.weight as i64,
+                        })
+                        .collect(),
                         None => Vec::new(),
                     }
                 }),
@@ -206,7 +242,8 @@ pub fn build_scheduler(
                 dispatcher_count: (config.task_scheduler_dispatcher_count)().max(1) as usize,
                 task_to_channel_key_fn: Arc::new(domain_priority_key),
                 channel_key_to_weight_fn: Arc::new(move |k: &DomainPriorityKey| {
-                    get_domain_priority_weight(&weight_logger, cfg.as_ref(), domains.as_ref(), k).max(0) as usize
+                    get_domain_priority_weight(&weight_logger, cfg.as_ref(), domains.as_ref(), k)
+                        .max(0) as usize
                 }),
             },
         ))
@@ -219,7 +256,11 @@ pub struct RegistryShardController(Arc<OnceLock<Weak<ShardRegistry>>>);
 
 impl t::ShardController for RegistryShardController {
     fn num_shards(&self) -> usize {
-        self.0.get().and_then(Weak::upgrade).map(|r| r.owned_shard_ids().len()).unwrap_or(0)
+        self.0
+            .get()
+            .and_then(Weak::upgrade)
+            .map(|r| r.owned_shard_ids().len())
+            .unwrap_or(0)
     }
 }
 
@@ -237,7 +278,11 @@ pub struct HistoryQueueExecProvider {
 
 impl HistoryQueueExecProvider {
     pub fn new(history: Arc<dyn HistoryClient>) -> Arc<Self> {
-        Arc::new(Self { history, registry: Arc::new(OnceLock::new()), shared: Mutex::new(None) })
+        Arc::new(Self {
+            history,
+            registry: Arc::new(OnceLock::new()),
+            shared: Mutex::new(None),
+        })
     }
 
     /// Must be called once after the `ShardRegistry` has been built (history client calls).
@@ -259,11 +304,17 @@ impl HistoryQueueExecProvider {
             return Ok(s.clone());
         }
         let env = &ctx.env;
-        let handle = tokio::runtime::Handle::try_current()
-            .map_err(|e| anyhow::anyhow!("starting the history task processor needs a tokio runtime: {e}"))?;
+        let handle = tokio::runtime::Handle::try_current().map_err(|e| {
+            anyhow::anyhow!("starting the history task processor needs a tokio runtime: {e}")
+        })?;
         let logger = t::Logger::new();
         let domains: Arc<dyn t::DomainCache> = env.domain_cache.clone();
-        let (task_processor, scheduler) = build_scheduler(env.config.clone(), domains.clone(), logger.clone(), env.clock.clone() as Arc<dyn t::TimeSource>);
+        let (task_processor, scheduler) = build_scheduler(
+            env.config.clone(),
+            domains.clone(),
+            logger.clone(),
+            env.clock.clone() as Arc<dyn t::TimeSource>,
+        );
         let assigner = new_priority_assigner(
             env.cluster.metadata().current_cluster_name.clone(),
             domains.clone(),
@@ -283,11 +334,21 @@ impl HistoryQueueExecProvider {
         let processor = new_rate_limited_processor(base, limiter);
         handle.block_on(processor.start());
 
-        let bean: Arc<dyn ClientBean> =
-            Arc::new(ReplicationClientBean::new(self.history.clone(), env.cluster.metadata().clone(), "cadence-history"));
+        let bean: Arc<dyn ClientBean> = Arc::new(ReplicationClientBean::new(
+            self.history.clone(),
+            env.cluster.metadata().clone(),
+            "cadence-history",
+        ));
         let repl_domains: Arc<dyn ReplDomainCache> = env.domain_cache.clone();
-        let resender: Arc<dyn HistoryResender> = Arc::new(HistoryResenderImpl::new(repl_domains, bean, self.history.clone()));
-        let shared = Arc::new(Shared { processor, resender });
+        let resender: Arc<dyn HistoryResender> = Arc::new(HistoryResenderImpl::new(
+            repl_domains,
+            bean,
+            self.history.clone(),
+        ));
+        let shared = Arc::new(Shared {
+            processor,
+            resender,
+        });
         *guard = Some(shared.clone());
         Ok(shared)
     }
@@ -302,12 +363,14 @@ impl QueueExecProvider for HistoryQueueExecProvider {
         let registry = self.registry.get().and_then(Weak::upgrade);
 
         let task_shard = TaskShardContext::new(env.clone(), ctx.shard.clone());
-        task_shard.reinjector.bind(crate::wiring::assembly::shard_factory::ShardTaskReinjector::new(
-            ctx.shard.clone(),
-            env.domain_cache.clone(),
-            env.persistence.executions.clone(),
-            env.cluster.metadata().current_cluster_name.clone(),
-        ));
+        task_shard.reinjector.bind(
+            crate::wiring::assembly::shard_factory::ShardTaskReinjector::new(
+                ctx.shard.clone(),
+                env.domain_cache.clone(),
+                env.persistence.executions.clone(),
+                env.cluster.metadata().current_cluster_name.clone(),
+            ),
+        );
         let task_shard_dyn: Arc<dyn t::ShardContext> = task_shard;
         let tasks = Arc::new(SqlQueueShardContext::new(
             env.persistence.executions.clone(),
@@ -322,13 +385,20 @@ impl QueueExecProvider for HistoryQueueExecProvider {
             processor_config(&config),
             queue_config(&config),
             Arc::new(HistoryQueueDomainCache::new(env.domain_cache.clone())),
-            Arc::new(HistoryQueueActiveClusterManager::new(env.active_cluster_manager.clone())),
+            Arc::new(HistoryQueueActiveClusterManager::new(
+                env.active_cluster_manager.clone(),
+            )),
         );
-        let allocator_factory: Arc<dyn Fn() -> Arc<dyn crate::queue::task_allocator::TaskAllocator> + Send + Sync> = {
+        let allocator_factory: Arc<
+            dyn Fn() -> Arc<dyn crate::queue::task_allocator::TaskAllocator> + Send + Sync,
+        > = {
             let cluster = env.cluster.metadata().current_cluster_name.clone();
             let domains = env.domain_cache.clone();
             let manager = env.active_cluster_manager.clone();
-            Arc::new(move || new_history_task_allocator(cluster.clone(), domains.clone(), manager.clone()) as Arc<dyn crate::queue::task_allocator::TaskAllocator>)
+            Arc::new(move || {
+                new_history_task_allocator(cluster.clone(), domains.clone(), manager.clone())
+                    as Arc<dyn crate::queue::task_allocator::TaskAllocator>
+            })
         };
 
         let redispatcher_factory: TaskRedispatcherFactory = {
@@ -339,15 +409,23 @@ impl QueueExecProvider for HistoryQueueExecProvider {
             let logger = logger.clone();
             Arc::new(move |queue_type: ti::QueueType| {
                 let interval = match queue_type {
-                    ti::QueueType::ActiveTransfer | ti::QueueType::ActiveTimer => config.active_task_redispatch_interval.clone(),
+                    ti::QueueType::ActiveTransfer | ti::QueueType::ActiveTimer => {
+                        config.active_task_redispatch_interval.clone()
+                    }
                     _ => config.standby_task_redispatch_interval.clone(),
                 };
                 new_redispatcher(
                     processor.clone(),
                     clock.clone() as Arc<dyn t::TimeSource>,
-                    &RedispatcherOptions { task_redispatch_interval: interval },
+                    &RedispatcherOptions {
+                        task_redispatch_interval: interval,
+                    },
                     logger.clone(),
-                    Arc::new(Scope::new(registry.clone(), "HistoryTaskRedispatcher", Vec::new())) as Arc<dyn t::MetricsScope>,
+                    Arc::new(Scope::new(
+                        registry.clone(),
+                        "HistoryTaskRedispatcher",
+                        Vec::new(),
+                    )) as Arc<dyn t::MetricsScope>,
                 )
             })
         };
@@ -362,14 +440,15 @@ impl QueueExecProvider for HistoryQueueExecProvider {
         if let Some(r) = &registry {
             active_deps.bind(r);
         }
-        let transfer_active = crate::task::transfer_active_task_executor::new_transfer_active_task_executor(
-            crate::task::transfer_task_executor_base::new_transfer_task_executor_base(
-                task_shard_dyn.clone(),
-                transfer_deps.clone(),
-                logger.clone(),
-            ),
-            active_deps,
-        );
+        let transfer_active =
+            crate::task::transfer_active_task_executor::new_transfer_active_task_executor(
+                crate::task::transfer_task_executor_base::new_transfer_task_executor_base(
+                    task_shard_dyn.clone(),
+                    transfer_deps.clone(),
+                    logger.clone(),
+                ),
+                active_deps,
+            );
         let mut transfer_standby = HashMap::new();
         for cluster in &remote_clusters {
             transfer_standby.insert(
@@ -381,7 +460,12 @@ impl QueueExecProvider for HistoryQueueExecProvider {
                         logger.clone(),
                     ),
                     cluster.clone(),
-                    TransferStandbyDepsImpl::new(env.clone(), ctx.shard.clone(), ctx.cache.clone(), shared.resender.clone()),
+                    TransferStandbyDepsImpl::new(
+                        env.clone(),
+                        ctx.shard.clone(),
+                        ctx.cache.clone(),
+                        shared.resender.clone(),
+                    ),
                 ),
             );
         }
@@ -407,7 +491,12 @@ impl QueueExecProvider for HistoryQueueExecProvider {
                 crate::task::timer_standby_task_executor::new_timer_standby_task_executor(
                     timer_base(),
                     cluster.clone(),
-                    TimerStandbyDepsImpl::new(env.clone(), ctx.shard.clone(), ctx.cache.clone(), shared.resender.clone()),
+                    TimerStandbyDepsImpl::new(
+                        env.clone(),
+                        ctx.shard.clone(),
+                        ctx.cache.clone(),
+                        shared.resender.clone(),
+                    ),
                 ),
             );
         }
@@ -426,7 +515,12 @@ impl QueueExecProvider for HistoryQueueExecProvider {
                     logger.clone(),
                 ),
                 current_cluster.clone(),
-                TransferStandbyDepsImpl::new(env.clone(), ctx.shard.clone(), ctx.cache.clone(), shared.resender.clone()),
+                TransferStandbyDepsImpl::new(
+                    env.clone(),
+                    ctx.shard.clone(),
+                    ctx.cache.clone(),
+                    shared.resender.clone(),
+                ),
             ),
             logger.clone(),
         );
@@ -437,13 +531,21 @@ impl QueueExecProvider for HistoryQueueExecProvider {
             crate::task::timer_standby_task_executor::new_timer_standby_task_executor(
                 timer_base(),
                 current_cluster.clone(),
-                TimerStandbyDepsImpl::new(env.clone(), ctx.shard.clone(), ctx.cache.clone(), shared.resender.clone()),
+                TimerStandbyDepsImpl::new(
+                    env.clone(),
+                    ctx.shard.clone(),
+                    ctx.cache.clone(),
+                    shared.resender.clone(),
+                ),
             ),
             logger.clone(),
         );
         let v2_shard = RealQueueV2ShardContext::new(
             ctx.shard.clone(),
-            Arc::new(SqlExecutionManager::new(env.persistence.executions.clone(), ctx.shard.shard_id())),
+            Arc::new(SqlExecutionManager::new(
+                env.persistence.executions.clone(),
+                ctx.shard.shard_id(),
+            )),
             env.clock.clone() as Arc<dyn crate::queuev2::deps::TimeSource>,
             Arc::new(queue_v2_config(&config)),
             TracingV2Logger::new(),
@@ -455,7 +557,11 @@ impl QueueExecProvider for HistoryQueueExecProvider {
             task_processor: shared.processor.clone(),
             logger: logger.clone(),
             critical_retry_count: critical_retry_count.clone(),
-            rescheduler_scope: Arc::new(Scope::new(env.metrics_registry.clone(), "TaskRescheduler", Vec::new())) as Arc<dyn t::MetricsScope>,
+            rescheduler_scope: Arc::new(Scope::new(
+                env.metrics_registry.clone(),
+                "TaskRescheduler",
+                Vec::new(),
+            )) as Arc<dyn t::MetricsScope>,
         });
         let v2 = QueueV2Exec {
             shard: v2_shard,
@@ -470,15 +576,25 @@ impl QueueExecProvider for HistoryQueueExecProvider {
             task_shard: task_shard_dyn,
             task_processor: shared.processor.clone(),
             task_allocator_factory: allocator_factory,
-            metrics: Arc::new(Scope::new(env.metrics_registry.clone(), "HistoryQueueProcessor", Vec::new())) as Arc<dyn q::MetricsScope>,
+            metrics: Arc::new(Scope::new(
+                env.metrics_registry.clone(),
+                "HistoryQueueProcessor",
+                Vec::new(),
+            )) as Arc<dyn q::MetricsScope>,
             redispatcher_factory,
             critical_retry_count,
             logger,
         };
         Ok(Some(QueueExec {
             common,
-            transfer: CategoryExecutors { active: transfer_active, standby: transfer_standby },
-            timer: CategoryExecutors { active: timer_active, standby: timer_standby },
+            transfer: CategoryExecutors {
+                active: transfer_active,
+                standby: transfer_standby,
+            },
+            timer: CategoryExecutors {
+                active: timer_active,
+                standby: timer_standby,
+            },
             v2: Some(v2),
         }))
     }
@@ -491,7 +607,13 @@ mod tests {
     use serde_json::json;
 
     fn config(client: &Arc<InMemoryClient>) -> Arc<Config> {
-        Arc::new(Config::new(&Collection::new(client.clone()), 4, 4 << 20, false, "host"))
+        Arc::new(Config::new(
+            &Collection::new(client.clone()),
+            4,
+            4 << 20,
+            false,
+            "host",
+        ))
     }
 
     #[test]
@@ -500,11 +622,17 @@ mod tests {
         let cfg = SchedulerCfg(config(&client));
         let weights = cfg.task_scheduler_domain_round_robin_weights("d").unwrap();
         assert_eq!(weights.get(&1), Some(&500));
-        client.update_value("history.taskSchedulerDomainRoundRobinWeight", json!({"1": 7}));
+        client.update_value(
+            "history.taskSchedulerDomainRoundRobinWeight",
+            json!({"1": 7}),
+        );
         let weights = cfg.task_scheduler_domain_round_robin_weights("d").unwrap();
         assert_eq!(weights.get(&1), Some(&7));
         assert!(!weights.contains_key(&9));
-        client.update_value("history.taskSchedulerDomainRoundRobinWeight", json!({"x": 7}));
+        client.update_value(
+            "history.taskSchedulerDomainRoundRobinWeight",
+            json!({"x": 7}),
+        );
         assert!(cfg.task_scheduler_domain_round_robin_weights("d").is_err());
     }
 
@@ -530,7 +658,12 @@ mod tests {
     #[tokio::test]
     async fn scheduler_constructs_and_start_stop_is_idempotent() {
         let client = Arc::new(InMemoryClient::new());
-        let (processor, scheduler) = build_scheduler(config(&client), Arc::new(NoDomains), t::Logger::new(), Arc::new(t::RealTimeSource));
+        let (processor, scheduler) = build_scheduler(
+            config(&client),
+            Arc::new(NoDomains),
+            t::Logger::new(),
+            Arc::new(t::RealTimeSource),
+        );
         t::Daemon::start(processor.as_ref()).await;
         t::Daemon::start(scheduler.as_ref()).await;
         t::Daemon::start(scheduler.as_ref()).await;

@@ -345,9 +345,7 @@ pub fn apply(rows: &mut Vec<WorkflowExecutionInfo>, query: &str) -> Result<()> {
         || select.having.is_some()
         || !matches!(&select.group_by,sqlparser::ast::GroupByExpr::Expressions(items,_) if items.is_empty())
     {
-        return Err(bad(
-            OPERATION_NOT_SUPPORTED,
-        ));
+        return Err(bad(OPERATION_NOT_SUPPORTED));
     }
     let mut known: HashSet<_> = cadence_api::search_attributes::default_indexed_keys()
         .into_keys()
@@ -379,9 +377,7 @@ pub fn apply(rows: &mut Vec<WorkflowExecutionInfo>, query: &str) -> Result<()> {
             .iter()
             .map(|o| {
                 if o.nulls_first.is_some() {
-                    return Err(bad(
-                        OPERATION_NOT_SUPPORTED,
-                    ));
+                    return Err(bad(OPERATION_NOT_SUPPORTED));
                 }
                 let key = name(&o.expr)
                     .ok_or_else(|| bad("Visibility ORDER BY requires field names."))?;
@@ -618,11 +614,7 @@ pub fn filter_start_time(
             "EarliestTime in StartTimeFilter should not be larger than LatestTime",
         ));
     }
-    rows.retain(|e| {
-        e.start_time.is_some_and(|t| {
-            t >= first && t <= last
-        })
-    });
+    rows.retain(|e| e.start_time.is_some_and(|t| t >= first && t <= last));
     Ok(())
 }
 

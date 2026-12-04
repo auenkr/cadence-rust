@@ -21,8 +21,8 @@ use super::{
 };
 use crate::archiver::{
     validate_history_request, validate_visibility_request, ArchiveHistoryRequest,
-    ArchiveVisibilityRequest, ArchiverError, ArchiverUri, HistoryBatchSource, ERR_INVALID_URI,
-    ERR_URI_SCHEME_MISMATCH, ERR_HISTORY_NOT_EXIST,
+    ArchiveVisibilityRequest, ArchiverError, ArchiverUri, HistoryBatchSource,
+    ERR_HISTORY_NOT_EXIST, ERR_INVALID_URI, ERR_URI_SCHEME_MISMATCH,
 };
 
 /// Go `targetHistoryBlobSize` (s3store / gcloud): 2MB.
@@ -47,19 +47,23 @@ pub const VISIBILITY_ARCHIVER_SCOPE: &str = "VisibilityArchiver";
 pub mod metric {
     pub const CADENCE_LATENCY: &str = "cadence_latency";
     pub const CADENCE_LATENCY_HISTOGRAM: &str = "cadence_latency_ns";
-    pub const HISTORY_ARCHIVE_NON_RETRYABLE_ERROR: &str = "history_archiver_archive_non_retryable_error";
+    pub const HISTORY_ARCHIVE_NON_RETRYABLE_ERROR: &str =
+        "history_archiver_archive_non_retryable_error";
     pub const HISTORY_ARCHIVE_TRANSIENT_ERROR: &str = "history_archiver_archive_transient_error";
     pub const HISTORY_ARCHIVE_SUCCESS: &str = "history_archiver_archive_success";
     pub const HISTORY_TOTAL_UPLOAD_SIZE: &str = "history_archiver_total_upload_size";
-    pub const HISTORY_TOTAL_UPLOAD_SIZE_HISTOGRAM: &str = "history_archiver_total_upload_size_counts";
+    pub const HISTORY_TOTAL_UPLOAD_SIZE_HISTOGRAM: &str =
+        "history_archiver_total_upload_size_counts";
     pub const HISTORY_SIZE: &str = "history_archiver_history_size";
     pub const HISTORY_SIZE_HISTOGRAM: &str = "history_archiver_history_size_counts";
     pub const HISTORY_DUPLICATE_ARCHIVALS: &str = "history_archiver_duplicate_archivals";
     pub const HISTORY_BLOB_EXISTS: &str = "history_archiver_blob_exists";
     pub const HISTORY_BLOB_SIZE: &str = "history_archiver_blob_size";
     pub const HISTORY_BLOB_SIZE_HISTOGRAM: &str = "history_archiver_blob_size_counts";
-    pub const VISIBILITY_ARCHIVE_NON_RETRYABLE_ERROR: &str = "visibility_archiver_archive_non_retryable_error";
-    pub const VISIBILITY_ARCHIVE_TRANSIENT_ERROR: &str = "visibility_archiver_archive_transient_error";
+    pub const VISIBILITY_ARCHIVE_NON_RETRYABLE_ERROR: &str =
+        "visibility_archiver_archive_non_retryable_error";
+    pub const VISIBILITY_ARCHIVE_TRANSIENT_ERROR: &str =
+        "visibility_archiver_archive_transient_error";
     pub const VISIBILITY_ARCHIVE_SUCCESS: &str = "visibility_archiver_archive_success";
 }
 
@@ -110,7 +114,11 @@ pub struct ArchiveOptions {
 
 impl Default for ArchiveOptions {
     fn default() -> Self {
-        Self { metrics: Arc::new(NoopArchiverMetrics), non_retriable_error: None, progress_manager: None }
+        Self {
+            metrics: Arc::new(NoopArchiverMetrics),
+            non_retriable_error: None,
+            progress_manager: None,
+        }
     }
 }
 
@@ -146,7 +154,9 @@ fn go_rfc3339_nano_utc(ts: i64) -> String {
 fn event_i64(batch: &Value, last: bool, field: &str) -> i64 {
     let events = batch.get("events").and_then(Value::as_array);
     let ev = events.and_then(|e| if last { e.last() } else { e.first() });
-    ev.and_then(|e| e.get(field)).and_then(Value::as_i64).unwrap_or(0)
+    ev.and_then(|e| e.get(field))
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
 }
 
 /// Go `historyIteratorState` (JSON without tags: Go field names).
@@ -246,7 +256,10 @@ pub fn go_history_batch(mut batch: Value) -> Value {
                     if let Some(v) = a.remove("firstScheduledTimeNano") {
                         match v.as_i64() {
                             Some(nanos) => {
-                                a.insert("firstScheduleTimeNano".into(), Value::String(go_rfc3339_nano_utc(nanos)));
+                                a.insert(
+                                    "firstScheduleTimeNano".into(),
+                                    Value::String(go_rfc3339_nano_utc(nanos)),
+                                );
                             }
                             None => {
                                 a.insert("firstScheduleTimeNano".into(), v);
@@ -266,7 +279,11 @@ pub fn estimate_size(batch: &Value) -> usize {
 }
 
 /// Go `archiver.IsHistoryMutated` over JSON batches.
-pub fn is_history_mutated(request: &ArchiveHistoryRequest, batches: &[Value], is_last: bool) -> bool {
+pub fn is_history_mutated(
+    request: &ArchiveHistoryRequest,
+    batches: &[Value],
+    is_last: bool,
+) -> bool {
     let Some(last) = batches.last() else {
         return false;
     };
@@ -277,7 +294,8 @@ pub fn is_history_mutated(request: &ArchiveHistoryRequest, batches: &[Value], is
     if !is_last {
         return false;
     }
-    version != request.close_failover_version || event_i64(last, true, "eventId") + 1 != request.next_event_id
+    version != request.close_failover_version
+        || event_i64(last, true, "eventId") + 1 != request.next_event_id
 }
 
 /// Go `archiver.historyIterator`: pages through the history through the source
@@ -292,8 +310,20 @@ pub struct HistoryIterator<'a> {
 
 impl<'a> HistoryIterator<'a> {
     /// Go `NewHistoryIterator`.
-    pub fn new(request: &'a ArchiveHistoryRequest, source: &'a dyn HistoryBatchSource, target: usize) -> Self {
-        Self { request, source, target, state: IteratorState { next_event_id: 1, finished: false } }
+    pub fn new(
+        request: &'a ArchiveHistoryRequest,
+        source: &'a dyn HistoryBatchSource,
+        target: usize,
+    ) -> Self {
+        Self {
+            request,
+            source,
+            target,
+            state: IteratorState {
+                next_event_id: 1,
+                finished: false,
+            },
+        }
     }
 
     /// Go `NewHistoryIteratorFromState`; undecodable state is an error (caller falls back to a
@@ -305,7 +335,12 @@ impl<'a> HistoryIterator<'a> {
         state: &[u8],
     ) -> Result<Self, String> {
         let state = IteratorState::decode(state).ok_or("invalid iterator state")?;
-        Ok(Self { request, source, target, state })
+        Ok(Self {
+            request,
+            source,
+            target,
+            state,
+        })
     }
 
     /// Go `HasNext`.
@@ -329,12 +364,18 @@ impl<'a> HistoryIterator<'a> {
     }
 
     /// Go `readHistoryBatches`.
-    fn read_history_batches(&self, first_event_id: i64) -> Result<(Vec<Value>, IteratorState), ArchiverError> {
+    fn read_history_batches(
+        &self,
+        first_event_id: i64,
+    ) -> Result<(Vec<Value>, IteratorState), ArchiverError> {
         let mut first = first_event_id;
         let mut size = 0_usize;
         let mut out: Vec<Value> = Vec::new();
         // Go: `newIterState := historyIteratorState{}` (NextEventID 0 once finished).
-        let finished = IteratorState { next_event_id: 0, finished: true };
+        let finished = IteratorState {
+            next_event_id: 0,
+            finished: true,
+        };
         while size < self.target {
             let curr = match self.read_history(first) {
                 Err(ArchiverError::EntityNotExists(_)) if first != 1 => return Ok((out, finished)),
@@ -351,7 +392,13 @@ impl<'a> HistoryIterator<'a> {
                 out.push(batch);
                 // Target reached before the end of this page: return immediately.
                 if size >= self.target && idx != n - 1 {
-                    return Ok((out, IteratorState { next_event_id: first, finished: false }));
+                    return Ok((
+                        out,
+                        IteratorState {
+                            next_event_id: first,
+                            finished: false,
+                        },
+                    ));
                 }
             }
         }
@@ -359,7 +406,13 @@ impl<'a> HistoryIterator<'a> {
         match self.read_history(first) {
             Err(ArchiverError::EntityNotExists(_)) if first != 1 => Ok((out, finished)),
             Err(e) => Err(e),
-            Ok(_) => Ok((out, IteratorState { next_event_id: first, finished: false })),
+            Ok(_) => Ok((
+                out,
+                IteratorState {
+                    next_event_id: first,
+                    finished: false,
+                },
+            )),
         }
     }
 
@@ -384,7 +437,11 @@ pub const ERR_HISTORY_MUTATED: &str = "history was mutated";
 /// `IsHistoryMutated(request, blob.Body, *blob.Header.IsLast)`.
 fn blob_mutated(request: &ArchiveHistoryRequest, blob: &Value) -> bool {
     let body: Vec<Value> = blob["body"].as_array().cloned().unwrap_or_default();
-    is_history_mutated(request, &body, blob["header"]["is_last"].as_bool().unwrap_or(false))
+    is_history_mutated(
+        request,
+        &body,
+        blob["header"]["is_last"].as_bool().unwrap_or(false),
+    )
 }
 
 /// Go `archiver.HistoryBlob` (`header` + `body`) as JSON, matching the Go struct tags.
@@ -392,7 +449,11 @@ fn history_blob(request: &ArchiveHistoryRequest, batches: &[Value], is_last: boo
     let (first, last) = (&batches[0], &batches[batches.len() - 1]);
     let event_count: usize = batches
         .iter()
-        .map(|b| b.get("events").and_then(Value::as_array).map_or(0, Vec::len))
+        .map(|b| {
+            b.get("events")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len)
+        })
         .sum();
     json!({
         "header": {
@@ -439,7 +500,12 @@ struct Scoped<'a> {
 
 impl<'a> Scoped<'a> {
     fn new(opts: &'a ArchiveOptions, scope: &'static str, domain: &'a str) -> Self {
-        Self { opts, scope, domain, start: Instant::now() }
+        Self {
+            opts,
+            scope,
+            domain,
+            start: Instant::now(),
+        }
     }
     fn inc(&self, name: &str) {
         self.opts.metrics.inc_counter(self.scope, self.domain, name);
@@ -451,8 +517,15 @@ impl<'a> Scoped<'a> {
         non_retryable_metric: &str,
     ) -> Result<(), ArchiverError> {
         let ns = i64::try_from(self.start.elapsed().as_nanos()).unwrap_or(i64::MAX);
-        self.opts.metrics.record_timer(self.scope, self.domain, metric::CADENCE_LATENCY, ns);
-        self.opts.metrics.int_histogram(self.scope, self.domain, metric::CADENCE_LATENCY_HISTOGRAM, ns);
+        self.opts
+            .metrics
+            .record_timer(self.scope, self.domain, metric::CADENCE_LATENCY, ns);
+        self.opts.metrics.int_histogram(
+            self.scope,
+            self.domain,
+            metric::CADENCE_LATENCY_HISTOGRAM,
+            ns,
+        );
         match result {
             Ok(()) => Ok(()),
             Err(f) if f.retryable => {
@@ -473,18 +546,19 @@ impl<'a> Scoped<'a> {
 // ---------------------------------------------------------------------- S3
 
 /// Go s3store `upload`: `NoSuchBucket` becomes a `BadRequestError`.
-fn s3_upload(
-    store: &dyn ObjectStore,
-    bucket: &str,
-    key: &str,
-    data: &[u8],
-) -> Result<(), Failure> {
-    store.put_object(bucket, key, data).map_err(|e| match e.kind {
-        StoreErrorKind::NoSuchBucket => {
-            Failure::new(ArchiverError::BadRequest(ERR_BUCKET_NOT_EXISTS.to_owned()), false)
-        }
-        kind => Failure::new(ArchiverError::Other(e.message), kind == StoreErrorKind::Retryable),
-    })
+fn s3_upload(store: &dyn ObjectStore, bucket: &str, key: &str, data: &[u8]) -> Result<(), Failure> {
+    store
+        .put_object(bucket, key, data)
+        .map_err(|e| match e.kind {
+            StoreErrorKind::NoSuchBucket => Failure::new(
+                ArchiverError::BadRequest(ERR_BUCKET_NOT_EXISTS.to_owned()),
+                false,
+            ),
+            kind => Failure::new(
+                ArchiverError::Other(e.message),
+                kind == StoreErrorKind::Retryable,
+            ),
+        })
 }
 
 /// Go `loadHistoryIterator` + `uploadProgress` handling shared by s3 (and gcs).
@@ -573,7 +647,10 @@ fn s3_archive_history_inner(
         };
         if blob_mutated(request, &blob) && !source.archive_incomplete_history() {
             // Go returns the plain `ErrHistoryMutated` (neither transient nor retryable).
-            return Err(Failure::new(ArchiverError::Other(ERR_HISTORY_MUTATED.into()), false));
+            return Err(Failure::new(
+                ArchiverError::Other(ERR_HISTORY_MUTATED.into()),
+                false,
+            ));
         }
         let encoded = encode(&blob).map_err(fail)?;
         let key = s3_history_key(
@@ -585,25 +662,44 @@ fn s3_archive_history_inner(
             progress.batch_idx as i64,
         );
         // Go keyExists: HeadObject; NotFound = false.
-        let exists = store
-            .head_object(&bucket, &key)
-            .map_err(|e| Failure::new(ArchiverError::Other(e.message), e.kind == StoreErrorKind::Retryable))?;
+        let exists = store.head_object(&bucket, &key).map_err(|e| {
+            Failure::new(
+                ArchiverError::Other(e.message),
+                e.kind == StoreErrorKind::Retryable,
+            )
+        })?;
         let blob_size = encoded.len() as i64;
         if exists {
             scoped.inc(metric::HISTORY_BLOB_EXISTS);
         } else {
             s3_upload(store, &bucket, &key, &encoded)?;
             uploaded_size += blob_size;
-            opts.metrics.record_timer(scope, domain, metric::HISTORY_BLOB_SIZE, blob_size);
-            opts.metrics.int_histogram(scope, domain, metric::HISTORY_BLOB_SIZE_HISTOGRAM, blob_size);
+            opts.metrics
+                .record_timer(scope, domain, metric::HISTORY_BLOB_SIZE, blob_size);
+            opts.metrics.int_histogram(
+                scope,
+                domain,
+                metric::HISTORY_BLOB_SIZE_HISTOGRAM,
+                blob_size,
+            );
         }
         history_size += blob_size;
         progress.batch_idx += 1;
         save_state(opts, &it, &mut progress);
     }
     let m = &opts.metrics;
-    m.record_timer(scope, domain, metric::HISTORY_TOTAL_UPLOAD_SIZE, uploaded_size);
-    m.int_histogram(scope, domain, metric::HISTORY_TOTAL_UPLOAD_SIZE_HISTOGRAM, uploaded_size);
+    m.record_timer(
+        scope,
+        domain,
+        metric::HISTORY_TOTAL_UPLOAD_SIZE,
+        uploaded_size,
+    );
+    m.int_histogram(
+        scope,
+        domain,
+        metric::HISTORY_TOTAL_UPLOAD_SIZE_HISTOGRAM,
+        uploaded_size,
+    );
     m.record_timer(scope, domain, metric::HISTORY_SIZE, history_size);
     m.int_histogram(scope, domain, metric::HISTORY_SIZE_HISTOGRAM, history_size);
     scoped.inc(metric::HISTORY_ARCHIVE_SUCCESS);
@@ -626,10 +722,30 @@ pub fn s3_archive_visibility(
         let encoded = encode(request).map_err(fail)?;
         let path = s3_key_path(uri);
         let indexes = [
-            (S3_PRIMARY_TYPE, &request.workflow_type_name, S3_INDEX_CLOSE, request.close_timestamp),
-            (S3_PRIMARY_TYPE, &request.workflow_type_name, S3_INDEX_START, request.start_timestamp),
-            (S3_PRIMARY_ID, &request.workflow_id, S3_INDEX_CLOSE, request.close_timestamp),
-            (S3_PRIMARY_ID, &request.workflow_id, S3_INDEX_START, request.start_timestamp),
+            (
+                S3_PRIMARY_TYPE,
+                &request.workflow_type_name,
+                S3_INDEX_CLOSE,
+                request.close_timestamp,
+            ),
+            (
+                S3_PRIMARY_TYPE,
+                &request.workflow_type_name,
+                S3_INDEX_START,
+                request.start_timestamp,
+            ),
+            (
+                S3_PRIMARY_ID,
+                &request.workflow_id,
+                S3_INDEX_CLOSE,
+                request.close_timestamp,
+            ),
+            (
+                S3_PRIMARY_ID,
+                &request.workflow_id,
+                S3_INDEX_START,
+                request.start_timestamp,
+            ),
         ];
         for (primary, value, secondary, ts) in indexes {
             // Go constructTimestampIndex.
@@ -710,8 +826,12 @@ fn gcs_archive_history_inner(
     source: &dyn HistoryBatchSource,
 ) -> Result<(), Failure> {
     let (opts, scope, domain) = (scoped.opts, scoped.scope, scoped.domain);
-    let non_retriable =
-        || Failure::new(ArchiverError::Other(GCS_ERR_UPLOAD_NON_RETRIABLE.to_owned()), false);
+    let non_retriable = || {
+        Failure::new(
+            ArchiverError::Other(GCS_ERR_UPLOAD_NON_RETRIABLE.to_owned()),
+            false,
+        )
+    };
     gcs_validate_uri(store, uri).map_err(|_| non_retriable())?;
     validate_history_request(request).map_err(|_| non_retriable())?;
     let mut progress = ArchiveProgress::default();
@@ -731,7 +851,10 @@ fn gcs_archive_history_inner(
         };
         if blob_mutated(request, &blob) && !source.archive_incomplete_history() {
             // Go returns ErrHistoryMutated as is (not errUploadNonRetriable): counted as transient.
-            return Err(Failure::new(ArchiverError::Other(ERR_HISTORY_MUTATED.into()), true));
+            return Err(Failure::new(
+                ArchiverError::Other(ERR_HISTORY_MUTATED.into()),
+                true,
+            ));
         }
         let encoded = encode(&blob["body"]).map_err(|_| non_retriable())?; // Go encodes Body only
         let filename = gcs_history_filename(
@@ -758,10 +881,25 @@ fn gcs_archive_history_inner(
         save_state(opts, &it, &mut progress);
     }
     let m = &opts.metrics;
-    m.add_counter(scope, domain, metric::HISTORY_TOTAL_UPLOAD_SIZE, total_upload_size);
+    m.add_counter(
+        scope,
+        domain,
+        metric::HISTORY_TOTAL_UPLOAD_SIZE,
+        total_upload_size,
+    );
     m.add_counter(scope, domain, metric::HISTORY_SIZE, total_upload_size);
-    m.int_histogram(scope, domain, metric::HISTORY_TOTAL_UPLOAD_SIZE_HISTOGRAM, total_upload_size);
-    m.int_histogram(scope, domain, metric::HISTORY_SIZE_HISTOGRAM, total_upload_size);
+    m.int_histogram(
+        scope,
+        domain,
+        metric::HISTORY_TOTAL_UPLOAD_SIZE_HISTOGRAM,
+        total_upload_size,
+    );
+    m.int_histogram(
+        scope,
+        domain,
+        metric::HISTORY_SIZE_HISTOGRAM,
+        total_upload_size,
+    );
     scoped.inc(metric::HISTORY_ARCHIVE_SUCCESS);
     Ok(())
 }
@@ -839,7 +977,10 @@ mod tests {
             if bucket != self.bucket {
                 return Err(StoreError::new(StoreErrorKind::NoSuchBucket, "no bucket"));
             }
-            self.objects.lock().unwrap().insert(key.to_owned(), data.to_vec());
+            self.objects
+                .lock()
+                .unwrap()
+                .insert(key.to_owned(), data.to_vec());
             Ok(())
         }
         fn head_object(&self, _b: &str, key: &str) -> Result<bool, StoreError> {
@@ -869,7 +1010,10 @@ mod tests {
 
     struct Src(Option<Vec<Value>>);
     impl HistoryBatchSource for Src {
-        fn read_all(&self, _r: &ArchiveHistoryRequest) -> Result<Option<Vec<Value>>, ArchiverError> {
+        fn read_all(
+            &self,
+            _r: &ArchiveHistoryRequest,
+        ) -> Result<Option<Vec<Value>>, ArchiverError> {
             Ok(self.0.clone())
         }
     }
@@ -910,7 +1054,10 @@ mod tests {
     struct Rec(Mutex<Vec<String>>);
     impl ArchiverMetrics for Rec {
         fn inc_counter(&self, scope: &str, domain: &str, name: &str) {
-            self.0.lock().unwrap().push(format!("inc {scope}/{domain}/{name}"));
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("inc {scope}/{domain}/{name}"));
         }
         fn add_counter(&self, _: &str, _: &str, name: &str, d: i64) {
             self.0.lock().unwrap().push(format!("add {name}={d}"));
@@ -924,7 +1071,10 @@ mod tests {
     }
 
     fn opts_with(rec: &Arc<Rec>) -> ArchiveOptions {
-        ArchiveOptions { metrics: rec.clone(), ..Default::default() }
+        ArchiveOptions {
+            metrics: rec.clone(),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -940,7 +1090,10 @@ mod tests {
         let b1 = it.next_blob().unwrap();
         assert_eq!(b1["header"]["is_last"], json!(false));
         assert_eq!(b1["header"]["last_event_id"], json!(2));
-        assert_eq!(it.state(), br#"{"NextEventID":3,"FinishedIteration":false}"#.to_vec());
+        assert_eq!(
+            it.state(),
+            br#"{"NextEventID":3,"FinishedIteration":false}"#.to_vec()
+        );
         // resume from state
         let mut it2 = HistoryIterator::from_state(&req, &src, one, &it.state()).unwrap();
         let b2 = it2.next_blob().unwrap();
@@ -952,7 +1105,10 @@ mod tests {
 
     #[test]
     fn s3_multi_blob_uses_batch_idx_and_emits_metrics() {
-        let store = Mock { bucket: "b".into(), ..Default::default() };
+        let store = Mock {
+            bucket: "b".into(),
+            ..Default::default()
+        };
         let uri = parse_uri("s3://b/p").unwrap();
         let rec = Arc::new(Rec::default());
         // events of two batches never fit one blob when the target is tiny: use big batches.
@@ -964,27 +1120,64 @@ mod tests {
         s3_archive_history(&store, "r", &uri, &r, &Src(Some(big)), &opts_with(&rec)).unwrap();
         assert_eq!(store.objects.lock().unwrap().len(), 3);
         for idx in 0..3 {
-            assert!(store.objects.lock().unwrap().contains_key(&s3_history_key("/p", "d", "w", "r", 7, idx)));
+            assert!(store
+                .objects
+                .lock()
+                .unwrap()
+                .contains_key(&s3_history_key("/p", "d", "w", "r", 7, idx)));
         }
         let log = rec.0.lock().unwrap().clone();
-        assert!(log.contains(&"inc HistoryArchiver/dn/history_archiver_archive_success".to_owned()), "{log:?}");
-        assert_eq!(log.iter().filter(|l| l.starts_with("timer history_archiver_blob_size=")).count(), 3);
-        assert!(log.iter().any(|l| l.starts_with("timer history_archiver_total_upload_size=")));
+        assert!(
+            log.contains(&"inc HistoryArchiver/dn/history_archiver_archive_success".to_owned()),
+            "{log:?}"
+        );
+        assert_eq!(
+            log.iter()
+                .filter(|l| l.starts_with("timer history_archiver_blob_size="))
+                .count(),
+            3
+        );
+        assert!(log
+            .iter()
+            .any(|l| l.starts_with("timer history_archiver_total_upload_size=")));
         assert!(log.iter().any(|l| l.starts_with("timer cadence_latency=")));
     }
 
     #[test]
     fn s3_blob_exists_counter_and_nonretriable_substitution() {
-        let store = Mock { bucket: "b".into(), ..Default::default() };
+        let store = Mock {
+            bucket: "b".into(),
+            ..Default::default()
+        };
         let uri = parse_uri("s3://b/p").unwrap();
-        store.objects.lock().unwrap().insert(s3_history_key("/p", "d", "w", "r", 7, 0), b"old".to_vec());
+        store
+            .objects
+            .lock()
+            .unwrap()
+            .insert(s3_history_key("/p", "d", "w", "r", 7, 0), b"old".to_vec());
         let rec = Arc::new(Rec::default());
-        s3_archive_history(&store, "r", &uri, &hist_req(), &Src(Some(batches())), &opts_with(&rec)).unwrap();
-        assert!(rec.0.lock().unwrap().contains(&"inc HistoryArchiver/dn/history_archiver_blob_exists".to_owned()));
+        s3_archive_history(
+            &store,
+            "r",
+            &uri,
+            &hist_req(),
+            &Src(Some(batches())),
+            &opts_with(&rec),
+        )
+        .unwrap();
+        assert!(rec
+            .0
+            .lock()
+            .unwrap()
+            .contains(&"inc HistoryArchiver/dn/history_archiver_blob_exists".to_owned()));
         // duplicate archival: history gone
         let rec = Arc::new(Rec::default());
         s3_archive_history(&store, "r", &uri, &hist_req(), &Src(None), &opts_with(&rec)).unwrap();
-        assert!(rec.0.lock().unwrap().contains(&"inc HistoryArchiver/dn/history_archiver_duplicate_archivals".to_owned()));
+        assert!(rec
+            .0
+            .lock()
+            .unwrap()
+            .contains(&"inc HistoryArchiver/dn/history_archiver_duplicate_archivals".to_owned()));
         // non-retryable error is substituted and counted
         let rec = Arc::new(Rec::default());
         let mut opts = opts_with(&rec);
@@ -993,11 +1186,16 @@ mod tests {
         bad.run_id.clear();
         let e = s3_archive_history(&store, "r", &uri, &bad, &Src(None), &opts).unwrap_err();
         assert_eq!(e.message(), "sub");
-        assert!(rec.0.lock().unwrap().contains(&"inc HistoryArchiver/dn/history_archiver_archive_non_retryable_error".to_owned()));
+        assert!(rec.0.lock().unwrap().contains(
+            &"inc HistoryArchiver/dn/history_archiver_archive_non_retryable_error".to_owned()
+        ));
         // retryable (internal) error: transient counter, not substituted
         struct Failing;
         impl HistoryBatchSource for Failing {
-            fn read_all(&self, _: &ArchiveHistoryRequest) -> Result<Option<Vec<Value>>, ArchiverError> {
+            fn read_all(
+                &self,
+                _: &ArchiveHistoryRequest,
+            ) -> Result<Option<Vec<Value>>, ArchiverError> {
                 Err(ArchiverError::Internal("db".into()))
             }
         }
@@ -1006,11 +1204,17 @@ mod tests {
         opts.non_retriable_error = Some(Arc::new(|| ArchiverError::Other("sub".into())));
         let e = s3_archive_history(&store, "r", &uri, &hist_req(), &Failing, &opts).unwrap_err();
         assert_eq!(e, ArchiverError::Internal("db".into()));
-        assert!(rec.0.lock().unwrap().contains(&"inc HistoryArchiver/dn/history_archiver_archive_transient_error".to_owned()));
+        assert!(rec.0.lock().unwrap().contains(
+            &"inc HistoryArchiver/dn/history_archiver_archive_transient_error".to_owned()
+        ));
         // visibility metrics
         let rec = Arc::new(Rec::default());
         s3_archive_visibility(&store, "r", &uri, &vis_req(), &opts_with(&rec)).unwrap();
-        assert!(rec.0.lock().unwrap().contains(&"inc VisibilityArchiver/dn/visibility_archiver_archive_success".to_owned()));
+        assert!(rec
+            .0
+            .lock()
+            .unwrap()
+            .contains(&"inc VisibilityArchiver/dn/visibility_archiver_archive_success".to_owned()));
     }
 
     #[test]
@@ -1028,7 +1232,10 @@ mod tests {
                 Ok(())
             }
         }
-        let store = Mock { bucket: "bkt".into(), ..Default::default() };
+        let store = Mock {
+            bucket: "bkt".into(),
+            ..Default::default()
+        };
         let uri = parse_uri("gs://bkt/p").unwrap();
         let big: Vec<Value> = (0..2)
             .map(|i| json!({"events":[{"eventId": i + 1, "version": 7, "pad": "x".repeat(TARGET_HISTORY_BLOB_SIZE)}]}))
@@ -1040,16 +1247,29 @@ mod tests {
         gcs_archive_history(&store, &uri, &r, &Src(Some(big.clone())), &opts_with(&rec)).unwrap();
         assert_eq!(store.objects.lock().unwrap().len(), 1);
         let log = rec.0.lock().unwrap().clone();
-        assert!(log.iter().any(|l| l.starts_with("add history_archiver_total_upload_size=")), "{log:?}");
+        assert!(
+            log.iter()
+                .any(|l| l.starts_with("add history_archiver_total_upload_size=")),
+            "{log:?}"
+        );
         assert!(log.contains(&"inc HistoryArchiver/dn/history_archiver_archive_success".to_owned()));
         // With a progress manager the part number advances.
-        let store2 = Mock { bucket: "bkt".into(), ..Default::default() };
+        let store2 = Mock {
+            bucket: "bkt".into(),
+            ..Default::default()
+        };
         let pm = Arc::new(Pm(Mutex::default()));
-        let opts = ArchiveOptions { progress_manager: Some(pm.clone()), ..Default::default() };
+        let opts = ArchiveOptions {
+            progress_manager: Some(pm.clone()),
+            ..Default::default()
+        };
         gcs_archive_history(&store2, &uri, &r, &Src(Some(big)), &opts).unwrap();
         assert_eq!(store2.objects.lock().unwrap().len(), 2);
         let saved = pm.0.lock().unwrap().clone();
-        assert_eq!(saved.iter().map(|p| p.batch_idx).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(
+            saved.iter().map(|p| p.batch_idx).collect::<Vec<_>>(),
+            [1, 2]
+        );
         // errUploadNonRetriable is non-retryable (substituted); other errors are transient.
         let rec = Arc::new(Rec::default());
         let mut opts = opts_with(&rec);
@@ -1057,12 +1277,31 @@ mod tests {
         let missing = parse_uri("gs://nope/p").unwrap();
         let e = gcs_archive_history(&store, &missing, &hist_req(), &Src(None), &opts).unwrap_err();
         assert_eq!(e.message(), "sub");
-        assert!(rec.0.lock().unwrap().contains(&"inc HistoryArchiver/dn/history_archiver_archive_non_retryable_error".to_owned()));
-        let failing = Mock { bucket: "bkt".into(), fail_put: true, ..Default::default() };
+        assert!(rec.0.lock().unwrap().contains(
+            &"inc HistoryArchiver/dn/history_archiver_archive_non_retryable_error".to_owned()
+        ));
+        let failing = Mock {
+            bucket: "bkt".into(),
+            fail_put: true,
+            ..Default::default()
+        };
         let rec = Arc::new(Rec::default());
-        let e = gcs_archive_history(&failing, &uri, &hist_req(), &Src(Some(batches())), &opts_with(&rec)).unwrap_err();
+        let e = gcs_archive_history(
+            &failing,
+            &uri,
+            &hist_req(),
+            &Src(Some(batches())),
+            &opts_with(&rec),
+        )
+        .unwrap_err();
         assert_eq!(e.message(), "put failed");
-        let n = rec.0.lock().unwrap().iter().filter(|l| l.ends_with("history_archiver_archive_transient_error")).count();
+        let n = rec
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.ends_with("history_archiver_archive_transient_error"))
+            .count();
         assert_eq!(n, 2, "Go counts the transient upload error twice");
         // visibility: bucket-not-found is non-retryable -> substituted; metrics on the history scope
         let rec = Arc::new(Rec::default());
@@ -1070,17 +1309,34 @@ mod tests {
         opts.non_retriable_error = Some(Arc::new(|| ArchiverError::Other("sub".into())));
         let e = gcs_archive_visibility(&store, &missing, &vis_req(), &opts).unwrap_err();
         assert_eq!(e.message(), "sub");
-        assert!(rec.0.lock().unwrap().contains(&"inc HistoryArchiver/dn/visibility_archiver_archive_non_retryable_error".to_owned()));
+        assert!(rec.0.lock().unwrap().contains(
+            &"inc HistoryArchiver/dn/visibility_archiver_archive_non_retryable_error".to_owned()
+        ));
         let rec = Arc::new(Rec::default());
         gcs_archive_visibility(&store, &uri, &vis_req(), &opts_with(&rec)).unwrap();
-        assert!(rec.0.lock().unwrap().contains(&"inc HistoryArchiver/dn/visibility_archiver_archive_success".to_owned()));
+        assert!(rec
+            .0
+            .lock()
+            .unwrap()
+            .contains(&"inc HistoryArchiver/dn/visibility_archiver_archive_success".to_owned()));
     }
 
     #[test]
     fn s3_history_archive_writes_blob_and_roundtrips() {
-        let store = Mock { bucket: "b".into(), ..Default::default() };
+        let store = Mock {
+            bucket: "b".into(),
+            ..Default::default()
+        };
         let uri = parse_uri("s3://b/prefix").unwrap();
-        s3_archive_history(&store, "us-east-1", &uri, &hist_req(), &Src(Some(batches())), &ArchiveOptions::default()).unwrap();
+        s3_archive_history(
+            &store,
+            "us-east-1",
+            &uri,
+            &hist_req(),
+            &Src(Some(batches())),
+            &ArchiveOptions::default(),
+        )
+        .unwrap();
         let key = s3_history_key("/prefix", "d", "w", "r", 7, 0);
         let blob: Value = serde_json::from_slice(&store.objects.lock().unwrap()[&key]).unwrap();
         assert_eq!(blob["header"]["is_last"], json!(true));
@@ -1108,39 +1364,105 @@ mod tests {
 
     #[test]
     fn s3_history_existing_key_is_not_overwritten_and_gone_history_skips() {
-        let store = Mock { bucket: "b".into(), ..Default::default() };
+        let store = Mock {
+            bucket: "b".into(),
+            ..Default::default()
+        };
         let uri = parse_uri("s3://b/prefix").unwrap();
         let key = s3_history_key("/prefix", "d", "w", "r", 7, 0);
-        store.objects.lock().unwrap().insert(key.clone(), b"old".to_vec());
-        s3_archive_history(&store, "r", &uri, &hist_req(), &Src(Some(batches())), &ArchiveOptions::default()).unwrap();
+        store
+            .objects
+            .lock()
+            .unwrap()
+            .insert(key.clone(), b"old".to_vec());
+        s3_archive_history(
+            &store,
+            "r",
+            &uri,
+            &hist_req(),
+            &Src(Some(batches())),
+            &ArchiveOptions::default(),
+        )
+        .unwrap();
         assert_eq!(store.objects.lock().unwrap()[&key], b"old".to_vec());
-        let empty = Mock { bucket: "b".into(), ..Default::default() };
-        s3_archive_history(&empty, "r", &uri, &hist_req(), &Src(None), &ArchiveOptions::default()).unwrap();
+        let empty = Mock {
+            bucket: "b".into(),
+            ..Default::default()
+        };
+        s3_archive_history(
+            &empty,
+            "r",
+            &uri,
+            &hist_req(),
+            &Src(None),
+            &ArchiveOptions::default(),
+        )
+        .unwrap();
         assert!(empty.objects.lock().unwrap().is_empty());
     }
 
     #[test]
     fn s3_history_errors_like_go() {
-        let store = Mock { bucket: "b".into(), ..Default::default() };
+        let store = Mock {
+            bucket: "b".into(),
+            ..Default::default()
+        };
         let bad = parse_uri("file:///tmp/x").unwrap();
-        assert!(s3_archive_history(&store, "r", &bad, &hist_req(), &Src(None), &ArchiveOptions::default()).is_err());
+        assert!(s3_archive_history(
+            &store,
+            "r",
+            &bad,
+            &hist_req(),
+            &Src(None),
+            &ArchiveOptions::default()
+        )
+        .is_err());
         let uri = parse_uri("s3://b/p").unwrap();
         let mut r = hist_req();
         r.domain_id.clear();
-        assert!(s3_archive_history(&store, "r", &uri, &r, &Src(None), &ArchiveOptions::default()).is_err());
+        assert!(s3_archive_history(
+            &store,
+            "r",
+            &uri,
+            &r,
+            &Src(None),
+            &ArchiveOptions::default()
+        )
+        .is_err());
         let missing = parse_uri("s3://other/p").unwrap();
-        let e = s3_archive_history(&store, "r", &missing, &hist_req(), &Src(Some(batches())), &ArchiveOptions::default())
-            .unwrap_err();
+        let e = s3_archive_history(
+            &store,
+            "r",
+            &missing,
+            &hist_req(),
+            &Src(Some(batches())),
+            &ArchiveOptions::default(),
+        )
+        .unwrap_err();
         assert_eq!(e, ArchiverError::BadRequest(ERR_BUCKET_NOT_EXISTS.into()));
-        let failing = Mock { bucket: "b".into(), fail_put: true, ..Default::default() };
-        let e = s3_archive_history(&failing, "r", &uri, &hist_req(), &Src(Some(batches())), &ArchiveOptions::default())
-            .unwrap_err();
+        let failing = Mock {
+            bucket: "b".into(),
+            fail_put: true,
+            ..Default::default()
+        };
+        let e = s3_archive_history(
+            &failing,
+            "r",
+            &uri,
+            &hist_req(),
+            &Src(Some(batches())),
+            &ArchiveOptions::default(),
+        )
+        .unwrap_err();
         assert_eq!(e.message(), "put failed");
     }
 
     #[test]
     fn s3_visibility_archive_writes_four_indexes() {
-        let store = Mock { bucket: "b".into(), ..Default::default() };
+        let store = Mock {
+            bucket: "b".into(),
+            ..Default::default()
+        };
         let uri = parse_uri("s3://b/prefix").unwrap();
         s3_archive_visibility(&store, "r", &uri, &vis_req(), &ArchiveOptions::default()).unwrap();
         let keys: Vec<String> = store.objects.lock().unwrap().keys().cloned().collect();
@@ -1155,7 +1477,9 @@ mod tests {
         );
         let mut bad = vis_req();
         bad.close_timestamp = 0;
-        assert!(s3_archive_visibility(&store, "r", &uri, &bad, &ArchiveOptions::default()).is_err());
+        assert!(
+            s3_archive_visibility(&store, "r", &uri, &bad, &ArchiveOptions::default()).is_err()
+        );
     }
 
     #[test]
@@ -1175,9 +1499,19 @@ mod tests {
 
     #[test]
     fn gcs_history_and_visibility_archive() {
-        let store = Mock { bucket: "bkt".into(), ..Default::default() };
+        let store = Mock {
+            bucket: "bkt".into(),
+            ..Default::default()
+        };
         let uri = parse_uri("gs://bkt/cadence_archival/dev").unwrap();
-        gcs_archive_history(&store, &uri, &hist_req(), &Src(Some(batches())), &ArchiveOptions::default()).unwrap();
+        gcs_archive_history(
+            &store,
+            &uri,
+            &hist_req(),
+            &Src(Some(batches())),
+            &ArchiveOptions::default(),
+        )
+        .unwrap();
         gcs_archive_visibility(&store, &uri, &vis_req(), &ArchiveOptions::default()).unwrap();
         let keys: Vec<String> = store.objects.lock().unwrap().keys().cloned().collect();
         assert_eq!(keys.len(), 3);
@@ -1200,21 +1534,45 @@ mod tests {
 
     #[test]
     fn gcs_errors_like_go() {
-        let store = Mock { bucket: "bkt".into(), ..Default::default() };
+        let store = Mock {
+            bucket: "bkt".into(),
+            ..Default::default()
+        };
         let missing = parse_uri("gs://nope/p").unwrap();
-        let e = gcs_archive_history(&store, &missing, &hist_req(), &Src(None), &ArchiveOptions::default()).unwrap_err();
+        let e = gcs_archive_history(
+            &store,
+            &missing,
+            &hist_req(),
+            &Src(None),
+            &ArchiveOptions::default(),
+        )
+        .unwrap_err();
         assert_eq!(e.message(), GCS_ERR_UPLOAD_NON_RETRIABLE);
-        let e = gcs_archive_visibility(&store, &missing, &vis_req(), &ArchiveOptions::default()).unwrap_err();
+        let e = gcs_archive_visibility(&store, &missing, &vis_req(), &ArchiveOptions::default())
+            .unwrap_err();
         assert_eq!(e.message(), GCS_ERR_BUCKET_NOT_EXIST);
         let uri = parse_uri("gs://bkt/p").unwrap();
-        let failing = Mock { bucket: "bkt".into(), fail_put: true, ..Default::default() };
-        let e = gcs_archive_visibility(&failing, &uri, &vis_req(), &ArchiveOptions::default()).unwrap_err();
+        let failing = Mock {
+            bucket: "bkt".into(),
+            fail_put: true,
+            ..Default::default()
+        };
+        let e = gcs_archive_visibility(&failing, &uri, &vis_req(), &ArchiveOptions::default())
+            .unwrap_err();
         assert_eq!(e.message(), GCS_ERR_RETRIABLE);
-        let e = gcs_archive_history(&failing, &uri, &hist_req(), &Src(Some(batches())), &ArchiveOptions::default()).unwrap_err();
+        let e = gcs_archive_history(
+            &failing,
+            &uri,
+            &hist_req(),
+            &Src(Some(batches())),
+            &ArchiveOptions::default(),
+        )
+        .unwrap_err();
         assert_eq!(e.message(), "put failed");
         let mut r = hist_req();
         r.run_id.clear();
-        let e = gcs_archive_history(&store, &uri, &r, &Src(None), &ArchiveOptions::default()).unwrap_err();
+        let e = gcs_archive_history(&store, &uri, &r, &Src(None), &ArchiveOptions::default())
+            .unwrap_err();
         assert_eq!(e.message(), GCS_ERR_UPLOAD_NON_RETRIABLE);
     }
 
@@ -1224,10 +1582,17 @@ mod tests {
         calls: Mutex<Vec<i64>>,
     }
     impl HistoryBatchSource for Paged {
-        fn read_all(&self, _r: &ArchiveHistoryRequest) -> Result<Option<Vec<Value>>, ArchiverError> {
+        fn read_all(
+            &self,
+            _r: &ArchiveHistoryRequest,
+        ) -> Result<Option<Vec<Value>>, ArchiverError> {
             panic!("the iterator must page, not read everything up front");
         }
-        fn read_page(&self, _r: &ArchiveHistoryRequest, first: i64) -> Result<Vec<Value>, ArchiverError> {
+        fn read_page(
+            &self,
+            _r: &ArchiveHistoryRequest,
+            first: i64,
+        ) -> Result<Vec<Value>, ArchiverError> {
             self.calls.lock().unwrap().push(first);
             let page = crate::archiver::page_from(&self.all, first);
             if page.is_empty() {
@@ -1243,18 +1608,27 @@ mod tests {
         let big: Vec<Value> = (0..3)
             .map(|i| json!({"events":[{"eventId": i + 1, "version": 7, "pad": "x".repeat(1000)}]}))
             .collect();
-        let src = Paged { all: big, calls: Mutex::default() };
+        let src = Paged {
+            all: big,
+            calls: Mutex::default(),
+        };
         // target below one batch: each blob has one batch, lookahead read decides `finished`.
         let mut it = HistoryIterator::new(&req, &src, 10);
         let b1 = it.next_blob().unwrap();
         assert_eq!(b1["header"]["is_last"], json!(false));
-        assert_eq!(it.state(), br#"{"NextEventID":2,"FinishedIteration":false}"#.to_vec());
+        assert_eq!(
+            it.state(),
+            br#"{"NextEventID":2,"FinishedIteration":false}"#.to_vec()
+        );
         it.next_blob().unwrap();
         let b3 = it.next_blob().unwrap();
         assert_eq!(b3["header"]["is_last"], json!(true));
         assert!(!it.has_next());
         // Go: a finished iteration encodes NextEventID 0.
-        assert_eq!(it.state(), br#"{"NextEventID":0,"FinishedIteration":true}"#.to_vec());
+        assert_eq!(
+            it.state(),
+            br#"{"NextEventID":0,"FinishedIteration":true}"#.to_vec()
+        );
         // read(1) -> blob1 returns mid-page; read(2); read(3) + lookahead read(4).
         assert_eq!(*src.calls.lock().unwrap(), vec![1, 2, 3, 4]);
     }
@@ -1262,9 +1636,15 @@ mod tests {
     #[test]
     fn iterator_first_page_not_found_is_entity_not_exists() {
         let req = hist_req();
-        let src = Paged { all: vec![], calls: Mutex::default() };
+        let src = Paged {
+            all: vec![],
+            calls: Mutex::default(),
+        };
         let mut it = HistoryIterator::new(&req, &src, 10);
-        assert!(matches!(it.next_blob(), Err(ArchiverError::EntityNotExists(_))));
+        assert!(matches!(
+            it.next_blob(),
+            Err(ArchiverError::EntityNotExists(_))
+        ));
     }
 
     #[test]
@@ -1276,47 +1656,85 @@ mod tests {
         let mut it = HistoryIterator::new(&req, &src, usize::MAX);
         let blob = it.next_blob().unwrap();
         let body = &blob["body"][0]["events"][0];
-        assert!(body.get("eventId").is_some() && body.get("version").is_none() && body.get("taskId").is_none());
+        assert!(
+            body.get("eventId").is_some()
+                && body.get("version").is_none()
+                && body.get("taskId").is_none()
+        );
         let go = br#"{"events":[{"note":"a\u003cb\u003e\u0026c"}]}"#;
-        assert_eq!(go_json_bytes(&json!({"events":[{"note":"a<b>&c"}]})), go.to_vec());
-        assert_eq!(estimate_size(&json!({"events":[{"note":"a<b>&c"}]})), go.len());
+        assert_eq!(
+            go_json_bytes(&json!({"events":[{"note":"a<b>&c"}]})),
+            go.to_vec()
+        );
+        assert_eq!(
+            estimate_size(&json!({"events":[{"note":"a<b>&c"}]})),
+            go.len()
+        );
         // blob bytes are the Go-compatible encoding of the blob
         let enc = encode(&blob).unwrap();
-        assert!(String::from_utf8(enc).unwrap().contains("a\\u003cb\\u003e\\u0026c"));
+        assert!(String::from_utf8(enc)
+            .unwrap()
+            .contains("a\\u003cb\\u003e\\u0026c"));
     }
 
     #[test]
     fn mutated_history_is_checked_per_blob() {
-        let store = Mock { bucket: "b".into(), ..Default::default() };
+        let store = Mock {
+            bucket: "b".into(),
+            ..Default::default()
+        };
         let uri = parse_uri("s3://b/p").unwrap();
         let mut r = hist_req();
         r.next_event_id = 99; // last event 3 + 1 != 99
-        let e = s3_archive_history(&store, "r", &uri, &r, &Src(Some(batches())), &ArchiveOptions::default()).unwrap_err();
+        let e = s3_archive_history(
+            &store,
+            "r",
+            &uri,
+            &r,
+            &Src(Some(batches())),
+            &ArchiveOptions::default(),
+        )
+        .unwrap_err();
         assert_eq!(e.message(), ERR_HISTORY_MUTATED);
         assert!(store.objects.lock().unwrap().is_empty());
         // Source allowing incomplete history archives anyway.
         struct Lax(Vec<Value>);
         impl HistoryBatchSource for Lax {
-            fn read_all(&self, _: &ArchiveHistoryRequest) -> Result<Option<Vec<Value>>, ArchiverError> {
+            fn read_all(
+                &self,
+                _: &ArchiveHistoryRequest,
+            ) -> Result<Option<Vec<Value>>, ArchiverError> {
                 Ok(Some(self.0.clone()))
             }
             fn archive_incomplete_history(&self) -> bool {
                 true
             }
         }
-        s3_archive_history(&store, "r", &uri, &r, &Lax(batches()), &ArchiveOptions::default()).unwrap();
+        s3_archive_history(
+            &store,
+            "r",
+            &uri,
+            &r,
+            &Lax(batches()),
+            &ArchiveOptions::default(),
+        )
+        .unwrap();
         assert_eq!(store.objects.lock().unwrap().len(), 1);
     }
 
     #[test]
     fn inline_style_options_pass_errors_through_without_progress() {
         // Go inline archival: no NonRetriableError (error unchanged) and no ProgressManager.
-        let store = Mock { bucket: "b".into(), ..Default::default() };
+        let store = Mock {
+            bucket: "b".into(),
+            ..Default::default()
+        };
         let uri = parse_uri("s3://b/p").unwrap();
         let mut bad = hist_req();
         bad.run_id.clear();
         let rec = Arc::new(Rec::default());
-        let e = s3_archive_history(&store, "r", &uri, &bad, &Src(None), &opts_with(&rec)).unwrap_err();
+        let e =
+            s3_archive_history(&store, "r", &uri, &bad, &Src(None), &opts_with(&rec)).unwrap_err();
         assert_eq!(e.message(), crate::archiver::ERR_INVALID_ARCHIVE_REQUEST);
     }
 
@@ -1333,7 +1751,9 @@ mod tests {
         assert!(a.get("firstScheduledTimeNano").is_none());
         assert!(a.get("attempt").is_none());
         assert_eq!(a["firstScheduleTimeNano"], "2023-11-14T22:13:20.123Z");
-        assert_eq!(go_rfc3339_nano_utc(1_700_000_000_000_000_000), "2023-11-14T22:13:20Z");
+        assert_eq!(
+            go_rfc3339_nano_utc(1_700_000_000_000_000_000),
+            "2023-11-14T22:13:20Z"
+        );
     }
-
 }

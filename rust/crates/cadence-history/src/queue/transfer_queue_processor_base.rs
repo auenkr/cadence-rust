@@ -17,14 +17,16 @@ use tokio::task::JoinHandle;
 use super::action::ActionType;
 use super::constants::{DEFAULT_PROCESSING_QUEUE_LEVEL, GRACEFUL_SHUTDOWN_TIMEOUT};
 use super::deps::{
-    Daemon, Limiter, NotifyTaskInfo, QueueError, Redispatcher, ShardContext, TaskInitializer, TaskKey, TaskProcessor,
-    TaskRef, Time, GetHistoryTasksRequest, HistoryTaskCategory, HistoryTaskKey, PersistenceTask, MetricsScope,
+    Daemon, GetHistoryTasksRequest, HistoryTaskCategory, HistoryTaskKey, Limiter, MetricsScope,
+    NotifyTaskInfo, PersistenceTask, QueueError, Redispatcher, ShardContext, TaskInitializer,
+    TaskKey, TaskProcessor, TaskRef, Time,
 };
 use super::processing_queue::min_task_key;
 use super::processing_queue_state::ProcessingQueueState;
 use super::processor_base::{
-    ActionNotification, ProcessorBase, QueueShutdownFn, UpdateClusterAckLevelFn, UpdateMaxReadLevelFn,
-    UpdateProcessingQueueStatesFn, DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED,
+    ActionNotification, ProcessorBase, QueueShutdownFn, UpdateClusterAckLevelFn,
+    UpdateMaxReadLevelFn, UpdateProcessingQueueStatesFn, DAEMON_STATUS_INITIALIZED,
+    DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED,
 };
 use super::processor_options::QueueProcessorOptions;
 use super::split_policy::LookAheadFunc;
@@ -120,7 +122,10 @@ impl TransferQueueProcessorBase {
             process_tx,
             receivers: StdMutex::new(Some((notify_rx, process_rx))),
             start_jitter_timer: StdMutex::new(None),
-            processing: StdMutex::new(ProcessingState { backoff_timer: HashMap::new(), should_process: HashMap::new() }),
+            processing: StdMutex::new(ProcessingState {
+                backoff_timer: HashMap::new(),
+                should_process: HashMap::new(),
+            }),
             split: StdMutex::new(SplitState {
                 last_split_time: Time::ZERO,
                 last_max_read_level: 0,
@@ -135,7 +140,12 @@ impl TransferQueueProcessorBase {
         if self
             .base
             .status
-            .compare_exchange(DAEMON_STATUS_INITIALIZED, DAEMON_STATUS_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_INITIALIZED,
+                DAEMON_STATUS_STARTED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -159,9 +169,16 @@ impl TransferQueueProcessorBase {
             tokio::spawn(async move { t.notify_all_queue_collections().await });
         }
 
-        let (notify_rx, process_rx) = self.receivers.lock().unwrap().take().expect("receivers taken once");
+        let (notify_rx, process_rx) = self
+            .receivers
+            .lock()
+            .unwrap()
+            .take()
+            .expect("receivers taken once");
         let t = self.clone();
-        self.base.shutdown_wg.spawn(async move { t.processor_pump(notify_rx, process_rx).await });
+        self.base
+            .shutdown_wg
+            .spawn(async move { t.processor_pump(notify_rx, process_rx).await });
         tracing::info!("Transfer queue processor state changed: started");
     }
 
@@ -170,7 +187,12 @@ impl TransferQueueProcessorBase {
         if self
             .base
             .status
-            .compare_exchange(DAEMON_STATUS_STARTED, DAEMON_STATUS_STOPPED, Ordering::SeqCst, Ordering::SeqCst)
+            .compare_exchange(
+                DAEMON_STATUS_STARTED,
+                DAEMON_STATUS_STOPPED,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
             .is_err()
         {
             return;
@@ -192,7 +214,10 @@ impl TransferQueueProcessorBase {
         }
 
         self.base.shutdown_wg.close();
-        if tokio::time::timeout(GRACEFUL_SHUTDOWN_TIMEOUT, self.base.shutdown_wg.wait()).await.is_err() {
+        if tokio::time::timeout(GRACEFUL_SHUTDOWN_TIMEOUT, self.base.shutdown_wg.wait())
+            .await
+            .is_err()
+        {
             tracing::warn!("transferQueueProcessorBase timed out on shut down");
         }
 
@@ -235,7 +260,9 @@ impl TransferQueueProcessorBase {
             return;
         }
 
-        self.base.metrics_scope.inc_counter("ProcessingQueueThrottledCounter");
+        self.base
+            .metrics_scope
+            .inc_counter("ProcessingQueueThrottledCounter");
         tracing::info!(queue_level = level, "Throttled processing queue");
 
         let backoff = jit_duration(
@@ -258,11 +285,30 @@ impl TransferQueueProcessorBase {
         p.backoff_timer.insert(level, h);
     }
 
-    async fn processor_pump(self: Arc<Self>, mut notify_rx: mpsc::Receiver<()>, mut process_rx: mpsc::Receiver<()>) {
+    async fn processor_pump(
+        self: Arc<Self>,
+        mut notify_rx: mpsc::Receiver<()>,
+        mut process_rx: mpsc::Receiver<()>,
+    ) {
         let opts = self.base.options.clone();
-        let ack_d = || jit_duration((opts.update_ack_interval)(), (opts.update_ack_interval_jitter_coefficient)());
-        let split_d = || jit_duration((opts.split_queue_interval)(), (opts.split_queue_interval_jitter_coefficient)());
-        let poll_d = || jit_duration((opts.max_poll_interval)(), (opts.max_poll_interval_jitter_coefficient)());
+        let ack_d = || {
+            jit_duration(
+                (opts.update_ack_interval)(),
+                (opts.update_ack_interval_jitter_coefficient)(),
+            )
+        };
+        let split_d = || {
+            jit_duration(
+                (opts.split_queue_interval)(),
+                (opts.split_queue_interval_jitter_coefficient)(),
+            )
+        };
+        let poll_d = || {
+            jit_duration(
+                (opts.max_poll_interval)(),
+                (opts.max_poll_interval_jitter_coefficient)(),
+            )
+        };
 
         let update_ack_timer = tokio::time::sleep(ack_d());
         tokio::pin!(update_ack_timer);
@@ -362,20 +408,36 @@ impl TransferQueueProcessorBase {
             let (active_id, read_level, max_level, domain_filter) = match colls[i].active_queue() {
                 // process for this queue collection has finished; new queue may be added after split/merge
                 None => continue,
-                Some(q) => (q.id, q.state().read_level(), q.state().max_level(), q.state().domain_filter().clone()),
+                Some(q) => (
+                    q.id,
+                    q.state().read_level(),
+                    q.state().max_level(),
+                    q.state().domain_filter().clone(),
+                ),
             };
 
             // Go getImmediateTaskMaxReadLevel blocks on the shard lock held by an in-flight write.
             self.base.shard.wait_in_flight_task_writes().await;
             let max_read_level = min_task_key(max_level, (self.base.update_max_read_level)());
-            crate::pump_trace!("p3_levels", "read={} max_read={}", transfer_task_id(read_level), transfer_task_id(max_read_level));
+            crate::pump_trace!(
+                "p3_levels",
+                "read={} max_read={}",
+                transfer_task_id(read_level),
+                transfer_task_id(max_read_level)
+            );
 
             if !read_level.less(&max_read_level) {
                 // no task need to be processed for now, wait for new task notification
                 continue;
             }
 
-            if self.base.rate_limiter.wait(LOAD_QUEUE_TASK_THROTTLE_RETRY_DELAY).await.is_err() {
+            if self
+                .base
+                .rate_limiter
+                .wait(LOAD_QUEUE_TASK_THROTTLE_RETRY_DELAY)
+                .await
+                .is_err()
+            {
                 if level != DEFAULT_PROCESSING_QUEUE_LEVEL {
                     self.setup_backoff_timer(level);
                 } else {
@@ -420,14 +482,18 @@ impl TransferQueueProcessorBase {
 
                 if info.is_corrupted() {
                     tracing::error!(task = ?info, "Processing queue encountered a corrupted task");
-                    self.base.metrics_scope.inc_counter("CorruptedHistoryTaskCounter");
+                    self.base
+                        .metrics_scope
+                        .inc_counter("CorruptedHistoryTaskCounter");
                     continue;
                 }
 
                 let task = (self.task_initializer)(info.clone());
                 tasks.insert(new_transfer_task_key(info.get_task_id()), task.clone());
                 let lat = now.sub_nanos(info.get_visibility_timestamp()).max(0) as u64;
-                self.base.metrics_scope.record_timer("TaskEnqueueToFetchLatency", Duration::from_nanos(lat));
+                self.base
+                    .metrics_scope
+                    .record_timer("TaskEnqueueToFetchLatency", Duration::from_nanos(lat));
                 match self.base.submit_task(task).await {
                     // only err here is due to the fact that processor has been shutdown
                     Err(_) => return,
@@ -483,13 +549,15 @@ impl TransferQueueProcessorBase {
             if current_max_read_level - last_max_read_level < (2i64 << (range_bits - 1)) {
                 // only update the estimation when rangeID is not renewed
                 let secs = (current_time.sub_nanos(last_split_time) as f64 / 1e9) as i64;
-                let num_tasks_per_minute = (current_max_read_level - last_max_read_level) / secs * 60;
+                let num_tasks_per_minute =
+                    (current_max_read_level - last_max_read_level) / secs * 60;
 
                 if st.estimated_tasks_per_minute == 0 {
                     // set the initial value for the estimation
                     st.estimated_tasks_per_minute = num_tasks_per_minute;
                 } else {
-                    st.estimated_tasks_per_minute = (NUM_TASKS_ESTIMATION_DECAY * st.estimated_tasks_per_minute as f64
+                    st.estimated_tasks_per_minute = (NUM_TASKS_ESTIMATION_DECAY
+                        * st.estimated_tasks_per_minute as f64
                         + (1.0 - NUM_TASKS_ESTIMATION_DECAY) * num_tasks_per_minute as f64)
                         as i64;
                 }
@@ -503,7 +571,9 @@ impl TransferQueueProcessorBase {
             let estimated = st.estimated_tasks_per_minute;
             let opts = self.base.options.clone();
             let look_ahead: LookAheadFunc = Arc::new(move |key: TaskKey, domain_id: &str| {
-                let minutes = ((opts.split_look_ahead_duration_by_domain_id)(domain_id).as_secs_f64() / 60.0) as i64;
+                let minutes = ((opts.split_look_ahead_duration_by_domain_id)(domain_id)
+                    .as_secs_f64()
+                    / 60.0) as i64;
                 let total = estimated * minutes;
                 // ensure the above calculation doesn't overflow and cap the maximum look ahead interval
                 let total = total.min(2i64 << range_bits).max(0);
@@ -516,19 +586,24 @@ impl TransferQueueProcessorBase {
         drop(st);
 
         let Some(policy) = policy else { return };
-        self.base.split_processing_queue_collection(&mut colls, Some(policy.as_ref()), |level, _| {
-            self.ready_for_process(level);
-        });
+        self.base.split_processing_queue_collection(
+            &mut colls,
+            Some(policy.as_ref()),
+            |level, _| {
+                self.ready_for_process(level);
+            },
+        );
     }
 
     async fn handle_action_notification(&self, notification: ActionNotification) {
         let is_reset = matches!(notification.action.action_type, ActionType::Reset);
         let mut colls = self.base.processing_queue_collections.lock().await;
-        self.base.handle_action_notification(&mut colls, notification, || {
-            if is_reset {
-                self.ready_for_process(DEFAULT_PROCESSING_QUEUE_LEVEL);
-            }
-        });
+        self.base
+            .handle_action_notification(&mut colls, notification, || {
+                if is_reset {
+                    self.ready_for_process(DEFAULT_PROCESSING_QUEUE_LEVEL);
+                }
+            });
     }
 
     /// Go `readTasks`: (tasks, more).

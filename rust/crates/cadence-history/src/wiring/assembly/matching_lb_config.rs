@@ -32,28 +32,77 @@ impl LbFlags<'_> {
     fn get(&self, key: &str, filters: &Filters, kind: DynKind) -> Option<serde_json::Value> {
         self.0?.get_typed(key, filters, kind)
     }
-    fn tl(&self, key: &str, kind: DynKind, domain: &str, task_list: &str, task_type: i32) -> Option<serde_json::Value> {
+    fn tl(
+        &self,
+        key: &str,
+        kind: DynKind,
+        domain: &str,
+        task_list: &str,
+        task_type: i32,
+    ) -> Option<serde_json::Value> {
         self.get(key, &task_list_filters(domain, task_list, task_type), kind)
     }
     pub(crate) fn num_read_partitions(&self, domain: &str, task_list: &str, task_type: i32) -> i64 {
-        self.tl("matching.numTasklistReadPartitions", DynKind::Int, domain, task_list, task_type).and_then(|v| v.as_i64()).unwrap_or(1)
+        self.tl(
+            "matching.numTasklistReadPartitions",
+            DynKind::Int,
+            domain,
+            task_list,
+            task_type,
+        )
+        .and_then(|v| v.as_i64())
+        .unwrap_or(1)
     }
-    pub(crate) fn num_write_partitions(&self, domain: &str, task_list: &str, task_type: i32) -> i64 {
-        self.tl("matching.numTasklistWritePartitions", DynKind::Int, domain, task_list, task_type).and_then(|v| v.as_i64()).unwrap_or(1)
+    pub(crate) fn num_write_partitions(
+        &self,
+        domain: &str,
+        task_list: &str,
+        task_type: i32,
+    ) -> i64 {
+        self.tl(
+            "matching.numTasklistWritePartitions",
+            DynKind::Int,
+            domain,
+            task_list,
+            task_type,
+        )
+        .and_then(|v| v.as_i64())
+        .unwrap_or(1)
     }
     pub(crate) fn read_from_cache(&self, domain: &str, task_list: &str, task_type: i32) -> bool {
-        self.tl("matching.enableGetNumberOfPartitionsFromCache", DynKind::Bool, domain, task_list, task_type)
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
+        self.tl(
+            "matching.enableGetNumberOfPartitionsFromCache",
+            DynKind::Bool,
+            domain,
+            task_list,
+            task_type,
+        )
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
     }
     pub(crate) fn strategy(&self, domain: &str, task_list: &str, task_type: i32) -> String {
-        self.tl("system.tasklistLoadBalancerStrategy", DynKind::String, domain, task_list, task_type)
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_else(|| "weighted".to_owned())
+        self.tl(
+            "system.tasklistLoadBalancerStrategy",
+            DynKind::String,
+            domain,
+            task_list,
+            task_type,
+        )
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "weighted".to_owned())
     }
     pub(crate) fn isolation_assignment_enabled(&self, domain: &str) -> bool {
-        let f = Filters { domain_name: Some(domain.to_owned()), ..Default::default() };
-        self.get("matching.enablePartitionIsolationGroupAssignment", &f, DynKind::Bool).and_then(|v| v.as_bool()).unwrap_or(false)
+        let f = Filters {
+            domain_name: Some(domain.to_owned()),
+            ..Default::default()
+        };
+        self.get(
+            "matching.enablePartitionIsolationGroupAssignment",
+            &f,
+            DynKind::Bool,
+        )
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
     }
 }
 
@@ -68,10 +117,12 @@ impl LbDynamicConfig for HistoryLbConfig {
         self.domains.get_domain_name(domain_id).ok()
     }
     fn num_read_partitions(&self, domain: &str, task_list: &str, task_type: i32) -> i64 {
-        self.flags().num_read_partitions(domain, task_list, task_type)
+        self.flags()
+            .num_read_partitions(domain, task_list, task_type)
     }
     fn num_write_partitions(&self, domain: &str, task_list: &str, task_type: i32) -> i64 {
-        self.flags().num_write_partitions(domain, task_list, task_type)
+        self.flags()
+            .num_write_partitions(domain, task_list, task_type)
     }
     fn read_from_cache(&self, domain: &str, task_list: &str, task_type: i32) -> bool {
         self.flags().read_from_cache(domain, task_list, task_type)
@@ -90,11 +141,19 @@ mod tests {
 
     #[test]
     fn task_list_filters_carry_task_type() {
-        let f = task_list_filters("d", "tl", cadence_common::matching_lb::TASK_LIST_TYPE_ACTIVITY);
+        let f = task_list_filters(
+            "d",
+            "tl",
+            cadence_common::matching_lb::TASK_LIST_TYPE_ACTIVITY,
+        );
         assert_eq!(f.task_type, Some(1));
         assert_eq!(f.task_list.as_deref(), Some("tl"));
         assert_eq!(f.domain_name.as_deref(), Some("d"));
-        let f = task_list_filters("d", "tl", cadence_common::matching_lb::TASK_LIST_TYPE_DECISION);
+        let f = task_list_filters(
+            "d",
+            "tl",
+            cadence_common::matching_lb::TASK_LIST_TYPE_DECISION,
+        );
         assert_eq!(f.task_type, Some(0));
     }
 

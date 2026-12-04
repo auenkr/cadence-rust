@@ -10,7 +10,10 @@ pub struct RateLimiter {
 
 impl RateLimiter {
     pub fn new(rps: f64) -> Self {
-        Self { rps, state: Mutex::new((rps.max(1.0), Instant::now())) }
+        Self {
+            rps,
+            state: Mutex::new((rps.max(1.0), Instant::now())),
+        }
     }
     pub fn allow(&self) -> bool {
         if self.rps <= 0.0 {

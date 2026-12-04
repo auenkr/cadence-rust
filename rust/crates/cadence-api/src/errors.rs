@@ -51,12 +51,18 @@ pub struct ShardOwnershipLostError {
 impl ShardOwnershipLostError {
     #[must_use]
     pub fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into(), owner: String::new() }
+        Self {
+            message: message.into(),
+            owner: String::new(),
+        }
     }
 
     #[must_use]
     pub fn with_owner(message: impl Into<String>, owner: impl Into<String>) -> Self {
-        Self { message: message.into(), owner: owner.into() }
+        Self {
+            message: message.into(),
+            owner: owner.into(),
+        }
     }
 }
 message_error!(EventAlreadyStartedError);

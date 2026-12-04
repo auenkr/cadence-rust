@@ -702,13 +702,27 @@ impl NativeTaskDispatcher {
             let sync = |task: Option<NativeSyncTask>| {
                 task.map(|sync| {
                     let forwarded = sync.forwarded;
-                    (Some(DeliveryTask { task: sync.task.clone(), sync: Some(sync), forwarded }), false)
+                    (
+                        Some(DeliveryTask {
+                            task: sync.task.clone(),
+                            sync: Some(sync),
+                            forwarded,
+                        }),
+                        false,
+                    )
                 })
                 .ok_or(ClaimError::Queue(NativeQueueError::Stopped))
             };
             let backlog = |result: Result<(Option<AllocatedTaskBytes>, bool), ClaimError>| {
                 result.map(|(task, pending)| {
-                    (task.map(|task| DeliveryTask { task, sync: None, forwarded: false }), pending)
+                    (
+                        task.map(|task| DeliveryTask {
+                            task,
+                            sync: None,
+                            forwarded: false,
+                        }),
+                        pending,
+                    )
                 })
             };
             // Go sends sync-match and backlog tasks on one unbuffered taskC; a

@@ -1,8 +1,5 @@
 //! In-memory workflow query registry, ported from Go `service/history/query`.
-use cadence_api::{
-    enums::QueryResultType,
-    tasks::WorkflowQuery,
-};
+use cadence_api::{enums::QueryResultType, tasks::WorkflowQuery};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -19,13 +16,24 @@ pub struct WorkflowQueryResult {
 }
 impl From<cadence_api::tasks::WorkflowQueryResult> for WorkflowQueryResult {
     fn from(result: cadence_api::tasks::WorkflowQueryResult) -> Self {
-        let answered = result.result_type.unwrap_or(QueryResultType::Answered) == QueryResultType::Answered;
-        Self { result_type: result.result_type, answer: if answered || !result.answer.is_empty() { Some(result.answer) } else { None }, error_message: result.error_message }
+        let answered =
+            result.result_type.unwrap_or(QueryResultType::Answered) == QueryResultType::Answered;
+        Self {
+            result_type: result.result_type,
+            answer: if answered || !result.answer.is_empty() {
+                Some(result.answer)
+            } else {
+                None
+            },
+            error_message: result.error_message,
+        }
     }
 }
 pub async fn wait_for_termination(mut channel: watch::Receiver<bool>) {
     while !*channel.borrow_and_update() {
-        if channel.changed().await.is_err() { return; }
+        if channel.changed().await.is_err() {
+            return;
+        }
     }
 }
 pub const TERMINATION_TYPE_COMPLETED: i32 = 0;
@@ -100,7 +108,8 @@ pub fn validate_termination_state(s: Option<&TerminationState>) -> Result<(), Qu
             if s.failure.is_some() {
                 return Err(QueryError(ERR_TERMINATION_STATE_INVALID));
             }
-            let answered = r.result_type.unwrap_or(QueryResultType::Answered) == QueryResultType::Answered
+            let answered = r.result_type.unwrap_or(QueryResultType::Answered)
+                == QueryResultType::Answered
                 && r.answer.is_some()
                 && r.error_message.is_empty();
             let failed = r.result_type == Some(QueryResultType::Failed)

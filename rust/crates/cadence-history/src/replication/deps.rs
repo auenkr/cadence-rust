@@ -4,9 +4,9 @@
 //! the real implementations can be plugged in when those modules are merged.
 use async_trait::async_trait;
 use cadence_api::admin::{
-    GetWorkflowExecutionRawHistoryV2Request, GetWorkflowExecutionRawHistoryV2Response,
-    GetDLQReplicationMessagesRequest, GetReplicationMessagesRequest, GetReplicationMessagesResponse,
-    ReplicationTaskInfo,
+    GetDLQReplicationMessagesRequest, GetReplicationMessagesRequest,
+    GetReplicationMessagesResponse, GetWorkflowExecutionRawHistoryV2Request,
+    GetWorkflowExecutionRawHistoryV2Response, ReplicationTaskInfo,
 };
 use cadence_api::errors::RetryTaskV2Error;
 use cadence_api::types::{
@@ -184,7 +184,12 @@ pub trait RetryPolicy: Send + Sync {
 
 impl RetryPolicy for ExponentialRetryPolicy {
     fn compute_next_delay(&self, elapsed: Duration, num_attempts: usize) -> Option<Duration> {
-        ExponentialRetryPolicy::compute_next_delay(self, &mut rand::thread_rng(), elapsed, num_attempts)
+        ExponentialRetryPolicy::compute_next_delay(
+            self,
+            &mut rand::thread_rng(),
+            elapsed,
+            num_attempts,
+        )
     }
 }
 
@@ -199,7 +204,9 @@ impl MultiPhasesRetryPolicy {
         let n = phases.len();
         for (i, (_, max)) in phases.iter().enumerate() {
             if i + 1 < n && *max == 0 {
-                panic!("Non final retry policy in MultiPhasesRetryPolicy need to set maximum attempts");
+                panic!(
+                    "Non final retry policy in MultiPhasesRetryPolicy need to set maximum attempts"
+                );
             }
         }
         Self { phases }
@@ -274,7 +281,10 @@ pub struct TaskInfo {
 /// `persistence.Task` variants read from the replication queue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HistoryTask {
-    SyncActivity { info: TaskInfo, scheduled_id: i64 },
+    SyncActivity {
+        info: TaskInfo,
+        scheduled_id: i64,
+    },
     HistoryReplication {
         info: TaskInfo,
         first_event_id: i64,
@@ -282,9 +292,13 @@ pub enum HistoryTask {
         branch_token: Vec<u8>,
         new_run_branch_token: Vec<u8>,
     },
-    FailoverMarker { info: TaskInfo },
+    FailoverMarker {
+        info: TaskInfo,
+    },
     /// Any other `persistence.Task` implementation (hydrates to `errUnknownReplicationTask`).
-    Unknown { info: TaskInfo },
+    Unknown {
+        info: TaskInfo,
+    },
 }
 
 impl HistoryTask {
@@ -467,16 +481,25 @@ pub struct SyncShardStatusRequest {
 /// `engine.Engine` methods used by replication.
 #[async_trait]
 pub trait Engine: Send + Sync {
-    async fn sync_shard_status(&self, req: SyncShardStatusRequest, timeout: Duration) -> Result<()>;
+    async fn sync_shard_status(&self, req: SyncShardStatusRequest, timeout: Duration)
+        -> Result<()>;
     async fn sync_activity(&self, req: SyncActivityRequest, timeout: Duration) -> Result<()>;
-    async fn replicate_events_v2(&self, req: ReplicateEventsV2Request, timeout: Duration) -> Result<()>;
+    async fn replicate_events_v2(
+        &self,
+        req: ReplicateEventsV2Request,
+        timeout: Duration,
+    ) -> Result<()>;
 }
 
 /// Cross-shard history client (`client.Bean.GetHistoryClient`).
 #[async_trait]
 pub trait HistoryClient: Send + Sync {
     async fn sync_activity(&self, req: SyncActivityRequest, timeout: Duration) -> Result<()>;
-    async fn replicate_events_v2(&self, req: ReplicateEventsV2Request, timeout: Duration) -> Result<()>;
+    async fn replicate_events_v2(
+        &self,
+        req: ReplicateEventsV2Request,
+        timeout: Duration,
+    ) -> Result<()>;
 }
 
 /// `admin.Client` calls used against a remote cluster.
@@ -493,7 +516,9 @@ pub trait AdminClient: Send + Sync {
     ) -> Result<Vec<ReplicationTask>>;
     /// `admin.Client.ReapplyEvents` (NDC reapply to the remote active cluster).
     async fn reapply_events(&self, _req: cadence_api::admin::ReapplyEventsRequest) -> Result<()> {
-        Err(ReplicationError::Other("ReapplyEvents is not supported by this admin client".into()))
+        Err(ReplicationError::Other(
+            "ReapplyEvents is not supported by this admin client".into(),
+        ))
     }
     /// `admin.Client.GetWorkflowExecutionRawHistoryV2` (used by the history resender).
     async fn get_workflow_execution_raw_history_v2(
@@ -501,7 +526,9 @@ pub trait AdminClient: Send + Sync {
         _req: GetWorkflowExecutionRawHistoryV2Request,
         _timeout: Duration,
     ) -> Result<GetWorkflowExecutionRawHistoryV2Response> {
-        Err(ReplicationError::Other("GetWorkflowExecutionRawHistoryV2 is not supported by this admin client".into()))
+        Err(ReplicationError::Other(
+            "GetWorkflowExecutionRawHistoryV2 is not supported by this admin client".into(),
+        ))
     }
 }
 
@@ -599,7 +626,9 @@ impl SimpleRateLimiter {
         Self::dynamic(Box::new(move || qps))
     }
     pub fn dynamic(qps: cadence_common::dynamic_rate_limiter::RpsFn) -> Self {
-        Self { inner: cadence_common::dynamic_rate_limiter::DynamicRateLimiter::new(qps) }
+        Self {
+            inner: cadence_common::dynamic_rate_limiter::DynamicRateLimiter::new(qps),
+        }
     }
 }
 

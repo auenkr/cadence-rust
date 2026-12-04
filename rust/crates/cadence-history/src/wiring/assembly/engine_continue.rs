@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use cadence_api::enums::{ContinueAsNewInitiator, EventType};
 use cadence_api::tasks::*;
-use cadence_api::types::{StartWorkflowExecutionRequest, TaskList, WorkflowExecution, WorkflowType};
+use cadence_api::types::{
+    StartWorkflowExecutionRequest, TaskList, WorkflowExecution, WorkflowType,
+};
 
 use crate::engine::deps::{
     HResult, HistoryError, WORKFLOW_CLOSE_STATUS_CONTINUED_AS_NEW, WORKFLOW_STATE_COMPLETED,
@@ -45,7 +47,9 @@ impl EngineMutableState {
 
         let mut g = self.inner.lock().unwrap();
         if !g.exec.is_running() {
-            return Err(HistoryError::internal(crate::execution::mutable_state_methods_common::ERR_WORKFLOW_FINISHED));
+            return Err(HistoryError::internal(
+                crate::execution::mutable_state_methods_common::ERR_WORKFLOW_FINISHED,
+            ));
         }
         let workflow_id = g.pc_exec.workflow_id.clone();
         let prev_run_id = g.pc_exec.run_id.clone();
@@ -59,7 +63,12 @@ impl EngineMutableState {
         let prev_decision_timeout = g.exec.decision_start_to_close_timeout;
         let prev_attempt = g.pc_exec.attempt;
         let prev_expiration = g.pc_exec.expiration_time_unix_nanos;
-        let partition_config = g.pc_exec.partition_config.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let partition_config = g
+            .pc_exec
+            .partition_config
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         let parent = if g.pc_exec.parent_workflow_id.is_empty() {
             None
         } else {
@@ -85,7 +94,8 @@ impl EngineMutableState {
                     task_list: attrs.task_list,
                     header: attrs.header,
                     input: attrs.input,
-                    execution_start_to_close_timeout_seconds: attrs.execution_start_to_close_timeout_seconds,
+                    execution_start_to_close_timeout_seconds: attrs
+                        .execution_start_to_close_timeout_seconds,
                     task_start_to_close_timeout_seconds: attrs.task_start_to_close_timeout_seconds,
                     decision_task_completed_event_id: completed_id,
                     backoff_start_interval_in_seconds: Some(backoff.unwrap_or(0)),
@@ -111,13 +121,23 @@ impl EngineMutableState {
 
         // Go `addWorkflowExecutionStartedEventForContinueAsNew`.
         let task_list = TaskList {
-            name: a.task_list.as_ref().map(|t| t.name.clone()).unwrap_or(prev_task_list),
+            name: a
+                .task_list
+                .as_ref()
+                .map(|t| t.name.clone())
+                .unwrap_or(prev_task_list),
             ..Default::default()
         };
         let workflow_type = WorkflowType {
-            name: a.workflow_type.as_ref().map(|t| t.name.clone()).unwrap_or(prev_type),
+            name: a
+                .workflow_type
+                .as_ref()
+                .map(|t| t.name.clone())
+                .unwrap_or(prev_type),
         };
-        let decision_timeout = a.task_start_to_close_timeout_seconds.unwrap_or(prev_decision_timeout);
+        let decision_timeout = a
+            .task_start_to_close_timeout_seconds
+            .unwrap_or(prev_decision_timeout);
         let start_request = StartWorkflowExecutionRequest {
             request_id: uuid::Uuid::new_v4().to_string(),
             domain: self.domain.info.name.clone(),
@@ -142,7 +162,8 @@ impl EngineMutableState {
         let mut expiration_timestamp = None;
         if let Some(rp) = &a.retry_policy {
             if rp.expiration_interval_in_seconds > 0 {
-                let seconds = rp.expiration_interval_in_seconds as i64 + backoff.unwrap_or(0) as i64;
+                let seconds =
+                    rp.expiration_interval_in_seconds as i64 + backoff.unwrap_or(0) as i64;
                 expiration_timestamp = Some(now + seconds * NANOS);
             }
         }
@@ -175,7 +196,10 @@ impl EngineMutableState {
             self.now_nanos.clone(),
             params,
         )?);
-        let execution = WorkflowExecution { workflow_id, run_id: new_run_id };
+        let execution = WorkflowExecution {
+            workflow_id,
+            run_id: new_run_id,
+        };
         let start_event = new_state
             .start_event_with(
                 &execution,
@@ -186,7 +210,9 @@ impl EngineMutableState {
                     first_scheduled_time_nano: prev_attrs.first_scheduled_time_nano.unwrap_or(0),
                 }),
             )
-            .map_err(|_| HistoryError::internal("Failed to add workflow execution started event."))?;
+            .map_err(|_| {
+                HistoryError::internal("Failed to add workflow execution started event.")
+            })?;
         new_state.first_decision(&start_event)?;
         self.inner.lock().unwrap().new_run = Some(new_state);
         Ok(())

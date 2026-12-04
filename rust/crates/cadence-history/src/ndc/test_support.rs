@@ -1,12 +1,13 @@
 //! Test-only scriptable `NdcMutableState` (stands in for Go `execution.MockMutableState`).
 use std::collections::HashMap;
 
-use cadence_api::types::VersionHistories;
-use cadence_persistence::history_contract::{
-    ConflictResolveWorkflowMode, CreateWorkflowMode, UpdateWorkflowMode, WorkflowRequestMode, WorkflowSnapshot,
-};
 use crate::execution::context::PersistedBlob;
 use crate::execution::workflow::WorkflowVectorClock;
+use cadence_api::types::VersionHistories;
+use cadence_persistence::history_contract::{
+    ConflictResolveWorkflowMode, CreateWorkflowMode, UpdateWorkflowMode, WorkflowRequestMode,
+    WorkflowSnapshot,
+};
 
 use super::*;
 
@@ -84,10 +85,19 @@ impl NdcMutableState for MockMs {
         Ok(self.branch_token.clone())
     }
     fn is_event_reapplied(&self, run_id: &str, event_id: i64, version: i64) -> NdcResult<bool> {
-        Ok(*self.duplicated.get(&(run_id.to_string(), event_id, version)).unwrap_or(&false))
+        Ok(*self
+            .duplicated
+            .get(&(run_id.to_string(), event_id, version))
+            .unwrap_or(&false))
     }
-    fn update_event_reapplied(&mut self, run_id: &str, event_id: i64, version: i64) -> NdcResult<()> {
-        self.updated_dedup.push((run_id.to_string(), event_id, version));
+    fn update_event_reapplied(
+        &mut self,
+        run_id: &str,
+        event_id: i64,
+        version: i64,
+    ) -> NdcResult<()> {
+        self.updated_dedup
+            .push((run_id.to_string(), event_id, version));
         Ok(())
     }
     fn add_workflow_execution_signaled(
@@ -100,7 +110,12 @@ impl NdcMutableState for MockMs {
         if self.fail_add_signaled {
             return Err(NdcError::Other("test".into()));
         }
-        self.signaled.push((signal_name.into(), input.to_vec(), identity.into(), request_id.into()));
+        self.signaled.push((
+            signal_name.into(),
+            input.to_vec(),
+            identity.into(),
+            request_id.into(),
+        ));
         Ok(())
     }
     fn get_activity_info(&self, _schedule_id: i64) -> NdcResult<Option<NdcActivityInfo>> {
@@ -133,7 +148,12 @@ impl NdcMutableState for MockMs {
 pub struct Calls {
     pub released: Option<Option<NdcError>>,
     pub persisted_non_start: usize,
-    pub update_with_new: Vec<(UpdateWorkflowMode, TransactionPolicy, bool, WorkflowRequestMode)>,
+    pub update_with_new: Vec<(
+        UpdateWorkflowMode,
+        TransactionPolicy,
+        bool,
+        WorkflowRequestMode,
+    )>,
     pub reapplied: usize,
     /// `(base_run_id, branch_token, last_event_id, last_event_version, next_event_id, reason, events, skip)`
     pub resets: Vec<ResetCall>,
@@ -238,10 +258,16 @@ impl NdcWorkflow for MockWorkflow {
     ) -> NdcResult<()> {
         unimplemented!()
     }
-    fn persist_start_workflow_batch_events(&mut self, _e: &WorkflowEvents) -> NdcResult<PersistedBlob> {
+    fn persist_start_workflow_batch_events(
+        &mut self,
+        _e: &WorkflowEvents,
+    ) -> NdcResult<PersistedBlob> {
         unimplemented!()
     }
-    fn persist_non_start_workflow_batch_events(&mut self, _e: &WorkflowEvents) -> NdcResult<PersistedBlob> {
+    fn persist_non_start_workflow_batch_events(
+        &mut self,
+        _e: &WorkflowEvents,
+    ) -> NdcResult<PersistedBlob> {
         self.calls.borrow_mut().persisted_non_start += 1;
         Ok(PersistedBlob::default())
     }
@@ -390,7 +416,10 @@ impl NdcWorkflow for LogWorkflow {
     fn clear(&mut self) {}
     fn set_history_size(&mut self, _size: i64) {}
     fn release(&mut self, err: Option<&NdcError>) {
-        self.rec(format!("release({})", if err.is_some() { "err" } else { "ok" }));
+        self.rec(format!(
+            "release({})",
+            if err.is_some() { "err" } else { "ok" }
+        ));
     }
     fn get_vector_clock(&self) -> NdcResult<WorkflowVectorClock> {
         Ok(WorkflowVectorClock {
@@ -428,7 +457,10 @@ impl NdcWorkflow for LogWorkflow {
         _now: i64,
         new_workflow: &mut dyn NdcWorkflow,
     ) -> NdcResult<()> {
-        self.rec(format!("update_with_new_as_passive(new={})", run_of(new_workflow)));
+        self.rec(format!(
+            "update_with_new_as_passive(new={})",
+            run_of(new_workflow)
+        ));
         Ok(())
     }
     fn update_workflow_execution_with_new(
@@ -467,13 +499,25 @@ impl NdcWorkflow for LogWorkflow {
         ));
         Ok(())
     }
-    fn persist_start_workflow_batch_events(&mut self, _e: &WorkflowEvents) -> NdcResult<PersistedBlob> {
+    fn persist_start_workflow_batch_events(
+        &mut self,
+        _e: &WorkflowEvents,
+    ) -> NdcResult<PersistedBlob> {
         self.rec("persist_start".into());
-        Ok(PersistedBlob { first_event_id: 12345, ..Default::default() })
+        Ok(PersistedBlob {
+            first_event_id: 12345,
+            ..Default::default()
+        })
     }
-    fn persist_non_start_workflow_batch_events(&mut self, _e: &WorkflowEvents) -> NdcResult<PersistedBlob> {
+    fn persist_non_start_workflow_batch_events(
+        &mut self,
+        _e: &WorkflowEvents,
+    ) -> NdcResult<PersistedBlob> {
         self.rec("persist_non_start".into());
-        Ok(PersistedBlob { first_event_id: 12345, ..Default::default() })
+        Ok(PersistedBlob {
+            first_event_id: 12345,
+            ..Default::default()
+        })
     }
     fn create_workflow_execution(
         &mut self,
@@ -534,20 +578,40 @@ impl super::transaction_manager::NdcTransactionManager for MockTm {
     ) -> NdcResult<()> {
         unimplemented!()
     }
-    fn backfill_workflow(&self, _now: i64, _t: Box<dyn NdcWorkflow>, _e: &WorkflowEvents) -> NdcResult<()> {
+    fn backfill_workflow(
+        &self,
+        _now: i64,
+        _t: Box<dyn NdcWorkflow>,
+        _e: &WorkflowEvents,
+    ) -> NdcResult<()> {
         unimplemented!()
     }
     fn check_workflow_exists(&self, _d: &str, _w: &str, run_id: &str) -> NdcResult<bool> {
-        self.log.borrow_mut().push(format!("tm:check_workflow_exists({run_id})"));
+        self.log
+            .borrow_mut()
+            .push(format!("tm:check_workflow_exists({run_id})"));
         Ok(self.exists)
     }
     fn get_current_workflow_run_id(&self, _d: &str, _w: &str) -> NdcResult<String> {
-        self.log.borrow_mut().push("tm:get_current_workflow_run_id".into());
+        self.log
+            .borrow_mut()
+            .push("tm:get_current_workflow_run_id".into());
         self.current_run_id.clone()
     }
-    fn load_ndc_workflow(&self, _d: &str, _w: &str, run_id: &str) -> NdcResult<Box<dyn NdcWorkflow>> {
-        self.log.borrow_mut().push(format!("tm:load_ndc_workflow({run_id})"));
-        Ok(self.loaded.borrow_mut().take().expect("loaded workflow scripted"))
+    fn load_ndc_workflow(
+        &self,
+        _d: &str,
+        _w: &str,
+        run_id: &str,
+    ) -> NdcResult<Box<dyn NdcWorkflow>> {
+        self.log
+            .borrow_mut()
+            .push(format!("tm:load_ndc_workflow({run_id})"));
+        Ok(self
+            .loaded
+            .borrow_mut()
+            .take()
+            .expect("loaded workflow scripted"))
     }
 }
 
@@ -564,6 +628,9 @@ pub fn events_of(event_type: cadence_api::enums::EventType) -> WorkflowEvents {
             run_id: String::new(),
         },
         branch_token: Vec::new(),
-        events: vec![cadence_api::service_types::HistoryEvent { event_type: Some(event_type), ..Default::default() }],
+        events: vec![cadence_api::service_types::HistoryEvent {
+            event_type: Some(event_type),
+            ..Default::default()
+        }],
     }
 }

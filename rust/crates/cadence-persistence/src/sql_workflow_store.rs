@@ -287,8 +287,13 @@ impl SqlWorkflowStore {
                     ]);
                 }
             }
-            let single = workflow_state_map_statement(dialect, map, WorkflowMapOperation::Upsert, 0);
-            let query = if rows == 1 { single } else { multi_row_insert(&single, rows) };
+            let single =
+                workflow_state_map_statement(dialect, map, WorkflowMapOperation::Upsert, 0);
+            let query = if rows == 1 {
+                single
+            } else {
+                multi_row_insert(&single, rows)
+            };
             tx.execute(&query, &params)?;
         }
         if !delete.is_empty() {
@@ -1336,6 +1341,16 @@ impl GoExecutionStore for SqlWorkflowStore {
         max_timestamp: i64,
         batch_size: i32,
     ) -> Result<Vec<TimerTask>, PersistenceError> {
+        Ok(self.select_timer_tasks_page(shard_id, min_timestamp, max_timestamp, batch_size, Vec::new()).await?.0)
+    }
+    async fn select_timer_tasks_page(
+        &self,
+        shard_id: i32,
+        min_timestamp: i64,
+        max_timestamp: i64,
+        batch_size: i32,
+        next_page_token: Vec<u8>,
+    ) -> Result<(Vec<TimerTask>, Vec<u8>), PersistenceError> {
         let page = self
             .task_store()
             .get_page(&crate::history_task_sql::HistoryTaskQuery {
@@ -1347,9 +1362,11 @@ impl GoExecutionStore for SqlWorkflowStore {
                 min_timestamp_unix_nanos: min_timestamp,
                 max_timestamp_unix_nanos: max_timestamp,
                 page_size: batch_size,
+                next_page_token,
                 ..Default::default()
             })?;
-        page.tasks
+        let tasks = page
+            .tasks
             .into_iter()
             .map(|task| {
                 let mut value = crate::sqlblobs::Encoding::parse(&task.data.encoding)
@@ -1360,7 +1377,8 @@ impl GoExecutionStore for SqlWorkflowStore {
                 value.visibility_timestamp_unix_nanos = task.visibility_timestamp_unix_nanos;
                 Ok(value)
             })
-            .collect()
+            .collect::<Result<Vec<_>, PersistenceError>>()?;
+        Ok((tasks, page.next_page_token))
     }
     async fn complete_timer_task(
         &self,
