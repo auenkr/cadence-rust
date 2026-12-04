@@ -128,6 +128,9 @@ jobs:
             grep -q cadence-sys-tl-scanner out/system-wfs.txt && break
           done
           cat out/system-wfs.txt
+          # diagnostics: describe works through history, list through visibility
+          $cli --address 127.0.0.1:7833 --transport grpc --domain cadence-system workflow describe -w cadence-sys-tl-scanner 2>&1 | tee out/scanner-describe.txt || true
+          $cli --address 127.0.0.1:7833 --transport grpc --domain cadence-system workflow list --more --pagesize 50 2>&1 | tee out/system-wfs-all.txt || true
           for w in cadence-sys-tl-scanner; do
             grep -q "$w" out/system-wfs.txt && echo "OK $w" || { echo "MISSING $w"; fail=1; }
           done
