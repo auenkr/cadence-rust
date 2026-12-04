@@ -52,6 +52,7 @@ jobs:
           git -C /tmp/cs checkout -q "${{ inputs.samples_ref || 'cc365fe999740e61b1bca45816fedd5b6adaa876' }}"
           git -C /tmp/cs log -1 --format='samples %H' | tee out/samples.txt
           cd /tmp/cs && mkdir -p bin
+          export GOTOOLCHAIN=auto
           for s in helloworld signalcounter timer childworkflow; do go build -p 2 -o bin/$s ./cmd/samples/recipes/$s; done
       - name: Install SQLite schema (go Makefile install-schema-sqlite)
         run: |
