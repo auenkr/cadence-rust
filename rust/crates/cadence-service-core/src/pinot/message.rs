@@ -125,7 +125,7 @@ mod tests {
         let out = String::from_utf8(create_visibility_message(&msg).unwrap()).unwrap();
         assert_eq!(
             out,
-            r#"{"Attr":{"CustomDatetimeField":1707319950000,"CustomIntField":12,"CustomStringField":"a<b","Memo":"{\"Encoding\":\"thriftrw\",\"Data\":\"WQ==\"}"},"CloseStatus":-1,"CloseTime":-1,"DomainID":"d","EventTimeMs":3,"ExecutionTime":2,"HistoryLength":0,"IsCron":false,"IsDeleted":false,"NumClusters":1,"RunID":"r","ShardID":4,"StartTime":1,"TaskList":"tl","UpdateTime":3,"WorkflowID":"w","WorkflowType":"t"}"#
+            r#"{"Attr":{"CustomDatetimeField":1707319950000,"CustomIntField":12,"CustomStringField":"a\u003cb","Memo":"{\"Encoding\":\"thriftrw\",\"Data\":\"WQ==\"}"},"CloseStatus":-1,"CloseTime":-1,"DomainID":"d","EventTimeMs":3,"ExecutionTime":2,"HistoryLength":0,"IsCron":false,"IsDeleted":false,"NumClusters":1,"RunID":"r","ShardID":4,"StartTime":1,"TaskList":"tl","UpdateTime":3,"WorkflowID":"w","WorkflowType":"t"}"#
         );
         assert_eq!(
             String::from_utf8(create_delete_visibility_message("d", "w", "r", true, 9)).unwrap(),

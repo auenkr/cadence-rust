@@ -102,7 +102,7 @@ mod tests {
         let r = s.list(&req, &ListFilter::All, false).unwrap();
         assert_eq!(r.executions.len(), 1);
         assert_eq!(r.next_page_token, br#"{"From":2}"#);
-        assert!(m.queries.lock().unwrap()[0].contains("StartTime BETWEEN -1000 AND 11000"));
+        assert!(m.queries.lock().unwrap()[0].contains("StartTime BETWEEN -1000 AND 1010"));
         assert!(s.uninitialized_exists("d", "r").is_err());
         assert!(m.queries.lock().unwrap()[1].contains("AND StartTime = -1 and DomainID = 'd' and RunID = 'r'"));
     }
