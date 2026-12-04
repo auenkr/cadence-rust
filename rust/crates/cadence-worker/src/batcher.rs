@@ -170,12 +170,17 @@ mod base64_bytes {
     use base64::Engine;
     use serde::{Deserialize, Deserializer, Serializer};
 
+    /// Go encodes a nil `[]byte` as JSON `null`.
     pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        if bytes.is_empty() {
+            return serializer.serialize_none();
+        }
         serializer.serialize_str(&base64::engine::general_purpose::STANDARD.encode(bytes))
     }
 
+    /// Go decodes `null` and `""` into an empty slice.
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
-        let value = String::deserialize(deserializer)?;
+        let value = Option::<String>::deserialize(deserializer)?.unwrap_or_default();
         base64::engine::general_purpose::STANDARD
             .decode(value)
             .map_err(serde::de::Error::custom)
@@ -334,6 +339,16 @@ mod tests {
         };
         let json = serde_json::to_string(&details).unwrap();
         assert!(json.starts_with(r#"{"PageToken":"AQID","CurrentPage":0"#));
+    }
+
+    #[test]
+    fn heartbeat_details_accept_go_nil_page_token() {
+        let details: super::HeartBeatDetails =
+            serde_json::from_str(r#"{"PageToken":null,"CurrentPage":2,"TotalEstimate":5}"#).unwrap();
+        assert!(details.page_token.is_empty());
+        assert_eq!(details.current_page, 2);
+        let json = serde_json::to_string(&details).unwrap();
+        assert!(json.starts_with(r#"{"PageToken":null,"CurrentPage":2"#));
     }
 
     #[test]
