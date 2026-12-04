@@ -240,6 +240,7 @@ impl ActivityWorker {
     }
 
     pub async fn run(mut self, mut stop: watch::Receiver<bool>) {
+        let mut last_err = String::new();
         loop {
             if *stop.borrow() {
                 return;
@@ -247,7 +248,13 @@ impl ActivityWorker {
             tokio::select! {
                 _ = stop.changed() => {}
                 r = self.poll_and_process() => {
-                    if r.is_err() {
+                    if let Err(e) = &r {
+                        // Go SDK logs poll failures; log each distinct error once.
+                        let msg = format!("{e:#}");
+                        if msg != last_err {
+                            eprintln!("activity poll error on {}/{}: {msg}", self.options.domain, self.options.task_list);
+                            last_err = msg;
+                        }
                         tokio::time::sleep(Duration::from_secs(1)).await;
                     }
                 }
