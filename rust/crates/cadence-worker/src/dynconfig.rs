@@ -50,6 +50,22 @@ impl WorkerDynamicConfig {
         this
     }
 
+    /// Test helper: overlay from Go file-based YAML text.
+    #[cfg(test)]
+    pub(crate) fn from_yaml_for_test(yaml: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "worker-dyn-{}-{}.yaml",
+            std::process::id(),
+            yaml.len()
+        ));
+        std::fs::write(&path, yaml).unwrap();
+        let o = DynamicConfigOverlay::from_file(&path).unwrap();
+        let _ = std::fs::remove_file(path);
+        let this = Self::default();
+        *this.overlay.lock().unwrap() = o;
+        this
+    }
+
     fn values(&self, key: &str) -> dc::PropertyValues {
         self.overlay
             .lock()

@@ -76,6 +76,7 @@ impl WorkerService {
         let mut indexers: Vec<IndexerHandle> = Vec::new();
         // Go resource.Start: the worker joins the cadence-worker ring.
         let membership = Some(crate::membership::start(svc).await?);
+        let config = &gates_from_dynamic(&dynamic, config);
         for module in startup_plan(config) {
             match module.state {
                 ModuleState::Disabled => {
@@ -278,7 +279,7 @@ impl WorkerService {
                     }
                     if module.name == "esanalyzer" {
                         // Go: `if s.config.EnableESAnalyzer() { s.startESAnalyzer() }`.
-                        if dynamic.bool("system.enableESAnalyzer", false) {
+                        {
                             let analyzer =
                                 std::sync::Arc::new(crate::esanalyzer::workflow::Analyzer {
                                     client: client.clone(),
@@ -291,6 +292,7 @@ impl WorkerService {
                                     },
                                     http: reqwest::Client::new(),
                                     es: es_analyzer_store(svc),
+                                    pinot: es_analyzer_pinot(svc),
                                     dynamic: dynamic.clone(),
                                     metrics: metrics.clone(),
                                 });
@@ -312,8 +314,6 @@ impl WorkerService {
                                 &stop_rx,
                             ));
                             eprintln!("worker module esanalyzer started");
-                        } else {
-                            eprintln!("worker module esanalyzer disabled by dynamic config");
                         }
                     }
                     if module.name == "parentclosepolicy" {
@@ -494,12 +494,44 @@ fn es_analyzer_store(
 ) -> Option<cadence_service_core::config::ElasticSearchConfig> {
     let p = &svc.persistence;
     let es_of = |name: &str| p.datastores.get(name).and_then(|d| d.elasticsearch.clone());
-    let es = match p.advanced_visibility_store.as_str() {
+    match p.advanced_visibility_store.as_str() {
         "" => None,
-        "os-visibility" | "pinot-visibility" => es_of("es-visibility"),
-        other => es_of(other),
-    };
-    es.or_else(|| es_of("os-visibility"))
+        // Go `setupPinotClient`: the ES client exists only when migrating;
+        // otherwise ESConfig stays nil (Pinot read mode).
+        "pinot-visibility" => pinot_indexer_enabled(p)
+            .then(|| es_of("es-visibility"))
+            .flatten(),
+        // Go `setupOSClient`: migration uses es-visibility as ES; without it
+        // the OS config doubles as the ES config.
+        "os-visibility" => {
+            let os = es_of("os-visibility");
+            match &os {
+                Some(o) if o.migration.enabled => es_of("es-visibility"),
+                _ => os,
+            }
+        }
+        // Go default: `setupESClient` always reads es-visibility.
+        _ => es_of("es-visibility"),
+    }
+}
+
+/// Go `startESAnalyzer` Pinot client: built by `setupPinotClient` for the
+/// `pinot-visibility` store (`pinot.NewPinotClient` with its table).
+fn es_analyzer_pinot(
+    svc: &cadence_service_core::config::Config,
+) -> Option<cadence_service_core::pinot::client::PinotClient> {
+    let c = svc.persistence.pinot_visibility()?;
+    Some(cadence_service_core::pinot::client::PinotClient::from_config(
+        &c.broker,
+        &c.table,
+        &c.service_name,
+    ))
+}
+
+/// True when Go's `PinotConfig.Migration.Enabled` is set (the inverse of the
+/// `shouldStartIndexer` Pinot exclusion).
+fn pinot_indexer_enabled(p: &cadence_service_core::config::PersistenceConfig) -> bool {
+    p.pinot_visibility().is_some_and(|c| c.migration.enabled)
 }
 
 /// Go `startIndexer` with the `shouldStartIndexer` gate and ES/OS selection.
@@ -527,12 +559,15 @@ fn start_indexer(
             }
         }
         "pinot-visibility" => {
+            // Go `shouldStartIndexer`: Pinot ingests from Kafka directly, so
+            // no indexer unless `pinot.migration.enabled` (then the ES store
+            // from `setupESClient` is indexed).
+            if !pinot_indexer_enabled(p) {
+                return Ok(None);
+            }
             let Some(es) = es_of("es-visibility") else {
                 return Ok(None);
             };
-            if !es.migration.enabled {
-                return Ok(None);
-            }
             (es, None)
         }
         _ => match es_of(advanced) {
@@ -880,6 +915,32 @@ pub struct Module {
     pub state: ModuleState,
 }
 
+/// Go `NewConfig`: every `Enable*` gate is read from dynamic config with the
+/// Go key; the facade value is only the fallback default.
+pub fn gates_from_dynamic(
+    dynamic: &crate::dynconfig::WorkerDynamicConfig,
+    base: &crate::config::Config,
+) -> crate::config::Config {
+    let mut c = base.clone();
+    c.enable_batcher = dynamic.bool("worker.enableBatcher", base.enable_batcher);
+    c.enable_parent_close_policy_worker = dynamic.bool(
+        "system.enableParentClosePolicyWorker",
+        base.enable_parent_close_policy_worker,
+    );
+    c.enable_es_analyzer = dynamic.bool("system.enableESAnalyzer", base.enable_es_analyzer);
+    c.enable_failover_manager =
+        dynamic.bool("system.enableFailoverManager", base.enable_failover_manager);
+    c.enable_async_workflow_consumption = dynamic.bool(
+        "worker.enableAsyncWorkflowConsumption",
+        base.enable_async_workflow_consumption,
+    );
+    c.enable_domain_audit_logging = dynamic.bool(
+        "system.enableDomainAuditLogging",
+        base.enable_domain_audit_logging,
+    );
+    c
+}
+
 /// Go `service.go` startup order with its config gates. Only modules whose
 /// workflows run on the SDK runtime are `Run`.
 pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
@@ -935,7 +996,7 @@ pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
         // checked when the module starts.
         Module {
             name: "esanalyzer",
-            state: Run,
+            state: if config.enable_es_analyzer { Run } else { Disabled },
         },
         Module {
             name: "failovermanager",
@@ -1173,6 +1234,57 @@ mod tests {
         assert_eq!(plan[9].state, ModuleState::Run);
         c.enable_parent_close_policy_worker = false;
         assert_eq!(startup_plan(&c)[9].state, ModuleState::Disabled);
+    }
+
+    fn state(plan: &[Module], name: &str) -> ModuleState {
+        plan.iter().find(|m| m.name == name).unwrap().state
+    }
+
+    #[test]
+    fn dynamic_gates_default_like_go() {
+        let d = crate::dynconfig::WorkerDynamicConfig::default();
+        let plan = startup_plan(&gates_from_dynamic(&d, &Default::default()));
+        assert_eq!(state(&plan, "batcher"), ModuleState::Run);
+        assert_eq!(state(&plan, "parentclosepolicy"), ModuleState::Run);
+        assert_eq!(state(&plan, "failovermanager"), ModuleState::Run);
+        assert_eq!(state(&plan, "asyncworkflow"), ModuleState::Run);
+        assert_eq!(state(&plan, "esanalyzer"), ModuleState::Disabled);
+    }
+
+    #[test]
+    fn dynamic_gates_toggle_each_module() {
+        let off = crate::dynconfig::WorkerDynamicConfig::from_yaml_for_test(
+            "worker.enableBatcher:\n- value: false\nsystem.enableParentClosePolicyWorker:\n- value: false\nsystem.enableFailoverManager:\n- value: false\nworker.enableAsyncWorkflowConsumption:\n- value: false\nsystem.enableESAnalyzer:\n- value: true\n",
+        );
+        let plan = startup_plan(&gates_from_dynamic(&off, &Default::default()));
+        assert_eq!(state(&plan, "batcher"), ModuleState::Disabled);
+        assert_eq!(state(&plan, "parentclosepolicy"), ModuleState::Disabled);
+        assert_eq!(state(&plan, "failovermanager"), ModuleState::Disabled);
+        assert_eq!(state(&plan, "asyncworkflow"), ModuleState::Disabled);
+        assert_eq!(state(&plan, "esanalyzer"), ModuleState::Run);
+    }
+
+    fn pinot_cfg(migration: bool) -> cadence_service_core::config::Config {
+        let yaml = format!(
+            "persistence:\n  advancedVisibilityStore: pinot-visibility\n  datastores:\n    pinot-visibility:\n      pinot:\n        broker: localhost:8099\n        table: tbl\n        migration:\n          enabled: {migration}\n"
+        );
+        serde_yaml::from_str(&yaml).unwrap()
+    }
+
+    #[test]
+    fn pinot_without_migration_skips_indexer_and_uses_pinot_read_mode() {
+        let svc = pinot_cfg(false);
+        assert!(!pinot_indexer_enabled(&svc.persistence));
+        assert!(es_analyzer_store(&svc).is_none());
+        let p = es_analyzer_pinot(&svc).unwrap();
+        assert_eq!(p.table_name(), "tbl");
+        let d = crate::dynconfig::WorkerDynamicConfig::default();
+        assert!(matches!(start_indexer(&svc, &d), Ok(None)));
+    }
+
+    #[test]
+    fn pinot_migration_enables_indexer_gate() {
+        assert!(pinot_indexer_enabled(&pinot_cfg(true).persistence));
     }
 
     #[test]
