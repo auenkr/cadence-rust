@@ -36,6 +36,12 @@ jobs:
       HISTORY_ARCHIVAL_ENABLE_READ: ${{ inputs.archival == 'true' && 'true' || 'false' }}
       VISIBILITY_ARCHIVAL_STATUS: ${{ inputs.archival == 'true' && 'enabled' || 'disabled' }}
       VISIBILITY_ARCHIVAL_ENABLE_READ: ${{ inputs.archival == 'true' && 'true' || 'false' }}
+      HISTORY_ARCHIVAL_FILE_MODE: ${{ inputs.archival == 'true' && '0666' || '' }}
+      HISTORY_ARCHIVAL_DIR_MODE: ${{ inputs.archival == 'true' && '0766' || '' }}
+      VISIBILITY_ARCHIVAL_FILE_MODE: ${{ inputs.archival == 'true' && '0666' || '' }}
+      VISIBILITY_ARCHIVAL_DIR_MODE: ${{ inputs.archival == 'true' && '0766' || '' }}
+      DOMAIN_DEFAULTS_HISTORY_ARCHIVAL_URI: ${{ inputs.archival == 'true' && 'file:///tmp/cadence_archival/development' || '' }}
+      DOMAIN_DEFAULTS_VISIBILITY_ARCHIVAL_URI: ${{ inputs.archival == 'true' && 'file:///tmp/cadence_vis_archival/development' || '' }}
       DOMAIN: cadence-samples
       CLI_FLAGS: --address 127.0.0.1:7833 --transport grpc --domain cadence-samples
     steps:
