@@ -5,6 +5,10 @@ services:
   cadence-cluster0:
     build: !reset null
     image: cadence-rust-auto:ci
+    environment:
+      - "RUST_LOG=warn,cadence_history::task=info,cadence_history::replication=info,cadence_history::queue=info"
   cadence-cluster1:
     build: !reset null
     image: cadence-rust-auto:ci
+    environment:
+      - "RUST_LOG=warn,cadence_history::task=info,cadence_history::replication=info,cadence_history::queue=info"

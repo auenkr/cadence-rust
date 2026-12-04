@@ -690,6 +690,11 @@ impl TaskImpl {
                 tag::error(&err),
                 tag::life_cycle_processing_failed(),
                 tag::attempt_count(attempt as i64),
+                tag::task_type(self.get_task_type()),
+                tag::task_id(self.get_task_id()),
+                tag::workflow_domain_id(self.get_domain_id()),
+                tag::workflow_id(self.get_workflow_id()),
+                tag::workflow_run_id(self.get_run_id()),
             ],
         );
         let _ = &mut err;
