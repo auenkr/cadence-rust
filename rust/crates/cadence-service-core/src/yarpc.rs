@@ -1710,7 +1710,7 @@ async fn handle_list_failover_history(state: &AppState, body: &Struct) -> Handle
 }
 
 fn schedule_gate(state: &AppState, domain: &str) -> Result<(), AppError> {
-    if state.scheduler_enabled {
+    if state.scheduler_enabled_for_domain(domain) {
         return Ok(());
     }
     Err(AppError::bad_request(format!(
@@ -3719,5 +3719,22 @@ mod admin_missing_execution_thrift_tests {
             AppError::untyped("Execution is missing".into()).exc_name,
             ""
         );
+    }
+}
+
+#[cfg(test)]
+mod schedule_gate_tests {
+    use super::*;
+
+    #[test]
+    fn schedule_gate_follows_dynamic_config_default() {
+        // Go default for worker.enableScheduler is false.
+        let state = AppState::default();
+        assert!(schedule_gate(&state, "d").is_err());
+        let on = AppState {
+            scheduler_enabled: true,
+            ..Default::default()
+        };
+        assert!(schedule_gate(&on, "d").is_ok());
     }
 }
