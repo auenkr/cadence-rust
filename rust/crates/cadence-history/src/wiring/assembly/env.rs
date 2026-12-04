@@ -243,10 +243,6 @@ impl HistoryEnv {
             let backend = stores.history_sql_backend.clone().ok_or_else(|| {
                 anyhow::anyhow!("History requires a MySQL, PostgreSQL or Cassandra default store")
             })?;
-            let visibility_backend = stores
-                .history_visibility_sql_backend
-                .clone()
-                .ok_or_else(|| anyhow::anyhow!("History requires a SQLite, MySQL, PostgreSQL or Cassandra default store"))?;
             let visibility_backend = stores.history_visibility_sql_backend.clone().unwrap_or_else(|| backend.clone());
             (
                 Arc::new(SqlWorkflowStore::new(
