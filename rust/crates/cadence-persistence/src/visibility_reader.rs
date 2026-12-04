@@ -415,7 +415,12 @@ impl SqlDialect {
         match self {
             Self::MySql => format!("TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', {col})"),
             Self::Sqlite => format!("COALESCE({col}, '')"),
-            Self::Postgres => format!("(EXTRACT(EPOCH FROM {col})::numeric * 1000000)::bigint"),
+            // Exact integer arithmetic: EXTRACT(EPOCH) is double precision on
+            // PostgreSQL < 14, so `* 1000000` can be off by 1us and make the
+            // page cursor re-select its own last row forever.
+            Self::Postgres => format!(
+                "(EXTRACT(EPOCH FROM date_trunc('second', {col}))::bigint * 1000000 + (EXTRACT(MICROSECONDS FROM {col})::bigint % 1000000))"
+            ),
         }
     }
     /// Column list; indexes 0..=9 open fields, 10..=12 closed fields.
@@ -551,6 +556,14 @@ mod query_tests {
         assert!(sql.contains("workflow_id = $1"));
         assert_eq!(params.len(), 7);
         assert_eq!(params[5], SqlParam::TimeUs(1));
+    }
+
+    #[test]
+    fn postgres_time_col_is_exact_integer_math() {
+        let col = SqlDialect::Postgres.time_col("start_time");
+        assert!(!col.contains("numeric"), "{col}");
+        assert!(col.contains("date_trunc('second', start_time)"), "{col}");
+        assert!(col.contains("MICROSECONDS FROM start_time"), "{col}");
     }
 
     #[test]
