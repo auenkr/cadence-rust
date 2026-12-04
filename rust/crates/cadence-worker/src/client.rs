@@ -17,6 +17,23 @@ use cadence_proto::api::{
 use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 
 #[derive(Clone)]
+/// Go client default RPC timeout (non-poll calls).
+const RPC_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Go client long-poll timeout.
+const LONG_POLL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(150);
+
+fn req<T>(msg: T) -> tonic::Request<T> {
+    let mut r = tonic::Request::new(msg);
+    r.set_timeout(RPC_TIMEOUT);
+    r
+}
+
+fn req_long<T>(msg: T) -> tonic::Request<T> {
+    let mut r = tonic::Request::new(msg);
+    r.set_timeout(LONG_POLL_TIMEOUT);
+    r
+}
+
 pub struct CadenceClient {
     inner: WorkerApiClient<Channel>,
     frontend: WorkflowApiClient<Channel>,
@@ -82,7 +99,7 @@ impl CadenceClient {
     ) -> Result<cadence_proto::api::SignalWithStartWorkflowExecutionResponse, tonic::Status> {
         let response = self
             .frontend
-            .signal_with_start_workflow_execution(tonic::Request::new(request))
+            .signal_with_start_workflow_execution(req(request))
             .await?;
         Ok(response.into_inner())
     }
@@ -94,7 +111,7 @@ impl CadenceClient {
     ) -> Result<cadence_proto::api::StartWorkflowExecutionResponse, tonic::Status> {
         let response = self
             .frontend
-            .start_workflow_execution(tonic::Request::new(request))
+            .start_workflow_execution(req(request))
             .await?;
         Ok(response.into_inner())
     }
@@ -109,7 +126,7 @@ impl CadenceClient {
     ) -> Result<PollForDecisionTaskResponse, tonic::Status> {
         let response = self
             .inner
-            .poll_for_decision_task(tonic::Request::new(PollForDecisionTaskRequest {
+            .poll_for_decision_task(req_long(PollForDecisionTaskRequest {
                 domain: domain.into(),
                 task_list: Some(TaskList {
                     name: task_list.into(),
@@ -132,7 +149,7 @@ impl CadenceClient {
     ) -> Result<PollForActivityTaskResponse, tonic::Status> {
         let response = self
             .inner
-            .poll_for_activity_task(tonic::Request::new(PollForActivityTaskRequest {
+            .poll_for_activity_task(req_long(PollForActivityTaskRequest {
                 domain: domain.into(),
                 task_list: Some(TaskList {
                     name: task_list.into(),
@@ -157,7 +174,7 @@ impl CadenceClient {
     ) -> Result<RespondActivityTaskCompletedResponse, tonic::Status> {
         let response = self
             .inner
-            .respond_activity_task_completed(tonic::Request::new(
+            .respond_activity_task_completed(req(
                 RespondActivityTaskCompletedRequest {
                     task_token,
                     result,
@@ -179,7 +196,7 @@ impl CadenceClient {
     ) -> Result<RespondActivityTaskFailedResponse, tonic::Status> {
         let response = self
             .inner
-            .respond_activity_task_failed(tonic::Request::new(RespondActivityTaskFailedRequest {
+            .respond_activity_task_failed(req(RespondActivityTaskFailedRequest {
                 task_token,
                 failure,
                 identity: identity.into(),
@@ -199,7 +216,7 @@ impl CadenceClient {
     ) -> Result<RecordActivityTaskHeartbeatResponse, tonic::Status> {
         let response = self
             .inner
-            .record_activity_task_heartbeat(tonic::Request::new(
+            .record_activity_task_heartbeat(req(
                 RecordActivityTaskHeartbeatRequest {
                     task_token,
                     details,
@@ -222,7 +239,7 @@ impl CadenceClient {
     ) -> Result<RespondDecisionTaskCompletedResponse, tonic::Status> {
         let response = self
             .inner
-            .respond_decision_task_completed(tonic::Request::new(
+            .respond_decision_task_completed(req(
                 RespondDecisionTaskCompletedRequest {
                     task_token,
                     decisions,
@@ -248,7 +265,7 @@ impl CadenceClient {
     ) -> Result<cadence_proto::api::GetWorkflowExecutionHistoryResponse, tonic::Status> {
         let response = self
             .frontend
-            .get_workflow_execution_history(tonic::Request::new(
+            .get_workflow_execution_history(req(
                 cadence_proto::api::GetWorkflowExecutionHistoryRequest {
                     domain: domain.into(),
                     workflow_execution: Some(execution),
@@ -271,7 +288,7 @@ impl CadenceClient {
     ) -> Result<RespondDecisionTaskCompletedResponse, tonic::Status> {
         let response = self
             .inner
-            .respond_decision_task_completed(tonic::Request::new(request))
+            .respond_decision_task_completed(req(request))
             .await?;
         Ok(response.into_inner())
     }
@@ -285,7 +302,7 @@ impl CadenceClient {
         binary_checksum: impl Into<String>,
     ) -> Result<(), tonic::Status> {
         self.inner
-            .respond_decision_task_failed(tonic::Request::new(
+            .respond_decision_task_failed(req(
                 cadence_proto::api::RespondDecisionTaskFailedRequest {
                     task_token,
                     cause,
@@ -305,7 +322,7 @@ impl CadenceClient {
         result: cadence_proto::api::WorkflowQueryResult,
     ) -> Result<(), tonic::Status> {
         self.inner
-            .respond_query_task_completed(tonic::Request::new(
+            .respond_query_task_completed(req(
                 cadence_proto::api::RespondQueryTaskCompletedRequest {
                     task_token,
                     result: Some(result),
@@ -323,7 +340,7 @@ impl CadenceClient {
         identity: impl Into<String>,
     ) -> Result<(), tonic::Status> {
         self.inner
-            .respond_activity_task_canceled(tonic::Request::new(
+            .respond_activity_task_canceled(req(
                 cadence_proto::api::RespondActivityTaskCanceledRequest {
                     task_token,
                     details,
