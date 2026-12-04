@@ -125,13 +125,16 @@ jobs:
           for i in $(seq 1 24); do
             sleep 5
             $cli --address 127.0.0.1:7833 --transport grpc --domain cadence-system workflow list --open --pagesize 50 > out/system-wfs.txt 2>&1 || true
+            [ "${{ inputs.db }}" = cassandra ] && break
             grep -q cadence-sys-tl-scanner out/system-wfs.txt && break
           done
           cat out/system-wfs.txt
           # diagnostics: describe works through history, list through visibility
           $cli --address 127.0.0.1:7833 --transport grpc --domain cadence-system workflow describe -w cadence-sys-tl-scanner 2>&1 | tee out/scanner-describe.txt || true
           $cli --address 127.0.0.1:7833 --transport grpc --domain cadence-system workflow list --more --pagesize 50 2>&1 | tee out/system-wfs-all.txt || true
-          for w in cadence-sys-tl-scanner; do
+          # Go scanner.Start only starts the tasklist scanner for SQL default stores
+          [ "${{ inputs.db }}" = cassandra ] && wfs="" || wfs=cadence-sys-tl-scanner
+          for w in $wfs; do
             grep -q "$w" out/system-wfs.txt && echo "OK $w" || { echo "MISSING $w"; fail=1; }
           done
           if [ "$HISTORY_ARCHIVAL_STATUS" = enabled ]; then
