@@ -12,6 +12,10 @@ use crate::sdk::converter;
 
 /// External dependencies of the activity (frontend and admin clients in Go).
 pub trait Backend: Send + Sync + 'static {
+    /// Go `batcher.metricsClient` (scope `BatcherScope`, operation `batcher`).
+    fn metrics(&self) -> crate::metrics::Sink {
+        crate::metrics::noop()
+    }
     fn current_cluster(&self) -> String;
     /// Go `GetRemoteAdminClient`.
     fn check_remote_admin(&self, cluster: &str) -> Result<(), String>;
@@ -271,6 +275,21 @@ impl<B: Backend, P: Progress> Shared<B, P> {
                 continue;
             };
             let result = self.process_task(&task).await;
+            // Go startTaskProcessor: BatcherProcessorFailures / BatcherProcessorSuccess.
+            match &result {
+                Ok(()) => crate::metrics::inc_counter(
+                    self.backend.metrics().as_ref(),
+                    BATCHER_OPERATION,
+                    "batcher_processor_requests",
+                    &[],
+                ),
+                Err(_) => crate::metrics::inc_counter(
+                    self.backend.metrics().as_ref(),
+                    BATCHER_OPERATION,
+                    "batcher_processor_errors",
+                    &[],
+                ),
+            }
             match task_retry_decision(
                 task.attempts,
                 self.params.attempts_on_retryable_error,
@@ -301,9 +320,23 @@ fn non_retriable(message: impl AsRef<str>) -> ActivityFailure {
     }
 }
 
-/// Go `getHeartBeatDetails`: undecodable details mean start over.
-fn heartbeat_details<P: Progress>(progress: &P) -> Option<HeartBeatDetails> {
-    converter::decode::<HeartBeatDetails>(&progress.prior_details()?).ok()
+const BATCHER_OPERATION: &str = "batcher";
+
+/// Go `getHeartBeatDetails`: undecodable details count a processor failure and
+/// mean start over.
+fn heartbeat_details<B: Backend, P: Progress>(backend: &B, progress: &P) -> Option<HeartBeatDetails> {
+    match converter::decode::<HeartBeatDetails>(&progress.prior_details()?) {
+        Ok(details) => Some(details),
+        Err(_) => {
+            crate::metrics::inc_counter(
+                backend.metrics().as_ref(),
+                BATCHER_OPERATION,
+                "batcher_processor_errors",
+                &[],
+            );
+            None
+        }
+    }
 }
 
 /// Shared body of `BatchActivity` (`v2 = false`) and `batchActivityV2`.
@@ -329,7 +362,7 @@ pub async fn run_batch<B: Backend, P: Progress>(
         .await
         .map_err(ActivityFailure::generic)?;
 
-    let prior = heartbeat_details(&progress);
+    let prior = heartbeat_details(backend.as_ref(), &progress);
     let mut hbd = if v2 {
         match (&prior, &params.progress) {
             (None, Some(p)) => p.clone(),
@@ -469,6 +502,7 @@ mod tests {
         missing: Vec<&'static str>,
         failing: Vec<&'static str>,
         children: Vec<(&'static str, Vec<&'static str>)>,
+        sink: Arc<cadence_service_core::matching_metrics::RecordingMetricSink>,
     }
 
     fn exec(id: &str) -> WorkflowExecution {
@@ -479,6 +513,9 @@ mod tests {
     }
 
     impl Backend for Fake {
+        fn metrics(&self) -> crate::metrics::Sink {
+            self.sink.clone()
+        }
         fn current_cluster(&self) -> String {
             "active".into()
         }
@@ -635,6 +672,29 @@ mod tests {
         done.sort();
         assert_eq!(done, vec!["a", "a-child", "b", "c"]);
         assert!(progress.beats.lock().unwrap().len() >= 2);
+    }
+
+    #[tokio::test]
+    async fn emits_go_batcher_processor_counters() {
+        let backend = Arc::new(Fake {
+            pages: vec![vec!["a", "gone", "bad"]],
+            missing: vec!["gone"],
+            failing: vec!["bad"],
+            ..Default::default()
+        });
+        run_batch(backend.clone(), FakeProgress::default(), params(), false)
+            .await
+            .unwrap();
+        let events = backend.sink.events();
+        let count = |name: &str| {
+            events
+                .iter()
+                .filter(|e| e.name == name && e.tags.get("operation").map(String::as_str) == Some("batcher"))
+                .count()
+        };
+        // a + gone succeed; bad fails on attempts 0, 1 and 2 (AttemptsOnRetryableError=2).
+        assert_eq!(count("batcher_processor_requests"), 2);
+        assert_eq!(count("batcher_processor_errors"), 3);
     }
 
     #[tokio::test]

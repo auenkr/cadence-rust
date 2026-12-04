@@ -22,6 +22,7 @@ pub struct GrpcBackend {
     local: CadenceClient,
     current_cluster: String,
     admin: AdminResolver,
+    metrics: crate::metrics::Sink,
 }
 
 impl GrpcBackend {
@@ -37,7 +38,13 @@ impl GrpcBackend {
             local,
             current_cluster,
             admin,
+            metrics: crate::metrics::noop(),
         }
+    }
+
+    pub fn with_metrics(mut self, metrics: crate::metrics::Sink) -> Self {
+        self.metrics = metrics;
+        self
     }
 }
 
@@ -60,6 +67,10 @@ fn op_error(status: tonic::Status) -> BatchOperationError<String> {
 }
 
 impl Backend for GrpcBackend {
+    fn metrics(&self) -> crate::metrics::Sink {
+        self.metrics.clone()
+    }
+
     fn current_cluster(&self) -> String {
         self.current_cluster.clone()
     }

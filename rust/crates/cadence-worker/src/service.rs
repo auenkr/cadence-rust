@@ -90,7 +90,7 @@ impl WorkerService {
                 }
                 ModuleState::Run => {
                     if module.name == "indexer" {
-                        match start_indexer(svc, &dynamic) {
+                        match start_indexer(svc, &dynamic, &metrics) {
                             Ok(Some(h)) => {
                                 indexers.push(h);
                                 eprintln!("worker module indexer started");
@@ -204,7 +204,7 @@ impl WorkerService {
                     }
                     if module.name == "batcher" {
                         ensure_domain_exists(&domain_stores, &cluster_name, BATCHER_DOMAIN).await?;
-                        tasks.extend(self.start_batcher(svc, &endpoint, client.clone(), &identity, &stop_rx)?);
+                        tasks.extend(self.start_batcher(svc, &endpoint, client.clone(), &identity, &metrics, &stop_rx)?);
                         eprintln!("worker module batcher started");
                     }
                     if module.name == "domaindeprecation" {
@@ -213,6 +213,7 @@ impl WorkerService {
                             &endpoint,
                             client.clone(),
                             &identity,
+                            &metrics,
                             &stop_rx,
                         )?);
                         eprintln!("worker module domaindeprecation started");
@@ -354,9 +355,10 @@ impl WorkerService {
         frontend: &str,
         client: crate::client::CadenceClient,
         identity: &str,
+        metrics: &crate::metrics::Sink,
         stop: &tokio::sync::watch::Receiver<bool>,
     ) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
-        let backend = batcher_backend(svc, frontend, &client)?;
+        let backend = batcher_backend(svc, frontend, &client, metrics)?;
         let mut activities = crate::sdk::activity::ActivityRegistry::default();
         crate::batcher::activity::register_activities(&mut activities, backend);
         let mut workflows = crate::sdk::registry::Registry::default();
@@ -382,6 +384,7 @@ impl WorkerService {
         frontend: &str,
         client: crate::client::CadenceClient,
         identity: &str,
+        metrics: &crate::metrics::Sink,
         stop: &tokio::sync::watch::Receiver<bool>,
     ) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
         use crate::domaindeprecation as dd;
@@ -404,7 +407,7 @@ impl WorkerService {
         dd::activity::register_activities(&mut activities, backend);
         crate::batcher::activity::register_activities(
             &mut activities,
-            batcher_backend(svc, frontend, &client)?,
+            batcher_backend(svc, frontend, &client, metrics)?,
         );
         let mut workflows = crate::sdk::registry::Registry::default();
         dd::workflow::register_sdk(&mut workflows);
@@ -538,6 +541,7 @@ fn pinot_indexer_enabled(p: &cadence_service_core::config::PersistenceConfig) ->
 fn start_indexer(
     svc: &cadence_service_core::config::Config,
     dynamic: &crate::dynconfig::WorkerDynamicConfig,
+    metrics: &crate::metrics::Sink,
 ) -> Result<Option<IndexerHandle>, String> {
     use crate::indexer::{DualIndexer, Indexer, IndexerConfig};
     let p = &svc.persistence;
@@ -591,7 +595,7 @@ fn start_indexer(
         "worker.ESProcessorFlushInterval",
         std::time::Duration::from_secs(1),
     );
-    config.metrics = crate::metrics::worker_metrics_sink(svc);
+    config.metrics = metrics.clone();
     let vis = |es: &cadence_service_core::config::ElasticSearchConfig| {
         es.indices.get("visibility").cloned().unwrap_or_default()
     };
@@ -638,6 +642,7 @@ fn batcher_backend(
     svc: &cadence_service_core::config::Config,
     frontend: &str,
     client: &crate::client::CadenceClient,
+    metrics: &crate::metrics::Sink,
 ) -> anyhow::Result<std::sync::Arc<crate::batcher::grpc::GrpcBackend>> {
     let channel = tonic::transport::Endpoint::from_shared(frontend.to_owned())?.connect_lazy();
     let remotes = remote_endpoints(svc);
@@ -653,7 +658,8 @@ fn batcher_backend(
                     .connect_lazy(),
             )
         }),
-    )))
+    )
+    .with_metrics(metrics.clone())))
 }
 
 /// Go `scanner.Start` (task-list scanner part): SQL default store and
@@ -1279,7 +1285,7 @@ mod tests {
         let p = es_analyzer_pinot(&svc).unwrap();
         assert_eq!(p.table_name(), "tbl");
         let d = crate::dynconfig::WorkerDynamicConfig::default();
-        assert!(matches!(start_indexer(&svc, &d), Ok(None)));
+        assert!(matches!(start_indexer(&svc, &d, &crate::metrics::noop()), Ok(None)));
     }
 
     #[test]
