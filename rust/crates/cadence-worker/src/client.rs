@@ -16,7 +16,6 @@ use cadence_proto::api::{
 };
 use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 
-#[derive(Clone)]
 /// Go client default RPC timeout (non-poll calls).
 const RPC_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// Go client long-poll timeout.
@@ -34,6 +33,7 @@ fn req_long<T>(msg: T) -> tonic::Request<T> {
     r
 }
 
+#[derive(Clone)]
 pub struct CadenceClient {
     inner: WorkerApiClient<Channel>,
     frontend: WorkflowApiClient<Channel>,
