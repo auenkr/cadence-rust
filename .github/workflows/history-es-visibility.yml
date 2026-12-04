@@ -1,4 +1,4 @@
-name: History ES visibility gate (Rust History+Frontend+Matching; Go Worker indexer, Kafka, ES/OpenSearch)
+name: History ES visibility gate (all-Rust History+Frontend+Matching+Worker indexer, Kafka, ES/OpenSearch)
 
 on:
   workflow_dispatch:
@@ -55,15 +55,17 @@ jobs:
       - name: Build Rust services
         run: |
           set +e
-          cargo build --manifest-path rust/Cargo.toml -p cadence-server -p cadence-history > out/cargo-build.log 2>&1
+          cargo build --manifest-path rust/Cargo.toml -p cadence-server -p cadence-history -p cadence-worker > out/cargo-build.log 2>&1
           result=$?
           echo "$result" > out/cargo-build.exit
           tail -60 out/cargo-build.log
           if [ "$result" -ne 0 ]; then exit "$result"; fi
-          sha256sum "$CARGO_TARGET_DIR/debug/cadence-server" "$CARGO_TARGET_DIR/debug/cadence-history" > out/rust-binaries.sha256
-      - name: Build Go Worker, CLI and SDK driver
+          sha256sum "$CARGO_TARGET_DIR/debug/cadence-server" "$CARGO_TARGET_DIR/debug/cadence-history" "$CARGO_TARGET_DIR/debug/cadence-worker" > out/rust-binaries.sha256
+      - name: Build Go CLI, schema tools and SDK driver
         run: |
-          (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
+          mkdir -p out/tools
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/tools/cadence-sql-tool" ./cmd/tools/sql)
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/tools/cadence-cassandra-tool" ./cmd/tools/cassandra)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
           (cd tests/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
       - name: ES advanced visibility with Rust History
@@ -79,10 +81,11 @@ jobs:
           RUST_LOG: warn,cadence_history::task=debug
         run: |
           set +e
+          export PATH="$GITHUB_WORKSPACE/out/tools:$PATH"
           tests/gates/run-frontend-mysql-lane.sh out/gate \
             --rust-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
             --rust-history-binary "$CARGO_TARGET_DIR/debug/cadence-history" \
-            --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
+            --rust-worker-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
             --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
             --driver "$GITHUB_WORKSPACE/out/frontend-gate-driver" \
             --rust-root "$GITHUB_WORKSPACE" > out/gate.log 2>&1
@@ -98,6 +101,6 @@ jobs:
           retention-days: 3
           path: |
             out/
-            !out/cadence-go-server
+            !out/tools
             !out/cadence-cli
             !out/frontend-gate-driver
