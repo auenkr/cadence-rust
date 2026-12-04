@@ -92,7 +92,7 @@ def main():
     finally:
         for reservation in reservations:
             reservation.close()
-    env = {**os.environ, "CADENCE_ENABLE_SCHEDULER": "1", "CADENCE_ENABLE_SEMAPHORE": "1"}
+    env = {**os.environ, "CADENCE_ENABLE_SEMAPHORE": "1"}
     # Prove the copied executable can boot from a directory with no Go tree.
     server_workdir = artifacts / "standalone"
     server_workdir.mkdir(exist_ok=True)
@@ -157,11 +157,16 @@ def main():
             # Keep Go's one-minute production default; override only this server.
             override = {"configName": "frontend.failoverCoolDown", "configValues": [
                 {"value": {"EncodingType": 1, "Data": base64.b64encode(b'"0s"').decode()}}]}
-            with urllib.request.urlopen(urllib.request.Request(
-                    f"http://127.0.0.1:{http}/api/v1/admin/dynamic-config/update",
-                    data=json.dumps(override).encode(), headers={"Content-Type": "application/json"}), timeout=5) as response:
-                assert response.status == 200
-            (artifacts / "test-policy-overrides.json").write_text(json.dumps(override, indent=2) + "\n")
+            # Go enables schedules through dynamic config `worker.enableScheduler`
+            # (default false); it is not an environment variable.
+            scheduler = {"configName": "worker.enableScheduler", "configValues": [
+                {"value": {"EncodingType": 1, "Data": base64.b64encode(b'true').decode()}}]}
+            for item in (override, scheduler):
+                with urllib.request.urlopen(urllib.request.Request(
+                        f"http://127.0.0.1:{http}/api/v1/admin/dynamic-config/update",
+                        data=json.dumps(item).encode(), headers={"Content-Type": "application/json"}), timeout=5) as response:
+                    assert response.status == 200
+            (artifacts / "test-policy-overrides.json").write_text(json.dumps([override, scheduler], indent=2) + "\n")
             run("service-workflow-probe", ["node", "tests/service-workflow-compat.cjs",
                 f"127.0.0.1:{frontend}", f"127.0.0.1:{matching}"], timeout=120)
             run("public-grpc", ["node", "tests/grpc-compat.cjs", f"127.0.0.1:{frontend}"], timeout=300)
