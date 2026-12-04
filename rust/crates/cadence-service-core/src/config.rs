@@ -767,6 +767,43 @@ pub struct DatastoreConfig {
     /// Go `DataStore.ElasticSearch` (`elasticsearch:`), used by advanced visibility.
     #[serde(default)]
     pub elasticsearch: Option<ElasticSearchConfig>,
+    /// Go `DataStore.Pinot` (`pinot:`), the Pinot advanced visibility store.
+    #[serde(default)]
+    pub pinot: Option<PinotVisibilityConfig>,
+}
+
+/// Go `config.PinotVisibilityConfig`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinotVisibilityConfig {
+    #[serde(default)]
+    pub cluster: String,
+    #[serde(default)]
+    pub broker: String,
+    #[serde(default)]
+    pub table: String,
+    #[serde(default, rename = "serviceName")]
+    pub service_name: String,
+    #[serde(default)]
+    pub migration: PinotMigration,
+}
+
+/// Go `config.PinotMigration`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinotMigration {
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+impl crate::config::PersistenceConfig {
+    /// The `pinot` config of the `pinot-visibility` advanced store, if selected.
+    pub fn pinot_visibility(&self) -> Option<&PinotVisibilityConfig> {
+        if self.advanced_visibility_store != crate::pinot::PINOT_VISIBILITY_STORE_NAME {
+            return None;
+        }
+        self.datastores
+            .get(crate::pinot::PINOT_VISIBILITY_STORE_NAME)
+            .and_then(|d| d.pinot.as_ref())
+    }
 }
 
 /// Subset of Go `config.ElasticSearchConfig` needed for admin index-mapping updates.

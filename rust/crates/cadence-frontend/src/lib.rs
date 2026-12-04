@@ -30,6 +30,7 @@ pub mod lifecycle;
 pub mod matching_client;
 pub mod matching_task_list_backend;
 pub mod oauth_authorizer;
+pub mod pinot_visibility;
 pub mod production_hooks;
 pub mod request_validator;
 pub mod search_attr_validator;
