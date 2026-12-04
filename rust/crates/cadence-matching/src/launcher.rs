@@ -888,13 +888,12 @@ async fn run_with_lifecycle(
                 println!("starting {s} (api {})", cadence_api::API_COMPAT_VERSION);
                 registry.mark_healthy(*s);
             }
-            // `worker.enableScheduler` dynamic config is not ported yet; the
-            // static file flag or CADENCE_ENABLE_SCHEDULER=1 enables schedules.
+            // Go reads only dynamic config `worker.enableScheduler` (default
+            // false, go/common/dynamicconfig/dynamicproperties/constants.go:5120);
+            // there is no static flag or env equivalent. The gate is resolved per
+            // request through `AppState::scheduler_enabled_for_domain`.
             let semaphore_enabled = cfg.enable_distributed_semaphore
                 || std::env::var("CADENCE_ENABLE_SEMAPHORE")
-                    .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-            let scheduler_enabled = cfg.enable_scheduler
-                || std::env::var("CADENCE_ENABLE_SCHEDULER")
                     .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
             let num_history_shards = if cfg.persistence.num_history_shards > 0 {
                 cfg.persistence.num_history_shards
@@ -902,7 +901,7 @@ async fn run_with_lifecycle(
                 4
             };
             let mut state = handlers::AppState {
-                scheduler_enabled,
+                scheduler_enabled: false,
                 semaphore_enabled,
                 num_history_shards,
                 ..Default::default()
