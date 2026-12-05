@@ -335,7 +335,6 @@ impl WorkerService {
                     if module.name == "parentclosepolicy" {
                         tasks.extend(self.start_parent_close_policy(
                             svc,
-                            &endpoint,
                             client.clone(),
                             config,
                             &identity,
@@ -442,7 +441,6 @@ impl WorkerService {
     fn start_parent_close_policy(
         &self,
         svc: &cadence_service_core::config::Config,
-        frontend: &str,
         client: crate::client::CadenceClient,
         config: &crate::config::Config,
         identity: &str,
@@ -462,7 +460,6 @@ impl WorkerService {
                     .and_then(|e| crate::client::CadenceClient::connect_lazy(e).ok())
             }),
         ).with_metrics(metrics));
-        let _ = frontend;
         let mut activities = crate::sdk::activity::ActivityRegistry::default();
         crate::parentclosepolicy_processor::register_activity(
             &mut activities,
