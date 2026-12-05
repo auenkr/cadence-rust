@@ -120,7 +120,7 @@ pub struct Gate(pub Option<Arc<DynamicLimiter>>);
 
 impl Gate {
     fn ok(&self) -> bool {
-        self.0.as_ref().map_or(true, |l| l.allow())
+        self.0.as_ref().is_none_or(|l| l.allow())
     }
     fn busy_s(&self) -> Result<(), String> {
         if self.ok() { Ok(()) } else { Err(LIMIT_EXCEEDED.into()) }
