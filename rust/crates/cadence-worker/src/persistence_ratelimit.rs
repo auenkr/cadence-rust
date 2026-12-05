@@ -147,17 +147,19 @@ impl Gate {
 pub struct LimitedExecutions { pub inner: Arc<dyn GoExecutionStore>, pub gate: Gate }
 
 macro_rules! px {
-    ($($name:ident($($a:ident: $t:ty),*) -> $r:ty;)*) => {$(
-        async fn $name(&self, $($a: $t),*) -> Result<$r, PersistenceError> {
-            self.gate.busy_p()?;
-            self.inner.$name($($a),*).await
-        }
-    )*};
+    ($tr:ident for $ty:ident { $($name:ident($($a:ident: $t:ty),*) -> $r:ty;)* }) => {
+        #[async_trait]
+        impl $tr for $ty {$(
+            async fn $name(&self, $($a: $t),*) -> Result<$r, PersistenceError> {
+                self.gate.busy_p()?;
+                self.inner.$name($($a),*).await
+            }
+        )*}
+    };
 }
 
-#[async_trait]
-impl GoExecutionStore for LimitedExecutions {
-    px! {
+px! {
+    GoExecutionStore for LimitedExecutions {
         create_workflow_execution(request: CreateWorkflowExecutionRequest) -> CurrentExecution;
         get_workflow_execution(shard_id: i32, domain_id: String, workflow_id: String, run_id: String, range_id: i64) -> WorkflowSnapshot;
         update_workflow_execution(request: UpdateWorkflowExecutionRequest) -> ();
@@ -207,9 +209,8 @@ impl GoExecutionStore for LimitedExecutions {
 // ---- HistoryManager (v2) ----
 pub struct LimitedHistory { pub inner: Arc<dyn GoHistoryV2Store>, pub gate: Gate }
 
-#[async_trait]
-impl GoHistoryV2Store for LimitedHistory {
-    px! {
+px! {
+    GoHistoryV2Store for LimitedHistory {
         append_history_nodes(request: HistoryBranchRequest) -> ();
         read_history_branch(request: HistoryBranchRequest) -> HistoryBranchPage;
         fork_history_branch(request: HistoryBranchRequest, fork_node_id: i64, new_branch_id: String) -> HistoryBranchRequest;
@@ -256,12 +257,12 @@ impl HistoryNodeStore for LimitedNodes {
 pub struct LimitedTasks { pub inner: Arc<dyn MatchingTaskStore>, pub gate: Gate }
 
 impl MatchingTaskStore for LimitedTasks {
-    fn fetch_latest_config(&self, row_type: i32) -> TResult<Option<cadence_persistence::config_store::ConfigStoreRow>, String> {
+    fn fetch_latest_config(&self, row_type: i32) -> Result<Option<cadence_persistence::config_store::ConfigStoreRow>, String> {
         self.gate.busy_s()?;
         self.inner.fetch_latest_config(row_type)
     }
     fn insert_config(&self, row_type: i32, row: &cadence_persistence::config_store::ConfigStoreRow)
-        -> TResult<(), cadence_persistence::config_store::ConfigWriteError> {
+        -> Result<(), cadence_persistence::config_store::ConfigWriteError> {
         if let Err(e) = self.gate.busy_s() {
             return Err(cadence_persistence::config_store::ConfigWriteError::Other(e));
         }
