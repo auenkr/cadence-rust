@@ -42,7 +42,13 @@ impl Executor for ExecutorWrapper {
     async fn execute(&self, task: Arc<dyn Task>) -> (ExecuteResponse, Result<()>) {
         tracing::debug!("ExecutorWrapper::execute: is_active_task");
         let active = self.is_active_task(task.as_ref()).await;
-        tracing::debug!(active, "ExecutorWrapper::execute: dispatching");
+        tracing::debug!(
+            active,
+            task_type = task.get_task_type(),
+            task_id = task.get_task_id(),
+            workflow_id = task.get_workflow_id(),
+            "ExecutorWrapper::execute: dispatching"
+        );
         if active {
             return self.active_executor.execute(task).await;
         }
