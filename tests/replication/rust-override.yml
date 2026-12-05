@@ -6,9 +6,9 @@ services:
     build: !reset null
     image: cadence-rust-auto:ci
     environment:
-      - "RUST_LOG=warn,cadence_history=debug"
+      - "RUST_LOG=warn,cadence_history=debug,cadence_matching=debug,cadence_frontend=debug"
   cadence-cluster1:
     build: !reset null
     image: cadence-rust-auto:ci
     environment:
-      - "RUST_LOG=warn,cadence_history=debug"
+      - "RUST_LOG=warn,cadence_history=debug,cadence_matching=debug,cadence_frontend=debug"
