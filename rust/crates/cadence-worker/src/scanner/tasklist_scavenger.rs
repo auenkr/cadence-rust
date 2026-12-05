@@ -116,8 +116,11 @@ pub struct Scavenger {
     opts: Options,
     alive: AtomicBool,
     stats: Stats,
-    queue: Mutex<(VecDeque<Job>, usize)>,
+    /// Go runQueue: bounded `tasks` channel (size TASK_LIST_BATCH_SIZE) and
+    /// the deferred list; `remove` serves `tasks` first.
+    queue: Mutex<(VecDeque<Job>, VecDeque<Job>)>,
     notify: tokio::sync::Notify,
+    space: tokio::sync::Notify,
     outstanding: AtomicI64,
 }
 
@@ -141,8 +144,9 @@ impl Scavenger {
             opts,
             alive: AtomicBool::new(false),
             stats: Stats::default(),
-            queue: Mutex::new((VecDeque::new(), 0)),
+            queue: Mutex::new((VecDeque::new(), VecDeque::new())),
             notify: tokio::sync::Notify::new(),
+            space: tokio::sync::Notify::new(),
             outstanding: AtomicI64::new(0),
         })
     }
@@ -173,19 +177,40 @@ impl Scavenger {
         self.notify.notify_waiters();
     }
 
-    fn submit(&self, job: Job) -> bool {
-        if !self.alive() {
-            return false;
+    /// Go `Executor.Submit`: blocks while the run queue is full, returns
+    /// false once the executor is stopped.
+    async fn submit(&self, job: Job) -> bool {
+        loop {
+            if !self.alive() {
+                return false;
+            }
+            let space = self.space.notified();
+            {
+                let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+                if q.0.len() < TASK_LIST_BATCH_SIZE {
+                    q.0.push_back(job);
+                    drop(q);
+                    self.outstanding.fetch_add(1, Ordering::SeqCst);
+                    self.notify.notify_one();
+                    return true;
+                }
+            }
+            tokio::select! {
+                _ = space => {}
+                _ = tokio::time::sleep(Duration::from_millis(200)) => {}
+            }
         }
-        self.queue.lock().unwrap_or_else(|e| e.into_inner()).0.push_back(job);
-        self.outstanding.fetch_add(1, Ordering::SeqCst);
-        self.notify.notify_one();
-        true
     }
 
     async fn worker(self: Arc<Self>) {
         while self.alive() {
-            let job = self.queue.lock().unwrap_or_else(|e| e.into_inner()).0.pop_front();
+            let job = {
+                let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+                q.0.pop_front().or_else(|| q.1.pop_front())
+            };
+            if job.is_some() {
+                self.space.notify_one();
+            }
             let Some(job) = job else {
                 tokio::select! {
                     _ = self.notify.notified() => {}
@@ -199,9 +224,8 @@ impl Scavenger {
             };
             if status == Status::Defer {
                 let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
-                if q.1 < EXECUTOR_MAX_DEFERRED_TASKS {
-                    q.1 += 1;
-                    q.0.push_back(job);
+                if q.1.len() < EXECUTOR_MAX_DEFERRED_TASKS {
+                    q.1.push_back(job);
                     drop(q);
                     metrics::inc_counter(&*self.metrics, SCOPE, "executor_deferred", &[]);
                     continue;
@@ -215,7 +239,7 @@ impl Scavenger {
 
     async fn run(self: Arc<Self>) {
         if (self.opts.enable_cleaning)() {
-            self.submit(Job::Orphans);
+            self.submit(Job::Orphans).await;
         }
         let mut token = None;
         let ok = loop {
@@ -234,7 +258,7 @@ impl Scavenger {
             let mut stopped = false;
             for item in page.items {
                 self.stats.tl_processed.fetch_add(1, Ordering::SeqCst);
-                if !self.submit(Job::TaskList(item)) {
+                if !self.submit(Job::TaskList(item)).await {
                     stopped = true;
                     break;
                 }
@@ -333,13 +357,15 @@ impl Scavenger {
             }
             let db = self.db.clone();
             let key = item.key.clone();
-            let dn = self.opts.domain_name.clone();
-            let tasks = self
-                .retry_forever(move || {
-                    lookup(&dn, &key.domain_id)?;
-                    db.get_tasks(&key, -1, i64::MAX, batch as i64)
-                })
-                .await;
+            // Go getTasks: the domain-name lookup is outside retryForever, so a
+            // lookup error fails the handler immediately.
+            let tasks = match lookup(&self.opts.domain_name, &key.domain_id) {
+                Ok(_) => {
+                    self.retry_forever(move || db.get_tasks(&key, -1, i64::MAX, batch as i64))
+                        .await
+                }
+                Err(e) => Err(e),
+            };
             let tasks = match tasks {
                 Ok(t) => t,
                 Err(e) => {
@@ -368,13 +394,15 @@ impl Scavenger {
                     processed = p;
                     let db = self.db.clone();
                     let key = item.key.clone();
-                    let dn = self.opts.domain_name.clone();
-                    let r = self
-                        .retry_forever(move || {
-                            lookup(&dn, &key.domain_id)?;
-                            db.complete_tasks_less_than(&key, through_task_id, limit as i64)
-                        })
-                        .await;
+                    let r = match lookup(&self.opts.domain_name, &key.domain_id) {
+                        Ok(_) => {
+                            self.retry_forever(move || {
+                                db.complete_tasks_less_than(&key, through_task_id, limit as i64)
+                            })
+                            .await
+                        }
+                        Err(e) => Err(e),
+                    };
                     if let Err(e) = r {
                         eprintln!("scavenger.deleteHandler {}: {e}", item.key.name);
                         break Status::Err;
@@ -400,16 +428,13 @@ impl Scavenger {
         let db = self.db.clone();
         let key: TaskListKey = item.key.clone();
         let range = item.range_id;
-        let dn = self.opts.domain_name.clone();
-        let r = self
-            .retry(
-                move || {
-                    lookup(&dn, &key.domain_id)?;
-                    db.delete_task_list(&key, range)
-                },
-                |_, e| throttled(e),
-            )
-            .await;
+        let r = match lookup(&self.opts.domain_name, &key.domain_id) {
+            Ok(_) => {
+                self.retry(move || db.delete_task_list(&key, range), |_, e| throttled(e))
+                    .await
+            }
+            Err(e) => Err(e),
+        };
         match r {
             Ok(()) => {
                 self.stats.tl_deleted.fetch_add(1, Ordering::SeqCst);
@@ -434,13 +459,13 @@ impl Scavenger {
         let n = tasks.len();
         for t in tasks {
             let db = self.db.clone();
-            let dn = self.opts.domain_name.clone();
-            let r = self
-                .retry_forever(move || {
-                    lookup(&dn, &t.key.domain_id)?;
-                    db.complete_task(&t.key, t.task_id)
-                })
-                .await;
+            let r = match lookup(&self.opts.domain_name, &t.key.domain_id) {
+                Ok(_) => {
+                    self.retry_forever(move || db.complete_task(&t.key, t.task_id))
+                        .await
+                }
+                Err(e) => Err(e),
+            };
             match r {
                 Ok(()) => {}
                 Err(e) if throttled(&e) => return Status::Defer,
@@ -477,4 +502,90 @@ pub async fn activity(
         tokio::time::sleep(HEARTBEAT_INTERVAL).await;
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadence_persistence::matching_blob::TaskListData;
+    use cadence_persistence::matching_task_store::{AllocatedTask, TaskListRecord};
+    use uuid::Uuid;
+
+    #[derive(Default)]
+    struct CountingStore {
+        get_tasks_calls: AtomicI64,
+    }
+
+    type R<T> = cadence_persistence::matching_task_store::Result<T>;
+
+    impl MatchingTaskStore for CountingStore {
+        fn get_task_list(&self, _: &TaskListKey) -> R<TaskListRecord> {
+            unimplemented!()
+        }
+        fn lease(&self, _: &TaskListKey, _: i16, _: i64, _: i64) -> R<TaskListRecord> {
+            unimplemented!()
+        }
+        fn update_task_list(&self, _: &TaskListKey, _: i64, _: TaskListData, _: i64) -> R<()> {
+            unimplemented!()
+        }
+        fn create_tasks_with_domains(
+            &self,
+            _: &TaskListKey,
+            _: i64,
+            _: i64,
+            _: &[(Uuid, &AllocatedTask)],
+        ) -> R<()> {
+            unimplemented!()
+        }
+        fn get_tasks(&self, _: &TaskListKey, _: i64, _: i64, _: i64) -> R<Vec<AllocatedTask>> {
+            self.get_tasks_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(Vec::new())
+        }
+        fn task_list_size(&self, _: &TaskListKey, _: i64) -> R<i64> {
+            unimplemented!()
+        }
+        fn complete_task(&self, _: &TaskListKey, _: i64) -> R<()> {
+            unimplemented!()
+        }
+        fn complete_tasks_less_than(&self, _: &TaskListKey, _: i64, _: i64) -> R<usize> {
+            unimplemented!()
+        }
+        fn delete_task_list(&self, _: &TaskListKey, _: i64) -> R<()> {
+            unimplemented!()
+        }
+    }
+
+    fn item() -> TaskListListItem {
+        TaskListListItem {
+            key: TaskListKey { domain_id: Uuid::nil(), name: "tl".into(), task_type: 0 },
+            range_id: 1,
+            data: TaskListData::default(),
+        }
+    }
+
+    #[tokio::test]
+    async fn domain_lookup_error_fails_handler_without_retry_like_go() {
+        let store = Arc::new(CountingStore::default());
+        let opts = Options { domain_name: Arc::new(|_| Err("boom".to_string())), ..Default::default() };
+        let s = Scavenger::new(store.clone(), metrics::noop(), opts);
+        s.alive.store(true, Ordering::SeqCst);
+        assert_eq!(s.delete_handler(&item()).await, Status::Err);
+        assert_eq!(store.get_tasks_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn submit_blocks_when_run_queue_is_full_like_go_channel() {
+        let s = Scavenger::new(Arc::new(CountingStore::default()), metrics::noop(), Options::default());
+        s.alive.store(true, Ordering::SeqCst);
+        for _ in 0..TASK_LIST_BATCH_SIZE {
+            assert!(s.submit(Job::Orphans).await);
+        }
+        let blocked = tokio::time::timeout(Duration::from_millis(100), s.submit(Job::Orphans)).await;
+        assert!(blocked.is_err(), "33rd submit must block on the 32-slot run queue");
+        s.queue.lock().unwrap().0.pop_front();
+        s.space.notify_one();
+        assert!(tokio::time::timeout(Duration::from_secs(2), s.submit(Job::Orphans)).await.unwrap());
+        s.alive.store(false, Ordering::SeqCst);
+        assert!(!s.submit(Job::Orphans).await);
+    }
 }

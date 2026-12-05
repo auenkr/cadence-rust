@@ -69,13 +69,10 @@ pub fn decide_batch(
         }
     }
 
+    // Go completes the expired batch first; the `nProcessed < maxTasksPerJob`
+    // loop condition then yields Defer on the next iteration.
     let processed_after_batch = processed_before.saturating_add(processed);
     let task_list_is_exhausted = tasks.len() < batch_size;
-    if !task_list_is_exhausted && processed_after_batch >= max_tasks_per_job {
-        return BatchDecision::Defer {
-            processed: processed_after_batch,
-        };
-    }
 
     BatchDecision::CompleteExpired {
         through_task_id: tasks.last().expect("nonempty batch").task_id,
@@ -160,9 +157,19 @@ mod tests {
                 expiry: Some(now - Duration::from_secs(1)),
             })
             .collect();
+        // Go deletes the full expired batch, then the loop condition defers.
         assert_eq!(
             super::decide_batch(&list("user-tasklist", Duration::ZERO), &tasks, 16, 250, 256, now),
-            BatchDecision::Defer { processed: 266 }
+            BatchDecision::CompleteExpired {
+                through_task_id: 16,
+                limit: 16,
+                processed: 266,
+                try_delete_task_list: false,
+            }
+        );
+        assert_eq!(
+            super::decide_batch(&list("user-tasklist", Duration::ZERO), &tasks, 16, 256, 256, now),
+            BatchDecision::Defer { processed: 256 }
         );
         assert!(!super::task_list_is_idle_and_deletable(
             &list("cadence-sys-tl-scanner-0", Duration::from_secs(72 * 60 * 60)),

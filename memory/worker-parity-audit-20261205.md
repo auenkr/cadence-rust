@@ -78,3 +78,29 @@ No code divergences found in these three packages, so no code changes; audit is 
 - rust-ci full workspace: https://github.com/auenkr/cadence-rust/actions/runs/47464136650 success
 - docker-dropin-e2e mysql (worker_impl=rust): https://github.com/auenkr/cadence-rust/actions/runs/47464140227 success
 - docker-dropin-e2e cassandra (worker_impl=rust): https://github.com/auenkr/cadence-rust/actions/runs/47464143434 success
+
+## Part 5 (branch worker-parity-audit-5): scanner/*
+
+| Go | Rust | Verdict |
+|---|---|---|
+| scanner/workflow.go consts, cron, retry/activity options | scanner.rs registrations, daemon_workflows.rs | match |
+| history/scavenger.go | history_scavenger.rs | match (metrics, page size, threshold, heartbeat) |
+| tasklist/handler.go deleteHandler | tasklist.rs `decide_batch` | FIXED: expired batch completed before cap-Defer |
+| tasklist/db.go (domain lookup outside retryForever) | tasklist_scavenger.rs | FIXED: lookup fails fast, no infinite retry |
+| executor/runqueue (cap-32 tasks chan, deferred list cap 10000) | tasklist_scavenger.rs queue | FIXED: blocking 32-slot queue prioritised over deferred; live deferred length cap, `executor_dropped` |
+| shardscanner scanner_workflow.go / fixer_workflow.go | shardscanner/workflows.rs | match (queries, batches, options, signal chans) |
+| shardscanner activities emit-metrics / scan shard | shardscanner/activities.rs | spot-checked match (gauges, CadenceFailures counter) |
+| service.rs start_scanner dynconfig keys/defaults | service.rs | match |
+
+OPEN (not line-audited): shardscanner aggregators/types/iterator/hooks, executions invariants, timers, data_corruption; `await_executor` ignores stopC; per-worker 10/10 concurrency limits unverified.
+
+CI runs (head SHA after clippy fix pushed on worker-parity-audit-5):
+- rust-ci package=cadence-worker: 47470544566 (clippy fail, fixed), 47471078191 SUCCESS
+- rust-ci full workspace: 47471867674
+- docker-dropin-e2e rust/mysql: 47471871072
+- docker-dropin-e2e rust/cassandra: 47471874109
+
+Final CI results (head 6cb8c6446 + this note):
+- rust-ci full workspace 47471867674: SUCCESS
+- dropin-e2e rust/cassandra 47471874109: SUCCESS
+- dropin-e2e rust/mysql 47471871072: canary-advanced (rust) FAILED (workflow.sanity/visibility/archival.visibility canary cases); e2e + canary green. Rerun 47478338799: SUCCESS (treated as flake; not reproduced)
