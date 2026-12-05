@@ -668,9 +668,10 @@ impl TypedMutableState {
     ) -> Result<()> {
         if policy == super::workflow::TransactionPolicy::Active {
             self.flush_buffered_events()?;
-            self.close_transaction_handle_activity_user_timer_tasks_at(now_nanos)?;
         }
-        Ok(())
+        // Go prepareCloseTransaction: the activity/user timer tasks are generated last, for both
+        // the active and passive policy (a standby cluster needs them to fire after a failover).
+        self.close_transaction_handle_activity_user_timer_tasks_at(now_nanos)
     }
 
     fn close_transaction_handle_activity_user_timer_tasks_at(
