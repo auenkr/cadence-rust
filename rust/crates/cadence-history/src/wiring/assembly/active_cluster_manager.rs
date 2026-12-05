@@ -350,17 +350,7 @@ impl ActiveClusterManagerImpl {
             Err(PolicyError::NotExists(_)) => ActiveClusterSelectionPolicy::default(),
             Err(e) => return Err(e.into_history()),
         };
-        let res = Self::by_attribute(&entry, domain_id, policy.cluster_attribute.as_ref());
-        tracing::warn!(
-            "DIAG by_workflow wf={} run={} policy={:?} entry_clusters={:?} versions={:?} res={:?}",
-            workflow_id,
-            run_id,
-            policy,
-            entry.active_clusters,
-            entry.active_cluster_versions,
-            res.as_ref().map(|r| r.active_cluster_name.clone())
-        );
-        res
+        Self::by_attribute(&entry, domain_id, policy.cluster_attribute.as_ref())
     }
 
     /// Go `GetActiveClusterSelectionPolicyForWorkflow`.
