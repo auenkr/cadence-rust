@@ -206,8 +206,7 @@ impl Scavenger {
         while self.alive() {
             let job = {
                 let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
-                let j = q.0.pop_front().or_else(|| q.1.pop_front());
-                j
+                q.0.pop_front().or_else(|| q.1.pop_front())
             };
             if job.is_some() {
                 self.space.notify_one();
@@ -567,8 +566,7 @@ mod tests {
     #[tokio::test]
     async fn domain_lookup_error_fails_handler_without_retry_like_go() {
         let store = Arc::new(CountingStore::default());
-        let mut opts = Options::default();
-        opts.domain_name = Arc::new(|_| Err("boom".to_string()));
+        let opts = Options { domain_name: Arc::new(|_| Err("boom".to_string())), ..Default::default() };
         let s = Scavenger::new(store.clone(), metrics::noop(), opts);
         s.alive.store(true, Ordering::SeqCst);
         assert_eq!(s.delete_handler(&item()).await, Status::Err);
