@@ -69,13 +69,28 @@ impl WorkerService {
         let mut tasks = Vec::new();
 
         let cluster_name = current_cluster(svc);
+        let dynamic = crate::dynconfig::WorkerDynamicConfig::load(svc);
+        {
+            // Go resource_impl.go: PerMember(worker, worker.persistenceGlobalMaxQPS,
+            // worker.persistenceMaxQPS, membershipResolver).
+            let (g, i) = (dynamic.clone(), dynamic.clone());
+            crate::persistence_ratelimit::install_config(
+                std::sync::Arc::new(move || g.int("worker.persistenceGlobalMaxQPS", 0) as f64),
+                std::sync::Arc::new(move || i.int("worker.persistenceMaxQPS", 500) as f64),
+            );
+        }
         let domain_stores = crate::persistence::open_async(svc).await?;
         ensure_domain_exists(&domain_stores, &cluster_name, crate::workercommon::SYSTEM_DOMAIN).await?;
-        let dynamic = crate::dynconfig::WorkerDynamicConfig::load(svc);
         let metrics = crate::metrics::worker_metrics_sink(svc);
         let mut indexers: Vec<IndexerHandle> = Vec::new();
         // Go resource.Start: the worker joins the cadence-worker ring.
         let membership = Some(crate::membership::start(svc).await?);
+        if let Some(m) = &membership {
+            let m = m.clone();
+            crate::persistence_ratelimit::install_members(std::sync::Arc::new(move || {
+                m.member_count()
+            }));
+        }
         let config = &gates_from_dynamic(&dynamic, config);
         for module in startup_plan(config) {
             match module.state {
@@ -320,11 +335,11 @@ impl WorkerService {
                     if module.name == "parentclosepolicy" {
                         tasks.extend(self.start_parent_close_policy(
                             svc,
-                            &endpoint,
                             client.clone(),
                             config,
                             &identity,
                             &stop_rx,
+                            metrics.clone(),
                         )?);
                         eprintln!("worker module parentclosepolicy started");
                     }
@@ -426,11 +441,11 @@ impl WorkerService {
     fn start_parent_close_policy(
         &self,
         svc: &cadence_service_core::config::Config,
-        frontend: &str,
         client: crate::client::CadenceClient,
         config: &crate::config::Config,
         identity: &str,
         stop: &tokio::sync::watch::Receiver<bool>,
+        metrics: crate::metrics::Sink,
     ) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
         use crate::parentclosepolicy as pcp;
         let history_channel =
@@ -444,8 +459,7 @@ impl WorkerService {
                     .get(cluster)
                     .and_then(|e| crate::client::CadenceClient::connect_lazy(e).ok())
             }),
-        ));
-        let _ = frontend;
+        ).with_metrics(metrics));
         let mut activities = crate::sdk::activity::ActivityRegistry::default();
         crate::parentclosepolicy_processor::register_activity(
             &mut activities,
@@ -754,7 +768,7 @@ async fn start_fixer_workflow_worker(
         ));
     let context = std::sync::Arc::new(dc::DataCorruptionContext {
         exec: stores.executions.clone(),
-        history: stores.raw.history_node_store.clone(),
+        history: stores.history_nodes.clone(),
         domain_cache,
         sink: metrics,
     });
@@ -812,7 +826,7 @@ fn start_shard_scanners(
                 sink: metrics.clone(),
                 operation,
                 exec: stores.executions.clone(),
-                history: stores.raw.history_node_store.clone(),
+                history: stores.history_nodes.clone(),
                 blobstore: blobstore.clone(),
                 domain_cache: domain_cache.clone(),
                 client: client.clone(),

@@ -49,3 +49,15 @@ parentclosepolicy (processor body), replicator, indexer, scheduler, scanner/* (s
 - rust-ci full workspace: https://github.com/auenkr/cadence-rust/actions/runs/47433647651 success
 - docker-dropin-e2e mysql (worker_impl=rust): https://github.com/auenkr/cadence-rust/actions/runs/47433652761 success
 - docker-dropin-e2e cassandra: first run 47433658442 failed in "Build CLI and samples" (Go proxy download stream error, infra); rerun https://github.com/auenkr/cadence-rust/actions/runs/47442773509 success
+
+## Part 3 (branch worker-parity-audit-3)
+| Item | Verdict |
+|---|---|
+| worker.persistenceMaxQPS (500) / persistenceGlobalMaxQPS (0) | fixed: rust/crates/cadence-worker/src/persistence_ratelimit.rs. One process-wide DynamicLimiter (Go quotas.DynamicRateLimiter: 5s ttl, burst ceil(rps) min 1, rps 0 => burst 0) built only if the effective rps > 0 at first open (Go buildRatelimiters); rps = PerMember(global, instance, worker ring member count). Wraps ExecutionManager, HistoryManager, DomainManager(+queue), TaskManager/ConfigStore and history node reads; rejection = ServiceBusy "Persistence Max QPS Reached." Caller-bypass list cannot match (worker contexts carry no caller type). Tests: per_member_matches_go, dynamic_limiter_rejects_after_burst_and_refreshes, gate_returns_go_service_busy |
+| parentclosepolicy ProcessorActivity | names, policy enum (0/1/2), childWorkflowOnly, Terminate/Cancel request fields, identity, benign errors, DomainNotActive -> active cluster batch, remote SignalWithStart (id prefix, shard rand, 400ms timeout, AllowDuplicate, infinite exec timeout, 60s task timeout, Input nil, SignalInput JSON), activity options and retry policy: match. DIVERGENCE fixed: parent_close_policy_processor_requests/_errors counters (operation ParentClosePolicyProcessor) were not emitted; now emitted at the Go points (test emits_go_processor_counters) |
+
+### Still NOT audited (OPEN)
+replicator, indexer, scheduler, scanner/* (shardscanner, tasklist scavenger domain tag), failovermanager (rebalance cluster order), domaindeprecation, diagnostics, asyncworkflow, archiver, service.go.
+
+### CI (part 3)
+- rust-ci cadence-worker green at the final push (see final message for run URLs).
