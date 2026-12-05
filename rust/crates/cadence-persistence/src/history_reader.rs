@@ -490,12 +490,9 @@ pub fn read_history_branch(
                     ))
                 })
                 .collect();
-            tracing::warn!(
-                first_event_id = first.event_id,
-                last_event_id = token.last_event_id,
-                last_event_version = token.last_event_version,
-                batches = ?seen,
-                "DIAG corrupted history event batch, eventID is not continuous"
+            eprintln!(
+                "DIAG corrupted history event batch: first_event_id={} token_last_event_id={} token_last_version={} batches={:?}",
+                first.event_id, token.last_event_id, token.last_event_version, seen
             );
             return Err(HistoryReadError::DataInconsistency(
                 "corrupted history event batch, eventID is not continuous".into(),
