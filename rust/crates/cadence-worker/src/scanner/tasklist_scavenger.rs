@@ -283,12 +283,22 @@ impl Scavenger {
         let mut ticker = tokio::time::interval(self.opts.executor_poll_interval);
         ticker.tick().await;
         while outstanding > 0 {
+            // Go: select { case <-ticker.Chan(): ... case <-s.stopC: return }
+            let stopped = self.notify.notified();
             if !self.alive() {
                 return;
             }
-            ticker.tick().await;
-            outstanding = self.outstanding.load(Ordering::SeqCst);
-            metrics::update_gauge(&*self.metrics, SCOPE, "tasklist_outstanding", outstanding as f64);
+            tokio::select! {
+                _ = ticker.tick() => {
+                    outstanding = self.outstanding.load(Ordering::SeqCst);
+                    metrics::update_gauge(&*self.metrics, SCOPE, "tasklist_outstanding", outstanding as f64);
+                }
+                _ = stopped => {
+                    if !self.alive() {
+                        return;
+                    }
+                }
+            }
         }
     }
 
@@ -571,6 +581,19 @@ mod tests {
         s.alive.store(true, Ordering::SeqCst);
         assert_eq!(s.delete_handler(&item()).await, Status::Err);
         assert_eq!(store.get_tasks_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn await_executor_returns_promptly_on_stop_like_go_stopc() {
+        let opts = Options { executor_poll_interval: Duration::from_secs(3600), ..Default::default() };
+        let s = Scavenger::new(Arc::new(CountingStore::default()), metrics::noop(), opts);
+        s.alive.store(true, Ordering::SeqCst);
+        s.outstanding.store(1, Ordering::SeqCst);
+        let s2 = s.clone();
+        let h = tokio::spawn(async move { s2.await_executor().await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        s.stop();
+        tokio::time::timeout(Duration::from_secs(2), h).await.unwrap().unwrap();
     }
 
     #[tokio::test]
