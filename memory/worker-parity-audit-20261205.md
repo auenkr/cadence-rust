@@ -61,3 +61,14 @@ replicator, indexer, scheduler, scanner/* (shardscanner, tasklist scavenger doma
 
 ### CI (part 3)
 - rust-ci cadence-worker green at the final push (see final message for run URLs).
+
+## Part 4 (branch worker-parity-audit-4): replicator, indexer, scheduler
+| Package / item | Verdict |
+|---|---|
+| replicator: constants (fetch 10s, poll 1s jitter 0.2, retry 1s coeff 1, expiry replicationMaxRetry), cursor -1/-1, ring ownership via Lookup(worker, sourceCluster), BadRequest non-retryable, DLQ on failure, DLQ failure => ReplicatorDLQFailures + keep cursor, metrics (DomainReplicationTaskScope: ReplicatorMessages/Failures/Latency+hist, DomainReplicationEnqueueDLQCount tag domain, ReplicatorDLQFailures) (runner.rs:process_batch, domain_replication_processor.rs) | match |
+| indexer: consumer app "visibility", consumer name `<topic>-consumer` (dual: secondary defaults from primary name), processor names visibility-processor / migration-visibility-processor, nack on process error, nack+return nil on too-long docID, dup key => ack, corrupted-data counters, ES status routing (200-299/404/409 ack; 408/429/500/503/507 retry; else nack; 409/404-delete ack on bulk error; failures counter), metric names/scope, dynconfig keys+defaults (worker.indexerConcurrency 1000, ESProcessorNumOfWorkers 1, BulkActions 1000, BulkSize 2<<24, FlushInterval 1s, frontend.enableQueryAttributeValidation true, frontend.validSearchAttributes) | match |
+| scheduler: workflow/task list "cadence-scheduler", signal/query names, activity name watchWorkflowActivity (Go short func name) and processScheduleFireActivity, local activity options (60s, retry 1s/10s/3 attempts, coeff 2), watcher activity (24h, heartbeat 65s), limits (500/500/10/100000/1000), metric names + tags, client_worker (refresh 1m, redundancy 2 via worker.schedulerWorkerRedundancyFactor, worker.enableScheduler false, membership subscribe/drain, lookup failure keeps worker, coverage/started/stopped/active/refresh-latency metrics) | match |
+| scheduler worker start-errors counter (scheduler_worker_start_errors_count_per_domain) | N/A: Rust worker creation is infallible (spawn), nothing to count |
+| ES processor `.max(1)` clamp on num workers/concurrency | benign: Go 0 would deadlock; no behaviour difference for valid config |
+
+No code divergences found in these three packages, so no code changes; audit is read-through only (not line-by-line of workflow.rs 1133 lines / cron.rs 799 lines, which have their own unit tests).
