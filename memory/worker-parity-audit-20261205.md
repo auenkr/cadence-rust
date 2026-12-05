@@ -104,3 +104,12 @@ Final CI results (head 6cb8c6446 + this note):
 - rust-ci full workspace 47471867674: SUCCESS
 - dropin-e2e rust/cassandra 47471874109: SUCCESS
 - dropin-e2e rust/mysql 47471871072: canary-advanced (rust) FAILED (workflow.sanity/visibility/archival.visibility canary cases); e2e + canary green. Rerun 47478338799: SUCCESS (treated as flake; not reproduced)
+
+## Part 6 (branch worker-parity-audit-6) — PARTIAL
+| Go | Rust | Verdict |
+|---|---|---|
+| tasklist/scavenger.go awaitExecutor (select ticker / stopC) | tasklist_scavenger.rs `await_executor` | FIXED: selects on ticker and stop notify; unit test `await_executor_returns_promptly_on_stop_like_go_stopc` |
+
+Per-worker concurrency: Rust spawns TASK_LIST_BATCH_SIZE workers; Go executor worker count NOT yet compared to the 10/10 limits (open).
+NOT DONE (open): item 2 shardscanner aggregators/types/iterator/hooks line audit; item 3 executions invariants, timers, data_corruption.
+CI: rust-ci package=cadence-worker run 47483559388 on 03d5d3aef: SUCCESS. Full workspace and dropin-e2e (mysql/cassandra) NOT run.
