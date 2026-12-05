@@ -231,6 +231,7 @@ impl NdcStateBuilder for TypedNdcStateBuilder {
         };
         let now = owned.now_nanos();
         let env = owned.task_gen_env().clone();
+        owned.typed_mut().generate_tasks_on_replicate = true;
         let new_typed =
             crate::execution::state_builder::StateBuilder::apply_events_typed_with_new_run(
                 owned.typed_mut(),

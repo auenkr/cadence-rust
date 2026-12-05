@@ -178,6 +178,8 @@ pub struct TypedMutableState {
     pub task_gen_env: super::mutable_state_methods_common::TaskGenEnv,
     /// Suppress active queue generation while applying passive replicated history.
     pub suppress_task_generation: bool,
+    /// Passive replication apply generates standby tasks (Go bypassTaskGeneration=false).
+    pub generate_tasks_on_replicate: bool,
     /// Go `clusterMetadata` + `canReplicateEvents` (None until the load path installs it).
     pub failover: Option<super::mutable_state_failover::FailoverCluster>,
 }
