@@ -20,7 +20,11 @@ use cadence_persistence::history_reader::{
     CurrentExecutionRow, HistoryNodeRow, HistoryNodeStore, HistoryReadError,
 };
 use cadence_persistence::matching_domain_metadata::*;
-use cadence_persistence::matching_task_store::*;
+use cadence_persistence::matching_task_store::{
+    AllocatedTask, BackendErrorKind, ListTaskListPage, MatchingTaskStore, MatchingTaskStoreError,
+    OrphanTask, TaskListKey, TaskListPageToken, TaskListRecord,
+};
+type TResult<T> = std::result::Result<T, MatchingTaskStoreError>;
 
 pub const LIMIT_EXCEEDED: &str = "Persistence Max QPS Reached.";
 const TTL_NANOS: i64 = 5_000_000_000;
@@ -252,58 +256,58 @@ impl HistoryNodeStore for LimitedNodes {
 pub struct LimitedTasks { pub inner: Arc<dyn MatchingTaskStore>, pub gate: Gate }
 
 impl MatchingTaskStore for LimitedTasks {
-    fn fetch_latest_config(&self, row_type: i32) -> Result<Option<cadence_persistence::config_store::ConfigStoreRow>, String> {
+    fn fetch_latest_config(&self, row_type: i32) -> TResult<Option<cadence_persistence::config_store::ConfigStoreRow>, String> {
         self.gate.busy_s()?;
         self.inner.fetch_latest_config(row_type)
     }
     fn insert_config(&self, row_type: i32, row: &cadence_persistence::config_store::ConfigStoreRow)
-        -> Result<(), cadence_persistence::config_store::ConfigWriteError> {
+        -> TResult<(), cadence_persistence::config_store::ConfigWriteError> {
         if let Err(e) = self.gate.busy_s() {
             return Err(cadence_persistence::config_store::ConfigWriteError::Other(e));
         }
         self.inner.insert_config(row_type, row)
     }
-    fn get_task_list(&self, key: &TaskListKey) -> Result<TaskListRecord> {
+    fn get_task_list(&self, key: &TaskListKey) -> TResult<TaskListRecord> {
         self.gate.busy_t()?;
         self.inner.get_task_list(key)
     }
-    fn lease(&self, key: &TaskListKey, kind: i16, previous_range: i64, now_nanos: i64) -> Result<TaskListRecord> {
+    fn lease(&self, key: &TaskListKey, kind: i16, previous_range: i64, now_nanos: i64) -> TResult<TaskListRecord> {
         self.gate.busy_t()?;
         self.inner.lease(key, kind, previous_range, now_nanos)
     }
-    fn update_task_list(&self, key: &TaskListKey, range: i64, data: cadence_persistence::matching_blob::TaskListData, now_nanos: i64) -> Result<()> {
+    fn update_task_list(&self, key: &TaskListKey, range: i64, data: cadence_persistence::matching_blob::TaskListData, now_nanos: i64) -> TResult<()> {
         self.gate.busy_t()?;
         self.inner.update_task_list(key, range, data, now_nanos)
     }
-    fn create_tasks_with_domains(&self, key: &TaskListKey, range: i64, now_nanos: i64, tasks: &[(uuid::Uuid, &AllocatedTask)]) -> Result<()> {
+    fn create_tasks_with_domains(&self, key: &TaskListKey, range: i64, now_nanos: i64, tasks: &[(uuid::Uuid, &AllocatedTask)]) -> TResult<()> {
         self.gate.busy_t()?;
         self.inner.create_tasks_with_domains(key, range, now_nanos, tasks)
     }
-    fn get_tasks(&self, key: &TaskListKey, read_level: i64, max_read_level: i64, batch_size: i64) -> Result<Vec<AllocatedTask>> {
+    fn get_tasks(&self, key: &TaskListKey, read_level: i64, max_read_level: i64, batch_size: i64) -> TResult<Vec<AllocatedTask>> {
         self.gate.busy_t()?;
         self.inner.get_tasks(key, read_level, max_read_level, batch_size)
     }
-    fn task_list_size(&self, key: &TaskListKey, ack_level: i64) -> Result<i64> {
+    fn task_list_size(&self, key: &TaskListKey, ack_level: i64) -> TResult<i64> {
         self.gate.busy_t()?;
         self.inner.task_list_size(key, ack_level)
     }
-    fn complete_task(&self, key: &TaskListKey, task_id: i64) -> Result<()> {
+    fn complete_task(&self, key: &TaskListKey, task_id: i64) -> TResult<()> {
         self.gate.busy_t()?;
         self.inner.complete_task(key, task_id)
     }
-    fn complete_tasks_less_than(&self, key: &TaskListKey, inclusive_task_id: i64, limit: i64) -> Result<usize> {
+    fn complete_tasks_less_than(&self, key: &TaskListKey, inclusive_task_id: i64, limit: i64) -> TResult<usize> {
         self.gate.busy_t()?;
         self.inner.complete_tasks_less_than(key, inclusive_task_id, limit)
     }
-    fn delete_task_list(&self, key: &TaskListKey, range: i64) -> Result<()> {
+    fn delete_task_list(&self, key: &TaskListKey, range: i64) -> TResult<()> {
         self.gate.busy_t()?;
         self.inner.delete_task_list(key, range)
     }
-    fn list_task_list(&self, page_size: usize, token: Option<&TaskListPageToken>) -> Result<ListTaskListPage> {
+    fn list_task_list(&self, page_size: usize, token: Option<&TaskListPageToken>) -> TResult<ListTaskListPage> {
         self.gate.busy_t()?;
         self.inner.list_task_list(page_size, token)
     }
-    fn get_orphan_tasks(&self, limit: i64) -> Result<Vec<OrphanTask>> {
+    fn get_orphan_tasks(&self, limit: i64) -> TResult<Vec<OrphanTask>> {
         self.gate.busy_t()?;
         self.inner.get_orphan_tasks(limit)
     }
