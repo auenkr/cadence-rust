@@ -1851,7 +1851,11 @@ impl<B: WorkflowBackend> Handler<B> {
                 | WorkflowOperation::RespondDecisionTaskFailed
                 | WorkflowOperation::RespondQueryTaskCompleted
         ) {
-            return prepare_task_token_request(operation, request);
+            let mut prepared = prepare_task_token_request(operation, request)?;
+            if operation == WorkflowOperation::RespondQueryTaskCompleted {
+                set_query_worker_version_info(&mut prepared, caller);
+            }
+            return Ok(prepared);
         }
         let Some(domains) = &self.domain_lookup else {
             // The bootstrap and test backends can still exercise validation
@@ -2525,6 +2529,27 @@ fn decode_query_task_token(
         .map_err(|error| CadenceError::BadRequest(BadRequestError::new(error.to_string())))
 }
 
+/// Go `RespondQueryTaskCompleted`: `completeRequest.WorkerVersionInfo` is taken from the
+/// caller's client-implementation and feature-version headers (set even when empty).
+fn set_query_worker_version_info(prepared: &mut Value, caller: &CallerMetadata) {
+    if let Some(completed) = prepared
+        .get_mut("completedRequest")
+        .and_then(Value::as_object_mut)
+    {
+        let mut info = serde_json::Map::new();
+        if !caller.client_impl.is_empty() {
+            info.insert("impl".into(), Value::String(caller.client_impl.clone()));
+        }
+        if !caller.feature_version.is_empty() {
+            info.insert(
+                "featureVersion".into(),
+                Value::String(caller.feature_version.clone()),
+            );
+        }
+        completed.insert("workerVersionInfo".into(), Value::Object(info));
+    }
+}
+
 fn prepare_task_token_request(
     operation: WorkflowOperation,
     request: Value,
@@ -2978,6 +3003,21 @@ fn validate_execution_field(request: &Value, field: &str) -> Result<(), CadenceE
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[test]
+    fn respond_query_completed_carries_worker_version_info_from_headers() {
+        let mut prepared = serde_json::json!({"completedRequest": {"completedType": 0}});
+        let caller = CallerMetadata {
+            client_impl: "uber-go".into(),
+            feature_version: "1.7.0".into(),
+            ..Default::default()
+        };
+        set_query_worker_version_info(&mut prepared, &caller);
+        assert_eq!(
+            prepared["completedRequest"]["workerVersionInfo"],
+            serde_json::json!({"impl": "uber-go", "featureVersion": "1.7.0"})
+        );
+    }
 
     #[derive(Default)]
     struct RecordingMetrics {
