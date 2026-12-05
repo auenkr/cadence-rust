@@ -99,3 +99,8 @@ CI runs (head SHA after clippy fix pushed on worker-parity-audit-5):
 - rust-ci full workspace: 47471867674
 - docker-dropin-e2e rust/mysql: 47471871072
 - docker-dropin-e2e rust/cassandra: 47471874109
+
+Final CI results (head 6cb8c6446 + this note):
+- rust-ci full workspace 47471867674: SUCCESS
+- dropin-e2e rust/cassandra 47471874109: SUCCESS
+- dropin-e2e rust/mysql 47471871072: canary-advanced (rust) FAILED (workflow.sanity/visibility/archival.visibility canary cases); e2e + canary green. Rerun 47478338799: SUCCESS (treated as flake; not reproduced)
