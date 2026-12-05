@@ -72,3 +72,9 @@ replicator, indexer, scheduler, scanner/* (shardscanner, tasklist scavenger doma
 | ES processor `.max(1)` clamp on num workers/concurrency | benign: Go 0 would deadlock; no behaviour difference for valid config |
 
 No code divergences found in these three packages, so no code changes; audit is read-through only (not line-by-line of workflow.rs 1133 lines / cron.rs 799 lines, which have their own unit tests).
+
+### CI (part 4, head cbe436861; memory-only change)
+- rust-ci cadence-worker: https://github.com/auenkr/cadence-rust/actions/runs/47464133579 success
+- rust-ci full workspace: https://github.com/auenkr/cadence-rust/actions/runs/47464136650 success
+- docker-dropin-e2e mysql (worker_impl=rust): https://github.com/auenkr/cadence-rust/actions/runs/47464140227 success
+- docker-dropin-e2e cassandra (worker_impl=rust): https://github.com/auenkr/cadence-rust/actions/runs/47464143434 success
