@@ -340,6 +340,7 @@ impl WorkerService {
                             config,
                             &identity,
                             &stop_rx,
+                            metrics.clone(),
                         )?);
                         eprintln!("worker module parentclosepolicy started");
                     }
@@ -446,6 +447,7 @@ impl WorkerService {
         config: &crate::config::Config,
         identity: &str,
         stop: &tokio::sync::watch::Receiver<bool>,
+        metrics: crate::metrics::Sink,
     ) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
         use crate::parentclosepolicy as pcp;
         let history_channel =
@@ -459,7 +461,7 @@ impl WorkerService {
                     .get(cluster)
                     .and_then(|e| crate::client::CadenceClient::connect_lazy(e).ok())
             }),
-        ));
+        ).with_metrics(metrics));
         let _ = frontend;
         let mut activities = crate::sdk::activity::ActivityRegistry::default();
         crate::parentclosepolicy_processor::register_activity(

@@ -40,7 +40,14 @@ pub trait Backend: Send + Sync + 'static {
         cluster: &str,
         request: pb::SignalWithStartWorkflowExecutionRequest,
     ) -> impl Future<Output = Result<(), String>> + Send;
+    /// Go `processor.metricsClient.Scope(ParentClosePolicyProcessorScope)`.
+    fn metrics(&self) -> crate::metrics::Sink {
+        crate::metrics::noop()
+    }
 }
+
+/// Go `metrics.ParentClosePolicyProcessorScope` operation tag.
+pub const METRICS_OPERATION: &str = "ParentClosePolicyProcessor";
 
 fn random_u64() -> u64 {
     std::collections::hash_map::RandomState::new()
@@ -66,6 +73,23 @@ pub async fn process_request<B: Backend>(
     request: &Request,
     num_workflows: usize,
 ) -> Result<(), String> {
+    let sink = backend.metrics();
+    let ok = || {
+        crate::metrics::inc_counter(
+            sink.as_ref(),
+            METRICS_OPERATION,
+            "parent_close_policy_processor_requests",
+            &[],
+        )
+    };
+    let fail = || {
+        crate::metrics::inc_counter(
+            sink.as_ref(),
+            METRICS_OPERATION,
+            "parent_close_policy_processor_errors",
+            &[],
+        )
+    };
     let mut remote: BTreeMap<String, Vec<RequestDetail>> = BTreeMap::new();
     let child_workflow_only = !request.parent_execution.workflow_id.is_empty()
         && !request.parent_execution.run_id.is_empty();
@@ -78,8 +102,14 @@ pub async fn process_request<B: Backend>(
         let domain_id = if execution.domain_id.is_empty() {
             match backend.resolve_domain_id(domain_name).await {
                 Ok(id) => id,
-                Err(DomainLookupError::EntityNotExists) => continue,
-                Err(DomainLookupError::Other(e)) => return Err(e),
+                Err(DomainLookupError::EntityNotExists) => {
+                    ok();
+                    continue;
+                }
+                Err(DomainLookupError::Other(e)) => {
+                    fail();
+                    return Err(e);
+                }
             }
         } else {
             execution.domain_id.clone()
@@ -88,7 +118,10 @@ pub async fn process_request<B: Backend>(
             POLICY_ABANDON => continue,
             POLICY_REQUEST_CANCEL => Action::RequestCancel,
             POLICY_TERMINATE => Action::Terminate,
-            p => return Err(format!("unknown parent close policy: {p}")),
+            p => {
+                fail();
+                return Err(format!("unknown parent close policy: {p}"));
+            }
         };
         let operation = Operation {
             action,
@@ -108,11 +141,21 @@ pub async fn process_request<B: Backend>(
             | Err(HistoryError::WorkflowAlreadyCompleted)
             | Err(HistoryError::CancellationAlreadyRequested) => {}
             Err(HistoryError::DomainNotActive) => {
-                let cluster = backend.active_cluster(&operation.domain_id).await?;
+                let cluster = match backend.active_cluster(&operation.domain_id).await {
+                    Ok(c) => c,
+                    Err(e) => {
+                        fail();
+                        return Err(e);
+                    }
+                };
                 remote.entry(cluster).or_default().push(execution.clone());
             }
-            Err(HistoryError::Other(e)) => return Err(e),
+            Err(HistoryError::Other(e)) => {
+                fail();
+                return Err(e);
+            }
         }
+        ok();
     }
     for (cluster, executions) in remote {
         let signal = Request {
@@ -121,9 +164,14 @@ pub async fn process_request<B: Backend>(
             domain_name: String::new(),
         };
         let shard = (random_u64() % num_workflows.max(1) as u64) as usize;
-        let rpc = remote_signal_request(shard, random_request_id(), &signal)
-            .map_err(|e| e.to_string())?;
-        backend.signal_remote(&cluster, rpc).await?;
+        let sent = match remote_signal_request(shard, random_request_id(), &signal) {
+            Ok(rpc) => backend.signal_remote(&cluster, rpc).await,
+            Err(e) => Err(e.to_string()),
+        };
+        if let Err(e) = sent {
+            fail();
+            return Err(e);
+        }
     }
     Ok(())
 }
@@ -194,6 +242,7 @@ pub struct GrpcBackend {
     pub local: CadenceClient,
     /// Resolves the Frontend client of a remote cluster by name.
     pub remote: RemoteResolver,
+    pub metrics: crate::metrics::Sink,
 }
 
 impl GrpcBackend {
@@ -202,7 +251,13 @@ impl GrpcBackend {
             history: HistoryClient::new(channel),
             local,
             remote,
+            metrics: crate::metrics::noop(),
         }
+    }
+
+    pub fn with_metrics(mut self, metrics: crate::metrics::Sink) -> Self {
+        self.metrics = metrics;
+        self
     }
 
     #[allow(clippy::result_large_err)]
@@ -223,6 +278,10 @@ impl GrpcBackend {
 }
 
 impl Backend for GrpcBackend {
+    fn metrics(&self) -> crate::metrics::Sink {
+        self.metrics.clone()
+    }
+
     async fn resolve_domain_id(&self, name: &str) -> Result<String, DomainLookupError> {
         use pb::describe_domain_request::DescribeBy;
         match self.describe(DescribeBy::Name(name.to_owned())).await {
@@ -270,11 +329,15 @@ mod tests {
     struct Fake {
         applied: Mutex<Vec<Operation>>,
         signals: Mutex<Vec<(String, pb::SignalWithStartWorkflowExecutionRequest)>>,
+        sink: Arc<cadence_service_core::matching_metrics::RecordingMetricSink>,
         inactive: bool,
         missing_domain: bool,
     }
 
     impl Backend for Fake {
+        fn metrics(&self) -> crate::metrics::Sink {
+            self.sink.clone()
+        }
         async fn resolve_domain_id(&self, name: &str) -> Result<String, DomainLookupError> {
             if self.missing_domain {
                 Err(DomainLookupError::EntityNotExists)
@@ -340,6 +403,39 @@ mod tests {
         assert_eq!(ops[1].action, Action::RequestCancel);
         assert_eq!(ops[1].domain_id, "id-d");
         assert!(f.signals.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn emits_go_processor_counters() {
+        let f = Fake::default();
+        process_request(&f, &request(), 4).await.unwrap();
+        let events = f.sink.events();
+        let n = |name: &str| {
+            events
+                .iter()
+                .filter(|e| {
+                    e.name == name
+                        && e.tags.get("operation").map(String::as_str)
+                            == Some("ParentClosePolicyProcessor")
+                })
+                .count()
+        };
+        // abandon is skipped without a counter; every applied policy counts once
+        assert_eq!(n("parent_close_policy_processor_errors"), 0);
+        assert!(n("parent_close_policy_processor_requests") >= 1);
+        let bad = Request {
+            executions: vec![detail("x", 9, "d")],
+            ..request()
+        };
+        assert!(process_request(&f, &bad, 4).await.is_err());
+        let after = f.sink.events();
+        assert_eq!(
+            after
+                .iter()
+                .filter(|e| e.name == "parent_close_policy_processor_errors")
+                .count(),
+            1
+        );
     }
 
     #[tokio::test]
