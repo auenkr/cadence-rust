@@ -19,3 +19,10 @@
 - No Pinot e2e lane.
 - Workspace rustfmt cleanup (workspace-format non-gating check fails).
 - Release gate: benchmark + all e2e lanes (dropin x3 DB + canary + canary-advanced) before any release.
+
+## rust-worker-lanes at pause (head 4fef17a90, NOT merged)
+- Green: history-es-visibility 47392361329; e2e archival mysql 47390960851, cassandra 47390966167; full rust-ci 47480462245 (ca8e3734d).
+- replication-sim 47480459679: 4/5 scenarios pass, clusterredirection failed -> fixed (frontend RespondQueryTaskCompleted WorkerVersionInfo), rerun 47485140916 on 911f7b1ef.
+- Rust bugs fixed on branch: history 0x59 preamble strip; active-cluster-selection policy persisted on close; passive apply standby tasks; passive close timer tasks; frontend WorkerVersionInfo.
+- One-off "corrupted history event batch, eventID is not continuous" in replication default scenario, not reproduced, cause unknown.
+- Left: confirm 47485140916, rerun all 5 replication scenarios + full rust-ci on final head, record binary SHA256, drop diag commits if any remain, then merge.
