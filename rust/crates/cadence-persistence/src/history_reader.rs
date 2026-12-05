@@ -478,22 +478,6 @@ pub fn read_history_branch(
         if first.event_id != token.last_event_id + 1
             && (default_last_event_id == 0 || token.last_event_id != default_last_event_id)
         {
-            let seen: Vec<String> = blobs
-                .iter()
-                .filter_map(|b| decode_batch(b).ok())
-                .filter_map(|e| {
-                    Some(format!(
-                        "{}-{}@v{}",
-                        e.first()?.event_id,
-                        e.last()?.event_id,
-                        e.first()?.version
-                    ))
-                })
-                .collect();
-            eprintln!(
-                "DIAG corrupted history event batch: first_event_id={} token_last_event_id={} token_last_version={} batches={:?}",
-                first.event_id, token.last_event_id, token.last_event_version, seen
-            );
             return Err(HistoryReadError::DataInconsistency(
                 "corrupted history event batch, eventID is not continuous".into(),
             ));
