@@ -3,7 +3,7 @@
 // DynamicConfigBlob serialized with the payload serializer (thriftrw), row_type
 // DynamicConfig, stored version negated, values JSON-encoded.
 //
-// Usage: configstore-seed USER:PASS@HOST:PORT DATABASE '{"name":<json value>,...}'
+// Usage: configstore-seed USER:PASS@HOST:PORT DATABASE '{"name":<json value>,...}' [operational]
 package main
 
 import (
@@ -22,9 +22,13 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 4 {
-		fmt.Fprintln(os.Stderr, "usage: configstore-seed USER:PASS@HOST:PORT DATABASE JSON")
+	if len(os.Args) != 4 && (len(os.Args) != 5 || os.Args[4] != "operational") {
+		fmt.Fprintln(os.Stderr, "usage: configstore-seed USER:PASS@HOST:PORT DATABASE JSON [operational]")
 		os.Exit(2)
+	}
+	rowType := persistence.DynamicConfig
+	if len(os.Args) == 5 {
+		rowType = persistence.OperationalDynamicConfig
 	}
 	var values map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(os.Args[3]), &values); err != nil {
@@ -70,7 +74,7 @@ func main() {
 	defer db.Close()
 	const version = 1
 	_, err = db.Exec("INSERT INTO cluster_config (row_type, version, timestamp, data, data_encoding) VALUES(?, ?, ?, ?, ?)",
-		int(persistence.DynamicConfig), -version, time.Now().UTC(), data.Data, string(data.Encoding))
+		int(rowType), -version, time.Now().UTC(), data.Data, string(data.Encoding))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "insert:", err)
 		os.Exit(1)

@@ -79,36 +79,6 @@ fn history_named_port(grpc_outbound: bool) -> crate::matching_history_peer_resol
     }
 }
 
-fn dynamic_i64_property(
-    overlay: std::sync::Arc<std::sync::Mutex<crate::admin::DynamicConfigOverlay>>,
-    name: &str,
-    default: i64,
-) -> i64 {
-    let Ok(overlay) = overlay.lock() else {
-        return default;
-    };
-    let values = overlay.property_values(name);
-    if let Some(result) = values.evaluate(
-        cadence_persistence::dynamic_config::RuntimePropertyType::Integer,
-        serde_json::Value::from(default),
-        &std::collections::BTreeMap::new(),
-    ) {
-        return result
-            .ok()
-            .and_then(|value| value.as_i64())
-            .unwrap_or(default);
-    }
-    values
-        .snapshot_values()
-        .iter()
-        .filter(|value| value.filters.is_empty())
-        .filter_map(|value| value.value.as_ref())
-        .filter(|blob| blob.encoding_type == Some(cadence_api::enums::EncodingType::JSON))
-        .filter_map(|blob| serde_json::from_slice::<i64>(&blob.data).ok())
-        .next_back()
-        .unwrap_or(default)
-}
-
 /// Owns the process-wide OpenFeature registration for this Matching process.
 /// Go installs it from an fx lifecycle hook and deregisters it on shutdown.
 struct OpenFeatureLifecycle;
@@ -2222,17 +2192,19 @@ async fn run_with_lifecycle(
             }
             let overlay = state.admin.dynamic_config.clone();
             let percentage = std::sync::Arc::new(move || {
-                dynamic_i64_property(
-                    overlay.clone(),
-                    "matching.percentageOnboardedToShardManager",
+                let overlay = overlay.lock().expect("Matching dynamic config lock");
+                cadence_persistence::dynamic_config::integer(
+                    overlay.operational_property_values("matching.percentageOnboardedToShardManager"),
+                    None,
                     0,
                 )
             }) as std::sync::Arc<dyn Fn() -> i64 + Send + Sync>;
             let overlay = state.admin.dynamic_config.clone();
             let exclude_short_lived = std::sync::Arc::new(move || {
-                dynamic_bool_property(
-                    overlay.clone(),
-                    "matching.excludeShortLivedTaskListsFromShardManager",
+                let overlay = overlay.lock().expect("Matching dynamic config lock");
+                cadence_persistence::dynamic_config::boolean(
+                    overlay.operational_property_values("matching.excludeShortLivedTaskListsFromShardManager"),
+                    None,
                     true,
                 )
             })
@@ -2289,14 +2261,14 @@ async fn run_with_lifecycle(
                 })?;
                 let overlay = state.admin.dynamic_config.clone();
                 let hedge_share = std::sync::Arc::new(move || {
-                    use crate::matching_shard_distributor::DEFAULT_HEARTBEAT_HEDGE_SHARE;
+                    use crate::matching_shard_distributor::DEFAULT_HEDGE_SHARE;
                     let Ok(config) = overlay.lock() else {
-                        return DEFAULT_HEARTBEAT_HEDGE_SHARE;
+                        return DEFAULT_HEDGE_SHARE;
                     };
                     cadence_persistence::dynamic_config::float(
                         config
                             .operational_property_values("system.shardDistributorClientHedgeShare"),
-                        DEFAULT_HEARTBEAT_HEDGE_SHARE,
+                        DEFAULT_HEDGE_SHARE,
                     )
                 });
                 let rpc = crate::matching_shard_distributor::TonicExecutorRpc::connect_lazy(

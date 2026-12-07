@@ -777,16 +777,13 @@ impl MatchingMetrics {
         });
     }
 
-    pub fn shard_distributor_heartbeat_hedge(&self, name: &'static str) {
+    pub fn shard_distributor_hedge(&self, operation: &'static str, name: &'static str) {
         self.0.record(MetricEvent {
             name,
             kind: MetricKind::Counter,
             value: MetricValue::Count(1),
             histogram: None,
-            tags: BTreeMap::from([(
-                "operation".into(),
-                "ShardDistributorExecutorHeartbeat".into(),
-            )]),
+            tags: BTreeMap::from([("operation".into(), operation.into())]),
         });
     }
 

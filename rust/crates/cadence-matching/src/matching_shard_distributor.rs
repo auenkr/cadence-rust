@@ -224,6 +224,7 @@ type RawOwnerCache = Arc<RwLock<Option<HashMap<Vec<u8>, ShardOwner>>>>;
 
 pub struct TonicSpectator {
     channel: tonic::transport::Channel,
+    hedge: RpcHedge,
     namespace: Arc<str>,
     enabled: Arc<dyn Fn() -> bool + Send + Sync>,
     owners: RawOwnerCache,
@@ -242,6 +243,7 @@ impl Clone for TonicSpectator {
     fn clone(&self) -> Self {
         Self {
             channel: self.channel.clone(),
+            hedge: self.hedge.clone(),
             namespace: self.namespace.clone(),
             enabled: self.enabled.clone(),
             owners: self.owners.clone(),
@@ -269,6 +271,7 @@ impl TonicSpectator {
         let (stopped_tx, stopped_rx) = watch::channel(false);
         Self {
             channel,
+            hedge: RpcHedge::default(),
             namespace: namespace.into(),
             enabled,
             owners: Arc::new(RwLock::new(None)),
@@ -282,6 +285,12 @@ impl TonicSpectator {
             stopped_rx,
             lifecycle_owner: true,
         }
+    }
+
+    pub(crate) fn with_executor_hedge_settings(mut self, executor: &TonicExecutorRpc) -> Self {
+        self.hedge.share = executor.hedge.share.clone();
+        self.hedge.metrics = executor.hedge.metrics.clone();
+        self
     }
 
     pub async fn start(&self) -> Result<(), LifecycleError> {
@@ -410,27 +419,30 @@ impl TonicSpectator {
             if *stop.borrow_and_update() {
                 return Err("spectator stopped during GetShardOwner".into());
             }
-            let mut client = tonic::client::Grpc::new(self.channel.clone());
-            let call_timeout =
-                RPC_TIMEOUT.min(deadline.saturating_duration_since(tokio::time::Instant::now()));
-            let mut request = yarpc_grpc_request(RawOwnerRequest {
-                shard_key: shard_key.to_vec(),
-                namespace: self.namespace.to_string(),
-            });
-            request.set_timeout(call_timeout);
-            let call =
-                tokio::time::timeout(call_timeout, async {
+            let call_deadline = deadline.min(tokio::time::Instant::now() + RPC_TIMEOUT);
+            let call = tokio::time::timeout_at(
+                call_deadline,
+                self.hedge.call("ShardDistributorSpectatorGetShardOwner", || async {
+                    let mut client = tonic::client::Grpc::new(self.channel.clone());
+                    let mut request = yarpc_grpc_request(RawOwnerRequest {
+                        shard_key: shard_key.to_vec(),
+                        namespace: self.namespace.to_string(),
+                    });
+                    request.set_timeout(
+                        call_deadline.saturating_duration_since(tokio::time::Instant::now()),
+                    );
                     client.ready().await.map_err(|error| {
                         tonic::Status::unknown(format!("service not ready: {error}"))
                     })?;
                     client.unary::<_, sd::GetShardOwnerResponse, _>(
-                    request,
-                    tonic::codegen::http::uri::PathAndQuery::from_static(
-                        "/uber.cadence.sharddistributor.v1.ShardDistributorAPI/GetShardOwner",
-                    ),
-                    tonic::codec::ProstCodec::default(),
-                ).await
-                });
+                        request,
+                        tonic::codegen::http::uri::PathAndQuery::from_static(
+                            "/uber.cadence.sharddistributor.v1.ShardDistributorAPI/GetShardOwner",
+                        ),
+                        tonic::codec::ProstCodec::default(),
+                    ).await
+                }),
+            );
             let response = tokio::select! {
                 response = call => response,
                 _ = tokio::time::sleep_until(deadline) => return Err("GetShardOwner caller deadline exceeded".into()),
@@ -568,25 +580,93 @@ impl Drop for TonicSpectator {
     }
 }
 
-const HEARTBEAT_HEDGE_DELAY: Duration = Duration::from_millis(100);
-const MAX_HEARTBEAT_HEDGE_TOKENS: f64 = 10.0;
-pub(crate) const DEFAULT_HEARTBEAT_HEDGE_SHARE: f64 = 0.1;
+const HEDGE_DELAY: Duration = Duration::from_millis(100);
+const MAX_HEDGE_TOKENS: f64 = 10.0;
+pub(crate) const DEFAULT_HEDGE_SHARE: f64 = 0.1;
+
+#[derive(Clone)]
+struct RpcHedge {
+    share: Arc<dyn Fn() -> f64 + Send + Sync>,
+    tokens: Arc<Mutex<f64>>,
+    metrics: Option<crate::matching_metrics::MatchingMetrics>,
+}
+
+impl Default for RpcHedge {
+    fn default() -> Self {
+        Self {
+            share: Arc::new(|| DEFAULT_HEDGE_SHARE),
+            tokens: Arc::new(Mutex::new(MAX_HEDGE_TOKENS)),
+            metrics: None,
+        }
+    }
+}
+
+impl RpcHedge {
+    fn record_call(&self) {
+        let share = (self.share)().max(0.0);
+        let mut tokens = self.tokens.lock().expect("shard-distributor hedge budget");
+        *tokens = (*tokens + share).min(MAX_HEDGE_TOKENS);
+    }
+
+    fn allow_hedge(&self) -> bool {
+        if (self.share)() <= 0.0 {
+            return false;
+        }
+        let mut tokens = self.tokens.lock().expect("shard-distributor hedge budget");
+        if *tokens < 1.0 {
+            return false;
+        }
+        *tokens -= 1.0;
+        true
+    }
+
+    fn record_metric(&self, operation: &'static str, name: &'static str) {
+        if let Some(metrics) = &self.metrics {
+            metrics.shard_distributor_hedge(operation, name);
+        }
+    }
+
+    async fn call<T, E, F, Fut>(&self, operation: &'static str, attempt: F) -> Result<T, E>
+    where
+        F: Fn() -> Fut,
+        Fut: Future<Output = Result<T, E>>,
+    {
+        self.record_call();
+        let primary = attempt();
+        tokio::pin!(primary);
+        tokio::select! {
+            biased;
+            result = &mut primary => return result,
+            () = tokio::time::sleep(HEDGE_DELAY) => {}
+        }
+        if !self.allow_hedge() {
+            self.record_metric(operation, "shard_distributor_client_hedges_skipped");
+            return primary.await;
+        }
+        self.record_metric(operation, "shard_distributor_client_hedges");
+        tokio::select! {
+            result = &mut primary => result,
+            result = attempt() => {
+                if result.is_ok() {
+                    self.record_metric(operation, "shard_distributor_client_hedge_wins");
+                }
+                result
+            }
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct TonicExecutorRpc {
     channel: tonic::transport::Channel,
-    hedge_share: Arc<dyn Fn() -> f64 + Send + Sync>,
-    hedge_tokens: Arc<Mutex<f64>>,
-    metrics: Option<crate::matching_metrics::MatchingMetrics>,
+    hedge: RpcHedge,
 }
 
 impl TonicExecutorRpc {
     pub fn from_channel(channel: tonic::transport::Channel) -> Self {
         Self {
             channel,
-            hedge_share: Arc::new(|| DEFAULT_HEARTBEAT_HEDGE_SHARE),
-            hedge_tokens: Arc::new(Mutex::new(MAX_HEARTBEAT_HEDGE_TOKENS)),
-            metrics: None,
+            hedge: RpcHedge::default(),
         }
     }
 
@@ -595,8 +675,8 @@ impl TonicExecutorRpc {
         share: Arc<dyn Fn() -> f64 + Send + Sync>,
         metrics: Option<crate::matching_metrics::MatchingMetrics>,
     ) -> Self {
-        self.hedge_share = share;
-        self.metrics = metrics;
+        self.hedge.share = share;
+        self.hedge.metrics = metrics;
         self
     }
 
@@ -614,60 +694,16 @@ impl TonicExecutorRpc {
         Ok(Self::from_channel(endpoint.connect_lazy()))
     }
 
-    fn record_call(&self) {
-        let share = (self.hedge_share)().max(0.0);
-        let mut tokens = self.hedge_tokens.lock().expect("heartbeat hedge budget");
-        *tokens = (*tokens + share).min(MAX_HEARTBEAT_HEDGE_TOKENS);
-    }
-
-    fn allow_hedge(&self) -> bool {
-        if (self.hedge_share)() <= 0.0 {
-            return false;
-        }
-        let mut tokens = self.hedge_tokens.lock().expect("heartbeat hedge budget");
-        if *tokens < 1.0 {
-            return false;
-        }
-        *tokens -= 1.0;
-        true
-    }
-
-    fn record_hedge_metric(&self, name: &'static str) {
-        if let Some(metrics) = &self.metrics {
-            metrics.shard_distributor_heartbeat_hedge(name);
-        }
-    }
-
     async fn heartbeat_with_hedge<T, F, Fut>(&self, timeout: Duration, attempt: F) -> Result<T, String>
     where
         F: Fn(tokio::time::Instant) -> Fut,
         Fut: Future<Output = Result<T, String>>,
     {
-        self.record_call();
         let deadline = tokio::time::Instant::now() + timeout;
-        tokio::time::timeout_at(deadline, async {
-            let primary = attempt(deadline);
-            tokio::pin!(primary);
-            tokio::select! {
-                biased;
-                result = &mut primary => return result,
-                () = tokio::time::sleep(HEARTBEAT_HEDGE_DELAY) => {}
-            }
-            if !self.allow_hedge() {
-                self.record_hedge_metric("shard_distributor_client_hedges_skipped");
-                return primary.await;
-            }
-            self.record_hedge_metric("shard_distributor_client_hedges");
-            tokio::select! {
-                result = &mut primary => result,
-                result = attempt(deadline) => {
-                    if result.is_ok() {
-                        self.record_hedge_metric("shard_distributor_client_hedge_wins");
-                    }
-                    result
-                }
-            }
-        })
+        tokio::time::timeout_at(
+            deadline,
+            self.hedge.call("ShardDistributorExecutorHeartbeat", || attempt(deadline)),
+        )
         .await
         .map_err(|_| format!("shard-distributor heartbeat timed out after {timeout:?}"))?
     }
@@ -1454,13 +1490,13 @@ mod tests {
             .unwrap()
             .with_hedging(Arc::new(|| 0.5), None);
         for _ in 0..19 {
-            rpc.record_call();
-            assert!(rpc.clone().allow_hedge());
+            rpc.hedge.record_call();
+            assert!(rpc.clone().hedge.allow_hedge());
         }
-        rpc.record_call();
-        assert!(!rpc.allow_hedge());
-        rpc.record_call();
-        assert!(rpc.allow_hedge());
+        rpc.hedge.record_call();
+        assert!(!rpc.hedge.allow_hedge());
+        rpc.hedge.record_call();
+        assert!(rpc.hedge.allow_hedge());
     }
 
     fn yarpc_headers<T>(request: &tonic::Request<T>) -> [String; 4] {
@@ -1578,7 +1614,15 @@ mod tests {
                 .unwrap()
                 .push(yarpc_headers(&request));
             let request = request.into_inner();
-            self.get_requests.lock().unwrap().push(request.clone());
+            let first_attempt = {
+                let mut attempts = self.get_requests.lock().unwrap();
+                let first_attempt = attempts.is_empty();
+                attempts.push(request.clone());
+                first_attempt
+            };
+            if first_attempt {
+                std::future::pending::<()>().await;
+            }
             Ok(tonic::Response::new(sd::GetShardOwnerResponse {
                 owner: "source-go-executor".into(),
                 namespace: request.namespace,
@@ -2141,11 +2185,13 @@ mod tests {
         .unwrap();
         assert_eq!(owner.executor_id, "source-go-executor");
         assert_eq!(owner.metadata["grpc"], "7835");
-        assert_eq!(get_requests.lock().unwrap()[0].namespace, "matching");
-        assert_eq!(
-            get_requests.lock().unwrap()[0].shard_key,
-            "remote-task-list"
-        );
+        {
+            let requests = get_requests.lock().unwrap();
+            assert_eq!(requests.len(), 2, "the second owner lookup was a hedge");
+            assert!(requests.iter().all(|request| {
+                request.namespace == "matching" && request.shard_key == "remote-task-list"
+            }));
+        }
         {
             let metadata = yarpc_metadata.lock().unwrap();
             assert!(metadata.len() >= 2, "watch and GetShardOwner were called");

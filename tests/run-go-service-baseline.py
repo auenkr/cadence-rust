@@ -435,6 +435,8 @@ if args.real_shard_distributor:
     args.shard_distributor = True
 if args.shard_distributor and not production_matching:
     parser.error('--shard-distributor requires --rust-services matching')
+if args.shard_distributor and not args.mysql:
+    parser.error('--shard-distributor requires --mysql to seed shared operational settings')
 if args.shard_distributor:
     # SIGKILL/restart and shard-distributor restart hooks live in the restart flow,
     # the SIGTERM drain hook in the two-node failure-recovery flow.
@@ -548,9 +550,6 @@ if production_matching or args.rust_matching or args.matching_restart or args.ad
     )
 if args.cassandra:
     dynamic_text += '\nsystem.enableDistributedSemaphore:\n  - value: true\n'
-if args.shard_distributor:
-    # Onboard every task list so ownership comes from the shard-distributor.
-    dynamic_text += '\nmatching.percentageOnboardedToShardManager:\n  - value: 100\n'
 if args.matching_idle_check_seconds is not None:
     dynamic_text += (
         '\nmatching.idleTasklistCheckInterval:\n'
@@ -1048,6 +1047,27 @@ def watch_sd_restarts():
             done.write_text('ok\n')
 
 
+def seed_mysql_config(values, *, operational=False):
+    seed_binary = args.configstore_seed_binary or (work / 'configstore-seed')
+    if not args.configstore_seed_binary and not seed_binary.exists():
+        subprocess.run(
+            ['nice', 'ionice', '-c3', 'go', 'build', '-o', str(seed_binary), './tests/configstore-seed'],
+            cwd=root / 'go', env={**os.environ, 'GOFLAGS': '-p=2', 'GOMAXPROCS': '2'}, check=True,
+        )
+    command = [
+        str(seed_binary), f'{mysql_user}:{mysql_password}@{mysql_addr}',
+        mysql_database, json.dumps(values),
+    ]
+    if operational:
+        command.append('operational')
+    seed = subprocess.run(command, capture_output=True, text=True)
+    log_name = 'operational-configstore-seed.log' if operational else 'configstore-seed.log'
+    (work / log_name).write_text(seed.stdout + seed.stderr)
+    if seed.returncode:
+        raise RuntimeError(f'configstore seed failed: {seed.stderr}')
+    return {'values': values, 'output': seed.stdout.strip()}
+
+
 exit_code = 0
 failure = None
 sd_thread = None
@@ -1055,6 +1075,11 @@ sd_thread = None
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
 try:
     if args.shard_distributor:
+        # The fixture assigns ephemeral shards by task-list name.
+        results['shardDistributorOperationalConfig'] = seed_mysql_config({
+            'matching.percentageOnboardedToShardManager': 100,
+            'matching.shardTaskListsByHashForShardManager': False,
+        }, operational=True)
         sd_dir = work / 'sd-control'
         sd_dir.mkdir(exist_ok=True)
         if args.real_shard_distributor:
@@ -1222,24 +1247,14 @@ try:
                         probe_environment['CADENCE_ADAPTIVE_RETRY_ONLY'] = '1'
                     if args.matching_configstore:
                         seed_values = {
-                            'matching.longPollExpirationInterval': '"2s"',
-                            'matching.enableStandbyTaskCompletion': 'true',
-                            'matching.enableClientAutoConfig': 'true',
-                            'system.enableTasklistIsolation': 'true',
-                            'system.allIsolationGroups': '["zone-a","zone-b"]',
-                            'system.enableGRPCOutbound': str(args.history_transport == 'grpc').lower(),
+                            'matching.longPollExpirationInterval': '2s',
+                            'matching.enableStandbyTaskCompletion': True,
+                            'matching.enableClientAutoConfig': True,
+                            'system.enableTasklistIsolation': True,
+                            'system.allIsolationGroups': ['zone-a', 'zone-b'],
+                            'system.enableGRPCOutbound': args.history_transport == 'grpc',
                         }
-                        seed_binary = args.configstore_seed_binary or (work / 'configstore-seed')
-                        if not args.configstore_seed_binary:
-                            subprocess.run(['nice', 'ionice', '-c3', 'go', 'build', '-o', str(seed_binary), './tests/configstore-seed'],
-                                cwd=root / 'go', env={**os.environ, 'GOFLAGS': '-p=2', 'GOMAXPROCS': '2'}, check=True)
-                        seed = subprocess.run([str(seed_binary), f'{mysql_user}:{mysql_password}@{mysql_addr}', mysql_database,
-                            json.dumps({k: json.loads(v) for k, v in seed_values.items()})],
-                            capture_output=True, text=True)
-                        (work / 'configstore-seed.log').write_text(seed.stdout + seed.stderr)
-                        if seed.returncode != 0:
-                            raise RuntimeError(f'configstore seed failed: {seed.stderr}')
-                        results['configstoreSeed'] = {'values': seed_values, 'output': seed.stdout.strip()}
+                        results['configstoreSeed'] = seed_mysql_config(seed_values)
                         probe_environment['CADENCE_MATCHING_CONFIGSTORE_POLL_MS'] = '2000'
                     if args.cassandra:
                         probe_environment.update({

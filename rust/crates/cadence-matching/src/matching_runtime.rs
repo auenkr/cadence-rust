@@ -521,7 +521,15 @@ impl MatchingRuntime {
                 crate::matching_shard_routing::shard_distributor_onboarded(percentage())
             }) as Arc<dyn Fn() -> bool + Send + Sync>
         };
-        let channel = rpc.channel();
+        let spectator = crate::matching_shard_distributor::TonicSpectator::new(
+            rpc.channel(),
+            config.namespaces[0].namespace.clone(),
+            Arc::new({
+                let percentage = read_onboarding.clone();
+                move || crate::matching_shard_routing::shard_distributor_onboarded(percentage())
+            }),
+        )
+        .with_executor_hedge_settings(&rpc);
         let factory: Arc<dyn crate::matching_shard_distributor::ShardProcessorFactory> =
             if let Some(registry) = &self.native_registry {
                 Arc::new(
@@ -554,14 +562,6 @@ impl MatchingRuntime {
             .await
             .map_err(|error| anyhow::anyhow!("starting shard-distributor executor: {error}"))?;
 
-        let spectator = crate::matching_shard_distributor::TonicSpectator::new(
-            channel,
-            config.namespaces[0].namespace.clone(),
-            Arc::new({
-                let percentage = read_onboarding.clone();
-                move || crate::matching_shard_routing::shard_distributor_onboarded(percentage())
-            }),
-        );
         if let Err(error) = spectator.start().await {
             executor.shutdown().await;
             return Err(anyhow::anyhow!(
