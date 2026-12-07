@@ -1479,7 +1479,7 @@ pub(crate) fn push_one_task(
         (1, 4) => {
             visibility_task_type(&task.data)?;
             st.push(
-                "INSERT INTO executions (shard_id, type, domain_id, workflow_id, run_id, data, data_encoding, visibility_ts, task_id, created_time) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)".into(),
+                "INSERT INTO executions (shard_id, type, domain_id, workflow_id, run_id, data, data_encoding, visibility_ts, task_id, created_time) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 vec![
                     bound(shard),
                     bound(ROW_TYPE_VISIBILITY),
