@@ -132,7 +132,7 @@ func main() {
 		os.Exit(map[bool]int{true: 1, false: 0}[failures > 0])
 	}
 	if os.Getenv("FE_MODE") == "parent-close" {
-		ok := step("async-parent-close", parentCloseMain(rpc, domain, os.Getenv("FE_PARENT_CLOSE_ID")))
+		ok := step("async-parent-close", parentCloseMain(rpc, domain, os.Getenv("FE_PARENT_CLOSE_ID"), os.Getenv("FE_PARENT_CLOSE_MARK_DIR")))
 		if !ok {
 			os.Exit(1)
 		}

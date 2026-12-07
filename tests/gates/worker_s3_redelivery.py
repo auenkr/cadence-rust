@@ -1,4 +1,4 @@
-"""Hold a Go Worker history PUT and verify redelivery to the Rust replacement."""
+"""Hold a Go Worker history upload and verify redelivery to the Rust replacement."""
 import base64
 import hashlib
 import http.client
@@ -9,7 +9,9 @@ import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlsplit
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
+from urllib.request import Request, urlopen
 
 
 def require(condition, detail):
@@ -27,12 +29,14 @@ def wait_for(probe, seconds, description):
 
 
 def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_core,
-                      start_worker, stop_worker, start_rust, procs, record, multipart=False):
-    domain = 'worker-s3-redelivery'
-    workflow = 'worker-s3-redelivery-source'
+                      start_worker, stop_worker, start_rust, procs, record, multipart=False,
+                      gcs_seed=None):
+    backend_name = 'gcs' if gcs_seed else 's3'
+    domain = f'worker-{backend_name}-redelivery'
+    workflow = f'{domain}-source'
     archiver = 'cadence-archival-0'
     prefix = 'worker-redelivery'
-    uri = f's3://{bucket}/{prefix}'
+    uri = f'{"gs" if gcs_seed else "s3"}://{bucket}/{prefix}'
     backend = urlsplit(endpoint)
     held = threading.Event()
     close_hold = threading.Event()
@@ -40,32 +44,67 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
     put_path = []
     requests = []
 
-    class GoS3Endpoint(BaseHTTPRequestHandler):
-        # Keep the original Host, path and headers for the S3 SigV4 verifier.
+    class ArchivalEndpoint(BaseHTTPRequestHandler):
+        def read_body(self):
+            if not gcs_seed or self.headers.get('Transfer-Encoding', '').lower() != 'chunked':
+                return self.rfile.read(int(self.headers.get('Content-Length', '0')))
+            body = bytearray()
+            while size := int(self.rfile.readline().split(b';', 1)[0], 16):
+                body.extend(self.rfile.read(size))
+                require(self.rfile.read(2) == b'\r\n', 'invalid chunk framing')
+            while self.rfile.readline() not in (b'\r\n', b''):
+                pass
+            return body
+
+        def history_object(self, url):
+            path = unquote(url.path)
+            if not gcs_seed:
+                if path.startswith(f'/{bucket}/{prefix}/') and f'/history/{workflow}/' in path:
+                    return path
+                return None
+            if url.path == f'/upload/storage/v1/b/{bucket}/o' and self.command == 'POST':
+                return parse_qs(url.query).get('name', [''])[0] or None
+            metadata_path = f'/storage/v1/b/{bucket}/o/'
+            if path.startswith(metadata_path):
+                return path.removeprefix(metadata_path)
+            return None
+
         def forward(self):
-            body = self.rfile.read(int(self.headers.get('Content-Length', '0')))
-            path = unquote(urlsplit(self.path).path)
-            key_prefix = f'/{bucket}/{prefix}/'
-            if path.startswith(key_prefix) and f'/history/{workflow}/' in path:
+            body = self.read_body()
+            key = self.history_object(urlsplit(self.path))
+            if key:
                 phase = 'rust' if close_hold.is_set() else 'go'
-                requests.append((phase, self.command, path))
-                if phase == 'go' and self.command == 'PUT' and path.endswith(f'/{held_part}'):
-                    put_path.append(path)
+                requests.append((phase, self.command, key))
+                hold = (self.command == 'POST' and key.startswith(f'{prefix}/') and key.endswith('_1.history')
+                        if gcs_seed else self.command == 'PUT' and key.endswith(f'/{held_part}'))
+                if phase == 'go' and hold:
+                    put_path.append(key)
                     held.set()
                     close_hold.wait()
                     return
             conn = http.client.HTTPConnection(backend.hostname, backend.port, timeout=15)
             try:
+                # S3 SigV4 requires the original Host and request path. GCS may
+                # send chunked uploads, which read_body decodes for forwarding.
                 conn.putrequest(self.command, self.path, skip_host=True, skip_accept_encoding=True)
+                excluded = ('connection', 'expect')
+                if gcs_seed:
+                    excluded += ('content-length', 'transfer-encoding')
                 for name, value in self.headers.items():
-                    if name.lower() not in ('connection', 'expect'):
+                    if name.lower() not in excluded:
                         conn.putheader(name, value)
+                if gcs_seed and (body or self.command in ('POST', 'PUT')):
+                    conn.putheader('Content-Length', str(len(body)))
                 conn.endheaders(body)
                 response = conn.getresponse()
                 self.send_response(response.status)
                 payload = response.read()
                 for name, value in response.getheaders():
                     if name.lower() not in ('connection', 'transfer-encoding', 'content-length'):
+                        if gcs_seed and name.lower() == 'location':
+                            location = urlsplit(value)
+                            if location.netloc == backend.netloc:
+                                value = location._replace(netloc=f'127.0.0.1:{hold_port}').geturl()
                         self.send_header(name, value)
                 size = response.getheader('Content-Length', '0') if self.command == 'HEAD' else len(payload)
                 self.send_header('Content-Length', str(size))
@@ -74,7 +113,7 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             finally:
                 conn.close()
 
-        do_HEAD = do_GET = do_PUT = forward
+        do_HEAD = do_GET = do_PUT = do_POST = forward
 
     def command(label, argv, required=True):
         result = subprocess.run(argv, capture_output=True, text=True, timeout=20)
@@ -100,11 +139,35 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
     signed_curl = ['curl', '--silent', '--show-error', '--aws-sigv4', 'aws:amz:us-east-1:s3',
                    '--user', 'cadencegate:cadencegate-secret']
 
+    gcs_objects = f'/storage/v1/b/{bucket}/o'
+
+    def gcs_request(path, data=None):
+        req = Request(endpoint + path, data=data, headers={'Content-Type': 'application/json'})
+        try:
+            with urlopen(req, timeout=15) as response:
+                return response.status, response.read()
+        except HTTPError as error:
+            with error:
+                return error.code, error.read()
+
     def object_status(label, path):
+        if gcs_seed:
+            status, _ = gcs_request(f'{gcs_objects}/{quote(path, safe="")}')
+            (work / f'{label}.log').write_text(str(status))
+            return str(status)
         return command(label, [*signed_curl, '--head', '--output', '/dev/null',
                                '--write-out', '%{http_code}', endpoint + path])
 
     def archive_part(label, path):
+        if gcs_seed:
+            status, raw = gcs_request(f'{gcs_objects}/{quote(path, safe="")}?alt=media')
+            require(status == 200, f'could not read GCS part {path}: HTTP {status}')
+            events = [event for batch in json.loads(raw) for event in batch['events']]
+            require(events, f'empty GCS part {path}')
+            summary = {'sha256': hashlib.sha256(raw).hexdigest(),
+                       'header': {'first_event_id': events[0]['eventId'], 'last_event_id': events[-1]['eventId']}}
+            (work / f'{label}.json').write_text(json.dumps(summary, indent=2))
+            return summary, events
         output = work / 'part-download.json'
         try:
             command(label, [*signed_curl, '--fail-with-body', '--output', output, endpoint + path])
@@ -137,7 +200,8 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
                 'database heartbeat belongs to a different activity or attempt')
         checkpoint = json.loads(base64.b64decode(activity['Details']))
         iterator = json.loads(base64.b64decode(checkpoint['IteratorState']))
-        require(checkpoint['BatchIdx'] == 1 and iterator['FinishedIteration'] is False
+        part_field = 'CurrentPageNumber' if gcs_seed else 'BatchIdx'
+        require(checkpoint[part_field] == 1 and iterator['FinishedIteration'] is False
                 and iterator['NextEventID'] == first_part['header']['last_event_id'] + 1,
                 f'database heartbeat does not point past Go part 0: {checkpoint}, {iterator}')
         evidence = {'archive_run': archive_run, 'schedule_id': pending['scheduleID'],
@@ -146,16 +210,20 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
         (work / 'go-upload-checkpoint.json').write_text(json.dumps(evidence, indent=2))
         record('go-history-persisted-multipart-checkpoint', True, json.dumps(evidence))
 
-    command('create-s3-bucket', [*signed_curl, '--fail-with-body', '--request', 'PUT',
-                                 f'{endpoint}/{bucket}'])
+    if gcs_seed:
+        status, body = gcs_request('/storage/v1/b?project=cadence-gate', json.dumps({'name': bucket}).encode())
+        require(200 <= status < 300, f'GCS bucket creation failed: HTTP {status} {body!r}')
+    else:
+        command('create-s3-bucket', [*signed_curl, '--fail-with-body', '--request', 'PUT',
+                                     f'{endpoint}/{bucket}'])
 
-    with ThreadingHTTPServer(('127.0.0.1', hold_port), GoS3Endpoint) as proxy:
+    with ThreadingHTTPServer(('127.0.0.1', hold_port), ArchivalEndpoint) as proxy:
         thread = threading.Thread(target=proxy.serve_forever)
         thread.start()
         try:
             core = start_core()
             running_hash('go-core-running-sha256', core)
-            cadence('register-s3-domain', domain, 'domain', 'register', '--retention', '0',
+            cadence(f'register-{backend_name}-domain', domain, 'domain', 'register', '--retention', '0',
                     '--history_archival_status', 'enabled', '--history_uri', uri,
                     '--visibility_archival_status', 'disabled')
             start_worker()
@@ -164,7 +232,8 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             # Allow registration to reach the Go History domain cache.
             time.sleep(12)
             started = cadence('start-source', domain, 'workflow', 'start', '--wid', workflow,
-                              '--tl', 'no-application-poller', '--wt', 'WorkerS3Redelivery',
+                              '--tl', 'no-application-poller', '--wt',
+                              'WorkerGcsRedelivery' if gcs_seed else 'WorkerS3Redelivery',
                               '--et', '600', '--dt', '10')
             run_match = re.search(r'run Id: ([0-9a-f-]{36})', started)
             require(run_match, f'no source run ID in {started!r}')
@@ -186,12 +255,13 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
                 require(sum(e['eventType'] == 'WorkflowExecutionSignaled' for e in source) == 8,
                         'source history is missing fixture signals')
             cadence('terminate-source', domain, 'workflow', 'terminate', '--wid', workflow,
-                    '--rid', run_id, '--reason', 'worker-s3-redelivery')
-            require(held.wait(timeout=160), f'Go Worker never reached S3 history PUT for part {held_part}')
+                    '--rid', run_id, '--reason', domain)
+            require(held.wait(timeout=160), f'Go Worker never reached {backend_name} history upload for part {held_part}')
             path = put_path[0]
-            require(f'/history/{workflow}/{run_id}/' in path, f'held PUT belongs to another run: {path}')
-            (work / 'go-held-put.txt').write_text(path + '\n')
-            require(object_status('head-before-swap', path) == '404', 'held object already exists in S3')
+            if not gcs_seed:
+                require(f'/history/{workflow}/{run_id}/' in path, f'held PUT belongs to another run: {path}')
+            (work / ('go-held-upload.txt' if gcs_seed else 'go-held-put.txt')).write_text(path + '\n')
+            require(object_status('head-before-swap', path) == '404', f'held object already exists in {backend_name}')
 
             described = json.loads(cadence('go-inflight-describe', 'cadence-system', 'workflow',
                                            'describe', '--wid', archiver, '--print_raw'))
@@ -212,9 +282,20 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             record('go-history-observed-live-upload', True, f'{archive_run}/{schedule_id} {pending}')
 
             if multipart:
-                first_path = path.rsplit('/', 1)[0] + '/0'
+                if gcs_seed:
+                    def gcs_key(part):
+                        filename = command(f'gcs-go-key-{part}', [gcs_seed, request['DomainID'], workflow,
+                                           run_id, str(request['CloseFailoverVersion']), str(part)]).strip()
+                        return f'{prefix}/{filename}'
+
+                    first_path = gcs_key(0)
+                    require(path == gcs_key(1), f'held GCS upload belongs to another run: {path}')
+                    require(('go', 'POST', first_path) in requests, 'Go part 0 upload was not observed')
+                else:
+                    first_path = path.rsplit('/', 1)[0] + '/0'
                 first_part, first_events = archive_part('go-part-zero', first_path)
-                require(first_part['header']['is_last'] is False, 'Go part 0 was marked final')
+                if not gcs_seed:
+                    require(first_part['header']['is_last'] is False, 'Go part 0 was marked final')
                 persisted_heartbeat(archive_run, pending, first_part)
 
             stop_worker()
@@ -251,7 +332,14 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
                 last_part, last_events = archive_part('rust-part-one', path)
                 require(kept_part == first_part, 'Go part 0 bytes changed during Rust retry')
                 require(last_part['header']['first_event_id'] == first_part['header']['last_event_id'] + 1
-                        and last_part['header']['is_last'] is True, 'Rust wrote an invalid final part boundary')
+                        and (gcs_seed or last_part['header']['is_last'] is True),
+                        'Rust wrote an invalid final part boundary')
+                if gcs_seed:
+                    status, listing = gcs_request(f'{gcs_objects}?{urlencode({"prefix": prefix + "/"})}')
+                    require(status == 200, f'GCS archive listing failed: HTTP {status}')
+                    keys = sorted(item['name'] for item in json.loads(listing).get('items', []))
+                    (work / 'gcs-archive-keys.json').write_text(json.dumps(keys, indent=2))
+                    require(keys == sorted([first_path, path]), f'unexpected GCS archive keys: {keys}')
 
                 def signal_inputs(events):
                     return [e['workflowExecutionSignaledEventAttributes']['input']
@@ -259,8 +347,10 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
 
                 require(signal_inputs(first_events + last_events) == signal_inputs(source),
                         'archived signal payloads differ from the source history')
-            archived = command('go-s3-reader', [reader, 'history', endpoint, uri, request['DomainID'],
-                                                workflow, run_id])
+            reader_args = [uri, request['DomainID'], workflow, run_id]
+            if not gcs_seed:
+                reader_args[:0] = ['history', endpoint]
+            archived = command(f'go-{backend_name}-reader', [reader, *reader_args])
             # No application worker polls the source task list. Its only new event
             # after the captured prefix should be the explicit termination.
             expected = [f"EVENT {event['eventId']} {event['eventType']}" for event in source]
@@ -269,9 +359,12 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             require(archived.splitlines() == expected, f'Go reader returned unexpected archive: {archived}')
             record('go-reader-read-rust-archive', True, archived.strip())
             if multipart:
-                require(('rust', 'HEAD', path) in requests and ('rust', 'PUT', path) in requests,
-                        'S3 proxy did not observe the Rust retry of part 1')
-                require(not any(phase == 'rust' and key == first_path for phase, _, key in requests),
+                lookup_method, upload_method = ('GET', 'POST') if gcs_seed else ('HEAD', 'PUT')
+                lookup = path.rsplit('/', 1)[1] if gcs_seed else path
+                require(('rust', lookup_method, lookup) in requests and ('rust', upload_method, path) in requests,
+                        f'{backend_name} proxy did not observe the Rust retry of part 1')
+                first_keys = {first_path, first_path.rsplit('/', 1)[1]} if gcs_seed else {first_path}
+                require(not any(phase == 'rust' and key in first_keys for phase, _, key in requests),
                         'Rust touched part 0, which indicates it replayed from the beginning')
                 record('rust-resumed-without-replaying-go-part-zero', True,
                        f'{first_path} sha256={first_part["sha256"]}, final part={path}')
@@ -282,4 +375,4 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             close_hold.set()
             proxy.shutdown()
             thread.join()
-            (work / 's3-history-requests.json').write_text(json.dumps(requests, indent=2))
+            (work / f'{backend_name}-history-requests.json').write_text(json.dumps(requests, indent=2))
