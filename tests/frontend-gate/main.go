@@ -106,6 +106,13 @@ func main() {
 		}
 		return
 	}
+	if phase, ok := strings.CutPrefix(os.Getenv("FE_MODE"), "worker-scheduler-"); ok {
+		if err := workerSchedulerGate(rpc, domain, phase, marks); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if os.Getenv("FE_MODE") == "es" {
 		esMain(rpc, domain)
 		os.Exit(map[bool]int{true: 1, false: 0}[failures > 0])
