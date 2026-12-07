@@ -19,3 +19,5 @@ Remaining validation and parity gaps:
 - Rust sorts poller names inside each response map and formats gRPC transport errors with tonic status text. Go map iteration order varies and uses the Go client wrappers and logger. Validate remote discovery and RPC behavior under cluster and transport failure.
 
 Focused CI command: `gh workflow run rust-ci.yml --ref t3/worker-deprecation-parity -f package=cadence-worker -f clean_target=true`. This uses a fresh target with clippy followed by crate tests. No Cargo or Go commands ran on the development host.
+
+CI run [47758007453](https://github.com/auenkr/cadence-rust/actions/runs/47758007453) was dispatched on `47df32c8f3f015c76d65dfdb228fb07c09cd8a09`. Conclusion pending at handoff. The branch's subsequent commit records this run in the audit only.
