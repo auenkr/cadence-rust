@@ -45,6 +45,8 @@ ap.add_argument('--worker-s3-redelivery', action='store_true',
                 help='replace Go Worker during a live history upload to S3 on a running Go core')
 ap.add_argument('--worker-s3-multipart-checkpoint', action='store_true',
                 help='hold part 1 and require reuse of the Go History heartbeat for part 0')
+ap.add_argument('--worker-gcs-multipart-checkpoint', action='store_true',
+                help='replace Go Worker during a live multipart GCS upload with a persisted heartbeat')
 ap.add_argument('--worker-scheduler', choices=['go', 'rust'],
                 help='run the scheduler timer restart gate, with Go Frontend, Matching and History')
 ap.add_argument('--es-url', help='http://host:port of Elasticsearch; enables advanced visibility (needs --kafka-broker for the Go indexer)')
@@ -59,17 +61,21 @@ ap.add_argument('--rust-s3-archival-only', action='store_true',
 ap.add_argument('--gcs-endpoint', help='http://host:port of fake-gcs-server; enables the GCS archival (gstorage) steps')
 ap.add_argument('--gcs-bucket', default='cadence-archival-gate-gcs')
 ap.add_argument('--gcs-seed', help='path of the gcs-seed Go helper (prints Go gstorage history filenames)')
+ap.add_argument('--gcs-reader', help='path of the pinned Go gstorage history reader')
 args = ap.parse_args()
 if sum(map(bool, (args.go_rebalance_capture, args.worker_rebalance_live,
                   args.worker_parent_close, args.worker_domain_deprecation,
                   args.worker_async_recovery, args.worker_s3_redelivery,
-                  args.worker_scheduler))) > 1:
+                  args.worker_gcs_multipart_checkpoint, args.worker_scheduler))) > 1:
     ap.error('choose one focused gate')
 if args.worker_s3_multipart_checkpoint and not args.worker_s3_redelivery:
     ap.error('--worker-s3-multipart-checkpoint requires --worker-s3-redelivery')
 if args.worker_s3_redelivery:
     if not (args.database == 'mysql' and args.s3_endpoint and args.s3_reader):
         ap.error('--worker-s3-redelivery requires MySQL, --s3-endpoint and --s3-reader')
+elif args.worker_gcs_multipart_checkpoint:
+    if not (args.database == 'mysql' and args.gcs_endpoint and args.gcs_seed and args.gcs_reader):
+        ap.error('--worker-gcs-multipart-checkpoint requires MySQL and the GCS endpoint, seed and reader')
 elif not args.driver:
     ap.error('--driver is required')
 if args.go_rebalance_capture and not args.go_server:
@@ -154,8 +160,9 @@ keys = ['FRONTEND_PORT', 'MATCHING_PORT', 'HISTORY_PORT', 'WORKER_PORT', 'FRONTE
         'HISTORY_PORT_GRPC', 'FRONTEND_PORT_PPROF', 'MATCHING_PORT_PPROF', 'HISTORY_PORT_PPROF', 'WORKER_PORT_PPROF',
         'RUST_MATCHING_PORT', 'RUST_MATCHING_PORT_GRPC', 'HISTORY2_PORT', 'HISTORY2_PORT_GRPC', 'HISTORY2_PORT_PPROF',
         'FRONTEND_METRICS_PORT']
-if args.worker_s3_redelivery:
-    keys.append('S3_HOLD_PORT')
+worker_archival_recovery = args.worker_s3_redelivery or args.worker_gcs_multipart_checkpoint
+if worker_archival_recovery:
+    keys.append('ARCHIVE_HOLD_PORT')
 socks = [socket.socket() for _ in keys]
 for s in socks:
     # Retry on collision with a port already in use (observed flake: EADDRINUSE).
@@ -174,7 +181,7 @@ for s in socks:
 
 # ---- configs
 dyn = (root / 'go/config/dynamicconfig/development.yaml').read_text()
-if args.worker_s3_redelivery:
+if worker_archival_recovery:
     # Force History's signal path and a predictable archiver workflow ID.
     dyn += ('\nhistory.timerProcessorHistoryArchivalSizeLimit:\n  - value: 0\n'
             'history.numArchiveSystemWorkflows:\n  - value: 1\n')
@@ -212,7 +219,7 @@ if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'off':
 (work / 'rust-dynamic-config.yaml').write_text(rust_dyn + f'\nsystem.enableGRPCOutbound:\n  - value: {str(args.rust_outbound == "grpc").lower()}\nfrontend.sendRawWorkflowHistory:\n  - value: true\n' + (''.join(f'\n{k}:\n  - value: true\n' for k in ('history.enableTimerQueueV2', 'history.enableTransferQueueV2') if k + ':' not in dyn) if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'true' else ''))
 (work / 'config/base.yaml').write_text((root / 'go/config/base.yaml').read_text())
 matching_seed = 'MATCHING_PORT' if args.go_rebalance_capture or args.worker_parent_close else 'RUST_MATCHING_PORT'
-if (args.worker_async_recovery or args.worker_rebalance_live or args.worker_s3_redelivery
+if (args.worker_async_recovery or args.worker_rebalance_live or worker_archival_recovery
         or args.worker_scheduler or args.worker_domain_deprecation):
     # Ringpop sizes bootstrap quorum from the seed list. The core has to be
     # ready before the independently managed Worker joins it.
@@ -254,7 +261,7 @@ def add_gcs(cfg):
 text = add_s3(add_gcs(text))
 if args.worker_s3_redelivery:
     text = text.replace(json.dumps(args.s3_endpoint),
-                        json.dumps('http://127.0.0.1:' + ports['S3_HOLD_PORT']))
+                        json.dumps('http://127.0.0.1:' + ports['ARCHIVE_HOLD_PORT']))
 text = text.rstrip('\n') + '\n' + async_yaml
 (work / 'config/development.yaml').write_text(text)
 if args.two_history:
@@ -345,7 +352,7 @@ rt = rebalance_peer(rt)
 rt = add_s3(add_gcs(rt))
 if args.worker_s3_multipart_checkpoint:
     rt = rt.replace(json.dumps(args.s3_endpoint),
-                    json.dumps('http://127.0.0.1:' + ports['S3_HOLD_PORT']))
+                    json.dumps('http://127.0.0.1:' + ports['ARCHIVE_HOLD_PORT']))
 # Keep the metrics listener out of the runner's ephemeral client port range.
 prom_port = ports['FRONTEND_METRICS_PORT']
 rt, n = re.subn(r'(?m)^(  frontend:\n(?:.*\n)*?    metrics:\n)      statsd:\n        hostPort: "127.0.0.1:8125"\n        prefix: "cadence"\n',
@@ -835,29 +842,37 @@ try:
     if args.worker_rebalance_live:
         worker_rebalance_gate()
         raise SystemExit(0)
-    if args.worker_s3_redelivery:
+    if worker_archival_recovery:
         from worker_s3_redelivery import verify_redelivery
 
         go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
         go_core = ['frontend', 'matching', 'history']
         core_name = 'go-frontend-matching-history'
         service_names = [core_name, 'go-worker', 'rust-worker']
+        gcs = args.worker_gcs_multipart_checkpoint
+        hold_port = ports['ARCHIVE_HOLD_PORT']
+        service_env = None
+        if gcs:
+            # Only Cadence services use the proxy. The reader sees storage directly.
+            service_env = {**os.environ, 'STORAGE_EMULATOR_HOST': f'127.0.0.1:{hold_port}'}
 
         def start_core():
-            start(core_name, [*go_cmd, '--auto-setup', '--services', ','.join(go_core)])
+            start(core_name, [*go_cmd, '--auto-setup', '--services', ','.join(go_core)], env=service_env)
             if not wait_go_services(core_name, go_core, 'go-core-ready'):
                 raise RuntimeError('Go core did not start')
             return procs[core_name]
 
         verify_redelivery(
-            work=work, cli=cli_g, endpoint=args.s3_endpoint, bucket=args.s3_bucket,
-            reader=args.s3_reader, hold_port=int(ports['S3_HOLD_PORT']), start_core=start_core,
-            start_worker=lambda: start('go-worker', [*go_cmd, '--services', 'worker']),
+            work=work, cli=cli_g, endpoint=args.gcs_endpoint if gcs else args.s3_endpoint,
+            bucket=args.gcs_bucket if gcs else args.s3_bucket,
+            reader=args.gcs_reader if gcs else args.s3_reader, hold_port=int(hold_port), start_core=start_core,
+            start_worker=lambda: start('go-worker', [*go_cmd, '--services', 'worker'], env=service_env),
             stop_worker=lambda: kill('go-worker'),
             start_rust=lambda: start('rust-worker', [
                 args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
-                'start', '--services', 'worker']),
-            procs=procs, record=record, multipart=args.worker_s3_multipart_checkpoint,
+                'start', '--services', 'worker'], env=service_env),
+            procs=procs, record=record, multipart=gcs or args.worker_s3_multipart_checkpoint,
+            gcs_seed=args.gcs_seed if gcs else None,
         )
         record('rust-worker-alive-after-redelivery', procs['rust-worker'].poll() is None)
         raise SystemExit(0)
