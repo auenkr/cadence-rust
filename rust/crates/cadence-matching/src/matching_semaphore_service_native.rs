@@ -165,7 +165,12 @@ impl NativeSemaphoreService {
         }
         let id = IdentifierBytes::new(r.domain_id.clone(), r.semaphore_name.clone(), r.bucket)
             .map_err(identifier_status)?;
-        let manager = self.manager(id).await?;
+        let domain = (self.domain_name)(&id.domain_id)?;
+        let (enabled, idle_ttl) = (self.config)(&domain);
+        if !enabled {
+            return Err(status(ManagerError::Disabled));
+        }
+        let manager = self.manager(id, Some(idle_ttl)).await?;
         let context = SemaphoreCallContext {
             deadline,
             cancelled,
@@ -186,7 +191,11 @@ impl NativeSemaphoreService {
         }))
     }
 
-    async fn manager(&self, id: IdentifierBytes) -> Result<Arc<Manager>, Status> {
+    async fn manager(
+        &self,
+        id: IdentifierBytes,
+        idle_ttl: Option<i64>,
+    ) -> Result<Arc<Manager>, Status> {
         // Go gives only Manager.Start its independent background timeout. Domain
         // lookup and ring ownership checks happen before that clock starts.
         if let Some(manager) = self.registry.by_identifier(&id) {
@@ -196,15 +205,18 @@ impl NativeSemaphoreService {
                 .map_err(status)?;
             Ok(manager)
         } else {
-            let domain = (self.domain_name)(&id.domain_id)?;
-            let (enabled, ttl) = (self.config)(&domain);
-            if !enabled {
-                return Err(status(ManagerError::Disabled));
-            }
+            let idle_ttl = match idle_ttl {
+                Some(idle_ttl) => idle_ttl,
+                None => {
+                    let domain = (self.domain_name)(&id.domain_id)?;
+                    (self.config)(&domain).1
+                }
+            };
             self.check_ownership(&id)?;
             tokio::time::timeout(
                 Duration::from_secs(30),
-                self.registry.get_or_create_with_idle_ttl(id.clone(), ttl),
+                self.registry
+                    .get_or_create_with_idle_ttl(id.clone(), idle_ttl),
             )
             .await
             .map_err(|_| startup_timeout_status(&id))?
@@ -222,7 +234,7 @@ impl NativeSemaphoreService {
             .map_err(|e| Status::invalid_argument(format!("invalid owner id: {e}")))?;
         let id = IdentifierBytes::new(r.domain_id, r.semaphore_name, r.bucket)
             .map_err(identifier_status)?;
-        self.manager(id)
+        self.manager(id, None)
             .await?
             .release(&r.owner_id, &context)
             .await
@@ -241,7 +253,7 @@ impl NativeSemaphoreService {
         let id = IdentifierBytes::new(r.domain_id, r.semaphore_name, r.bucket)
             .map_err(identifier_status)?;
         let token_id = self
-            .manager(id)
+            .manager(id, None)
             .await?
             .get_token_by_owner(&r.owner_id, &context)
             .await
@@ -430,7 +442,7 @@ mod tests {
         })
     }
     #[tokio::test]
-    async fn raw_owners_cached_fast_path_disabled_and_cancelled() {
+    async fn disabling_acquire_still_allows_cold_bucket_lookup_and_release() {
         let store = Arc::new(InMemorySemaphorePersistenceBytes::default());
         store
             .create_semaphore(&bytes(b"d"), &bytes(b"s\xff"), 1, 1)
@@ -479,7 +491,6 @@ mod tests {
                 .as_bytes(),
             owner
         );
-        enabled.store(false, Ordering::SeqCst);
         assert_eq!(
             service
                 .acquire(request(owner))
@@ -489,7 +500,7 @@ mod tests {
                 .token_id,
             first.token_id
         );
-        assert_eq!(lookups.load(Ordering::SeqCst), 1);
+        assert_eq!(lookups.load(Ordering::SeqCst), 2);
         assert_eq!(
             service
                 .acquire(request(b"1:x:r:2"))
@@ -508,6 +519,13 @@ mod tests {
         );
         assert_eq!(metrics.load(Ordering::SeqCst), 1);
         drop(tx);
+
+        enabled.store(false, Ordering::SeqCst);
+        assert_eq!(
+            service.acquire(request(owner)).await.unwrap_err().message(),
+            "distributed semaphore is not enabled for this domain"
+        );
+        service.stop_all();
 
         let lookup = |owner| {
             Request::new(n::matching::GetSemaphoreTokenByOwnerRequest {
@@ -534,6 +552,7 @@ mod tests {
                 .token_id,
             first.token_id
         );
+        service.stop_all();
         service.release(release(owner)).await.unwrap();
         service.release(release(owner)).await.unwrap();
         assert_eq!(
@@ -545,6 +564,7 @@ mod tests {
                 .token_id,
             0
         );
+        enabled.store(true, Ordering::SeqCst);
         assert_eq!(
             service
                 .acquire(request(b"1:x:r:2"))
@@ -555,6 +575,7 @@ mod tests {
             first.token_id
         );
 
+        enabled.store(false, Ordering::SeqCst);
         service.stop_all();
         assert_eq!(
             service.acquire(request(owner)).await.unwrap_err().message(),
