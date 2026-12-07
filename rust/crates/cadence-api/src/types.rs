@@ -93,6 +93,14 @@ pub struct DataBlob {
         deserialize_with = "crate::b64::deserialize_bytes"
     )]
     pub data: Vec<u8>,
+    #[serde(
+        rename = "Checksum",
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "crate::b64::serialize_bytes",
+        deserialize_with = "crate::b64::deserialize_bytes"
+    )]
+    pub checksum: Vec<u8>,
 }
 
 impl DataBlob {
@@ -101,6 +109,7 @@ impl DataBlob {
         Self {
             encoding_type: Some(encoding_type),
             data,
+            checksum: Vec::new(),
         }
     }
 

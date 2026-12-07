@@ -112,6 +112,7 @@ impl HistoryBatchDeserializer for ThriftBatchDeserializer {
         // `ReplicationTask` hands over the raw blob payload; the encoding is ThriftRW
         // (the only encoding Go replication accepts for events).
         let blob = cadence_api::types::DataBlob {
+            checksum: Vec::new(),
             encoding_type: Some(cadence_api::enums::EncodingType::ThriftRW),
             data: data.to_vec(),
         };

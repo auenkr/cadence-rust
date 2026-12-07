@@ -198,6 +198,7 @@ fn data_blob(s: &Struct, id: i16) -> Option<DataBlob> {
         _ => Vec::new(),
     };
     Some(DataBlob {
+        checksum: Vec::new(),
         encoding_type,
         data,
     })
@@ -368,6 +369,7 @@ mod tests {
     #[test]
     fn encode_snapshot_round_trips_and_matches_go_bytes() {
         let json = |s: &str| DataBlob {
+            checksum: Vec::new(),
             encoding_type: Some(EncodingType::JSON),
             data: s.as_bytes().to_vec(),
         };

@@ -261,6 +261,7 @@ fn semaphore_matching(store: &Arc<SemaphoreStore>, enabled: bool) -> Matching {
 
 fn acquire_request(bucket: i32, owner: &str) -> Request<m::AcquireSemaphoreRequest> {
     Request::new(m::AcquireSemaphoreRequest {
+        acquire_deadline: None,
         domain_id: domain_id().to_string(),
         semaphore_name: SEMAPHORE.into(),
         bucket,

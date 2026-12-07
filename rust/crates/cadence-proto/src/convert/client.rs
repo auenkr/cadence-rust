@@ -279,6 +279,7 @@ pub fn history_response_in(
             .into_iter()
             .map(|b| {
                 Ok::<_, Status>(t::DataBlob {
+                    checksum: b.checksum,
                     encoding_type: enum_in(b.encoding_type, e::EncodingType::from_i32)?,
                     data: b.data,
                 })

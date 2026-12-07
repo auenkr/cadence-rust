@@ -601,6 +601,7 @@ impl Handler for HandlerImpl {
         let engine = self.prep(true, &r.domain_uuid, wf).await?;
         // Go `GetPayloadSerializer().DeserializeBatchEvents` (ThriftRW) before the engine call.
         let blob = cadence_api::types::DataBlob {
+            checksum: Vec::new(),
             encoding_type: Some(cadence_api::enums::EncodingType::ThriftRW),
             data: inner
                 .events

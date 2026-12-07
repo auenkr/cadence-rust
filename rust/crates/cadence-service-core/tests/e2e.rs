@@ -946,6 +946,7 @@ async fn failover_moves_global_domain_and_lists_history() {
         "frontend.failoverCoolDown",
         vec![cadence_api::admin::DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: br#""0s""#.to_vec(),
             }),
@@ -1424,6 +1425,7 @@ async fn admin_isolation_and_async_config_flow() {
         "frontend.failoverCoolDown",
         vec![cadence_api::admin::DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: br#""0s""#.to_vec(),
             }),

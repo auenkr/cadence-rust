@@ -760,6 +760,7 @@ mod tests {
             vec![DynamicConfigValue {
                 filters: vec![],
                 value: Some(DataBlob {
+                    checksum: Vec::new(),
                     encoding_type: Some(EncodingType::JSON),
                     data: value.to_string().into_bytes(),
                 }),

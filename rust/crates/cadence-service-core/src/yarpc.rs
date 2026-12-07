@@ -1180,6 +1180,7 @@ fn handle_raw_history_v2(state: &AppState, body: &Struct) -> HandlerResult {
             Ok(wrap_success(&Response {
                 next_page_token,
                 history_batches: vec![cadence_api::types::DataBlob {
+                    checksum: Vec::new(),
                     encoding_type: Some(cadence_api::enums::EncodingType::ThriftRW),
                     data: cadence_thrift::history_blob::encode(events).data,
                 }],

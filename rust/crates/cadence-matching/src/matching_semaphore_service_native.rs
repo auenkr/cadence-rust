@@ -380,6 +380,7 @@ mod tests {
     }
     fn request(owner: &[u8]) -> Request<n::matching::AcquireSemaphoreRequest> {
         Request::new(n::matching::AcquireSemaphoreRequest {
+            acquire_deadline: None,
             domain_id: bytes(b"d"),
             semaphore_name: bytes(b"s\xff"),
             bucket: 0,

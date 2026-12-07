@@ -262,6 +262,7 @@ impl DynamicConfigOverlay {
                             filters.push(DynamicConfigFilter {
                                 name: filter_name.to_string(),
                                 value: Some(cadence_api::types::DataBlob {
+                                    checksum: Vec::new(),
                                     encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                                     // Go does not recursively convert constraints.
                                     // A nested non-string map key therefore stays
@@ -278,6 +279,7 @@ impl DynamicConfigOverlay {
                 }
                 values.push(DynamicConfigValue {
                     value: Some(cadence_api::types::DataBlob {
+                        checksum: Vec::new(),
                         encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                         data,
                     }),
@@ -639,6 +641,7 @@ impl DynamicConfigOverlay {
 
 fn json_blob(value: &serde_json::Value) -> cadence_api::types::DataBlob {
     cadence_api::types::DataBlob {
+        checksum: Vec::new(),
         encoding_type: Some(cadence_api::enums::EncodingType::JSON),
         data: serde_json::to_vec(value).unwrap_or_default(),
     }
@@ -1265,6 +1268,7 @@ pub fn add_search_attribute_core(
         VALID_SEARCH_ATTRIBUTES,
         vec![DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: encoded,
             }),
@@ -3205,11 +3209,13 @@ mod tests {
         use cadence_api::enums::EncodingType;
         use cadence_api::types::DataBlob;
         let json_blob = DataBlob {
+            checksum: Vec::new(),
             encoding_type: Some(EncodingType::JSON),
             data: b"[]".to_vec(),
         };
         assert!(decode_reapply_events(&json_blob).unwrap().is_empty());
         let bad = DataBlob {
+            checksum: Vec::new(),
             encoding_type: Some(EncodingType::JSON),
             data: b"not json".to_vec(),
         };
@@ -3217,11 +3223,13 @@ mod tests {
         let thrift = cadence_thrift::history_blob::encode(Vec::new());
         assert!(decode_reapply_events(&thrift).unwrap().is_empty());
         let none = DataBlob {
+            checksum: Vec::new(),
             encoding_type: None,
             data: thrift.data.clone(),
         };
         assert!(decode_reapply_events(&none).unwrap().is_empty());
         let garbage = DataBlob {
+            checksum: Vec::new(),
             encoding_type: None,
             data: b"xx".to_vec(),
         };
@@ -3604,6 +3612,7 @@ mod dynamic_config_admin_tests {
 
     fn json(s: &str) -> cadence_api::types::DataBlob {
         cadence_api::types::DataBlob {
+            checksum: Vec::new(),
             encoding_type: Some(cadence_api::enums::EncodingType::JSON),
             data: s.as_bytes().to_vec(),
         }
@@ -3703,6 +3712,7 @@ mod dynamic_config_admin_tests {
         o.admin_update(false, INT, vec![value("5", &[])]).unwrap();
         let bad_encoding = DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::ThriftRW),
                 data: vec![],
             }),

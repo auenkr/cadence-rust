@@ -1737,11 +1737,13 @@ mod tests {
                     filters: vec![cadence_api::admin::DynamicConfigFilter {
                         name: "taskListName".into(),
                         value: Some(cadence_api::types::DataBlob {
+                            checksum: Vec::new(),
                             encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                             data: br#""99ms""#.to_vec(),
                         }),
                     }],
                     value: Some(cadence_api::types::DataBlob {
+                        checksum: Vec::new(),
                         encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                         data: br#""99ms""#.to_vec(),
                     }),
@@ -1749,6 +1751,7 @@ mod tests {
                 cadence_api::admin::DynamicConfigValue {
                     filters: vec![],
                     value: Some(cadence_api::types::DataBlob {
+                        checksum: Vec::new(),
                         encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                         data: br#""25ms""#.to_vec(),
                     }),
@@ -1791,6 +1794,7 @@ mod tests {
             vec![cadence_api::admin::DynamicConfigValue {
                 filters: vec![],
                 value: Some(cadence_api::types::DataBlob {
+                    checksum: Vec::new(),
                     encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                     data: br#""5ms""#.to_vec(),
                 }),
@@ -1810,6 +1814,7 @@ mod tests {
                 vec![cadence_api::admin::DynamicConfigValue {
                     filters: vec![],
                     value: Some(cadence_api::types::DataBlob {
+                        checksum: Vec::new(),
                         encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                         data: br#""137ms""#.to_vec(),
                     }),

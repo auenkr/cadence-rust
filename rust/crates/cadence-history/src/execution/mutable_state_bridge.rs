@@ -32,6 +32,7 @@ fn decode(blob: &pc::DataBlob) -> HResult<cadence_thrift::value::Struct> {
 
 fn decode_events(blob: &pc::DataBlob) -> HResult<Vec<cadence_api::service_types::HistoryEvent>> {
     cadence_thrift::history_blob::decode(&cadence_api::types::DataBlob {
+        checksum: Vec::new(),
         encoding_type: Some(cadence_api::enums::EncodingType::ThriftRW),
         data: blob.data.clone(),
     })

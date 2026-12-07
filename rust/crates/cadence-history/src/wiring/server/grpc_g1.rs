@@ -333,6 +333,7 @@ pub async fn reapply_events(
         .events
         .map(|b| {
             Ok::<_, Status>(t::DataBlob {
+                checksum: b.checksum,
                 encoding_type: c::enum_in(b.encoding_type, e::EncodingType::from_i32)?,
                 data: b.data,
             })

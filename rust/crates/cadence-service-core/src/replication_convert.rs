@@ -17,6 +17,7 @@ pub fn data_blob(blob: cadence_proto::api::DataBlob) -> Option<t::DataBlob> {
         _ => None,
     };
     Some(t::DataBlob {
+        checksum: blob.checksum,
         encoding_type,
         data: blob.data,
     })
@@ -206,6 +207,7 @@ pub fn replication_task_info_in(info: pa::ReplicationTaskInfo) -> api_admin::Rep
 
 pub fn data_blob_out(blob: t::DataBlob) -> cadence_proto::api::DataBlob {
     cadence_proto::api::DataBlob {
+        checksum: blob.checksum,
         encoding_type: match blob.encoding_type {
             Some(e::EncodingType::ThriftRW) => 1,
             Some(e::EncodingType::JSON) => 2,
@@ -315,6 +317,7 @@ pub fn domain_in(
                 predefined_queue_name: c.predefined_queue_name,
                 queue_type: c.queue_type,
                 queue_config: c.queue_config.map(|b| t::DataBlob {
+                    checksum: b.checksum,
                     encoding_type: match b.encoding_type {
                         1 => Some(e::EncodingType::ThriftRW),
                         2 => Some(e::EncodingType::JSON),
@@ -713,6 +716,7 @@ mod tests {
     #[test]
     fn history_v2_blob_encoding_maps_thrift_and_json() {
         let blob = |encoding_type| cadence_proto::api::DataBlob {
+            checksum: Vec::new(),
             encoding_type,
             data: vec![1],
         };

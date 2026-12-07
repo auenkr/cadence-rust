@@ -3403,6 +3403,7 @@ mod frontend_drain_tests {
         let domain_filter = DynamicConfigFilter {
             name: "domainName".into(),
             value: Some(DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(EncodingType::JSON),
                 data: br#""payments""#.to_vec(),
             }),
@@ -3412,6 +3413,7 @@ mod frontend_drain_tests {
             "worker.enableScheduler",
             vec![DynamicConfigValue {
                 value: Some(DataBlob {
+                    checksum: Vec::new(),
                     encoding_type: Some(EncodingType::JSON),
                     data: b"true".to_vec(),
                 }),

@@ -231,12 +231,14 @@ mod tests {
     fn byte_filter_does_not_match_replacement_character() {
         let value = DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: b"17".to_vec(),
             }),
             filters: vec![DynamicConfigFilter {
                 name: "taskListName".into(),
                 value: Some(cadence_api::types::DataBlob {
+                    checksum: Vec::new(),
                     encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                     data: br#""\ufffd""#.to_vec(),
                 }),

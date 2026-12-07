@@ -256,6 +256,7 @@ impl FromThrift for DataBlob {
         Ok(Self {
             encoding_type: s.opt_enum(10)?,
             data: s.bytes_or_empty(20)?,
+            checksum: s.bytes_or_empty(30)?,
         })
     }
 }
@@ -265,6 +266,7 @@ impl ToThrift for DataBlob {
         let mut f = Fields::new();
         f.oenum(10, self.encoding_type);
         f.sbytes(20, &self.data);
+        f.sbytes(30, &self.checksum);
         f.finish()
     }
 }
@@ -7095,7 +7097,14 @@ mod tests {
             kind: Some(TaskListKind::Sticky),
             base_name: "base".to_string(),
         });
-        round_trip(&DataBlob::new(EncodingType::JSON, b"{}".to_vec()));
+        let mut blob = DataBlob::new(EncodingType::JSON, b"{}".to_vec());
+        round_trip(&blob);
+        blob.checksum = vec![0x43, 0xbf, 0xa6, 0xa3];
+        assert_eq!(
+            blob.to_thrift().opt_bytes(30).unwrap(),
+            Some(blob.checksum.clone())
+        );
+        round_trip(&blob);
         round_trip(&RetryPolicy {
             initial_interval_in_seconds: 1,
             backoff_coefficient: 2.0,
@@ -8208,10 +8217,12 @@ mod timeout_wire_tests {
                 version: -2,
             }]),
             events: Some(DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(EncodingType::ThriftRW),
                 data: vec![0, 255],
             }),
             new_run_events: Some(DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(EncodingType::JSON),
                 data: vec![],
             }),

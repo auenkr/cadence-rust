@@ -1618,6 +1618,7 @@ impl p::workflow_api_server::WorkflowApi for Frontend {
                     .raw_history
                     .into_iter()
                     .map(|b| p::DataBlob {
+                        checksum: b.checksum,
                         encoding_type: match b.encoding_type {
                             Some(enums::EncodingType::ThriftRW) => 1,
                             Some(enums::EncodingType::JSON) => 2,
@@ -1674,6 +1675,7 @@ impl p::workflow_api_server::WorkflowApi for Frontend {
                         .raw_history
                         .into_iter()
                         .map(|b| p::DataBlob {
+                            checksum: b.checksum,
                             encoding_type: match b.encoding_type {
                                 Some(enums::EncodingType::ThriftRW) => 1,
                                 Some(enums::EncodingType::JSON) => 2,

@@ -473,6 +473,7 @@ mod tests {
                 );
                 let mut request =
                     tonic::Request::new(cadence_proto::native::matching::AcquireSemaphoreRequest {
+                        acquire_deadline: None,
                         domain_id: GoString::from(DOMAIN),
                         semaphore_name: GoString::from(name),
                         bucket: 0,

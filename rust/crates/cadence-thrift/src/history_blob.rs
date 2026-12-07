@@ -25,6 +25,7 @@ pub fn encode_slice(events: &[HistoryEvent]) -> DataBlob {
     }
     writer.write_field_stop();
     DataBlob {
+        checksum: Vec::new(),
         encoding_type: Some(EncodingType::ThriftRW),
         data: writer.into_bytes(),
     }

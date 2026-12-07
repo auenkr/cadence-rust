@@ -149,6 +149,7 @@ impl HistoryAccess {
             .raw_blobs
             .into_iter()
             .map(|data| ty::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::ThriftRW),
                 data,
             })
