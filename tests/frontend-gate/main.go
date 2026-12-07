@@ -111,6 +111,13 @@ func main() {
 		recoverMain(rpc, domain, marks)
 		os.Exit(map[bool]int{true: 1, false: 0}[failures > 0])
 	}
+	if os.Getenv("FE_MODE") == "parent-close" {
+		ok := step("async-parent-close", parentCloseMain(rpc, domain, os.Getenv("FE_PARENT_CLOSE_ID")))
+		if !ok {
+			os.Exit(1)
+		}
+		return
+	}
 	if os.Getenv("FE_MODE") == "async" {
 		asyncMain(rpc, domain, os.Getenv("FE_DOMAIN_NOASYNC"), marks)
 		return
