@@ -4,6 +4,7 @@ use std::time::Duration;
 
 pub mod activities;
 pub mod client_worker;
+mod progress;
 pub mod replay_metrics;
 pub mod request;
 pub mod util;

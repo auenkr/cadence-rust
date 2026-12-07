@@ -84,6 +84,8 @@ impl std::fmt::Display for ActivityError {
 pub struct ContinueAsNewParams {
     pub workflow_type: Option<String>,
     pub task_list: Option<String>,
+    pub execution_timeout: Option<Duration>,
+    pub task_timeout: Option<Duration>,
     pub input: Vec<u8>,
 }
 
@@ -410,11 +412,17 @@ impl Core {
                     }),
                     input: Some(pb::Payload { data: p.input }),
                     execution_start_to_close_timeout: Some(prost_types::Duration {
-                        seconds: i64::from(info.execution_start_to_close_seconds),
+                        seconds: p.execution_timeout.map_or(
+                            i64::from(info.execution_start_to_close_seconds),
+                            |d| d.as_secs() as i64,
+                        ),
                         nanos: 0,
                     }),
                     task_start_to_close_timeout: Some(prost_types::Duration {
-                        seconds: i64::from(info.task_start_to_close_seconds),
+                        seconds: p.task_timeout.map_or(
+                            i64::from(info.task_start_to_close_seconds),
+                            |d| d.as_secs() as i64,
+                        ),
                         nanos: 0,
                     }),
                     ..Default::default()
@@ -688,6 +696,8 @@ impl WorkflowContext {
             Ok(data) => WorkflowError::ContinueAsNew(ContinueAsNewParams {
                 workflow_type: None,
                 task_list: None,
+                execution_timeout: None,
+                task_timeout: None,
                 input: data,
             }),
             Err(e) => WorkflowError::generic(e.to_string()),

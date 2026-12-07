@@ -5,7 +5,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::archiver::activities::{self, BootstrapContainer};
+use cadence_common::archiver::FilestoreWriterConfig;
+use cadence_common::cloud_archiver::{CloudBackends, GcsConfig, S3Config};
+
+use crate::archiver::activities::{self, ArchiveTargetConfig, BootstrapContainer};
 use crate::archiver::workflow::{archival_workflow, ArchiverWorkflowConfig, DeleteHistoryFn};
 use crate::archiver::{
     ARCHIVE_VISIBILITY_ACTIVITY_TYPE, TASK_LIST, UPLOAD_ACTIVITY_TYPE, WORKFLOW_TYPE,
@@ -17,54 +20,73 @@ use crate::sdk::features::LocalFailure;
 #[derive(Debug, Clone, Default)]
 pub struct ArchivalSection {
     pub history_status: String,
-    pub provider_keys: Vec<String>,
-    pub s3: Option<cadence_common::cloud_archiver::S3Config>,
-    pub gcs: Option<cadence_common::cloud_archiver::GcsConfig>,
+    history: ProviderConfig,
+    visibility: ProviderConfig,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ProviderConfig {
+    filestore: Option<Result<FilestoreWriterConfig, cadence_common::archiver::ArchiverError>>,
+    s3: Option<S3Config>,
+    gcs: Option<GcsConfig>,
 }
 
 impl ArchivalSection {
     pub fn from_yaml(value: Option<&serde_yaml::Value>) -> Self {
-        let mut out = Self::default();
-        let Some(root) = value else { return out };
-        let s = |n: &serde_yaml::Value, k: &str| {
-            n.get(k)
-                .and_then(serde_yaml::Value::as_str)
-                .unwrap_or_default()
-                .to_owned()
+        let Some(root) = value else {
+            return Self::default();
         };
-        if let Some(h) = root.get("history") {
-            out.history_status = s(h, "status");
+        let history = root.get("history");
+        Self {
+            history_status: history.map_or_else(String::new, |h| config_string(h, "status")),
+            history: ProviderConfig::from_yaml(history),
+            visibility: ProviderConfig::from_yaml(root.get("visibility")),
         }
-        for kind in ["history", "visibility"] {
-            let Some(map) = root
-                .get(kind)
-                .and_then(|k| k.get("provider"))
-                .and_then(serde_yaml::Value::as_mapping)
-            else {
-                continue;
-            };
-            for key in map.keys().filter_map(serde_yaml::Value::as_str) {
-                if !out.provider_keys.iter().any(|k| k == key) {
-                    out.provider_keys.push(key.to_owned());
-                }
-            }
-            if let Some(n) = map.get("s3store").filter(|_| out.s3.is_none()) {
-                out.s3 = Some(cadence_common::cloud_archiver::S3Config {
-                    region: s(n, "region"),
-                    endpoint: Some(s(n, "endpoint")).filter(|e| !e.is_empty()),
-                    force_path_style: n
-                        .get("s3ForcePathStyle")
-                        .and_then(serde_yaml::Value::as_bool)
-                        .unwrap_or(false),
-                });
-            }
-            if let Some(n) = map.get("gstorage").filter(|_| out.gcs.is_none()) {
-                out.gcs = Some(cadence_common::cloud_archiver::GcsConfig {
-                    credentials_path: s(n, "credentialsPath"),
-                });
-            }
+    }
+}
+
+fn config_string(node: &serde_yaml::Value, key: &str) -> String {
+    node.get(key)
+        .and_then(serde_yaml::Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+impl ProviderConfig {
+    fn from_yaml(section: Option<&serde_yaml::Value>) -> Self {
+        let Some(map) = section.and_then(|s| s.get("provider")) else {
+            return Self::default();
+        };
+        Self {
+            filestore: map.get("filestore").map(|n| {
+                FilestoreWriterConfig::new(
+                    &config_string(n, "fileMode"),
+                    &config_string(n, "dirMode"),
+                )
+            }),
+            s3: map.get("s3store").map(|n| S3Config {
+                region: config_string(n, "region"),
+                endpoint: Some(config_string(n, "endpoint")).filter(|e| !e.is_empty()),
+                force_path_style: n
+                    .get("s3ForcePathStyle")
+                    .and_then(serde_yaml::Value::as_bool)
+                    .unwrap_or(false),
+            }),
+            gcs: map.get("gstorage").map(|n| GcsConfig {
+                credentials_path: config_string(n, "credentialsPath"),
+            }),
         }
-        out
+    }
+
+    fn build(self) -> ArchiveTargetConfig {
+        ArchiveTargetConfig {
+            filestore: self.filestore,
+            cloud: CloudBackends::new(
+                self.s3,
+                self.gcs,
+                &cadence_service_core::cloud_store::HttpStoreFactory,
+            ),
+        }
     }
 }
 
@@ -100,7 +122,7 @@ impl ArchiverWorkflowConfig for DynWorkflowConfig {
 
 /// Go `NewClientWorker(...).Start()`.
 pub fn start(
-    svc: &cadence_service_core::config::Config,
+    section: ArchivalSection,
     stores: &crate::persistence::WorkerStores,
     client: crate::client::CadenceClient,
     identity: &str,
@@ -108,18 +130,12 @@ pub fn start(
     metrics: crate::metrics::Sink,
     stop: &tokio::sync::watch::Receiver<bool>,
 ) -> Vec<tokio::task::JoinHandle<()>> {
-    let section = ArchivalSection::from_yaml(svc.archival.as_ref());
-    let provider = cadence_common::archiver::ArchiverProvider::new(section.provider_keys.clone())
-        .with_cloud(cadence_common::cloud_archiver::CloudBackends::new(
-            section.s3.clone(),
-            section.gcs.clone(),
-            &cadence_service_core::cloud_store::HttpStoreFactory,
-        ));
     let d = dynamic.clone();
     let container = BootstrapContainer {
         history_v2: stores.history_v2.clone(),
         history_nodes: stores.history_nodes.clone(),
-        provider: Arc::new(provider),
+        history: section.history.build(),
+        visibility: section.visibility.build(),
         allow_incomplete: Arc::new(move || d.bool("worker.AllowArchivingIncompleteHistory", false)),
         metrics,
     };
@@ -146,12 +162,15 @@ pub fn start(
 
     let mut acts = crate::sdk::activity::ActivityRegistry::default();
     let c = container.clone();
-    acts.register(UPLOAD_ACTIVITY_TYPE, move |_ctx, input| {
-        activities::upload_history_activity(c.clone(), input)
+    acts.register(UPLOAD_ACTIVITY_TYPE, move |ctx, input| {
+        activities::upload_history_activity(c.clone(), ctx, input)
     });
-    let c = container;
+    let c = container.clone();
     acts.register(ARCHIVE_VISIBILITY_ACTIVITY_TYPE, move |_ctx, input| {
         activities::archive_visibility_activity(c.clone(), input)
+    });
+    acts.register(crate::archiver::DELETE_ACTIVITY_TYPE, move |_ctx, input| {
+        activities::delete_history_remote(container.clone(), input)
     });
     crate::service::spawn_worker(
         client,
@@ -171,12 +190,16 @@ mod tests {
     #[test]
     fn archival_section_reads_status_and_providers() {
         let y: serde_yaml::Value = serde_yaml::from_str(
-            "history:\n  status: enabled\n  provider:\n    filestore: {}\nvisibility:\n  status: enabled\n  provider:\n    filestore: {}\n",
+            "history:\n  status: enabled\n  provider:\n    filestore:\n      fileMode: '0600'\n      dirMode: '0700'\n    s3store:\n      region: us-east-1\nvisibility:\n  status: enabled\n  provider:\n    s3store:\n      region: us-west-2\n",
         )
         .unwrap();
         let s = ArchivalSection::from_yaml(Some(&y));
         assert_eq!(s.history_status, "enabled");
-        assert_eq!(s.provider_keys, ["filestore"]);
+        let writer = s.history.filestore.as_ref().unwrap().as_ref().unwrap();
+        assert_eq!((writer.file_mode, writer.dir_mode), (0o600, 0o700));
+        assert!(s.visibility.filestore.is_none());
+        assert_eq!(s.history.s3.as_ref().unwrap().region, "us-east-1");
+        assert_eq!(s.visibility.s3.as_ref().unwrap().region, "us-west-2");
         let dynamic = WorkerDynamicConfig::default();
         assert!(cluster_configured_for_archival(&s, &dynamic));
         assert!(!cluster_configured_for_archival(
