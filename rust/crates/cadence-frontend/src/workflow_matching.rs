@@ -587,10 +587,33 @@ impl ProductionBackend {
         (partition != task_list.name).then_some(partition)
     }
 
-    /// Remember the partition a poller is waiting on until the returned guard
-    /// drops (poll finished, failed or its future was dropped).
-    fn track_poll(&self, poller: &str, partition: Option<&str>) -> Option<PollGuard> {
-        track_poll(&self.poll_partitions, poller, partition?)
+    fn track_poll(
+        &self,
+        request: &serde_json::Value,
+        task_list: Option<&ty::TaskList>,
+        task_list_type: i32,
+    ) -> Result<Option<PollCancellation>, CadenceError> {
+        let poller_id = str_field(request, "pollerID");
+        let Some(task_list) = task_list.filter(|_| !poller_id.is_empty()) else {
+            return Ok(None);
+        };
+        let list = ty::TaskList {
+            name: task_list.name.clone(),
+            kind: task_list.kind,
+            ..Default::default()
+        };
+        let envelope = Struct {
+            fields: vec![
+                (10, domain_uuid(request, "domainUUID")?),
+                (20, Value::I32(task_list_type)),
+                (30, Value::Struct(list.to_thrift())),
+                (40, Value::Bytes(poller_id.into_bytes())),
+            ],
+        };
+        Ok(Some(PollCancellation {
+            backend: self.clone(),
+            request: Some((list.name, envelope)),
+        }))
     }
 
     /// Go matching client poll feedback (client.go PollForDecisionTask /
@@ -619,53 +642,6 @@ impl ProductionBackend {
         }
     }
 
-    /// Go `MatchingClient.CancelOutstandingPoll`: routed to the same owner as
-    /// the original poll (by task-list name).
-    pub(crate) async fn cancel_outstanding_poll(
-        &self,
-        request: &serde_json::Value,
-    ) -> Result<(), CadenceError> {
-        let mut task_list: Option<ty::TaskList> = typed(request, "taskList")?;
-        // Go cancels with the request whose task list was rewritten to the
-        // partition actually polled.
-        let poller_id = str_field(request, "pollerID");
-        let polled = self
-            .poll_partitions
-            .lock()
-            .ok()
-            .and_then(|mut polls| polls.remove(&poller_id))
-            .map(|(_, partition)| partition);
-        if let (Some(partition), Some(task_list)) = (polled, task_list.as_mut()) {
-            task_list.name = partition;
-        }
-        let name = task_list
-            .as_ref()
-            .map_or("", |t| t.name.as_str())
-            .to_owned();
-        let mut fields = vec![(10, domain_uuid(request, "domainUUID")?)];
-        if let Some(kind) = request
-            .get("taskListType")
-            .and_then(serde_json::Value::as_i64)
-        {
-            fields.push((20, Value::I32(kind as i32)));
-        }
-        if let Some(task_list) = &task_list {
-            fields.push((30, Value::Struct(task_list.to_thrift())));
-        }
-        let poller = str_field(request, "pollerID");
-        if !poller.is_empty() {
-            fields.push((40, Value::Bytes(poller.into_bytes())));
-        }
-        self.matching_for(
-            &name,
-            "CancelOutstandingPoll",
-            Struct { fields },
-            Duration::from_secs(30),
-        )
-        .await
-        .map(|_| ())
-    }
-
     pub(crate) async fn poll_decision(
         &self,
         request: &serde_json::Value,
@@ -681,13 +657,18 @@ impl ProductionBackend {
             task_list.name = partition.clone();
         }
         let envelope = self.poll_envelope(request, "pollRequest", poll.to_thrift())?;
-        let poller = str_field(request, "pollerID");
-        let guard = self.track_poll(&poller, partition.as_deref());
+        let guard = self.track_poll(
+            request,
+            poll.task_list.as_ref(),
+            cadence_common::matching_lb::TASK_LIST_TYPE_DECISION,
+        )?;
         let polled = poll.task_list.as_ref().map_or("", |t| t.name.as_str());
         let reply = self
             .matching_for(polled, "PollForDecisionTask", envelope, POLL_TIMEOUT)
             .await;
-        drop(guard);
+        if let Some(guard) = guard {
+            guard.disarm();
+        }
         let reply = reply?;
         let (config, hints) = crate::grpc_outbound::poll_feedback(&reply);
         self.poll_feedback(
@@ -730,13 +711,18 @@ impl ProductionBackend {
             task_list.name = partition.clone();
         }
         let envelope = self.poll_envelope(request, "pollRequest", poll.to_thrift())?;
-        let poller = str_field(request, "pollerID");
-        let guard = self.track_poll(&poller, partition.as_deref());
+        let guard = self.track_poll(
+            request,
+            poll.task_list.as_ref(),
+            cadence_common::matching_lb::TASK_LIST_TYPE_ACTIVITY,
+        )?;
         let polled = poll.task_list.as_ref().map_or("", |t| t.name.as_str());
         let reply = self
             .matching_for(polled, "PollForActivityTask", envelope, POLL_TIMEOUT)
             .await;
-        drop(guard);
+        if let Some(guard) = guard {
+            guard.disarm();
+        }
         let reply = reply?;
         let (config, hints) = crate::grpc_outbound::poll_feedback(&reply);
         self.poll_feedback(
@@ -1214,51 +1200,41 @@ mod decision_time_precision_tests {
     }
 }
 
-/// pollerID -> (poll generation, partition polled), so a cancellation reaches
-/// the same partition (Go rewrites the request task list to the partition).
-pub(crate) type PollPartitions = Arc<std::sync::Mutex<HashMap<String, (u64, String)>>>;
-
-static POLL_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// Removes its own poll entry on drop; a newer overlapping poll for the same
-/// poller (other generation) is left untouched.
-pub(crate) struct PollGuard {
-    polls: PollPartitions,
-    poller: String,
-    generation: u64,
+/// Go cancels the actual Matching partition with a fresh two-second context.
+struct PollCancellation {
+    backend: ProductionBackend,
+    request: Option<(String, Struct)>,
 }
 
-impl Drop for PollGuard {
+impl PollCancellation {
+    fn disarm(mut self) {
+        self.request = None;
+    }
+}
+
+impl Drop for PollCancellation {
     fn drop(&mut self) {
-        if let Ok(mut polls) = self.polls.lock() {
-            if polls
-                .get(&self.poller)
-                .is_some_and(|(g, _)| *g == self.generation)
+        let Some((partition, request)) = self.request.take() else {
+            return;
+        };
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let backend = self.backend.clone();
+        runtime.spawn(async move {
+            if let Err(error) = backend
+                .matching_for(
+                    &partition,
+                    "CancelOutstandingPoll",
+                    request,
+                    Duration::from_secs(2),
+                )
+                .await
             {
-                polls.remove(&self.poller);
+                tracing::warn!(task_list = %partition, %error, "Failed to cancel outstanding poller");
             }
-        }
+        });
     }
-}
-
-pub(crate) fn track_poll(
-    polls: &PollPartitions,
-    poller: &str,
-    partition: &str,
-) -> Option<PollGuard> {
-    if poller.is_empty() {
-        return None;
-    }
-    let generation = POLL_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    polls
-        .lock()
-        .ok()?
-        .insert(poller.to_owned(), (generation, partition.to_owned()));
-    Some(PollGuard {
-        polls: polls.clone(),
-        poller: poller.to_owned(),
-        generation,
-    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1293,44 +1269,34 @@ pub(crate) fn poll_feedback(
 mod poll_tracking_tests {
     use super::*;
     use cadence_common::matching_lb::{LbDynamicConfig, MatchingLoadBalancer, PartitionConfig};
-    use std::future::Future;
 
     #[test]
-    fn overlapping_polls_keep_newest_entry() {
-        let polls = PollPartitions::default();
-        let first = track_poll(&polls, "p", "/__cadence_sys/tl/1").unwrap();
-        let second = track_poll(&polls, "p", "/__cadence_sys/tl/2").unwrap();
-        drop(first);
-        assert_eq!(polls.lock().unwrap()["p"].1, "/__cadence_sys/tl/2");
-        drop(second);
-        assert!(polls.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn dropped_poll_future_releases_entry() {
-        let polls = PollPartitions::default();
-        let fut = {
-            let polls = polls.clone();
-            async move {
-                let _guard = track_poll(&polls, "p", "/__cadence_sys/tl/3");
-                std::future::pending::<()>().await;
-            }
+    fn cancellation_uses_the_matching_partition_without_changing_the_request() {
+        let backend = ProductionBackend::new(String::new(), String::new());
+        let request = serde_json::json!({
+            "domainUUID": "47b31d32-8294-49ed-98f9-c88e6d550a6e",
+            "pollerID": "poller",
+            "pollRequest": { "taskList": { "name": "queue" } }
+        });
+        let partition = ty::TaskList {
+            name: "/__cadence_sys/queue/2".into(),
+            kind: Some(cadence_api::enums::TaskListKind::Normal),
+            ..Default::default()
         };
-        let mut fut = Box::pin(fut);
-        let waker = std::task::Waker::noop();
-        let _ = fut
-            .as_mut()
-            .poll(&mut std::task::Context::from_waker(waker));
-        assert_eq!(polls.lock().unwrap().len(), 1);
-        drop(fut);
-        assert!(polls.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn empty_poller_is_not_tracked() {
-        let polls = PollPartitions::default();
-        assert!(track_poll(&polls, "", "x").is_none());
-        assert!(polls.lock().unwrap().is_empty());
+        let guard = backend
+            .track_poll(&request, Some(&partition), 1)
+            .unwrap()
+            .unwrap();
+        let (name, envelope) = guard.request.as_ref().unwrap();
+        assert_eq!(name, &partition.name);
+        assert_eq!(
+            envelope.opt_struct::<ty::TaskList>(30).unwrap(),
+            Some(partition)
+        );
+        assert_eq!(envelope.opt_i32(20).unwrap(), Some(1));
+        assert_eq!(envelope.opt_string(40).unwrap().as_deref(), Some("poller"));
+        assert_eq!(request["pollRequest"]["taskList"]["name"], "queue");
+        guard.disarm();
     }
 
     struct Dc;

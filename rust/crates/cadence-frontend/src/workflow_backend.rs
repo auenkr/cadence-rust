@@ -59,9 +59,6 @@ pub struct ProductionBackend {
     /// Go matching client `multiLoadBalancer` (poll partition selection).
     pub(crate) matching_lb:
         Option<std::sync::Arc<cadence_common::matching_lb::MatchingLoadBalancer>>,
-    /// pollerID -> partition polled, so a cancellation reaches the same
-    /// partition (Go rewrites the request task list to the partition).
-    pub(crate) poll_partitions: crate::workflow_matching::PollPartitions,
     /// Go `system.enableGRPCOutbound`: gRPC transport for mapped methods.
     grpc: Option<crate::grpc_outbound::GrpcOutbound>,
 }
@@ -238,7 +235,6 @@ impl ProductionBackend {
             domains: None,
             header_rules: Default::default(),
             matching_lb: None,
-            poll_partitions: Default::default(),
             grpc: None,
         }
     }
@@ -1750,7 +1746,6 @@ pub fn build_workflow_api(
         metadata,
         remote_rules,
     );
-    let canceller_backend = backend.clone();
     let isolation_state = {
         let overlay = ctx.state.admin.dynamic_config.clone();
         let manager = ctx.state.domain_manager.clone();
@@ -1839,11 +1834,6 @@ pub fn build_workflow_api(
     .with_poll_admission(std::sync::Arc::new(bad_binary_admission))
     .with_isolation_group_state(std::sync::Arc::new(isolation_state.clone()))
     .with_poll_isolation_waiter(std::sync::Arc::new(isolation_state))
-    .with_outstanding_poll_canceller(std::sync::Arc::new(
-        crate::production_hooks::ProductionPollCanceller {
-            backend: canceller_backend,
-        },
-    ))
     .with_blob_size_policy(std::sync::Arc::new(DynamicBlobSizePolicy(
         dynamic_overlay.clone(),
     )))
