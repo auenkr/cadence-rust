@@ -164,6 +164,8 @@ pub struct Core {
     pub decisions: Vec<PendingDecision>,
     pub activities: HashMap<String, Option<ActivityResult>>,
     pub activity_by_scheduled: HashMap<i64, String>,
+    pub(crate) observed_replay_activity_type: Option<&'static str>,
+    pub(crate) observed_replay_activity_input: Option<Vec<u8>>,
     /// Activities scheduled with `WaitForCancellation`.
     pub activity_wait_cancel: std::collections::HashSet<String>,
     /// Details of `ActivityTaskCanceled` events by activity id.
@@ -517,6 +519,16 @@ impl WorkflowContext {
 
     pub fn is_replaying(&self) -> bool {
         self.core.borrow().replaying
+    }
+
+    /// Observe the first input of this activity type scheduled by each replayed
+    /// decision task. Legacy rebalance uses it to recover Go's map traversal order.
+    pub(crate) fn observe_replay_activity(&self, activity_type: &'static str) {
+        self.core.borrow_mut().observed_replay_activity_type = Some(activity_type);
+    }
+
+    pub(crate) fn replay_activity_input(&self) -> Option<Vec<u8>> {
+        self.core.borrow().observed_replay_activity_input.clone()
     }
 
     pub fn cancel_requested(&self) -> bool {

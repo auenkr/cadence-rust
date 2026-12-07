@@ -57,7 +57,7 @@ pub struct ConcreteExecution {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CurrentExecution {
-    #[serde(rename = "CurrentRunID")]
+    #[serde(rename = "CurrentRunID", default)]
     pub current_run_id: String,
     #[serde(flatten)]
     pub execution: Execution,
@@ -226,6 +226,14 @@ impl Entity for Timer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_current_scan_record_can_omit_the_target_run_id() {
+        let data = r#"{"ShardID":7,"DomainID":"d","WorkflowID":"w","RunID":"r","State":1}"#;
+        let execution: CurrentExecution = serde_json::from_str(data).unwrap();
+        assert!(execution.current_run_id.is_empty());
+        assert_eq!(execution.execution.run_id, "r");
+    }
 
     #[test]
     fn concrete_json_matches_go_shape() {

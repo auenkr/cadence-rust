@@ -8,12 +8,14 @@ use cadence_persistence::history_contract::{
     CurrentExecution as PCurrentExecution, ExecutionListFilter, ExecutionPage, GoExecutionStore, PersistenceError,
     TimerTask, WorkflowSnapshot,
 };
-use cadence_persistence::history_reader::{HistoryNodeStore, ReadHistoryBranchRequest, ReadHistoryBranchResponse};
+use cadence_persistence::history_reader::{HistoryNodeStore, HistoryReadError, ReadHistoryBranchRequest, ReadHistoryBranchResponse};
 
 use super::entity::{ConcreteExecution, CurrentExecution, Execution, Timer};
 
 /// Go `persistence.TaskTypeUserTimer`.
 pub const TASK_TYPE_USER_TIMER: i32 = 2;
+/// Go Cassandra `permanentRunID`, the primary key of a current execution row.
+const CURRENT_EXECUTION_ROW_RUN_ID: &str = "30000000-0000-f000-f000-000000000001";
 
 /// Go `fetcher.ExecutionRequest`.
 #[derive(Debug, Clone, Default)]
@@ -44,10 +46,18 @@ fn is_transient(e: &PersistenceError) -> bool {
     )
 }
 
-async fn retry<T, F, Fut>(mut op: F) -> Result<T, PersistenceError>
+async fn retry<T, F, Fut>(op: F) -> Result<T, PersistenceError>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, PersistenceError>>,
+{
+    retry_if(op, is_transient).await
+}
+
+async fn retry_if<T, E, F, Fut>(mut op: F, is_transient: impl Fn(&E) -> bool) -> Result<T, E>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, E>>,
 {
     let start = tokio::time::Instant::now();
     let mut delay = Duration::from_millis(50);
@@ -125,20 +135,30 @@ impl Retryer {
     }
 
     /// Go `ReadHistoryBranch` (history_node rows, with the request's page token).
-    pub async fn read_history_branch(&self, mut request: ReadHistoryBranchRequest) -> Result<ReadHistoryBranchResponse, String> {
-        let store = self.history.clone().ok_or_else(|| "history node store not configured".to_string())?;
+    pub async fn read_history_branch(&self, mut request: ReadHistoryBranchRequest) -> Result<ReadHistoryBranchResponse, HistoryReadError> {
+        let store = self.history.as_ref().ok_or_else(|| HistoryReadError::InvalidRequest("history node store not configured".into()))?;
         request.shard_id = self.shard_id;
-        tokio::task::spawn_blocking(move || {
-            cadence_persistence::history_reader::read_history_branch(&*store, &request).map_err(|e| format!("{e:?}"))
-        })
-        .await
-        .map_err(|e| e.to_string())?
+        read_history_with_retry(store, request).await
     }
+}
 
-    /// Whether `read_history_branch` failed with EntityNotExists.
-    pub fn is_not_exists(err: &str) -> bool {
-        err.starts_with("EntityNotExists")
-    }
+async fn read_history_with_retry(
+    store: &Arc<dyn HistoryNodeStore>,
+    request: ReadHistoryBranchRequest,
+) -> Result<ReadHistoryBranchResponse, HistoryReadError> {
+    retry_if(
+        || {
+            let store = store.clone();
+            let request = request.clone();
+            async move {
+                tokio::task::spawn_blocking(move || cadence_persistence::history_reader::read_history_branch(&*store, &request))
+                    .await
+                    .map_err(|e| HistoryReadError::Internal(e.to_string()))?
+            }
+        },
+        |error| matches!(error, HistoryReadError::Internal(_) | HistoryReadError::ServiceBusy(_) | HistoryReadError::Timeout(_) | HistoryReadError::DbUnavailable(_)),
+    )
+    .await
 }
 
 /// Flattened events of a history page (Go `ReadHistoryBranch.HistoryEvents`).
@@ -149,7 +169,10 @@ pub fn events(resp: &ReadHistoryBranchResponse) -> Vec<HistoryEvent> {
 /// Current-version-history branch token, or the execution-info token when
 /// the snapshot has no version histories (Go `getBranchToken`).
 pub fn current_branch_token(snapshot: &WorkflowSnapshot) -> Result<Option<Vec<u8>>, String> {
-    let Some(blob) = &snapshot.version_histories else { return Ok(None) };
+    // Go persistence.NewDataBlob normalizes absent and zero-length blobs to nil.
+    let Some(blob) = snapshot.version_histories.as_ref().filter(|blob| !blob.data.is_empty()) else {
+        return Ok(None);
+    };
     let s = cadence_persistence::sqlblobs::Encoding::parse(&blob.encoding)
         .and_then(|e| e.decode(&blob.data))
         .map_err(|e| e.to_string())?;
@@ -236,21 +259,27 @@ pub async fn current_execution_page(r: &Retryer, page_size: i32, token: Option<V
     let resp = r.list_current_executions(page_size, token.unwrap_or_default()).await.map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(resp.executions.len());
     for e in &resp.executions {
-        let info = &e.execution_info;
-        let c = CurrentExecution {
-            current_run_id: info.run_id.clone(),
-            execution: Execution {
-                shard_id: r.shard_id(),
-                domain_id: info.domain_id.clone(),
-                workflow_id: info.workflow_id.clone(),
-                run_id: info.run_id.clone(),
-                state: info.state,
-            },
-        };
+        let c = current_from_listed_snapshot(r.shard_id(), e);
         super::entity::Entity::validate(&c)?;
         out.push(c);
     }
     Ok((out, (!resp.next_page_token.is_empty()).then_some(resp.next_page_token)))
+}
+
+fn current_from_listed_snapshot(shard_id: i32, snapshot: &WorkflowSnapshot) -> CurrentExecution {
+    let info = &snapshot.execution_info;
+    CurrentExecution {
+        current_run_id: info.run_id.clone(),
+        execution: Execution {
+            shard_id,
+            domain_id: info.domain_id.clone(),
+            workflow_id: info.workflow_id.clone(),
+            // Go ListCurrentExecutions carries both identifiers. The Rust
+            // store exposes the target run in execution_info.run_id.
+            run_id: CURRENT_EXECUTION_ROW_RUN_ID.into(),
+            state: info.state,
+        },
+    }
 }
 
 /// Go `getUserTimers` page fetch over `[min, max)` using the store's page token.
@@ -262,22 +291,122 @@ pub async fn user_timer_page(
     token: Option<Vec<u8>>,
 ) -> Result<Page<Timer>, String> {
     let (tasks, next) = r.get_timer_tasks(min_ns, max_ns, page_size, token.unwrap_or_default()).await.map_err(|e| e.to_string())?;
+    Ok((scanned_user_timers(r.shard_id(), tasks)?, (!next.is_empty()).then_some(next)))
+}
+
+fn scanned_user_timers(shard_id: i32, tasks: Vec<TimerTask>) -> Result<Vec<Timer>, String> {
     let mut out = Vec::new();
     for t in tasks {
         if t.task_type != TASK_TYPE_USER_TIMER {
             continue;
         }
         let timer = Timer {
-            shard_id: r.shard_id(),
+            shard_id,
             domain_id: t.domain_id,
             workflow_id: t.workflow_id,
             run_id: t.run_id,
             task_type: t.task_type,
             visibility_timestamp: chrono::DateTime::from_timestamp_nanos(t.visibility_timestamp_unix_nanos),
+            // Go getUserTimers leaves TaskID and the other task fields at zero.
             ..Default::default()
         };
         super::entity::Entity::validate(&timer)?;
         out.push(timer);
     }
-    Ok((out, (!next.is_empty()).then_some(next)))
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use cadence_persistence::history_reader::HistoryNodeRow;
+
+    use super::*;
+
+    fn branch_token() -> Vec<u8> {
+        cadence_persistence::history_branch::new_token(
+            "11111111-1111-1111-1111-111111111111",
+            "22222222-2222-2222-2222-222222222222",
+        )
+    }
+
+    #[test]
+    fn current_scan_records_keep_the_row_run_id_and_target_run_id() {
+        let mut snapshot = WorkflowSnapshot::default();
+        snapshot.execution_info.run_id = "target-run".into();
+        let entity = current_from_listed_snapshot(7, &snapshot);
+        assert_eq!(entity.execution.run_id, "30000000-0000-f000-f000-000000000001");
+        assert_eq!(entity.current_run_id, "target-run");
+    }
+
+    #[test]
+    fn empty_version_histories_blob_uses_the_legacy_branch_token() {
+        let mut snapshot = WorkflowSnapshot {
+            version_histories: Some(Default::default()),
+            ..Default::default()
+        };
+        snapshot.execution_info.branch_token = branch_token();
+
+        let entity = concrete_from_snapshot(7, &snapshot).unwrap();
+        assert_eq!(entity.branch_token, snapshot.execution_info.branch_token);
+        assert_eq!(entity.branch_id, "22222222-2222-2222-2222-222222222222");
+    }
+
+    #[test]
+    fn timer_scan_matches_go_user_timer_filter_and_report_fields() {
+        let tasks = vec![
+            TimerTask::default(),
+            TimerTask {
+                domain_id: "d".into(),
+                workflow_id: "w".into(),
+                run_id: "r".into(),
+                task_type: TASK_TYPE_USER_TIMER,
+                task_id: 21,
+                visibility_timestamp_unix_nanos: 100,
+                ..Default::default()
+            },
+        ];
+        let timers = scanned_user_timers(7, tasks).unwrap();
+        assert_eq!(timers.len(), 1);
+        assert_eq!(timers[0].task_id, 0);
+        assert_eq!(timers[0].visibility_timestamp.timestamp_nanos_opt(), Some(100));
+    }
+
+    #[derive(Debug, Default)]
+    struct ThrottledMissingHistory(AtomicUsize);
+
+    impl HistoryNodeStore for ThrottledMissingHistory {
+        fn select_nodes(
+            &self,
+            _shard_id: i32,
+            _tree_id: [u8; 16],
+            _branch_id: [u8; 16],
+            _min_node: i64,
+            _max_node: i64,
+            _limit: i64,
+        ) -> Result<Vec<HistoryNodeRow>, HistoryReadError> {
+            if self.0.fetch_add(1, Ordering::Relaxed) == 0 {
+                Err(HistoryReadError::ServiceBusy("throttled".into()))
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn history_reads_retry_throttling_and_stop_at_missing_history() {
+        let history = Arc::new(ThrottledMissingHistory::default());
+        let store: Arc<dyn HistoryNodeStore> = history.clone();
+        let result = read_history_with_retry(&store, ReadHistoryBranchRequest {
+            branch_token: branch_token(),
+            min_event_id: 1,
+            max_event_id: 2,
+            page_size: 1,
+            next_page_token: Vec::new(),
+            shard_id: 7,
+        }).await;
+        assert!(matches!(result, Err(HistoryReadError::EntityNotExists(_))));
+        assert_eq!(history.0.load(Ordering::Relaxed), 2);
+    }
 }

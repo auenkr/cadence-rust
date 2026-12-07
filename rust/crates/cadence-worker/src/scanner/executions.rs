@@ -139,7 +139,7 @@ pub struct CorruptedKeysEntry {
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(default, rename_all = "PascalCase")]
 pub struct FixerCorruptedKeysActivityResult {
-    pub corrupted_keys: Vec<CorruptedKeysEntry>,
+    pub corrupted_keys: Option<Vec<CorruptedKeysEntry>>,
     pub min_shard: Option<i32>,
     pub max_shard: Option<i32>,
     pub shard_query_pagination_token: ShardQueryPaginationToken,
@@ -169,10 +169,10 @@ impl CorruptedKeysAccumulator {
     pub fn add_page(&mut self, page: FixerCorruptedKeysActivityResult) {
         self.fetched_page = true;
         self.next_shard_id = page.shard_query_pagination_token.next_shard_id;
-        if page.corrupted_keys.is_empty() {
+        let Some(entries) = page.corrupted_keys.filter(|entries| !entries.is_empty()) else {
             return;
-        }
-        self.entries.extend(page.corrupted_keys);
+        };
+        self.entries.extend(entries);
         if let Some(min) = page.min_shard {
             self.min_shard = Some(self.min_shard.map_or(min, |current| current.min(min)));
         }
@@ -183,7 +183,7 @@ impl CorruptedKeysAccumulator {
 
     pub fn finish(self) -> FixerCorruptedKeysActivityResult {
         FixerCorruptedKeysActivityResult {
-            corrupted_keys: self.entries,
+            corrupted_keys: (!self.entries.is_empty()).then_some(self.entries),
             min_shard: self.min_shard,
             max_shard: self.max_shard,
             shard_query_pagination_token: ShardQueryPaginationToken {
@@ -456,22 +456,21 @@ mod tests {
         let mut accumulator = CorruptedKeysAccumulator::default();
         assert!(accumulator.should_fetch());
         assert_eq!(accumulator.starting_shard_id(), None);
-        accumulator.add_page(FixerCorruptedKeysActivityResult {
-            corrupted_keys: Vec::new(),
-            min_shard: Some(1),
-            max_shard: Some(4),
-            shard_query_pagination_token: ShardQueryPaginationToken {
-                next_shard_id: Some(5),
-                is_done: false,
-            },
-        });
+        let empty_page = serde_json::from_value(serde_json::json!({
+            "CorruptedKeys": null,
+            "MinShard": 1,
+            "MaxShard": 4,
+            "ShardQueryPaginationToken": {"NextShardID": 5, "IsDone": false}
+        }))
+        .unwrap();
+        accumulator.add_page(empty_page);
         assert!(accumulator.should_fetch());
         assert_eq!(accumulator.starting_shard_id(), Some(5));
         accumulator.add_page(FixerCorruptedKeysActivityResult {
-            corrupted_keys: vec![CorruptedKeysEntry {
+            corrupted_keys: Some(vec![CorruptedKeysEntry {
                 shard_id: 7,
                 corrupted_keys: crate::reconciliation::store::Keys { uuid: "blob-key".into(), min_page: 0, max_page: 0, extension: crate::reconciliation::store::Extension::Corrupted },
-            }],
+            }]),
             min_shard: Some(6),
             max_shard: Some(8),
             shard_query_pagination_token: ShardQueryPaginationToken {
@@ -480,10 +479,10 @@ mod tests {
             },
         });
         accumulator.add_page(FixerCorruptedKeysActivityResult {
-            corrupted_keys: vec![CorruptedKeysEntry {
+            corrupted_keys: Some(vec![CorruptedKeysEntry {
                 shard_id: 12,
                 corrupted_keys: crate::reconciliation::store::Keys { uuid: "next-key".into(), min_page: 0, max_page: 0, extension: crate::reconciliation::store::Extension::Corrupted },
-            }],
+            }]),
             min_shard: Some(10),
             max_shard: Some(13),
             shard_query_pagination_token: ShardQueryPaginationToken {
@@ -493,9 +492,10 @@ mod tests {
         });
         assert!(!accumulator.should_fetch());
         let result = accumulator.finish();
-        assert_eq!(result.corrupted_keys.len(), 2);
-        assert_eq!(result.corrupted_keys[0].shard_id, 7);
-        assert_eq!(result.corrupted_keys[1].shard_id, 12);
+        let entries = result.corrupted_keys.unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].shard_id, 7);
+        assert_eq!(entries[1].shard_id, 12);
         assert_eq!(result.min_shard, Some(6));
         assert_eq!(result.max_shard, Some(13));
         assert_eq!(result.shard_query_pagination_token.next_shard_id, None);
