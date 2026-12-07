@@ -123,13 +123,12 @@ fn native_name_shard_selection(
     exclude_short_lived: Arc<dyn Fn() -> bool + Send + Sync>,
 ) -> NativeShardSelection {
     Arc::new(move |_, name| {
-        cadence_common::matching_shards::TaskListShardMode::TaskListName
-            .onboarded_key(
-                b"",
-                name.as_bytes(),
-                percentage_onboarded(),
-                exclude_short_lived(),
-            )
+        cadence_common::matching_shards::TaskListShardMode::TaskListName.onboarded_key(
+            b"",
+            name.as_bytes(),
+            percentage_onboarded(),
+            exclude_short_lived(),
+        )
     })
 }
 
@@ -1424,16 +1423,18 @@ mod tests {
         )
         .with_membership(membership.native_membership());
         let percent = Arc::new(AtomicI64::new(100));
-        registry.set_ownership_policy(crate::matching_registry_native::NativeQueueOwnershipPolicy {
-            onboarded_shard: native_name_shard_selection(
-                Arc::new({
-                    let percent = percent.clone();
-                    move || percent.load(Ordering::SeqCst)
-                }),
-                Arc::new(|| false),
-            ),
-            has_local_processor: Arc::new(|_| false),
-        });
+        registry.set_ownership_policy(
+            crate::matching_registry_native::NativeQueueOwnershipPolicy {
+                onboarded_shard: native_name_shard_selection(
+                    Arc::new({
+                        let percent = percent.clone();
+                        move || percent.load(Ordering::SeqCst)
+                    }),
+                    Arc::new(|| false),
+                ),
+                has_local_processor: Arc::new(|_| false),
+            },
+        );
         let domain = uuid::Uuid::nil();
         let raw = cadence_common::go_string::GoString::from(&b"queue-\xff"[..]);
         let expected = membership.task_list_not_owned_by_bytes(&raw, "not known");
@@ -1443,8 +1444,12 @@ mod tests {
         assert_eq!(actual.code(), expected.code());
         assert_eq!(actual.details(), expected.details());
         percent.store(0, Ordering::SeqCst);
-        assert!(registry.check_task_list_ownership(domain, &raw, true).is_ok());
-        assert!(registry.check_task_list_ownership(domain, &raw, false).is_err());
+        assert!(registry
+            .check_task_list_ownership(domain, &raw, true)
+            .is_ok());
+        assert!(registry
+            .check_task_list_ownership(domain, &raw, false)
+            .is_err());
     }
 
     #[tokio::test]
@@ -1717,7 +1722,9 @@ mod tests {
             tonic::Code::Aborted
         );
         assert_eq!(seen.lock().unwrap().as_slice(), &[b"bad-\xff".to_vec()]);
-        let error = check(domain, GoString::from("other"), false).await.unwrap_err();
+        let error = check(domain, GoString::from("other"), false)
+            .await
+            .unwrap_err();
         assert_eq!(error.code(), tonic::Code::Internal);
         assert!(error.message().contains("offline"));
         drain.send(true).unwrap();

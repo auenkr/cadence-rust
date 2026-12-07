@@ -493,9 +493,16 @@ mod tests {
                 .unwrap(),
             GrantOutcome::AlreadyHeld(1)
         );
-        assert!(matches!(
+        assert_eq!(
             store
                 .grant_semaphore_token(&d_ff, &n, 0, 2, &owner_ff)
+                .await
+                .unwrap(),
+            GrantOutcome::AlreadyHeld(1)
+        );
+        assert!(matches!(
+            store
+                .grant_semaphore_token(&d_ff, &n, 0, 3, &owner_ff)
                 .await,
             Err(AcquireError::Invalid(_))
         ));
