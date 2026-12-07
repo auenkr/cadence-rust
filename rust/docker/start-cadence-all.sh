@@ -43,8 +43,8 @@ if want worker; then
 fi
 
 trap 'kill "${pids[@]}" 2>/dev/null' TERM INT
-wait -n
-code=$?
+code=0
+wait -n || code=$?
 kill "${pids[@]}" 2>/dev/null || true
 wait || true
 exit "$code"
