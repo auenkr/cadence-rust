@@ -26,6 +26,7 @@ pub mod core;
 pub mod coroutine;
 pub mod decision_poller;
 pub mod features;
+mod poll_limit;
 pub mod registry;
 pub mod replay;
 pub mod selector;

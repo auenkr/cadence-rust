@@ -11,9 +11,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use cadence_proto::api as pb;
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore};
 
 use super::core::REASON_GENERIC;
+use super::poll_limit::poll_with_limit;
 use crate::client::CadenceClient;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,6 +155,7 @@ pub struct ActivityWorker {
     client: CadenceClient,
     registry: Arc<ActivityRegistry>,
     options: ActivityPollerOptions,
+    poll_limit: Option<Arc<Semaphore>>,
 }
 
 impl ActivityWorker {
@@ -166,19 +168,26 @@ impl ActivityWorker {
             client,
             registry,
             options,
+            poll_limit: None,
         }
+    }
+
+    pub(crate) fn with_poll_limit(mut self, limit: Arc<Semaphore>) -> Self {
+        self.poll_limit = Some(limit);
+        self
     }
 
     /// Poll and run one activity task. Returns `true` when a task was handled.
     pub async fn poll_and_process(&mut self) -> anyhow::Result<bool> {
-        let task = self
-            .client
-            .poll_activity_task(
+        let task = poll_with_limit(
+            self.poll_limit.as_deref(),
+            self.client.poll_activity_task(
                 self.options.domain.clone(),
                 self.options.task_list.clone(),
                 self.options.identity.clone(),
-            )
-            .await?;
+            ),
+        )
+        .await?;
         if task.task_token.is_empty() {
             return Ok(false);
         }
