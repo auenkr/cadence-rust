@@ -1,14 +1,15 @@
 use std::cell::RefCell;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use cadence_common::archiver::{
     parse_uri, ArchiveHistoryRequest, ArchiverError, GetHistoryRequest, HistoryBatchSource,
 };
 use cadence_common::cloud_archiver::{
-    s3_archive_history, s3_get_history, ArchiveOptions, CloudStoreFactory, S3Config,
+    gcs_archive_history, gcs_get_history, s3_archive_history, s3_get_history, ArchiveOptions,
+    CloudStoreFactory, GcsConfig, S3Config,
 };
 use cadence_service_core::cloud_store::HttpStoreFactory;
 use serde_json::{json, Value};
@@ -16,8 +17,31 @@ use serde_json::{json, Value};
 use super::{ArchiveProgress, Checkpoint, ProgressManager};
 
 struct RetryCheckpoint {
+    gcs: bool,
     incoming: Vec<u8>,
     outgoing: Mutex<Vec<Vec<u8>>>,
+}
+
+impl RetryCheckpoint {
+    fn from_seed(dir: &Path, gcs: bool) -> Arc<Self> {
+        Arc::new(Self {
+            gcs,
+            incoming: fs::read(dir.join("go-checkpoint.json")).unwrap(),
+            outgoing: Mutex::default(),
+        })
+    }
+
+    fn assert_finished(&self, dir: &Path) {
+        let outgoing = self.outgoing.lock().unwrap();
+        assert_eq!(outgoing.len(), 1);
+        let finished = Checkpoint::decode(&outgoing[0], self.gcs).unwrap();
+        assert_eq!(finished.batch_idx, 2);
+        assert_eq!(
+            finished.iterator_state.as_deref(),
+            Some(br#"{"NextEventID":0,"FinishedIteration":true}"#.as_slice())
+        );
+        fs::write(dir.join("rust-checkpoint.json"), &outgoing[0]).unwrap();
+    }
 }
 
 impl ProgressManager for RetryCheckpoint {
@@ -26,11 +50,11 @@ impl ProgressManager for RetryCheckpoint {
     }
 
     fn load_progress(&self) -> Result<ArchiveProgress, String> {
-        Checkpoint::decode(&self.incoming, false)
+        Checkpoint::decode(&self.incoming, self.gcs)
     }
 
     fn record_progress(&self, progress: &ArchiveProgress) -> Result<(), String> {
-        let payload = Checkpoint::encode(progress, false).map_err(|error| error.to_string())?;
+        let payload = Checkpoint::encode(progress, self.gcs).map_err(|error| error.to_string())?;
         self.outgoing.lock().unwrap().push(payload);
         Ok(())
     }
@@ -79,10 +103,7 @@ fn resume_go_multipart_checkpoint_in_s3() {
         .unwrap();
     let expected: Vec<Value> =
         serde_json::from_slice(&fs::read(dir.join("expected-history.json")).unwrap()).unwrap();
-    let progress = Arc::new(RetryCheckpoint {
-        incoming: fs::read(dir.join("go-checkpoint.json")).unwrap(),
-        outgoing: Mutex::default(),
-    });
+    let progress = RetryCheckpoint::from_seed(&dir, false);
     let history = HistoryFixture {
         batches: &expected,
         reads: RefCell::default(),
@@ -123,15 +144,7 @@ fn resume_go_multipart_checkpoint_in_s3() {
     )
     .unwrap();
     assert_eq!(history.reads.into_inner(), [2, 3]);
-    let outgoing = progress.outgoing.lock().unwrap();
-    assert_eq!(outgoing.len(), 1);
-    let finished = Checkpoint::decode(&outgoing[0], false).unwrap();
-    assert_eq!(finished.batch_idx, 2);
-    assert_eq!(
-        finished.iterator_state.as_deref(),
-        Some(br#"{"NextEventID":0,"FinishedIteration":true}"#.as_slice())
-    );
-    fs::write(dir.join("rust-checkpoint.json"), &outgoing[0]).unwrap();
+    progress.assert_finished(&dir);
 
     let mut keys = store.list_all(&bucket, prefix).unwrap();
     keys.sort();
@@ -159,4 +172,77 @@ fn resume_go_multipart_checkpoint_in_s3() {
     first.history_batches.extend(last.history_batches);
     assert_eq!(first.history_batches, expected);
     println!("resumed at event 2, preserved part 0, and read both complete history batches");
+}
+
+#[test]
+#[ignore = "requires the Go checkpoint seed and the CI GCS emulator"]
+fn resume_go_multipart_checkpoint_in_gcs() {
+    let dir = PathBuf::from(env::var_os("CADENCE_MULTIPART_DIR").unwrap());
+    let bucket = env::var("CADENCE_GCS_BUCKET").unwrap();
+    let uri = parse_uri(&format!("gs://{bucket}/checkpoint")).unwrap();
+    let store = HttpStoreFactory
+        .gcs(&GcsConfig {
+            credentials_path: String::new(),
+        })
+        .unwrap();
+    let expected: Vec<Value> =
+        serde_json::from_slice(&fs::read(dir.join("expected-history.json")).unwrap()).unwrap();
+    let [first_key, last_key]: [String; 2] =
+        serde_json::from_slice(&fs::read(dir.join("gcs-object-keys.json")).unwrap()).unwrap();
+    let progress = RetryCheckpoint::from_seed(&dir, true);
+    let history = HistoryFixture {
+        batches: &expected,
+        reads: RefCell::default(),
+    };
+    let request = ArchiveHistoryRequest {
+        domain_id: "domain".into(),
+        domain_name: "domain-name".into(),
+        workflow_id: "workflow".into(),
+        run_id: "run".into(),
+        next_event_id: 3,
+        close_failover_version: 7,
+        ..Default::default()
+    };
+    assert_eq!(
+        store.list_all(&bucket, "checkpoint/").unwrap().as_slice(),
+        std::slice::from_ref(&first_key)
+    );
+    let first_part = store.get_object(&bucket, &first_key).unwrap();
+    let first_batches: Vec<Value> = serde_json::from_slice(&first_part).unwrap();
+    assert_eq!(first_batches, expected[..1]);
+
+    gcs_archive_history(
+        store.as_ref(),
+        &uri,
+        &request,
+        &history,
+        &ArchiveOptions {
+            progress_manager: Some(progress.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(history.reads.into_inner(), [2, 3]);
+    progress.assert_finished(&dir);
+    let mut keys = store.list_all(&bucket, "checkpoint/").unwrap();
+    keys.sort();
+    assert_eq!(keys, [first_key.clone(), last_key]);
+    assert_eq!(store.get_object(&bucket, &first_key).unwrap(), first_part);
+
+    let mut read = GetHistoryRequest {
+        domain_id: request.domain_id,
+        workflow_id: request.workflow_id,
+        run_id: request.run_id,
+        close_failover_version: Some(7),
+        page_size: 1,
+        next_page_token: Vec::new(),
+    };
+    let first = gcs_get_history(store.as_ref(), &uri, &read).unwrap();
+    assert_eq!(first.history_batches, expected[..1]);
+    assert!(!first.next_page_token.is_empty());
+    read.next_page_token = first.next_page_token;
+    let last = gcs_get_history(store.as_ref(), &uri, &read).unwrap();
+    assert_eq!(last.history_batches, expected[1..]);
+    assert!(last.next_page_token.is_empty());
+    println!("resumed Go GCS checkpoint at event 2, preserved part 0, and read both pages");
 }

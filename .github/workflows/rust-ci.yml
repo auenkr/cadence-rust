@@ -32,6 +32,10 @@ on:
         description: Run the Go-to-Rust S3 archival checkpoint integration test
         type: boolean
         default: false
+      worker_gcs_checkpoint:
+        description: Run the Go-to-Rust GCS archival checkpoint integration test
+        type: boolean
+        default: false
       format_matching_parity_files:
         description: "Format files touched by Matching parity fixes and upload the patch"
         type: boolean
@@ -82,8 +86,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  worker-s3-checkpoint:
-    if: github.event_name == 'workflow_dispatch' && inputs.worker_s3_checkpoint == true
+  worker-cloud-checkpoint:
+    if: github.event_name == 'workflow_dispatch' && (inputs.worker_s3_checkpoint == true || inputs.worker_gcs_checkpoint == true)
+    name: worker-${{ matrix.backend }}-checkpoint
+    strategy:
+      matrix:
+        backend: ${{ fromJSON(inputs.worker_s3_checkpoint && inputs.worker_gcs_checkpoint && '["s3","gcs"]' || inputs.worker_s3_checkpoint && '["s3"]' || '["gcs"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -99,14 +107,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Validate Worker and resume the pinned Go upload
         env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/worker-s3-checkpoint-target
-        run: bash tests/gates/run-worker-s3-checkpoint.sh
+          CARGO_TARGET_DIR: ${{ runner.temp }}/worker-${{ matrix.backend }}-checkpoint-target
+          CHECKPOINT_BACKEND: ${{ matrix.backend }}
+        run: bash tests/gates/run-worker-cloud-checkpoint.sh "$CHECKPOINT_BACKEND"
       - name: Upload checkpoint and binary evidence
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: worker-s3-checkpoint
-          path: ${{ runner.temp }}/worker-s3-checkpoint-evidence
+          name: worker-${{ matrix.backend }}-checkpoint
+          path: ${{ runner.temp }}/worker-${{ matrix.backend }}-checkpoint-evidence
           retention-days: 3
   heap-analysis:
     if: inputs.heap_profile_run_id != '' && github.event_name == 'workflow_dispatch'
@@ -141,7 +150,7 @@ jobs:
   fmt:
     # Fast fail: the enforced rustfmt checks finish in ~30s on their own runner; on failure the whole
     # run is cancelled so `gh run watch` returns before clippy/test (previously ~4-7 min).
-    if: inputs.heap_profile_run_id == '' && inputs.format_all != true && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true && inputs.worker_live_rebalance != true && inputs.worker_s3_checkpoint != true
+    if: inputs.heap_profile_run_id == '' && inputs.format_all != true && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true && inputs.worker_live_rebalance != true && inputs.worker_s3_checkpoint != true && inputs.worker_gcs_checkpoint != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -177,7 +186,7 @@ jobs:
           path: rust/Cargo.lock
           retention-days: 3
   clippy-test:
-    if: inputs.heap_profile_run_id == '' && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true && inputs.worker_live_rebalance != true && inputs.worker_s3_checkpoint != true
+    if: inputs.heap_profile_run_id == '' && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true && inputs.worker_live_rebalance != true && inputs.worker_s3_checkpoint != true && inputs.worker_gcs_checkpoint != true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
