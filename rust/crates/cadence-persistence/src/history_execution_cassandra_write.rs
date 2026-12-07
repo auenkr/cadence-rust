@@ -2729,18 +2729,20 @@ mod semaphore_and_history_task_tests {
     fn visibility_tasks_use_blob_only_rows_and_reject_other_transfer_types() {
         let mut statements = Stmts::default();
         for task_type in [6, 8, 9, 1] {
-            let info = TransferTask {
-                domain_id: VISIBILITY_DOMAIN.to_string(),
-                workflow_id: "test-workflow".to_owned(),
-                run_id: VISIBILITY_RUN.to_string(),
-                task_type,
-                task_id: 4,
-                ..Default::default()
+            // Go serializes visibility tasks without target workflow fields.
+            use cadence_thrift::{value::Struct, Value};
+            let info = Struct {
+                fields: vec![
+                    (10, Value::Bytes(VISIBILITY_DOMAIN.as_bytes().to_vec())),
+                    (12, Value::Bytes(b"test-workflow".to_vec())),
+                    (14, Value::Bytes(VISIBILITY_RUN.as_bytes().to_vec())),
+                    (16, Value::I16(task_type as i16)),
+                ],
             };
             let task = Task {
                 task_type,
-                task_id: info.task_id,
-                data: encode_blob(&sqlblobs::transfer_task_to_struct(&info).unwrap()).unwrap(),
+                task_id: 4,
+                data: encode_blob(&info).unwrap(),
                 ..Default::default()
             };
             let result = push_one_task(
