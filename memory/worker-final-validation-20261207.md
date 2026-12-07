@@ -7,7 +7,7 @@ Candidate `85b7c2c70e2ad11afa137e3426b2b5fdb9fe93e4` combines the previous all-R
 | Fresh workspace Clippy and tests | [47837951977](https://github.com/auenkr/cadence-rust/actions/runs/47837951977) | Passed |
 | MySQL drop-in, SDK, restart and canaries | [47837952492](https://github.com/auenkr/cadence-rust/actions/runs/47837952492) | Passed |
 | PostgreSQL drop-in, SDK, restart and canaries | [47837951997](https://github.com/auenkr/cadence-rust/actions/runs/47837951997) | Passed |
-| Cassandra drop-in, SDK, restart and canaries | [47837951910](https://github.com/auenkr/cadence-rust/actions/runs/47837951910) | Pending |
+| Cassandra drop-in, SDK, restart and canaries | [47837951910](https://github.com/auenkr/cadence-rust/actions/runs/47837951910) | Passed |
 | All-Rust SQLite end-to-end | [47837952454](https://github.com/auenkr/cadence-rust/actions/runs/47837952454) | Passed |
 | Go and Rust Worker-only MySQL SIGTERM recovery | [47837952453](https://github.com/auenkr/cadence-rust/actions/runs/47837952453) | Passed |
 | Two-cluster MySQL Worker rebalance | [47837952440](https://github.com/auenkr/cadence-rust/actions/runs/47837952440) | Passed |
@@ -40,7 +40,7 @@ Integrated the passing SQLite queue branch at `037d9596b27d1362ab141102f874f7b6f
 
 ## Integrated drop-in, canary and SIGTERM evidence
 
-All three split Docker drop-in jobs at `85b7c2c70` passed. Their Rust release manifests match. The MySQL basic canary and all three advanced canaries also report these hashes:
+All three split Docker drop-in, basic canary, and advanced canary suites at `85b7c2c70` passed. Their Rust release manifests match. All three basic and all three advanced Rust canaries report the same hashes:
 
 | Binary | SHA256 |
 | --- | --- |
