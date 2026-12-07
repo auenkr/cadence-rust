@@ -722,7 +722,7 @@ async fn run_with_lifecycle(
             };
             cfg.validate()?;
             cfg.persistence.validate_go().map_err(anyhow::Error::msg)?;
-            let dynamic_config_provider = cfg.dynamic_config_provider();
+            let dynamic_config_provider = cfg.dynamic_config_provider()?;
             let mut openfeature_lifecycle: Option<OpenFeatureLifecycle> = None;
             let mut runtime_property_provider: Option<
                 std::sync::Arc<dyn cadence_persistence::dynamic_config::RuntimePropertyProvider>,
@@ -745,20 +745,13 @@ async fn run_with_lifecycle(
             let update_retry_attempts_cfg;
             let dynamic_config_path = match dynamic_config_provider {
                 config::DynamicConfigProvider::FileBased(provider) => {
-                    if provider.filepath.is_empty() {
-                        eprintln!(
-                            "warning: filebased dynamic config has no filepath; using no-op configuration"
-                        );
-                        None
+                    let path = std::path::PathBuf::from(&provider.filepath);
+                    let path = if path.is_absolute() {
+                        path
                     } else {
-                        let path = std::path::PathBuf::from(&provider.filepath);
-                        let path = if path.is_absolute() {
-                            path
-                        } else {
-                            process_root.join(path)
-                        };
-                        Some(path)
-                    }
+                        process_root.join(path)
+                    };
+                    Some(path)
                 }
                 config::DynamicConfigProvider::Nop => {
                     eprintln!("initialising NOP dynamic config client");
@@ -768,8 +761,6 @@ async fn run_with_lifecycle(
                     // Go configstore.NewConfigStoreClient opens a raw store and
                     // creates an unwrapped manager, independently of the resource
                     // persistence factory and its datastore rate limiters.
-                    // Go dynamicconfigfx: a client that cannot be created
-                    // (store unreachable, first fetch fails) means NOP.
                     eprintln!("initialising ConfigStore dynamic config client");
                     let client_config = cadence_persistence::config_store::ClientConfig {
                         poll_interval: std::time::Duration::from_nanos(
@@ -831,9 +822,9 @@ async fn run_with_lifecycle(
                                 schema_version: 0,
                             });
                         }
-                        Err(error) => eprintln!(
-                            "warning: creating ConfigStore dynamic config client: {error}; using no-op configuration"
-                        ),
+                        Err(error) => {
+                            anyhow::bail!("initialising ConfigStore dynamic config client: {error}")
+                        }
                     }
                     None
                 }
@@ -969,10 +960,7 @@ async fn run_with_lifecycle(
                         true
                     }
                     Err(error) => {
-                        eprintln!(
-                            "warning: loading dynamic config {path:?}: {error}; using no-op configuration"
-                        );
-                        false
+                        anyhow::bail!("loading dynamic config {path:?}: {error}");
                     }
                 }
             } else {

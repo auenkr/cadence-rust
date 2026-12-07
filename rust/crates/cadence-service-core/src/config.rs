@@ -485,8 +485,7 @@ pub enum DynamicConfigProvider<'a> {
     /// Config as Go uses it: invalid values are replaced by `go_defaults()`.
     ConfigStore(ConfigStoreClientConfig),
     OpenFeature(&'a OpenFeatureClientConfig),
-    /// Go `dynamicconfig.NewNopClient()`: unset, unknown (client names are
-    /// case-sensitive) or legacy-less configuration.
+    /// Go `dynamicconfig.NewNopClient()`: explicit "nop" or no configured client.
     Nop,
 }
 
@@ -503,17 +502,19 @@ impl Config {
         }
     }
 
-    /// Go `dynamicconfigfx.New` switch: `configstore`, `filebased` and
-    /// `openfeature` are matched exactly; anything else gets the no-op client.
-    /// An empty client uses the legacy file-based stanza (a missing stanza
-    /// fails to load in Go and also ends in the no-op client).
-    pub fn dynamic_config_provider(&self) -> DynamicConfigProvider<'_> {
+    /// Resolve the case-sensitive Go client selection and validate its settings.
+    pub fn dynamic_config_provider(&self) -> anyhow::Result<DynamicConfigProvider<'_>> {
         let modern = &self.dynamic_config;
-        match modern.client.as_str() {
+        Ok(match modern.client.as_str() {
             "" => self
                 .legacy_dynamic_config_client
                 .as_ref()
+                .filter(|config| !config.filepath.is_empty())
                 .map_or(DynamicConfigProvider::Nop, DynamicConfigProvider::FileBased),
+            "nop" => DynamicConfigProvider::Nop,
+            "filebased" if modern.file_based.filepath.is_empty() => {
+                anyhow::bail!("initialising filebased dynamic config client: filepath is not set")
+            }
             "filebased" => DynamicConfigProvider::FileBased(&modern.file_based),
             "configstore" => {
                 DynamicConfigProvider::ConfigStore(if modern.config_store.validate().is_ok() {
@@ -523,8 +524,10 @@ impl Config {
                 })
             }
             "openfeature" => DynamicConfigProvider::OpenFeature(&modern.open_feature),
-            _ => DynamicConfigProvider::Nop,
-        }
+            client => {
+                anyhow::bail!("unknown dynamic config client {client:?} (dynamicconfig.client)")
+            }
+        })
     }
 }
 
@@ -1638,39 +1641,41 @@ mod tests {
     fn dynamic_config_provider_selection_matches_dynamicconfigfx() {
         let cfg = |yaml: &str| Config::from_yaml(yaml).unwrap();
         assert_eq!(
-            cfg("{}").dynamic_config_provider(),
-            DynamicConfigProvider::Nop
-        );
-        // Names are matched exactly; anything else is the no-op client.
-        assert_eq!(
-            cfg("dynamicconfig: {client: FileBased}").dynamic_config_provider(),
+            cfg("{}").dynamic_config_provider().unwrap(),
             DynamicConfigProvider::Nop
         );
         assert_eq!(
-            cfg("dynamicconfig: {client: bogus}").dynamic_config_provider(),
+            cfg("dynamicconfig: {client: nop}")
+                .dynamic_config_provider()
+                .unwrap(),
             DynamicConfigProvider::Nop
         );
+        for client in ["FileBased", "bogus", "filebased"] {
+            assert!(cfg(&format!("dynamicconfig: {{client: {client}}}"))
+                .dynamic_config_provider()
+                .is_err());
+        }
         let legacy = cfg("dynamicConfigClient: {filepath: l.yaml}");
         assert!(matches!(
             legacy.dynamic_config_provider(),
-            DynamicConfigProvider::FileBased(p) if p.filepath == "l.yaml"
+            Ok(DynamicConfigProvider::FileBased(p)) if p.filepath == "l.yaml"
         ));
         // Numeric pollInterval is a Go time.Duration in nanoseconds.
         let numeric = cfg("dynamicconfig: {client: filebased, filebased: {filepath: f, pollInterval: 7000000000}}");
         assert!(matches!(
             numeric.dynamic_config_provider(),
-            DynamicConfigProvider::FileBased(p) if p.poll_interval == "7000000000ns"
+            Ok(DynamicConfigProvider::FileBased(p)) if p.poll_interval == "7000000000ns"
         ));
         let good = cfg("dynamicconfig: {client: configstore, configstore: {pollInterval: 5s, updateRetryAttempts: 3, FetchTimeout: 4s, UpdateTimeout: 6s}}");
         assert!(matches!(
             good.dynamic_config_provider(),
-            DynamicConfigProvider::ConfigStore(c) if c.poll_interval_nanos == 5_000_000_000
+            Ok(DynamicConfigProvider::ConfigStore(c)) if c.poll_interval_nanos == 5_000_000_000
                 && c.update_retry_attempts == 3 && c.fetch_timeout_nanos == 4_000_000_000
         ));
         // Invalid values fall back to Go's defaults (10s, 1, 2ns, 2ns).
         let bad = cfg("dynamicconfig: {client: configstore, configstore: {pollInterval: 1s, updateRetryAttempts: 1, FetchTimeout: 1s, UpdateTimeout: 1s}}");
         assert_eq!(
-            bad.dynamic_config_provider(),
+            bad.dynamic_config_provider().unwrap(),
             DynamicConfigProvider::ConfigStore(ConfigStoreClientConfig::go_defaults())
         );
         assert!(ConfigStoreClientConfig {
@@ -1688,7 +1693,7 @@ mod tests {
         let feature = cfg("dynamicconfig: {client: openfeature, openfeature: {providerName: unleash, provider: {url: u}}}");
         assert!(matches!(
             feature.dynamic_config_provider(),
-            DynamicConfigProvider::OpenFeature(f) if f.provider_name == "unleash" && f.provider.is_some()
+            Ok(DynamicConfigProvider::OpenFeature(f)) if f.provider_name == "unleash" && f.provider.is_some()
         ));
     }
 

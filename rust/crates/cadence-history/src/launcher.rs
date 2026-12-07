@@ -178,7 +178,7 @@ async fn dynamic_client_with_guard(
     cfg: &ServiceConfig,
     root: &std::path::Path,
 ) -> anyhow::Result<(Arc<dyn DynamicClient>, Option<OpenFeatureGuard>)> {
-    if let DynamicConfigProvider::OpenFeature(feature) = cfg.dynamic_config_provider() {
+    if let DynamicConfigProvider::OpenFeature(feature) = cfg.dynamic_config_provider()? {
         use cadence_service_core::openfeature::{client::register_provider, provider, unleash};
         // Go's server binary blank-imports the unleash plugin, whose init registers the constructor.
         if provider::get(unleash::PROVIDER_NAME).is_none() {
@@ -204,22 +204,10 @@ async fn dynamic_client_inner(
     cfg: &ServiceConfig,
     root: &std::path::Path,
 ) -> anyhow::Result<Arc<dyn DynamicClient>> {
-    match cfg.dynamic_config_provider() {
-        DynamicConfigProvider::FileBased(p) if !p.filepath.is_empty() => {
-            // Go dynamicconfigfx: a client creation error means NOP, never an abort.
-            match file_based_client(p, root) {
-                Ok(client) => Ok(client),
-                Err(e) => {
-                    eprintln!("error: creating dynamic config client failed, using no-op config client instead: {e}");
-                    Ok(FileDynamicClient::empty())
-                }
-            }
-        }
-        DynamicConfigProvider::FileBased(_) | DynamicConfigProvider::Nop => {
-            Ok(FileDynamicClient::empty())
-        }
+    match cfg.dynamic_config_provider()? {
+        DynamicConfigProvider::FileBased(p) => file_based_client(p, root),
+        DynamicConfigProvider::Nop => Ok(FileDynamicClient::empty()),
         DynamicConfigProvider::ConfigStore(store) => {
-            // Go dynamicconfigfx: a client that cannot be created means NOP.
             eprintln!("initialising ConfigStore dynamic config client");
             let client_config = cadence_persistence::config_store::ClientConfig {
                 poll_interval: Duration::from_nanos(store.poll_interval_nanos as u64),
@@ -253,10 +241,7 @@ async fn dynamic_client_inner(
                     client.spawn_poller();
                     Ok(client as Arc<dyn DynamicClient>)
                 }
-                Err(e) => {
-                    eprintln!("warning: creating ConfigStore dynamic config client: {e}; using no-op configuration");
-                    Ok(FileDynamicClient::empty())
-                }
+                Err(e) => anyhow::bail!("initialising ConfigStore dynamic config client: {e}"),
             }
         }
         DynamicConfigProvider::OpenFeature(_) => {
@@ -570,16 +555,18 @@ pub async fn run(bin_name: &'static str) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
-mod dynamic_client_fallback_tests {
+mod dynamic_client_startup_tests {
     use super::*;
 
-    #[test]
-    fn missing_file_creation_error_is_mapped_to_nop_by_dynamic_client() {
-        let cfg = svc_config::DynamicConfigClientConfig {
-            filepath: "/nonexistent/dir/dynamicconfig.yaml".into(),
-            ..Default::default()
-        };
-        assert!(file_based_client(&cfg, std::path::Path::new("/")).is_err());
+    #[tokio::test]
+    async fn missing_configured_file_fails_client_startup() {
+        let cfg = ServiceConfig::from_yaml(
+            "dynamicconfig: {client: filebased, filebased: {filepath: /nonexistent/dir/dynamicconfig.yaml}}",
+        )
+        .unwrap();
+        assert!(dynamic_client_with_guard(&cfg, std::path::Path::new("/"))
+            .await
+            .is_err());
     }
 }
 
