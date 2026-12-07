@@ -132,6 +132,8 @@ cadence_enum!(ReplicationTaskType {
     HistoryMetadata = 4 => "HistoryMetadata",
     HistoryV2 = 5 => "HistoryV2",
     FailoverMarker = 6 => "FailoverMarker",
+    SemaphoreMetadata = 7 => "SemaphoreMetadata",
+    WorkflowPreparingEnded = 8 => "WorkflowPreparingEnded",
 });
 
 cadence_enum!(CancelExternalWorkflowExecutionFailedCause {

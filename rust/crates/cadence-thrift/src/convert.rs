@@ -1506,7 +1506,53 @@ impl ToThrift for ReplicationTask {
         f.ostruct(70, self.history_task_v2_attributes.as_ref());
         f.ostruct(80, self.failover_marker_attributes.as_ref());
         f.oi64(90, self.creation_time);
+        f.ostruct(100, self.semaphore_metadata_task_attributes.as_ref());
+        f.ostruct(110, self.workflow_preparing_ended_task_attributes.as_ref());
         f.finish()
+    }
+}
+
+impl ToThrift for SemaphoreMetadataTaskAttributes {
+    fn to_thrift(&self) -> Struct {
+        let mut f = Fields::new();
+        f.ostr(10, &self.domain_id);
+        f.ostr(20, &self.semaphore_name);
+        f.oi32(30, self.capacity);
+        f.oi32(40, self.bucket_capacity);
+        f.finish()
+    }
+}
+
+impl FromThrift for SemaphoreMetadataTaskAttributes {
+    fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
+        Ok(Self {
+            domain_id: s.opt_string(10)?,
+            semaphore_name: s.opt_string(20)?,
+            capacity: s.opt_i32(30)?,
+            bucket_capacity: s.opt_i32(40)?,
+        })
+    }
+}
+
+impl ToThrift for WorkflowPreparingEndedTaskAttributes {
+    fn to_thrift(&self) -> Struct {
+        let mut f = Fields::new();
+        f.ostr(10, &self.domain_id);
+        f.ostr(20, &self.workflow_id);
+        f.ostr(30, &self.run_id);
+        f.ostruct(40, self.version_history.as_ref());
+        f.finish()
+    }
+}
+
+impl FromThrift for WorkflowPreparingEndedTaskAttributes {
+    fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
+        Ok(Self {
+            domain_id: s.opt_string(10)?,
+            workflow_id: s.opt_string(20)?,
+            run_id: s.opt_string(30)?,
+            version_history: s.opt_struct(40)?,
+        })
     }
 }
 
@@ -1848,6 +1894,8 @@ impl FromThrift for ReplicationTask {
             history_task_v2_attributes: s.opt_struct(70)?,
             failover_marker_attributes: s.opt_struct(80)?,
             creation_time: s.opt_i64(90)?,
+            semaphore_metadata_task_attributes: s.opt_struct(100)?,
+            workflow_preparing_ended_task_attributes: s.opt_struct(110)?,
         })
     }
 }

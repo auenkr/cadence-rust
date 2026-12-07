@@ -719,11 +719,49 @@ pub struct ReplicationTask {
     )]
     pub failover_marker_attributes: Option<FailoverMarkerAttributes>,
     #[serde(
+        rename = "semaphoreMetadataTaskAttributes",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub semaphore_metadata_task_attributes: Option<SemaphoreMetadataTaskAttributes>,
+    #[serde(
+        rename = "workflowPreparingEndedTaskAttributes",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub workflow_preparing_ended_task_attributes: Option<WorkflowPreparingEndedTaskAttributes>,
+    #[serde(
         rename = "creationTime",
         default,
         skip_serializing_if = "Option::is_none"
     )]
     pub creation_time: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemaphoreMetadataTaskAttributes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub semaphore_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket_capacity: Option<i32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowPreparingEndedTaskAttributes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_history: Option<VersionHistory>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

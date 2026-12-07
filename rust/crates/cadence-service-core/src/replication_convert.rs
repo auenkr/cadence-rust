@@ -132,6 +132,24 @@ pub fn replication_task_in(task: pa::ReplicationTask) -> Result<t::ReplicationTa
         Some(Attributes::FailoverMarkerAttributes(a)) => {
             out.failover_marker_attributes = Some(failover_marker_in(a));
         }
+        Some(Attributes::SemaphoreMetadataTaskAttributes(a)) => {
+            out.semaphore_metadata_task_attributes = Some(t::SemaphoreMetadataTaskAttributes {
+                domain_id: Some(a.domain_id),
+                semaphore_name: Some(a.semaphore_name),
+                capacity: Some(a.capacity),
+                bucket_capacity: Some(a.bucket_capacity),
+            });
+        }
+        Some(Attributes::WorkflowPreparingEndedTaskAttributes(a)) => {
+            let (workflow_id, run_id) = execution_parts(a.workflow_execution);
+            out.workflow_preparing_ended_task_attributes =
+                Some(t::WorkflowPreparingEndedTaskAttributes {
+                    domain_id: Some(a.domain_id),
+                    workflow_id,
+                    run_id,
+                    version_history: a.version_history.map(version_history),
+                });
+        }
     }
     Ok(out)
 }
@@ -565,13 +583,30 @@ pub fn replication_task_out(task: t::ReplicationTask) -> pa::ReplicationTask {
                 new_run_events: a.new_run_events.map(data_blob_out),
             },
         ))
-    } else {
-        task.failover_marker_attributes.map(|a| {
-            Attributes::FailoverMarkerAttributes(pa::FailoverMarkerAttributes {
+    } else if let Some(a) = task.failover_marker_attributes {
+        Some(Attributes::FailoverMarkerAttributes(pa::FailoverMarkerAttributes {
+            domain_id: a.domain_id.unwrap_or_default(),
+            failover_version: a.failover_version.unwrap_or_default(),
+            creation_time: ts_out(a.creation_time),
+        }))
+    } else if let Some(a) = task.semaphore_metadata_task_attributes {
+        Some(Attributes::SemaphoreMetadataTaskAttributes(
+            pa::SemaphoreMetadataTaskAttributes {
                 domain_id: a.domain_id.unwrap_or_default(),
-                failover_version: a.failover_version.unwrap_or_default(),
-                creation_time: ts_out(a.creation_time),
-            })
+                semaphore_name: a.semaphore_name.unwrap_or_default(),
+                capacity: a.capacity.unwrap_or_default(),
+                bucket_capacity: a.bucket_capacity.unwrap_or_default(),
+            },
+        ))
+    } else {
+        task.workflow_preparing_ended_task_attributes.map(|a| {
+            Attributes::WorkflowPreparingEndedTaskAttributes(
+                pa::WorkflowPreparingEndedTaskAttributes {
+                    domain_id: a.domain_id.unwrap_or_default(),
+                    workflow_execution: execution_out(a.workflow_id, a.run_id),
+                    version_history: a.version_history.map(version_history_out),
+                },
+            )
         })
     };
     pa::ReplicationTask {
@@ -630,6 +665,47 @@ pub fn sync_shard_timestamp(nanos: i64) -> prost_types::Timestamp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upstream_replication_attributes_survive_the_proto_round_trip() {
+        use pa::replication_task::Attributes;
+
+        let semaphore = Attributes::SemaphoreMetadataTaskAttributes(
+            pa::SemaphoreMetadataTaskAttributes {
+                domain_id: "domain".into(),
+                semaphore_name: "semaphore".into(),
+                capacity: 5,
+                bucket_capacity: 2,
+            },
+        );
+        let preparing = Attributes::WorkflowPreparingEndedTaskAttributes(
+            pa::WorkflowPreparingEndedTaskAttributes {
+                domain_id: "domain".into(),
+                workflow_execution: Some(cadence_proto::api::WorkflowExecution {
+                    workflow_id: "workflow".into(),
+                    run_id: "run".into(),
+                }),
+                version_history: Some(pa::VersionHistory {
+                    branch_token: vec![0, 255],
+                    items: vec![pa::VersionHistoryItem {
+                        event_id: 7,
+                        version: 1,
+                    }],
+                }),
+            },
+        );
+        for (task_type, attributes) in [(8, semaphore), (9, preparing)] {
+            let wire = pa::ReplicationTask {
+                task_type,
+                attributes: Some(attributes),
+                ..Default::default()
+            };
+            assert_eq!(
+                replication_task_out(replication_task_in(wire.clone()).unwrap()),
+                wire
+            );
+        }
+    }
 
     #[test]
     fn sync_activity_task_converts_like_go() {
