@@ -8,8 +8,10 @@ use crate::{
     matching_registry::QueueRegistry,
     matching_shard_distributor::{BoxFuture, ShardProcessor, ShardProcessorFactory, ShardReport},
 };
+use cadence_common::matching_shards::TaskListShardMode;
 use cadence_proto::sharddistributor as sd;
 use std::{
+    num::NonZeroU32,
     sync::{Arc, Mutex},
     time::Instant,
 };
@@ -127,16 +129,21 @@ impl ShardProcessor for QueueRegistryShardProcessor {
 pub struct NativeQueueRegistryShardProcessorFactory {
     registry: crate::matching_registry_native::NativeQueueRegistry,
     report_ttl_nanos: i64,
+    shard_mode: Arc<dyn Fn() -> TaskListShardMode + Send + Sync>,
 }
 
 impl NativeQueueRegistryShardProcessorFactory {
     pub fn new(
         registry: crate::matching_registry_native::NativeQueueRegistry,
         report_ttl_nanos: i64,
+        count: NonZeroU32,
+        shard_mode: Arc<dyn Fn() -> TaskListShardMode + Send + Sync>,
     ) -> Self {
+        registry.index_shards(count);
         Self {
             registry,
             report_ttl_nanos,
+            shard_mode,
         }
     }
 }
@@ -153,6 +160,7 @@ impl ShardProcessorFactory for NativeQueueRegistryShardProcessorFactory {
             registry: self.registry.clone(),
             shard_key: shard_key.into(),
             report_ttl_nanos: self.report_ttl_nanos,
+            shard_mode: self.shard_mode.clone(),
             created_at: Instant::now(),
             report: Mutex::new(ShardReport {
                 status: sd::ShardStatus::Ready,
@@ -167,6 +175,7 @@ struct NativeQueueRegistryShardProcessor {
     registry: crate::matching_registry_native::NativeQueueRegistry,
     shard_key: cadence_common::go_string::GoString,
     report_ttl_nanos: i64,
+    shard_mode: Arc<dyn Fn() -> TaskListShardMode + Send + Sync>,
     created_at: Instant,
     report: Mutex<ShardReport>,
 }
@@ -177,8 +186,9 @@ impl ShardProcessor for NativeQueueRegistryShardProcessor {
     fn stop(&self) -> BoxFuture<()> {
         let registry = self.registry.clone();
         let shard_key = self.shard_key.clone();
+        let mode = (self.shard_mode)();
         Box::pin(async move {
-            if let Err(error) = registry.stop_task_list_name(&shard_key).await {
+            if let Err(error) = registry.stop_shard(&shard_key, mode).await {
                 eprintln!(
                     "Matching shard processor cleanup failed for {:?}: {error}",
                     shard_key.as_bytes()
@@ -190,11 +200,16 @@ impl ShardProcessor for NativeQueueRegistryShardProcessor {
         let mut report = self.report.lock().expect("Matching shard report lock");
         let elapsed = self.created_at.elapsed().as_nanos().min(i64::MAX as u128) as i64;
         if elapsed > self.report_ttl_nanos {
-            report.load = self.registry.qps_for_task_list_name(&self.shard_key);
+            report.load = self.registry.qps_for_shard(&self.shard_key, (self.shard_mode)());
         }
         *report
     }
     fn set_status(&self, status: sd::ShardStatus) {
+        if status == sd::ShardStatus::Done
+            && matches!((self.shard_mode)(), TaskListShardMode::Fixed { .. })
+        {
+            return;
+        }
         self.report
             .lock()
             .expect("Matching shard report lock")

@@ -12,6 +12,7 @@ use crate::{
     admin::DynamicConfigOverlay, grpc_matching::Matching,
     matching_registry_native::NativeShardSelection,
 };
+use cadence_common::matching_shards::TaskListShardMode;
 use cadence_persistence::matching_task_store::MatchingTaskStore;
 use std::{
     future::Future,
@@ -47,6 +48,14 @@ fn observed_shard_onboarding(
         membership.record_onboarding(current);
         current
     })
+}
+
+#[derive(Clone)]
+pub struct MatchingShardControls {
+    pub count: NonZeroU32,
+    pub mode: Arc<dyn Fn() -> TaskListShardMode + Send + Sync>,
+    pub percentage: Arc<dyn Fn() -> i64 + Send + Sync>,
+    pub exclude_short_lived: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 /// Async admission hook for the native host. Install before opening listeners;
@@ -118,15 +127,29 @@ pub(crate) fn native_shard_ownership_check(
     })
 }
 
-fn native_name_shard_selection(
+fn native_shard_selection(
+    mode: Arc<dyn Fn() -> TaskListShardMode + Send + Sync>,
     percentage_onboarded: Arc<dyn Fn() -> i64 + Send + Sync>,
     exclude_short_lived: Arc<dyn Fn() -> bool + Send + Sync>,
 ) -> NativeShardSelection {
-    Arc::new(move |_, name| {
-        cadence_common::matching_shards::TaskListShardMode::TaskListName.onboarded_key(
-            b"",
+    Arc::new(move |domain, name| {
+        let percentage = percentage_onboarded();
+        if percentage <= 0 {
+            return None;
+        }
+        let mut domain_buffer = uuid::Uuid::encode_buffer();
+        let mode = mode();
+        let domain = match mode {
+            TaskListShardMode::Fixed {
+                hash_domain_id: true,
+                ..
+            } => domain.hyphenated().encode_lower(&mut domain_buffer).as_bytes(),
+            _ => b"",
+        };
+        mode.onboarded_key(
+            domain,
             name.as_bytes(),
-            percentage_onboarded(),
+            percentage,
             exclude_short_lived(),
         )
     })
@@ -478,16 +501,17 @@ impl MatchingRuntime {
         rpc: crate::matching_shard_distributor::TonicExecutorRpc,
         membership: crate::matching_membership::Membership,
         metadata: std::collections::HashMap<String, String>,
-        percentage_onboarded: Arc<dyn Fn() -> i64 + Send + Sync>,
-        exclude_short_lived: Arc<dyn Fn() -> bool + Send + Sync>,
+        controls: MatchingShardControls,
     ) -> anyhow::Result<Self> {
         if config.namespaces.is_empty() {
-            return Ok(self.with_noop_shard_distributor(
-                membership,
-                percentage_onboarded,
-                exclude_short_lived,
-            ));
+            return Ok(self.with_noop_shard_distributor(membership, controls));
         }
+        let MatchingShardControls {
+            count,
+            mode,
+            percentage: percentage_onboarded,
+            exclude_short_lived,
+        } = controls;
         anyhow::ensure!(
             self.registry.is_some() || self.native_registry.is_some(),
             "shard-distributor Matching requires the durable queue registry"
@@ -506,6 +530,8 @@ impl MatchingRuntime {
                     crate::matching_shard_processor::NativeQueueRegistryShardProcessorFactory::new(
                         registry.clone(),
                         config.report_ttl_nanos(),
+                        count,
+                        mode.clone(),
                     ),
                 )
             } else {
@@ -551,6 +577,7 @@ impl MatchingRuntime {
             percentage_onboarded.clone(),
             exclude_short_lived.clone(),
         )
+        .with_shard_mode(mode.clone())
         .with_peer_ttl(Duration::from_nanos(
             config.effective_peer_ttl_nanos() as u64
         ));
@@ -571,8 +598,11 @@ impl MatchingRuntime {
                     >,
                 >
         });
-        let select_shard =
-            native_name_shard_selection(percentage_onboarded.clone(), exclude_short_lived.clone());
+        let select_shard = native_shard_selection(
+            mode,
+            percentage_onboarded.clone(),
+            exclude_short_lived.clone(),
+        );
         if let Some(registry) = &self.native_registry {
             let native_executor = executor.clone();
             registry.set_ownership_policy(
@@ -656,12 +686,20 @@ impl MatchingRuntime {
     pub fn with_noop_shard_distributor(
         mut self,
         membership: crate::matching_membership::Membership,
-        percentage_onboarded: Arc<dyn Fn() -> i64 + Send + Sync>,
-        exclude_short_lived: Arc<dyn Fn() -> bool + Send + Sync>,
+        controls: MatchingShardControls,
     ) -> Self {
+        let MatchingShardControls {
+            mode,
+            percentage: percentage_onboarded,
+            exclude_short_lived,
+            ..
+        } = controls;
         let percentage_onboarded = observed_shard_onboarding(&membership, percentage_onboarded);
-        let select_shard =
-            native_name_shard_selection(percentage_onboarded.clone(), exclude_short_lived.clone());
+        let select_shard = native_shard_selection(
+            mode,
+            percentage_onboarded.clone(),
+            exclude_short_lived.clone(),
+        );
         if let Some(registry) = &self.native_registry {
             registry.set_ownership_policy(
                 crate::matching_registry_native::NativeQueueOwnershipPolicy {
@@ -1425,7 +1463,8 @@ mod tests {
         let percent = Arc::new(AtomicI64::new(100));
         registry.set_ownership_policy(
             crate::matching_registry_native::NativeQueueOwnershipPolicy {
-                onboarded_shard: native_name_shard_selection(
+                onboarded_shard: native_shard_selection(
+                    Arc::new(|| TaskListShardMode::TaskListName),
                     Arc::new({
                         let percent = percent.clone();
                         move || percent.load(Ordering::SeqCst)
@@ -1711,7 +1750,11 @@ mod tests {
         });
         let check = native_shard_ownership_check(
             empty_membership(),
-            native_name_shard_selection(Arc::new(|| 100), Arc::new(|| false)),
+            native_shard_selection(
+                Arc::new(|| TaskListShardMode::TaskListName),
+                Arc::new(|| 100),
+                Arc::new(|| false),
+            ),
             receiver,
             lookup,
         );
@@ -1743,7 +1786,11 @@ mod tests {
             Arc::new(|_| Box::pin(async { panic!("excluded names skip executor") }));
         let check = native_shard_ownership_check(
             empty_membership(),
-            native_name_shard_selection(Arc::new(|| 0), Arc::new(|| false)),
+            native_shard_selection(
+                Arc::new(|| TaskListShardMode::TaskListName),
+                Arc::new(|| 0),
+                Arc::new(|| false),
+            ),
             receiver,
             lookup,
         );

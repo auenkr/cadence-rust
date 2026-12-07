@@ -34,22 +34,28 @@ impl TaskListShardMode {
                 count,
                 hash_domain_id,
             } => {
-                let count = u64::from(count.get());
-                let index = if hash_domain_id {
-                    let mut key = Vec::with_capacity(domain_id.len() + 1 + name.len());
-                    key.extend_from_slice(domain_id);
-                    key.push(b'/');
-                    key.extend_from_slice(name);
-                    fingerprint64(&key)
-                } else {
-                    fingerprint64(name)
-                } % count;
+                let domain = hash_domain_id.then_some(domain_id);
+                let index = fixed_shard_index(count, domain, name);
                 // Go onboards the lowest shard indexes first, using integer division.
-                (index * 100 / count < percentage)
+                (u64::from(index) * 100 / u64::from(count.get()) < percentage)
                     .then(|| Cow::Owned(index.to_string().into_bytes()))
             }
         }
     }
+}
+
+/// Compute an index even for a queue that is currently owned by Ringpop.
+pub fn fixed_shard_index(count: NonZeroU32, domain: Option<&[u8]>, name: &[u8]) -> u32 {
+    let fingerprint = if let Some(domain) = domain {
+        let mut key = Vec::with_capacity(domain.len() + 1 + name.len());
+        key.extend_from_slice(domain);
+        key.push(b'/');
+        key.extend_from_slice(name);
+        fingerprint64(&key)
+    } else {
+        fingerprint64(name)
+    };
+    (fingerprint % u64::from(count.get())) as u32
 }
 
 fn contains_uuid(bytes: &[u8]) -> bool {

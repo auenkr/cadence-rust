@@ -479,6 +479,11 @@ pub const KEYS: &[(&str, KeyKind)] = &[
         KeyKind::Bool,
     ),
     (
+        "matching.shardTaskListsByHashForShardManager",
+        KeyKind::Bool,
+    ),
+    ("matching.hashDomainIDForShardManager", KeyKind::Bool),
+    (
         "history.enableHierarchicalWeightedRoundRobinTaskScheduler",
         KeyKind::Bool,
     ),

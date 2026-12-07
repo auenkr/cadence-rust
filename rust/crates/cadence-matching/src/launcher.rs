@@ -2237,6 +2237,35 @@ async fn run_with_lifecycle(
                 )
             })
                 as std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
+            let overlay = state.admin.dynamic_config.clone();
+            let count = cfg.matching_shard_count();
+            let shard_controls = crate::matching_runtime::MatchingShardControls {
+                count,
+                mode: std::sync::Arc::new(move || {
+                    use cadence_common::matching_shards::TaskListShardMode;
+                    use cadence_persistence::dynamic_config::boolean;
+
+                    let overlay = overlay.lock().expect("Matching dynamic config lock");
+                    if boolean(
+                        overlay.operational_property_values("matching.shardTaskListsByHashForShardManager"),
+                        None,
+                        true,
+                    ) {
+                        TaskListShardMode::Fixed {
+                            count,
+                            hash_domain_id: boolean(
+                                overlay.operational_property_values("matching.hashDomainIDForShardManager"),
+                                None,
+                                true,
+                            ),
+                        }
+                    } else {
+                        TaskListShardMode::TaskListName
+                    }
+                }),
+                percentage,
+                exclude_short_lived,
+            };
             // Embedded development deliberately has no production listeners or
             // Ringpop membership, so its copied development shard-manager
             // settings cannot be activated in this mode.
@@ -2292,8 +2321,7 @@ async fn run_with_lifecycle(
                             rpc,
                             membership,
                             metadata,
-                            percentage.clone(),
-                            exclude_short_lived.clone(),
+                            shard_controls.clone(),
                         )
                         .await?,
                 );
@@ -2308,8 +2336,7 @@ async fn run_with_lifecycle(
                     if let Some(runtime) = matching_runtime.take() {
                         matching_runtime = Some(runtime.with_noop_shard_distributor(
                             membership,
-                            percentage.clone(),
-                            exclude_short_lived.clone(),
+                            shard_controls,
                         ));
                     }
                 }

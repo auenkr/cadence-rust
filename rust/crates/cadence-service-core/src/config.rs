@@ -61,6 +61,8 @@ pub struct Config {
     /// Matching's shard-manager namespace/executor settings.
     #[serde(default, rename = "shard-distributor-matching")]
     pub shard_distributor_matching: ShardDistributorMatchingConfig,
+    #[serde(default, rename = "numMatchingShards")]
+    pub num_matching_shards: u32,
     /// Go common/config.Config.AsyncWorkflowQueues. Provider-specific `config`
     /// remains an untyped YAML value, matching Go's yaml.Node contract.
     /// Go `archiverfx.Archival` section; kept as raw YAML and interpreted by
@@ -1389,6 +1391,12 @@ impl Config {
         self.histograms.validate()?;
         self.gauge_migration.validate()?;
         self.counter_migration.validate()
+    }
+
+    pub fn matching_shard_count(&self) -> std::num::NonZeroU32 {
+        const DEFAULT_MATCHING_SHARDS: std::num::NonZeroU32 =
+            std::num::NonZeroU32::new(8192).unwrap();
+        std::num::NonZeroU32::new(self.num_matching_shards).unwrap_or(DEFAULT_MATCHING_SHARDS)
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {

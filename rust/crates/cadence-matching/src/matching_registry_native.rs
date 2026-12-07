@@ -32,7 +32,11 @@ use crate::{
     matching_sync_native::NativeSyncMatcher,
     matching_writer_native::{NativeFatalSink, NativeTaskWriter},
 };
-use cadence_common::{go_string::GoString, task_list::TaskListNameBytes};
+use cadence_common::{
+    go_string::GoString,
+    matching_shards::{fixed_shard_index, TaskListShardMode},
+    task_list::TaskListNameBytes,
+};
 use cadence_persistence::{
     matching_blob::TaskDataBytes,
     matching_native_queue::{DurableTaskQueueBytes, NativeQueueError, PendingTaskBytes},
@@ -43,7 +47,7 @@ use cadence_persistence::{
     matching_task_store::MatchingTaskStoreError as LegacyStoreError,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     num::NonZeroU32,
     sync::{Arc, Mutex, RwLock, Weak},
     time::Duration,
@@ -334,7 +338,59 @@ impl Drop for Owner {
 #[derive(Default)]
 struct State {
     owners: HashMap<Key, Arc<Owner>>,
+    fixed_shard_count: Option<NonZeroU32>,
+    owners_by_shard: HashMap<u32, HashSet<Key>>,
     stopped: bool,
+}
+
+impl State {
+    fn index_shards(&mut self, count: NonZeroU32) {
+        if self.fixed_shard_count == Some(count) {
+            return;
+        }
+        self.owners_by_shard.clear();
+        self.fixed_shard_count = Some(count);
+        for key in self.owners.keys() {
+            for index in shard_indexes(count, key) {
+                self.owners_by_shard.entry(index).or_default().insert(key.clone());
+            }
+        }
+    }
+
+    fn insert_owner(&mut self, key: Key, owner: Arc<Owner>) {
+        if let Some(count) = self.fixed_shard_count {
+            for index in shard_indexes(count, &key) {
+                self.owners_by_shard.entry(index).or_default().insert(key.clone());
+            }
+        }
+        self.owners.insert(key, owner);
+    }
+
+    fn remove_owner(&mut self, key: &Key) -> Option<Arc<Owner>> {
+        let owner = self.owners.remove(key)?;
+        if let Some(count) = self.fixed_shard_count {
+            for index in shard_indexes(count, key) {
+                if let std::collections::hash_map::Entry::Occupied(mut entry) =
+                    self.owners_by_shard.entry(index)
+                {
+                    entry.get_mut().remove(key);
+                    if entry.get().is_empty() {
+                        entry.remove();
+                    }
+                }
+            }
+        }
+        Some(owner)
+    }
+}
+
+fn shard_indexes(count: NonZeroU32, (domain, name, _): &Key) -> [u32; 2] {
+    let mut domain_buffer = Uuid::encode_buffer();
+    let domain = domain.hyphenated().encode_lower(&mut domain_buffer);
+    [
+        fixed_shard_index(count, None, name.as_bytes()),
+        fixed_shard_index(count, Some(domain.as_bytes()), name.as_bytes()),
+    ]
 }
 
 type NativeShardRouterSlot =
@@ -999,15 +1055,54 @@ impl NativeQueueRegistry {
         }
     }
 
-    /// Sum current QPS for loaded owners with this exact task-list name bytes.
-    pub fn qps_for_task_list_name(&self, name: &GoString) -> f64 {
+    pub(crate) fn index_shards(&self, count: NonZeroU32) {
+        self.state
+            .lock()
+            .expect("Matching registry lock")
+            .index_shards(count);
+    }
+
+    fn shard_owners(&self, state: &State, shard: &GoString, mode: TaskListShardMode) -> Vec<Key> {
+        match mode {
+            TaskListShardMode::TaskListName => state
+                .owners
+                .keys()
+                .filter(|(_, name, _)| name == shard)
+                .cloned()
+                .collect(),
+            TaskListShardMode::Fixed { .. } => {
+                let index = shard.as_utf8().ok().and_then(|id| id.parse::<u32>().ok());
+                let Some(candidates) = index.and_then(|index| state.owners_by_shard.get(&index))
+                else {
+                    return Vec::new();
+                };
+                let policy = self
+                    .ownership_policy
+                    .read()
+                    .expect("Matching ownership policy lock");
+                let Some(policy) = policy.as_ref() else {
+                    return Vec::new();
+                };
+                candidates
+                    .iter()
+                    .filter(|(domain, name, _)| {
+                        (policy.onboarded_shard)(*domain, name).as_deref() == Some(shard.as_bytes())
+                    })
+                    .cloned()
+                    .collect()
+            }
+        }
+    }
+
+    /// Sum QPS only across managers assigned to the shard in the current mode.
+    pub(crate) fn qps_for_shard(&self, shard: &GoString, mode: TaskListShardMode) -> f64 {
         let owners = {
             let state = self.state.lock().expect("Matching registry lock");
-            state
-                .owners
+            self.shard_owners(&state, shard, mode)
                 .iter()
-                .filter(|((_, task_list, _), owner)| task_list == name && !owner.queue.is_stopped())
-                .map(|(_, owner)| owner.qps.clone())
+                .filter_map(|key| state.owners.get(key))
+                .filter(|owner| !owner.queue.is_stopped())
+                .map(|owner| owner.qps.clone())
                 .collect::<Vec<_>>()
         };
         owners.iter().map(|qps| qps.qps()).sum()
@@ -1022,21 +1117,20 @@ impl NativeQueueRegistry {
             .len()
     }
 
-    /// Stop all loaded owners for one exact task-list name so a later Get rebuilds them.
-    pub async fn stop_task_list_name(&self, name: &GoString) -> Result<(), Status> {
+    /// Stop the current shard's managers so a later Get can rebuild them.
+    pub(crate) async fn stop_shard(
+        &self,
+        shard: &GoString,
+        mode: TaskListShardMode,
+    ) -> Result<(), Status> {
         let registry = self.clone();
-        let name = name.clone();
+        let shard = shard.clone();
         owner_work(move |readers| {
             let owners = {
                 let mut state = registry.state.lock().expect("Matching registry lock");
-                let keys = state
-                    .owners
-                    .keys()
-                    .filter(|(_, task_list, _)| task_list == &name)
-                    .cloned()
-                    .collect::<Vec<_>>();
+                let keys = registry.shard_owners(&state, &shard, mode);
                 keys.into_iter()
-                    .filter_map(|key| state.owners.remove(&key))
+                    .filter_map(|key| state.remove_owner(&key))
                     .collect::<Vec<_>>()
             };
             let now = registry_now();
@@ -1302,7 +1396,7 @@ impl NativeQueueRegistry {
             .get(&lookup)
             .is_some_and(|owner| owner.queue.is_stopped())
         {
-            if let Some(owner) = state.owners.remove(&lookup) {
+            if let Some(owner) = state.remove_owner(&lookup) {
                 registry
                     .metrics
                     .task_list_managers_gauge(state.owners.len());
@@ -1406,7 +1500,7 @@ impl NativeQueueRegistry {
                 }
             }
         }
-        state.owners.insert(lookup, owner.clone());
+        state.insert_owner(lookup, owner.clone());
         registry
             .metrics
             .task_list_managers_gauge(state.owners.len());
@@ -2147,7 +2241,7 @@ impl NativeQueueRegistry {
             if !Arc::ptr_eq(&owner.queue, &handle.queue) {
                 return Ok(false);
             }
-            let owner = state.owners.remove(&lookup).expect("checked owner");
+            let owner = state.remove_owner(&lookup).expect("checked owner");
             registry
                 .metrics
                 .task_list_managers_gauge(state.owners.len());
@@ -2172,7 +2266,7 @@ impl NativeQueueRegistry {
                 .find_map(|(key, owner)| owner.ticker_start_failed.then(|| key.clone()));
             if let Some(key) = failed_key {
                 state.stopped = true;
-                let owner = state.owners.remove(&key);
+                let owner = state.remove_owner(&key);
                 self.metrics.task_list_managers_gauge(state.owners.len());
                 owner
             } else {
@@ -2310,7 +2404,7 @@ impl NativeQueueRegistry {
             .get(key)
             .is_some_and(|owner| Arc::ptr_eq(owner, expected))
         {
-            state.owners.remove(key);
+            state.remove_owner(key);
             self.metrics.task_list_managers_gauge(state.owners.len());
             true
         } else {
@@ -2327,6 +2421,7 @@ impl NativeQueueRegistry {
                 }
                 if stop {
                     state.stopped = true;
+                    state.owners_by_shard.clear();
                     let owners = state.owners.drain().collect::<Vec<_>>();
                     for count in (0..owners.len()).rev() {
                         registry.metrics.task_list_managers_gauge(count);
@@ -2709,6 +2804,47 @@ mod tests {
         assert!(!Arc::ptr_eq(&old.queue, &replacement.queue));
         assert!(!registry.unload(key(b"\xff"), old, now).await.unwrap());
         assert!(registry.contains_cached(&key(b"\xff")));
+        registry.shutdown(registry_now()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn shard_stop_rechecks_the_current_domain_hash_and_updates_the_index() {
+        let (_dir, registry) = fixture();
+        let count = NonZeroU32::new(1000).unwrap();
+        let mode = TaskListShardMode::Fixed {
+            count,
+            hash_domain_id: true,
+        };
+        let first_domain = Uuid::parse_str("e58e058d-5156-40ab-9a48-eca5ba55d0c5").unwrap();
+        let second_domain = Uuid::parse_str("291f4b66-2a7f-4289-8583-0355cae40a06").unwrap();
+        registry.index_shards(count);
+        registry.set_ownership_policy(NativeQueueOwnershipPolicy {
+            onboarded_shard: Arc::new(move |domain, name| {
+                let mut buffer = Uuid::encode_buffer();
+                let domain = domain.hyphenated().encode_lower(&mut buffer);
+                mode.onboarded_key(domain.as_bytes(), name.as_bytes(), 100, true)
+            }),
+            has_local_processor: Arc::new(|_| true),
+        });
+        let mut first = key(b"orders");
+        first.domain_id = first_domain;
+        let mut second = first.clone();
+        second.domain_id = second_domain;
+        let first = registry.get(first, 0, registry_now()).await.unwrap();
+        let second = registry.get(second, 0, registry_now()).await.unwrap();
+
+        // Both queues are indexed under the name-only bucket, but neither owns it.
+        registry.stop_shard(&"639".into(), mode).await.unwrap();
+        assert!(!first.queue.is_stopped() && !second.queue.is_stopped());
+        registry.stop_shard(&"127".into(), mode).await.unwrap();
+        assert!(first.queue.is_stopped());
+        assert!(!second.queue.is_stopped());
+        assert!(!registry
+            .state
+            .lock()
+            .unwrap()
+            .owners_by_shard
+            .contains_key(&127));
         registry.shutdown(registry_now()).await.unwrap();
     }
 
