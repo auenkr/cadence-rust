@@ -13,3 +13,5 @@ gh workflow run rust-ci.yml -R auenkr/cadence-rust \
 ```
 
 The `worker-live-rebalance` artifact records the tested head and Go source SHA, the run URL, and the Rust build SHA256. The `success-timer/{go,rust}/run` and `failed-batch/{go,rust}/run` directories hold the raw history and execution protobufs, event and PID logs, and normalized SDK outcomes. Each Rust arm verifies the SHA256 of its running executable against the fresh build. The failed-batch arms also write `next-apply.json` for comparison. The test uses one physical Go core and a logical source cluster. A two-physical-cluster handoff remains open.
+
+Python syntax, workflow YAML and shell syntax, and `git diff --check` passed locally. The [focused GitHub Actions run](https://github.com/auenkr/cadence-rust/actions/runs/47790199052) was queued at handoff on `4a5ce286ae5e11ede733a6844cf5f9a7d02e4c24`. Its conclusion and Rust binary SHA256 are pending.
