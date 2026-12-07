@@ -16,6 +16,7 @@
 
 pub mod admin;
 pub mod b64;
+pub mod batch;
 pub mod domain;
 pub mod enums;
 pub mod errors;
