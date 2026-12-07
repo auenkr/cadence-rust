@@ -135,8 +135,15 @@ if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'off':
             rust_dyn += f'\n{k}:\n  - value: false\n'
 (work / 'rust-dynamic-config.yaml').write_text(rust_dyn + f'\nsystem.enableGRPCOutbound:\n  - value: {str(args.rust_outbound == "grpc").lower()}\nfrontend.sendRawWorkflowHistory:\n  - value: true\n' + (''.join(f'\n{k}:\n  - value: true\n' for k in ('history.enableTimerQueueV2', 'history.enableTransferQueueV2') if k + ':' not in dyn) if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'true' else ''))
 (work / 'config/base.yaml').write_text((root / 'go/config/base.yaml').read_text())
-matching_seed = 'MATCHING_PORT' if args.worker_async_recovery else 'RUST_MATCHING_PORT'
-seeds = ', '.join(f'"127.0.0.1:{ports[k]}"' for k in ['FRONTEND_PORT', 'HISTORY_PORT', 'WORKER_PORT', matching_seed] + (['HISTORY2_PORT'] if args.two_history else []))
+if args.worker_async_recovery:
+    # Ringpop sizes bootstrap quorum from the seed list. The crash target
+    # must be able to join the core without being required for core startup.
+    seed_keys = ['FRONTEND_PORT', 'HISTORY_PORT', 'MATCHING_PORT']
+else:
+    seed_keys = ['FRONTEND_PORT', 'HISTORY_PORT', 'WORKER_PORT', 'RUST_MATCHING_PORT']
+if args.two_history:
+    seed_keys.append('HISTORY2_PORT')
+seeds = ', '.join(f'"127.0.0.1:{ports[k]}"' for k in seed_keys)
 text = (root / 'go/config/development.yaml').read_text()
 for k, v in ports.items():
     text = re.sub(r'\$\{' + k + r':\d+\}', v, text)
@@ -339,9 +346,22 @@ try:
             'coreCommand': list(map(str, go_cmd)), 'workerCommand': list(map(str, worker_cmd)),
         }, indent=2))
         start(core_name, [*go_cmd, '--auto-setup', '--services', ','.join(go_core)])
-        for service in go_core:
-            if not wait_port(ports[f'{service.upper()}_PORT_GRPC'], 120, core_name):
-                raise RuntimeError(f'Go {service} did not start')
+        # RPC listeners open before Ringpop bootstrap completes. Wait for
+        # each service's startup marker before testing Worker-only downtime.
+        core_log = work / f'{core_name}.log'
+        markers = {f'"msg":"{service} started"' for service in go_core}
+        deadline = time.monotonic() + 120
+        with core_log.open() as log:
+            while markers and procs[core_name].poll() is None and time.monotonic() < deadline:
+                for line in log:
+                    markers = {marker for marker in markers if marker not in line}
+                if markers:
+                    time.sleep(0.5)
+        core_exit = procs[core_name].poll()
+        core_ready = not markers and core_exit is None
+        record('go-core-ready', core_ready, f'exit={core_exit}, missing={sorted(markers)}')
+        if not core_ready:
+            raise SystemExit(1)
         domain = 'worker-async-recovery'
         domain_cli = [*cli_g, '--domain', domain]
         if not run('register-async-domain', [*domain_cli, 'domain', 'register', '--retention', '1']):

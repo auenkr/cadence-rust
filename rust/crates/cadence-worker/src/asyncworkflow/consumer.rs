@@ -430,7 +430,7 @@ impl Processor {
                 let proto = cadence_proto::convert::client::start_request_out(req);
                 let run_id = Arc::new(Mutex::new(String::new()));
                 let res = call_frontend_with_retries(&self.cancel, self.start_wf_timeout, || {
-                    let mut api = self.frontend.workflow_api();
+                    let mut api = self.frontend.client_bean_workflow_api();
                     let r = with_headers(proto.clone(), &headers, self.start_wf_timeout);
                     let run_id = run_id.clone();
                     async move {
@@ -480,7 +480,7 @@ impl Processor {
                 let proto = cadence_proto::convert::client::signal_with_start_request_out(req);
                 let run_id = Arc::new(Mutex::new(String::new()));
                 let res = call_frontend_with_retries(&self.cancel, self.start_wf_timeout, || {
-                    let mut api = self.frontend.workflow_api();
+                    let mut api = self.frontend.client_bean_workflow_api();
                     let r = with_headers(proto.clone(), &headers, self.start_wf_timeout);
                     let run_id = run_id.clone();
                     async move {
