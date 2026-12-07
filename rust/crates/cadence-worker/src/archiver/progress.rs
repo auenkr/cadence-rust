@@ -111,3 +111,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod multipart_checkpoint_test;

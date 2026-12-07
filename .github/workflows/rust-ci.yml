@@ -28,6 +28,10 @@ on:
         description: "Use a fresh uncached target for final validation"
         type: boolean
         default: false
+      worker_s3_checkpoint:
+        description: Run the Go-to-Rust S3 archival checkpoint integration test
+        type: boolean
+        default: false
       format_matching_parity_files:
         description: "Format files touched by Matching parity fixes and upload the patch"
         type: boolean
@@ -70,6 +74,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  worker-s3-checkpoint:
+    if: github.event_name == 'workflow_dispatch' && inputs.worker_s3_checkpoint == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/worker-s3-checkpoint-target
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@v5
+      - name: Initialize Go reference and IDL
+        run: git submodule update --init --recursive go
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Validate Worker and resume the pinned Go upload
+        run: bash tests/gates/run-worker-s3-checkpoint.sh
+      - name: Upload checkpoint and binary evidence
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: worker-s3-checkpoint
+          path: ${{ runner.temp }}/worker-s3-checkpoint-evidence
+          retention-days: 3
   heap-analysis:
     if: inputs.heap_profile_run_id != '' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -103,7 +132,7 @@ jobs:
   fmt:
     # Fast fail: the enforced rustfmt checks finish in ~30s on their own runner; on failure the whole
     # run is cancelled so `gh run watch` returns before clippy/test (previously ~4-7 min).
-    if: inputs.heap_profile_run_id == '' && inputs.format_all != true && inputs.regen_lock != true
+    if: inputs.heap_profile_run_id == '' && inputs.format_all != true && inputs.regen_lock != true && inputs.worker_s3_checkpoint != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -139,7 +168,7 @@ jobs:
           path: rust/Cargo.lock
           retention-days: 3
   clippy-test:
-    if: inputs.heap_profile_run_id == '' && inputs.regen_lock != true
+    if: inputs.heap_profile_run_id == '' && inputs.regen_lock != true && inputs.worker_s3_checkpoint != true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
