@@ -73,7 +73,7 @@ on:
         type: boolean
         default: false
       worker_live_rebalance:
-        description: "Replace the pinned Go Worker during an in-progress legacy rebalance"
+        description: "Compare Worker handoffs after successful and failed legacy rebalance batches"
         type: boolean
         default: false
   push:
@@ -1030,25 +1030,37 @@ jobs:
         if: inputs.worker_live_rebalance == true
         run: |
           status=0
-          for arm in go rust; do
-            arm_status=0
-            tests/gates/run-frontend-mysql-lane.sh "$EVIDENCE_DIR/$arm" \
-              --worker-rebalance-live "$arm" --go-server "$RUNNER_TEMP/rebalance-go-server" \
-              --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
-              --driver "$RUNNER_TEMP/rebalance-capture" > "$EVIDENCE_DIR/$arm.log" 2>&1 || arm_status=$?
-            echo "$arm_status" > "$EVIDENCE_DIR/$arm.exit"
-            tail -60 "$EVIDENCE_DIR/$arm.log"
-            if compgen -G "$EVIDENCE_DIR/$arm/run/*.pb" > /dev/null; then
-              (cd "$EVIDENCE_DIR/$arm/run" && sha256sum ./*.pb > history.sha256)
+          for scenario in success-timer failed-batch; do
+            lane="$EVIDENCE_DIR/$scenario"
+            mkdir -p "$lane"
+            extra=()
+            if [[ "$scenario" == failed-batch ]]; then extra+=(--worker-rebalance-failed-batch); fi
+            comparison=0
+            for arm in go rust; do
+              arm_status=0
+              tests/gates/run-frontend-mysql-lane.sh "$lane/$arm" \
+                --worker-rebalance-live "$arm" --go-server "$RUNNER_TEMP/rebalance-go-server" \
+                --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
+                --driver "$RUNNER_TEMP/rebalance-capture" "${extra[@]}" > "$lane/$arm.log" 2>&1 || arm_status=$?
+              echo "$arm_status" > "$lane/$arm.exit"
+              tail -60 "$lane/$arm.log"
+              if compgen -G "$lane/$arm/run/*.pb" > /dev/null; then
+                (cd "$lane/$arm/run" && sha256sum ./*.pb > history.sha256)
+              fi
+              if [[ "$arm_status" != 0 ]]; then comparison=1; fi
+            done
+            if [[ "$comparison" == 0 ]]; then
+              (
+                cmp "$lane/go/run/outcome.json" "$lane/rust/run/outcome.json" &&
+                cmp "$EVIDENCE_DIR/live-rust-binary.sha256" "$lane/rust/run/rust-built.sha256" &&
+                if [[ "$scenario" == failed-batch ]]; then
+                  cmp "$lane/go/run/next-apply.json" "$lane/rust/run/next-apply.json"
+                fi
+              ) || comparison=$?
             fi
-            if [[ "$arm_status" != 0 ]]; then status=1; fi
+            echo "$comparison" > "$lane/comparison.exit"
+            if [[ "$comparison" != 0 ]]; then status=1; fi
           done
-          if [[ "$status" == 0 ]]; then
-            (
-              cmp "$EVIDENCE_DIR/go/run/outcome.json" "$EVIDENCE_DIR/rust/run/outcome.json" &&
-              cmp "$EVIDENCE_DIR/live-rust-binary.sha256" "$EVIDENCE_DIR/rust/run/rust-built.sha256"
-            ) || status=$?
-          fi
           echo "$status" > "$EVIDENCE_DIR/live-comparison.exit"
           exit "$status"
       - uses: actions/upload-artifact@v5

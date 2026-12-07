@@ -18,14 +18,50 @@ import (
 	"github.com/uber/cadence/service/worker/failovermanager"
 	"go.uber.org/cadence/.gen/go/cadence/workflowserviceclient"
 	"go.uber.org/cadence/.gen/go/shared"
+	"go.uber.org/cadence/activity"
 	"go.uber.org/cadence/client"
+	"go.uber.org/cadence/worker"
 )
 
 const (
 	sourceCluster = "rebalance-source"
 	targetCluster = "cluster0"
 	handoffWait   = 30
+	failedDomain  = "live-rebalance-a"
+	nextDomain    = "live-rebalance-b"
 )
+
+func runFailedBatchWorker(ctx context.Context, rpc workflowserviceclient.Interface) error {
+	list := failovermanager.TaskListName
+	decisions := rebalanceDecisionWorker(rpc, list)
+	activities := worker.New(rpc, domain, list, worker.Options{DisableWorkflowWorker: true})
+	activities.RegisterActivityWithOptions(
+		func(context.Context) ([]*failovermanager.DomainRebalanceData, error) {
+			return []*failovermanager.DomainRebalanceData{
+				{DomainName: failedDomain, PreferredCluster: targetCluster},
+				{DomainName: nextDomain, PreferredCluster: targetCluster},
+			}, nil
+		}, activity.RegisterOptions{Name: collectActivity},
+	)
+	activities.RegisterActivityWithOptions(
+		func(_ context.Context, params *failovermanager.FailoverActivityParams) (*failovermanager.FailoverActivityResult, error) {
+			if params.TargetCluster != targetCluster || !slices.Equal(params.Domains, []string{failedDomain}) {
+				return nil, fmt.Errorf("stub received unexpected batch: %+v", params)
+			}
+			return nil, errCaptureFailover
+		}, activity.RegisterOptions{Name: applyActivity},
+	)
+	if err := activities.Start(); err != nil {
+		return err
+	}
+	defer activities.Stop()
+	if err := decisions.Start(); err != nil {
+		return err
+	}
+	defer decisions.Stop()
+	<-ctx.Done()
+	return ctx.Err()
+}
 
 func liveRebalance(
 	ctx context.Context, phase string, rpc workflowserviceclient.Interface,
@@ -33,7 +69,8 @@ func liveRebalance(
 ) error {
 	out := os.Getenv("REBALANCE_CAPTURE_OUT")
 	wf := client.NewClient(rpc, domain, nil)
-	names := []string{"live-rebalance-a", "live-rebalance-b"}
+	names := []string{failedDomain, nextDomain}
+	failedBatch := os.Getenv("REBALANCE_FAILED_BATCH") == "1"
 	switch phase {
 	case "checkpoint":
 		for _, name := range names {
@@ -65,9 +102,9 @@ func liveRebalance(
 		}
 		execution := &apiv1.WorkflowExecution{WorkflowId: run.GetID(), RunId: run.GetRunID()}
 		log.Printf("workflow=%s run=%s", execution.WorkflowId, execution.RunId)
-		return awaitRebalanceTimer(ctx, rpc, historyRPC, out, execution, names)
+		return awaitRebalanceTimer(ctx, rpc, historyRPC, out, execution, names, failedBatch)
 	case "resume":
-		return verifyRebalanceResume(ctx, rpc, historyRPC, wf, out, names)
+		return verifyRebalanceResume(ctx, rpc, historyRPC, wf, out, names, failedBatch)
 	default:
 		return fmt.Errorf("unknown live phase %q", phase)
 	}
@@ -75,7 +112,7 @@ func liveRebalance(
 
 func awaitRebalanceTimer(
 	ctx context.Context, rpc workflowserviceclient.Interface, historyRPC apiv1.WorkflowAPIYARPCClient,
-	out string, execution *apiv1.WorkflowExecution, names []string,
+	out string, execution *apiv1.WorkflowExecution, names []string, failedBatch bool,
 ) error {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
@@ -103,13 +140,22 @@ func awaitRebalanceTimer(
 				return err
 			}
 			owner := decisionOwner(history, timer.DecisionTaskCompletedEventId)
-			if i != len(history.Events)-1 || len(batches) != 1 || len(batches[0]) != 1 ||
+			if i != len(history.Events)-1 || len(batches) != 1 || len(batches[0].params.Domains) != 1 ||
 				timer.GetStartToFireTimeout().GetSeconds() != handoffWait || !isWorker(owner, false) {
 				return fmt.Errorf("expected first Go batch timer as the history tail, timer=%d owner=%q batches=%v", event.EventId, owner, batches)
 			}
+			first := batches[0]
+			if failedBatch {
+				if first.params.Domains[0] != failedDomain {
+					return fmt.Errorf("expected failed domain %q in the first apply: %+v", failedDomain, first.params)
+				}
+				if err := verifyFailedBatch(history, first.eventID, timer.DecisionTaskCompletedEventId); err != nil {
+					return err
+				}
+			}
 			for _, name := range names {
 				want := sourceCluster
-				if name == batches[0][0] {
+				if !failedBatch && name == first.params.Domains[0] {
 					want = targetCluster
 				}
 				if err := verifyDomainCluster(ctx, rpc, name, want); err != nil {
@@ -117,7 +163,7 @@ func awaitRebalanceTimer(
 				}
 			}
 			log.Printf("handoff timer event=%d timer=%q decision=%d owner=%s batch=%v",
-				event.EventId, timer.TimerId, timer.DecisionTaskCompletedEventId, owner, batches[0])
+				event.EventId, timer.TimerId, timer.DecisionTaskCompletedEventId, owner, first.params.Domains)
 			history = nil // The deferred write preserves diagnostics on failure.
 			return writeCapture(out, current, execution)
 		}
@@ -129,9 +175,27 @@ func awaitRebalanceTimer(
 	}
 }
 
+func verifyFailedBatch(history *apiv1.History, applyID, timerDecisionID int64) error {
+	for _, event := range history.Events {
+		failure := event.GetActivityTaskFailedEventAttributes()
+		if failure.GetScheduledEventId() != applyID {
+			continue
+		}
+		if event.EventId >= timerDecisionID || !isWorker(failure.GetIdentity(), false) ||
+			failure.GetFailure().GetReason() != "cadenceInternal:Generic" ||
+			string(failure.GetFailure().GetDetails()) != errCaptureFailover.Error() {
+			return fmt.Errorf("unexpected failure for first apply %d at event %d: %v", applyID, event.EventId, failure)
+		}
+		log.Printf("persisted failed apply=%d failure=%d owner=%s reason=%q details=%q",
+			applyID, event.EventId, failure.GetIdentity(), failure.GetFailure().GetReason(), failure.GetFailure().GetDetails())
+		return nil
+	}
+	return fmt.Errorf("no persisted failure for first apply %d", applyID)
+}
+
 func verifyRebalanceResume(
 	ctx context.Context, rpc workflowserviceclient.Interface, historyRPC apiv1.WorkflowAPIYARPCClient,
-	wf client.Client, out string, names []string,
+	wf client.Client, out string, names []string, failedBatch bool,
 ) error {
 	execution := &apiv1.WorkflowExecution{}
 	before := &apiv1.History{}
@@ -192,13 +256,14 @@ func verifyRebalanceResume(
 	var nextBatchID int64
 	for _, event := range suffix {
 		activity := event.GetActivityTaskScheduledEventAttributes()
-		if activity.GetActivityType().GetName() == applyActivity {
-			if activity.GetDecisionTaskCompletedEventId() != nextID {
-				return fmt.Errorf("next apply event %d was not scheduled by replacement decision %d", event.EventId, nextID)
-			}
-			nextBatchID = event.EventId
-			break
+		if activity == nil {
+			continue
 		}
+		if activity.GetActivityType().GetName() != applyActivity || activity.GetDecisionTaskCompletedEventId() != nextID {
+			return fmt.Errorf("expected replacement decision %d to schedule the next apply, got activity event %d: %v", nextID, event.EventId, activity)
+		}
+		nextBatchID = event.EventId
+		break
 	}
 	final := after.Events[len(after.Events)-1].GetWorkflowExecutionCompletedEventAttributes()
 	finalOwner := decisionOwner(after, final.GetDecisionTaskCompletedEventId())
@@ -220,29 +285,54 @@ func verifyRebalanceResume(
 	if err := json.Unmarshal(final.GetResult().GetData(), &persisted); err != nil {
 		return err
 	}
-	if len(batches) != 3 || len(batches[0]) != 1 || len(batches[1]) != 1 || len(batches[2]) != 0 ||
-		!slices.Equal(sdkResult.SuccessDomains, []string{batches[0][0], batches[1][0]}) ||
+	if len(batches) != 3 || len(batches[0].params.Domains) != 1 || len(batches[1].params.Domains) != 1 ||
+		len(batches[2].params.Domains) != 0 || batches[1].eventID != nextBatchID {
+		return fmt.Errorf("unexpected apply sequence: %v", batches)
+	}
+	wantSuccess := []string{batches[0].params.Domains[0], batches[1].params.Domains[0]}
+	wantFailed := []string{}
+	if failedBatch {
+		next := batches[1].params
+		if !slices.Equal(next.Domains, []string{nextDomain}) {
+			return fmt.Errorf("unexpected replacement batch: %+v", next)
+		}
+		if err := writeRebalanceJSON(out, "next-apply.json", next); err != nil {
+			return err
+		}
+		wantSuccess = []string{nextDomain}
+		wantFailed = []string{failedDomain}
+	}
+	if !slices.Equal(sdkResult.SuccessDomains, wantSuccess) ||
+		!slices.Equal(sdkResult.FailedDomains, wantFailed) ||
 		!slices.Equal(sdkResult.SuccessDomains, persisted.SuccessDomains) ||
-		len(sdkResult.FailedDomains) != 0 || len(persisted.FailedDomains) != 0 {
+		!slices.Equal(sdkResult.FailedDomains, persisted.FailedDomains) {
 		return fmt.Errorf("unexpected batches or completion: batches=%v sdk=%+v history=%+v", batches, sdkResult, persisted)
 	}
 	slices.Sort(sdkResult.SuccessDomains)
-	if !slices.Equal(sdkResult.SuccessDomains, names) {
+	if !failedBatch && !slices.Equal(sdkResult.SuccessDomains, names) {
 		return fmt.Errorf("unexpected successful domains: %v", sdkResult.SuccessDomains)
 	}
 	for _, name := range names {
-		if err := verifyDomainCluster(inspect, rpc, name, targetCluster); err != nil {
+		want := targetCluster
+		if slices.Contains(wantFailed, name) {
+			want = sourceCluster
+		}
+		if err := verifyDomainCluster(inspect, rpc, name, want); err != nil {
 			return err
 		}
 	}
 	log.Printf("workflow=%s run=%s timer_fired=%d next_decision=%d next_apply=%d decision_owner=%s apply_owner=%s final_owner=%s",
 		execution.WorkflowId, execution.RunId, firedID, nextID, nextBatchID, nextOwner, applyOwner, finalOwner)
-	sdkResult.FailedDomains = []string{}
-	outcome, err := json.MarshalIndent(sdkResult, "", "  ")
+	sdkResult.FailedDomains = wantFailed
+	return writeRebalanceJSON(out, "outcome.json", sdkResult)
+}
+
+func writeRebalanceJSON(out, name string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(out, "outcome.json"), outcome, 0644)
+	return os.WriteFile(filepath.Join(out, name), data, 0644)
 }
 
 func isWorker(identity string, rust bool) bool {
@@ -262,8 +352,13 @@ func decisionOwner(history *apiv1.History, id int64) string {
 	return ""
 }
 
-func rebalanceBatches(events []*apiv1.HistoryEvent) ([][]string, error) {
-	var batches [][]string
+type rebalanceBatch struct {
+	eventID int64
+	params  failovermanager.FailoverActivityParams
+}
+
+func rebalanceBatches(events []*apiv1.HistoryEvent) ([]rebalanceBatch, error) {
+	var batches []rebalanceBatch
 	for _, event := range events {
 		scheduled := event.GetActivityTaskScheduledEventAttributes()
 		if scheduled.GetActivityType().GetName() != applyActivity {
@@ -276,7 +371,7 @@ func rebalanceBatches(events []*apiv1.HistoryEvent) ([][]string, error) {
 		if params.TargetCluster != targetCluster {
 			return nil, fmt.Errorf("unexpected target %q at event %d", params.TargetCluster, event.EventId)
 		}
-		batches = append(batches, params.Domains)
+		batches = append(batches, rebalanceBatch{eventID: event.EventId, params: params})
 	}
 	return batches, nil
 }

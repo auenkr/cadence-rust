@@ -26,6 +26,8 @@ ap.add_argument('--go-rebalance-capture', action='store_true',
                 help='run an all-Go cluster only for the Worker rebalance history capture driver')
 ap.add_argument('--worker-rebalance-live', choices=['go', 'rust'],
                 help='replace only the Go Worker during a persisted legacy rebalance timer')
+ap.add_argument('--worker-rebalance-failed-batch', action='store_true',
+                help='persist the Go replay fixture error before the live rebalance handoff')
 ap.add_argument('--worker-parent-close', choices=['go', 'rust'],
                 help='run only the async parent-close SDK scenario with two Go History hosts')
 ap.add_argument('--worker-parent-close-transfer', action='store_true',
@@ -80,6 +82,8 @@ elif not args.driver:
     ap.error('--driver is required')
 if args.go_rebalance_capture and not args.go_server:
     ap.error('--go-rebalance-capture requires --go-server')
+if args.worker_rebalance_failed_batch and not args.worker_rebalance_live:
+    ap.error('--worker-rebalance-failed-batch requires --worker-rebalance-live')
 if args.worker_rebalance_live:
     if not args.go_server or args.database != 'mysql':
         ap.error('--worker-rebalance-live requires --go-server and MySQL')
@@ -478,20 +482,25 @@ def worker_rebalance_gate():
     core, original, replacement = ('go-frontend-matching-history', 'original-go-worker',
                                    f'replacement-{arm}-worker')
     service_names[:] = [core, original, replacement]
+    bootstrap = 'bootstrap-go-worker'
+    if args.worker_rebalance_failed_batch:
+        service_names.insert(1, bootstrap)
     go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
     core_services = ['frontend', 'matching', 'history']
     go_worker = [*go_cmd, '--services', 'worker']
     rust_worker = [args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
                    'start', '--services', 'worker']
+    env = {**os.environ, 'REBALANCE_CAPTURE_OUT': str(work), 'REBALANCE_LIVE_ARM': arm,
+           'REBALANCE_FAILED_BATCH': str(int(args.worker_rebalance_failed_batch)),
+           'REBALANCE_CAPTURE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}',
+           'REBALANCE_CAPTURE_GRPC': f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}'}
 
     def driver(phase, worker):
-        env = {**os.environ, 'REBALANCE_CAPTURE_OUT': str(work), 'REBALANCE_LIVE_ARM': arm,
-               'REBALANCE_CAPTURE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}',
-               'REBALANCE_CAPTURE_GRPC': f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}',
-               'REBALANCE_LIVE_PHASE': phase, 'REBALANCE_WORKER_PID': str(procs[worker].pid)}
+        probe_env = {**env, 'REBALANCE_LIVE_PHASE': phase,
+                     'REBALANCE_WORKER_PID': str(procs[worker].pid)}
         with (work / f'{phase}.log').open('wb') as log:
             try:
-                code = subprocess.run([args.driver], env=env, stdout=log,
+                code = subprocess.run([args.driver], env=probe_env, stdout=log,
                                       stderr=subprocess.STDOUT, timeout=260).returncode
             except subprocess.TimeoutExpired:
                 code = 124
@@ -500,11 +509,11 @@ def worker_rebalance_gate():
         return code == 0
 
     def go_processes(phase, expected):
-        binary = args.go_server.resolve()
+        binaries = {args.go_server.resolve(), args.driver.resolve()}
         pids = []
         for exe in Path('/proc').glob('[0-9]*/exe'):
             try:
-                if exe.readlink() == binary:
+                if exe.readlink() in binaries:
                     pids.append(int(exe.parent.name))
             except OSError:
                 continue  # Processes may exit or belong to another user.
@@ -516,8 +525,21 @@ def worker_rebalance_gate():
         start(core, [*go_cmd, '--auto-setup', '--services', ','.join(core_services)])
         if not wait_go_services(core, core_services):
             return
-        start(original, go_worker)
-        if not wait_go_services(original, ['worker']) or not driver('checkpoint', original):
+        if args.worker_rebalance_failed_batch:
+            # Go Worker startup creates cadence-system. Reap the bootstrap
+            # Worker before the SDK stub starts polling the same task list.
+            start(bootstrap, go_worker)
+            if not wait_go_services(bootstrap, ['worker']):
+                return
+            kill(bootstrap)
+            if not go_processes('before-stub', [procs[core].pid]):
+                return
+            start(original, [args.driver], {**env, 'REBALANCE_LIVE_PHASE': 'failed-batch-worker'})
+        else:
+            start(original, go_worker)
+            if not wait_go_services(original, ['worker']):
+                return
+        if not driver('checkpoint', original):
             return
         kill(original)
         exit_code = procs[original].returncode
