@@ -117,7 +117,9 @@ impl ConsumerManager {
             loop {
                 tokio::select! {
                     biased;
-                    _ = stop.wait_for(|stopping| *stopping) => {
+                    _ = async {
+                        let _ = stop.wait_for(|stopping| *stopping).await;
+                    } => {
                         eprintln!("ConsumerManager background loop stopped because context is done");
                         break;
                     }
