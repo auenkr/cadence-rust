@@ -11,18 +11,20 @@ use base64::Engine;
 use chrono::{DateTime, FixedOffset, TimeZone};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use super::cron::Zone;
+
 // ---------------------------------------------------------------- time
 
 /// Unix seconds of Go's zero `time.Time` (0001-01-01T00:00:00Z).
 pub const ZERO_UNIX_SECS: i64 = -62_135_596_800;
 
-/// Go `time.Time`: an instant plus the UTC offset of its location (used by the
-/// JSON encoding and by cron evaluation of schedules without a `TZ=`).
+/// Go `time.Time`: an instant and the location used to display it and
+/// evaluate cron expressions without their own time zone.
 #[derive(Clone, Copy, Debug)]
 pub struct GoTime {
     pub secs: i64,
     pub nanos: u32,
-    pub offset: i32,
+    pub(super) location: Zone,
 }
 
 impl PartialEq for GoTime {
@@ -53,7 +55,7 @@ impl GoTime {
     pub const ZERO: GoTime = GoTime {
         secs: ZERO_UNIX_SECS,
         nanos: 0,
-        offset: 0,
+        location: Zone::Utc,
     };
 
     pub fn is_zero(&self) -> bool {
@@ -72,11 +74,10 @@ impl GoTime {
     pub fn from_unix_nanos(n: i64) -> Self {
         let secs = n.div_euclid(1_000_000_000);
         let nanos = n.rem_euclid(1_000_000_000) as u32;
-        let offset = crate::scheduler::cron::Zone::Local.offset_at(secs);
         GoTime {
             secs,
             nanos,
-            offset: if offset == 0 { 0 } else { offset },
+            location: Zone::Local,
         }
     }
 
@@ -87,13 +88,13 @@ impl GoTime {
             .wrapping_add(i64::from(self.nanos))
     }
 
-    /// Go `t.Add(d)` for a duration in nanoseconds, keeping the offset.
+    /// Go `t.Add(d)` for a duration in nanoseconds, keeping the location.
     pub fn add_nanos(&self, d: i64) -> GoTime {
         let total = i128::from(self.secs) * 1_000_000_000 + i128::from(self.nanos) + i128::from(d);
         GoTime {
             secs: total.div_euclid(1_000_000_000) as i64,
             nanos: total.rem_euclid(1_000_000_000) as u32,
-            offset: self.offset,
+            location: self.location,
         }
     }
 
@@ -110,27 +111,26 @@ impl GoTime {
         d.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
     }
 
-    fn datetime(&self) -> Option<DateTime<FixedOffset>> {
-        let off = FixedOffset::east_opt(self.offset)?;
-        Some(off.from_utc_datetime(&DateTime::from_timestamp(self.secs, self.nanos)?.naive_utc()))
-    }
-
     /// Go `time.RFC3339Nano` (trailing zeros of the fraction trimmed).
     pub fn format_rfc3339_nano(&self) -> String {
-        let Some(dt) = self.datetime() else {
+        let offset = self.location.offset_at(self.secs);
+        let Some((dt, off)) =
+            DateTime::from_timestamp(self.secs, self.nanos).zip(FixedOffset::east_opt(offset))
+        else {
             return "0001-01-01T00:00:00Z".to_owned();
         };
+        let dt = off.from_utc_datetime(&dt.naive_utc());
         let mut s = dt.format("%Y-%m-%dT%H:%M:%S").to_string();
         if self.nanos != 0 {
             let f = format!("{:09}", self.nanos);
             s.push('.');
             s.push_str(f.trim_end_matches('0'));
         }
-        if self.offset == 0 {
+        if offset == 0 {
             s.push('Z');
         } else {
-            let sign = if self.offset < 0 { '-' } else { '+' };
-            let a = self.offset.abs();
+            let sign = if offset < 0 { '-' } else { '+' };
+            let a = offset.abs();
             s.push_str(&format!("{sign}{:02}:{:02}", a / 3600, a % 3600 / 60));
         }
         s
@@ -148,11 +148,25 @@ impl GoTime {
     pub fn parse_rfc3339(s: &str) -> Result<GoTime, String> {
         let dt = DateTime::parse_from_rfc3339(s)
             .map_err(|e| format!("parsing time {s:?} as RFC 3339: {e}"))?;
-        let utc = dt.to_utc();
+        let secs = dt.timestamp();
+        let nanos = dt.timestamp_subsec_nanos();
+        if nanos >= 1_000_000_000 {
+            return Err(format!("parsing time {s:?} as RFC 3339: second out of range"));
+        }
+        let offset = dt.offset().local_minus_utc();
+        // Go's RFC3339 parser uses UTC for Z, and Local for a numeric
+        // offset that matches Local at the decoded instant.
+        let location = if s.ends_with('Z') || s.ends_with('z') {
+            Zone::Utc
+        } else if Zone::Local.offset_at(secs) == offset {
+            Zone::Local
+        } else {
+            Zone::Fixed(offset)
+        };
         Ok(GoTime {
-            secs: utc.timestamp(),
-            nanos: utc.timestamp_subsec_nanos(),
-            offset: dt.offset().local_minus_utc(),
+            secs,
+            nanos,
+            location,
         })
     }
 }
@@ -661,7 +675,7 @@ mod tests {
     #[test]
     fn time_nano_fraction_and_offset_roundtrip() {
         let t: GoTime = serde_json::from_str("\"2026-11-01T10:20:30.120000+05:30\"").unwrap();
-        assert_eq!(t.offset, 19_800);
+        assert_eq!(t.location.offset_at(t.secs), 19_800);
         assert_eq!(t.nanos, 120_000_000);
         assert_eq!(t.format_rfc3339_nano(), "2026-11-01T10:20:30.12+05:30");
         assert_eq!(t.format_rfc3339_utc(), "2026-11-01T04:50:30Z");
