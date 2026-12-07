@@ -302,17 +302,16 @@ impl SemaphorePersistenceBytes for InMemorySemaphorePersistenceBytes {
         }
         let metadata = state.metadata.get(&(domain.clone(), name.clone())).unwrap();
         let holds = state.holds.get(&(domain.clone(), name.clone(), bucket));
-        let mut rows = Vec::with_capacity(metadata.bucket_size as usize);
-        for token in 1..=metadata.bucket_size {
-            let holder = holds
-                .and_then(|h| h.get(&token))
-                .cloned()
-                .unwrap_or_default();
-            rows.push(SemaphoreRowBytes::Token {
-                token_id: token,
-                holder,
-            });
-        }
+        let rows: Vec<_> = metadata
+            .bucket_token_range(bucket)?
+            .map(|token_id| SemaphoreRowBytes::Token {
+                token_id,
+                holder: holds
+                    .and_then(|holders| holders.get(&token_id))
+                    .cloned()
+                    .unwrap_or_default(),
+            })
+            .collect();
         let start = match next_page_token {
             None => 0,
             Some(raw) if raw.len() == 8 => {
@@ -338,15 +337,19 @@ impl SemaphorePersistenceBytes for InMemorySemaphorePersistenceBytes {
         token_id: i32,
     ) -> Result<GoString, AcquireError> {
         let state = self.state.lock().expect("semaphore bytes lock");
-        if !state.metadata.contains_key(&(domain.clone(), name.clone())) {
-            return Err(not_found("semaphore not found".into()));
+        let metadata = state
+            .metadata
+            .get(&(domain.clone(), name.clone()))
+            .ok_or_else(|| not_found("semaphore not found".into()))?;
+        if !metadata.bucket_token_range(bucket)?.contains(&token_id) {
+            return Err(not_found("semaphore token is out of range".into()));
         }
-        state
+        Ok(state
             .holds
             .get(&(domain.clone(), name.clone(), bucket))
             .and_then(|h| h.get(&token_id))
             .cloned()
-            .ok_or_else(|| not_found("semaphore token is not held".into()))
+            .unwrap_or_default())
     }
     async fn get_semaphore_ownership_by_owner(
         &self,
@@ -381,7 +384,7 @@ impl SemaphorePersistenceBytes for InMemorySemaphorePersistenceBytes {
             .metadata
             .get(&(domain.clone(), name.clone()))
             .ok_or_else(|| not_found("semaphore not found".into()))?;
-        if !(1..=metadata.bucket_size).contains(&token_id) {
+        if !metadata.bucket_token_range(bucket)?.contains(&token_id) {
             return Err(AcquireError::Invalid(format!(
                 "TokenID must be a seeded slot, got {token_id}"
             )));

@@ -27,6 +27,30 @@ pub struct SemaphoreMetadata {
     pub bucket_size: i32,
 }
 
+impl SemaphoreMetadata {
+    /// Token IDs are numbered across the semaphore, including its partial final bucket.
+    pub fn bucket_token_range(
+        &self,
+        bucket: i32,
+    ) -> Result<std::ops::RangeInclusive<i32>, AcquireError> {
+        if self.size < 1 || self.bucket_size < 1 {
+            return Err(AcquireError::TypedInternal(format!(
+                "invalid semaphore metadata: size {}, bucket size {}",
+                self.size, self.bucket_size,
+            )));
+        }
+        let buckets = 1 + (self.size - 1) / self.bucket_size;
+        if !(0..buckets).contains(&bucket) {
+            return Err(AcquireError::Invalid(format!(
+                "bucket {bucket} is not in [0, {buckets}): bucket out of range"
+            )));
+        }
+        let offset = bucket * self.bucket_size;
+        let count = self.bucket_size.min(self.size - offset);
+        Ok((offset + 1)..=(offset + count))
+    }
+}
+
 /// One granted hold: owner ID plus the slot it holds.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SemaphoreHold {

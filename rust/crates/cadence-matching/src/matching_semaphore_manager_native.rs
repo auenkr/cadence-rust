@@ -23,6 +23,7 @@ use cadence_persistence::{
 pub type Identifier = IdentifierBytes;
 use std::{
     collections::HashMap,
+    ops::RangeInclusive,
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -116,6 +117,7 @@ enum State {
 #[derive(Default)]
 struct Index {
     state: State,
+    token_range: Option<RangeInclusive<i32>>,
     /// Ids of available tokens.
     free_list: Vec<i32>,
     /// Reverse map id -> position in `free_list`.
@@ -260,17 +262,23 @@ impl Manager {
     }
 
     async fn load(&self) -> Result<(), ManagerError> {
+        let metadata = self
+            .store
+            .get_semaphore_metadata(&self.id.domain_id, &self.id.semaphore_name)
+            .await
+            .map_err(|error| ManagerError::Load(self.id.to_log_string(), Box::new(error.into())))?;
+        let token_range = metadata.bucket_token_range(self.id.bucket)?;
         let rows = self
             .scan_bucket()
             .await
             .map_err(|error| ManagerError::Load(self.id.to_log_string(), Box::new(error.into())))?;
-        // Go builds the free set only from rows returned by the scan. Metadata
-        // does not prove that an absent token row exists or is unheld.
-        let mut free: HashMap<i32, ()> = HashMap::new();
+        // Cassandra materializes a token row on the first grant. Slots within
+        // the metadata range start free until a token row names a holder.
+        let mut free: HashMap<i32, ()> = token_range.clone().map(|id| (id, ())).collect();
         let mut held: HashMap<GoString, i32> = HashMap::new();
         for row in rows {
             if let SemaphoreRowBytes::Token { token_id, holder } = row {
-                if token_id <= 0 {
+                if !token_range.contains(&token_id) {
                     continue;
                 }
                 if holder.is_empty() {
@@ -296,6 +304,7 @@ impl Manager {
         index.free_list = free_list;
         index.free_index = free_index;
         index.held = held;
+        index.token_range = Some(token_range);
         index.state = State::Running;
         self.liveness.mark_alive(now_nanos());
         Ok(())
@@ -405,7 +414,7 @@ impl Manager {
         let Some(token_id) = self.read_owner_row(owner_id).await? else {
             return Ok(0);
         };
-        self.check_token_range(token_id).await?;
+        self.check_token_range(token_id)?;
         Ok(token_id)
     }
 
@@ -461,14 +470,15 @@ impl Manager {
         }
     }
 
-    async fn check_token_range(&self, token_id: i32) -> Result<(), ManagerError> {
-        let metadata = self
-            .store
-            .get_semaphore_metadata(&self.id.domain_id, &self.id.semaphore_name)
-            .await?;
-        let offset = i64::from(self.id.bucket) * i64::from(metadata.bucket_size);
-        let last = (offset + i64::from(metadata.bucket_size)).min(i64::from(metadata.size));
-        if i64::from(token_id) > offset && i64::from(token_id) <= last {
+    fn check_token_range(&self, token_id: i32) -> Result<(), ManagerError> {
+        if self
+            .index
+            .lock()
+            .expect("semaphore manager lock")
+            .token_range
+            .as_ref()
+            .is_some_and(|range| range.contains(&token_id))
+        {
             Ok(())
         } else {
             Err(ManagerError::TypedInternal(format!(
@@ -479,7 +489,7 @@ impl Manager {
     }
 
     async fn release_token(&self, owner_id: &GoString, token_id: i32) -> Result<bool, ManagerError> {
-        self.check_token_range(token_id).await?;
+        self.check_token_range(token_id)?;
         let result = self
             .store
             .release_semaphore_token(
@@ -574,12 +584,7 @@ impl Manager {
                     // Return the tentative slot before removing the authoritative
                     // held slot; the ids may be the same.
                     drop(reservation);
-                    if held_token < 1 {
-                        return Err(ManagerError::Internal(format!(
-                            "grant reported an already-held slot without a token for bucket {}",
-                            self.id.to_log_string().go_quoted_string()
-                        )));
-                    }
+                    self.check_token_range(held_token)?;
                     self.record_hold_if_running(owner_id, held_token);
                     return Ok(AcquireResult {
                         outcome: SemaphoreAcquireOutcome::Acquired,
@@ -1266,5 +1271,30 @@ pub(crate) mod tests {
         assert!(!Arc::ptr_eq(&old, &replacement));
         assert_eq!(replacement.free_count(), 2);
         assert!(registry.by_identifier(replacement.identifier()).is_some());
+    }
+
+    #[tokio::test]
+    async fn final_bucket_offers_only_its_semaphore_wide_token_ids() {
+        let store = Arc::new(InMemorySemaphorePersistenceBytes::default());
+        let domain = bytes(b"d");
+        let name = bytes(b"s");
+        store.create_semaphore(&domain, &name, 5, 2).await.unwrap();
+        let registry = Registry::new(store);
+        let id = Identifier::new(domain.clone(), name.clone(), 2).unwrap();
+        let manager = registry.get_or_create(id).await.unwrap();
+        assert_eq!(manager.free_count(), 1);
+        assert_eq!(
+            manager.acquire(&bytes(b"1:w:r:1"), None).await.unwrap().token_id,
+            5
+        );
+        assert_eq!(
+            manager.acquire(&bytes(b"1:w:r:2"), None).await.unwrap().outcome,
+            SemaphoreAcquireOutcome::NoSlot
+        );
+        let invalid = Identifier::new(domain, name, 3).unwrap();
+        assert!(matches!(
+            registry.get_or_create(invalid).await,
+            Err(ManagerError::BadRequest(_))
+        ));
     }
 }
