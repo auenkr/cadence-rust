@@ -16,3 +16,12 @@ gh workflow run frontend-mixed-gate.yml -R auenkr/cadence-rust \
 ```
 
 The `worker-gcs-redelivery` artifact retains source and run metadata, emulator image ID, stage exit codes, the built Rust Worker SHA256 (`rust-binary.sha256`), and the live executable SHA256 (`gate/run/rust-worker-running-sha256.log`). A successful job requires the two Rust hashes to match and verifies the running Go binaries the same way. It also records the pinned Go reader hash, the database checkpoint, the request trace, part hashes and the Go reader output. Retention is three days.
+
+## Dispatch
+
+Both runs are on `452ca892d0dd944e4e0ba0816bbb7d96562e6b0a`.
+
+| GitHub Actions run | State at handoff |
+| --- | --- |
+| [Live GCS recovery](https://github.com/auenkr/cadence-rust/actions/runs/47792508216) | In progress. The Rust Worker SHA256 and live conclusion are pending. |
+| [Fresh workspace clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/47792507658) | In progress. Dispatched with `clean_target=true`. |
