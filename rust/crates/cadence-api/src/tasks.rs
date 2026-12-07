@@ -1665,6 +1665,24 @@ pub struct SemaphoreReleasedEventAttributes {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SemaphoreAcquireFailedEventAttributes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<SemaphoreAcquireFailedCause>,
+    #[serde(rename = "initiatedEventId", default)]
+    pub initiated_event_id: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SemaphoreTokenLostEventAttributes {
+    #[serde(rename = "tokenId", default)]
+    pub token_id: i32,
+    #[serde(rename = "initiatedEventId", default)]
+    pub initiated_event_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<SemaphoreTokenLostCause>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct StartChildWorkflowExecutionInitiatedEventAttributes {
     #[serde(rename = "domain", default, skip_serializing_if = "String::is_empty")]
     pub domain: String,

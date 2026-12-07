@@ -1459,6 +1459,19 @@ pub struct HistoryEvent {
         skip_serializing_if = "Option::is_none"
     )]
     pub semaphore_released_event_attributes: Option<crate::tasks::SemaphoreReleasedEventAttributes>,
+    #[serde(
+        rename = "semaphoreAcquireFailedEventAttributes",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub semaphore_acquire_failed_event_attributes:
+        Option<crate::tasks::SemaphoreAcquireFailedEventAttributes>,
+    #[serde(
+        rename = "semaphoreTokenLostEventAttributes",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub semaphore_token_lost_event_attributes: Option<crate::tasks::SemaphoreTokenLostEventAttributes>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

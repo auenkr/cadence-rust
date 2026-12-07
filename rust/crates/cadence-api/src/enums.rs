@@ -260,6 +260,18 @@ cadence_enum!(EventType {
     SemaphoreAcquireInitiated = 42 => "SemaphoreAcquireInitiated",
     SemaphoreAcquired = 43 => "SemaphoreAcquired",
     SemaphoreReleased = 44 => "SemaphoreReleased",
+    SemaphoreAcquireFailed = 45 => "SemaphoreAcquireFailed",
+    SemaphoreTokenLost = 46 => "SemaphoreTokenLost",
+});
+
+cadence_enum!(SemaphoreAcquireFailedCause {
+    NotFound = 0 => "NOT_FOUND",
+    TimedOut = 1 => "TIMED_OUT",
+});
+
+cadence_enum!(SemaphoreTokenLostCause {
+    NotHeld = 0 => "NOT_HELD",
+    Reset = 1 => "RESET",
 });
 
 cadence_enum!(HistoryEventFilterType {

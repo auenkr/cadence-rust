@@ -6014,6 +6014,44 @@ impl ToThrift for SemaphoreReleasedEventAttributes {
     }
 }
 
+impl FromThrift for SemaphoreAcquireFailedEventAttributes {
+    fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
+        Ok(Self {
+            cause: s.opt_enum(10)?,
+            initiated_event_id: s.opt_i64(20)?.unwrap_or(0),
+        })
+    }
+}
+
+impl ToThrift for SemaphoreAcquireFailedEventAttributes {
+    fn to_thrift(&self) -> Struct {
+        let mut f = Fields::new();
+        f.oenum(10, self.cause);
+        f.fields.push((20, Value::I64(self.initiated_event_id)));
+        f.finish()
+    }
+}
+
+impl FromThrift for SemaphoreTokenLostEventAttributes {
+    fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
+        Ok(Self {
+            token_id: s.opt_i32(10)?.unwrap_or(0),
+            initiated_event_id: s.opt_i64(20)?.unwrap_or(0),
+            cause: s.opt_enum(30)?,
+        })
+    }
+}
+
+impl ToThrift for SemaphoreTokenLostEventAttributes {
+    fn to_thrift(&self) -> Struct {
+        let mut f = Fields::new();
+        f.fields.push((10, Value::I32(self.token_id)));
+        f.fields.push((20, Value::I64(self.initiated_event_id)));
+        f.oenum(30, self.cause);
+        f.finish()
+    }
+}
+
 impl FromThrift for StartChildWorkflowExecutionInitiatedEventAttributes {
     fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
         Ok(Self {
@@ -6475,6 +6513,8 @@ impl FromThrift for HistoryEvent {
             semaphore_acquire_initiated_event_attributes: s.opt_struct(460)?,
             semaphore_acquired_event_attributes: s.opt_struct(470)?,
             semaphore_released_event_attributes: s.opt_struct(480)?,
+            semaphore_acquire_failed_event_attributes: s.opt_struct(490)?,
+            semaphore_token_lost_event_attributes: s.opt_struct(500)?,
             marker_recorded_event_attributes: s.opt_struct(250)?,
             workflow_execution_continued_as_new_event_attributes: s.opt_struct(330)?,
             start_child_workflow_execution_initiated_event_attributes: s.opt_struct(340)?,
@@ -6550,6 +6590,8 @@ impl ToThrift for HistoryEvent {
         );
         f.ostruct(470, self.semaphore_acquired_event_attributes.as_ref());
         f.ostruct(480, self.semaphore_released_event_attributes.as_ref());
+        f.ostruct(490, self.semaphore_acquire_failed_event_attributes.as_ref());
+        f.ostruct(500, self.semaphore_token_lost_event_attributes.as_ref());
         f.ostruct(250, self.marker_recorded_event_attributes.as_ref());
         f.ostruct(
             260,
@@ -6955,6 +6997,15 @@ mod tests {
             token_id: 3,
             initiated_event_id: 9,
             decision_task_completed_event_id: 12,
+        });
+        round_trip(&SemaphoreAcquireFailedEventAttributes {
+            cause: Some(SemaphoreAcquireFailedCause::TimedOut),
+            initiated_event_id: 9,
+        });
+        round_trip(&SemaphoreTokenLostEventAttributes {
+            token_id: 3,
+            initiated_event_id: 9,
+            cause: Some(SemaphoreTokenLostCause::Reset),
         });
     }
 

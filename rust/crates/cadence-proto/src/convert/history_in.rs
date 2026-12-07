@@ -282,6 +282,19 @@ fn semaphore_acquire_initiated_event_attributes(v: p::SemaphoreAcquireInitiatedE
 fn semaphore_acquired_event_attributes(v: p::SemaphoreAcquiredEventAttributes) -> Result<tasks::SemaphoreAcquiredEventAttributes, Status> {
     Ok(tasks::SemaphoreAcquiredEventAttributes { token_id: v.token_id, initiated_event_id: v.initiated_event_id })
 }
+fn semaphore_acquire_failed_event_attributes(v: p::SemaphoreAcquireFailedEventAttributes) -> Result<tasks::SemaphoreAcquireFailedEventAttributes, Status> {
+    Ok(tasks::SemaphoreAcquireFailedEventAttributes {
+        cause: enum_in(v.cause, enums::SemaphoreAcquireFailedCause::from_i32)?,
+        initiated_event_id: v.initiated_event_id,
+    })
+}
+fn semaphore_token_lost_event_attributes(v: p::SemaphoreTokenLostEventAttributes) -> Result<tasks::SemaphoreTokenLostEventAttributes, Status> {
+    Ok(tasks::SemaphoreTokenLostEventAttributes {
+        token_id: v.token_id,
+        initiated_event_id: v.initiated_event_id,
+        cause: enum_in(v.cause, enums::SemaphoreTokenLostCause::from_i32)?,
+    })
+}
 fn semaphore_released_event_attributes(v: p::SemaphoreReleasedEventAttributes) -> Result<tasks::SemaphoreReleasedEventAttributes, Status> {
     Ok(tasks::SemaphoreReleasedEventAttributes { token_id: v.token_id, initiated_event_id: v.initiated_event_id, decision_task_completed_event_id: v.decision_task_completed_event_id })
 }
@@ -548,6 +561,8 @@ pub fn event(v: p::HistoryEvent) -> Result<st::HistoryEvent, Status> {
         Some(p::history_event::Attributes::SemaphoreAcquireInitiatedEventAttributes(a)) => { out.event_type = Some(enums::EventType::SemaphoreAcquireInitiated); out.semaphore_acquire_initiated_event_attributes = Some(semaphore_acquire_initiated_event_attributes(a)?); }
         Some(p::history_event::Attributes::SemaphoreAcquiredEventAttributes(a)) => { out.event_type = Some(enums::EventType::SemaphoreAcquired); out.semaphore_acquired_event_attributes = Some(semaphore_acquired_event_attributes(a)?); }
         Some(p::history_event::Attributes::SemaphoreReleasedEventAttributes(a)) => { out.event_type = Some(enums::EventType::SemaphoreReleased); out.semaphore_released_event_attributes = Some(semaphore_released_event_attributes(a)?); }
+        Some(p::history_event::Attributes::SemaphoreAcquireFailedEventAttributes(a)) => { out.event_type = Some(enums::EventType::SemaphoreAcquireFailed); out.semaphore_acquire_failed_event_attributes = Some(semaphore_acquire_failed_event_attributes(a)?); }
+        Some(p::history_event::Attributes::SemaphoreTokenLostEventAttributes(a)) => { out.event_type = Some(enums::EventType::SemaphoreTokenLost); out.semaphore_token_lost_event_attributes = Some(semaphore_token_lost_event_attributes(a)?); }
         None => return Err(Status::internal("History event attributes are missing.")),
     }
     Ok(out)
