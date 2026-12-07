@@ -41,3 +41,5 @@ gh workflow run frontend-mixed-gate.yml -R auenkr/cadence-rust \
 ```
 
 The existing three-day artifact contains the live activity and checkpoint, S3 request trace, object hashes and headers, build and running executable SHA256s, and the Go reader output. Live history deletion is outside this gate.
+
+[Focused multipart run 47779330599](https://github.com/auenkr/cadence-rust/actions/runs/47779330599) started on `07d89e3c812b185d4de9788fb9c55985d003c101`. Its conclusion and Rust Worker SHA256 are pending at dispatch. Local verification covered Python syntax, CLI argument validation, workflow YAML, embedded shell syntax, and `git diff --check`.
