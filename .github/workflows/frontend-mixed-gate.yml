@@ -18,6 +18,10 @@ on:
         description: For Worker S3 redelivery, hold part 1 and verify resume from a persisted heartbeat
         type: boolean
         default: false
+      worker_gcs_multipart_checkpoint:
+        description: Replace Go Worker during a live GCS upload and verify resume from a persisted heartbeat
+        type: boolean
+        default: false
       worker_scheduler:
         description: Run the PostgreSQL Go vs Rust Worker scheduler timer restart gate
         type: boolean
@@ -88,12 +92,12 @@ on:
 
 concurrency:
   # Keep Frontend samples independent and cancel superseded Worker gate runs on a branch.
-  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.worker_s3_redelivery && 'worker-s3-redelivery' || inputs.worker_scheduler && 'worker-scheduler' || inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}
+  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.worker_s3_redelivery && 'worker-s3-redelivery' || inputs.worker_gcs_multipart_checkpoint && 'worker-gcs-redelivery' || inputs.worker_scheduler && 'worker-scheduler' || inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   gate:
-    if: ${{ !inputs.worker_async_recovery && !inputs.worker_s3_redelivery && !inputs.worker_scheduler }}
+    if: ${{ !inputs.worker_async_recovery && !inputs.worker_s3_redelivery && !inputs.worker_gcs_multipart_checkpoint && !inputs.worker_scheduler }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -199,7 +203,7 @@ jobs:
           retention-days: 3
   worker-mixed:
     name: ${{ inputs.worker_scheduler && 'Worker scheduler timer restart' || 'Worker async Kafka recovery' }}
-    if: ${{ (inputs.worker_async_recovery || inputs.worker_scheduler) && !inputs.worker_s3_redelivery && github.repository == 'auenkr/cadence-rust' }}
+    if: ${{ (inputs.worker_async_recovery || inputs.worker_scheduler) && !inputs.worker_s3_redelivery && !inputs.worker_gcs_multipart_checkpoint && github.repository == 'auenkr/cadence-rust' }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -291,12 +295,17 @@ jobs:
             out/*/run/*.cmd
             out/*/run/*.sha256
           retention-days: 3
-  worker-s3-redelivery:
-    if: ${{ inputs.worker_s3_redelivery && github.repository == 'auenkr/cadence-rust' }}
+  worker-cloud-redelivery:
+    if: ${{ (inputs.worker_s3_redelivery || inputs.worker_gcs_multipart_checkpoint) && github.repository == 'auenkr/cadence-rust' }}
+    name: worker-${{ matrix.backend }}-redelivery
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: ${{ fromJSON(inputs.worker_s3_redelivery && inputs.worker_gcs_multipart_checkpoint && '["s3","gcs"]' || inputs.worker_s3_redelivery && '["s3"]' || '["gcs"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/worker-s3-redelivery-target
+      CARGO_TARGET_DIR: ${{ github.workspace }}/worker-${{ matrix.backend }}-redelivery-target
     steps:
       - uses: actions/checkout@v4
         with:
@@ -327,27 +336,45 @@ jobs:
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
           sha256sum out/cadence-go-server out/cadence-cli > out/go-binaries.sha256
-      - name: Kill Go Worker during S3 upload and check Rust redelivery
+      - name: Build the pinned Go GCS reader
+        if: matrix.backend == 'gcs'
+        working-directory: go/common/archiver/gcloud
+        run: |
+          reader_source="$GITHUB_WORKSPACE/tests/gates/gcs-reader/main.go"
+          gofmt -d "$reader_source" | tee "$GITHUB_WORKSPACE/out/go-gcs-reader-format.diff"
+          test ! -s "$GITHUB_WORKSPACE/out/go-gcs-reader-format.diff"
+          go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/gcs-reader" "$reader_source"
+          sha256sum "$GITHUB_WORKSPACE/out/gcs-reader" > "$GITHUB_WORKSPACE/out/go-gcs-reader.sha256"
+      - name: Kill Go Worker during upload and check Rust redelivery
         env:
-          CADENCE_GATE_S3: "true"
+          ARCHIVE_BACKEND: ${{ matrix.backend }}
+          CADENCE_GATE_S3: ${{ matrix.backend == 's3' }}
           CADENCE_S3_DOCKER: "true"
           CADENCE_S3_READER: "true"
+          CADENCE_GATE_GCS: ${{ matrix.backend == 'gcs' }}
           CADENCE_GATE_MULTIPART_CHECKPOINT: ${{ inputs.worker_s3_multipart_checkpoint }}
         run: |
-          checkpoint_args=()
-          if [ "$CADENCE_GATE_MULTIPART_CHECKPOINT" = "true" ]; then
-            checkpoint_args+=(--worker-s3-multipart-checkpoint)
+          if [ "$ARCHIVE_BACKEND" = gcs ]; then
+            gate_args=(--worker-gcs-multipart-checkpoint --gcs-reader "$GITHUB_WORKSPACE/out/gcs-reader")
+          else
+            gate_args=(--worker-s3-redelivery)
+            if [ "$CADENCE_GATE_MULTIPART_CHECKPOINT" = "true" ]; then
+              gate_args+=(--worker-s3-multipart-checkpoint)
+            fi
           fi
           status=0
           tests/gates/run-frontend-mysql-lane.sh "$GITHUB_WORKSPACE/out/gate" \
-            --worker-s3-redelivery --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
+            --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
             --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
             --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" --rust-root "$GITHUB_WORKSPACE" \
-            "${checkpoint_args[@]}" \
+            "${gate_args[@]}" \
             > out/gate.log 2>&1 || status=$?
           echo "$status" > out/gate.exit
           if [ -f out/gate/s3-reader ]; then
             sha256sum out/gate/s3-reader > out/go-s3-reader.sha256
+          fi
+          if [ -f out/gate/gcs-seed ]; then
+            sha256sum out/gate/gcs-seed > out/go-gcs-seed.sha256
           fi
           tail -80 out/gate.log
           test "$status" = 0
@@ -360,10 +387,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: worker-s3-redelivery
+          name: worker-${{ matrix.backend }}-redelivery
           path: |
             out/
             !out/cadence-go-server
             !out/cadence-cli
             !out/gate/s3-reader
+            !out/gcs-reader
+            !out/gate/gcs-seed
           retention-days: 3
