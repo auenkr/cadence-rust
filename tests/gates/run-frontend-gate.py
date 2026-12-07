@@ -634,7 +634,7 @@ try:
                 raise SystemExit(1)
 
         verify_recovery(
-            broker=args.kafka_broker, topic=args.kafka_topic, implementation=args.worker_async_recovery,
+            broker=args.kafka_broker, topic=args.kafka_topic,
             work=work, start_worker=lambda: start(worker_name, worker_cmd),
             stop_worker=crash_worker, sdk=sdk, record=record,
         )

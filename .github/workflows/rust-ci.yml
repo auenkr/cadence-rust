@@ -1023,7 +1023,10 @@ jobs:
           status=0
           for arm in go rust; do
             arm_status=0
-            tests/gates/run-frontend-mysql-lane.sh "$EVIDENCE_DIR/$arm" +              --worker-rebalance-live "$arm" --go-server "$RUNNER_TEMP/rebalance-go-server" +              --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" +              --driver "$RUNNER_TEMP/rebalance-capture" > "$EVIDENCE_DIR/$arm.log" 2>&1 || arm_status=$?
+            tests/gates/run-frontend-mysql-lane.sh "$EVIDENCE_DIR/$arm" \
+              --worker-rebalance-live "$arm" --go-server "$RUNNER_TEMP/rebalance-go-server" \
+              --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
+              --driver "$RUNNER_TEMP/rebalance-capture" > "$EVIDENCE_DIR/$arm.log" 2>&1 || arm_status=$?
             echo "$arm_status" > "$EVIDENCE_DIR/$arm.exit"
             tail -60 "$EVIDENCE_DIR/$arm.log"
             if compgen -G "$EVIDENCE_DIR/$arm/run/*.pb" > /dev/null; then
