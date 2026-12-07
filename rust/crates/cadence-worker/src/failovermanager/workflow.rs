@@ -14,7 +14,8 @@ use crate::client::CadenceClient;
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 use crate::sdk::converter;
 use crate::sdk::core::{
-    ActivityOptions, RetryPolicy, WorkflowContext, WorkflowError, WorkflowResult, DEFAULT_VERSION,
+    ActivityError, ActivityOptions, RetryPolicy, WorkflowContext, WorkflowError, WorkflowResult,
+    DEFAULT_VERSION, REASON_GENERIC,
 };
 
 pub const FAILOVER_WORKFLOW_ID: &str = "cadence-failover-manager";
@@ -273,9 +274,9 @@ pub fn validate_params(params: Option<&mut FailoverParams>) -> Result<(), &'stat
 pub fn get_operator(memo: &BTreeMap<String, Vec<u8>>) -> String {
     match memo.get(MEMO_KEY_FOR_OPERATOR) {
         None => UNKNOWN_OPERATOR.to_owned(),
-        Some(bytes) => {
-            serde_json::from_slice::<String>(bytes).unwrap_or_else(|_| UNKNOWN_OPERATOR.to_owned())
-        }
+        Some(bytes) => serde_json::from_slice::<Option<String>>(bytes)
+            .map(Option::unwrap_or_default)
+            .unwrap_or_else(|_| UNKNOWN_OPERATOR.to_owned()),
     }
 }
 
@@ -305,7 +306,7 @@ struct FailoverState {
 /// Go `FailoverWorkflow`.
 pub async fn failover_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowResult {
     let mut params = decode_input::<FailoverParams>(&raw)?;
-    validate_params(params.as_mut()).map_err(WorkflowError::generic)?;
+    validate_params(params.as_mut()).map_err(generic_workflow_error)?;
     let params = params.expect("validated");
 
     let st = Rc::new(RefCell::new(FailoverState {
@@ -413,13 +414,32 @@ pub async fn failover_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowRe
 }
 
 /// Go returns the activity error itself from the workflow.
-pub(crate) fn activity_to_workflow_error(e: crate::sdk::core::ActivityError) -> WorkflowError {
+pub(crate) fn activity_to_workflow_error(e: ActivityError) -> WorkflowError {
     match e {
-        crate::sdk::core::ActivityError::Failed { reason, details } => {
-            WorkflowError::Failed { reason, details }
-        }
-        crate::sdk::core::ActivityError::Canceled => WorkflowError::Canceled,
-        other => WorkflowError::generic(other.to_string()),
+        ActivityError::Failed { reason, details } => WorkflowError::Failed { reason, details },
+        ActivityError::Canceled => WorkflowError::Canceled,
+        ActivityError::TimedOut(kind) => WorkflowError::Failed {
+            reason: format!("cadenceInternal:Timeout {}", timeout_type_name(kind)),
+            details: Vec::new(),
+        },
+        ActivityError::Invalid(message) => generic_workflow_error(message),
+    }
+}
+
+pub(crate) fn timeout_type_name(kind: i32) -> String {
+    match kind {
+        1 => "START_TO_CLOSE".into(),
+        2 => "SCHEDULE_TO_START".into(),
+        3 => "SCHEDULE_TO_CLOSE".into(),
+        4 => "HEARTBEAT".into(),
+        _ => format!("TimeoutType({})", i64::from(kind) - 1),
+    }
+}
+
+pub(crate) fn generic_workflow_error(message: impl AsRef<str>) -> WorkflowError {
+    WorkflowError::Failed {
+        reason: REASON_GENERIC.to_owned(),
+        details: message.as_ref().as_bytes().to_vec(),
     }
 }
 
@@ -511,6 +531,7 @@ async fn failover_domains_by_batch(
 pub async fn rebalance_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowResult {
     // Go dereferences params; a nil input panics there, here it decodes as zero.
     let params = decode_input::<RebalanceParams>(&raw)?.unwrap_or_default();
+    ctx.observe_replay_activity(super::FAILOVER_ACTIVITY);
     let domain_data: Option<Vec<Option<DomainRebalanceData>>> = ctx
         .execute_activity_args(
             super::GET_REBALANCE_DOMAINS_ACTIVITY,
@@ -525,11 +546,19 @@ pub async fn rebalance_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowR
         .into_iter()
         .flatten()
         .collect();
-    let per_cluster = get_domains_by_cluster(&domain_data);
+    let mut per_cluster = get_domains_by_cluster(&domain_data);
 
     let mut result = RebalanceResult::default();
-    // Go ranges over a map (random order); sorted here.
-    for (cluster, domains) in per_cluster {
+    while !per_cluster.is_empty() {
+        // Go's map traversal can start with any cluster. Honor the recorded
+        // choice on replay and use a stable order when scheduling new work.
+        let recorded = ctx
+            .replay_activity_input()
+            .and_then(|raw| converter::decode::<FailoverActivityParams>(&raw).ok());
+        let (cluster, domains) = recorded
+            .and_then(|p| per_cluster.remove_entry(&p.target_cluster))
+            .or_else(|| per_cluster.pop_first())
+            .expect("at least one cluster remains");
         let fp = FailoverParams {
             target_cluster: cluster,
             batch_failover_size: params.batch_failover_size,
@@ -645,8 +674,11 @@ pub fn should_allow_rebalance(d: &pb::Domain) -> bool {
         && d.clusters.iter().any(|c| c.cluster_name == preferred)
 }
 
-fn fail(msg: impl AsRef<str>) -> ActivityFailure {
-    ActivityFailure::generic(msg)
+pub(crate) fn fail(msg: impl AsRef<str>) -> ActivityFailure {
+    ActivityFailure::Failed {
+        reason: REASON_GENERIC.to_owned(),
+        details: msg.as_ref().as_bytes().to_vec(),
+    }
 }
 
 /// Go `getAllDomains`.
@@ -962,6 +994,8 @@ mod tests {
         assert_eq!(get_operator(&memo), "alice");
         memo.insert("operator".into(), b"bad".to_vec());
         assert_eq!(get_operator(&memo), "unknown");
+        memo.insert("operator".into(), b"null".to_vec());
+        assert_eq!(get_operator(&memo), "");
     }
 
     #[test]

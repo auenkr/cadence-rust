@@ -2092,6 +2092,104 @@ async fn rebalance_v1_schedules_get_rebalance_domains() {
     );
 }
 
+#[tokio::test]
+async fn rebalance_v1_resumes_go_history_with_later_sorted_cluster_first() {
+    use crate::failovermanager as fm;
+
+    let schedule = |id: &str, name: &str, payload: &[u8]| {
+        A::ActivityTaskScheduledEventAttributes(pb::ActivityTaskScheduledEventAttributes {
+            activity_id: id.into(),
+            activity_type: Some(pb::ActivityType { name: name.into() }),
+            input: Some(pb::Payload {
+                data: payload.to_vec(),
+            }),
+            ..Default::default()
+        })
+    };
+    let complete = |scheduled_event_id, payload: &[u8]| {
+        A::ActivityTaskCompletedEventAttributes(pb::ActivityTaskCompletedEventAttributes {
+            scheduled_event_id,
+            result: Some(pb::Payload {
+                data: payload.to_vec(),
+            }),
+            ..Default::default()
+        })
+    };
+    let zeta_batch = br#"{"Domains":["z1"],"TargetCluster":"zeta"}"#;
+    let alpha_batch = br#"{"Domains":["a1","a2"],"TargetCluster":"alpha"}"#;
+    let mut events = vec![
+        ev(
+            1,
+            started_with(fm::TASK_LIST, br#"{"BatchFailoverSize":10}"#.to_vec()),
+        ),
+        ev(2, dt_sched()),
+        ev(3, dt_started()),
+        ev(4, dt_completed()),
+        ev(5, schedule("0", fm::GET_REBALANCE_DOMAINS_ACTIVITY, b"")),
+        ev(
+            6,
+            complete(
+                5,
+                br#"[{"DomainName":"a1","PreferredCluster":"alpha"},{"DomainName":"z1","PreferredCluster":"zeta"},{"DomainName":"a2","PreferredCluster":"alpha"}]"#,
+            ),
+        ),
+        ev(7, dt_sched()),
+        ev(8, dt_started()),
+        ev(9, dt_completed()),
+        ev(
+            10,
+            A::MarkerRecordedEventAttributes(pb::MarkerRecordedEventAttributes {
+                marker_name: "Version".into(),
+                details: Some(pb::Payload {
+                    data: b"\"active-active-cluster-attribute-failover\"\n1\n".to_vec(),
+                }),
+                ..Default::default()
+            }),
+        ),
+        ev(11, schedule("1", fm::FAILOVER_ACTIVITY, zeta_batch)),
+        ev(
+            12,
+            A::ActivityTaskFailedEventAttributes(pb::ActivityTaskFailedEventAttributes {
+                scheduled_event_id: 11,
+                failure: Some(pb::Failure {
+                    reason: "fail".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        ),
+        ev(13, dt_sched()),
+        ev(14, dt_started()),
+    ];
+    let registry = failover_registry();
+    let out =
+        process_decision_task(&registry, input(fm::REBALANCE_WORKFLOW_TYPE, events.clone()))
+            .unwrap();
+    let next = scheduled_activity(&out.decisions);
+    let actual: serde_json::Value = converter::decode(&next.input.as_ref().unwrap().data).unwrap();
+    assert_eq!(actual["Domains"], serde_json::json!(["a1", "a2"]));
+    assert_eq!(actual["TargetCluster"], "alpha");
+
+    events.extend([
+        ev(15, dt_completed()),
+        ev(16, schedule("2", fm::FAILOVER_ACTIVITY, alpha_batch)),
+        ev(17, complete(16, br#"{"SuccessDomains":["a1","a2"]}"#)),
+        ev(18, dt_sched()),
+        ev(19, dt_started()),
+    ]);
+    let out =
+        process_decision_task(&registry, input(fm::REBALANCE_WORKFLOW_TYPE, events)).unwrap();
+    let Some(DA::CompleteWorkflowExecutionDecisionAttributes(completed)) =
+        &out.decisions[0].attributes
+    else {
+        panic!("expected workflow completion, got {:?}", out.decisions);
+    };
+    let result: fm::workflow::RebalanceResult =
+        converter::decode(&completed.result.as_ref().unwrap().data).unwrap();
+    assert_eq!(result.success_domains, ["a1", "a2"]);
+    assert_eq!(result.failed_domains, ["z1"]);
+}
+
 fn scheduler_registry(fired: std::sync::Arc<AtomicU32>) -> Registry {
     use crate::scheduler::workflow::{scheduler_workflow, CounterFn, ProcessFireFn};
     let mut r = Registry::default();
