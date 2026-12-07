@@ -99,8 +99,21 @@ func main() {
 	}
 	defer d.Stop()
 	rpc := workflowserviceclient.New(d.ClientConfig("cadence-frontend"))
+	if os.Getenv("FE_MODE") == "worker-domain-deprecation" {
+		if !step("worker-domain-deprecation", workerDomainDeprecation(rpc, domain)) {
+			os.Exit(1)
+		}
+		return
+	}
 	if phase, ok := strings.CutPrefix(os.Getenv("FE_MODE"), "worker-async-"); ok {
 		if err := workerAsyncRecovery(rpc, domain, phase); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if phase, ok := strings.CutPrefix(os.Getenv("FE_MODE"), "worker-scheduler-"); ok {
+		if err := workerSchedulerGate(rpc, domain, phase, marks); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

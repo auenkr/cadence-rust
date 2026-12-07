@@ -20,7 +20,7 @@ ap.add_argument('--all-rust-recovery', action='store_true',
 ap.add_argument('--go-server', type=Path, help='Go cadence-server (worker/history); not needed with --rust-worker-binary and --rust-history-binary')
 ap.add_argument('--rust-worker-binary', type=Path, help='Rust cadence-worker; replaces the Go worker. Schema is set up with rust/docker/cadence-auto-setup.sh (cadence-sql-tool/cadence-cassandra-tool must be in PATH)')
 ap.add_argument('--go-cli', type=Path)
-ap.add_argument('--driver', type=Path, required=True)
+ap.add_argument('--driver', type=Path)
 ap.add_argument('--rust-root', type=Path, help='checkout of rust_ref (for rust/config/development.yaml)')
 ap.add_argument('--go-rebalance-capture', action='store_true',
                 help='run an all-Go cluster only for the Worker rebalance history capture driver')
@@ -28,6 +28,8 @@ ap.add_argument('--worker-rebalance-live', choices=['go', 'rust'],
                 help='replace only the Go Worker during a persisted legacy rebalance timer')
 ap.add_argument('--worker-parent-close', choices=['go', 'rust'],
                 help='run only the async parent-close SDK scenario with two Go History hosts')
+ap.add_argument('--worker-domain-deprecation', choices=['go', 'rust'],
+                help='run only the domain deprecation workflow with Go Frontend, Matching and History')
 ap.add_argument('--rust-outbound', choices=['grpc', 'tchannel'], default='grpc')
 ap.add_argument('--sdk-timeout-seconds', type=int, default=900,
                 help='SDK driver wall-clock limit, including restart and shutdown (default: 900)')
@@ -37,6 +39,12 @@ ap.add_argument('--two-history', action='store_true', help='run a second History
 ap.add_argument('--kafka-topic', default='cadence-async-gate')
 ap.add_argument('--worker-async-recovery', choices=['go', 'rust'],
                 help='run only the async Kafka restart gate, with Go Frontend, Matching and History')
+ap.add_argument('--worker-s3-redelivery', action='store_true',
+                help='replace Go Worker during a live history upload to S3 on a running Go core')
+ap.add_argument('--worker-s3-multipart-checkpoint', action='store_true',
+                help='hold part 1 and require reuse of the Go History heartbeat for part 0')
+ap.add_argument('--worker-scheduler', choices=['go', 'rust'],
+                help='run the scheduler timer restart gate, with Go Frontend, Matching and History')
 ap.add_argument('--es-url', help='http://host:port of Elasticsearch; enables advanced visibility (needs --kafka-broker for the Go indexer)')
 ap.add_argument('--es-index', default='cadence-visibility-dev')
 ap.add_argument('--es-version', default='v7')
@@ -50,10 +58,22 @@ ap.add_argument('--gcs-endpoint', help='http://host:port of fake-gcs-server; ena
 ap.add_argument('--gcs-bucket', default='cadence-archival-gate-gcs')
 ap.add_argument('--gcs-seed', help='path of the gcs-seed Go helper (prints Go gstorage history filenames)')
 args = ap.parse_args()
+if sum(map(bool, (args.go_rebalance_capture, args.worker_rebalance_live,
+                  args.worker_parent_close, args.worker_domain_deprecation,
+                  args.worker_async_recovery, args.worker_s3_redelivery,
+                  args.worker_scheduler))) > 1:
+    ap.error('choose one focused gate')
+if args.worker_s3_multipart_checkpoint and not args.worker_s3_redelivery:
+    ap.error('--worker-s3-multipart-checkpoint requires --worker-s3-redelivery')
+if args.worker_s3_redelivery:
+    if not (args.database == 'mysql' and args.s3_endpoint and args.s3_reader):
+        ap.error('--worker-s3-redelivery requires MySQL, --s3-endpoint and --s3-reader')
+elif not args.driver:
+    ap.error('--driver is required')
 if args.go_rebalance_capture and not args.go_server:
     ap.error('--go-rebalance-capture requires --go-server')
 if args.worker_rebalance_live:
-    if not args.go_server or args.database != 'mysql' or args.go_rebalance_capture or args.worker_parent_close:
+    if not args.go_server or args.database != 'mysql':
         ap.error('--worker-rebalance-live requires --go-server and MySQL')
     if args.worker_rebalance_live == 'rust' and not args.rust_binary:
         ap.error('the Rust rebalance arm requires --rust-binary (cadence-worker)')
@@ -63,6 +83,11 @@ if args.worker_parent_close:
     if not (args.two_history and args.database == 'mysql' and args.go_cli):
         ap.error('--worker-parent-close needs --two-history, MySQL and --go-cli')
     if args.worker_parent_close == 'rust' and not (args.rust_binary and args.rust_root):
+        ap.error('the Rust Worker arm needs --rust-binary (cadence-worker) and --rust-root')
+elif args.worker_domain_deprecation:
+    if not (args.database == 'mysql' and args.go_server and args.go_cli and args.es_url) or args.two_history:
+        ap.error('--worker-domain-deprecation needs MySQL, --go-server, --go-cli and Elasticsearch with one History host')
+    if args.worker_domain_deprecation == 'rust' and not (args.rust_binary and args.rust_root):
         ap.error('the Rust Worker arm needs --rust-binary (cadence-worker) and --rust-root')
 elif not (args.go_rebalance_capture or args.worker_rebalance_live) and not (args.rust_binary and args.go_cli and args.rust_root):
     ap.error('the mixed gate needs --rust-binary, --go-cli and --rust-root')
@@ -87,6 +112,9 @@ if args.kafka_broker and not args.kafka_container:
     ap.error('--kafka-broker requires --kafka-container')
 if args.worker_async_recovery and not args.kafka_broker:
     ap.error('--worker-async-recovery requires Kafka')
+if args.worker_scheduler and (args.database != 'postgres' or args.two_history
+                              or args.rust_history_binary):
+    ap.error('--worker-scheduler requires the standalone PostgreSQL Worker lane')
 ASYNC_QUEUE = 'gate-async-queue'
 async_yaml = ''
 if args.kafka_broker:
@@ -122,6 +150,8 @@ keys = ['FRONTEND_PORT', 'MATCHING_PORT', 'HISTORY_PORT', 'WORKER_PORT', 'FRONTE
         'HISTORY_PORT_GRPC', 'FRONTEND_PORT_PPROF', 'MATCHING_PORT_PPROF', 'HISTORY_PORT_PPROF', 'WORKER_PORT_PPROF',
         'RUST_MATCHING_PORT', 'RUST_MATCHING_PORT_GRPC', 'HISTORY2_PORT', 'HISTORY2_PORT_GRPC', 'HISTORY2_PORT_PPROF',
         'FRONTEND_METRICS_PORT']
+if args.worker_s3_redelivery:
+    keys.append('S3_HOLD_PORT')
 socks = [socket.socket() for _ in keys]
 for s in socks:
     # Retry on collision with a port already in use (observed flake: EADDRINUSE).
@@ -140,12 +170,18 @@ for s in socks:
 
 # ---- configs
 dyn = (root / 'go/config/dynamicconfig/development.yaml').read_text()
+if args.worker_s3_redelivery:
+    # Force History's signal path and a predictable archiver workflow ID.
+    dyn += ('\nhistory.timerProcessorHistoryArchivalSizeLimit:\n  - value: 0\n'
+            'history.numArchiveSystemWorkflows:\n  - value: 1\n')
 if args.worker_parent_close:
     dyn += ('\nsystem.enableParentClosePolicyWorker:\n  - value: true\n'
             'history.parentClosePolicyThreshold:\n  - value: 1\n'
             'history.numParentClosePolicySystemWorkflows:\n  - value: 1\n')
 if args.worker_rebalance_live and 'system.enableFailoverManager:' not in dyn:
     dyn += '\nsystem.enableFailoverManager:\n  - value: true\n'
+if args.worker_scheduler:
+    dyn += '\nworker.schedulerRefreshInterval:\n  - value: "2s"\n'
 if args.es_url:
     assert 'value: "db"' in dyn
     dyn = dyn.replace('value: "db"', 'value: "es"')
@@ -169,9 +205,10 @@ if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'off':
 (work / 'rust-dynamic-config.yaml').write_text(rust_dyn + f'\nsystem.enableGRPCOutbound:\n  - value: {str(args.rust_outbound == "grpc").lower()}\nfrontend.sendRawWorkflowHistory:\n  - value: true\n' + (''.join(f'\n{k}:\n  - value: true\n' for k in ('history.enableTimerQueueV2', 'history.enableTransferQueueV2') if k + ':' not in dyn) if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'true' else ''))
 (work / 'config/base.yaml').write_text((root / 'go/config/base.yaml').read_text())
 matching_seed = 'MATCHING_PORT' if args.go_rebalance_capture or args.worker_parent_close else 'RUST_MATCHING_PORT'
-if args.worker_async_recovery or args.worker_rebalance_live:
-    # Ringpop sizes bootstrap quorum from the seed list. The crash target
-    # must be able to join the core without being required for core startup.
+if (args.worker_async_recovery or args.worker_rebalance_live or args.worker_s3_redelivery
+        or args.worker_scheduler or args.worker_domain_deprecation):
+    # Ringpop sizes bootstrap quorum from the seed list. The core has to be
+    # ready before the independently managed Worker joins it.
     seed_keys = ['FRONTEND_PORT', 'HISTORY_PORT', 'MATCHING_PORT']
 else:
     seed_keys = ['FRONTEND_PORT', 'HISTORY_PORT', 'WORKER_PORT', matching_seed]
@@ -208,6 +245,9 @@ def add_gcs(cfg):
     # development.yaml already has gstorage for history only; add it where missing (visibility)
     return re.sub(r'(        dirMode: "0766"\n)(?!      gstorage)', r'\1      gstorage:\n        credentialsPath: ""\n', cfg) if args.gcs_endpoint else cfg
 text = add_s3(add_gcs(text))
+if args.worker_s3_redelivery:
+    text = text.replace(json.dumps(args.s3_endpoint),
+                        json.dumps('http://127.0.0.1:' + ports['S3_HOLD_PORT']))
 text = text.rstrip('\n') + '\n' + async_yaml
 (work / 'config/development.yaml').write_text(text)
 if args.two_history:
@@ -296,6 +336,9 @@ rt = rt.replace('/tmp/cadence_vis_archival/development', str(work / 'visibility-
 rt = rt.replace('/tmp/blobstore', str(work / 'blobstore'))
 rt = rebalance_peer(rt)
 rt = add_s3(add_gcs(rt))
+if args.worker_s3_multipart_checkpoint:
+    rt = rt.replace(json.dumps(args.s3_endpoint),
+                    json.dumps('http://127.0.0.1:' + ports['S3_HOLD_PORT']))
 # Keep the metrics listener out of the runner's ephemeral client port range.
 prom_port = ports['FRONTEND_METRICS_PORT']
 rt, n = re.subn(r'(?m)^(  frontend:\n(?:.*\n)*?    metrics:\n)      statsd:\n        hostPort: "127.0.0.1:8125"\n        prefix: "cadence"\n',
@@ -578,32 +621,163 @@ def worker_parent_close_gate():
     record_services_alive('after')
 
 
+def worker_scheduler_gate():
+    arm = args.worker_scheduler
+    core = 'go-frontend-matching-history'
+    worker = f'{arm}-worker'
+    service_names[:] = [core, worker]
+    go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
+    core_services = ['frontend', 'matching', 'history']
+    core_cmd = [*go_cmd, '--auto-setup', '--services', ','.join(core_services)]
+    worker_cmd = ([*go_cmd, '--services', 'worker'] if arm == 'go' else
+                  [args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
+                   'start', '--services', 'worker'])
+    domain = 'worker-scheduler-gate'
+    sdk_env = {**os.environ, 'FE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}',
+               'FE_GRPC': f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}',
+               'FE_CLI': str(args.go_cli.resolve()), 'FE_DOMAIN': domain, 'FE_MARK_DIR': str(work)}
+    if arm == 'rust':
+        built = subprocess.check_output(['sha256sum', args.rust_binary], text=True)
+        (work / 'rust-binary.sha256').write_text(built)
+
+    def sdk(phase):
+        return run(f'sdk-scheduler-{phase}', [args.driver], timeout=420,
+                   env={**sdk_env, 'FE_MODE': f'worker-scheduler-{phase}'})
+
+    def check_stack(phase, worker_running):
+        def server_pids(path):
+            pids = []
+            for exe in Path('/proc').glob('[0-9]*/exe'):
+                try:
+                    if exe.readlink() == path.resolve():
+                        pids.append(int(exe.parent.name))
+                except OSError:
+                    continue
+            return sorted(pids)
+
+        go_pids = server_pids(args.go_server)
+        rust_pids = server_pids(args.rust_binary)
+        evidence = {'goPids': go_pids, 'rustPids': rust_pids,
+                    'corePid': procs[core].pid, 'workerPid': procs[worker].pid}
+        expected_go = [procs[core].pid]
+        if worker_running and arm == 'go':
+            expected_go.append(procs[worker].pid)
+        expected_rust = [procs[worker].pid] if worker_running and arm == 'rust' else []
+        (work / f'{phase}-processes.json').write_text(json.dumps(evidence, indent=2))
+        matches = go_pids == sorted(expected_go) and rust_pids == expected_rust
+        record(f'{phase}-sole-worker-stack', matches, json.dumps(evidence))
+        return matches
+
+    def start_worker(phase):
+        start(worker, worker_cmd)
+        ready = wait_port(ports['WORKER_PORT'], 120, worker)
+        record(f'{phase}-worker-listening', ready)
+        if not ready or not check_stack(phase, True):
+            return False
+        if arm == 'rust':
+            launched = subprocess.check_output(
+                ['sha256sum', f'/proc/{procs[worker].pid}/exe'], text=True)
+            (work / f'{phase}-rust-binary.sha256').write_text(launched)
+            matches = launched.split()[0] == built.split()[0]
+            record(f'{phase}-rust-worker-executable', matches, launched.strip())
+            return matches
+        return True
+
+    start(core, core_cmd)
+    if not wait_go_services(core, core_services):
+        return
+    if not run('register-scheduler-domain', [*cli_g, '--domain', domain, 'domain', 'register', '--retention', '1']):
+        return
+    if not start_worker('before-crash') or not sdk('checkpoint'):
+        return
+    kill(worker)
+    crashed = procs[worker].returncode == -signal.SIGKILL
+    record('worker-sigkill', crashed, f'pid={procs[worker].pid} exit={procs[worker].returncode}')
+    if not crashed or not check_stack('worker-stopped', False) or not sdk('offline'):
+        return
+    if not start_worker('after-restart') or not sdk('resume'):
+        return
+    check_stack('finished', True)
+
+
+def prepare_worker_only_stack(arm):
+    go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
+    go_core = ['frontend', 'matching', 'history']
+    core_name = 'go-frontend-matching-history'
+    worker_name = f'{arm}-worker'
+    service_names[:] = [core_name, worker_name]
+    core_cmd = [*go_cmd, '--auto-setup', '--services', ','.join(go_core)]
+    worker_cmd = ([*go_cmd, '--services', 'worker'] if arm == 'go' else
+                  [args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
+                   'start', '--services', 'worker'])
+    (work / 'service-stack.json').write_text(json.dumps({
+        'goCoreServices': go_core, 'worker': arm,
+        'coreCommand': list(map(str, core_cmd)), 'workerCommand': list(map(str, worker_cmd)),
+    }, indent=2))
+    if arm == 'rust':
+        (work / 'rust-binary.sha256').write_text(subprocess.check_output(
+            ['sha256sum', str(args.rust_binary)], text=True))
+    start(core_name, core_cmd)
+    if not wait_go_services(core_name, go_core, 'go-core-ready'):
+        raise SystemExit(1)
+    return worker_name, worker_cmd
+
+
 status = 0
 try:
+    if args.worker_scheduler:
+        worker_scheduler_gate()
+        raise SystemExit(0)
     if args.worker_rebalance_live:
         worker_rebalance_gate()
         raise SystemExit(0)
-    if args.worker_parent_close:
-        worker_parent_close_gate()
-        raise SystemExit(0)
-    if args.worker_async_recovery:
-        from worker_async_recovery import verify_recovery
+    if args.worker_s3_redelivery:
+        from worker_s3_redelivery import verify_redelivery
 
         go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
         go_core = ['frontend', 'matching', 'history']
         core_name = 'go-frontend-matching-history'
-        worker_name = f'{args.worker_async_recovery}-worker'
-        service_names = [core_name, worker_name]
-        worker_cmd = ([*go_cmd, '--services', 'worker'] if args.worker_async_recovery == 'go' else
-                      [args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
-                       'start', '--services', 'worker'])
-        (work / 'service-stack.json').write_text(json.dumps({
-            'goCoreServices': go_core, 'worker': args.worker_async_recovery,
-            'coreCommand': list(map(str, go_cmd)), 'workerCommand': list(map(str, worker_cmd)),
-        }, indent=2))
-        start(core_name, [*go_cmd, '--auto-setup', '--services', ','.join(go_core)])
-        if not wait_go_services(core_name, go_core, 'go-core-ready'):
-            raise SystemExit(1)
+        service_names = [core_name, 'go-worker', 'rust-worker']
+
+        def start_core():
+            start(core_name, [*go_cmd, '--auto-setup', '--services', ','.join(go_core)])
+            if not wait_go_services(core_name, go_core, 'go-core-ready'):
+                raise RuntimeError('Go core did not start')
+            return procs[core_name]
+
+        verify_redelivery(
+            work=work, cli=cli_g, endpoint=args.s3_endpoint, bucket=args.s3_bucket,
+            reader=args.s3_reader, hold_port=int(ports['S3_HOLD_PORT']), start_core=start_core,
+            start_worker=lambda: start('go-worker', [*go_cmd, '--services', 'worker']),
+            stop_worker=lambda: kill('go-worker'),
+            start_rust=lambda: start('rust-worker', [
+                args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
+                'start', '--services', 'worker']),
+            procs=procs, record=record, multipart=args.worker_s3_multipart_checkpoint,
+        )
+        record('rust-worker-alive-after-redelivery', procs['rust-worker'].poll() is None)
+        raise SystemExit(0)
+    if args.worker_parent_close:
+        worker_parent_close_gate()
+        raise SystemExit(0)
+    if args.worker_domain_deprecation:
+        worker_name, worker_cmd = prepare_worker_only_stack(args.worker_domain_deprecation)
+        start(worker_name, worker_cmd)
+        domain = 'worker-deprecation-gate-' + secrets.token_hex(4)
+        register = [*cli_t, '--domain', domain, 'domain', 'register', '--retention', '1',
+                    '--global_domain', 'false', '--history_archival_status', 'enabled',
+                    '--visibility_archival_status', 'enabled']
+        if run('register-disposable-domain', register):
+            run('sdk-domain-deprecation', [args.driver], timeout=480, env={
+                **os.environ, 'FE_MODE': 'worker-domain-deprecation', 'FE_DOMAIN': domain,
+                'FE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}',
+            })
+        record_services_alive('after-deprecation')
+        raise SystemExit(0)
+    if args.worker_async_recovery:
+        from worker_async_recovery import verify_recovery
+
+        worker_name, worker_cmd = prepare_worker_only_stack(args.worker_async_recovery)
         domain = 'worker-async-recovery'
         domain_cli = [*cli_g, '--domain', domain]
         if not run('register-async-domain', [*domain_cli, 'domain', 'register', '--retention', '1']):
@@ -620,10 +794,6 @@ try:
             if not run(f'sdk-{phase}', [args.driver], timeout=160,
                        env={**sdk_env, 'FE_MODE': f'worker-async-{phase}'}):
                 raise SystemExit(1)
-
-        if args.worker_async_recovery == 'rust':
-            (work / 'rust-binary.sha256').write_text(subprocess.run(
-                ['sha256sum', str(args.rust_binary)], check=True, capture_output=True, text=True).stdout)
 
         def crash_worker():
             worker = procs[worker_name]
