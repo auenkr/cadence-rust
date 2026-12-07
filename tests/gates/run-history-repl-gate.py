@@ -353,13 +353,23 @@ def worker_rebalance_gate():
         a, b = left.get('domain', {}), right.get('domain', {})
         info = b.get('domainInfo', {})
         replication = b.get('replicationConfiguration', {})
-        valid = (a == b and info.get('uuid') and info.get('name') == name and b.get('isGlobalDomain')
+        comparable = [a, b]
+        if initial is not None:
+            # Go writes the legacy history on the cluster handling the failover.
+            # Failover-version replication can leave that cluster-local data entry behind.
+            for index, domain in enumerate(comparable):
+                domain_info = domain.get('domainInfo', {})
+                data = dict(domain_info.get('data', {}))
+                data.pop('FailoverHistory', None)
+                comparable[index] = {**domain, 'domainInfo': {**domain_info, 'data': data}}
+        valid = (comparable[0] == comparable[1] and info.get('uuid') and info.get('name') == name
+                 and b.get('isGlobalDomain')
                  and b.get('configuration') and b.get('failoverVersion') == version
                  and replication.get('activeClusterName') == active
                  and {c['clusterName'] for c in replication.get('clusters', [])} == set(cur.values())
                  and info.get('data', {}).get('IsManagedByCadence') == 'true'
                  and info['data'].get('PreferredCluster') == cur['A'])
-        if initial:
+        if initial is not None:
             valid = (valid and initial['domainInfo']['uuid'] == info.get('uuid')
                      and initial['configuration'] == b.get('configuration'))
         return valid, b, f'A={a} B={b} {err_a} {err_b}'
