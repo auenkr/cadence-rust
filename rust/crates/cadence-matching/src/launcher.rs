@@ -2194,7 +2194,8 @@ async fn run_with_lifecycle(
             let percentage = std::sync::Arc::new(move || {
                 let overlay = overlay.lock().expect("Matching dynamic config lock");
                 cadence_persistence::dynamic_config::integer(
-                    overlay.operational_property_values("matching.percentageOnboardedToShardManager"),
+                    overlay
+                        .operational_property_values("matching.percentageOnboardedToShardManager"),
                     None,
                     0,
                 )
@@ -2203,7 +2204,9 @@ async fn run_with_lifecycle(
             let exclude_short_lived = std::sync::Arc::new(move || {
                 let overlay = overlay.lock().expect("Matching dynamic config lock");
                 cadence_persistence::dynamic_config::boolean(
-                    overlay.operational_property_values("matching.excludeShortLivedTaskListsFromShardManager"),
+                    overlay.operational_property_values(
+                        "matching.excludeShortLivedTaskListsFromShardManager",
+                    ),
                     None,
                     true,
                 )

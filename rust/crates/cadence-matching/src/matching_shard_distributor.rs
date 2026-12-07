@@ -422,26 +422,27 @@ impl TonicSpectator {
             let call_deadline = deadline.min(tokio::time::Instant::now() + RPC_TIMEOUT);
             let call = tokio::time::timeout_at(
                 call_deadline,
-                self.hedge.call("ShardDistributorSpectatorGetShardOwner", || async {
-                    let mut client = tonic::client::Grpc::new(self.channel.clone());
-                    let mut request = yarpc_grpc_request(RawOwnerRequest {
-                        shard_key: shard_key.to_vec(),
-                        namespace: self.namespace.to_string(),
-                    });
-                    request.set_timeout(
-                        call_deadline.saturating_duration_since(tokio::time::Instant::now()),
-                    );
-                    client.ready().await.map_err(|error| {
-                        tonic::Status::unknown(format!("service not ready: {error}"))
-                    })?;
-                    client.unary::<_, sd::GetShardOwnerResponse, _>(
+                self.hedge
+                    .call("ShardDistributorSpectatorGetShardOwner", || async {
+                        let mut client = tonic::client::Grpc::new(self.channel.clone());
+                        let mut request = yarpc_grpc_request(RawOwnerRequest {
+                            shard_key: shard_key.to_vec(),
+                            namespace: self.namespace.to_string(),
+                        });
+                        request.set_timeout(
+                            call_deadline.saturating_duration_since(tokio::time::Instant::now()),
+                        );
+                        client.ready().await.map_err(|error| {
+                            tonic::Status::unknown(format!("service not ready: {error}"))
+                        })?;
+                        client.unary::<_, sd::GetShardOwnerResponse, _>(
                         request,
                         tonic::codegen::http::uri::PathAndQuery::from_static(
                             "/uber.cadence.sharddistributor.v1.ShardDistributorAPI/GetShardOwner",
                         ),
                         tonic::codec::ProstCodec::default(),
                     ).await
-                }),
+                    }),
             );
             let response = tokio::select! {
                 response = call => response,
@@ -694,7 +695,11 @@ impl TonicExecutorRpc {
         Ok(Self::from_channel(endpoint.connect_lazy()))
     }
 
-    async fn heartbeat_with_hedge<T, F, Fut>(&self, timeout: Duration, attempt: F) -> Result<T, String>
+    async fn heartbeat_with_hedge<T, F, Fut>(
+        &self,
+        timeout: Duration,
+        attempt: F,
+    ) -> Result<T, String>
     where
         F: Fn(tokio::time::Instant) -> Fut,
         Fut: Future<Output = Result<T, String>>,
@@ -702,7 +707,8 @@ impl TonicExecutorRpc {
         let deadline = tokio::time::Instant::now() + timeout;
         tokio::time::timeout_at(
             deadline,
-            self.hedge.call("ShardDistributorExecutorHeartbeat", || attempt(deadline)),
+            self.hedge
+                .call("ShardDistributorExecutorHeartbeat", || attempt(deadline)),
         )
         .await
         .map_err(|_| format!("shard-distributor heartbeat timed out after {timeout:?}"))?
