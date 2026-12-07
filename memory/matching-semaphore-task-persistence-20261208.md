@@ -1,0 +1,22 @@
+# Matching semaphore waiter persistence (2026-12-08)
+
+Branch `t3/matching-semaphore-persistence`, parent candidate `553a64252`. Go reference: pinned master `1a6c60a63`.
+
+## Ported
+`rust/crates/cadence-persistence/src/semaphore_tasks.rs` (registered in `lib.rs`):
+- Go `common/persistence/semaphore_tasks_manager.go` -> `SemaphoreTaskManager` (same validation messages/rules, CreatedTime stamping).
+- Go `nosql/nosql_semaphore_tasks_store.go` claim/renew rules -> pure `plan_claim` plus `CassandraSemaphoreTaskStore` (control row insert IF NOT EXISTS, bump fenced on range_id, renewal never takes the bucket back, missing row on renewal is a fence failure).
+- Go `nosqlplugin/cassandra/semaphore_tasks{,_cql}.go` -> identical CQL text (`Q_*` constants), control row `type=1, task_id=-12345`, waiter rows `type=0`, fenced LWT task batch (task inserts + `range_id` re-assert), unfenced range delete, count, paged read that skips null/incomplete UDT rows like Go.
+- Go `service/matching/semaphore/task_db.go` -> `SemaphoreTaskDb` (serialises conditional writes, carries the claimed range_id).
+- SQL backends: `SqlUnsupportedSemaphoreTaskStore` returns `UnsupportedBackend` (Go has no SQL store).
+
+## Tests added
+- `cql_matches_go_wire_text` reads Go's `semaphore_tasks_cql.go` and requires every Rust statement to appear in it (catches wire/durability drift with Go hosts).
+- `plan_claim`, manager validation, task_db range/created_time behaviour, SQL unsupported.
+- No Cassandra integration test yet: needs a CI Cassandra job.
+
+## Remaining wiring (admission stays gated, nothing wired into acquire)
+Not ported: `task_reader.go`, `task_writer.go`, `task_granter.go`, `task_gc.go`, `bucket_cache.go`/`semaphore_registry.go` lifecycle (reader/writer callbacks, GC, ack-level advance, deadline expiry), and constructing `CassandraSemaphoreTaskStore` in `cadence-matching/src/matching_task_store.rs` next to `CassandraSemaphorePersistence`. `semaphores.rs` still reports `NoSlot` on a full bucket instead of queueing a waiter. No fake acquire success was added. Cassandra outbound domain replication unchanged.
+
+## Evidence
+Branch SHA and CI runs: see the section below (filled after dispatch).
