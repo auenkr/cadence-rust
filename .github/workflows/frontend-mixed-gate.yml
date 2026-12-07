@@ -92,7 +92,7 @@ on:
 
 concurrency:
   # Keep Frontend samples independent and cancel superseded Worker gate runs on a branch.
-  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.worker_s3_redelivery && 'worker-s3-redelivery' || inputs.worker_gcs_multipart_checkpoint && 'worker-gcs-redelivery' || inputs.worker_scheduler && 'worker-scheduler' || inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}
+  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.worker_s3_redelivery && 'worker-s3-redelivery' || inputs.worker_gcs_multipart_checkpoint && 'worker-gcs-redelivery' || inputs.worker_scheduler && 'worker-scheduler' || inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}-${{ inputs.worker_s3_redelivery && inputs.worker_s3_multipart_checkpoint }}-${{ inputs.worker_gcs_multipart_checkpoint }}
   cancel-in-progress: true
 
 jobs:
