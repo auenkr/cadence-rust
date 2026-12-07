@@ -8,6 +8,12 @@
 - The failing strong query reached the active cluster, where Matching rejected the worker version. The fix reads the Go SDK's `cadence-client-name` header in Rust Frontend and History. The regression test covers the Frontend-to-Matching request. The integration retains the lane changes, removes the temporary diagnostics and records the binaries' SHA256 from the simulation image.
 - Pending on `t3/fix-redirection-rerun` at `681d37fe06520db6bf71a9ebdb996036a5ec1d4d`: [targeted redirection](https://github.com/auenkr/cadence-rust/actions/runs/47756395214), [clean workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/47756395251), [Elasticsearch and Kafka](https://github.com/auenkr/cadence-rust/actions/runs/47756492239), [MySQL archival](https://github.com/auenkr/cadence-rust/actions/runs/47756492097) and [Cassandra archival](https://github.com/auenkr/cadence-rust/actions/runs/47756492103). Dispatch the five-scenario matrix after the targeted simulation succeeds because the same branch's simulation runs share a cancel-in-progress group.
 - The free worker slot moved to the failover manager parity audit while these runs execute.
+- The initial clean workspace run was cancelled before validation completed. The replacement [clean workspace run](https://github.com/auenkr/cadence-rust/actions/runs/47756649139) was dispatched against the same branch and head.
+
+## Worker scanner follow-up
+
+- `t3/worker-scanner-parity` at `ca4494d3c06a3effc24f363d5620dcc48661c30c` adds Go's scanner task execution limits, sparse pagination edge cases and decoding of Go's empty scanner payloads. [Fresh-target cadence-worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47756555184) is pending. The branch records that idle poll traffic and shutdown with active scanner jobs still need validation against Go.
+- The execution-check audit took the freed slot. It covers invariant bodies, timer persistence and data-corruption behavior. Review the overlap in `scanner/executions.rs` and `reconciliation/store.rs` when integrating the two branches.
 
 ## Advanced canary visibility failure
 
