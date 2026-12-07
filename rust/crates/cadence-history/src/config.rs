@@ -179,6 +179,7 @@ pub struct Config {
     pub long_poll_expiration_interval: PropDomain<Duration>,
     pub event_encoding_type: PropDomain<String>,
     pub enable_parent_close_policy: PropDomain<bool>,
+    pub enable_deterministic_child_workflow_request_id: PropDomain<bool>,
     pub num_parent_close_policy_system_workflows: Prop<i64>,
     pub enable_parent_close_policy_worker: Prop<bool>,
     pub parent_close_policy_threshold: PropDomain<i64>,
@@ -680,6 +681,10 @@ impl Config {
                 .prop_domain::<String>("history.defaultEventEncoding", "thriftrw"),
             enable_parent_close_policy: dc
                 .prop_domain::<bool>("history.enableParentClosePolicy", true),
+            enable_deterministic_child_workflow_request_id: dc.prop_domain::<bool>(
+                "history.enableDeterministicChildWorkflowRequestID",
+                false,
+            ),
             num_parent_close_policy_system_workflows: dc
                 .prop::<i64>("history.numParentClosePolicySystemWorkflows", 10i64),
             enable_parent_close_policy_worker: dc

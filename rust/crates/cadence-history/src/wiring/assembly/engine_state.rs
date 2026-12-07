@@ -81,6 +81,7 @@ pub struct StateParams {
     pub checksum_invalidate_before_secs: i64,
     /// `config.EnableCorruptionAutoRepair(domain)`.
     pub enable_corruption_auto_repair: bool,
+    pub enable_deterministic_child_workflow_request_id: bool,
     /// `config.CorruptionRepairTimeout(domain)`.
     pub corruption_repair_timeout: std::time::Duration,
     /// `config.RequireChecksumMatchAfterRebuildRepair(domain)`.
@@ -108,6 +109,7 @@ impl Default for StateParams {
             checksum_verify_probability: 0,
             checksum_invalidate_before_secs: 0,
             enable_corruption_auto_repair: false,
+            enable_deterministic_child_workflow_request_id: false,
             corruption_repair_timeout: std::time::Duration::from_secs(30),
             require_checksum_match_after_rebuild_repair: true,
             data_inconsistency: Default::default(),

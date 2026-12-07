@@ -207,6 +207,7 @@ pub struct TaskGenEnv {
     pub normal_schedule_to_start_max_attempts: i64,
     /// Go `config.EnableStrongIdempotency(domain)` (gates `insertWorkflowRequest`).
     pub enable_strong_idempotency: bool,
+    pub enable_deterministic_child_workflow_request_id: bool,
     /// Go `metricsClient` of the mutable state builder (None = discard).
     pub metrics: Option<std::sync::Arc<dyn MutableStateMetrics>>,
     rng_state: u64,

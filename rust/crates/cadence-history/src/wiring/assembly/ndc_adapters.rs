@@ -164,6 +164,7 @@ impl crate::execution::mutable_state_task_generator::TaskGeneratorDomains for Na
 /// were created without one (Go's state builder always has `domainCache`).
 pub struct DomainAwareNdcStateBuilder {
     domains: Arc<dyn crate::engine::deps::DomainCache>,
+    state_params: Arc<dyn Fn(&str) -> super::engine_state::StateParams + Send + Sync>,
 }
 
 impl NdcStateBuilder for DomainAwareNdcStateBuilder {
@@ -180,6 +181,11 @@ impl NdcStateBuilder for DomainAwareNdcStateBuilder {
             .as_any_mut()
             .and_then(|a| a.downcast_mut::<OwnedNdcMutableState>())
         {
+            owned
+                .typed_mut()
+                .task_gen_env
+                .enable_deterministic_child_workflow_request_id =
+                (self.state_params)(domain_id).enable_deterministic_child_workflow_request_id;
             if owned.typed_mut().task_gen_env.domains.is_none() {
                 owned.typed_mut().task_gen_env.domains =
                     Some(Arc::new(NameOnlyDomains(self.domains.clone())));
@@ -509,6 +515,7 @@ impl EngineNdcEnv {
             ),
             state_builder: DomainAwareNdcStateBuilder {
                 domains: core.domains.clone(),
+                state_params: core.state_params.clone(),
             },
             state_rebuilder: new_state_rebuilder(core),
             branch_env: SqlBranchManagerEnv {

@@ -14,6 +14,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::mutable_state::{MutableStateBuilder, MutableStateError};
 
+/// Go `NewChildWorkflowCreateRequestID` (UUID v5 over the parent run, event ID and version).
+pub(crate) fn deterministic_create_request_id(
+    parent_run_id: &str,
+    initiated_event_id: i64,
+    version: i64,
+) -> String {
+    const NAMESPACE: uuid::Uuid = uuid::Uuid::from_u128(0xc856ffa857a24f71b82f4a768903ea6f);
+    let name = format!("{parent_run_id}:{initiated_event_id}:{version}");
+    uuid::Uuid::new_v5(&NAMESPACE, name.as_bytes()).to_string()
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChildExecutionInfo {
     pub version: i64,

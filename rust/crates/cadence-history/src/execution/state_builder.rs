@@ -322,10 +322,22 @@ impl StateBuilder {
                         state.replicate_timer_canceled_event(event)?
                     }
                     Some(EventType::StartChildWorkflowExecutionInitiated) => {
+                        let create_request_id = if state
+                            .task_gen_env
+                            .enable_deterministic_child_workflow_request_id
+                        {
+                            super::child_workflow::deterministic_create_request_id(
+                                &workflow_execution.run_id,
+                                event.event_id,
+                                event.version,
+                            )
+                        } else {
+                            uuid::Uuid::new_v4().to_string()
+                        };
                         state.replicate_start_child_workflow_execution_initiated_event(
                             first.event_id,
                             event,
-                            request_id,
+                            &create_request_id,
                             domain_id,
                         )?;
                     }
@@ -520,6 +532,10 @@ impl StateBuilder {
             return Err(StateBuilderError::NewRunBranchVersion);
         }
         let mut new_state = TypedMutableState::new();
+        new_state
+            .task_gen_env
+            .enable_deterministic_child_workflow_request_id =
+            state.task_gen_env.enable_deterministic_child_workflow_request_id;
         new_state.version_histories = Some(cadence_api::types::VersionHistories {
             current_version_history_index: 0,
             histories: vec![cadence_api::types::VersionHistory {
@@ -788,6 +804,32 @@ mod typed_replay_tests {
             }],
         });
         state
+    }
+
+    #[test]
+    fn typed_child_replay_uses_go_request_id_when_enabled() {
+        let mut state = state();
+        state.task_gen_env.enable_deterministic_child_workflow_request_id = true;
+        let run_id = "1d00698f-08e1-4d36-a3e2-3bf109f5d2d6";
+        let execution = WorkflowExecution::new("parent", run_id);
+        let initiated = HistoryEvent {
+            event_id: 5,
+            event_type: Some(EventType::StartChildWorkflowExecutionInitiated),
+            version: 10,
+            start_child_workflow_execution_initiated_event_attributes: Some(
+                cadence_api::tasks::StartChildWorkflowExecutionInitiatedEventAttributes {
+                    workflow_id: "child".into(),
+                    ..Default::default()
+                },
+            ),
+            ..Default::default()
+        };
+        StateBuilder::apply_events_typed(&mut state, "domain", "request", &execution, &[initiated])
+            .unwrap();
+        assert_eq!(
+            state.pending_child_execution_info_ids[&5].create_request_id,
+            "ee365b47-d0b9-5a4e-922c-d975ef2857fd",
+        );
     }
 
     #[test]

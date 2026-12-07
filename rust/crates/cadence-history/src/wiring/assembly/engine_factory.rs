@@ -209,6 +209,8 @@ pub fn build_core(
                         (cfg.mutable_state_checksum_verify_probability)(&name);
                     p.checksum_invalidate_before_secs =
                         (cfg.mutable_state_checksum_invalidate_before)() as i64;
+                    p.enable_deterministic_child_workflow_request_id =
+                        (cfg.enable_deterministic_child_workflow_request_id)(&name);
                     p.enable_corruption_auto_repair = (cfg.enable_corruption_auto_repair)(&name);
                     p.corruption_repair_timeout = (cfg.corruption_repair_timeout)(&name);
                     p.require_checksum_match_after_rebuild_repair =

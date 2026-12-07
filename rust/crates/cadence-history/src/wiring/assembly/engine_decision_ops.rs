@@ -968,6 +968,17 @@ impl Operations for EngineOps<'_> {
             .find(|e| e.event_id > 0)
             .map(|e| e.event_id)
             .unwrap_or(completed_id);
+        let create_request_id = if (self.config.enable_deterministic_child_workflow_request_id)(
+            &parent_domain_name,
+        ) {
+            crate::execution::child_workflow::deterministic_create_request_id(
+                &g.exec.run_id,
+                ev.event_id,
+                ev.version,
+            )
+        } else {
+            request_id.to_string()
+        };
         g.pc_children.insert(
             ev.event_id,
             pc::ChildExecutionInfo {
@@ -977,7 +988,7 @@ impl Operations for EngineOps<'_> {
                 initiated_event: blob,
                 initiated_event_encoding: "thriftrw".to_string(),
                 started_workflow_id: a.workflow_id.clone(),
-                create_request_id: request_id.to_string(),
+                create_request_id,
                 domain_id: target_domain_id.clone(),
                 workflow_type_name: a
                     .workflow_type
