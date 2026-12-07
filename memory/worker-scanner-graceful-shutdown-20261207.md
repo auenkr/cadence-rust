@@ -13,6 +13,8 @@ The SDK's explicit `activityWorker.Stop` closes its stop channel. `baseWorker.St
 
 Rust `service::stop_modules` joins its poller handles. The shared Rust `ActivityWorker::run` selects on stop around `poll_and_process`. That can drop the poller future while the separately spawned activity is running, and it does not pass daemon shutdown into that activity's context. This change covers cancellation delivered to the scanner activity. Signal-driven behavior with a verified active cleanup job remains unmeasured. A mixed-cluster daemon test would need to hold or observe such a job through SIGTERM and compare what Go History records. The existing `tests/docker-drop-in/worker-restart.sh` uses SIGKILL and verifies a fresh activity attempt and heartbeat after restart.
 
+The [follow-up audit](worker-scanner-sigterm-gate-audit-20261207.md) records the passing mixed crash test and why a locked MySQL delete and the current process and History observations leave the scanner shutdown lifecycle unresolved.
+
 ## CI
 
 ```bash
@@ -22,4 +24,4 @@ gh workflow run rust-ci.yml -R auenkr/cadence-rust \
 ```
 
 [Focused Worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47782580053)
-is in progress at `ad8bdf76c13a385c502a8a8e4c675ee38f673bda` with no conclusion at handoff.
+succeeded at `ad8bdf76c13a385c502a8a8e4c675ee38f673bda`.
