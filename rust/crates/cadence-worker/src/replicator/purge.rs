@@ -52,4 +52,67 @@ mod tests {
         assert_eq!(purge_boundary([7, 2, i64::MAX]), Some(2));
         assert_eq!(purge_boundary([7, -1]), Some(-1));
     }
+
+    #[test]
+    #[ignore = "requires isolated MySQL and PostgreSQL databases seeded by rust-ci"]
+    fn purge_seeded_sql_queues() {
+        for (backend, addr, user) in [
+            ("mysql", "127.0.0.1:3306", "root"),
+            ("postgres", "127.0.0.1:5432", "postgres"),
+        ] {
+            let config = serde_yaml::from_str(&format!(
+                "persistence:
+  defaultStore: queue
+  visibilityStore: queue
+  datastores:
+    queue:
+      sql:
+        pluginName: {backend}
+        databaseName: worker_queue
+        connectAddr: {addr}
+        connectProtocol: tcp
+        user: {user}
+        password: cadence
+        nShards: 1
+"
+            ))
+            .unwrap();
+            let stores = crate::persistence::open(&config).unwrap();
+            let store = stores.domain_metadata.as_ref();
+            assert!(store.get_domain_replication_ack_levels().unwrap().is_empty());
+            for message_id in 0..4 {
+                assert_eq!(
+                    store.enqueue_domain_replication_message(vec![42]).unwrap(),
+                    message_id
+                );
+            }
+            store
+                .enqueue_domain_replication_dlq_message(vec![43])
+                .unwrap();
+            purge_once(store).unwrap();
+            assert_eq!(
+                store.read_domain_replication_messages(-1, 10).unwrap().len(),
+                4
+            );
+
+            store
+                .update_domain_replication_ack_level("fast".into(), 7)
+                .unwrap();
+            store
+                .update_domain_replication_ack_level("slow".into(), 2)
+                .unwrap();
+            purge_once(store).unwrap();
+            let retained = store.read_domain_replication_messages(-1, 10).unwrap();
+            assert!(retained.into_iter().map(|row| row.id).eq([2, 3]));
+            assert_eq!(store.domain_replication_dlq_size().unwrap(), 1);
+            assert_eq!(
+                store.get_domain_replication_ack_levels().unwrap()["slow"],
+                2
+            );
+            assert_eq!(
+                store.enqueue_domain_replication_message(vec![44]).unwrap(),
+                8
+            );
+        }
+    }
 }
