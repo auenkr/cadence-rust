@@ -1479,7 +1479,7 @@ pub(crate) fn push_one_task(
         (1, 4) => {
             visibility_task_type(&task.data)?;
             st.push(
-                "INSERT INTO executions (shard_id, type, domain_id, workflow_id, run_id, data, data_encoding, visibility_ts, task_id, created_time) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)".into(),
+                "INSERT INTO executions (shard_id, type, domain_id, workflow_id, run_id, data, data_encoding, visibility_ts, task_id, created_time) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 vec![
                     bound(shard),
                     bound(ROW_TYPE_VISIBILITY),
@@ -1645,10 +1645,14 @@ pub(crate) fn cas_error(rows: &[RowMap], c: &CasContext<'_>) -> E {
     let mut columns = Vec::new();
     for row in rows {
         columns.push(format!("{row:?}"));
-        let row_type = get_i32(cell(row, "type"));
+        let Some(row_type) = get_i64(cell(row, "type")) else {
+            break;
+        };
+        let row_type = row_type as i32;
         if row_type == ROW_TYPE_SHARD {
-            let actual = get_i64(cell(row, "range_id")).unwrap_or_default();
-            if actual != c.request_range_id {
+            if let Some(actual) =
+                get_i64(cell(row, "range_id")).filter(|actual| *actual != c.request_range_id)
+            {
                 range_mismatch = Some(actual);
                 break;
             }
@@ -2832,6 +2836,36 @@ mod semaphore_and_history_task_tests {
             requested_current: current,
             previous_next_event_id: 7,
         }
+    }
+
+    #[test]
+    fn workflow_cas_requires_an_explicit_shard_range_mismatch() {
+        let mut shard_row = RowMap::from([("type".to_owned(), Some(CqlValue::Int(ROW_TYPE_SHARD)))]);
+        let untyped_row = RowMap::from([("range_id".to_owned(), Some(CqlValue::BigInt(9)))]);
+        let info = WorkflowExecutionInfo::default();
+        let create = CasContext {
+            create: Some(&info),
+            ..update_ctx(None)
+        };
+        for context in [&create, &update_ctx(None)] {
+            assert!(matches!(
+                cas_error(std::slice::from_ref(&shard_row), context),
+                E::ConditionFailed(_)
+            ));
+            assert!(matches!(
+                cas_error(std::slice::from_ref(&untyped_row), context),
+                E::ConditionFailed(_)
+            ));
+        }
+
+        shard_row.extend(untyped_row);
+        assert!(matches!(
+            cas_error(&[shard_row], &create),
+            E::ShardOwnershipLost {
+                actual_range_id: 9,
+                ..
+            }
+        ));
     }
 
     fn current_row_map(run: &str) -> RowMap {

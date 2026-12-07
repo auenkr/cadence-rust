@@ -914,30 +914,27 @@ fn failure_check(events: &[pb::HistoryEvent]) -> Vec<InvariantCheckResult> {
             issue_id += 1;
             continue;
         }
-        match &event.attributes {
-            Some(A::ActivityTaskFailedEventAttributes(a)) => {
-                let Some(f) = &a.failure else { continue };
-                let activity_type = find(events, a.scheduled_event_id)
-                    .and_then(activity_scheduled)
-                    .and_then(|s| s.activity_type.as_ref())
-                    .map(|t| t.name.clone())
-                    .unwrap_or_default();
-                let (t, r) = inv::activity_failure_issue(&f.reason);
-                result.push(InvariantCheckResult {
-                    issue_id,
-                    invariant_type: t.to_owned(),
-                    reason: r.to_owned(),
-                    metadata: marshal(&FailureIssuesMetadata {
-                        event_id: event.event_id,
-                        identity: a.identity.clone(),
-                        activity_type,
-                        activity_scheduled_id: a.scheduled_event_id,
-                        activity_started_id: a.started_event_id,
-                    }),
-                });
-                issue_id += 1;
-            }
-            _ => {}
+        if let Some(A::ActivityTaskFailedEventAttributes(a)) = &event.attributes {
+            let Some(f) = &a.failure else { continue };
+            let activity_type = find(events, a.scheduled_event_id)
+                .and_then(activity_scheduled)
+                .and_then(|s| s.activity_type.as_ref())
+                .map(|t| t.name.clone())
+                .unwrap_or_default();
+            let (t, r) = inv::activity_failure_issue(&f.reason);
+            result.push(InvariantCheckResult {
+                issue_id,
+                invariant_type: t.to_owned(),
+                reason: r.to_owned(),
+                metadata: marshal(&FailureIssuesMetadata {
+                    event_id: event.event_id,
+                    identity: a.identity.clone(),
+                    activity_type,
+                    activity_scheduled_id: a.scheduled_event_id,
+                    activity_started_id: a.started_event_id,
+                }),
+            });
+            issue_id += 1;
         }
     }
     result

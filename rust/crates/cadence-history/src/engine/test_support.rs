@@ -692,6 +692,7 @@ impl EngineMetrics for CountingMetrics {
         self.replication_latency_calls
             .fetch_add(1, Ordering::SeqCst);
     }
+    fn workflow_query_age_days(&self, _: &str, _: &str, _: f64) {}
 }
 
 /// Panics on any use. Implements every engine trait so that engines in tests only

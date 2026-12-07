@@ -624,6 +624,7 @@ impl ProductionBackend {
     }
 
     pub(crate) async fn cancel_matching_polls(&self) {
+        let start = std::time::Instant::now();
         let polls = self
             .matching_polls
             .lock()
@@ -631,27 +632,37 @@ impl ProductionBackend {
             .values()
             .cloned()
             .collect::<Vec<_>>();
+        let total = polls.len();
+        let mut cancelled = 0;
         if tokio::time::timeout(CANCEL_POLLS_TIMEOUT, async {
             let mut cancellations = tokio::task::JoinSet::new();
             for (partition, request) in polls {
                 if cancellations.len() == CANCEL_POLLS_CONCURRENCY {
-                    let _ = cancellations.join_next().await;
+                    cancelled +=
+                        usize::from(matches!(cancellations.join_next().await, Some(Ok(true))));
                 }
                 let backend = self.clone();
-                cancellations.spawn(async move {
-                    backend.cancel_matching_poll(partition, request).await;
-                });
+                cancellations
+                    .spawn(async move { backend.cancel_matching_poll(partition, request).await });
             }
-            while cancellations.join_next().await.is_some() {}
+            while let Some(result) = cancellations.join_next().await {
+                cancelled += usize::from(matches!(result, Ok(true)));
+            }
         })
         .await
         .is_err()
         {
             tracing::warn!("Timed out cancelling outstanding Matching polls");
         }
+        tracing::info!(
+            cancelled,
+            failed = total - cancelled,
+            elapsed_ms = start.elapsed().as_millis(),
+            "Finished cancelling outstanding polls"
+        );
     }
 
-    async fn cancel_matching_poll(&self, partition: String, request: Struct) {
+    async fn cancel_matching_poll(&self, partition: String, request: Struct) -> bool {
         if let Err(error) = self
             .matching_for(
                 &partition,
@@ -662,7 +673,9 @@ impl ProductionBackend {
             .await
         {
             tracing::warn!(task_list = %partition, %error, "Failed to cancel outstanding poller");
+            return false;
         }
+        true
     }
 
     /// Go matching client poll feedback (client.go PollForDecisionTask /
