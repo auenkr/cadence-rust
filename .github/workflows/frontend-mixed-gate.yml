@@ -203,6 +203,13 @@ jobs:
           test "$go_head" = "$(git rev-parse HEAD:go)"
           printf 'head=%s\ngo_head=%s\nrun_url=%s/%s/actions/runs/%s\n' \
             "$GITHUB_SHA" "$go_head" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" | tee out/source.txt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Kafka oracle dependency
+        run: |
+          python3 -m venv "$RUNNER_TEMP/kafka-oracle"
+          "$RUNNER_TEMP/kafka-oracle/bin/python" -m pip install --only-binary=:all: 'confluent-kafka==2.8.0'
       - uses: actions/setup-go@v5
         with:
           go-version-file: go/go.mod
@@ -221,8 +228,6 @@ jobs:
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
           (cd tests/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
-          python3 -m venv "$RUNNER_TEMP/kafka-oracle"
-          "$RUNNER_TEMP/kafka-oracle/bin/pip" install 'confluent-kafka==2.8.0'
       - name: Compare Worker-only restarts over Kafka
         env:
           CADENCE_GATE_KAFKA: "true"

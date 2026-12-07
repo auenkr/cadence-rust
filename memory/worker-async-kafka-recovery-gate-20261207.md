@@ -1,7 +1,8 @@
 # Worker async Kafka recovery gate, 2026-12-07
 
 - Candidate tested head `3673d015ce911eb61520e72aa26f3099b3be5a56` on `worker-async-kafka-recovery-gate-20261207`. Based on the requested integration snapshot `d93814f2d659723b3faf08830e46da9fb1e7afae`, with Go pinned at `bb4833c865311f2e22eb6dfe73cad52b53dbaf4b`.
-- CI was in progress at handoff. The Worker gate job was running and the regular Frontend gate was skipped. [GitHub Actions run 47768073202](https://github.com/auenkr/cadence-rust/actions/runs/47768073202)
+- CI concluded `failure` before either recovery arm ran. Runner Python 3.14 selected the `confluent-kafka==2.8.0` source distribution, and compilation stopped at the missing `librdkafka/rdkafka.h` header. [GitHub Actions run 47768073202](https://github.com/auenkr/cadence-rust/actions/runs/47768073202)
+- The retry pins the Worker gate to Python 3.12 and requires a binary wheel of the same Kafka client version. The dependency install runs before the service builds. [Kafka client wheel files](https://pypi.org/project/confluent-kafka/2.8.0/#files)
 - The workflow uploads the `worker-async-kafka-recovery` artifact for three days. Evidence paths under `out/` are `source.txt`, `rust-binary.sha256`, `rust/run/rust-binary.sha256`, `{go,rust}/run/service-stack.json`, `{go,rust}/run/kafka-offsets-and-dlq.json`, and `{go,rust}/run/steps.json`. The Rust build uses a fresh dedicated target directory.
 
 ## Reproduction
