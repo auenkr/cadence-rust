@@ -1,8 +1,13 @@
 use std::{collections::HashMap, time::Duration};
 
-use rusqlite::{params, types::Type, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{
+    params, types::Type, Connection, OptionalExtension, Transaction, TransactionBehavior,
+};
 
-use super::{decode_sql_queue_ack_levels, sqlite_operation_error, MatchingDomainMetadataStore, SqliteOperationDeadline};
+use super::{
+    decode_sql_queue_ack_levels, sqlite_operation_error, MatchingDomainMetadataStore,
+    SqliteOperationDeadline,
+};
 use crate::matching_domain_mysql::next_domain_replication_message_id;
 
 pub(super) const OUTBOUND: i32 = 1;
@@ -13,7 +18,9 @@ impl MatchingDomainMetadataStore {
         &self,
         operation: impl FnOnce(&Connection) -> rusqlite::Result<T>,
     ) -> Result<T, String> {
-        let (connection, deadline) = self.lock_connection(Duration::from_secs(3)).map_err(|err| err.to_string())?;
+        let (connection, deadline) = self
+            .lock_connection(Duration::from_secs(3))
+            .map_err(|err| err.to_string())?;
         let _deadline = SqliteOperationDeadline::new(&connection, deadline, self.busy_timeout)
             .map_err(|err| sqlite_operation_error(err, deadline).to_string())?;
         operation(&connection).map_err(|err| sqlite_operation_error(err, deadline).to_string())
@@ -62,7 +69,10 @@ impl MatchingDomainMetadataStore {
         })
     }
 
-    pub(super) fn replication_ack_levels(&self, queue: i32) -> Result<HashMap<String, i64>, String> {
+    pub(super) fn replication_ack_levels(
+        &self,
+        queue: i32,
+    ) -> Result<HashMap<String, i64>, String> {
         self.with_queue(|connection| ack_levels(connection, queue))
     }
 
@@ -91,16 +101,19 @@ impl MatchingDomainMetadataStore {
 }
 
 fn ack_levels(connection: &Connection, queue: i32) -> rusqlite::Result<HashMap<String, i64>> {
-    connection.query_row(
-        "SELECT data FROM queue_metadata WHERE queue_type=?",
-        [queue],
-        |row| {
-            let data: Vec<u8> = row.get(0)?;
-            decode_sql_queue_ack_levels(&data).map_err(|err| {
-                rusqlite::Error::FromSqlConversionFailure(0, Type::Blob, Box::new(err))
-            })
-        },
-    ).optional().map(Option::unwrap_or_default)
+    connection
+        .query_row(
+            "SELECT data FROM queue_metadata WHERE queue_type=?",
+            [queue],
+            |row| {
+                let data: Vec<u8> = row.get(0)?;
+                decode_sql_queue_ack_levels(&data).map_err(|err| {
+                    rusqlite::Error::FromSqlConversionFailure(0, Type::Blob, Box::new(err))
+                })
+            },
+        )
+        .optional()
+        .map(Option::unwrap_or_default)
 }
 
 #[cfg(test)]
@@ -120,19 +133,43 @@ mod tests {
                 queue_type INT NOT NULL PRIMARY KEY, data MEDIUMBLOB NOT NULL
             );
             INSERT INTO queue_metadata (queue_type, data) VALUES (1, X'6E756C6C');",
-        ).unwrap();
+        )
+        .unwrap();
         let store = MatchingDomainMetadataStore::from_connection(db, "local");
 
-        assert!(store.get_domain_replication_ack_levels().unwrap().is_empty());
+        assert!(store
+            .get_domain_replication_ack_levels()
+            .unwrap()
+            .is_empty());
         for id in 0..3 {
-            assert_eq!(store.enqueue_domain_replication_message(vec![1]).unwrap(), id);
-            assert_eq!(store.enqueue_domain_replication_dlq_message(vec![2]).unwrap(), id);
+            assert_eq!(
+                store.enqueue_domain_replication_message(vec![1]).unwrap(),
+                id
+            );
+            assert_eq!(
+                store
+                    .enqueue_domain_replication_dlq_message(vec![2])
+                    .unwrap(),
+                id
+            );
         }
-        store.update_domain_replication_ack_level("remote".to_owned(), 2).unwrap();
-        store.update_domain_replication_ack_level("remote".to_owned(), 0).unwrap();
-        store.update_domain_replication_dlq_ack_level("remote".to_owned(), 1).unwrap();
-        assert_eq!(store.get_domain_replication_ack_levels().unwrap()["remote"], 2);
-        assert_eq!(store.get_domain_replication_dlq_ack_levels().unwrap()["remote"], 1);
+        store
+            .update_domain_replication_ack_level("remote".to_owned(), 2)
+            .unwrap();
+        store
+            .update_domain_replication_ack_level("remote".to_owned(), 0)
+            .unwrap();
+        store
+            .update_domain_replication_dlq_ack_level("remote".to_owned(), 1)
+            .unwrap();
+        assert_eq!(
+            store.get_domain_replication_ack_levels().unwrap()["remote"],
+            2
+        );
+        assert_eq!(
+            store.get_domain_replication_dlq_ack_levels().unwrap()["remote"],
+            1
+        );
         store.delete_domain_replication_messages_before(2).unwrap();
         let rows = store.read_domain_replication_messages(-1, 10).unwrap();
         assert_eq!(rows.len(), 1);
@@ -140,11 +177,21 @@ mod tests {
         assert_eq!(store.domain_replication_dlq_size().unwrap(), 3);
 
         store.delete_domain_replication_messages_before(3).unwrap();
-        assert_eq!(store.enqueue_domain_replication_message(vec![3]).unwrap(), 3);
-        let (rows, token) = store.read_domain_replication_dlq_page(-1, 2, 1, &[]).unwrap();
+        assert_eq!(
+            store.enqueue_domain_replication_message(vec![3]).unwrap(),
+            3
+        );
+        let (rows, token) = store
+            .read_domain_replication_dlq_page(-1, 2, 1, &[])
+            .unwrap();
         assert_eq!((rows[0].id, rows[0].payload.as_slice()), (0, &[2][..]));
-        let (rows, _) = store.read_domain_replication_dlq_page(-1, 2, 2, &token).unwrap();
-        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), vec![1, 2]);
+        let (rows, _) = store
+            .read_domain_replication_dlq_page(-1, 2, 2, &token)
+            .unwrap();
+        assert_eq!(
+            rows.iter().map(|row| row.id).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
         store.delete_domain_replication_dlq_range(0, 2).unwrap();
         assert_eq!(store.domain_replication_dlq_size().unwrap(), 1);
     }

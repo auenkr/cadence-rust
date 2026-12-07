@@ -1805,9 +1805,18 @@ impl crate::matching_domain_metadata::DomainMetadataPersistence for MatchingDoma
         last_message_id: i64,
         max_count: usize,
     ) -> Result<Vec<DomainReplicationQueueMessage>, String> {
-        self.read_replication(sqlite_queue::OUTBOUND, last_message_id, i64::MAX, max_count, |row| {
-            Ok(DomainReplicationQueueMessage { id: row.get(0)?, payload: row.get(1)? })
-        })
+        self.read_replication(
+            sqlite_queue::OUTBOUND,
+            last_message_id,
+            i64::MAX,
+            max_count,
+            |row| {
+                Ok(DomainReplicationQueueMessage {
+                    id: row.get(0)?,
+                    payload: row.get(1)?,
+                })
+            },
+        )
     }
 
     fn delete_domain_replication_messages_before(&self, message_id: i64) -> Result<(), String> {
@@ -1820,7 +1829,9 @@ impl crate::matching_domain_metadata::DomainMetadataPersistence for MatchingDoma
         })
     }
 
-    fn get_domain_replication_ack_levels(&self) -> Result<std::collections::HashMap<String, i64>, String> {
+    fn get_domain_replication_ack_levels(
+        &self,
+    ) -> Result<std::collections::HashMap<String, i64>, String> {
         self.replication_ack_levels(sqlite_queue::OUTBOUND)
     }
 
@@ -1834,9 +1845,18 @@ impl crate::matching_domain_metadata::DomainMetadataPersistence for MatchingDoma
         last_message_id: i64,
         max_count: usize,
     ) -> Result<Vec<DomainReplicationDlqMessage>, String> {
-        self.read_replication(sqlite_queue::DLQ, first_message_id, last_message_id, max_count, |row| {
-            Ok(DomainReplicationDlqMessage { id: row.get(0)?, payload: row.get(1)? })
-        })
+        self.read_replication(
+            sqlite_queue::DLQ,
+            first_message_id,
+            last_message_id,
+            max_count,
+            |row| {
+                Ok(DomainReplicationDlqMessage {
+                    id: row.get(0)?,
+                    payload: row.get(1)?,
+                })
+            },
+        )
     }
 
     fn delete_domain_replication_dlq_range(
@@ -1863,11 +1883,17 @@ impl crate::matching_domain_metadata::DomainMetadataPersistence for MatchingDoma
         })
     }
 
-    fn get_domain_replication_dlq_ack_levels(&self) -> Result<std::collections::HashMap<String, i64>, String> {
+    fn get_domain_replication_dlq_ack_levels(
+        &self,
+    ) -> Result<std::collections::HashMap<String, i64>, String> {
         self.replication_ack_levels(sqlite_queue::DLQ)
     }
 
-    fn update_domain_replication_dlq_ack_level(&self, cluster: String, id: i64) -> Result<(), String> {
+    fn update_domain_replication_dlq_ack_level(
+        &self,
+        cluster: String,
+        id: i64,
+    ) -> Result<(), String> {
         self.update_replication_ack(sqlite_queue::DLQ, cluster, id)
     }
 
