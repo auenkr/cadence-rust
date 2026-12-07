@@ -2323,7 +2323,7 @@ async fn rebalance_v1_schedules_get_rebalance_domains() {
 }
 
 #[tokio::test]
-async fn rebalance_v1_resumes_go_history_with_later_sorted_cluster_first() {
+async fn rebalance_v1_resumes_synthetic_history_with_later_sorted_cluster_first() {
     use crate::failovermanager as fm;
 
     let schedule = |id: &str, name: &str, payload: &[u8]| {
@@ -2418,6 +2418,114 @@ async fn rebalance_v1_resumes_go_history_with_later_sorted_cluster_first() {
         converter::decode(&completed.result.as_ref().unwrap().data).unwrap();
     assert_eq!(result.success_domains, ["a1", "a2"]);
     assert_eq!(result.failed_domains, ["z1"]);
+}
+
+#[tokio::test]
+#[ignore = "requires the Go history captured by the Worker parity CI lane"]
+async fn rebalance_v1_replays_captured_go_history() {
+    use crate::failovermanager as fm;
+    use crate::failovermanager::workflow::{FailoverActivityParams, RebalanceResult};
+    use prost::Message;
+
+    let dir = std::path::PathBuf::from(
+        std::env::var_os("REBALANCE_CAPTURE_OUT").expect("set REBALANCE_CAPTURE_OUT"),
+    );
+    let execution = pb::WorkflowExecution::decode(
+        std::fs::read(dir.join("go-execution.pb")).unwrap().as_slice(),
+    )
+    .unwrap();
+    let history =
+        pb::History::decode(std::fs::read(dir.join("go-history.pb")).unwrap().as_slice()).unwrap();
+    let events = history.events;
+    let Some(A::WorkflowExecutionStartedEventAttributes(started)) = &events[0].attributes else {
+        panic!("Go history must begin with a workflow start");
+    };
+    let workflow_type = &started.workflow_type.as_ref().unwrap().name;
+    assert_eq!(workflow_type, fm::REBALANCE_WORKFLOW_TYPE);
+    let applies: Vec<_> = events
+        .iter()
+        .filter_map(|event| {
+            let Some(A::ActivityTaskScheduledEventAttributes(activity)) = &event.attributes else {
+                return None;
+            };
+            (activity.activity_type.as_ref()?.name == fm::FAILOVER_ACTIVITY)
+                .then_some((event.event_id, activity))
+        })
+        .collect();
+    let [(first_id, first), (second_id, second)] = applies.as_slice() else {
+        panic!("Go history must contain two legacy apply activities");
+    };
+    let decode_apply = |input: &Option<pb::Payload>| {
+        converter::decode::<FailoverActivityParams>(&input.as_ref().unwrap().data).unwrap()
+    };
+    let first_params = decode_apply(&first.input);
+    let second_params = decode_apply(&second.input);
+    assert_eq!(first_params.target_cluster, "zeta");
+    assert_eq!(second_params.target_cluster, "alpha");
+    assert_eq!(second_params.domains.as_deref().unwrap(), ["a1", "a2"]);
+    let failed = events
+        .iter()
+        .position(|event| {
+            matches!(&event.attributes, Some(A::ActivityTaskFailedEventAttributes(failure))
+                if failure.scheduled_event_id == *first_id)
+        })
+        .expect("the first Go apply activity should fail");
+    let is_decision_started = |event: &pb::HistoryEvent| {
+        matches!(
+            &event.attributes,
+            Some(A::DecisionTaskStartedEventAttributes(_))
+        )
+    };
+    let after_failure = failed + 1;
+    let resume = after_failure
+        + events[after_failure..]
+            .iter()
+            .position(is_decision_started)
+            .unwrap();
+    assert!(events[resume].event_id < *second_id);
+
+    let registry = failover_registry();
+    let replay_through = |end| {
+        process_decision_task(
+            &registry,
+            TaskInput {
+                workflow_id: execution.workflow_id.clone(),
+                run_id: execution.run_id.clone(),
+                workflow_type: workflow_type.clone(),
+                domain: "cadence-system".into(),
+                events: events[..=end].to_vec(),
+                queries: Vec::new(),
+            },
+        )
+        .unwrap()
+        .decisions
+    };
+    let decisions = replay_through(resume);
+    let next = scheduled_activity(&decisions);
+    assert_eq!(next.activity_type, second.activity_type);
+    assert_eq!(next.activity_id, second.activity_id);
+    assert_eq!(decode_apply(&next.input), second_params);
+
+    let final_start = events.iter().rposition(is_decision_started).unwrap();
+    let Some(A::WorkflowExecutionCompletedEventAttributes(go_completion)) =
+        &events.last().unwrap().attributes
+    else {
+        panic!("Go workflow must complete");
+    };
+    let decisions = replay_through(final_start);
+    let [pb::Decision {
+        attributes: Some(DA::CompleteWorkflowExecutionDecisionAttributes(rust_completion)),
+    }] = decisions.as_slice()
+    else {
+        panic!("expected Rust workflow completion, got {decisions:?}");
+    };
+    let decode_result = |payload: &Option<pb::Payload>| {
+        converter::decode::<RebalanceResult>(&payload.as_ref().unwrap().data).unwrap()
+    };
+    let go_result = decode_result(&go_completion.result);
+    assert_eq!(go_result.success_domains, ["a1", "a2"]);
+    assert_eq!(go_result.failed_domains, ["z1"]);
+    assert_eq!(decode_result(&rust_completion.result), go_result);
 }
 
 fn scheduler_registry(fired: std::sync::Arc<AtomicU32>) -> Registry {

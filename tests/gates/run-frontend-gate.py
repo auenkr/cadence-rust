@@ -12,15 +12,17 @@ from pathlib import Path
 ap = argparse.ArgumentParser()
 ap.add_argument('--database', choices=['mysql', 'postgres', 'cassandra'], default='mysql')
 ap.add_argument('--out', type=Path, required=True)
-ap.add_argument('--rust-binary', type=Path, required=True)
+ap.add_argument('--rust-binary', type=Path)
 ap.add_argument('--rust-history-binary', type=Path,
                 help='replace every Go History host with the standalone Rust History binary; Go runs Worker only')
 ap.add_argument('--all-rust-recovery', action='store_true',
                 help='also crash Matching and Frontend with in-flight SDK recovery workflows')
 ap.add_argument('--go-server', type=Path, required=True)
-ap.add_argument('--go-cli', type=Path, required=True)
+ap.add_argument('--go-cli', type=Path)
 ap.add_argument('--driver', type=Path, required=True)
-ap.add_argument('--rust-root', type=Path, required=True, help='checkout of rust_ref (for rust/config/development.yaml)')
+ap.add_argument('--rust-root', type=Path, help='checkout of rust_ref (for rust/config/development.yaml)')
+ap.add_argument('--go-rebalance-capture', action='store_true',
+                help='run an all-Go cluster only for the Worker rebalance history capture driver')
 ap.add_argument('--rust-outbound', choices=['grpc', 'tchannel'], default='grpc')
 ap.add_argument('--sdk-timeout-seconds', type=int, default=900,
                 help='SDK driver wall-clock limit, including restart and shutdown (default: 900)')
@@ -41,6 +43,8 @@ ap.add_argument('--gcs-endpoint', help='http://host:port of fake-gcs-server; ena
 ap.add_argument('--gcs-bucket', default='cadence-archival-gate-gcs')
 ap.add_argument('--gcs-seed', help='path of the gcs-seed Go helper (prints Go gstorage history filenames)')
 args = ap.parse_args()
+if not args.go_rebalance_capture and not (args.rust_binary and args.go_cli and args.rust_root):
+    ap.error('the mixed gate needs --rust-binary, --go-cli and --rust-root')
 if args.all_rust_recovery and not args.rust_history_binary:
     ap.error('--all-rust-recovery requires --rust-history-binary')
 if args.gcs_endpoint:
@@ -131,7 +135,8 @@ if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'off':
             rust_dyn += f'\n{k}:\n  - value: false\n'
 (work / 'rust-dynamic-config.yaml').write_text(rust_dyn + f'\nsystem.enableGRPCOutbound:\n  - value: {str(args.rust_outbound == "grpc").lower()}\nfrontend.sendRawWorkflowHistory:\n  - value: true\n' + (''.join(f'\n{k}:\n  - value: true\n' for k in ('history.enableTimerQueueV2', 'history.enableTransferQueueV2') if k + ':' not in dyn) if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'true' else ''))
 (work / 'config/base.yaml').write_text((root / 'go/config/base.yaml').read_text())
-seeds = ', '.join(f'"127.0.0.1:{ports[k]}"' for k in ['FRONTEND_PORT', 'HISTORY_PORT', 'WORKER_PORT', 'RUST_MATCHING_PORT'] + (['HISTORY2_PORT'] if args.two_history else []))
+matching_seed = 'MATCHING_PORT' if args.go_rebalance_capture else 'RUST_MATCHING_PORT'
+seeds = ', '.join(f'"127.0.0.1:{ports[k]}"' for k in ['FRONTEND_PORT', 'HISTORY_PORT', 'WORKER_PORT', matching_seed] + (['HISTORY2_PORT'] if args.two_history else []))
 text = (root / 'go/config/development.yaml').read_text()
 for k, v in ports.items():
     text = re.sub(r'\$\{' + k + r':\d+\}', v, text)
@@ -203,6 +208,27 @@ if args.es_url:
     (work / f'config/development_{plugin}.yaml').write_text(persistence)
     if args.two_history:
         (work / f'config2/development_{plugin}.yaml').write_text(persistence)
+# Capture consumes only the Go configuration and exits before the mixed lane.
+if args.go_rebalance_capture:
+    cmd = [args.go_server, '--config', work / 'config', '--zone', plugin,
+           'start', '--auto-setup', '--services', 'history,matching,frontend,worker']
+    (work / 'go-capture-server.cmd').write_text(json.dumps([str(c) for c in cmd]))
+    with (work / 'go-capture-server.log').open('wb') as log:
+        server = subprocess.Popen(cmd, cwd=work, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            env = {**os.environ,
+                   'REBALANCE_CAPTURE_TCHANNEL': '127.0.0.1:' + ports['FRONTEND_PORT'],
+                   'REBALANCE_CAPTURE_GRPC': '127.0.0.1:' + ports['FRONTEND_PORT_GRPC'],
+                   'REBALANCE_CAPTURE_OUT': str(work)}
+            with (work / 'go-rebalance-capture.log').open('wb') as capture_log:
+                result = subprocess.run([args.driver], env=env, stdout=capture_log,
+                                        stderr=subprocess.STDOUT, timeout=300)
+            (work / 'go-rebalance-capture.exit').write_text(f'{result.returncode}\n')
+            sys.exit(result.returncode)
+        finally:
+            server.kill()
+            server.wait(timeout=60)
+
 rt = (args.rust_root / 'rust/config/development.yaml').read_text()
 for k, v in ports.items():
     rt = re.sub(r'\$\{' + k + r':\d+\}', v, rt)
