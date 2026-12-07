@@ -666,7 +666,7 @@ pub fn sql_workflow_execution_info_from_struct(v: &Struct) -> Result<SqlWorkflow
 
 /// Convert the History task contract to Go `sqlblobs.TransferTaskInfo`.
 pub fn transfer_task_to_struct(task: &TransferTask) -> Result<Struct> {
-    let value = Struct {
+    let mut value = Struct {
         fields: vec![
             (
                 10,
@@ -702,6 +702,9 @@ pub fn transfer_task_to_struct(task: &TransferTask) -> Result<Struct> {
             (38, Value::I32(task.original_task_list_kind)),
         ],
     };
+    if !task.semaphore_name.is_empty() {
+        value.fields.push((40, string_field(&task.semaphore_name)));
+    }
     Ok(value)
 }
 
@@ -788,6 +791,7 @@ pub fn transfer_task_from_struct(value: &Struct) -> Result<TransferTask> {
         record_visibility: false,
         original_task_list: get_string(36, "originalTaskList")?,
         original_task_list_kind,
+        semaphore_name: get_string(40, "semaphoreName")?,
     })
 }
 
@@ -1368,6 +1372,7 @@ mod tests {
             record_visibility: false,
             original_task_list: "old-queue".into(),
             original_task_list_kind: 1,
+            semaphore_name: "semaphore".into(),
         };
         assert_eq!(
             transfer_task_from_struct(&transfer_task_to_struct(&transfer).unwrap()).unwrap(),

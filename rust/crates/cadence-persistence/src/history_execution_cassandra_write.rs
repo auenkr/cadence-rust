@@ -1276,7 +1276,7 @@ pub(crate) fn transfer_fields(t: &TransferTask) -> Result<Fields, E> {
         .iter()
         .map(|x| parse_uuid(x).map(CqlValue::Uuid))
         .collect::<Result<_, _>>()?;
-    Ok(vec![
+    let mut fields = vec![
         ("domain_id", uu(&t.domain_id)?),
         ("workflow_id", s(&t.workflow_id)),
         ("run_id", uu(&t.run_id)?),
@@ -1304,7 +1304,11 @@ pub(crate) fn transfer_fields(t: &TransferTask) -> Result<Fields, E> {
         ("version", l(t.version)),
         ("original_task_list", s(&t.original_task_list)),
         ("original_task_list_kind", i(t.original_task_list_kind)),
-    ])
+    ];
+    if !t.semaphore_name.is_empty() {
+        fields.push(("semaphore_name", s(&t.semaphore_name)));
+    }
+    Ok(fields)
 }
 
 pub(crate) fn timer_task_fields(t: &TimerTask) -> Result<Fields, E> {

@@ -391,6 +391,7 @@ pub struct TransferTask {
     pub record_visibility: bool,
     pub original_task_list: String,
     pub original_task_list_kind: i32,
+    pub semaphore_name: String,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TimerTask {

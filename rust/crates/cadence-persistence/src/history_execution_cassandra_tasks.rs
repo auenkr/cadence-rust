@@ -244,6 +244,7 @@ fn transfer_from_udt(u: &std::collections::HashMap<&str, &CqlValue>) -> Transfer
         record_visibility: get_bool(g("record_visibility")),
         original_task_list: get_str(g("original_task_list")),
         original_task_list_kind: get_i32(g("original_task_list_kind")),
+        semaphore_name: get_str(g("semaphore_name")),
     }
 }
 
