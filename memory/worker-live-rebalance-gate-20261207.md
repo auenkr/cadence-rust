@@ -13,3 +13,5 @@ gh workflow run rust-ci.yml -R auenkr/cadence-rust \
   --ref worker-live-failover-gate-20261207 \
   -f package=cadence-worker -f worker_live_rebalance=true
 ```
+
+The [first live CI run](https://github.com/auenkr/cadence-rust/actions/runs/47774333423) is in progress at handoff for head `d6621b9c0550fee75703a322ffd383f29de8174a`. Its conclusion, runtime evidence and final workspace validation are pending.
