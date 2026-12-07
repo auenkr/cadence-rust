@@ -26,3 +26,6 @@ Rust base `1fbbeb7f040708e638be81f6e37c2d3c81bea02c`. Go gitlink `bb4833c865311f
 ## Validation
 
 The package gate is `gh workflow run rust-ci.yml -R auenkr/cadence-rust --ref worker-lifecycle-parity-20261207 -f package=cadence-worker -f clean_target=true`. It runs clippy before the package tests in a dedicated runner target. Added tests in `service.rs` cover failed startup state, shutdown signalling and joining, and dual-indexer store ordering/missing store. Existing tests cover gating, poller shutdown, and the per-member limiter. CI conclusion and mixed coverage are pending at handoff.
+
+- [Run 47763389000](https://github.com/auenkr/cadence-rust/actions/runs/47763389000) failed Clippy at `0739ad694bb4e41772033adf3e44a9f8a98f5c59` because the limiter tests referenced `Ordering::SeqCst` without importing `Ordering`. The fix adds the import within the test module.
+- [Run 47764864886](https://github.com/auenkr/cadence-rust/actions/runs/47764864886) was queued at handoff. GitHub reported source SHA `b3a0520b1868622d19a09367875b64d0a01e97bd`. The subsequent audit-note commit changes documentation only. Before integration, verify the focused gate succeeds. Workspace and mixed-cluster validation remain open.
