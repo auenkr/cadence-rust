@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use cadence_persistence::matching_domain_metadata::DomainReadError;
+
 use crate::metrics::{inc_counter, Sink};
 use crate::reconciliation::blobstore::Client;
 use crate::reconciliation::domain_cache::DomainCache;
@@ -87,7 +89,6 @@ impl<E: Entity> ShardScanner<E> {
         let mut result = ScanReport {
             shard_id: self.shard_id,
             stats: ScanStats { corruption_by_type: Some(BTreeMap::new()), ..Default::default() },
-            domain_stats: Some(BTreeMap::new()),
             ..Default::default()
         };
         while self.itr.has_next() {
@@ -101,17 +102,14 @@ impl<E: Entity> ShardScanner<E> {
             };
             let check = self.manager.run_checks(&execution.clone().into_any()).await;
             let domain_id = execution.domain_id().to_string();
-            let domain_name = match self.domain_cache.get_domain_name(&domain_id) {
-                Ok(n) => n,
-                Err(e) => {
+            let domain_name = match self.domain_cache.get_domain(&domain_id) {
+                Ok(domain) => domain.name,
+                Err(DomainReadError::NotFound(_)) => String::new(),
+                Err(DomainReadError::Other(e)) => {
                     result.result.control_flow_failure = cff("failed to get domain name from cache", e);
                     return result;
                 }
             };
-            let ds = result.domain_stats.get_or_insert_with(BTreeMap::new);
-            ds.entry(domain_id.clone())
-                .or_insert_with(|| ScanStats { corruption_by_type: Some(BTreeMap::new()), ..Default::default() })
-                .entities_count += 1;
             result.stats.entities_count += 1;
             let invariant_name = check.determining_invariant_type.clone().unwrap_or_default();
             let res = serde_json::to_value(check.check_result_type).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
@@ -128,10 +126,7 @@ impl<E: Entity> ShardScanner<E> {
                         return result;
                     }
                     result.stats.corrupted_count += 1;
-                    *result.stats.corruption_by_type.get_or_insert_with(BTreeMap::new).entry(inv.clone()).or_default() += 1;
-                    let d = result.domain_stats.as_mut().and_then(|m| m.get_mut(&domain_id)).expect("domain stats");
-                    d.corrupted_count += 1;
-                    *d.corruption_by_type.get_or_insert_with(BTreeMap::new).entry(inv).or_default() += 1;
+                    *result.stats.corruption_by_type.get_or_insert_with(BTreeMap::new).entry(inv).or_default() += 1;
                 }
                 CheckResultType::Failed => {
                     if let Err(e) = self.failed_writer.add(ScanOutputEntity { execution, result: check }).await {
@@ -139,7 +134,6 @@ impl<E: Entity> ShardScanner<E> {
                         return result;
                     }
                     result.stats.check_failed_count += 1;
-                    result.domain_stats.as_mut().and_then(|m| m.get_mut(&domain_id)).expect("domain stats").check_failed_count += 1;
                 }
             }
         }
@@ -199,7 +193,7 @@ impl<E: Entity> ShardFixer<E> {
     }
 
     pub async fn fix(mut self, progress: &mut (dyn FnMut() + Send)) -> FixReport {
-        let mut result = FixReport { shard_id: self.shard_id, domain_stats: Some(BTreeMap::new()), ..Default::default() };
+        let mut result = FixReport { shard_id: self.shard_id, ..Default::default() };
         while self.itr.has_next() {
             progress();
             let soe = match self.itr.next_entity() {
@@ -211,22 +205,20 @@ impl<E: Entity> ShardFixer<E> {
                 }
             };
             let domain_id = soe.execution.domain_id().to_string();
-            let domain_name = match self.domain_cache.get_domain_name(&domain_id) {
-                Ok(n) => n,
-                Err(e) => {
+            let domain_name = match self.domain_cache.get_domain(&domain_id) {
+                Ok(domain) => domain.name,
+                Err(DomainReadError::NotFound(_)) => String::new(),
+                Err(DomainReadError::Other(e)) => {
                     result.result.control_flow_failure = cff("failed to get domain name", e);
                     return result;
                 }
             };
-            result.domain_stats.get_or_insert_with(BTreeMap::new).entry(domain_id.clone()).or_default();
             let fix = if (self.allow_domain)(&domain_name) {
                 self.manager.run_fixes(&soe.execution.clone().into_any()).await
             } else {
                 ManagerFixResult { fix_result_type: FixResultType::Skipped, determining_invariant_name: None, fix_results: None }
             };
             result.stats.entities_count += 1;
-            let ds = result.domain_stats.as_mut().and_then(|m| m.get_mut(&domain_id)).expect("domain stats");
-            ds.entities_count += 1;
             let invariant_name = fix.determining_invariant_name.clone().unwrap_or_default();
             let res = serde_json::to_value(fix.fix_result_type).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
             self.scope.inc_tagged(
@@ -242,7 +234,6 @@ impl<E: Entity> ShardFixer<E> {
                         return result;
                     }
                     result.stats.fixed_count += 1;
-                    ds.fixed_count += 1;
                 }
                 FixResultType::Skipped => {
                     if let Err(e) = self.skipped_writer.add(foe).await {
@@ -250,7 +241,6 @@ impl<E: Entity> ShardFixer<E> {
                         return result;
                     }
                     result.stats.skipped_count += 1;
-                    ds.skipped_count += 1;
                 }
                 FixResultType::Failed => {
                     if let Err(e) = self.failed_writer.add(foe).await {
@@ -258,7 +248,6 @@ impl<E: Entity> ShardFixer<E> {
                         return result;
                     }
                     result.stats.failed_count += 1;
-                    ds.failed_count += 1;
                 }
             }
         }

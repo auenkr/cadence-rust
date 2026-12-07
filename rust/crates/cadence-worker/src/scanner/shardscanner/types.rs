@@ -85,8 +85,6 @@ pub struct ScanReport {
     pub stats: ScanStats,
     #[serde(rename = "Result")]
     pub result: ScanResult,
-    #[serde(rename = "DomainStats")]
-    pub domain_stats: Option<BTreeMap<String, ScanStats>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,24 +113,6 @@ pub struct FixReport {
     pub stats: FixStats,
     #[serde(rename = "Result")]
     pub result: FixResult,
-    #[serde(rename = "DomainStats")]
-    pub domain_stats: Option<BTreeMap<String, FixStats>>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct DomainScanStats {
-    #[serde(rename = "DomainID")]
-    pub domain_id: String,
-    #[serde(rename = "Stats")]
-    pub stats: ScanStats,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DomainFixStats {
-    #[serde(rename = "DomainID")]
-    pub domain_id: String,
-    #[serde(rename = "Stats")]
-    pub stats: FixStats,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -226,24 +206,6 @@ pub struct ShardDistributionStats {
     pub p25: i64,
     #[serde(rename = "P10")]
     pub p10: i64,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DomainReportQueryRequest {
-    #[serde(rename = "DomainID")]
-    pub domain_id: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct DomainScanReportQueryResult {
-    #[serde(rename = "Reports")]
-    pub reports: Vec<DomainScanStats>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DomainFixReportQueryResult {
-    #[serde(rename = "Reports")]
-    pub reports: Vec<DomainFixStats>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

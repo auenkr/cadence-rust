@@ -26,7 +26,6 @@ pub const SHARD_STATUS_QUERY: &str = "shard_status";
 pub const SHARD_STATUS_SUMMARY_QUERY: &str = "shard_status_summary";
 pub const AGGREGATE_REPORT_QUERY: &str = "aggregate_report";
 pub const SHARD_SIZE_QUERY: &str = "shard_size";
-pub const DOMAIN_REPORT_QUERY: &str = "domain_report";
 pub const ALL_RESULTS_QUERY: &str = "all_results";
 const SCAN_SHARD_REPORT_CHAN: &str = "scanShardReportChan";
 const FIX_SHARD_REPORT_CHAN: &str = "fixShardReportChan";
@@ -138,8 +137,6 @@ fn set_scan_handlers(ctx: &WorkflowContext, agg: &Rc<RefCell<ShardScanResultAggr
     let a = agg.clone();
     set_handler(ctx, SHARD_SIZE_QUERY, move |r: ShardSizeQueryRequest| a.borrow().get_shard_size_query_result(r));
     let a = agg.clone();
-    set_handler(ctx, DOMAIN_REPORT_QUERY, move |r: DomainReportQueryRequest| a.borrow().get_domain_status(r));
-    let a = agg.clone();
     set_handler0(ctx, ALL_RESULTS_QUERY, move || a.borrow().get_all_scan_results());
 }
 
@@ -154,8 +151,6 @@ fn set_fix_handlers(ctx: &WorkflowContext, agg: &Rc<RefCell<ShardFixResultAggreg
     set_handler0(ctx, SHARD_STATUS_SUMMARY_QUERY, move || Ok(a.borrow().get_status_summary()));
     let a = agg.clone();
     set_handler0(ctx, AGGREGATE_REPORT_QUERY, move || Ok(a.borrow().get_aggregation()));
-    let a = agg.clone();
-    set_handler(ctx, DOMAIN_REPORT_QUERY, move |r: DomainReportQueryRequest| a.borrow().get_domain_status(r));
     let a = agg.clone();
     set_handler0(ctx, ALL_RESULTS_QUERY, move || a.borrow().get_all_fix_results());
 }

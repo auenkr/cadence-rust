@@ -14,7 +14,7 @@ use crate::client::CadenceClient;
 use crate::dynconfig::WorkerDynamicConfig;
 use crate::metrics::{inc_counter, record_timer_and_histogram_tagged, update_gauge_tagged, Sink};
 use crate::reconciliation::blobstore::Client as BlobClient;
-use crate::reconciliation::domain_cache::DomainCache;
+use crate::reconciliation::domain_cache::{DomainCache, NegativeDomainCache};
 use crate::reconciliation::entity::{ConcreteExecution, CurrentExecution, Timer};
 use crate::reconciliation::fetcher::{concrete_execution_page, current_execution_page, user_timer_page, Retryer};
 use crate::reconciliation::store::{BlobstoreIterator, Keys};
@@ -196,10 +196,10 @@ async fn scan_shard_inner(
     let pr = Retryer::new(shard_id, c.exec.clone(), c.history.clone());
     let blob = c.blobstore.clone().ok_or_else(|| go_err("blobstore client is not configured"))?;
     let flush = params.blobstore_flush_threshold.max(0) as usize;
-    let manager = c.scan_type.scanner_manager(&pr, params.scanner_config.as_ref(), &c.domain_cache);
+    let dc: Arc<dyn DomainCache> = Arc::new(NegativeDomainCache::new(c.domain_cache.clone()));
+    let manager = c.scan_type.scanner_manager(&pr, params.scanner_config.as_ref(), &dc);
     let mut progress = heartbeater(ctx, converter::encode(hb).map_err(|e| go_err(e.to_string()))?);
     let page_size = params.page_size;
-    let dc = c.domain_cache.clone();
     let report = match c.scan_type {
         ScanType::Concrete => {
             let itr = PageIterator::<ConcreteExecution>::new(fetch(pr, move |pr, t| async move {
@@ -411,13 +411,13 @@ async fn fix_shard_inner(
     let pr = Retryer::new(shard_id, c.exec.clone(), c.history.clone());
     let blob = c.blobstore.clone().ok_or_else(|| go_err("blobstore client is not configured"))?;
     let flush = params.resolved_fixer_workflow_config.blobstore_flush_threshold.max(0) as usize;
-    let manager = c.scan_type.fixer_manager(&pr, params, &c.domain_cache);
+    let dc: Arc<dyn DomainCache> = Arc::new(NegativeDomainCache::new(c.domain_cache.clone()));
+    let manager = c.scan_type.fixer_manager(&pr, params, &dc);
     let mut progress = heartbeater(ctx, converter::encode(hb).map_err(|e| go_err(e.to_string()))?);
     let allow: AllowDomain = {
         let (c, t) = (c.clone(), c.scan_type);
         Arc::new(move |domain: &str| t.allow_domain(&c.dynamic, domain))
     };
-    let dc = c.domain_cache.clone();
     let report = match c.scan_type {
         ScanType::Concrete => {
             let itr = BlobstoreIterator::<ConcreteExecution>::new(blob.clone(), keys);
