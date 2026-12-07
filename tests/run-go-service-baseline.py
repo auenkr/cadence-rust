@@ -550,6 +550,8 @@ if production_matching or args.rust_matching or args.matching_restart or args.ad
     )
 if args.cassandra:
     dynamic_text += '\nsystem.enableDistributedSemaphore:\n  - value: true\n'
+if args.shard_distributor:
+    dynamic_text += '\nsystem.operationalConfigStorePollInterval:\n  - value: 1s\n'
 if args.matching_idle_check_seconds is not None:
     dynamic_text += (
         '\nmatching.idleTasklistCheckInterval:\n'
@@ -1075,11 +1077,6 @@ sd_thread = None
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
 try:
     if args.shard_distributor:
-        # The fixture assigns ephemeral shards by task-list name.
-        results['shardDistributorOperationalConfig'] = seed_mysql_config({
-            'matching.percentageOnboardedToShardManager': 100,
-            'matching.shardTaskListsByHashForShardManager': False,
-        }, operational=True)
         sd_dir = work / 'sd-control'
         sd_dir.mkdir(exist_ok=True)
         if args.real_shard_distributor:
@@ -1118,6 +1115,13 @@ try:
                         waiting_for.append('Go Worker readiness log (worker started)')
                     raise RuntimeError(f'Go baseline startup timed out waiting for {" and ".join(waiting_for)}')
                 time.sleep(0.1)
+            if args.shard_distributor:
+                # Go auto-setup has now created the operational config table.
+                # The fixture assigns ephemeral shards by task-list name.
+                results['shardDistributorOperationalConfig'] = seed_mysql_config({
+                    'matching.percentageOnboardedToShardManager': 100,
+                    'matching.shardTaskListsByHashForShardManager': False,
+                }, operational=True)
             results['workerReadiness'] = {
                 'required': wait_for_worker,
                 'marker': worker_ready_marker if wait_for_worker else None,

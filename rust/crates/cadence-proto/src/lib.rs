@@ -70,6 +70,7 @@ mod service_schema_tests {
     #[test]
     fn descriptor_contains_every_upstream_service_and_rpc() {
         let sources = [
+            include_str!("../../../../go/idls/proto/uber/cadence/api/v1/service_batch.proto"),
             include_str!("../../../../go/idls/proto/uber/cadence/api/v1/service_domain.proto"),
             include_str!("../../../../go/idls/proto/uber/cadence/api/v1/service_meta.proto"),
             include_str!("../../../../go/idls/proto/uber/cadence/api/v1/service_workflow.proto"),
@@ -137,6 +138,6 @@ mod service_schema_tests {
             actual, expected,
             "missing or mismatched upstream service/RPC definitions"
         );
-        assert_eq!(expected.len(), 13);
+        assert_eq!(expected.len(), 14);
     }
 }
