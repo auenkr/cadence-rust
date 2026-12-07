@@ -315,7 +315,7 @@ func apiCoverage(ctx context.Context, rpc workflowserviceclient.Interface, domai
 	// only for clients that advertise support via the implementation/feature-version headers).
 	step("api-history-raw-supported-client", func() error {
 		resp, err := rpc.GetWorkflowExecutionHistory(ctx, &shared.GetWorkflowExecutionHistoryRequest{Domain: &domain, Execution: &shared.WorkflowExecution{WorkflowId: &wfID, RunId: &runID}},
-			yarpc.WithHeader("cadence-client-implementation", "uber-go"), yarpc.WithHeader("cadence-client-feature-version", "1.7.0"))
+			yarpc.WithHeader("cadence-client-name", "uber-go"), yarpc.WithHeader("cadence-client-feature-version", "1.7.0"))
 		if err != nil {
 			return err
 		}

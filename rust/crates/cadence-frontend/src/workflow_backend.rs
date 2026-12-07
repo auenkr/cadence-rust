@@ -832,14 +832,11 @@ impl HandlerApi {
         inner: bool,
     ) -> cadence_service_core::workflow_api::ApiFuture<'a> {
         Box::pin(async move {
-            let header = |name: &str| ctx.headers.get(name).cloned().unwrap_or_default();
             let (isolation_group, partition_config) =
                 crate::production_hooks::context_from_headers(&ctx.headers)?;
             let caller = crate::handler_workflow::CallerMetadata {
                 isolation_group,
                 partition_config,
-                client_impl: header("cadence-client-implementation"),
-                feature_version: header("cadence-client-feature-version"),
                 deadline: ctx.deadline,
                 original_headers: ctx.headers.clone(),
                 transport_caller: ctx
@@ -849,7 +846,7 @@ impl HandlerApi {
                     .cloned()
                     .unwrap_or_default(),
                 transport: ctx.transport.to_owned(),
-                ..Default::default()
+                ..crate::handler_workflow::CallerMetadata::from_sdk_headers(&ctx.headers)
             };
             let inbound = ctx.headers.clone();
             cadence_persistence::caller_type::scope_from_headers(

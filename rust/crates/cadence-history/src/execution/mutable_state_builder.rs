@@ -178,6 +178,8 @@ pub struct TypedMutableState {
     pub task_gen_env: super::mutable_state_methods_common::TaskGenEnv,
     /// Suppress active queue generation while applying passive replicated history.
     pub suppress_task_generation: bool,
+    /// Passive replication apply generates standby tasks (Go bypassTaskGeneration=false).
+    pub generate_tasks_on_replicate: bool,
     /// Go `clusterMetadata` + `canReplicateEvents` (None until the load path installs it).
     pub failover: Option<super::mutable_state_failover::FailoverCluster>,
 }
@@ -666,9 +668,10 @@ impl TypedMutableState {
     ) -> Result<()> {
         if policy == super::workflow::TransactionPolicy::Active {
             self.flush_buffered_events()?;
-            self.close_transaction_handle_activity_user_timer_tasks_at(now_nanos)?;
         }
-        Ok(())
+        // Go prepareCloseTransaction: the activity/user timer tasks are generated last, for both
+        // the active and passive policy (a standby cluster needs them to fire after a failover).
+        self.close_transaction_handle_activity_user_timer_tasks_at(now_nanos)
     }
 
     fn close_transaction_handle_activity_user_timer_tasks_at(
