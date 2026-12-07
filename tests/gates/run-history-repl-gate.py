@@ -63,6 +63,12 @@ dyn = (root / 'go/config/dynamicconfig/development.yaml').read_text()
 if args.worker_rebalance:
     assert 'system.enableFailoverManager:' not in dyn
     dyn += '\nsystem.enableFailoverManager:\n  - value: true\n'
+    # Legacy failover requires destination pollers for every populated source
+    # task list. Keep only the named SDK pollers in the fixture domains even
+    # when the replacement Worker scans them before the next batch.
+    scheduler_enabled = 'worker.enableScheduler:\n- value: true\n  constraints: {}\n'
+    assert dyn.count(scheduler_enabled) == 1
+    dyn = dyn.replace(scheduler_enabled, 'worker.enableScheduler:\n- value: false\n  constraints: {}\n', 1)
 (work / 'dynamic-config.yaml').write_text(dyn)
 (work / 'rust-dynamic-config.yaml').write_text(dyn + '\nsystem.enableGRPCOutbound:\n  - value: true\n')
 
