@@ -76,7 +76,7 @@ impl Interceptor for FrontendMetadata {
     }
 }
 
-fn endpoint_with_user_agent(endpoint: &str) -> Result<Endpoint, tonic::transport::Error> {
+pub(crate) fn endpoint_with_user_agent(endpoint: &str) -> Result<Endpoint, tonic::transport::Error> {
     Endpoint::from_shared(endpoint.to_owned())?.user_agent(YARPC_USER_AGENT)
 }
 

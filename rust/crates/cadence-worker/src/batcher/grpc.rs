@@ -5,37 +5,39 @@ use std::sync::Arc;
 
 use cadence_proto::admin::admin_api_client::AdminApiClient;
 use cadence_proto::api as pb;
+use cadence_proto::api::domain_api_client::DomainApiClient;
 use cadence_proto::api::visibility_api_client::VisibilityApiClient;
 use cadence_proto::api::workflow_api_client::WorkflowApiClient;
 use tonic::transport::Channel;
 
 use super::activity::{Backend, ScanPage};
 use super::{BatchOperationError, PendingChild, WorkflowExecution};
-use crate::client::CadenceClient;
+use crate::client::{FrontendMetadata, FrontendTransport};
 
 /// Resolves the admin channel of a remote cluster by name.
 pub type AdminResolver = Arc<dyn Fn(&str) -> Option<Channel> + Send + Sync>;
 
 pub struct GrpcBackend {
-    workflow: WorkflowApiClient<Channel>,
-    visibility: VisibilityApiClient<Channel>,
-    local: CadenceClient,
+    workflow: WorkflowApiClient<FrontendTransport>,
+    visibility: VisibilityApiClient<FrontendTransport>,
+    domain: DomainApiClient<FrontendTransport>,
     current_cluster: String,
     admin: AdminResolver,
     metrics: crate::metrics::Sink,
 }
 
 impl GrpcBackend {
-    pub fn new(
-        frontend: Channel,
-        local: CadenceClient,
-        current_cluster: String,
-        admin: AdminResolver,
-    ) -> Self {
+    pub fn new(frontend: Channel, current_cluster: String, admin: AdminResolver) -> Self {
         Self {
-            workflow: WorkflowApiClient::new(frontend.clone()),
-            visibility: VisibilityApiClient::new(frontend),
-            local,
+            workflow: WorkflowApiClient::with_interceptor(
+                frontend.clone(),
+                FrontendMetadata::ClientBean,
+            ),
+            visibility: VisibilityApiClient::with_interceptor(
+                frontend.clone(),
+                FrontendMetadata::ClientBean,
+            ),
+            domain: DomainApiClient::with_interceptor(frontend, FrontendMetadata::ClientBean),
             current_cluster,
             admin,
             metrics: crate::metrics::noop(),
@@ -82,7 +84,7 @@ impl Backend for GrpcBackend {
     }
 
     async fn describe_domain_id(&self, name: &str) -> Result<String, String> {
-        let mut api = self.local.domain_api();
+        let mut api = self.domain.clone();
         let response = api
             .describe_domain(tonic::Request::new(pb::DescribeDomainRequest {
                 describe_by: Some(pb::describe_domain_request::DescribeBy::Name(

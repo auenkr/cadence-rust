@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,7 +14,7 @@ import (
 	"go.uber.org/cadence/client"
 )
 
-func workerDomainDeprecation(rpc workflowserviceclient.Interface, domain string) error {
+func workerDomainDeprecation(rpc workflowserviceclient.Interface, domain string) (resultErr error) {
 	if !strings.HasPrefix(domain, "worker-deprecation-gate-") {
 		return fmt.Errorf("expected a disposable gate domain, got %q", domain)
 	}
@@ -54,6 +55,11 @@ func workerDomainDeprecation(rpc workflowserviceclient.Interface, domain string)
 		return fmt.Errorf("start domain deprecation: %w", err)
 	}
 	fmt.Printf("deprecation started domain=%s workflow=%s run=%s\n", domain, workflowID, run.GetRunID())
+	defer func() {
+		if resultErr != nil {
+			logDeprecationFailure(rpc, systemDomain, workflowID, run.GetRunID())
+		}
+	}()
 	if err := run.Get(ctx, nil); err != nil {
 		return fmt.Errorf("wait for domain deprecation: %w", err)
 	}
@@ -84,6 +90,46 @@ func workerDomainDeprecation(rpc workflowserviceclient.Interface, domain string)
 		return fmt.Errorf("after deprecation: %w", err)
 	}
 	return nil
+}
+
+func logDeprecationFailure(rpc workflowserviceclient.Interface, domain, workflowID, runID string) {
+	// The workflow deadline may already have expired. Leave time for the driver
+	// to write evidence before the harness kills the process.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	logJSON := func(label string, value any, err error) {
+		if err == nil {
+			var data []byte
+			data, err = json.Marshal(value)
+			if err == nil {
+				fmt.Printf("deprecation diagnostic %s %s\n", label, data)
+				return
+			}
+		}
+		fmt.Printf("deprecation diagnostic %s error=%v\n", label, err)
+	}
+
+	events, err := scenHistory(ctx, rpc, domain, workflowID, runID)
+	logJSON("parent history", events, err)
+	// Activity retry failures can appear in pending state before they reach history.
+	description, err := scenDescribe(ctx, rpc, domain, workflowID, runID)
+	logJSON("parent description", description, err)
+	for _, event := range events {
+		child := event.ChildWorkflowExecutionStartedEventAttributes
+		if child == nil || child.WorkflowExecution == nil {
+			continue
+		}
+		childDomain := child.GetDomain()
+		if childDomain == "" {
+			childDomain = domain
+		}
+		childID, childRunID := child.WorkflowExecution.GetWorkflowId(), child.WorkflowExecution.GetRunId()
+		label := fmt.Sprintf("child domain=%s workflow=%s run=%s", childDomain, childID, childRunID)
+		history, err := scenHistory(ctx, rpc, childDomain, childID, childRunID)
+		logJSON(label+" history", history, err)
+		description, err := scenDescribe(ctx, rpc, childDomain, childID, childRunID)
+		logJSON(label+" description", description, err)
+	}
 }
 
 func checkDeprecationDomain(ctx context.Context, rpc workflowserviceclient.Interface, domain string, status shared.DomainStatus, archival shared.ArchivalStatus) error {
