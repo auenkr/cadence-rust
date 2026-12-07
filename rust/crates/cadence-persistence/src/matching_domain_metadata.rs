@@ -27,6 +27,8 @@ pub(crate) fn decode_sql_queue_ack_levels(
     serde_json::from_slice::<Option<_>>(data).map(Option::unwrap_or_default)
 }
 
+mod sqlite_queue;
+
 const GO_DEFAULT_SHARD_ID: i64 = 54321;
 const ENCODING_THRIFT_RW: &str = "thriftrw";
 const ENCODING_THRIFT_RW_SNAPPY: &str = "thriftrw_snappy";
@@ -1788,6 +1790,85 @@ impl crate::matching_domain_metadata::DomainMetadataPersistence for MatchingDoma
 
     fn delete_domain(&self, id: &str) -> Result<(), String> {
         GoSqlDomainPersistence::delete_domain(self, id).map_err(|error| error.to_string())
+    }
+
+    fn enqueue_domain_replication_message(&self, payload: Vec<u8>) -> Result<i64, String> {
+        self.enqueue_replication(sqlite_queue::OUTBOUND, payload)
+    }
+
+    fn enqueue_domain_replication_dlq_message(&self, payload: Vec<u8>) -> Result<i64, String> {
+        self.enqueue_replication(sqlite_queue::DLQ, payload)
+    }
+
+    fn read_domain_replication_messages(
+        &self,
+        last_message_id: i64,
+        max_count: usize,
+    ) -> Result<Vec<DomainReplicationQueueMessage>, String> {
+        self.read_replication(sqlite_queue::OUTBOUND, last_message_id, i64::MAX, max_count, |row| {
+            Ok(DomainReplicationQueueMessage { id: row.get(0)?, payload: row.get(1)? })
+        })
+    }
+
+    fn delete_domain_replication_messages_before(&self, message_id: i64) -> Result<(), String> {
+        self.with_queue(|connection| {
+            connection.execute(
+                "DELETE FROM queue WHERE queue_type=? AND message_id<?",
+                params![sqlite_queue::OUTBOUND, message_id],
+            )?;
+            Ok(())
+        })
+    }
+
+    fn get_domain_replication_ack_levels(&self) -> Result<std::collections::HashMap<String, i64>, String> {
+        self.replication_ack_levels(sqlite_queue::OUTBOUND)
+    }
+
+    fn update_domain_replication_ack_level(&self, cluster: String, id: i64) -> Result<(), String> {
+        self.update_replication_ack(sqlite_queue::OUTBOUND, cluster, id)
+    }
+
+    fn read_domain_replication_dlq(
+        &self,
+        first_message_id: i64,
+        last_message_id: i64,
+        max_count: usize,
+    ) -> Result<Vec<DomainReplicationDlqMessage>, String> {
+        self.read_replication(sqlite_queue::DLQ, first_message_id, last_message_id, max_count, |row| {
+            Ok(DomainReplicationDlqMessage { id: row.get(0)?, payload: row.get(1)? })
+        })
+    }
+
+    fn delete_domain_replication_dlq_range(
+        &self,
+        first_message_id: i64,
+        last_message_id: i64,
+    ) -> Result<(), String> {
+        self.with_queue(|connection| {
+            connection.execute(
+                "DELETE FROM queue WHERE queue_type=? AND message_id>? AND message_id<=?",
+                params![sqlite_queue::DLQ, first_message_id, last_message_id],
+            )?;
+            Ok(())
+        })
+    }
+
+    fn domain_replication_dlq_size(&self) -> Result<i64, String> {
+        self.with_queue(|connection| {
+            connection.query_row(
+                "SELECT COUNT(*) FROM queue WHERE queue_type=?",
+                [sqlite_queue::DLQ],
+                |row| row.get(0),
+            )
+        })
+    }
+
+    fn get_domain_replication_dlq_ack_levels(&self) -> Result<std::collections::HashMap<String, i64>, String> {
+        self.replication_ack_levels(sqlite_queue::DLQ)
+    }
+
+    fn update_domain_replication_dlq_ack_level(&self, cluster: String, id: i64) -> Result<(), String> {
+        self.update_replication_ack(sqlite_queue::DLQ, cluster, id)
     }
 
     fn supports_domain_audit_log(&self) -> bool {

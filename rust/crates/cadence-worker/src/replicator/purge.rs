@@ -1,4 +1,4 @@
-//! Go's outbound domain replication queue housekeeping for MySQL and PostgreSQL.
+//! Go's outbound domain replication queue housekeeping for SQL backends.
 use std::{sync::Arc, time::Duration};
 
 use cadence_persistence::matching_domain_metadata::DomainMetadataPersistence;
