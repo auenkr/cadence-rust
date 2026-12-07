@@ -4,6 +4,8 @@
 // service signatures and the other Cadence service crates.
 #![allow(clippy::result_large_err)]
 
+use cadence_proto::api::domain_api_client::DomainApiClient;
+use cadence_proto::api::visibility_api_client::VisibilityApiClient;
 use cadence_proto::api::worker_api_client::WorkerApiClient;
 use cadence_proto::api::workflow_api_client::WorkflowApiClient;
 use cadence_proto::api::{
@@ -14,12 +16,69 @@ use cadence_proto::api::{
     RespondActivityTaskFailedResponse, RespondDecisionTaskCompletedRequest,
     RespondDecisionTaskCompletedResponse, TaskList, TaskListKind,
 };
+use tonic::metadata::MetadataValue;
+use tonic::service::interceptor::InterceptedService;
+use tonic::service::Interceptor;
 use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 
 /// Go client default RPC timeout (non-poll calls).
 const RPC_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// Go client long-poll timeout.
 const LONG_POLL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(150);
+
+// The pinned YARPC transport's product token. Tonic appends its own version.
+const YARPC_USER_AGENT: &str = "yarpc-go/1.0.0-dev";
+
+pub type FrontendTransport = InterceptedService<Channel, FrontendMetadata>;
+
+#[derive(Clone, Copy)]
+pub enum FrontendMetadata {
+    Sdk,
+    ClientBean,
+}
+
+impl Interceptor for FrontendMetadata {
+    fn call(&mut self, mut request: tonic::Request<()>) -> Result<tonic::Request<()>, tonic::Status> {
+        let (caller, caller_type) = match self {
+            Self::Sdk => ("cadence-worker", "sdk"),
+            Self::ClientBean => ("cadence-xdc-client", "internal"),
+        };
+        if !request.metadata().contains_key("grpc-timeout") {
+            request.set_timeout(RPC_TIMEOUT);
+        }
+        let metadata = request.metadata_mut();
+        for (key, value) in [
+            ("rpc-service", "cadence-frontend"),
+            ("rpc-caller", caller),
+            ("rpc-encoding", "proto"),
+        ] {
+            metadata.insert(key, MetadataValue::from_static(value));
+        }
+        // The client bean forwards application headers from queued async calls.
+        // Go's caller middleware sets a type only if the caller did not send one.
+        if !metadata.contains_key("cadence-caller-type") {
+            metadata.insert("cadence-caller-type", MetadataValue::from_static(caller_type));
+        }
+        if matches!(self, Self::Sdk) {
+            // System workers use the pinned Go SDK's default wire capabilities.
+            for (key, value) in [
+                ("cadence-client-name", "uber-go"),
+                ("cadence-client-library-version", "1.3.0"),
+                ("cadence-client-feature-version", "1.7.0"),
+                ("cadence-client-feature-flags", "{}"),
+            ] {
+                if !metadata.contains_key(key) {
+                    metadata.insert(key, MetadataValue::from_static(value));
+                }
+            }
+        }
+        Ok(request)
+    }
+}
+
+fn endpoint_with_user_agent(endpoint: &str) -> Result<Endpoint, tonic::transport::Error> {
+    Endpoint::from_shared(endpoint.to_owned())?.user_agent(YARPC_USER_AGENT)
+}
 
 fn req<T>(msg: T) -> tonic::Request<T> {
     let mut r = tonic::Request::new(msg);
@@ -35,16 +94,17 @@ fn req_long<T>(msg: T) -> tonic::Request<T> {
 
 #[derive(Clone)]
 pub struct CadenceClient {
-    inner: WorkerApiClient<Channel>,
-    frontend: WorkflowApiClient<Channel>,
-    domain: cadence_proto::api::domain_api_client::DomainApiClient<Channel>,
-    visibility: cadence_proto::api::visibility_api_client::VisibilityApiClient<Channel>,
+    inner: WorkerApiClient<FrontendTransport>,
+    frontend: WorkflowApiClient<FrontendTransport>,
+    domain: DomainApiClient<FrontendTransport>,
+    visibility: VisibilityApiClient<FrontendTransport>,
+    client_bean_workflow: WorkflowApiClient<FrontendTransport>,
 }
 
 impl CadenceClient {
     /// Connect to the configured public Frontend gRPC endpoint.
     pub async fn connect(endpoint: impl AsRef<str>) -> anyhow::Result<Self> {
-        let endpoint = Endpoint::from_shared(endpoint.as_ref().to_owned())?;
+        let endpoint = endpoint_with_user_agent(endpoint.as_ref())?;
         let channel = endpoint.connect().await?;
         Ok(Self::from_channel(channel))
     }
@@ -54,41 +114,49 @@ impl CadenceClient {
         endpoint: impl AsRef<str>,
         tls: ClientTlsConfig,
     ) -> anyhow::Result<Self> {
-        let endpoint = Endpoint::from_shared(endpoint.as_ref().to_owned())?.tls_config(tls)?;
+        let endpoint = endpoint_with_user_agent(endpoint.as_ref())?.tls_config(tls)?;
         let channel = endpoint.connect().await?;
         Ok(Self::from_channel(channel))
     }
 
     /// Build a client that connects on first use (remote clusters).
     pub fn connect_lazy(endpoint: impl AsRef<str>) -> anyhow::Result<Self> {
-        let endpoint = Endpoint::from_shared(endpoint.as_ref().to_owned())?;
+        let endpoint = endpoint_with_user_agent(endpoint.as_ref())?;
         Ok(Self::from_channel(endpoint.connect_lazy()))
     }
 
     pub fn from_channel(channel: Channel) -> Self {
         Self {
-            inner: WorkerApiClient::new(channel.clone()),
-            domain: cadence_proto::api::domain_api_client::DomainApiClient::new(channel.clone()),
-            visibility: cadence_proto::api::visibility_api_client::VisibilityApiClient::new(channel.clone()),
-            frontend: WorkflowApiClient::new(channel),
+            inner: WorkerApiClient::with_interceptor(channel.clone(), FrontendMetadata::Sdk),
+            domain: DomainApiClient::with_interceptor(channel.clone(), FrontendMetadata::Sdk),
+            visibility: VisibilityApiClient::with_interceptor(channel.clone(), FrontendMetadata::Sdk),
+            frontend: WorkflowApiClient::with_interceptor(channel.clone(), FrontendMetadata::Sdk),
+            client_bean_workflow: WorkflowApiClient::with_interceptor(
+                channel,
+                FrontendMetadata::ClientBean,
+            ),
         }
     }
 
     /// Obtain an owned generated client for poller calls.
-    pub fn worker_api(&self) -> WorkerApiClient<Channel> {
+    pub fn worker_api(&self) -> WorkerApiClient<FrontendTransport> {
         self.inner.clone()
     }
 
-    pub fn domain_api(&self) -> cadence_proto::api::domain_api_client::DomainApiClient<Channel> {
+    pub fn domain_api(&self) -> DomainApiClient<FrontendTransport> {
         self.domain.clone()
     }
 
-    pub fn visibility_api(&self) -> cadence_proto::api::visibility_api_client::VisibilityApiClient<Channel> {
+    pub fn visibility_api(&self) -> VisibilityApiClient<FrontendTransport> {
         self.visibility.clone()
     }
 
-    pub fn workflow_api(&self) -> WorkflowApiClient<Channel> {
+    pub fn workflow_api(&self) -> WorkflowApiClient<FrontendTransport> {
         self.frontend.clone()
+    }
+
+    pub(crate) fn client_bean_workflow_api(&self) -> WorkflowApiClient<FrontendTransport> {
+        self.client_bean_workflow.clone()
     }
 
     /// Signal a system workflow, starting it with the supplied compatible
@@ -359,5 +427,75 @@ impl CadenceClient {
             ))
             .await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod metadata_tests {
+    use super::*;
+
+    #[test]
+    fn sdk_metadata_supplies_yarpc_and_cadence_headers() {
+        let request = FrontendMetadata::Sdk.call(tonic::Request::new(())).unwrap();
+        let metadata = request.metadata();
+        for (key, expected) in [
+            ("rpc-service", "cadence-frontend"),
+            ("rpc-caller", "cadence-worker"),
+            ("rpc-encoding", "proto"),
+            ("cadence-caller-type", "sdk"),
+            ("cadence-client-name", "uber-go"),
+            ("cadence-client-library-version", "1.3.0"),
+            ("cadence-client-feature-version", "1.7.0"),
+            ("cadence-client-feature-flags", "{}"),
+            ("grpc-timeout", "10000000u"),
+        ] {
+            assert_eq!(metadata.get(key).unwrap(), expected, "{key}");
+        }
+
+        let long_poll = req_long(());
+        let timeout = long_poll.metadata().get("grpc-timeout").unwrap().clone();
+        let intercepted = FrontendMetadata::Sdk.call(long_poll).unwrap();
+        assert_eq!(intercepted.metadata().get("grpc-timeout"), Some(&timeout));
+    }
+
+    #[test]
+    fn client_bean_preserves_async_application_headers_and_timeout() {
+        let mut request = tonic::Request::new(());
+        request.set_timeout(std::time::Duration::from_secs(3));
+        let metadata = request.metadata_mut();
+        for (key, value) in [
+            ("rpc-caller", "enqueue-caller"),
+            ("rpc-service", "enqueue-service"),
+            ("rpc-encoding", "thrift"),
+            ("cadence-client-name", "custom-sdk"),
+            ("cadence-caller-type", "cli"),
+            ("cadence-authorization", "test-token"),
+        ] {
+            metadata.insert(key, MetadataValue::from_static(value));
+        }
+
+        let request = FrontendMetadata::ClientBean.call(request).unwrap();
+        let metadata = request.metadata();
+        for (key, expected) in [
+            ("rpc-service", "cadence-frontend"),
+            ("rpc-caller", "cadence-xdc-client"),
+            ("rpc-encoding", "proto"),
+            ("cadence-client-name", "custom-sdk"),
+            ("cadence-caller-type", "cli"),
+            ("cadence-authorization", "test-token"),
+            ("grpc-timeout", "3000000u"),
+        ] {
+            assert_eq!(metadata.get(key).unwrap(), expected, "{key}");
+        }
+        assert!(!metadata.contains_key("cadence-client-feature-version"));
+
+        let request = FrontendMetadata::ClientBean
+            .call(tonic::Request::new(()))
+            .unwrap();
+        assert_eq!(
+            request.metadata().get("cadence-caller-type").unwrap(),
+            "internal"
+        );
+        assert!(!request.metadata().contains_key("cadence-client-name"));
     }
 }
