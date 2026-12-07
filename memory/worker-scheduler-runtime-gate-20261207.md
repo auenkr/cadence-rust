@@ -58,3 +58,8 @@ hashes, scheduler checkpoint, process and outcome evidence.
 gh workflow run frontend-mixed-gate.yml -R auenkr/cadence-rust \
   --ref worker-scheduler-runtime-retry-20261207 -f worker_scheduler=true
 ```
+
+Retry run [47780806145](https://github.com/auenkr/cadence-rust/actions/runs/47780806145)
+is in progress at head `3471884c057ff60f7bbed6ec5d41a229076ac0ac`. Its conclusion,
+fresh Rust binary SHA256 and launched executable hashes are pending. The
+`worker-scheduler-timer-restart` artifact is the source for the new hashes.
