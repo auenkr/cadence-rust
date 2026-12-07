@@ -10,6 +10,7 @@ use crate::{
     SemaphoreRow,
 };
 use async_trait::async_trait;
+use cadence_common::ExponentialRetryPolicy;
 use chrono::{DateTime, Utc};
 use scylla::{
     client::execution_profile::ExecutionProfile,
@@ -1016,7 +1017,33 @@ impl CassandraSessionConfig {
                 allowed: self.allowed_authenticators.clone(),
             }));
         }
-        Ok(CqlSession::new(builder.build().await?))
+        // Go retries session creation on startup (Cadence #8842). The
+        // session's per-query retry policy stays independent.
+        let retry = ExponentialRetryPolicy::new(Duration::from_secs(1))
+            .with_expiration_interval(Duration::from_secs(30))
+            .with_maximum_attempts(3);
+        let started = tokio::time::Instant::now();
+        let mut attempt = 0;
+        loop {
+            match builder.build().await {
+                Ok(session) => return Ok(CqlSession::new(session)),
+                Err(error) => {
+                    eprintln!(
+                        "Failed to create Cassandra session on attempt {}: {error}",
+                        attempt + 1
+                    );
+                    let Some(delay) = retry.compute_next_delay(
+                        &mut rand::thread_rng(),
+                        started.elapsed(),
+                        attempt,
+                    ) else {
+                        return Err(error.into());
+                    };
+                    attempt += 1;
+                    tokio::time::sleep(delay).await;
+                }
+            }
+        }
     }
 }
 
