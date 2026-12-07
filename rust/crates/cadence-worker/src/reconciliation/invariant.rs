@@ -32,7 +32,7 @@ pub enum CheckResultType {
     Failed,
     #[serde(rename = "corrupted")]
     Corrupted,
-    #[serde(rename = "healthy")]
+    #[serde(rename = "healthy", alias = "")]
     Healthy,
 }
 
@@ -134,7 +134,7 @@ pub struct FixResult {
     pub fix_result_type: FixResultType,
     #[serde(rename = "InvariantName")]
     pub invariant_name: String,
-    #[serde(rename = "CheckResult")]
+    #[serde(rename = "CheckResult", serialize_with = "serialize_fix_check_result")]
     pub check_result: CheckResult,
     #[serde(rename = "Info")]
     pub info: String,
@@ -147,11 +147,29 @@ impl FixResult {
         Self {
             fix_result_type: t,
             invariant_name: name.into(),
-            check_result: CheckResult::new(CheckResultType::Healthy, "", "", ""),
+            check_result: CheckResult::default(),
             info: info.into(),
             info_details: details.into(),
         }
     }
+}
+
+fn serialize_fix_check_result<S: serde::Serializer>(
+    check: &CheckResult,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeStruct;
+
+    if *check != CheckResult::default() {
+        return check.serialize(serializer);
+    }
+    // Go FixResult embeds a zero-valued CheckResult when no check was attached.
+    let mut fields = serializer.serialize_struct("CheckResult", 4)?;
+    fields.serialize_field("CheckResultType", "")?;
+    fields.serialize_field("InvariantName", "")?;
+    fields.serialize_field("Info", "")?;
+    fields.serialize_field("InfoDetails", "")?;
+    fields.end()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

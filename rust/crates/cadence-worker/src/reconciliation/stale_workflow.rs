@@ -257,7 +257,7 @@ impl StaleWorkflow {
         };
         let resp = match tokio::time::timeout(Duration::from_secs(5), self.pr.read_history_branch(req)).await {
             Ok(Ok(r)) => r,
-            Ok(Err(err)) => return Err(read_err(self.pr.shard_id(), &branch_token, err)),
+            Ok(Err(err)) => return Err(read_err(self.pr.shard_id(), &branch_token, err.to_string())),
             Err(_) => return Err(read_err(self.pr.shard_id(), &branch_token, "context deadline exceeded".into())),
         };
         let evs = events(&resp);
@@ -322,7 +322,7 @@ impl StaleWorkflow {
                 shard_id: self.pr.shard_id(),
             };
             let resp = match tokio::time::timeout(Duration::from_secs(5), self.pr.read_history_branch(req)).await {
-                Ok(r) => r?,
+                Ok(r) => r.map_err(|err| err.to_string())?,
                 Err(_) => return Err("context deadline exceeded".into()),
             };
             if let Some(ev) = resp.batches.iter().flatten().last() {

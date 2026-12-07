@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use cadence_persistence::history_contract::PersistenceError;
-use cadence_persistence::history_reader::ReadHistoryBranchRequest;
+use cadence_persistence::history_reader::{HistoryReadError, ReadHistoryBranchRequest};
 
 use super::domain_cache::{DomainCache, DOMAIN_STATUS_DELETED, DOMAIN_STATUS_DEPRECATED};
 use super::entity::{AnyEntity, CurrentExecution, Execution, WORKFLOW_STATE_CREATED, WORKFLOW_STATE_RUNNING};
@@ -143,10 +143,10 @@ impl Invariant for HistoryExists {
                 Ok(true) => {}
             }
             match read {
-                Err(err) if Retryer::is_not_exists(&err) => {
+                Err(HistoryReadError::EntityNotExists(err)) => {
                     CheckResult::new(C::Corrupted, n, "concrete execution exists but history does not exist", err)
                 }
-                Err(err) => failed(n, "failed to verify if history exists", err),
+                Err(err) => failed(n, "failed to verify if history exists", err.to_string()),
                 Ok(r) if r.batches.iter().all(|b| b.is_empty()) => {
                     CheckResult::new(C::Corrupted, n, "concrete execution exists but got empty history", "")
                 }
@@ -212,11 +212,11 @@ impl Invariant for OpenCurrentExecution {
                 Ok(true) => {}
             }
             match current {
-                Err(PersistenceError::EntityNotExists(m)) => CheckResult::new(
+                Err(PersistenceError::EntityNotExists(message)) => CheckResult::new(
                     C::Corrupted,
                     n,
                     "execution is open without having current execution",
-                    format!("{:?}", PersistenceError::EntityNotExists(m)),
+                    message,
                 ),
                 Err(err) => failed(n, "failed to check if current execution exists", err_str(&err)),
                 Ok(c) if c.run_id != ex.run_id => CheckResult::new(
@@ -409,10 +409,10 @@ impl Invariant for HistoryInvalid {
                     .await;
                 let resp = match resp {
                     Ok(r) => r,
-                    Err(err) if err.starts_with("DataInconsistency") => {
+                    Err(HistoryReadError::DataInconsistency(err)) => {
                         return CheckResult::new(C::Corrupted, n, "corrupt history", err)
                     }
-                    Err(err) => return failed(n, "failed to read history", err),
+                    Err(err) => return failed(n, "failed to read history", err.to_string()),
                 };
                 if let Some(ev) = resp.batches.iter().flatten().last() {
                     last_event_id = ev.event_id;
