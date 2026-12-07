@@ -3,7 +3,7 @@
 #![allow(clippy::result_large_err)]
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cadence_api::errors::{CadenceError, EntityNotExistsError};
@@ -26,6 +26,8 @@ use crate::workflow_backend::{
 const MATCHING_SERVICE: &str = "cadence-matching";
 /// Go's matching client long-poll timeout headroom.
 const POLL_TIMEOUT: Duration = Duration::from_secs(75);
+const CANCEL_POLLS_TIMEOUT: Duration = Duration::from_secs(2);
+const CANCEL_POLLS_CONCURRENCY: usize = 100;
 /// Go `constants.GetHistoryMaxPageSize`.
 const HISTORY_MAX_PAGE_SIZE: i32 = 1000;
 const FIRST_EVENT_ID: i64 = 1;
@@ -607,13 +609,60 @@ impl ProductionBackend {
                 (10, domain_uuid(request, "domainUUID")?),
                 (20, Value::I32(task_list_type)),
                 (30, Value::Struct(list.to_thrift())),
-                (40, Value::Bytes(poller_id.into_bytes())),
+                (40, Value::Bytes(poller_id.as_bytes().to_vec())),
             ],
         };
+        self.matching_polls
+            .lock()
+            .expect("Matching polls lock")
+            .insert(poller_id.clone(), (list.name, envelope));
         Ok(Some(PollCancellation {
             backend: self.clone(),
-            request: Some((list.name, envelope)),
+            poller_id,
+            cancel_on_drop: true,
         }))
+    }
+
+    pub(crate) async fn cancel_matching_polls(&self) {
+        let polls = self
+            .matching_polls
+            .lock()
+            .expect("Matching polls lock")
+            .values()
+            .cloned()
+            .collect::<Vec<_>>();
+        if tokio::time::timeout(CANCEL_POLLS_TIMEOUT, async {
+            let mut cancellations = tokio::task::JoinSet::new();
+            for (partition, request) in polls {
+                if cancellations.len() == CANCEL_POLLS_CONCURRENCY {
+                    let _ = cancellations.join_next().await;
+                }
+                let backend = self.clone();
+                cancellations.spawn(async move {
+                    backend.cancel_matching_poll(partition, request).await;
+                });
+            }
+            while cancellations.join_next().await.is_some() {}
+        })
+        .await
+        .is_err()
+        {
+            tracing::warn!("Timed out cancelling outstanding Matching polls");
+        }
+    }
+
+    async fn cancel_matching_poll(&self, partition: String, request: Struct) {
+        if let Err(error) = self
+            .matching_for(
+                &partition,
+                "CancelOutstandingPoll",
+                request,
+                CANCEL_POLLS_TIMEOUT,
+            )
+            .await
+        {
+            tracing::warn!(task_list = %partition, %error, "Failed to cancel outstanding poller");
+        }
     }
 
     /// Go matching client poll feedback (client.go PollForDecisionTask /
@@ -1200,21 +1249,29 @@ mod decision_time_precision_tests {
     }
 }
 
-/// Go cancels the actual Matching partition with a fresh two-second context.
+pub(crate) type MatchingPolls = Arc<Mutex<HashMap<String, (String, Struct)>>>;
+
 struct PollCancellation {
     backend: ProductionBackend,
-    request: Option<(String, Struct)>,
+    poller_id: String,
+    cancel_on_drop: bool,
 }
 
 impl PollCancellation {
     fn disarm(mut self) {
-        self.request = None;
+        self.cancel_on_drop = false;
     }
 }
 
 impl Drop for PollCancellation {
     fn drop(&mut self) {
-        let Some((partition, request)) = self.request.take() else {
+        let poll = self
+            .backend
+            .matching_polls
+            .lock()
+            .expect("Matching polls lock")
+            .remove(&self.poller_id);
+        let Some((partition, request)) = poll.filter(|_| self.cancel_on_drop) else {
             return;
         };
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
@@ -1222,17 +1279,7 @@ impl Drop for PollCancellation {
         };
         let backend = self.backend.clone();
         runtime.spawn(async move {
-            if let Err(error) = backend
-                .matching_for(
-                    &partition,
-                    "CancelOutstandingPoll",
-                    request,
-                    Duration::from_secs(2),
-                )
-                .await
-            {
-                tracing::warn!(task_list = %partition, %error, "Failed to cancel outstanding poller");
-            }
+            backend.cancel_matching_poll(partition, request).await;
         });
     }
 }
@@ -1287,7 +1334,8 @@ mod poll_tracking_tests {
             .track_poll(&request, Some(&partition), 1)
             .unwrap()
             .unwrap();
-        let (name, envelope) = guard.request.as_ref().unwrap();
+        let outstanding = backend.matching_polls.lock().unwrap();
+        let (name, envelope) = outstanding.get("poller").unwrap();
         assert_eq!(name, &partition.name);
         assert_eq!(
             envelope.opt_struct::<ty::TaskList>(30).unwrap(),
@@ -1296,7 +1344,9 @@ mod poll_tracking_tests {
         assert_eq!(envelope.opt_i32(20).unwrap(), Some(1));
         assert_eq!(envelope.opt_string(40).unwrap().as_deref(), Some("poller"));
         assert_eq!(request["pollRequest"]["taskList"]["name"], "queue");
+        drop(outstanding);
         guard.disarm();
+        assert!(backend.matching_polls.lock().unwrap().is_empty());
     }
 
     struct Dc;

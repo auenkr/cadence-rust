@@ -2462,6 +2462,7 @@ async fn run_with_lifecycle(
                     tchannel_state.workflow_api = Some(api);
                 }
             }
+            let frontend_workflow_api = tchannel_state.workflow_api.clone();
             let frontend_http_state = tchannel_state.clone();
             // The listener accepts Ringpop JOIN before provider bootstrap
             // starts. Use the final Frontend state, including its workflow
@@ -2740,6 +2741,9 @@ async fn run_with_lifecycle(
                     },
                     move || async move {
                         handler_state.stop_frontend_handler();
+                        if let Some(api) = frontend_workflow_api {
+                            api.cancel_outstanding_polls().await;
+                        }
                         handler_state.stop_frontend_admin_handler();
                     },
                     move || async move {

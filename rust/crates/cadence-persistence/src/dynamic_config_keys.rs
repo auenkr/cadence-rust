@@ -483,6 +483,7 @@ pub const KEYS: &[(&str, KeyKind)] = &[
         KeyKind::Bool,
     ),
     ("matching.hashDomainIDForShardManager", KeyKind::Bool),
+    ("frontend.cancelOutstandingPollsOnShutdown", KeyKind::Bool),
     (
         "history.enableHierarchicalWeightedRoundRobinTaskScheduler",
         KeyKind::Bool,

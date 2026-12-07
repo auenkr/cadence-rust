@@ -59,6 +59,7 @@ pub struct ProductionBackend {
     /// Go matching client `multiLoadBalancer` (poll partition selection).
     pub(crate) matching_lb:
         Option<std::sync::Arc<cadence_common::matching_lb::MatchingLoadBalancer>>,
+    pub(crate) matching_polls: crate::workflow_matching::MatchingPolls,
     /// Go `system.enableGRPCOutbound`: gRPC transport for mapped methods.
     grpc: Option<crate::grpc_outbound::GrpcOutbound>,
 }
@@ -235,6 +236,7 @@ impl ProductionBackend {
             domains: None,
             header_rules: Default::default(),
             matching_lb: None,
+            matching_polls: Default::default(),
             grpc: None,
         }
     }
@@ -737,6 +739,10 @@ pub struct HandlerApi {
     domain_guard: crate::domain_guard::DomainGuard,
     admin_metrics: crate::wrappers::metrics_sink::SinkAdminMetrics,
     visibility_producer: Option<(crate::async_kafka::KafkaProducer, bool)>,
+    matching_backend: ProductionBackend,
+    dynamic_config: std::sync::Arc<
+        std::sync::Mutex<cadence_service_core::admin::DynamicConfigOverlay>,
+    >,
 }
 
 /// Go `accesscontrolled.NewAdminHandler`: every Admin method needs
@@ -871,6 +877,21 @@ impl HandlerApi {
 }
 
 impl cadence_service_core::workflow_api::WorkflowApi for HandlerApi {
+    fn cancel_outstanding_polls(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        Box::pin(async {
+            let enabled = self.dynamic_config.lock().is_ok_and(|config| {
+                cadence_persistence::dynamic_config::boolean(
+                    config.property_values("frontend.cancelOutstandingPollsOnShutdown"),
+                    None,
+                    false,
+                )
+            });
+            if enabled {
+                self.matching_backend.cancel_matching_polls().await;
+            }
+        })
+    }
+
     fn admin_delete_visibility<'a>(
         &'a self,
         domain_id: &'a str,
@@ -1772,6 +1793,7 @@ pub fn build_workflow_api(
             std::sync::Arc::new(move || domains.global_isolation_groups()),
         )
     };
+    let matching_backend = backend.clone();
     let forwarding_backend = crate::wrappers::redirection_runtime::ForwardingBackend::new(
         backend,
         metadata.current_cluster_name.clone(),
@@ -1972,6 +1994,8 @@ pub fn build_workflow_api(
     .map_err(anyhow::Error::msg)?;
     Ok(std::sync::Arc::new(HandlerApi {
         handler,
+        matching_backend,
+        dynamic_config: ctx.state.admin.dynamic_config.clone(),
         admin_auth: AdminAccessControl(selected_authorizer),
         visibility_producer,
         schedule_redirect,
