@@ -28,6 +28,8 @@ ap.add_argument('--worker-rebalance-live', choices=['go', 'rust'],
                 help='replace only the Go Worker during a persisted legacy rebalance timer')
 ap.add_argument('--worker-parent-close', choices=['go', 'rust'],
                 help='run only the async parent-close SDK scenario with two Go History hosts')
+ap.add_argument('--worker-parent-close-transfer', action='store_true',
+                help='gracefully move the terminate child shard while the SDK parent is open')
 ap.add_argument('--worker-domain-deprecation', choices=['go', 'rust'],
                 help='run only the domain deprecation workflow with Go Frontend, Matching and History')
 ap.add_argument('--rust-outbound', choices=['grpc', 'tchannel'], default='grpc')
@@ -77,6 +79,8 @@ if args.worker_rebalance_live:
         ap.error('--worker-rebalance-live requires --go-server and MySQL')
     if args.worker_rebalance_live == 'rust' and not args.rust_binary:
         ap.error('the Rust rebalance arm requires --rust-binary (cadence-worker)')
+if args.worker_parent_close_transfer and not args.worker_parent_close:
+    ap.error('--worker-parent-close-transfer requires --worker-parent-close')
 if args.worker_parent_close and not args.go_server:
     ap.error('--worker-parent-close requires --go-server')
 if args.worker_parent_close:
@@ -178,6 +182,9 @@ if args.worker_parent_close:
     dyn += ('\nsystem.enableParentClosePolicyWorker:\n  - value: true\n'
             'history.parentClosePolicyThreshold:\n  - value: 1\n'
             'history.numParentClosePolicySystemWorkflows:\n  - value: 1\n')
+if args.worker_parent_close_transfer:
+    dyn += ('\nhistory.shutdownDrainDuration:\n  - value: "8s"\n'
+            'history.acquireShardInterval:\n  - value: "2s"\n')
 if args.worker_rebalance_live and 'system.enableFailoverManager:' not in dyn:
     dyn += '\nsystem.enableFailoverManager:\n  - value: true\n'
 if args.worker_scheduler:
@@ -543,7 +550,9 @@ def worker_parent_close_gate():
     arm = args.worker_parent_close
     worker = f'{arm}-worker'
     primary = 'go-frontend-matching-history'
-    service_names[:] = [primary, 'go-history-2', worker]
+    secondary = 'go-history-2'
+    transfer = args.worker_parent_close_transfer
+    service_names[:] = [primary, secondary, worker]
 
     def go_cmd(config, services, *flags):
         return [args.go_server, '--config', work / config, '--zone', plugin,
@@ -554,7 +563,7 @@ def worker_parent_close_gate():
     record('go-history-1-listening', ready)
     if not ready:
         return
-    start('go-history-2', go_cmd('config2', 'history'))
+    start(secondary, go_cmd('config2', 'history'))
     if arm == 'rust':
         (work / 'rust-binary.sha256').write_text(subprocess.check_output(
             ['sha256sum', str(args.rust_binary)], text=True))
@@ -564,9 +573,10 @@ def worker_parent_close_gate():
         start(worker, go_cmd('config', 'worker'))
     (work / 'service-stack.json').write_text(json.dumps({
         'worker': arm, 'frontend': 'go', 'matching': 'go', 'history': 'go', 'historyHosts': 2,
+        'historyTransfer': transfer,
     }, indent=2))
     for port, name in [('FRONTEND_PORT', primary), ('MATCHING_PORT_GRPC', primary),
-                       ('HISTORY2_PORT_GRPC', 'go-history-2'), ('WORKER_PORT', worker)]:
+                       ('HISTORY2_PORT_GRPC', secondary), ('WORKER_PORT', worker)]:
         ready = wait_port(ports[port], 120, name)
         record(f'{port}-listening', ready)
         if not ready:
@@ -584,7 +594,24 @@ def worker_parent_close_gate():
             result[wid] = json.loads(raw)
         return result
 
-    expected_hosts = {f'127.0.0.1:{ports[key]}' for key in ('HISTORY_PORT', 'HISTORY2_PORT')}
+    primary_addr = f'127.0.0.1:{ports["HISTORY_PORT"]}'
+    secondary_addr = f'127.0.0.1:{ports["HISTORY2_PORT"]}'
+    expected_hosts = {primary_addr, secondary_addr}
+    all_shards = set(range(history_shards))
+
+    def split_owners(parent, snapshot):
+        terminate = snapshot[parent + '-terminate']
+        cancel = snapshot[parent + '-cancel']
+        moving = set(terminate.get('shardIDs') or [])
+        staying = set(cancel.get('shardIDs') or [])
+        return (terminate.get('address') == secondary_addr and cancel.get('address') == primary_addr
+                and bool(moving) and bool(staying) and moving.isdisjoint(staying)
+                and moving.union(staying) == all_shards)
+
+    def acquired(snapshot):
+        return all(info.get('address') == primary_addr and set(info.get('shardIDs') or []) == all_shards
+                   for info in snapshot.values())
+
     selection_deadline = time.monotonic() + 120
     i = 0
     detail = ''
@@ -599,7 +626,9 @@ def worker_parent_close_gate():
             detail = str(exc)
         else:
             detail = json.dumps(before)
-            if {info.get('address') for info in before.values() if info.get('shardIDs')} == expected_hosts:
+            if transfer and split_owners(parent, before):
+                break
+            if not transfer and {info.get('address') for info in before.values() if info.get('shardIDs')} == expected_hosts:
                 break
         time.sleep(2)
     else:
@@ -611,7 +640,69 @@ def worker_parent_close_gate():
     if not run('register-domain', [*cli_t, '--domain', domain, 'domain', 'register', '--retention', '1']):
         return
     env = {**os.environ, 'FE_MODE': 'parent-close', 'FE_DOMAIN': domain,
-           'FE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}', 'FE_PARENT_CLOSE_ID': parent}
+           'FE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}', 'FE_PARENT_CLOSE_ID': parent,
+           'FE_PARENT_CLOSE_MARK_DIR': str(work) if transfer else ''}
+    if transfer:
+        sdk = 'sdk-parent-close-processor'
+        request = work / 'history-transfer-request'
+        done = work / 'history-transfer-done'
+        request.unlink(missing_ok=True)
+        done.unlink(missing_ok=True)
+        start(sdk, [args.driver.resolve()], env=env)
+        deadline = time.monotonic() + 90
+        while not request.exists() and procs[sdk].poll() is None and time.monotonic() < deadline:
+            time.sleep(1)
+        ready = request.exists() and procs[sdk].poll() is None
+        record('sdk-children-started-before-transfer', ready, f'exit={procs[sdk].poll()}')
+        if not ready:
+            return
+        before = owners(parent)
+        (work / 'owners-before-transfer.json').write_text(json.dumps(before, indent=2))
+        split = split_owners(parent, before)
+        record('live-children-on-distinct-history-owners', split, json.dumps(before))
+        if not split:
+            return
+        # The second process runs History only. SIGTERM exercises Go's eviction
+        # and shard drain path while the core and the sole server Worker stay up.
+        kill(secondary, signal.SIGTERM)
+        shutdown_log = (work / f'{secondary}.log').read_text(errors='replace')
+        stopped = (procs[secondary].returncode == 0
+                   and 'ShutdownHandler: Evicting self from membership ring' in shutdown_log
+                   and 'ShutdownHandler: Waiting for traffic to drain' in shutdown_log
+                   and '"msg":"history stopped"' in shutdown_log)
+        record('go-history-2-gracefully-stopped', stopped, f'exit={procs[secondary].returncode}')
+        if not stopped:
+            return
+
+        deadline = time.monotonic() + 90
+        after = {}
+        while procs[sdk].poll() is None and time.monotonic() < deadline:
+            try:
+                after = owners(parent)
+                detail = json.dumps(after)
+            except subprocess.CalledProcessError as exc:
+                detail = exc.output
+            except (subprocess.TimeoutExpired, ValueError) as exc:
+                detail = str(exc)
+            else:
+                if acquired(after):
+                    break
+            time.sleep(2)
+        else:
+            record('child-history-shards-transferred', False, detail)
+            return
+        (work / 'owners-after-transfer.json').write_text(json.dumps(after, indent=2))
+        record('child-history-shards-transferred', True, detail)
+        done.touch()
+        exit_code = procs[sdk].wait(timeout=180)
+        record(sdk, exit_code == 0, f'exit={exit_code}')
+        after = owners(parent)
+        (work / 'owners-after.json').write_text(json.dumps(after, indent=2))
+        record('child-history-owners-after-policies', acquired(after), json.dumps(after))
+        record('go-history-2-still-stopped', procs[secondary].poll() == 0)
+        for name in (primary, worker):
+            record(f'{name}-alive-after', procs[name].poll() is None, f'pid={procs[name].pid}')
+        return
     run('sdk-parent-close-processor', [args.driver], timeout=360, env=env)
     after = owners(parent)
     (work / 'owners-after.json').write_text(json.dumps(after, indent=2))
