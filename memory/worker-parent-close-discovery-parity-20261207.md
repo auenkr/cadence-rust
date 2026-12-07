@@ -13,3 +13,5 @@ The Worker tests `cancel_and_terminate_route_by_child_workflow_and_follow_curren
 Integration overlap with `worker-lifecycle-parity-20261207` is in `service.rs`. When combining the branches, build the resolver from its running `WorkerMembership::history_resolver(svc.persistence.num_history_shards)` as the lifecycle branch already does for the scanner. This candidate calls the integration base's asynchronous helper backed by the existing Worker provider.
 
 Static verification used `git diff --check`. The requested CI dispatch uses `gh workflow run rust-ci.yml --ref worker-parent-close-discovery-parity-20261207 -f package=cadence-worker -f clean_target=true`. This lane hands back at dispatch. Mixed-cluster validation remains to be run from the integrated head.
+
+CI dispatched for head `f5e5e1d1d3affe4213306412c7fd17592e453bd5`. Conclusion pending at handback. https://github.com/auenkr/cadence-rust/actions/runs/47766317605
