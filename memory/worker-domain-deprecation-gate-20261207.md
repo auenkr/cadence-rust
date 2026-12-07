@@ -31,3 +31,10 @@ gh workflow run history-mixed-gate.yml --repo auenkr/cadence-rust \
 gh workflow run rust-ci.yml --repo auenkr/cadence-rust \
   --ref worker-domain-deprecation-retry-20261207 -f package=cadence-worker -f clean_target=true
 ```
+
+| Retry evidence | Value |
+| --- | --- |
+| Tested head for both runs | `34bcb3619c668b06bc5aae76d1d635be967e017e` |
+| Go/Rust mixed gate | [47781517608](https://github.com/auenkr/cadence-rust/actions/runs/47781517608), in progress at handoff |
+| Clean Worker crate CI | [47781518169](https://github.com/auenkr/cadence-rust/actions/runs/47781518169), in progress at handoff |
+| Retry binary SHA256 | Pending mixed-gate build and launch evidence |
