@@ -790,6 +790,23 @@ jobs:
           result=${PIPESTATUS[0]}
           echo "$result" > test.exit
           exit "$result"
+      - name: Verify Worker domain queue housekeeping on Go SQL schemas
+        if: ${{ inputs.package == '' || inputs.package == 'cadence-worker' }}
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec -e MYSQL_PWD=cadence "$MYSQL_CONTAINER" mysql -uroot -e 'CREATE DATABASE worker_queue'
+          docker exec "$POSTGRES_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE worker_queue'
+          docker exec -i -e MYSQL_PWD=cadence "$MYSQL_CONTAINER" mysql -uroot worker_queue < go/schema/mysql/v8/cadence/schema.sql
+          docker exec -i "$POSTGRES_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -d worker_queue < go/schema/postgres/cadence/schema.sql
+          docker exec -e MYSQL_PWD=cadence "$MYSQL_CONTAINER" mysql -uroot worker_queue -e "INSERT INTO queue_metadata (queue_type,data) VALUES (1,'null')"
+          docker exec "$POSTGRES_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -d worker_queue -c "INSERT INTO queue_metadata (queue_type,data) VALUES (1,'null')"
+          status=0
+          cargo test --manifest-path rust/Cargo.toml -p cadence-worker purge_seeded_sql_queues -- --ignored > rust/worker-sql-queue-test.log 2>&1 || status=$?
+          echo "$status" > rust/worker-sql-queue-test.exit
+          cat rust/worker-sql-queue-test.log
+          exit "$status"
       - name: Verify PostgreSQL pool wakeup under contention
         if: ${{ inputs.package == '' || inputs.package == 'cadence-persistence' || inputs.package == 'cadence-history' }}
         env:
@@ -920,6 +937,7 @@ jobs:
             rust/fmt.log
             rust/matching-runtime-format.log
             rust/test.log
+            rust/worker-sql-queue-test.log
             rust/*.exit
             rust/commit.txt
             rust/target-dir.txt

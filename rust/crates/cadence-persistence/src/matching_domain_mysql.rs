@@ -418,7 +418,7 @@ impl MySqlDomainMetadataStore {
                         )
                         .await?;
                     let ack_levels: std::collections::HashMap<String, i64> = ack_data
-                        .map(|data| serde_json::from_slice(&data))
+                        .map(|data| crate::matching_domain_metadata::decode_sql_queue_ack_levels(&data))
                         .transpose()
                         .map_err(|error| {
                             mysql_async::Error::Other(Box::new(std::io::Error::other(error)))
@@ -617,7 +617,7 @@ impl MySqlDomainMetadataStore {
                         .await?;
                     let has_current = current.is_some();
                     let mut levels: std::collections::HashMap<String, i64> = current
-                        .map(|data| serde_json::from_slice(&data))
+                        .map(|data| crate::matching_domain_metadata::decode_sql_queue_ack_levels(&data))
                         .transpose()
                         .map_err(|error| {
                             mysql_async::Error::Other(Box::new(std::io::Error::other(error)))
@@ -655,6 +655,26 @@ impl MySqlDomainMetadataStore {
             .map_err(query_error)
     }
 
+    pub fn delete_domain_replication_messages_before(
+        &self,
+        message_id: i64,
+    ) -> Result<(), MatchingDomainMetadataError> {
+        use mysql_async::prelude::Queryable;
+        let deadline = Instant::now() + GO_DOMAIN_PERSISTENCE_TIMEOUT;
+        self.pool
+            .query_until(deadline, move |connection| {
+                Box::pin(async move {
+                    connection
+                        .exec_drop(
+                            "DELETE FROM queue WHERE queue_type=? AND message_id<?",
+                            (GO_DOMAIN_REPLICATION_QUEUE_TYPE, message_id),
+                        )
+                        .await
+                })
+            })
+            .map_err(query_error)
+    }
+
     pub fn get_domain_replication_ack_levels(
         &self,
     ) -> Result<std::collections::HashMap<String, i64>, MatchingDomainMetadataError> {
@@ -682,7 +702,7 @@ impl MySqlDomainMetadataStore {
                             (queue_type,),
                         )
                         .await?;
-                    data.map(|data| serde_json::from_slice(&data))
+                    data.map(|data| crate::matching_domain_metadata::decode_sql_queue_ack_levels(&data))
                         .transpose()
                         .map(|levels| levels.unwrap_or_default())
                         .map_err(|error| {
@@ -1055,6 +1075,11 @@ impl crate::matching_domain_metadata::DomainMetadataPersistence for MySqlDomainM
             message_id,
         )
         .map_err(|error| error.to_string())
+    }
+
+    fn delete_domain_replication_messages_before(&self, message_id: i64) -> Result<(), String> {
+        MySqlDomainMetadataStore::delete_domain_replication_messages_before(self, message_id)
+            .map_err(|e| e.to_string())
     }
 
     fn get_domain_replication_ack_levels(

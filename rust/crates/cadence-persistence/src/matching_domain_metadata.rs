@@ -20,6 +20,13 @@ use cadence_thrift::FromThrift;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use thiserror::Error;
 
+// Pinned Go accepts a JSON null acknowledgment map as an empty map.
+pub(crate) fn decode_sql_queue_ack_levels(
+    data: &[u8],
+) -> Result<std::collections::HashMap<String, i64>, serde_json::Error> {
+    serde_json::from_slice::<Option<_>>(data).map(Option::unwrap_or_default)
+}
+
 const GO_DEFAULT_SHARD_ID: i64 = 54321;
 const ENCODING_THRIFT_RW: &str = "thriftrw";
 const ENCODING_THRIFT_RW_SNAPPY: &str = "thriftrw_snappy";
@@ -264,6 +271,10 @@ pub trait DomainMetadataPersistence: std::fmt::Debug + Send + Sync {
         _max_count: usize,
     ) -> Result<Vec<DomainReplicationQueueMessage>, String> {
         Err("domain replication queue is unavailable for this persistence backend".into())
+    }
+
+    fn delete_domain_replication_messages_before(&self, _message_id: i64) -> Result<(), String> {
+        Err("domain replication queue purge is unavailable for this persistence backend".into())
     }
 
     fn get_domain_replication_ack_levels(
