@@ -52,3 +52,25 @@ The remotely advertised Go master still pointed to `1a6c60a635692bcf024483204b2e
 - Cassandra History task persistence now has ID 4 and the three Go-compatible visibility task payloads as blob-only executions rows in the workflow batch and standalone create path (#8723 and #8752). Reads and single, batch and range completion use the new row identity. The shard queue factory, ack and notification wiring, dedicated processor and live interop remain open. This is distinct from the outbound domain replication cleanup gap. That purge stays disabled.
 - [Clean workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/47944127139) on `62229f1f28ff40221cadc0f015156ac4a7af635b` passed the formatting gate and is pending Clippy and tests at this checkpoint. Earlier [Worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47942742106) and [workspace](https://github.com/auenkr/cadence-rust/actions/runs/47943363678) [attempts](https://github.com/auenkr/cadence-rust/actions/runs/47943594366) stopped in the enforced formatter. The obsolete workspace and PostgreSQL/Cassandra E2E builds before the Worker logging correction were cancelled.
 - [MySQL drop-in plus both canary suites](https://github.com/auenkr/cadence-rust/actions/runs/47942569277) is running on `456ce76eea04c0167e2ee2e933af0635eec10dd2` as early integration coverage. PostgreSQL, Cassandra and the paired benchmark still require candidate results. The interrupted sync worktree contains a staged Go gitlink change and has been retained.
+
+## Scheduled continuation
+
+Go master still resolves to `1a6c60a635692bcf024483204b2e339f09aef7be`. The correction for restoring the persisted child start run ID was already present at `e22798f92`. No eligible upstream sync branch or clean merged sync worktree was found for removal. The separate sync worktree still has a staged Go gitlink.
+
+- The [workspace run](https://github.com/auenkr/cadence-rust/actions/runs/47942391554) passed on `456ce76ee`. The subsequent [workspace](https://github.com/auenkr/cadence-rust/actions/runs/47944127139) and [Matching production](https://github.com/auenkr/cadence-rust/actions/runs/47944496395) runs hit a Cassandra visibility CQL type inference error corrected by `06411f72f`. The [workspace rerun](https://github.com/auenkr/cadence-rust/actions/runs/47945100639) passed format and Go oracles and exposed a Worker diagnostics Clippy failure. Commit `d766d4242` fixes the activity-failure match without changing its behavior.
+- The earlier [shard-distributor run](https://github.com/auenkr/cadence-rust/actions/runs/47943363213) reached Go startup. Its artifact logs show Go rejected the fixture's one-second operational config poll interval and then timed out fetching the initial snapshot. Commit `6ef888c70` sets the upstream two-second minimum and preserves the fixture's ten-second fetch limit. The [Matching production retry](https://github.com/auenkr/cadence-rust/actions/runs/47945501988) tests this on the updated CQL code.
+- Frontend now logs counts and duration for shutdown poll cleanup (#8837). The [initial formatting run](https://github.com/auenkr/cadence-rust/actions/runs/47945499052) self-cancelled. Commit `f48ac6ec0` incorporates the formatter's changes and adds History's closed workflow query age metric (#8811). Rust's current History registry records the count and sum. Go additionally exports day buckets.
+- Commit `f60c7a5c3` adds visibility shard queue state starting at zero on an existing shard and leaves transfer ack independent (#8775). The [focused History run](https://github.com/auenkr/cadence-rust/actions/runs/47946199592) covers the regression on that SHA. Processor lifecycle, executor and notification routing remain open.
+- The upstream removal of scanner and fixer domain statistics (#8749) does not require removing a Rust field or handler. The existing Rust scanner code has neither `DomainStats` nor `domain_report`.
+
+| Validation | Tested revision | Result at dispatch |
+| --- | --- | --- |
+| [Fresh workspace Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/47946301220) | `d766d4242` | Pending |
+| [MySQL drop-in and both canaries](https://github.com/auenkr/cadence-rust/actions/runs/47945838514) | `f48ac6ec0` | Pending |
+| [PostgreSQL drop-in and both canaries](https://github.com/auenkr/cadence-rust/actions/runs/47945838418) | `f48ac6ec0` | Pending |
+| [Cassandra drop-in and both canaries](https://github.com/auenkr/cadence-rust/actions/runs/47945838428) | `f48ac6ec0` | Pending |
+| [All-Rust SQLite](https://github.com/auenkr/cadence-rust/actions/runs/47946546671) | `d766d4242` | Pending |
+| [Mixed MySQL Frontend with Kafka](https://github.com/auenkr/cadence-rust/actions/runs/47946546650) | `d766d4242` | Pending |
+| [Mixed PostgreSQL Worker Kafka restart](https://github.com/auenkr/cadence-rust/actions/runs/47946546693) | `d766d4242` | Pending |
+
+These runs do not establish full upstream parity. Record conclusions and executable hashes when artifacts are available. Run the paired benchmark after the integrated validation. Cassandra outbound domain replication purge remains disabled.
