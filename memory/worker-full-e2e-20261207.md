@@ -10,7 +10,7 @@ Candidate `e8a33b0a1ee83f0f1eba43767c2c817cc01dbc3e` on `t3/worker-full-e2e-2026
 | Cassandra drop-in, SDK, restart and both canaries | [47804755392](https://github.com/auenkr/cadence-rust/actions/runs/47804755392) | Passed |
 | All-Rust SQLite E2E | [47804756697](https://github.com/auenkr/cadence-rust/actions/runs/47804756697) | Passed |
 | Five all-Rust replication simulations | [47804912956](https://github.com/auenkr/cadence-rust/actions/runs/47804912956) | Four scenarios passed. Default failed its 41-second completion check. |
-| Default replication exact-SHA retry | [47819022796](https://github.com/auenkr/cadence-rust/actions/runs/47819022796) | Pending |
+| Default replication exact-SHA retry | [47819022796](https://github.com/auenkr/cadence-rust/actions/runs/47819022796) | Attempt 1 stopped during image build. Attempt 2 in progress. |
 | Sole Rust Worker live diagnostics against Go core | [47804755186](https://github.com/auenkr/cadence-rust/actions/runs/47804755186) | Passed |
 | Live S3 and GCS multipart recovery and source deletion | [47804754903](https://github.com/auenkr/cadence-rust/actions/runs/47804754903) | Passed in both backends |
 
@@ -29,6 +29,8 @@ The live diagnostics gate recorded the exact candidate and matching normalized G
 The split Docker topology uses Go History. The Rust canary arms and replication simulations use all four Rust server services. SQLite uses Go SDK samples and schema tools with the Rust server. The Docker image still sources Go-built CLI and schema tools from the Go image.
 
 The initial default simulation checked the destination 41 seconds after workflow start. Its failure message printed `COMPLETED` with an epoch close time. The Go getter maps an absent close status to enum zero, which formats as `COMPLETED`. The available evidence establishes that no close time was returned at the check. It does not establish that a completed workflow lost its timestamp. The simulation entrypoint exited `0`, but the CI step correctly failed on the `FAIL: TestReplicationSimulation` line in `test.log`. The exact-SHA retry runs the same scenario and assertions on a separate ref so it cannot cancel the original matrix. The four other simulations passed on this SHA: active-passive to active-active, active-active, activity retry failover, and cluster redirection. Each artifact recorded the tested head, exit `0`, and a passing Go simulation test verdict.
+
+The first retry attempt stopped in the Go tools image build when Alpine’s package mirror returned a TLS error. It never started the simulation. GitHub queued attempt 2 of the same job at the same SHA.
 
 The replication workflow had been disabled when the path carried an imported Go push trigger. Both `master` and the candidate now define a dispatch-only Rust simulation at that path. The workflow was enabled for the manual dispatch and restored to its disabled state immediately afterward.
 
