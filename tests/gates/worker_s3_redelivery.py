@@ -1,4 +1,4 @@
-"""Hold a Go Worker history upload and verify redelivery to the Rust replacement."""
+"""Verify Rust Worker archival redelivery and source branch deletion."""
 import base64
 import hashlib
 import http.client
@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from urllib.request import Request, urlopen
+from uuid import UUID
 
 
 def require(condition, detail):
@@ -28,7 +29,7 @@ def wait_for(probe, seconds, description):
     raise RuntimeError(f'timed out waiting for {description}')
 
 
-def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_core,
+def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_core, mysql,
                       start_worker, stop_worker, start_rust, procs, record, multipart=False,
                       gcs_seed=None):
     backend_name = 'gcs' if gcs_seed else 's3'
@@ -132,6 +133,26 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
         result = cadence(label, target, 'workflow', 'show', '--wid', wid, '--rid', rid,
                          '--output_filename', output, required=required)
         return json.loads(output.read_text()) if result is not None else []
+
+    def source_branch(run_id):
+        admin = cadence('source-branch-before-close', domain, 'admin', 'workflow', 'describe',
+                        '--wid', workflow, '--rid', run_id).lstrip()
+        decoder = json.JSONDecoder()
+        response, end = decoder.raw_decode(admin)
+        branch, _ = decoder.raw_decode(admin[end:].lstrip())
+        require(not branch.get('ancestors'), 'expected an unforked source branch')
+        state = json.loads(response['mutableStateInDatabase'])
+        versions = state.get('VersionHistories')
+        token = (versions['Histories'][versions['CurrentVersionHistoryIndex']]['BranchToken']
+                 if versions else state['ExecutionInfo']['BranchToken'])
+        return int(response['shardId']), UUID(branch['treeID']), UUID(branch['branchID']), token
+
+    def source_branch_counts(label, shard, tree, branch):
+        key = f"shard_id = {shard} AND tree_id = X'{tree.hex}' AND branch_id = X'{branch.hex}'"
+        query = (f'SELECT (SELECT COUNT(*) FROM cadence.history_tree WHERE {key}), '
+                 f'(SELECT COUNT(*) FROM cadence.history_node WHERE {key})')
+        metadata, nodes = map(int, command(label, [*mysql, query]).split())
+        return metadata, nodes
 
     def running_hash(label, proc):
         command(label, ['sha256sum', f'/proc/{proc.pid}/exe'])
@@ -254,6 +275,8 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             if multipart:
                 require(sum(e['eventType'] == 'WorkflowExecutionSignaled' for e in source) == 8,
                         'source history is missing fixture signals')
+            shard, tree, branch, token = source_branch(run_id)
+            branch_key = f'shard={shard} tree={tree} branch={branch}'
             cadence('terminate-source', domain, 'workflow', 'terminate', '--wid', workflow,
                     '--rid', run_id, '--reason', domain)
             require(held.wait(timeout=160), f'Go Worker never reached {backend_name} history upload for part {held_part}')
@@ -278,6 +301,8 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             request = json.loads(base64.b64decode(scheduled['input']))
             require((request['WorkflowID'], request['RunID'], request['URI']) == (workflow, run_id, uri),
                     'live upload activity contains the wrong archival target')
+            require((request['ShardID'], request['BranchToken']) == (shard, token),
+                    'upload activity targets a different source branch')
             require(scheduled['activityId'] == pending['activityID'], 'pending activity ID mismatch')
             record('go-history-observed-live-upload', True, f'{archive_run}/{schedule_id} {pending}')
 
@@ -298,6 +323,10 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
                     require(first_part['header']['is_last'] is False, 'Go part 0 was marked final')
                 persisted_heartbeat(archive_run, pending, first_part)
 
+            metadata, nodes = source_branch_counts('source-branch-during-upload', shard, tree, branch)
+            require(metadata == 1 and nodes > 0,
+                    f'source branch must persist during blocked upload: {branch_key} rows={metadata}/{nodes}')
+            record('source-branch-present-during-upload', True, f'{branch_key} rows={metadata}/{nodes}')
             stop_worker()
             require(go_worker.returncode == -signal.SIGKILL, 'Go Worker was not killed')
             close_hold.set()  # Discard the held request without forwarding it to storage.
@@ -314,10 +343,11 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
                 for event in events:
                     event_attrs = event.get('activityTaskCompletedEventAttributes', {})
                     if event_attrs.get('scheduledEventId') == schedule_id:
-                        return starts[event_attrs['startedEventId']], event_attrs
+                        return starts[event_attrs['startedEventId']], event_attrs, event['eventId']
                 return None
 
-            started_attrs, completed_attrs = wait_for(completed, 150, 'original upload activity to complete')
+            started_attrs, completed_attrs, completed_id = wait_for(
+                completed, 150, 'original upload activity to complete')
             require(started_attrs['scheduledEventId'] == schedule_id
                     and started_attrs.get('attempt', 0) == pending.get('attempt', 0) + 1
                     and started_attrs.get('lastFailureReason') == 'cadenceInternal:Timeout START_TO_CLOSE'
@@ -325,6 +355,22 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
                     and completed_attrs.get('identity') == rust_identity,
                     f'activity did not complete on a later Rust attempt: {started_attrs}, {completed_attrs}')
             record('same-upload-redelivered-to-rust', True, f'{archive_run}/{schedule_id} {started_attrs}')
+
+            def deletion_marker():
+                events = history('rust-delete-history', 'cadence-system', archiver, archive_run, required=False)
+                for event in events:
+                    marker = event.get('markerRecordedEventAttributes', {})
+                    if event['eventId'] > completed_id and marker.get('markerName') == 'LocalActivity':
+                        details = json.loads(base64.b64decode(marker['details']))
+                        if details.get('activityType') == 'deleteHistoryActivity' and not details.get('errReason'):
+                            return event['eventId'], details
+                return None
+
+            marker_id, details = wait_for(deletion_marker, 60, 'successful Worker deleteHistoryActivity marker')
+            record('rust-worker-recorded-source-deletion', True, f'{archive_run}/{marker_id} {details}')
+            counts = source_branch_counts('source-branch-after-deletion', shard, tree, branch)
+            require(counts == (0, 0), f'source branch remains after Worker deletion: {branch_key} rows={counts}')
+            record('source-branch-deleted-after-upload', True, f'{branch_key} rows=0/0')
 
             require(object_status('head-after-swap', path) == '200', 'Rust did not write the held archive key')
             if multipart:
@@ -357,7 +403,7 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             expected.append(f"EVENT {source[-1]['eventId'] + 1} WorkflowExecutionTerminated")
             expected.append(f'TOTAL {len(source) + 1}')
             require(archived.splitlines() == expected, f'Go reader returned unexpected archive: {archived}')
-            record('go-reader-read-rust-archive', True, archived.strip())
+            record('go-reader-read-rust-archive-after-deletion', True, archived.strip())
             if multipart:
                 lookup_method, upload_method = ('GET', 'POST') if gcs_seed else ('HEAD', 'PUT')
                 lookup = path.rsplit('/', 1)[1] if gcs_seed else path

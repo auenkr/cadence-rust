@@ -184,7 +184,8 @@ dyn = (root / 'go/config/dynamicconfig/development.yaml').read_text()
 if worker_archival_recovery:
     # Force History's signal path and a predictable archiver workflow ID.
     dyn += ('\nhistory.timerProcessorHistoryArchivalSizeLimit:\n  - value: 0\n'
-            'history.numArchiveSystemWorkflows:\n  - value: 1\n')
+            'history.numArchiveSystemWorkflows:\n  - value: 1\n'
+            'worker.historyScannerEnabled:\n  - value: false\n')
 if args.worker_parent_close:
     dyn += ('\nsystem.enableParentClosePolicyWorker:\n  - value: true\n'
             'history.parentClosePolicyThreshold:\n  - value: 1\n'
@@ -866,6 +867,8 @@ try:
             work=work, cli=cli_g, endpoint=args.gcs_endpoint if gcs else args.s3_endpoint,
             bucket=args.gcs_bucket if gcs else args.s3_bucket,
             reader=args.gcs_reader if gcs else args.s3_reader, hold_port=int(hold_port), start_core=start_core,
+            mysql=['docker', 'exec', os.environ['CADENCE_MYSQL_DOCKER_CONTAINER'], 'mysql',
+                   '-uroot', f'-p{my_pass}', '-h127.0.0.1', '-N', '-B', '-e'],
             start_worker=lambda: start('go-worker', [*go_cmd, '--services', 'worker'], env=service_env),
             stop_worker=lambda: kill('go-worker'),
             start_rust=lambda: start('rust-worker', [
