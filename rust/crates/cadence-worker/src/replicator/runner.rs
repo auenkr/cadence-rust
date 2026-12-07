@@ -239,7 +239,11 @@ pub async fn run_processor(deps: ProcessorDeps, mut shutdown: watch::Receiver<bo
         if !(deps.owns)(&deps.source_cluster) {
             continue;
         }
-        match fetch(&deps, cursor).await {
+        let fetched = tokio::select! {
+            _ = shutdown.changed() => return,
+            result = fetch(&deps, cursor) => result,
+        };
+        match fetched {
             Ok((tasks, last)) => match process_batch(&deps, tasks, last).await {
                 Ok(next) => cursor = next,
                 Err(e) => eprintln!(
@@ -255,15 +259,17 @@ pub async fn run_processor(deps: ProcessorDeps, mut shutdown: watch::Receiver<bo
     }
 }
 
-/// Go `startReplicator`: join the worker ring, open the domain store and run
-/// one processor per remote cluster.
-pub async fn start(
+/// Go `startReplicator`: run one processor per remote cluster using shared
+/// worker resources.
+pub fn start(
     svc: &cadence_service_core::config::Config,
+    persistence: Arc<dyn DomainMetadataPersistence>,
+    membership: Arc<crate::membership::WorkerMembership>,
     max_retry: Duration,
     enable_audit: Arc<dyn Fn() -> bool + Send + Sync>,
     metrics: crate::metrics::Sink,
     shutdown: watch::Receiver<bool>,
-) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
+) -> Vec<tokio::task::JoinHandle<()>> {
     let current = svc
         .cluster_metadata
         .as_ref()
@@ -271,10 +277,7 @@ pub async fn start(
         .map(|m| m.current_cluster_name.clone())
         .unwrap_or_default();
     let remotes = crate::service::remote_endpoints(svc);
-    let provider = crate::membership::provider(svc).await?;
     let mut handles = Vec::new();
-
-    let persistence = crate::persistence::open_async(svc).await?.domain_metadata;
     let manager: Arc<dyn FrontendDomainManager> = Arc::new(
         cadence_persistence::domains::PersistedFrontendDomainManager::new(
             cadence_persistence::domains::InMemoryDomainStore::new(),
@@ -283,19 +286,11 @@ pub async fn start(
         )
         .with_audit_logging(enable_audit),
     );
-    let ring_provider = provider.clone();
     let owns: OwnershipFn = Arc::new(move |key: &str| {
-        let hosts = ring_provider
-            .snapshot()
-            .members
-            .iter()
-            .filter_map(|m| m.matching_host(WORKER_SERVICE))
-            .collect::<Vec<_>>();
-        let ring = cadence_common::membership::Ring::new(hosts);
-        ring.lookup(key).is_some_and(|h| {
+        membership.lookup_n(key, 1).is_ok_and(|hosts| {
             super::domain_replication_processor::owns_source_cluster(
-                h.identity(),
-                ring_provider.local_identity(),
+                hosts[0].identity(),
+                membership.local_identity(),
             )
         })
     });
@@ -312,7 +307,7 @@ pub async fn start(
         };
         handles.push(tokio::spawn(run_processor(deps, shutdown.clone())));
     }
-    Ok(handles)
+    handles
 }
 
 /// Ringpop service name of the worker role.

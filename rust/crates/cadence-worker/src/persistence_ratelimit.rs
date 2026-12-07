@@ -9,8 +9,7 @@
 //! (`ServiceBusyError "Persistence Max QPS Reached."`) when `Allow()` is false.
 //! The caller-bypass list (`system.rateLimiterBypassCallerTypes`, default empty)
 //! cannot match: worker persistence contexts carry no caller type.
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use async_trait::async_trait;
@@ -76,43 +75,15 @@ impl DynamicLimiter {
     }
 }
 
-static MEMBER_COUNT: OnceLock<Arc<dyn Fn() -> Result<usize, ()> + Send + Sync>> = OnceLock::new();
-static MAX_QPS: OnceLock<(RpsFn, RpsFn)> = OnceLock::new();
-static LIMITER: OnceLock<Option<Arc<DynamicLimiter>>> = OnceLock::new();
-static LAST_COUNT: AtomicUsize = AtomicUsize::new(0);
-
-/// Install the dynamic-config readers (`worker.persistenceGlobalMaxQPS`,
-/// `worker.persistenceMaxQPS`) before the first persistence open.
-pub fn install_config(global: RpsFn, instance: RpsFn) {
-    let _ = MAX_QPS.set((global, instance));
-}
-
-/// Install the worker ring member count (Go `membership.Resolver.MemberCount`).
-pub fn install_members(count: Arc<dyn Fn() -> Result<usize, ()> + Send + Sync>) {
-    let _ = MEMBER_COUNT.set(count);
-}
-
-/// The process-wide limiter, created once (Go `buildRatelimiters`: only when
-/// the effective rps is > 0 at construction).
-pub fn shared_limiter() -> Option<Arc<DynamicLimiter>> {
-    LIMITER
-        .get_or_init(|| {
-            let (global, instance) = MAX_QPS.get()?.clone();
-            let rps: RpsFn = Arc::new(move || {
-                let members = MEMBER_COUNT.get().map(|f| f()).unwrap_or(Err(()));
-                if let Ok(n) = members {
-                    LAST_COUNT.store(n, Ordering::Relaxed);
-                }
-                per_member(global(), instance(), members)
-            });
-            if rps() <= 0.0 {
-                return None;
-            }
-            let start = Instant::now();
-            let clock: Clock = Arc::new(move || start.elapsed().as_nanos() as i64 + 1);
-            Some(Arc::new(DynamicLimiter::new(rps, clock)))
-        })
-        .clone()
+/// Build one limiter for the service's default store. Go only wraps the
+/// managers when the effective rate is positive at construction.
+pub(crate) fn new_limiter(rps: RpsFn) -> Option<Arc<DynamicLimiter>> {
+    if rps() <= 0.0 {
+        return None;
+    }
+    let start = Instant::now();
+    let clock: Clock = Arc::new(move || start.elapsed().as_nanos() as i64 + 1);
+    Some(Arc::new(DynamicLimiter::new(rps, clock)))
 }
 
 #[derive(Clone)]
