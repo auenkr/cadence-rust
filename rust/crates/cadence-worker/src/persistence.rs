@@ -37,6 +37,13 @@ impl WorkerStores {
 /// Opens the configured default store once. Blocking; call from
 /// `spawn_blocking` inside async code.
 pub fn open(svc: &cadence_service_core::config::Config) -> anyhow::Result<WorkerStores> {
+    open_with_limiter(svc, None)
+}
+
+fn open_with_limiter(
+    svc: &cadence_service_core::config::Config,
+    limiter: Option<Arc<crate::persistence_ratelimit::DynamicLimiter>>,
+) -> anyhow::Result<WorkerStores> {
     let current = svc
         .cluster_metadata
         .as_ref()
@@ -50,10 +57,17 @@ pub fn open(svc: &cadence_service_core::config::Config) -> anyhow::Result<Worker
         Arc::new(|| "thriftrw".to_string()),
         false,
     )?;
-    from_raw(raw)
+    from_raw_with_limiter(raw, limiter)
 }
 
 pub fn from_raw(raw: ConfiguredMatchingStores) -> anyhow::Result<WorkerStores> {
+    from_raw_with_limiter(raw, None)
+}
+
+fn from_raw_with_limiter(
+    raw: ConfiguredMatchingStores,
+    limiter: Option<Arc<crate::persistence_ratelimit::DynamicLimiter>>,
+) -> anyhow::Result<WorkerStores> {
     use cadence_persistence::sql_history_store::SqlHistoryV2Store;
     use cadence_persistence::sql_workflow_store::SqlWorkflowStore;
     let (executions, history_v2): (Arc<dyn GoExecutionStore>, Arc<dyn GoHistoryV2Store>) =
@@ -76,7 +90,7 @@ pub fn from_raw(raw: ConfiguredMatchingStores) -> anyhow::Result<WorkerStores> {
     // Go `client.NewFactory`: every manager of the datastore shares one
     // dynamic limiter built from worker.persistence(Global)MaxQPS.
     use crate::persistence_ratelimit as rl;
-    let gate = rl::Gate(rl::shared_limiter());
+    let gate = rl::Gate(limiter);
     let history_nodes = raw.history_node_store.clone().map(|inner| {
         Arc::new(rl::LimitedNodes { inner, gate: gate.clone() })
             as Arc<dyn cadence_persistence::history_reader::HistoryNodeStore>
@@ -96,6 +110,13 @@ pub fn from_raw(raw: ConfiguredMatchingStores) -> anyhow::Result<WorkerStores> {
 pub async fn open_async(
     svc: &cadence_service_core::config::Config,
 ) -> anyhow::Result<WorkerStores> {
+    open_async_with_limiter(svc, None).await
+}
+
+pub(crate) async fn open_async_with_limiter(
+    svc: &cadence_service_core::config::Config,
+    limiter: Option<Arc<crate::persistence_ratelimit::DynamicLimiter>>,
+) -> anyhow::Result<WorkerStores> {
     let svc = svc.clone();
-    tokio::task::spawn_blocking(move || open(&svc)).await?
+    tokio::task::spawn_blocking(move || open_with_limiter(&svc, limiter)).await?
 }
