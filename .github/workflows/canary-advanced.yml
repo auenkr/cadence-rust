@@ -13,6 +13,10 @@ on:
         description: Ignore cached Rust binaries and rebuild them
         type: boolean
         default: false
+      visibility_timings:
+        description: Capture Kafka record and Elasticsearch index/search timestamps
+        type: boolean
+        default: false
 
   workflow_call:
     inputs:
@@ -141,6 +145,18 @@ jobs:
             out/cadence-cli --address 127.0.0.1:7833 --transport grpc --domain default domain describe >/dev/null 2>&1 && break; sleep 5
           done
           docker ps | tee out/ps.txt
+      - name: Enable visibility timing logs
+        if: inputs.visibility_timings
+        continue-on-error: true
+        run: |
+          index=http://localhost:9200/cadence-visibility-dev
+          docker exec elasticsearch curl -fsS "$index/_settings?include_defaults=true" > out/visibility-index-settings.json
+          docker exec elasticsearch curl -fsS -X PUT "$index/_settings" \
+            -H 'Content-Type: application/json' -d '{
+              "index.indexing.slowlog.threshold.index.warn": "0ms",
+              "index.indexing.slowlog.source": "4096",
+              "index.search.slowlog.threshold.query.warn": "0ms"
+            }'
       - name: Run advanced canary cases
         run: |
           mkdir -p /tmp/cr/config/canary
@@ -216,6 +232,20 @@ jobs:
               bad += (failures - tolerated) + (completed == 0)
           sys.exit(0 if bad == 0 else 1)
           PY
+      - name: Collect visibility timing logs
+        if: ${{ always() && inputs.visibility_timings }}
+        continue-on-error: true
+        run: |
+          # Read the single test partition without joining the indexer's consumer group.
+          timeout 30s docker exec kafka /opt/bitnami/kafka/bin/kafka-console-consumer.sh \
+            --bootstrap-server kafka:9092 --topic cadence-visibility-dev --partition 0 --offset earliest \
+            --timeout-ms 8000 --property print.timestamp=true --property print.partition=true \
+            --property print.offset=true --property print.key=true --property print.value=false \
+            2>out/visibility-kafka-read.log | awk -F '\t' '$NF ~ /\/workflow\.visibility$/ {print}' > out/visibility-kafka-timings.txt
+          # The indexed document carries KafkaKey (partition-offset). Search lines
+          # carry the WorkflowID query and per-shard hit counts.
+          docker exec elasticsearch sh -c 'grep -hF /workflow.visibility /usr/share/elasticsearch/logs/*slowlog.json' \
+            > out/visibility-es-timings.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -231,4 +261,8 @@ jobs:
             out/elasticsearch.log
             out/ps.txt
             out/rust-binary.sha256
+            out/visibility-index-settings.json
+            out/visibility-kafka-read.log
+            out/visibility-kafka-timings.txt
+            out/visibility-es-timings.jsonl
           retention-days: 3
