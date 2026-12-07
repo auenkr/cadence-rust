@@ -515,7 +515,7 @@ impl Manager {
         }
         index.held.remove(owner_id);
         match holder {
-            Some(holder) if holder.is_empty() => add_to_free_set(&mut index, token_id),
+            Some("") => add_to_free_set(&mut index, token_id),
             Some(holder) => {
                 index.held.insert(holder.to_string(), token_id);
                 remove_from_free_set(&mut index, token_id);
