@@ -36,7 +36,7 @@ kafka_start() {
       "$KAFKA_IMAGE" > "$ARTIFACTS/kafka-container-id.txt" || exit 6
     for attempt in $(seq 1 40); do
       docker exec "$KAFKA_CONTAINER" /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9094 \
-        --create --if-not-exists --topic "$KAFKA_TOPIC" --partitions 3 --replication-factor 1 \
+        --create --if-not-exists --topic "$KAFKA_TOPIC" --partitions "${CADENCE_KAFKA_PARTITIONS:-3}" --replication-factor 1 \
         > "$ARTIFACTS/kafka-topic-create.txt" 2>&1 && break
       (( attempt == 40 )) && { echo "Kafka not ready / topic create failed" >&2; cat "$ARTIFACTS/kafka-topic-create.txt" >&2; exit 7; }
       sleep 5

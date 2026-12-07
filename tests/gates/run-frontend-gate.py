@@ -33,6 +33,8 @@ ap.add_argument('--kafka-broker', help='host:port of a plaintext Kafka broker; e
 ap.add_argument('--kafka-container', help='docker container name of that broker (stopped/started for the broker-down step)')
 ap.add_argument('--two-history', action='store_true', help='run a second History host and kill/restart it while SDK workflows run')
 ap.add_argument('--kafka-topic', default='cadence-async-gate')
+ap.add_argument('--worker-async-recovery', choices=['go', 'rust'],
+                help='run only the async Kafka restart gate, with Go Frontend, Matching and History')
 ap.add_argument('--es-url', help='http://host:port of Elasticsearch; enables advanced visibility (needs --kafka-broker for the Go indexer)')
 ap.add_argument('--es-index', default='cadence-visibility-dev')
 ap.add_argument('--es-version', default='v7')
@@ -76,6 +78,8 @@ if args.es_url and not args.kafka_broker:
     ap.error('--es-url requires --kafka-broker')
 if args.kafka_broker and not args.kafka_container:
     ap.error('--kafka-broker requires --kafka-container')
+if args.worker_async_recovery and not args.kafka_broker:
+    ap.error('--worker-async-recovery requires Kafka')
 ASYNC_QUEUE = 'gate-async-queue'
 async_yaml = ''
 if args.kafka_broker:
@@ -156,7 +160,15 @@ if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'off':
 (work / 'rust-dynamic-config.yaml').write_text(rust_dyn + f'\nsystem.enableGRPCOutbound:\n  - value: {str(args.rust_outbound == "grpc").lower()}\nfrontend.sendRawWorkflowHistory:\n  - value: true\n' + (''.join(f'\n{k}:\n  - value: true\n' for k in ('history.enableTimerQueueV2', 'history.enableTransferQueueV2') if k + ':' not in dyn) if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'true' else ''))
 (work / 'config/base.yaml').write_text((root / 'go/config/base.yaml').read_text())
 matching_seed = 'MATCHING_PORT' if args.go_rebalance_capture or args.worker_parent_close else 'RUST_MATCHING_PORT'
-seeds = ', '.join(f'"127.0.0.1:{ports[k]}"' for k in ['FRONTEND_PORT', 'HISTORY_PORT', 'WORKER_PORT', matching_seed] + (['HISTORY2_PORT'] if args.two_history else []))
+if args.worker_async_recovery:
+    # Ringpop sizes bootstrap quorum from the seed list. The crash target
+    # must be able to join the core without being required for core startup.
+    seed_keys = ['FRONTEND_PORT', 'HISTORY_PORT', 'MATCHING_PORT']
+else:
+    seed_keys = ['FRONTEND_PORT', 'HISTORY_PORT', 'WORKER_PORT', matching_seed]
+if args.two_history:
+    seed_keys.append('HISTORY2_PORT')
+seeds = ', '.join(f'"127.0.0.1:{ports[k]}"' for k in seed_keys)
 text = (root / 'go/config/development.yaml').read_text()
 for k, v in ports.items():
     text = re.sub(r'\$\{' + k + r':\d+\}', v, text)
@@ -451,6 +463,74 @@ status = 0
 try:
     if args.worker_parent_close:
         worker_parent_close_gate()
+        raise SystemExit(0)
+    if args.worker_async_recovery:
+        from worker_async_recovery import verify_recovery
+
+        go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
+        go_core = ['frontend', 'matching', 'history']
+        core_name = 'go-frontend-matching-history'
+        worker_name = f'{args.worker_async_recovery}-worker'
+        service_names = [core_name, worker_name]
+        worker_cmd = ([*go_cmd, '--services', 'worker'] if args.worker_async_recovery == 'go' else
+                      [args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
+                       'start', '--services', 'worker'])
+        (work / 'service-stack.json').write_text(json.dumps({
+            'goCoreServices': go_core, 'worker': args.worker_async_recovery,
+            'coreCommand': list(map(str, go_cmd)), 'workerCommand': list(map(str, worker_cmd)),
+        }, indent=2))
+        start(core_name, [*go_cmd, '--auto-setup', '--services', ','.join(go_core)])
+        # RPC listeners open before Ringpop bootstrap completes. Wait for
+        # each service's startup marker before testing Worker-only downtime.
+        core_log = work / f'{core_name}.log'
+        markers = {f'"msg":"{service} started"' for service in go_core}
+        deadline = time.monotonic() + 120
+        with core_log.open() as log:
+            while markers and procs[core_name].poll() is None and time.monotonic() < deadline:
+                for line in log:
+                    markers = {marker for marker in markers if marker not in line}
+                if markers:
+                    time.sleep(0.5)
+        core_exit = procs[core_name].poll()
+        core_ready = not markers and core_exit is None
+        record('go-core-ready', core_ready, f'exit={core_exit}, missing={sorted(markers)}')
+        if not core_ready:
+            raise SystemExit(1)
+        domain = 'worker-async-recovery'
+        domain_cli = [*cli_g, '--domain', domain]
+        if not run('register-async-domain', [*domain_cli, 'domain', 'register', '--retention', '1']):
+            raise SystemExit(1)
+        time.sleep(2)  # Go Frontend's domain update cooldown.
+        cfg = json.dumps({'Enabled': True, 'PredefinedQueueName': ASYNC_QUEUE})
+        if not run('configure-async-domain', [*domain_cli, 'admin', 'async-wf-queue', 'update', '--json', cfg]):
+            raise SystemExit(1)
+        time.sleep(12)  # Allow Go's ten-second domain cache refresh after the config update.
+        sdk_env = {**os.environ, 'FE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}',
+                   'FE_DOMAIN': domain}
+
+        def sdk(phase):
+            if not run(f'sdk-{phase}', [args.driver], timeout=160,
+                       env={**sdk_env, 'FE_MODE': f'worker-async-{phase}'}):
+                raise SystemExit(1)
+
+        if args.worker_async_recovery == 'rust':
+            (work / 'rust-binary.sha256').write_text(subprocess.run(
+                ['sha256sum', str(args.rust_binary)], check=True, capture_output=True, text=True).stdout)
+
+        def crash_worker():
+            worker = procs[worker_name]
+            kill(worker_name)
+            killed = worker.returncode == -signal.SIGKILL
+            record('worker-sigkill', killed, f'pid={worker.pid} exit={worker.returncode}')
+            if not killed:
+                raise SystemExit(1)
+
+        verify_recovery(
+            broker=args.kafka_broker, topic=args.kafka_topic, implementation=args.worker_async_recovery,
+            work=work, start_worker=lambda: start(worker_name, worker_cmd),
+            stop_worker=crash_worker, sdk=sdk, record=record,
+        )
+        record_services_alive('after-restart')
         raise SystemExit(0)
     (work / 'rust-binary.sha256').write_text(subprocess.run(['sha256sum', str(args.rust_binary)], capture_output=True, text=True).stdout)
     go_services = 'worker' if args.rust_history_binary else 'history,worker'

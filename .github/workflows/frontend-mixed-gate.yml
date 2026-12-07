@@ -6,6 +6,10 @@ on:
         description: Disable the cargo cache and build in a fresh target dir (required for final validation evidence)
         type: boolean
         default: false
+      worker_async_recovery:
+        description: Run the PostgreSQL Go vs Rust Worker Kafka restart and DLQ gate
+        type: boolean
+        default: false
       database:
         description: Persistence lane
         type: choice
@@ -71,12 +75,13 @@ on:
         default: ""
 
 concurrency:
-  # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
-  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ github.run_id }}
+  # Keep Frontend samples independent and cancel superseded Worker gate runs on a branch.
+  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   gate:
+    if: ${{ !inputs.worker_async_recovery }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -179,4 +184,86 @@ jobs:
             !out/frontend-gate-driver
             !out/history-repl-driver
             !out/gate/run/**
+          retention-days: 3
+  worker-async-recovery:
+    if: ${{ inputs.worker_async_recovery && github.repository == 'auenkr/cadence-rust' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/worker-async-cargo-target
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Record pinned sources
+        run: |
+          mkdir -p out
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          go_head=$(git -C go rev-parse HEAD)
+          test "$go_head" = "$(git rev-parse HEAD:go)"
+          printf 'head=%s\ngo_head=%s\nrun_url=%s/%s/actions/runs/%s\n' \
+            "$GITHUB_SHA" "$go_head" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" | tee out/source.txt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Kafka oracle dependency
+        run: |
+          python3 -m venv "$RUNNER_TEMP/kafka-oracle"
+          "$RUNNER_TEMP/kafka-oracle/bin/python" -m pip install --only-binary=:all: 'confluent-kafka==2.8.0'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build standalone Rust Worker in a fresh target
+        run: |
+          test ! -e "$CARGO_TARGET_DIR"
+          status=0
+          cargo build --manifest-path rust/Cargo.toml --locked -p cadence-worker -j2 > out/rust-build.log 2>&1 || status=$?
+          echo "$status" > out/rust-build.exit
+          test "$status" = 0 || { tail -60 out/rust-build.log; exit "$status"; }
+          sha256sum "$CARGO_TARGET_DIR/debug/cadence-worker" | tee out/rust-binary.sha256
+      - name: Build pinned Go server, CLI, and SDK driver
+        run: |
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
+          (cd tests/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
+      - name: Compare Worker-only restarts over Kafka
+        env:
+          CADENCE_GATE_KAFKA: "true"
+          CADENCE_KAFKA_PARTITIONS: "1"
+          CADENCE_GATE_SCRIPT: run-frontend-gate.py
+        run: |
+          export PATH="$RUNNER_TEMP/kafka-oracle/bin:$PATH"
+          status=0
+          for arm in go rust; do
+            arm_status=0
+            tests/gates/run-frontend-postgres-lane.sh "out/$arm" \
+              --worker-async-recovery "$arm" \
+              --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
+              --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
+              --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
+              --driver "$GITHUB_WORKSPACE/out/frontend-gate-driver" \
+              --rust-root "$GITHUB_WORKSPACE" > "out/$arm.log" 2>&1 || arm_status=$?
+            echo "$arm_status" > "out/$arm.exit"
+            tail -80 "out/$arm.log"
+            if [ "$arm_status" != 0 ]; then status=1; fi
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: worker-async-kafka-recovery
+          path: |
+            out/*.txt
+            out/*.exit
+            out/*.log
+            out/*.sha256
+            out/*/*.log
+            out/*/*.txt
+            out/*/*.exit
+            out/*/run/*.json
+            out/*/run/*.log
+            out/*/run/*.cmd
+            out/*/run/*.sha256
           retention-days: 3
