@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use cadence_persistence::matching_task_store::{
     BackendErrorKind, MatchingTaskStore, MatchingTaskStoreError, TaskListKey, TaskListListItem,
 };
+use tokio::task::JoinSet;
 
 use super::tasklist::{decide_batch, BatchDecision, TaskInfo, TaskListInfo};
 use crate::metrics::{self, Sink};
@@ -121,6 +122,7 @@ pub struct Scavenger {
     queue: Mutex<(VecDeque<Job>, VecDeque<Job>)>,
     notify: tokio::sync::Notify,
     space: tokio::sync::Notify,
+    stopped: tokio::sync::Notify,
     outstanding: AtomicI64,
 }
 
@@ -147,6 +149,7 @@ impl Scavenger {
             queue: Mutex::new((VecDeque::new(), VecDeque::new())),
             notify: tokio::sync::Notify::new(),
             space: tokio::sync::Notify::new(),
+            stopped: tokio::sync::Notify::new(),
             outstanding: AtomicI64::new(0),
         })
     }
@@ -156,37 +159,50 @@ impl Scavenger {
     }
 
     /// Go `Start`: executor workers plus the `run` loop.
-    pub fn start(self: &Arc<Self>) {
+    fn start(self: &Arc<Self>) -> JoinSet<()> {
+        let mut tasks = JoinSet::new();
         if self.alive.swap(true, Ordering::SeqCst) {
-            return;
+            return tasks;
         }
         for _ in 0..TASK_LIST_BATCH_SIZE {
             let s = self.clone();
-            tokio::spawn(async move { s.worker().await });
+            tasks.spawn(async move { s.worker().await });
         }
         let s = self.clone();
-        tokio::spawn(async move { s.run().await });
+        tasks.spawn(async move { s.run().await });
         metrics::inc_counter(&*self.metrics, SCOPE, "started", &[]);
+        tasks
     }
 
-    pub fn stop(&self) {
+    fn request_stop(&self) {
         if !self.alive.swap(false, Ordering::SeqCst) {
             return;
         }
         metrics::inc_counter(&*self.metrics, SCOPE, "stopped", &[]);
+        self.stopped.notify_waiters();
         self.notify.notify_waiters();
+        self.space.notify_waiters();
+    }
+
+    async fn stop(&self, mut tasks: JoinSet<()>) {
+        self.request_stop();
+        while let Some(result) = tasks.join_next().await {
+            if let Err(error) = result {
+                eprintln!("task list scavenger task failed: {error}");
+            }
+        }
     }
 
     /// Go `Executor.Submit`: blocks while the run queue is full, returns
     /// false once the executor is stopped.
     async fn submit(&self, job: Job) -> bool {
         loop {
-            if !self.alive() {
-                return false;
-            }
             let space = self.space.notified();
             {
                 let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+                if !self.alive() {
+                    return false;
+                }
                 if q.0.len() < TASK_LIST_BATCH_SIZE {
                     q.0.push_back(job);
                     drop(q);
@@ -203,9 +219,13 @@ impl Scavenger {
     }
 
     async fn worker(self: Arc<Self>) {
-        while self.alive() {
+        loop {
+            let ready = self.notify.notified();
             let job = {
                 let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+                if !self.alive() {
+                    return;
+                }
                 q.0.pop_front().or_else(|| q.1.pop_front())
             };
             if job.is_some() {
@@ -213,7 +233,7 @@ impl Scavenger {
             }
             let Some(job) = job else {
                 tokio::select! {
-                    _ = self.notify.notified() => {}
+                    _ = ready => {}
                     _ = tokio::time::sleep(Duration::from_millis(500)) => {}
                 }
                 continue;
@@ -275,7 +295,7 @@ impl Scavenger {
             self.await_executor().await;
         }
         self.emit_stats();
-        self.stop();
+        self.request_stop();
     }
 
     async fn await_executor(&self) {
@@ -284,7 +304,7 @@ impl Scavenger {
         ticker.tick().await;
         while outstanding > 0 {
             // Go: select { case <-ticker.Chan(): ... case <-s.stopC: return }
-            let stopped = self.notify.notified();
+            let stopped = self.stopped.notified();
             if !self.alive() {
                 return;
             }
@@ -293,11 +313,7 @@ impl Scavenger {
                     outstanding = self.outstanding.load(Ordering::SeqCst);
                     metrics::update_gauge(&*self.metrics, SCOPE, "tasklist_outstanding", outstanding as f64);
                 }
-                _ = stopped => {
-                    if !self.alive() {
-                        return;
-                    }
-                }
+                _ = stopped => return,
             }
         }
     }
@@ -319,13 +335,13 @@ impl Scavenger {
         T: Send + 'static,
         F: Fn() -> Result<T, MatchingTaskStoreError> + Send + Sync + Clone + 'static,
     {
-        self.retry(op, |s, _| s.alive()).await
+        self.retry(op, |_| true).await
     }
 
     async fn retry<T, F>(
         &self,
         op: F,
-        retryable: impl Fn(&Self, &MatchingTaskStoreError) -> bool,
+        retryable: impl Fn(&MatchingTaskStoreError) -> bool,
     ) -> Result<T, MatchingTaskStoreError>
     where
         T: Send + 'static,
@@ -333,6 +349,13 @@ impl Scavenger {
     {
         let mut backoff = Duration::from_millis(250);
         loop {
+            let stopped = self.stopped.notified();
+            if !self.alive() {
+                return Err(MatchingTaskStoreError::Backend {
+                    kind: BackendErrorKind::Internal,
+                    message: "task list scavenger stopped".into(),
+                });
+            }
             let f = op.clone();
             let r = tokio::task::spawn_blocking(f).await.unwrap_or_else(|e| {
                 Err(MatchingTaskStoreError::Backend {
@@ -342,8 +365,11 @@ impl Scavenger {
             });
             match r {
                 Ok(v) => return Ok(v),
-                Err(e) if retryable(self, &e) => {
-                    tokio::time::sleep(backoff).await;
+                Err(e) if self.alive() && retryable(&e) => {
+                    tokio::select! {
+                        _ = stopped => return Err(e),
+                        _ = tokio::time::sleep(backoff) => {}
+                    }
                     backoff = (backoff * 2).min(Duration::from_secs(30));
                 }
                 Err(e) => return Err(e),
@@ -440,7 +466,7 @@ impl Scavenger {
         let range = item.range_id;
         let r = match lookup(&self.opts.domain_name, &key.domain_id) {
             Ok(_) => {
-                self.retry(move || db.delete_task_list(&key, range), |_, e| throttled(e))
+                self.retry(move || db.delete_task_list(&key, range), throttled)
                     .await
             }
             Err(e) => Err(e),
@@ -502,15 +528,16 @@ pub async fn activity(
 ) -> crate::sdk::activity::ActivityOutput {
     let s = Scavenger::new(db, metrics, opts);
     eprintln!("Starting task list scavenger");
-    s.start();
+    let tasks = s.start();
     while s.alive() {
         let _ = ctx.record_heartbeat(None).await;
         if ctx.is_cancelled() {
-            s.stop();
+            s.stop(tasks).await;
             return Err(crate::sdk::activity::ActivityFailure::Canceled);
         }
         tokio::time::sleep(HEARTBEAT_INTERVAL).await;
     }
+    s.stop(tasks).await;
     Ok(None)
 }
 
@@ -518,12 +545,23 @@ pub async fn activity(
 mod tests {
     use super::*;
     use cadence_persistence::matching_blob::TaskListData;
-    use cadence_persistence::matching_task_store::{AllocatedTask, TaskListRecord};
+    use cadence_persistence::matching_task_store::{
+        AllocatedTask, ListTaskListPage, TaskListPageToken, TaskListRecord,
+    };
+    use std::sync::mpsc;
+    use tokio::sync::oneshot;
     use uuid::Uuid;
+
+    struct HeldDelete {
+        entered: oneshot::Sender<()>,
+        release: mpsc::Receiver<()>,
+    }
 
     #[derive(Default)]
     struct CountingStore {
         get_tasks_calls: AtomicI64,
+        delete_calls: AtomicI64,
+        held_delete: Mutex<Option<HeldDelete>>,
     }
 
     type R<T> = cadence_persistence::matching_task_store::Result<T>;
@@ -561,7 +599,22 @@ mod tests {
             unimplemented!()
         }
         fn delete_task_list(&self, _: &TaskListKey, _: i64) -> R<()> {
-            unimplemented!()
+            self.delete_calls.fetch_add(1, Ordering::SeqCst);
+            let held = self.held_delete.lock().unwrap().take();
+            if let Some(held) = held {
+                held.entered.send(()).unwrap();
+                held.release.recv_timeout(Duration::from_secs(10)).unwrap();
+            }
+            Err(MatchingTaskStoreError::Backend {
+                kind: BackendErrorKind::Throttled,
+                message: "test store busy".into(),
+            })
+        }
+        fn list_task_list(&self, _: usize, _: Option<&TaskListPageToken>) -> R<ListTaskListPage> {
+            Ok(ListTaskListPage {
+                items: vec![item()],
+                next: None,
+            })
         }
     }
 
@@ -592,8 +645,42 @@ mod tests {
         let s2 = s.clone();
         let h = tokio::spawn(async move { s2.await_executor().await });
         tokio::time::sleep(Duration::from_millis(100)).await;
-        s.stop();
+        s.request_stop();
         tokio::time::timeout(Duration::from_secs(2), h).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn stop_joins_active_delete_without_retrying_after_cancellation() {
+        let (entered, deleting) = oneshot::channel();
+        let (release, wait_for_release) = mpsc::channel();
+        let store = Arc::new(CountingStore {
+            held_delete: Mutex::new(Some(HeldDelete {
+                entered,
+                release: wait_for_release,
+            })),
+            ..Default::default()
+        });
+        let s = Scavenger::new(store.clone(), metrics::noop(), Options::default());
+        let tasks = s.start();
+        tokio::time::timeout(Duration::from_secs(5), deleting)
+            .await
+            .expect("scavenger must start a delete")
+            .unwrap();
+
+        let stop = s.stop(tasks);
+        tokio::pin!(stop);
+        let finished_while_deleting = tokio::select! {
+            biased;
+            () = &mut stop => true,
+            () = std::future::ready(()) => false,
+        };
+        release.send(()).unwrap();
+        assert!(!finished_while_deleting, "stop returned during the delete");
+        assert!(!s.alive(), "stop must reject further jobs before joining");
+        tokio::time::timeout(Duration::from_secs(5), stop)
+            .await
+            .expect("stop must finish after the delete returns");
+        assert_eq!(store.delete_calls.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
