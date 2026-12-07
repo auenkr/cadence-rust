@@ -28,3 +28,10 @@ gh workflow run frontend-mixed-gate.yml -R auenkr/cadence-rust \
 The `worker-scheduler-timer-restart` artifact contains `source.txt` with the
 tested Git SHA and run URL, `rust-binary.sha256`, per-arm launched binary
 hashes, scheduler checkpoint, process and outcome evidence.
+
+## Dispatched run
+
+- Tested head `b464aea53ad05ec85ab561081e2663af19ea5a58`
+- Integration base `05b136eaa` from `origin/worker-validated-integration-20261207`
+- Run [47778212687](https://github.com/auenkr/cadence-rust/actions/runs/47778212687)
+- Status at handoff: in progress. Conclusion and Rust binary SHA256 are pending.
