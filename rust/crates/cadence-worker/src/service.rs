@@ -186,13 +186,13 @@ impl WorkerService {
                                 .map_err(|e| {
                                     anyhow::anyhow!("failed to create async queue provider: {e}")
                                 })?;
-                        let stores = crate::persistence::open_async(svc).await?;
                         let manager = crate::asyncworkflow::ConsumerManager::new(
                             std::sync::Arc::new(provider),
-                            stores.domain_metadata.clone(),
+                            domain_stores.domain_metadata.clone(),
                             client.clone(),
                             metrics.clone(),
                             dynamic.clone(),
+                            config.enable_async_workflow_consumption,
                         );
                         tasks.push(manager.start(stop_rx.clone()));
                     }
@@ -955,10 +955,6 @@ pub fn gates_from_dynamic(
     c.enable_es_analyzer = dynamic.bool("system.enableESAnalyzer", base.enable_es_analyzer);
     c.enable_failover_manager =
         dynamic.bool("system.enableFailoverManager", base.enable_failover_manager);
-    c.enable_async_workflow_consumption = dynamic.bool(
-        "worker.enableAsyncWorkflowConsumption",
-        base.enable_async_workflow_consumption,
-    );
     c.enable_domain_audit_logging = dynamic.bool(
         "system.enableDomainAuditLogging",
         base.enable_domain_audit_logging,
@@ -1033,11 +1029,8 @@ pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
         },
         Module {
             name: "asyncworkflow",
-            state: if config.enable_async_workflow_consumption {
-                Run
-            } else {
-                Disabled
-            },
+            // The manager reads its dynamic enable flag on every refresh.
+            state: Run,
         },
     ]
 }
@@ -1285,7 +1278,7 @@ mod tests {
         assert_eq!(state(&plan, "batcher"), ModuleState::Disabled);
         assert_eq!(state(&plan, "parentclosepolicy"), ModuleState::Disabled);
         assert_eq!(state(&plan, "failovermanager"), ModuleState::Disabled);
-        assert_eq!(state(&plan, "asyncworkflow"), ModuleState::Disabled);
+        assert_eq!(state(&plan, "asyncworkflow"), ModuleState::Run);
         assert_eq!(state(&plan, "esanalyzer"), ModuleState::Run);
     }
 

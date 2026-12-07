@@ -32,6 +32,7 @@ pub struct ConsumerManager {
     frontend: CadenceClient,
     metrics: Sink,
     dynamic: WorkerDynamicConfig,
+    enabled_default: bool,
     active: BTreeSet<String>,
     consumers: HashMap<String, DefaultConsumer>,
 }
@@ -71,6 +72,7 @@ impl ConsumerManager {
         frontend: CadenceClient,
         metrics: Sink,
         dynamic: WorkerDynamicConfig,
+        enabled_default: bool,
     ) -> Self {
         Self {
             provider,
@@ -78,6 +80,7 @@ impl ConsumerManager {
             frontend,
             metrics,
             dynamic,
+            enabled_default,
             active: BTreeSet::new(),
             consumers: HashMap::new(),
         }
@@ -85,7 +88,7 @@ impl ConsumerManager {
 
     fn enabled(&self) -> bool {
         self.dynamic
-            .bool("worker.enableAsyncWorkflowConsumption", true)
+            .bool("worker.enableAsyncWorkflowConsumption", self.enabled_default)
     }
 
     /// Go `Start` + `run` + `Stop`: initial refresh when enabled, then every
@@ -101,17 +104,23 @@ impl ConsumerManager {
                 tokio::time::Instant::now() + DEFAULT_REFRESH_INTERVAL,
                 DEFAULT_REFRESH_INTERVAL,
             );
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             eprintln!(
                 "ConsumerManager background loop started refresh-interval={DEFAULT_REFRESH_INTERVAL:?}"
             );
             let mut enabled = self.enabled();
-            if enabled {
-                self.refresh_consumers().await;
+            if enabled && !*stop.borrow() {
+                self.refresh_consumers(&stop).await;
             } else {
                 eprintln!("ConsumerManager is disabled at the moment so skipping initial refresh");
             }
             loop {
                 tokio::select! {
+                    biased;
+                    _ = stop.wait_for(|stopping| *stopping) => {
+                        eprintln!("ConsumerManager background loop stopped because context is done");
+                        break;
+                    }
                     _ = ticker.tick() => {
                         let previously = enabled;
                         enabled = self.enabled();
@@ -119,14 +128,10 @@ impl ConsumerManager {
                             eprintln!("ConsumerManager enabled state changed enabled={enabled}");
                         }
                         if enabled {
-                            self.refresh_consumers().await;
+                            self.refresh_consumers(&stop).await;
                         } else {
                             self.stop_consumers().await;
                         }
-                    }
-                    _ = stop.changed() => {
-                        eprintln!("ConsumerManager background loop stopped because context is done");
-                        break;
                     }
                 }
             }
@@ -137,12 +142,13 @@ impl ConsumerManager {
     }
 
     /// Go `refreshConsumers`.
-    async fn refresh_consumers(&mut self) {
+    async fn refresh_consumers(&mut self, stop: &tokio::sync::watch::Receiver<bool>) {
         let domains = match all_domain_configs(&*self.domains) {
             Ok(d) => d,
             Err(e) => {
                 eprintln!("Refreshing consumers: domain list failed: {e}");
-                Vec::new()
+                // Go reads its last successful cache snapshot on refresh failures.
+                return;
             }
         };
         eprintln!(
@@ -150,9 +156,12 @@ impl ConsumerManager {
             domains.len(),
             self.active.len()
         );
-        let mut queues: HashMap<String, Queue> = HashMap::new();
+        let mut queues: HashMap<usize, Queue> = HashMap::new();
         let mut entries = Vec::with_capacity(domains.len());
         for (name, cfg) in domains {
+            if *stop.borrow() {
+                return;
+            }
             let cfg = match cfg {
                 Some(c) if c != cadence_api::types::AsyncWorkflowConfiguration::default() => c,
                 _ => {
@@ -163,7 +172,7 @@ impl ConsumerManager {
             match self.provider.queue_for(&cfg) {
                 Ok(q) => {
                     let id = q.id();
-                    queues.insert(id.clone(), q);
+                    queues.insert(entries.len(), q);
                     entries.push(Some(DomainQueue {
                         queue_id: id,
                         enabled: cfg.enabled,
@@ -180,9 +189,9 @@ impl ConsumerManager {
         let count = consumer_manager::refresh_consumers(
             &entries,
             &mut self.active,
-            |id| -> Result<(), ()> {
+            |index, id| -> Result<(), ()> {
                 eprintln!("Starting consumer async-wf-queue-id={id}");
-                let q = queues.get(id).ok_or(())?;
+                let q = &queues[&index];
                 let inner = q.create_consumer().map_err(|e| {
                     eprintln!("Failed to create consumer async-wf-queue-id={id}: {e}");
                 })?;
