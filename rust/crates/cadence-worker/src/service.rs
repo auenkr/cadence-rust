@@ -1441,6 +1441,8 @@ mod tests {
             let frontend = cadence_matching::grpc::Frontend {
                 state: Default::default(),
             };
+            // Tonic's interceptor trait requires returning Status by value.
+            #[allow(clippy::result_large_err)]
             let domain_api =
                 DomainApiServer::with_interceptor(frontend, move |request| match &frontend_error {
                     Some(error) => Err(error.clone()),
