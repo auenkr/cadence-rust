@@ -55,7 +55,9 @@ impl HistoryBatchSource for HistoryFixture<'_> {
         assert_ne!(first_event_id, 1, "resume restarted at the first event");
         match first_event_id {
             2 => Ok(self.batches[1..].to_vec()),
-            3 => Err(ArchiverError::EntityNotExists("end of fixture history".into())),
+            3 => Err(ArchiverError::EntityNotExists(
+                "end of fixture history".into(),
+            )),
             _ => panic!("unexpected history cursor {first_event_id}"),
         }
     }
@@ -98,7 +100,10 @@ fn resume_go_multipart_checkpoint_in_s3() {
     let prefix = "checkpoint/domain/history/workflow/run/7/";
     let first_key = format!("{prefix}0");
     let last_key = format!("{prefix}1");
-    assert_eq!(store.list_all(&bucket, prefix).unwrap(), [first_key.clone()]);
+    assert_eq!(
+        store.list_all(&bucket, prefix).unwrap(),
+        [first_key.clone()]
+    );
     let first_part = store.get_object(&bucket, &first_key).unwrap();
     let first_blob: Value = serde_json::from_slice(&first_part).unwrap();
     assert_eq!(first_blob["header"]["is_last"], json!(false));
