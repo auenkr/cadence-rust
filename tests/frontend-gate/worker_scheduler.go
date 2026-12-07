@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"go.uber.org/cadence/.gen/go/cadence/workflowserviceclient"
@@ -125,20 +126,37 @@ func workerSchedulerGate(rpc workflowserviceclient.Interface, domain, phase, mar
 		cp.First = time.Now().UTC().Add(150 * time.Second).Truncate(time.Minute)
 		cp.Second = cp.First.Add(2 * time.Minute)
 		cron := fmt.Sprintf("CRON_TZ=UTC %d,%d * * * *", cp.First.Minute(), cp.Second.Minute())
-		out, err := exec.CommandContext(ctx, os.Getenv("FE_CLI"),
+		args := []string{
 			"--address", os.Getenv("FE_GRPC"), "--transport", "grpc", "--domain", domain,
 			"schedule", "create", "--sid", schedulerGateID, "--ce", cron,
 			"--st", cp.First.Format(time.RFC3339), "--endt", cp.Second.Format(time.RFC3339),
 			"--wt", "main.ScheduledWorkflow", "--tl", schedulerGateTaskList,
-			"--workflow_id_prefix", schedulerGateID).CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("create schedule: %w: %s", err, out)
+			"--workflow_id_prefix", schedulerGateID,
 		}
-		fmt.Printf("schedule ticks %s and %s\n%s", cp.First, cp.Second, out)
-		cp.FirstRunID, err = awaitScheduledResult(ctx, c, cp.targetID(cp.First))
+		// A newly registered domain can be missing from the Go Frontend or History
+		// cache while refresh is throttled. Both lookups precede workflow creation.
+		const domainCacheMiss = "DefaultDomainCache encounter case where domain exists but cannot be loaded"
+		for attempt := 1; ; attempt++ {
+			out, err := exec.CommandContext(ctx, os.Getenv("FE_CLI"), args...).CombinedOutput()
+			if err == nil {
+				fmt.Printf("schedule ticks %s and %s\n%s", cp.First, cp.Second, out)
+				break
+			}
+			if attempt == 6 || !strings.Contains(string(out), domainCacheMiss) {
+				return fmt.Errorf("create schedule: %w: %s", err, out)
+			}
+			fmt.Printf("create schedule attempt %d waiting for domain cache: %s", attempt, out)
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("waiting for domain cache before creating schedule: %w", ctx.Err())
+			case <-time.After(2 * time.Second):
+			}
+		}
+		firstRunID, err := awaitScheduledResult(ctx, c, cp.targetID(cp.First))
 		if err != nil {
 			return err
 		}
+		cp.FirstRunID = firstRunID
 		desc, err := c.DescribeWorkflowExecution(ctx, schedulerGateWorkflow, "")
 		if err != nil {
 			return err

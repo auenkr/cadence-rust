@@ -28,3 +28,33 @@ gh workflow run frontend-mixed-gate.yml -R auenkr/cadence-rust \
 The `worker-scheduler-timer-restart` artifact contains `source.txt` with the
 tested Git SHA and run URL, `rust-binary.sha256`, per-arm launched binary
 hashes, scheduler checkpoint, process and outcome evidence.
+
+## Failed run and retry
+
+- Run [47778212687](https://github.com/auenkr/cadence-rust/actions/runs/47778212687)
+  failed at head `b464aea53ad05ec85ab561081e2663af19ea5a58` with Go pinned to
+  `bb4833c865311f2e22eb6dfe73cad52b53dbaf4b`. The Go arm exited `1` at
+  `sdk-scheduler-checkpoint`. Its CLI reported `DefaultDomainCache encounter
+  case where domain exists but cannot be loaded` immediately after domain
+  registration and Worker startup. It never reached the outage.
+- The Rust arm exited `0`. Its fresh build and both launched Worker executables
+  had SHA256 `fd7dcb2f2a93a49c77e70afb5e731c1cd241131c59002fd7f9f165999a218078`.
+  Timer-start event `12` fired while the Worker was down and the second target
+  was absent. Scheduler run `00201919-2a37-48fd-bbb5-ca3d17682097` completed
+  after restart with two fire markers. The first target kept run ID
+  `4ab59322-caf2-4d5b-bc2b-d19d81186791`. The second target completed as run
+  `35d56a1b-ecc7-4e2b-aab6-50644b8b5184`.
+- In the pinned Go source, `CreateSchedule` starts the scheduler through
+  `StartWorkflowExecution`. The Frontend cache lookup by name and the History
+  cache lookup by ID precede workflow creation. The cache can find the domain
+  in persistence but skip the load during its one-second minimum refresh
+  interval. The scheduler itself uses durable timers and dispatches a local
+  activity for each fire. The retry handles only that specific pre-start error
+  in the SDK gate, with up to six attempts two seconds apart and identical CLI
+  arguments. Both Worker arms and all three checkpoint, outage and resume
+  assertions still run through the original gate.
+
+```bash
+gh workflow run frontend-mixed-gate.yml -R auenkr/cadence-rust \
+  --ref worker-scheduler-runtime-retry-20261207 -f worker_scheduler=true
+```
