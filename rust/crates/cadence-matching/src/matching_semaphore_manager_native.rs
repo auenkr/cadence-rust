@@ -25,11 +25,12 @@ use std::{
     collections::HashMap,
     ops::RangeInclusive,
     sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use tokio::time::Instant;
 
-/// Go `maxGrantAttempts`: cap on conditional writes one acquire may make.
-pub const MAX_GRANT_ATTEMPTS: usize = 3;
+/// Go `minBucketReloadInterval`: minimum time between token-row scans.
+const MIN_BUCKET_RELOAD_INTERVAL: Duration = Duration::from_secs(1);
 /// Go `matching.semaphoreIdleTime` default: 5 minutes in nanoseconds.
 pub const DEFAULT_IDLE_TTL_NANOS: i64 = 5 * 60 * 1_000_000_000;
 /// Go `scanPageSize` leaves room for all token rows of a full bucket in one page.
@@ -118,6 +119,7 @@ enum State {
 struct Index {
     state: State,
     token_range: Option<RangeInclusive<i32>>,
+    last_reload: Option<Instant>,
     /// Ids of available tokens.
     free_list: Vec<i32>,
     /// Reverse map id -> position in `free_list`.
@@ -272,6 +274,16 @@ impl Manager {
             .scan_bucket()
             .await
             .map_err(|error| ManagerError::Load(self.id.to_log_string(), Box::new(error.into())))?;
+        self.install_bucket_rows(token_range, rows)?;
+        self.liveness.mark_alive(now_nanos());
+        Ok(())
+    }
+
+    fn install_bucket_rows(
+        &self,
+        token_range: RangeInclusive<i32>,
+        rows: Vec<SemaphoreRowBytes>,
+    ) -> Result<(), ManagerError> {
         // Cassandra materializes a token row on the first grant. Slots within
         // the metadata range start free until a token row names a holder.
         let mut free: HashMap<i32, ()> = token_range.clone().map(|id| (id, ())).collect();
@@ -305,9 +317,30 @@ impl Manager {
         index.free_index = free_index;
         index.held = held;
         index.token_range = Some(token_range);
+        index.last_reload = Some(Instant::now());
         index.state = State::Running;
-        self.liveness.mark_alive(now_nanos());
         Ok(())
+    }
+
+    /// The caller holds the bucket lock across the scan and retry.
+    async fn reload_bucket(&self, context: &SemaphoreCallContext) -> Result<bool, ManagerError> {
+        let token_range = {
+            let index = self.index.lock().expect("semaphore manager lock");
+            if index
+                .last_reload
+                .is_some_and(|last_reload| last_reload.elapsed() < MIN_BUCKET_RELOAD_INTERVAL)
+            {
+                return Ok(false);
+            }
+            index.token_range.clone().ok_or(ManagerError::NotReady)?
+        };
+        let rows = tokio::select! {
+            biased;
+            _ = context.wait() => return Err(ManagerError::Deadline),
+            rows = self.scan_bucket() => rows?,
+        };
+        self.install_bucket_rows(token_range, rows)?;
+        Ok(true)
     }
 
     /// Go `Manager.Stop`: later acquires get `NotReady`. Runs the teardown once,
@@ -526,7 +559,7 @@ impl Manager {
                 });
             }
         }
-        for _ in 0..MAX_GRANT_ATTEMPTS {
+        for may_reload in [true, false] {
             // Go checks ctx before each write: a caller that gave up stops here
             // instead of letting the write fail as a store timeout.
             if context.ended() {
@@ -570,7 +603,10 @@ impl Manager {
                 }
                 GrantOutcome::SlotTaken => {
                     reservation.consumed();
-                    continue;
+                    if may_reload && self.reload_bucket(context).await? {
+                        continue;
+                    }
+                    break;
                 }
                 GrantOutcome::Unknown => {
                     // Like Go's default branch: an outcome we cannot read says
@@ -1271,6 +1307,41 @@ pub(crate) mod tests {
         assert!(!Arc::ptr_eq(&old, &replacement));
         assert_eq!(replacement.free_count(), 2);
         assert!(registry.by_identifier(replacement.identifier()).is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_grant_reloads_the_bucket_and_uses_a_freed_token() {
+        let store = Arc::new(InMemorySemaphorePersistenceBytes::default());
+        let domain = bytes(b"d");
+        let name = bytes(b"s");
+        let old_holder = bytes(b"1:w:r:1");
+        let new_holder = bytes(b"1:w:r:2");
+        let requester = bytes(b"1:w:r:3");
+        store.create_semaphore(&domain, &name, 2, 2).await.unwrap();
+        store
+            .grant_semaphore_token(&domain, &name, 0, 1, &old_holder)
+            .await
+            .unwrap();
+        let registry = Registry::new(store.clone());
+        let manager = registry
+            .get_or_create(Identifier::new(domain.clone(), name.clone(), 0).unwrap())
+            .await
+            .unwrap();
+        store
+            .grant_semaphore_token(&domain, &name, 0, 2, &new_holder)
+            .await
+            .unwrap();
+        assert!(store
+            .release_semaphore_token(&domain, &name, 0, 1, &old_holder)
+            .await
+            .unwrap());
+
+        tokio::time::advance(MIN_BUCKET_RELOAD_INTERVAL).await;
+        let acquired = manager.acquire(&requester, None).await.unwrap();
+        assert_eq!(acquired.outcome, SemaphoreAcquireOutcome::Acquired);
+        assert_eq!(acquired.token_id, 1);
+        assert_eq!(manager.cached_token(&old_holder), None);
+        assert_eq!(manager.cached_token(&new_holder), Some(2));
     }
 
     #[tokio::test]
