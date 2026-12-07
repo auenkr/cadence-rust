@@ -12,9 +12,7 @@ use std::time::{Duration, Instant};
 use cadence_api::errors::{BadRequestError, CadenceError};
 use cadence_api::types::IsolationGroupConfiguration;
 
-use crate::handler_workflow::{
-    IsolationGroupState, PollAdmissionPolicy, PollIsolationGroupWaiter,
-};
+use crate::handler_workflow::{IsolationGroupState, PollAdmissionPolicy, PollIsolationGroupWaiter};
 use crate::wrappers::metered::{Counter, Metrics};
 
 /// Go `isolationgroup.GroupKey`.
