@@ -3,7 +3,7 @@
 use crate::asyncworkflow::queue::Provider as AsyncQueueProvider;
 use crate::runtime::{Lifecycle, WorkflowRegistry};
 use std::sync::Arc;
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore};
 use tokio::task::JoinHandle;
 
 #[derive(Debug)]
@@ -481,7 +481,10 @@ impl WorkerService {
             activities,
             identity,
             stop,
-            dd::POLLER_COUNT,
+            WorkerConcurrency {
+                task_slots: dd::POLLER_COUNT,
+                poll_limit: None,
+            },
         ))
     }
 
@@ -997,8 +1000,16 @@ pub(crate) fn spawn_worker(
         activities,
         identity,
         stop,
-        1,
+        WorkerConcurrency {
+            task_slots: 1,
+            poll_limit: None,
+        },
     )
+}
+
+struct WorkerConcurrency {
+    task_slots: usize,
+    poll_limit: Option<usize>,
 }
 
 fn spawn_worker_pool(
@@ -1008,9 +1019,9 @@ fn spawn_worker_pool(
     activities: crate::sdk::activity::ActivityRegistry,
     identity: &str,
     stop: &tokio::sync::watch::Receiver<bool>,
-    poller_count: usize,
+    concurrency: WorkerConcurrency,
 ) -> Vec<tokio::task::JoinHandle<()>> {
-    let decision = crate::sdk::decision_poller::DecisionWorker::new(
+    let mut decision = crate::sdk::decision_poller::DecisionWorker::new(
         client.clone(),
         std::sync::Arc::new(workflows),
         crate::sdk::decision_poller::PollerOptions {
@@ -1020,7 +1031,7 @@ fn spawn_worker_pool(
             binary_checksum: String::new(),
         },
     );
-    let activity = crate::sdk::activity::ActivityWorker::new(
+    let mut activity = crate::sdk::activity::ActivityWorker::new(
         client,
         std::sync::Arc::new(activities),
         crate::sdk::activity::ActivityPollerOptions {
@@ -1029,13 +1040,22 @@ fn spawn_worker_pool(
             identity: identity.to_owned(),
         },
     );
-    let mut tasks = Vec::with_capacity(2 * poller_count);
-    for _ in 0..poller_count {
+    if let Some(limit) = concurrency.poll_limit {
+        decision = decision.with_poll_limit(Arc::new(Semaphore::new(limit)));
+        activity = activity.with_poll_limit(Arc::new(Semaphore::new(limit)));
+    }
+    let mut tasks = Vec::with_capacity(2 * concurrency.task_slots);
+    for _ in 0..concurrency.task_slots {
         tasks.push(tokio::spawn(decision.clone().run(stop.clone())));
         tasks.push(tokio::spawn(activity.clone().run(stop.clone())));
     }
     tasks
 }
+
+// Go scanner.Start sets the execution limits. The pinned SDK supplies the
+// independent poller defaults.
+pub(crate) const SCANNER_TASK_SLOTS_PER_TASK_TYPE: usize = 10;
+pub(crate) const SCANNER_POLLERS_PER_TASK_TYPE: usize = 2;
 
 fn spawn_scanner_worker(
     client: crate::client::CadenceClient,
@@ -1046,8 +1066,6 @@ fn spawn_scanner_worker(
     identity: &str,
     stop: &tokio::sync::watch::Receiver<bool>,
 ) -> Vec<tokio::task::JoinHandle<()>> {
-    // Go scanner.Start sets both SDK execution limits to 10.
-    const CONCURRENCY_PER_TASK_TYPE: usize = 10;
     spawn_worker_pool(
         client,
         (domain, task_list),
@@ -1055,7 +1073,10 @@ fn spawn_scanner_worker(
         activities,
         identity,
         stop,
-        CONCURRENCY_PER_TASK_TYPE,
+        WorkerConcurrency {
+            task_slots: SCANNER_TASK_SLOTS_PER_TASK_TYPE,
+            poll_limit: Some(SCANNER_POLLERS_PER_TASK_TYPE),
+        },
     )
 }
 
@@ -1378,7 +1399,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn scanner_task_list_starts_twenty_poller_slots() {
+    async fn scanner_task_list_starts_twenty_task_slots() {
         let (_stop, stopped) = tokio::sync::watch::channel(true);
         let handles = spawn_scanner_worker(
             crate::client::CadenceClient::connect_lazy("http://127.0.0.1:1").unwrap(),

@@ -18,6 +18,10 @@ on:
         description: Run the MySQL Go baseline and Rust Worker-only crash/recovery gate (requires worker_impl=rust)
         type: boolean
         default: false
+      worker_scanner_idle:
+        description: Sample scanner idle polls and run a scanner smoke instead of crash recovery (requires worker_only)
+        type: boolean
+        default: false
       db:
         description: Database compose (mysql = docker-compose.split.yml, postgres = docker-compose.split.postgres.yml, cassandra = docker-compose.cassandra.yml)
         default: mysql
@@ -28,8 +32,8 @@ on:
         description: Also run canary.yml (same db) and canary-advanced.yml in parallel (true/false)
         default: 'true'
 concurrency:
-  # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
-  group: docker-dropin-e2e-${{ github.ref }}-${{ github.run_id }}
+  # Supersede an older scanner sample on the same branch. Other dispatches are independent.
+  group: docker-dropin-e2e-${{ github.ref }}-${{ inputs.worker_scanner_idle && 'scanner-idle' || github.run_id }}
   cancel-in-progress: true
 jobs:
   e2e:
@@ -55,8 +59,12 @@ jobs:
       - name: Check out Go sources
         env:
           WORKER_ONLY: ${{ inputs.worker_only }}
+          WORKER_SCANNER_IDLE: ${{ inputs.worker_scanner_idle }}
           REQUESTED_DB: ${{ inputs.db }}
         run: |
+          if [ "$WORKER_SCANNER_IDLE" = true ]; then
+            test "$WORKER_ONLY" = true
+          fi
           git submodule update --init --recursive go
           if [ "$WORKER_ONLY" = true ]; then
             test "$GITHUB_REPOSITORY" = auenkr/cadence-rust
@@ -122,9 +130,11 @@ jobs:
           done
           go build -p 2 -o bin/cron ./cmd/samples/cron
           ls bin
-      - name: Go baseline and Rust Worker-only crash recovery
+      - name: Go baseline and Rust Worker-only validation
         if: ${{ inputs.worker_only }}
         timeout-minutes: 40
+        env:
+          WORKER_SCANNER_IDLE: ${{ inputs.worker_scanner_idle }}
         run: bash tests/docker-drop-in/worker-restart.sh /tmp/cs
       - name: Image-name-only diff of the compose file
         if: ${{ !inputs.worker_only }}

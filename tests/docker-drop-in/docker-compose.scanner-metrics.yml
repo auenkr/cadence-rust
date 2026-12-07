@@ -1,0 +1,5 @@
+services:
+  matching:
+    environment:
+      PROMETHEUS_ENDPOINT_1: 0.0.0.0:8001
+    ports: ["127.0.0.1:18001:8001"]

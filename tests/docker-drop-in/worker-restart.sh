@@ -9,6 +9,10 @@ scanner_type=cadence-sys-tl-scanner-workflow
 scanner_task_list=cadence-sys-tl-scanner-tasklist-0
 arm_dir=
 sample_pid=
+scanner_idle=${WORKER_SCANNER_IDLE:-false}
+if [[ $scanner_idle == true ]]; then
+    export COMPOSE_FILE="${COMPOSE_FILE:?Missing split Compose file}:tests/docker-drop-in/docker-compose.scanner-metrics.yml"
+fi
 compose() { docker compose --project-name worker-restart "$@"; }
 cadence() { timeout 12 "$cli" --address 127.0.0.1:7833 --transport grpc "$@"; }
 
@@ -130,8 +134,55 @@ verify_topology() {
     done
 }
 
+capture_scanner_metrics() {
+    curl -fsS --max-time 5 http://127.0.0.1:18001/metrics |
+        awk '/^poll_(timeouts|success)_per_tl(_total)?\{/ && /domain="cadence_system"/ &&
+             /tasklist="(cadence_sys_tl_scanner_tasklist_0|__sticky__)"/' > "$1"
+}
+
+scanner_metrics_ready() {
+    local sample=$arm_dir/scanner-metrics-start.prom
+    capture_scanner_metrics "$sample" &&
+        python3 tests/docker-drop-in/scanner-poll-deltas.py "$sample"
+}
+
+sample_scanner_idle() {
+    local type phase start_sec end_sec
+    retry 150 scanner_metrics_ready || return
+    start_sec=$(date +%s)
+    for phase in start end; do
+        if [[ $phase == end ]]; then
+            sleep 125
+            capture_scanner_metrics "$arm_dir/scanner-metrics-end.prom" || return
+            end_sec=$(date +%s)
+        fi
+        for type in activity decision; do
+            cadence --domain cadence-system tasklist describe --tl "$scanner_task_list" --tasklisttype "$type" \
+                > "$arm_dir/$phase-$type-pollers.txt" 2>&1 || true
+        done
+    done
+    printf 'sample_seconds=%s\n' "$((end_sec - start_sec))" | tee "$arm_dir/scanner-idle.tsv"
+    python3 tests/docker-drop-in/scanner-poll-deltas.py \
+        "$arm_dir/scanner-metrics-start.prom" "$arm_dir/scanner-metrics-end.prom" |
+        tee -a "$arm_dir/scanner-idle.tsv"
+}
+
+scanner_smoke_progress() {
+    scanner_progress smoke 0 && return
+    # An activity that completes between Describe calls has no pending heartbeat.
+    rm -f "$arm_dir/smoke-history.json"
+    cadence --domain cadence-system workflow show --wid "$scanner_id" \
+        --output_filename "$arm_dir/smoke-history.json" > "$arm_dir/smoke-history.txt" 2>&1 &&
+    jq -e '
+        [.[] | select(.activityTaskScheduledEventAttributes.activityType.name ==
+                      "cadence-sys-tl-scanner-scvg-activity") | .eventId] as $scheduled
+        | any(.[]; .eventType == "ActivityTaskCompleted" and
+              (.activityTaskCompletedEventAttributes.scheduledEventId as $id | $scheduled | index($id) != null))
+    ' "$arm_dir/smoke-history.json"
+}
+
 run_arm() {
-    local arm=$1 restart_at scanner_run service
+    local arm=$1 restart_at scanner_run service sample_status=0
     export CADENCE_IMAGE_WORKER=$2
     arm_dir=$out/worker-$arm
     mkdir -p "$arm_dir"
@@ -151,11 +202,25 @@ run_arm() {
     (cd "$samples" && exec bin/helloworld -m worker) > "$arm_dir/sdk-worker.log" 2>&1 &
     sample_pid=$!
     run_sample before
+    if [[ $scanner_idle == true ]]; then
+        snapshot before
+        verify_topology
+        verify_running_worker before
+        sample_scanner_idle || sample_status=$?
+        printf '%s\n' "$sample_status" > "$arm_dir/scanner-idle.exit"
+    fi
     # The automatically started scanner is a twice-daily cron workflow.
     # Start the production workflow and activity on demand for this run.
     cadence --domain cadence-system workflow start --wid "$scanner_id" \
         --workflow_type "$scanner_type" --tasklist "$scanner_task_list" \
         --execution_timeout 1200 --decision_timeout 10 > "$arm_dir/scanner-start.log" 2>&1
+    if [[ $scanner_idle == true ]]; then
+        retry 150 scanner_smoke_progress
+        collect_arm
+        printf '0\n' > "$arm_dir/result.exit"
+        arm_dir=
+        return
+    fi
     retry 150 scanner_progress before 0
     scanner_run=$(jq -er .runId "$arm_dir/before-scanner-progress.json")
     snapshot before
@@ -196,3 +261,7 @@ printf 'source_sha=%s\nworker_sha256=%s\n' "$GITHUB_SHA" "$worker_sha" | tee "$o
 
 run_arm go cadence-go:ci
 run_arm rust cadence-rust:ci
+if [[ $scanner_idle == true ]]; then
+    test "$(cat "$out/worker-go/scanner-idle.exit")" = 0
+    test "$(cat "$out/worker-rust/scanner-idle.exit")" = 0
+fi
