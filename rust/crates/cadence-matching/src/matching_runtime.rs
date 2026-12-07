@@ -34,6 +34,18 @@ type ShardProcessLookup = Arc<
         + Sync,
 >;
 
+fn observed_shard_onboarding(
+    membership: &crate::matching_membership::Membership,
+    percentage: Arc<dyn Fn() -> i64 + Send + Sync>,
+) -> Arc<dyn Fn() -> i64 + Send + Sync> {
+    let membership = membership.clone();
+    Arc::new(move || {
+        let current = percentage();
+        membership.record_onboarding(current);
+        current
+    })
+}
+
 /// Async admission hook for the native host. Install before opening listeners;
 /// registry publication still performs its synchronous assignment recheck.
 pub type NativeShardOwnershipCheck = Arc<
@@ -484,8 +496,9 @@ impl MatchingRuntime {
             self.registry.is_some() || self.native_registry.is_some(),
             "shard-distributor Matching requires the durable queue registry"
         );
+        let read_onboarding = observed_shard_onboarding(&membership, percentage_onboarded.clone());
         let enabled = {
-            let percentage = percentage_onboarded.clone();
+            let percentage = read_onboarding.clone();
             Arc::new(move || {
                 crate::matching_shard_routing::shard_distributor_onboarded(percentage())
             }) as Arc<dyn Fn() -> bool + Send + Sync>
@@ -525,7 +538,7 @@ impl MatchingRuntime {
             channel,
             config.namespaces[0].namespace.clone(),
             Arc::new({
-                let percentage = percentage_onboarded.clone();
+                let percentage = read_onboarding.clone();
                 move || crate::matching_shard_routing::shard_distributor_onboarded(percentage())
             }),
         );
@@ -546,6 +559,7 @@ impl MatchingRuntime {
             config.effective_peer_ttl_nanos() as u64
         ));
         let peer_cleanup = router.start_peer_cleanup();
+        let percentage_onboarded = read_onboarding;
         let executor_for_check = executor.clone();
         let lookup: ShardProcessLookup = Arc::new(move |name| {
             let executor = executor_for_check.clone();
@@ -646,6 +660,7 @@ impl MatchingRuntime {
         percentage_onboarded: Arc<dyn Fn() -> i64 + Send + Sync>,
         exclude_short_lived: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Self {
+        let percentage_onboarded = observed_shard_onboarding(&membership, percentage_onboarded);
         if let Some(registry) = &self.native_registry {
             registry.set_ownership_policy(native_noop_shard_policy(
                 percentage_onboarded.clone(),
