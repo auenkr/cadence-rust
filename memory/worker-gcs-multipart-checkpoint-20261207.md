@@ -16,3 +16,7 @@ gh workflow run rust-ci.yml --repo auenkr/cadence-rust \
 ```
 
 Add `-f worker_s3_checkpoint=true` to validate the existing S3 fixture gate in the same dispatch. Each backend uses a separate standard Ubuntu runner and a fresh uncached Cargo target. The runner checks formatting for the fixture, runs Worker clippy followed by Worker package tests, then runs the ignored interoperability test against the emulator. The three-day `worker-gcs-checkpoint` artifact records both source SHAs, run URL, target directory, test executable SHA256s, the emulator image ID and logs, stage exit codes, the Go-computed object keys, and both checkpoint payloads. The Rust hash identifies the executable that used the production writer and reader.
+
+## Dispatch
+
+Both checkpoint jobs started on head `b7c90274fc9b26df0323f26479d5d0367e21e8c1`. The conclusion and executable hashes were pending at handoff. Local checks were limited to shell syntax, workflow YAML parsing, and `git diff --check`. [GitHub Actions run 47788329907](https://github.com/auenkr/cadence-rust/actions/runs/47788329907)
