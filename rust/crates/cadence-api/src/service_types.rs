@@ -1119,15 +1119,15 @@ pub struct WorkflowExecutionCancelRequestedEventAttributes {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HistoryEvent {
-    #[serde(rename = "eventId", default, skip_serializing_if = "is_go_json_zero_i64")]
+    #[serde(rename = "eventId", default)]
     pub event_id: i64,
     #[serde(rename = "timestamp", default, skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<i64>,
     #[serde(rename = "eventType", default, skip_serializing_if = "Option::is_none")]
     pub event_type: Option<EventType>,
-    #[serde(rename = "version", default, skip_serializing_if = "is_go_json_zero_i64")]
+    #[serde(rename = "version", default)]
     pub version: i64,
-    #[serde(rename = "taskId", default, skip_serializing_if = "is_go_json_zero_i64")]
+    #[serde(rename = "taskId", default)]
     pub task_id: i64,
     #[serde(
         rename = "workflowExecutionStartedEventAttributes",

@@ -849,7 +849,7 @@ pub struct DecisionTaskScheduledEventAttributes {
         skip_serializing_if = "Option::is_none"
     )]
     pub start_to_close_timeout_seconds: Option<i32>,
-    #[serde(rename = "attempt", default, skip_serializing_if = "is_go_json_zero_i64")]
+    #[serde(rename = "attempt", default)]
     pub attempt: i64,
 }
 

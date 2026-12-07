@@ -177,7 +177,32 @@ fn is_zero_f64(v: &f64) -> bool {
 pub struct ExecutionTimeoutMetadata {
     pub execution_time: i64,
     pub tasklist: Option<TaskList>,
+    #[serde(serialize_with = "serialize_last_ongoing_event")]
     pub last_ongoing_event: Option<GoHistoryEvent>,
+}
+
+fn serialize_last_ongoing_event<S: serde::Serializer>(
+    event: &Option<GoHistoryEvent>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut value = serde_json::to_value(event).map_err(serde::ser::Error::custom)?;
+    if let Some(event) = value.as_object_mut() {
+        for key in ["eventId", "version", "taskId"] {
+            if event.get(key).and_then(serde_json::Value::as_i64) == Some(0) {
+                event.remove(key);
+            }
+        }
+        // Keep the archival encoder's existing blob sizes stable across retries.
+        if let Some(attributes) = event
+            .get_mut("decisionTaskScheduledEventAttributes")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            if attributes.get("attempt").and_then(serde_json::Value::as_i64) == Some(0) {
+                attributes.remove("attempt");
+            }
+        }
+    }
+    value.serialize(serializer)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1790,6 +1815,29 @@ mod tests {
             })
         );
         assert!(m.get("ActivityTimeout").is_none());
+
+        let mut old = m.clone();
+        let old_event = &mut old["ExecutionTimeout"]["LastOngoingEvent"];
+        old_event["version"] = 0.into();
+        old_event["decisionTaskScheduledEventAttributes"]["attempt"] = 0.into();
+        let persisted: TimeoutIssuesMetadata = serde_json::from_value(old).unwrap();
+        let current: TimeoutIssuesMetadata = serde_json::from_value(m.clone()).unwrap();
+        assert_eq!(persisted, current);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&marshal(&persisted)).unwrap(),
+            m
+        );
+
+        let event = persisted
+            .execution_timeout
+            .unwrap()
+            .last_ongoing_event
+            .unwrap();
+        let archive_event = cadence_api::enums::to_go_json_value(&event).unwrap();
+        assert_eq!(
+            archive_event["decisionTaskScheduledEventAttributes"]["attempt"],
+            0
+        );
     }
 
     #[test]
