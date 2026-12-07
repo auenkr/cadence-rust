@@ -1,0 +1,10 @@
+# SQLite Worker outbound domain replication queue
+
+Pinned Go's [SQLite plugin](../go/common/persistence/sql/sqlplugin/sqlite/db.go) embeds the MySQL SQL queue implementation. Its [SQLite overrides](../go/common/persistence/sql/sqlplugin/sqlite/queue.go) read the queue tail and JSON acknowledgment map without `FOR UPDATE`. The [SQLite schema](../go/schema/sqlite/cadence/schema.sql) already defines the shared `queue` and `queue_metadata` tables.
+
+Rust now gives its SQLite DomainMetadataPersistence adapter those SQL queue operations, including the inbound DLQ. The Worker can start the existing five-minute outbound queue purger with its SQLite store. `BEGIN IMMEDIATE` reserves SQLite's write lock before allocation and acknowledgment changes. The shared SQL allocator advances beyond persisted outbound acknowledgments even when earlier rows were purged. No schema changes are needed.
+
+The focused test uses the pinned SQLite queue table shapes. It checks an existing JSON `null` acknowledgment row, monotonic additions, the strict delete-before boundary, a new enqueue after the queue is emptied, and separate DLQ rows, acknowledgments, pagination and deletion.
+
+- [Fresh cadence-persistence Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/47840632097) passed at `f0e0c6fd4ca16da70cbc978fa350f0d5cc367a7c`. The artifact records both exits as `0`, the dedicated target `/home/runner/work/_temp/cargo-target-final`, and `go_sqlite_queue_preserves_outbound_boundary_and_dlq ... ok`.
+- [Fresh cadence-worker Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/47842611046) and [all-Rust SQLite end-to-end](https://github.com/auenkr/cadence-rust/actions/runs/47842609677) were dispatched at `ed7ccf295`, which applies the formatter output from the persistence run only to the two touched files. Their conclusions and the end-to-end image hashes are pending. The SQLite workflow checks the single-cluster startup and SDK samples. Live cross-cluster SQLite replication remains unverified.
