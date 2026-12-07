@@ -255,14 +255,17 @@ impl WorkerService {
                     }
                     if module.name == "batcher" {
                         ensure_domain_exists(&domain_stores, &cluster_name, BATCHER_DOMAIN).await?;
-                        tasks.extend(self.start_batcher(
-                            svc,
-                            endpoint,
-                            client.clone(),
-                            &identity,
-                            &metrics,
-                            &stop_rx,
-                        )?);
+                        let batcher = self
+                            .start_batcher(
+                                svc,
+                                endpoint,
+                                client.clone(),
+                                &identity,
+                                &metrics,
+                                &stop_rx,
+                            )
+                            .await?;
+                        tasks.extend(batcher);
                         eprintln!("worker module batcher started");
                     }
                     if module.name == "domaindeprecation" {
@@ -388,7 +391,7 @@ impl WorkerService {
     }
 
     /// Go `startBatcher`: one worker on the batcher domain and task list.
-    fn start_batcher(
+    async fn start_batcher(
         &self,
         svc: &cadence_service_core::config::Config,
         frontend: &str,
@@ -402,6 +405,27 @@ impl WorkerService {
         crate::batcher::activity::register_activities(&mut activities, backend);
         let mut workflows = crate::sdk::registry::Registry::default();
         crate::batcher::workflow::register_sdk(&mut workflows);
+
+        // The Go SDK verifies the domain on the public Frontend before polling.
+        use cadence_proto::api::{describe_domain_request::DescribeBy, DescribeDomainRequest};
+        let request = DescribeDomainRequest {
+            describe_by: Some(DescribeBy::Name(BATCHER_DOMAIN.to_owned())),
+        };
+        if let Err(error) = client.domain_api().describe_domain(request).await {
+            use tonic::Code;
+            match (
+                error.code(),
+                crate::parentclosepolicy_processor::detail_name(&error).as_str(),
+            ) {
+                (Code::NotFound, "uber.cadence.api.v1.EntityNotExistsError")
+                | (Code::InvalidArgument, "") => {
+                    return Err(anyhow::Error::new(error)
+                        .context(format!("error starting batcher in {BATCHER_DOMAIN}")));
+                }
+                _ => eprintln!("unable to verify batcher domain {BATCHER_DOMAIN}: {error}"),
+            }
+        }
+
         Ok(spawn_worker(
             client,
             BATCHER_DOMAIN,
@@ -1392,6 +1416,70 @@ mod tests {
 
     fn state(plan: &[Module], name: &str) -> ModuleState {
         plan.iter().find(|m| m.name == name).unwrap().state
+    }
+
+    #[tokio::test]
+    async fn batcher_start_checks_domain_before_spawning_pollers() {
+        use cadence_proto::api::domain_api_server::DomainApiServer;
+        use tonic::transport::server::TcpIncoming;
+        use tonic::{transport::Server, Status};
+
+        let worker = WorkerService::default();
+        let (_stop_tx, stop_rx) = watch::channel(true);
+        for (frontend_error, expected_error) in [
+            (None, Some("Domain cadence-batcher does not exist.")),
+            (
+                Some(Status::invalid_argument("invalid domain")),
+                Some("invalid domain"),
+            ),
+            (Some(Status::unavailable("frontend starting")), None),
+            (Some(Status::not_found("service unavailable")), None),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = format!("http://{}", listener.local_addr().unwrap());
+            let incoming = TcpIncoming::from_listener(listener, true, None).unwrap();
+            let frontend = cadence_matching::grpc::Frontend {
+                state: Default::default(),
+            };
+            let domain_api =
+                DomainApiServer::with_interceptor(frontend, move |request| match &frontend_error {
+                    Some(error) => Err(error.clone()),
+                    None => Ok(request),
+                });
+            let server = tokio::spawn(
+                Server::builder()
+                    .add_service(domain_api)
+                    .serve_with_incoming(incoming),
+            );
+            let result = worker
+                .start_batcher(
+                    &Default::default(),
+                    &endpoint,
+                    crate::client::CadenceClient::connect_lazy(&endpoint).unwrap(),
+                    "test-worker",
+                    &crate::metrics::noop(),
+                    &stop_rx,
+                )
+                .await;
+            match expected_error {
+                Some(message) => {
+                    let error = result.unwrap_err();
+                    assert_eq!(
+                        error.to_string(),
+                        "error starting batcher in cadence-batcher"
+                    );
+                    assert!(error.root_cause().to_string().contains(message));
+                }
+                None => {
+                    let tasks = result.unwrap();
+                    assert_eq!(tasks.len(), 2);
+                    for task in tasks {
+                        task.await.unwrap();
+                    }
+                }
+            }
+            server.abort();
+        }
     }
 
     #[tokio::test]
