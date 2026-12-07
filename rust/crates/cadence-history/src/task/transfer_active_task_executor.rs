@@ -101,6 +101,7 @@ pub struct ActiveExecutionInfo {
     pub parent_domain_id: String,
     pub parent_workflow_id: String,
     pub parent_run_id: String,
+    pub first_execution_run_id: String,
     pub initiated_id: i64,
     pub workflow_type_name: String,
     pub close_status: i32,
@@ -192,6 +193,8 @@ pub struct RecordChildExecutionCompletedRequest {
     pub initiated_id: i64,
     pub completed_execution: WorkflowExecutionRef,
     pub completion_event: CloseEvent,
+    pub first_execution_run_id: String,
+    pub child_start_version: Option<i64>,
 }
 #[derive(Clone, Debug)]
 pub struct HistoryRequestCancelRequest {
@@ -932,6 +935,18 @@ impl TransferActiveTaskExecutor {
                 + i64::from(start_event.first_decision_task_backoff_seconds) * 1_000_000_000;
         }
         let has_parent = ms.has_parent_execution();
+        let reply_to_parent_workflow = reply_to_parent_workflow_if_applicable
+            && has_parent
+            && !execution_info.is_continued_as_new;
+        let first_run_id = &execution_info.first_execution_run_id;
+        let child_start_version = if reply_to_parent_workflow
+            && execution_info.parent_domain_id == task.get_domain_id()
+            && (first_run_id.is_empty() || first_run_id == task.get_run_id())
+        {
+            Some(ms.start_version()?)
+        } else {
+            None
+        };
         // we've gathered all necessary information from mutable state.
         // release the context lock since we no longer need mutable state builder and
         // the rest of logic is making RPC call, which takes time.
@@ -963,9 +978,6 @@ impl TransferActiveTaskExecutor {
         }
         // Communicate the result to parent execution if this is Child Workflow execution
         // and parent domain is in the same cluster
-        let reply_to_parent_workflow = reply_to_parent_workflow_if_applicable
-            && has_parent
-            && !execution_info.is_continued_as_new;
         if reply_to_parent_workflow {
             let request = RecordChildExecutionCompletedRequest {
                 domain_uuid: execution_info.parent_domain_id.clone(),
@@ -976,6 +988,8 @@ impl TransferActiveTaskExecutor {
                 initiated_id: execution_info.initiated_id,
                 completed_execution: execution_ref(task.get_workflow_id(), task.get_run_id()),
                 completion_event: completion_event.clone(),
+                first_execution_run_id: first_run_id.clone(),
+                child_start_version,
             };
             let result = self
                 .rpc_with_timeout(self.dependencies.record_child_execution_completed(request))

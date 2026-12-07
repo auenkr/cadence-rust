@@ -507,6 +507,8 @@ pub async fn record_child_execution_completed(
         completed_execution: exec_in(req.completed_execution),
         completion_event: event_in(req.completion_event)?,
         started_id: req.started_id,
+        first_execution_run_id: req.first_execution_run_id,
+        child_start_version: req.child_start_version,
     };
     state
         .handler

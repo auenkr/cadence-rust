@@ -248,6 +248,7 @@ impl ActiveMutableState for EngineActiveMutableState {
             parent_domain_id: i.parent_domain_id,
             parent_workflow_id: i.parent_workflow_id,
             parent_run_id: i.parent_run_id,
+            first_execution_run_id: i.first_execution_run_id,
             initiated_id: i.initiated_id,
             workflow_type_name: i.workflow_type_name,
             close_status: i.close_status,
@@ -918,6 +919,8 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
                             completed_execution: pb_exec(&r.completed_execution),
                             completion_event: event,
                             started_id: crate::engine::deps::EMPTY_EVENT_ID,
+                            first_execution_run_id: r.first_execution_run_id,
+                            child_start_version: r.child_start_version,
                         },
                     )
                     .await
@@ -934,6 +937,8 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
                 completed_execution: api_execution(&r.completed_execution),
                 completion_event: event,
                 started_id: crate::engine::deps::EMPTY_EVENT_ID,
+                first_execution_run_id: r.first_execution_run_id,
+                child_start_version: r.child_start_version,
             })
             .await
             .map_err(he)

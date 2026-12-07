@@ -34,6 +34,9 @@ impl HistoryEngine {
             }
             let completed = request.completed_execution.clone().unwrap_or_default();
             if child.started_workflow_id != completed.workflow_id { return Err(HistoryError::entity_not_exists("Pending child execution workflowID mismatch.")); }
+            if !request.first_execution_run_id.is_empty() && request.first_execution_run_id != child.started_run_id {
+                return Err(HistoryError::entity_not_exists("Pending child execution is from another branch of the parent."));
+            }
             let event = request.completion_event.clone().unwrap_or_default();
             match event.event_type {
                 Some(EventType::WorkflowExecutionCompleted) => state.add_child_workflow_execution_completed_event(initiated, &completed, event.workflow_execution_completed_event_attributes.as_ref())?,

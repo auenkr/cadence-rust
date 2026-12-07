@@ -481,6 +481,8 @@ impl FromThrift for RecordChildExecutionCompletedRequest {
             completed_execution: s.opt_struct(40)?,
             completion_event: s.opt_struct(50)?,
             started_id: s.i64_or_zero(60)?,
+            first_execution_run_id: s.req_string(70, "")?,
+            child_start_version: s.opt_i64(80)?,
         })
     }
 }
@@ -493,6 +495,8 @@ impl ToThrift for RecordChildExecutionCompletedRequest {
         f.ostruct(40, self.completed_execution.as_ref());
         f.ostruct(50, self.completion_event.as_ref());
         pi64(&mut f, 60, self.started_id);
+        ps(&mut f, 70, &self.first_execution_run_id);
+        f.oi64(80, self.child_start_version);
         f.finish()
     }
 }
@@ -737,6 +741,8 @@ mod tests {
             completed_execution: exec(),
             completion_event: Some(ev(9)),
             started_id: 6,
+            first_execution_run_id: "first-child-run".into(),
+            child_start_version: Some(0),
         });
     }
 

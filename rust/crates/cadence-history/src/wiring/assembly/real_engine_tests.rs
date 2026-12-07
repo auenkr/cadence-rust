@@ -1245,6 +1245,7 @@ async fn record_child_execution_completed_unknown_child_entity_not_exists() {
                 ..Default::default()
             }),
             started_id: 3,
+            ..Default::default()
         })
         .await
         .unwrap_err();
@@ -1287,6 +1288,7 @@ async fn record_child_execution_completed_child_not_started_is_stale() {
                 ..Default::default()
             }),
             started_id: 7,
+            ..Default::default()
         })
         .await;
     assert!(res.is_err());
@@ -2160,6 +2162,7 @@ async fn check_child_completion_reload(cancel_update: bool) {
         domain_uuid: DOMAIN_ID.into(),
         workflow_execution: Some(parent),
         initiated_id: 5,
+        first_execution_run_id: child.run_id.clone(),
         completed_execution: Some(child),
         completion_event: Some(HistoryEvent {
             event_type: Some(cadence_api::enums::EventType::WorkflowExecutionCompleted),
@@ -2172,7 +2175,16 @@ async fn check_child_completion_reload(cancel_update: bool) {
             ..Default::default()
         }),
         started_id: EMPTY_EVENT_ID,
+        child_start_version: None,
     };
+    let mut other_branch = request.clone();
+    other_branch.first_execution_run_id = uuid::Uuid::new_v4().to_string();
+    let err = h
+        .engine
+        .record_child_execution_completed(&other_branch)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("another branch"), "{err}");
     if cancel_update {
         let entered = std::sync::Arc::new(tokio::sync::Notify::new());
         let resume = std::sync::Arc::new(tokio::sync::Notify::new());

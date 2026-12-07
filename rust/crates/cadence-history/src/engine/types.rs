@@ -138,6 +138,8 @@ wire! { pub struct RecordChildExecutionCompletedRequest {
     #[serde(rename = "completedExecution")] pub completed_execution: Option<WorkflowExecution>,
     #[serde(rename = "completionEvent")] pub completion_event: Option<HistoryEvent>,
     #[serde(rename = "startedId")] pub started_id: i64,
+    #[serde(rename = "firstExecutionRunId")] pub first_execution_run_id: String,
+    #[serde(rename = "childStartVersion")] pub child_start_version: Option<i64>,
 } }
 wire! { pub struct RecordDecisionTaskStartedRequest {
     #[serde(rename = "domainUUID")] pub domain_uuid: String,
