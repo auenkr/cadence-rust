@@ -2,7 +2,7 @@
 
 Candidate `85b7c2c70e2ad11afa137e3426b2b5fdb9fe93e4` combines the previous all-Rust end-to-end candidate, the two-cluster Worker rebalance gate, task-list scanner daemon shutdown, and outbound queue housekeeping for MySQL and PostgreSQL. The preceding [candidate record](worker-full-e2e-20261207.md) includes its database, canary, replication, and storage-backend results and executable hashes.
 
-| Gate on `85b7c2c70` | GitHub Actions | Result at dispatch |
+| Gate on `85b7c2c70` | GitHub Actions | Status |
 | --- | --- | --- |
 | Fresh workspace Clippy and tests | [47837951977](https://github.com/auenkr/cadence-rust/actions/runs/47837951977) | Passed |
 | MySQL drop-in, SDK, restart and canaries | [47837952492](https://github.com/auenkr/cadence-rust/actions/runs/47837952492) | Pending |
@@ -36,4 +36,4 @@ The Go SQLite SQL plugin embeds MySQL's queue storage methods and overrides the 
 
 ## SQLite queue integration
 
-Integrated the passing SQLite queue branch at `037d9596b27d1362ab141102f874f7b6fc26f758`. Its Rust, Go, test and workflow trees match the SQLite end-to-end SHA `ed7ccf2954b5d565b202ba7c39834e2c1e3078df` exactly. The [SQLite evidence](worker-sqlite-replication-queue-20261207.md) records successful fresh Worker and persistence gates and the all-Rust SQLite binary manifest. [Fresh workspace validation](https://github.com/auenkr/cadence-rust/actions/runs/47844804404) is pending at the integration SHA. The other long-running end-to-end gates remain pinned to `85b7c2c70`.
+Integrated the passing SQLite queue branch at `037d9596b27d1362ab141102f874f7b6fc26f758`. Its Rust, Go, test and workflow trees match the SQLite end-to-end SHA `ed7ccf2954b5d565b202ba7c39834e2c1e3078df` exactly. The [SQLite evidence](worker-sqlite-replication-queue-20261207.md) records successful fresh Worker and persistence gates and the all-Rust SQLite binary manifest. [Fresh workspace validation](https://github.com/auenkr/cadence-rust/actions/runs/47844804404) passed at the integration SHA with Clippy exit `0`, test exit `0`, and dedicated target `/home/runner/work/_temp/cargo-target-final`. The other long-running end-to-end gates remain pinned to `85b7c2c70`.
