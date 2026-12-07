@@ -1335,6 +1335,18 @@ impl<B: WorkflowBackend> Handler<B> {
                 .diagnose_workflow_execution(request, caller, target_cluster)
                 .await;
         }
+        if operation == WorkflowOperation::SignalWithStartWorkflowExecutionAsync
+            && request
+                .get("request")
+                .and_then(|nested| nested.get("requestId"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .is_empty()
+        {
+            let mut tags = crate::wrappers::metered::request_tags(operation.name(), &request);
+            tags.extend(transport_tags(caller));
+            self.metrics.increment_async_request_missing_request_id(&tags);
+        }
         if matches!(
             operation,
             WorkflowOperation::StartWorkflowExecutionAsync

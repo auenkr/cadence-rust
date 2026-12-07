@@ -161,6 +161,16 @@ impl Metrics for SinkMetrics {
         );
     }
 
+    fn increment_async_request_missing_request_id(&self, tags: &[MetricTag]) {
+        self.emit(
+            "async_request_missing_request_id_per_domain",
+            MetricKind::Counter,
+            MetricValue::Count(1),
+            Self::tags("SignalWithStartWorkflowExecutionAsync", tags),
+            None,
+        );
+    }
+
     fn increment_requests(&self, operation: &str) {
         self.increment_requests_tagged(operation, &[]);
     }

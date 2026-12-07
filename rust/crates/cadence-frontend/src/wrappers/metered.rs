@@ -57,6 +57,7 @@ pub trait Metrics {
     fn increment_error(&self, _operation: &str, _tags: &[MetricTag], counter: Counter) {
         self.increment(counter);
     }
+    fn increment_async_request_missing_request_id(&self, _tags: &[MetricTag]) {}
     fn increment_requests(&self, _operation: &str) {}
     fn record_operation(
         &self,

@@ -102,13 +102,16 @@ func main() {
 			func() *dynamicconfig.Collection { return dynamicconfig.NewNopCollection() },
 			func() clock.TimeSource { return clock.NewRealTimeSource() },
 			func() config.ShardDistribution { return cfg },
-			func() *yarpc.Dispatcher { return dispatcher },
+			func(lc fx.Lifecycle) *yarpc.Dispatcher {
+				lc.Append(fx.Hook{OnStart: func(context.Context) error { return dispatcher.Start() }, OnStop: func(context.Context) error { return dispatcher.Stop() }})
+				return dispatcher
+			},
+			func(d *yarpc.Dispatcher) yarpc.ClientConfig { return d },
 			fx.Annotated{Target: func() string { return "shard-distributor-real" }, Name: "hostname"},
 		),
 		etcdstore.Module,
 		sharddistributorfx.Module,
 		fx.Invoke(func(
-			lc fx.Lifecycle,
 			d *yarpc.Dispatcher,
 			api sharddistributorv1.ShardDistributorAPIYARPCServer,
 			executor sharddistributorv1.ShardDistributorExecutorAPIYARPCServer,
@@ -117,7 +120,6 @@ func main() {
 			kv = s
 			d.Register(sharddistributorv1.BuildShardDistributorAPIYARPCProcedures(api))
 			d.Register(sharddistributorv1.BuildShardDistributorExecutorAPIYARPCProcedures(executor))
-			lc.Append(fx.Hook{OnStart: func(context.Context) error { return d.Start() }, OnStop: func(context.Context) error { return d.Stop() }})
 		}),
 	)
 	startCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
