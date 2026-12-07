@@ -3,6 +3,12 @@
 - Baseline `origin/master`: `2b772606c`. The resumed work has two GPT-6.2 Sol lanes. Workers hand back the branch, head and run links as soon as their only remaining work is waiting for Actions. The orchestrator tracks those runs and assigns the next independent task to the free slot.
 - Cross-cluster replication: the [cluster-redirection rerun](https://github.com/auenkr/cadence-rust/actions/runs/47485140916) failed at **Run simulation** on `911f7b1ef06de0b001fad0e7386117bda733a6fe`. The follow-up worker owns its diagnosis and the retained `rust-worker-lanes` changes. A separate worker owns task-list scavenger concurrency and shard scanner internals.
 
+## Cross-cluster replication follow-up
+
+- The failing strong query reached the active cluster, where Matching rejected the worker version. The fix reads the Go SDK's `cadence-client-name` header in Rust Frontend and History. The regression test covers the Frontend-to-Matching request. The integration retains the lane changes, removes the temporary diagnostics and records the binaries' SHA256 from the simulation image.
+- Pending on `t3/fix-redirection-rerun` at `681d37fe06520db6bf71a9ebdb996036a5ec1d4d`: [targeted redirection](https://github.com/auenkr/cadence-rust/actions/runs/47756395214), [clean workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/47756395251), [Elasticsearch and Kafka](https://github.com/auenkr/cadence-rust/actions/runs/47756492239), [MySQL archival](https://github.com/auenkr/cadence-rust/actions/runs/47756492097) and [Cassandra archival](https://github.com/auenkr/cadence-rust/actions/runs/47756492103). Dispatch the five-scenario matrix after the targeted simulation succeeds because the same branch's simulation runs share a cancel-in-progress group.
+- The free worker slot moved to the failover manager parity audit while these runs execute.
+
 ## Advanced canary visibility failure
 
 - [Failed run](https://github.com/auenkr/cadence-rust/actions/runs/47471871072), head `fd24063b9f8bbd30717153a422fa2df7da9599f6`. Only the Rust advanced arm failed. Artifact `canary-advanced-rust` separates two errors. At 04:11:03.872 UTC, `activity.visibility` for run `5ed66b1c-f189-4fd4-b8aa-a0e2e01aed1d` received zero open executions for its own workflow ID. It failed the sanity parent and the gate. A separate `workflow.archival.visibility` run hit `START_TO_CLOSE`, which the gate counted under its existing archival tolerance.
