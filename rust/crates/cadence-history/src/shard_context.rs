@@ -16,12 +16,13 @@ use std::sync::{Arc, Mutex};
 /// `persistence.DBTimestampMinPrecision` (1ms) in nanoseconds.
 pub const DB_TIMESTAMP_MIN_PRECISION_NANOS: i64 = 1_000_000;
 
-/// `persistence.HistoryTaskCategory` (IDs match Go: transfer=1, timer=2, replication=3).
+/// `persistence.HistoryTaskCategory` with Go's persistence IDs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HistoryTaskCategory {
     Transfer,
     Timer,
     Replication,
+    Visibility,
 }
 
 impl HistoryTaskCategory {
@@ -30,6 +31,7 @@ impl HistoryTaskCategory {
             Self::Transfer => 1,
             Self::Timer => 2,
             Self::Replication => 3,
+            Self::Visibility => 4,
         }
     }
 }
@@ -523,6 +525,7 @@ impl ShardContext {
             HistoryTaskCategory::Replication => {
                 HistoryTaskKey::immediate(g.shard_info.replication_ack_level)
             }
+            HistoryTaskCategory::Visibility => HistoryTaskKey::default(),
         }
     }
 
@@ -562,6 +565,9 @@ impl ShardContext {
             HistoryTaskCategory::Replication => {
                 g.shard_info.replication_ack_level = ack_level.task_id
             }
+            HistoryTaskCategory::Visibility => {
+                return Err(ShardContextError::UnknownCategory("Visibility".into()));
+            }
         }
         g.shard_info.stolen_since_renew = 0;
         self.persist_shard_info_locked(&mut g, false)
@@ -595,6 +601,7 @@ impl ShardContext {
                     .copied()
                     .unwrap_or(-1),
             ),
+            HistoryTaskCategory::Visibility => HistoryTaskKey::default(),
         }
     }
 
@@ -620,6 +627,9 @@ impl ShardContext {
                 g.shard_info
                     .cluster_replication_level
                     .insert(cluster.to_string(), ack_level.task_id);
+            }
+            HistoryTaskCategory::Visibility => {
+                return Err(ShardContextError::UnknownCategory("Visibility".into()));
             }
         }
         g.shard_info.stolen_since_renew = 0;
@@ -651,6 +661,7 @@ impl ShardContext {
                 },
                 ..Default::default()
             }),
+            HistoryTaskCategory::Visibility => Ok(QueueState::default()),
             HistoryTaskCategory::Replication => Err(ShardContextError::UnknownCategory(format!(
                 "{:?}",
                 category
@@ -704,6 +715,7 @@ impl ShardContext {
                     "replication queue state is not supported".into(),
                 ));
             }
+            HistoryTaskCategory::Visibility => {}
         }
         g.shard_info.stolen_since_renew = 0;
         self.persist_shard_info_locked(&mut g, false)
@@ -1095,6 +1107,28 @@ mod tests {
                 closed.fetch_add(1, Ordering::SeqCst);
             }),
         )
+    }
+
+    #[test]
+    fn visibility_queue_state_starts_at_zero_and_preserves_transfer_ack() {
+        let store = Arc::new(Store(Mutex::new(vec![]), false));
+        let c = ctx(store, Arc::new(AtomicUsize::new(0))).unwrap();
+        let transfer = HistoryTaskCategory::Transfer;
+        let visibility = HistoryTaskCategory::Visibility;
+        c.update_queue_ack_level(transfer, HistoryTaskKey::immediate(9))
+            .unwrap();
+        assert_eq!(c.get_queue_state(visibility).unwrap(), QueueState::default());
+
+        let state = QueueState {
+            exclusive_max_read_level: TaskKey {
+                task_id: 17,
+                scheduled_time_nano: 0,
+            },
+            ..Default::default()
+        };
+        c.update_queue_state(visibility, state.clone()).unwrap();
+        assert_eq!(c.get_queue_state(visibility).unwrap(), state);
+        assert_eq!(c.get_queue_ack_level(transfer).task_id, 9);
     }
 
     #[test]
