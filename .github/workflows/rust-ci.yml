@@ -60,6 +60,10 @@ on:
         description: "Run the original-Go Matching domain-cache UUID spelling oracle"
         type: boolean
         default: false
+      worker_go_rebalance_replay:
+        description: "Capture Go Worker rebalance history on MySQL and replay it in Rust"
+        type: boolean
+        default: false
   push:
     branches: ["master", "matching-*"]  # history-* branches are validated by workflow_dispatch only (avoids duplicate push+dispatch runs)
     paths: ["rust/**", ".github/workflows/rust-ci.yml", "go/idls"]
@@ -103,7 +107,7 @@ jobs:
   fmt:
     # Fast fail: the enforced rustfmt checks finish in ~30s on their own runner; on failure the whole
     # run is cancelled so `gh run watch` returns before clippy/test (previously ~4-7 min).
-    if: inputs.heap_profile_run_id == '' && inputs.format_all != true && inputs.regen_lock != true
+    if: inputs.heap_profile_run_id == '' && inputs.format_all != true && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -139,7 +143,7 @@ jobs:
           path: rust/Cargo.lock
           retention-days: 3
   clippy-test:
-    if: inputs.heap_profile_run_id == '' && inputs.regen_lock != true
+    if: inputs.heap_profile_run_id == '' && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
@@ -879,3 +883,94 @@ jobs:
             rust/query-format.exit
             rust/Cargo.lock
             ${{ runner.temp }}/cadence-matching-owner-order.json
+  worker-go-rebalance-replay:
+    if: inputs.worker_go_rebalance_replay == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Initialize pinned Go source and record provenance
+        run: |
+          evidence="$RUNNER_TEMP/worker-rebalance"
+          mkdir -p "$evidence"
+          {
+            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/worker-rebalance-target"
+            echo "REBALANCE_CAPTURE_OUT=$evidence/gate/run"
+            echo "EVIDENCE_DIR=$evidence"
+          } >> "$GITHUB_ENV"
+          git submodule update --init --recursive go
+          scripts/go-overlay.sh
+          git rev-parse HEAD > "$evidence/head-sha.txt"
+          git -C go rev-parse HEAD > "$evidence/go-source-sha.txt"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build Go server and capture driver
+        working-directory: go
+        run: |
+          go version > "$EVIDENCE_DIR/go-version.txt"
+          go list -m go.uber.org/cadence > "$EVIDENCE_DIR/go-sdk.txt"
+          gofmt -d ../tests/worker-rebalance-go-capture.go > "$EVIDENCE_DIR/gofmt.diff"
+          set +e
+          (
+            go build -p 2 -o "$RUNNER_TEMP/rebalance-go-server" ./cmd/server &&
+            go build -p 2 -o "$RUNNER_TEMP/rebalance-capture" ../tests/worker-rebalance-go-capture.go
+          ) > "$EVIDENCE_DIR/go-build.log" 2>&1
+          result=$?
+          echo "$result" > "$EVIDENCE_DIR/go-build.exit"
+          tail -60 "$EVIDENCE_DIR/go-build.log"
+          if [[ "$result" != 0 ]]; then exit "$result"; fi
+          sha256sum "$RUNNER_TEMP/rebalance-go-server" "$RUNNER_TEMP/rebalance-capture" > "$EVIDENCE_DIR/go-binaries.sha256"
+      - name: Capture history returned by the Go Frontend
+        run: |
+          set +e
+          tests/gates/run-frontend-mysql-lane.sh "$EVIDENCE_DIR/gate" \
+            --go-rebalance-capture --go-server "$RUNNER_TEMP/rebalance-go-server" \
+            --driver "$RUNNER_TEMP/rebalance-capture" > "$EVIDENCE_DIR/capture.log" 2>&1
+          result=$?
+          echo "$result" > "$EVIDENCE_DIR/capture.exit"
+          tail -60 "$EVIDENCE_DIR/capture.log"
+          if [[ -f "$REBALANCE_CAPTURE_OUT/go-rebalance-capture.log" ]]; then
+            cat "$REBALANCE_CAPTURE_OUT/go-rebalance-capture.log"
+          fi
+          if [[ "$result" != 0 ]]; then exit "$result"; fi
+          set -e
+          sha256sum "$REBALANCE_CAPTURE_OUT"/go-{history,execution}.pb > "$EVIDENCE_DIR/go-capture.sha256"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Clippy and replay captured history
+        working-directory: rust
+        run: |
+          set +e
+          cargo clippy --locked -p cadence-worker --all-targets -- -D warnings > "$EVIDENCE_DIR/clippy.log" 2>&1
+          result=$?
+          echo "$result" > "$EVIDENCE_DIR/clippy.exit"
+          tail -60 "$EVIDENCE_DIR/clippy.log"
+          if [[ "$result" != 0 ]]; then exit "$result"; fi
+          cargo test --locked -p cadence-worker --lib --no-run --message-format=json \
+            > "$RUNNER_TEMP/worker-test-build.jsonl" 2> "$EVIDENCE_DIR/rust-build.log"
+          result=$?
+          echo "$result" > "$EVIDENCE_DIR/rust-build.exit"
+          tail -60 "$EVIDENCE_DIR/rust-build.log"
+          if [[ "$result" != 0 ]]; then exit "$result"; fi
+          set -e
+          test_binary=$(jq -r 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "cadence_worker" and .executable != null) | .executable' "$RUNNER_TEMP/worker-test-build.jsonl")
+          sha256sum "$test_binary" > "$EVIDENCE_DIR/rust-binary.sha256"
+          set +e
+          "$test_binary" --ignored --exact sdk::tests::rebalance_v1_replays_captured_go_history > "$EVIDENCE_DIR/replay.log" 2>&1
+          result=$?
+          if [[ "$result" == 0 ]]; then
+            grep -Fx "test sdk::tests::rebalance_v1_replays_captured_go_history ... ok" "$EVIDENCE_DIR/replay.log"
+            result=$?
+          fi
+          echo "$result" > "$EVIDENCE_DIR/replay.exit"
+          cat "$EVIDENCE_DIR/replay.log"
+          exit "$result"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: worker-go-rebalance-replay
+          path: ${{ env.EVIDENCE_DIR }}
+          retention-days: 3
