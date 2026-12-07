@@ -1745,9 +1745,9 @@ mod tests {
     }
 
     #[test]
-    fn native_trait_surface_keeps_all_thirteen_matching_rpc_names() {
+    fn native_trait_surface_keeps_all_matching_rpc_names() {
         let methods = n::NATIVE_MATCHING_METHODS;
-        assert_eq!(methods.len(), 13);
+        assert_eq!(methods.len(), 15);
         for name in [
             "PollForDecisionTask",
             "PollForActivityTask",
@@ -1762,6 +1762,8 @@ mod tests {
             "UpdateTaskListPartitionConfig",
             "RefreshTaskListPartitionConfig",
             "AcquireSemaphore",
+            "ReleaseSemaphore",
+            "GetSemaphoreTokenByOwner",
         ] {
             assert!(methods.contains(&name), "missing native RPC {name}");
         }

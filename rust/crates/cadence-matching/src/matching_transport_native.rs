@@ -47,6 +47,8 @@ forward! {
     update_task_list_partition_config: UpdateTaskListPartitionConfigRequest => UpdateTaskListPartitionConfigResponse,
     refresh_task_list_partition_config: RefreshTaskListPartitionConfigRequest => RefreshTaskListPartitionConfigResponse,
     acquire_semaphore: AcquireSemaphoreRequest => AcquireSemaphoreResponse,
+    release_semaphore: ReleaseSemaphoreRequest => ReleaseSemaphoreResponse,
+    get_semaphore_token_by_owner: GetSemaphoreTokenByOwnerRequest => GetSemaphoreTokenByOwnerResponse,
 }
 
 impl SharedNativeMatching {
