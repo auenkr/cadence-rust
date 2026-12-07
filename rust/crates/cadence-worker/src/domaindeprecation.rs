@@ -12,6 +12,7 @@ pub const CHECK_ACTIVE_POLLERS_ACTIVITY: &str = "checkActivePollers";
 pub const DISABLE_ARCHIVAL_ACTIVITY: &str = "disableArchival";
 pub const DEPRECATE_DOMAIN_ACTIVITY: &str = "deprecateDomain";
 pub const CHECK_OPEN_WORKFLOWS_ACTIVITY: &str = "checkOpenWorkflows";
+pub(crate) const POLLER_COUNT: usize = 10;
 
 pub fn registration() -> crate::runtime::WorkflowRegistration {
     crate::runtime::WorkflowRegistration {

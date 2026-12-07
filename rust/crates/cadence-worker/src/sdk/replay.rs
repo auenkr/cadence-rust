@@ -618,7 +618,15 @@ pub fn process_decision_task(
                     }
                 })
             });
+            c.replay_child_starts.clear();
             for e in &events[decision_start..decision_end] {
+                if let Some(A::StartChildWorkflowExecutionInitiatedEventAttributes(child)) = attrs(e)
+                {
+                    if let Some(workflow_type) = &child.workflow_type {
+                        c.replay_child_starts
+                            .push((workflow_type.name.clone(), child.workflow_id.clone()));
+                    }
+                }
                 apply_marker(&mut c, e)?;
             }
             for e in &events[i..reply_end] {

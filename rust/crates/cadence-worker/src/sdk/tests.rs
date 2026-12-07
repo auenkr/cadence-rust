@@ -1414,7 +1414,7 @@ mod domain_deprecation_workflow {
     }
 
     #[test]
-    fn after_three_activities_starts_batch_v2_child_with_go_options() {
+    fn after_forced_deprecation_activities_starts_batch_v2_child_with_go_options() {
         let mut e = vec![ev(1, start(true)), ev(2, dt_sched()), ev(3, dt_started())];
         completed_step(&mut e, "0", vec![]);
         let out = process_decision_task(&registry(), input(dd::WORKFLOW_TYPE, e.clone())).unwrap();
@@ -1442,6 +1442,146 @@ mod domain_deprecation_workflow {
             30 * 86_400
         );
         assert_eq!(c.task_start_to_close_timeout.as_ref().unwrap().seconds, 300);
+        assert_eq!(c.domain, "cadence-system");
+        assert_eq!(c.task_list.as_ref().unwrap().name, dd::TASK_LIST);
+    }
+
+    #[test]
+    fn active_pollers_fail_before_archival_or_deprecation() {
+        let events = vec![
+            ev(1, start(false)),
+            ev(2, dt_sched()),
+            ev(3, dt_started()),
+            ev(4, dt_completed()),
+            ev(5, activity_scheduled("0")),
+            ev(
+                6,
+                A::ActivityTaskFailedEventAttributes(pb::ActivityTaskFailedEventAttributes {
+                    scheduled_event_id: 5,
+                    failure: Some(pb::Failure {
+                        reason: dd::helpers::ERR_ACTIVE_POLLERS_NON_RETRYABLE.into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+            ),
+            ev(7, dt_sched()),
+            ev(8, dt_started()),
+        ];
+        let out = process_decision_task(&registry(), input(dd::WORKFLOW_TYPE, events)).unwrap();
+        let [decision] = out.decisions.as_slice() else {
+            panic!("expected only a workflow failure");
+        };
+        let Some(DA::FailWorkflowExecutionDecisionAttributes(failure)) = &decision.attributes
+        else {
+            panic!("expected a workflow failure");
+        };
+        assert_eq!(
+            failure.failure.as_ref().unwrap().reason,
+            dd::helpers::ERR_ACTIVE_POLLERS_NON_RETRYABLE
+        );
+    }
+
+    #[test]
+    fn replays_go_child_id_and_checks_visibility_before_retrying() {
+        let r = registry();
+        let mut e = vec![ev(1, start(true)), ev(2, dt_sched()), ev(3, dt_started())];
+        completed_step(&mut e, "0", vec![]);
+        completed_step(&mut e, "1", vec![]);
+        let id = "domain-deprecation-batch-orders-e47608ca-caaf-4c34-a06f-53ff8e2ec5d0-1";
+        let n = e.len() as i64;
+        e.extend([
+            ev(n + 1, dt_completed()),
+            ev(
+                n + 2,
+                A::StartChildWorkflowExecutionInitiatedEventAttributes(
+                    pb::StartChildWorkflowExecutionInitiatedEventAttributes {
+                        workflow_id: id.into(),
+                        workflow_type: Some(pb::WorkflowType {
+                            name: crate::batcher::V2_WORKFLOW_TYPE.into(),
+                        }),
+                        ..Default::default()
+                    },
+                ),
+            ),
+            ev(
+                n + 3,
+                A::ChildWorkflowExecutionStartedEventAttributes(
+                    pb::ChildWorkflowExecutionStartedEventAttributes {
+                        workflow_execution: execution(id, "child-run"),
+                        initiated_event_id: n + 2,
+                        ..Default::default()
+                    },
+                ),
+            ),
+            ev(
+                n + 4,
+                A::ChildWorkflowExecutionCompletedEventAttributes(
+                    pb::ChildWorkflowExecutionCompletedEventAttributes {
+                        workflow_execution: execution(id, "child-run"),
+                        initiated_event_id: n + 2,
+                        started_event_id: n + 3,
+                        result: Some(pb::Payload {
+                            data: b"{}\n".to_vec(),
+                        }),
+                        ..Default::default()
+                    },
+                ),
+            ),
+            ev(n + 5, dt_sched()),
+            ev(n + 6, dt_started()),
+        ]);
+        let out = process_decision_task(&r, input(dd::WORKFLOW_TYPE, e.clone())).unwrap();
+        let Some(DA::StartTimerDecisionAttributes(timer)) = &out.decisions[0].attributes else {
+            panic!("expected a visibility refresh timer");
+        };
+        assert_eq!(timer.start_to_fire_timeout.as_ref().unwrap().seconds, 180);
+
+        let n = e.len() as i64;
+        e.extend([
+            ev(n + 1, dt_completed()),
+            ev(
+                n + 2,
+                A::TimerStartedEventAttributes(pb::TimerStartedEventAttributes {
+                    timer_id: timer.timer_id.clone(),
+                    ..Default::default()
+                }),
+            ),
+            ev(
+                n + 3,
+                A::TimerFiredEventAttributes(pb::TimerFiredEventAttributes {
+                    timer_id: timer.timer_id.clone(),
+                    started_event_id: n + 2,
+                }),
+            ),
+            ev(n + 4, dt_sched()),
+            ev(n + 5, dt_started()),
+        ]);
+        let out = process_decision_task(&r, input(dd::WORKFLOW_TYPE, e.clone())).unwrap();
+        let check = first_activity(&out);
+        assert_eq!(
+            check.activity_type.unwrap().name,
+            dd::CHECK_OPEN_WORKFLOWS_ACTIVITY
+        );
+
+        let mut still_open = e.clone();
+        completed_step(&mut still_open, &check.activity_id, b"true\n".to_vec());
+        let out = process_decision_task(&r, input(dd::WORKFLOW_TYPE, still_open)).unwrap();
+        let Some(DA::StartChildWorkflowExecutionDecisionAttributes(child)) =
+            &out.decisions[0].attributes
+        else {
+            panic!("expected a second termination batch");
+        };
+        assert!(child.workflow_id.ends_with("-2"));
+
+        completed_step(&mut e, &check.activity_id, b"false\n".to_vec());
+        let out = process_decision_task(&r, input(dd::WORKFLOW_TYPE, e)).unwrap();
+        assert!(matches!(
+            out.decisions.as_slice(),
+            [pb::Decision {
+                attributes: Some(DA::CompleteWorkflowExecutionDecisionAttributes(_)),
+            }]
+        ));
     }
 
     #[test]

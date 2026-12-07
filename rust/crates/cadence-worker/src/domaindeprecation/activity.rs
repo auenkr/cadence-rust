@@ -1,6 +1,7 @@
 //! Port of Go `domaindeprecation/activities.go` over a frontend `Backend`.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use cadence_proto::api as pb;
 use tonic::transport::Channel;
@@ -11,12 +12,18 @@ use super::{
     CHECK_ACTIVE_POLLERS_ACTIVITY, CHECK_OPEN_WORKFLOWS_ACTIVITY, DEPRECATE_DOMAIN_ACTIVITY,
     DISABLE_ARCHIVAL_ACTIVITY,
 };
-use crate::client::CadenceClient;
 use crate::sdk::activity::{ActivityFailure, ActivityRegistry};
 use crate::sdk::converter;
 
 /// Go `scheduler.TaskListName`, whose pollers are ignored.
 const SCHEDULER_TASK_LIST: &str = crate::scheduler::TASK_LIST;
+
+fn frontend_request<T>(message: T) -> tonic::Request<T> {
+    let mut request = tonic::Request::new(message);
+    // Go client.Bean applies FrontendDefaultTimeout to all four RPC paths.
+    request.set_timeout(Duration::from_secs(10));
+    request
+}
 
 pub enum DescribeError {
     NotFound,
@@ -170,7 +177,7 @@ pub fn register_activities<B: Backend>(registry: &mut ActivityRegistry, backend:
     macro_rules! unit {
         ($name:expr, $f:ident) => {{
             let b = backend.clone();
-            registry.register($name, move |_ctx, input| {
+            registry.register_with_auto_heartbeat($name, move |_ctx, input| {
                 let b = b.clone();
                 async move {
                     $f(&*b, &decode_params(&input)?).await?;
@@ -183,7 +190,7 @@ pub fn register_activities<B: Backend>(registry: &mut ActivityRegistry, backend:
     unit!(DISABLE_ARCHIVAL_ACTIVITY, disable_archival);
     unit!(DEPRECATE_DOMAIN_ACTIVITY, deprecate_domain);
     let b = backend;
-    registry.register(CHECK_OPEN_WORKFLOWS_ACTIVITY, move |_ctx, input| {
+    registry.register_with_auto_heartbeat(CHECK_OPEN_WORKFLOWS_ACTIVITY, move |_ctx, input| {
         let b = b.clone();
         async move {
             let open = check_open_workflows(&*b, &decode_params(&input)?).await?;
@@ -199,7 +206,6 @@ pub struct GrpcBackend {
     local: Channel,
     current_cluster: String,
     remote: crate::batcher::grpc::AdminResolver,
-    _client: CadenceClient,
 }
 
 impl GrpcBackend {
@@ -207,13 +213,11 @@ impl GrpcBackend {
         local: Channel,
         current_cluster: String,
         remote: crate::batcher::grpc::AdminResolver,
-        client: CadenceClient,
     ) -> Self {
         Self {
             local,
             current_cluster,
             remote,
-            _client: client,
         }
     }
 }
@@ -222,7 +226,7 @@ impl Backend for GrpcBackend {
     async fn describe_domain(&self, name: &str) -> Result<DomainInfo, DescribeError> {
         use pb::domain_api_client::DomainApiClient;
         let resp = DomainApiClient::new(self.local.clone())
-            .describe_domain(tonic::Request::new(pb::DescribeDomainRequest {
+            .describe_domain(frontend_request(pb::DescribeDomainRequest {
                 describe_by: Some(pb::describe_domain_request::DescribeBy::Name(
                     name.to_owned(),
                 )),
@@ -257,7 +261,7 @@ impl Backend for GrpcBackend {
                 .ok_or_else(|| format!("failed to get frontend client for cluster {cluster}"))?
         };
         let resp = WorkflowApiClient::new(channel)
-            .get_task_lists_by_domain(tonic::Request::new(pb::GetTaskListsByDomainRequest {
+            .get_task_lists_by_domain(frontend_request(pb::GetTaskListsByDomainRequest {
                 domain: domain.to_owned(),
             }))
             .await
@@ -278,7 +282,7 @@ impl Backend for GrpcBackend {
         use pb::domain_api_client::DomainApiClient;
         let disabled = pb::ArchivalStatus::Disabled as i32;
         let resp = DomainApiClient::new(self.local.clone())
-            .update_domain(tonic::Request::new(pb::UpdateDomainRequest {
+            .update_domain(frontend_request(pb::UpdateDomainRequest {
                 security_token: token.to_owned(),
                 name: domain.to_owned(),
                 history_archival_status: disabled,
@@ -304,7 +308,7 @@ impl Backend for GrpcBackend {
     async fn deprecate_domain(&self, domain: &str, token: &str) -> Result<(), String> {
         use pb::domain_api_client::DomainApiClient;
         DomainApiClient::new(self.local.clone())
-            .deprecate_domain(tonic::Request::new(pb::DeprecateDomainRequest {
+            .deprecate_domain(frontend_request(pb::DeprecateDomainRequest {
                 security_token: token.to_owned(),
                 name: domain.to_owned(),
             }))
@@ -316,7 +320,7 @@ impl Backend for GrpcBackend {
     async fn count_open(&self, domain: &str) -> Result<i64, String> {
         use pb::visibility_api_client::VisibilityApiClient;
         VisibilityApiClient::new(self.local.clone())
-            .count_workflow_executions(tonic::Request::new(pb::CountWorkflowExecutionsRequest {
+            .count_workflow_executions(frontend_request(pb::CountWorkflowExecutionsRequest {
                 domain: domain.to_owned(),
                 query: "CloseTime = missing".to_owned(),
             }))
