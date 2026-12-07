@@ -416,7 +416,6 @@ impl WorkerService {
                         .connect_lazy(),
                 )
             }),
-            client.clone(),
         ));
         let mut activities = crate::sdk::activity::ActivityRegistry::default();
         dd::activity::register_activities(&mut activities, backend);
@@ -427,14 +426,14 @@ impl WorkerService {
         let mut workflows = crate::sdk::registry::Registry::default();
         dd::workflow::register_sdk(&mut workflows);
         crate::batcher::workflow::register_sdk(&mut workflows);
-        Ok(spawn_worker(
+        Ok(spawn_worker_pool(
             client,
-            crate::workercommon::SYSTEM_DOMAIN,
-            dd::TASK_LIST,
+            (crate::workercommon::SYSTEM_DOMAIN, dd::TASK_LIST),
             workflows,
             activities,
             identity,
             stop,
+            dd::POLLER_COUNT,
         ))
     }
 
@@ -894,6 +893,26 @@ pub(crate) fn spawn_worker(
     identity: &str,
     stop: &tokio::sync::watch::Receiver<bool>,
 ) -> Vec<tokio::task::JoinHandle<()>> {
+    spawn_worker_pool(
+        client,
+        (domain, task_list),
+        workflows,
+        activities,
+        identity,
+        stop,
+        1,
+    )
+}
+
+fn spawn_worker_pool(
+    client: crate::client::CadenceClient,
+    (domain, task_list): (&str, &str),
+    workflows: crate::sdk::registry::Registry,
+    activities: crate::sdk::activity::ActivityRegistry,
+    identity: &str,
+    stop: &tokio::sync::watch::Receiver<bool>,
+    poller_count: usize,
+) -> Vec<tokio::task::JoinHandle<()>> {
     let decision = crate::sdk::decision_poller::DecisionWorker::new(
         client.clone(),
         std::sync::Arc::new(workflows),
@@ -913,10 +932,12 @@ pub(crate) fn spawn_worker(
             identity: identity.to_owned(),
         },
     );
-    vec![
-        tokio::spawn(decision.run(stop.clone())),
-        tokio::spawn(activity.run(stop.clone())),
-    ]
+    let mut tasks = Vec::with_capacity(2 * poller_count);
+    for _ in 0..poller_count {
+        tasks.push(tokio::spawn(decision.clone().run(stop.clone())));
+        tasks.push(tokio::spawn(activity.clone().run(stop.clone())));
+    }
+    tasks
 }
 
 /// Go `constants.BatcherLocalDomainName`.
@@ -1256,6 +1277,7 @@ mod tests {
         assert_eq!(names[0], "scanner");
         assert_eq!(names[9], "parentclosepolicy");
         assert_eq!(plan[7].state, ModuleState::Disabled);
+        assert_eq!(state(&plan, "domaindeprecation"), ModuleState::Run);
         assert_eq!(plan[9].state, ModuleState::Run);
         c.enable_parent_close_policy_worker = false;
         assert_eq!(startup_plan(&c)[9].state, ModuleState::Disabled);
@@ -1263,6 +1285,29 @@ mod tests {
 
     fn state(plan: &[Module], name: &str) -> ModuleState {
         plan.iter().find(|m| m.name == name).unwrap().state
+    }
+
+    #[tokio::test]
+    async fn domain_deprecation_poller_pool_observes_shutdown() {
+        let endpoint = "http://127.0.0.1:1";
+        let (_stop_tx, stop_rx) = tokio::sync::watch::channel(true);
+        let tasks = WorkerService::default()
+            .start_domain_deprecation(
+                &Default::default(),
+                endpoint,
+                crate::client::CadenceClient::connect_lazy(endpoint).unwrap(),
+                "test-worker",
+                &crate::metrics::noop(),
+                &stop_rx,
+            )
+            .unwrap();
+        assert_eq!(tasks.len(), 20);
+        for task in tasks {
+            tokio::time::timeout(std::time::Duration::from_secs(1), task)
+                .await
+                .expect("pollers must exit on shutdown")
+                .expect("poller panicked");
+        }
     }
 
     #[test]

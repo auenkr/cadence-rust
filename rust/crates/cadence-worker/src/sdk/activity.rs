@@ -55,6 +55,7 @@ pub struct ActivityContext {
     task_token: Vec<u8>,
     identity: String,
     cancel: Arc<AtomicBool>,
+    heartbeat_timeout: Duration,
 }
 
 impl ActivityContext {
@@ -104,6 +105,40 @@ impl ActivityRegistry {
 
     pub fn get(&self, name: &str) -> Option<ActivityFn> {
         self.activities.get(name).cloned()
+    }
+
+    pub(crate) fn register_with_auto_heartbeat<F, Fut>(&mut self, name: &str, f: F)
+    where
+        F: Fn(ActivityContext, Vec<u8>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ActivityOutput> + Send + 'static,
+    {
+        self.register(name, move |ctx, input| {
+            let activity = f(ctx.clone(), input);
+            async move {
+                let interval = ctx.heartbeat_timeout / 2;
+                if interval.is_zero() {
+                    return activity.await;
+                }
+                tokio::select! {
+                    output = activity => output,
+                    () = auto_heartbeat(&ctx, interval) => Err(ActivityFailure::Canceled),
+                }
+            }
+        });
+    }
+}
+
+async fn auto_heartbeat(ctx: &ActivityContext, interval: Duration) {
+    let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    while !ctx.is_cancelled() {
+        ticks.tick().await;
+        let result = tokio::time::timeout(interval, ctx.record_heartbeat(None)).await;
+        match result {
+            Ok(Err(status)) if status.code() == tonic::Code::NotFound => return,
+            Ok(Err(status)) => eprintln!("activity auto heartbeat failed: {status}"),
+            _ => {}
+        }
     }
 }
 
@@ -164,6 +199,10 @@ impl ActivityWorker {
             task_token: task.task_token.clone(),
             identity: self.options.identity.clone(),
             cancel: Arc::new(AtomicBool::new(false)),
+            heartbeat_timeout: task
+                .heartbeat_timeout
+                .and_then(|timeout| Duration::try_from(timeout).ok())
+                .unwrap_or_default(),
         };
         let input = task.input.clone().map(|p| p.data).unwrap_or_default();
         let output = match self.registry.get(&name) {

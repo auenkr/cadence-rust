@@ -134,9 +134,7 @@ fn activity_options() -> ActivityOptions {
     }
 }
 
-/// Deterministic UUID-shaped id (FNV-1a over run id and attempt). Go calls
-/// `uuid.New()` inside the workflow, which is not replay-safe; the Rust
-/// runtime matches child decisions by workflow id, so the id is derived.
+/// Deterministic UUID-shaped id (FNV-1a over run id and attempt) for new starts.
 pub(crate) fn deterministic_uuid(run_id: &str, attempt: u32) -> String {
     let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
     for b in run_id.bytes().chain(attempt.to_be_bytes()) {
@@ -153,6 +151,28 @@ pub(crate) fn deterministic_uuid(run_id: &str, attempt: u32) -> String {
         &x[16..20],
         &x[20..32]
     )
+}
+
+fn child_workflow_id(ctx: &WorkflowContext, domain: &str, attempt: u32) -> String {
+    let prefix = format!("{BATCH_WORKFLOW_ID_PREFIX}-{domain}-");
+    let suffix = format!("-{attempt}");
+    let core = ctx.core.borrow();
+    // Go generated a random UUID for each start. Recover it from the recorded
+    // decision so the existing child's completion can resolve the same future.
+    core.replay_child_starts
+        .iter()
+        .find_map(|(workflow_type, id)| {
+            if workflow_type != V2_WORKFLOW_TYPE {
+                return None;
+            }
+            let uuid = id.strip_prefix(&prefix)?.strip_suffix(&suffix)?;
+            uuid::Uuid::parse_str(uuid).ok()?;
+            Some(id.clone())
+        })
+        .unwrap_or_else(|| {
+            let uuid = deterministic_uuid(&core.info.run_id, attempt);
+            batch_child_workflow_id(domain, &uuid, attempt)
+        })
 }
 
 async fn run_step(
@@ -177,9 +197,8 @@ pub async fn domain_deprecation_workflow(ctx: WorkflowContext, input: Vec<u8>) -
 
     let batch = batch_params(&params.domain_name);
     for attempt in 1..=MAX_BATCH_WORKFLOW_ATTEMPTS {
-        let uuid = deterministic_uuid(&ctx.info().run_id, attempt);
         let options = ChildWorkflowOptions {
-            workflow_id: Some(batch_child_workflow_id(&params.domain_name, &uuid, attempt)),
+            workflow_id: Some(child_workflow_id(&ctx, &params.domain_name, attempt)),
             execution_start_to_close: WORKFLOW_START_TO_CLOSE_TIMEOUT,
             task_start_to_close: WORKFLOW_TASK_START_TO_CLOSE_TIMEOUT,
             ..Default::default()

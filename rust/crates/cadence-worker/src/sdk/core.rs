@@ -160,6 +160,7 @@ pub struct Core {
     next_id: i32,
     pub now_nanos: i64,
     pub replaying: bool,
+    pub(crate) replay_child_starts: Vec<(String, String)>,
     pub info: WorkflowInfo,
     pub decisions: Vec<PendingDecision>,
     pub activities: HashMap<String, Option<ActivityResult>>,
