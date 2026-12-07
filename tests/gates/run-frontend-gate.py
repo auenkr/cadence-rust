@@ -24,6 +24,8 @@ ap.add_argument('--driver', type=Path, required=True)
 ap.add_argument('--rust-root', type=Path, help='checkout of rust_ref (for rust/config/development.yaml)')
 ap.add_argument('--go-rebalance-capture', action='store_true',
                 help='run an all-Go cluster only for the Worker rebalance history capture driver')
+ap.add_argument('--worker-rebalance-live', choices=['go', 'rust'],
+                help='replace only the Go Worker during a persisted legacy rebalance timer')
 ap.add_argument('--worker-parent-close', choices=['go', 'rust'],
                 help='run only the async parent-close SDK scenario with two Go History hosts')
 ap.add_argument('--rust-outbound', choices=['grpc', 'tchannel'], default='grpc')
@@ -50,6 +52,11 @@ ap.add_argument('--gcs-seed', help='path of the gcs-seed Go helper (prints Go gs
 args = ap.parse_args()
 if args.go_rebalance_capture and not args.go_server:
     ap.error('--go-rebalance-capture requires --go-server')
+if args.worker_rebalance_live:
+    if not args.go_server or args.database != 'mysql' or args.go_rebalance_capture or args.worker_parent_close:
+        ap.error('--worker-rebalance-live requires --go-server and MySQL')
+    if args.worker_rebalance_live == 'rust' and not args.rust_binary:
+        ap.error('the Rust rebalance arm requires --rust-binary (cadence-worker)')
 if args.worker_parent_close and not args.go_server:
     ap.error('--worker-parent-close requires --go-server')
 if args.worker_parent_close:
@@ -57,7 +64,7 @@ if args.worker_parent_close:
         ap.error('--worker-parent-close needs --two-history, MySQL and --go-cli')
     if args.worker_parent_close == 'rust' and not (args.rust_binary and args.rust_root):
         ap.error('the Rust Worker arm needs --rust-binary (cadence-worker) and --rust-root')
-elif not args.go_rebalance_capture and not (args.rust_binary and args.go_cli and args.rust_root):
+elif not (args.go_rebalance_capture or args.worker_rebalance_live) and not (args.rust_binary and args.go_cli and args.rust_root):
     ap.error('the mixed gate needs --rust-binary, --go-cli and --rust-root')
 if args.rust_worker_binary and not args.rust_history_binary:
     ap.error('--rust-worker-binary requires --rust-history-binary')
@@ -137,6 +144,8 @@ if args.worker_parent_close:
     dyn += ('\nsystem.enableParentClosePolicyWorker:\n  - value: true\n'
             'history.parentClosePolicyThreshold:\n  - value: 1\n'
             'history.numParentClosePolicySystemWorkflows:\n  - value: 1\n')
+if args.worker_rebalance_live and 'system.enableFailoverManager:' not in dyn:
+    dyn += '\nsystem.enableFailoverManager:\n  - value: true\n'
 if args.es_url:
     assert 'value: "db"' in dyn
     dyn = dyn.replace('value: "db"', 'value: "es"')
@@ -160,7 +169,7 @@ if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'off':
 (work / 'rust-dynamic-config.yaml').write_text(rust_dyn + f'\nsystem.enableGRPCOutbound:\n  - value: {str(args.rust_outbound == "grpc").lower()}\nfrontend.sendRawWorkflowHistory:\n  - value: true\n' + (''.join(f'\n{k}:\n  - value: true\n' for k in ('history.enableTimerQueueV2', 'history.enableTransferQueueV2') if k + ':' not in dyn) if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'true' else ''))
 (work / 'config/base.yaml').write_text((root / 'go/config/base.yaml').read_text())
 matching_seed = 'MATCHING_PORT' if args.go_rebalance_capture or args.worker_parent_close else 'RUST_MATCHING_PORT'
-if args.worker_async_recovery:
+if args.worker_async_recovery or args.worker_rebalance_live:
     # Ringpop sizes bootstrap quorum from the seed list. The crash target
     # must be able to join the core without being required for core startup.
     seed_keys = ['FRONTEND_PORT', 'HISTORY_PORT', 'MATCHING_PORT']
@@ -178,6 +187,19 @@ text = text.replace('"config/dynamicconfig/development.yaml"', json.dumps(str(wo
 text = text.replace('/tmp/cadence_archival/development', str(work / 'history-archive'))
 text = text.replace('/tmp/cadence_vis_archival/development', str(work / 'visibility-archive'))
 text = text.replace('/tmp/blobstore', str(work / 'blobstore'))
+def rebalance_peer(cfg):
+    # The workflow moves seeded domains from a logical source into cluster0.
+    # Both metadata entries point to the same Frontend. There is one physical core.
+    if not args.worker_rebalance_live:
+        return cfg
+    peer = ('    rebalance-source:\n      enabled: true\n      initialFailoverVersion: 2\n'
+            f'      rpcAddress: "127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}"\n'
+            '      rpcTransport: "grpc"\n')
+    cfg, count = re.subn(r'(?m)^dcRedirectionPolicy:', peer + '\ndcRedirectionPolicy:', cfg)
+    assert count == 1, 'rebalance source peer insertion point missing'
+    return cfg
+
+text = rebalance_peer(text)
 s3_provider = (f'      s3store:\n        region: us-east-1\n        endpoint: {json.dumps(args.s3_endpoint)}\n        s3ForcePathStyle: true\n'
                if args.s3_endpoint else '')
 def add_s3(cfg):
@@ -272,6 +294,7 @@ rt = rt.replace('localhost:7833', f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}')
 rt = rt.replace('/tmp/cadence_archival/development', str(work / 'history-archive'))
 rt = rt.replace('/tmp/cadence_vis_archival/development', str(work / 'visibility-archive'))
 rt = rt.replace('/tmp/blobstore', str(work / 'blobstore'))
+rt = rebalance_peer(rt)
 rt = add_s3(add_gcs(rt))
 # Keep the metrics listener out of the runner's ephemeral client port range.
 prom_port = ports['FRONTEND_METRICS_PORT']
@@ -354,6 +377,21 @@ def record_services_alive(phase):
     for name in service_names:
         exit_code = procs[name].poll()
         record(f'{name}-alive-{phase}', exit_code is None, f'exit={exit_code}')
+def wait_go_services(name, services, step=None):
+    # RPC listeners open before Ringpop bootstrap completes.
+    markers = {f'"msg":"{service} started"' for service in services}
+    deadline = time.monotonic() + 120
+    with (work / f'{name}.log').open() as log:
+        while markers and procs[name].poll() is None and time.monotonic() < deadline:
+            for line in log:
+                markers = {marker for marker in markers if marker not in line}
+            if markers:
+                time.sleep(0.5)
+    exit_code = procs[name].poll()
+    ready = not markers and exit_code is None
+    record(step or f'{name}-ready', ready, f'exit={exit_code}, missing={sorted(markers)}')
+    return ready
+
 def run(name, cmd, timeout=120, env=None):
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
     out = (r.stdout + r.stderr)
@@ -375,6 +413,87 @@ frontend_env = {
 }
 cli_t = [args.go_cli, '--address', f'127.0.0.1:{ports["FRONTEND_PORT"]}', '--transport', 'tchannel']
 cli_g = [args.go_cli, '--address', f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}', '--transport', 'grpc']
+
+
+def worker_rebalance_gate():
+    arm = args.worker_rebalance_live
+    core, original, replacement = ('go-frontend-matching-history', 'original-go-worker',
+                                   f'replacement-{arm}-worker')
+    service_names[:] = [core, original, replacement]
+    go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
+    core_services = ['frontend', 'matching', 'history']
+    go_worker = [*go_cmd, '--services', 'worker']
+    rust_worker = [args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
+                   'start', '--services', 'worker']
+
+    def driver(phase, worker):
+        env = {**os.environ, 'REBALANCE_CAPTURE_OUT': str(work), 'REBALANCE_LIVE_ARM': arm,
+               'REBALANCE_CAPTURE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}',
+               'REBALANCE_CAPTURE_GRPC': f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}',
+               'REBALANCE_LIVE_PHASE': phase, 'REBALANCE_WORKER_PID': str(procs[worker].pid)}
+        with (work / f'{phase}.log').open('wb') as log:
+            try:
+                code = subprocess.run([args.driver], env=env, stdout=log,
+                                      stderr=subprocess.STDOUT, timeout=260).returncode
+            except subprocess.TimeoutExpired:
+                code = 124
+        (work / f'{phase}.exit').write_text(f'{code}\n')
+        record(phase, code == 0, (work / f'{phase}.log').read_text(errors='replace'))
+        return code == 0
+
+    def go_processes(phase, expected):
+        binary = args.go_server.resolve()
+        pids = []
+        for exe in Path('/proc').glob('[0-9]*/exe'):
+            try:
+                if exe.readlink() == binary:
+                    pids.append(int(exe.parent.name))
+            except OSError:
+                continue  # Processes may exit or belong to another user.
+        (work / f'{phase}-go-pids.json').write_text(json.dumps(sorted(pids)))
+        record(f'{phase}-go-processes', set(pids) == set(expected), f'expected={expected}, found={pids}')
+        return set(pids) == set(expected)
+
+    try:
+        start(core, [*go_cmd, '--auto-setup', '--services', ','.join(core_services)])
+        if not wait_go_services(core, core_services):
+            return
+        start(original, go_worker)
+        if not wait_go_services(original, ['worker']) or not driver('checkpoint', original):
+            return
+        kill(original)
+        exit_code = procs[original].returncode
+        record('original-go-worker-sigkill', exit_code == -signal.SIGKILL,
+               f'pid={procs[original].pid}, exit={exit_code}')
+        if exit_code != -signal.SIGKILL or not go_processes('handoff', [procs[core].pid]):
+            return
+        start(replacement, rust_worker if arm == 'rust' else go_worker)
+        expected = [procs[core].pid]
+        if arm == 'rust':
+            exe = f'/proc/{procs[replacement].pid}/exe'
+            built = subprocess.check_output(['sha256sum', args.rust_binary], text=True)
+            launched = subprocess.check_output(['sha256sum', exe], text=True)
+            (work / 'rust-built.sha256').write_text(built)
+            (work / 'rust-launched.sha256').write_text(launched)
+            same = built.split()[0] == launched.split()[0]
+            record('rust-worker-executable', same, launched.strip())
+            if not same:
+                return
+        else:
+            expected.append(procs[replacement].pid)
+        if not go_processes('replacement', expected):
+            return
+        driver('resume', replacement)
+        go_processes('finished', expected)
+        for name in [core, replacement]:
+            record(f'{name}-alive-after', procs[name].poll() is None, f'pid={procs[name].pid}')
+    finally:
+        for name in reversed(service_names):
+            if name in procs:
+                kill(name)
+        (work / 'processes.json').write_text(json.dumps({
+            name: {'pid': proc.pid, 'exit': proc.returncode} for name, proc in procs.items()
+        }, indent=2))
 
 
 def worker_parent_close_gate():
@@ -461,6 +580,9 @@ def worker_parent_close_gate():
 
 status = 0
 try:
+    if args.worker_rebalance_live:
+        worker_rebalance_gate()
+        raise SystemExit(0)
     if args.worker_parent_close:
         worker_parent_close_gate()
         raise SystemExit(0)
@@ -480,21 +602,7 @@ try:
             'coreCommand': list(map(str, go_cmd)), 'workerCommand': list(map(str, worker_cmd)),
         }, indent=2))
         start(core_name, [*go_cmd, '--auto-setup', '--services', ','.join(go_core)])
-        # RPC listeners open before Ringpop bootstrap completes. Wait for
-        # each service's startup marker before testing Worker-only downtime.
-        core_log = work / f'{core_name}.log'
-        markers = {f'"msg":"{service} started"' for service in go_core}
-        deadline = time.monotonic() + 120
-        with core_log.open() as log:
-            while markers and procs[core_name].poll() is None and time.monotonic() < deadline:
-                for line in log:
-                    markers = {marker for marker in markers if marker not in line}
-                if markers:
-                    time.sleep(0.5)
-        core_exit = procs[core_name].poll()
-        core_ready = not markers and core_exit is None
-        record('go-core-ready', core_ready, f'exit={core_exit}, missing={sorted(markers)}')
-        if not core_ready:
+        if not wait_go_services(core_name, go_core, 'go-core-ready'):
             raise SystemExit(1)
         domain = 'worker-async-recovery'
         domain_cli = [*cli_g, '--domain', domain]

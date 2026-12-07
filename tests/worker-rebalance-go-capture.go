@@ -70,7 +70,8 @@ func capture() error {
 		return err
 	}
 	defer historyDispatcher.Stop()
-	historyRPC := apiv1.NewWorkflowAPIYARPCClient(historyDispatcher.ClientConfig(frontend))
+	cfg := historyDispatcher.ClientConfig(frontend)
+	historyRPC := apiv1.NewWorkflowAPIYARPCClient(cfg)
 
 	for {
 		probe, stopProbe := context.WithTimeout(ctx, 3*time.Second)
@@ -84,6 +85,10 @@ func capture() error {
 			return fmt.Errorf("wait for Go system domain: %w", err)
 		}
 		time.Sleep(time.Second)
+	}
+
+	if phase := os.Getenv("REBALANCE_LIVE_PHASE"); phase != "" {
+		return liveRebalance(ctx, phase, rpc, historyRPC, apiv1.NewDomainAPIYARPCClient(cfg))
 	}
 
 	// Register the real function so the decision worker resolves the production
