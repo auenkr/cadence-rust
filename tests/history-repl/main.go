@@ -8,12 +8,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/cadence/.gen/go/cadence/workflowserviceclient"
+	"go.uber.org/cadence/.gen/go/shared"
 	"go.uber.org/cadence/client"
 	"go.uber.org/cadence/worker"
 	"go.uber.org/cadence/workflow"
@@ -90,17 +92,29 @@ func main() {
 	}
 	defer d.Stop()
 	rpc := workflowserviceclient.New(d.ClientConfig("cadence-frontend"))
-	w := worker.New(rpc, domain, tl, worker.Options{DisableStickyExecution: true})
-	w.RegisterWorkflow(ReplWorkflow)
-	w.RegisterWorkflow(ReplChild)
-	w.RegisterActivity(EchoActivity)
-	if !step("worker-start", w.Start()) {
-		os.Exit(2)
+	if cmd == "inspect" {
+		if err := inspectDomain(rpc, domain); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
-	defer w.Stop()
-	c := client.NewClient(rpc, domain, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
+	if cmd != "continue-parked" {
+		w := worker.New(rpc, domain, tl, worker.Options{
+			DisableStickyExecution: true,
+			Identity:               os.Getenv("REPL_POLLER_IDENTITY"),
+		})
+		w.RegisterWorkflow(ReplWorkflow)
+		w.RegisterWorkflow(ReplChild)
+		w.RegisterActivity(EchoActivity)
+		if !step("worker-start", w.Start()) {
+			os.Exit(2)
+		}
+		defer w.Stop()
+	}
+	c := client.NewClient(rpc, domain, nil)
 	opts := func(id string) client.StartWorkflowOptions {
 		return client.StartWorkflowOptions{ID: id, TaskList: tl, ExecutionStartToCloseTimeout: 10 * time.Minute, DecisionTaskStartToCloseTimeout: 10 * time.Second}
 	}
@@ -156,16 +170,47 @@ func main() {
 	case "phase1":
 		runFull("A", false)
 		runFull("B", true)
-	case "phase2":
+	case "park-and-poll":
+		runFull("B", true)
+		if failures == 0 {
+			<-ctx.Done()
+		}
+	case "poll":
+		<-ctx.Done()
+	case "phase2", "continue-parked":
 		wid, rid := os.Getenv("REPL_WID_B"), os.Getenv("REPL_RID_B")
 		step("B-signal-finish-after-failover", retry(func() error { return c.SignalWorkflow(ctx, wid, rid, "finish", "fin") }))
 		var out string
 		step("B-completed-after-failover", c.GetWorkflow(ctx, wid, rid).Get(ctx, &out))
-		runFull("C", false)
+		if cmd == "phase2" {
+			runFull("C", false)
+		} else if out != "one|child-one|fin" {
+			step("B-result-after-failover", fmt.Errorf("unexpected result %q", out))
+		}
 	default:
 		step("unknown-cmd", fmt.Errorf("REPL_CMD=%q", cmd))
 	}
 	if failures > 0 {
 		os.Exit(1)
 	}
+}
+
+func inspectDomain(rpc workflowserviceclient.Interface, domain string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	description, err := rpc.DescribeDomain(ctx, &shared.DescribeDomainRequest{Name: &domain})
+	if err != nil {
+		return err
+	}
+	observed := struct {
+		Domain *shared.DescribeDomainResponse       `json:"domain"`
+		Polls  *shared.GetTaskListsByDomainResponse `json:"polls,omitempty"`
+	}{Domain: description}
+	if os.Getenv("REPL_INSPECT_POLLERS") == "1" {
+		observed.Polls, err = rpc.GetTaskListsByDomain(ctx, &shared.GetTaskListsByDomainRequest{DomainName: &domain})
+		if err != nil {
+			return err
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(observed)
 }

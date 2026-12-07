@@ -76,13 +76,17 @@ on:
         description: "Compare Worker handoffs after successful and failed legacy rebalance batches"
         type: boolean
         default: false
+      worker_two_cluster_rebalance:
+        description: "Replace the source Worker during a two-cluster MySQL rebalance"
+        type: boolean
+        default: false
   push:
     branches: ["master", "matching-*"]  # history-* branches are validated by workflow_dispatch only (avoids duplicate push+dispatch runs)
     paths: ["rust/**", ".github/workflows/rust-ci.yml", "go/idls"]
 
 concurrency:
   # Pushes cancel superseded pushes; dispatches are unique per package+SHA so parallel runs are not cancelled.
-  group: rust-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.package || 'all' }}-${{ inputs.worker_live_rebalance && 'worker-live-rebalance' || (github.event_name == 'workflow_dispatch' && github.run_id || 'push') }}
+  group: rust-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.package || 'all' }}-${{ inputs.worker_two_cluster_rebalance && 'worker-two-cluster-rebalance' || inputs.worker_live_rebalance && 'worker-live-rebalance' || (github.event_name == 'workflow_dispatch' && github.run_id || 'push') }}
   cancel-in-progress: true
 
 jobs:
@@ -150,7 +154,7 @@ jobs:
   fmt:
     # Fast fail: the enforced rustfmt checks finish in ~30s on their own runner; on failure the whole
     # run is cancelled so `gh run watch` returns before clippy/test (previously ~4-7 min).
-    if: inputs.heap_profile_run_id == '' && inputs.format_all != true && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true && inputs.worker_live_rebalance != true && inputs.worker_s3_checkpoint != true && inputs.worker_gcs_checkpoint != true
+    if: inputs.heap_profile_run_id == '' && inputs.format_all != true && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true && inputs.worker_live_rebalance != true && inputs.worker_two_cluster_rebalance != true && inputs.worker_s3_checkpoint != true && inputs.worker_gcs_checkpoint != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -186,7 +190,7 @@ jobs:
           path: rust/Cargo.lock
           retention-days: 3
   clippy-test:
-    if: inputs.heap_profile_run_id == '' && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true && inputs.worker_live_rebalance != true && inputs.worker_s3_checkpoint != true && inputs.worker_gcs_checkpoint != true
+    if: inputs.heap_profile_run_id == '' && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true && inputs.worker_live_rebalance != true && inputs.worker_two_cluster_rebalance != true && inputs.worker_s3_checkpoint != true && inputs.worker_gcs_checkpoint != true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
@@ -927,7 +931,7 @@ jobs:
             rust/Cargo.lock
             ${{ runner.temp }}/cadence-matching-owner-order.json
   worker-go-rebalance-replay:
-    if: github.repository == 'auenkr/cadence-rust' && (inputs.worker_go_rebalance_replay == true || inputs.worker_live_rebalance == true)
+    if: github.repository == 'auenkr/cadence-rust' && (inputs.worker_go_rebalance_replay == true || inputs.worker_live_rebalance == true || inputs.worker_two_cluster_rebalance == true)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -1017,7 +1021,7 @@ jobs:
           cat "$EVIDENCE_DIR/replay.log"
           exit "$result"
       - name: Build standalone Rust Worker for live handoff
-        if: inputs.worker_live_rebalance == true
+        if: inputs.worker_live_rebalance == true || inputs.worker_two_cluster_rebalance == true
         working-directory: rust
         run: |
           test ! -e "$CARGO_TARGET_DIR"
@@ -1063,9 +1067,48 @@ jobs:
           done
           echo "$status" > "$EVIDENCE_DIR/live-comparison.exit"
           exit "$status"
+      - name: Build the pinned CLI and replication SDK driver
+        if: inputs.worker_two_cluster_rebalance == true
+        run: |
+          status=0
+          (
+            cd go && go build -p 2 -o "$RUNNER_TEMP/rebalance-go-cli" ./cmd/tools/cli &&
+            cd ../tests/history-repl && go build -p 2 -o "$RUNNER_TEMP/history-repl-driver" .
+          ) > "$EVIDENCE_DIR/two-cluster-go-build.log" 2>&1 || status=$?
+          echo "$status" > "$EVIDENCE_DIR/two-cluster-go-build.exit"
+          test "$status" = 0 || { tail -60 "$EVIDENCE_DIR/two-cluster-go-build.log"; exit "$status"; }
+          sha256sum "$RUNNER_TEMP/rebalance-go-cli" "$RUNNER_TEMP/history-repl-driver" > "$EVIDENCE_DIR/two-cluster-go-binaries.sha256"
+      - name: Compare source Worker replacements with the destination Go Worker fixed
+        if: inputs.worker_two_cluster_rebalance == true
+        run: |
+          status=0
+          for arm in go rust; do
+            evidence="$EVIDENCE_DIR/two-cluster-$arm"
+            arm_status=0
+            tests/gates/run-history-repl-lane.sh mysql "$evidence" \
+              --worker-rebalance "$arm" --go-server "$RUNNER_TEMP/rebalance-go-server" \
+              --rust-worker-binary "$CARGO_TARGET_DIR/debug/cadence-worker" --rust-root "$GITHUB_WORKSPACE" \
+              --go-cli "$RUNNER_TEMP/rebalance-go-cli" --driver "$RUNNER_TEMP/history-repl-driver" \
+              --rebalance-driver "$RUNNER_TEMP/rebalance-capture" > "$EVIDENCE_DIR/two-cluster-$arm.log" 2>&1 || arm_status=$?
+            echo "$arm_status" > "$EVIDENCE_DIR/two-cluster-$arm.exit"
+            tail -60 "$EVIDENCE_DIR/two-cluster-$arm.log"
+            if [[ -d "$evidence/run" ]]; then
+              (cd "$evidence/run" && find . -maxdepth 1 -type f \( -name '*.pb' -o -name '*.json' -o -name '*.prom' \) \
+                -print0 | sort -z | xargs -0 -r sha256sum > evidence.sha256)
+            fi
+            if [[ "$arm_status" != 0 ]]; then status=1; fi
+          done
+          if [[ "$status" == 0 ]]; then
+            (
+              cmp "$EVIDENCE_DIR/two-cluster-go/run/outcome.json" "$EVIDENCE_DIR/two-cluster-rust/run/outcome.json" &&
+              cmp "$EVIDENCE_DIR/live-rust-binary.sha256" "$EVIDENCE_DIR/two-cluster-rust/run/rust-built.sha256"
+            ) || status=$?
+          fi
+          echo "$status" > "$EVIDENCE_DIR/two-cluster-comparison.exit"
+          exit "$status"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: ${{ inputs.worker_live_rebalance && 'worker-live-rebalance' || 'worker-go-rebalance-replay' }}
+          name: ${{ inputs.worker_two_cluster_rebalance && 'worker-two-cluster-rebalance' || inputs.worker_live_rebalance && 'worker-live-rebalance' || 'worker-go-rebalance-replay' }}
           path: ${{ env.EVIDENCE_DIR }}
           retention-days: 3
