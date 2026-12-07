@@ -335,7 +335,7 @@ impl DomainMetadataPersistence for LimitedDomains {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicI64;
+    use std::sync::atomic::{AtomicI64, Ordering};
 
     #[test]
     fn per_member_matches_go() {
