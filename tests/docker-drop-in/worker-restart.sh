@@ -117,6 +117,37 @@ run_sample() {
     printf 'SDK sample completed (%s): %s %s\n' "$phase" "$wid" "$rid"
 }
 
+diagnostics_history_has_close() {
+    local domain=$1 wid=$2 rid=$3 file=$4 event=$5
+    cadence --domain "$domain" workflow show --wid "$wid" --rid "$rid" \
+        --output_filename "$file.json" > "$file.txt" 2>&1 &&
+    jq -e --arg event "$event" '.[-1].eventType == $event' "$file.json" > /dev/null
+}
+
+run_diagnostics() {
+    local target_id=worker-diagnostics-target target_run diagnostic_run diagnostic_id
+    cadence --domain cadence-samples workflow start --wid "$target_id" \
+        --workflow_type diagnostics-timeout-target --tasklist diagnostics-unpolled \
+        --execution_timeout 5 --decision_timeout 2 > "$arm_dir/diagnostics-target-start.log"
+    target_run=$(sed -nE 's/^Started Workflow Id: worker-diagnostics-target, run Id: ([0-9a-f-]+)$/\1/p' \
+        "$arm_dir/diagnostics-target-start.log")
+    test -n "$target_run"
+    retry 45 diagnostics_history_has_close cadence-samples "$target_id" "$target_run" \
+        "$arm_dir/diagnostics-target-history" WorkflowExecutionTimedOut
+
+    cadence --domain cadence-samples workflow diagnose --wid "$target_id" --rid "$target_run" \
+        > "$arm_dir/diagnostics-start.log"
+    diagnostic_id=cadence-samples-$target_run
+    diagnostic_run=$(sed -nE "s/^Domain: cadence-system, Workflow Id: $diagnostic_id, Run Id: ([0-9a-f-]+)$/\1/p" \
+        "$arm_dir/diagnostics-start.log")
+    test -n "$diagnostic_run"
+    retry 45 diagnostics_history_has_close cadence-system "$diagnostic_id" "$diagnostic_run" \
+        "$arm_dir/diagnostics-starter-history" WorkflowExecutionCompleted
+    retry 30 cadence --domain cadence-system workflow query --wid "$diagnostic_id" --rid "$diagnostic_run" \
+        --query_type query-diagnostics-report > "$arm_dir/diagnostics-query.json" 2> "$arm_dir/diagnostics-query.err"
+    python3 tests/docker-drop-in/worker-diagnostics-report.py "$arm_dir"
+}
+
 verify_topology() {
     local service image image_id
     for service in frontend history matching worker; do
@@ -151,6 +182,21 @@ run_arm() {
     (cd "$samples" && exec bin/helloworld -m worker) > "$arm_dir/sdk-worker.log" 2>&1 &
     sample_pid=$!
     run_sample before
+    if [[ ${WORKER_DIAGNOSTICS:-false} == true ]]; then
+        snapshot before
+        verify_topology
+        verify_running_worker before
+        run_diagnostics
+        snapshot after
+        verify_running_worker after
+        for service in mysql frontend history matching worker; do
+            diff -u "$arm_dir/before-$service.json" "$arm_dir/after-$service.json"
+        done
+        collect_arm
+        printf '0\n' > "$arm_dir/result.exit"
+        arm_dir=
+        return
+    fi
     # The automatically started scanner is a twice-daily cron workflow.
     # Start the production workflow and activity on demand for this run.
     cadence --domain cadence-system workflow start --wid "$scanner_id" \
@@ -196,3 +242,6 @@ printf 'source_sha=%s\nworker_sha256=%s\n' "$GITHUB_SHA" "$worker_sha" | tee "$o
 
 run_arm go cadence-go:ci
 run_arm rust cadence-rust:ci
+if [[ ${WORKER_DIAGNOSTICS:-false} == true ]]; then
+    diff -u "$out"/worker-{go,rust}/diagnostics-report-comparable.json | tee "$out/worker-diagnostics.diff"
+fi

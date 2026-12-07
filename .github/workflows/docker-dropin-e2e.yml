@@ -18,6 +18,10 @@ on:
         description: Run the MySQL Go baseline and Rust Worker-only crash/recovery gate (requires worker_impl=rust)
         type: boolean
         default: false
+      worker_diagnostics:
+        description: Run the diagnostics query/completion comparison instead of scanner recovery (requires worker_only)
+        type: boolean
+        default: false
       db:
         description: Database compose (mysql = docker-compose.split.yml, postgres = docker-compose.split.postgres.yml, cassandra = docker-compose.cassandra.yml)
         default: mysql
@@ -55,8 +59,12 @@ jobs:
       - name: Check out Go sources
         env:
           WORKER_ONLY: ${{ inputs.worker_only }}
+          WORKER_DIAGNOSTICS: ${{ inputs.worker_diagnostics }}
           REQUESTED_DB: ${{ inputs.db }}
         run: |
+          if [ "$WORKER_DIAGNOSTICS" = true ]; then
+            test "$WORKER_ONLY" = true
+          fi
           git submodule update --init --recursive go
           if [ "$WORKER_ONLY" = true ]; then
             test "$GITHUB_REPOSITORY" = auenkr/cadence-rust
@@ -122,9 +130,11 @@ jobs:
           done
           go build -p 2 -o bin/cron ./cmd/samples/cron
           ls bin
-      - name: Go baseline and Rust Worker-only crash recovery
+      - name: Go baseline and Rust Worker-only comparison
         if: ${{ inputs.worker_only }}
         timeout-minutes: 40
+        env:
+          WORKER_DIAGNOSTICS: ${{ inputs.worker_diagnostics }}
         run: bash tests/docker-drop-in/worker-restart.sh /tmp/cs
       - name: Image-name-only diff of the compose file
         if: ${{ !inputs.worker_only }}
