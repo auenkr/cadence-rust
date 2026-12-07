@@ -19,3 +19,5 @@ Local checks parsed the workflow YAML and checked embedded Bash syntax. Replayin
 gh workflow run canary-advanced.yml --repo auenkr/cadence-rust \
   --ref visibility-canary-es-timing-20261207 -f minutes=12 -f visibility_timings=true
 ```
+
+[Retry 47783191991](https://github.com/auenkr/cadence-rust/actions/runs/47783191991) is in progress at handoff on `68f4f983bc821ef3cab7b39cd73df41f5e9e1c41`. Its conclusion, live capture counts and Rust binary SHA256 are pending. After completion, check both capture health reports and the Rust arm's `rust-binary.sha256`.
