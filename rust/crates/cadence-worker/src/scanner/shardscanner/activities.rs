@@ -456,6 +456,9 @@ pub async fn scanner_emit_metrics_activity(contexts: Contexts, ctx: ActivityCont
         t.push(("invariantType", tag_value(k)));
         update_gauge_tagged(&*scope.sink, &scope.operation, "scanner_corruption_by_type", *v as f64, &t);
     }
+    if params.shard_success_count == 0 {
+        return Ok(None);
+    }
     let s = &params.shard_distribution_stats;
     g("scanner_shard_size_max", s.max);
     g("scanner_shard_size_median", s.median);

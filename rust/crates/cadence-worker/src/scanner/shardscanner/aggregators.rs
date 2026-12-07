@@ -226,10 +226,12 @@ impl ShardScanResultAggregator {
         self.shard_sizes.insert(i, tuple);
     }
 
-    /// Go `GetShardDistributionStats`; Go panics (index out of range) when no
-    /// shard reported keys. Callers guard on that the same way Go does.
+    /// Go `GetShardDistributionStats`.
     pub fn get_shard_distribution_stats(&self) -> ShardDistributionStats {
         let s = &self.shard_sizes;
+        if s.is_empty() {
+            return ShardDistributionStats::default();
+        }
         let n = s.len() as f64;
         let at = |f: f64| s[(n * f) as usize].entities_count;
         ShardDistributionStats {
@@ -333,6 +335,7 @@ mod tests {
     #[test]
     fn scan_aggregator_sizes_and_status() {
         let mut a = ShardScanResultAggregator::new(&[1, 2, 3, 5], 1, 5);
+        assert_eq!(a.get_shard_distribution_stats(), ShardDistributionStats::default());
         a.add_report(report(1, 10));
         a.add_report(report(2, 30));
         a.add_report(report(3, 20));
