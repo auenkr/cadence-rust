@@ -412,12 +412,11 @@ jobs:
         run: GO111MODULE=off go run tests/matching-unleash/go_ipnet_oracle.go
       - name: Verify reviewed Go History TChannel wire fixture
         id: history-wire
-        continue-on-error: true
         run: scripts/verify-history-tchannel-wire-oracle.sh
         env:
           CADENCE_THRIFT_WIRE_FIXTURE_OUT: ${{ runner.temp }}/history-tchannel-wire-observed.json
       - name: Upload mismatched Go History TChannel wire fixture
-        if: steps.history-wire.outcome == 'failure'
+        if: failure() && steps.history-wire.outcome == 'failure'
         uses: actions/upload-artifact@v5
         with:
           name: history-tchannel-wire-observed
@@ -774,9 +773,6 @@ jobs:
           result=${PIPESTATUS[0]}
           echo "$result" > clippy.exit
           exit "$result"
-      - name: Require the reviewed Go History TChannel wire fixture
-        if: ${{ !cancelled() && steps.history-wire.outcome == 'failure' }}
-        run: exit 1
       - name: Formatting
         working-directory: rust
         run: bash ../scripts/ci/rust-fmt-check.sh frontend

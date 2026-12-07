@@ -1300,7 +1300,10 @@ impl Config {
     /// Embedded development defaults keep the executable independent of the
     /// reference Go checkout. Explicit files still use the Go-shaped parser.
     pub fn development() -> anyhow::Result<Self> {
-        Self::from_yaml(include_str!("../../../config/development.yaml"))
+        let mut config = Self::from_yaml(include_str!("../../../config/development.yaml"))?;
+        // The embedded settings have no external dynamic-config file.
+        config.dynamic_config.client = "nop".to_owned();
+        Ok(config)
     }
 
     pub fn from_file(path: impl AsRef<Path>) -> anyhow::Result<Self> {
@@ -1834,8 +1837,9 @@ clusterMetadata:
     #[test]
     fn embedded_defaults_match_go_development_config() {
         let embedded = Config::development().unwrap();
-        let reference =
+        let mut reference =
             Config::from_yaml(include_str!("../../../../go/config/development.yaml")).unwrap();
+        reference.dynamic_config.client = "nop".to_owned();
         assert_eq!(embedded, reference);
         embedded.validate().unwrap();
     }

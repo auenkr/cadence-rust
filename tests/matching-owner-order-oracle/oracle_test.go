@@ -37,7 +37,12 @@ func TestCadenceMatchingPartitionOwnerOrderOracle(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	domainCache := cache.NewMockDomainCache(ctrl)
 	domainCache.EXPECT().GetDomainID("domain").Return("domain-id", nil).AnyTimes()
-	e := &matchingEngineImpl{ membershipResolver: resolver, domainCache: domainCache, config: &config.Config{NumTasklistWritePartitions: func(string, string, int) int { return 3 }} }
+	e := &matchingEngineImpl{
+		membershipResolver: resolver,
+		taskListRouter: newTestTaskListRouter(resolver),
+		domainCache: domainCache,
+		config: &config.Config{NumTasklistWritePartitions: func(string, string, int) int { return 3 }},
+	}
 	makeHosts := func(names []string) []membership.HostInfo {
 		out := make([]membership.HostInfo, 0, len(names))
 		for _, name := range names { out = append(out, membership.NewDetailedHostInfo(name+":7935", name, membership.PortMap{membership.PortGRPC: 7835})) }
