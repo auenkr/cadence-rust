@@ -707,7 +707,7 @@ async fn start_scanner(
         });
         let mut workflows = crate::sdk::registry::Registry::default();
         sc::daemon_workflows::register_sdk(&mut workflows);
-        handles.extend(spawn_worker(
+        handles.extend(spawn_scanner_worker(
             client.clone(),
             crate::workercommon::SYSTEM_DOMAIN,
             sc::TASK_LIST,
@@ -871,7 +871,7 @@ fn start_shard_scanners(
         sc::shardscanner::activities::register(&mut activities, contexts.clone());
         let mut workflows = crate::sdk::registry::Registry::default();
         sc::shardscanner::workflows::register(&mut workflows);
-        handles.extend(spawn_worker(
+        handles.extend(spawn_scanner_worker(
             client.clone(),
             crate::workercommon::SYSTEM_DOMAIN,
             tl,
@@ -894,6 +894,47 @@ pub(crate) fn spawn_worker(
     identity: &str,
     stop: &tokio::sync::watch::Receiver<bool>,
 ) -> Vec<tokio::task::JoinHandle<()>> {
+    let (decision, activity) =
+        worker_pollers(client, domain, task_list, workflows, activities, identity);
+    vec![
+        tokio::spawn(decision.run(stop.clone())),
+        tokio::spawn(activity.run(stop.clone())),
+    ]
+}
+
+fn spawn_scanner_worker(
+    client: crate::client::CadenceClient,
+    domain: &str,
+    task_list: &str,
+    workflows: crate::sdk::registry::Registry,
+    activities: crate::sdk::activity::ActivityRegistry,
+    identity: &str,
+    stop: &tokio::sync::watch::Receiver<bool>,
+) -> Vec<tokio::task::JoinHandle<()>> {
+    // Go scanner.Start sets each SDK execution limit to 10. Each Rust
+    // poller handles one task at a time, with the registries shared per list.
+    const DECISION_CONCURRENCY: usize = 10;
+    const ACTIVITY_CONCURRENCY: usize = 10;
+    let (decision, activity) =
+        worker_pollers(client, domain, task_list, workflows, activities, identity);
+    let mut handles = Vec::with_capacity(DECISION_CONCURRENCY + ACTIVITY_CONCURRENCY);
+    for _ in 0..DECISION_CONCURRENCY {
+        handles.push(tokio::spawn(decision.clone().run(stop.clone())));
+    }
+    for _ in 0..ACTIVITY_CONCURRENCY {
+        handles.push(tokio::spawn(activity.clone().run(stop.clone())));
+    }
+    handles
+}
+
+fn worker_pollers(
+    client: crate::client::CadenceClient,
+    domain: &str,
+    task_list: &str,
+    workflows: crate::sdk::registry::Registry,
+    activities: crate::sdk::activity::ActivityRegistry,
+    identity: &str,
+) -> (crate::sdk::decision_poller::DecisionWorker, crate::sdk::activity::ActivityWorker) {
     let decision = crate::sdk::decision_poller::DecisionWorker::new(
         client.clone(),
         std::sync::Arc::new(workflows),
@@ -913,10 +954,7 @@ pub(crate) fn spawn_worker(
             identity: identity.to_owned(),
         },
     );
-    vec![
-        tokio::spawn(decision.run(stop.clone())),
-        tokio::spawn(activity.run(stop.clone())),
-    ]
+    (decision, activity)
 }
 
 /// Go `constants.BatcherLocalDomainName`.
@@ -1244,6 +1282,24 @@ async fn wait_for_shutdown(lifecycle: &Lifecycle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn scanner_task_list_starts_twenty_poller_slots() {
+        let (_stop, stopped) = tokio::sync::watch::channel(true);
+        let handles = spawn_scanner_worker(
+            crate::client::CadenceClient::connect_lazy("http://127.0.0.1:1").unwrap(),
+            crate::workercommon::SYSTEM_DOMAIN,
+            crate::scanner::TASK_LIST,
+            Default::default(),
+            Default::default(),
+            "scanner-test",
+            &stopped,
+        );
+        assert_eq!(handles.len(), 20);
+        for handle in handles {
+            handle.await.unwrap();
+        }
+    }
 
     #[test]
     fn plan_follows_go_order_and_gates() {

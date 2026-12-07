@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::types::*;
 use crate::reconciliation::store::Keys;
+use crate::scanner::pagination::{self, paginate_shards};
 
 pub struct ShardFixResultAggregator {
     min_shard: i32,
@@ -282,37 +283,28 @@ fn domain_missing(d: &str) -> String {
     format!("domain {d} does not exist or relevant stats have not been reported yet")
 }
 
-fn shard_in_bounds(min: i32, max: i32, shard_id: i32) -> Result<(), String> {
-    if shard_id > max || shard_id < min {
-        return Err(format!("requested shard {shard_id} is outside of bounds (min: {min} and max: {max})"));
-    }
-    Ok(())
-}
-
 fn paginate<T: Clone>(
     min: i32,
     max: i32,
     req: PaginatedShardQueryRequest,
     values: &BTreeMap<i32, T>,
 ) -> Result<(BTreeMap<i32, T>, ShardQueryPaginationToken), String> {
-    let starting = req.starting_shard_id.unwrap_or(min);
-    shard_in_bounds(min, max, starting)?;
-    let limit = match req.limit_shards {
-        Some(l) if l > 0 && l < MAX_SHARD_QUERY_RESULT => l as usize,
-        _ => MAX_SHARD_QUERY_RESULT as usize,
-    };
-    let mut result = BTreeMap::new();
-    let mut current = starting;
-    while result.len() < limit && current <= max {
-        if let Some(v) = values.get(&current) {
-            result.insert(current, v.clone());
-        }
-        current += 1;
-    }
-    if current > max {
-        return Ok((result, ShardQueryPaginationToken { next_shard_id: None, is_done: true }));
-    }
-    Ok((result, ShardQueryPaginationToken { next_shard_id: Some(current), is_done: false }))
+    let page = paginate_shards(
+        min,
+        max,
+        pagination::PaginatedShardQueryRequest {
+            starting_shard_id: req.starting_shard_id,
+            limit_shards: req.limit_shards,
+        },
+        values,
+    )?;
+    Ok((
+        page.result,
+        ShardQueryPaginationToken {
+            next_shard_id: page.pagination.next_shard_id,
+            is_done: page.pagination.is_done,
+        },
+    ))
 }
 
 fn get_status_result(
@@ -344,7 +336,8 @@ mod tests {
         a.add_report(report(1, 10));
         a.add_report(report(2, 30));
         a.add_report(report(3, 20));
-        let sizes = a.get_shard_size_query_result(ShardSizeQueryRequest { start_index: 0, end_index: 3 }).unwrap();
+        let req = serde_json::from_str(r#"{"EndIndex":3}"#).unwrap();
+        let sizes = a.get_shard_size_query_result(req).unwrap();
         assert_eq!(sizes.iter().map(|t| t.shard_id).collect::<Vec<_>>(), vec![2, 3, 1]);
         let st = a.get_status_result(PaginatedShardQueryRequest { starting_shard_id: None, limit_shards: Some(2) }).unwrap();
         assert_eq!(st.result.len(), 2);
@@ -354,5 +347,22 @@ mod tests {
         assert!(a.get_report(5).unwrap_err().contains("has not finished"));
         let d = a.get_shard_distribution_stats();
         assert_eq!((d.max, d.min, d.median), (30, 10, 20));
+    }
+
+    #[test]
+    fn paginated_queries_finish_at_maximum_shard_id() {
+        let a = ShardScanResultAggregator::new(&[i32::MAX], i32::MAX - 1, i32::MAX);
+        let request = PaginatedShardQueryRequest {
+            starting_shard_id: None,
+            limit_shards: Some(1),
+        };
+        let status = a.get_status_result(request).unwrap();
+        assert_eq!(status.result[&i32::MAX], SHARD_STATUS_RUNNING);
+        assert!(status.shard_query_pagination_token.is_done);
+        assert_eq!(status.shard_query_pagination_token.next_shard_id, None);
+
+        let keys = a.get_corruption_keys(request).unwrap();
+        assert!(keys.result.is_empty());
+        assert!(keys.shard_query_pagination_token.is_done);
     }
 }

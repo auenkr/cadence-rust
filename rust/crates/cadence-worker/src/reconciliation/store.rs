@@ -16,8 +16,11 @@ const INITIAL_RETRY_DELAY: Duration = Duration::from_secs(2);
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(30);
 
 /// Go `store.Extension`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Extension {
+    #[default]
+    #[serde(rename = "")]
+    Empty,
     #[serde(rename = "skipped")]
     Skipped,
     #[serde(rename = "failed")]
@@ -31,6 +34,7 @@ pub enum Extension {
 impl Extension {
     pub fn as_str(&self) -> &'static str {
         match self {
+            Extension::Empty => "",
             Extension::Skipped => "skipped",
             Extension::Failed => "failed",
             Extension::Fixed => "fixed",
@@ -40,7 +44,8 @@ impl Extension {
 }
 
 /// Go `store.Keys`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Keys {
     #[serde(rename = "UUID")]
     pub uuid: String,
