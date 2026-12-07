@@ -1,6 +1,6 @@
 //! Port of `go/service/history/taskdlq/processor.go`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -159,7 +159,7 @@ pub struct ProcessorImpl {
     status: AtomicI32,
     ctx: StdMutex<CancellationToken>,
     handle: StdMutex<Option<tokio::task::JoinHandle<()>>>,
-    /// serializes ProcessShard and ProcessPartition
+    /// Serializes periodic sweeps and batches of failover partitions.
     process_mu: Mutex<()>,
     /// guards pending_failover and sweep_cancel
     failover_mu: StdMutex<FailoverState>,
@@ -292,30 +292,11 @@ impl ProcessorImpl {
         if !(self.enabled)() {
             return;
         }
-        for part in parts {
-            if ctx.is_cancelled() {
-                return;
-            }
-            if let Err(e) = self
-                .process_partition(
-                    &ctx,
-                    &part.domain_id,
-                    &part.cluster_attribute_scope,
-                    &part.cluster_attribute_name,
-                )
-                .await
-            {
-                self.logger.error(
-                    "DLQ failover partition reprocessing failed",
-                    &[
-                        tag::shard_id(self.shard_id),
-                        tag::workflow_domain_id(&part.domain_id),
-                        tag::dynamic("cluster-attribute-scope", &part.cluster_attribute_scope),
-                        tag::dynamic("cluster-attribute-name", &part.cluster_attribute_name),
-                        tag::error(&e),
-                    ],
-                );
-            }
+        if let Err(e) = self.process_partitions(&ctx, &parts).await {
+            self.logger.error(
+                "DLQ failover partition reprocessing failed",
+                &[tag::shard_id(self.shard_id), tag::error(&e)],
+            );
         }
     }
 
@@ -616,8 +597,15 @@ impl ProcessorImpl {
         if ctx.is_cancelled() {
             return Err(TaskError::ContextCanceled);
         }
-        let ack_levels = self
-            .mgr
+        let ack_levels = self.get_shard_ack_levels().await?;
+        self.metrics_client
+            .scope(metrics::HISTORY_TASK_DLQ_PROCESSOR_SCOPE, vec![])
+            .record_histogram_value("history_task_dlq_ack_level_rows", ack_levels.len() as f64);
+        self.process_ack_levels(ctx, ack_levels).await
+    }
+
+    async fn get_shard_ack_levels(&self) -> Result<Vec<HistoryDLQAckLevel>> {
+        self.mgr
             .get_history_dlq_ack_levels(HistoryDLQGetAckLevelsRequest {
                 shard_id: self.shard_id,
                 ..Default::default()
@@ -628,8 +616,7 @@ impl ProcessorImpl {
                     "get DLQ ack levels for shard {}: {:?}",
                     self.shard_id, e
                 ))
-            })?;
-        self.process_ack_levels(ctx, ack_levels).await
+            })
     }
 
     /// `ProcessPartition`
@@ -640,14 +627,38 @@ impl ProcessorImpl {
         cluster_attribute_scope: &str,
         cluster_attribute_name: &str,
     ) -> Result<()> {
-        if (self.domain_mode)(&self.domain_name(domain_id)) != HISTORY_TASK_DLQ_MODE_ENABLED {
-            self.logger.debug_tags(
-                "DLQ not enabled for domain, skipping partition processing",
-                &[
-                    tag::shard_id(self.shard_id),
-                    tag::workflow_domain_id(domain_id),
-                ],
-            );
+        self.process_partitions(
+            ctx,
+            &[Partition {
+                domain_id: domain_id.to_string(),
+                cluster_attribute_scope: cluster_attribute_scope.to_string(),
+                cluster_attribute_name: cluster_attribute_name.to_string(),
+            }],
+        )
+        .await
+    }
+
+    async fn process_partitions(&self, ctx: &CancellationToken, parts: &[Partition]) -> Result<()> {
+        let mut enabled_domains = HashMap::new();
+        let mut whole_domains = HashSet::new();
+        let mut wanted = HashSet::new();
+        for part in parts {
+            let domain = part.domain_id.as_str();
+            let enabled = enabled_domains.entry(domain).or_insert_with(|| {
+                (self.domain_mode)(&self.domain_name(domain)) == HISTORY_TASK_DLQ_MODE_ENABLED
+            });
+            if !*enabled {
+                continue;
+            }
+            let scope = part.cluster_attribute_scope.as_str();
+            let name = part.cluster_attribute_name.as_str();
+            if scope.is_empty() && name.is_empty() {
+                whole_domains.insert(domain);
+            } else {
+                wanted.insert((domain, scope, name));
+            }
+        }
+        if whole_domains.is_empty() && wanted.is_empty() {
             return Ok(());
         }
         let _g = self.process_mu.lock().await;
@@ -655,21 +666,15 @@ impl ProcessorImpl {
         if ctx.is_cancelled() {
             return Err(TaskError::ContextCanceled);
         }
-        let ack_levels = self
-            .mgr
-            .get_history_dlq_ack_levels(HistoryDLQGetAckLevelsRequest {
-                shard_id: self.shard_id,
-                domain_id: domain_id.to_string(),
-                cluster_attribute_scope: cluster_attribute_scope.to_string(),
-                cluster_attribute_name: cluster_attribute_name.to_string(),
-            })
-            .await
-            .map_err(|e| {
-                TaskError::Other(format!(
-                    "get DLQ ack levels for partition (shard={} domain={} scope={} name={}): {:?}",
-                    self.shard_id, domain_id, cluster_attribute_scope, cluster_attribute_name, e
+        let mut ack_levels = self.get_shard_ack_levels().await?;
+        ack_levels.retain(|level| {
+            whole_domains.contains(level.domain_id.as_str())
+                || wanted.contains(&(
+                    level.domain_id.as_str(),
+                    level.cluster_attribute_scope.as_str(),
+                    level.cluster_attribute_name.as_str(),
                 ))
-            })?;
+        });
         self.process_ack_levels(ctx, ack_levels).await
     }
 
@@ -720,4 +725,130 @@ pub fn new_processor_from_shard(
         metrics_client: shard.get_metrics_client(),
         logger: shard.get_logger(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Dlq {
+        ack_reads: StdMutex<usize>,
+        task_reads: StdMutex<Vec<(String, String)>>,
+    }
+
+    #[async_trait]
+    impl HistoryTaskDLQManager for Dlq {
+        async fn get_history_dlq_ack_levels(
+            &self,
+            req: HistoryDLQGetAckLevelsRequest,
+        ) -> Result<Vec<HistoryDLQAckLevel>> {
+            assert_eq!(req.shard_id, 1);
+            assert!(req.domain_id.is_empty());
+            *self.ack_reads.lock().unwrap() += 1;
+            Ok([
+                ("whole", "one"),
+                ("whole", "two"),
+                ("single", "one"),
+                ("single", "two"),
+                ("disabled", "one"),
+            ]
+            .into_iter()
+            .map(|(domain, name)| HistoryDLQAckLevel {
+                shard_id: 1,
+                domain_id: domain.to_owned(),
+                cluster_attribute_scope: "scope".to_owned(),
+                cluster_attribute_name: name.to_owned(),
+                task_category: HistoryTaskCategory::Transfer,
+                ack_level_visibility_ts: Time(0),
+                ack_level_task_id: 0,
+            })
+            .collect())
+        }
+
+        async fn get_history_dlq_tasks(
+            &self,
+            req: HistoryDLQGetTasksRequest,
+        ) -> Result<HistoryDLQGetTasksResponse> {
+            self.task_reads
+                .lock()
+                .unwrap()
+                .push((req.domain_id, req.cluster_attribute_name));
+            Ok(HistoryDLQGetTasksResponse {
+                tasks: vec![],
+                page_size_bytes: 0,
+                next_page_token: vec![],
+            })
+        }
+
+        async fn update_history_dlq_ack_level(&self, _: HistoryDLQUpdateAckLevelRequest) -> Result<()> {
+            unreachable!("no tasks returned")
+        }
+
+        async fn delete_history_dlq_tasks(&self, _: HistoryDLQDeleteTasksRequest) -> Result<()> {
+            unreachable!("no tasks returned")
+        }
+    }
+
+    #[async_trait]
+    impl TaskReinjector for Dlq {
+        async fn reinject_history_tasks(
+            &self,
+            _: &CancellationToken,
+            _: Vec<Arc<dyn PersistenceTask>>,
+        ) -> Result<()> {
+            unreachable!("no tasks returned")
+        }
+    }
+
+    #[tokio::test]
+    async fn failover_batch_reads_shard_ack_levels_once_and_filters_partitions() {
+        let dlq = Arc::new(Dlq::default());
+        let processor = new_processor(ProcessorParams {
+            shard_id: 1,
+            manager: dlq.clone(),
+            domain_name: Arc::new(|id| Ok(id.to_owned())),
+            reinjector: dlq.clone(),
+            max_read_level: None,
+            page_size: 10,
+            interval: Arc::new(|_| Duration::from_secs(1)),
+            failover_jitter_max_delay: Arc::new(|| Duration::ZERO),
+            domain_mode: Arc::new(|domain| {
+                if domain == "disabled" {
+                    String::new()
+                } else {
+                    HISTORY_TASK_DLQ_MODE_ENABLED.to_owned()
+                }
+            }),
+            enabled: Arc::new(|| true),
+            host_limiter: HostLimiter::default(),
+            time_source: Arc::new(RealTimeSource),
+            metrics_client: Arc::new(NoopMetrics),
+            logger: Logger::default(),
+        });
+        let parts = [
+            ("whole", "", ""),
+            ("whole", "scope", "one"),
+            ("single", "scope", "two"),
+            ("disabled", "scope", "one"),
+        ]
+        .map(|(domain, scope, name)| Partition {
+            domain_id: domain.to_owned(),
+            cluster_attribute_scope: scope.to_owned(),
+            cluster_attribute_name: name.to_owned(),
+        });
+        processor
+            .process_partitions(&CancellationToken::new(), &parts)
+            .await
+            .unwrap();
+        assert_eq!(*dlq.ack_reads.lock().unwrap(), 1);
+        assert_eq!(
+            *dlq.task_reads.lock().unwrap(),
+            [
+                ("whole".to_owned(), "one".to_owned()),
+                ("whole".to_owned(), "two".to_owned()),
+                ("single".to_owned(), "two".to_owned()),
+            ],
+        );
+    }
 }
