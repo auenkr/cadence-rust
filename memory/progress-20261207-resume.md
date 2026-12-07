@@ -10,6 +10,7 @@
 - The free worker slot moved to the failover manager parity audit while these runs execute.
 - The initial clean workspace run was cancelled before validation completed. The replacement [clean workspace run](https://github.com/auenkr/cadence-rust/actions/runs/47756649139) was dispatched against the same branch and head.
 - Both workspace runs cancelled themselves after the enforced formatter identified two differences in `handler_workflow.rs`. Applied the CI-provided formatting at `581b70640fc18d430a05071299bf0c64fbfc32c7` and dispatched [clean workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/47757494126). The existing mixed gates are on the preceding, behaviorally identical `681d37fe0`.
+- The formatted head passed clean workspace Clippy and tests. The [Elasticsearch and Kafka gate](https://github.com/auenkr/cadence-rust/actions/runs/47756492239) passed on `681d37fe06520db6bf71a9ebdb996036a5ec1d4d`. Its fresh debug binary SHA256 values were server `1081794f1ba2d7e778e62218520b349db089b7c3a702c96949f5970dc439ac16`, history `115cfa65204358d2d75e7719ce790edc005448fbaf7fee002db15b0091a56571`, and worker `009000542cd0b0016da39b36ca79bb7e1ec6709798c1ca1011b0e0612f873e7d`.
 - Disabled [workflow 383974064](https://github.com/auenkr/cadence-rust/actions/workflows/replication-simulation.yml) and cancelled [an obsolete push run](https://github.com/auenkr/cadence-rust/actions/runs/47757269588). The workflow path on master still contains the imported Go push trigger. The candidate's dispatch-only Rust simulation shares that path and workflow ID. Existing Rust runs continue. A subsequent dispatch needs the workflow enabled, so retire the default-branch push trigger or use an isolated enable-dispatch-disable window.
 
 ## Worker scanner follow-up
@@ -26,6 +27,13 @@
 
 - `t3/worker-deprecation-parity` replays Go-generated batch child IDs, adds automatic activity heartbeats and frontend RPC deadlines, and raises activity and decision execution capacity. [Fresh-target cadence-worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47758007453) is pending on `47df32c8f3f015c76d65dfdb228fb07c09cd8a09`. Branch head `86914bde54614f67475bada33e7bf187f39c52cc` adds the evidence note only.
 - A trial merge with failover manager identified one conflict in `sdk/replay.rs`. Preserve both per-decision observations when integrating: replayed activity input for failover and recorded child starts for deprecation. Run both replay regressions on the combined code. Mixed-cluster deprecation validation remains open. The free slot moved to async workflow.
+
+## Worker diagnostics, async workflow and integration
+
+- `t3/worker-diagnostics-parity` aligns diagnostics request and result payloads, enum encoding, polling and metrics. [Worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47758812156) is pending on `1874c1afcc1b7e80ac3925f73c400c8f039b2680`; branch head `b5b146c7c1d8fe658ed3d03c81126a0bab306454` includes the audit note.
+- `t3/worker-asyncworkflow-parity` fixes dynamic enablement, Thrift decoding, signal-with-start conversion, frontend retries and in-flight shutdown. [Worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47758949550) is pending on `bd3eedfee089c1201f86af2b4e29203f0a38d8c5`; branch head `67bed753d75de39261a775b42d91c9bd21987fea` includes the audit note. Mixed-cluster Kafka recovery and DLQ checks remain open.
+- Execution scanner package CI passed. Scanner concurrency, execution scanner and failover manager are now together on `worker-parity-integration-20261207` at `f8c1196f92a687e01592d63c458588bb3760a92a`. [Clean workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/47758995368) is pending. The integration is separate from master.
+- The user reduced the active pool to one GPT-6.2 Sol worker. The archiver audit continues, and cancellation was requested for the newly started scheduler and cron audit. Existing Actions runs continue independently.
 
 ## Advanced canary visibility failure
 
