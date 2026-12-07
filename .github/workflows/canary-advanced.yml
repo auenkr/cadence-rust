@@ -146,8 +146,10 @@ jobs:
           done
           docker ps | tee out/ps.txt
       - name: Enable visibility timing logs
+        id: visibility-timing-settings
         if: inputs.visibility_timings
         continue-on-error: true
+        shell: bash
         run: |
           index=http://localhost:9200/cadence-visibility-dev
           docker exec elasticsearch curl -fsS "$index/_settings?include_defaults=true" > out/visibility-index-settings.json
@@ -156,7 +158,12 @@ jobs:
               "index.indexing.slowlog.threshold.index.warn": "0ms",
               "index.indexing.slowlog.source": "4096",
               "index.search.slowlog.threshold.query.warn": "0ms"
-            }'
+            }' | jq -e '.acknowledged == true'
+          docker exec elasticsearch curl -fsS "$index/_settings?flat_settings=true" > out/visibility-index-settings-enabled.json
+          jq -e '."cadence-visibility-dev".settings
+            | .["index.indexing.slowlog.threshold.index.warn"] == "0ms"
+              and .["index.indexing.slowlog.source"] == "4096"
+              and .["index.search.slowlog.threshold.query.warn"] == "0ms"' out/visibility-index-settings-enabled.json
       - name: Run advanced canary cases
         run: |
           mkdir -p /tmp/cr/config/canary
@@ -175,6 +182,7 @@ jobs:
           sleep $(( ${{ inputs.minutes || 12 }} * 60 ))
           pkill -f cadence-canary || true
       - name: Collect and summarize canary results
+        id: canary-results
         if: always()
         run: |
           set -o pipefail
@@ -197,7 +205,9 @@ jobs:
           grep -i error out/canary.log | head -100 > out/canary-errors.txt || true
           docker logs cadence > out/server.log 2>&1 || true
           docker logs kafka > out/kafka.log 2>&1 || true
-          docker logs elasticsearch > out/elasticsearch.log 2>&1 || true
+          es_log_status=0
+          docker logs elasticsearch > out/elasticsearch.log 2>&1 || es_log_status=$?
+          echo "es-log-status=$es_log_status" >> "$GITHUB_OUTPUT"
           docker exec -u 0 cadence chmod -R a+rX /etc/cadence/archival || true
           chmod -R a+rX out || true
           cat out/summary.txt >> "$GITHUB_STEP_SUMMARY"
@@ -232,7 +242,7 @@ jobs:
               bad += (failures - tolerated) + (completed == 0)
           sys.exit(0 if bad == 0 else 1)
           PY
-      - name: Collect visibility timing logs
+      - name: Collect Kafka visibility timings
         if: ${{ always() && inputs.visibility_timings }}
         continue-on-error: true
         run: |
@@ -242,10 +252,54 @@ jobs:
             --timeout-ms 8000 --property print.timestamp=true --property print.partition=true \
             --property print.offset=true --property print.key=true --property print.value=false \
             2>out/visibility-kafka-read.log | awk -F '\t' '$NF ~ /\/workflow\.visibility$/ {print}' > out/visibility-kafka-timings.txt
-          # The indexed document carries KafkaKey (partition-offset). Search lines
-          # carry the WorkflowID query and per-shard hit counts.
-          docker exec elasticsearch sh -c 'grep -hF /workflow.visibility /usr/share/elasticsearch/logs/*slowlog.json' \
-            > out/visibility-es-timings.jsonl
+      - name: Collect and verify Elasticsearch visibility timings
+        if: ${{ always() && inputs.visibility_timings }}
+        shell: bash
+        env:
+          CANARY_ARM: ${{ matrix.arm }}
+          ES_SETTINGS_OUTCOME: ${{ steps.visibility-timing-settings.outcome }}
+          ES_LOG_STATUS: ${{ steps.canary-results.outputs.es-log-status }}
+        run: |
+          # The ES 7.9.3 Docker image routes both JSON slowlogs to the console.
+          python3 - <<'PY' | tee out/visibility-es-capture-health.txt -a "$GITHUB_STEP_SUMMARY"
+          import json
+          import os
+          from pathlib import Path
+
+          counts = {"index_indexing_slowlog": 0, "index_search_slowlog": 0}
+          totals = counts.copy()
+          log_path = Path("out/elasticsearch.log")
+          with open("out/visibility-es-timings.jsonl", "w") as timings:
+              if log_path.is_file():
+                  with log_path.open(errors="replace") as console:
+                      for line in console:
+                          try:
+                              event = json.loads(line)
+                          except json.JSONDecodeError:
+                              continue
+                          if not isinstance(event, dict) or event.get("type") not in counts:
+                              continue
+                          kind = event["type"]
+                          totals[kind] += 1
+                          message = event.get("message", "")
+                          if "/workflow.visibility" in message and message.startswith(("[cadence-visibility-dev]", "[cadence-visibility-dev/")):
+                              # Keep the timestamp and full message, including KafkaKey
+                              # for indexing and WorkflowID / per-shard hits for search.
+                              timings.write(line.rstrip("\n") + "\n")
+                              counts[kind] += 1
+
+          settings = os.environ["ES_SETTINGS_OUTCOME"] or "unavailable"
+          log_status = os.environ["ES_LOG_STATUS"] or "unavailable"
+          healthy = settings == "success" and log_status == "0" and all(counts.values())
+          print(f"### Elasticsearch visibility timing capture ({os.environ['CANARY_ARM']})")
+          print()
+          print(f"- Status: {'healthy' if healthy else 'incomplete'}")
+          print(f"- Slowlog settings verification: {settings}")
+          print(f"- Docker log read exit code: {log_status}")
+          for kind, count in counts.items():
+              print(f"- {kind}: {count} relevant records / {totals[kind]} total")
+          raise SystemExit(0 if healthy else 1)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -262,7 +316,9 @@ jobs:
             out/ps.txt
             out/rust-binary.sha256
             out/visibility-index-settings.json
+            out/visibility-index-settings-enabled.json
             out/visibility-kafka-read.log
             out/visibility-kafka-timings.txt
             out/visibility-es-timings.jsonl
+            out/visibility-es-capture-health.txt
           retention-days: 3
