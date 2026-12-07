@@ -896,6 +896,75 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
         true
     }
 
+    async fn child_chain_start_version(
+        &self,
+        task: &dyn PersistenceTask,
+        first_run_id: &str,
+        closed_run_policy: Option<&ActiveClusterSelectionPolicy>,
+        closed_run_start_version: i64,
+    ) -> TaskResult<i64> {
+        use cadence_persistence::history_contract::PersistenceError;
+        use cadence_thrift::value::FromThrift;
+
+        let core = self.cache.core();
+        let first_run = core
+            .executions
+            .get_workflow_execution(
+                core.shard.shard_id(),
+                task.get_domain_id().to_owned(),
+                task.get_workflow_id().to_owned(),
+                first_run_id.to_owned(),
+                core.shard.range_id(),
+            )
+            .await;
+        let first_run = match first_run {
+            Ok(run) => run,
+            Err(PersistenceError::EntityNotExists(_)) => return Ok(closed_run_start_version),
+            Err(error) => {
+                return Err(he(crate::wiring::persistence::engine_ndc::to_history_error(
+                    error,
+                )))
+            }
+        };
+        let closed_run_policy = closed_run_policy.map(|policy| api::ActiveClusterSelectionPolicy {
+            cluster_attribute: policy
+                .cluster_attribute
+                .as_ref()
+                .map(|attribute| api::ClusterAttribute {
+                    scope: attribute.scope.clone(),
+                    name: attribute.name.clone(),
+                }),
+        });
+        let first_run_policy = first_run
+            .execution_info
+            .active_cluster_selection_policy
+            .as_ref()
+            .filter(|blob| !blob.data.is_empty())
+            .map(|blob| {
+                let value = super::engine_state::decode(blob).map_err(he)?;
+                api::ActiveClusterSelectionPolicy::from_thrift(&value)
+                    .map_err(|error| TaskError::InternalService(error.to_string()))
+            })
+            .transpose()?;
+        if first_run_policy != closed_run_policy {
+            return Ok(closed_run_start_version);
+        }
+        let Some(history) = first_run.version_histories.as_ref() else {
+            return Ok(closed_run_start_version);
+        };
+        let value = super::engine_state::decode(history).map_err(he)?;
+        let histories = crate::wiring::server::thrift_types_g2::version_histories_from_thrift(&value)
+            .map_err(|error| TaskError::InternalService(error.to_string()))?;
+        histories
+            .histories
+            .get(histories.current_version_history_index as usize)
+            .and_then(|history| history.items.first())
+            .map(|item| item.version)
+            .ok_or_else(|| {
+                TaskError::InternalService("first child run has no current version history item".into())
+            })
+    }
+
     async fn record_child_execution_completed(
         &self,
         r: RecordChildExecutionCompletedRequest,

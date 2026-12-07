@@ -404,6 +404,15 @@ pub trait TransferActiveDependencies: Send + Sync {
     ) -> Result<Arc<dyn ActiveTransferContext>>;
     // workflowcache.WFCache
     fn allow_internal(&self, domain_id: &str, workflow_id: &str) -> bool;
+    async fn child_chain_start_version(
+        &self,
+        _task: &dyn PersistenceTask,
+        _first_run_id: &str,
+        _closed_run_policy: Option<&ActiveClusterSelectionPolicy>,
+        closed_run_start_version: i64,
+    ) -> Result<i64> {
+        Ok(closed_run_start_version)
+    }
     // history.Client
     async fn record_child_execution_completed(
         &self,
@@ -939,9 +948,8 @@ impl TransferActiveTaskExecutor {
             && has_parent
             && !execution_info.is_continued_as_new;
         let first_run_id = &execution_info.first_execution_run_id;
-        let child_start_version = if reply_to_parent_workflow
+        let closed_run_start_version = if reply_to_parent_workflow
             && execution_info.parent_domain_id == task.get_domain_id()
-            && (first_run_id.is_empty() || first_run_id == task.get_run_id())
         {
             Some(ms.start_version()?)
         } else {
@@ -979,6 +987,21 @@ impl TransferActiveTaskExecutor {
         // Communicate the result to parent execution if this is Child Workflow execution
         // and parent domain is in the same cluster
         if reply_to_parent_workflow {
+            let child_start_version = match closed_run_start_version {
+                Some(version) if !first_run_id.is_empty() && first_run_id != task.get_run_id() => {
+                    Some(
+                        self.dependencies
+                            .child_chain_start_version(
+                                task,
+                                first_run_id,
+                                execution_info.active_cluster_selection_policy.as_ref(),
+                                version,
+                            )
+                            .await?,
+                    )
+                }
+                version => version,
+            };
             let request = RecordChildExecutionCompletedRequest {
                 domain_uuid: execution_info.parent_domain_id.clone(),
                 workflow_execution: execution_ref(
