@@ -121,18 +121,17 @@ impl ConsumerManager {
                         eprintln!("ConsumerManager background loop stopped because context is done");
                         break;
                     }
-                    _ = ticker.tick() => {
-                        let previously = enabled;
-                        enabled = self.enabled();
-                        if enabled != previously {
-                            eprintln!("ConsumerManager enabled state changed enabled={enabled}");
-                        }
-                        if enabled {
-                            self.refresh_consumers(&stop).await;
-                        } else {
-                            self.stop_consumers().await;
-                        }
-                    }
+                    _ = ticker.tick() => {}
+                }
+                let previously = enabled;
+                enabled = self.enabled();
+                if enabled != previously {
+                    eprintln!("ConsumerManager enabled state changed enabled={enabled}");
+                }
+                if enabled {
+                    self.refresh_consumers(&stop).await;
+                } else {
+                    self.stop_consumers().await;
                 }
             }
             eprintln!("Stopping ConsumerManager");

@@ -17,6 +17,6 @@ Run with Rust Worker and Go Frontend, Matching, and History, using a Kafka-backe
 
 ## Crate CI
 
-Dispatch `rust-ci.yml` on `t3/worker-asyncworkflow-parity` with `package=cadence-worker` and `clean_target=true`.
-
-- Dispatched head `bd3eedfee089c1201f86af2b4e29203f0a38d8c5`. Conclusion pending at handoff. [GitHub Actions run 47758949550](https://github.com/auenkr/cadence-rust/actions/runs/47758949550)
+- Head `bd3eedfee089c1201f86af2b4e29203f0a38d8c5`, conclusion `failure`. Formatting passed. Clippy exited 101 while compiling the library and test targets because the manager's `tokio::select!` could retain a non-`Send` `watch::Ref` across `refresh_consumers().await`. The test step was skipped. [GitHub Actions run 47758949550](https://github.com/auenkr/cadence-rust/actions/runs/47758949550)
+- The follow-up ends the selection before awaiting a refresh or stopping consumers. The shutdown branch still takes priority, and each timer tick still reads the current enable flag and performs the same action.
+- To reproduce package validation on the follow-up branch, run `gh workflow run rust-ci.yml --repo auenkr/cadence-rust --ref t3/worker-asyncworkflow-ci-followup -f package=cadence-worker -f clean_target=true`.
