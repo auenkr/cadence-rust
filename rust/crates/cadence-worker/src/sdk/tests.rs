@@ -2200,9 +2200,13 @@ async fn scheduler_invalid_cron_fails_workflow() {
 }
 
 fn diagnostics_registry() -> Registry {
+    diagnostics_registry_with_metrics(crate::metrics::noop())
+}
+
+fn diagnostics_registry_with_metrics(metrics: crate::metrics::Sink) -> Registry {
     let dc = crate::diagnostics::workflow::DiagnosticsContext {
         client: crate::client::CadenceClient::connect_lazy("http://127.0.0.1:1").unwrap(),
-        metrics: crate::metrics::noop(),
+        metrics,
         kafka: None,
         cluster: "c1".into(),
     };
@@ -2236,13 +2240,20 @@ async fn diagnostics_workflow_schedules_identify_issues() {
         dg::IDENTIFY_ISSUES_ACTIVITY
     );
     let sent: serde_json::Value = serde_json::from_slice(&a.input.as_ref().unwrap().data).unwrap();
-    assert_eq!(sent["Domain"], "d");
+    assert_eq!(
+        sent,
+        serde_json::json!({"Domain": "d", "Execution": {"workflowId": "w", "runId": "r"}})
+    );
+    assert_eq!(a.schedule_to_close_timeout.as_ref().unwrap().seconds, 10);
+    assert_eq!(a.schedule_to_start_timeout.as_ref().unwrap().seconds, 5);
+    assert_eq!(a.start_to_close_timeout.as_ref().unwrap().seconds, 5);
+    assert!(a.retry_policy.is_none());
 }
 
 #[tokio::test]
 async fn diagnostics_workflow_runs_root_cause_after_identify() {
     use crate::diagnostics as dg;
-    let events = vec![
+    let mut events = vec![
         ev(1, started_with(dg::TASK_LIST, diagnostics_input())),
         ev(2, dt_sched()),
         ev(3, dt_started()),
@@ -2269,13 +2280,66 @@ async fn diagnostics_workflow_runs_root_cause_after_identify() {
         ev(8, dt_sched()),
         ev(9, dt_started()),
     ];
-    let out =
-        process_decision_task(&diagnostics_registry(), input(dg::WORKFLOW_TYPE, events)).unwrap();
+    let out = process_decision_task(
+        &diagnostics_registry(),
+        input(dg::WORKFLOW_TYPE, events.clone()),
+    )
+    .unwrap();
     let a = scheduled_activity(&out.decisions);
     assert_eq!(
         a.activity_type.as_ref().unwrap().name,
         dg::ROOT_CAUSE_ISSUES_ACTIVITY
     );
+    let sent: serde_json::Value = serde_json::from_slice(&a.input.as_ref().unwrap().data).unwrap();
+    assert_eq!(sent, serde_json::json!({"Domain": "d", "Issues": null}));
+    assert!(a.retry_policy.is_none());
+
+    events.extend([
+        ev(10, dt_completed()),
+        ev(11, activity_scheduled(&a.activity_id)),
+        ev(
+            12,
+            A::ActivityTaskCompletedEventAttributes(pb::ActivityTaskCompletedEventAttributes {
+                scheduled_event_id: 11,
+                ..Default::default()
+            }),
+        ),
+        ev(13, dt_sched()),
+        ev(14, dt_started()),
+    ]);
+    let metrics =
+        std::sync::Arc::new(cadence_service_core::matching_metrics::RecordingMetricSink::default());
+    let out = process_decision_task(
+        &diagnostics_registry_with_metrics(metrics.clone()),
+        input(dg::WORKFLOW_TYPE, events),
+    )
+    .unwrap();
+    assert!(matches!(
+        out.decisions[0].attributes,
+        Some(DA::CompleteWorkflowExecutionDecisionAttributes(_))
+    ));
+    let events = metrics.events();
+    let scope = dg::workflow::DIAGNOSTICS_WORKFLOW_SCOPE;
+    assert!(events.iter().all(|event| event.tags["operation"] == scope));
+    for name in [
+        dg::workflow::DIAGNOSTICS_WORKFLOW_STARTED_COUNT,
+        dg::workflow::DIAGNOSTICS_WORKFLOW_SUCCESS,
+    ] {
+        let counter: Vec<_> = events.iter().filter(|event| event.name == name).collect();
+        assert_eq!(counter.len(), 1);
+        assert_eq!(counter[0].tags["domain"], "d");
+    }
+    for name in [
+        dg::workflow::DIAGNOSTICS_WORKFLOW_EXECUTION_LATENCY,
+        dg::workflow::DIAGNOSTICS_WORKFLOW_EXECUTION_LATENCY_HISTOGRAM,
+    ] {
+        let domains: Vec<_> = events
+            .iter()
+            .filter(|event| event.name == name)
+            .map(|event| event.tags["domain"].as_str())
+            .collect();
+        assert_eq!(domains, ["d", "all"]);
+    }
 }
 
 #[tokio::test]
@@ -2300,25 +2364,131 @@ async fn diagnostics_starter_starts_child_and_answers_query() {
         seconds: 10,
         nanos: 0,
     });
-    let events = vec![
+    let mut events = vec![
         ev(1, A::WorkflowExecutionStartedEventAttributes(st)),
         ev(2, dt_sched()),
         ev(3, dt_started()),
     ];
-    let mut task = input(dg::STARTER_WORKFLOW_TYPE, events);
-    task.queries = vec![Query {
-        id: "1".into(),
-        query_type: dg::QUERY_REPORT.into(),
-        args: Vec::new(),
-    }];
-    let out = process_decision_task(&diagnostics_registry(), task).unwrap();
+    let starter_task = |events| {
+        let mut task = input(dg::STARTER_WORKFLOW_TYPE, events);
+        task.queries = vec![Query {
+            id: "1".into(),
+            query_type: dg::QUERY_REPORT.into(),
+            args: Vec::new(),
+        }];
+        task
+    };
+    let registry = diagnostics_registry();
+    let out = process_decision_task(&registry, starter_task(events.clone())).unwrap();
     assert_eq!(out.decisions.len(), 1, "{:?}", out.decisions);
     let Some(DA::StartChildWorkflowExecutionDecisionAttributes(c)) = &out.decisions[0].attributes
     else {
         panic!("expected start child, got {:?}", out.decisions);
     };
     assert_eq!(c.workflow_type.as_ref().unwrap().name, dg::WORKFLOW_TYPE);
-    let v: serde_json::Value =
-        serde_json::from_slice(&out.query_results[0].1.clone().unwrap()).unwrap();
-    assert_eq!(v["DiagnosticsCompleted"], false);
+    let initial: dg::workflow::DiagnosticsStarterWorkflowResult =
+        converter::decode(out.query_results[0].1.as_ref().unwrap()).unwrap();
+    assert_eq!(initial.diagnostics_result, Some(Default::default()));
+    assert!(!initial.diagnostics_completed);
+
+    let child_id = &c.workflow_id;
+    let child_report = dg::workflow::DiagnosticsWorkflowResult {
+        retries: Some(dg::workflow::Section {
+            issues: Vec::new(),
+            runbook: dg::LINK_TO_RETRIES_RUNBOOK.to_owned(),
+        }),
+        ..Default::default()
+    };
+    let child_execution = execution(child_id, "child-run");
+    events.extend([
+        ev(4, dt_completed()),
+        ev(
+            5,
+            A::StartChildWorkflowExecutionInitiatedEventAttributes(
+                pb::StartChildWorkflowExecutionInitiatedEventAttributes {
+                    workflow_id: child_id.to_owned(),
+                    ..Default::default()
+                },
+            ),
+        ),
+        ev(
+            6,
+            A::ChildWorkflowExecutionStartedEventAttributes(
+                pb::ChildWorkflowExecutionStartedEventAttributes {
+                    workflow_execution: child_execution.clone(),
+                    initiated_event_id: 5,
+                    ..Default::default()
+                },
+            ),
+        ),
+        ev(
+            7,
+            A::ChildWorkflowExecutionCompletedEventAttributes(
+                pb::ChildWorkflowExecutionCompletedEventAttributes {
+                    workflow_execution: child_execution,
+                    initiated_event_id: 5,
+                    started_event_id: 6,
+                    result: Some(pb::Payload {
+                        data: converter::encode(&child_report).unwrap(),
+                    }),
+                    ..Default::default()
+                },
+            ),
+        ),
+        ev(8, dt_sched()),
+        ev(9, dt_started()),
+    ]);
+    let out = process_decision_task(&registry, starter_task(events.clone())).unwrap();
+    let activity = scheduled_activity(&out.decisions);
+    assert_eq!(
+        activity.activity_type.as_ref().unwrap().name,
+        dg::EMIT_USAGE_LOGS_ACTIVITY
+    );
+    assert!(activity.retry_policy.is_none());
+    let usage: dg::workflow::UsageDataInput =
+        converter::decode(&activity.input.as_ref().unwrap().data).unwrap();
+    assert_eq!(usage.issue_type, "-Retry");
+    assert_eq!(&usage.diagnostics_workflow_id, child_id);
+    assert_eq!(usage.diagnostics_run_id, "child-run");
+    assert_eq!(usage.environment, "c1");
+    let report = dg::workflow::DiagnosticsStarterWorkflowResult {
+        diagnostics_result: Some(child_report),
+        diagnostics_completed: true,
+    };
+    let query_result: dg::workflow::DiagnosticsStarterWorkflowResult =
+        converter::decode(out.query_results[0].1.as_ref().unwrap()).unwrap();
+    assert_eq!(query_result, report);
+
+    for outcome in [
+        A::ActivityTaskCompletedEventAttributes(pb::ActivityTaskCompletedEventAttributes {
+            scheduled_event_id: 11,
+            ..Default::default()
+        }),
+        A::ActivityTaskFailedEventAttributes(pb::ActivityTaskFailedEventAttributes {
+            scheduled_event_id: 11,
+            failure: Some(pb::Failure {
+                reason: "Kafka unavailable".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+    ] {
+        let mut history = events.clone();
+        history.extend([
+            ev(10, dt_completed()),
+            ev(11, activity_scheduled(&activity.activity_id)),
+            ev(12, outcome),
+            ev(13, dt_sched()),
+            ev(14, dt_started()),
+        ]);
+        let out = process_decision_task(&registry, starter_task(history)).unwrap();
+        let Some(DA::CompleteWorkflowExecutionDecisionAttributes(completed)) =
+            &out.decisions[0].attributes
+        else {
+            panic!("expected complete, got {:?}", out.decisions);
+        };
+        let body: dg::workflow::DiagnosticsStarterWorkflowResult =
+            converter::decode(&completed.result.as_ref().unwrap().data).unwrap();
+        assert_eq!(body, report);
+    }
 }
