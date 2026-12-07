@@ -316,6 +316,8 @@ pub fn fields(name: &str) -> Option<Fields> {
             (460, 12, Inner::Struct("shared.SemaphoreAcquireInitiatedEventAttributes")),
             (470, 12, Inner::Struct("shared.SemaphoreAcquiredEventAttributes")),
             (480, 12, Inner::Struct("shared.SemaphoreReleasedEventAttributes")),
+            (490, 12, Inner::Struct("shared.SemaphoreAcquireFailedEventAttributes")),
+            (500, 12, Inner::Struct("shared.SemaphoreTokenLostEventAttributes")),
         ],
         "shared.MarkerRecordedEventAttributes" => &[
             (10, 11, Inner::None),
@@ -395,10 +397,15 @@ pub fn fields(name: &str) -> Option<Fields> {
         "shared.SearchAttributes" => &[
             (10, 13, Inner::Map(11, 11, None)),
         ],
+        "shared.SemaphoreAcquireFailedEventAttributes" => &[
+            (10, 8, Inner::None),
+            (20, 10, Inner::None),
+        ],
         "shared.SemaphoreAcquireInitiatedEventAttributes" => &[
             (10, 11, Inner::None),
             (20, 8, Inner::None),
             (30, 10, Inner::None),
+            (40, 11, Inner::None),
         ],
         "shared.SemaphoreAcquiredEventAttributes" => &[
             (10, 8, Inner::None),
@@ -408,6 +415,11 @@ pub fn fields(name: &str) -> Option<Fields> {
             (10, 8, Inner::None),
             (20, 10, Inner::None),
             (30, 10, Inner::None),
+        ],
+        "shared.SemaphoreTokenLostEventAttributes" => &[
+            (10, 8, Inner::None),
+            (20, 10, Inner::None),
+            (30, 8, Inner::None),
         ],
         "shared.SignalExternalWorkflowExecutionFailedEventAttributes" => &[
             (10, 8, Inner::None),
@@ -569,6 +581,9 @@ pub fn fields(name: &str) -> Option<Fields> {
             (160, 11, Inner::None),
             (170, 8, Inner::None),
             (180, 12, Inner::Struct("shared.ActiveClusterSelectionPolicy")),
+            (190, 12, Inner::Struct("shared.WorkflowExecution")),
+            (200, 10, Inner::None),
+            (210, 10, Inner::None),
         ],
         "shared.WorkflowExecutionTerminatedEventAttributes" => &[
             (10, 11, Inner::None),

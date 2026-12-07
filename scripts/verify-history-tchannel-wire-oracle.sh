@@ -14,8 +14,12 @@ case "$go_version" in
     ;;
 esac
 
-observed="$(mktemp "${TMPDIR:-/tmp}/history-tchannel-wire-oracle.XXXXXX.json")"
-trap 'rm -f "$observed"' EXIT
+if [[ -n "${CADENCE_THRIFT_WIRE_FIXTURE_OUT:-}" ]]; then
+  observed="$CADENCE_THRIFT_WIRE_FIXTURE_OUT"
+else
+  observed="$(mktemp "${TMPDIR:-/tmp}/history-tchannel-wire-oracle.XXXXXX.json")"
+  trap 'rm -f "$observed"' EXIT
+fi
 (
   cd "$repo_root/go"
   CADENCE_THRIFT_WIRE_FIXTURE_OUT="$observed" \
