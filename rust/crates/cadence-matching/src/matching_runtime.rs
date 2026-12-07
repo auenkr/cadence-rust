@@ -8,7 +8,10 @@
 #[cfg(test)]
 #[path = "matching_failover_callback_tests.rs"]
 mod failover_callback_tests;
-use crate::{admin::DynamicConfigOverlay, grpc_matching::Matching};
+use crate::{
+    admin::DynamicConfigOverlay, grpc_matching::Matching,
+    matching_registry_native::NativeShardSelection,
+};
 use cadence_persistence::matching_task_store::MatchingTaskStore;
 use std::{
     future::Future,
@@ -50,6 +53,7 @@ fn observed_shard_onboarding(
 /// registry publication still performs its synchronous assignment recheck.
 pub type NativeShardOwnershipCheck = Arc<
     dyn Fn(
+            uuid::Uuid,
             cadence_common::go_string::GoString,
             bool,
         ) -> Pin<Box<dyn Future<Output = Result<(), tonic::Status>> + Send>>
@@ -75,33 +79,27 @@ pub(crate) type NativeShardLookup = Arc<
 
 pub(crate) fn native_shard_ownership_check(
     membership: crate::matching_membership::Membership,
-    percentage: Arc<dyn Fn() -> i64 + Send + Sync>,
-    exclude: Arc<dyn Fn() -> bool + Send + Sync>,
+    select_shard: NativeShardSelection,
     draining: tokio::sync::watch::Receiver<bool>,
     lookup: NativeShardLookup,
 ) -> NativeShardOwnershipCheck {
-    Arc::new(move |name, cached| {
+    Arc::new(move |domain, name, cached| {
         let membership = membership.clone();
-        let percentage = percentage.clone();
-        let exclude = exclude.clone();
+        let select_shard = select_shard.clone();
         let draining = draining.clone();
         let lookup = lookup.clone();
         Box::pin(async move {
             if *draining.borrow() {
                 return Err(membership.task_list_not_owned_by_bytes(&name, "not known"));
             }
-            if crate::matching_shard_routing::task_list_excluded_from_shard_distributor_bytes(
-                name.as_bytes(),
-                percentage(),
-                exclude(),
-            ) {
+            let Some(shard) = select_shard(domain, &name) else {
                 return if cached {
                     Ok(())
                 } else {
                     membership.check_task_list_bytes(&name)
                 };
-            }
-            let result = lookup(name.as_bytes().to_vec()).await;
+            };
+            let result = lookup(shard.into_owned()).await;
             if *draining.borrow() {
                 return Err(membership.task_list_not_owned_by_bytes(&name, "not known"));
             }
@@ -120,20 +118,19 @@ pub(crate) fn native_shard_ownership_check(
     })
 }
 
-fn native_noop_shard_policy(
+fn native_name_shard_selection(
     percentage_onboarded: Arc<dyn Fn() -> i64 + Send + Sync>,
     exclude_short_lived: Arc<dyn Fn() -> bool + Send + Sync>,
-) -> crate::matching_registry_native::NativeQueueOwnershipPolicy {
-    crate::matching_registry_native::NativeQueueOwnershipPolicy {
-        is_shard_distributor_eligible: Arc::new(move |name| {
-            !crate::matching_shard_routing::task_list_excluded_from_shard_distributor_bytes(
+) -> NativeShardSelection {
+    Arc::new(move |_, name| {
+        cadence_common::matching_shards::TaskListShardMode::TaskListName
+            .onboarded_key(
+                b"",
                 name.as_bytes(),
                 percentage_onboarded(),
                 exclude_short_lived(),
             )
-        }),
-        has_local_processor: Arc::new(|_| false),
-    }
+    })
 }
 
 fn shard_task_list_ownership_check(
@@ -575,14 +572,18 @@ impl MatchingRuntime {
                     >,
                 >
         });
+        let select_shard =
+            native_name_shard_selection(percentage_onboarded.clone(), exclude_short_lived.clone());
         if let Some(registry) = &self.native_registry {
-            let percentage = percentage_onboarded.clone();
-            let exclude = exclude_short_lived.clone();
             let native_executor = executor.clone();
-            registry.set_ownership_policy(crate::matching_registry_native::NativeQueueOwnershipPolicy {
-                is_shard_distributor_eligible: Arc::new(move |name| !crate::matching_shard_routing::task_list_excluded_from_shard_distributor_bytes(name.as_bytes(), percentage(), exclude())),
-                has_local_processor: Arc::new(move |name| native_executor.has_local_shard_process_raw(name.as_bytes())),
-            });
+            registry.set_ownership_policy(
+                crate::matching_registry_native::NativeQueueOwnershipPolicy {
+                    onboarded_shard: select_shard.clone(),
+                    has_local_processor: Arc::new(move |shard| {
+                        native_executor.has_local_shard_process_raw(shard)
+                    }),
+                },
+            );
         }
         let raw_executor = executor.clone();
         let raw_lookup: NativeShardLookup = Arc::new(move |name| {
@@ -591,8 +592,7 @@ impl MatchingRuntime {
         });
         self.native_shard_ownership = Some(native_shard_ownership_check(
             membership.clone(),
-            percentage_onboarded.clone(),
-            exclude_short_lived.clone(),
+            select_shard,
             drain_tx.subscribe(),
             raw_lookup,
         ));
@@ -661,11 +661,15 @@ impl MatchingRuntime {
         exclude_short_lived: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Self {
         let percentage_onboarded = observed_shard_onboarding(&membership, percentage_onboarded);
+        let select_shard =
+            native_name_shard_selection(percentage_onboarded.clone(), exclude_short_lived.clone());
         if let Some(registry) = &self.native_registry {
-            registry.set_ownership_policy(native_noop_shard_policy(
-                percentage_onboarded.clone(),
-                exclude_short_lived.clone(),
-            ));
+            registry.set_ownership_policy(
+                crate::matching_registry_native::NativeQueueOwnershipPolicy {
+                    onboarded_shard: select_shard.clone(),
+                    has_local_processor: Arc::new(|_| false),
+                },
+            );
         }
         let executor = crate::matching_shard_distributor::NoopShardExecutor;
         let (drain_tx, _) = tokio::sync::watch::channel(false);
@@ -694,8 +698,7 @@ impl MatchingRuntime {
         });
         self.native_shard_ownership = Some(native_shard_ownership_check(
             membership.clone(),
-            percentage_onboarded.clone(),
-            exclude_short_lived.clone(),
+            select_shard,
             drain_tx.subscribe(),
             raw_lookup,
         ));
@@ -1421,21 +1424,27 @@ mod tests {
         )
         .with_membership(membership.native_membership());
         let percent = Arc::new(AtomicI64::new(100));
-        registry.set_ownership_policy(native_noop_shard_policy(
-            Arc::new({
-                let percent = percent.clone();
-                move || percent.load(Ordering::SeqCst)
-            }),
-            Arc::new(|| false),
-        ));
+        registry.set_ownership_policy(crate::matching_registry_native::NativeQueueOwnershipPolicy {
+            onboarded_shard: native_name_shard_selection(
+                Arc::new({
+                    let percent = percent.clone();
+                    move || percent.load(Ordering::SeqCst)
+                }),
+                Arc::new(|| false),
+            ),
+            has_local_processor: Arc::new(|_| false),
+        });
+        let domain = uuid::Uuid::nil();
         let raw = cadence_common::go_string::GoString::from(&b"queue-\xff"[..]);
         let expected = membership.task_list_not_owned_by_bytes(&raw, "not known");
-        let actual = registry.check_task_list_ownership(&raw, true).unwrap_err();
+        let actual = registry
+            .check_task_list_ownership(domain, &raw, true)
+            .unwrap_err();
         assert_eq!(actual.code(), expected.code());
         assert_eq!(actual.details(), expected.details());
         percent.store(0, Ordering::SeqCst);
-        assert!(registry.check_task_list_ownership(&raw, true).is_ok());
-        assert!(registry.check_task_list_ownership(&raw, false).is_err());
+        assert!(registry.check_task_list_ownership(domain, &raw, true).is_ok());
+        assert!(registry.check_task_list_ownership(domain, &raw, false).is_err());
     }
 
     #[tokio::test]
@@ -1697,23 +1706,23 @@ mod tests {
         });
         let check = native_shard_ownership_check(
             empty_membership(),
-            Arc::new(|| 100),
-            Arc::new(|| false),
+            native_name_shard_selection(Arc::new(|| 100), Arc::new(|| false)),
             receiver,
             lookup,
         );
+        let domain = uuid::Uuid::nil();
         let raw = GoString::from(&b"bad-\xff"[..]);
         assert_eq!(
-            check(raw.clone(), false).await.unwrap_err().code(),
+            check(domain, raw.clone(), false).await.unwrap_err().code(),
             tonic::Code::Aborted
         );
         assert_eq!(seen.lock().unwrap().as_slice(), &[b"bad-\xff".to_vec()]);
-        let error = check(GoString::from("other"), false).await.unwrap_err();
+        let error = check(domain, GoString::from("other"), false).await.unwrap_err();
         assert_eq!(error.code(), tonic::Code::Internal);
         assert!(error.message().contains("offline"));
         drain.send(true).unwrap();
         assert_eq!(
-            check(raw, false).await.unwrap_err().code(),
+            check(domain, raw, false).await.unwrap_err().code(),
             tonic::Code::Aborted
         );
         assert_eq!(seen.lock().unwrap().len(), 2);
@@ -1727,17 +1736,37 @@ mod tests {
             Arc::new(|_| Box::pin(async { panic!("excluded names skip executor") }));
         let check = native_shard_ownership_check(
             empty_membership(),
-            Arc::new(|| 0),
-            Arc::new(|| false),
+            native_name_shard_selection(Arc::new(|| 0), Arc::new(|| false)),
             receiver,
             lookup,
         );
+        let domain = uuid::Uuid::nil();
         let raw = GoString::from(&b"raw-\xff"[..]);
-        assert!(check(raw.clone(), true).await.is_ok());
+        assert!(check(domain, raw.clone(), true).await.is_ok());
         assert_eq!(
-            check(raw, false).await.unwrap_err().code(),
+            check(domain, raw, false).await.unwrap_err().code(),
             tonic::Code::Internal
         );
+    }
+
+    #[tokio::test]
+    async fn native_admission_requests_the_shard_selected_for_the_domain() {
+        let expected_domain = uuid::Uuid::from_u128(1);
+        let (_drain, receiver) = tokio::sync::watch::channel(false);
+        let check = native_shard_ownership_check(
+            empty_membership(),
+            Arc::new(move |domain, name| {
+                assert_eq!(domain, expected_domain);
+                assert_eq!(name.as_bytes(), b"orders");
+                Some(std::borrow::Cow::Borrowed(b"127"))
+            }),
+            receiver,
+            Arc::new(|shard| {
+                assert_eq!(shard, b"127");
+                Box::pin(async { Ok(()) })
+            }),
+        );
+        assert!(check(expected_domain, "orders".into(), false).await.is_ok());
     }
 
     #[test]

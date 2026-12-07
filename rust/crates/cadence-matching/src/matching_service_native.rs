@@ -1383,7 +1383,7 @@ mod tests {
                 service
                     .engine
                     .registry
-                    .set_shard_admission(Arc::new(|_, _| {
+                    .set_shard_admission(Arc::new(|_, _, _| {
                         Box::pin(async { Err(Status::internal("manager unavailable")) })
                     }));
                 let domain: GoString = uuid::Uuid::from_u128(1).to_string().into();
@@ -1553,7 +1553,7 @@ mod tests {
         service
             .engine
             .registry
-            .set_shard_admission(Arc::new(move |_, _| {
+            .set_shard_admission(Arc::new(move |_, _, _| {
                 calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let release = release.clone();
                 let completion = completion.clone();

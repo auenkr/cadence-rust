@@ -147,10 +147,13 @@ pub struct NativeMembership {
 }
 
 /// Synchronous snapshot policy used while the registry lock is held.
+pub type NativeShardSelection =
+    Arc<dyn for<'a> Fn(Uuid, &'a GoString) -> Option<std::borrow::Cow<'a, [u8]>> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct NativeQueueOwnershipPolicy {
-    pub is_shard_distributor_eligible: Arc<dyn Fn(&GoString) -> bool + Send + Sync>,
-    pub has_local_processor: Arc<dyn Fn(&GoString) -> bool + Send + Sync>,
+    pub onboarded_shard: NativeShardSelection,
+    pub has_local_processor: Arc<dyn Fn(&[u8]) -> bool + Send + Sync>,
 }
 
 /// Domain-cache seams (Go `domainCache`). Names are diagnostic tags only.
@@ -1085,6 +1088,7 @@ impl NativeQueueRegistry {
 
     pub(crate) fn check_task_list_ownership(
         &self,
+        domain: Uuid,
         name: &GoString,
         cached: bool,
     ) -> Result<(), Status> {
@@ -1099,8 +1103,8 @@ impl NativeQueueRegistry {
                 .as_ref()
                 .map_or(Ok(()), |membership| (membership.check_task_list)(name));
         };
-        if (policy.is_shard_distributor_eligible)(name) {
-            if (policy.has_local_processor)(name) {
+        if let Some(shard) = (policy.onboarded_shard)(domain, name) {
+            if (policy.has_local_processor)(&shard) {
                 return Ok(());
             }
             return Err(self.membership.as_ref().map_or_else(
@@ -1137,7 +1141,7 @@ impl NativeQueueRegistry {
                     // The shard executor unloads onboarded lists when a shard moves.
                     if policy
                         .as_ref()
-                        .is_some_and(|policy| (policy.is_shard_distributor_eligible)(&key.1))
+                        .is_some_and(|policy| (policy.onboarded_shard)(key.0, &key.1).is_some())
                     {
                         continue;
                     }
@@ -1197,7 +1201,7 @@ impl NativeQueueRegistry {
                     .clone();
                 if let Some(check) = check {
                     let cached = self.contains_cached(&key);
-                    check(key.name.clone(), cached).await?;
+                    check(key.domain_id, key.name.clone(), cached).await?;
                 }
                 // Do not dispatch startup if admission completed after expiry.
                 if deadline.is_some_and(|d| tokio::time::Instant::now() >= d) {
@@ -1251,7 +1255,8 @@ impl NativeQueueRegistry {
         if owner.queue.is_stopped() {
             return None;
         }
-        self.check_task_list_ownership(&key.name, true).ok()?;
+        self.check_task_list_ownership(key.domain_id, &key.name, true)
+            .ok()?;
         Some(Self::handle_of(owner))
     }
 
@@ -1291,7 +1296,7 @@ impl NativeQueueRegistry {
             .owners
             .get(&lookup)
             .is_some_and(|owner| !owner.queue.is_stopped());
-        registry.check_task_list_ownership(&key.name, cached)?;
+        registry.check_task_list_ownership(key.domain_id, &key.name, cached)?;
         if state
             .owners
             .get(&lookup)
@@ -1325,7 +1330,7 @@ impl NativeQueueRegistry {
             }
             return Err(Status::unavailable("Matching registry stopped."));
         }
-        if let Err(error) = registry.check_task_list_ownership(&key.name, false) {
+        if let Err(error) = registry.check_task_list_ownership(key.domain_id, &key.name, false) {
             drop(state);
             let _ = owner.finish(now, readers);
             return Err(error);
@@ -2723,13 +2728,12 @@ mod tests {
         let (drain, receiver) = tokio::sync::watch::channel(false);
         let check = crate::matching_runtime::native_shard_ownership_check(
             crate::matching_membership::Membership::new("local", vec![]),
-            Arc::new(|| 100),
-            Arc::new(|| false),
+            Arc::new(|_, name| Some(std::borrow::Cow::Borrowed(name.as_bytes()))),
             receiver,
             lookup,
         );
         registry.set_ownership_policy(NativeQueueOwnershipPolicy {
-            is_shard_distributor_eligible: Arc::new(|_| true),
+            onboarded_shard: Arc::new(|_, name| Some(std::borrow::Cow::Borrowed(name.as_bytes()))),
             has_local_processor: Arc::new(move |_| assigned.load(Ordering::SeqCst)),
         });
         let clone = registry.clone();
@@ -2753,7 +2757,7 @@ mod tests {
         let (_dir, registry) = fixture();
         let calls = Arc::new(Mutex::new(Vec::new()));
         let seen = calls.clone();
-        registry.set_shard_admission(Arc::new(move |_, cached| {
+        registry.set_shard_admission(Arc::new(move |_, _, cached| {
             seen.lock().unwrap().push(cached);
             Box::pin(async { Ok(()) })
         }));
@@ -2769,7 +2773,7 @@ mod tests {
     #[tokio::test]
     async fn admission_failure_cancellation_and_shutdown_never_publish() {
         let (_dir, registry) = fixture();
-        registry.set_shard_admission(Arc::new(|_, _| {
+        registry.set_shard_admission(Arc::new(|_, _, _| {
             Box::pin(async { Err(Status::unavailable("heartbeat failed")) })
         }));
         assert_eq!(
@@ -2786,7 +2790,7 @@ mod tests {
         let release = Arc::new(tokio::sync::Notify::new());
         let started = entered.clone();
         let unblock = release.clone();
-        registry.set_shard_admission(Arc::new(move |_, _| {
+        registry.set_shard_admission(Arc::new(move |_, _, _| {
             let started = started.clone();
             let unblock = unblock.clone();
             Box::pin(async move {

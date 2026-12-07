@@ -328,7 +328,8 @@ impl NativeMatchingIntegration for NativeMatchingHost {
         NativeControlContext::domain_name(self.control.as_ref(), id).ok()
     }
     fn check_owned(&self, key: &TaskListKeyBytes) -> Result<(), Status> {
-        self.registry.check_task_list_ownership(&key.name, true)
+        self.registry
+            .check_task_list_ownership(key.domain_id, &key.name, true)
     }
     fn domain_for_name(&self, name: &GoString) -> Result<uuid::Uuid, Status> {
         self.control.domain_id(name)

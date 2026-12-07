@@ -118,7 +118,8 @@ impl NativeControlContextApi for NativeMatchingControlContext {
     ) -> Result<(), Status> {
         // Keep the registry as part of this concrete context's construction
         // contract, and route by the exact raw name used as the registry key.
-        self.registry.check_task_list_ownership(&key.name, true)
+        self.registry
+            .check_task_list_ownership(key.domain_id, &key.name, true)
     }
 
     fn return_all_kinds(&self) -> bool {
