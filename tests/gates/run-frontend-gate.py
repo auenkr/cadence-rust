@@ -599,14 +599,24 @@ def worker_parent_close_gate():
     expected_hosts = {primary_addr, secondary_addr}
     all_shards = set(range(history_shards))
 
-    def split_owners(parent, snapshot):
-        terminate = snapshot[parent + '-terminate']
-        cancel = snapshot[parent + '-cancel']
-        moving = set(terminate.get('shardIDs') or [])
-        staying = set(cancel.get('shardIDs') or [])
-        return (terminate.get('address') == secondary_addr and cancel.get('address') == primary_addr
-                and bool(moving) and bool(staying) and moving.isdisjoint(staying)
-                and moving.union(staying) == all_shards)
+    def routed_to_split(parent, snapshot):
+        return (snapshot[parent + '-terminate'].get('address') == secondary_addr
+                and snapshot[parent + '-cancel'].get('address') == primary_addr)
+
+    def child_shards(snapshot):
+        result = {}
+        for wid in snapshot:
+            raw = subprocess.check_output([*cli_t, 'admin', 'history_host', 'getshard',
+                                           '--workflow_id', wid, '--number_of_shards', str(history_shards)],
+                                          text=True, timeout=15, stderr=subprocess.STDOUT)
+            result[wid] = int(raw.strip().removeprefix(f'ShardID for workflowID: {wid} is '))
+        return result
+
+    def split_owners(parent, snapshot, shards):
+        # Go reports local shard items, which can overlap after membership changes.
+        # Check each child's shard on the host Go Frontend actually routes it to.
+        return (routed_to_split(parent, snapshot) and len(set(shards.values())) == len(shards)
+                and all(shard in (snapshot[wid].get('shardIDs') or []) for wid, shard in shards.items()))
 
     def acquired(snapshot):
         return all(info.get('address') == primary_addr and set(info.get('shardIDs') or []) == all_shards
@@ -620,16 +630,18 @@ def worker_parent_close_gate():
         i += 1
         try:
             before = owners(parent)
+            detail = json.dumps(before)
+            if transfer and routed_to_split(parent, before):
+                shards = child_shards(before)
+                detail = json.dumps({'childShards': shards, 'owners': before})
+                if split_owners(parent, before, shards):
+                    break
+            if not transfer and {info.get('address') for info in before.values() if info.get('shardIDs')} == expected_hosts:
+                break
         except subprocess.CalledProcessError as exc:
             detail = exc.output
         except (subprocess.TimeoutExpired, ValueError) as exc:
             detail = str(exc)
-        else:
-            detail = json.dumps(before)
-            if transfer and split_owners(parent, before):
-                break
-            if not transfer and {info.get('address') for info in before.values() if info.get('shardIDs')} == expected_hosts:
-                break
         time.sleep(2)
     else:
         record('children-on-distinct-history-owners', False, detail)
@@ -643,6 +655,7 @@ def worker_parent_close_gate():
            'FE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}', 'FE_PARENT_CLOSE_ID': parent,
            'FE_PARENT_CLOSE_MARK_DIR': str(work) if transfer else ''}
     if transfer:
+        (work / 'child-shards.json').write_text(json.dumps(shards, indent=2))
         sdk = 'sdk-parent-close-processor'
         request = work / 'history-transfer-request'
         done = work / 'history-transfer-done'
@@ -658,7 +671,7 @@ def worker_parent_close_gate():
             return
         before = owners(parent)
         (work / 'owners-before-transfer.json').write_text(json.dumps(before, indent=2))
-        split = split_owners(parent, before)
+        split = split_owners(parent, before, shards)
         record('live-children-on-distinct-history-owners', split, json.dumps(before))
         if not split:
             return
