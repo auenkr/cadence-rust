@@ -364,14 +364,18 @@ impl WorkerService {
                         }
                     }
                     if module.name == "parentclosepolicy" {
-                        tasks.extend(self.start_parent_close_policy(
+                        let history = crate::parentclosepolicy::HistoryClient::Routed(
+                            membership.history_resolver(svc.persistence.num_history_shards)?,
+                        );
+                        tasks.extend(Self::start_parent_close_policy(
                             svc,
+                            history,
                             client.clone(),
                             config,
                             &identity,
                             &stop_rx,
                             metrics.clone(),
-                        )?);
+                        ));
                         eprintln!("worker module parentclosepolicy started");
                     }
                 }
@@ -455,27 +459,28 @@ impl WorkerService {
     }
 
     fn start_parent_close_policy(
-        &self,
         svc: &cadence_service_core::config::Config,
+        history: crate::parentclosepolicy::HistoryClient,
         client: crate::client::CadenceClient,
         config: &crate::config::Config,
         identity: &str,
         stop: &tokio::sync::watch::Receiver<bool>,
         metrics: crate::metrics::Sink,
-    ) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
+    ) -> Vec<tokio::task::JoinHandle<()>> {
         use crate::parentclosepolicy as pcp;
-        let history_channel =
-            tonic::transport::Endpoint::from_shared(history_endpoint(svc))?.connect_lazy();
         let remotes = remote_endpoints(svc);
-        let backend = std::sync::Arc::new(crate::parentclosepolicy_processor::GrpcBackend::new(
-            history_channel,
-            client.clone(),
-            std::sync::Arc::new(move |cluster: &str| {
-                remotes
-                    .get(cluster)
-                    .and_then(|e| crate::client::CadenceClient::connect_lazy(e).ok())
-            }),
-        ).with_metrics(metrics));
+        let backend = std::sync::Arc::new(
+            crate::parentclosepolicy_processor::GrpcBackend::with_history(
+                history,
+                client.clone(),
+                std::sync::Arc::new(move |cluster: &str| {
+                    remotes
+                        .get(cluster)
+                        .and_then(|e| crate::client::CadenceClient::connect_lazy(e).ok())
+                }),
+            )
+            .with_metrics(metrics),
+        );
         let mut activities = crate::sdk::activity::ActivityRegistry::default();
         crate::parentclosepolicy_processor::register_activity(
             &mut activities,
@@ -503,10 +508,10 @@ impl WorkerService {
                 identity: identity.to_owned(),
             },
         );
-        Ok(vec![
+        vec![
             tokio::spawn(decision.run(stop.clone())),
             tokio::spawn(activity.run(stop.clone())),
-        ])
+        ]
     }
 
     pub fn stop(&self) -> bool {
@@ -1199,8 +1204,7 @@ pub fn remote_endpoints(
     out
 }
 
-/// History address: first-host routing only; shard-owner routing through
-/// membership is not ported (single history host deployments).
+/// Configured History address for callers using a fixed channel.
 pub fn history_endpoint(svc: &cadence_service_core::config::Config) -> String {
     let rpc = svc
         .services

@@ -247,8 +247,16 @@ pub struct GrpcBackend {
 
 impl GrpcBackend {
     pub fn new(channel: Channel, local: CadenceClient, remote: RemoteResolver) -> Self {
+        Self::with_history(HistoryClient::new(channel), local, remote)
+    }
+
+    pub(crate) fn with_history(
+        history: HistoryClient,
+        local: CadenceClient,
+        remote: RemoteResolver,
+    ) -> Self {
         Self {
-            history: HistoryClient::new(channel),
+            history,
             local,
             remote,
             metrics: crate::metrics::noop(),
@@ -292,8 +300,10 @@ impl Backend for GrpcBackend {
     }
 
     async fn apply_history(&self, operation: &Operation) -> Result<(), HistoryError> {
-        let mut h = self.history.clone();
-        h.apply(operation).await.map_err(|s| history_error(&s))
+        self.history
+            .apply(operation)
+            .await
+            .map_err(|s| history_error(&s))
     }
 
     async fn active_cluster(&self, domain_id: &str) -> Result<String, String> {
