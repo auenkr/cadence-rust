@@ -20,3 +20,6 @@ gh workflow run rust-ci.yml -R auenkr/cadence-rust \
   --ref worker-scanner-graceful-shutdown-20261207 \
   -f package=cadence-worker -f clean_target=true
 ```
+
+[Focused Worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47782580053)
+is in progress at `ad8bdf76c13a385c502a8a8e4c675ee38f673bda` with no conclusion at handoff.
