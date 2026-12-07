@@ -147,8 +147,13 @@ async fn process_fire(
         }),
         task_list: req.action.task_list.as_ref().map(|t| pb::TaskList {
             name: t.name.clone(),
-            // Go proto mapper: internal kind + 1, nil -> INVALID.
-            kind: t.kind.map(|k| k.0 + 1).unwrap_or(0),
+            // The Go proto mapper emits INVALID for absent and unknown kinds.
+            kind: match t.kind {
+                Some(TaskListKind::NORMAL) => 1,
+                Some(TaskListKind::STICKY) => 2,
+                Some(TaskListKind::EPHEMERAL) => 3,
+                _ => 0,
+            },
             base_name: t.base_name.clone(),
         }),
         // Go `FromPayload(nil)` is nil.
