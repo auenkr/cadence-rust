@@ -22,8 +22,8 @@ All runs report candidate head `11b43da3adcd4c827b185e81492b33921e21653e` and we
 | S3 and GCS multipart redelivery and source deletion | [47797492105](https://github.com/auenkr/cadence-rust/actions/runs/47797492105) | `worker-s3-redelivery` and `worker-gcs-redelivery`, each with `rust-binary.sha256` |
 | Successful-timer and failed-batch rebalance handoff | [47797492160](https://github.com/auenkr/cadence-rust/actions/runs/47797492160) | `worker-live-rebalance`, `live-rust-binary.sha256` |
 | Parent close after Go History ownership transfer | [47797492145](https://github.com/auenkr/cadence-rust/actions/runs/47797492145) | `worker-parent-close-history-transfer`, `rust-worker.sha256` |
-| Kafka recovery and DLQ | [47797492685](https://github.com/auenkr/cadence-rust/actions/runs/47797492685) | `worker-async-kafka-recovery`, `rust-worker.sha256` |
-| Scheduler timer restart | [47797491990](https://github.com/auenkr/cadence-rust/actions/runs/47797491990) | `worker-scheduler-timer-restart`, `rust-worker.sha256` |
+| Kafka recovery and DLQ | [47797492685](https://github.com/auenkr/cadence-rust/actions/runs/47797492685) | `worker-async-kafka-recovery`, `rust-binary.sha256` |
+| Scheduler timer restart | [47797491990](https://github.com/auenkr/cadence-rust/actions/runs/47797491990) | `worker-scheduler-timer-restart`, `rust-binary.sha256` |
 | Domain deprecation | [47797492210](https://github.com/auenkr/cadence-rust/actions/runs/47797492210) | `worker-domain-deprecation-mixed`, `rust-worker.sha256` |
 
 ```sh
