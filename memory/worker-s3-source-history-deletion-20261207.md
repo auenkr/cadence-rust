@@ -14,4 +14,6 @@ gh workflow run frontend-mixed-gate.yml -R auenkr/cadence-rust \
   -f worker_s3_redelivery=true -f worker_s3_multipart_checkpoint=true
 ```
 
-The `worker-s3-redelivery` artifact retains the source branch description, MySQL counts, archival histories and marker, S3 request trace, and Go reader output. The job uses an uncached dedicated target directory and compares the running executable hashes to the build outputs. Local verification covered Python syntax, argument parsing and `git diff --check`.
+The `worker-s3-redelivery` artifact retains the source branch description, MySQL counts, archival histories and marker, S3 request trace, and Go reader output. The job uses an uncached dedicated target directory and compares the running executable hashes to the build outputs. Local verification covered Python syntax, argument parsing, workflow YAML parsing and `git diff --check`.
+
+[Focused run 47793346223](https://github.com/auenkr/cadence-rust/actions/runs/47793346223) started at `bf62c31f002ed52693fb2c898368b6a7ea5c2eab`. The conclusion and Rust Worker SHA256 were pending at handoff.
