@@ -10,6 +10,10 @@ on:
         description: Run the PostgreSQL Go vs Rust Worker Kafka restart and DLQ gate
         type: boolean
         default: false
+      worker_scheduler:
+        description: Run the PostgreSQL Go vs Rust Worker scheduler timer restart gate
+        type: boolean
+        default: false
       database:
         description: Persistence lane
         type: choice
@@ -76,12 +80,12 @@ on:
 
 concurrency:
   # Keep Frontend samples independent and cancel superseded Worker gate runs on a branch.
-  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}
+  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.worker_scheduler && 'worker-scheduler' || inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   gate:
-    if: ${{ !inputs.worker_async_recovery }}
+    if: ${{ !inputs.worker_async_recovery && !inputs.worker_scheduler }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -185,12 +189,13 @@ jobs:
             !out/history-repl-driver
             !out/gate/run/**
           retention-days: 3
-  worker-async-recovery:
-    if: ${{ inputs.worker_async_recovery && github.repository == 'auenkr/cadence-rust' }}
+  worker-mixed:
+    name: ${{ inputs.worker_scheduler && 'Worker scheduler timer restart' || 'Worker async Kafka recovery' }}
+    if: ${{ (inputs.worker_async_recovery || inputs.worker_scheduler) && github.repository == 'auenkr/cadence-rust' }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/worker-async-cargo-target
+      CARGO_TARGET_DIR: ${{ github.workspace }}/worker-mixed-cargo-target
     steps:
       - uses: actions/checkout@v4
         with:
@@ -207,6 +212,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install Kafka oracle dependency
+        if: ${{ inputs.worker_async_recovery && !inputs.worker_scheduler }}
         run: |
           python3 -m venv "$RUNNER_TEMP/kafka-oracle"
           "$RUNNER_TEMP/kafka-oracle/bin/python" -m pip install --only-binary=:all: 'confluent-kafka==2.8.0'
@@ -228,18 +234,21 @@ jobs:
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
           (cd tests/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
-      - name: Compare Worker-only restarts over Kafka
+      - name: Compare Worker-only restarts
         env:
-          CADENCE_GATE_KAFKA: "true"
+          CADENCE_GATE_KAFKA: ${{ inputs.worker_scheduler && 'false' || 'true' }}
           CADENCE_KAFKA_PARTITIONS: "1"
           CADENCE_GATE_SCRIPT: run-frontend-gate.py
+          WORKER_GATE: ${{ inputs.worker_scheduler && 'worker-scheduler' || 'worker-async-recovery' }}
         run: |
-          export PATH="$RUNNER_TEMP/kafka-oracle/bin:$PATH"
+          if [ "$WORKER_GATE" = worker-async-recovery ]; then
+            export PATH="$RUNNER_TEMP/kafka-oracle/bin:$PATH"
+          fi
           status=0
           for arm in go rust; do
             arm_status=0
             tests/gates/run-frontend-postgres-lane.sh "out/$arm" \
-              --worker-async-recovery "$arm" \
+              "--$WORKER_GATE" "$arm" \
               --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
               --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
@@ -249,11 +258,18 @@ jobs:
             tail -80 "out/$arm.log"
             if [ "$arm_status" != 0 ]; then status=1; fi
           done
+          if [ "$status" = 0 ] && [ "$WORKER_GATE" = worker-scheduler ]; then
+            for arm in go rust; do
+              sed -n '/^ORACLE /p' "out/$arm/run"/sdk-scheduler-{checkpoint,offline,resume}.log > "out/$arm-oracle.txt"
+              test "$(wc -l < "out/$arm-oracle.txt")" = 3
+            done
+            diff -u out/go-oracle.txt out/rust-oracle.txt
+          fi
           exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: worker-async-kafka-recovery
+          name: ${{ inputs.worker_scheduler && 'worker-scheduler-timer-restart' || 'worker-async-kafka-recovery' }}
           path: |
             out/*.txt
             out/*.exit
