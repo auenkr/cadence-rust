@@ -461,11 +461,7 @@ impl super::InMemoryExecutionStore {
             })
     }
 
-    /// One bucket's token and owner rows, mirroring Go's
-    /// `ScanSemaphoreBucket`. Token rows are the seeded slots; owner rows are
-    /// the held slots. Like Go, a missing semaphore is an empty scan; the
-    /// matching manager checks metadata before scanning, so the caller maps
-    /// NotFound itself.
+    /// Scan one bucket's token rows in token ID order.
     pub fn scan_semaphore_bucket(
         &self,
         domain_id: &str,
@@ -499,17 +495,11 @@ impl super::InMemoryExecutionStore {
         for hold in &holds {
             holders.insert(hold.token_id, hold.owner_id.clone());
         }
-        let mut rows = Vec::with_capacity(budget as usize + holds.len());
+        let mut rows = Vec::with_capacity(budget as usize);
         for token_id in 1..=budget {
             rows.push(SemaphoreRow::Token {
                 token_id,
                 holder: holders.get(&token_id).cloned().unwrap_or_default(),
-            });
-        }
-        for hold in holds {
-            rows.push(SemaphoreRow::Owner {
-                owner_id: hold.owner_id,
-                held_token: hold.token_id,
             });
         }
         // The token is the offset of the next row, so a page resumes exactly where the last ended.

@@ -254,14 +254,14 @@ async fn matching_semaphore_start_builds_free_and_held_indexes() {
     consistent(&manager);
 }
 
-// TestStartKeepsAClaimedSlotOutOfTheFreeSet (206).
+// A bucket scan derives ownership from token rows.
 #[tokio::test]
-async fn matching_semaphore_start_excludes_owner_claim_even_when_token_is_free() {
+async fn matching_semaphore_start_ignores_reverse_owner_rows() {
     let store = ScriptStore::new(vec![token(1, ""), token(2, ""), owner("x", 2)], vec![]);
     let manager = started(&store).await;
     let index = manager.index.lock().unwrap();
-    assert_eq!(index.free_list, vec![1]);
-    assert_eq!(index.held, HashMap::from([("x".into(), 2)]));
+    assert_eq!(index.free_list, vec![1, 2]);
+    assert!(index.held.is_empty());
 }
 
 // TestStartSkipsRowsItCannotClassify (227), representable malformed variants.
@@ -588,7 +588,7 @@ async fn matching_semaphore_stale_reverse_index_free_taken_and_missing() {
         (Err(missing), 2),
     ] {
         let mut rows = free(&[1, 2, 3]);
-        rows.push(owner("a", 5));
+        rows.push(token(5, "a"));
         let store = ScriptStore::new(rows, vec![Ok(GrantOutcome::Applied)]);
         store.reads.lock().unwrap().push_back(read);
         let manager = started(&store).await;
@@ -608,7 +608,7 @@ async fn matching_semaphore_stale_reverse_index_free_taken_and_missing() {
 // TestGrantSurfacesAConfirmingReadFailure (772).
 #[tokio::test]
 async fn matching_semaphore_confirming_read_failure_is_preserved() {
-    let store = ScriptStore::new(vec![token(1, ""), owner("a", 5)], vec![]);
+    let store = ScriptStore::new(vec![token(1, ""), token(5, "a")], vec![]);
     store
         .reads
         .lock()

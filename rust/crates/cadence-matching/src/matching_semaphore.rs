@@ -25,9 +25,8 @@ use std::{
 pub const MAX_GRANT_ATTEMPTS: usize = 3;
 /// Go `matching.semaphoreIdleTime` default: 5 minutes in nanoseconds.
 pub const DEFAULT_IDLE_TTL_NANOS: i64 = 5 * 60 * 1_000_000_000;
-/// Go `scanPageSize`: one larger than a full bucket (one token row per slot plus one owner row
-/// per hold), so the startup scan takes a single round trip. Paging runs to the end regardless.
-pub const SCAN_PAGE_SIZE: usize = 2 * cadence_persistence::semaphores::MAX_BUCKET_SIZE as usize + 1;
+/// Go `scanPageSize` leaves room for all token rows of a full bucket in one page.
+pub const SCAN_PAGE_SIZE: usize = cadence_persistence::semaphores::MAX_BUCKET_SIZE as usize + 1;
 
 fn now_nanos() -> i64 {
     SystemTime::now()
@@ -280,29 +279,17 @@ impl Manager {
         let mut free: HashMap<i32, ()> = HashMap::new();
         let mut held: HashMap<String, i32> = HashMap::new();
         for row in rows {
-            match row {
-                SemaphoreRow::Token { token_id, holder } => {
-                    if holder.is_empty() && token_id > 0 {
-                        free.insert(token_id, ());
-                    } else {
-                        free.remove(&token_id);
-                    }
+            if let SemaphoreRow::Token { token_id, holder } = row {
+                if token_id <= 0 {
+                    continue;
                 }
-                SemaphoreRow::Owner {
-                    owner_id,
-                    held_token,
-                } => {
-                    if !owner_id.is_empty() && held_token > 0 {
-                        held.insert(owner_id, held_token);
-                    }
+                if holder.is_empty() {
+                    free.insert(token_id, ());
+                } else {
+                    free.remove(&token_id);
+                    held.insert(holder, token_id);
                 }
-                // Go's load counts and steps over a row it cannot classify.
-                SemaphoreRow::Unknown => {}
             }
-        }
-        // A slot an owner row claims is not free, whatever its token row said.
-        for token_id in held.values() {
-            free.remove(token_id);
         }
         let mut free_list: Vec<i32> = free.into_keys().collect();
         // Go's map order is random; sort so a scan is deterministic.

@@ -40,7 +40,7 @@ const FREE_SENTINEL: &str = "0::30000000-0000-f000-f000-000000000000:-2";
 const INSERT_METADATA: &str = "INSERT INTO semaphore_metadata (domain_id, semaphore_name, size, bucket_size, created_time) VALUES (?, ?, ?, ?, ?) IF NOT EXISTS";
 const SELECT_METADATA: &str =
     "SELECT size, bucket_size FROM semaphore_metadata WHERE domain_id = ? AND semaphore_name = ?";
-const SELECT_BUCKET: &str = "SELECT type, token_id, owner_id, holder, held_token FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ?";
+const SELECT_BUCKET: &str = "SELECT token_id, holder FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = 1";
 const SELECT_TOKEN: &str = "SELECT holder FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ? AND token_id = ?";
 const SELECT_OWNER: &str = "SELECT held_token FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ? AND token_id = ? AND owner_id = ?";
 const GRANT_TOKEN: &str = "UPDATE semaphore_tokens SET holder = ?, updated_time = ? WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ? AND token_id = ? AND owner_id = ? IF holder IN (?, null)";
@@ -433,28 +433,14 @@ impl SemaphorePersistence for CassandraSemaphorePersistence {
         };
         let rows = result.into_rows_result().map_err(Self::internal)?;
         let mut output = Vec::new();
-        for row in rows
-            .rows::<(i32, i32, Option<String>, Option<String>, Option<i32>)>()
-            .map_err(Self::internal)?
-        {
-            let (row_type, token_id, owner_id, holder, held_token) = row.map_err(Self::internal)?;
-            match row_type {
-                TOKEN_ROW => output.push(SemaphoreRow::Token {
-                    token_id,
-                    holder: holder
-                        .filter(|holder| holder != FREE_SENTINEL)
-                        .unwrap_or_default(),
-                }),
-                OWNER_ROW => {
-                    if let (Some(owner_id), Some(held_token)) = (owner_id, held_token) {
-                        output.push(SemaphoreRow::Owner {
-                            owner_id,
-                            held_token,
-                        });
-                    }
-                }
-                _ => output.push(SemaphoreRow::Unknown),
-            }
+        for row in rows.rows::<(i32, Option<String>)>().map_err(Self::internal)? {
+            let (token_id, holder) = row.map_err(Self::internal)?;
+            output.push(SemaphoreRow::Token {
+                token_id,
+                holder: holder
+                    .filter(|holder| holder != FREE_SENTINEL)
+                    .unwrap_or_default(),
+            });
         }
         Ok(SemaphoreBucketPage {
             rows: output,

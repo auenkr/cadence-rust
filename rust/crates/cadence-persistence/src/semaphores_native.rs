@@ -302,8 +302,7 @@ impl SemaphorePersistenceBytes for InMemorySemaphorePersistenceBytes {
         }
         let metadata = state.metadata.get(&(domain.clone(), name.clone())).unwrap();
         let holds = state.holds.get(&(domain.clone(), name.clone(), bucket));
-        let mut rows =
-            Vec::with_capacity(metadata.bucket_size as usize + holds.map_or(0, BTreeMap::len));
+        let mut rows = Vec::with_capacity(metadata.bucket_size as usize);
         for token in 1..=metadata.bucket_size {
             let holder = holds
                 .and_then(|h| h.get(&token))
@@ -313,14 +312,6 @@ impl SemaphorePersistenceBytes for InMemorySemaphorePersistenceBytes {
                 token_id: token,
                 holder,
             });
-        }
-        if let Some(holds) = holds {
-            for (&token, owner) in holds {
-                rows.push(SemaphoreRowBytes::Owner {
-                    owner_id: owner.clone(),
-                    held_token: token,
-                });
-            }
         }
         let start = match next_page_token {
             None => 0,
@@ -480,7 +471,7 @@ mod tests {
         let n = gs(b"name");
         let owner_ff = gs(&[0xfe]);
         let owner_replacement = gs(&[0xef, 0xbf, 0xbd]);
-        store.create_semaphore(&d_ff, &n, 4, 1).await.unwrap();
+        store.create_semaphore(&d_ff, &n, 4, 2).await.unwrap();
         store
             .create_semaphore(&d_replacement, &n, 4, 1)
             .await
@@ -547,9 +538,9 @@ mod tests {
             .unwrap();
         assert_eq!(
             second.rows,
-            vec![SemaphoreRowBytes::Owner {
-                owner_id: gs(&[0xfe]),
-                held_token: 1
+            vec![SemaphoreRowBytes::Token {
+                token_id: 2,
+                holder: GoString::default(),
             }]
         );
         assert!(second.next_page_token.is_none());
