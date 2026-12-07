@@ -15,4 +15,5 @@ Branch `t3/history-visibility-queue`, based on `8717df6dc` (Cassandra category 4
 - The outbound Cassandra replication cleanup was not touched.
 
 ## Validation
-See the run recorded below (filled in after dispatch).
+- First run [47946001726](https://github.com/auenkr/cadence-rust/actions/runs/47946001726) on `fb719148b`: fmt passed, clippy-test failed in `cadence-persistence` (`history_execution_cassandra_write.rs:1482`, `.into()` type inference). That bug was in the base and not in this change. Root's `upstream-master-sync-20261207` (`e7a473dcc`) already rewrote that code, so the branch merged it. The merge conflicted in `shard_context.rs`, and root's `Visibility` handling was kept there (ack-level calls error, `get_queue_state` defaults to `QueueState::default()`, `update_queue_state` is a no-op for the legacy fields).
+- Second run [47947720000](https://github.com/auenkr/cadence-rust/actions/runs/47947720000), `rust-ci.yml` with `package=cadence-history`, head `f2b0083ed0b2d342659ff89ad088a0f9452036cf`: conclusion success (fmt and clippy-test, which includes the package tests). Not run: a mixed Go/Rust gate or a Cassandra runtime gate, since nothing generates category 4 tasks yet.
