@@ -17,7 +17,8 @@ ap.add_argument('--rust-history-binary', type=Path,
                 help='replace every Go History host with the standalone Rust History binary; Go runs Worker only')
 ap.add_argument('--all-rust-recovery', action='store_true',
                 help='also crash Matching and Frontend with in-flight SDK recovery workflows')
-ap.add_argument('--go-server', type=Path, required=True)
+ap.add_argument('--go-server', type=Path, help='Go cadence-server (worker/history); not needed with --rust-worker-binary and --rust-history-binary')
+ap.add_argument('--rust-worker-binary', type=Path, help='Rust cadence-worker; replaces the Go worker. Schema is set up with rust/docker/cadence-auto-setup.sh (cadence-sql-tool/cadence-cassandra-tool must be in PATH)')
 ap.add_argument('--go-cli', type=Path, required=True)
 ap.add_argument('--driver', type=Path, required=True)
 ap.add_argument('--rust-root', type=Path, required=True, help='checkout of rust_ref (for rust/config/development.yaml)')
@@ -41,6 +42,10 @@ ap.add_argument('--gcs-endpoint', help='http://host:port of fake-gcs-server; ena
 ap.add_argument('--gcs-bucket', default='cadence-archival-gate-gcs')
 ap.add_argument('--gcs-seed', help='path of the gcs-seed Go helper (prints Go gstorage history filenames)')
 args = ap.parse_args()
+if args.rust_worker_binary and not args.rust_history_binary:
+    ap.error('--rust-worker-binary requires --rust-history-binary')
+if not args.go_server and not (args.rust_worker_binary and args.rust_history_binary):
+    ap.error('--go-server is required unless --rust-worker-binary and --rust-history-binary are given')
 if args.all_rust_recovery and not args.rust_history_binary:
     ap.error('--all-rust-recovery requires --rust-history-binary')
 if args.gcs_endpoint:
@@ -230,7 +235,7 @@ if args.rust_history_binary and args.two_history:
         rt2 = re.sub(r'(?m)^(      (?:port|grpcPort): )' + ports[a] + r'$',
                      lambda m: m.group(1) + ports[b], rt2)
     (work / 'rust-history2.yaml').write_text(rt2)
-worker_name = 'go-worker' if args.rust_history_binary else 'go-history-worker'
+worker_name = ('rust-worker' if args.rust_worker_binary else 'go-worker') if args.rust_history_binary else 'go-history-worker'
 history_name = 'rust-history' if args.rust_history_binary else worker_name
 history2_name = 'rust-history-2' if args.rust_history_binary else 'go-history-2'
 service_names = [worker_name, 'rust-matching', 'rust-frontend']
@@ -320,20 +325,49 @@ status = 0
 try:
     (work / 'rust-binary.sha256').write_text(subprocess.run(['sha256sum', str(args.rust_binary)], capture_output=True, text=True).stdout)
     go_services = 'worker' if args.rust_history_binary else 'history,worker'
-    start(worker_name, [args.go_server, '--config', work / 'config', '--zone', plugin, 'start', '--auto-setup', '--services', go_services])
+    if args.rust_worker_binary:
+        # Go `--auto-setup` equivalent (the Go server is not part of this stack).
+        go_services = ''
+        env = {**os.environ, 'DB': plugin, 'SCHEMA_DIR': str(root / 'go/schema')}
+        if plugin == 'cassandra':
+            env.update(CASSANDRA_SEEDS=cassandra_hosts, CASSANDRA_PORT=str(cassandra_port), KEYSPACE=cassandra_keyspace,
+                       VISIBILITY_KEYSPACE=cassandra_visibility_keyspace)
+        else:
+            host, _, dbport = my_addr.rpartition(':')
+            env.update(DB_PORT=dbport, DBNAME='cadence', VISIBILITY_DBNAME='cadence_visibility')
+            if plugin == 'mysql':
+                env.update(MYSQL_SEEDS=host, MYSQL_USER=my_user, MYSQL_PWD=my_pass)
+            else:
+                env.update(POSTGRES_SEEDS=host, POSTGRES_USER=my_user, POSTGRES_PWD=my_pass)
+        if plugin != 'cassandra':
+            # The lane pre-creates EMPTY databases; the helper treats an existing database as initialized.
+            for db in ('cadence', 'cadence_visibility'):
+                subprocess.run(['cadence-sql-tool', '--plugin', plugin, '--ep', host, '-p', dbport, '-u', my_user, '--pw', my_pass,
+                                '--db', db, 'setup-schema', '-v', '0.0'], capture_output=True, text=True, timeout=120)
+        r = subprocess.run(['bash', str(root / 'rust/docker/cadence-auto-setup.sh')], capture_output=True, text=True, env=env, timeout=600)
+        (work / 'schema-setup.log').write_text(r.stdout + r.stderr)
+        record('schema-setup', r.returncode == 0, r.stdout + r.stderr)
+        if r.returncode != 0:
+            raise SystemExit(1)
+        (work / 'rust-worker-binary.sha256').write_text(subprocess.run(
+            ['sha256sum', str(args.rust_worker_binary)], check=True, capture_output=True, text=True).stdout)
+        start(worker_name, [args.rust_worker_binary, '--config', work / 'rust.yaml', '--root', work, 'start', '--services', 'worker'])
+    else:
+        start(worker_name, [args.go_server, '--config', work / 'config', '--zone', plugin, 'start', '--auto-setup', '--services', go_services])
     if args.rust_history_binary:
         (work / 'rust-history-binary.sha256').write_text(subprocess.run(
             ['sha256sum', str(args.rust_history_binary)], check=True, capture_output=True, text=True).stdout)
         # Worker initializes the original Go schema before the Rust stores open it.
-        ready = wait_port(ports['WORKER_PORT'], 240, worker_name)
-        record('go-worker-schema-ready', ready)
-        if not ready:
-            raise SystemExit(1)
+        if not args.rust_worker_binary:
+            ready = wait_port(ports['WORKER_PORT'], 240, worker_name)
+            record('go-worker-schema-ready', ready)
+            if not ready:
+                raise SystemExit(1)
         history_cmd = lambda cfg: [args.rust_history_binary, '--config', cfg, '--root', work, 'start', '--services', 'history']
         start(history_name, history_cmd(work / 'rust.yaml'))
         history2_cmd = lambda: history_cmd(work / 'rust-history2.yaml')
         (work / 'service-stack.json').write_text(json.dumps({
-            'history': 'rust', 'frontend': 'rust', 'matching': 'rust', 'worker': 'go',
+            'history': 'rust', 'frontend': 'rust', 'matching': 'rust', 'worker': 'rust' if args.rust_worker_binary else 'go',
             'goServices': go_services, 'historyHosts': 2 if args.two_history else 1,
         }, indent=2))
     else:

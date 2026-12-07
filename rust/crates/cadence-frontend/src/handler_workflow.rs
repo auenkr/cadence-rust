@@ -374,6 +374,19 @@ pub struct CallerMetadata {
     pub transport: String,
 }
 
+impl CallerMetadata {
+    pub(crate) fn from_sdk_headers(headers: &HashMap<String, String>) -> Self {
+        Self {
+            client_impl: headers.get("cadence-client-name").cloned().unwrap_or_default(),
+            feature_version: headers
+                .get("cadence-client-feature-version")
+                .cloned()
+                .unwrap_or_default(),
+            ..Self::default()
+        }
+    }
+}
+
 /// Go `metrics.CallerTag` / `metrics.TransportTag` added by the inbound
 /// metrics middleware to every request scope.
 pub(crate) fn transport_tags(caller: &CallerMetadata) -> Vec<crate::wrappers::metered::MetricTag> {
@@ -1851,7 +1864,11 @@ impl<B: WorkflowBackend> Handler<B> {
                 | WorkflowOperation::RespondDecisionTaskFailed
                 | WorkflowOperation::RespondQueryTaskCompleted
         ) {
-            return prepare_task_token_request(operation, request);
+            let mut prepared = prepare_task_token_request(operation, request)?;
+            if operation == WorkflowOperation::RespondQueryTaskCompleted {
+                set_query_worker_version_info(&mut prepared, caller);
+            }
+            return Ok(prepared);
         }
         let Some(domains) = &self.domain_lookup else {
             // The bootstrap and test backends can still exercise validation
@@ -2525,6 +2542,27 @@ fn decode_query_task_token(
         .map_err(|error| CadenceError::BadRequest(BadRequestError::new(error.to_string())))
 }
 
+/// Go `RespondQueryTaskCompleted`: `completeRequest.WorkerVersionInfo` is taken from the
+/// caller's client-implementation and feature-version headers (set even when empty).
+fn set_query_worker_version_info(prepared: &mut Value, caller: &CallerMetadata) {
+    if let Some(completed) = prepared
+        .get_mut("completedRequest")
+        .and_then(Value::as_object_mut)
+    {
+        let mut info = serde_json::Map::new();
+        if !caller.client_impl.is_empty() {
+            info.insert("impl".into(), Value::String(caller.client_impl.clone()));
+        }
+        if !caller.feature_version.is_empty() {
+            info.insert(
+                "featureVersion".into(),
+                Value::String(caller.feature_version.clone()),
+            );
+        }
+        completed.insert("workerVersionInfo".into(), Value::Object(info));
+    }
+}
+
 fn prepare_task_token_request(
     operation: WorkflowOperation,
     request: Value,
@@ -2978,6 +3016,45 @@ fn validate_execution_field(request: &Value, field: &str) -> Result<(), CadenceE
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[tokio::test]
+    async fn respond_query_completed_carries_worker_version_info_from_headers() {
+        let caller = CallerMetadata::from_sdk_headers(&HashMap::from([
+            ("cadence-client-name".into(), "uber-go".into()),
+            ("cadence-client-feature-version".into(), "1.7.0".into()),
+        ]));
+        let token = cadence_api::tasktoken::QueryTaskToken {
+            domain_id: "domain-uuid".into(),
+            task_list: "sticky".into(),
+            task_id: "query".into(),
+            ..Default::default()
+        };
+        let request = tasks::RespondQueryTaskCompletedRequest {
+            task_token: cadence_api::tasktoken::JsonTaskTokenSerializer::serialize_query_token(&token)
+                .unwrap(),
+            worker_version_info: Some(cadence_api::types::WorkerVersionInfo {
+                impl_: "ignored".into(),
+                feature_version: "0.0.0".into(),
+            }),
+            ..Default::default()
+        };
+        let handler = Handler::new(CapturingBackend::default());
+        handler
+            .dispatch_with_metadata(
+                "RespondQueryTaskCompleted",
+                serde_json::to_value(request).unwrap(),
+                &caller,
+            )
+            .await
+            .unwrap();
+        let calls = handler.backend.0.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, WorkflowOperation::RespondQueryTaskCompleted);
+        assert_eq!(
+            calls[0].1["completedRequest"]["workerVersionInfo"],
+            serde_json::json!({"impl": "uber-go", "featureVersion": "1.7.0"})
+        );
+    }
 
     #[derive(Default)]
     struct RecordingMetrics {
