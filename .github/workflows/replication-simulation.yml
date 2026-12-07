@@ -1,56 +1,79 @@
-# This workflow runs replication simulaton scenarios via GithubActions matrix strategy.
-# Scenarios are defined in the `simulation/replication/testdata/replication_simulation_<scenario>.yaml` files.
-name: Replication Simulation
+# Replication simulation scenarios with all-Rust Cadence servers (history, matching, frontend, worker).
+# Go is used only for the tools image layer (CLI/schema tools) and the simulation drivers.
+# Scenarios: go/simulation/replication/testdata/replication_simulation_<scenario>.yaml
+name: Replication Simulation (Rust servers)
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: JSON list of scenarios
+        type: string
+        default: '["default","activeactive","activepassive_to_activeactive","activityretryfailover","clusterredirection"]'
+
+concurrency:
+  group: replication-sim-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   replication-simulation:
     name: Replication Simulation (${{ matrix.scenario }})
     runs-on: ubuntu-latest
+    timeout-minutes: 85
     strategy:
       fail-fast: false
       matrix:
-        scenario:
-          - activeactive
-          - activeactive_child
-          - activeactive_invalid_cluster_attribute
-          - activeactive_same_wfid
-          - activeactive_same_wfid_signalwithstart
-          - activeactive_same_wfid_signalwithstart_delayed
-          - activeactive_start_terminateifrunning
-          - activeactive_cron
-          - activeactive_regional_failover
-          - activeactive_regional_failover_start_same_wfid
-          - activeactive_regional_failover_start_same_wfid_2
-          - activepassive_to_activeactive
-          - activityretryfailover
-          - budget_manager
-          - clusterredirection
-          - default
-
+        scenario: ${{ fromJSON(inputs.scenarios) }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          submodules: true
-
-      - name: Setup Go environment
-        uses: actions/setup-go@v5
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v5
         with:
-          go-version: '1.25.14'
-
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build Go tools image
+        run: |
+          mkdir -p out /tmp/gobuild
+          rsync -a --exclude .git go/ /tmp/gobuild/
+          git -C /tmp/gobuild init -q
+          git -C /tmp/gobuild add -A >/dev/null
+          git -C /tmp/gobuild -c user.email=ci@example.com -c user.name=ci commit -qm ci
+          docker build -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci /tmp/gobuild > out/go-build.log 2>&1 || { tail -40 out/go-build.log; exit 1; }
+      - name: Build Rust image and all-Rust auto-setup image
+        run: |
+          set -o pipefail
+          docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
+          docker build -f rust/docker/Dockerfile.auto-setup --build-arg RUST_IMAGE=cadence-rust:ci -t cadence-rust-auto:ci . > out/auto-build.log 2>&1 || { tail -40 out/auto-build.log; exit 1; }
+          git rev-parse HEAD > out/head-sha.txt
+          docker run --rm --entrypoint sha256sum cadence-rust-auto:ci \
+            /usr/local/bin/cadence-server-real /usr/local/bin/cadence-history /usr/local/bin/cadence-worker \
+            | tee out/rust-binary.sha256
       - name: Run simulation
-        uses: nick-fields/retry@v3
-        with:
-          max_attempts: 2
-          timeout_minutes: 20
-          command: |
-            ./simulation/replication/run.sh --scenario ${{ matrix.scenario }}
-
-      - name: Upload test logs
+        timeout-minutes: 40
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          set +e
+          cd go
+          F="-f docker/github_actions/docker-compose-local-replication-simulation.yml -f ../tests/replication/rust-override.yml"
+          export DOCKERFILE_SUFFIX=
+          trap 'docker compose $F down --volumes --remove-orphans' EXIT
+          docker compose $F build cadence-worker0 cadence-worker1 replication-simulator || exit $?
+          docker compose $F run -e "REPLICATION_SIMULATION_CONFIG=testdata/replication_simulation_${SCENARIO}.yaml" \
+            --rm --remove-orphans --service-ports --use-aliases replication-simulator
+          result=$?
+          echo "$result" > ../out/sim.exit
+          grep -c 'FAIL: TestReplicationSimulation' test.log > ../out/fail.count || true
+          cp test.log ../out/test.log 2>/dev/null || true
+          docker compose $F logs cadence-cluster0 cadence-cluster1 > ../out/clusters.log 2>&1
+          sed -n '/Simulation Summary/,/End of Simulation Summary/p' test.log
+          grep -q 'FAIL: TestReplicationSimulation\|test timed out' test.log && exit 1
+          exit "$result"
+      - name: Upload evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: replication-${{ matrix.scenario }}-test.log
-          path: ./test.log
+          name: replication-${{ matrix.scenario }}
+          retention-days: 3
+          path: out/

@@ -651,7 +651,7 @@ pub struct ClientHeaders {
 impl ClientHeaders {
     pub const LIBRARY_VERSION: &'static str = "cadence-client-library-version";
     pub const FEATURE_VERSION: &'static str = "cadence-client-feature-version";
-    pub const CLIENT_IMPL: &'static str = "cadence-client-implementation";
+    pub const CLIENT_IMPL: &'static str = "cadence-client-name";
 
     /// Build from a header lookup (missing headers are empty strings, like yarpc).
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {

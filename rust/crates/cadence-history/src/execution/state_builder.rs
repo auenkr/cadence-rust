@@ -168,8 +168,11 @@ impl StateBuilder {
         };
         let requests_before_replay = state.insert_workflow_requests.len();
         state.clear_stickyness();
+        // Go's StateBuilder passes bypassTaskGeneration=false: replicated events generate the
+        // standby transfer/timer tasks that the failover queues pick up after a failover. The
+        // rebuild path (RefreshTasks regenerates them once) keeps task generation suppressed.
         let old_suppression = state.suppress_task_generation;
-        state.suppress_task_generation = true;
+        state.suppress_task_generation = !state.generate_tasks_on_replicate;
         let result = (|| {
             for event in events {
                 state.update_current_version(event.version, true)?;
@@ -788,7 +791,7 @@ mod typed_replay_tests {
     }
 
     #[test]
-    fn typed_replay_keeps_batch_ids_indexes_and_does_not_append_or_generate_tasks() {
+    fn typed_replay_keeps_batch_ids_indexes_and_does_not_append() {
         let mut state = state();
         let workflow = WorkflowExecution::new("wf", "run");
         let batch_prefix = HistoryEvent {

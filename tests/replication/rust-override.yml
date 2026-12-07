@@ -1,0 +1,14 @@
+# Compose override for the replication simulation: the two Cadence clusters run the all-Rust
+# auto-setup image (history, matching, frontend, worker are Rust). Go is only used by the
+# simulation drivers (cadence-worker0/1, replication-simulator).
+services:
+  cadence-cluster0:
+    build: !reset null
+    image: cadence-rust-auto:ci
+    environment:
+      - "RUST_LOG=warn"
+  cadence-cluster1:
+    build: !reset null
+    image: cadence-rust-auto:ci
+    environment:
+      - "RUST_LOG=warn"
