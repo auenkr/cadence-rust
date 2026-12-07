@@ -15,3 +15,5 @@ gh workflow run rust-ci.yml -R auenkr/cadence-rust \
 ```
 
 The dedicated job uses a fresh Rust target and records the Rust test binary SHA256. It is a targeted regression gate. Full workspace validation and runtime handoff remain open.
+
+[Candidate CI run](https://github.com/auenkr/cadence-rust/actions/runs/47767288803) is in progress at handoff for head `063aef44670e6489f82025570eef9b6d6d6f41e3`. The [initial dispatch](https://github.com/auenkr/cadence-rust/actions/runs/47767211297) failed workflow parsing at head `b83fc6d87dad85e156b17eeb3555521236db1bf2`. The candidate moved runner-temporary paths into step initialization and reached execution.
