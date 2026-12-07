@@ -1133,14 +1133,14 @@ impl NativeQueueRegistry {
                     .clone();
                 let mut candidates = Vec::new();
                 for (key, owner) in &state.owners {
-                    let owned = policy
+                    // The shard executor unloads onboarded lists when a shard moves.
+                    if policy
                         .as_ref()
-                        .filter(|policy| (policy.is_shard_distributor_eligible)(&key.1))
-                        .map_or_else(
-                            || (membership.owns)(&key.1),
-                            |policy| Ok((policy.has_local_processor)(&key.1)),
-                        )?;
-                    if !owned {
+                        .is_some_and(|policy| (policy.is_shard_distributor_eligible)(&key.1))
+                    {
+                        continue;
+                    }
+                    if !(membership.owns)(&key.1)? {
                         candidates.push((key.clone(), owner.clone()));
                     }
                 }
