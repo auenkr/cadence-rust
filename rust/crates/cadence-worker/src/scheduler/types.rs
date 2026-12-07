@@ -505,6 +505,8 @@ pub struct BackfillRequest {
     pub runs_completed: i32,
     #[serde(skip_serializing_if = "is_false")]
     pub runs_total_computed: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub runs_total_with_fractional_start: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

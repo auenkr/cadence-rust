@@ -139,6 +139,7 @@ pub enum Schedule {
     Spec(SpecSchedule),
     /// `ConstantDelaySchedule` delay in nanoseconds.
     Every(i64),
+    FractionalStart { base: Box<Schedule>, start: GoTime },
 }
 
 impl Schedule {
@@ -146,6 +147,14 @@ impl Schedule {
         match self {
             Schedule::Every(delay) => t.add_nanos(delay - i64::from(t.nanos)),
             Schedule::Spec(s) => s.next(t),
+            Schedule::FractionalStart { base, start } => {
+                let next = base.next(t);
+                if !next.is_zero() && next.before(start) {
+                    base.next(start)
+                } else {
+                    next
+                }
+            }
         }
     }
 }
