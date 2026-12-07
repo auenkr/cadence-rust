@@ -34,24 +34,19 @@ func liveRebalance(
 	out := os.Getenv("REBALANCE_CAPTURE_OUT")
 	wf := client.NewClient(rpc, domain, nil)
 	names := []string{"live-rebalance-a", "live-rebalance-b"}
-	switch phase {
-	case "checkpoint":
-		for _, name := range names {
-			_, err := domainRPC.RegisterDomain(ctx, &apiv1.RegisterDomainRequest{
-				Name: name, IsGlobalDomain: true, ActiveClusterName: sourceCluster,
-				WorkflowExecutionRetentionPeriod: gogotypes.DurationProto(24 * time.Hour),
-				Clusters: []*apiv1.ClusterReplicationConfiguration{
-					{ClusterName: sourceCluster}, {ClusterName: targetCluster},
-				},
-				Data: map[string]string{
-					constants.DomainDataKeyForManagedFailover:  "true",
-					constants.DomainDataKeyForPreferredCluster: targetCluster,
-				},
-			})
-			if err != nil {
-				return fmt.Errorf("register %s: %w", name, err)
-			}
+	source := sourceCluster
+	if configured := os.Getenv("REBALANCE_LIVE_SOURCE_CLUSTER"); configured != "" {
+		source = configured
+	}
+	if phase == "register" || (phase == "checkpoint" && source == sourceCluster) {
+		if err := registerRebalanceDomains(ctx, domainRPC, names, source); err != nil {
+			return err
 		}
+	}
+	switch phase {
+	case "register":
+		return nil
+	case "checkpoint":
 		run, err := wf.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
 			ID:                              "live-legacy-rebalance",
 			TaskList:                        failovermanager.TaskListName,
@@ -65,17 +60,37 @@ func liveRebalance(
 		}
 		execution := &apiv1.WorkflowExecution{WorkflowId: run.GetID(), RunId: run.GetRunID()}
 		log.Printf("workflow=%s run=%s", execution.WorkflowId, execution.RunId)
-		return awaitRebalanceTimer(ctx, rpc, historyRPC, out, execution, names)
+		return awaitRebalanceTimer(ctx, rpc, historyRPC, out, execution, names, source)
 	case "resume":
-		return verifyRebalanceResume(ctx, rpc, historyRPC, wf, out, names)
+		return verifyRebalanceResume(ctx, rpc, historyRPC, wf, out, names, source != sourceCluster)
 	default:
 		return fmt.Errorf("unknown live phase %q", phase)
 	}
 }
 
+func registerRebalanceDomains(ctx context.Context, rpc apiv1.DomainAPIYARPCClient, names []string, source string) error {
+	for _, name := range names {
+		_, err := rpc.RegisterDomain(ctx, &apiv1.RegisterDomainRequest{
+			Name: name, IsGlobalDomain: true, ActiveClusterName: source,
+			WorkflowExecutionRetentionPeriod: gogotypes.DurationProto(24 * time.Hour),
+			Clusters: []*apiv1.ClusterReplicationConfiguration{
+				{ClusterName: source}, {ClusterName: targetCluster},
+			},
+			Data: map[string]string{
+				constants.DomainDataKeyForManagedFailover:  "true",
+				constants.DomainDataKeyForPreferredCluster: targetCluster,
+			},
+		})
+		if err != nil {
+			return fmt.Errorf("register %s: %w", name, err)
+		}
+	}
+	return nil
+}
+
 func awaitRebalanceTimer(
 	ctx context.Context, rpc workflowserviceclient.Interface, historyRPC apiv1.WorkflowAPIYARPCClient,
-	out string, execution *apiv1.WorkflowExecution, names []string,
+	out string, execution *apiv1.WorkflowExecution, names []string, source string,
 ) error {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
@@ -108,7 +123,7 @@ func awaitRebalanceTimer(
 				return fmt.Errorf("expected first Go batch timer as the history tail, timer=%d owner=%q batches=%v", event.EventId, owner, batches)
 			}
 			for _, name := range names {
-				want := sourceCluster
+				want := source
 				if name == batches[0][0] {
 					want = targetCluster
 				}
@@ -131,7 +146,7 @@ func awaitRebalanceTimer(
 
 func verifyRebalanceResume(
 	ctx context.Context, rpc workflowserviceclient.Interface, historyRPC apiv1.WorkflowAPIYARPCClient,
-	wf client.Client, out string, names []string,
+	wf client.Client, out string, names []string, twoCluster bool,
 ) error {
 	execution := &apiv1.WorkflowExecution{}
 	before := &apiv1.History{}
@@ -237,6 +252,11 @@ func verifyRebalanceResume(
 	}
 	log.Printf("workflow=%s run=%s timer_fired=%d next_decision=%d next_apply=%d decision_owner=%s apply_owner=%s final_owner=%s",
 		execution.WorkflowId, execution.RunId, firedID, nextID, nextBatchID, nextOwner, applyOwner, finalOwner)
+	if twoCluster {
+		if err := os.WriteFile(filepath.Join(out, "post-handoff-domain.txt"), []byte(batches[1][0]+"\n"), 0644); err != nil {
+			return err
+		}
+	}
 	sdkResult.FailedDomains = []string{}
 	outcome, err := json.MarshalIndent(sdkResult, "", "  ")
 	if err != nil {

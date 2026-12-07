@@ -10,20 +10,33 @@ assert standby history equals active history (event ids/types/versions + version
 `cadence workflow show` / `admin workflow describe`); fail over to A (plain domain update on B); finish the
 parked workflow and run a new one on A; assert histories equal again (now A is active, B standby).
 Databases: mysql | postgres | cassandra (disposable container, schemas created by Go --auto-setup).
+The MySQL Worker rebalance mode keeps both Go cores and A's Go Worker running
+while replacing B's Go Worker at the first persisted rebalance timer.
 """
 import argparse, json, os, re, secrets, signal, socket, subprocess, sys, time
 from pathlib import Path
+from urllib.request import urlopen
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--database', choices=['mysql', 'postgres', 'cassandra'], default='mysql')
 ap.add_argument('--out', type=Path, required=True)
-ap.add_argument('--rust-history-binary', type=Path, required=True)
-ap.add_argument('--rust-cluster', choices=['A', 'B'], required=True)
+ap.add_argument('--rust-history-binary', type=Path)
+ap.add_argument('--rust-cluster', choices=['A', 'B'])
+ap.add_argument('--worker-rebalance', choices=['go', 'rust'])
+ap.add_argument('--rebalance-driver', type=Path)
+ap.add_argument('--rust-worker-binary', type=Path)
 ap.add_argument('--go-server', type=Path, required=True)
 ap.add_argument('--go-cli', type=Path, required=True)
 ap.add_argument('--driver', type=Path, required=True)
 ap.add_argument('--rust-root', type=Path, required=True)
 args = ap.parse_args()
+if args.worker_rebalance:
+    if args.database != 'mysql' or not args.rebalance_driver or (args.worker_rebalance == 'rust' and not args.rust_worker_binary):
+        ap.error('Worker rebalance requires MySQL, --rebalance-driver and --rust-worker-binary for the Rust arm')
+    if args.rust_cluster or args.rust_history_binary:
+        ap.error('Worker rebalance requires Go History on both clusters')
+elif not (args.rust_history_binary and args.rust_cluster):
+    ap.error('History replication requires --rust-history-binary and --rust-cluster')
 root = Path(__file__).resolve().parents[2]
 work = args.out.resolve(); work.mkdir(parents=True, exist_ok=True)
 plugin = args.database
@@ -36,6 +49,8 @@ cass_port = int(os.environ.get('CADENCE_CASSANDRA_PORT', '9042'))
 
 keys = ['A_FE', 'A_FE_GRPC', 'A_HIST', 'A_HIST_GRPC', 'A_MATCH', 'A_MATCH_GRPC', 'A_WORKER', 'A_PPROF1', 'A_PPROF2', 'A_PPROF3', 'A_PPROF4',
         'B_FE', 'B_FE_GRPC', 'B_HIST', 'B_HIST_GRPC', 'B_MATCH', 'B_MATCH_GRPC', 'B_WORKER', 'B_PPROF1', 'B_PPROF2', 'B_PPROF3', 'B_PPROF4']
+if args.worker_rebalance:
+    keys.append('A_FE_METRICS')
 socks = [socket.socket() for _ in keys]
 for s in socks:
     s.bind(('127.0.0.1', 0))
@@ -45,6 +60,9 @@ for s in socks:
 (work / 'ports.json').write_text(json.dumps(P, indent=2))
 
 dyn = (root / 'go/config/dynamicconfig/development.yaml').read_text()
+if args.worker_rebalance:
+    assert 'system.enableFailoverManager:' not in dyn
+    dyn += '\nsystem.enableFailoverManager:\n  - value: true\n'
 (work / 'dynamic-config.yaml').write_text(dyn)
 (work / 'rust-dynamic-config.yaml').write_text(dyn + '\nsystem.enableGRPCOutbound:\n  - value: true\n')
 
@@ -73,7 +91,8 @@ def group_block(current):
             '  clusterRedirectionPolicy:\n    policy: "noop"\n    allDomainApisForwardingTargetCluster: ""\n\n')
 
 DB = {'A': ('cadence_a', 'cadence_a_visibility'), 'B': ('cadence_b', 'cadence_b_visibility')}
-seeds = {c: ', '.join(f'"127.0.0.1:{P[c + "_" + k]}"' for k in ['FE', 'HIST', 'MATCH', 'WORKER']) for c in 'AB'}
+seed_services = ['FE', 'HIST', 'MATCH'] if args.worker_rebalance else ['FE', 'HIST', 'MATCH', 'WORKER']
+seeds = {c: ', '.join(f'"127.0.0.1:{P[c + "_" + k]}"' for k in seed_services) for c in 'AB'}
 cur = {'A': 'cluster0', 'B': 'cluster1'}
 
 def go_config(c):
@@ -89,6 +108,11 @@ def go_config(c):
     if c == 'B':
         text = text.replace('name: cadence\n', 'name: cadence-b\n', 1)
     text = text.replace('"config/dynamicconfig/development.yaml"', json.dumps(str(work / 'dynamic-config.yaml')))
+    if args.worker_rebalance and c == 'A':
+        text, count = re.subn(r'(?m)^    metrics:\n      statsd:\n        hostPort: .*\n        prefix: .*\n',
+                              f'    metrics:\n      prometheus:\n        timerType: histogram\n'
+                              f'        listenAddress: "127.0.0.1:{P["A_FE_METRICS"]}"\n', text, count=1)
+        assert count == 1
     text, n = re.subn(r'(?ms)^clusterGroupMetadata:.*?(?=^archival:)', group_block(cur[c]), text, count=1); assert n == 1
     text, n = re.subn(r'(?ms)^persistence:\n.*?(?=^ringpop:\n)', persistence(*DB[c]), text, count=1); assert n == 1
     text = text.replace('/tmp/cadence_archival/development', str(work / 'arch-h')).replace('/tmp/cadence_vis_archival/development', str(work / 'arch-v')).replace('/tmp/blobstore', str(work / 'blob'))
@@ -115,8 +139,8 @@ def rust_yaml(c):
 
 procs = {}
 def start(name, cmd, env=None):
-    log = (work / f'{name}.log').open('ab')
-    procs[name] = subprocess.Popen([str(c) for c in cmd], cwd=work, stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+    with (work / f'{name}.log').open('ab') as log:
+        procs[name] = subprocess.Popen([str(c) for c in cmd], cwd=work, stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
 def kill(name):
     p = procs.get(name)
     if p and p.poll() is None:
@@ -153,12 +177,12 @@ ADDR = {'A': A_T, 'B': B_T}
 dom = 'tc-repl-' + secrets.token_hex(3)
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 
-def show(side, wid, rid):
+def show(side, wid, rid, domain=dom, capture='show'):
     """(rc, [(eventId, eventType, version)], raw) via `workflow show --output_filename` JSON."""
-    f = work / f'show-{side}-{wid}.json'
+    f = work / f'{capture}-{side}-{wid}.json'
     if f.exists():
         f.unlink()
-    rc, out = cli(ADDR[side], '--domain', dom, 'workflow', 'show', '--wid', wid, '--rid', rid, '--output_filename', str(f))
+    rc, out = cli(ADDR[side], '--domain', domain, 'workflow', 'show', '--wid', wid, '--rid', rid, '--output_filename', str(f))
     evs, raw = [], None
     if rc == 0 and f.exists():
         try:
@@ -173,8 +197,8 @@ def show(side, wid, rid):
             return rc, [], out + ' parse: ' + repr(ex)
     return rc, evs, raw if raw is not None else out
 
-def version_histories(side, wid, rid):
-    rc, out = cli(ADDR[side], '--domain', dom, 'admin', 'workflow', 'describe', '--wid', wid, '--rid', rid)
+def version_histories(side, wid, rid, domain=dom):
+    rc, out = cli(ADDR[side], '--domain', domain, 'admin', 'workflow', 'describe', '--wid', wid, '--rid', rid)
     if rc != 0:
         return None, out
     try:
@@ -197,12 +221,12 @@ def norm(value):
         return [norm(item) for item in value]
     return value
 
-def compare(tag, name, wid, rid, active, standby):
+def compare(tag, name, wid, rid, active, standby, domain=dom, capture='show'):
     """Poll until standby events equal active events, then compare version histories."""
     state = {}
     def f():
-        rc1, ea, raw1 = show(active, wid, rid)
-        rc2, es, raw2 = show(standby, wid, rid)
+        rc1, ea, raw1 = show(active, wid, rid, domain, capture)
+        rc2, es, raw2 = show(standby, wid, rid, domain, capture)
         state['ea'], state['es'] = ea, es
         ok = rc1 == 0 and rc2 == 0 and len(ea) > 0 and ea == es
         if not ok and (rc1 != 0 or rc2 != 0):
@@ -212,7 +236,7 @@ def compare(tag, name, wid, rid, active, standby):
     if not ok:
         failures_path = work / 'failure-workflows.json'
         failures = json.loads(failures_path.read_text()) if failures_path.exists() else []
-        failure = {'workflow_id': wid, 'run_id': rid, 'domain': dom, 'active': active, 'standby': standby, 'step': f'{tag}-{name}'}
+        failure = {'workflow_id': wid, 'run_id': rid, 'domain': domain, 'active': active, 'standby': standby, 'step': f'{tag}-{name}'}
         if failure not in failures:
             failures.append(failure)
         failures_path.write_text(json.dumps(failures, indent=2))
@@ -220,8 +244,10 @@ def compare(tag, name, wid, rid, active, standby):
         ea = state['ea']
         record(f'{tag}-{name}-event-count-and-last-id', len(ea) >= 5 and ea[-1][0] == len(ea), f'count={len(ea)} last={ea[-1]}')
     def vf():
-        va, ma = version_histories(active, wid, rid)
-        vs, ms_ = version_histories(standby, wid, rid)
+        va, ma = version_histories(active, wid, rid, domain)
+        vs, ms_ = version_histories(standby, wid, rid, domain)
+        if capture != 'show':
+            (work / f'{capture}-{wid}-version-histories.json').write_text(json.dumps({active: va, standby: vs}, indent=2))
         return va is not None and norm(va) == norm(vs), f'{active}={json.dumps(va)[:600]} {standby}={json.dumps(vs)[:600]} {ma} {ms_}'
     poll(f'{tag}-{name}-version-histories-equal', vf, 120)
     return state.get('ea', [])
@@ -241,8 +267,11 @@ def child_ids(side, wid, rid):
                 out.append((w, r))
     return out
 
-def run_driver(name, cmd, extra, side):
-    env = {**os.environ, 'FE_TCHANNEL': ADDR[side], 'FE_DOMAIN': dom, 'REPL_TL': 'repl-tl', 'REPL_CMD': cmd, **extra}
+def sdk_env(side, cmd, domain, **extra):
+    return {**os.environ, 'FE_TCHANNEL': ADDR[side], 'FE_DOMAIN': domain, 'REPL_TL': 'repl-tl', 'REPL_CMD': cmd, **extra}
+
+def run_driver(name, cmd, extra, side, domain=dom):
+    env = sdk_env(side, cmd, domain, **extra)
     r = subprocess.run([str(args.driver)], capture_output=True, text=True, timeout=720, env=env)
     out = r.stdout + r.stderr
     (work / f'driver-{name}.log').write_text(out)
@@ -252,9 +281,227 @@ def run_driver(name, cmd, extra, side):
     record(f'{name}-driver-exit', r.returncode == 0, out[-800:])
     return wfs
 
-rc_name = 'rust-history'
-status = 0
-try:
+def worker_rebalance_gate():
+    arm = args.worker_rebalance
+    names = ['live-rebalance-a', 'live-rebalance-b']
+    fixed = ['go-core-a', 'go-core-b', 'go-worker-a']
+    original, replacement = 'original-go-worker-b', f'replacement-{arm}-worker-b'
+    go_binary = args.go_server.resolve()
+    task_list = 'repl-tl'
+
+    def go_cmd(side):
+        return [go_binary, '--config', cfg[side], '--zone', plugin, 'start']
+
+    def go_ready(name, services):
+        markers = [f'"msg":"{service} started"' for service in services]
+
+        def started():
+            log = (work / f'{name}.log').read_text(errors='replace')
+            missing = [marker for marker in markers if marker not in log]
+            exit_code = procs[name].poll()
+            return exit_code is None and not missing, f'pid={procs[name].pid} exit={exit_code} missing={missing}'
+        return poll(f'{name}-ready', started, 120, 1)
+
+    def inventory(phase, live_go):
+        found = []
+        for exe in Path('/proc').glob('[0-9]*/exe'):
+            try:
+                if exe.readlink() == go_binary:
+                    found.append(int(exe.parent.name))
+            except OSError:
+                continue
+        expected = {name: procs[name].pid for name in live_go}
+        report = {'expected': expected, 'observed': sorted(found)}
+        (work / f'{phase}-go-pids.json').write_text(json.dumps(report, indent=2))
+        ok = set(found) == set(expected.values())
+        record(f'{phase}-go-processes', ok, str(report))
+        return ok
+
+    def rebalance(phase, worker):
+        env = {**os.environ, 'REBALANCE_CAPTURE_OUT': str(work), 'REBALANCE_LIVE_ARM': arm,
+               'REBALANCE_CAPTURE_TCHANNEL': ADDR['B'], 'REBALANCE_CAPTURE_GRPC': f'127.0.0.1:{P["B_FE_GRPC"]}',
+               'REBALANCE_LIVE_SOURCE_CLUSTER': cur['B'], 'REBALANCE_LIVE_PHASE': phase,
+               'REBALANCE_WORKER_PID': str(procs[worker].pid)}
+        log = work / f'{phase}.log'
+        with log.open('wb') as output:
+            try:
+                code = subprocess.run([args.rebalance_driver], env=env, stdout=output,
+                                      stderr=subprocess.STDOUT, timeout=260).returncode
+            except subprocess.TimeoutExpired:
+                code = 124
+        (work / f'{phase}.exit').write_text(f'{code}\n')
+        record(phase, code == 0, log.read_text(errors='replace'))
+        return code == 0
+
+    def observe(side, name, phase, pollers=False):
+        env = sdk_env(side, 'inspect', name, REPL_INSPECT_POLLERS=str(int(pollers)))
+        r = subprocess.run([args.driver], env=env, capture_output=True, text=True, timeout=15)
+        if r.returncode:
+            return {}, r.stderr
+        (work / f'{phase}-{side}-{name}.json').write_text(r.stdout)
+        return json.loads(r.stdout), ''
+
+    def domain_state(name, phase, active, version, initial=None):
+        left, err_a = observe('A', name, phase)
+        right, err_b = observe('B', name, phase)
+        a, b = left.get('domain', {}), right.get('domain', {})
+        info = b.get('domainInfo', {})
+        replication = b.get('replicationConfiguration', {})
+        valid = (a == b and info.get('uuid') and info.get('name') == name and b.get('isGlobalDomain')
+                 and b.get('configuration') and b.get('failoverVersion') == version
+                 and replication.get('activeClusterName') == active
+                 and {c['clusterName'] for c in replication.get('clusters', [])} == set(cur.values())
+                 and info.get('data', {}).get('IsManagedByCadence') == 'true'
+                 and info['data'].get('PreferredCluster') == cur['A'])
+        if initial:
+            valid = (valid and initial['domainInfo']['uuid'] == info.get('uuid')
+                     and initial['configuration'] == b.get('configuration'))
+        return valid, b, f'A={a} B={b} {err_a} {err_b}'
+
+    def identity(side, name):
+        return f'rebalance-sdk-{side}-{name}'
+
+    def poller_state(name):
+        observed = {}
+        for side in 'AB':
+            report, err = observe(side, name, 'pollers', pollers=True)
+            if err:
+                return False, f'{side} {err}'
+            observed[side] = {
+                kind: {task: {p['identity'] for p in entry.get('pollers', [])}
+                       for task, entry in report.get('polls', {}).get(kind, {}).items() if entry.get('pollers')}
+                for kind in ('decisionTaskListMap', 'activityTaskListMap')
+            }
+        for kind, local in observed['B'].items():
+            remote = observed['A'][kind]
+            if (local.get(task_list) != {identity('B', name)} or remote.get(task_list) != {identity('A', name)}
+                    or not local.keys() <= remote.keys()):
+                return False, str(observed)
+        return True, str(observed)
+
+    def destination_requests(phase):
+        with urlopen(f'http://127.0.0.1:{P["A_FE_METRICS"]}/metrics', timeout=5) as response:
+            matching = [
+                line for line in response.read().decode().splitlines()
+                if re.match(r'^cadence_requests(?:_total)?\{', line)
+                and 'operation="FrontendGetTaskListsByDomain"' in line
+            ]
+        (work / f'destination-poller-rpc-{phase}.prom').write_text('\n'.join(matching) + '\n')
+        return {name: sum(float(line.split()[-1]) for line in matching
+                          if f'domain="{name.replace("-", "_")}"' in line or f'domain="{name}"' in line)
+                for name in names}
+
+    for side in 'AB':
+        start(f'go-core-{side.lower()}', [*go_cmd(side), '--auto-setup', '--services', 'frontend,matching,history'])
+    if not all(go_ready(f'go-core-{s.lower()}', ('frontend', 'matching', 'history')) for s in 'AB'):
+        return
+    start(fixed[2], [*go_cmd('A'), '--services', 'worker'])
+    start(original, [*go_cmd('B'), '--services', 'worker'])
+    if not all(go_ready(worker, ('worker',)) for worker in (fixed[2], original)):
+        return
+    if not inventory('initial', fixed + [original]) or not rebalance('register', original):
+        return
+
+    initial = {}
+    parked = {}
+    before = {}
+    for name in names:
+        def registered():
+            ok, desc, detail = domain_state(name, 'initial-domain', cur['B'], 1)
+            if ok:
+                initial[name] = desc
+            return ok, detail
+        if not poll(f'{name}-registration-converged', registered):
+            return
+
+        source_sdk = f'sdk-b-{name}'
+        start(source_sdk, [args.driver], sdk_env('B', 'park-and-poll', name, REPL_POLLER_IDENTITY=identity('B', name)))
+        start(f'sdk-a-{name}', [args.driver], sdk_env('A', 'poll', name, REPL_POLLER_IDENTITY=identity('A', name)))
+
+        def park_ready():
+            log = (work / f'{source_sdk}.log').read_text(errors='replace')
+            match = re.search(r'^WF B (\S+) (\S+)$', log, re.M)
+            if match and 'STEP B-parked-waiting-finish ok' in log and procs[source_sdk].poll() is None:
+                parked[name] = match.groups()
+                return True, log
+            return False, log
+        if not poll(f'{name}-workflow-parked-on-B', park_ready, 180, 2):
+            return
+        before[name] = compare('before', name, *parked[name], 'B', 'A', name, 'parked')
+        if not before[name] or any(not step['ok'] for step in steps):
+            return
+
+    for name in names:
+        if not poll(f'{name}-source-and-destination-pollers', lambda: poller_state(name), 90, 2):
+            return
+    (work / 'parked-runs.json').write_text(json.dumps(parked, indent=2))
+
+    # Tally reports once per second. Drain the last observer samples before
+    # the rebalance, then issue no more task-list probes from the harness.
+    time.sleep(3)
+    baseline = destination_requests('before')
+    record('destination-poller-rpc-counter-present', all(baseline.values()), str(baseline))
+    if not all(baseline.values()) or not rebalance('checkpoint', original):
+        return
+    kill(original)
+    stopped = procs[original].returncode == -signal.SIGKILL
+    record('original-go-worker-b-sigkill', stopped, f'pid={procs[original].pid} exit={procs[original].returncode}')
+    if not stopped or not inventory('handoff', fixed):
+        return
+
+    if arm == 'rust':
+        config = work / 'rust-worker.yaml'
+        config.write_text(rust_yaml('B'))
+        start(replacement, [args.rust_worker_binary, '--config', config, '--root', work, 'start', '--services', 'worker'])
+        built = subprocess.check_output(['sha256sum', args.rust_worker_binary], text=True)
+        launched = subprocess.check_output(['sha256sum', f'/proc/{procs[replacement].pid}/exe'], text=True)
+        (work / 'rust-built.sha256').write_text(built)
+        (work / 'rust-launched.sha256').write_text(launched)
+        same = built.split()[0] == launched.split()[0]
+        record('rust-worker-executable', same, launched.strip())
+        if not same:
+            return
+    else:
+        start(replacement, [*go_cmd('B'), '--services', 'worker'])
+    live_go = fixed + ([replacement] if arm == 'go' else [])
+    if not inventory('replacement', live_go) or not rebalance('resume', replacement):
+        return
+
+    selected = (work / 'post-handoff-domain.txt').read_text().strip()
+    if selected not in parked:
+        record('post-handoff-domain-known', False, selected)
+        return
+
+    def remote_called():
+        after = destination_requests('after')
+        return after[selected] > baseline[selected], f'{selected}: before={baseline[selected]} after={after[selected]}'
+    if not poll('replacement-called-A-task-list-api', remote_called, 15, 1):
+        return
+
+    version = 10  # cluster0's next version after cluster1's starting version 1
+
+    def failed_over():
+        ok, _, detail = domain_state(selected, 'failed-over-domain', cur['A'], version, initial[selected])
+        return ok, detail
+    if not poll('replacement-failover-converged', failed_over):
+        return
+    wid, rid = parked[selected]
+    run_driver('continued', 'continue-parked', {'REPL_WID_B': wid, 'REPL_RID_B': rid}, 'A', selected)
+    final = compare('after', selected, wid, rid, 'A', 'B', selected, 'continued')
+    previous = before[selected]
+    resumed = (bool(final) and final[:len(previous)] == previous
+               and any(t == 'WorkflowExecutionSignaled' and v == version for _, t, v in final[len(previous):])
+               and final[-1][1:] == ('WorkflowExecutionCompleted', version))
+    record('original-sdk-run-finished-at-destination-version', resumed,
+           f'{selected} workflow={wid} run={rid} parked_tail={previous[-1:]} continued_tail={final[-6:]}')
+    inventory('finished', live_go)
+    for name, process in procs.items():
+        if name != original:
+            record(f'{name}-alive-at-end', process.poll() is None, f'pid={process.pid} exit={process.poll()}')
+
+
+def history_replication_gate():
+    rc_name = 'rust-history'
     (work / 'rust-history-binary.sha256').write_text(subprocess.run(['sha256sum', str(args.rust_history_binary)], capture_output=True, text=True).stdout)
     rust_c, go_c = args.rust_cluster, ('B' if args.rust_cluster == 'A' else 'A')
     record('mode', True, f'rust History on cluster {rust_c} ({"standby" if rust_c == "A" else "active"} first); db={plugin}')
@@ -321,6 +568,13 @@ try:
     compare('p2', 'A-old-completed-still-equal', wA[0], wA[1], 'A', 'B')
     for n in procs:
         record(f'{n}-alive-at-end', procs[n].poll() is None, f'exit={procs[n].poll()}')
+
+
+try:
+    if args.worker_rebalance:
+        worker_rebalance_gate()
+    else:
+        history_replication_gate()
 except SystemExit:
     pass
 except Exception as e:
@@ -328,6 +582,10 @@ except Exception as e:
 finally:
     for n in list(procs):
         kill(n)
+    if args.worker_rebalance:
+        (work / 'processes.json').write_text(json.dumps({
+            name: {'pid': proc.pid, 'exit': proc.returncode} for name, proc in procs.items()
+        }, indent=2))
     for n in procs:
         lp = work / f'{n}.log'
         print(f'--- {n}.log tail', flush=True)
