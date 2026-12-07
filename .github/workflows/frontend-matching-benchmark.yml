@@ -47,7 +47,7 @@ on:
         description: Optional cap on workflow start rate in wf/s (empty = unchanged closed loop; both arms)
         default: ''
       rust_services:
-        description: Services run from the Rust image in the paired rust arm (all-Rust cluster = frontend,matching,history)
+        description: Services from the Rust image in the paired Rust arm (all = frontend,matching,history,worker)
         default: 'frontend,matching'
       sdk_repetitions:
         description: Fresh database pairs for SDK mode
@@ -222,7 +222,7 @@ jobs:
       - run: scripts/go-overlay.sh
       - uses: actions/setup-go@v5
         with:
-          go-version-file: tests/frontend-gate/go.mod
+          go-version-file: go/go.mod
           cache-dependency-path: |
             go/go.sum
             tests/frontend-gate/go.sum
