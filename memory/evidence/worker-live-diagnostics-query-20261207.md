@@ -9,3 +9,12 @@ At the Go pin, `service/worker/diagnostics/invariant/timeout/timeout.go` copies 
 The retry branches directly from the failed SHA and uses the same two sole-Worker arms and assertions. Dispatch `docker-dropin-e2e.yml` with `worker_impl=rust`, `worker_only=true`, `worker_diagnostics=true`, `db=mysql` and `canary=false`. The gate records both the source SHA and live Rust Worker executable SHA256 in its artifact.
 
 The [focused mixed retry](https://github.com/auenkr/cadence-rust/actions/runs/47789150093) and [fresh-target Worker crate Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/47789184003) both passed at `2c824d0e42a4e63e85047524686c3ce416583920`. The mixed run's `docker-dropin-e2e-out` artifact records Rust Worker executable SHA256 `11e9a2a9729a2195991f7f003a32b32e759d1c6ec388800c80de18ba499784d3` in `worker-build.txt` and in the live Rust Worker process snapshots before and after the comparison. Both arms exited successfully and `worker-diagnostics.diff` was empty.
+
+## Scanner integration candidate
+
+Branch `t3/integrate-worker-live-query-diagnostics` merges `176610945f1fd6033f6a4723c88e253f2e6e72fa` into scanner integration base `b20334421856eb718d9f11728d9ba693b7450956`. The Rust files and diagnostics report comparator match the diagnostics branch byte for byte. Dispatch input checks and Bash syntax checks confirmed that diagnostics and scanner idle metrics are separate Worker-only modes and the default Worker-only path still runs the restart gate. Both reusable canary jobs retain their parallel E2E wiring. The workflow rejects a dispatch that selects both Worker-only modes.
+
+Both runs below were in progress at handoff. GitHub confirmed that both dispatched against `b2ab3de8349f1ccac8edf5ff372ee9501505867f`.
+
+- Workspace Clippy followed by workspace tests on a fresh uncached target with `clean_target=true`. [Run 47802196631](https://github.com/auenkr/cadence-rust/actions/runs/47802196631)
+- Mixed diagnostics comparison with `worker_impl=rust`, `worker_only=true`, `worker_diagnostics=true`, `worker_scanner_idle=false`, `db=mysql`, and `canary=false`. The integrated Rust Worker SHA256 is pending and will be in `docker-dropin-e2e-out/worker-build.txt`. [Run 47802196222](https://github.com/auenkr/cadence-rust/actions/runs/47802196222)
