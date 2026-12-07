@@ -2261,7 +2261,8 @@ async fn run_with_lifecycle(
                         return DEFAULT_HEARTBEAT_HEDGE_SHARE;
                     };
                     cadence_persistence::dynamic_config::float(
-                        config.operational_property_values("system.shardDistributorClientHedgeShare"),
+                        config
+                            .operational_property_values("system.shardDistributorClientHedgeShare"),
                         DEFAULT_HEARTBEAT_HEDGE_SHARE,
                     )
                 });
