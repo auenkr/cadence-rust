@@ -453,7 +453,9 @@ mod tests {
     fn event_type_values_match_go_iota_order() {
         assert_eq!(EventType::WorkflowExecutionStarted.value(), 0);
         assert_eq!(EventType::DecisionTaskScheduled.value(), 4);
-        assert_eq!(EventType::values().len(), 45);
+        assert_eq!(EventType::SemaphoreAcquireFailed.value(), 45);
+        assert_eq!(EventType::SemaphoreTokenLost.value(), 46);
+        assert_eq!(EventType::values().len(), 47);
     }
 
     #[test]
