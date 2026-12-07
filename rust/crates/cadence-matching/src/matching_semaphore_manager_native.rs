@@ -490,13 +490,11 @@ impl Manager {
         {
             Ok(holder) if holder == *owner_id => Ok(true),
             Ok(holder) => {
-                // The index is stale; return the slot only if the row says it
-                // really is unheld.
-                self.drop_stale_hold(owner_id, token_id, holder.is_empty());
+                self.refresh_stale_hold(owner_id, token_id, Some(&holder));
                 Ok(false)
             }
             Err(AcquireError::NotFound(_)) => {
-                self.drop_stale_hold(owner_id, token_id, false);
+                self.refresh_stale_hold(owner_id, token_id, None);
                 Ok(false)
             }
             Err(error) => Err(error.into()),
@@ -529,13 +527,19 @@ impl Manager {
         }
     }
 
-    fn drop_stale_hold(&self, owner_id: &GoString, token_id: i32, still_free: bool) {
+    fn refresh_stale_hold(&self, owner_id: &GoString, token_id: i32, holder: Option<&GoString>) {
         let mut index = self.index.lock().expect("semaphore manager lock");
-        if index.held.get(owner_id).copied() == Some(token_id) {
-            index.held.remove(owner_id);
+        if index.held.get(owner_id).copied() != Some(token_id) {
+            return;
         }
-        if still_free {
-            add_to_free_set(&mut index, token_id);
+        index.held.remove(owner_id);
+        match holder {
+            Some(holder) if holder.is_empty() => add_to_free_set(&mut index, token_id),
+            Some(holder) => {
+                index.held.insert(holder.clone(), token_id);
+                remove_from_free_set(&mut index, token_id);
+            }
+            None => {}
         }
     }
 
