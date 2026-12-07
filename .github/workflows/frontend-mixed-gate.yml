@@ -327,7 +327,7 @@ jobs:
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
           sha256sum out/cadence-go-server out/cadence-cli > out/go-binaries.sha256
-      - name: Kill Go Worker during S3 upload and check Rust redelivery
+      - name: Verify Rust S3 redelivery and source branch deletion after Go Worker SIGKILL
         env:
           CADENCE_GATE_S3: "true"
           CADENCE_S3_DOCKER: "true"
