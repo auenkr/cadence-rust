@@ -740,9 +740,8 @@ pub struct HandlerApi {
     admin_metrics: crate::wrappers::metrics_sink::SinkAdminMetrics,
     visibility_producer: Option<(crate::async_kafka::KafkaProducer, bool)>,
     matching_backend: ProductionBackend,
-    dynamic_config: std::sync::Arc<
-        std::sync::Mutex<cadence_service_core::admin::DynamicConfigOverlay>,
-    >,
+    dynamic_config:
+        std::sync::Arc<std::sync::Mutex<cadence_service_core::admin::DynamicConfigOverlay>>,
 }
 
 /// Go `accesscontrolled.NewAdminHandler`: every Admin method needs
