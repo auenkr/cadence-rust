@@ -7,6 +7,10 @@ on:
         description: Compare Go Worker and Rust Worker with Go Frontend, Matching and two Go History hosts on MySQL
         type: boolean
         default: false
+      worker_domain_deprecation:
+        description: Compare Go and Rust Worker domain deprecation with Go Frontend, Matching and History
+        type: boolean
+        default: false
       fresh:
         description: Disable the cargo cache and build in a fresh target dir (required for final validation evidence)
         type: boolean
@@ -57,7 +61,7 @@ concurrency:
 
 jobs:
   gate:
-    if: ${{ !inputs.worker_parent_close }}
+    if: ${{ !inputs.worker_parent_close && !inputs.worker_domain_deprecation }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -159,18 +163,22 @@ jobs:
             !out/frontend-gate-driver
 
   worker-parent-close:
-    if: ${{ inputs.worker_parent_close }}
+    name: ${{ inputs.worker_domain_deprecation && 'Worker domain deprecation' || 'Worker parent close' }}
+    if: ${{ github.repository == 'auenkr/cadence-rust' && (inputs.worker_parent_close || inputs.worker_domain_deprecation) }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     concurrency:
-      group: worker-parent-close-${{ github.ref }}
+      group: worker-mixed-${{ github.ref }}-${{ inputs.worker_domain_deprecation && 'deprecation' || 'parent-close' }}
       cancel-in-progress: true
     defaults:
       run:
         shell: bash
     env:
-      CADENCE_GATE_TWO_HISTORY: 'true'
-      CARGO_TARGET_DIR: ${{ github.workspace }}/worker-parent-close-target-${{ github.run_id }}-${{ github.run_attempt }}
+      WORKER_GATE: ${{ inputs.worker_domain_deprecation && 'worker-domain-deprecation' || 'worker-parent-close' }}
+      CADENCE_GATE_TWO_HISTORY: ${{ inputs.worker_domain_deprecation && 'false' || 'true' }}
+      CADENCE_GATE_ES: ${{ inputs.worker_domain_deprecation && 'true' || 'false' }}
+      CADENCE_GATE_KAFKA: ${{ inputs.worker_domain_deprecation && 'true' || 'false' }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/worker-mixed-target-${{ github.run_id }}-${{ github.run_attempt }}
       CARGO_BUILD_JOBS: '2'
     steps:
       - uses: actions/checkout@v5
@@ -185,18 +193,26 @@ jobs:
         id: go_build
         run: |
           mkdir -p out "$RUNNER_TEMP/gate-bin"
-          git rev-parse HEAD | tee out/head-sha.txt
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          go_head=$(git -C go rev-parse HEAD)
+          test "$go_head" = "$(git rev-parse HEAD:go)"
+          printf 'head=%s\ngo_head=%s\nrun_url=%s/%s/actions/runs/%s\n' \
+            "$GITHUB_SHA" "$go_head" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" | tee out/source.txt
           python3 -m py_compile tests/gates/run-frontend-gate.py
           diff -u tests/frontend-gate/parent_close.go <(gofmt tests/frontend-gate/parent_close.go)
+          diff -u tests/frontend-gate/worker_domain_deprecation.go <(gofmt tests/frontend-gate/worker_domain_deprecation.go)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/gate-bin/cadence-go-server" ./cmd/server)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/gate-bin/cadence-cli" ./cmd/tools/cli)
           (cd tests/frontend-gate && go build -p 2 -o "$RUNNER_TEMP/gate-bin/frontend-gate-driver" .)
       - name: Go Worker baseline
         run: |
-          tests/gates/run-frontend-mysql-lane.sh out/go --worker-parent-close go \
+          status=0
+          tests/gates/run-frontend-mysql-lane.sh out/go "--$WORKER_GATE" go \
             --go-server "$RUNNER_TEMP/gate-bin/cadence-go-server" \
             --go-cli "$RUNNER_TEMP/gate-bin/cadence-cli" \
-            --driver "$RUNNER_TEMP/gate-bin/frontend-gate-driver" |& tee out/go.log
+            --driver "$RUNNER_TEMP/gate-bin/frontend-gate-driver" |& tee out/go.log || status=$?
+          echo "$status" > out/go.exit
+          exit "$status"
       - uses: dtolnay/rust-toolchain@stable
         if: ${{ !cancelled() && steps.go_build.outcome == 'success' }}
         id: rust_toolchain
@@ -204,6 +220,7 @@ jobs:
         if: ${{ !cancelled() && steps.rust_toolchain.outcome == 'success' }}
         id: rust_build
         run: |
+          test ! -e "$CARGO_TARGET_DIR"
           result=0
           cargo build --locked --manifest-path rust/Cargo.toml -p cadence-worker --bin cadence-worker > out/cargo-build.log 2>&1 || result=$?
           echo "$result" > out/cargo-build.exit
@@ -213,17 +230,33 @@ jobs:
       - name: Rust Worker sole replacement
         if: ${{ !cancelled() && steps.rust_build.outcome == 'success' }}
         run: |
-          tests/gates/run-frontend-mysql-lane.sh out/rust --worker-parent-close rust \
+          status=0
+          tests/gates/run-frontend-mysql-lane.sh out/rust "--$WORKER_GATE" rust \
             --go-server "$RUNNER_TEMP/gate-bin/cadence-go-server" \
             --go-cli "$RUNNER_TEMP/gate-bin/cadence-cli" \
             --driver "$RUNNER_TEMP/gate-bin/frontend-gate-driver" \
             --rust-root "$GITHUB_WORKSPACE" \
-            --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" |& tee out/rust.log
+            --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" |& tee out/rust.log || status=$?
+          echo "$status" > out/rust.exit
           cmp out/rust-worker.sha256 out/rust/run/rust-binary.sha256
-      - name: Upload parent-close evidence
+          exit "$status"
+      - name: Upload Worker gate evidence
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: worker-parent-close-mixed-history
-          path: out/
+          name: ${{ inputs.worker_domain_deprecation && 'worker-domain-deprecation-mixed' || 'worker-parent-close-mixed-history' }}
+          path: |
+            out/*.txt
+            out/*.exit
+            out/*.log
+            out/*.sha256
+            out/*/*.txt
+            out/*/*.exit
+            out/*/*.log
+            out/*/run/*.json
+            out/*/run/*.log
+            out/*/run/*.cmd
+            out/*/run/*.sha256
+            out/*/run/*.yaml
+            out/*/run/config*/*.yaml
           retention-days: 3

@@ -400,7 +400,7 @@ impl WorkerService {
         metrics: &crate::metrics::Sink,
         stop: &tokio::sync::watch::Receiver<bool>,
     ) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
-        let backend = batcher_backend(svc, frontend, &client, metrics)?;
+        let backend = batcher_backend(svc, frontend, metrics)?;
         let mut activities = crate::sdk::activity::ActivityRegistry::default();
         crate::batcher::activity::register_activities(&mut activities, backend);
         let mut workflows = crate::sdk::registry::Registry::default();
@@ -451,7 +451,7 @@ impl WorkerService {
         stop: &tokio::sync::watch::Receiver<bool>,
     ) -> anyhow::Result<Vec<tokio::task::JoinHandle<()>>> {
         use crate::domaindeprecation as dd;
-        let channel = tonic::transport::Endpoint::from_shared(frontend.to_owned())?.connect_lazy();
+        let channel = crate::client::endpoint_with_user_agent(frontend)?.connect_lazy();
         let remotes = remote_endpoints(svc);
         let backend = std::sync::Arc::new(dd::activity::GrpcBackend::new(
             channel,
@@ -459,7 +459,7 @@ impl WorkerService {
             std::sync::Arc::new(move |cluster: &str| {
                 let endpoint = remotes.get(cluster)?;
                 Some(
-                    tonic::transport::Endpoint::from_shared(endpoint.clone())
+                    crate::client::endpoint_with_user_agent(endpoint)
                         .ok()?
                         .connect_lazy(),
                 )
@@ -469,7 +469,7 @@ impl WorkerService {
         dd::activity::register_activities(&mut activities, backend);
         crate::batcher::activity::register_activities(
             &mut activities,
-            batcher_backend(svc, frontend, &client, metrics)?,
+            batcher_backend(svc, frontend, metrics)?,
         );
         let mut workflows = crate::sdk::registry::Registry::default();
         dd::workflow::register_sdk(&mut workflows);
@@ -749,14 +749,12 @@ fn current_cluster(svc: &cadence_service_core::config::Config) -> String {
 fn batcher_backend(
     svc: &cadence_service_core::config::Config,
     frontend: &str,
-    client: &crate::client::CadenceClient,
     metrics: &crate::metrics::Sink,
 ) -> anyhow::Result<std::sync::Arc<crate::batcher::grpc::GrpcBackend>> {
-    let channel = tonic::transport::Endpoint::from_shared(frontend.to_owned())?.connect_lazy();
+    let channel = crate::client::endpoint_with_user_agent(frontend)?.connect_lazy();
     let remotes = remote_endpoints(svc);
     Ok(std::sync::Arc::new(crate::batcher::grpc::GrpcBackend::new(
         channel,
-        client.clone(),
         current_cluster(svc),
         std::sync::Arc::new(move |cluster: &str| {
             let endpoint = remotes.get(cluster)?;

@@ -12,6 +12,7 @@ use super::{
     CHECK_ACTIVE_POLLERS_ACTIVITY, CHECK_OPEN_WORKFLOWS_ACTIVITY, DEPRECATE_DOMAIN_ACTIVITY,
     DISABLE_ARCHIVAL_ACTIVITY,
 };
+use crate::client::FrontendMetadata;
 use crate::sdk::activity::{ActivityFailure, ActivityRegistry};
 use crate::sdk::converter;
 
@@ -225,7 +226,9 @@ impl GrpcBackend {
 impl Backend for GrpcBackend {
     async fn describe_domain(&self, name: &str) -> Result<DomainInfo, DescribeError> {
         use pb::domain_api_client::DomainApiClient;
-        let resp = DomainApiClient::new(self.local.clone())
+        let mut api =
+            DomainApiClient::with_interceptor(self.local.clone(), FrontendMetadata::ClientBean);
+        let resp = api
             .describe_domain(frontend_request(pb::DescribeDomainRequest {
                 describe_by: Some(pb::describe_domain_request::DescribeBy::Name(
                     name.to_owned(),
@@ -260,7 +263,7 @@ impl Backend for GrpcBackend {
             (self.remote)(cluster)
                 .ok_or_else(|| format!("failed to get frontend client for cluster {cluster}"))?
         };
-        let resp = WorkflowApiClient::new(channel)
+        let resp = WorkflowApiClient::with_interceptor(channel, FrontendMetadata::ClientBean)
             .get_task_lists_by_domain(frontend_request(pb::GetTaskListsByDomainRequest {
                 domain: domain.to_owned(),
             }))
@@ -281,7 +284,9 @@ impl Backend for GrpcBackend {
     async fn disable_archival(&self, domain: &str, token: &str) -> Result<(bool, bool), String> {
         use pb::domain_api_client::DomainApiClient;
         let disabled = pb::ArchivalStatus::Disabled as i32;
-        let resp = DomainApiClient::new(self.local.clone())
+        let mut api =
+            DomainApiClient::with_interceptor(self.local.clone(), FrontendMetadata::ClientBean);
+        let resp = api
             .update_domain(frontend_request(pb::UpdateDomainRequest {
                 security_token: token.to_owned(),
                 name: domain.to_owned(),
@@ -307,7 +312,7 @@ impl Backend for GrpcBackend {
 
     async fn deprecate_domain(&self, domain: &str, token: &str) -> Result<(), String> {
         use pb::domain_api_client::DomainApiClient;
-        DomainApiClient::new(self.local.clone())
+        DomainApiClient::with_interceptor(self.local.clone(), FrontendMetadata::ClientBean)
             .deprecate_domain(frontend_request(pb::DeprecateDomainRequest {
                 security_token: token.to_owned(),
                 name: domain.to_owned(),
@@ -319,7 +324,7 @@ impl Backend for GrpcBackend {
 
     async fn count_open(&self, domain: &str) -> Result<i64, String> {
         use pb::visibility_api_client::VisibilityApiClient;
-        VisibilityApiClient::new(self.local.clone())
+        VisibilityApiClient::with_interceptor(self.local.clone(), FrontendMetadata::ClientBean)
             .count_workflow_executions(frontend_request(pb::CountWorkflowExecutionsRequest {
                 domain: domain.to_owned(),
                 query: "CloseTime = missing".to_owned(),
