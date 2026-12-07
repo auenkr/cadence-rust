@@ -168,7 +168,7 @@ pub async fn assemble(
         shard_router,
         quota,
         domain_parse,
-        semaphore.callback(),
+        semaphore.clone(),
         metrics,
         observer,
     ));

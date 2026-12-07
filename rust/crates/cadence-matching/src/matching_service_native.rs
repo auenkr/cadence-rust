@@ -15,6 +15,7 @@ use crate::matching_engine_native::{
     DecisionAddContext, NativeControlContext, NativeMatchingEngine, NativePollContext,
     NativeQueryContext,
 };
+use crate::matching_semaphore_service_native::NativeSemaphoreService;
 
 /// Mandatory host callbacks used by the native handler. There are no
 /// permissive defaults: the runtime must provide Go-equivalent lifecycle,
@@ -45,6 +46,9 @@ pub trait NativeMatchingIntegration:
     ) -> crate::matching_dispatch_native::NativeFuture<
         Result<Response<n::matching::AcquireSemaphoreResponse>, Status>,
     >;
+    fn semaphore_service(&self) -> Option<&NativeSemaphoreService> {
+        None
+    }
 }
 
 /// A native Matching service over an already constructed native engine.
@@ -735,6 +739,44 @@ impl<C: NativeMatchingIntegration> n::NativeMatchingApi for NativeMatchingServic
                 self.core_acquire_semaphore(request),
             )
             .await
+        })
+        .await
+        .unwrap_or_else(|message| Err(Status::unknown(message)))
+    }
+
+    async fn release_semaphore(
+        &self,
+        request: Request<n::matching::ReleaseSemaphoreRequest>,
+    ) -> Result<Response<n::matching::ReleaseSemaphoreResponse>, Status> {
+        const METHOD: &str = "release_semaphore";
+        crate::matching_panic::capture(METHOD, async move {
+            let domain_id = &request.get_ref().domain_id;
+            self.integration.check_domain(domain_id, METHOD)?;
+            self.enter(METHOD, Some(domain_id)).await?;
+            let service = self
+                .integration
+                .semaphore_service()
+                .ok_or_else(|| Status::unimplemented("ReleaseSemaphore"))?;
+            service.release(request).await
+        })
+        .await
+        .unwrap_or_else(|message| Err(Status::unknown(message)))
+    }
+
+    async fn get_semaphore_token_by_owner(
+        &self,
+        request: Request<n::matching::GetSemaphoreTokenByOwnerRequest>,
+    ) -> Result<Response<n::matching::GetSemaphoreTokenByOwnerResponse>, Status> {
+        const METHOD: &str = "get_semaphore_token_by_owner";
+        crate::matching_panic::capture(METHOD, async move {
+            let domain_id = &request.get_ref().domain_id;
+            self.integration.check_domain(domain_id, METHOD)?;
+            self.enter(METHOD, Some(domain_id)).await?;
+            let service = self
+                .integration
+                .semaphore_service()
+                .ok_or_else(|| Status::unimplemented("GetSemaphoreTokenByOwner"))?;
+            service.get_token_by_owner(request).await
         })
         .await
         .unwrap_or_else(|message| Err(Status::unknown(message)))

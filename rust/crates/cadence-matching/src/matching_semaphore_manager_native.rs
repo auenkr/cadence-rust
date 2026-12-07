@@ -169,6 +169,7 @@ pub struct Manager {
     id: Identifier,
     store: Arc<dyn SemaphorePersistenceBytes>,
     liveness: Liveness,
+    bucket_lock: tokio::sync::Mutex<()>,
     index: Mutex<Index>,
     /// Go `startupDoneCh`: set once the startup load ended (or the manager stopped).
     startup_done: tokio::sync::watch::Sender<bool>,
@@ -196,6 +197,7 @@ impl Manager {
             id,
             store,
             liveness: Liveness::new(now_nanos(), idle_ttl_nanos),
+            bucket_lock: tokio::sync::Mutex::new(()),
             index: Mutex::new(Index::default()),
             startup_done: tokio::sync::watch::channel(false).0,
             on_stop,
@@ -353,6 +355,12 @@ impl Manager {
         // Marked before the startup wait so a bucket whose first request
         // arrives during a slow scan is not counted idle once it finishes.
         self.liveness.mark_alive(now_nanos());
+        self.await_startup(context).await?;
+        let _bucket = self.lock_bucket(context).await?;
+        self.grant(owner_id, context).await
+    }
+
+    async fn await_startup(&self, context: &SemaphoreCallContext) -> Result<(), ManagerError> {
         // Go `awaitStartup`: callers that find the load in flight wait for it
         // only until their own deadline, instead of failing or outliving it.
         let starting = self.index.lock().expect("semaphore manager lock").state == State::Starting;
@@ -367,7 +375,129 @@ impl Manager {
         if !self.is_running() {
             return Err(ManagerError::NotReady);
         }
-        self.grant(owner_id, context).await
+        Ok(())
+    }
+
+    async fn lock_bucket(
+        &self,
+        context: &SemaphoreCallContext,
+    ) -> Result<tokio::sync::MutexGuard<'_, ()>, ManagerError> {
+        let guard = tokio::select! {
+            biased;
+            _ = context.wait() => return Err(ManagerError::Deadline),
+            guard = self.bucket_lock.lock() => guard,
+        };
+        if !self.is_running() {
+            return Err(ManagerError::NotReady);
+        }
+        Ok(guard)
+    }
+
+    pub async fn get_token_by_owner(
+        &self,
+        owner_id: &GoString,
+        context: &SemaphoreCallContext,
+    ) -> Result<i32, ManagerError> {
+        self.await_startup(context).await?;
+        if let Some(token_id) = self.cached_token(owner_id) {
+            return Ok(token_id);
+        }
+        let Some(token_id) = self.read_owner_row(owner_id).await? else {
+            return Ok(0);
+        };
+        self.check_token_range(token_id).await?;
+        Ok(token_id)
+    }
+
+    pub async fn release(
+        &self,
+        owner_id: &GoString,
+        context: &SemaphoreCallContext,
+    ) -> Result<(), ManagerError> {
+        self.liveness.mark_alive(now_nanos());
+        self.await_startup(context).await?;
+        let _bucket = self.lock_bucket(context).await?;
+        if let Some(token_id) = self.cached_token(owner_id) {
+            if self.release_token(owner_id, token_id).await? {
+                return Ok(());
+            }
+        }
+        let Some(token_id) = self.read_owner_row(owner_id).await? else {
+            return Ok(());
+        };
+        if !self.release_token(owner_id, token_id).await? {
+            return Err(ManagerError::TypedInternal(format!(
+                "owner {}'s owner row names token {token_id} of bucket {}, but the token row does not name the owner",
+                owner_id.go_quoted_string(),
+                self.id.to_log_string().go_quoted_string(),
+            )));
+        }
+        Ok(())
+    }
+
+    fn cached_token(&self, owner_id: &GoString) -> Option<i32> {
+        self.index
+            .lock()
+            .expect("semaphore manager lock")
+            .held
+            .get(owner_id)
+            .copied()
+    }
+
+    async fn read_owner_row(&self, owner_id: &GoString) -> Result<Option<i32>, ManagerError> {
+        match self
+            .store
+            .get_semaphore_ownership_by_owner(
+                &self.id.domain_id,
+                &self.id.semaphore_name,
+                self.id.bucket,
+                owner_id,
+            )
+            .await
+        {
+            Ok(token_id) => Ok(Some(token_id)),
+            Err(AcquireError::NotFound(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    async fn check_token_range(&self, token_id: i32) -> Result<(), ManagerError> {
+        let metadata = self
+            .store
+            .get_semaphore_metadata(&self.id.domain_id, &self.id.semaphore_name)
+            .await?;
+        let offset = i64::from(self.id.bucket) * i64::from(metadata.bucket_size);
+        let last = (offset + i64::from(metadata.bucket_size)).min(i64::from(metadata.size));
+        if i64::from(token_id) > offset && i64::from(token_id) <= last {
+            Ok(())
+        } else {
+            Err(ManagerError::TypedInternal(format!(
+                "token {token_id} is outside the range of bucket {}",
+                self.id.to_log_string().go_quoted_string(),
+            )))
+        }
+    }
+
+    async fn release_token(&self, owner_id: &GoString, token_id: i32) -> Result<bool, ManagerError> {
+        self.check_token_range(token_id).await?;
+        let result = self
+            .store
+            .release_semaphore_token(
+                &self.id.domain_id,
+                &self.id.semaphore_name,
+                self.id.bucket,
+                token_id,
+                owner_id,
+            )
+            .await;
+        let mut index = self.index.lock().expect("semaphore manager lock");
+        index.held.retain(|_, held_token| *held_token != token_id);
+        match result {
+            Ok(false) => remove_from_free_set(&mut index, token_id),
+            // The write may have succeeded. The next grant verifies the row conditionally.
+            Ok(true) | Err(_) => add_to_free_set(&mut index, token_id),
+        }
+        result.map_err(ManagerError::from)
     }
 
     /// Go `grant`: confirm an existing hold, else draw a free id and settle it
@@ -377,13 +507,7 @@ impl Manager {
         owner_id: &GoString,
         context: &SemaphoreCallContext,
     ) -> Result<AcquireResult, ManagerError> {
-        let existing = self
-            .index
-            .lock()
-            .expect("semaphore manager lock")
-            .held
-            .get(owner_id)
-            .copied();
+        let existing = self.cached_token(owner_id);
         if let Some(token_id) = existing {
             if self.confirm_hold(owner_id, token_id, context).await? {
                 return Ok(AcquireResult {

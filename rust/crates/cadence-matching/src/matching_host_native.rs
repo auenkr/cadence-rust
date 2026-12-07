@@ -15,6 +15,7 @@ use crate::{
     },
     matching_membership::Membership,
     matching_registry_native::{NativeQueueHandle, NativeQueueRegistry},
+    matching_semaphore_service_native::NativeSemaphoreService,
     matching_service_native::{NativeMatchingIntegration, NativeMatchingService},
     matching_shard_routing::MatchingShardRouter,
 };
@@ -27,14 +28,6 @@ use std::{
     time::Duration,
 };
 use tonic::{Request, Response, Status};
-
-pub type NativeSemaphore = Arc<
-    dyn Fn(
-            Request<n::matching::AcquireSemaphoreRequest>,
-        ) -> NativeFuture<Result<Response<n::matching::AcquireSemaphoreResponse>, Status>>
-        + Send
-        + Sync,
->;
 
 /// Adapts native poll lifecycle observations to the shared Matching metric sink.
 /// Its context is diagnostic only and must never be used as a native queue key.
@@ -184,7 +177,7 @@ pub struct NativeMatchingHost {
     quota: Arc<MatchingRpcQuota>,
     throttled_logger: Arc<crate::matching_throttled_logger::MatchingThrottledLogger>,
     domain_parse: DomainIdParse,
-    semaphore: NativeSemaphore,
+    semaphore: NativeSemaphoreService,
     metrics: crate::matching_metrics::MatchingMetrics,
 }
 
@@ -198,7 +191,7 @@ impl NativeMatchingHost {
         shard_router: Option<Arc<MatchingShardRouter>>,
         quota: Arc<MatchingRpcQuota>,
         domain_parse: DomainIdParse,
-        semaphore: NativeSemaphore,
+        semaphore: NativeSemaphoreService,
         metrics: crate::matching_metrics::MatchingMetrics,
         observer: Option<PollObserverFactory>,
     ) -> NativeMatchingService<Self> {
@@ -276,7 +269,9 @@ fn rpc(method: &str) -> Option<MatchingRpc> {
         "get_task_lists_by_domain" => MatchingRpc::GetTaskListsByDomain,
         "update_task_list_partition_config" => MatchingRpc::UpdateTaskListPartitionConfig,
         "refresh_task_list_partition_config" => MatchingRpc::RefreshTaskListPartitionConfig,
-        "acquire_semaphore" => MatchingRpc::AcquireSemaphore,
+        "acquire_semaphore" | "release_semaphore" | "get_semaphore_token_by_owner" => {
+            MatchingRpc::AcquireSemaphore
+        }
         _ => return None,
     })
 }
@@ -369,7 +364,11 @@ impl NativeMatchingIntegration for NativeMatchingHost {
         &self,
         request: Request<n::matching::AcquireSemaphoreRequest>,
     ) -> NativeFuture<Result<Response<n::matching::AcquireSemaphoreResponse>, Status>> {
-        (self.semaphore)(request)
+        let service = self.semaphore.clone();
+        Box::pin(async move { service.acquire(request).await })
+    }
+    fn semaphore_service(&self) -> Option<&NativeSemaphoreService> {
+        Some(&self.semaphore)
     }
 }
 
