@@ -22,6 +22,10 @@ on:
         description: Sample scanner idle polls and run a scanner smoke instead of crash recovery (requires worker_only)
         type: boolean
         default: false
+      worker_diagnostics:
+        description: Compare diagnostics queries and completion (requires worker_only, excludes worker_scanner_idle)
+        type: boolean
+        default: false
       db:
         description: Database compose (mysql = docker-compose.split.yml, postgres = docker-compose.split.postgres.yml, cassandra = docker-compose.cassandra.yml)
         default: mysql
@@ -60,10 +64,14 @@ jobs:
         env:
           WORKER_ONLY: ${{ inputs.worker_only }}
           WORKER_SCANNER_IDLE: ${{ inputs.worker_scanner_idle }}
+          WORKER_DIAGNOSTICS: ${{ inputs.worker_diagnostics }}
           REQUESTED_DB: ${{ inputs.db }}
         run: |
-          if [ "$WORKER_SCANNER_IDLE" = true ]; then
+          if [ "$WORKER_DIAGNOSTICS" = true ] || [ "$WORKER_SCANNER_IDLE" = true ]; then
             test "$WORKER_ONLY" = true
+          fi
+          if [ "$WORKER_DIAGNOSTICS" = true ]; then
+            test "$WORKER_SCANNER_IDLE" != true
           fi
           git submodule update --init --recursive go
           if [ "$WORKER_ONLY" = true ]; then
@@ -135,6 +143,7 @@ jobs:
         timeout-minutes: 40
         env:
           WORKER_SCANNER_IDLE: ${{ inputs.worker_scanner_idle }}
+          WORKER_DIAGNOSTICS: ${{ inputs.worker_diagnostics }}
         run: bash tests/docker-drop-in/worker-restart.sh /tmp/cs
       - name: Image-name-only diff of the compose file
         if: ${{ !inputs.worker_only }}
