@@ -34,6 +34,8 @@ const (
 	applyActivity   = "cadence-sys-failover-activity"
 )
 
+var errCaptureFailover = errors.New("capture: fail zeta")
+
 func main() {
 	if err := capture(); err != nil {
 		log.Fatal(err)
@@ -88,16 +90,13 @@ func capture() error {
 	}
 
 	if phase := os.Getenv("REBALANCE_LIVE_PHASE"); phase != "" {
+		if phase == "failed-batch-worker" {
+			return runFailedBatchWorker(ctx, rpc)
+		}
 		return liveRebalance(ctx, phase, rpc, historyRPC, apiv1.NewDomainAPIYARPCClient(cfg))
 	}
 
-	// Register the real function so the decision worker resolves the production
-	// activity alias. Only the separate activity worker executes test handlers.
-	decisions := worker.New(rpc, domain, taskList, worker.Options{DisableActivityWorker: true})
-	decisions.RegisterWorkflowWithOptions(failovermanager.RebalanceWorkflow, workflow.RegisterOptions{
-		Name: failovermanager.RebalanceWorkflowTypeName,
-	})
-	decisions.RegisterActivityWithOptions(failovermanager.FailoverActivity, activity.RegisterOptions{Name: applyActivity})
+	decisions := rebalanceDecisionWorker(rpc, taskList)
 	activities := worker.New(rpc, domain, taskList, worker.Options{DisableWorkflowWorker: true})
 	activities.RegisterActivityWithOptions(
 		func(context.Context) ([]*failovermanager.DomainRebalanceData, error) {
@@ -111,7 +110,7 @@ func capture() error {
 	activities.RegisterActivityWithOptions(
 		func(_ context.Context, params *failovermanager.FailoverActivityParams) (*failovermanager.FailoverActivityResult, error) {
 			if params.TargetCluster == "zeta" {
-				return nil, errors.New("capture: fail zeta")
+				return nil, errCaptureFailover
 			}
 			return &failovermanager.FailoverActivityResult{SuccessDomains: params.Domains}, nil
 		}, activity.RegisterOptions{Name: applyActivity},
@@ -171,6 +170,16 @@ func capture() error {
 		}
 	}
 	return errors.New("no zeta-first Go workflow in 16 attempts")
+}
+
+func rebalanceDecisionWorker(rpc workflowserviceclient.Interface, list string) worker.Worker {
+	// Resolve the production activity alias while a separate poller executes the test handler.
+	decisions := worker.New(rpc, domain, list, worker.Options{DisableActivityWorker: true})
+	decisions.RegisterWorkflowWithOptions(failovermanager.RebalanceWorkflow, workflow.RegisterOptions{
+		Name: failovermanager.RebalanceWorkflowTypeName,
+	})
+	decisions.RegisterActivityWithOptions(failovermanager.FailoverActivity, activity.RegisterOptions{Name: applyActivity})
+	return decisions
 }
 
 func readHistory(ctx context.Context, rpc apiv1.WorkflowAPIYARPCClient, execution *apiv1.WorkflowExecution) (*apiv1.History, error) {

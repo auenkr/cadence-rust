@@ -345,7 +345,7 @@ jobs:
           test ! -s "$GITHUB_WORKSPACE/out/go-gcs-reader-format.diff"
           go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/gcs-reader" "$reader_source"
           sha256sum "$GITHUB_WORKSPACE/out/gcs-reader" > "$GITHUB_WORKSPACE/out/go-gcs-reader.sha256"
-      - name: Kill Go Worker during upload and check Rust redelivery
+      - name: Verify Rust redelivery and source branch deletion after Go Worker SIGKILL
         env:
           ARCHIVE_BACKEND: ${{ matrix.backend }}
           CADENCE_GATE_S3: ${{ matrix.backend == 's3' }}
