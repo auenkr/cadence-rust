@@ -14,7 +14,7 @@ Compared Rust `cadence-worker/src/diagnostics{.rs,/}` and the diagnostics startu
 
 Regression coverage extends the diagnostics replay cases in `src/sdk/tests.rs` for activity options and inputs, pending/completed query payloads, usage input, terminal output after success/failure, and latency metric tags. The timeout activity fixture also checks the JSON string form in the report.
 
-Dispatch the public standard-runner package gate with `gh workflow run rust-ci.yml -R auenkr/cadence-rust --ref t3/worker-diagnostics-parity -f package=cadence-worker -f clean_target=true`. Package CI results and mixed-cluster evidence remain pending.
+Dispatched the public standard-runner package gate on `t3/worker-diagnostics-parity` at code SHA `1874c1afcc1b7e80ac3925f73c400c8f039b2680` with `gh workflow run rust-ci.yml -R auenkr/cadence-rust --ref t3/worker-diagnostics-parity -f package=cadence-worker -f clean_target=true`. The conclusion was pending at handoff. [GitHub Actions run 47758812156](https://github.com/auenkr/cadence-rust/actions/runs/47758812156)
 
 ## Open runtime differences
 
