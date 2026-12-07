@@ -377,7 +377,10 @@ pub struct CallerMetadata {
 impl CallerMetadata {
     pub(crate) fn from_sdk_headers(headers: &HashMap<String, String>) -> Self {
         Self {
-            client_impl: headers.get("cadence-client-name").cloned().unwrap_or_default(),
+            client_impl: headers
+                .get("cadence-client-name")
+                .cloned()
+                .unwrap_or_default(),
             feature_version: headers
                 .get("cadence-client-feature-version")
                 .cloned()
@@ -3030,8 +3033,10 @@ mod tests {
             ..Default::default()
         };
         let request = tasks::RespondQueryTaskCompletedRequest {
-            task_token: cadence_api::tasktoken::JsonTaskTokenSerializer::serialize_query_token(&token)
-                .unwrap(),
+            task_token: cadence_api::tasktoken::JsonTaskTokenSerializer::serialize_query_token(
+                &token,
+            )
+            .unwrap(),
             worker_version_info: Some(cadence_api::types::WorkerVersionInfo {
                 impl_: "ignored".into(),
                 feature_version: "0.0.0".into(),
