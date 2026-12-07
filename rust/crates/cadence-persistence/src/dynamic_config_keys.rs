@@ -490,6 +490,7 @@ pub const KEYS: &[(&str, KeyKind)] = &[
     ("system.enforceSchemaVerificationV2", KeyKind::Bool),
     ("testGetFloat64PropertyKey", KeyKind::Float),
     ("testGetFloat64PropertyFilteredByShardIDKey", KeyKind::Float),
+    ("system.shardDistributorClientHedgeShare", KeyKind::Float),
     ("system.persistenceErrorInjectionRate", KeyKind::Float),
     ("admin.errorInjectionRate", KeyKind::Float),
     (

@@ -777,6 +777,19 @@ impl MatchingMetrics {
         });
     }
 
+    pub fn shard_distributor_heartbeat_hedge(&self, name: &'static str) {
+        self.0.record(MetricEvent {
+            name,
+            kind: MetricKind::Counter,
+            value: MetricValue::Count(1),
+            histogram: None,
+            tags: BTreeMap::from([(
+                "operation".into(),
+                "ShardDistributorExecutorHeartbeat".into(),
+            )]),
+        });
+    }
+
     pub fn quota_rejection(&self, rejection: crate::matching_quota::QuotaRejection) {
         let mut tags = BTreeMap::new();
         tags.insert("operation".to_owned(), format!("{:?}", rejection.method));

@@ -467,7 +467,7 @@ impl MatchingRuntime {
     pub async fn with_shard_distributor(
         mut self,
         config: &crate::config::ShardDistributorMatchingConfig,
-        channel: tonic::transport::Channel,
+        rpc: crate::matching_shard_distributor::TonicExecutorRpc,
         membership: crate::matching_membership::Membership,
         metadata: std::collections::HashMap<String, String>,
         percentage_onboarded: Arc<dyn Fn() -> i64 + Send + Sync>,
@@ -490,9 +490,7 @@ impl MatchingRuntime {
                 crate::matching_shard_routing::shard_distributor_onboarded(percentage())
             }) as Arc<dyn Fn() -> bool + Send + Sync>
         };
-        let rpc = Arc::new(
-            crate::matching_shard_distributor::TonicExecutorRpc::from_channel(channel.clone()),
-        );
+        let channel = rpc.channel();
         let factory: Arc<dyn crate::matching_shard_distributor::ShardProcessorFactory> =
             if let Some(registry) = &self.native_registry {
                 Arc::new(
@@ -512,7 +510,7 @@ impl MatchingRuntime {
         let (drain_tx, drain_rx) = tokio::sync::watch::channel(false);
         let executor = crate::matching_shard_distributor::ShardDistributorExecutor::new(
             config,
-            rpc,
+            Arc::new(rpc),
             factory,
             enabled,
             metadata,

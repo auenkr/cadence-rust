@@ -331,6 +331,11 @@ impl DynamicConfigOverlay {
         )
     }
 
+    /// Runtime properties backed by the operational store use its snapshot.
+    pub fn operational_property_values(&self, name: &str) -> PropertyValues {
+        PropertyValues::snapshot(self.operational.get(name).cloned().unwrap_or_default())
+    }
+
     /// Enable live typed reads for OpenFeature while retaining ordered
     /// snapshot behavior for file and config-store sources.
     pub fn set_runtime_provider(&mut self, provider: Option<Arc<dyn RuntimePropertyProvider>>) {

@@ -2254,13 +2254,26 @@ async fn run_with_lifecycle(
                 let runtime = matching_runtime.take().ok_or_else(|| {
                     anyhow::anyhow!("Matching runtime is unavailable for shard-distributor setup")
                 })?;
-                let target = if cfg.shard_distributor_client.host_port.contains("://") {
-                    cfg.shard_distributor_client.host_port.clone()
-                } else {
-                    format!("http://{}", cfg.shard_distributor_client.host_port)
-                };
-                let shard_distributor_channel =
-                    tonic::transport::Endpoint::from_shared(target)?.connect_lazy();
+                let overlay = state.admin.dynamic_config.clone();
+                let hedge_share = std::sync::Arc::new(move || {
+                    use crate::matching_shard_distributor::DEFAULT_HEARTBEAT_HEDGE_SHARE;
+                    let Ok(config) = overlay.lock() else {
+                        return DEFAULT_HEARTBEAT_HEDGE_SHARE;
+                    };
+                    cadence_persistence::dynamic_config::float(
+                        config.operational_property_values("system.shardDistributorClientHedgeShare"),
+                        DEFAULT_HEARTBEAT_HEDGE_SHARE,
+                    )
+                });
+                let rpc = crate::matching_shard_distributor::TonicExecutorRpc::connect_lazy(
+                    &cfg.shard_distributor_client.host_port,
+                )?
+                .with_hedging(
+                    hedge_share,
+                    matching_metric_sink
+                        .clone()
+                        .map(crate::matching_metrics::MatchingMetrics::new),
+                );
                 let mut metadata = std::collections::HashMap::new();
                 metadata.insert(
                     "tchannel".to_string(),
@@ -2275,7 +2288,7 @@ async fn run_with_lifecycle(
                     runtime
                         .with_shard_distributor(
                             &cfg.shard_distributor_matching,
-                            shard_distributor_channel,
+                            rpc,
                             membership,
                             metadata,
                             percentage.clone(),
