@@ -2,7 +2,8 @@
 //!
 //! Go uses a Sarama consumer group; this uses librdkafka's consumer group with the
 //! same group id, `range` assignment, oldest initial offset and a one-second
-//! offset commit interval. Offsets are stored only through the per-partition
+//! offset commit interval for applications that enable auto-commit. Offsets are
+//! stored only through the per-partition
 //! continuous ack manager (`ackLevel + 1`, Go `MarkOffset`), so committed
 //! progress matches Go. Nacked messages are published to the application's DLQ
 //! topic with the Go DLQ retry policy before they are completed.
@@ -251,12 +252,22 @@ impl KafkaConsumer {
     }
 
     /// Go `kafka.NewKafkaConsumer(dlqProducer, brokers, topic, group, ...)`
-    /// with explicit topic, brokers and DLQ (async workflow queues).
+    /// with explicit topic, brokers and DLQ.
     pub fn with_topics(
         topics: AppTopics,
         consumer_name: &str,
         tls: &KafkaTls,
         sasl: &KafkaSasl,
+    ) -> Result<Self, String> {
+        Self::with_offset_commit(topics, consumer_name, tls, sasl, true)
+    }
+
+    pub(crate) fn with_offset_commit(
+        topics: AppTopics,
+        consumer_name: &str,
+        tls: &KafkaTls,
+        sasl: &KafkaSasl,
+        auto_commit: bool,
     ) -> Result<Self, String> {
         let session = Arc::new(Session {
             generation: AtomicI64::new(0),
@@ -265,7 +276,7 @@ impl KafkaConsumer {
         let mut cc = ClientConfig::new();
         cc.set("bootstrap.servers", topics.brokers.join(","))
             .set("group.id", consumer_name)
-            .set("enable.auto.commit", "true")
+            .set("enable.auto.commit", auto_commit.to_string())
             .set("auto.commit.interval.ms", "1000")
             .set("enable.auto.offset.store", "false")
             .set("auto.offset.reset", "earliest")

@@ -13,7 +13,7 @@ def require(condition, detail):
         raise RuntimeError(detail)
 
 
-def verify_recovery(*, broker, topic, implementation, work, start_worker, stop_worker, sdk, record):
+def verify_recovery(*, broker, topic, work, start_worker, stop_worker, sdk, record):
     config = {"bootstrap.servers": broker}
     group = f"{topic}-asyncwf-consumer"
     dlq = f"{topic}-dlq"
@@ -28,7 +28,6 @@ def verify_recovery(*, broker, topic, implementation, work, start_worker, stop_w
     records = []
     first = (b"before-crash", b"invalid-thrift-before-crash")
     second = (b"while-stopped", b"invalid-thrift-while-stopped")
-    rust = implementation == "rust"
 
     def snapshot(phase):
         committed = offsets.committed([source], timeout=10)[0]
@@ -58,7 +57,13 @@ def verify_recovery(*, broker, topic, implementation, work, start_worker, stop_w
         deadline = time.monotonic() + 120
         while True:
             state = snapshot(phase)
+            require(state["committed"] is None, f"{phase}: unexpected commit {state}")
             if predicate(state):
+                # Observe the broker again after two normal auto-commit intervals.
+                time.sleep(2)
+                state = snapshot(phase)
+                require(state["committed"] is None and predicate(state),
+                        f"{phase}: broker state changed {state}")
                 record(phase, True, json.dumps(state))
                 return
             require(time.monotonic() < deadline, f"{phase}: last broker state {state}")
@@ -77,8 +82,7 @@ def verify_recovery(*, broker, topic, implementation, work, start_worker, stop_w
         require(snapshot("fresh-broker")["sourceEnd"] == 0, "source topic must be empty")
         publish_invalid(first, 0)
         start_worker()
-        wait_for("before-crash", lambda state: records == [first]
-                 and state["committed"] == (1 if rust else None))
+        wait_for("before-crash", lambda state: records == [first] and state["sourceEnd"] == 1)
 
         stop_worker()
         publish_invalid(second, 1)
@@ -86,14 +90,14 @@ def verify_recovery(*, broker, topic, implementation, work, start_worker, stop_w
         sdk("absent")
         stopped = snapshot("worker-stopped")
         require(stopped["sourceEnd"] == 3 and records == [first]
-                and stopped["committed"] == (1 if rust else None), f"unexpected stopped state: {stopped}")
+                and stopped["committed"] is None, f"unexpected stopped state: {stopped}")
         record("source-advanced-with-worker-stopped", True, json.dumps(stopped))
 
         start_worker()
         sdk("complete")
-        expected = Counter([first, second] if rust else [first, first, second])
+        expected = Counter([first, first, second])
         wait_for("after-restart", lambda state: Counter(records) == expected
-                 and state["sourceEnd"] == 3 and state["committed"] == (3 if rust else None))
+                 and state["sourceEnd"] == 3)
     finally:
         reader.close()
         offsets.close()
