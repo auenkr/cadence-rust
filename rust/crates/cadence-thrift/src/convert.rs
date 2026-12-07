@@ -143,6 +143,8 @@ wrap_enum!(
     IndexedValueType,
     IsolationGroupState,
     ParentClosePolicy,
+    SemaphoreAcquireFailedCause,
+    SemaphoreTokenLostCause,
     PendingActivityState,
     PendingDecisionState,
     QueryConsistencyLevel,
