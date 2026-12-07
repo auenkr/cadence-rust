@@ -16,3 +16,7 @@ gh workflow run rust-ci.yml --repo auenkr/cadence-rust \
 ```
 
 The runner performs Worker clippy and package tests with a fresh uncached target and runs the cloud regression on `ubuntu-latest`. The three-day `worker-s3-checkpoint` artifact records `head-sha.txt`, `go-head-sha.txt`, `run-url.txt`, `target-dir.txt`, `s3-server-kind.txt`, both checkpoint payloads, exit files and both test executable SHA256s. The Rust hash is for the actual Rust test executable. There is no Cadence server binary in this gate. Local checks were limited to `bash -n` and `git diff --check`.
+
+## Dispatch
+
+[GitHub Actions run 47768997831](https://github.com/auenkr/cadence-rust/actions/runs/47768997831) tests head `661b613adc1579c042aab8b5255859b0088bc04c`. The run was in progress at handoff. The CI conclusion and executable hashes are pending.
