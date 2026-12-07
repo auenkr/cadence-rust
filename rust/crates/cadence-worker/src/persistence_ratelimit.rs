@@ -309,6 +309,7 @@ impl DomainMetadataPersistence for LimitedDomains {
         enqueue_domain_replication_message(payload: Vec<u8>) -> i64;
         enqueue_domain_replication_dlq_message(payload: Vec<u8>) -> i64;
         read_domain_replication_messages(last_message_id: i64, max_count: usize) -> Vec<DomainReplicationQueueMessage>;
+        delete_domain_replication_messages_before(message_id: i64) -> ();
         get_domain_replication_ack_levels() -> std::collections::HashMap<String, i64>;
         update_domain_replication_ack_level(cluster_name: String, message_id: i64) -> ();
         read_domain_replication_dlq(first_message_id: i64, last_message_id: i64, max_count: usize) -> Vec<DomainReplicationDlqMessage>;

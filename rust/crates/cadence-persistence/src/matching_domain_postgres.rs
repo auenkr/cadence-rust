@@ -85,7 +85,7 @@ impl PostgresDomainMetadataStore {
                 .transpose()
                 .map_err(domain_error)?;
             let ack_levels: std::collections::HashMap<String, i64> = ack_data
-                .map(|data| serde_json::from_slice(&data))
+                .map(|data| crate::matching_domain_metadata::decode_sql_queue_ack_levels(&data))
                 .transpose()
                 .map_err(|error| {
                     MatchingDomainMetadataError::InvalidBlob(format!(
@@ -321,7 +321,7 @@ impl PostgresDomainMetadataStore {
                 .map_err(domain_error)?;
             let has_current = current.is_some();
             let mut levels: std::collections::HashMap<String, i64> = current
-                .map(|data| serde_json::from_slice(&data))
+                .map(|data| crate::matching_domain_metadata::decode_sql_queue_ack_levels(&data))
                 .transpose()
                 .map_err(|error| {
                     MatchingDomainMetadataError::InvalidBlob(format!(
@@ -361,6 +361,29 @@ impl PostgresDomainMetadataStore {
         })
     }
 
+    pub fn delete_domain_replication_messages_before(
+        &self,
+        message_id: i64,
+    ) -> Result<(), MatchingDomainMetadataError> {
+        crate::matching_postgres::outside_runtime(|| {
+            let started = Instant::now();
+            let timeout = DEFAULT_TIMEOUT;
+            let mut client = self
+                .pool
+                .checkout_with_timeout(timeout)
+                .map_err(checkout_error)?;
+            let mut transaction = client.transaction().map_err(domain_error)?;
+            set_statement_timeout(&mut transaction, timeout.saturating_sub(started.elapsed()))?;
+            transaction
+                .execute(
+                    "DELETE FROM queue WHERE queue_type=$1 AND message_id<$2",
+                    &[&GO_DOMAIN_REPLICATION_QUEUE_TYPE, &message_id],
+                )
+                .map_err(domain_error)?;
+            transaction.commit().map_err(domain_error)
+        })
+    }
+
     pub fn get_domain_replication_ack_levels(
         &self,
     ) -> Result<std::collections::HashMap<String, i64>, MatchingDomainMetadataError> {
@@ -396,7 +419,7 @@ impl PostgresDomainMetadataStore {
                 .transpose()
                 .map_err(domain_error)?;
             let levels = data
-                .map(|data| serde_json::from_slice(&data))
+                .map(|data| crate::matching_domain_metadata::decode_sql_queue_ack_levels(&data))
                 .transpose()
                 .map_err(|error| {
                     MatchingDomainMetadataError::InvalidBlob(format!(
@@ -1117,6 +1140,11 @@ impl crate::matching_domain_metadata::DomainMetadataPersistence for PostgresDoma
             message_id,
         )
         .map_err(|error| error.to_string())
+    }
+
+    fn delete_domain_replication_messages_before(&self, message_id: i64) -> Result<(), String> {
+        PostgresDomainMetadataStore::delete_domain_replication_messages_before(self, message_id)
+            .map_err(|e| e.to_string())
     }
 
     fn get_domain_replication_ack_levels(
