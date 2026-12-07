@@ -138,12 +138,7 @@ impl WorkerService {
             }))
         };
         let domain_stores = crate::persistence::open_async_with_limiter(svc, limiter).await?;
-        if domain_stores
-            .raw
-            .history_sql_backend
-            .as_ref()
-            .is_some_and(|backend| !backend.is_sqlite())
-        {
+        if domain_stores.raw.history_sql_backend.is_some() {
             tasks.push(crate::replicator::purge::start(
                 domain_stores.domain_metadata.clone(),
                 stop_rx.clone(),
