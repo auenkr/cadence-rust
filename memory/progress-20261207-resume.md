@@ -354,3 +354,8 @@ The user asked to pause after the current worker completed. The worker finished 
 
 - [Mixed Go/Rust live diagnostics](https://github.com/auenkr/cadence-rust/actions/runs/47789150093) passed on `2c824d0e42a4e63e85047524686c3ce416583920`. Both arms verified that the closed query matched persisted completion and that the normalized reports agreed. Built and launched Rust Worker SHA256 matched at `11e9a2a9729a2195991f7f003a32b32e759d1c6ec388800c80de18ba499784d3`. The single GPT-6.2 Sol worker is integrating the passing diagnostics fix into the scanner candidate.
 - The [scanner poll-limit review](worker-scanner-poll-limit-review-20261207.md) found no permit leak or execution-slot regression in the scanner pools. It records Go's sticky routing and throttling, the Rust history scanner's existing single-pair configuration, and the separate shutdown behavior for spawned activities.
+
+## Combined scanner and diagnostics candidate
+
+- The Go-compatible diagnostics serialization fix and its mixed gate are integrated in `t3/integrate-worker-live-query-diagnostics` on top of scanner polling. Verified diagnostics, scanner metrics, ordinary Worker restart, and both parallel canaries remain selectable. The workflow rejects simultaneous selection of the two focused modes.
+- [Fresh workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/47802196631) and [mixed diagnostics](https://github.com/auenkr/cadence-rust/actions/runs/47802196222) are running on `b2ab3de8349f1ccac8edf5ff372ee9501505867f`. Tip `80ca07284` adds only the evidence record. The single GPT-6.2 Sol worker moved to exercising the candidate in the existing all-Rust SQLite lane.
