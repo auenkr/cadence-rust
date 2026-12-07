@@ -5,8 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use cadence_proto::api as pb;
-use tokio::sync::watch;
+use tokio::sync::{watch, Semaphore};
 
+use super::poll_limit::poll_with_limit;
 use super::registry::Registry;
 use super::replay::{process_decision_task, Query, ReplayError, TaskInput};
 use crate::client::CadenceClient;
@@ -30,6 +31,7 @@ pub struct DecisionWorker {
     client: CadenceClient,
     registry: Arc<Registry>,
     options: PollerOptions,
+    poll_limit: Option<Arc<Semaphore>>,
 }
 
 fn query_result(r: Result<Vec<u8>, String>) -> pb::WorkflowQueryResult {
@@ -53,20 +55,27 @@ impl DecisionWorker {
             client,
             registry,
             options,
+            poll_limit: None,
         }
+    }
+
+    pub(crate) fn with_poll_limit(mut self, limit: Arc<Semaphore>) -> Self {
+        self.poll_limit = Some(limit);
+        self
     }
 
     /// Poll once. Returns `true` when a task was handled.
     pub async fn poll_and_process(&mut self) -> anyhow::Result<bool> {
-        let task = self
-            .client
-            .poll_decision_task(
+        let task = poll_with_limit(
+            self.poll_limit.as_deref(),
+            self.client.poll_decision_task(
                 self.options.domain.clone(),
                 self.options.task_list.clone(),
                 self.options.identity.clone(),
                 self.options.binary_checksum.clone(),
-            )
-            .await?;
+            ),
+        )
+        .await?;
         if task.task_token.is_empty() {
             return Ok(false);
         }
