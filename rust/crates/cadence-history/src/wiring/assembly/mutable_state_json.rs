@@ -520,7 +520,7 @@ fn signal_info(id: i64, p: &pc::SignalInfo) -> HResult<SignalInfo> {
     })
 }
 
-fn uuid_string(value: &[u8]) -> String {
+pub(super) fn uuid_string(value: &[u8]) -> String {
     uuid::Uuid::from_slice(value)
         .map(|u| u.to_string())
         .unwrap_or_else(|_| String::from_utf8_lossy(value).into_owned())

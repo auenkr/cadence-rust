@@ -488,6 +488,7 @@ impl EngineMutableState {
                 ChildExecutionInfo {
                     started_id: c.started_id,
                     started_workflow_id: c.started_workflow_id.clone(),
+                    started_run_id: super::mutable_state_json::uuid_string(&c.started_run_id),
                 },
             );
         }

@@ -183,6 +183,7 @@ pub trait ExecutionContext: Send + Sync {
 pub struct ChildExecutionInfo {
     pub started_id: i64,
     pub started_workflow_id: String,
+    pub started_run_id: String,
 }
 
 /// `persistence.ChildExecutionInfo` (fields read by DescribeWorkflowExecution).

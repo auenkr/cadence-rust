@@ -993,6 +993,7 @@ impl Operations for EngineOps<'_> {
             crate::engine::deps_ms::ChildExecutionInfo {
                 started_id: EMPTY_EVENT_ID,
                 started_workflow_id: a.workflow_id.clone(),
+                started_run_id: String::new(),
             },
         );
         g.upsert_children.insert(ev.event_id);
