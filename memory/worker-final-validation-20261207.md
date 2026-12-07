@@ -11,7 +11,7 @@ Candidate `85b7c2c70e2ad11afa137e3426b2b5fdb9fe93e4` combines the previous all-R
 | All-Rust SQLite end-to-end | [47837952454](https://github.com/auenkr/cadence-rust/actions/runs/47837952454) | Passed |
 | Go and Rust Worker-only MySQL SIGTERM recovery | [47837952453](https://github.com/auenkr/cadence-rust/actions/runs/47837952453) | Passed |
 | Two-cluster MySQL Worker rebalance | [47837952440](https://github.com/auenkr/cadence-rust/actions/runs/47837952440) | Passed |
-| Five all-Rust replication scenarios | [47840011574](https://github.com/auenkr/cadence-rust/actions/runs/47840011574) | Running on the exact-SHA retry |
+| Five all-Rust replication scenarios | [47840011574](https://github.com/auenkr/cadence-rust/actions/runs/47840011574) | Passed on the exact-SHA retry |
 
 The SQL queue fixtures passed on `31991d2515d0b4479379066ebf0b76bba690de6b` in [fresh CI](https://github.com/auenkr/cadence-rust/actions/runs/47836437256). The focused shutdown [Worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47837553229) and [mixed SIGTERM gate](https://github.com/auenkr/cadence-rust/actions/runs/47837592758) test `a17300416edddb12fcd71f7763b00b1a3642a0bf`. The old mixed run was cancelled after the integrated mixed SIGTERM gate passed. The mixed gate checks graceful process exit, Worker-only restart, SDK continuity, and same-run scanner redelivery. The scoped scavenger test covers draining an active cleanup operation.
 
@@ -36,7 +36,7 @@ The Go SQLite SQL plugin embeds MySQL's queue storage methods and overrides the 
 
 ## SQLite queue integration
 
-Integrated the passing SQLite queue branch at `037d9596b27d1362ab141102f874f7b6fc26f758`. Its Rust, Go, test and workflow trees match the SQLite end-to-end SHA `ed7ccf2954b5d565b202ba7c39834e2c1e3078df` exactly. The [SQLite evidence](worker-sqlite-replication-queue-20261207.md) records successful fresh Worker and persistence gates and the all-Rust SQLite binary manifest. [Fresh workspace validation](https://github.com/auenkr/cadence-rust/actions/runs/47844804404) passed at the integration SHA with Clippy exit `0`, test exit `0`, and dedicated target `/home/runner/work/_temp/cargo-target-final`. The other long-running end-to-end gates remain pinned to `85b7c2c70`.
+Integrated the passing SQLite queue branch at `037d9596b27d1362ab141102f874f7b6fc26f758`. Its Rust, Go, test and workflow trees match the SQLite end-to-end SHA `ed7ccf2954b5d565b202ba7c39834e2c1e3078df` exactly. The [SQLite evidence](worker-sqlite-replication-queue-20261207.md) records successful fresh Worker and persistence gates and the all-Rust SQLite binary manifest. [Fresh workspace validation](https://github.com/auenkr/cadence-rust/actions/runs/47844804404) passed at the integration SHA with Clippy exit `0`, test exit `0`, and dedicated target `/home/runner/work/_temp/cargo-target-final`. The other end-to-end gates ran at `85b7c2c70`.
 
 ## Integrated drop-in, canary and SIGTERM evidence
 
@@ -51,3 +51,11 @@ All three split Docker drop-in, basic canary, and advanced canary suites at `85b
 All advanced runs completed 23 ordinary visibility workflows per arm. Their existing tolerance covered archival visibility and corresponding sanity failures. The MySQL job reported one of each for Go and three of each for Rust. The PostgreSQL and Cassandra jobs each reported three of each for Go and zero for Rust. The MySQL artifacts contain the same `START_TO_CLOSE` archived-list timeout signature in both arms. They do not report an ordinary open visibility miss.
 
 The [mixed SIGTERM gate](https://github.com/auenkr/cadence-rust/actions/runs/47837952453) passed. Go and Rust each handled SIGTERM at the Worker process and exited with code `0`. The SDK runs completed before, during and after the outage in both arms. Each scanner kept its original workflow run ID and advanced to attempt `1` with a fresh heartbeat. The Rust Worker binary in the image and both launched processes matched SHA256 `cd4fe1fba483572ec48180cc45f222ae858e0d0cb9ccb0dc4eba313704801cba`. This fresh mixed gate uses thin LTO and 16 codegen units, which produce a separate manifest from the drop-in and canary builds. The mixed gate establishes activity redelivery. The focused test establishes draining of an active persistence cleanup.
+
+## All-Rust replication verdict
+
+All five [replication scenarios](https://github.com/auenkr/cadence-rust/actions/runs/47840011574) passed on the exact SHA `85b7c2c70e2ad11afa137e3426b2b5fdb9fe93e4`. Each artifact contains that SHA, the release executable hashes in the table above, `sim.exit=0` and a passing simulation test. The scenarios covered default replication, active-active, active-passive to active-active, activity-retry failover and cluster redirection.
+
+The combined code passed the fresh workspace gate and SQLite SDK runs. The earlier code SHA supplied the MySQL, PostgreSQL, Cassandra, mixed Worker, and all-Rust replication evidence. The intervening code changes are confined to the SQLite queue adapter and enabling the existing purger for SQLite.
+
+Cassandra outbound queue cleanup and live cross-cluster SQLite evidence remain open. The mixed SIGTERM gate verifies recovery after daemon shutdown, and the focused Worker test verifies waiting for an active cleanup operation. The final release still needs the exact-master validation matrix and release checks.
