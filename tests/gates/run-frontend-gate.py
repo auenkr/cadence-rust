@@ -467,6 +467,9 @@ def worker_rebalance_gate():
     core, original, replacement = ('go-frontend-matching-history', 'original-go-worker',
                                    f'replacement-{arm}-worker')
     service_names[:] = [core, original, replacement]
+    bootstrap = 'bootstrap-go-worker'
+    if args.worker_rebalance_failed_batch:
+        service_names.insert(1, bootstrap)
     go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
     core_services = ['frontend', 'matching', 'history']
     go_worker = [*go_cmd, '--services', 'worker']
@@ -508,6 +511,14 @@ def worker_rebalance_gate():
         if not wait_go_services(core, core_services):
             return
         if args.worker_rebalance_failed_batch:
+            # Go Worker startup creates cadence-system. Reap the bootstrap
+            # Worker before the SDK stub starts polling the same task list.
+            start(bootstrap, go_worker)
+            if not wait_go_services(bootstrap, ['worker']):
+                return
+            kill(bootstrap)
+            if not go_processes('before-stub', [procs[core].pid]):
+                return
             start(original, [args.driver], {**env, 'REBALANCE_LIVE_PHASE': 'failed-batch-worker'})
         else:
             start(original, go_worker)
