@@ -179,24 +179,26 @@ impl NativeControlContextApi for NativeMatchingControlContext {
 
     fn owner_host(
         &self,
+        domain: uuid::Uuid,
         partition: GoString,
     ) -> crate::matching_dispatch_native::NativeFuture<Result<GoString, Status>> {
         let router = self.registry.shard_router();
         let membership = self.membership.clone();
-        Box::pin(
-            async move { resolve_owner_host(&membership, router.as_deref(), &partition).await },
-        )
+        Box::pin(async move {
+            resolve_owner_host(&membership, router.as_deref(), domain, &partition).await
+        })
     }
 }
 
 async fn resolve_owner_host(
     membership: &Membership,
     router: Option<&MatchingShardRouter>,
+    domain: uuid::Uuid,
     partition: &GoString,
 ) -> Result<GoString, Status> {
     let address = if let Some(router) = router {
         router
-            .resolve_bytes(partition.as_bytes())
+            .resolve_for_domain(Some(domain), partition.as_bytes())
             .await
             .map(|(host, _)| host.address)
             .map_err(|error| Status::unavailable(error.to_string()))?
@@ -223,7 +225,9 @@ mod tests {
             }],
         );
         let raw = GoString::from(&b"root-\xff#0"[..]);
-        let owner = resolve_owner_host(&membership, None, &raw).await.unwrap();
+        let owner = resolve_owner_host(&membership, None, uuid::Uuid::nil(), &raw)
+            .await
+            .unwrap();
         assert_eq!(owner.as_bytes(), b"matching.internal:7934");
     }
 

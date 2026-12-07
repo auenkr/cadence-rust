@@ -62,6 +62,7 @@ pub trait DecisionAddContext: Send + Sync {
     ) -> Result<(), Status>;
     fn remote_parent(
         &self,
+        domain: uuid::Uuid,
         name: GoString,
     ) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>>;
 }
@@ -340,7 +341,7 @@ impl NativeMatchingEngine {
                 permits.push(permit);
                 let previous = current.name.clone();
                 current.name = parent.clone();
-                if let Some(remote) = context.remote_parent(parent.clone()).await? {
+                if let Some(remote) = context.remote_parent(domain, parent.clone()).await? {
                     let result = match &request {
                         AddRequest::Decision(r) => {
                             let mut next = r.as_ref().clone();
@@ -456,6 +457,7 @@ mod tests {
         }
         fn remote_parent(
             &self,
+            _: uuid::Uuid,
             _: GoString,
         ) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>> {
             Box::pin(async { Ok(None) })
@@ -565,6 +567,7 @@ mod tests {
         }
         fn remote_parent(
             &self,
+            _: uuid::Uuid,
             _: GoString,
         ) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>> {
             Box::pin(async { panic!("inactive source must not forward") })
@@ -736,6 +739,7 @@ mod tests {
         }
         fn remote_parent(
             &self,
+            _: uuid::Uuid,
             _: GoString,
         ) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>> {
             let remote: Arc<dyn NativeMatchingApi> = Arc::new(CaptureRemote(self.0.clone()));
@@ -869,6 +873,7 @@ mod tests {
         }
         fn remote_parent(
             &self,
+            _: uuid::Uuid,
             _: GoString,
         ) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>> {
             Box::pin(async { Ok(None) })
@@ -1089,6 +1094,7 @@ mod tests {
         }
         fn remote_parent(
             &self,
+            _: uuid::Uuid,
             _: GoString,
         ) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>> {
             Box::pin(async { Err(Status::internal("routing failed")) })

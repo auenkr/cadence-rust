@@ -984,6 +984,7 @@ mod tests {
         }
         fn remote_parent(
             &self,
+            _: uuid::Uuid,
             _: GoString,
         ) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>> {
             Box::pin(async { Ok(None) })
@@ -1036,6 +1037,7 @@ mod tests {
         }
         fn remote_parent(
             &self,
+            _: uuid::Uuid,
             _: GoString,
         ) -> NativeFuture<Result<Option<Arc<dyn NativeQueryParent>>, Status>> {
             let parent = self.query_parent.clone();
@@ -1070,7 +1072,7 @@ mod tests {
         fn write_partition_count(&self, _: &GoString, _: &GoString, _: i32) -> i64 {
             1
         }
-        fn owner_host(&self, _: GoString) -> NativeFuture<Result<GoString, Status>> {
+        fn owner_host(&self, _: uuid::Uuid, _: GoString) -> NativeFuture<Result<GoString, Status>> {
             Box::pin(async { Ok(GoString::default()) })
         }
     }

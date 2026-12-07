@@ -337,7 +337,7 @@ pub fn describe_provider(
                 .name;
             let channel = if let Some(router) = router {
                 router
-                    .remote_channel_bytes(partition.as_bytes())
+                    .remote_channel_for_domain(Some(root.domain_id), partition.as_bytes())
                     .await
                     .map(|(channel, _)| channel)
                     .map_err(|error| Status::unavailable(error.to_string()))?

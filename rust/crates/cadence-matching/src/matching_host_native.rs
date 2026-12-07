@@ -399,9 +399,10 @@ impl DecisionAddContext for NativeMatchingHost {
     }
     fn remote_parent(
         &self,
+        domain: uuid::Uuid,
         name: GoString,
     ) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>> {
-        DecisionAddContext::remote_parent(&self.engine, name)
+        DecisionAddContext::remote_parent(&self.engine, domain, name)
     }
 }
 pub(crate) fn record_add_request(
@@ -487,9 +488,10 @@ impl NativeQueryContext for NativeMatchingHost {
     }
     fn remote_parent(
         &self,
+        domain: uuid::Uuid,
         name: GoString,
     ) -> NativeFuture<Result<Option<Arc<dyn NativeQueryParent>>, Status>> {
-        NativeQueryContext::remote_parent(&self.engine, name)
+        NativeQueryContext::remote_parent(&self.engine, domain, name)
     }
     fn default_deadline(&self) -> tokio::time::Instant {
         self.engine.default_deadline()
@@ -520,8 +522,12 @@ impl NativeControlContext for NativeMatchingHost {
     fn write_partition_count(&self, domain: &GoString, list: &GoString, kind: i32) -> i64 {
         self.control.write_partition_count(domain, list, kind)
     }
-    fn owner_host(&self, partition: GoString) -> NativeFuture<Result<GoString, Status>> {
-        self.control.owner_host(partition)
+    fn owner_host(
+        &self,
+        domain: uuid::Uuid,
+        partition: GoString,
+    ) -> NativeFuture<Result<GoString, Status>> {
+        self.control.owner_host(domain, partition)
     }
 }
 

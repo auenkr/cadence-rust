@@ -119,6 +119,7 @@ pub struct MatchingShardRouter {
     spectator: Option<Arc<dyn ShardOwnerLookup>>,
     percentage_onboarded: Arc<dyn Fn() -> i64 + Send + Sync>,
     exclude_short_lived_task_lists: Arc<dyn Fn() -> bool + Send + Sync>,
+    shard_mode: Arc<dyn Fn() -> TaskListShardMode + Send + Sync>,
     peer_ttl: Duration,
     peer_channels: Arc<Mutex<HashMap<String, (tonic::transport::Channel, Instant)>>>,
 }
@@ -135,9 +136,19 @@ impl MatchingShardRouter {
             spectator,
             percentage_onboarded,
             exclude_short_lived_task_lists,
+            shard_mode: Arc::new(|| TaskListShardMode::TaskListName),
             peer_ttl: Duration::from_secs(120),
             peer_channels: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    #[must_use]
+    pub fn with_shard_mode(
+        mut self,
+        mode: Arc<dyn Fn() -> TaskListShardMode + Send + Sync>,
+    ) -> Self {
+        self.shard_mode = mode;
+        self
     }
 
     /// Configure Go's spectator peer-cache TTL. The caller passes the
@@ -206,21 +217,37 @@ impl MatchingShardRouter {
         &self,
         task_list_name: &[u8],
     ) -> Result<(ResolvedHost, RoutingPath), RoutingError> {
+        self.resolve_for_domain(None, task_list_name).await
+    }
+
+    pub(crate) async fn resolve_for_domain(
+        &self,
+        domain: Option<uuid::Uuid>,
+        task_list_name: &[u8],
+    ) -> Result<(ResolvedHost, RoutingPath), RoutingError> {
         let percentage = (self.percentage_onboarded)();
         self.ring.record_onboarding(percentage);
-        let excluded = task_list_excluded_from_shard_distributor_bytes(
+        let Some(spectator) = &self.spectator else {
+            return self.resolve_from_ring(task_list_name);
+        };
+        let mut domain_buffer = uuid::Uuid::encode_buffer();
+        let domain_id = match domain {
+            Some(id) => id.hyphenated().encode_lower(&mut domain_buffer).as_bytes(),
+            None => b"",
+        };
+        let Some(shard_key) = (self.shard_mode)().onboarded_key(
+            domain_id,
             task_list_name,
             percentage,
             (self.exclude_short_lived_task_lists)(),
-        );
-        let Some(spectator) = self.spectator.as_ref().filter(|_| !excluded) else {
+        ) else {
             return self.resolve_from_ring(task_list_name);
         };
 
         self.ring.record_routing_path("shard_distributor");
         let deadline = Instant::now() + SHARD_DISTRIBUTOR_LOOKUP_TIMEOUT;
         let owner = spectator
-            .get_shard_owner_bytes(task_list_name.to_vec(), deadline)
+            .get_shard_owner_bytes(shard_key.into_owned(), deadline)
             .await
             .map_err(RoutingError::ShardDistributor)?;
         Ok((
@@ -308,7 +335,15 @@ impl MatchingShardRouter {
         &self,
         task_list_name: &[u8],
     ) -> Result<(Option<tonic::transport::Channel>, RoutingPath), RoutingError> {
-        let (owner, path) = self.resolve_bytes(task_list_name).await?;
+        self.remote_channel_for_domain(None, task_list_name).await
+    }
+
+    pub(crate) async fn remote_channel_for_domain(
+        &self,
+        domain: Option<uuid::Uuid>,
+        task_list_name: &[u8],
+    ) -> Result<(Option<tonic::transport::Channel>, RoutingPath), RoutingError> {
+        let (owner, path) = self.resolve_for_domain(domain, task_list_name).await?;
         let channel = match path {
             RoutingPath::HashRing => self
                 .ring
@@ -534,6 +569,39 @@ mod tests {
                 .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
                 .collect(),
         }
+    }
+
+    #[tokio::test]
+    async fn fixed_shards_use_domain_keys_and_fall_back_to_ring_by_name() {
+        let spectator = Arc::new(FakeSpectator::new(Ok(shard_owner(&[(
+            HOST_IP,
+            "127.0.0.1",
+        )]))));
+        let router = MatchingShardRouter::new(
+            ring(),
+            Some(spectator.clone()),
+            Arc::new(|| 13),
+            Arc::new(|| true),
+        )
+        .with_shard_mode(Arc::new(|| TaskListShardMode::Fixed {
+            count: std::num::NonZeroU32::new(1000).unwrap(),
+            hash_domain_id: true,
+        }));
+        let first = uuid::Uuid::parse_str("e58e058d-5156-40ab-9a48-eca5ba55d0c5").unwrap();
+        let second = uuid::Uuid::parse_str("291f4b66-2a7f-4289-8583-0355cae40a06").unwrap();
+        let (_, path) = router
+            .resolve_for_domain(Some(first), b"orders")
+            .await
+            .unwrap();
+        assert_eq!(path, RoutingPath::ShardDistributor);
+        assert_eq!(spectator.seen.lock().unwrap()[0].0, "127");
+        let (owner, path) = router
+            .resolve_for_domain(Some(second), b"orders")
+            .await
+            .unwrap();
+        assert_eq!(path, RoutingPath::HashRing);
+        assert_eq!(owner.identity, "ring-owner");
+        assert_eq!(spectator.calls.load(Ordering::SeqCst), 1);
     }
 
     #[test]

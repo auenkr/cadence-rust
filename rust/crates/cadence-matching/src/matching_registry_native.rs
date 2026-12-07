@@ -167,7 +167,7 @@ pub struct NativeDomainHooks {
 /// local: `Ok(Some(api))` forwards remotely, `Ok(None)` resolves locally, `Err`
 /// abandons forwarding (legacy shard router / membership `remote_channel`).
 pub type NativeParentRouter = Arc<
-    dyn Fn(&GoString) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>>
+    dyn Fn(&TaskListKeyBytes) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>>
         + Send
         + Sync,
 >;
@@ -745,9 +745,10 @@ impl NativeQueueRegistry {
         }
         let parent_membership = membership.clone();
         let parent_router = self.shard_router.clone();
-        let parent: NativeParentRouter = Arc::new(move |name| {
+        let parent: NativeParentRouter = Arc::new(move |key| {
             let membership = parent_membership.clone();
-            let name = name.clone();
+            let domain = key.domain_id;
+            let name = key.name.clone();
             let router = parent_router
                 .read()
                 .expect("native shard router lock")
@@ -755,7 +756,7 @@ impl NativeQueueRegistry {
             Box::pin(async move {
                 let channel = if let Some(router) = router {
                     router
-                        .remote_channel_bytes(name.as_bytes())
+                        .remote_channel_for_domain(Some(domain), name.as_bytes())
                         .await
                         .map_err(|error| Status::unavailable(error.to_string()))?
                         .0
@@ -2410,7 +2411,7 @@ async fn resolve_parent_dispatcher(
     kind: i16,
 ) -> Option<NativeParent> {
     if let Some(router) = registry.parent_router.clone() {
-        match router(&key.name).await {
+        match router(&key).await {
             Ok(Some(api)) => return Some(NativeParent::Service(api)),
             Ok(None) => {}
             Err(_) => return None,

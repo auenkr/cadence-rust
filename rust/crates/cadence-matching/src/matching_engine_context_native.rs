@@ -277,6 +277,7 @@ impl DecisionAddContext for NativeMatchingEngineContext {
     }
     fn remote_parent(
         &self,
+        domain: uuid::Uuid,
         name: GoString,
     ) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>> {
         let router = self.current_router();
@@ -284,7 +285,7 @@ impl DecisionAddContext for NativeMatchingEngineContext {
         Box::pin(async move {
             let channel = if let Some(router) = router {
                 router
-                    .remote_channel_bytes(name.as_bytes())
+                    .remote_channel_for_domain(Some(domain), name.as_bytes())
                     .await
                     .map(|(channel, _)| channel)
                     .map_err(|error| Status::unavailable(error.to_string()))?
@@ -389,6 +390,7 @@ impl NativeQueryContext for NativeMatchingEngineContext {
     }
     fn remote_parent(
         &self,
+        domain: uuid::Uuid,
         name: GoString,
     ) -> NativeFuture<Result<Option<Arc<dyn NativeQueryParent>>, Status>> {
         let router = self.current_router();
@@ -396,7 +398,7 @@ impl NativeQueryContext for NativeMatchingEngineContext {
         Box::pin(async move {
             let channel = if let Some(router) = router {
                 router
-                    .remote_channel_bytes(name.as_bytes())
+                    .remote_channel_for_domain(Some(domain), name.as_bytes())
                     .await
                     .map(|(channel, _)| channel)
                     .map_err(|error| Status::unavailable(error.to_string()))?
