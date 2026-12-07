@@ -552,7 +552,7 @@ if args.cassandra:
     dynamic_text += '\nsystem.enableDistributedSemaphore:\n  - value: true\n'
 if args.shard_distributor:
     dynamic_text += (
-        '\nsystem.operationalConfigStorePollInterval:\n  - value: 1s\n'
+        '\nsystem.operationalConfigStorePollInterval:\n  - value: 2s\n'
         'system.operationalConfigStoreFetchTimeout:\n  - value: 10s\n'
     )
 if args.matching_idle_check_seconds is not None:
