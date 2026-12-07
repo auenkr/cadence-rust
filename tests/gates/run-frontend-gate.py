@@ -439,9 +439,7 @@ def record_services_alive(phase):
     for name in service_names:
         exit_code = procs[name].poll()
         record(f'{name}-alive-{phase}', exit_code is None, f'exit={exit_code}')
-def wait_go_services(name, services, step=None):
-    # RPC listeners open before Ringpop bootstrap completes.
-    markers = {f'"msg":"{service} started"' for service in services}
+def wait_service_markers(name, markers, step=None):
     deadline = time.monotonic() + 120
     with (work / f'{name}.log').open() as log:
         while markers and procs[name].poll() is None and time.monotonic() < deadline:
@@ -453,6 +451,10 @@ def wait_go_services(name, services, step=None):
     ready = not markers and exit_code is None
     record(step or f'{name}-ready', ready, f'exit={exit_code}, missing={sorted(markers)}')
     return ready
+
+def wait_go_services(name, services, step=None):
+    # RPC listeners open before Ringpop bootstrap completes.
+    return wait_service_markers(name, {f'"msg":"{service} started"' for service in services}, step)
 
 def run(name, cmd, timeout=120, env=None):
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
@@ -907,6 +909,14 @@ try:
     if args.worker_domain_deprecation:
         worker_name, worker_cmd = prepare_worker_only_stack(args.worker_domain_deprecation)
         start(worker_name, worker_cmd)
+        # The Worker creates its system domains during startup. Creating the
+        # fixture domain concurrently can invalidate its MySQL metadata version.
+        if args.worker_domain_deprecation == 'go':
+            worker_ready = wait_go_services(worker_name, ['worker'])
+        else:
+            worker_ready = wait_service_markers(worker_name, {'worker started\n'})
+        if not worker_ready:
+            raise SystemExit(1)
         domain = 'worker-deprecation-gate-' + secrets.token_hex(4)
         register = [*cli_t, '--domain', domain, 'domain', 'register', '--retention', '1',
                     '--global_domain', 'false', '--history_archival_status', 'enabled',
