@@ -18,3 +18,5 @@ Run with Rust Worker and Go Frontend, Matching, and History, using a Kafka-backe
 ## Crate CI
 
 Dispatch `rust-ci.yml` on `t3/worker-asyncworkflow-parity` with `package=cadence-worker` and `clean_target=true`.
+
+- Dispatched head `bd3eedfee089c1201f86af2b4e29203f0a38d8c5`. Conclusion pending at handoff. [GitHub Actions run 47758949550](https://github.com/auenkr/cadence-rust/actions/runs/47758949550)
