@@ -23,6 +23,8 @@ ap.add_argument('--driver', type=Path, required=True)
 ap.add_argument('--rust-root', type=Path, help='checkout of rust_ref (for rust/config/development.yaml)')
 ap.add_argument('--go-rebalance-capture', action='store_true',
                 help='run an all-Go cluster only for the Worker rebalance history capture driver')
+ap.add_argument('--worker-parent-close', choices=['go', 'rust'],
+                help='run only the async parent-close SDK scenario with two Go History hosts')
 ap.add_argument('--rust-outbound', choices=['grpc', 'tchannel'], default='grpc')
 ap.add_argument('--sdk-timeout-seconds', type=int, default=900,
                 help='SDK driver wall-clock limit, including restart and shutdown (default: 900)')
@@ -43,7 +45,12 @@ ap.add_argument('--gcs-endpoint', help='http://host:port of fake-gcs-server; ena
 ap.add_argument('--gcs-bucket', default='cadence-archival-gate-gcs')
 ap.add_argument('--gcs-seed', help='path of the gcs-seed Go helper (prints Go gstorage history filenames)')
 args = ap.parse_args()
-if not args.go_rebalance_capture and not (args.rust_binary and args.go_cli and args.rust_root):
+if args.worker_parent_close:
+    if not (args.two_history and args.database == 'mysql' and args.go_cli):
+        ap.error('--worker-parent-close needs --two-history, MySQL and --go-cli')
+    if args.worker_parent_close == 'rust' and not (args.rust_binary and args.rust_root):
+        ap.error('the Rust Worker arm needs --rust-binary (cadence-worker) and --rust-root')
+elif not args.go_rebalance_capture and not (args.rust_binary and args.go_cli and args.rust_root):
     ap.error('the mixed gate needs --rust-binary, --go-cli and --rust-root')
 if args.all_rust_recovery and not args.rust_history_binary:
     ap.error('--all-rust-recovery requires --rust-history-binary')
@@ -113,6 +120,10 @@ for s in socks:
 
 # ---- configs
 dyn = (root / 'go/config/dynamicconfig/development.yaml').read_text()
+if args.worker_parent_close:
+    dyn += ('\nsystem.enableParentClosePolicyWorker:\n  - value: true\n'
+            'history.parentClosePolicyThreshold:\n  - value: 1\n'
+            'history.numParentClosePolicySystemWorkflows:\n  - value: 1\n')
 if args.es_url:
     assert 'value: "db"' in dyn
     dyn = dyn.replace('value: "db"', 'value: "es"')
@@ -135,7 +146,7 @@ if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'off':
             rust_dyn += f'\n{k}:\n  - value: false\n'
 (work / 'rust-dynamic-config.yaml').write_text(rust_dyn + f'\nsystem.enableGRPCOutbound:\n  - value: {str(args.rust_outbound == "grpc").lower()}\nfrontend.sendRawWorkflowHistory:\n  - value: true\n' + (''.join(f'\n{k}:\n  - value: true\n' for k in ('history.enableTimerQueueV2', 'history.enableTransferQueueV2') if k + ':' not in dyn) if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'true' else ''))
 (work / 'config/base.yaml').write_text((root / 'go/config/base.yaml').read_text())
-matching_seed = 'MATCHING_PORT' if args.go_rebalance_capture else 'RUST_MATCHING_PORT'
+matching_seed = 'MATCHING_PORT' if args.go_rebalance_capture or args.worker_parent_close else 'RUST_MATCHING_PORT'
 seeds = ', '.join(f'"127.0.0.1:{ports[k]}"' for k in ['FRONTEND_PORT', 'HISTORY_PORT', 'WORKER_PORT', matching_seed] + (['HISTORY2_PORT'] if args.two_history else []))
 text = (root / 'go/config/development.yaml').read_text()
 for k, v in ports.items():
@@ -190,7 +201,8 @@ if plugin == 'cassandra':
                    + cassandra_store('cass-default', cassandra_keyspace)
                    + cassandra_store('cass-visibility', cassandra_visibility_keyspace))
 else:
-    persistence = (f'persistence:\n  defaultStore: {plugin}-default\n  visibilityStore: {plugin}-visibility\n  numHistoryShards: 4\n  datastores:\n'
+    history_shards = 16 if args.worker_parent_close else 4
+    persistence = (f'persistence:\n  defaultStore: {plugin}-default\n  visibilityStore: {plugin}-visibility\n  numHistoryShards: {history_shards}\n  datastores:\n'
                    + sql_store(plugin + '-default', 'cadence', 20) + sql_store(plugin + '-visibility', 'cadence_visibility', 2))
     (work / f'config/development_{plugin}.yaml').write_text(persistence)
     if args.two_history:
@@ -229,7 +241,7 @@ if args.go_rebalance_capture:
             server.kill()
             server.wait(timeout=60)
 
-rt = (args.rust_root / 'rust/config/development.yaml').read_text()
+rt = ((args.rust_root or root) / 'rust/config/development.yaml').read_text()
 for k, v in ports.items():
     rt = re.sub(r'\$\{' + k + r':\d+\}', v, rt)
 rt, n = re.subn(r'(?ms)^persistence:\n.*?(?=^ringpop:\n)', persistence, rt, count=1); assert n == 1
@@ -342,8 +354,95 @@ frontend_env = {
 }
 cli_t = [args.go_cli, '--address', f'127.0.0.1:{ports["FRONTEND_PORT"]}', '--transport', 'tchannel']
 cli_g = [args.go_cli, '--address', f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}', '--transport', 'grpc']
+
+
+def worker_parent_close_gate():
+    arm = args.worker_parent_close
+    worker = f'{arm}-worker'
+    primary = 'go-frontend-matching-history'
+    service_names[:] = [primary, 'go-history-2', worker]
+
+    def go_cmd(config, services, *flags):
+        return [args.go_server, '--config', work / config, '--zone', plugin,
+                'start', '--services', services, *flags]
+
+    start(primary, go_cmd('config', 'frontend,matching,history', '--auto-setup'))
+    ready = wait_port(ports['HISTORY_PORT_GRPC'], 240, primary)
+    record('go-history-1-listening', ready)
+    if not ready:
+        return
+    start('go-history-2', go_cmd('config2', 'history'))
+    if arm == 'rust':
+        (work / 'rust-binary.sha256').write_text(subprocess.check_output(
+            ['sha256sum', str(args.rust_binary)], text=True))
+        start(worker, [args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
+                       'start', '--services', 'worker'])
+    else:
+        start(worker, go_cmd('config', 'worker'))
+    (work / 'service-stack.json').write_text(json.dumps({
+        'worker': arm, 'frontend': 'go', 'matching': 'go', 'history': 'go', 'historyHosts': 2,
+    }, indent=2))
+    for port, name in [('FRONTEND_PORT', primary), ('MATCHING_PORT_GRPC', primary),
+                       ('HISTORY2_PORT_GRPC', 'go-history-2'), ('WORKER_PORT', worker)]:
+        ready = wait_port(ports[port], 120, name)
+        record(f'{port}-listening', ready)
+        if not ready:
+            return
+
+    # Ask Go Frontend to route each lookup by child workflow ID. The response
+    # includes the History address and its live shard inventory.
+    def owners(parent):
+        result = {}
+        for suffix in ('-terminate', '-cancel'):
+            wid = parent + suffix
+            raw = subprocess.check_output([*cli_t, 'admin', 'history_host', 'describe',
+                                           '--workflow_id', wid, '--pf'],
+                                          text=True, timeout=15, stderr=subprocess.STDOUT)
+            result[wid] = json.loads(raw)
+        return result
+
+    expected_hosts = {f'127.0.0.1:{ports[key]}' for key in ('HISTORY_PORT', 'HISTORY2_PORT')}
+    selection_deadline = time.monotonic() + 120
+    i = 0
+    detail = ''
+    while time.monotonic() < selection_deadline:
+        parent = f'pcp-{i}'
+        i += 1
+        try:
+            before = owners(parent)
+        except subprocess.CalledProcessError as exc:
+            detail = exc.output
+        except (subprocess.TimeoutExpired, ValueError) as exc:
+            detail = str(exc)
+        else:
+            detail = json.dumps(before)
+            if {info.get('address') for info in before.values() if info.get('shardIDs')} == expected_hosts:
+                break
+        time.sleep(2)
+    else:
+        record('children-on-distinct-history-owners', False, detail)
+        return
+    (work / 'owners-before.json').write_text(json.dumps(before, indent=2))
+    record('children-on-distinct-history-owners', True, detail)
+    domain = 'parent-close-gate'
+    if not run('register-domain', [*cli_t, '--domain', domain, 'domain', 'register', '--retention', '1']):
+        return
+    env = {**os.environ, 'FE_MODE': 'parent-close', 'FE_DOMAIN': domain,
+           'FE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}', 'FE_PARENT_CLOSE_ID': parent}
+    run('sdk-parent-close-processor', [args.driver], timeout=360, env=env)
+    after = owners(parent)
+    (work / 'owners-after.json').write_text(json.dumps(after, indent=2))
+    record('child-history-owners-stable', all(
+        after[wid].get('address') == info['address'] and bool(after[wid].get('shardIDs'))
+        for wid, info in before.items()), json.dumps(after))
+    record_services_alive('after')
+
+
 status = 0
 try:
+    if args.worker_parent_close:
+        worker_parent_close_gate()
+        raise SystemExit(0)
     (work / 'rust-binary.sha256').write_text(subprocess.run(['sha256sum', str(args.rust_binary)], capture_output=True, text=True).stdout)
     go_services = 'worker' if args.rust_history_binary else 'history,worker'
     start(worker_name, [args.go_server, '--config', work / 'config', '--zone', plugin, 'start', '--auto-setup', '--services', go_services])
