@@ -1050,6 +1050,24 @@ pub async fn delete_workflow(
             }
         }
 
+        if let Err(error) = stores
+            .executions
+            .delete_active_cluster_selection_policy(
+                shard_id,
+                domain_id.clone(),
+                execution.workflow_id.clone(),
+                execution.run_id.clone(),
+            )
+            .await
+        {
+            tracing::warn!(%error, "Admin active cluster selection policy deletion failed");
+            return cadence_api::admin::DeleteWorkflowResponse {
+                history_deleted: history_deleted && !history_delete_failed,
+                executions_deleted: false,
+                visibility_deleted: false,
+            };
+        }
+
         let deleted = stores
             .executions
             .delete_workflow_execution(

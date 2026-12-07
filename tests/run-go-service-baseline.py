@@ -551,7 +551,10 @@ if production_matching or args.rust_matching or args.matching_restart or args.ad
 if args.cassandra:
     dynamic_text += '\nsystem.enableDistributedSemaphore:\n  - value: true\n'
 if args.shard_distributor:
-    dynamic_text += '\nsystem.operationalConfigStorePollInterval:\n  - value: 1s\n'
+    dynamic_text += (
+        '\nsystem.operationalConfigStorePollInterval:\n  - value: 1s\n'
+        'system.operationalConfigStoreFetchTimeout:\n  - value: 10s\n'
+    )
 if args.matching_idle_check_seconds is not None:
     dynamic_text += (
         '\nmatching.idleTasklistCheckInterval:\n'
