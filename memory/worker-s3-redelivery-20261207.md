@@ -25,3 +25,5 @@ gh workflow run frontend-mixed-gate.yml -R auenkr/cadence-rust \
 ```
 
 On the standard GitHub runner, the three-day `worker-s3-redelivery` artifact records the exact source SHAs, run URL, build and gate exit codes, backend, build hashes and hashes of the live Go core, Go Worker, and Rust Worker processes. It also retains the held path, pending activity state, linked history events and Go reader result. Local validation was limited to Python and workflow parsing and `git diff --check`.
+
+[First live run 47776101984](https://github.com/auenkr/cadence-rust/actions/runs/47776101984) was dispatched for `0e6ffd3324e60ae48ae793d6f91dbe395fc4c130`. At handoff the live conclusion and executable hashes are pending.
