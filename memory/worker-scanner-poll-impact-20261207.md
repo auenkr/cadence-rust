@@ -19,3 +19,7 @@ gh workflow run docker-dropin-e2e.yml --repo auenkr/cadence-rust \
 ```
 
 The `docker-dropin-e2e-out` artifact contains `source.txt`, `rust-binary.sha256`, the Go and Rust running Worker process hashes, per-arm smoke evidence, filtered metric scrapes, and `scanner-idle.tsv`. The Rust image uses a fresh build with Docker caching disabled for this gate.
+
+The mixed validation was in progress at handoff on head `e7feb9f92191adf6cb20d44dc235c9a3192818f0`. The binary hashes, sample and conclusion are pending. [Mixed gate run](https://github.com/auenkr/cadence-rust/actions/runs/47786355915)
+
+The source branch's existing clean-target Worker package dispatch tested scanner source `90c791f774c0f309f181883982e63b84f319e27f` and was also in progress at handoff. [Worker package run](https://github.com/auenkr/cadence-rust/actions/runs/47785326125)
