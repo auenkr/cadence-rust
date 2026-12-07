@@ -346,6 +346,12 @@ pub struct HistoryTaskCategory {
     pub category_type: i32,
     pub category_id: i32,
 }
+/// Go HistoryTaskCategoryVisibility is immediate and uses category ID 4.
+pub const VISIBILITY_TASK_CATEGORY: HistoryTaskCategory = HistoryTaskCategory {
+    category_type: 1,
+    category_id: 4,
+};
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Task {
     pub visibility_timestamp_unix_nanos: i64,

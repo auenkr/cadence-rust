@@ -36,6 +36,7 @@ pub(crate) const ROW_TYPE_TIMER: i32 = 3;
 pub(crate) const ROW_TYPE_REPLICATION: i32 = 4;
 pub(crate) const ROW_TYPE_REQUEST_START: i32 = 7;
 pub(crate) const ROW_TYPE_POLICY: i32 = 11;
+pub(crate) const ROW_TYPE_VISIBILITY: i32 = 12;
 pub(crate) const POLICY_TASK_ID: i64 = -1001;
 const EMPTY_REQUEST_VERSION: i64 = -1000;
 const REQUEST_TTL_SECONDS: i32 = 10_800;
@@ -48,6 +49,9 @@ pub(crate) const SHARD_TASK_ID: i64 = -11;
 pub(crate) const TRANSFER_DOMAIN: Uuid = Uuid::from_u128(0x10000000_3000_f000_f000_000000000000);
 pub(crate) const TRANSFER_WORKFLOW: &str = "20000000-3000-f000-f000-000000000000";
 pub(crate) const TRANSFER_RUN: Uuid = Uuid::from_u128(0x30000000_3000_f000_f000_000000000000);
+pub(crate) const VISIBILITY_DOMAIN: Uuid = Uuid::from_u128(0x10000000_d000_f000_f000_000000000000);
+pub(crate) const VISIBILITY_WORKFLOW: &str = "20000000-d000-f000-f000-000000000000";
+pub(crate) const VISIBILITY_RUN: Uuid = Uuid::from_u128(0x30000000_d000_f000_f000_000000000000);
 pub(crate) const TIMER_DOMAIN: Uuid = Uuid::from_u128(0x10000000_4000_f000_f000_000000000000);
 pub(crate) const TIMER_WORKFLOW: &str = "20000000-4000-f000-f000-000000000000";
 pub(crate) const TIMER_RUN: Uuid = Uuid::from_u128(0x30000000_4000_f000_f000_000000000000);
@@ -1387,6 +1391,17 @@ pub(crate) fn push_task_row(
     st.push(text, v);
 }
 
+pub(crate) fn visibility_task_type(blob: &DataBlob) -> Result<i32, E> {
+    // The visibility serializer uses the Go TransferTaskInfo blob for these three tasks.
+    let task = sqlblobs::transfer_task_from_struct(&decode_struct(blob)?).map_err(internal)?;
+    match task.task_type {
+        6 | 8 | 9 => Ok(task.task_type), // RecordWorkflowStarted, UpsertSearchAttributes, RecordWorkflowClosed
+        task_type => Err(E::InvalidArgument(format!(
+            "unknown visibility task type {task_type}"
+        ))),
+    }
+}
+
 /// Go `createTasksByCategory` for the `(type, id)` categories Go handles.
 pub(crate) fn push_tasks_by_category(
     st: &mut Stmts,
@@ -1459,6 +1474,24 @@ pub(crate) fn push_one_task(
                 DEFAULT_VISIBILITY_MS,
                 t.task_id,
                 now,
+            );
+        }
+        (1, 4) => {
+            visibility_task_type(&task.data)?;
+            st.push(
+                "INSERT INTO executions (shard_id, type, domain_id, workflow_id, run_id, data, data_encoding, visibility_ts, task_id, created_time) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)".into(),
+                vec![
+                    bound(shard),
+                    bound(ROW_TYPE_VISIBILITY),
+                    bound(VISIBILITY_DOMAIN),
+                    bound(VISIBILITY_WORKFLOW.to_owned()),
+                    bound(VISIBILITY_RUN),
+                    bound(task.data.data.clone()),
+                    bound(task.data.encoding.clone()),
+                    bound(ms_ts(DEFAULT_VISIBILITY_MS)),
+                    bound(task.task_id),
+                    bound(now),
+                ],
             );
         }
         _ => {}
@@ -1933,7 +1966,7 @@ pub(crate) fn select_workflow_timer_tasks(
     )))
 }
 
-/// Go `CreateHistoryTasks` (nosql): transfer and timer tasks only, one logged batch guarded by the shard range id.
+/// Go `CreateHistoryTasks`: one logged batch guarded by the shard range ID.
 pub(crate) fn create_history_tasks(
     driver: &CassandraBlockingSession,
     req: CreateHistoryTasksRequest,
@@ -1955,9 +1988,9 @@ pub(crate) fn create_history_tasks(
 
 fn validate_history_task_categories(req: &CreateHistoryTasksRequest) -> Result<(), E> {
     for category in req.tasks_by_category.keys() {
-        if category.category_id != 1 && category.category_id != 2 {
+        if !matches!(category.category_id, 1 | 2 | 4) {
             return Err(E::InvalidArgument(format!(
-                "CreateHistoryTasks only supports transfer and timer tasks, got category: {}",
+                "CreateHistoryTasks only supports transfer, timer and visibility tasks, got category: {}",
                 category.category_id
             )));
         }
@@ -2684,7 +2717,46 @@ mod semaphore_and_history_task_tests {
             },
             vec![],
         );
+        ok.tasks_by_category.insert(VISIBILITY_TASK_CATEGORY, vec![]);
         assert!(validate_history_task_categories(&ok).is_ok());
+    }
+
+    #[test]
+    fn visibility_tasks_use_blob_only_rows_and_reject_other_transfer_types() {
+        let mut statements = Stmts::default();
+        for task_type in [6, 8, 9, 1] {
+            let info = TransferTask {
+                domain_id: VISIBILITY_DOMAIN.to_string(),
+                workflow_id: "test-workflow".to_owned(),
+                run_id: VISIBILITY_RUN.to_string(),
+                task_type,
+                task_id: 4,
+                ..Default::default()
+            };
+            let task = Task {
+                task_type,
+                task_id: info.task_id,
+                data: encode_blob(&sqlblobs::transfer_task_to_struct(&info).unwrap()).unwrap(),
+                ..Default::default()
+            };
+            let result = push_one_task(
+                &mut statements,
+                2,
+                &VISIBILITY_TASK_CATEGORY,
+                &task,
+                Utc::now(),
+            );
+            if task_type == 1 {
+                assert!(matches!(result, Err(E::InvalidArgument(_))));
+            } else {
+                result.unwrap();
+            }
+        }
+        assert_eq!(statements.items.len(), 3);
+        for (query, values) in statements.items {
+            assert!(query.contains("run_id, data, data_encoding"));
+            assert_eq!(values.len(), 10);
+        }
     }
 
     #[test]

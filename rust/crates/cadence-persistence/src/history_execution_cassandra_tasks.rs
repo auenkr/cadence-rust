@@ -16,6 +16,10 @@ use crate::history_execution_cassandra_write::{
     ROW_TYPE_REPLICATION, ROW_TYPE_SHARD, ROW_TYPE_TIMER, ROW_TYPE_TRANSFER, TIMER_DOMAIN,
     TIMER_RUN, TIMER_WORKFLOW, TRANSFER_DOMAIN, TRANSFER_RUN, TRANSFER_WORKFLOW,
 };
+use crate::history_execution_cassandra_write::{
+    visibility_task_type, ROW_TYPE_VISIBILITY, VISIBILITY_DOMAIN, VISIBILITY_RUN,
+    VISIBILITY_WORKFLOW,
+};
 use crate::matching_cassandra_exec::{bound, BoundValues};
 use crate::sqlblobs::{self, Encoding};
 use chrono::{DateTime, Utc};
@@ -54,6 +58,14 @@ fn transfer_id() -> Ident {
         domain: TRANSFER_DOMAIN,
         workflow: TRANSFER_WORKFLOW.into(),
         run: TRANSFER_RUN,
+    }
+}
+fn visibility_id() -> Ident {
+    Ident {
+        row_type: ROW_TYPE_VISIBILITY,
+        domain: VISIBILITY_DOMAIN,
+        workflow: VISIBILITY_WORKFLOW.into(),
+        run: VISIBILITY_RUN,
     }
 }
 fn timer_id() -> Ident {
@@ -104,6 +116,7 @@ enum Kind {
     Transfer,
     Timer,
     Replication,
+    Visibility,
 }
 
 fn kind_of(category: &HistoryTaskCategory) -> Result<Kind, E> {
@@ -111,6 +124,7 @@ fn kind_of(category: &HistoryTaskCategory) -> Result<Kind, E> {
         (1, 1) => Ok(Kind::Transfer),
         (2, 2) => Ok(Kind::Timer),
         (1, 3) => Ok(Kind::Replication),
+        (1, 4) => Ok(Kind::Visibility),
         _ => Err(E::InvalidArgument("Unknown task category".into())),
     }
 }
@@ -285,18 +299,21 @@ fn replication_from_udt(u: &std::collections::HashMap<&str, &CqlValue>) -> Repli
     }
 }
 
-fn column_of(kind: Kind) -> &'static str {
-    match kind {
+/// `(task type, serialized task blob)`. Legacy task rows are re-serialized from their UDT.
+fn row_blob(row: &RowMap, kind: Kind) -> Result<(i32, DataBlob), E> {
+    let column = match kind {
         Kind::Transfer => "transfer",
         Kind::Timer => "timer",
         Kind::Replication => "replication",
-    }
-}
-
-/// `(task type, serialized task blob)`. Rows written without a data blob
-/// (legacy) are re-serialized from the UDT columns.
-fn row_blob(row: &RowMap, kind: Kind) -> Result<(i32, DataBlob), E> {
-    let udt = udt_map(cell(row, column_of(kind)));
+        Kind::Visibility => {
+            let blob = DataBlob {
+                encoding: get_str(cell(row, "data_encoding")),
+                data: get_blob(cell(row, "data")),
+            };
+            return Ok((visibility_task_type(&blob)?, blob));
+        }
+    };
+    let udt = udt_map(cell(row, column));
     let task_type = get_i32(udt.get("type").copied());
     let data = get_blob(cell(row, "data"));
     if !data.is_empty() {
@@ -312,6 +329,7 @@ fn row_blob(row: &RowMap, kind: Kind) -> Result<(i32, DataBlob), E> {
         Kind::Transfer => sqlblobs::transfer_task_to_struct(&transfer_from_udt(&udt)),
         Kind::Timer => sqlblobs::timer_task_to_struct(&timer_from_udt(&udt)),
         Kind::Replication => sqlblobs::replication_task_to_struct(&replication_from_udt(&udt)),
+        Kind::Visibility => unreachable!("visibility rows have no UDT"),
     }
     .map_err(internal)?;
     Ok((task_type, encode_thrift(&st)?))
@@ -334,12 +352,13 @@ fn select_immediate(
     token: &[u8],
 ) -> Result<(Vec<RawTask>, Vec<u8>), E> {
     let (id, column) = match kind {
-        Kind::Transfer => (transfer_id(), "transfer"),
-        Kind::Replication => (replication_id(), "replication"),
+        Kind::Transfer => (transfer_id(), "transfer, "),
+        Kind::Replication => (replication_id(), "replication, "),
+        Kind::Visibility => (visibility_id(), ""),
         Kind::Timer => return Err(E::InvalidArgument("Unknown task category".into())),
     };
     let text = format!(
-        "SELECT task_id, {column}, data, data_encoding FROM executions WHERE {KEY_PREFIX} and visibility_ts = ? and task_id >= ? and task_id < ?"
+        "SELECT task_id, {column}data, data_encoding FROM executions WHERE {KEY_PREFIX} and visibility_ts = ? and task_id >= ? and task_id < ?"
     );
     let mut v = base(shard, &id);
     v.extend([bound(vis_ts()), bound(min), bound(max)]);
@@ -829,6 +848,7 @@ pub(crate) fn complete_history_task(
     match kind_of(&category)? {
         Kind::Transfer => complete_transfer_task(driver, shard, task_id),
         Kind::Replication => complete_replication_task(driver, shard, task_id),
+        Kind::Visibility => delete_one(driver, shard, &visibility_id(), task_id),
         Kind::Timer => delete_keys(driver, shard, &timer_id(), &[(task_id, Some(0))]),
     }
 }
@@ -843,6 +863,7 @@ pub(crate) fn complete_history_task_batch(
     let id = match kind {
         Kind::Transfer => transfer_id(),
         Kind::Replication => replication_id(),
+        Kind::Visibility => visibility_id(),
         Kind::Timer => timer_id(),
     };
     let keys: Vec<(i64, Option<i64>)> = keys
@@ -863,6 +884,7 @@ fn range_complete(
 ) -> Result<u64, E> {
     match kind_of(&category)? {
         Kind::Transfer => delete_range(driver, shard, &transfer_id(), min_task, max_task)?,
+        Kind::Visibility => delete_range(driver, shard, &visibility_id(), min_task, max_task)?,
         Kind::Replication => {
             let text = format!(
                 "DELETE FROM executions WHERE {KEY_PREFIX} and visibility_ts = ? and task_id < ?"

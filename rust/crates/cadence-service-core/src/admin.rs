@@ -107,7 +107,9 @@ fn validate_onboarding_percentage(
     let value = serde_json::from_slice::<f64>(&blob.data)
         .ok()
         .filter(|value| value.fract() == 0.0)
-        .ok_or_else(|| DynamicConfigError::BadRequest(format!("{name} value must be an integer")))?;
+        .ok_or_else(|| {
+            DynamicConfigError::BadRequest(format!("{name} value must be an integer"))
+        })?;
     if !(0.0..=100.0).contains(&value) {
         return Err(DynamicConfigError::BadRequest(format!(
             "{name} must be between 0 and 100, got {value}"
