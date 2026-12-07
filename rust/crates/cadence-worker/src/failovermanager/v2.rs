@@ -492,7 +492,7 @@ impl FailoverProgress {
         {
             return progress;
         }
-        tracing::warn!("Failed to read failover progress, starting from the first domain");
+        eprintln!("Failed to read failover progress, starting from the first domain");
         Self::default()
     }
 }
