@@ -887,19 +887,21 @@ jobs:
     if: inputs.worker_go_rebalance_replay == true
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/worker-rebalance-target
-      REBALANCE_CAPTURE_OUT: ${{ runner.temp }}/worker-rebalance/gate/run
-      EVIDENCE_DIR: ${{ runner.temp }}/worker-rebalance
     steps:
       - uses: actions/checkout@v5
       - name: Initialize pinned Go source and record provenance
         run: |
+          evidence="$RUNNER_TEMP/worker-rebalance"
+          mkdir -p "$evidence"
+          {
+            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/worker-rebalance-target"
+            echo "REBALANCE_CAPTURE_OUT=$evidence/gate/run"
+            echo "EVIDENCE_DIR=$evidence"
+          } >> "$GITHUB_ENV"
           git submodule update --init --recursive go
           scripts/go-overlay.sh
-          mkdir -p "$EVIDENCE_DIR"
-          git rev-parse HEAD > "$EVIDENCE_DIR/head-sha.txt"
-          git -C go rev-parse HEAD > "$EVIDENCE_DIR/go-source-sha.txt"
+          git rev-parse HEAD > "$evidence/head-sha.txt"
+          git -C go rev-parse HEAD > "$evidence/go-source-sha.txt"
       - uses: actions/setup-go@v6
         with:
           go-version-file: go/go.mod
