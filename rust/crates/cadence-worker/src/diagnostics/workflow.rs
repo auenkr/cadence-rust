@@ -1743,11 +1743,19 @@ mod tests {
     fn execution_timeout_issue_matches_go_shape() {
         let events = vec![
             ev(1, 100, started(600)),
-            ev(
-                2,
-                101,
-                A::DecisionTaskScheduledEventAttributes(Default::default()),
-            ),
+            pb::HistoryEvent {
+                task_id: 23,
+                ..ev(
+                    2,
+                    101,
+                    A::DecisionTaskScheduledEventAttributes(
+                        pb::DecisionTaskScheduledEventAttributes {
+                            start_to_close_timeout: d(0),
+                            ..Default::default()
+                        },
+                    ),
+                )
+            },
             ev(
                 3,
                 700,
@@ -1771,7 +1779,16 @@ mod tests {
             m["ExecutionTimeout"]["Tasklist"],
             serde_json::json!({"name": "tl", "kind": "NORMAL"})
         );
-        assert_eq!(m["ExecutionTimeout"]["LastOngoingEvent"]["eventId"], 2);
+        assert_eq!(
+            m["ExecutionTimeout"]["LastOngoingEvent"],
+            serde_json::json!({
+                "eventId": 2,
+                "timestamp": 101 * NANOS_PER_SEC,
+                "eventType": "DecisionTaskScheduled",
+                "taskId": 23,
+                "decisionTaskScheduledEventAttributes": {"startToCloseTimeoutSeconds": 0},
+            })
+        );
         assert!(m.get("ActivityTimeout").is_none());
     }
 

@@ -6,20 +6,23 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 thread_local! {
-    static GO_JSON_ENUMS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static GO_JSON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Serialise `v` the way Go's `encoding/json` encodes `types.*`: every enum has `MarshalText`, so it
-/// is its string name (numbers only on the Thrift/REST wire). Used by the S3/filestore archivers.
+/// Serialize `v` using Go's JSON conventions for enums and fields marked `omitempty` in this mode.
 pub fn to_go_json_value<T: Serialize>(v: &T) -> serde_json::Result<serde_json::Value> {
     struct Reset(bool);
     impl Drop for Reset {
         fn drop(&mut self) {
-            GO_JSON_ENUMS.with(|c| c.set(self.0));
+            GO_JSON.with(|c| c.set(self.0));
         }
     }
-    let _reset = Reset(GO_JSON_ENUMS.with(|c| c.replace(true)));
+    let _reset = Reset(GO_JSON.with(|c| c.replace(true)));
     serde_json::to_value(v)
+}
+
+pub(crate) fn is_go_json_zero_i64(value: &i64) -> bool {
+    *value == 0 && GO_JSON.with(std::cell::Cell::get)
 }
 
 macro_rules! cadence_enum {
@@ -33,7 +36,7 @@ macro_rules! cadence_enum {
         impl Serialize for $name {
             fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
                 // Go `types.CronOverlapPolicy` has no MarshalText, so Go JSON encodes it as an integer.
-                if GO_JSON_ENUMS.with(std::cell::Cell::get) && stringify!($name) != "CronOverlapPolicy" {
+                if GO_JSON.with(std::cell::Cell::get) && stringify!($name) != "CronOverlapPolicy" {
                     s.serialize_str(self.as_str())
                 } else {
                     s.serialize_i32(*self as i32)
