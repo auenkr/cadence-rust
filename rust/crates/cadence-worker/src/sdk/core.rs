@@ -84,6 +84,8 @@ impl std::fmt::Display for ActivityError {
 pub struct ContinueAsNewParams {
     pub workflow_type: Option<String>,
     pub task_list: Option<String>,
+    pub execution_timeout: Option<Duration>,
+    pub task_timeout: Option<Duration>,
     pub input: Vec<u8>,
 }
 
@@ -160,10 +162,13 @@ pub struct Core {
     next_id: i32,
     pub now_nanos: i64,
     pub replaying: bool,
+    pub(crate) replay_child_starts: Vec<(String, String)>,
     pub info: WorkflowInfo,
     pub decisions: Vec<PendingDecision>,
     pub activities: HashMap<String, Option<ActivityResult>>,
     pub activity_by_scheduled: HashMap<i64, String>,
+    pub(crate) observed_replay_activity_type: Option<&'static str>,
+    pub(crate) observed_replay_activity_input: Option<Vec<u8>>,
     /// Activities scheduled with `WaitForCancellation`.
     pub activity_wait_cancel: std::collections::HashSet<String>,
     /// Details of `ActivityTaskCanceled` events by activity id.
@@ -410,11 +415,17 @@ impl Core {
                     }),
                     input: Some(pb::Payload { data: p.input }),
                     execution_start_to_close_timeout: Some(prost_types::Duration {
-                        seconds: i64::from(info.execution_start_to_close_seconds),
+                        seconds: p.execution_timeout.map_or(
+                            i64::from(info.execution_start_to_close_seconds),
+                            |d| d.as_secs() as i64,
+                        ),
                         nanos: 0,
                     }),
                     task_start_to_close_timeout: Some(prost_types::Duration {
-                        seconds: i64::from(info.task_start_to_close_seconds),
+                        seconds: p.task_timeout.map_or(
+                            i64::from(info.task_start_to_close_seconds),
+                            |d| d.as_secs() as i64,
+                        ),
                         nanos: 0,
                     }),
                     ..Default::default()
@@ -517,6 +528,16 @@ impl WorkflowContext {
 
     pub fn is_replaying(&self) -> bool {
         self.core.borrow().replaying
+    }
+
+    /// Observe the first input of this activity type scheduled by each replayed
+    /// decision task. Legacy rebalance uses it to recover Go's map traversal order.
+    pub(crate) fn observe_replay_activity(&self, activity_type: &'static str) {
+        self.core.borrow_mut().observed_replay_activity_type = Some(activity_type);
+    }
+
+    pub(crate) fn replay_activity_input(&self) -> Option<Vec<u8>> {
+        self.core.borrow().observed_replay_activity_input.clone()
     }
 
     pub fn cancel_requested(&self) -> bool {
@@ -688,6 +709,8 @@ impl WorkflowContext {
             Ok(data) => WorkflowError::ContinueAsNew(ContinueAsNewParams {
                 workflow_type: None,
                 task_list: None,
+                execution_timeout: None,
+                task_timeout: None,
                 input: data,
             }),
             Err(e) => WorkflowError::generic(e.to_string()),

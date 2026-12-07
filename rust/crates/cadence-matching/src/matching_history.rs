@@ -55,7 +55,7 @@ pub fn start_error_kind(error: &Status) -> StartErrorKind {
 }
 /// Decode only the status that Go's proto mapper turns into
 /// `*types.ShardOwnershipLostError`: gRPC Aborted plus the first typed detail.
-fn ownership_lost_owner(error: &Status) -> Option<String> {
+pub fn ownership_lost_owner(error: &Status) -> Option<String> {
     if error.code() != Code::Aborted {
         return None;
     }

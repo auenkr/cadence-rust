@@ -53,7 +53,7 @@ impl<E: Send> PageIterator<E> {
         let mut first = first_page;
         loop {
             if self.next_token.is_none() && !first {
-                self.terminate("iterator finished".into());
+                self.terminate("iterator has reached end".into());
                 return;
             }
             first = false;
@@ -63,7 +63,7 @@ impl<E: Send> PageIterator<E> {
                     return;
                 }
                 Ok((entities, token)) => {
-                    self.next_token = token.filter(|t| !t.is_empty());
+                    self.next_token = token;
                     self.entities = entities.into();
                     if let Some(e) = self.entities.pop_front() {
                         self.next = Some(e);
@@ -109,5 +109,24 @@ mod tests {
             got.push(it.next().await.unwrap());
         }
         assert_eq!(got, vec![1, 2, 3]);
+        assert_eq!(it.next().await, Err("boom".into()));
+    }
+
+    #[tokio::test]
+    async fn only_absent_token_ends_pagination() {
+        let fetch: FetchFn<i32> = Box::new(|token| {
+            Box::pin(async move {
+                match token {
+                    None => Ok((vec![], Some(vec![]))),
+                    Some(token) if token.is_empty() => Ok((vec![1], None)),
+                    Some(token) => panic!("unexpected token {token:?}"),
+                }
+            })
+        });
+        let mut it = PageIterator::new(fetch).await;
+        assert!(it.has_next());
+        assert_eq!(it.next().await, Ok(1));
+        assert!(!it.has_next());
+        assert_eq!(it.next().await, Err("iterator has reached end".into()));
     }
 }

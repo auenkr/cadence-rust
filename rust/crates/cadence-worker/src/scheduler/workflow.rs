@@ -6,6 +6,7 @@
 //! is refreshed before every point where the workflow blocks.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -24,7 +25,7 @@ use crate::sdk::core::{
     ActivityFuture, ActivityOptions, RetryPolicy, SignalChannel, TimerFuture, WorkflowContext,
     WorkflowError, WorkflowResult,
 };
-use crate::sdk::features::{LocalActivityOptions, LocalFailure};
+use crate::sdk::features::{LocalActivityOptions, LocalFailure, CADENCE_CHANGE_VERSION};
 use crate::sdk::selector::Selector;
 
 /// Go `processScheduleFireActivity` (local activity type name).
@@ -118,9 +119,25 @@ enum FireOutcome {
     Buffered,
 }
 
-fn decode_or_default<T: serde::de::DeserializeOwned + Default>(data: Option<Vec<u8>>) -> T {
-    data.and_then(|d| converter::decode(&d).ok())
-        .unwrap_or_default()
+async fn receive_signal<T: serde::de::DeserializeOwned + Default>(channel: &SignalChannel) -> T {
+    // Go drops corrupt payloads. Once selected, Receive waits on this same
+    // channel until a valid signal arrives.
+    loop {
+        if let Some(signal) = channel.receive::<Option<T>>().await {
+            return signal.unwrap_or_default();
+        }
+    }
+}
+
+fn receive_buffered_signal<T: serde::de::DeserializeOwned + Default>(
+    channel: &SignalChannel,
+) -> Option<T> {
+    while let Some(raw) = channel.receive_async_raw() {
+        if let Ok(signal) = converter::decode::<Option<T>>(&raw) {
+            return Some(signal.unwrap_or_default());
+        }
+    }
+    None
 }
 
 /// Go `SchedulerWorkflow`.
@@ -248,7 +265,7 @@ pub async fn scheduler_workflow(
         let previous_paused = input.state.paused;
         env.sync(&input);
         let (changed, timer_fired, watcher_done) =
-            apply_all_inputs(&env, timer.as_ref(), watcher.as_ref(), &chs, &mut input).await;
+            apply_all_inputs(&env, timer.as_mut(), watcher.as_ref(), &chs, &mut input).await;
         if let Some(t) = &timer {
             t.cancel();
         }
@@ -257,10 +274,10 @@ pub async fn scheduler_workflow(
         }
 
         if input.state.paused != previous_paused {
-            let sa = vec![(
+            let sa = BTreeMap::from([(
                 SA_STATE.to_owned(),
-                schedule_state_from_paused(input.state.paused).into(),
-            )];
+                encode_search_string(schedule_state_from_paused(input.state.paused)),
+            )]);
             if let Err(e) = upsert(&ctx, Ok(sa)) {
                 env.log(|| format!("failed to upsert schedule state search attribute: {e}"));
             }
@@ -292,26 +309,30 @@ pub async fn scheduler_workflow(
     }
 }
 
-type SearchAttrs = Vec<(String, serde_json::Value)>;
+type SearchAttrs = BTreeMap<String, Vec<u8>>;
 
 fn upsert(ctx: &WorkflowContext, sa: Result<SearchAttrs, String>) -> Result<(), String> {
     let sa = sa?;
-    let refs: Vec<(&str, serde_json::Value)> =
-        sa.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
-    ctx.upsert_search_attributes(&refs)
+    if sa.contains_key(CADENCE_CHANGE_VERSION) {
+        return Err(
+            "CadenceChangeVersion is a reserved key that cannot be set, please use other key"
+                .into(),
+        );
+    }
+    ctx.core.borrow_mut().upsert_search_attributes(sa, None)
 }
 
 /// Go `applyAllInputs`.
 async fn apply_all_inputs(
     env: &Env<'_>,
-    timer: Option<&TimerFuture>,
+    timer: Option<&mut TimerFuture>,
     watcher: Option<&ActivityFuture>,
     chs: &Channels,
     input: &mut SchedulerWorkflowInput,
 ) -> (bool, bool, bool) {
     let (mut state_changed, mut timer_fired, mut watcher_done) = (false, false, false);
     let mut selector = Selector::new();
-    let timer_case = timer.map(|t| selector.add(t));
+    let timer_case = timer.as_deref().map(|t| selector.add(t));
     let watcher_case = watcher.map(|w| selector.add(w));
     let pause_case = selector.add(&chs.pause);
     let unpause_case = selector.add(&chs.unpause);
@@ -319,33 +340,33 @@ async fn apply_all_inputs(
     let backfill_case = selector.add(&chs.backfill);
     let delete_case = selector.add(&chs.delete);
     let picked = selector.select().await;
+    drop(selector);
 
-    if picked.is_some() && picked == timer_case {
-        // The timer is canceled only after select, so a ready timer fired.
-        timer_fired = true;
+    if let Some(timer) = timer.filter(|_| picked == timer_case) {
+        timer_fired = timer.await.is_ok();
     } else if picked.is_some() && picked == watcher_case {
         watcher_done = true;
     } else if picked == Some(pause_case) {
-        let sig: PauseSignal = decode_or_default(chs.pause.receive_async_raw());
+        let sig = receive_signal(&chs.pause).await;
         signal_metric(env, "pause");
         if handle_pause(env, &sig, &mut input.state, env.now()) {
             state_changed = true;
         }
     } else if picked == Some(unpause_case) {
-        let sig: UnpauseSignal = decode_or_default(chs.unpause.receive_async_raw());
+        let sig = receive_signal(&chs.unpause).await;
         signal_metric(env, "unpause");
         if handle_unpause(env, &sig, &mut input.state) {
             state_changed = true;
         }
     } else if picked == Some(update_case) {
-        let sig: UpdateSignal = decode_or_default(chs.update.receive_async_raw());
+        let sig = receive_signal(&chs.update).await;
         signal_metric(env, "update");
         if handle_update(env, sig, input) {
             input.state.last_update_time = env.now();
             state_changed = true;
         }
     } else if picked == Some(backfill_case) {
-        let sig: BackfillSignal = decode_or_default(chs.backfill.receive_async_raw());
+        let sig = receive_signal(&chs.backfill).await;
         signal_metric(env, "backfill");
         if handle_backfill(env, &sig, &mut input.state) {
             state_changed = true;
@@ -381,30 +402,26 @@ fn drain_buffered_signals(
         return false;
     }
     let mut state_changed = false;
-    while let Some(raw) = chs.pause.receive_async_raw() {
-        let sig: PauseSignal = decode_or_default(Some(raw));
+    while let Some(sig) = receive_buffered_signal(&chs.pause) {
         signal_metric(env, "pause");
         if handle_pause(env, &sig, &mut input.state, now) {
             state_changed = true;
         }
     }
-    while let Some(raw) = chs.unpause.receive_async_raw() {
-        let sig: UnpauseSignal = decode_or_default(Some(raw));
+    while let Some(sig) = receive_buffered_signal(&chs.unpause) {
         signal_metric(env, "unpause");
         if handle_unpause(env, &sig, &mut input.state) {
             state_changed = true;
         }
     }
-    while let Some(raw) = chs.update.receive_async_raw() {
-        let sig: UpdateSignal = decode_or_default(Some(raw));
+    while let Some(sig) = receive_buffered_signal(&chs.update) {
         signal_metric(env, "update");
         if handle_update(env, sig, input) {
             input.state.last_update_time = now;
             state_changed = true;
         }
     }
-    while let Some(raw) = chs.backfill.receive_async_raw() {
-        let sig: BackfillSignal = decode_or_default(Some(raw));
+    while let Some(sig) = receive_buffered_signal(&chs.backfill) {
         signal_metric(env, "backfill");
         if handle_backfill(env, &sig, &mut input.state) {
             state_changed = true;
@@ -424,38 +441,72 @@ fn schedule_state_from_paused(paused: bool) -> &'static str {
 /// Go `buildScheduleSearchAttributes`. A user value that is not valid JSON
 /// makes the upsert fail, like Go's `json.RawMessage` encoding.
 fn build_schedule_search_attributes(input: &SchedulerWorkflowInput) -> Result<SearchAttrs, String> {
-    let mut sa: SearchAttrs = vec![(
+    let mut sa = BTreeMap::from([(
         SA_STATE.to_owned(),
-        schedule_state_from_paused(input.state.paused).into(),
-    )];
+        encode_search_string(schedule_state_from_paused(input.state.paused)),
+    )]);
     if !input.spec.cron_expression.is_empty() {
-        sa.push((
+        sa.insert(
             SA_CRON.to_owned(),
-            input.spec.cron_expression.clone().into(),
-        ));
+            encode_search_string(&input.spec.cron_expression),
+        );
     }
     if let Some(name) = input
         .action
         .start_workflow
         .as_ref()
         .and_then(|sw| sw.workflow_type.as_ref())
-        .map(|t| t.name.clone())
+        .map(|t| t.name.as_str())
         .filter(|n| !n.is_empty())
     {
-        sa.push((SA_WORKFLOW_TYPE.to_owned(), name.into()));
+        sa.insert(SA_WORKFLOW_TYPE.to_owned(), encode_search_string(name));
     }
     if let Some(attrs) = &input.search_attributes {
         for (k, v) in &attrs.indexed_fields {
             if k.starts_with("CadenceSchedule") {
                 continue;
             }
-            let value: serde_json::Value = serde_json::from_slice(v).map_err(|e| {
+            let raw: &serde_json::value::RawValue = serde_json::from_slice(v).map_err(|e| {
                 format!("json: error calling MarshalJSON for type json.RawMessage: {e}")
             })?;
-            sa.push((k.clone(), value));
+            sa.insert(k.clone(), compact_search_json(raw.get()));
         }
     }
     Ok(sa)
+}
+
+fn encode_search_string(value: &str) -> Vec<u8> {
+    escape_search_json(serde_json::to_string(value).expect("strings are JSON serializable"))
+}
+
+/// Go's JSON marshaler compacts RawMessage without decoding its numbers,
+/// property names or string escapes into new values.
+fn compact_search_json(json: &str) -> Vec<u8> {
+    let mut compact = String::with_capacity(json.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in json.chars() {
+        if in_string || !matches!(ch, ' ' | '\t' | '\n' | '\r') {
+            compact.push(ch);
+        }
+        if escaped {
+            escaped = false;
+        } else if ch == '"' {
+            in_string = !in_string;
+        } else if ch == '\\' && in_string {
+            escaped = true;
+        }
+    }
+    escape_search_json(compact)
+}
+
+fn escape_search_json(json: String) -> Vec<u8> {
+    json.replace('&', "\\u0026")
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
+        .into_bytes()
 }
 
 /// Go `handlePause`.
@@ -1130,4 +1181,183 @@ async fn process_backfills(
         env.scope.inc(BACKFILL_FIRED, fired, &[]);
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use cadence_proto::api as pb;
+    use cadence_proto::api::decision::Attributes as D;
+    use cadence_proto::api::history_event::Attributes as H;
+
+    use super::*;
+    use crate::sdk::registry::Registry;
+    use crate::sdk::replay::{process_decision_task, Query, TaskInput};
+
+    fn event(event_id: i64, attributes: H) -> pb::HistoryEvent {
+        pb::HistoryEvent {
+            event_id,
+            event_time: Some(prost_types::Timestamp {
+                seconds: 1_767_225_600,
+                nanos: 0,
+            }),
+            attributes: Some(attributes),
+            ..Default::default()
+        }
+    }
+
+    fn task(events: Vec<pb::HistoryEvent>) -> TaskInput {
+        TaskInput {
+            workflow_id: "scheduler".to_owned(),
+            run_id: "run".to_owned(),
+            workflow_type: WORKFLOW_TYPE.to_owned(),
+            domain: "test".to_owned(),
+            events,
+            queries: vec![Query {
+                id: "describe".to_owned(),
+                query_type: QUERY_DESCRIBE.to_owned(),
+                args: Vec::new(),
+            }],
+        }
+    }
+
+    fn initial_events(input: &SchedulerWorkflowInput) -> Vec<pb::HistoryEvent> {
+        vec![
+            event(
+                1,
+                H::WorkflowExecutionStartedEventAttributes(
+                    pb::WorkflowExecutionStartedEventAttributes {
+                        input: Some(pb::Payload {
+                            data: converter::encode(input).unwrap(),
+                        }),
+                        ..Default::default()
+                    },
+                ),
+            ),
+            event(2, H::DecisionTaskScheduledEventAttributes(Default::default())),
+            event(3, H::DecisionTaskStartedEventAttributes(Default::default())),
+        ]
+    }
+
+    #[test]
+    fn replays_go_local_activity_result_without_firing_again() {
+        let mut registry = Registry::default();
+        registry.register_workflow(WORKFLOW_TYPE, |ctx, raw| {
+            scheduler_workflow(
+                ctx,
+                raw,
+                Rc::new(|_, _, _| {}),
+                Rc::new(|_| panic!("replay must use the recorded local activity result")),
+            )
+        });
+        let now = GoTime::parse_rfc3339("2026-01-01T00:00:00Z").unwrap();
+        let input = SchedulerWorkflowInput {
+            spec: ScheduleSpec {
+                cron_expression: "@every 1s".to_owned(),
+                end_time: now,
+                ..Default::default()
+            },
+            action: ScheduleAction {
+                start_workflow: Some(StartWorkflowAction::default()),
+            },
+            policies: SchedulePolicies {
+                catch_up_policy: CatchUpPolicy::ALL,
+                ..Default::default()
+            },
+            state: SchedulerWorkflowState {
+                create_time: now.add_secs(-1),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut events = initial_events(&input);
+        events.extend([
+            event(4, H::DecisionTaskCompletedEventAttributes(Default::default())),
+            event(5, H::UpsertWorkflowSearchAttributesEventAttributes(Default::default())),
+            event(
+                6,
+                H::MarkerRecordedEventAttributes(pb::MarkerRecordedEventAttributes {
+                    marker_name: "LocalActivity".to_owned(),
+                    details: Some(pb::Payload {
+                        data: br#"{"activityId":"1","activityType":"github.com/uber/cadence/service/worker/scheduler.processScheduleFireActivity","resultJson":"{\"startedWorkflow\":{\"workflowId\":\"target\",\"runId\":\"run\"},\"totalDelta\":1,\"skippedDelta\":0}\n","replayTime":"2026-01-01T00:00:00Z"}"#
+                            .to_vec(),
+                    }),
+                    ..Default::default()
+                }),
+            ),
+            event(
+                7,
+                H::WorkflowExecutionCompletedEventAttributes(Default::default()),
+            ),
+        ]);
+        let output = process_decision_task(&registry, task(events)).unwrap();
+        assert!(output.decisions.is_empty());
+        let description: ScheduleDescription =
+            converter::decode(output.query_results[0].1.as_ref().unwrap()).unwrap();
+        assert_eq!(description.total_runs, 1);
+        assert_eq!(description.last_run_time, now);
+    }
+
+    #[test]
+    fn corrupt_pause_does_not_change_state() {
+        let mut registry = Registry::default();
+        registry.register_workflow(WORKFLOW_TYPE, |ctx, raw| {
+            scheduler_workflow(
+                ctx,
+                raw,
+                Rc::new(|_, _, _| {}),
+                Rc::new(|_| panic!("the timer is still pending")),
+            )
+        });
+        let mut events = initial_events(&SchedulerWorkflowInput {
+            spec: ScheduleSpec {
+                cron_expression: "@every 1m".to_owned(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        events.insert(
+            1,
+            event(
+                2,
+                H::WorkflowExecutionSignaledEventAttributes(
+                    pb::WorkflowExecutionSignaledEventAttributes {
+                        signal_name: SIGNAL_PAUSE.to_owned(),
+                        input: Some(pb::Payload {
+                            data: br#"{"reason":42}"#.to_vec(),
+                        }),
+                        ..Default::default()
+                    },
+                ),
+            ),
+        );
+        events[2].event_id = 3;
+        events[3].event_id = 4;
+        let output = process_decision_task(&registry, task(events)).unwrap();
+        assert_eq!(output.decisions.len(), 2);
+        assert!(matches!(
+            output.decisions[1].attributes,
+            Some(D::StartTimerDecisionAttributes(_))
+        ));
+        let description: ScheduleDescription =
+            converter::decode(output.query_results[0].1.as_ref().unwrap()).unwrap();
+        assert!(!description.paused);
+    }
+
+    #[test]
+    fn search_attributes_preserve_raw_json_tokens() {
+        let input = SchedulerWorkflowInput {
+            search_attributes: Some(SearchAttributes {
+                indexed_fields: BTreeMap::from([(
+                    "CustomField".to_owned(),
+                    br#" [ 123456789012345678901234567890, "\u0061 < b", 1e+12 ] "#.to_vec(),
+                )]),
+            }),
+            ..Default::default()
+        };
+        let attrs = build_schedule_search_attributes(&input).unwrap();
+        assert_eq!(
+            attrs["CustomField"],
+            br#"[123456789012345678901234567890,"\u0061 \u003c b",1e+12]"#
+        );
+    }
 }

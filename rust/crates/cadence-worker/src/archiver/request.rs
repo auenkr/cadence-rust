@@ -62,6 +62,7 @@ impl<'de> Deserialize<'de> for CloseStatus {
 pub enum ArchivalTarget {
     History,
     Visibility,
+    Unknown(i64),
 }
 
 impl Serialize for ArchivalTarget {
@@ -69,19 +70,18 @@ impl Serialize for ArchivalTarget {
         serializer.serialize_i64(match self {
             Self::History => 0,
             Self::Visibility => 1,
+            Self::Unknown(value) => *value,
         })
     }
 }
 
 impl<'de> Deserialize<'de> for ArchivalTarget {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        match i64::deserialize(deserializer)? {
-            0 => Ok(Self::History),
-            1 => Ok(Self::Visibility),
-            other => Err(serde::de::Error::custom(format!(
-                "unknown archival target {other}"
-            ))),
-        }
+        Ok(match i64::deserialize(deserializer)? {
+            0 => Self::History,
+            1 => Self::Visibility,
+            other => Self::Unknown(other),
+        })
     }
 }
 
@@ -91,7 +91,7 @@ pub struct Memo {
     #[serde(
         rename = "fields",
         default,
-        skip_serializing_if = "Option::is_none",
+        skip_serializing_if = "memo_fields_empty",
         with = "base64_map"
     )]
     pub fields: Option<BTreeMap<String, Vec<u8>>>,
@@ -146,6 +146,10 @@ pub struct ArchiveRequest {
     /// Archival targets: history and/or visibility.
     #[serde(rename = "Targets")]
     pub targets: Option<Vec<ArchivalTarget>>,
+}
+
+fn memo_fields_empty(fields: &Option<BTreeMap<String, Vec<u8>>>) -> bool {
+    fields.as_ref().is_none_or(BTreeMap::is_empty)
 }
 
 mod base64_opt {
@@ -267,8 +271,20 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unknown_close_status_and_target() {
+    fn rejects_unknown_close_status() {
         assert!(serde_json::from_str::<CloseStatus>(r#""PAUSED""#).is_err());
-        assert!(serde_json::from_str::<ArchivalTarget>("2").is_err());
+    }
+
+    #[test]
+    fn preserves_unknown_targets_and_omits_empty_memo_fields() {
+        let request: ArchiveRequest =
+            serde_json::from_str(r#"{"Targets":[2,1],"Memo":{"fields":{}}}"#).unwrap();
+        assert_eq!(
+            request.targets,
+            Some(vec![ArchivalTarget::Unknown(2), ArchivalTarget::Visibility])
+        );
+        let encoded = serde_json::to_value(request).unwrap();
+        assert_eq!(encoded["Targets"], serde_json::json!([2, 1]));
+        assert_eq!(encoded["Memo"], serde_json::json!({}));
     }
 }

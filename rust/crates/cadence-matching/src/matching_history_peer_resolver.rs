@@ -127,11 +127,16 @@ impl MatchingHistoryPeerResolver {
         self.owner(&shard_rune.to_string())
     }
 
+    /// Go's membership lookup accepts the ring address or a named port.
     pub fn host_address(&self, address: &str) -> Result<String, Status> {
         let hosts = self.membership.resolved_hosts()?;
         let host = hosts
             .into_iter()
-            .find(|host| host.host.address == address)
+            .find(|host| {
+                host.host.address == address
+                    || host.grpc_address.as_deref() == Some(address)
+                    || host.tchannel_address.as_deref() == Some(address)
+            })
             .ok_or_else(|| {
                 Status::unavailable(format!("History member {address:?} was not found."))
             })?;

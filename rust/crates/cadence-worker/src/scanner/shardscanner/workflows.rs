@@ -260,37 +260,16 @@ async fn get_corrupted_keys(
         scanner_workflow_run_id: params.scanner_workflow_run_id.clone(),
         starting_shard_id: None,
     };
-    let (mut min, mut max): (Option<i32>, Option<i32>) = (None, None);
-    let mut keys: Option<Vec<CorruptedKeysEntry>> = None;
-    let mut first = true;
-    while first || req.starting_shard_id.is_some() {
-        first = false;
+    let mut keys = crate::scanner::executions::CorruptedKeysAccumulator::default();
+    while keys.should_fetch() {
+        req.starting_shard_id = keys.starting_shard_id();
         let res: FixerCorruptedKeysActivityResult = ctx
             .execute_activity(sc::SHARD_CORRUPTED_KEYS_ACTIVITY, &short_activity_options(), &req)
             .get()
             .await?;
-        req.starting_shard_id = res.shard_query_pagination_token.next_shard_id;
-        if res.corrupted_keys.is_empty() {
-            continue;
-        }
-        keys.get_or_insert_with(Vec::new).extend(res.corrupted_keys);
-        if let Some(m) = res.min_shard {
-            if min.is_none_or(|v| v > m) {
-                min = Some(m);
-            }
-        }
-        if let Some(m) = res.max_shard {
-            if max.is_none_or(|v| v < m) {
-                max = Some(m);
-            }
-        }
+        keys.add_page(res);
     }
-    Ok(FixerCorruptedKeysActivityResult {
-        corrupted_keys: keys.ok_or_else(|| go_err("corrupted keys not found"))?,
-        min_shard: min,
-        max_shard: max,
-        shard_query_pagination_token: ShardQueryPaginationToken { next_shard_id: None, is_done: true },
-    })
+    Ok(keys.finish())
 }
 
 /// Go `NewFixerWorkflow` + `FixerWorkflow.Start`.
@@ -299,9 +278,10 @@ pub async fn fixer_workflow(ctx: WorkflowContext, name: &str, params: FixerWorkf
         return Err(go_err("workflow name is not provided"));
     }
     let keys = get_corrupted_keys(&ctx, &params).await?;
+    let entries = keys.corrupted_keys.ok_or_else(|| go_err("corrupted keys not found"))?;
     // Go dereferences MinShard/MaxShard; both are set whenever keys are.
     let (min, max) = (keys.min_shard.unwrap_or_default(), keys.max_shard.unwrap_or_default());
-    let agg = Rc::new(RefCell::new(ShardFixResultAggregator::new(&keys.corrupted_keys, min, max)));
+    let agg = Rc::new(RefCell::new(ShardFixResultAggregator::new(&entries, min, max)));
     set_fix_handlers(&ctx, &agg);
 
     let resolved = crate::scanner::executions::resolve_fixer_config(params.fixer_workflow_config_overwrites.clone());
@@ -314,7 +294,7 @@ pub async fn fixer_workflow(ctx: WorkflowContext, name: &str, params: FixerWorkf
         enabled = out.enabled_invariants;
     }
 
-    let entries = Rc::new(keys.corrupted_keys);
+    let entries = Rc::new(entries);
     for idx in 0..resolved.concurrency {
         let (ctx2, entries, enabled) = (ctx.clone(), entries.clone(), enabled.clone());
         ctx.go(async move {

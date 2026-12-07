@@ -3,9 +3,8 @@ name: Docker drop-in e2e (swap image name, run cadence-samples, restart)
 # The compose file (tests/docker-drop-in/docker-compose.split.yml, the upstream
 # go/docker mysql compose split one-service-per-container) is rendered twice with
 # `docker compose config`; the diff between the Go and Rust rendering is asserted to be
-# ONLY the `image:` lines of frontend+matching. History and Worker stay Go: the Rust
-# History/Worker services are not ported yet, so the single all-in-one upstream
-# container (go/docker/docker-compose-mysql.yml `cadence`) cannot be a Rust image.
+# ONLY the selected services' `image:` lines. The worker-only lane compares an
+# all-Go baseline with the same MySQL topology running the Rust Worker.
 on:
   workflow_dispatch:
     inputs:
@@ -15,6 +14,10 @@ on:
       worker_impl:
         description: Worker container image (go = cadence-go:ci, rust = cadence-rust:ci Rust cadence-worker)
         default: go
+      worker_only:
+        description: Run the MySQL Go baseline and Rust Worker-only crash/recovery gate (requires worker_impl=rust)
+        type: boolean
+        default: false
       db:
         description: Database compose (mysql = docker-compose.split.yml, postgres = docker-compose.split.postgres.yml, cassandra = docker-compose.cassandra.yml)
         default: mysql
@@ -31,7 +34,7 @@ concurrency:
 jobs:
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 89
     env:
       WORKER_IMG: ${{ inputs.worker_impl == 'rust' && 'cadence-rust:ci' || 'cadence-go:ci' }}
       COMPOSE_FILE: tests/docker-drop-in/${{ inputs.db == 'postgres' && 'docker-compose.split.postgres.yml' || inputs.db == 'cassandra' && 'docker-compose.cassandra.yml' || 'docker-compose.split.yml' }}
@@ -49,7 +52,25 @@ jobs:
       CLI_FLAGS: --address 127.0.0.1:7833 --transport grpc --domain cadence-samples
     steps:
       - uses: actions/checkout@v4
-      - run: git submodule update --init --recursive go && scripts/go-overlay.sh
+      - name: Check out Go sources
+        env:
+          WORKER_ONLY: ${{ inputs.worker_only }}
+          REQUESTED_DB: ${{ inputs.db }}
+        run: |
+          git submodule update --init --recursive go
+          if [ "$WORKER_ONLY" = true ]; then
+            test "$GITHUB_REPOSITORY" = auenkr/cadence-rust
+            test "$REQUESTED_DB" = mysql
+            test "$WORKER_IMG" = cadence-rust:ci
+            test "$HISTORY_ARCHIVAL_STATUS" = disabled
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            test "$(git -C go rev-parse HEAD)" = "$(git rev-parse HEAD:go)"
+            mkdir -p out
+            printf 'source_sha=%s\ngo_source_sha=%s\n' "$GITHUB_SHA" "$(git -C go rev-parse HEAD)" | tee out/source.txt
+            printf 'run_url=%s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> out/source.txt
+          else
+            scripts/go-overlay.sh
+          fi
       - uses: actions/setup-go@v5
         with:
           go-version-file: go/go.mod
@@ -65,28 +86,48 @@ jobs:
           docker build -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci /tmp/gobuild > out/go-build.log 2>&1 || { tail -40 out/go-build.log; exit 1; }
           docker image inspect cadence-go:ci --format 'go image id={{.Id}} size={{.Size}}' | tee out/images.txt
       - name: Build Rust image
+        env:
+          WORKER_ONLY: ${{ inputs.worker_only }}
         run: |
+          build_flags=()
+          if [ "$WORKER_ONLY" = true ]; then
+            build_flags+=(--no-cache --label "org.opencontainers.image.revision=$GITHUB_SHA")
+            build_flags+=(--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16)
+          fi
           set +e
-          docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . > out/rust-build.log 2>&1; echo $? > out/rust-build.exit
+          docker build --pull=false "${build_flags[@]}" -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . > out/rust-build.log 2>&1; echo $? > out/rust-build.exit
           set -e
           tail -10 out/rust-build.log
           test "$(cat out/rust-build.exit)" = 0
           docker image inspect cadence-rust:ci --format 'rust image id={{.Id}} size={{.Size}}' | tee -a out/images.txt
           docker run --rm --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 | tee out/rust-binary.sha256
       - name: Build CLI and samples
+        env:
+          SAMPLES_REF: ${{ inputs.samples_ref || 'cc365fe999740e61b1bca45816fedd5b6adaa876' }}
+          WORKER_ONLY: ${{ inputs.worker_only }}
         run: |
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
           git clone -q https://github.com/cadence-workflow/cadence-samples /tmp/cs
-          git -C /tmp/cs checkout -q "${{ inputs.samples_ref || 'cc365fe999740e61b1bca45816fedd5b6adaa876' }}"
+          samples_sha=$(git -C /tmp/cs rev-parse --verify --end-of-options "$SAMPLES_REF^{commit}")
+          git -C /tmp/cs checkout -q --detach "$samples_sha"
           git -C /tmp/cs log -1 --format='samples %H' | tee out/samples.txt
           mkdir -p /tmp/cs/bin
           cd /tmp/cs
+          if [ "$WORKER_ONLY" = true ]; then
+            go build -p 2 -o bin/helloworld ./cmd/samples/recipes/helloworld
+            exit 0
+          fi
           for s in helloworld signalcounter timer childworkflow query cancelactivity sleep; do
             go build -p 2 -o bin/$s ./cmd/samples/recipes/$s
           done
           go build -p 2 -o bin/cron ./cmd/samples/cron
           ls bin
+      - name: Go baseline and Rust Worker-only crash recovery
+        if: ${{ inputs.worker_only }}
+        timeout-minutes: 40
+        run: bash tests/docker-drop-in/worker-restart.sh /tmp/cs
       - name: Image-name-only diff of the compose file
+        if: ${{ !inputs.worker_only }}
         run: |
           CADENCE_IMAGE_FRONTEND=cadence-go:ci CADENCE_IMAGE_MATCHING=cadence-go:ci docker compose config > out/compose-go.yml
           CADENCE_IMAGE_FRONTEND=cadence-rust:ci CADENCE_IMAGE_MATCHING=cadence-rust:ci CADENCE_IMAGE_WORKER=$WORKER_IMG docker compose config > out/compose-rust.yml
@@ -96,6 +137,7 @@ jobs:
           want=2; [ "$WORKER_IMG" = cadence-rust:ci ] && want=3
           test "$(grep -c '^>' out/compose.diff)" = $want
       - name: Start cluster (Rust frontend+matching, Go history, worker per worker_impl)
+        if: ${{ !inputs.worker_only }}
         run: |
           export CADENCE_IMAGE_FRONTEND=cadence-rust:ci CADENCE_IMAGE_MATCHING=cadence-rust:ci CADENCE_IMAGE_WORKER=$WORKER_IMG
           docker compose up -d > out/compose-up.log 2>&1 || { cat out/compose-up.log; docker compose logs > out/compose.log; exit 1; }
@@ -106,6 +148,7 @@ jobs:
           docker compose ps | tee out/ps.txt
           docker compose exec -T frontend cadence-server --version 2>&1 | head -3 || true
       - name: Register domain
+        if: ${{ !inputs.worker_only }}
         run: |
           cli=$PWD/out/cadence-cli
           for i in $(seq 1 40); do
@@ -114,6 +157,7 @@ jobs:
           sleep 10
           $cli --address 127.0.0.1:7833 --transport grpc --domain $DOMAIN domain describe | tee out/domain.txt
       - name: Worker checks (startup, ringpop, system workflows)
+        if: ${{ !inputs.worker_only }}
         run: |
           docker compose ps worker | tee out/worker-ps.txt
           docker compose logs --no-color worker > out/worker.log 2>&1 || true
@@ -152,6 +196,7 @@ jobs:
           fi
           test -z "${fail:-}"
       - name: Run SDK samples
+        if: ${{ !inputs.worker_only }}
         timeout-minutes: 20
         run: |
           cat > /tmp/lib.sh <<'EOF'
@@ -204,6 +249,7 @@ jobs:
           echo $fail > $GITHUB_WORKSPACE/out/samples.exit
           test "$fail" = 0
       - name: Restart server containers mid-run
+        if: ${{ !inputs.worker_only }}
         run: |
           source /tmp/lib.sh
           cd /tmp/cs
@@ -223,7 +269,7 @@ jobs:
           { C workflow list --more --pagesize 50; } | tee $GITHUB_WORKSPACE/out/list-final.txt
           test "$fail" = 0
       - name: Collect logs
-        if: always()
+        if: ${{ always() && !inputs.worker_only }}
         run: |
           docker compose logs --no-color > out/compose.log 2>&1 || true
           pkill -f /tmp/cs/bin || true
@@ -231,14 +277,16 @@ jobs:
         if: always()
         with:
           name: docker-dropin-e2e-out
-          path: out
+          path: |
+            out
+            !out/cadence-cli
           retention-days: 3
   # Canary suites run in parallel with the drop-in e2e job (user rule 2026-12-04: e2e includes both canaries).
   canary:
-    if: ${{ inputs.canary != 'false' }}
+    if: ${{ !inputs.worker_only && inputs.canary != 'false' }}
     uses: ./.github/workflows/canary.yml
     with:
       database: ${{ inputs.db || 'mysql' }}
   canary-advanced:
-    if: ${{ inputs.canary != 'false' }}
+    if: ${{ !inputs.worker_only && inputs.canary != 'false' }}
     uses: ./.github/workflows/canary-advanced.yml

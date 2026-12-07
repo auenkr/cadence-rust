@@ -39,6 +39,7 @@ where
 
 /// Stored form of one scope:name cluster-attribute preference (Go JSON tags).
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ClusterAttributePreference {
     pub scope: String,
     pub name: String,

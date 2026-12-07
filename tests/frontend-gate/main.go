@@ -99,6 +99,13 @@ func main() {
 	}
 	defer d.Stop()
 	rpc := workflowserviceclient.New(d.ClientConfig("cadence-frontend"))
+	if phase, ok := strings.CutPrefix(os.Getenv("FE_MODE"), "worker-async-"); ok {
+		if err := workerAsyncRecovery(rpc, domain, phase); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if os.Getenv("FE_MODE") == "es" {
 		esMain(rpc, domain)
 		os.Exit(map[bool]int{true: 1, false: 0}[failures > 0])
@@ -110,6 +117,13 @@ func main() {
 	if os.Getenv("FE_MODE") == "recover" {
 		recoverMain(rpc, domain, marks)
 		os.Exit(map[bool]int{true: 1, false: 0}[failures > 0])
+	}
+	if os.Getenv("FE_MODE") == "parent-close" {
+		ok := step("async-parent-close", parentCloseMain(rpc, domain, os.Getenv("FE_PARENT_CLOSE_ID")))
+		if !ok {
+			os.Exit(1)
+		}
+		return
 	}
 	if os.Getenv("FE_MODE") == "async" {
 		asyncMain(rpc, domain, os.Getenv("FE_DOMAIN_NOASYNC"), marks)

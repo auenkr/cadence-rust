@@ -1,4 +1,13 @@
 //! Parent-close-policy system workflow wire names from Go `parentclosepolicy`.
+use std::{sync::Arc, time::Duration};
+
+use cadence_matching::{
+    matching_history::ownership_lost_owner,
+    matching_history_peer_resolver::MatchingHistoryPeerResolver,
+};
+use cadence_proto::history::history_api_client::HistoryApiClient;
+use tonic::{transport::Channel, Request as GrpcRequest, Status};
+
 pub const TASK_LIST: &str = "cadence-sys-processor-parent-close-policy";
 pub const WORKFLOW_TYPE: &str = "cadence-sys-parent-close-policy-workflow";
 pub const ACTIVITY_TYPE: &str = "cadence-sys-parent-close-policy-activity";
@@ -19,6 +28,9 @@ pub const ACTIVITY_RETRY_BACKOFF_COEFFICIENT_MILLI: u64 = 1_700;
 pub const ACTIVITY_RETRY_MAXIMUM_INTERVAL_SECONDS: u64 = 5 * 60;
 pub const ACTIVITY_RETRY_EXPIRATION_SECONDS: u64 = 20 * 365 * 24 * 60 * 60;
 
+/// Go's History client factory timeout covers the original call and redirects.
+const HISTORY_RPC_TIMEOUT: Duration = Duration::from_secs(30);
+
 pub fn workflow_id(shard: usize) -> String {
     format!("{WORKFLOW_ID_PREFIX}-{shard}")
 }
@@ -27,89 +39,149 @@ pub fn workflow_id(shard: usize) -> String {
 /// This preserves the resolved domain UUID and parent-child validation fields
 /// that are absent from the public Frontend cancel/terminate APIs.
 #[derive(Clone)]
-pub struct HistoryClient {
-    inner: cadence_proto::history::history_api_client::HistoryApiClient<tonic::transport::Channel>,
+pub enum HistoryClient {
+    Static(Channel),
+    Routed(Arc<MatchingHistoryPeerResolver>),
 }
 
 impl HistoryClient {
-    pub fn new(channel: tonic::transport::Channel) -> Self {
-        Self {
-            inner: cadence_proto::history::history_api_client::HistoryApiClient::new(channel),
-        }
+    pub fn new(channel: Channel) -> Self {
+        Self::Static(channel)
     }
 
     // Match generated tonic client RPC methods, which return Status directly.
     #[allow(clippy::result_large_err)]
-    pub async fn apply(&mut self, operation: &Operation) -> Result<(), tonic::Status> {
-        use cadence_proto::{api, history};
-
-        let execution = api::WorkflowExecution {
-            workflow_id: operation.workflow_id.clone(),
-            run_id: String::new(),
-        };
-        match operation.action {
-            Action::Terminate => {
-                let request = history::TerminateWorkflowExecutionRequest {
-                    request: Some(api::TerminateWorkflowExecutionRequest {
-                        domain: operation.domain_name.clone(),
-                        workflow_execution: Some(execution),
-                        reason: operation.reason.unwrap_or_default().to_owned(),
-                        details: None,
-                        identity: operation.identity.to_owned(),
-                        first_execution_run_id: operation.first_execution_run_id.clone(),
-                    }),
-                    domain_id: operation.domain_id.clone(),
-                    external_workflow_execution: operation
-                        .external_workflow_execution
-                        .as_ref()
-                        .map(|parent| api::WorkflowExecution {
-                            workflow_id: parent.workflow_id.clone(),
-                            run_id: parent.run_id.clone(),
-                        }),
-                    child_workflow_only: operation.child_workflow_only,
-                };
-                self.inner
-                    .terminate_workflow_execution(tonic::Request::new(request))
-                    .await?;
+    pub async fn apply(&self, operation: &Operation) -> Result<(), Status> {
+        let deadline = tokio::time::Instant::now() + HISTORY_RPC_TIMEOUT;
+        tokio::time::timeout_at(deadline, async {
+            let mut channel = match self {
+                Self::Static(channel) => channel.clone(),
+                Self::Routed(resolver) => {
+                    history_channel(resolver.workflow(&operation.workflow_id))?
+                }
+            };
+            loop {
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero() {
+                    return Err(Status::deadline_exceeded(
+                        "History operation deadline exceeded.",
+                    ));
+                }
+                let result = apply_once(HistoryApiClient::new(channel), operation, remaining).await;
+                match (self, &result) {
+                    (Self::Routed(resolver), Err(error)) => {
+                        let Some(owner) = ownership_lost_owner(error) else {
+                            return result;
+                        };
+                        channel = history_channel(resolver.host_address(&owner))?;
+                    }
+                    _ => return result,
+                }
             }
-            Action::RequestCancel => {
-                let request = history::RequestCancelWorkflowExecutionRequest {
-                    domain_id: operation.domain_id.clone(),
-                    cancel_request: Some(api::RequestCancelWorkflowExecutionRequest {
-                        domain: operation.domain_name.clone(),
-                        workflow_execution: Some(execution),
-                        identity: operation.identity.to_owned(),
-                        request_id: String::new(),
-                        cause: String::new(),
-                        first_execution_run_id: operation.first_execution_run_id.clone(),
-                    }),
-                    external_execution_info: operation.external_workflow_execution.as_ref().map(
-                        |parent| api::ExternalExecutionInfo {
-                            workflow_execution: Some(api::WorkflowExecution {
-                                workflow_id: parent.workflow_id.clone(),
-                                run_id: parent.run_id.clone(),
-                            }),
-                            initiated_id: 0,
-                        },
-                    ),
-                    child_workflow_only: operation.child_workflow_only,
-                };
-                self.inner
-                    .request_cancel_workflow_execution(tonic::Request::new(request))
-                    .await?;
-            }
-        }
-        Ok(())
+        })
+        .await
+        .map_err(|_| Status::deadline_exceeded("History operation deadline exceeded."))?
     }
 }
 
-/// Cadence workflow execution identifiers use Go's exported-field JSON names.
+#[allow(clippy::result_large_err)]
+fn history_channel(peer: Result<String, Status>) -> Result<Channel, Status> {
+    let peer = peer?;
+    cadence_service_core::grpc_tls::endpoint_channel(&peer, None)
+        .map_err(|error| Status::unavailable(format!("Invalid resolved History endpoint: {error}")))
+}
+
+#[allow(clippy::result_large_err)]
+async fn apply_once(
+    mut client: HistoryApiClient<Channel>,
+    operation: &Operation,
+    timeout: Duration,
+) -> Result<(), Status> {
+    use cadence_proto::{api, history};
+
+    let execution = api::WorkflowExecution {
+        workflow_id: operation.workflow_id.clone(),
+        run_id: String::new(),
+    };
+    match operation.action {
+        Action::Terminate => {
+            let request = history::TerminateWorkflowExecutionRequest {
+                request: Some(api::TerminateWorkflowExecutionRequest {
+                    domain: operation.domain_name.clone(),
+                    workflow_execution: Some(execution),
+                    reason: operation.reason.unwrap_or_default().to_owned(),
+                    details: None,
+                    identity: operation.identity.to_owned(),
+                    first_execution_run_id: operation.first_execution_run_id.clone(),
+                }),
+                domain_id: operation.domain_id.clone(),
+                external_workflow_execution: operation
+                    .external_workflow_execution
+                    .as_ref()
+                    .map(|parent| api::WorkflowExecution {
+                        workflow_id: parent.workflow_id.clone(),
+                        run_id: parent.run_id.clone(),
+                    }),
+                child_workflow_only: operation.child_workflow_only,
+            };
+            let request = history_request(request, timeout);
+            client.terminate_workflow_execution(request).await?;
+        }
+        Action::RequestCancel => {
+            let request = history::RequestCancelWorkflowExecutionRequest {
+                domain_id: operation.domain_id.clone(),
+                cancel_request: Some(api::RequestCancelWorkflowExecutionRequest {
+                    domain: operation.domain_name.clone(),
+                    workflow_execution: Some(execution),
+                    identity: operation.identity.to_owned(),
+                    request_id: String::new(),
+                    cause: String::new(),
+                    first_execution_run_id: operation.first_execution_run_id.clone(),
+                }),
+                external_execution_info: operation.external_workflow_execution.as_ref().map(
+                    |parent| api::ExternalExecutionInfo {
+                        workflow_execution: Some(api::WorkflowExecution {
+                            workflow_id: parent.workflow_id.clone(),
+                            run_id: parent.run_id.clone(),
+                        }),
+                        initiated_id: 0,
+                    },
+                ),
+                child_workflow_only: operation.child_workflow_only,
+            };
+            let request = history_request(request, timeout);
+            client.request_cancel_workflow_execution(request).await?;
+        }
+    }
+    Ok(())
+}
+
+fn history_request<T>(payload: T, timeout: Duration) -> GrpcRequest<T> {
+    let mut request = GrpcRequest::new(payload);
+    let metadata = request.metadata_mut();
+    for (key, value) in [
+        ("rpc-service", "cadence-history"),
+        ("rpc-caller", "cadence-worker"),
+        ("rpc-encoding", "proto"),
+    ] {
+        metadata.insert(key, tonic::metadata::MetadataValue::from_static(value));
+    }
+    cadence_service_core::header_forwarding::apply_caller_type(metadata);
+    request.set_timeout(timeout);
+    request
+}
+
+/// Go's `types.WorkflowExecution` uses lower camel case with `omitempty`.
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct WorkflowExecution {
-    #[serde(rename = "WorkflowID")]
+    #[serde(
+        rename = "workflowId",
+        alias = "WorkflowID",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub workflow_id: String,
-    #[serde(rename = "RunID")]
+    #[serde(rename = "runId", alias = "RunID", skip_serializing_if = "String::is_empty")]
     pub run_id: String,
 }
 
@@ -125,9 +197,42 @@ pub struct RequestDetail {
     pub workflow_id: String,
     #[serde(rename = "RunID")]
     pub run_id: String,
-    /// Go's `types.ParentClosePolicy` is an integer enum in JSON payloads.
-    #[serde(rename = "Policy")]
+    #[serde(rename = "Policy", with = "policy_json")]
     pub policy: i32,
+}
+
+mod policy_json {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use super::{POLICY_ABANDON, POLICY_REQUEST_CANCEL, POLICY_TERMINATE};
+
+    pub fn serialize<S: Serializer>(policy: &i32, serializer: S) -> Result<S::Ok, S::Error> {
+        match *policy {
+            POLICY_ABANDON => serializer.serialize_str("ABANDON"),
+            POLICY_REQUEST_CANCEL => serializer.serialize_str("REQUEST_CANCEL"),
+            POLICY_TERMINATE => serializer.serialize_str("TERMINATE"),
+            other => serializer.collect_str(&format_args!("ParentClosePolicy({other})")),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i32, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Policy {
+            Text(String),
+            LegacyInteger(i32),
+        }
+
+        match Policy::deserialize(deserializer)? {
+            Policy::Text(text) => match text.to_ascii_uppercase().as_str() {
+                "ABANDON" => Ok(POLICY_ABANDON),
+                "REQUEST_CANCEL" => Ok(POLICY_REQUEST_CANCEL),
+                "TERMINATE" => Ok(POLICY_TERMINATE),
+                _ => text.parse().map_err(serde::de::Error::custom),
+            },
+            Policy::LegacyInteger(policy) => Ok(policy),
+        }
+    }
 }
 
 /// Signal payload consumed by the parent-close-policy system workflow.
@@ -156,7 +261,7 @@ pub fn remote_signal_request(
         TaskListKind, WorkflowType,
     };
 
-    let input = crate::workercommon::encode_json(request)?;
+    let input = crate::sdk::converter::encode(request)?;
     Ok(SignalWithStartWorkflowExecutionRequest {
         start_request: Some(StartWorkflowExecutionRequest {
             domain: crate::workercommon::SYSTEM_DOMAIN.to_owned(),
@@ -451,6 +556,230 @@ pub fn registration() -> crate::runtime::WorkflowRegistration {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex, RwLock};
+
+    use cadence_common::membership::Host;
+    use cadence_matching::matching_history_peer_resolver::{
+        HistoryMembership, MatchingHistoryPeerResolver, NamedPort,
+    };
+    use cadence_proto::{history, shared::ShardOwnershipLostError};
+    use prost::Message;
+    use tonic::{
+        codegen::tokio_stream::wrappers::TcpListenerStream,
+        transport::Server,
+        Code, Request, Response, Status,
+    };
+
+    use super::{Action, HistoryClient, Operation};
+
+    #[derive(Default)]
+    struct HistoryPeers(RwLock<Vec<Host>>);
+
+    impl HistoryMembership for HistoryPeers {
+        #[allow(clippy::result_large_err)]
+        fn hosts(&self) -> Result<Vec<Host>, Status> {
+            Ok(self.0.read().unwrap().clone())
+        }
+
+        #[allow(clippy::result_large_err)]
+        fn named_address(&self, host: &Host, port: NamedPort) -> Result<String, Status> {
+            Ok(match port {
+                NamedPort::Grpc => host.grpc_address.clone(),
+                NamedPort::Tchannel => tchannel_address(host),
+            })
+        }
+    }
+
+    fn tchannel_address(host: &Host) -> String {
+        format!("{}:7933", host.address.rsplit_once(':').unwrap().0)
+    }
+
+    type RecordedCall = (Action, String, String);
+
+    #[derive(Clone, Default)]
+    struct HistoryPeer {
+        calls: Arc<Mutex<Vec<RecordedCall>>>,
+        error: Option<Status>,
+    }
+
+    #[tonic::async_trait]
+    impl history::history_api_server::HistoryApi for HistoryPeer {
+        async fn terminate_workflow_execution(
+            &self,
+            request: Request<history::TerminateWorkflowExecutionRequest>,
+        ) -> Result<Response<history::TerminateWorkflowExecutionResponse>, Status> {
+            assert_history_metadata(&request);
+            let payload = request.into_inner().request.unwrap();
+            self.calls.lock().unwrap().push((
+                Action::Terminate,
+                payload.workflow_execution.unwrap().workflow_id,
+                payload.first_execution_run_id,
+            ));
+            match &self.error {
+                Some(error) => Err(error.clone()),
+                None => Ok(Response::new(Default::default())),
+            }
+        }
+
+        async fn request_cancel_workflow_execution(
+            &self,
+            request: Request<history::RequestCancelWorkflowExecutionRequest>,
+        ) -> Result<Response<history::RequestCancelWorkflowExecutionResponse>, Status> {
+            assert_history_metadata(&request);
+            let payload = request.into_inner().cancel_request.unwrap();
+            self.calls.lock().unwrap().push((
+                Action::RequestCancel,
+                payload.workflow_execution.unwrap().workflow_id,
+                payload.first_execution_run_id,
+            ));
+            match &self.error {
+                Some(error) => Err(error.clone()),
+                None => Ok(Response::new(Default::default())),
+            }
+        }
+    }
+
+    fn assert_history_metadata<T>(request: &Request<T>) {
+        let metadata = request.metadata();
+        assert_eq!(metadata.get("rpc-service").unwrap(), "cadence-history");
+        assert_eq!(metadata.get("rpc-caller").unwrap(), "cadence-worker");
+        assert_eq!(metadata.get("rpc-encoding").unwrap(), "proto");
+        assert!(metadata.contains_key("grpc-timeout"));
+    }
+
+    async fn serve_history(address: &str, peer: HistoryPeer) -> Host {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let grpc_address = listener.local_addr().unwrap().to_string();
+        tokio::spawn(async move {
+            Server::builder()
+                .add_service(history::history_api_server::HistoryApiServer::new(peer))
+                .serve_with_incoming(TcpListenerStream::new(listener))
+                .await
+                .unwrap();
+        });
+        Host {
+            address: address.to_owned(),
+            identity: address.to_owned(),
+            grpc_address,
+        }
+    }
+
+    fn ownership_lost(owner: &str) -> Status {
+        #[derive(Clone, PartialEq, Message)]
+        struct StatusDetails {
+            #[prost(int32, tag = "1")]
+            code: i32,
+            #[prost(message, repeated, tag = "3")]
+            details: Vec<prost_types::Any>,
+        }
+
+        let details = StatusDetails {
+            code: Code::Aborted as i32,
+            details: vec![prost_types::Any {
+                type_url: "type.googleapis.com/uber.cadence.shared.v1.ShardOwnershipLostError"
+                    .to_owned(),
+                value: ShardOwnershipLostError {
+                    owner: owner.to_owned(),
+                }
+                .encode_to_vec(),
+            }],
+        };
+        Status::with_details(
+            Code::Aborted,
+            "ownership lost",
+            details.encode_to_vec().into(),
+        )
+    }
+
+    fn operation(action: Action, workflow_id: &str) -> Operation {
+        Operation {
+            action,
+            domain_id: "domain-id".to_owned(),
+            domain_name: "domain".to_owned(),
+            workflow_id: workflow_id.to_owned(),
+            first_execution_run_id: "child-run".to_owned(),
+            identity: super::WORKFLOW_TYPE,
+            reason: Some(super::TERMINATE_REASON),
+            child_workflow_only: true,
+            external_workflow_execution: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn cancel_and_terminate_route_by_child_workflow_and_follow_current_owner() {
+        let current = HistoryPeer::default();
+        let current_host = serve_history("history-b:7934", current.clone()).await;
+        let stale = HistoryPeer {
+            // Go History advertises its named TChannel address even to gRPC callers.
+            error: Some(ownership_lost(&tchannel_address(&current_host))),
+            ..Default::default()
+        };
+        let stale_host = serve_history("history-a:7934", stale.clone()).await;
+        let peers = Arc::new(HistoryPeers(RwLock::new(vec![
+            stale_host.clone(),
+            current_host.clone(),
+        ])));
+        let resolver = Arc::new(
+            MatchingHistoryPeerResolver::new(1024, NamedPort::Grpc, peers.clone()).unwrap(),
+        );
+        let child = (0..1024)
+            .map(|id| format!("child-{id}"))
+            .find(|id| resolver.workflow(id).unwrap() == stale_host.grpc_address)
+            .unwrap();
+        let client = HistoryClient::Routed(resolver);
+
+        for action in [Action::RequestCancel, Action::Terminate] {
+            client.apply(&operation(action, &child)).await.unwrap();
+        }
+        let expected = [
+            (Action::RequestCancel, child.clone(), "child-run".to_owned()),
+            (Action::Terminate, child.clone(), "child-run".to_owned()),
+        ];
+        assert_eq!(stale.calls.lock().unwrap().as_slice(), &expected);
+        assert_eq!(current.calls.lock().unwrap().as_slice(), &expected);
+
+        *peers.0.write().unwrap() = vec![stale_host];
+        let error = client
+            .apply(&operation(Action::Terminate, &child))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), Code::Unavailable);
+        assert_eq!(stale.calls.lock().unwrap().len(), 3);
+        assert_eq!(current.calls.lock().unwrap().len(), 2);
+
+        *peers.0.write().unwrap() = vec![current_host];
+        client
+            .apply(&operation(Action::Terminate, &child))
+            .await
+            .unwrap();
+        assert_eq!(stale.calls.lock().unwrap().len(), 3);
+        assert_eq!(current.calls.lock().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn ordinary_abort_is_returned_without_retry_in_discovery_and_static_modes() {
+        let peer = HistoryPeer {
+            error: Some(Status::aborted("ordinary abort")),
+            ..Default::default()
+        };
+        let host = serve_history("history-a:7934", peer.clone()).await;
+        let channel = super::history_channel(Ok(host.grpc_address.clone())).unwrap();
+        let peers = Arc::new(HistoryPeers(RwLock::new(vec![host])));
+        let resolver = MatchingHistoryPeerResolver::new(1, NamedPort::Grpc, peers).unwrap();
+        for client in [
+            HistoryClient::Routed(Arc::new(resolver)),
+            HistoryClient::new(channel),
+        ] {
+            let error = client
+                .apply(&operation(Action::Terminate, "child"))
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), Code::Aborted);
+            assert_eq!(error.message(), "ordinary abort");
+        }
+        assert_eq!(peer.calls.lock().unwrap().len(), 2);
+    }
+
     #[test]
     fn go_registration_names_are_preserved() {
         assert_eq!(
@@ -497,7 +826,12 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&request).unwrap(),
-            r#"{"ParentExecution":{"WorkflowID":"parent","RunID":"parent-run"},"Executions":[{"DomainID":"domain-id","DomainName":"domain","WorkflowID":"child","RunID":"child-run","Policy":1}],"DomainName":""}"#
+            r#"{"ParentExecution":{"workflowId":"parent","runId":"parent-run"},"Executions":[{"DomainID":"domain-id","DomainName":"domain","WorkflowID":"child","RunID":"child-run","Policy":"REQUEST_CANCEL"}],"DomainName":""}"#
+        );
+        let legacy = r#"{"ParentExecution":{"WorkflowID":"parent","RunID":"parent-run"},"Executions":[{"DomainID":"domain-id","DomainName":"domain","WorkflowID":"child","RunID":"child-run","Policy":1}],"DomainName":""}"#;
+        assert_eq!(
+            serde_json::from_str::<super::Request>(legacy).unwrap(),
+            request
         );
     }
 
@@ -530,7 +864,11 @@ mod tests {
         assert_eq!(rpc.signal_name, super::SIGNAL_NAME);
         assert_eq!(
             rpc.signal_input.unwrap().data,
-            br#"{"ParentExecution":{"WorkflowID":"","RunID":""},"Executions":[{"DomainID":"domain-id","DomainName":"domain","WorkflowID":"child","RunID":"run","Policy":1}],"DomainName":""}"#
+            concat!(
+                r#"{"ParentExecution":{},"Executions":[{"DomainID":"domain-id","DomainName":"domain","WorkflowID":"child","RunID":"run","Policy":"REQUEST_CANCEL"}],"DomainName":""}"#,
+                "\n"
+            )
+            .as_bytes()
         );
     }
 

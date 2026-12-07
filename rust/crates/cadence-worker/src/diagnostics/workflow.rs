@@ -15,6 +15,10 @@ use cadence_api::types::{TaskList, WorkflowExecution};
 use cadence_proto::api as pb;
 use cadence_proto::api::history_event::Attributes as A;
 use cadence_service_core::config::KafkaConfig;
+use cadence_service_core::matching_metrics::{
+    HistogramSpec, CADENCE_CLIENT_ERRORS, CADENCE_CLIENT_LATENCY, CADENCE_CLIENT_LATENCY_NS,
+    CADENCE_CLIENT_REQUESTS,
+};
 use serde::{Deserialize, Serialize};
 
 use super::invariants as inv;
@@ -33,6 +37,8 @@ pub const DIAGNOSTICS_WORKFLOW_SUCCESS: &str = "diagnostics_workflow_success";
 pub const DIAGNOSTICS_WORKFLOW_EXECUTION_LATENCY: &str = "diagnostics_workflow_execution_latency";
 pub const DIAGNOSTICS_WORKFLOW_EXECUTION_LATENCY_HISTOGRAM: &str =
     "diagnostics_workflow_execution_latency_ns";
+const HISTORY_SCOPE: &str = "FrontendClientGetWorkflowExecutionHistory";
+const PUBLISH_SCOPE: &str = "MessagingClientPublish";
 
 // ---- antipattern invariant types (antipatterns/types.go) ----
 pub const ACTIVITY_SCHEDULE_BURST: &str = "Activities scheduled in quick succession";
@@ -1108,23 +1114,34 @@ async fn identify_issues_activity(
 ) -> ActivityOutput {
     let params: IdentifyIssuesParams =
         converter::decode(&raw).map_err(|e| ActivityFailure::generic(e.to_string()))?;
-    let exec = params.execution.unwrap_or_default();
+    let execution = params.execution.map(|exec| pb::WorkflowExecution {
+        workflow_id: exec.workflow_id,
+        run_id: exec.run_id,
+    });
     let mut client = dc.client.clone();
+    let tags = [("cadence_role", "frontend_client")];
     let fetch = async {
         let mut events = Vec::new();
         let mut token = Vec::new();
         loop {
-            let resp = client
-                .get_history_page(
-                    params.domain.clone(),
-                    pb::WorkflowExecution {
-                        workflow_id: exec.workflow_id.clone(),
-                        run_id: exec.run_id.clone(),
-                    },
-                    token,
-                )
-                .await
-                .map_err(|e| e.message().to_owned())?;
+            crate::metrics::inc_counter(
+                dc.metrics.as_ref(),
+                HISTORY_SCOPE,
+                CADENCE_CLIENT_REQUESTS,
+                &tags,
+            );
+            let start = std::time::Instant::now();
+            let response = client
+                .get_workflow_history_page(params.domain.clone(), execution.clone(), token)
+                .await;
+            record_client_result(
+                &dc.metrics,
+                HISTORY_SCOPE,
+                &tags,
+                start.elapsed(),
+                response.is_err(),
+            );
+            let resp = response.map_err(|e| format!("failed to get history: {}", e.message()))?;
             if let Some(h) = resp.history {
                 events.extend(h.events);
             }
@@ -1137,7 +1154,7 @@ async fn identify_issues_activity(
     };
     let events = tokio::time::timeout(Duration::from_secs(60), fetch)
         .await
-        .map_err(|_| ActivityFailure::generic("context deadline exceeded"))?
+        .map_err(|_| ActivityFailure::generic("failed to get history: context deadline exceeded"))?
         .map_err(ActivityFailure::generic)?;
     let result = check_all(&events).map_err(ActivityFailure::generic)?;
     converter::encode(&result)
@@ -1169,6 +1186,49 @@ fn rfc3339_to_millis(s: &str) -> i64 {
         .unwrap_or(0)
 }
 
+fn record_latency_histogram(
+    metrics: &Sink,
+    scope: &str,
+    name: &'static str,
+    latency: Duration,
+    tags: &[(&str, &str)],
+) {
+    let mut histogram_tags = tags.to_vec();
+    histogram_tags.extend([
+        ("histogram_start", "1ms"),
+        ("histogram_end", "17m28.576s"),
+        ("histogram_scale", "1"),
+    ]);
+    crate::metrics::record_histogram_tagged(
+        metrics.as_ref(),
+        scope,
+        name,
+        latency,
+        HistogramSpec::GoLow1ms100s,
+        &histogram_tags,
+    );
+}
+
+fn record_client_result(
+    metrics: &Sink,
+    scope: &str,
+    tags: &[(&str, &str)],
+    latency: Duration,
+    failed: bool,
+) {
+    crate::metrics::record_timer_tagged_only(
+        metrics.as_ref(),
+        scope,
+        CADENCE_CLIENT_LATENCY,
+        latency,
+        tags,
+    );
+    record_latency_histogram(metrics, scope, CADENCE_CLIENT_LATENCY_NS, latency, tags);
+    if failed {
+        crate::metrics::inc_counter(metrics.as_ref(), scope, CADENCE_CLIENT_ERRORS, tags);
+    }
+}
+
 async fn emit_usage_logs_activity(
     dc: DiagnosticsContext,
     _actx: ActivityContext,
@@ -1183,7 +1243,7 @@ async fn emit_usage_logs_activity(
         );
         return Ok(None);
     };
-    let producer = match new_producer(kafka) {
+    let (producer, topic) = match new_producer(kafka) {
         Ok(p) => p,
         Err(_) => {
             eprintln!(
@@ -1207,17 +1267,31 @@ async fn emit_usage_logs_activity(
         satisfaction_feedback: info.satisfaction_feedback,
     };
     let payload = usage_payload(&data);
-    let (producer, topic) = producer;
     let record = rdkafka::producer::FutureRecord::to(&topic)
         .key(&data.diagnostics_workflow_id)
         .payload(&payload);
-    producer
+    let tags = [("topic", topic.as_str())];
+    crate::metrics::inc_counter(
+        dc.metrics.as_ref(),
+        PUBLISH_SCOPE,
+        CADENCE_CLIENT_REQUESTS,
+        &tags,
+    );
+    let start = std::time::Instant::now();
+    let result = producer
         .send(
             record,
             rdkafka::util::Timeout::After(Duration::from_secs(10)),
         )
-        .await
-        .map_err(|(e, _)| ActivityFailure::generic(e.to_string()))?;
+        .await;
+    record_client_result(
+        &dc.metrics,
+        PUBLISH_SCOPE,
+        &tags,
+        start.elapsed(),
+        result.is_err(),
+    );
+    result.map_err(|(e, _)| ActivityFailure::generic(e.to_string()))?;
     Ok(None)
 }
 
@@ -1225,14 +1299,14 @@ async fn emit_usage_logs_activity(
 fn new_producer(
     kafka: &KafkaConfig,
 ) -> Result<(rdkafka::producer::FutureProducer, String), String> {
-    let topics = crate::messaging::kafka::app_topics(kafka, WF_DIAGNOSTICS_APP_NAME)?;
+    let (topic, brokers) = kafka.producer_target(WF_DIAGNOSTICS_APP_NAME)?;
     let mut cc = rdkafka::config::ClientConfig::new();
-    cc.set("bootstrap.servers", topics.brokers.join(","));
+    cc.set("bootstrap.servers", brokers.join(","));
     crate::messaging::kafka::apply_auth(&mut cc, &kafka.tls, &kafka.sasl)?;
     let p = cc
         .create()
         .map_err(|e: rdkafka::error::KafkaError| e.to_string())?;
-    Ok((p, topics.topic))
+    Ok((p, topic))
 }
 
 // ---------------------------------------------------------------- workflows
@@ -1248,6 +1322,20 @@ fn activity_options() -> ActivityOptions {
 
 fn decode_metadata<M: serde::de::DeserializeOwned>(b: &[u8]) -> Result<M, String> {
     serde_json::from_slice(b).map_err(|e| e.to_string())
+}
+
+fn decode_workflow_result<T: serde::de::DeserializeOwned>(
+    data: Option<Vec<u8>>,
+) -> Result<Option<T>, serde_json::Error> {
+    match data {
+        Some(data) => converter::decode(&data),
+        None => Ok(None),
+    }
+}
+
+fn encode_report<T: Serialize>(report: &T) -> Result<Vec<u8>, serde_json::Error> {
+    let report = cadence_api::enums::to_go_json_value(report)?;
+    converter::encode(&report)
 }
 
 fn issues_of<M: serde::de::DeserializeOwned>(
@@ -1429,7 +1517,12 @@ pub async fn diagnostics_workflow(
 ) -> WorkflowResult {
     let params: DiagnosticsWorkflowInput =
         converter::decode(&raw).map_err(|e| WorkflowError::generic(e.to_string()))?;
-    let tags = [("domain", params.domain.as_str())];
+    let domain = if params.domain.is_empty() {
+        "_unknown_"
+    } else {
+        params.domain.as_str()
+    };
+    let tags = [("domain", domain)];
     crate::metrics::inc_counter(
         metrics.as_ref(),
         DIAGNOSTICS_WORKFLOW_SCOPE,
@@ -1440,7 +1533,7 @@ pub async fn diagnostics_workflow(
     let sw = std::time::Instant::now();
     let result = async {
         let opts = activity_options();
-        let check: Vec<InvariantCheckResult> = ctx
+        let check = ctx
             .execute_activity(
                 IDENTIFY_ISSUES_ACTIVITY,
                 &opts,
@@ -1452,24 +1545,20 @@ pub async fn diagnostics_workflow(
                     domain: params.domain.clone(),
                 },
             )
-            .get::<Option<Vec<InvariantCheckResult>>>()
             .await
-            .map_err(|e| format!("IdentifyIssues: {e}"))?
-            .unwrap_or_default();
-        let rcs: Vec<InvariantRootCauseResult> = ctx
-            .execute_activity(
-                ROOT_CAUSE_ISSUES_ACTIVITY,
-                &opts,
-                &RootCauseIssuesParams {
-                    domain: params.domain.clone(),
-                    issues: Some(check.clone()),
-                },
-            )
-            .get::<Option<Vec<InvariantRootCauseResult>>>()
+            .map_err(|e| format!("IdentifyIssues: {e}"))?;
+        let root_cause_input = RootCauseIssuesParams {
+            domain: params.domain.clone(),
+            issues: decode_workflow_result(check).map_err(|e| format!("IdentifyIssues: {e}"))?,
+        };
+        let rcs = ctx
+            .execute_activity(ROOT_CAUSE_ISSUES_ACTIVITY, &opts, &root_cause_input)
             .await
+            .map_err(|e| format!("RootCauseIssues: {e}"))?;
+        let rcs: Vec<InvariantRootCauseResult> = decode_workflow_result(rcs)
             .map_err(|e| format!("RootCauseIssues: {e}"))?
             .unwrap_or_default();
-        let r = build_result(&check, &rcs)?;
+        let r = build_result(root_cause_input.issues.as_deref().unwrap_or_default(), &rcs)?;
         crate::metrics::inc_counter(
             metrics.as_ref(),
             DIAGNOSTICS_WORKFLOW_SCOPE,
@@ -1480,24 +1569,26 @@ pub async fn diagnostics_workflow(
     }
     .await;
     // Go deferred stopwatch + histogram.
-    crate::metrics::record_timer_tagged_only(
-        metrics.as_ref(),
-        DIAGNOSTICS_WORKFLOW_SCOPE,
-        DIAGNOSTICS_WORKFLOW_EXECUTION_LATENCY,
-        sw.elapsed(),
-        &tags,
-    );
+    let wall_latency = sw.elapsed();
     let elapsed = u64::try_from(ctx.now_nanos() - diag_start).unwrap_or(0);
-    crate::metrics::record_histogram_tagged(
-        metrics.as_ref(),
-        DIAGNOSTICS_WORKFLOW_SCOPE,
-        DIAGNOSTICS_WORKFLOW_EXECUTION_LATENCY_HISTOGRAM,
-        Duration::from_nanos(elapsed),
-        cadence_service_core::matching_metrics::HistogramSpec::GoLow1ms100s,
-        &tags,
-    );
+    for tags in [tags, [("domain", "all")]] {
+        crate::metrics::record_timer_tagged_only(
+            metrics.as_ref(),
+            DIAGNOSTICS_WORKFLOW_SCOPE,
+            DIAGNOSTICS_WORKFLOW_EXECUTION_LATENCY,
+            wall_latency,
+            &tags,
+        );
+        record_latency_histogram(
+            &metrics,
+            DIAGNOSTICS_WORKFLOW_SCOPE,
+            DIAGNOSTICS_WORKFLOW_EXECUTION_LATENCY_HISTOGRAM,
+            Duration::from_nanos(elapsed),
+            &tags,
+        );
+    }
     let r = result.map_err(WorkflowError::generic)?;
-    converter::encode(&r)
+    encode_report(&r)
         .map(Some)
         .map_err(|e| WorkflowError::generic(e.to_string()))
 }
@@ -1510,10 +1601,13 @@ pub async fn diagnostics_starter_workflow(
 ) -> WorkflowResult {
     let params: DiagnosticsStarterWorkflowInput =
         converter::decode(&raw).map_err(|e| WorkflowError::generic(e.to_string()))?;
-    let state = Rc::new(RefCell::new(DiagnosticsStarterWorkflowResult::default()));
+    let state = Rc::new(RefCell::new(DiagnosticsStarterWorkflowResult {
+        diagnostics_result: Some(DiagnosticsWorkflowResult::default()),
+        diagnostics_completed: false,
+    }));
     let q = state.clone();
     ctx.set_query_handler(QUERY_REPORT, move |_| {
-        converter::encode(&*q.borrow()).map_err(|e| e.to_string())
+        encode_report(&*q.borrow()).map_err(|e| e.to_string())
     });
 
     let info = ctx.info();
@@ -1542,20 +1636,19 @@ pub async fn diagnostics_starter_workflow(
     let child_wf_id = child.workflow_id().to_owned();
     let child_start = ctx.now_nanos();
     let result = child
-        .get::<Option<DiagnosticsWorkflowResult>>()
         .await
         .map_err(|e| WorkflowError::generic(format!("Workflow Diagnostics failed: {e}")))?;
+    let result: DiagnosticsWorkflowResult = decode_workflow_result(result)
+        .map_err(|e| WorkflowError::generic(format!("Workflow Diagnostics failed: {e}")))?
+        .unwrap_or_default();
+    let sections = result.sections();
     {
         let mut s = state.borrow_mut();
-        s.diagnostics_result = result.clone();
+        s.diagnostics_result = Some(result);
         s.diagnostics_completed = true;
     }
     let child_end = ctx.now_nanos();
 
-    let sections = result
-        .as_ref()
-        .map(DiagnosticsWorkflowResult::sections)
-        .unwrap_or_default();
     let usage = UsageDataInput {
         domain: params.domain.clone(),
         workflow_id: params.workflow_id.clone(),
@@ -1571,14 +1664,17 @@ pub async fn diagnostics_starter_workflow(
     };
     if let Err(e) = ctx
         .execute_activity(EMIT_USAGE_LOGS_ACTIVITY, &activity_options(), &usage)
-        .get::<Option<serde_json::Value>>()
         .await
     {
         if !ctx.is_replaying() {
-            eprintln!("Failed to emit usage logs: {e}");
+            eprintln!(
+                "wf-diagnostics usage logs emission failed workflow_id={} run_id={}: {e}",
+                info.workflow_id, info.run_id
+            );
         }
     }
-    converter::encode(&result)
+    let result = encode_report(&*state.borrow());
+    result
         .map(Some)
         .map_err(|e| WorkflowError::generic(e.to_string()))
 }
@@ -1726,6 +1822,13 @@ mod tests {
         );
         // Retry invariant: heartbeat 0 < StartToClose 30, no retry policies.
         assert!(retry_check(&events).is_empty());
+
+        let report = build_result(&r, &rc).unwrap();
+        let wire: serde_json::Value = converter::decode(&encode_report(&report).unwrap()).unwrap();
+        assert_eq!(
+            wire["Timeouts"]["Issues"][0]["Metadata"]["ActivityTimeout"]["TimeoutType"],
+            "START_TO_CLOSE"
+        );
     }
 
     #[test]

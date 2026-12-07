@@ -25,18 +25,21 @@ pub struct DomainQueue {
 
 /// Go `refreshConsumers`. `domains` holds one entry per domain, with `None`
 /// for a domain that has no async config or whose queue lookup failed. Those
-/// domains are skipped, as Go does. `start` creates and starts a consumer for a
-/// queue ID; an error skips that domain and leaves the queue unregistered, so a
+/// domains are skipped, as Go does. `start` receives the domain index and queue
+/// ID; an error skips that domain and leaves the queue unregistered, so a
 /// later domain on the same queue retries it. `stop` stops a consumer. Returns
 /// the number of active consumers afterwards.
 pub fn refresh_consumers<E>(
     domains: &[Option<DomainQueue>],
     active: &mut BTreeSet<String>,
-    mut start: impl FnMut(&str) -> Result<(), E>,
+    mut start: impl FnMut(usize, &str) -> Result<(), E>,
     mut stop: impl FnMut(&str),
 ) -> usize {
     let mut ref_counts: BTreeMap<String, usize> = BTreeMap::new();
-    for domain in domains.iter().flatten() {
+    for (index, domain) in domains.iter().enumerate() {
+        let Some(domain) = domain else {
+            continue;
+        };
         if !domain.enabled {
             // Consumers for queues only disabled domains use are stopped below.
             continue;
@@ -45,7 +48,7 @@ pub fn refresh_consumers<E>(
             *ref_counts.entry(domain.queue_id.clone()).or_default() += 1;
             continue;
         }
-        if start(&domain.queue_id).is_err() {
+        if start(index, &domain.queue_id).is_err() {
             continue;
         }
         active.insert(domain.queue_id.clone());
@@ -100,7 +103,7 @@ mod tests {
         let count = refresh_consumers(
             &[domain("q1", true), domain("q1", true), domain("q2", true)],
             &mut active,
-            |id| {
+            |_, id| {
                 started.push(id.to_owned());
                 Ok::<(), ()>(())
             },
@@ -116,7 +119,7 @@ mod tests {
         let count = refresh_consumers(
             &[domain("q1", true)],
             &mut active,
-            |_| -> Result<(), ()> { panic!("q1 is already running") },
+            |_, _| -> Result<(), ()> { panic!("q1 is already running") },
             |_| panic!("q1 is still needed"),
         );
         assert_eq!(count, 1);
@@ -129,7 +132,7 @@ mod tests {
         let count = refresh_consumers(
             &[domain("q1", false), None],
             &mut active,
-            |_| -> Result<(), ()> { panic!("nothing is enabled") },
+            |_, _| -> Result<(), ()> { panic!("nothing is enabled") },
             |id| stopped.push(id.to_owned()),
         );
         assert_eq!(count, 0);
@@ -144,7 +147,9 @@ mod tests {
         let count = refresh_consumers(
             &[domain("q1", true), domain("q1", true)],
             &mut active,
-            |_| {
+            |index, id| {
+                assert_eq!(id, "q1");
+                assert_eq!(index, attempts);
                 attempts += 1;
                 if attempts == 1 {
                     Err("create failed")

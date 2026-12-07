@@ -259,7 +259,7 @@ pub struct DualIndexer {
 
 impl DualIndexer {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(
+    pub async fn new(
         config: IndexerConfig,
         kafka: &KafkaConfig,
         primary_es: &ElasticSearchConfig,
@@ -283,14 +283,20 @@ impl DualIndexer {
         } else {
             secondary_consumer_name.to_string()
         };
-        let secondary = Indexer::new(
+        let secondary = match Indexer::new(
             config,
             kafka,
             secondary_es,
             secondary_visibility_name,
             &secondary_name,
             "migration-visibility-processor",
-        )?;
+        ) {
+            Ok(secondary) => secondary,
+            Err(e) => {
+                primary.stop().await;
+                return Err(e);
+            }
+        };
         Ok(Self { primary, secondary })
     }
 

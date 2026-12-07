@@ -12,6 +12,7 @@ use crate::archiver::request::{ArchivalTarget, ArchiveRequest};
 use crate::archiver::util::{hash, hashes_equal, max_archival_iteration_timeout};
 use crate::archiver::{
     ARCHIVE_VISIBILITY_ACTIVITY_TYPE, DELETE_ACTIVITY_TYPE, SIGNAL_NAME, UPLOAD_ACTIVITY_TYPE,
+    WORKFLOW_START_TO_CLOSE_TIMEOUT, WORKFLOW_TASK_START_TO_CLOSE_TIMEOUT,
 };
 use crate::sdk::converter;
 use crate::sdk::core::{
@@ -19,6 +20,7 @@ use crate::sdk::core::{
 };
 use crate::sdk::coroutine::WorkflowChannel;
 use crate::sdk::features::{LocalActivityOptions, LocalFailure};
+use crate::sdk::selector::Selector;
 
 /// Go `uploadHistoryActivityNonRetryableErrors`.
 pub const ERR_UPLOAD_NON_RETRIABLE: &str = "upload non-retriable error";
@@ -157,11 +159,20 @@ pub async fn archival_workflow(
         stop_timers(sw);
         return Ok(None);
     }
-    while let Some(request) = signal_ch.receive_async::<ArchiveRequest>() {
-        pump_result.unhandled_carryover.push(request);
+    while signal_ch.has_pending() {
+        if let Some(request) = signal_ch.receive_async::<ArchiveRequest>() {
+            pump_result.unhandled_carryover.push(request);
+        }
     }
     stop_timers(sw);
-    Err(ctx.continue_as_new(&pump_result.unhandled_carryover))
+    let carryover =
+        (!pump_result.unhandled_carryover.is_empty()).then_some(pump_result.unhandled_carryover);
+    let mut error = ctx.continue_as_new(&carryover);
+    if let WorkflowError::ContinueAsNew(params) = &mut error {
+        params.execution_timeout = Some(WORKFLOW_START_TO_CLOSE_TIMEOUT);
+        params.task_timeout = Some(WORKFLOW_TASK_START_TO_CLOSE_TIMEOUT);
+    }
+    Err(error)
 }
 
 /// Go `PumpResult`.
@@ -218,43 +229,27 @@ impl Pump {
             self.request_ch.close();
             return result;
         }
-        let mut timer = self.ctx.timer(self.timeout);
+        let timer = self.ctx.timer(self.timeout);
+        let mut selector = Selector::new();
+        let timer_case = selector.add(&timer);
+        selector.add(&self.signal_ch);
         loop {
-            // Go selector: the timer future was added first.
-            let fired = std::future::poll_fn(|cx| {
-                use std::future::Future;
-                match std::pin::Pin::new(&mut timer).poll(cx) {
-                    std::task::Poll::Ready(_) => std::task::Poll::Ready(None),
-                    std::task::Poll::Pending => {
-                        match std::pin::Pin::new(&mut self.signal_ch.receive::<ArchiveRequest>())
-                            .poll(cx)
-                        {
-                            std::task::Poll::Ready(r) => std::task::Poll::Ready(Some(r)),
-                            std::task::Poll::Pending => std::task::Poll::Pending,
-                        }
-                    }
+            if selector.select().await == Some(timer_case) {
+                m.inc(PUMP_SCOPE, "archiver_pump_timeout");
+                if self.carryover.len() == result.pumped_hashes.len() {
+                    m.inc(PUMP_SCOPE, "archiver_pump_timeout_without_signals");
+                    result.timeout_without_signals = true;
                 }
-            })
-            .await;
-            match fired {
-                None => {
-                    m.inc(PUMP_SCOPE, "archiver_pump_timeout");
-                    if self.carryover.len() == result.pumped_hashes.len() {
-                        m.inc(PUMP_SCOPE, "archiver_pump_timeout_without_signals");
-                        result.timeout_without_signals = true;
-                    }
-                    break;
-                }
-                Some(request) => {
-                    // An undecodable signal is dropped (Go would fail Receive's decode).
-                    let Some(request) = request else { continue };
-                    self.request_ch.send(request.clone()).await;
-                    result.pumped_hashes.push(hash(&request));
-                    if result.pumped_hashes.len() == self.request_limit {
-                        m.inc(PUMP_SCOPE, "archiver_pump_signal_threshold");
-                        break;
-                    }
-                }
+                break;
+            }
+            let Some(request) = self.signal_ch.receive_async::<ArchiveRequest>() else {
+                continue;
+            };
+            self.request_ch.send(request.clone()).await;
+            result.pumped_hashes.push(hash(&request));
+            if result.pumped_hashes.len() == self.request_limit {
+                m.inc(PUMP_SCOPE, "archiver_pump_signal_threshold");
+                break;
             }
         }
         stop_timers(sw);
@@ -354,6 +349,7 @@ async fn handle_request(
                 handle_visibility_request(&c, &r, &mm).await;
                 done.close();
             }),
+            ArchivalTarget::Unknown(_) => done.close(),
         }
     }
     for done in pending {

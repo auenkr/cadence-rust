@@ -325,7 +325,7 @@ pub async fn fixer_corrupted_keys_activity(contexts: Contexts, ctx: ActivityCont
         corrupted.push(CorruptedKeysEntry { shard_id: sid, corrupted_keys: keys });
     }
     encode_output(&FixerCorruptedKeysActivityResult {
-        corrupted_keys: corrupted,
+        corrupted_keys: (!corrupted.is_empty()).then_some(corrupted),
         min_shard: min,
         max_shard: max,
         shard_query_pagination_token: result.shard_query_pagination_token,

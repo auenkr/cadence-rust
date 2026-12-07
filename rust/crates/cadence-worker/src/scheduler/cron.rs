@@ -53,17 +53,6 @@ impl Zone {
     }
 }
 
-/// The location of an input time (offset 0 is treated as UTC).
-fn zone_of(t: &GoTime) -> Zone {
-    if t.offset == 0 {
-        Zone::Utc
-    } else if Zone::Local.offset_at(t.secs) == t.offset {
-        Zone::Local
-    } else {
-        Zone::Fixed(t.offset)
-    }
-}
-
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
@@ -173,7 +162,7 @@ fn day_matches(s: &SpecSchedule, w: &Wall) -> bool {
 
 impl SpecSchedule {
     pub fn next(&self, input: &GoTime) -> GoTime {
-        let orig = zone_of(input);
+        let orig = input.location;
         let loc = if self.location == Zone::Local {
             orig
         } else {
@@ -277,7 +266,7 @@ impl SpecSchedule {
         GoTime {
             secs: t,
             nanos: 0,
-            offset: orig.offset_at(t),
+            location: orig,
         }
     }
 }
@@ -722,6 +711,25 @@ mod tests {
             next("TZ=America/New_York 30 2 11 3 *", "2012-03-11T05:00:00Z"),
             "2013-03-11T06:30:00Z"
         );
+    }
+
+    #[test]
+    fn next_retains_input_location_across_offset_changes() {
+        let london = Zone::load("Europe/London").unwrap();
+        let input = GoTime {
+            location: london,
+            ..t("2026-03-28T09:01:00Z")
+        };
+        let next = parse_standard("0 9 * * *").unwrap().next(&input);
+        assert_eq!(next.location, london);
+        assert_eq!(next.format_rfc3339_nano(), "2026-03-29T09:00:00+01:00");
+
+        let input = GoTime {
+            location: london,
+            ..t("2026-03-29T00:59:59Z")
+        };
+        let next = parse_standard("@every 2s").unwrap().next(&input);
+        assert_eq!(next.format_rfc3339_nano(), "2026-03-29T02:00:01+01:00");
     }
 
     #[test]
