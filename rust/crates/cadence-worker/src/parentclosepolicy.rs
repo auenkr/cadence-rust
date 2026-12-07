@@ -124,8 +124,7 @@ async fn apply_once(
                     }),
                 child_workflow_only: operation.child_workflow_only,
             };
-            let mut request = GrpcRequest::new(request);
-            request.set_timeout(timeout);
+            let request = history_request(request, timeout);
             client.terminate_workflow_execution(request).await?;
         }
         Action::RequestCancel => {
@@ -150,12 +149,26 @@ async fn apply_once(
                 ),
                 child_workflow_only: operation.child_workflow_only,
             };
-            let mut request = GrpcRequest::new(request);
-            request.set_timeout(timeout);
+            let request = history_request(request, timeout);
             client.request_cancel_workflow_execution(request).await?;
         }
     }
     Ok(())
+}
+
+fn history_request<T>(payload: T, timeout: Duration) -> GrpcRequest<T> {
+    let mut request = GrpcRequest::new(payload);
+    let metadata = request.metadata_mut();
+    for (key, value) in [
+        ("rpc-service", "cadence-history"),
+        ("rpc-caller", "cadence-worker"),
+        ("rpc-encoding", "proto"),
+    ] {
+        metadata.insert(key, tonic::metadata::MetadataValue::from_static(value));
+    }
+    cadence_service_core::header_forwarding::apply_caller_type(metadata);
+    request.set_timeout(timeout);
+    request
 }
 
 /// Cadence workflow execution identifiers use Go's exported-field JSON names.
@@ -558,6 +571,7 @@ mod tests {
             &self,
             request: Request<history::TerminateWorkflowExecutionRequest>,
         ) -> Result<Response<history::TerminateWorkflowExecutionResponse>, Status> {
+            assert_history_metadata(&request);
             let payload = request.into_inner().request.unwrap();
             self.calls.lock().unwrap().push((
                 Action::Terminate,
@@ -574,6 +588,7 @@ mod tests {
             &self,
             request: Request<history::RequestCancelWorkflowExecutionRequest>,
         ) -> Result<Response<history::RequestCancelWorkflowExecutionResponse>, Status> {
+            assert_history_metadata(&request);
             let payload = request.into_inner().cancel_request.unwrap();
             self.calls.lock().unwrap().push((
                 Action::RequestCancel,
@@ -585,6 +600,14 @@ mod tests {
                 None => Ok(Response::new(Default::default())),
             }
         }
+    }
+
+    fn assert_history_metadata<T>(request: &Request<T>) {
+        let metadata = request.metadata();
+        assert_eq!(metadata.get("rpc-service").unwrap(), "cadence-history");
+        assert_eq!(metadata.get("rpc-caller").unwrap(), "cadence-worker");
+        assert_eq!(metadata.get("rpc-encoding").unwrap(), "proto");
+        assert!(metadata.contains_key("grpc-timeout"));
     }
 
     async fn serve_history(address: &str, peer: HistoryPeer) -> Host {
