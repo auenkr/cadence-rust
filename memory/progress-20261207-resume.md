@@ -19,8 +19,13 @@
 
 ## Worker failover manager follow-up
 
-- `t3/worker-failover-parity` implements replay of Go's recorded legacy rebalance cluster order, deterministic sorting for new decisions, and matching V2 error behavior. [Package CI](https://github.com/auenkr/cadence-rust/actions/runs/47757247440) is pending on code SHA `dc6243dbed590003f6597f711efd11fd3a7976b8`. Branch head `0f06c6623e51b99aaf5f077e2fd2368b96ae2d9a` adds the evidence note only.
+- `t3/worker-failover-parity` implements replay of Go's recorded legacy rebalance cluster order, deterministic sorting for new decisions, and matching V2 error behavior. [Package CI](https://github.com/auenkr/cadence-rust/actions/runs/47757247440) passed on code SHA `dc6243dbed590003f6597f711efd11fd3a7976b8`. Branch head `0f06c6623e51b99aaf5f077e2fd2368b96ae2d9a` adds the evidence note only.
 - The regression uses synthetic replay history. Resuming an actual Go-produced rebalance history with a Rust Worker remains open. The free slot moved to the domain deprecation audit.
+
+## Worker domain deprecation follow-up
+
+- `t3/worker-deprecation-parity` replays Go-generated batch child IDs, adds automatic activity heartbeats and frontend RPC deadlines, and raises activity and decision execution capacity. [Fresh-target cadence-worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47758007453) is pending on `47df32c8f3f015c76d65dfdb228fb07c09cd8a09`. Branch head `86914bde54614f67475bada33e7bf187f39c52cc` adds the evidence note only.
+- A trial merge with failover manager identified one conflict in `sdk/replay.rs`. Preserve both per-decision observations when integrating: replayed activity input for failover and recorded child starts for deprecation. Run both replay regressions on the combined code. Mixed-cluster deprecation validation remains open. The free slot moved to async workflow.
 
 ## Advanced canary visibility failure
 
