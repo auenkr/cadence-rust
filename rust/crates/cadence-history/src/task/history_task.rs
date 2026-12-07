@@ -219,7 +219,8 @@ impl TaskImpl {
             && (self.queue_type == QueueType::ActiveTransfer
                 || self.queue_type == QueueType::ActiveTimer
                 || ((self.queue_type == QueueType::Transfer
-                    || self.queue_type == QueueType::Timer)
+                    || self.queue_type == QueueType::Timer
+                    || self.queue_type == QueueType::Visibility)
                     && prev_active))
     }
 

@@ -136,6 +136,11 @@ impl HistoryTaskCategory {
         category_type: HISTORY_TASK_CATEGORY_TYPE_SCHEDULED,
         category_id: 2,
     };
+    /// Go `persistence.HistoryTaskCategoryVisibility` (immediate, ID 4).
+    pub const VISIBILITY: Self = Self {
+        category_type: HISTORY_TASK_CATEGORY_TYPE_IMMEDIATE,
+        category_id: 4,
+    };
     pub fn type_(&self) -> i32 {
         self.category_type
     }
@@ -408,6 +413,7 @@ pub mod metric {
         "CachedQueueDroppedFutureTimerTasksDurationHistogram";
     pub const TRANSFER_QUEUE_PROCESSOR_V2_SCOPE: &str = "TransferQueueProcessorV2";
     pub const TIMER_QUEUE_PROCESSOR_V2_SCOPE: &str = "TimerQueueProcessorV2";
+    pub const VISIBILITY_QUEUE_PROCESSOR_V2_SCOPE: &str = "VisibilityQueueProcessorV2";
 }
 
 // ---------------------------------------------------------- dynamic properties
@@ -471,6 +477,7 @@ pub trait TaskExecutor: Send + Sync {
 pub enum QueueType {
     Transfer,
     Timer,
+    Visibility,
 }
 
 /// `queue.Action` / `queue.ActionResult` placeholders.
@@ -524,6 +531,14 @@ pub struct QueueConfig {
     pub enable_timer_queue_v2: BoolShardFn,
     pub enable_transfer_queue_v2_pending_task_count_alert: BoolShardFn,
     pub enable_timer_queue_v2_pending_task_count_alert: BoolShardFn,
+    pub enable_visibility_queue: BoolShardFn,
+    pub visibility_task_batch_size: IntFn,
+    pub visibility_task_delete_batch_size: IntFn,
+    pub visibility_processor_max_poll_rps: IntFn,
+    pub visibility_processor_max_poll_interval: DurationFn,
+    pub visibility_processor_max_poll_interval_jitter_coefficient: FloatFn,
+    pub visibility_processor_update_ack_interval: DurationFn,
+    pub visibility_processor_update_ack_interval_jitter_coefficient: FloatFn,
 }
 
 /// `shard.Context` subset used by queuev2.

@@ -1191,6 +1191,13 @@ pub mod metrics {
         "TRANSFER_ACTIVE_TASK_RECORD_CHILD_EXECUTION_COMPLETED_SCOPE";
     pub const TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_CLOSED_SCOPE: &str =
         "TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_CLOSED_SCOPE";
+    pub const VISIBILITY_QUEUE_PROCESSOR_V2_SCOPE: &str = "VisibilityQueueProcessorV2";
+    pub const VISIBILITY_TASK_RECORD_WORKFLOW_STARTED_SCOPE: &str =
+        "VisibilityTaskRecordWorkflowStarted";
+    pub const VISIBILITY_TASK_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_SCOPE: &str =
+        "VisibilityTaskUpsertWorkflowSearchAttributes";
+    pub const VISIBILITY_TASK_RECORD_WORKFLOW_CLOSED_SCOPE: &str =
+        "VisibilityTaskRecordWorkflowClosed";
     pub const TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE: &str =
         "TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE";
     pub const TRANSFER_ACTIVE_TASK_RESET_WORKFLOW_SCOPE: &str =

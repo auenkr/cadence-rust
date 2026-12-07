@@ -45,6 +45,15 @@ impl SqlHistoryTask {
         self.timer.as_ref()
     }
 
+    /// Visibility task (category 4) carried by an engine notification. Go serializes the three
+    /// visibility task types with the `TransferTaskInfo` blob, so the transfer struct is reused.
+    pub fn from_visibility(t: pc::TransferTask) -> Self {
+        Self {
+            category_id: 4,
+            ..Self::from_transfer(t)
+        }
+    }
+
     /// Full transfer task as carried by an engine notification (no DB read).
     pub fn from_transfer(t: pc::TransferTask) -> Self {
         Self {
@@ -82,10 +91,11 @@ impl SqlHistoryTask {
             .and_then(|e| e.decode(&task.data.data))
             .map_err(|e| e.to_string())?;
         match category.category_id {
-            1 => {
+            // Category 4 (visibility) rows hold the same `TransferTaskInfo` blob as category 1.
+            1 | 4 => {
                 let t = sqlblobs::transfer_task_from_struct(&value).map_err(|e| e.to_string())?;
                 Ok(Self {
-                    category_id: 1,
+                    category_id: category.category_id,
                     domain_id: t.domain_id.clone(),
                     workflow_id: t.workflow_id.clone(),
                     run_id: t.run_id.clone(),

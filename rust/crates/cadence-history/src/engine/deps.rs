@@ -221,6 +221,7 @@ pub enum HistoryTaskCategory {
     Timer,
     Replication,
     CrossCluster,
+    Visibility,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -22,6 +22,8 @@ pub enum HistoryTaskCategory {
     Transfer,
     Timer,
     Replication,
+    /// Go `HistoryTaskCategoryVisibility` (immediate, ID 4).
+    Visibility,
 }
 
 impl HistoryTaskCategory {
@@ -30,6 +32,7 @@ impl HistoryTaskCategory {
             Self::Transfer => 1,
             Self::Timer => 2,
             Self::Replication => 3,
+            Self::Visibility => 4,
         }
     }
 }
@@ -523,6 +526,14 @@ impl ShardContext {
             HistoryTaskCategory::Replication => {
                 HistoryTaskKey::immediate(g.shard_info.replication_ack_level)
             }
+            // The visibility queue has no legacy ack level; its state lives in `queue_states`.
+            HistoryTaskCategory::Visibility => HistoryTaskKey::immediate(
+                g.shard_info
+                    .queue_states
+                    .get(&HistoryTaskCategory::Visibility.id())
+                    .map(|q| q.exclusive_max_read_level.task_id - 1)
+                    .unwrap_or(-1),
+            ),
         }
     }
 
@@ -562,6 +573,18 @@ impl ShardContext {
             HistoryTaskCategory::Replication => {
                 g.shard_info.replication_ack_level = ack_level.task_id
             }
+            HistoryTaskCategory::Visibility => {
+                g.shard_info.queue_states.insert(
+                    HistoryTaskCategory::Visibility.id(),
+                    QueueState {
+                        exclusive_max_read_level: TaskKey {
+                            task_id: ack_level.task_id + 1,
+                            scheduled_time_nano: 0,
+                        },
+                        ..Default::default()
+                    },
+                );
+            }
         }
         g.shard_info.stolen_since_renew = 0;
         self.persist_shard_info_locked(&mut g, false)
@@ -595,6 +618,12 @@ impl ShardContext {
                     .copied()
                     .unwrap_or(-1),
             ),
+            HistoryTaskCategory::Visibility => HistoryTaskKey::immediate(
+                si.queue_states
+                    .get(&HistoryTaskCategory::Visibility.id())
+                    .map(|q| q.exclusive_max_read_level.task_id - 1)
+                    .unwrap_or(-1),
+            ),
         }
     }
 
@@ -621,6 +650,8 @@ impl ShardContext {
                     .cluster_replication_level
                     .insert(cluster.to_string(), ack_level.task_id);
             }
+            // The visibility queue persists its position through `update_queue_state` only.
+            HistoryTaskCategory::Visibility => {}
         }
         g.shard_info.stolen_since_renew = 0;
         self.persist_shard_info_locked(&mut g, false)
@@ -648,6 +679,15 @@ impl ShardContext {
                 exclusive_max_read_level: TaskKey {
                     task_id: 0,
                     scheduled_time_nano: g.shard_info.timer_ack_level,
+                },
+                ..Default::default()
+            }),
+            // Go: the visibility queue has no legacy ack level and no visibility task exists
+            // before the queue state is first persisted, so start from the minimum key (task ID 0).
+            HistoryTaskCategory::Visibility => Ok(QueueState {
+                exclusive_max_read_level: TaskKey {
+                    task_id: 0,
+                    scheduled_time_nano: 0,
                 },
                 ..Default::default()
             }),
@@ -698,6 +738,8 @@ impl ShardContext {
                         .insert(c, vec![ProcessingQueueState::default_for(ack)]);
                 }
             }
+            // Go has no legacy fields to convert for the visibility category.
+            HistoryTaskCategory::Visibility => {}
             HistoryTaskCategory::Replication => {
                 // Go: fmt.Errorf("replication queue state is not supported")
                 return Err(ShardContextError::Other(
