@@ -5694,6 +5694,9 @@ impl FromThrift for WorkflowExecutionStartedEventAttributes {
             cron_overlap_policy: s.opt_enum(170)?,
             active_cluster_selection_policy: s.opt_struct(180)?,
             prev_auto_reset_points: s.opt_struct(130)?,
+            import_source_execution: s.opt_struct(190)?,
+            import_timestamp: s.opt_i64(200)?,
+            import_last_event_id: s.opt_i64(210)?,
             // No Thrift field ID: Go `common/types`-only, like the Rust struct.
             jitter_start_seconds: None,
             parent_workflow_domain_id: None,
@@ -5736,6 +5739,9 @@ impl ToThrift for WorkflowExecutionStartedEventAttributes {
         f.sstr(160, &self.request_id);
         f.oenum(170, self.cron_overlap_policy);
         f.ostruct(180, self.active_cluster_selection_policy.as_ref());
+        f.ostruct(190, self.import_source_execution.as_ref());
+        f.oi64(200, self.import_timestamp);
+        f.oi64(210, self.import_last_event_id);
         f.finish()
     }
 }
@@ -7464,6 +7470,12 @@ mod tests {
                     }),
                     identity: "id".to_string(),
                     request_id: "r".to_string(),
+                    import_source_execution: Some(WorkflowExecution {
+                        workflow_id: "source-workflow".to_string(),
+                        run_id: "source-run".to_string(),
+                    }),
+                    import_timestamp: Some(1_700_000_000_123_000_000),
+                    import_last_event_id: Some(4),
                     ..Default::default()
                 },
             ),

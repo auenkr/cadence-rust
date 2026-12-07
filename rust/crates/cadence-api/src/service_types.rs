@@ -1047,6 +1047,24 @@ pub struct WorkflowExecutionStartedEventAttributes {
         skip_serializing_if = "Option::is_none"
     )]
     pub active_cluster_selection_policy: Option<ActiveClusterSelectionPolicy>,
+    #[serde(
+        rename = "importSourceExecution",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub import_source_execution: Option<WorkflowExecution>,
+    #[serde(
+        rename = "importTimestamp",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub import_timestamp: Option<i64>,
+    #[serde(
+        rename = "importLastEventID",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub import_last_event_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

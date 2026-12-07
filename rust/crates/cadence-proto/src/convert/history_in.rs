@@ -43,6 +43,9 @@ fn workflow_execution_started_event_attributes(v: p::WorkflowExecutionStartedEve
         cron_overlap_policy: enum_in(v.cron_overlap_policy, enums::CronOverlapPolicy::from_i32)?,
         prev_auto_reset_points: v.prev_auto_reset_points.map(reset_points_in),
         active_cluster_selection_policy: v.active_cluster_selection_policy.map(selection_policy_in),
+        import_source_execution: v.import_source_execution.map(execution),
+        import_timestamp: nanos(v.import_time),
+        import_last_event_id: (v.import_last_event_id != 0).then_some(v.import_last_event_id),
         ..Default::default()
     })
 }

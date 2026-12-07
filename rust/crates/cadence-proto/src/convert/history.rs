@@ -52,6 +52,9 @@ fn workflow_execution_started_event_attributes(
         active_cluster_selection_policy: v
             .active_cluster_selection_policy
             .map(selection_policy_out),
+        import_source_execution: v.import_source_execution.map(execution_out),
+        import_time: v.import_timestamp.map(timestamp_nanos),
+        import_last_event_id: v.import_last_event_id.unwrap_or_default(),
     }
 }
 fn workflow_execution_completed_event_attributes(
