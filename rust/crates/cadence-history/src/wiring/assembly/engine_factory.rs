@@ -395,7 +395,7 @@ fn build_dlq_processor(
             .clone(),
         config.history_task_dlq_mode.clone(),
         config.history_task_dlq_processor_enabled.clone(),
-        env.dlq_host_limiter.clone(),
+        Some(env.dlq_host_budget.clone()),
     ))
 }
 

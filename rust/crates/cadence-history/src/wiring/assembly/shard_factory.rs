@@ -567,6 +567,9 @@ impl TaskReinjector for ShardTaskReinjector {
                     "ReinjectHistoryTasks: shard ownership lost".into(),
                 ))
             }
+            Err(pc::PersistenceError::ServiceBusy(message)) => {
+                Err(task::TaskError::ServiceBusy(message))
+            }
             Err(e) => {
                 tracing::error!(error = %e, "Failed to re-inject history DLQ tasks into the executions table.");
                 Err(task::TaskError::InternalService(e.to_string()))

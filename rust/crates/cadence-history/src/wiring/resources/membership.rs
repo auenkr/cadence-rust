@@ -33,6 +33,9 @@ impl MembershipResolver {
     pub fn members(&self) -> Vec<Host> {
         self.ring.read().unwrap().hosts().to_vec()
     }
+    pub fn member_count(&self) -> usize {
+        self.ring.read().unwrap().hosts().len()
+    }
     /// True when this host owns `key` (shard ownership check in the controller).
     pub fn owns(&self, key: &str) -> bool {
         self.lookup(key)

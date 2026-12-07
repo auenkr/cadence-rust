@@ -259,7 +259,7 @@ pub const KEYS: &[(&str, KeyKind)] = &[
     ("system.deleteHistoryEventContextTimeout", KeyKind::Int),
     ("history.queueMaxVirtualQueueCount", KeyKind::Int),
     (
-        "history.historyTaskDLQProcessorHostConcurrency",
+        "history.historyTaskDLQProcessorGlobalMaxQPS",
         KeyKind::Int,
     ),
     ("history.taskListNiceValue", KeyKind::Int),
