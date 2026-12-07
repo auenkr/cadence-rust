@@ -143,15 +143,13 @@ fn native_shard_selection(
             TaskListShardMode::Fixed {
                 hash_domain_id: true,
                 ..
-            } => domain.hyphenated().encode_lower(&mut domain_buffer).as_bytes(),
+            } => domain
+                .hyphenated()
+                .encode_lower(&mut domain_buffer)
+                .as_bytes(),
             _ => b"",
         };
-        mode.onboarded_key(
-            domain,
-            name.as_bytes(),
-            percentage,
-            exclude_short_lived(),
-        )
+        mode.onboarded_key(domain, name.as_bytes(), percentage, exclude_short_lived())
     })
 }
 

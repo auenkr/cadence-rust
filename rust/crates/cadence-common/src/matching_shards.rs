@@ -99,9 +99,15 @@ mod tests {
                 Some(expected)
             );
         }
-        assert!(by_domain.onboarded_key(first, b"orders", 12, true).is_none());
-        assert!(by_domain.onboarded_key(first, b"orders", 13, true).is_some());
-        assert!(by_domain.onboarded_key(first, b"orders", -1, true).is_none());
+        assert!(by_domain
+            .onboarded_key(first, b"orders", 12, true)
+            .is_none());
+        assert!(by_domain
+            .onboarded_key(first, b"orders", 13, true)
+            .is_some());
+        assert!(by_domain
+            .onboarded_key(first, b"orders", -1, true)
+            .is_none());
         assert!(by_domain.onboarded_key(first, first, 100, true).is_none());
     }
 }

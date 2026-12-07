@@ -2247,14 +2247,18 @@ async fn run_with_lifecycle(
 
                     let overlay = overlay.lock().expect("Matching dynamic config lock");
                     if boolean(
-                        overlay.operational_property_values("matching.shardTaskListsByHashForShardManager"),
+                        overlay.operational_property_values(
+                            "matching.shardTaskListsByHashForShardManager",
+                        ),
                         None,
                         true,
                     ) {
                         TaskListShardMode::Fixed {
                             count,
                             hash_domain_id: boolean(
-                                overlay.operational_property_values("matching.hashDomainIDForShardManager"),
+                                overlay.operational_property_values(
+                                    "matching.hashDomainIDForShardManager",
+                                ),
                                 None,
                                 true,
                             ),
@@ -2334,10 +2338,8 @@ async fn run_with_lifecycle(
             {
                 if let Some(membership) = matching_membership.clone() {
                     if let Some(runtime) = matching_runtime.take() {
-                        matching_runtime = Some(runtime.with_noop_shard_distributor(
-                            membership,
-                            shard_controls,
-                        ));
+                        matching_runtime =
+                            Some(runtime.with_noop_shard_distributor(membership, shard_controls));
                     }
                 }
             }

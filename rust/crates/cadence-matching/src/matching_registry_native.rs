@@ -153,11 +153,12 @@ pub struct NativeMembership {
 /// Synchronous snapshot policy used while the registry lock is held.
 pub type NativeShardSelection =
     Arc<dyn for<'a> Fn(Uuid, &'a GoString) -> Option<std::borrow::Cow<'a, [u8]>> + Send + Sync>;
+pub type NativeShardProcessorCheck = Arc<dyn Fn(&[u8]) -> bool + Send + Sync>;
 
 #[derive(Clone)]
 pub struct NativeQueueOwnershipPolicy {
     pub onboarded_shard: NativeShardSelection,
-    pub has_local_processor: Arc<dyn Fn(&[u8]) -> bool + Send + Sync>,
+    pub has_local_processor: NativeShardProcessorCheck,
 }
 
 /// Domain-cache seams (Go `domainCache`). Names are diagnostic tags only.
@@ -352,7 +353,10 @@ impl State {
         self.fixed_shard_count = Some(count);
         for key in self.owners.keys() {
             for index in shard_indexes(count, key) {
-                self.owners_by_shard.entry(index).or_default().insert(key.clone());
+                self.owners_by_shard
+                    .entry(index)
+                    .or_default()
+                    .insert(key.clone());
             }
         }
     }
@@ -360,7 +364,10 @@ impl State {
     fn insert_owner(&mut self, key: Key, owner: Arc<Owner>) {
         if let Some(count) = self.fixed_shard_count {
             for index in shard_indexes(count, &key) {
-                self.owners_by_shard.entry(index).or_default().insert(key.clone());
+                self.owners_by_shard
+                    .entry(index)
+                    .or_default()
+                    .insert(key.clone());
             }
         }
         self.owners.insert(key, owner);

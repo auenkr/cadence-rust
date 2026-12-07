@@ -200,7 +200,9 @@ impl ShardProcessor for NativeQueueRegistryShardProcessor {
         let mut report = self.report.lock().expect("Matching shard report lock");
         let elapsed = self.created_at.elapsed().as_nanos().min(i64::MAX as u128) as i64;
         if elapsed > self.report_ttl_nanos {
-            report.load = self.registry.qps_for_shard(&self.shard_key, (self.shard_mode)());
+            report.load = self
+                .registry
+                .qps_for_shard(&self.shard_key, (self.shard_mode)());
         }
         *report
     }
