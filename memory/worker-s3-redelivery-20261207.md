@@ -26,4 +26,18 @@ gh workflow run frontend-mixed-gate.yml -R auenkr/cadence-rust \
 
 On the standard GitHub runner, the three-day `worker-s3-redelivery` artifact records the exact source SHAs, run URL, build and gate exit codes, backend, build hashes and hashes of the live Go core, Go Worker, and Rust Worker processes. It also retains the held path, pending activity state, linked history events and Go reader result. Local validation was limited to Python and workflow parsing and `git diff --check`.
 
-[First live run 47776101984](https://github.com/auenkr/cadence-rust/actions/runs/47776101984) was dispatched for `0e6ffd3324e60ae48ae793d6f91dbe395fc4c130`. At handoff the live conclusion and executable hashes are pending.
+[First live run 47776101984](https://github.com/auenkr/cadence-rust/actions/runs/47776101984) passed at `0e6ffd3324e60ae48ae793d6f91dbe395fc4c130`. The built and launched Rust Worker SHA256 was `68e346e2b7efc84335d9042f61e4938710bf6bdfe0c6a9e1cf2fc787a934b516`.
+
+## Live multipart checkpoint gate
+
+The opt-in multipart mode builds on `b363e55baded2d315943f8c60b45651ea82a2a1d`. It grows real workflow history beyond the Go S3 iterator's 2 MiB JSON threshold with eight separate signals. The shared S3 proxy lets Go write part 0 and holds its PUT for part 1 without forwarding it. Before killing Go Worker, the gate checks that part 1 is absent and uses Go's admin DescribeWorkflowExecution API to read the exact activity's heartbeat from `mutableStateInDatabase`. The decoded checkpoint must have `BatchIdx=1` and a nonfinal iterator pointing to the first event after part 0. The database path is in pinned Go's `service/history/engine/engineimpl/describe_mutable_state.go`. Activity retries preserve heartbeat details in `service/history/execution/mutable_state_builder_methods_activity.go`, and `record_activity_task_started.go` returns those details to the new poller via Matching and Frontend.
+
+After SIGKILL, the existing activity attempt and identity assertions apply. Rust uses the same proxy, which records the HEAD and PUT for part 1 and detects any Rust request for part 0. This distinguishes iterator resume from a fresh traversal followed by an existing-key skip. The gate compares part 0's SHA256 across the swap, verifies the final part starts at the checkpoint boundary, compares all archived signal inputs and requires Go's reader to return every source event through termination.
+
+```sh
+gh workflow run frontend-mixed-gate.yml -R auenkr/cadence-rust \
+  --ref worker-s3-multipart-checkpoint-20261207 \
+  -f worker_s3_redelivery=true -f worker_s3_multipart_checkpoint=true
+```
+
+The existing three-day artifact contains the live activity and checkpoint, S3 request trace, object hashes and headers, build and running executable SHA256s, and the Go reader output. Live history deletion is outside this gate.

@@ -39,6 +39,8 @@ ap.add_argument('--worker-async-recovery', choices=['go', 'rust'],
                 help='run only the async Kafka restart gate, with Go Frontend, Matching and History')
 ap.add_argument('--worker-s3-redelivery', action='store_true',
                 help='replace Go Worker during a live history upload to S3 on a running Go core')
+ap.add_argument('--worker-s3-multipart-checkpoint', action='store_true',
+                help='hold part 1 and require reuse of the Go History heartbeat for part 0')
 ap.add_argument('--es-url', help='http://host:port of Elasticsearch; enables advanced visibility (needs --kafka-broker for the Go indexer)')
 ap.add_argument('--es-index', default='cadence-visibility-dev')
 ap.add_argument('--es-version', default='v7')
@@ -52,6 +54,8 @@ ap.add_argument('--gcs-endpoint', help='http://host:port of fake-gcs-server; ena
 ap.add_argument('--gcs-bucket', default='cadence-archival-gate-gcs')
 ap.add_argument('--gcs-seed', help='path of the gcs-seed Go helper (prints Go gstorage history filenames)')
 args = ap.parse_args()
+if args.worker_s3_multipart_checkpoint and not args.worker_s3_redelivery:
+    ap.error('--worker-s3-multipart-checkpoint requires --worker-s3-redelivery')
 if args.worker_s3_redelivery:
     if not (args.database == 'mysql' and args.s3_endpoint and args.s3_reader):
         ap.error('--worker-s3-redelivery requires MySQL, --s3-endpoint and --s3-reader')
@@ -312,6 +316,9 @@ rt = rt.replace('/tmp/cadence_vis_archival/development', str(work / 'visibility-
 rt = rt.replace('/tmp/blobstore', str(work / 'blobstore'))
 rt = rebalance_peer(rt)
 rt = add_s3(add_gcs(rt))
+if args.worker_s3_multipart_checkpoint:
+    rt = rt.replace(json.dumps(args.s3_endpoint),
+                    json.dumps('http://127.0.0.1:' + ports['S3_HOLD_PORT']))
 # Keep the metrics listener out of the runner's ephemeral client port range.
 prom_port = ports['FRONTEND_METRICS_PORT']
 rt, n = re.subn(r'(?m)^(  frontend:\n(?:.*\n)*?    metrics:\n)      statsd:\n        hostPort: "127.0.0.1:8125"\n        prefix: "cadence"\n',
@@ -621,7 +628,7 @@ try:
             start_rust=lambda: start('rust-worker', [
                 args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
                 'start', '--services', 'worker']),
-            procs=procs, record=record,
+            procs=procs, record=record, multipart=args.worker_s3_multipart_checkpoint,
         )
         record('rust-worker-alive-after-redelivery', procs['rust-worker'].poll() is None)
         raise SystemExit(0)

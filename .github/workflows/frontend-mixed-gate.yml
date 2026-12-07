@@ -14,6 +14,10 @@ on:
         description: Replace Go Worker during a live S3 history upload on a Go core
         type: boolean
         default: false
+      worker_s3_multipart_checkpoint:
+        description: For Worker S3 redelivery, hold part 1 and verify resume from a persisted heartbeat
+        type: boolean
+        default: false
       database:
         description: Persistence lane
         type: choice
@@ -312,12 +316,18 @@ jobs:
           CADENCE_GATE_S3: "true"
           CADENCE_S3_DOCKER: "true"
           CADENCE_S3_READER: "true"
+          CADENCE_GATE_MULTIPART_CHECKPOINT: ${{ inputs.worker_s3_multipart_checkpoint }}
         run: |
+          checkpoint_args=()
+          if [ "$CADENCE_GATE_MULTIPART_CHECKPOINT" = "true" ]; then
+            checkpoint_args+=(--worker-s3-multipart-checkpoint)
+          fi
           status=0
           tests/gates/run-frontend-mysql-lane.sh "$GITHUB_WORKSPACE/out/gate" \
             --worker-s3-redelivery --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
             --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
             --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" --rust-root "$GITHUB_WORKSPACE" \
+            "${checkpoint_args[@]}" \
             > out/gate.log 2>&1 || status=$?
           echo "$status" > out/gate.exit
           if [ -f out/gate/s3-reader ]; then
