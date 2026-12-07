@@ -208,7 +208,6 @@ impl MatchingShardRouter {
     ) -> Result<(ResolvedHost, RoutingPath), RoutingError> {
         let percentage = (self.percentage_onboarded)();
         self.ring.record_onboarding(percentage);
-        let percentage = percentage as u64;
         let excluded = task_list_excluded_from_shard_distributor_bytes(
             task_list_name,
             percentage,
@@ -374,7 +373,7 @@ pub fn shard_distributor_onboarded(percentage_onboarded: i64) -> bool {
 #[must_use]
 pub fn task_list_excluded_from_shard_distributor(
     task_list_name: &str,
-    percentage_onboarded: u64,
+    percentage_onboarded: i64,
     exclude_short_lived_task_lists: bool,
 ) -> bool {
     task_list_excluded_from_shard_distributor_bytes(
@@ -387,11 +386,12 @@ pub fn task_list_excluded_from_shard_distributor(
 #[must_use]
 pub fn task_list_excluded_from_shard_distributor_bytes(
     task_list_name: &[u8],
-    percentage_onboarded: u64,
+    percentage_onboarded: i64,
     exclude_short_lived_task_lists: bool,
 ) -> bool {
     (exclude_short_lived_task_lists && contains_uuid(task_list_name))
-        || cadence_common::membership::fingerprint64(task_list_name) % 100 >= percentage_onboarded
+        || (cadence_common::membership::fingerprint64(task_list_name) % 100) as i64
+            >= percentage_onboarded
 }
 
 fn contains_uuid(bytes: &[u8]) -> bool {
@@ -840,16 +840,12 @@ mod tests {
             router.resolve("regular-list").await.unwrap().1,
             RoutingPath::ShardDistributor
         );
-        // Go converts the dynamic-property int to uint64 before the modulo
-        // comparison; Rust's signed-to-unsigned cast has the same wraparound.
         percent.store(-1, Ordering::SeqCst);
         assert_eq!(
             router.resolve("negative-percentage").await.unwrap().1,
-            RoutingPath::ShardDistributor
+            RoutingPath::HashRing
         );
-        // Only the three eligible requests reach the spectator: the first
-        // UUID request and the zero-percent request are excluded locally.
-        assert_eq!(spectator.calls.load(Ordering::SeqCst), 3);
+        assert_eq!(spectator.calls.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]

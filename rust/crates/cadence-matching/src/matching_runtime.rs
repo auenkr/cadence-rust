@@ -80,7 +80,7 @@ pub(crate) fn native_shard_ownership_check(
             }
             if crate::matching_shard_routing::task_list_excluded_from_shard_distributor_bytes(
                 name.as_bytes(),
-                percentage() as u64,
+                percentage(),
                 exclude(),
             ) {
                 return if cached {
@@ -116,7 +116,7 @@ fn native_noop_shard_policy(
         is_shard_distributor_eligible: Arc::new(move |name| {
             !crate::matching_shard_routing::task_list_excluded_from_shard_distributor_bytes(
                 name.as_bytes(),
-                percentage_onboarded() as u64,
+                percentage_onboarded(),
                 exclude_short_lived(),
             )
         }),
@@ -141,11 +141,9 @@ fn shard_task_list_ownership_check(
             if *draining.borrow() {
                 return Err(membership.task_list_not_owned_by(&name, "not known"));
             }
-            // Match Go's signed-to-uint64 conversion, including negative
-            // dynamic values that wrap to a large eligible percentage.
             let excluded = crate::matching_shard_routing::task_list_excluded_from_shard_distributor(
                 &name,
-                percentage() as u64,
+                percentage(),
                 exclude(),
             );
             if excluded {
@@ -570,7 +568,7 @@ impl MatchingRuntime {
             let exclude = exclude_short_lived.clone();
             let native_executor = executor.clone();
             registry.set_ownership_policy(crate::matching_registry_native::NativeQueueOwnershipPolicy {
-                is_shard_distributor_eligible: Arc::new(move |name| !crate::matching_shard_routing::task_list_excluded_from_shard_distributor_bytes(name.as_bytes(), percentage() as u64, exclude())),
+                is_shard_distributor_eligible: Arc::new(move |name| !crate::matching_shard_routing::task_list_excluded_from_shard_distributor_bytes(name.as_bytes(), percentage(), exclude())),
                 has_local_processor: Arc::new(move |name| native_executor.has_local_shard_process_raw(name.as_bytes())),
             });
         }
@@ -607,7 +605,7 @@ impl MatchingRuntime {
                 move |name| {
                     !crate::matching_shard_routing::task_list_excluded_from_shard_distributor(
                         name,
-                        percentage() as u64,
+                        percentage(),
                         exclude(),
                     )
                 }
@@ -709,7 +707,7 @@ impl MatchingRuntime {
                 move |name| {
                     !crate::matching_shard_routing::task_list_excluded_from_shard_distributor(
                         name,
-                        percentage() as u64,
+                        percentage(),
                         exclude(),
                     )
                 }
@@ -1643,8 +1641,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn installed_shard_ownership_check_bypasses_ring_for_cached_excluded_and_wraps_negative_percent(
-    ) {
+    async fn installed_shard_ownership_check_uses_ring_when_onboarding_is_negative() {
         use crate::matching_shard_distributor::GetShardProcessError;
 
         let calls = Arc::new(AtomicUsize::new(0));
@@ -1658,8 +1655,14 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 0);
 
         let negative = installed_ownership_check(-1, false, calls.clone(), Ok(()));
-        assert!(negative("negative-percentage".into(), false).await.is_ok());
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            negative("negative-percentage".into(), false)
+                .await
+                .unwrap_err()
+                .code(),
+            tonic::Code::Internal
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

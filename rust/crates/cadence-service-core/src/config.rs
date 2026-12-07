@@ -362,8 +362,7 @@ impl ShardDistributorMatchingConfig {
             .unwrap_or(Self::DEFAULT_REPORT_TTL_NANOS)
     }
 
-    /// Whether shard-distributor ownership is active: namespaces configured and a
-    /// client host:port present; otherwise Matching falls back to the hash ring.
+    /// Whether the configured Matching namespace has a shard-distributor client.
     #[must_use]
     pub fn active(&self, client: &ShardDistributorClientConfig) -> bool {
         !self.namespaces.is_empty() && !client.host_port.trim().is_empty()
@@ -390,11 +389,10 @@ impl ShardDistributorMatchingConfig {
                 );
             }
         }
-        // Go (server.go createShardDistributorClient): without a shard-distributor
-        // client the spectator is not started and Matching keeps hash-ring ownership;
-        // the Docker config template always renders a namespace block, so an empty
-        // hostPort is not an error (see `ShardDistributorMatchingConfig::active`).
-        let _ = client;
+        anyhow::ensure!(
+            self.namespaces.is_empty() || self.active(client),
+            "shard-distributor-matching namespaces require shardDistributorClient.hostPort"
+        );
         Ok(())
     }
 }
@@ -2017,12 +2015,11 @@ shard-distributor-matching:
             ttl_shard_nanos: 0,
             ttl_report_nanos: 0,
         }];
-        // Go: without a shard-distributor client the spectator is not started and
-        // Matching keeps hash-ring ownership, so this is valid but inactive.
-        cfg.validate().unwrap();
-        assert!(!cfg
-            .shard_distributor_matching
-            .active(&cfg.shard_distributor_client));
+        assert!(cfg
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("shardDistributorClient.hostPort"));
         cfg.shard_distributor_client.host_port = "localhost:7943".into();
         cfg.validate().unwrap();
         assert!(cfg
