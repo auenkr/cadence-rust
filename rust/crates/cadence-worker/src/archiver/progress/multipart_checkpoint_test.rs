@@ -101,8 +101,8 @@ fn resume_go_multipart_checkpoint_in_s3() {
     let first_key = format!("{prefix}0");
     let last_key = format!("{prefix}1");
     assert_eq!(
-        store.list_all(&bucket, prefix).unwrap(),
-        [first_key.clone()]
+        store.list_all(&bucket, prefix).unwrap().as_slice(),
+        std::slice::from_ref(&first_key)
     );
     let first_part = store.get_object(&bucket, &first_key).unwrap();
     let first_blob: Value = serde_json::from_slice(&first_part).unwrap();

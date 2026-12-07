@@ -20,3 +20,5 @@ The runner performs Worker clippy and package tests with a fresh uncached target
 ## Dispatch
 
 [GitHub Actions run 47768997831](https://github.com/auenkr/cadence-rust/actions/runs/47768997831) tests head `661b613adc1579c042aab8b5255859b0088bc04c`. The run was in progress at handoff. The CI conclusion and executable hashes are pending.
+
+[GitHub Actions run 47769502422](https://github.com/auenkr/cadence-rust/actions/runs/47769502422) failed at head `625680b1fa829a2928c25e7b0beb1b59958c3f4b`. The artifact reports `go-compile.exit=0`, `format.exit=0`, and `clippy.exit=101`. Clippy promoted `cloned_ref_to_slice_refs` to an error in the Rust test's pre-resume object-list assertion. The run stopped before the Worker tests, S3 startup, checkpoint seed, and recovery. The repair compares borrowed slices and still requires exactly one object with the Go-written part-zero key. [Checkpoint artifact](https://github.com/auenkr/cadence-rust/actions/runs/47769502422/artifacts/16037951122)
