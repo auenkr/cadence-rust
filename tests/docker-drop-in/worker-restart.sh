@@ -4,7 +4,9 @@ set -euo pipefail
 samples=${1:?Pass the cadence-samples checkout}
 out=$PWD/out
 cli=$out/cadence-cli
-scanner_id=cadence-sys-tl-scanner
+scanner_id=worker-restart-tl-scanner
+scanner_type=cadence-sys-tl-scanner-workflow
+scanner_task_list=cadence-sys-tl-scanner-tasklist-0
 arm_dir=
 sample_pid=
 compose() { docker compose --project-name worker-restart "$@"; }
@@ -149,6 +151,11 @@ run_arm() {
     (cd "$samples" && exec bin/helloworld -m worker) > "$arm_dir/sdk-worker.log" 2>&1 &
     sample_pid=$!
     run_sample before
+    # The automatically started scanner is a twice-daily cron workflow.
+    # Start the production workflow and activity on demand for this run.
+    cadence --domain cadence-system workflow start --wid "$scanner_id" \
+        --workflow_type "$scanner_type" --tasklist "$scanner_task_list" \
+        --execution_timeout 1200 --decision_timeout 10 > "$arm_dir/scanner-start.log" 2>&1
     retry 150 scanner_progress before 0
     scanner_run=$(jq -er .runId "$arm_dir/before-scanner-progress.json")
     snapshot before
