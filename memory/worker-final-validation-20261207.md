@@ -33,3 +33,7 @@ At `31991d2515d0b4479379066ebf0b76bba690de6b`, the SQL fixture run recorded that
 - [Original replication dispatch](https://github.com/auenkr/cadence-rust/actions/runs/47837997108) remained queued with no jobs. The cancel endpoint reported that it was already complete. The [exact-SHA replacement](https://github.com/auenkr/cadence-rust/actions/runs/47840011574) on `t3/worker-final-validation-exact-20261207` instantiated all five scenarios. The dispatch-only workflow was restored to its disabled state after the replacement acquired a runner.
 
 The Go SQLite SQL plugin embeds MySQL's queue storage methods and overrides the reads that would use `FOR UPDATE`. Rust's SQLite domain metadata store still uses the queue trait's unavailable defaults on this candidate. Follow-up branch `t3/worker-sqlite-queue-20261207` adds this port against the pinned tables. That change needs its own CI and SQLite coverage.
+
+## SQLite queue integration
+
+Integrated the passing SQLite queue branch at `037d9596b27d1362ab141102f874f7b6fc26f758`. Its Rust, Go, test and workflow trees match the SQLite end-to-end SHA `ed7ccf2954b5d565b202ba7c39834e2c1e3078df` exactly. The [SQLite evidence](worker-sqlite-replication-queue-20261207.md) records successful fresh Worker and persistence gates and the all-Rust SQLite binary manifest. [Fresh workspace validation](https://github.com/auenkr/cadence-rust/actions/runs/47844804404) is pending at the integration SHA. The other long-running end-to-end gates remain pinned to `85b7c2c70`.
