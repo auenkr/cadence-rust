@@ -14,8 +14,8 @@
 
 ## Worker scanner follow-up
 
-- `t3/worker-scanner-parity` at `ca4494d3c06a3effc24f363d5620dcc48661c30c` adds Go's scanner task execution limits, sparse pagination edge cases and decoding of Go's empty scanner payloads. [Fresh-target cadence-worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47756555184) is pending. The branch records that idle poll traffic and shutdown with active scanner jobs still need validation against Go.
-- The execution-check audit took the freed slot. It covers invariant bodies, timer persistence and data-corruption behavior. Review the overlap in `scanner/executions.rs` and `reconciliation/store.rs` when integrating the two branches.
+- `t3/worker-scanner-parity` at `ca4494d3c06a3effc24f363d5620dcc48661c30c` adds Go's scanner task execution limits, sparse pagination edge cases and decoding of Go's empty scanner payloads. [Fresh-target cadence-worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47756555184) passed. [MySQL SDK and scanner startup lane](https://github.com/auenkr/cadence-rust/actions/runs/47757770568) is pending on the same branch. Idle poll traffic and shutdown with active scanner jobs still need validation against Go.
+- `t3/worker-scanner-invariants` preserves Cassandra current-row and target run IDs and ports Go behavior for legacy branch tokens, transient history read retries, and corruption-workflow signals, heartbeats and results. [Fresh-target cadence-worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47757583137) is pending on `a1a8745554ce6a19146ee1c2a2a638c4ed55f146`. Branch head `88f827c341306fbdb0cef94d41fb4b911ae9c013` adds the evidence note only. Its changed files are disjoint from the scanner concurrency branch. Captured Go replay and mixed-cluster validation remain open. The free slot moved to diagnostics.
 
 ## Worker failover manager follow-up
 
