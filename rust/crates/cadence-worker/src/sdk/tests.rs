@@ -90,12 +90,17 @@ fn converter_roundtrip() {
 
 #[test]
 fn parent_close_policy_schedules_activity_for_signal() {
+    // Go's SDK JSON converter applies types.ParentClosePolicy.MarshalText and
+    // the json tags on types.WorkflowExecution.
+    let payload = concat!(
+        r#"{"ParentExecution":{"workflowId":"parent","runId":"parent-run"},"Executions":["#,
+        r#"{"DomainID":"domain-id","DomainName":"d","WorkflowID":"terminate-child","RunID":"terminate-run","Policy":"TERMINATE"},"#,
+        r#"{"DomainID":"domain-id","DomainName":"d","WorkflowID":"cancel-child","RunID":"cancel-run","Policy":"REQUEST_CANCEL"}],"DomainName":""}"#,
+        "\n"
+    );
     let events = vec![
         ev(1, started(pcp::TASK_LIST)),
-        ev(
-            2,
-            signal(pcp::SIGNAL_NAME, converter::encode(&request()).unwrap()),
-        ),
+        ev(2, signal(pcp::SIGNAL_NAME, payload.as_bytes().to_vec())),
         ev(3, dt_sched()),
         ev(4, dt_started()),
     ];
@@ -118,8 +123,7 @@ fn parent_close_policy_schedules_activity_for_signal() {
         retry.expiration_interval.as_ref().unwrap().seconds,
         630_720_000
     );
-    let sent: pcp::Request = converter::decode(&a.input.as_ref().unwrap().data).unwrap();
-    assert_eq!(sent, request());
+    assert_eq!(a.input.as_ref().unwrap().data, payload.as_bytes());
 }
 
 fn pcp_after_activity(result: A) -> Vec<pb::HistoryEvent> {

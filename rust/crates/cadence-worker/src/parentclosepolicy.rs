@@ -171,13 +171,17 @@ fn history_request<T>(payload: T, timeout: Duration) -> GrpcRequest<T> {
     request
 }
 
-/// Cadence workflow execution identifiers use Go's exported-field JSON names.
+/// Go's `types.WorkflowExecution` uses lower camel case with `omitempty`.
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct WorkflowExecution {
-    #[serde(rename = "WorkflowID")]
+    #[serde(
+        rename = "workflowId",
+        alias = "WorkflowID",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub workflow_id: String,
-    #[serde(rename = "RunID")]
+    #[serde(rename = "runId", alias = "RunID", skip_serializing_if = "String::is_empty")]
     pub run_id: String,
 }
 
@@ -193,9 +197,42 @@ pub struct RequestDetail {
     pub workflow_id: String,
     #[serde(rename = "RunID")]
     pub run_id: String,
-    /// Go's `types.ParentClosePolicy` is an integer enum in JSON payloads.
-    #[serde(rename = "Policy")]
+    #[serde(rename = "Policy", with = "policy_json")]
     pub policy: i32,
+}
+
+mod policy_json {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use super::{POLICY_ABANDON, POLICY_REQUEST_CANCEL, POLICY_TERMINATE};
+
+    pub fn serialize<S: Serializer>(policy: &i32, serializer: S) -> Result<S::Ok, S::Error> {
+        match *policy {
+            POLICY_ABANDON => serializer.serialize_str("ABANDON"),
+            POLICY_REQUEST_CANCEL => serializer.serialize_str("REQUEST_CANCEL"),
+            POLICY_TERMINATE => serializer.serialize_str("TERMINATE"),
+            other => serializer.collect_str(&format_args!("ParentClosePolicy({other})")),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i32, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Policy {
+            Text(String),
+            LegacyInteger(i32),
+        }
+
+        match Policy::deserialize(deserializer)? {
+            Policy::Text(text) => match text.to_ascii_uppercase().as_str() {
+                "ABANDON" => Ok(POLICY_ABANDON),
+                "REQUEST_CANCEL" => Ok(POLICY_REQUEST_CANCEL),
+                "TERMINATE" => Ok(POLICY_TERMINATE),
+                _ => text.parse().map_err(serde::de::Error::custom),
+            },
+            Policy::LegacyInteger(policy) => Ok(policy),
+        }
+    }
 }
 
 /// Signal payload consumed by the parent-close-policy system workflow.
@@ -224,7 +261,7 @@ pub fn remote_signal_request(
         TaskListKind, WorkflowType,
     };
 
-    let input = crate::workercommon::encode_json(request)?;
+    let input = crate::sdk::converter::encode(request)?;
     Ok(SignalWithStartWorkflowExecutionRequest {
         start_request: Some(StartWorkflowExecutionRequest {
             domain: crate::workercommon::SYSTEM_DOMAIN.to_owned(),
@@ -789,7 +826,12 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&request).unwrap(),
-            r#"{"ParentExecution":{"WorkflowID":"parent","RunID":"parent-run"},"Executions":[{"DomainID":"domain-id","DomainName":"domain","WorkflowID":"child","RunID":"child-run","Policy":1}],"DomainName":""}"#
+            r#"{"ParentExecution":{"workflowId":"parent","runId":"parent-run"},"Executions":[{"DomainID":"domain-id","DomainName":"domain","WorkflowID":"child","RunID":"child-run","Policy":"REQUEST_CANCEL"}],"DomainName":""}"#
+        );
+        let legacy = r#"{"ParentExecution":{"WorkflowID":"parent","RunID":"parent-run"},"Executions":[{"DomainID":"domain-id","DomainName":"domain","WorkflowID":"child","RunID":"child-run","Policy":1}],"DomainName":""}"#;
+        assert_eq!(
+            serde_json::from_str::<super::Request>(legacy).unwrap(),
+            request
         );
     }
 
@@ -822,7 +864,11 @@ mod tests {
         assert_eq!(rpc.signal_name, super::SIGNAL_NAME);
         assert_eq!(
             rpc.signal_input.unwrap().data,
-            br#"{"ParentExecution":{"WorkflowID":"","RunID":""},"Executions":[{"DomainID":"domain-id","DomainName":"domain","WorkflowID":"child","RunID":"run","Policy":1}],"DomainName":""}"#
+            concat!(
+                r#"{"ParentExecution":{},"Executions":[{"DomainID":"domain-id","DomainName":"domain","WorkflowID":"child","RunID":"run","Policy":"REQUEST_CANCEL"}],"DomainName":""}"#,
+                "\n"
+            )
+            .as_bytes()
         );
     }
 
