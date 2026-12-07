@@ -14,3 +14,5 @@ The gate runs two sequential, fresh MySQL arms against Go Frontend, Go Matching 
 Both child workflow IDs must resolve to different live History hosts, and each resolved address must agree before and after the SDK scenario. This tests routing across an established shard split. Deliberate ownership transfer and stale-owner redirects remain separate coverage.
 
 The artifact `worker-parent-close-mixed-history` records the candidate in `head-sha.txt`, the compiled Worker hash in `rust-worker.sha256`, and the launched binary hash in `rust/run/rust-binary.sha256`. Per-arm SDK outcomes, owner snapshots and process logs are under `go/run/` and `rust/run/`.
+
+GitHub Actions accepted candidate head `bc48ae8109953ded1bc4c9e57da2c0d7b38e32fa`. The run was in progress at handback, so the compiled binary hash and both arm results were pending. Local checks covered the diff and Python and shell syntax. [GitHub Actions run](https://github.com/auenkr/cadence-rust/actions/runs/47770445660)
