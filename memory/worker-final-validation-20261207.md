@@ -4,14 +4,14 @@ Candidate `85b7c2c70e2ad11afa137e3426b2b5fdb9fe93e4` combines the previous all-R
 
 | Gate on `85b7c2c70` | GitHub Actions | Result at dispatch |
 | --- | --- | --- |
-| Fresh workspace Clippy and tests | [47837951977](https://github.com/auenkr/cadence-rust/actions/runs/47837951977) | Pending |
+| Fresh workspace Clippy and tests | [47837951977](https://github.com/auenkr/cadence-rust/actions/runs/47837951977) | Passed |
 | MySQL drop-in, SDK, restart and canaries | [47837952492](https://github.com/auenkr/cadence-rust/actions/runs/47837952492) | Pending |
 | PostgreSQL drop-in, SDK, restart and canaries | [47837951997](https://github.com/auenkr/cadence-rust/actions/runs/47837951997) | Pending |
 | Cassandra drop-in, SDK, restart and canaries | [47837951910](https://github.com/auenkr/cadence-rust/actions/runs/47837951910) | Pending |
-| All-Rust SQLite end-to-end | [47837952454](https://github.com/auenkr/cadence-rust/actions/runs/47837952454) | Pending |
+| All-Rust SQLite end-to-end | [47837952454](https://github.com/auenkr/cadence-rust/actions/runs/47837952454) | Passed |
 | Go and Rust Worker-only MySQL SIGTERM recovery | [47837952453](https://github.com/auenkr/cadence-rust/actions/runs/47837952453) | Pending |
-| Two-cluster MySQL Worker rebalance | [47837952440](https://github.com/auenkr/cadence-rust/actions/runs/47837952440) | Pending |
-| Five all-Rust replication scenarios | [47837997108](https://github.com/auenkr/cadence-rust/actions/runs/47837997108) | Pending |
+| Two-cluster MySQL Worker rebalance | [47837952440](https://github.com/auenkr/cadence-rust/actions/runs/47837952440) | Passed |
+| Five all-Rust replication scenarios | [47840011574](https://github.com/auenkr/cadence-rust/actions/runs/47840011574) | Running on the exact-SHA retry |
 
 The SQL queue fixtures passed on `31991d2515d0b4479379066ebf0b76bba690de6b` in [fresh CI](https://github.com/auenkr/cadence-rust/actions/runs/47836437256). The focused shutdown [Worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47837553229) and [mixed SIGTERM gate](https://github.com/auenkr/cadence-rust/actions/runs/47837592758) test `a17300416edddb12fcd71f7763b00b1a3642a0bf`. The mixed gate checks graceful process exit, Worker-only restart, SDK continuity, and same-run scanner redelivery. The scoped scavenger test covers draining an active cleanup operation.
 
@@ -24,6 +24,8 @@ At `1b727efde2ec2c417a1e4c0c7aa86cd010c17117`, [workspace CI](https://github.com
 At `31991d2515d0b4479379066ebf0b76bba690de6b`, the SQL fixture run recorded that full SHA, the same dedicated target, and exit `0` for Clippy and tests.
 
 ## Integrated run observations
+
+- [Fresh workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/47837951977) passed at `85b7c2c70e2ad11afa137e3426b2b5fdb9fe93e4`. The artifact records the dedicated target `/home/runner/work/_temp/cargo-target-final` and exit `0` for both Clippy and workspace tests.
 
 - [SQLite end-to-end](https://github.com/auenkr/cadence-rust/actions/runs/47837952454) passed at `85b7c2c70`. The artifact records Rust SHA256s of `17baff542bbe82506f95db197c5d32944fce6bae52acbbd230a128699ab6c1c7` for `cadence-server`, `53121c5f3e2a0d8e6a66d2b6cc6f7830ba84731cf31515fd41c1045f89c02481` for `cadence-history`, and `073a78dfbc69e6eb8de17fbe506461d19d5d959637421e3a3f056448d6073cc9` for `cadence-worker`.
 - [Two-cluster Worker rebalance](https://github.com/auenkr/cadence-rust/actions/runs/47837952440) passed at `85b7c2c70`. The built and launched Rust Worker both hashed to `b8dfd08b8517434b9112a49aa9e7cb516875fdc9f306e2eca31e7098bf8de266`.
