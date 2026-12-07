@@ -10,6 +10,10 @@ on:
         description: Run the PostgreSQL Go vs Rust Worker Kafka restart and DLQ gate
         type: boolean
         default: false
+      worker_s3_redelivery:
+        description: Replace Go Worker during a live S3 history upload on a Go core
+        type: boolean
+        default: false
       database:
         description: Persistence lane
         type: choice
@@ -76,12 +80,12 @@ on:
 
 concurrency:
   # Keep Frontend samples independent and cancel superseded Worker gate runs on a branch.
-  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}
+  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.worker_s3_redelivery && 'worker-s3-redelivery' || inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   gate:
-    if: ${{ !inputs.worker_async_recovery }}
+    if: ${{ !inputs.worker_async_recovery && !inputs.worker_s3_redelivery }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -186,7 +190,7 @@ jobs:
             !out/gate/run/**
           retention-days: 3
   worker-async-recovery:
-    if: ${{ inputs.worker_async_recovery && github.repository == 'auenkr/cadence-rust' }}
+    if: ${{ inputs.worker_async_recovery && !inputs.worker_s3_redelivery && github.repository == 'auenkr/cadence-rust' }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -266,4 +270,74 @@ jobs:
             out/*/run/*.log
             out/*/run/*.cmd
             out/*/run/*.sha256
+          retention-days: 3
+  worker-s3-redelivery:
+    if: ${{ inputs.worker_s3_redelivery && github.repository == 'auenkr/cadence-rust' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/worker-s3-redelivery-target
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Record pinned sources
+        run: |
+          mkdir -p out
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          go_head=$(git -C go rev-parse HEAD)
+          test "$go_head" = "$(git rev-parse HEAD:go)"
+          printf 'head=%s\ngo_head=%s\nrun_url=%s/%s/actions/runs/%s\ntarget_dir=%s\n' \
+            "$GITHUB_SHA" "$go_head" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$CARGO_TARGET_DIR" | tee out/source.txt
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build standalone Rust Worker in a fresh target
+        run: |
+          test ! -e "$CARGO_TARGET_DIR"
+          status=0
+          cargo build --manifest-path rust/Cargo.toml --locked -p cadence-worker -j2 > out/rust-build.log 2>&1 || status=$?
+          echo "$status" > out/rust-build.exit
+          test "$status" = 0 || { tail -60 out/rust-build.log; exit "$status"; }
+          sha256sum "$CARGO_TARGET_DIR/debug/cadence-worker" | tee out/rust-binary.sha256
+      - name: Build pinned Go server and CLI
+        run: |
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
+          sha256sum out/cadence-go-server out/cadence-cli > out/go-binaries.sha256
+      - name: Kill Go Worker during S3 upload and check Rust redelivery
+        env:
+          CADENCE_GATE_S3: "true"
+          CADENCE_S3_DOCKER: "true"
+          CADENCE_S3_READER: "true"
+        run: |
+          status=0
+          tests/gates/run-frontend-mysql-lane.sh "$GITHUB_WORKSPACE/out/gate" \
+            --worker-s3-redelivery --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
+            --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
+            --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" --rust-root "$GITHUB_WORKSPACE" \
+            > out/gate.log 2>&1 || status=$?
+          echo "$status" > out/gate.exit
+          if [ -f out/gate/s3-reader ]; then
+            sha256sum out/gate/s3-reader > out/go-s3-reader.sha256
+          fi
+          tail -80 out/gate.log
+          test "$status" = 0
+          go_sha=$(awk '$2 == "out/cadence-go-server" {print $1}' out/go-binaries.sha256)
+          rust_sha=$(awk '{print $1}' out/rust-binary.sha256)
+          for phase in go-core-running go-worker-running go-core-after; do
+            test "$(awk '{print $1}' "out/gate/run/$phase-sha256.log")" = "$go_sha"
+          done
+          test "$(awk '{print $1}' out/gate/run/rust-worker-running-sha256.log)" = "$rust_sha"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: worker-s3-redelivery
+          path: |
+            out/
+            !out/cadence-go-server
+            !out/cadence-cli
+            !out/gate/s3-reader
           retention-days: 3
