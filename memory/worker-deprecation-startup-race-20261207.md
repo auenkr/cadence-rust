@@ -19,3 +19,5 @@ Download `worker-domain-deprecation-mixed` with `gh run download <id> -R auenkr/
 gh workflow run history-mixed-gate.yml --repo auenkr/cadence-rust \
   --ref t3/diagnose-worker-deprecation-failure -f worker_domain_deprecation=true
 ```
+
+Recheck [47800334530](https://github.com/auenkr/cadence-rust/actions/runs/47800334530) is in progress at handoff on `b60574e3fc56562437badfad7ba6f3ead24797ed`. Record the conclusion and the digest from its build and launch artifacts after it finishes.
