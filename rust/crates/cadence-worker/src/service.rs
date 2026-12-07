@@ -1,5 +1,6 @@
 //! Worker process lifecycle boundary.
 
+use crate::asyncworkflow::queue::Provider as AsyncQueueProvider;
 use crate::runtime::{Lifecycle, WorkflowRegistry};
 use std::sync::Arc;
 use tokio::sync::watch;
@@ -70,6 +71,11 @@ impl WorkerService {
         eprintln!("worker starting");
         let endpoint = frontend_endpoint(svc)?;
         let client = crate::client::CadenceClient::connect_lazy(&endpoint)?;
+        // Go constructs the provider in server parameters before starting resources.
+        let async_queue_provider = Arc::new(
+            AsyncQueueProvider::new(&svc.async_workflow_queues)
+                .map_err(|e| anyhow::anyhow!("failed to create async queue provider: {e}"))?,
+        );
         let metrics = crate::metrics::worker_metrics_sink(svc);
         // Go starts the resource (including worker membership) before checking
         // that the system domain exists.
@@ -83,6 +89,7 @@ impl WorkerService {
                 config,
                 &endpoint,
                 client,
+                async_queue_provider,
                 &membership,
                 metrics,
                 stop_rx,
@@ -108,6 +115,7 @@ impl WorkerService {
         config: &crate::config::Config,
         endpoint: &str,
         client: crate::client::CadenceClient,
+        async_queue_provider: Arc<AsyncQueueProvider>,
         membership: &Arc<crate::membership::WorkerMembership>,
         metrics: crate::metrics::Sink,
         stop_rx: watch::Receiver<bool>,
@@ -223,13 +231,8 @@ impl WorkerService {
                         }
                     }
                     if module.name == "asyncworkflow" {
-                        let provider =
-                            crate::asyncworkflow::queue::Provider::new(&svc.async_workflow_queues)
-                                .map_err(|e| {
-                                    anyhow::anyhow!("failed to create async queue provider: {e}")
-                                })?;
                         let manager = crate::asyncworkflow::ConsumerManager::new(
-                            std::sync::Arc::new(provider),
+                            async_queue_provider.clone(),
                             domain_stores.domain_metadata.clone(),
                             client.clone(),
                             metrics.clone(),
@@ -1512,6 +1515,43 @@ persistence:
         assert!(error.to_string().contains("ClusterGroupMetadata"));
         assert_eq!(worker.lifecycle.state(), crate::runtime::State::Stopped);
         assert!(!worker.stop());
+    }
+
+    #[test]
+    fn malformed_async_queue_fails_before_worker_resource_startup() {
+        let mut svc: cadence_service_core::config::Config = serde_yaml::from_str(
+            r#"
+clusterGroupMetadata:
+  currentClusterName: active
+  clusterGroup:
+    active: {rpcAddress: '127.0.0.1:7833'}
+services:
+  worker:
+    rpc: {bindOnLocalHost: true, bindOnIP: '127.0.0.1'}
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            WorkerService::default().start(&svc).unwrap_err().to_string(),
+            "bindOnLocalHost and bindOnIP are mutually exclusive"
+        );
+
+        for (queue, reason) in [
+            ("{type: sqs}", "queue type sqs not registered"),
+            (
+                "{type: kafka, config: {connection: {brokers: {host: kafka}}}}",
+                "bad config:",
+            ),
+        ] {
+            svc.async_workflow_queues = serde_yaml::from_str(&format!("queue: {queue}")).unwrap();
+            let worker = WorkerService::default();
+            let error = worker.start(&svc).unwrap_err().to_string();
+            assert!(
+                error.starts_with(&format!("failed to create async queue provider: {reason}")),
+                "{error}"
+            );
+            assert_eq!(worker.lifecycle.state(), crate::runtime::State::Stopped);
+        }
     }
 
     #[tokio::test]
