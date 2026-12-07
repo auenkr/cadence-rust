@@ -59,3 +59,9 @@ All five [replication scenarios](https://github.com/auenkr/cadence-rust/actions/
 The combined code passed the fresh workspace gate and SQLite SDK runs. The earlier code SHA supplied the MySQL, PostgreSQL, Cassandra, mixed Worker, and all-Rust replication evidence. The intervening code changes are confined to the SQLite queue adapter and enabling the existing purger for SQLite.
 
 Cassandra outbound queue cleanup and live cross-cluster SQLite evidence remain open. The mixed SIGTERM gate verifies recovery after daemon shutdown, and the focused Worker test verifies waiting for an active cleanup operation. The final release still needs the exact-master validation matrix and release checks.
+
+## Master validation and cleanup
+
+Fast-forwarded `master` to `e819c46afef9a258638f2dfe5a7fc1171f2dc975`. [Clean master validation](https://github.com/auenkr/cadence-rust/actions/runs/47854952781) passed on that SHA. Its artifact identifies `/home/runner/work/_temp/cargo-target-final` and exit `0` from both Clippy and workspace tests. The job also passed the pinned Go SQL schema checks for Worker queue cleanup and the live Matching metrics comparison. The ordinary cached push run was superseded by this clean dispatch.
+
+Across the cleanup passes, removed 81 unused worktrees, 78 local branches and 62 remote branches after verifying their commits were contained in `origin/master`. The worktree checks included local and submodule changes and active processes. The evidence from removed worktrees is preserved in the landed history.
