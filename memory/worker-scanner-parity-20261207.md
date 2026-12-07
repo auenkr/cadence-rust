@@ -34,4 +34,5 @@
 
 ## CI handoff
 
-Dispatch `gh workflow run rust-ci.yml --repo auenkr/cadence-rust --ref t3/worker-scanner-parity -f package=cadence-worker -f clean_target=true`. This lane hands off after dispatch. See the branch's [CI runs](https://github.com/auenkr/cadence-rust/actions/workflows/rust-ci.yml?query=branch%3At3%2Fworker-scanner-parity) for the tested head and conclusion.
+- The initial scanner parity changes passed [fresh Worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47756555184) on `ca4494d3c06a3effc24f363d5620dcc48661c30c`.
+- The idle polling fix is on `t3/worker-scanner-idle-polling`, based on `c60ca3ec705c4c89aa9dbb025ea9044f2300aa1b` from `origin/worker-domain-scanner-integration-20261207`. The [fresh Worker Clippy and test run](https://github.com/auenkr/cadence-rust/actions/runs/47785326125) is in progress at handoff on `90c791f774c0f309f181883982e63b84f319e27f`. Dispatch command `gh workflow run rust-ci.yml --repo auenkr/cadence-rust --ref t3/worker-scanner-idle-polling -f package=cadence-worker -f clean_target=true`.
