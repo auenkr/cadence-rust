@@ -252,15 +252,18 @@ impl WorkerService {
                             &mut activities,
                             dc,
                         );
-                        tasks.extend(spawn_worker(
-                            client.clone(),
-                            crate::workercommon::SYSTEM_DOMAIN,
-                            crate::diagnostics::TASK_LIST,
-                            workflows,
-                            activities,
-                            &identity,
-                            &stop_rx,
-                        ));
+                        crate::diagnostics::verify_domain(&client).await?;
+                        for _ in 0..crate::diagnostics::POLLERS_PER_TASK_TYPE {
+                            tasks.extend(spawn_worker(
+                                client.clone(),
+                                crate::workercommon::SYSTEM_DOMAIN,
+                                crate::diagnostics::TASK_LIST,
+                                workflows.clone(),
+                                activities.clone(),
+                                &identity,
+                                &stop_rx,
+                            ));
+                        }
                         eprintln!("worker module diagnostics started");
                     }
                     if module.name == "failovermanager" {

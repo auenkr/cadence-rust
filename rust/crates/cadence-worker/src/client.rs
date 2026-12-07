@@ -263,12 +263,22 @@ impl CadenceClient {
         execution: cadence_proto::api::WorkflowExecution,
         next_page_token: Vec<u8>,
     ) -> Result<cadence_proto::api::GetWorkflowExecutionHistoryResponse, tonic::Status> {
+        self.get_workflow_history_page(domain.into(), Some(execution), next_page_token)
+            .await
+    }
+
+    pub(crate) async fn get_workflow_history_page(
+        &mut self,
+        domain: String,
+        execution: Option<cadence_proto::api::WorkflowExecution>,
+        next_page_token: Vec<u8>,
+    ) -> Result<cadence_proto::api::GetWorkflowExecutionHistoryResponse, tonic::Status> {
         let response = self
             .frontend
             .get_workflow_execution_history(req(
                 cadence_proto::api::GetWorkflowExecutionHistoryRequest {
-                    domain: domain.into(),
-                    workflow_execution: Some(execution),
+                    domain,
+                    workflow_execution: execution,
                     page_size: 1000,
                     next_page_token,
                     wait_for_new_event: false,
