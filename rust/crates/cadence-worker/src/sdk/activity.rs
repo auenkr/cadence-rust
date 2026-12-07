@@ -179,15 +179,30 @@ impl ActivityWorker {
 
     /// Poll and run one activity task. Returns `true` when a task was handled.
     pub async fn poll_and_process(&mut self) -> anyhow::Result<bool> {
-        let task = poll_with_limit(
+        self.process_next(None).await
+    }
+
+    async fn process_next(
+        &mut self,
+        mut drain_stop: Option<&mut watch::Receiver<bool>>,
+    ) -> anyhow::Result<bool> {
+        let poll = poll_with_limit(
             self.poll_limit.as_deref(),
             self.client.poll_activity_task(
                 self.options.domain.clone(),
                 self.options.task_list.clone(),
                 self.options.identity.clone(),
             ),
-        )
-        .await?;
+        );
+        let task = if let Some(stop) = drain_stop.as_deref_mut() {
+            tokio::select! {
+                biased;
+                _ = stop.wait_for(|stopped| *stopped) => return Ok(false),
+                result = poll => result?,
+            }
+        } else {
+            poll.await?
+        };
         if task.task_token.is_empty() {
             return Ok(false);
         }
@@ -229,7 +244,17 @@ impl ActivityWorker {
                 "unable to find activityType={name}"
             ))),
         };
-        self.report(task.task_token, output).await;
+        let report = self.report(task.task_token, output);
+        if let Some(stop) = drain_stop {
+            // Daemon shutdown leaves the attempt for server redelivery.
+            tokio::select! {
+                biased;
+                _ = stop.wait_for(|stopped| *stopped) => {},
+                () = report => {},
+            }
+        } else {
+            report.await;
+        }
         Ok(true)
     }
 
@@ -287,25 +312,37 @@ impl ActivityWorker {
         }
     }
 
-    pub async fn run(mut self, mut stop: watch::Receiver<bool>) {
+    pub async fn run(self, stop: watch::Receiver<bool>) {
+        self.run_loop(stop, false).await;
+    }
+
+    /// The task-list scavenger observes shutdown and joins its storage jobs.
+    pub(crate) async fn run_draining(self, stop: watch::Receiver<bool>) {
+        self.run_loop(stop, true).await;
+    }
+
+    async fn run_loop(mut self, mut stop: watch::Receiver<bool>, drain: bool) {
         let mut last_err = String::new();
         loop {
-            if *stop.borrow() {
+            if *stop.borrow() || stop.has_changed().is_err() {
                 return;
             }
-            tokio::select! {
-                _ = stop.changed() => {}
-                r = self.poll_and_process() => {
-                    if let Err(e) = &r {
-                        // Go SDK logs poll failures; log each distinct error once.
-                        let msg = format!("{e:#}");
-                        if msg != last_err {
-                            eprintln!("activity poll error on {}/{}: {msg}", self.options.domain, self.options.task_list);
-                            last_err = msg;
-                        }
-                        tokio::time::sleep(Duration::from_secs(1)).await;
-                    }
+            let result = if drain {
+                self.process_next(Some(&mut stop)).await
+            } else {
+                tokio::select! {
+                    _ = stop.wait_for(|stopped| *stopped) => return,
+                    result = self.poll_and_process() => result,
                 }
+            };
+            if let Err(err) = result {
+                // Go SDK logs poll failures; log each distinct error once.
+                let msg = format!("{err:#}");
+                if msg != last_err {
+                    eprintln!("activity poll error on {}/{}: {msg}", self.options.domain, self.options.task_list);
+                    last_err = msg;
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }
     }

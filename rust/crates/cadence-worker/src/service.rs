@@ -803,8 +803,15 @@ fn start_scanner(
         opts.domain_name = sc::tasklist_scavenger::domain_name_lookup(stores.domain_metadata.clone());
         let metrics = metrics.clone();
         let mut activities = crate::sdk::activity::ActivityRegistry::default();
+        let scavenger_stop = stop.clone();
         activities.register(sc::SCAVENGER_ACTIVITY_TYPE, move |ctx, _| {
-            sc::tasklist_scavenger::activity(ctx, db.clone(), metrics.clone(), opts.clone())
+            sc::tasklist_scavenger::activity(
+                ctx,
+                db.clone(),
+                metrics.clone(),
+                opts.clone(),
+                scavenger_stop.clone(),
+            )
         });
         let mut workflows = crate::sdk::registry::Registry::default();
         sc::daemon_workflows::register_sdk(&mut workflows);
@@ -1047,7 +1054,11 @@ fn spawn_worker_pool(
     let mut tasks = Vec::with_capacity(2 * concurrency.task_slots);
     for _ in 0..concurrency.task_slots {
         tasks.push(tokio::spawn(decision.clone().run(stop.clone())));
-        tasks.push(tokio::spawn(activity.clone().run(stop.clone())));
+        tasks.push(if task_list == crate::scanner::TASK_LIST {
+            tokio::spawn(activity.clone().run_draining(stop.clone()))
+        } else {
+            tokio::spawn(activity.clone().run(stop.clone()))
+        });
     }
     tasks
 }

@@ -18,6 +18,10 @@ on:
         description: Run the MySQL Go baseline and Rust Worker-only crash/recovery gate (requires worker_impl=rust)
         type: boolean
         default: false
+      worker_sigterm:
+        description: Restart the verified Worker executable with SIGTERM (requires worker_only)
+        type: boolean
+        default: false
       worker_scanner_idle:
         description: Sample scanner idle polls and run a scanner smoke instead of crash recovery (requires worker_only)
         type: boolean
@@ -63,12 +67,17 @@ jobs:
       - name: Check out Go sources
         env:
           WORKER_ONLY: ${{ inputs.worker_only }}
+          WORKER_SIGTERM: ${{ inputs.worker_sigterm }}
           WORKER_SCANNER_IDLE: ${{ inputs.worker_scanner_idle }}
           WORKER_DIAGNOSTICS: ${{ inputs.worker_diagnostics }}
           REQUESTED_DB: ${{ inputs.db }}
         run: |
-          if [ "$WORKER_DIAGNOSTICS" = true ] || [ "$WORKER_SCANNER_IDLE" = true ]; then
+          if [ "$WORKER_DIAGNOSTICS" = true ] || [ "$WORKER_SCANNER_IDLE" = true ] || [ "$WORKER_SIGTERM" = true ]; then
             test "$WORKER_ONLY" = true
+          fi
+          if [ "$WORKER_SIGTERM" = true ]; then
+            test "$WORKER_SCANNER_IDLE" != true
+            test "$WORKER_DIAGNOSTICS" != true
           fi
           if [ "$WORKER_DIAGNOSTICS" = true ]; then
             test "$WORKER_SCANNER_IDLE" != true
@@ -142,6 +151,7 @@ jobs:
         if: ${{ inputs.worker_only }}
         timeout-minutes: 40
         env:
+          WORKER_SIGTERM: ${{ inputs.worker_sigterm }}
           WORKER_SCANNER_IDLE: ${{ inputs.worker_scanner_idle }}
           WORKER_DIAGNOSTICS: ${{ inputs.worker_diagnostics }}
         run: bash tests/docker-drop-in/worker-restart.sh /tmp/cs

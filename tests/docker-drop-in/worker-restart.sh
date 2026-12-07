@@ -85,6 +85,21 @@ verify_running_worker() {
     fi
 }
 
+worker_has_exited() {
+    local container
+    container=$(compose ps --all --quiet worker)
+    test -n "$container" && test "$(docker inspect --format '{{.State.Running}}' "$container")" = false
+}
+
+terminate_worker() {
+    local pid
+    pid=$(awk -F/ '/\/proc\/[0-9]+\/exe/ {print $3}' "$arm_dir/before-worker-process.txt")
+    [[ $pid =~ ^[0-9]+$ ]] || return 1
+    printf 'signal=SIGTERM pid=%s\n' "$pid"
+    compose exec -T worker sh -ec 'kill -TERM "$1"' sh "$pid"
+    retry 90 worker_has_exited
+}
+
 scanner_progress() {
     local phase=$1 after_ns=$2 run_id=${3:-}
     local run_args=()
@@ -273,9 +288,19 @@ run_arm() {
     verify_topology
     verify_running_worker before
 
-    compose kill --signal SIGKILL worker |& tee "$arm_dir/worker-kill.log"
-    snapshot stopped
-    jq -e '.running == false and .exitCode == 137' "$arm_dir/stopped-worker.json" > /dev/null
+    if [[ ${WORKER_SIGTERM:-false} == true ]]; then
+        terminate_worker |& tee "$arm_dir/worker-terminate.log"
+        snapshot stopped
+        jq -e '.running == false and .exitCode == 0' "$arm_dir/stopped-worker.json" > /dev/null
+        if [[ $arm == rust ]]; then
+            compose logs --no-color worker > "$arm_dir/worker-stopped.log"
+            grep -Eq '\| worker stopped$' "$arm_dir/worker-stopped.log"
+        fi
+    else
+        compose kill --signal SIGKILL worker |& tee "$arm_dir/worker-kill.log"
+        snapshot stopped
+        jq -e '.running == false and .exitCode == 137' "$arm_dir/stopped-worker.json" > /dev/null
+    fi
     run_sample worker-down
     restart_at=$(date +%s%N)
     printf '%s\n' "$restart_at" > "$arm_dir/worker-restart-ns.txt"

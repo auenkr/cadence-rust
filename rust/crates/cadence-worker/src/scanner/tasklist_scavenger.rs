@@ -519,26 +519,49 @@ impl Scavenger {
 }
 
 /// Go `TaskListScavengerActivity`: start the scavenger and heartbeat every
-/// 10s while it is alive; stop it if the activity is cancelled.
+/// 10s while it is alive. Stop and join its executor on cancellation.
 pub async fn activity(
     ctx: crate::sdk::activity::ActivityContext,
     db: Arc<dyn MatchingTaskStore>,
     metrics: Sink,
     opts: Options,
+    stop: tokio::sync::watch::Receiver<bool>,
 ) -> crate::sdk::activity::ActivityOutput {
-    let s = Scavenger::new(db, metrics, opts);
+    let scavenger = Scavenger::new(db, metrics, opts);
     eprintln!("Starting task list scavenger");
-    let tasks = s.start();
-    while s.alive() {
-        let _ = ctx.record_heartbeat(None).await;
-        if ctx.is_cancelled() {
-            s.stop(tasks).await;
-            return Err(crate::sdk::activity::ActivityFailure::Canceled);
+    let heartbeat = async {
+        while scavenger.alive() {
+            let _ = ctx.record_heartbeat(None).await;
+            if ctx.is_cancelled() {
+                return true;
+            }
+            tokio::time::sleep(HEARTBEAT_INTERVAL).await;
         }
-        tokio::time::sleep(HEARTBEAT_INTERVAL).await;
+        false
+    };
+    if run_scavenger(&scavenger, stop, heartbeat).await {
+        Err(crate::sdk::activity::ActivityFailure::Canceled)
+    } else {
+        Ok(None)
     }
-    s.stop(tasks).await;
-    Ok(None)
+}
+
+async fn run_scavenger(
+    scavenger: &Arc<Scavenger>,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+    heartbeat: impl std::future::Future<Output = bool>,
+) -> bool {
+    if *stop.borrow() {
+        return false;
+    }
+    let tasks = scavenger.start();
+    let canceled = tokio::select! {
+        biased;
+        _ = stop.wait_for(|stopped| *stopped) => false,
+        canceled = heartbeat => canceled,
+    };
+    scavenger.stop(tasks).await;
+    canceled
 }
 
 #[cfg(test)]
@@ -650,7 +673,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stop_joins_active_delete_without_retrying_after_cancellation() {
+    async fn worker_shutdown_joins_active_delete_without_retrying() {
         let (entered, deleting) = oneshot::channel();
         let (release, wait_for_release) = mpsc::channel();
         let store = Arc::new(CountingStore {
@@ -661,25 +684,30 @@ mod tests {
             ..Default::default()
         });
         let s = Scavenger::new(store.clone(), metrics::noop(), Options::default());
-        let tasks = s.start();
+        let (shutdown, stop) = tokio::sync::watch::channel(false);
+        let task_scavenger = s.clone();
+        let task = tokio::spawn(async move {
+            run_scavenger(&task_scavenger, stop, std::future::pending()).await
+        });
         tokio::time::timeout(Duration::from_secs(5), deleting)
             .await
             .expect("scavenger must start a delete")
             .unwrap();
 
-        let stop = s.stop(tasks);
-        tokio::pin!(stop);
-        let finished_while_deleting = tokio::select! {
-            biased;
-            () = &mut stop => true,
-            () = std::future::ready(()) => false,
-        };
-        release.send(()).unwrap();
-        assert!(!finished_while_deleting, "stop returned during the delete");
-        assert!(!s.alive(), "stop must reject further jobs before joining");
-        tokio::time::timeout(Duration::from_secs(5), stop)
+        let stopped = s.stopped.notified();
+        tokio::pin!(stopped);
+        stopped.as_mut().enable();
+        shutdown.send_replace(true);
+        tokio::time::timeout(Duration::from_secs(5), stopped)
             .await
-            .expect("stop must finish after the delete returns");
+            .expect("shutdown must tell the scavenger to stop accepting jobs");
+        assert!(!task.is_finished(), "shutdown returned during the delete");
+        release.send(()).unwrap();
+        let canceled = tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .expect("stop must finish after the delete returns")
+            .unwrap();
+        assert!(!canceled, "daemon shutdown is not server activity cancellation");
         assert_eq!(store.delete_calls.load(Ordering::SeqCst), 1);
     }
 
