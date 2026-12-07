@@ -95,6 +95,27 @@ fn blob_to_json(blob: Option<&cadence_api::types::DataBlob>) -> Result<serde_jso
     }
 }
 
+fn validate_onboarding_percentage(
+    name: &str,
+    blob: Option<&cadence_api::types::DataBlob>,
+) -> Result<(), DynamicConfigError> {
+    let blob = blob
+        .filter(|blob| blob.encoding_type == Some(cadence_api::enums::EncodingType::JSON))
+        .ok_or_else(|| {
+            DynamicConfigError::BadRequest(format!("{name} value must be JSON encoded"))
+        })?;
+    let value = serde_json::from_slice::<f64>(&blob.data)
+        .ok()
+        .filter(|value| value.fract() == 0.0)
+        .ok_or_else(|| DynamicConfigError::BadRequest(format!("{name} value must be an integer")))?;
+    if !(0.0..=100.0).contains(&value) {
+        return Err(DynamicConfigError::BadRequest(format!(
+            "{name} must be between 0 and 100, got {value}"
+        )));
+    }
+    Ok(())
+}
+
 fn go_value_type(value: &serde_json::Value) -> &'static str {
     match value {
         serde_json::Value::Null => "<nil>",
@@ -465,8 +486,16 @@ impl DynamicConfigOverlay {
     ) -> Result<(), DynamicConfigError> {
         let kind = lookup_kind(name)?;
         for value in &values {
-            validate_key_blob(name, kind, value.value.as_ref())
-                .map_err(DynamicConfigError::Internal)?;
+            if matches!(
+                name,
+                "matching.percentageOnboardedToShardManager"
+                    | "history.percentageOnboardedToShardManager"
+            ) {
+                validate_onboarding_percentage(name, value.value.as_ref())?;
+            } else {
+                validate_key_blob(name, kind, value.value.as_ref())
+                    .map_err(DynamicConfigError::Internal)?;
+            }
         }
         self.apply_values(operational, name, values)
     }
@@ -3017,6 +3046,34 @@ pub async fn update_domain_async_workflow_configuration(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn onboarding_percentage_rejects_invalid_updates_before_writing() {
+        use super::{json_blob, DynamicConfigError, DynamicConfigOverlay, DynamicConfigValue};
+
+        for (operational, service) in [(false, "matching"), (true, "history")] {
+            let mut overlay = DynamicConfigOverlay::default();
+            let name = format!("{service}.percentageOnboardedToShardManager");
+            for invalid in [
+                serde_json::json!(-1),
+                serde_json::json!(101),
+                serde_json::json!(0.5),
+                serde_json::json!("42"),
+                serde_json::Value::Null,
+            ] {
+                let result = overlay.admin_update(
+                    operational,
+                    &name,
+                    vec![DynamicConfigValue {
+                        value: Some(json_blob(&invalid)),
+                        ..Default::default()
+                    }],
+                );
+                assert!(matches!(result, Err(DynamicConfigError::BadRequest(_))));
+                assert!(overlay.get(operational, &name, &[]).is_none());
+            }
+        }
+    }
+
     #[tokio::test]
     async fn remove_task_without_type_returns_request_not_set_before_shard_check() {
         use axum::extract::State;

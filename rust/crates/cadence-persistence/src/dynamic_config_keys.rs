@@ -105,6 +105,7 @@ pub const KEYS: &[(&str, KeyKind)] = &[
     ("matching.percentageOnboardedToShardManager", KeyKind::Int),
     ("matching.taskListMinimumWritePartitions", KeyKind::Int),
     ("history.rps", KeyKind::Int),
+    ("history.percentageOnboardedToShardManager", KeyKind::Int),
     ("history.persistenceMaxQPS", KeyKind::Int),
     ("history.persistenceGlobalMaxQPS", KeyKind::Int),
     ("history.historyVisibilityOpenMaxQPS", KeyKind::Int),

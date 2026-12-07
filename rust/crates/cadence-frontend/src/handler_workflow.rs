@@ -1345,7 +1345,8 @@ impl<B: WorkflowBackend> Handler<B> {
         {
             let mut tags = crate::wrappers::metered::request_tags(operation.name(), &request);
             tags.extend(transport_tags(caller));
-            self.metrics.increment_async_request_missing_request_id(&tags);
+            self.metrics
+                .increment_async_request_missing_request_id(&tags);
         }
         if matches!(
             operation,
