@@ -49,9 +49,13 @@ struct WorkerHandle {
 }
 
 impl WorkerHandle {
-    fn stop(self) {
-        let _ = self.stop.send(true);
-        drop(self.tasks);
+    async fn stop(self) {
+        self.stop.send_replace(true);
+        for task in self.tasks {
+            if let Err(e) = task.await {
+                eprintln!("scheduler poller task failed: {e}");
+            }
+        }
     }
 }
 
@@ -205,7 +209,7 @@ impl Manager {
             }
             eprintln!("stopping scheduler worker for domain no longer owned {name}");
             if let Some(w) = self.active.remove(&name) {
-                w.stop();
+                w.stop().await;
             }
             metrics::inc_counter(sink.as_ref(), SCOPE, STOPPED_COUNT, &[]);
         }
@@ -225,9 +229,9 @@ impl Manager {
         metrics::update_gauge(sink, SCOPE, ACTIVE_GAUGE, self.active.len() as f64);
     }
 
-    fn stop_all(&mut self) {
+    async fn stop_all(&mut self) {
         for (name, w) in std::mem::take(&mut self.active) {
-            w.stop();
+            w.stop().await;
             eprintln!("stopped scheduler worker for domain {name}");
         }
     }
@@ -298,7 +302,7 @@ pub fn start(
                 m.refresh().await;
             }
         }
-        m.stop_all();
+        m.stop_all().await;
         eprintln!("scheduler worker manager stopped");
     })]
 }

@@ -25,14 +25,18 @@ use super::shared::{
     FailoverActivityV2Params, FailoverActivityV2Result,
 };
 use super::workflow::{
-    activity_to_workflow_error, failover_activity_options, get_all_domains,
-    get_domains_activity_options, get_operator, validate_task_list_poller_info, FailoverContext,
-    QueryResult, ERR_MSG_V2_NOT_DESTINATION_CLUSTER, PAUSE_SIGNAL, QUERY_TYPE, RESUME_SIGNAL,
+    activity_to_workflow_error, fail, failover_activity_options, generic_workflow_error,
+    get_all_domains, get_domains_activity_options, get_operator, timeout_type_name,
+    validate_task_list_poller_info, FailoverContext, QueryResult, ERR_MSG_V2_NOT_DESTINATION_CLUSTER,
+    PAUSE_SIGNAL, QUERY_TYPE, RESUME_SIGNAL,
     WORKFLOW_COMPLETED, WORKFLOW_INITIALIZED, WORKFLOW_PAUSED, WORKFLOW_RUNNING,
 };
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 use crate::sdk::converter;
-use crate::sdk::core::{SignalChannel, WorkflowContext, WorkflowError, WorkflowResult};
+use crate::sdk::core::{
+    ActivityError, SignalChannel, WorkflowContext, WorkflowError, WorkflowResult, REASON_GENERIC,
+    REASON_PANIC,
+};
 
 pub const FAILOVER_WORKFLOW_V2_ID: &str = "cadence-failover-v2";
 pub const REBALANCE_WORKFLOW_V2_ID: &str = "cadence-rebalance-v2";
@@ -188,7 +192,7 @@ async fn process_in_batches(
             .get::<FailoverActivityV2Result>()
             .await
         {
-            Err(e) => failed.extend(failures_from_batch(batch, &e.to_string())),
+            Err(e) => failed.extend(failures_from_batch(batch, &batch_error_message(e))),
             Ok(r) => {
                 success.extend(r.success_domains);
                 failed.extend(r.failed_domains);
@@ -199,6 +203,22 @@ async fn process_in_batches(
         }
     }
     (success, failed)
+}
+
+/// The Go batch executor records the SDK error's Error() string for each domain.
+fn batch_error_message(error: ActivityError) -> String {
+    match error {
+        ActivityError::Failed { reason, details } if reason == REASON_GENERIC => {
+            String::from_utf8_lossy(&details).into_owned()
+        }
+        ActivityError::Failed { reason, details } if reason == REASON_PANIC => {
+            converter::decode(&details).unwrap_or_default()
+        }
+        ActivityError::Failed { reason, .. } => reason,
+        ActivityError::TimedOut(kind) => format!("TimeoutType: {}", timeout_type_name(kind)),
+        ActivityError::Canceled => "CanceledError".into(),
+        ActivityError::Invalid(message) => message,
+    }
 }
 
 fn decode_param<T: serde::de::DeserializeOwned>(raw: &[u8]) -> Result<Option<T>, WorkflowError> {
@@ -217,9 +237,9 @@ fn encode_result<T: Serialize>(v: &T) -> WorkflowResult {
 /// Go `FailoverWorkflowV2`.
 pub async fn failover_workflow_v2(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowResult {
     let Some(mut params) = decode_param::<FailoverV2Params>(&raw)? else {
-        return Err(WorkflowError::generic(ERR_MSG_V2_PARAMS_NIL));
+        return Err(generic_workflow_error(ERR_MSG_V2_PARAMS_NIL));
     };
-    params.validate().map_err(WorkflowError::generic)?;
+    params.validate().map_err(generic_workflow_error)?;
 
     let st = Rc::new(RefCell::new(V2State {
         total: 0,
@@ -353,10 +373,6 @@ pub fn domain_view(d: &pb::Domain) -> DomainView {
         clusters: d.clusters.iter().map(|c| c.cluster_name.clone()).collect(),
         active_clusters,
     }
-}
-
-fn fail(msg: impl AsRef<str>) -> ActivityFailure {
-    ActivityFailure::generic(msg)
 }
 
 fn encode_output<T: Serialize>(v: &T) -> ActivityOutput {
@@ -527,6 +543,32 @@ mod tests {
         assert_eq!(
             s,
             r#"{"SuccessDomains":null,"FailedDomains":null,"Snapshots":null}"#
+        );
+    }
+
+    #[test]
+    fn batch_errors_use_go_sdk_error_text() {
+        assert_eq!(
+            batch_error_message(ActivityError::Failed {
+                reason: REASON_GENERIC.into(),
+                details: b"frontend unavailable".to_vec(),
+            }),
+            "frontend unavailable"
+        );
+        assert_eq!(
+            batch_error_message(ActivityError::Failed {
+                reason: "custom failure".into(),
+                details: b"ignored".to_vec(),
+            }),
+            "custom failure"
+        );
+        assert_eq!(
+            batch_error_message(ActivityError::TimedOut(2)),
+            "TimeoutType: SCHEDULE_TO_START"
+        );
+        assert_eq!(
+            batch_error_message(ActivityError::Canceled),
+            "CanceledError"
         );
     }
 

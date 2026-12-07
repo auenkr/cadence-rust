@@ -3,6 +3,10 @@ name: History mixed gate (Rust History, Frontend and Matching; Go Worker)
 on:
   workflow_dispatch:
     inputs:
+      worker_parent_close:
+        description: Compare Go Worker and Rust Worker with Go Frontend, Matching and two Go History hosts on MySQL
+        type: boolean
+        default: false
       fresh:
         description: Disable the cargo cache and build in a fresh target dir (required for final validation evidence)
         type: boolean
@@ -53,6 +57,7 @@ concurrency:
 
 jobs:
   gate:
+    if: ${{ !inputs.worker_parent_close }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -152,3 +157,73 @@ jobs:
             !out/cadence-go-server
             !out/cadence-cli
             !out/frontend-gate-driver
+
+  worker-parent-close:
+    if: ${{ inputs.worker_parent_close }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    concurrency:
+      group: worker-parent-close-${{ github.ref }}
+      cancel-in-progress: true
+    defaults:
+      run:
+        shell: bash
+    env:
+      CADENCE_GATE_TWO_HISTORY: 'true'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/worker-parent-close-target-${{ github.run_id }}-${{ github.run_attempt }}
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build Go cluster, CLI and SDK driver
+        id: go_build
+        run: |
+          mkdir -p out "$RUNNER_TEMP/gate-bin"
+          git rev-parse HEAD | tee out/head-sha.txt
+          python3 -m py_compile tests/gates/run-frontend-gate.py
+          diff -u tests/frontend-gate/parent_close.go <(gofmt tests/frontend-gate/parent_close.go)
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/gate-bin/cadence-go-server" ./cmd/server)
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/gate-bin/cadence-cli" ./cmd/tools/cli)
+          (cd tests/frontend-gate && go build -p 2 -o "$RUNNER_TEMP/gate-bin/frontend-gate-driver" .)
+      - name: Go Worker baseline
+        run: |
+          tests/gates/run-frontend-mysql-lane.sh out/go --worker-parent-close go \
+            --go-server "$RUNNER_TEMP/gate-bin/cadence-go-server" \
+            --go-cli "$RUNNER_TEMP/gate-bin/cadence-cli" \
+            --driver "$RUNNER_TEMP/gate-bin/frontend-gate-driver" |& tee out/go.log
+      - uses: dtolnay/rust-toolchain@stable
+        if: ${{ !cancelled() && steps.go_build.outcome == 'success' }}
+        id: rust_toolchain
+      - name: Build and hash standalone Rust Worker
+        if: ${{ !cancelled() && steps.rust_toolchain.outcome == 'success' }}
+        id: rust_build
+        run: |
+          result=0
+          cargo build --locked --manifest-path rust/Cargo.toml -p cadence-worker --bin cadence-worker > out/cargo-build.log 2>&1 || result=$?
+          echo "$result" > out/cargo-build.exit
+          tail -60 out/cargo-build.log
+          test "$result" -eq 0
+          sha256sum "$CARGO_TARGET_DIR/debug/cadence-worker" | tee out/rust-worker.sha256
+      - name: Rust Worker sole replacement
+        if: ${{ !cancelled() && steps.rust_build.outcome == 'success' }}
+        run: |
+          tests/gates/run-frontend-mysql-lane.sh out/rust --worker-parent-close rust \
+            --go-server "$RUNNER_TEMP/gate-bin/cadence-go-server" \
+            --go-cli "$RUNNER_TEMP/gate-bin/cadence-cli" \
+            --driver "$RUNNER_TEMP/gate-bin/frontend-gate-driver" \
+            --rust-root "$GITHUB_WORKSPACE" \
+            --rust-binary "$CARGO_TARGET_DIR/debug/cadence-worker" |& tee out/rust.log
+          cmp out/rust-worker.sha256 out/rust/run/rust-binary.sha256
+      - name: Upload parent-close evidence
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: worker-parent-close-mixed-history
+          path: out/
+          retention-days: 3

@@ -606,7 +606,27 @@ pub fn process_decision_task(
         {
             let mut c = core.borrow_mut();
             c.replaying = replaying;
+            c.observed_replay_activity_input = c.observed_replay_activity_type.and_then(|kind| {
+                events[decision_start..decision_end].iter().find_map(|e| {
+                    let Some(A::ActivityTaskScheduledEventAttributes(a)) = attrs(e) else {
+                        return None;
+                    };
+                    if a.activity_type.as_ref()?.name == kind {
+                        a.input.as_ref().map(|payload| payload.data.clone())
+                    } else {
+                        None
+                    }
+                })
+            });
+            c.replay_child_starts.clear();
             for e in &events[decision_start..decision_end] {
+                if let Some(A::StartChildWorkflowExecutionInitiatedEventAttributes(child)) = attrs(e)
+                {
+                    if let Some(workflow_type) = &child.workflow_type {
+                        c.replay_child_starts
+                            .push((workflow_type.name.clone(), child.workflow_id.clone()));
+                    }
+                }
                 apply_marker(&mut c, e)?;
             }
             for e in &events[i..reply_end] {

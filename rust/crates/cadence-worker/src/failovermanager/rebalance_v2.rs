@@ -153,6 +153,28 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_preference_does_not_discard_valid_siblings() {
+        let mut domain = managed_domain("a", "a");
+        domain.active_clusters = Some(BTreeMap::from([(
+            "region".into(),
+            BTreeMap::from([("us".into(), "a".into())]),
+        )]));
+        domain.data.insert(
+            DOMAIN_DATA_KEY_FOR_CLUSTER_ATTRIBUTE_PREFERENCES.into(),
+            r#"[{},{"scope":"region","name":"us","preferredCluster":"b"}]"#.into(),
+        );
+        let prefs = rebalance_preferences_for_domain(&domain).unwrap();
+        assert_eq!(
+            prefs.cluster_attribute_updates,
+            [ClusterAttributePreference {
+                scope: "region".into(),
+                name: "us".into(),
+                preferred_cluster: "b".into(),
+            }]
+        );
+    }
+
+    #[test]
     fn allow_rebalance_requires_every_condition() {
         assert!(should_allow_rebalance(&managed_domain("a", "b")));
         assert!(!should_allow_rebalance(&managed_domain("a", "a")));

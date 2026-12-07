@@ -71,8 +71,16 @@ impl Queue {
             dlq_brokers: c.connection.brokers.clone(),
         };
         let group = format!("{}-asyncwf-consumer", c.topic);
-        KafkaConsumer::with_topics(topics, &group, &c.connection.tls, &c.connection.sasl)
-            .map_err(|e| format!("failed to create kafka consumer: {e}"))
+        // The Go async queue disables Sarama auto-commit. Its consumer marks
+        // completed offsets in memory without sending a broker commit.
+        KafkaConsumer::with_offset_commit(
+            topics,
+            &group,
+            &c.connection.tls,
+            &c.connection.sasl,
+            false,
+        )
+        .map_err(|e| format!("failed to create kafka consumer: {e}"))
     }
 }
 

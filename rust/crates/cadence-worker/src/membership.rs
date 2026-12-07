@@ -7,18 +7,15 @@
 
 use std::sync::Arc;
 
-use tokio::sync::OnceCell;
-
 use cadence_common::membership::{Host, Ring};
 use cadence_matching::matching_peer_provider::MatchingPeerProvider;
 use cadence_matching::matching_ringpop_provider::MatchingRingpopProvider;
 
 pub const WORKER_SERVICE: &str = "cadence-worker";
 
-static PROVIDER: OnceCell<Arc<MatchingRingpopProvider>> = OnceCell::const_new();
-
 pub struct WorkerMembership {
-    provider: Arc<MatchingRingpopProvider>,
+    provider: MatchingRingpopProvider,
+    listener: tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl WorkerMembership {
@@ -74,53 +71,66 @@ fn bind_ip(
     }
 }
 
-async fn try_provider(svc: &cadence_service_core::config::Config) -> anyhow::Result<Arc<MatchingRingpopProvider>> {
+/// Join Ringpop before starting the worker modules; keep the listener alive
+/// during bootstrap and release it after the provider has stopped.
+pub async fn start(svc: &cadence_service_core::config::Config) -> anyhow::Result<Arc<WorkerMembership>> {
     let rpc = svc.services.get("worker").map(|s| &s.rpc);
     let ip = bind_ip(rpc)?;
     let port = rpc.map(|r| r.port).filter(|p| *p > 0).unwrap_or(7939);
     let grpc_port = rpc.map(|r| r.grpc_port).filter(|p| *p > 0).unwrap_or(7839);
     let listener = tokio::net::TcpListener::bind(std::net::SocketAddr::new(ip, port)).await?;
-    let provider = Arc::new(
-        MatchingRingpopProvider::new(svc.ringpop.clone(), WORKER_SERVICE, listener.local_addr()?, grpc_port)
-            .map_err(|e| anyhow::anyhow!("{}", e.0))?,
-    );
+    let provider = MatchingRingpopProvider::new(
+        svc.ringpop.clone(),
+        WORKER_SERVICE,
+        listener.local_addr()?,
+        grpc_port,
+    )
+    .map_err(|e| anyhow::anyhow!("{}", e.0))?;
     let handler = provider.handler();
-    tokio::spawn(async move {
+    let listener = tokio::spawn(async move {
         if let Err(e) = cadence_matching::tchannel::serve_ringpop_listener(listener, handler).await {
             eprintln!("worker ringpop listener stopped: {e}");
         }
     });
-    provider.start().await.map_err(|e| anyhow::anyhow!("{}", e.0))?;
-    Ok(provider)
+    let membership = Arc::new(WorkerMembership {
+        provider,
+        listener: tokio::sync::Mutex::new(Some(listener)),
+    });
+    if let Err(e) = membership.provider.start().await {
+        membership.stop().await;
+        anyhow::bail!("fail to start worker membership: {}", e.0);
+    }
+    eprintln!("worker joined ringpop as {}", membership.local_identity());
+    Ok(membership)
 }
 
-/// Join Ringpop as `cadence-worker` once per process (Go `resource.Resource`
-/// owns one membership monitor) and return the shared provider.
-pub async fn provider(svc: &cadence_service_core::config::Config) -> anyhow::Result<Arc<MatchingRingpopProvider>> {
-    PROVIDER.get_or_try_init(|| try_provider(svc)).await.cloned()
-}
+impl WorkerMembership {
+    pub async fn stop(&self) {
+        if let Err(e) = self.provider.stop().await {
+            eprintln!("fail to stop worker membership: {}", e.0);
+        }
+        if let Some(listener) = self.listener.lock().await.take() {
+            listener.abort();
+            let _ = listener.await;
+        }
+    }
 
-/// Join the worker ring; an error aborts worker startup (Go `resource.Start`
-/// fatals when the membership monitor cannot start).
-pub async fn start(svc: &cadence_service_core::config::Config) -> anyhow::Result<Arc<WorkerMembership>> {
-    let provider = provider(svc).await.map_err(|e| anyhow::anyhow!("fail to start worker membership: {e}"))?;
-    let m = WorkerMembership { provider };
-    eprintln!("worker joined ringpop as {}", m.local_identity());
-    Ok(Arc::new(m))
-}
-
-/// Go history client routing: workflow ID -> shard -> owning History host
-/// (gRPC port), resolved over the worker's Ringpop view.
-pub async fn history_resolver(
-    svc: &cadence_service_core::config::Config,
-) -> anyhow::Result<Arc<cadence_matching::matching_history_peer_resolver::MatchingHistoryPeerResolver>> {
-    let provider = provider(svc).await?;
-    let membership = Arc::new(cadence_matching::matching_history_membership::RingpopHistoryMembership::new(
-        Arc::new(provider.node().clone()),
-    ));
-    Ok(Arc::new(cadence_matching::matching_history_peer_resolver::MatchingHistoryPeerResolver::new(
-        svc.persistence.num_history_shards.max(1) as u32,
-        cadence_matching::matching_history_peer_resolver::NamedPort::Grpc,
-        membership,
-    )?))
+    /// Go history client routing: workflow ID -> shard -> owning History host.
+    pub fn history_resolver(
+        &self,
+        num_history_shards: i32,
+    ) -> anyhow::Result<Arc<cadence_matching::matching_history_peer_resolver::MatchingHistoryPeerResolver>> {
+        let membership = Arc::new(
+            cadence_matching::matching_history_membership::RingpopHistoryMembership::new(
+                Arc::new(self.provider.node().clone()),
+            ),
+        );
+        Ok(Arc::new(
+            cadence_matching::matching_history_peer_resolver::MatchingHistoryPeerResolver::new(
+                num_history_shards.max(1) as u32,
+                cadence_matching::matching_history_peer_resolver::NamedPort::Grpc,
+                membership,
+            )?,
+        ))
+    }
 }

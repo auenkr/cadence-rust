@@ -30,7 +30,7 @@ pub fn paginate_shards<T: Clone>(
     request: PaginatedShardQueryRequest,
     values: &BTreeMap<i32, T>,
 ) -> Result<ShardPage<T>, String> {
-    let mut current = request.starting_shard_id.unwrap_or(min_shard_id);
+    let current = request.starting_shard_id.unwrap_or(min_shard_id);
     if current < min_shard_id || current > max_shard_id {
         return Err(format!(
             "requested shard {current} is outside of bounds (min: {min_shard_id} and max: {max_shard_id})"
@@ -40,30 +40,26 @@ pub fn paginate_shards<T: Clone>(
         .limit_shards
         .filter(|limit| *limit > 0 && *limit < MAX_SHARD_QUERY_RESULT as i32)
         .map_or(MAX_SHARD_QUERY_RESULT, |limit| limit as usize);
-    let mut result = BTreeMap::new();
-    while result.len() < limit && current <= max_shard_id {
-        if let Some(value) = values.get(&current) {
-            result.insert(current, value.clone());
-        }
-        current = current.saturating_add(1);
-    }
-    if current > max_shard_id {
-        Ok(ShardPage {
-            result,
-            pagination: ShardQueryPaginationToken {
-                next_shard_id: None,
-                is_done: true,
-            },
-        })
+    let result: BTreeMap<_, _> = values
+        .range(current..=max_shard_id)
+        .take(limit)
+        .map(|(&id, value)| (id, value.clone()))
+        .collect();
+    let next_shard_id = if result.len() == limit {
+        result
+            .last_key_value()
+            .and_then(|(&id, _)| id.checked_add(1))
+            .filter(|&id| id <= max_shard_id)
     } else {
-        Ok(ShardPage {
-            result,
-            pagination: ShardQueryPaginationToken {
-                next_shard_id: Some(current),
-                is_done: false,
-            },
-        })
-    }
+        None
+    };
+    Ok(ShardPage {
+        result,
+        pagination: ShardQueryPaginationToken {
+            next_shard_id,
+            is_done: next_shard_id.is_none(),
+        },
+    })
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::reconciliation::store::Keys;
+use crate::reconciliation::store::{Extension, Keys};
 
 pub use super::super::executions::{
     CorruptedKeysEntry, CustomScannerConfig, FixerCorruptedKeysActivityParams,
@@ -168,6 +168,7 @@ pub struct FixShardHeartbeatDetails {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ShardSizeQueryRequest {
     #[serde(rename = "StartIndex")]
     pub start_index: i64,
@@ -269,8 +270,9 @@ pub struct FixShardActivityParams {
 }
 
 fn keys_non_zero(k: &Option<Keys>) -> bool {
-    // Go `*k != store.Keys{}`; Rust `Keys` cannot hold the empty extension.
-    k.as_ref().is_some_and(|k| !(k.uuid.is_empty() && k.min_page == 0 && k.max_page == 0))
+    k.as_ref().is_some_and(|k| {
+        !k.uuid.is_empty() || k.min_page != 0 || k.max_page != 0 || k.extension != Extension::Empty
+    })
 }
 
 impl ScanResult {
@@ -300,5 +302,33 @@ impl FixResult {
             }
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_result_empty_accepts_go_zero_keys() {
+        let result: ScanResult = serde_json::from_value(serde_json::json!({
+            "ShardScanKeys": {
+                "Corrupt": {"UUID": "", "MinPage": 0, "MaxPage": 0, "Extension": ""},
+                "Failed": null
+            },
+            "ControlFlowFailure": null
+        }))
+        .unwrap();
+        assert!(result.empty());
+    }
+
+    #[test]
+    fn fix_result_with_only_an_extension_is_non_empty() {
+        let result: FixResult = serde_json::from_value(serde_json::json!({
+            "ShardFixKeys": {"Skipped": null, "Failed": null, "Fixed": {"Extension": "fixed"}},
+            "ControlFlowFailure": null
+        }))
+        .unwrap();
+        assert!(!result.empty());
     }
 }

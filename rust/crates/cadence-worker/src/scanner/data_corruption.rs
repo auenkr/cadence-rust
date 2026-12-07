@@ -16,7 +16,7 @@ use crate::reconciliation::invariant::{FixResult, FixResultType, Invariant};
 use crate::reconciliation::invariants::{HistoryExists, OpenCurrentExecution};
 use crate::sdk::activity::{ActivityContext, ActivityOutput, ActivityRegistry};
 use crate::sdk::converter;
-use crate::sdk::core::{ActivityOptions, WorkflowContext, WorkflowError, WorkflowResult};
+use crate::sdk::core::{ActivityOptions, SignalChannel, WorkflowContext, WorkflowError, WorkflowResult};
 use crate::sdk::registry::Registry;
 use crate::sdk::selector::Selector;
 
@@ -51,6 +51,12 @@ pub struct DataCorruptionContext {
     pub sink: Sink,
 }
 
+fn pending_executions(signal: &SignalChannel) -> impl Iterator<Item = Execution> + '_ {
+    // Go ReceiveAsync drops undecodable signals and continues draining the channel.
+    std::iter::from_fn(|| signal.receive_async_raw())
+        .filter_map(|payload| converter::decode(&payload).ok())
+}
+
 /// Go `CheckDataCorruptionWorkflow`.
 pub async fn check_data_corruption_workflow(ctx: WorkflowContext, input: Vec<u8>) -> WorkflowResult {
     let mut fix_list: Vec<Execution> = if input.is_empty() {
@@ -71,10 +77,9 @@ pub async fn check_data_corruption_workflow(ctx: WorkflowContext, input: Vec<u8>
         let signal_case = selector.add(&signal_ch);
         let chosen = selector.select().await;
         if chosen == Some(signal_case) {
-            while let Some(execution) = signal_ch.receive_async::<Execution>() {
-                signal_count += 1;
-                fix_list.push(execution);
-            }
+            let previous_len = fix_list.len();
+            fix_list.extend(pending_executions(&signal_ch));
+            signal_count += (fix_list.len() - previous_len) as i64;
         } else {
             debug_assert_eq!(chosen, Some(timer_case));
         }
@@ -90,9 +95,9 @@ pub async fn check_data_corruption_workflow(ctx: WorkflowContext, input: Vec<u8>
             retry_policy: super::daemon_workflows::activity_options().retry_policy,
             ..Default::default()
         };
-        let fix_results: Vec<FixResult> = match ctx
+        let fix_results: Option<Vec<FixResult>> = match ctx
             .execute_activity(EXECUTION_FIXER_ACTIVITY, &activity_options, &fix_list)
-            .get::<Vec<FixResult>>()
+            .get::<Option<Vec<FixResult>>>()
             .await
         {
             Ok(r) => r,
@@ -121,12 +126,15 @@ pub async fn check_data_corruption_workflow(ctx: WorkflowContext, input: Vec<u8>
 
         fix_list = Vec::new();
         if signal_count > max_received_signal_number {
-            while let Some(execution) = signal_ch.receive_async::<Execution>() {
-                fix_list.push(execution);
-            }
+            fix_list.extend(pending_executions(&signal_ch));
             return Err(ctx.continue_as_new(&fix_list));
         }
     }
+}
+
+fn heartbeat_index(details: Option<&[u8]>) -> i64 {
+    // Go ignores GetHeartbeatDetails errors, leaving the index at zero.
+    details.and_then(|data| converter::decode(data).ok()).unwrap_or_default()
 }
 
 /// Go `ExecutionFixerActivity`.
@@ -139,12 +147,8 @@ pub async fn execution_fixer_activity(
         .map_err(|e| go_err(e.to_string()))?
         .unwrap_or_default();
     let mut result: Vec<FixResult> = Vec::new();
-    let mut index: usize = 0;
-    if let Some(d) = ctx.info.heartbeat_details.as_deref().filter(|d| !d.is_empty()) {
-        index = converter::decode::<usize>(d).map_err(|e| go_err(e.to_string()))?;
-    }
-    while index < fix_list.len() {
-        let execution = &fix_list[index];
+    for index in heartbeat_index(ctx.info.heartbeat_details.as_deref())..fix_list.len() as i64 {
+        let execution = &fix_list[index as usize];
         let shard_id = execution.shard_id;
         let pr = Retryer::new(shard_id, c.exec.clone(), c.history.clone());
         let request = ExecutionRequest {
@@ -169,8 +173,9 @@ pub async fn execution_fixer_activity(
         let _ = ctx
             .record_heartbeat(Some(converter::encode(&index).map_err(|e| go_err(e.to_string()))?))
             .await;
-        index += 1;
     }
+    // A Go nil result slice stays null when the attempt has no executions left.
+    let result = (!result.is_empty()).then_some(result);
     Ok(Some(converter::encode(&result).map_err(|e| go_err(e.to_string()))?))
 }
 
@@ -211,7 +216,12 @@ pub fn register_activities(registry: &mut ActivityRegistry, c: Arc<DataCorruptio
 
 #[cfg(test)]
 mod tests {
+    use cadence_proto::api as pb;
+    use pb::decision::Attributes as Decision;
+    use pb::history_event::Attributes as Event;
+
     use super::*;
+    use crate::sdk::replay::{process_decision_task, TaskInput};
 
     #[test]
     fn names_match_go() {
@@ -234,5 +244,74 @@ mod tests {
         assert!(text.contains("\"ShardID\":3") && text.contains("\"RunID\":\"r\""));
         let back: Vec<Execution> = converter::decode(&bytes).unwrap();
         assert_eq!(back, vec![e]);
+    }
+
+    #[test]
+    fn fixer_retries_from_go_heartbeat_index_or_restarts_on_decode_error() {
+        assert_eq!(heartbeat_index(Some(b"3\n")), 3);
+        assert_eq!(heartbeat_index(Some(b"\"invalid\"\n")), 0);
+        assert_eq!(heartbeat_index(None), 0);
+    }
+
+    #[test]
+    fn fixer_reads_and_writes_go_results_with_an_unset_check() {
+        let input = br#"[{"FixResultType":"skipped","InvariantName":"TimerInvalid","CheckResult":{"CheckResultType":"","InvariantName":"","Info":"","InfoDetails":""},"Info":"timer is not a TaskTypeUserTimer","InfoDetails":""}]"#;
+        let decoded: Option<Vec<FixResult>> = converter::decode(input).unwrap();
+        let fix = &decoded.as_ref().unwrap()[0];
+        assert_eq!(fix.fix_result_type, FixResultType::Skipped);
+        let output = converter::encode(&decoded).unwrap();
+        assert_eq!(output.strip_suffix(b"\n"), Some(input.as_slice()));
+    }
+
+    #[test]
+    fn workflow_batches_valid_signals_after_an_undecodable_signal() {
+        let run = Execution {
+            shard_id: 7,
+            domain_id: "d".into(),
+            workflow_id: "w".into(),
+            run_id: "r".into(),
+            state: 1,
+        };
+        let signal = |data| {
+            Event::WorkflowExecutionSignaledEventAttributes(pb::WorkflowExecutionSignaledEventAttributes {
+                signal_name: SIGNAL_NAME.into(),
+                input: Some(pb::Payload { data }),
+                ..Default::default()
+            })
+        };
+        let valid = converter::encode(&run).unwrap();
+        let events = [
+            Event::WorkflowExecutionStartedEventAttributes(pb::WorkflowExecutionStartedEventAttributes {
+                task_list: Some(pb::TaskList { name: TASK_LIST.into(), ..Default::default() }),
+                ..Default::default()
+            }),
+            signal(b"invalid".to_vec()),
+            signal(valid.clone()),
+            signal(valid),
+            Event::DecisionTaskScheduledEventAttributes(Default::default()),
+            Event::DecisionTaskStartedEventAttributes(Default::default()),
+        ].into_iter().enumerate().map(|(index, attributes)| pb::HistoryEvent {
+            event_id: (index + 1) as i64,
+            attributes: Some(attributes),
+            ..Default::default()
+        }).collect();
+        let mut registry = Registry::default();
+        register_workflows(&mut registry);
+        let output = process_decision_task(&registry, TaskInput {
+            workflow_id: "fixer".into(),
+            run_id: "run".into(),
+            workflow_type: WORKFLOW_TYPE.into(),
+            domain: "cadence-system".into(),
+            events,
+            queries: Vec::new(),
+        }).unwrap();
+        let activity = output.decisions.iter().find_map(|decision| match &decision.attributes {
+            Some(Decision::ScheduleActivityTaskDecisionAttributes(activity)) => Some(activity),
+            _ => None,
+        }).unwrap();
+        assert_eq!(activity.activity_type.as_ref().unwrap().name, EXECUTION_FIXER_ACTIVITY);
+        assert_eq!(activity.start_to_close_timeout.as_ref().unwrap().seconds, 120);
+        let batch: Vec<Execution> = converter::decode(&activity.input.as_ref().unwrap().data).unwrap();
+        assert_eq!(batch, vec![run.clone(), run]);
     }
 }

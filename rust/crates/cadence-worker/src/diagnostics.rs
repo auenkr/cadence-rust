@@ -2,12 +2,35 @@
 pub mod invariants;
 pub mod workflow;
 pub const TASK_LIST: &str = "diagnostics-wf-tasklist";
+/// Go configures ten pollers each for decision and activity tasks.
+pub(crate) const POLLERS_PER_TASK_TYPE: usize = 10;
 pub const WORKFLOW_TYPE: &str = "diagnostics-workflow";
 pub const STARTER_WORKFLOW_TYPE: &str = "diagnostics-starter-workflow";
 pub const IDENTIFY_ISSUES_ACTIVITY: &str = "identifyIssues";
 pub const ROOT_CAUSE_ISSUES_ACTIVITY: &str = "rootCauseIssues";
 pub const EMIT_USAGE_LOGS_ACTIVITY: &str = "emitUsageLogs";
 pub const QUERY_REPORT: &str = "query-diagnostics-report";
+
+/// Go SDK worker startup rejects missing/invalid domains and tolerates
+/// other DescribeDomain errors so polling can recover when Frontend is ready.
+pub(crate) async fn verify_domain(client: &crate::client::CadenceClient) -> anyhow::Result<()> {
+    use cadence_proto::api::{describe_domain_request::DescribeBy, DescribeDomainRequest};
+    let domain = crate::workercommon::SYSTEM_DOMAIN;
+    let mut request = tonic::Request::new(DescribeDomainRequest {
+        describe_by: Some(DescribeBy::Name(domain.to_owned())),
+    });
+    request.set_timeout(std::time::Duration::from_secs(10));
+    if let Err(error) = client.domain_api().describe_domain(request).await {
+        if matches!(
+            error.code(),
+            tonic::Code::NotFound | tonic::Code::InvalidArgument
+        ) {
+            anyhow::bail!("error starting diagnostics in {domain}: {error}");
+        }
+        eprintln!("unable to verify diagnostics domain {domain}: {error}");
+    }
+    Ok(())
+}
 
 // ---- Constants from go/service/worker/diagnostics (activities.go, parent_workflow.go) ----
 pub const LINK_TO_TIMEOUTS_RUNBOOK: &str =
