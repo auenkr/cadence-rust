@@ -24,3 +24,5 @@ Package validation command
 ```sh
 gh workflow run rust-ci.yml -R auenkr/cadence-rust --ref t3/worker-failover-parity -f package=cadence-worker
 ```
+
+[Worker package run](https://github.com/auenkr/cadence-rust/actions/runs/47757247440) was dispatched for code SHA `dc6243dbed590003f6597f711efd11fd3a7976b8`. Conclusion pending at handoff. The follow-up commit records this dispatch and changes only this note.
