@@ -368,6 +368,8 @@ impl QueueShardContext for RealQueueShardContext {
 fn v2_cat(c: v2::HistoryTaskCategory) -> sc::HistoryTaskCategory {
     if c == v2::HistoryTaskCategory::TIMER {
         sc::HistoryTaskCategory::Timer
+    } else if c == v2::HistoryTaskCategory::VISIBILITY {
+        sc::HistoryTaskCategory::Visibility
     } else {
         sc::HistoryTaskCategory::Transfer
     }

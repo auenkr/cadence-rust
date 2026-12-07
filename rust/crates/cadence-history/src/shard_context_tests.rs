@@ -189,6 +189,41 @@ fn timer_queue_state() {
         .is_ok());
 }
 
+// Go GetQueueState for the visibility category: starts at task ID 0 without a saved state
+// (no legacy ack level), and a saved state is read back without touching legacy fields.
+#[test]
+fn visibility_queue_state_defaults_to_zero_and_round_trips() {
+    let f = fixture();
+    assert_eq!(HistoryTaskCategory::Visibility.id(), 4);
+    let initial = f.ctx.get_queue_state(HistoryTaskCategory::Visibility).unwrap();
+    assert_eq!(initial.exclusive_max_read_level.task_id, 0);
+    assert!(initial.virtual_queue_states.is_empty());
+    let transfer_ack = f
+        .ctx
+        .get_queue_ack_level(HistoryTaskCategory::Transfer)
+        .task_id;
+    let update = QueueState {
+        exclusive_max_read_level: TaskKey {
+            task_id: 77,
+            scheduled_time_nano: 0,
+        },
+        ..Default::default()
+    };
+    f.ctx
+        .update_queue_state(HistoryTaskCategory::Visibility, update.clone())
+        .unwrap();
+    assert_eq!(
+        f.ctx.get_queue_state(HistoryTaskCategory::Visibility).unwrap(),
+        update
+    );
+    assert_eq!(
+        f.ctx
+            .get_queue_ack_level(HistoryTaskCategory::Transfer)
+            .task_id,
+        transfer_ack
+    );
+}
+
 // TestTransferAckLevel
 #[test]
 fn transfer_ack_level() {

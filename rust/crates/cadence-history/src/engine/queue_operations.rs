@@ -38,6 +38,7 @@ impl HistoryEngine {
                 HistoryTaskCategory::Timer => "timer",
                 HistoryTaskCategory::Replication => "replication",
                 HistoryTaskCategory::CrossCluster => "cross-cluster",
+                HistoryTaskCategory::Visibility => "visibility",
             };
             HistoryError::Other(format!("queue processor not found for category {name}"))
         })?;

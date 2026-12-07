@@ -138,6 +138,16 @@ pub struct Config {
     pub timer_processor_cache_time_eviction_window: Prop<Duration>,
     pub timer_processor_cache_min_prefetch_interval: Prop<Duration>,
     pub timer_processor_cached_queue_reader_shadow_sample_interval: Prop<Duration>,
+    // VisibilityQueueProcessor settings (Go `history.visibility*`, queue category 4).
+    pub enable_visibility_queue: PropShard<bool>,
+    pub visibility_task_batch_size: Prop<i64>,
+    pub visibility_task_delete_batch_size: Prop<i64>,
+    pub visibility_processor_max_poll_rps: Prop<i64>,
+    pub visibility_processor_max_poll_interval: Prop<Duration>,
+    pub visibility_processor_max_poll_interval_jitter_coefficient: Prop<f64>,
+    pub visibility_processor_update_ack_interval: Prop<Duration>,
+    pub visibility_processor_update_ack_interval_jitter_coefficient: Prop<f64>,
+    pub visibility_task_scheduler_worker_count: Prop<i64>,
     pub transfer_task_batch_size: Prop<i64>,
     pub transfer_task_delete_batch_size: Prop<i64>,
     pub transfer_processor_failover_max_start_jitter_interval: Prop<Duration>,
@@ -568,6 +578,30 @@ impl Config {
                 "history.timerProcessorCachedQueueReaderShadowSampleInterval",
                 Duration::from_nanos(60_000_000_000 * 5),
             ),
+            enable_visibility_queue: dc.prop_shard::<bool>("history.enableVisibilityQueue", false),
+            visibility_task_batch_size: dc.prop::<i64>("history.visibilityTaskBatchSize", 100i64),
+            visibility_task_delete_batch_size: dc
+                .prop::<i64>("history.visibilityTaskDeleteBatchSize", 4000i64),
+            visibility_processor_max_poll_rps: dc
+                .prop::<i64>("history.visibilityProcessorMaxPollRPS", 20i64),
+            visibility_processor_max_poll_interval: dc.prop::<Duration>(
+                "history.visibilityProcessorMaxPollInterval",
+                Duration::from_nanos(60_000_000_000),
+            ),
+            visibility_processor_max_poll_interval_jitter_coefficient: dc.prop::<f64>(
+                "history.visibilityProcessorMaxPollIntervalJitterCoefficient",
+                0.15,
+            ),
+            visibility_processor_update_ack_interval: dc.prop::<Duration>(
+                "history.visibilityProcessorUpdateAckInterval",
+                Duration::from_nanos(1_000_000_000 * 30),
+            ),
+            visibility_processor_update_ack_interval_jitter_coefficient: dc.prop::<f64>(
+                "history.visibilityProcessorUpdateAckIntervalJitterCoefficient",
+                0.15,
+            ),
+            visibility_task_scheduler_worker_count: dc
+                .prop::<i64>("history.visibilityTaskSchedulerWorkerCount", 50i64),
             transfer_task_batch_size: dc.prop::<i64>("history.transferTaskBatchSize", 100i64),
             transfer_task_delete_batch_size: dc
                 .prop::<i64>("history.transferTaskDeleteBatchSize", 4000i64),

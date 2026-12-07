@@ -40,6 +40,9 @@ pub fn notified_to_ptask(n: &NotifiedTask) -> Option<v2::PTask> {
     match n.full.as_ref()? {
         FullPersistedTask::Transfer(x) => Some(Arc::new(SqlHistoryTask::from_transfer(x.clone()))),
         FullPersistedTask::Timer(x) => Some(Arc::new(SqlHistoryTask::from_timer(x.clone()))),
+        FullPersistedTask::Visibility(x) => {
+            Some(Arc::new(SqlHistoryTask::from_visibility(x.clone())))
+        }
     }
 }
 
@@ -411,6 +414,7 @@ fn to_ti_queue_type(x: v2::QueueType) -> ti::QueueType {
     match x {
         v2::QueueType::Transfer => ti::QueueType::Transfer,
         v2::QueueType::Timer => ti::QueueType::Timer,
+        v2::QueueType::Visibility => ti::QueueType::Visibility,
     }
 }
 
@@ -454,6 +458,7 @@ impl v2::QueueEnv for V2QueueEnv {
         let category = match queue_type {
             v2::QueueType::Transfer => v2::HistoryTaskCategory::TRANSFER,
             v2::QueueType::Timer => v2::HistoryTaskCategory::TIMER,
+            v2::QueueType::Visibility => v2::HistoryTaskCategory::VISIBILITY,
         };
         let key = task.get_task_key();
         let task_info = to_task_info(&task, category);

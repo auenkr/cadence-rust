@@ -22,6 +22,7 @@ use crate::queuev2::deps as v2;
 use crate::queuev2::interface::Queue;
 use crate::queuev2::timer_queue_factory::new_timer_queue_factory;
 use crate::queuev2::transfer_queue_factory::{new_transfer_queue_factory, QueueFactoryDeps};
+use crate::queuev2::visibility_queue_factory::new_visibility_queue_factory;
 use crate::task::interface as ti;
 
 /// Inputs for the queue v2 transfer / timer queues of one shard.
@@ -32,6 +33,10 @@ pub struct QueueV2Exec {
     /// `task.NewExecutorWrapper(current, activeClusterMgr, active, standby(current), logger)`.
     pub transfer_executor: Arc<dyn ti::Executor>,
     pub timer_executor: Arc<dyn ti::Executor>,
+    /// Dedicated task processor of the visibility queue.
+    pub visibility_processor: Arc<dyn v2::Processor>,
+    /// `task.NewVisibilityTaskExecutor` (serves active and standby domains).
+    pub visibility_executor: Arc<dyn ti::Executor>,
 }
 
 /// `config.Config` subset read by queuev2.
@@ -102,6 +107,20 @@ pub fn queue_v2_config(c: &Config) -> v2::QueueConfig {
             .clone(),
         enable_timer_queue_v2_pending_task_count_alert: c
             .enable_timer_queue_v2_pending_task_count_alert
+            .clone(),
+        enable_visibility_queue: c.enable_visibility_queue.clone(),
+        visibility_task_batch_size: c.visibility_task_batch_size.clone(),
+        visibility_task_delete_batch_size: c.visibility_task_delete_batch_size.clone(),
+        visibility_processor_max_poll_rps: c.visibility_processor_max_poll_rps.clone(),
+        visibility_processor_max_poll_interval: c.visibility_processor_max_poll_interval.clone(),
+        visibility_processor_max_poll_interval_jitter_coefficient: c
+            .visibility_processor_max_poll_interval_jitter_coefficient
+            .clone(),
+        visibility_processor_update_ack_interval: c
+            .visibility_processor_update_ack_interval
+            .clone(),
+        visibility_processor_update_ack_interval_jitter_coefficient: c
+            .visibility_processor_update_ack_interval_jitter_coefficient
             .clone(),
     }
 }
@@ -211,6 +230,19 @@ pub fn build_queue_v2(
         _ => new_transfer_queue_factory(exec.processor.clone(), exec.env.clone(), deps),
     };
     EngineQueueV2::new(factory.create_queue(exec.shard.clone()))
+}
+
+/// Go `NewVisibilityQueueFactory(...).CreateQueue(shard, ...)`: `None` unless
+/// `history.enableVisibilityQueue` is true for the shard (default false).
+pub fn build_visibility_queue_v2(exec: &QueueV2Exec) -> Option<Arc<dyn QueueProcessor>> {
+    let factory =
+        new_visibility_queue_factory(exec.visibility_processor.clone(), exec.env.clone());
+    factory
+        .create_queue(
+            exec.shard.clone(),
+            V2ExecutorAdapter::new(exec.visibility_executor.clone()),
+        )
+        .map(|q| EngineQueueV2::new(q) as Arc<dyn QueueProcessor>)
 }
 
 /// Adapts `queuev2::interface::Queue` to `engine::runtime::QueueProcessor`.
