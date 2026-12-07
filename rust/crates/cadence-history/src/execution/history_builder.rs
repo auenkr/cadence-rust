@@ -1391,6 +1391,7 @@ impl HistoryBuilder {
         decision_completed_event_id: i64,
         semaphore_name: &str,
         wait_timeout_seconds: i32,
+        control: Vec<u8>,
     ) -> HistoryEvent {
         self.add_event(HistoryEvent {
             event_type: Some(cadence_api::enums::EventType::SemaphoreAcquireInitiated),
@@ -1399,6 +1400,7 @@ impl HistoryBuilder {
                     semaphore_name: semaphore_name.to_string(),
                     wait_timeout_seconds: Some(wait_timeout_seconds),
                     decision_task_completed_event_id: decision_completed_event_id,
+                    control,
                 },
             ),
             ..Default::default()

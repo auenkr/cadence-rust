@@ -208,6 +208,7 @@ pub trait Operations {
         completed_id: i64,
         name: &str,
         wait_seconds: i32,
+        control: Vec<u8>,
     ) -> Result<()>;
 }
 pub struct TaskHandler<O: Operations> {
@@ -664,10 +665,12 @@ impl<O: Operations> TaskHandler<O> {
         let wait = self
             .operations
             .semaphore_wait_timeout_seconds(attr.wait_timeout_seconds);
-        match self
-            .operations
-            .initiate_semaphore(self.completed_id, &attr.semaphore_name, wait)
-        {
+        match self.operations.initiate_semaphore(
+            self.completed_id,
+            &attr.semaphore_name,
+            wait,
+            attr.control.clone(),
+        ) {
             Err(e) if e.kind == ErrorKind::BadRequest => {
                 self.handler_fail_decision(
                     "BAD_ACQUIRE_SEMAPHORE_ATTRIBUTES",

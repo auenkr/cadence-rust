@@ -314,6 +314,7 @@ fn semaphore_acquire_initiated_event_attributes(
         semaphore_name: v.semaphore_name,
         wait_timeout: v.wait_timeout_seconds.map(|s| duration(s.into())),
         decision_task_completed_event_id: v.decision_task_completed_event_id,
+        control: v.control,
     }
 }
 fn semaphore_acquired_event_attributes(

@@ -51,6 +51,7 @@ impl SemaphoreExecution for Exec<'_> {
             decision_completed_event_id,
             semaphore_name,
             wait_timeout_seconds,
+            control,
         } = attributes.clone()
         else {
             unreachable!("engine only adds SemaphoreAcquireInitiated events");
@@ -63,6 +64,7 @@ impl SemaphoreExecution for Exec<'_> {
                         semaphore_name,
                         wait_timeout_seconds: Some(wait_timeout_seconds),
                         decision_task_completed_event_id: decision_completed_event_id,
+                        control,
                     });
             });
         SemaphoreEvent {
@@ -97,6 +99,7 @@ impl EngineMutableState {
         decision_completed_event_id: i64,
         name: &str,
         wait_timeout_seconds: i32,
+        control: Vec<u8>,
     ) -> Result<SemaphoreInfo, SemaphoreOpError> {
         let now_ns = self.now();
         let mut g = self.inner.lock().unwrap();
@@ -108,6 +111,7 @@ impl EngineMutableState {
                 decision_completed_event_id,
                 name.to_string(),
                 wait_timeout_seconds,
+                control,
             )
         };
         g.semaphores = sems;

@@ -276,6 +276,7 @@ fn semaphore_acquire_initiated_event_attributes(v: p::SemaphoreAcquireInitiatedE
         semaphore_name: v.semaphore_name,
         wait_timeout_seconds: seconds(v.wait_timeout)?,
         decision_task_completed_event_id: v.decision_task_completed_event_id,
+        control: v.control,
     })
 }
 fn semaphore_acquired_event_attributes(v: p::SemaphoreAcquiredEventAttributes) -> Result<tasks::SemaphoreAcquiredEventAttributes, Status> {

@@ -1075,11 +1075,12 @@ impl Operations for EngineOps<'_> {
         completed_id: i64,
         name: &str,
         wait_seconds: i32,
+        control: Vec<u8>,
     ) -> Result<()> {
         use crate::wiring::assembly::engine_semaphore::SemaphoreOpError;
         match self
             .state
-            .add_semaphore_acquire_initiated(completed_id, name, wait_seconds)
+            .add_semaphore_acquire_initiated(completed_id, name, wait_seconds, control)
         {
             Ok(_) => Ok(()),
             Err(SemaphoreOpError::Caller(m)) => Err(bad(m)),

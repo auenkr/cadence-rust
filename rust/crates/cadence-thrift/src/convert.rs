@@ -5038,6 +5038,7 @@ impl FromThrift for AcquireSemaphoreDecisionAttributes {
         Ok(Self {
             semaphore_name: s.req_string(10, "")?,
             wait_timeout_seconds: s.opt_i32(20)?,
+            control: s.bytes_or_empty(30)?,
         })
     }
 }
@@ -5047,6 +5048,7 @@ impl ToThrift for AcquireSemaphoreDecisionAttributes {
         let mut f = Fields::new();
         f.sstr(10, &self.semaphore_name);
         f.oi32(20, self.wait_timeout_seconds);
+        f.sbytes(30, &self.control);
         f.finish()
     }
 }
@@ -5959,6 +5961,7 @@ impl FromThrift for SemaphoreAcquireInitiatedEventAttributes {
             semaphore_name: s.req_string(10, "")?,
             wait_timeout_seconds: s.opt_i32(20)?,
             decision_task_completed_event_id: s.opt_i64(30)?.unwrap_or(0),
+            control: s.bytes_or_empty(40)?,
         })
     }
 }
@@ -5969,6 +5972,7 @@ impl ToThrift for SemaphoreAcquireInitiatedEventAttributes {
         f.oi32(20, self.wait_timeout_seconds);
         f.fields
             .push((30, Value::I64(self.decision_task_completed_event_id)));
+        f.sbytes(40, &self.control);
         f.finish()
     }
 }
@@ -6941,6 +6945,7 @@ mod tests {
             semaphore_name: "sem".into(),
             wait_timeout_seconds: Some(30),
             decision_task_completed_event_id: 4,
+            control: vec![0, 255],
         });
         round_trip(&SemaphoreAcquiredEventAttributes {
             token_id: 3,

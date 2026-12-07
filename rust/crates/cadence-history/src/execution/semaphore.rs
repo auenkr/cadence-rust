@@ -17,6 +17,7 @@ pub enum SemaphoreEventAttributes {
         decision_completed_event_id: i64,
         semaphore_name: String,
         wait_timeout_seconds: i32,
+        control: Vec<u8>,
     },
     Acquired {
         initiated_event_id: i64,
@@ -84,6 +85,7 @@ impl SemaphoreState {
         decision_completed_event_id: i64,
         name: String,
         wait_timeout_seconds: i32,
+        control: Vec<u8>,
     ) -> Result<(SemaphoreEvent, SemaphoreInfo), S::Error> {
         const OP: &str = "add-semaphore-acquire-initiated-event";
         execution.check_mutability(OP)?;
@@ -94,6 +96,7 @@ impl SemaphoreState {
             decision_completed_event_id,
             semaphore_name: name,
             wait_timeout_seconds,
+            control,
         });
         let info = self.replicate_semaphore_acquire_initiated_event(execution, &event)?;
         Ok((event, info))

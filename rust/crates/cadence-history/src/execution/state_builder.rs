@@ -1267,6 +1267,7 @@ mod typed_replay_tests {
                     semaphore_name: "s".into(),
                     wait_timeout_seconds: Some(2),
                     decision_task_completed_event_id: 4,
+                    control: vec![1, 2],
                 },
             ),
             ..Default::default()
