@@ -638,15 +638,12 @@ impl ProductionBackend {
             let mut cancellations = tokio::task::JoinSet::new();
             for (partition, request) in polls {
                 if cancellations.len() == CANCEL_POLLS_CONCURRENCY {
-                    cancelled += usize::from(matches!(
-                        cancellations.join_next().await,
-                        Some(Ok(true))
-                    ));
+                    cancelled +=
+                        usize::from(matches!(cancellations.join_next().await, Some(Ok(true))));
                 }
                 let backend = self.clone();
-                cancellations.spawn(async move {
-                    backend.cancel_matching_poll(partition, request).await
-                });
+                cancellations
+                    .spawn(async move { backend.cancel_matching_poll(partition, request).await });
             }
             while let Some(result) = cancellations.join_next().await {
                 cancelled += usize::from(matches!(result, Ok(true)));

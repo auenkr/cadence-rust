@@ -171,6 +171,7 @@ pub trait EngineMetrics: Send + Sync {
         started_time: i64,
     );
     fn replication_latency(&self, operation: &str, elapsed: std::time::Duration);
+    fn workflow_query_age_days(&self, domain: &str, close_status: &str, age_days: f64);
 }
 /// Components are supplied by the shard factory. TODO(link): factory wiring in history_engine.go.
 pub struct HistoryEngine {

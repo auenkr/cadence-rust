@@ -77,8 +77,13 @@ impl HistoryEngine {
                     "Workflow execution corrupted.",
                 ));
             }
-            let attribute = state
-                .get_execution_info()
+            let info = state.get_execution_info();
+            let running = state.is_workflow_execution_running();
+            let last_updated = info.last_updated_timestamp;
+            let closed = (!running && last_updated != 0)
+                .then(|| close_status(info.close_status))
+                .flatten();
+            let attribute = info
                 .active_cluster_selection_policy
                 .and_then(|p| p.cluster_attribute);
             let active = domain
@@ -91,7 +96,7 @@ impl HistoryEngine {
                     true
                 });
             let direct = !active
-                || !state.is_workflow_execution_running()
+                || !running
                 || req
                     .query_consistency_level
                     .unwrap_or(QueryConsistencyLevel::Eventual)
@@ -103,7 +108,7 @@ impl HistoryEngine {
                     .load_mutable_state(&request.domain_uuid, &execution)
                     .await?;
                 req.execution = response.execution.clone();
-                return self
+                let result = self
                     .query_directly_through_matching(
                         &response,
                         &request.domain_uuid,
@@ -112,6 +117,18 @@ impl HistoryEngine {
                         deadline,
                     )
                     .await;
+                if let (Ok(_), Some(status)) = (&result, closed) {
+                    let status = match status {
+                        WorkflowExecutionCloseStatus::Completed
+                        | WorkflowExecutionCloseStatus::ContinuedAsNew => "success",
+                        _ => "failure",
+                    };
+                    let age_days = self.time_source.now().saturating_sub(last_updated) as f64
+                        / 86_400_000_000_000.0;
+                    self.metrics
+                        .workflow_query_age_days(&req.domain, status, age_days);
+                }
+                return result;
             }
             let registry = state.get_query_registry();
             if registry.buffered_count() >= self.config.max_buffered_query_count() {
