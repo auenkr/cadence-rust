@@ -29,3 +29,5 @@ At the pinned Go SHA, `go/service/worker/service.go` calls `ensureDomainExists(c
 | Successful-timer Rust resumed history | `bfd8a52054e4921b387275e40a53e18c87482dd68c7d5560d30455f6f6c4de51` |
 
 Dispatch the same focused command above with `--ref worker-failed-batch-handoff-retry-20261207`. The retry evidence includes the bootstrap log, process exit, and `before-stub-go-pids.json` for each failed-batch arm.
+
+[Retry 47793905348](https://github.com/auenkr/cadence-rust/actions/runs/47793905348) is running against `bb90b4dace221db7e3a3fd9d822f6d62a693eb0f` on the retry branch. Its conclusion and binary and history hashes were pending at handoff. Python parsing and `git diff --check` passed locally. All build and mixed-cluster validation runs on Actions.
