@@ -305,16 +305,19 @@ impl Owner {
 fn tolerate_lost_ownership(result: Result<(), NativeQueueError>) -> Result<(), NativeQueueError> {
     match result {
         Err(NativeQueueError::Storage(StoreError::ConditionFailed { message })) => {
-            eprintln!(
-                "Matching task list lost ownership during shutdown: {}",
-                diag(message.as_bytes())
+            tracing::info!(
+                error = %diag(message.as_bytes()),
+                "Final ack level write failed because another owner holds the task list lease."
             );
             Ok(())
         }
         Err(NativeQueueError::Storage(StoreError::Legacy(LegacyStoreError::ConditionFailed(
             reason,
         )))) => {
-            eprintln!("Matching task list lost ownership during shutdown: {reason}");
+            tracing::info!(
+                error = %reason,
+                "Final ack level write failed because another owner holds the task list lease."
+            );
             Ok(())
         }
         other => other,
