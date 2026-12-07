@@ -1888,6 +1888,96 @@ fn selector_picks_signal_and_cancels_timer() {
     assert_eq!(c.result.as_ref().unwrap().data, b"\"hello\"\n");
 }
 
+#[test]
+fn archival_replay_pumps_signal_that_arrived_before_the_timer() {
+    use crate::archiver::request::{ArchivalTarget, ArchiveRequest};
+    use crate::archiver::workflow::{archival_workflow, ArchiverWorkflowConfig};
+    use crate::archiver::{SIGNAL_NAME, TASK_LIST, WORKFLOW_TYPE};
+
+    struct Config;
+    impl ArchiverWorkflowConfig for Config {
+        fn archiver_concurrency(&self) -> i64 {
+            1
+        }
+        fn archivals_per_iteration(&self) -> i64 {
+            2
+        }
+        fn time_limit_per_archival_iteration(&self) -> Duration {
+            Duration::from_secs(60)
+        }
+    }
+
+    let mut registry = Registry::default();
+    registry.register_workflow(WORKFLOW_TYPE, |ctx, input| async move {
+        archival_workflow(
+            ctx,
+            input,
+            &Config,
+            std::rc::Rc::new(|_| panic!("unknown archival targets must be ignored")),
+            crate::metrics::noop(),
+        )
+        .await
+    });
+    let mut history = vec![
+        ev(1, started(TASK_LIST)),
+        ev(2, dt_sched()),
+        ev(3, dt_started()),
+    ];
+    let output = process_decision_task(&registry, input(WORKFLOW_TYPE, history.clone())).unwrap();
+    let Some(DA::RecordMarkerDecisionAttributes(marker)) = &output.decisions[0].attributes else {
+        panic!("expected the archival configuration marker");
+    };
+    let Some(DA::StartTimerDecisionAttributes(timer)) = &output.decisions[1].attributes else {
+        panic!("expected the archival iteration timer");
+    };
+    assert_eq!(timer.timer_id, "1");
+    let request = ArchiveRequest {
+        targets: Some(vec![ArchivalTarget::Unknown(42)]),
+        ..Default::default()
+    };
+    history.extend([
+        ev(4, dt_completed()),
+        ev(
+            5,
+            A::MarkerRecordedEventAttributes(pb::MarkerRecordedEventAttributes {
+                marker_name: marker.marker_name.clone(),
+                details: marker.details.clone(),
+                ..Default::default()
+            }),
+        ),
+        ev(
+            6,
+            A::TimerStartedEventAttributes(pb::TimerStartedEventAttributes {
+                timer_id: timer.timer_id.clone(),
+                ..Default::default()
+            }),
+        ),
+        ev(7, signal(SIGNAL_NAME, converter::encode(&request).unwrap())),
+        ev(
+            8,
+            A::TimerFiredEventAttributes(pb::TimerFiredEventAttributes {
+                timer_id: timer.timer_id.clone(),
+                started_event_id: 6,
+            }),
+        ),
+        ev(9, dt_sched()),
+        ev(10, dt_started()),
+    ]);
+    let output = process_decision_task(&registry, input(WORKFLOW_TYPE, history)).unwrap();
+    assert_eq!(output.decisions.len(), 1);
+    let Some(DA::ContinueAsNewWorkflowExecutionDecisionAttributes(next)) =
+        &output.decisions[0].attributes
+    else {
+        panic!("expected continue-as-new after processing the signal");
+    };
+    assert_eq!(next.input.as_ref().unwrap().data, b"null\n");
+    assert_eq!(
+        next.execution_start_to_close_timeout.as_ref().unwrap().seconds,
+        2_592_000
+    );
+    assert_eq!(next.task_start_to_close_timeout.as_ref().unwrap().seconds, 60);
+}
+
 /// Ready cases are taken in the order they were added (Go first pass).
 async fn selector_order_workflow(ctx: WorkflowContext, _: Vec<u8>) -> WorkflowResult {
     let a = ctx.signal_channel("a");
