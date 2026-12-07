@@ -34,6 +34,7 @@ pub mod liveness;
 pub mod dynamic_rate_limiter;
 pub mod matching_lb;
 pub mod matching_rate;
+pub mod matching_shards;
 pub mod priority_token_bucket;
 pub mod qps;
 pub mod qps_bytes;

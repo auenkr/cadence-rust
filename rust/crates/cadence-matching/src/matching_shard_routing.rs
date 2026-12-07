@@ -9,7 +9,7 @@ use crate::{
     matching_membership::Membership,
     matching_shard_distributor::{BoxFuture, ShardOwner, TonicSpectator},
 };
-use cadence_common::membership::Host;
+use cadence_common::{matching_shards::TaskListShardMode, membership::Host};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -389,21 +389,14 @@ pub fn task_list_excluded_from_shard_distributor_bytes(
     percentage_onboarded: i64,
     exclude_short_lived_task_lists: bool,
 ) -> bool {
-    (exclude_short_lived_task_lists && contains_uuid(task_list_name))
-        || (cadence_common::membership::fingerprint64(task_list_name) % 100) as i64
-            >= percentage_onboarded
-}
-
-fn contains_uuid(bytes: &[u8]) -> bool {
-    bytes.windows(36).any(|candidate| {
-        [8, 13, 18, 23]
-            .iter()
-            .all(|index| candidate[*index] == b'-')
-            && candidate
-                .iter()
-                .enumerate()
-                .all(|(index, byte)| [8, 13, 18, 23].contains(&index) || byte.is_ascii_hexdigit())
-    })
+    TaskListShardMode::TaskListName
+        .onboarded_key(
+            b"",
+            task_list_name,
+            percentage_onboarded,
+            exclude_short_lived_task_lists,
+        )
+        .is_none()
 }
 
 fn resolved_from_ring_host(host: Host) -> ResolvedHost {
