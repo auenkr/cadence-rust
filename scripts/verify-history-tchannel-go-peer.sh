@@ -11,7 +11,7 @@ target_dir="${CARGO_TARGET_DIR:-$repo_root/rust/target}"
 
 (
   cd "$repo_root/go"
-  GOTOOLCHAIN=go1.25.14 "$go_bin" build -o "$build_dir/cadence-rust-history-peer" ./tools/cadence-rust-history-peer
+  "$go_bin" build -o "$build_dir/cadence-rust-history-peer" ./tools/cadence-rust-history-peer
 )
 (
   cd "$repo_root/rust"
