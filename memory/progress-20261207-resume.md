@@ -9,11 +9,18 @@
 - Pending on `t3/fix-redirection-rerun` at `681d37fe06520db6bf71a9ebdb996036a5ec1d4d`: [targeted redirection](https://github.com/auenkr/cadence-rust/actions/runs/47756395214), [clean workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/47756395251), [Elasticsearch and Kafka](https://github.com/auenkr/cadence-rust/actions/runs/47756492239), [MySQL archival](https://github.com/auenkr/cadence-rust/actions/runs/47756492097) and [Cassandra archival](https://github.com/auenkr/cadence-rust/actions/runs/47756492103). Dispatch the five-scenario matrix after the targeted simulation succeeds because the same branch's simulation runs share a cancel-in-progress group.
 - The free worker slot moved to the failover manager parity audit while these runs execute.
 - The initial clean workspace run was cancelled before validation completed. The replacement [clean workspace run](https://github.com/auenkr/cadence-rust/actions/runs/47756649139) was dispatched against the same branch and head.
+- Both workspace runs cancelled themselves after the enforced formatter identified two differences in `handler_workflow.rs`. Applied the CI-provided formatting at `581b70640fc18d430a05071299bf0c64fbfc32c7` and dispatched [clean workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/47757494126). The existing mixed gates are on the preceding, behaviorally identical `681d37fe0`.
+- Disabled [workflow 383974064](https://github.com/auenkr/cadence-rust/actions/workflows/replication-simulation.yml) and cancelled [an obsolete push run](https://github.com/auenkr/cadence-rust/actions/runs/47757269588). The workflow path on master still contains the imported Go push trigger. The candidate's dispatch-only Rust simulation shares that path and workflow ID. Existing Rust runs continue. A subsequent dispatch needs the workflow enabled, so retire the default-branch push trigger or use an isolated enable-dispatch-disable window.
 
 ## Worker scanner follow-up
 
 - `t3/worker-scanner-parity` at `ca4494d3c06a3effc24f363d5620dcc48661c30c` adds Go's scanner task execution limits, sparse pagination edge cases and decoding of Go's empty scanner payloads. [Fresh-target cadence-worker CI](https://github.com/auenkr/cadence-rust/actions/runs/47756555184) is pending. The branch records that idle poll traffic and shutdown with active scanner jobs still need validation against Go.
 - The execution-check audit took the freed slot. It covers invariant bodies, timer persistence and data-corruption behavior. Review the overlap in `scanner/executions.rs` and `reconciliation/store.rs` when integrating the two branches.
+
+## Worker failover manager follow-up
+
+- `t3/worker-failover-parity` implements replay of Go's recorded legacy rebalance cluster order, deterministic sorting for new decisions, and matching V2 error behavior. [Package CI](https://github.com/auenkr/cadence-rust/actions/runs/47757247440) is pending on code SHA `dc6243dbed590003f6597f711efd11fd3a7976b8`. Branch head `0f06c6623e51b99aaf5f077e2fd2368b96ae2d9a` adds the evidence note only.
+- The regression uses synthetic replay history. Resuming an actual Go-produced rebalance history with a Rust Worker remains open. The free slot moved to the domain deprecation audit.
 
 ## Advanced canary visibility failure
 
