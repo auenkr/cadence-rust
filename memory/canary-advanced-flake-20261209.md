@@ -52,7 +52,16 @@ The comparison counts closed executions from each arm's `closed.json`. Failure m
 
 ## Comparison results
 
-Fourteen runs have passed. All eight paired MySQL, both paired PostgreSQL, the first paired Cassandra and the three standalone Go runs are complete. Ordinary visibility passed 345 of 345 Go executions and 253 of 253 Rust executions. The second Rust Cassandra arm is still running.
+All 15 workflow runs passed. The original ordinary visibility miss did not recur in 345 Go or 276 Rust executions. The archive timeouts reproduced in both implementations and always failed their sanity parent with the same message. The run table includes every unsuccessful execution of a top-level canary case.
+
+| Backend | Ordinary visibility passed (Go) | Ordinary visibility passed (Rust) | Archived visibility timed out (Go) | Archived visibility timed out (Rust) |
+| --- | ---: | ---: | ---: | ---: |
+| MySQL | 184/184 | 184/184 | 21/180 | 16/181 |
+| PostgreSQL | 46/46 | 46/46 | 4/45 | 3/46 |
+| Cassandra | 46/46 | 46/46 | 2/46 | 2/45 |
+| MySQL (standalone Go) | 69/69 | — | 2/67 | — |
+
+Each run-table case cell is completed / unsuccessful closed executions.
 
 | Run | Backend | Arm | Gate | Visibility | Archived visibility | Sanity | Archived history | Batch | Search attributes |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -82,19 +91,36 @@ Fourteen runs have passed. All eight paired MySQL, both paired PostgreSQL, the f
 | [48135834630](https://github.com/auenkr/cadence-rust/actions/runs/48135834630) | Cassandra | go | success | 23/0 | 22/1 (1 tolerated) | 20/1 (1 tolerated) | 23/0 | 23/0 | 23/0 |
 | [48135834630](https://github.com/auenkr/cadence-rust/actions/runs/48135834630) | Cassandra | rust | success | 23/0 | 23/0 | 21/0 | 23/0 | 23/0 | 23/0 |
 | [48135839392](https://github.com/auenkr/cadence-rust/actions/runs/48135839392) | Cassandra | go | success | 23/0 | 22/1 (1 tolerated) | 20/1 (1 tolerated) | 23/0 | 23/0 | 23/0 |
-| [48135839392](https://github.com/auenkr/cadence-rust/actions/runs/48135839392) | Cassandra | rust | In progress | — | — | — | — | — | — |
+| [48135839392](https://github.com/auenkr/cadence-rust/actions/runs/48135839392) | Cassandra | rust | success | 23/0 | 20/2 (2 tolerated) | 18/2 (2 tolerated) | 23/0 | 23/0 | 23/0 |
 
 ## Failure messages
 
-- `workflow.archival.visibility` FAILED with `TimeoutType: START_TO_CLOSE`.
-  48135564022 go ×4, 48135564022 rust ×3, 48135571022 go ×3, 48135571022 rust ×4, 48135577983 go ×3, 48135577983 rust ×3, 48135584839 go ×2, 48135590946 go ×2, 48135590946 rust ×2, 48135603720 go ×2, 48135603720 rust ×2, 48135610176 go ×5, 48135610176 rust ×2, 48135799976 go ×1, 48135807045 go ×1, 48135820362 go ×2, 48135820362 rust ×2, 48135826976 go ×2, 48135826976 rust ×1, 48135834630 go ×1, 48135839392 go ×1.
-- `workflow.sanity` FAILED with `child workflow workflow.archival.visibility failed: TimeoutType: START_TO_CLOSE`.
-  48135564022 go ×4, 48135564022 rust ×3, 48135571022 go ×3, 48135571022 rust ×4, 48135577983 go ×3, 48135577983 rust ×3, 48135584839 go ×2, 48135590946 go ×2, 48135590946 rust ×2, 48135603720 go ×2, 48135603720 rust ×2, 48135610176 go ×5, 48135610176 rust ×2, 48135799976 go ×1, 48135807045 go ×1, 48135820362 go ×2, 48135820362 rust ×2, 48135826976 go ×2, 48135826976 rust ×1, 48135834630 go ×1, 48135839392 go ×1.
+- Every unsuccessful `workflow.archival.visibility` execution reported `failed to list archived workflows` with `TimeoutType: START_TO_CLOSE`.
+- Each corresponding `workflow.sanity` parent reported `child workflow workflow.archival.visibility failed: TimeoutType: START_TO_CLOSE`.
 
 ## Rust binary SHA256
 
-Runs 48135564022, 48135571022, 48135577983, 48135584839, 48135590946, 48135598491, 48135603720, 48135610176, 48135820362, 48135826976, 48135834630.
+Runs 48135564022, 48135571022, 48135577983, 48135584839, 48135590946, 48135598491, 48135603720, 48135610176, 48135820362, 48135826976, 48135834630, 48135839392.
 
 - `cadence-server` `6c65f6320f1f9c6773466a22ae6022fa238ec6498ccb4924595bdc264b5262cc`.
 - `cadence-history` `fd5f77495ed82cbba99522e10a4c4f81b259494e663d313da5a039ccb0b256ea`.
 - `cadence-worker` `ffe7abec29b0250bf5227a60b7dc6f03212261728423affd2f22c6b86145cfd1`.
+
+## Other workflow cases
+
+| Other case | Observed terminal outcome | Count |
+| --- | --- | ---: |
+| `workflow.cancellation` | COMPLETED | 621 |
+| `workflow.concurrent-execution` | COMPLETED | 621 |
+| `workflow.cron` | CONTINUED_AS_NEW | 621 |
+| `workflow.echo` | COMPLETED | 621 |
+| `workflow.localactivity` | COMPLETED | 621 |
+| `workflow.query` | COMPLETED | 621 |
+| `workflow.reset` | COMPLETED | 567 |
+| `workflow.retry` | COMPLETED | 594 |
+| `workflow.signal` | COMPLETED | 621 |
+| `workflow.timeout` | COMPLETED | 621 |
+
+## Conclusion
+
+Archived visibility reproduced the shared upstream canary flake. Across the paired runs, Go had 27 timeouts in 271 closed archival checks and Rust had 21 in 272. The Cassandra pair had two timeouts in each implementation. The original ordinary visibility miss remains unexplained after the repeat runs and the earlier timing audit. The observed failures do not identify a Rust behavior to correct. This branch changes the CI dispatch inputs and records the audit evidence.
