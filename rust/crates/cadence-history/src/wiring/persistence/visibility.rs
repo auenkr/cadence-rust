@@ -134,6 +134,39 @@ impl CassandraVisibilityWriter {
 const OPEN_EXECUTION_TTL_BUFFER: i64 = 86_400;
 const DEFAULT_CLOSE_TTL_SECONDS: i64 = 86_400;
 
+/// MongoDB inherits the NoSQL manager's visibility stubs.
+pub(crate) struct MongoVisibilityWriter;
+
+#[async_trait::async_trait]
+impl VisibilityWriter for MongoVisibilityWriter {
+    async fn record_started_async(&self, _row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+        panic!("TODO")
+    }
+
+    async fn record_closed_async(&self, _row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+        panic!("TODO")
+    }
+
+    fn record_uninitialized(&self) -> Result<(), PersistenceError> {
+        Ok(())
+    }
+
+    fn upsert(&self) -> Result<(), PersistenceError> {
+        Err(PersistenceError::Internal(VISIBILITY_OPERATION_NOT_SUPPORTED.into()))
+    }
+
+    async fn upsert_row(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+        if row.is_noop_db_upsert() {
+            return Ok(());
+        }
+        self.upsert()
+    }
+
+    async fn delete_async(&self, _domain_id: String, _run_id: String) -> Result<(), PersistenceError> {
+        panic!("TODO")
+    }
+}
+
 fn cassandra_row(
     row: &VisibilityWriteRow,
 ) -> cadence_persistence::history_visibility_cassandra::CassandraVisibilityRow {

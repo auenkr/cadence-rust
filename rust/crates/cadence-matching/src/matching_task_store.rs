@@ -813,6 +813,46 @@ mod tests {
     }
 
     #[test]
+    fn mongodb_is_selected_from_go_nosql_config() {
+        let yaml = r#"
+persistence:
+  defaultStore: mongo
+  visibilityStore: mongo
+  numHistoryShards: 1
+  datastores:
+    mongo:
+      nosql:
+        pluginName: mongodb
+        hosts: 127.0.0.1
+        port: 27017
+        user: root
+        password: cadence
+        keyspace: cadence
+"#;
+        let config = crate::config::Config::from_yaml(yaml).unwrap();
+        config.persistence.validate_go().unwrap();
+        let stores = open_configured_default_store(
+            &config.persistence,
+            "active",
+            Arc::new(|| false),
+            Arc::new(|| "thriftrw".to_owned()),
+            false,
+        )
+        .unwrap();
+        assert_eq!(stores.history_mongodb.unwrap().plugin_name(), "mongodb");
+        let domain = stores.domain_metadata_persistence.unwrap();
+        assert_eq!(
+            domain.get_domain_audit_logs("domain", 0, 1, None).unwrap_err(),
+            "GetDomainAuditLogs operation failed. Error: SelectDomainAuditLogs not implemented"
+        );
+        assert!(domain.get_domain_replication_ack_levels().unwrap().is_empty());
+        assert_eq!(
+            domain.update_domain_replication_ack_level("active".into(), 1).unwrap_err(),
+            "queue metadata not found for queue type 1"
+        );
+    }
+
+    #[test]
     fn cassandra_config_maps_go_options() {
         let nosql = nosql_from_yaml("        user: u\n        password: p\n        port: 9142\n        datacenter: dc1\n        consistency: quorum\n        serialConsistency: serial\n        maxConns: 5\n        timeout: 3s\n        connectTimeout: 1s\n        tls:\n          enabled: true\n          caFile: /ca.pem\n          caFiles: [/a.pem]\n          certFile: /c.pem\n          keyFile: /k.pem\n          enableHostVerification: true\n          serverName: cass.internal\n");
         let cfg = cassandra_config(&nosql).unwrap();

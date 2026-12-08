@@ -7,7 +7,7 @@ use crate::matching_native_task_store::{
     self, AllocatedTaskBytes, MatchingTaskStoreBytes, TaskListKeyBytes, TaskListRecordBytes,
 };
 use crate::matching_task_store::{
-    AllocatedTask, BackendErrorKind, ListTaskListPage, MatchingTaskStore, Result, StorageError,
+    AllocatedTask, BackendErrorKind, ListTaskListPage, MatchingTaskStore, OrphanTask, Result, StorageError,
     TaskListKey, TaskListPageToken, TaskListRecord,
 };
 
@@ -91,6 +91,14 @@ impl MatchingTaskStore for MongoDb {
         _token: Option<&TaskListPageToken>,
     ) -> Result<ListTaskListPage> {
         Err(StorageError::Backend { kind: BackendErrorKind::Internal, message: "unsupported operation".into() })
+    }
+
+
+    fn get_orphan_tasks(&self, _limit: i64) -> Result<Vec<OrphanTask>> {
+        Err(StorageError::Backend {
+            kind: BackendErrorKind::Internal,
+            message: "Unimplemented call to GetOrphanTasks for NoSQL".into(),
+        })
     }
 
 }

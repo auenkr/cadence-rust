@@ -227,7 +227,7 @@ impl MongoDb {
         let schema = match schema_base {
             Some(base) => std::fs::read_to_string(base.join("cadence/schema.json"))?.into(),
             None => std::borrow::Cow::Borrowed(include_str!(
-                "../../../../go/schema/mongodb/cadence/schema.json"
+                "../schema/mongodb/schema.json"
             )),
         };
         let commands: Vec<Document> = serde_json::from_str(&schema)?;
@@ -243,5 +243,81 @@ impl MongoDb {
     pub fn teardown_test_database(&self) -> Result<(), DriverError> {
         outside_runtime(|| self.database.run_command(doc! { "dropDatabase": 1 }).run())?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mongodb::bson::{self, Bson};
+
+    #[test]
+    fn test_schema_matches_pinned_go() {
+        let schema = include_str!("../schema/mongodb/schema.json");
+        let reference = include_str!("../../../../go/schema/mongodb/cadence/schema.json");
+        let versioned =
+            include_str!("../../../../go/schema/mongodb/cadence/versioned/v0.1/base.json");
+        assert_eq!(schema, reference);
+        assert_eq!(
+            serde_json::from_str::<Vec<Document>>(schema).unwrap(),
+            serde_json::from_str::<Vec<Document>>(versioned).unwrap()
+        );
+    }
+
+    #[test]
+    fn go_config_document_uses_bson_field_names_and_binary() {
+        let entry = MongoConfigEntry {
+            row_type: 3,
+            unix_timestamp_seconds: -123,
+            row: ConfigStoreRow {
+                version: 4,
+                data: vec![0x59, 0xff],
+                encoding: "thriftrw".into(),
+            },
+        };
+        let mut document = bson::to_document(&ClusterConfigDocument::from(&entry)).unwrap();
+        assert_eq!(
+            document,
+            doc! {
+                "id": 0,
+                "rowtype": 3,
+                "version": 4_i64,
+                "data": Bson::Binary(Binary {
+                    subtype: BinarySubtype::Generic,
+                    bytes: vec![0x59, 0xff],
+                }),
+                "dataencoding": "thriftrw",
+                "unixtimestampseconds": -123_i64,
+            }
+        );
+        // Go reads legacy/missing values and Mongo adds _id without affecting decoding.
+        document.insert("_id", bson::oid::ObjectId::new());
+        document.remove("id");
+        let decoded: ClusterConfigDocument = bson::from_document(document).unwrap();
+        assert_eq!(decoded.into_entry(3), entry);
+    }
+
+    #[test]
+    fn empty_blob_decodes_to_go_nil_data_blob() {
+        let document: ClusterConfigDocument =
+            bson::from_document(doc! { "version": 7_i64, "data": Bson::Null, "dataencoding": "json" })
+                .unwrap();
+        assert_eq!(
+            document.into_entry(2).row,
+            ConfigStoreRow {
+                version: 7,
+                data: Vec::new(),
+                encoding: String::new(),
+            }
+        );
+    }
+
+    #[test]
+    fn database_is_required_but_connection_is_lazy() {
+        let result = MongoDb::connect("127.0.0.1", 27017, "root", "cadence", "");
+        assert_eq!(result.unwrap_err().to_string(), "database name cannot be empty");
+        let db = MongoDb::connect("127.0.0.1", 27017, "root", "cadence", "cadence").unwrap();
+        assert_eq!(db.plugin_name(), "mongodb");
+        db.close();
     }
 }

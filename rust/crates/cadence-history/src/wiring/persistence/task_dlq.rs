@@ -4,7 +4,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use cadence_persistence::history_contract::{DataBlob, PersistenceError};
 use cadence_persistence::history_task_dlq_cassandra::{
-    CassandraHistoryTaskDlqStore, DlqKey, DlqPartition, DlqTask, DlqTaskWrite,
+    CassandraHistoryTaskDlqStore, DlqAck, DlqKey, DlqPartition, DlqTask, DlqTaskWrite,
 };
 use cadence_persistence::rate_limited::{PersistenceLimiter, PERSISTENCE_LIMIT_EXCEEDED};
 use cadence_persistence::sqlblobs::{self, Encoding};
@@ -70,21 +70,105 @@ impl TaskDLQWriter for ShardedTaskDlqWriter {
     }
 }
 
-pub struct CassandraHistoryTaskDlqManager {
-    store: CassandraHistoryTaskDlqStore,
+enum NoSqlHistoryTaskDlqStore {
+    Cassandra(CassandraHistoryTaskDlqStore),
+    Mongo,
+}
+
+impl NoSqlHistoryTaskDlqStore {
+    async fn insert_task(
+        &self,
+        partition: DlqPartition<'_>,
+        row: DlqTaskWrite<'_>,
+    ) -> std::result::Result<(), PersistenceError> {
+        match self {
+            Self::Cassandra(store) => store.insert_task(partition, row).await,
+            Self::Mongo => Err(mongo_dlq_error("CreateHistoryDLQTask", "InsertHistoryDLQTaskRow")),
+        }
+    }
+
+    async fn read_tasks(
+        &self,
+        partition: DlqPartition<'_>,
+        min: DlqKey,
+        max: DlqKey,
+        page_size: i32,
+        token: &[u8],
+    ) -> std::result::Result<(Vec<DlqTask>, Vec<u8>), PersistenceError> {
+        match self {
+            Self::Cassandra(store) => store.read_tasks(partition, min, max, page_size, token).await,
+            Self::Mongo => Err(mongo_dlq_error("GetHistoryDLQTasks", "SelectHistoryDLQTaskRows")),
+        }
+    }
+
+    async fn delete_tasks(
+        &self,
+        partition: DlqPartition<'_>,
+        max: DlqKey,
+    ) -> std::result::Result<(), PersistenceError> {
+        match self {
+            Self::Cassandra(store) => store.delete_tasks(partition, max).await,
+            Self::Mongo => Err(mongo_dlq_error("RangeDeleteHistoryDLQTasks", "RangeDeleteHistoryDLQTaskRows")),
+        }
+    }
+
+    async fn read_acks(
+        &self,
+        shard_id: i32,
+        domain_id: &str,
+        scope: &str,
+        name: &str,
+    ) -> std::result::Result<Vec<DlqAck>, PersistenceError> {
+        match self {
+            Self::Cassandra(store) => store.read_acks(shard_id, domain_id, scope, name).await,
+            Self::Mongo => Err(mongo_dlq_error("GetHistoryDLQAckLevels", "SelectHistoryDLQAckLevelRows")),
+        }
+    }
+
+    async fn write_ack(
+        &self,
+        partition: DlqPartition<'_>,
+        key: DlqKey,
+        if_not_exists: bool,
+    ) -> std::result::Result<(), PersistenceError> {
+        match self {
+            Self::Cassandra(store) => store.write_ack(partition, key, if_not_exists).await,
+            Self::Mongo if if_not_exists => Err(mongo_dlq_error(
+                "CreateHistoryDLQAckLevelIfNotExists",
+                "InsertHistoryDLQAckLevelIfNotExistsRow",
+            )),
+            Self::Mongo => Err(mongo_dlq_error("UpdateHistoryDLQAckLevel", "InsertOrUpdateHistoryDLQAckLevelRow")),
+        }
+    }
+}
+
+fn mongo_dlq_error(operation: &str, plugin_operation: &str) -> PersistenceError {
+    PersistenceError::Internal(format!("{operation} operation failed. Error: {plugin_operation} not implemented for MongoDB"))
+}
+
+pub struct NoSqlHistoryTaskDlqManager {
+    store: NoSqlHistoryTaskDlqStore,
     limiter: Option<Arc<PersistenceLimiter>>,
     encoding: Prop<String>,
 }
 
-impl CassandraHistoryTaskDlqManager {
+impl NoSqlHistoryTaskDlqManager {
     pub fn new(
         store: CassandraHistoryTaskDlqStore,
         limiter: Option<Arc<PersistenceLimiter>>,
         encoding: Prop<String>,
     ) -> Self {
         Self {
-            store,
+            store: NoSqlHistoryTaskDlqStore::Cassandra(store),
             limiter,
+            encoding,
+        }
+    }
+
+    pub(crate) fn mongodb(limiter: Arc<PersistenceLimiter>, encoding: Prop<String>) -> Self {
+        Self {
+            store: NoSqlHistoryTaskDlqStore::Mongo,
+            limiter: Some(limiter),
             encoding,
         }
     }
@@ -261,7 +345,7 @@ fn decode_task(category: HistoryTaskCategory, task: DlqTask) -> Result<Arc<dyn P
 }
 
 #[async_trait]
-impl TaskDLQWriter for CassandraHistoryTaskDlqManager {
+impl TaskDLQWriter for NoSqlHistoryTaskDlqManager {
     async fn create_history_dlq_task(&self, req: CreateHistoryDLQTaskRequest) -> Result<()> {
         self.allow()?;
         let task = req.task.as_ref();
@@ -316,7 +400,7 @@ impl TaskDLQWriter for CassandraHistoryTaskDlqManager {
 }
 
 #[async_trait]
-impl HistoryTaskDLQManager for CassandraHistoryTaskDlqManager {
+impl HistoryTaskDLQManager for NoSqlHistoryTaskDlqManager {
     async fn get_history_dlq_ack_levels(
         &self,
         req: HistoryDLQGetAckLevelsRequest,
@@ -495,7 +579,7 @@ mod tests {
                 CassandraSessionConfig::from_parts(["127.0.0.1".into()], 9042, "", "", "cadence")
                     .unwrap();
             let driver = Arc::new(CassandraBlockingSession::connect(&cfg).unwrap());
-            CassandraHistoryTaskDlqManager::new(
+            NoSqlHistoryTaskDlqManager::new(
                 CassandraHistoryTaskDlqStore::new(driver),
                 None,
                 Arc::new(|| "thriftrw_snappy".into()),

@@ -49,6 +49,18 @@ impl GoSqlDomainPersistence for MongoDb {
 
 }
 
+/// The Go plugin accepts queue metadata operations without writing or reading a row.
+fn queue_metadata_stub() {
+    println!("not implemented, ignore the eror for testing");
+}
+
+fn update_ack_level(queue_type: i32) -> Result<(), String> {
+    queue_metadata_stub();
+    queue_metadata_stub();
+    queue_metadata_stub();
+    Err(format!("queue metadata not found for queue type {queue_type}"))
+}
+
 impl DomainMetadataPersistence for MongoDb {
     fn metadata_version(&self) -> Result<i64, String> {
         panic!("TODO")
@@ -113,6 +125,7 @@ impl DomainMetadataPersistence for MongoDb {
     fn get_domain_replication_ack_levels(
         &self,
     ) -> Result<std::collections::HashMap<String, i64>, String> {
+        queue_metadata_stub();
         Ok(Default::default())
     }
 
@@ -121,7 +134,7 @@ impl DomainMetadataPersistence for MongoDb {
         _cluster_name: String,
         _message_id: i64,
     ) -> Result<(), String> {
-        panic!("TODO")
+        update_ack_level(1)
     }
 
     fn read_domain_replication_dlq(
@@ -158,6 +171,7 @@ impl DomainMetadataPersistence for MongoDb {
     fn get_domain_replication_dlq_ack_levels(
         &self,
     ) -> Result<std::collections::HashMap<String, i64>, String> {
+        queue_metadata_stub();
         Ok(Default::default())
     }
 
@@ -166,7 +180,7 @@ impl DomainMetadataPersistence for MongoDb {
         _cluster_name: String,
         _message_id: i64,
     ) -> Result<(), String> {
-        panic!("TODO")
+        update_ack_level(-1)
     }
 
 

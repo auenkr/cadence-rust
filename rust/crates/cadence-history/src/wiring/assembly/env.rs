@@ -243,6 +243,12 @@ impl HistoryEnv {
                     ),
                 ),
             )
+        } else if let Some(mongo) = stores.history_mongodb.clone() {
+            (
+                mongo.clone(),
+                mongo,
+                Arc::new(crate::wiring::persistence::visibility::MongoVisibilityWriter),
+            )
         } else {
             let backend = stores.history_sql_backend.clone().ok_or_else(|| {
                 anyhow::anyhow!("History requires a MySQL, PostgreSQL or Cassandra default store")
@@ -329,7 +335,7 @@ impl HistoryEnv {
         use crate::taskdlq::processor::HistoryTaskDLQManager;
         use crate::wiring::persistence::domain_dlq::SqlTaskDlqWriter;
         use crate::wiring::persistence::shard_events::SqlHistoryTaskDLQManager;
-        use crate::wiring::persistence::task_dlq::CassandraHistoryTaskDlqManager;
+        use crate::wiring::persistence::task_dlq::NoSqlHistoryTaskDlqManager;
         use cadence_persistence::async_workflow_queue::{
             AsyncWorkflowQueueManager, UnsupportedAsyncWorkflowQueueStore,
         };
@@ -337,26 +343,31 @@ impl HistoryEnv {
         let (task_dlq_manager, task_dlq_writer): (
             Arc<dyn HistoryTaskDLQManager>,
             Arc<dyn TaskDLQWriter>,
-        ) = match stores.history_cassandra.as_ref() {
-            Some(cassandra) => {
-                let encoding = dynamic_client
-                    .as_ref()
+        ) = {
+            let encoding = || {
+                dynamic_client.as_ref()
                     .map(|client| {
                         Collection::new(client.clone())
                             .prop("history.serializationEncoding", "thriftrw".to_owned())
                     })
-                    .unwrap_or_else(|| Arc::new(|| "thriftrw".to_owned()));
-                let manager = Arc::new(CassandraHistoryTaskDlqManager::new(
+                    .unwrap_or_else(|| Arc::new(|| "thriftrw".to_owned()))
+            };
+            if let Some(cassandra) = stores.history_cassandra.as_ref() {
+                let manager = Arc::new(NoSqlHistoryTaskDlqManager::new(
                     cassandra.task_dlq.clone(),
                     persistence_limiter.clone(),
-                    encoding,
+                    encoding(),
                 ));
                 (manager.clone(), manager)
+            } else if stores.history_mongodb.is_some() {
+                let manager = Arc::new(NoSqlHistoryTaskDlqManager::mongodb(
+                    persistence_limiter.clone(),
+                    encoding(),
+                ));
+                (manager.clone(), manager)
+            } else {
+                (Arc::new(SqlHistoryTaskDLQManager), Arc::new(SqlTaskDlqWriter))
             }
-            None => (
-                Arc::new(SqlHistoryTaskDLQManager),
-                Arc::new(SqlTaskDlqWriter),
-            ),
         };
         let persistence = HistoryPersistence {
             task_dlq_manager,

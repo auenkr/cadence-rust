@@ -351,13 +351,14 @@ pub fn start(
         .map(|m| m.current_cluster_name.clone())
         .unwrap_or_default();
     let remotes = crate::service::remote_endpoints(svc);
-    let semaphores = stores.raw.history_cassandra.as_ref().map_or_else(
-        || {
+    let semaphores: Arc<dyn SemaphorePersistence> =
+        if let Some(cassandra) = stores.raw.history_cassandra.as_ref() {
+            cassandra.semaphores.clone()
+        } else if let Some(mongo) = stores.raw.history_mongodb.as_ref() {
+            mongo.clone()
+        } else {
             Arc::new(cadence_persistence::SqlUnsupportedSemaphorePersistence)
-                as Arc<dyn SemaphorePersistence>
-        },
-        |cassandra| cassandra.semaphores.clone(),
-    );
+        };
     let persistence = &stores.domain_metadata;
     let mut handles = Vec::new();
     let manager: Arc<dyn FrontendDomainManager> = Arc::new(
