@@ -72,6 +72,10 @@ on:
         description: "Capture Go Worker rebalance history on MySQL and replay it in Rust"
         type: boolean
         default: false
+      worker_go_system_replay:
+        description: Replay pinned Go scanner, batcher, archiver and parent-close histories
+        type: boolean
+        default: false
       worker_live_rebalance:
         description: "Compare Worker handoffs after successful and failed legacy rebalance batches"
         type: boolean
@@ -152,7 +156,7 @@ jobs:
           path: data/heap-profiles/
           retention-days: 3
   fmt:
-    if: inputs.heap_profile_run_id == '' && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true && inputs.worker_live_rebalance != true && inputs.worker_two_cluster_rebalance != true && inputs.worker_s3_checkpoint != true && inputs.worker_gcs_checkpoint != true
+    if: inputs.heap_profile_run_id == '' && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true && inputs.worker_go_system_replay != true && inputs.worker_live_rebalance != true && inputs.worker_two_cluster_rebalance != true && inputs.worker_s3_checkpoint != true && inputs.worker_gcs_checkpoint != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -919,7 +923,7 @@ jobs:
             rust/Cargo.lock
             ${{ runner.temp }}/cadence-matching-owner-order.json
   worker-go-rebalance-replay:
-    if: github.repository == 'auenkr/cadence-rust' && (inputs.worker_go_rebalance_replay == true || inputs.worker_live_rebalance == true || inputs.worker_two_cluster_rebalance == true)
+    if: github.repository == 'auenkr/cadence-rust' && (inputs.worker_go_rebalance_replay == true || inputs.worker_go_system_replay == true || inputs.worker_live_rebalance == true || inputs.worker_two_cluster_rebalance == true)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -949,11 +953,11 @@ jobs:
         run: |
           go version > "$EVIDENCE_DIR/go-version.txt"
           go list -m go.uber.org/cadence > "$EVIDENCE_DIR/go-sdk.txt"
-          gofmt -d ../tests/worker-rebalance-{go-capture,live}.go > "$EVIDENCE_DIR/gofmt.diff"
+          gofmt -d ../tests/worker-rebalance-{go-capture,live}.go ../tests/worker-system-go-capture.go > "$EVIDENCE_DIR/gofmt.diff"
           set +e
           (
             go build -p 2 -o "$RUNNER_TEMP/rebalance-go-server" ./cmd/server &&
-            go build -p 2 -o "$RUNNER_TEMP/rebalance-capture" ../tests/worker-rebalance-{go-capture,live}.go
+            go build -p 2 -o "$RUNNER_TEMP/rebalance-capture" ../tests/worker-rebalance-{go-capture,live}.go ../tests/worker-system-go-capture.go
           ) > "$EVIDENCE_DIR/go-build.log" 2>&1
           result=$?
           echo "$result" > "$EVIDENCE_DIR/go-build.exit"
@@ -961,7 +965,9 @@ jobs:
           if [[ "$result" != 0 ]]; then exit "$result"; fi
           sha256sum "$RUNNER_TEMP/rebalance-go-server" "$RUNNER_TEMP/rebalance-capture" > "$EVIDENCE_DIR/go-binaries.sha256"
       - name: Capture history returned by the Go Frontend
-        if: inputs.worker_go_rebalance_replay == true && inputs.worker_live_rebalance != true
+        env:
+          WORKER_SYSTEM_CAPTURE: ${{ inputs.worker_go_system_replay }}
+        if: (inputs.worker_go_rebalance_replay || inputs.worker_go_system_replay) && !inputs.worker_live_rebalance
         run: |
           set +e
           tests/gates/run-frontend-mysql-lane.sh "$EVIDENCE_DIR/gate" \
@@ -975,12 +981,18 @@ jobs:
           fi
           if [[ "$result" != 0 ]]; then exit "$result"; fi
           set -e
-          sha256sum "$REBALANCE_CAPTURE_OUT"/go-{history,execution}.pb > "$EVIDENCE_DIR/go-capture.sha256"
+          if [[ "$WORKER_SYSTEM_CAPTURE" == true ]]; then
+            sha256sum "$REBALANCE_CAPTURE_OUT"/{scanner,batcher,archiver,parent-close}/go-{history,execution}.pb > "$EVIDENCE_DIR/go-capture.sha256"
+          else
+            sha256sum "$REBALANCE_CAPTURE_OUT"/go-{history,execution}.pb > "$EVIDENCE_DIR/go-capture.sha256"
+          fi
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - name: Clippy and replay captured history
-        if: inputs.worker_go_rebalance_replay == true && inputs.worker_live_rebalance != true
+        env:
+          REPLAY_TEST: ${{ inputs.worker_go_system_replay && 'replays_captured_go_system_workflows' || 'rebalance_v1_replays_captured_go_history' }}
+        if: (inputs.worker_go_rebalance_replay || inputs.worker_go_system_replay) && !inputs.worker_live_rebalance
         working-directory: rust
         run: |
           set +e
@@ -999,10 +1011,10 @@ jobs:
           test_binary=$(jq -r 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "cadence_worker" and .executable != null) | .executable' "$RUNNER_TEMP/worker-test-build.jsonl")
           sha256sum "$test_binary" > "$EVIDENCE_DIR/rust-binary.sha256"
           set +e
-          "$test_binary" --ignored --exact sdk::tests::rebalance_v1_replays_captured_go_history > "$EVIDENCE_DIR/replay.log" 2>&1
+          "$test_binary" --ignored --exact "sdk::tests::$REPLAY_TEST" --show-output > "$EVIDENCE_DIR/replay.log" 2>&1
           result=$?
           if [[ "$result" == 0 ]]; then
-            grep -Fx "test sdk::tests::rebalance_v1_replays_captured_go_history ... ok" "$EVIDENCE_DIR/replay.log"
+            grep -Fx "test sdk::tests::$REPLAY_TEST ... ok" "$EVIDENCE_DIR/replay.log"
             result=$?
           fi
           echo "$result" > "$EVIDENCE_DIR/replay.exit"
@@ -1097,6 +1109,6 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: ${{ inputs.worker_two_cluster_rebalance && 'worker-two-cluster-rebalance' || inputs.worker_live_rebalance && 'worker-live-rebalance' || 'worker-go-rebalance-replay' }}
+          name: ${{ inputs.worker_two_cluster_rebalance && 'worker-two-cluster-rebalance' || inputs.worker_live_rebalance && 'worker-live-rebalance' || inputs.worker_go_system_replay && 'worker-go-system-replay' || 'worker-go-rebalance-replay' }}
           path: ${{ env.EVIDENCE_DIR }}
           retention-days: 3

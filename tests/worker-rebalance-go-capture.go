@@ -89,6 +89,10 @@ func capture() error {
 		time.Sleep(time.Second)
 	}
 
+	if os.Getenv("WORKER_SYSTEM_CAPTURE") == "true" {
+		return captureSystemWorkflows(ctx, rpc, historyRPC)
+	}
+
 	if phase := os.Getenv("REBALANCE_LIVE_PHASE"); phase != "" {
 		if phase == "failed-batch-worker" {
 			return runFailedBatchWorker(ctx, rpc)

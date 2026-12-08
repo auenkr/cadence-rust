@@ -29,8 +29,10 @@ jobs:
             "$GITHUB_SHA" "$(git -C go rev-parse HEAD)" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > out/source.txt
           status=0
           (cd go && go build -p 2 -o ../out/go-server ./cmd/server &&
-            go build -p 2 -o ../out/go-cli ./cmd/tools/cli &&
-            go build -p 2 -o ../out/probe ../tests/frontend-gate/*.go) > out/go-build.log 2>&1 || status=$?
+            go build -p 2 -o ../out/go-cli ./cmd/tools/cli) > out/go-build.log 2>&1 || status=$?
+          if [ "$status" = 0 ]; then
+            (cd tests/frontend-gate && go build -p 2 -o ../../out/probe .) >> out/go-build.log 2>&1 || status=$?
+          fi
           echo "$status" > out/go-build.exit
           test "$status" = 0 || { tail -60 out/go-build.log; exit "$status"; }
           sha256sum out/go-server out/go-cli out/probe > out/go-binaries.sha256

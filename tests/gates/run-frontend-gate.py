@@ -242,6 +242,8 @@ if worker_archival_recovery:
     dyn += ('\nhistory.timerProcessorHistoryArchivalSizeLimit:\n  - value: 0\n'
             'history.numArchiveSystemWorkflows:\n  - value: 1\n'
             'worker.historyScannerEnabled:\n  - value: false\n')
+if args.go_rebalance_capture and os.getenv('WORKER_SYSTEM_CAPTURE') == 'true':
+    dyn += '\nworker.ArchivalsPerIteration:\n  - value: 1\n'
 if args.worker_parent_close:
     dyn += ('\nsystem.enableParentClosePolicyWorker:\n  - value: true\n'
             'history.parentClosePolicyThreshold:\n  - value: 1\n'
@@ -1023,7 +1025,9 @@ def pinot_parity_gate():
         if arm == 'go':
             if not wait_go_services(service, services):
                 return
-        elif not wait_service_markers(service, {f'{name} started' for name in services}):
+        elif not wait_service_markers(service, {'Cadence TChannel frontend listening',
+                                                'Cadence internal matching gRPC listening',
+                                                'history started', 'worker started'}):
             return
         running_binary = Path(f'/proc/{procs[service].pid}/exe')
         digest = subprocess.check_output(['sha256sum', running_binary], text=True)
