@@ -39,7 +39,7 @@ All dispatches use `b640d028eff023281f7ee5dfa31d6553cc31ec4d`, Rust tree `1c4ce3
 | --- | --- | --- |
 | [48157825765](https://github.com/auenkr/cadence-rust/actions/runs/48157825765) | c1, 2 repetitions, `trace_decision=true` | Success. Artifact verification passed. |
 | [48157932963](https://github.com/auenkr/cadence-rust/actions/runs/48157932963) | c1/16/64, 5 repetitions, untraced, defaults | Success. Artifact verification passed. |
-| [48157940059](https://github.com/auenkr/cadence-rust/actions/runs/48157940059) | c1/16/64, 5 repetitions, untraced, `history.transferProcessorMaxPollRPS=1000` in both arms | Pending |
+| [48157940059](https://github.com/auenkr/cadence-rust/actions/runs/48157940059) | c1/16/64, 5 repetitions, untraced, `history.transferProcessorMaxPollRPS=1000` in both arms | Success. Artifact verification passed. |
 | [48157920411](https://github.com/auenkr/cadence-rust/actions/runs/48157920411) | Workspace `rust-ci.yml`, `clean_target=true` | Success. Formatting and clippy passed, 4,072 tests passed and 36 were ignored. Target `/home/runner/work/_temp/cargo-target-final`. |
 | [48157927001](https://github.com/auenkr/cadence-rust/actions/runs/48157927001) | `docker-dropin-e2e.yml`, `db=mysql`, `worker_impl=rust`, canaries on | Success. SDK samples, restart, and all four canary jobs passed. |
 
@@ -75,3 +75,15 @@ On EPYC 7763, all 4,000 measured workflows completed. The c1 median p95 was 50.7
 | Histories near p95 with both decision loads waiting more than 5 ms | 0 / 40 | 40 / 40 |
 
 For the Rust workflows near p95, the second decision’s notification-to-read interval was 36.80 ms median and 38.27 ms p95. Across the full trace, including warmup, first start RPC send to first transfer read was 39.72 ms at p95. The Matching hop measured 0.83/0.79 ms at p95 for the two decisions, and `RecordDecisionTaskStarted` return to Frontend poll return measured 0.57/0.57 ms. The traced p95 span of 98.84 ms closely matched the client’s 99.77 ms. Run `python3 memory/evidence/perf-c1-hop-trace-analysis.py <paired-benchmark-dir>` for the full hop breakdown.
+
+### Raised-limit diagnostic
+
+On EPYC 7763, the same CPU model as the traced run, raising the limit to 1,000 in both arms removed the plateau. The Go and Rust binary SHA256 manifests matched the untraced default run exactly. The runner instances differed, and the default untraced run used a different CPU model. The resolved Compose files and `development.yaml` show the same override in both arms. All 30 measurements completed 1,000/1,000 workflows. [Run 48157940059](https://github.com/auenkr/cadence-rust/actions/runs/48157940059)
+
+| Concurrency | Go / Rust workflows/s | Go / Rust p50, ms | Go / Rust p95, ms |
+| ---: | ---: | ---: | ---: |
+| 1 | 24.724 / 40.751 | 39.403 / 24.222 | 47.322 / 26.897 |
+| 16 | 44.558 / 64.395 | 361.702 / 239.132 | 507.465 / 356.664 |
+| 64 | 22.134 / 61.655 | 3334.553 / 864.740 | 4177.952 / 1596.372 |
+
+Neither arm had a workflow with two decision dispatches of at least 35 ms among the 100 samples closest to p95. Rust p95 was lower in all five c1 pairs, and Rust throughput was higher in all 15 pairs. This is a configuration intervention. At the Go-compatible defaults, the traced Rust c1 p95 was higher and the untraced Rust c1 p95 was 0.137 ms higher. The requested pair of default-policy c1 improvements was not achieved. The branch contains investigation evidence only.
