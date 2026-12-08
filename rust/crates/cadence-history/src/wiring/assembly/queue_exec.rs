@@ -281,6 +281,10 @@ fn tl_kind(v: i32) -> t::TaskListKind {
 
 /// Go `persistence.Task` -> typed task struct by task type.
 fn typed_task(inner: &Arc<dyn q::PersistenceTask>) -> Option<Arc<dyn t::PersistenceTask>> {
+    use crate::task::deps::ptask_type::{
+        TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT, TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE,
+        TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE,
+    };
     use crate::wiring::persistence::queues::SqlHistoryTask;
     let row = inner.as_any()?.downcast_ref::<SqlHistoryTask>()?;
     if let Some(x) = row.transfer_task() {
@@ -373,6 +377,19 @@ fn typed_task(inner: &Arc<dyn q::PersistenceTask>) -> Option<Arc<dyn t::Persiste
                 task_data: td(),
                 target_domain_ids: x.target_domain_ids.clone(),
             }),
+            TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE => Arc::new(t::AcquireSemaphoreTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+                initiated_id: x.schedule_id,
+                task_list: x.task_list.clone(),
+            }),
+            TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE => Arc::new(t::ReleaseSemaphoreTask {
+                workflow_identifier: wf(),
+                task_data: td(),
+                initiated_id: x.schedule_id,
+                task_list: x.task_list.clone(),
+                semaphore_name: x.semaphore_name.clone(),
+            }),
             _ => return None,
         });
     }
@@ -426,6 +443,12 @@ fn typed_task(inner: &Arc<dyn q::PersistenceTask>) -> Option<Arc<dyn t::Persiste
             task_data: td,
             event_id: x.event_id,
             timeout_type: x.timeout_type,
+        }),
+        TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT => Arc::new(t::SemaphoreAcquireTimeoutTask {
+            workflow_identifier: wf,
+            task_data: td,
+            event_id: x.event_id,
+            task_list: x.task_list.clone(),
         }),
         _ => return None,
     })

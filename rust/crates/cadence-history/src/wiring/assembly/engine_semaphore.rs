@@ -5,9 +5,10 @@
 //! over the engine `Inner` so the hold is flushed through
 //! `upsert_semaphore_infos` / `delete_semaphore_infos`.
 
-use cadence_api::enums::EventType;
+use cadence_api::enums::{EventType, SemaphoreAcquireFailedCause};
 use cadence_api::tasks::{
-    SemaphoreAcquireInitiatedEventAttributes, SemaphoreAcquiredEventAttributes,
+    SemaphoreAcquireFailedEventAttributes, SemaphoreAcquireInitiatedEventAttributes,
+    SemaphoreAcquiredEventAttributes, SemaphoreReleasedEventAttributes,
 };
 use cadence_persistence::history_contract as pc;
 
@@ -139,7 +140,53 @@ impl EngineMutableState {
             )
         };
         g.semaphores = sems;
-        res.map(|(_, info)| info)
+        res.map(|(_, info)| {
+            g.gen_semaphore_acquire_tasks(&info);
+            info
+        })
+    }
+
+    pub(super) fn fail_semaphore_acquire(
+        &self,
+        initiated_id: i64,
+        cause: SemaphoreAcquireFailedCause,
+    ) -> HResult<()> {
+        let now = self.now();
+        let mut g = self.inner.lock().unwrap();
+        g.push_event(EventType::SemaphoreAcquireFailed, now, |e| {
+            e.semaphore_acquire_failed_event_attributes =
+                Some(SemaphoreAcquireFailedEventAttributes {
+                    initiated_event_id: initiated_id,
+                    cause: Some(cause),
+                });
+        });
+        g.delete_semaphore_hold(initiated_id);
+        Ok(())
+    }
+
+    pub(super) fn release_semaphore(
+        &self,
+        completed_id: i64,
+        initiated_id: i64,
+    ) -> Result<(), SemaphoreOpError> {
+        let now = self.now();
+        let mut g = self.inner.lock().unwrap();
+        const OP: &str = "add-semaphore-released-event";
+        let exec = Exec { g: &mut g, now_ns: now };
+        exec.check_mutability(OP)?;
+        let Some(hold) = g.semaphores.get_semaphore_info(initiated_id).cloned() else {
+            return Err(SemaphoreOpError::Caller(format!("{OP}: invalid history action")));
+        };
+        g.push_event(EventType::SemaphoreReleased, now, |e| {
+            e.semaphore_released_event_attributes = Some(SemaphoreReleasedEventAttributes {
+                initiated_event_id: initiated_id,
+                decision_task_completed_event_id: completed_id,
+                token_id: hold.token_id,
+            });
+        });
+        g.gen_semaphore_release_task(&hold);
+        g.delete_semaphore_hold(initiated_id);
+        Ok(())
     }
 
     /// Whether the run holds or waits for `name` (Go `GetSemaphoreInfoByName`).
@@ -150,6 +197,17 @@ impl EngineMutableState {
             .semaphores
             .get_semaphore_info_by_name(name)
             .is_some()
+    }
+}
+
+impl Inner {
+    pub(super) fn delete_semaphore_hold(&mut self, initiated_id: i64) {
+        let mut semaphores = std::mem::take(&mut self.semaphores);
+        let _ = semaphores.delete_semaphore_info(
+            &mut Exec { g: self, now_ns: 0 },
+            initiated_id,
+        );
+        self.semaphores = semaphores;
     }
 }
 
@@ -191,100 +249,5 @@ mod tests {
             token_id: 2,
         };
         assert_eq!(from_record(&to_record(&i)), i);
-    }
-}
-
-#[cfg(test)]
-mod decision_tests {
-    use super::super::engine_decision_ops::{resolve_semaphore_lookups, SemaphoreLookup};
-    use async_trait::async_trait;
-    use cadence_api::enums::DecisionType;
-    use cadence_api::tasks::{AcquireSemaphoreDecisionAttributes, Decision};
-    use cadence_persistence::semaphores::{AcquireError, SemaphoreError, SemaphoreMetadata};
-
-    #[derive(Debug)]
-    struct Store;
-    #[async_trait]
-    impl cadence_persistence::SemaphorePersistence for Store {
-        async fn create_semaphore(
-            &self,
-            _: &str,
-            _: &str,
-            _: i32,
-            _: i32,
-        ) -> Result<SemaphoreMetadata, SemaphoreError> {
-            unimplemented!()
-        }
-        async fn get_semaphore_metadata(
-            &self,
-            _: &str,
-            name: &str,
-        ) -> Result<SemaphoreMetadata, AcquireError> {
-            match name {
-                "ok" => Ok(SemaphoreMetadata {
-                    size: 1,
-                    bucket_size: 1,
-                }),
-                "missing" => Err(AcquireError::NotFound(
-                    cadence_api::errors::EntityNotExistsError::new("nope"),
-                )),
-                _ => Err(AcquireError::Internal("boom".into())),
-            }
-        }
-        async fn scan_semaphore_bucket(
-            &self,
-            _: &str,
-            _: &str,
-            _: i32,
-            _: usize,
-            _: Option<&[u8]>,
-        ) -> Result<cadence_persistence::semaphores::SemaphoreBucketPage, AcquireError> {
-            unimplemented!()
-        }
-        async fn get_semaphore_ownership_by_token(
-            &self,
-            _: &str,
-            _: &str,
-            _: i32,
-            _: i32,
-        ) -> Result<String, AcquireError> {
-            unimplemented!()
-        }
-        async fn grant_semaphore_token(
-            &self,
-            _: &str,
-            _: &str,
-            _: i32,
-            _: i32,
-            _: &str,
-        ) -> Result<cadence_persistence::semaphores::GrantOutcome, AcquireError> {
-            unimplemented!()
-        }
-    }
-
-    fn acquire(name: &str) -> Decision {
-        Decision {
-            decision_type: Some(DecisionType::AcquireSemaphore),
-            acquire_semaphore_decision_attributes: Some(AcquireSemaphoreDecisionAttributes {
-                semaphore_name: name.into(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }
-    }
-
-    #[tokio::test]
-    async fn lookups_map_found_missing_and_failed() {
-        let ds = vec![
-            acquire("ok"),
-            acquire("missing"),
-            acquire("other"),
-            acquire("ok"),
-        ];
-        let m = resolve_semaphore_lookups(&Store, "d", &ds).await;
-        assert_eq!(m.len(), 3);
-        assert_eq!(m["ok"], SemaphoreLookup::Found);
-        assert!(matches!(m["missing"], SemaphoreLookup::NotFound(_)));
-        assert!(matches!(m["other"], SemaphoreLookup::Failed(_)));
     }
 }

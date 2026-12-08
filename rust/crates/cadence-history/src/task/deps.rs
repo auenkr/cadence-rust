@@ -730,6 +730,8 @@ pub mod ptask_type {
     pub const TRANSFER_TASK_TYPE_RECORD_WORKFLOW_CLOSED: i32 = 9;
     pub const TRANSFER_TASK_TYPE_RECORD_CHILD_EXECUTION_COMPLETED: i32 = 10;
     pub const TRANSFER_TASK_TYPE_APPLY_PARENT_CLOSE_POLICY: i32 = 11;
+    pub const TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE: i32 = 12;
+    pub const TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE: i32 = 13;
     // persistence.TaskType* (timer)
     pub const TASK_TYPE_DECISION_TIMEOUT: i32 = 0;
     pub const TASK_TYPE_ACTIVITY_TIMEOUT: i32 = 1;
@@ -738,6 +740,7 @@ pub mod ptask_type {
     pub const TASK_TYPE_DELETE_HISTORY_EVENT: i32 = 4;
     pub const TASK_TYPE_ACTIVITY_RETRY_TIMER: i32 = 5;
     pub const TASK_TYPE_WORKFLOW_BACKOFF_TIMER: i32 = 6;
+    pub const TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT: i32 = 7;
 }
 
 /// persistence.WorkflowBackoffTimeoutType*
@@ -980,6 +983,12 @@ define_ptask!(
     TASK_TYPE_DELETE_HISTORY_EVENT,
     {}
 );
+define_ptask!(AcquireSemaphoreTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE,
+    {initiated_id:i64,task_list:String});
+define_ptask!(ReleaseSemaphoreTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE,
+    {initiated_id:i64,task_list:String,semaphore_name:String});
+define_ptask!(SemaphoreAcquireTimeoutTask, HistoryTaskCategory::Timer, TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT,
+    {event_id:i64,task_list:String});
 define_ptask!(ActivityRetryTimerTask, HistoryTaskCategory::Timer, TASK_TYPE_ACTIVITY_RETRY_TIMER,
     { event_id: i64, attempt: i64 });
 define_ptask!(WorkflowBackoffTimerTask, HistoryTaskCategory::Timer, TASK_TYPE_WORKFLOW_BACKOFF_TIMER,

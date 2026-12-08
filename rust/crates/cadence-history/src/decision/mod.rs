@@ -15,7 +15,6 @@ pub const FAILURE_REASON_DECISION_BLOB_SIZE_EXCEEDS_LIMIT: &str =
     "DECISION_BLOB_SIZE_EXCEEDS_LIMIT";
 /// Go `execution.ErrTooManyPendingActivities` message.
 pub const ERR_TOO_MANY_PENDING_ACTIVITIES: &str = "Too many pending activities";
-pub const FAILURE_REASON_SEMAPHORE_NOT_FOUND: &str = "SEMAPHORE_NOT_FOUND";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecisionError {
     pub kind: DecisionErrorKind,
@@ -763,10 +762,6 @@ pub fn validate_acquire_semaphore_attributes(
     }
     Ok(())
 }
-pub fn fail_workflow_semaphore_not_found_details(name: &str, domain_name: &str) -> String {
-    format!("semaphore \"{name}\" does not exist in domain \"{domain_name}\"")
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn validate_cancel_external_workflow_execution_attributes(
     lookup: &impl DomainReplicationLookup,

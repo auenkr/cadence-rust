@@ -89,7 +89,7 @@ impl SemaphoreState {
     ) -> Result<(SemaphoreEvent, SemaphoreInfo), S::Error> {
         const OP: &str = "add-semaphore-acquire-initiated-event";
         execution.check_mutability(OP)?;
-        if self.get_semaphore_info_by_name(&name).is_some() {
+        if !self.pending.is_empty() {
             return Err(execution.caller_error(OP));
         }
         let event = execution.add_semaphore_event(SemaphoreEventAttributes::AcquireInitiated {
@@ -118,15 +118,16 @@ impl SemaphoreState {
             version: event.version,
             initiated_id: event.id,
             semaphore_name: semaphore_name.clone(),
-            owner_id: format!(
-                "{}:{}:{}:{}",
-                execution.workflow_id().len(),
-                execution.workflow_id(),
-                execution.run_id(),
-                event.id
-            ),
-            acquire_deadline_unix_nanos: event.timestamp_unix_nanos
-                + i64::from(*wait_timeout_seconds) * 1_000_000_000,
+            owner_id: cadence_common::semaphore::Owner {
+                workflow_id: execution.workflow_id().into(),
+                run_id: execution.run_id().into(),
+                hold_id: event.id,
+            }
+            .encode(),
+            acquire_deadline_unix_nanos: (event.timestamp_unix_nanos
+                + i64::from(*wait_timeout_seconds) * 1_000_000_000)
+            .div_euclid(1_000_000)
+                * 1_000_000,
             token_id: 0,
         };
         self.upsert_semaphore_info(info.clone());
@@ -142,7 +143,7 @@ impl SemaphoreState {
         execution.check_mutability(OP)?;
         if self
             .get_semaphore_info(initiated_event_id)
-            .is_none_or(|info| info.token_id == token_id)
+            .is_none_or(|info| info.token_id > 0)
         {
             return Err(execution.internal_error(OP));
         }
