@@ -14,7 +14,7 @@ on:
         default: false
 
 concurrency:
-  group: replication-sim-${{ github.ref }}
+  group: replication-sim-${{ github.ref }}${{ inputs.mixed_history && '-mixed-history' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -48,20 +48,16 @@ jobs:
           MIXED_HISTORY: ${{ inputs.mixed_history }}
         run: |
           set -o pipefail
-          release_args=()
-          if [[ "$MIXED_HISTORY" == true ]]; then
-            release_args=(--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16)
-          fi
-          docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci \
-            "${release_args[@]}" -t cadence-rust:ci . \
-            > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
           git rev-parse HEAD > out/head-sha.txt
           git -C go rev-parse HEAD > out/go-head-sha.txt
           if [[ "$MIXED_HISTORY" == true ]]; then
-            docker build -f tests/replication/Dockerfile.mixed-history -t cadence-mixed-history:ci .
+            docker build -f tests/replication/Dockerfile.mixed-history -t cadence-mixed-history:ci . \
+              > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
             docker run --rm --entrypoint sha256sum cadence-mixed-history:ci /usr/local/bin/cadence-history \
               | tee out/rust-binary.sha256
           else
+            docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci \
+              -t cadence-rust:ci . > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
             docker build -f rust/docker/Dockerfile.auto-setup --build-arg RUST_IMAGE=cadence-rust:ci \
               -t cadence-rust-auto:ci . > out/auto-build.log 2>&1 || { tail -40 out/auto-build.log; exit 1; }
             docker run --rm --entrypoint sha256sum cadence-rust-auto:ci \
