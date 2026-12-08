@@ -181,11 +181,11 @@ pub async fn scan_shard_activity(
         .as_deref()
         .filter(|d| !d.is_empty())
     {
-        hb = decode_input(d)?;
+        hb = decode_input::<Option<_>>(d)?.unwrap_or(hb);
     }
     let shards = params.shards.clone().unwrap_or_default();
     let mut i = hb.last_shard_index_handled + 1;
-    while (i as usize) < shards.len() {
+    while i < shards.len() as i64 {
         let report = scan_shard(&c, &ctx, &params, shards[i as usize], &hb).await?;
         let mut reports = hb.reports.take().unwrap_or_default();
         reports.push(report);
@@ -500,11 +500,11 @@ pub async fn fix_shard_activity(
         .as_deref()
         .filter(|d| !d.is_empty())
     {
-        hb = decode_input(d)?;
+        hb = decode_input::<Option<_>>(d)?.unwrap_or(hb);
     }
     let entries = params.corrupted_keys_entries.clone().unwrap_or_default();
     let mut i = hb.last_shard_index_handled + 1;
-    while (i as usize) < entries.len() {
+    while i < entries.len() as i64 {
         let e = &entries[i as usize];
         let report =
             fix_shard(&c, &ctx, &params, e.shard_id, e.corrupted_keys.clone(), &hb).await?;

@@ -144,7 +144,11 @@ pub struct FixReportError {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ScanShardHeartbeatDetails {
-    #[serde(rename = "LastShardIndexHandled", deserialize_with = "null_as_default")]
+    #[serde(
+        rename = "LastShardIndexHandled",
+        default = "unhandled_shard_index",
+        deserialize_with = "decode_heartbeat_shard_index"
+    )]
     pub last_shard_index_handled: i64,
     #[serde(rename = "Reports")]
     pub reports: Option<Vec<ScanReport>>,
@@ -153,10 +157,24 @@ pub struct ScanShardHeartbeatDetails {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FixShardHeartbeatDetails {
-    #[serde(rename = "LastShardIndexHandled", deserialize_with = "null_as_default")]
+    #[serde(
+        rename = "LastShardIndexHandled",
+        default = "unhandled_shard_index",
+        deserialize_with = "decode_heartbeat_shard_index"
+    )]
     pub last_shard_index_handled: i64,
     #[serde(rename = "Reports")]
     pub reports: Option<Vec<FixReport>>,
+}
+
+fn unhandled_shard_index() -> i64 {
+    -1
+}
+
+fn decode_heartbeat_shard_index<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<i64, D::Error> {
+    Ok(Option::deserialize(deserializer)?.unwrap_or_else(unhandled_shard_index))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -303,6 +321,16 @@ impl FixResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn omitted_or_null_heartbeat_index_resumes_at_the_first_shard() {
+        for json in ["{}", r#"{"LastShardIndexHandled":null}"#] {
+            let scan: ScanShardHeartbeatDetails = serde_json::from_str(json).unwrap();
+            let fix: FixShardHeartbeatDetails = serde_json::from_str(json).unwrap();
+            assert_eq!(scan.last_shard_index_handled, -1);
+            assert_eq!(fix.last_shard_index_handled, -1);
+        }
+    }
 
     #[test]
     fn partial_reports_apply_go_zero_values() {
