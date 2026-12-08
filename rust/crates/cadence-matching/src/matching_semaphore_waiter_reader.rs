@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{mpsc, watch, Notify},
+    sync::{mpsc, watch, Mutex, Notify},
     task::{JoinHandle, JoinSet},
     time::{sleep, sleep_until, Instant},
 };
@@ -54,7 +54,7 @@ pub struct WaiterReader {
     state: Arc<ReaderState>,
     max_read_level: Arc<dyn Fn() -> i64 + Send + Sync>,
     shutdown: watch::Sender<bool>,
-    done: Option<JoinHandle<()>>,
+    done: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Drop for WaiterReader {
@@ -92,7 +92,7 @@ impl WaiterReader {
             state,
             max_read_level: config.max_read_level,
             shutdown,
-            done: Some(done),
+            done: Mutex::new(Some(done)),
         }
     }
 
@@ -115,10 +115,12 @@ impl WaiterReader {
         self.shutdown.send_replace(true);
     }
 
-    pub async fn stop(mut self) {
+    pub async fn stop(&self) {
         self.signal_stop();
-        if let Some(done) = self.done.take() {
-            let _ = done.await;
+        let mut done = self.done.lock().await;
+        if let Some(task) = done.as_mut() {
+            let _ = task.await;
+            *done = None;
         }
     }
 }

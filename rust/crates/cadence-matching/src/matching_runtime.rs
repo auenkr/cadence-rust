@@ -1188,7 +1188,7 @@ impl MatchingRuntime {
             Ok(())
         };
         if let Some(semaphore) = &self.native_semaphore {
-            semaphore.stop_all();
+            semaphore.stop_all_and_wait().await;
         }
         // Go Stop also stops every semaphore bucket, not only the ones the ring moved away.
         self.matching.stop_semaphores();

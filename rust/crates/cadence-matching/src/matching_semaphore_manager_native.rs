@@ -434,6 +434,16 @@ impl Manager {
     /// Go `Manager.Stop`: later acquires get `NotReady`. Runs the teardown once,
     /// so `on_stop` fires once and a repeat call changes nothing.
     pub fn stop(&self) {
+        drop(self.begin_stop());
+    }
+
+    pub(super) async fn stop_and_wait(&self) {
+        if let Some(waiters) = self.begin_stop() {
+            waiters.reader.stop().await;
+        }
+    }
+
+    fn begin_stop(&self) -> Option<Arc<BucketWaiters>> {
         let first_stop = {
             let mut index = self.index.lock().expect("semaphore manager lock");
             let first_stop = index.state != State::Stopped;
@@ -441,9 +451,10 @@ impl Manager {
             first_stop
         };
         if !first_stop {
-            return;
+            return None;
         }
-        if let Some(waiters) = self.waiters.lock().expect("semaphore waiter lock").take() {
+        let waiters = self.waiters.lock().expect("semaphore waiter lock").take();
+        if let Some(waiters) = &waiters {
             waiters.reader.signal_stop();
             waiters.writer.stop();
         }
@@ -451,6 +462,7 @@ impl Manager {
         // that can no longer serve. The index lock is not held across the callback.
         (self.on_stop)(self);
         self.startup_done.send_replace(true);
+        waiters
     }
 
     fn is_running(&self) -> bool {

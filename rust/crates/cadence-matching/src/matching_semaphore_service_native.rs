@@ -53,6 +53,11 @@ impl NativeSemaphoreService {
             manager.stop();
         }
     }
+    pub(crate) async fn stop_all_and_wait(&self) {
+        let managers = self.registry.all_managers();
+        let stops = managers.iter().map(|manager| manager.stop_and_wait());
+        futures_util::future::join_all(stops).await;
+    }
     pub fn sweep_idle(&self, now_nanos: i64) {
         self.registry.sweep_idle(now_nanos);
     }
