@@ -18,6 +18,8 @@ use crate::metrics::{self, Sink};
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 
 pub const EXECUTOR_MAX_DEFERRED_TASKS: usize = 10_000;
+/// Go uses the same size for the persistence page, executor pool and ready queue.
+/// The SDK's activity and decision execution limits are configured separately.
 pub const TASK_LIST_BATCH_SIZE: usize = 32;
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
 pub const SCOPE: &str = "tasklistscavenger";
@@ -250,16 +252,15 @@ impl Scavenger {
                     return true;
                 }
             }
-            tokio::select! {
-                _ = space => {}
-                _ = tokio::time::sleep(Duration::from_millis(200)) => {}
-            }
+            space.await;
         }
     }
 
     async fn worker(self: Arc<Self>) {
         loop {
             let ready = self.notify.notified();
+            tokio::pin!(ready);
+            ready.as_mut().enable();
             let job = {
                 let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
                 if !self.alive() {
@@ -271,10 +272,7 @@ impl Scavenger {
                 self.space.notify_one();
             }
             let Some(job) = job else {
-                tokio::select! {
-                    _ = ready => {}
-                    _ = tokio::time::sleep(Duration::from_millis(500)) => {}
-                }
+                ready.await;
                 continue;
             };
             let status = match &job {
@@ -341,8 +339,9 @@ impl Scavenger {
 
     async fn await_executor(&self) {
         let mut outstanding = self.outstanding.load(Ordering::SeqCst);
-        let mut ticker = tokio::time::interval(self.opts.executor_poll_interval);
-        ticker.tick().await;
+        let period = self.opts.executor_poll_interval;
+        let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         while outstanding > 0 {
             // Go: select { case <-ticker.Chan(): ... case <-s.stopC: return }
             let stopped = self.stopped.notified();
@@ -889,7 +888,7 @@ mod tests {
         s.outstanding.store(1, Ordering::SeqCst);
         let s2 = s.clone();
         let h = tokio::spawn(async move { s2.await_executor().await });
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::task::yield_now().await;
         s.request_stop();
         tokio::time::timeout(Duration::from_secs(2), h)
             .await
@@ -941,6 +940,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pinned_go_starts_32_executor_workers_and_one_list_loop() {
+        let s = Scavenger::new(
+            Arc::new(CountingStore::default()),
+            metrics::noop(),
+            Options::default(),
+        );
+        let tasks = s.start();
+        assert_eq!(tasks.len(), 33);
+        assert_eq!(EXECUTOR_MAX_DEFERRED_TASKS, 10_000);
+        s.stop(tasks).await;
+    }
+
+    #[tokio::test]
     async fn submit_blocks_when_run_queue_is_full_like_go_channel() {
         let s = Scavenger::new(
             Arc::new(CountingStore::default()),
@@ -964,7 +976,16 @@ mod tests {
                 .await
                 .unwrap()
         );
-        s.alive.store(false, Ordering::SeqCst);
-        assert!(!s.submit(Job::Orphans).await);
+        let blocked = s.submit(Job::Orphans);
+        tokio::pin!(blocked);
+        tokio::select! {
+            biased;
+            _ = &mut blocked => panic!("submit must wait for space or stop"),
+            _ = tokio::task::yield_now() => {}
+        }
+        s.request_stop();
+        assert!(!tokio::time::timeout(Duration::from_secs(2), blocked)
+            .await
+            .unwrap());
     }
 }

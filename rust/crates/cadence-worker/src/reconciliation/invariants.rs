@@ -22,7 +22,7 @@ pub const END_EVENT_ID: i64 = i64::MAX;
 const HISTORY_PAGE_SIZE: i64 = 1;
 
 pub(crate) fn err_str(e: &PersistenceError) -> String {
-    e.to_string()
+    super::fetcher::persistence_error_text(e)
 }
 
 /// Go `Open`. A Preparing execution can append history before updating its execution row.
@@ -155,10 +155,27 @@ fn failed(name: &str, info: &str, details: impl Into<String>) -> CheckResult {
     CheckResult::new(C::Failed, name, info, details)
 }
 
+const CONTEXT_ERROR: &str = "failed to check: context expired or cancelled";
+
+fn check_context(pr: &Retryer, name: &str) -> Option<CheckResult> {
+    pr.context_error()
+        .map(|error| failed(name, CONTEXT_ERROR, error))
+}
+
+fn fix_context(pr: &Retryer, name: &str) -> Option<FixResult> {
+    pr.context_error()
+        .map(|error| FixResult::new(F::Failed, name, CONTEXT_ERROR, error))
+}
+
 macro_rules! fix_by_delete_impl {
     () => {
         fn fix<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, FixResult> {
-            Box::pin(async move { fix_by_delete(self, e, &self.pr, &*self.dc).await })
+            Box::pin(async move {
+                if let Some(result) = fix_context(&self.pr, self.name()) {
+                    return result;
+                }
+                fix_by_delete(self, e, &self.pr, &*self.dc).await
+            })
         }
     };
 }
@@ -173,6 +190,9 @@ impl Invariant for HistoryExists {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
+            if let Some(result) = check_context(&self.pr, n) {
+                return result;
+            }
             let AnyEntity::Concrete(ce) = e else {
                 return failed(n, "failed to check: expected concrete execution", "");
             };
@@ -236,6 +256,9 @@ impl Invariant for InactiveDomainExists {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
+            if let Some(result) = check_context(&self.pr, n) {
+                return result;
+            }
             let AnyEntity::Concrete(ce) = e else {
                 return failed(n, "failed to check: expected concrete execution", "");
             };
@@ -275,6 +298,9 @@ impl Invariant for OpenCurrentExecution {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
+            if let Some(result) = check_context(&self.pr, n) {
+                return result;
+            }
             let AnyEntity::Concrete(ce) = e else {
                 return failed(n, "failed to check: expected concrete execution", "");
             };
@@ -375,6 +401,9 @@ impl Invariant for ConcreteExecutionExists {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
+            if let Some(result) = check_context(&self.pr, n) {
+                return result;
+            }
             let AnyEntity::Current(ce) = e else {
                 return failed(n, "failed to check: expected current execution", "");
             };
@@ -421,6 +450,9 @@ impl Invariant for ConcreteExecutionExists {
     fn fix<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, FixResult> {
         Box::pin(async move {
             let n = self.name();
+            if let Some(result) = fix_context(&self.pr, n) {
+                return result;
+            }
             let AnyEntity::Current(ce) = e else {
                 return FixResult::new(
                     F::Failed,
@@ -484,6 +516,9 @@ impl Invariant for MismatchedRecords {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
+            if let Some(result) = check_context(&self.pr, n) {
+                return result;
+            }
             let AnyEntity::Concrete(ce) = e else {
                 return failed(n, "failed to check: expected concrete execution", "");
             };
@@ -539,6 +574,9 @@ impl Invariant for HistoryInvalid {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
+            if let Some(result) = check_context(&self.pr, n) {
+                return result;
+            }
             let AnyEntity::Concrete(ce) = e else {
                 return failed(n, "failed to check: expected concrete execution", "");
             };
@@ -619,6 +657,9 @@ impl Invariant for TimerInvalid {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
+            if let Some(result) = check_context(&self.pr, n) {
+                return result;
+            }
             let AnyEntity::Timer(t) = e else {
                 return failed(n, "failed to check: expected timer entity", "");
             };
@@ -658,6 +699,9 @@ impl Invariant for TimerInvalid {
     fn fix<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, FixResult> {
         Box::pin(async move {
             let n = self.name();
+            if let Some(result) = fix_context(&self.pr, n) {
+                return result;
+            }
             let check = match check_before_fix(self, e).await {
                 Ok(c) => c,
                 Err(f) => return f,

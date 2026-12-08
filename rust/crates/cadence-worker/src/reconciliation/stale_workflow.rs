@@ -320,22 +320,24 @@ impl StaleWorkflow {
             next_page_token: Vec::new(),
             shard_id: self.pr.shard_id(),
         };
-        let resp =
-            match tokio::time::timeout(Duration::from_secs(5), self.pr.read_history_branch(req))
-                .await
-            {
-                Ok(Ok(r)) => r,
-                Ok(Err(err)) => {
-                    return Err(read_err(self.pr.shard_id(), &branch_token, err.to_string()))
-                }
-                Err(_) => {
-                    return Err(read_err(
-                        self.pr.shard_id(),
-                        &branch_token,
-                        "context deadline exceeded".into(),
-                    ))
-                }
-            };
+        let resp = match tokio::time::timeout(
+            Duration::from_secs(5),
+            self.pr.without_activity().read_history_branch(req),
+        )
+        .await
+        {
+            Ok(Ok(r)) => r,
+            Ok(Err(err)) => {
+                return Err(read_err(self.pr.shard_id(), &branch_token, err.to_string()))
+            }
+            Err(_) => {
+                return Err(read_err(
+                    self.pr.shard_id(),
+                    &branch_token,
+                    "context deadline exceeded".into(),
+                ))
+            }
+        };
         let evs = events(&resp);
         let Some(first) = evs.first() else {
             return Err(failed(
@@ -421,7 +423,7 @@ impl StaleWorkflow {
             };
             let resp = match tokio::time::timeout(
                 Duration::from_secs(5),
-                self.pr.read_history_branch(req),
+                self.pr.without_activity().read_history_branch(req),
             )
             .await
             {

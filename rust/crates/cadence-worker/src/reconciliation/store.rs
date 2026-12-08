@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use cadence_common::{ExponentialRetryPolicy, Retrier};
 use serde::{Deserialize, Serialize};
 
 use super::blobstore::{Blob, Client};
@@ -11,7 +12,7 @@ use super::invariant::{ManagerCheckResult, ManagerFixResult};
 
 pub const SEPARATOR_TOKEN: &[u8] = b"\r\n";
 pub const TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_RETRIES: u32 = 3;
+const MAX_RETRIES: usize = 3;
 const INITIAL_RETRY_DELAY: Duration = Duration::from_secs(2);
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(30);
 
@@ -153,14 +154,17 @@ impl<T: Serialize> BlobstoreWriter<T> {
 }
 
 /// Go `backoff.ThrottleRetry` with all errors retryable: exponential from 2s
-/// capped at 30s, at most 3 attempts within 2*Timeout.
+/// capped at 30s, at most 3 retries within 2*Timeout.
 async fn put_with_retry(client: Arc<dyn Client>, key: String, blob: Blob) -> Result<(), String> {
     let start = tokio::time::Instant::now();
-    let expiration = TIMEOUT * 2;
-    let mut delay = INITIAL_RETRY_DELAY;
-    let mut attempt = 0;
+    let mut retry = Retrier::new(
+        ExponentialRetryPolicy::new(INITIAL_RETRY_DELAY)
+            .with_maximum_interval(MAX_RETRY_DELAY)
+            .with_expiration_interval(TIMEOUT * 2)
+            .with_maximum_attempts(MAX_RETRIES),
+    );
+    let mut previous_error = None;
     loop {
-        attempt += 1;
         let (c, k, b) = (client.clone(), key.clone(), blob.clone());
         let r =
             match tokio::time::timeout(TIMEOUT, tokio::task::spawn_blocking(move || c.put(&k, &b)))
@@ -174,11 +178,11 @@ async fn put_with_retry(client: Arc<dyn Client>, key: String, blob: Blob) -> Res
             Ok(()) => return Ok(()),
             Err(e) => e,
         };
-        if attempt >= MAX_RETRIES || start.elapsed() + delay > expiration {
-            return Err(err);
-        }
+        let Some(delay) = retry.next_backoff_at(&mut rand::thread_rng(), start.elapsed()) else {
+            return Err(previous_error.unwrap_or(err));
+        };
+        previous_error = Some(err);
         tokio::time::sleep(delay).await;
-        delay = (delay * 2).min(MAX_RETRY_DELAY);
     }
 }
 
@@ -230,14 +234,13 @@ impl<E: Entity> BlobstoreIterator<E> {
     }
 
     pub fn next_entity(&mut self) -> Result<Option<ScanOutputEntity<E>>, String> {
-        if let Some(e) = self.pending_err.take() {
-            self.next_page = None;
-            return Err(e);
+        if let Some(e) = &self.pending_err {
+            return Err(e.clone());
         }
         let item = self.buffered.pop_front();
         self.advance();
         if item.is_none() {
-            return Err("iterator has no more entities".into());
+            return Err("iterator has reached end".into());
         }
         Ok(item)
     }
@@ -284,6 +287,56 @@ mod tests {
     use super::super::entity::{CurrentExecution, Execution};
     use super::super::invariant::CheckResultType;
     use super::*;
+
+    #[test]
+    fn blob_iterator_retains_the_terminal_fetch_error() {
+        let dir = std::env::temp_dir().join(format!("recon-{}", uuid::Uuid::new_v4()));
+        let client = Arc::new(FileClient::new(dir.to_str()).unwrap());
+        let mut iterator = BlobstoreIterator::<super::super::entity::ConcreteExecution>::new(
+            client,
+            Keys::default(),
+        );
+        assert!(!iterator.has_next());
+        let error = iterator.next_entity().unwrap_err();
+        assert_ne!(error, "iterator has reached end");
+        assert_eq!(iterator.next_entity().unwrap_err(), error);
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    struct FailingClient(std::sync::atomic::AtomicUsize);
+
+    impl Client for FailingClient {
+        fn put(&self, _key: &str, _blob: &Blob) -> Result<(), String> {
+            let attempt = self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            Err(format!("write {attempt}"))
+        }
+
+        fn get(&self, _key: &str) -> Result<Blob, String> {
+            unreachable!()
+        }
+
+        fn exists(&self, _key: &str) -> Result<bool, String> {
+            unreachable!()
+        }
+
+        fn delete(&self, _key: &str) -> Result<(), String> {
+            unreachable!()
+        }
+    }
+
+    #[tokio::test]
+    async fn blob_flush_exhausts_three_retries_and_returns_the_previous_error() {
+        let client = Arc::new(FailingClient(0.into()));
+        let blob = Blob {
+            tags: Default::default(),
+            body: Vec::new(),
+        };
+        assert_eq!(
+            put_with_retry(client.clone(), "page".into(), blob).await,
+            Err("write 3".into())
+        );
+        assert_eq!(client.0.load(std::sync::atomic::Ordering::Relaxed), 4);
+    }
 
     #[tokio::test]
     async fn writer_iterator_roundtrip() {

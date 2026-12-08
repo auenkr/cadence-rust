@@ -122,6 +122,16 @@ impl ActivityContext {
         *self.cancel.borrow()
     }
 
+    pub(crate) fn context_error(&self) -> Option<&'static str> {
+        if self.is_cancelled() {
+            Some("context canceled")
+        } else if self.remaining_time().is_some_and(|time| time.is_zero()) {
+            Some("context deadline exceeded")
+        } else {
+            None
+        }
+    }
+
     /// Wait for the context errors that Go activities observe through ctx.Done.
     pub(crate) async fn done(&self) -> &'static str {
         let mut cancel = self.cancel.subscribe();

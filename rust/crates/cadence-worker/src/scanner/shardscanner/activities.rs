@@ -181,11 +181,11 @@ pub async fn scan_shard_activity(
         .as_deref()
         .filter(|d| !d.is_empty())
     {
-        hb = decode_input(d)?;
+        hb = decode_input::<Option<_>>(d)?.unwrap_or(hb);
     }
     let shards = params.shards.clone().unwrap_or_default();
     let mut i = hb.last_shard_index_handled + 1;
-    while (i as usize) < shards.len() {
+    while i < shards.len() as i64 {
         let report = scan_shard(&c, &ctx, &params, shards[i as usize], &hb).await?;
         let mut reports = hb.reports.take().unwrap_or_default();
         reports.push(report);
@@ -237,7 +237,7 @@ async fn scan_shard_inner(
     hb: &ScanShardHeartbeatDetails,
     scope: &Scope,
 ) -> Result<ScanReport, ActivityFailure> {
-    let pr = Retryer::new(shard_id, c.exec.clone(), c.history.clone());
+    let pr = Retryer::new(shard_id, c.exec.clone(), c.history.clone()).with_activity(ctx);
     let blob = c
         .blobstore
         .clone()
@@ -301,6 +301,27 @@ async fn scan_shard_inner(
     Ok(report)
 }
 
+async fn fixer_rpc<T>(
+    ctx: &ActivityContext,
+    rpc: impl std::future::Future<Output = Result<tonic::Response<T>, tonic::Status>>,
+) -> Result<T, ActivityFailure> {
+    tokio::select! {
+        biased;
+        error = ctx.done() => Err(go_err(error)),
+        result = rpc => result
+            .map(tonic::Response::into_inner)
+            .map_err(|status| go_err(status.message())),
+    }
+}
+
+fn fixer_request<T>(ctx: &ActivityContext, body: T) -> tonic::Request<T> {
+    let mut request = tonic::Request::new(body);
+    if let Some(remaining) = ctx.remaining_time() {
+        request.set_timeout(remaining);
+    }
+    request
+}
+
 /// Go `fixerCorruptedKeysActivity`.
 pub async fn fixer_corrupted_keys_activity(
     contexts: Contexts,
@@ -309,7 +330,6 @@ pub async fn fixer_corrupted_keys_activity(
 ) -> ActivityOutput {
     let mut params: FixerCorruptedKeysActivityParams = decode_input(&input)?;
     let c = get_context(&contexts, &ctx, Kind::Fixer)?;
-    let status_err = |s: tonic::Status| go_err(s.message().to_owned());
     if params.scanner_workflow_run_id.is_empty() {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -337,13 +357,13 @@ pub async fn fixer_corrupted_keys_activity(
                 ),
             ),
         };
-        let resp = c
-            .client
-            .visibility_api()
-            .list_closed_workflow_executions(req)
-            .await
-            .map_err(status_err)?
-            .into_inner();
+        let resp = fixer_rpc(
+            &ctx,
+            c.client
+                .visibility_api()
+                .list_closed_workflow_executions(fixer_request(&ctx, req)),
+        )
+        .await?;
         if resp.executions.len() > 10 {
             return Err(go_err("got unexpected number of executions back from list"));
         }
@@ -364,17 +384,18 @@ pub async fn fixer_corrupted_keys_activity(
         workflow_id: params.scanner_workflow_workflow_id.clone(),
         run_id: params.scanner_workflow_run_id.clone(),
     };
-    let desc = c
-        .client
-        .workflow_api()
-        .describe_workflow_execution(pb::DescribeWorkflowExecutionRequest {
-            domain: SYSTEM_DOMAIN.into(),
-            workflow_execution: Some(execution.clone()),
-            ..Default::default()
-        })
-        .await
-        .map_err(status_err)?
-        .into_inner();
+    let request = pb::DescribeWorkflowExecutionRequest {
+        domain: SYSTEM_DOMAIN.into(),
+        workflow_execution: Some(execution.clone()),
+        ..Default::default()
+    };
+    let desc = fixer_rpc(
+        &ctx,
+        c.client
+            .workflow_api()
+            .describe_workflow_execution(fixer_request(&ctx, request)),
+    )
+    .await?;
     let close_status = desc
         .workflow_execution_info
         .map(|i| i.close_status)
@@ -387,21 +408,22 @@ pub async fn fixer_corrupted_keys_activity(
         limit_shards: None,
     };
     let query_args = serde_json::to_vec(&query_args).map_err(|_| custom_err(ERR_SERIALIZATION))?;
-    let resp = c
-        .client
-        .workflow_api()
-        .query_workflow(pb::QueryWorkflowRequest {
-            domain: SYSTEM_DOMAIN.into(),
-            workflow_execution: Some(execution),
-            query: Some(pb::WorkflowQuery {
-                query_type: SHARD_CORRUPT_KEYS_QUERY.into(),
-                query_args: Some(pb::Payload { data: query_args }),
-            }),
-            ..Default::default()
-        })
-        .await
-        .map_err(status_err)?
-        .into_inner();
+    let request = pb::QueryWorkflowRequest {
+        domain: SYSTEM_DOMAIN.into(),
+        workflow_execution: Some(execution),
+        query: Some(pb::WorkflowQuery {
+            query_type: SHARD_CORRUPT_KEYS_QUERY.into(),
+            query_args: Some(pb::Payload { data: query_args }),
+        }),
+        ..Default::default()
+    };
+    let resp = fixer_rpc(
+        &ctx,
+        c.client
+            .workflow_api()
+            .query_workflow(fixer_request(&ctx, request)),
+    )
+    .await?;
     let data = resp.query_result.map(|p| p.data).unwrap_or_default();
     let result: ShardCorruptKeysQueryResult =
         serde_json::from_slice(&data).map_err(|_| custom_err(ERR_SERIALIZATION))?;
@@ -478,11 +500,11 @@ pub async fn fix_shard_activity(
         .as_deref()
         .filter(|d| !d.is_empty())
     {
-        hb = decode_input(d)?;
+        hb = decode_input::<Option<_>>(d)?.unwrap_or(hb);
     }
     let entries = params.corrupted_keys_entries.clone().unwrap_or_default();
     let mut i = hb.last_shard_index_handled + 1;
-    while (i as usize) < entries.len() {
+    while i < entries.len() as i64 {
         let e = &entries[i as usize];
         let report =
             fix_shard(&c, &ctx, &params, e.shard_id, e.corrupted_keys.clone(), &hb).await?;
@@ -528,7 +550,7 @@ async fn fix_shard_inner(
     hb: &FixShardHeartbeatDetails,
     scope: &Scope,
 ) -> Result<FixReport, ActivityFailure> {
-    let pr = Retryer::new(shard_id, c.exec.clone(), c.history.clone());
+    let pr = Retryer::new(shard_id, c.exec.clone(), c.history.clone()).with_activity(ctx);
     let blob = c
         .blobstore
         .clone()

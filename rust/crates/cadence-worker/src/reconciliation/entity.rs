@@ -2,6 +2,8 @@
 //! structs (embedded `Execution` is flattened, `[]byte` is base64).
 use serde::{Deserialize, Serialize};
 
+use crate::sdk::converter::null_as_default;
+
 /// Go persistence workflow states (`WorkflowStateCreated`..`WorkflowStateCorrupted`).
 pub const WORKFLOW_STATE_CREATED: i32 = 0;
 pub const WORKFLOW_STATE_RUNNING: i32 = 1;
@@ -33,63 +35,77 @@ pub(crate) mod b64 {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Execution {
-    #[serde(rename = "ShardID")]
+    #[serde(rename = "ShardID", deserialize_with = "null_as_default")]
     pub shard_id: i32,
-    #[serde(rename = "DomainID")]
+    #[serde(rename = "DomainID", deserialize_with = "null_as_default")]
     pub domain_id: String,
-    #[serde(rename = "WorkflowID")]
+    #[serde(rename = "WorkflowID", deserialize_with = "null_as_default")]
     pub workflow_id: String,
-    #[serde(rename = "RunID")]
+    #[serde(rename = "RunID", deserialize_with = "null_as_default")]
     pub run_id: String,
-    #[serde(rename = "State")]
+    #[serde(rename = "State", deserialize_with = "null_as_default")]
     pub state: i32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ConcreteExecution {
     #[serde(rename = "BranchToken", with = "b64", default)]
     pub branch_token: Vec<u8>,
-    #[serde(rename = "TreeID")]
+    #[serde(rename = "TreeID", deserialize_with = "null_as_default")]
     pub tree_id: String,
-    #[serde(rename = "BranchID")]
+    #[serde(rename = "BranchID", deserialize_with = "null_as_default")]
     pub branch_id: String,
     #[serde(flatten)]
     pub execution: Execution,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CurrentExecution {
-    #[serde(rename = "CurrentRunID", default)]
+    #[serde(rename = "CurrentRunID", deserialize_with = "null_as_default")]
     pub current_run_id: String,
     #[serde(flatten)]
     pub execution: Execution,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Timer {
-    #[serde(rename = "ShardID")]
+    #[serde(rename = "ShardID", deserialize_with = "null_as_default")]
     pub shard_id: i32,
-    #[serde(rename = "WorkflowID")]
+    #[serde(rename = "WorkflowID", deserialize_with = "null_as_default")]
     pub workflow_id: String,
-    #[serde(rename = "DomainID")]
+    #[serde(rename = "DomainID", deserialize_with = "null_as_default")]
     pub domain_id: String,
-    #[serde(rename = "RunID")]
+    #[serde(rename = "RunID", deserialize_with = "null_as_default")]
     pub run_id: String,
-    #[serde(rename = "VisibilityTimestamp")]
+    #[serde(rename = "VisibilityTimestamp", deserialize_with = "timer_timestamp")]
     pub visibility_timestamp: chrono::DateTime<chrono::Utc>,
-    #[serde(rename = "TaskID")]
+    #[serde(rename = "TaskID", deserialize_with = "null_as_default")]
     pub task_id: i64,
-    #[serde(rename = "TaskType")]
+    #[serde(rename = "TaskType", deserialize_with = "null_as_default")]
     pub task_type: i32,
-    #[serde(rename = "TimeoutType")]
+    #[serde(rename = "TimeoutType", deserialize_with = "null_as_default")]
     pub timeout_type: i32,
-    #[serde(rename = "EventID")]
+    #[serde(rename = "EventID", deserialize_with = "null_as_default")]
     pub event_id: i64,
-    #[serde(rename = "ScheduleAttempt")]
+    #[serde(rename = "ScheduleAttempt", deserialize_with = "null_as_default")]
     pub schedule_attempt: i64,
-    #[serde(rename = "Version")]
+    #[serde(rename = "Version", deserialize_with = "null_as_default")]
     pub version: i64,
+}
+
+fn timer_timestamp<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<chrono::DateTime<chrono::Utc>, D::Error> {
+    Ok(Option::deserialize(deserializer)?.unwrap_or_else(zero_timer_timestamp))
+}
+
+fn zero_timer_timestamp() -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::from_timestamp(-62_135_596_800, 0).expect("Go zero time is representable")
 }
 
 impl Default for Timer {
@@ -99,8 +115,7 @@ impl Default for Timer {
             workflow_id: String::new(),
             domain_id: String::new(),
             run_id: String::new(),
-            visibility_timestamp: chrono::DateTime::<chrono::Utc>::from_timestamp(-62135596800, 0)
-                .unwrap_or_default(),
+            visibility_timestamp: zero_timer_timestamp(),
             task_id: 0,
             task_type: 0,
             timeout_type: 0,
@@ -230,6 +245,25 @@ impl Entity for Timer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_or_null_entity_fields_use_go_zero_values() {
+        let execution: Execution = serde_json::from_str(
+            r#"{"DomainID":"domain","WorkflowID":"workflow","RunID":"run","State":null}"#,
+        )
+        .unwrap();
+        assert_eq!(execution.state, WORKFLOW_STATE_CREATED);
+        assert_eq!(execution.shard_id, 0);
+        assert!(validate_execution(&execution).is_ok());
+
+        let timer: Timer = serde_json::from_str(
+            r#"{"DomainID":"domain","WorkflowID":"workflow","RunID":"run","Version":null}"#,
+        )
+        .unwrap();
+        assert!(timer.validate().is_ok());
+        assert_eq!(timer.task_id, 0);
+        assert_eq!(timer.version, 0);
+    }
 
     #[test]
     fn legacy_current_scan_record_can_omit_the_target_run_id() {
