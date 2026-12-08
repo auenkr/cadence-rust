@@ -58,9 +58,14 @@ def verify_filestore(*, work, cli, start, stop, procs, record, go_worker, rust_w
                                  '--wid', 'filestore-history', '--rid', run_id,
                                  required=False).returncode != 0, 130, 'archived history source deletion')
         output = work / f'{arm}-history.json'
-        cadence(f'{arm}-read-history', domain, 'workflow', 'show', '--wid', 'filestore-history',
-                '--rid', run_id, '--output_filename', output, required=False)
-        events = json.loads(output.read_text())
+        def query_history():
+            # Go History removes mutable state after enqueueing archival.
+            # Frontend can return an empty history until the Worker writes it.
+            cadence(f'{arm}-read-history', domain, 'workflow', 'show', '--wid', 'filestore-history',
+                    '--rid', run_id, '--output_filename', output, required=False)
+            return json.loads(output.read_text()) if output.exists() else None
+
+        events = wait_for(query_history, 130, 'Go Frontend to return the archived history')
         history = [{'id': e['eventId'], 'type': e['eventType']} for e in events]
         signals = [e['workflowExecutionSignaledEventAttributes'] for e in events
                    if e['eventType'] == 'WorkflowExecutionSignaled']

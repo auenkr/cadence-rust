@@ -43,18 +43,18 @@ func pinotMain(rpc workflowserviceclient.Interface, domain string) error {
 	queries := []struct {
 		name   string
 		filter string
-		first  int
+		rows   []int
 	}{
-		{"all", "CustomKeywordField = 'scan-count-parity' and CloseStatus = 0", 0},
-		{"range", "CustomKeywordField = 'scan-count-parity' and CustomIntField >= 41", 1},
-		{"empty", "CustomKeywordField = 'no-match'", 3},
+		{"all", "CustomKeywordField = 'scan-count-parity' and CloseStatus = 0", []int{0, 1, 2}},
+		{"workflow-id", "CustomKeywordField = 'scan-count-parity' and WorkflowID = 'scan-count-parity-1'", []int{1}},
+		{"empty", "CustomKeywordField = 'no-match'", nil},
 	}
 	for _, q := range queries {
 		count, err := rpc.CountWorkflowExecutions(ctx, &shared.CountWorkflowExecutionsRequest{
 			Domain: &domain, Query: &q.filter,
 		})
-		if err != nil || count.GetCount() != int64(3-q.first) {
-			return fmt.Errorf("%s count = %v (%v), want %d", q.name, count, err, 3-q.first)
+		if err != nil || count.GetCount() != int64(len(q.rows)) {
+			return fmt.Errorf("%s count = %v (%v), want %d", q.name, count, err, len(q.rows))
 		}
 		result["count-"+q.name] = count.GetCount()
 		for _, method := range []string{"list", "scan"} {
@@ -84,12 +84,12 @@ func pinotMain(rpc workflowserviceclient.Interface, domain string) error {
 					break
 				}
 			}
-			if len(request.NextPageToken) != 0 || len(observed.Rows) != 3-q.first {
+			if len(request.NextPageToken) != 0 || len(observed.Rows) != len(q.rows) {
 				return fmt.Errorf("%s %s did not paginate all results: %+v", method, q.name, observed)
 			}
 			sort.Slice(observed.Rows, func(i, j int) bool { return observed.Rows[i].ID < observed.Rows[j].ID })
 			for i, row := range observed.Rows {
-				ordinal := q.first + i
+				ordinal := q.rows[i]
 				if row.ID != fmt.Sprintf("%s-%d", scanMarker, ordinal) ||
 					row.Type != "main.ScheduledWorkflow" || row.Status != shared.WorkflowExecutionCloseStatusCompleted ||
 					string(row.Keyword) != fmt.Sprintf("%q", scanMarker) || string(row.Int) != fmt.Sprint(40+ordinal) {
