@@ -289,7 +289,7 @@ mod tests {
                 encoding: "thriftrw".into(),
             },
         };
-        let mut document = bson::to_document(&ClusterConfigDocument::from(&entry)).unwrap();
+        let mut document = bson::serialize_to_document(&ClusterConfigDocument::from(&entry)).unwrap();
         assert_eq!(
             document,
             doc! {
@@ -307,13 +307,13 @@ mod tests {
         // Go reads legacy/missing values and Mongo adds _id without affecting decoding.
         document.insert("_id", bson::oid::ObjectId::new());
         document.remove("id");
-        let decoded: ClusterConfigDocument = bson::from_document(document).unwrap();
+        let decoded: ClusterConfigDocument = bson::deserialize_from_document(document).unwrap();
         assert_eq!(decoded.into_entry(3), entry);
     }
 
     #[test]
     fn empty_blob_decodes_to_go_nil_data_blob() {
-        let document: ClusterConfigDocument = bson::from_document(
+        let document: ClusterConfigDocument = bson::deserialize_from_document(
             doc! { "version": 7_i64, "data": Bson::Null, "dataencoding": "json" },
         )
         .unwrap();
