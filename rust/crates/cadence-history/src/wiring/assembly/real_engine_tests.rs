@@ -1034,6 +1034,30 @@ async fn respond_decision_start_child_workflow_records_initiated() {
     assert_eq!(snap.child_execution_infos.len(), 1);
     // + DecisionCompleted + StartChildWorkflowExecutionInitiated
     assert_eq!(snap.execution_info.next_event_id, 6);
+
+    // Modern Go and the replicated state omit the inline event from the child row.
+    h.cache.clear_all_for_test();
+    let (context, release) = h
+        .cache
+        .get_or_create(DOMAIN_ID, &exec(&run).unwrap())
+        .await
+        .unwrap();
+    let state = context.load_state().await.unwrap();
+    let legacy = state.child_initiated_event(5).await.unwrap();
+    state
+        .inner
+        .lock()
+        .unwrap()
+        .pc_children
+        .get_mut(&5)
+        .unwrap()
+        .initiated_event
+        .clear();
+    let from_history = state.child_initiated_event(5).await.unwrap();
+    assert_eq!(legacy, from_history);
+    assert_eq!(from_history.workflow_id, "child-1");
+    assert_eq!(from_history.decision_task_completed_event_id, 4);
+    release(None);
 }
 
 async fn start_child_with_policy(policy: Option<ParentClosePolicy>, expect: i32) {
