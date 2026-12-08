@@ -40,6 +40,14 @@ establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
   the same mysql-common conversion used by `get_opt` without cloning it.
   SQL statements, ordering, retry rules, error mapping, and NULL-to-empty
   blob conversion are unchanged. A same-job control measures this one change.
+- `35186666c` reuses the same history batch bytes while paging, decoding
+  and returning the stored payload. The [Frontend profile](evidence/frontend-history-cpu-20261203.md)
+  identified history decoding at about 14.7% of Frontend CPU on the long-history
+  shape and traced one copy of the discarded raw bytes. The reader owned the
+  database rows but copied the payload three times along this path. Moving
+  it through the existing decoder preserves decoded events, original raw
+  bytes, ordering, page tokens and errors. The control for this change
+  already includes the MySQL row optimization.
 - The [previous c1 hop trace](evidence/perf-c1-hop-trace-20261128.md) linked
   the tail plateau to the 20-per-second transfer queue limiter shared with
   Go. Faster processing can consume the burst sooner. The benchmark leaves
@@ -55,6 +63,9 @@ establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
 | [Three-arm change isolation](https://github.com/auenkr/cadence-rust/actions/runs/48121390060) | `b077a8d7d` | Three repetitions, Rust control `d33cf3944` | Pending |
 | [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48121305532) | `b077a8d7d` | fmt, uncached clippy and tests | Pending |
 | [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48121305324) | `b077a8d7d` | MySQL, Rust Worker, canary enabled | Pending |
+| [Three-arm blob copy isolation](https://github.com/auenkr/cadence-rust/actions/runs/48122543508) | `35186666c` | Three repetitions, Rust control `b077a8d7d` | Pending |
+| [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48122542012) | `35186666c` | fmt, uncached clippy and tests | Pending |
+| [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48122542239) | `35186666c` | MySQL, Rust Worker, canary enabled | Pending |
 
 Profiling runs diagnose CPU use. The unprofiled runs provide throughput and
 latency evidence. A candidate speedup requires gains over Go at all three
