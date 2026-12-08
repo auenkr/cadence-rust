@@ -57,6 +57,7 @@ ap.add_argument('--worker-scheduler', choices=['go', 'rust'],
                 help='run the scheduler timer restart gate, with Go Frontend, Matching and History')
 ap.add_argument('--es-url', help='http://host:port of Elasticsearch; enables advanced visibility (needs --kafka-broker for the Go indexer)')
 ap.add_argument('--go-matching', action='store_true', help='run only Rust Frontend with Go Matching, History and Worker')
+ap.add_argument('--pinot-parity', action='store_true', help='compare Kafka-backed Pinot visibility on all-Go and all-Rust clusters')
 ap.add_argument('--scan-count-parity', action='store_true',
                 help='compare the same visibility data before and after replacing Go Frontend')
 ap.add_argument('--history-semaphore', choices=['go', 'rust'],
@@ -78,6 +79,9 @@ ap.add_argument('--gcs-bucket', default='cadence-archival-gate-gcs')
 ap.add_argument('--gcs-seed', help='path of the gcs-seed Go helper (prints Go gstorage history filenames)')
 ap.add_argument('--gcs-reader', help='path of the pinned Go gstorage history reader')
 args = ap.parse_args()
+if args.pinot_parity and (args.database != 'mysql' or not args.kafka_broker or
+                          not args.go_server or not args.rust_binary or not args.go_cli or args.es_url):
+    ap.error('--pinot-parity requires MySQL, Kafka, pinned Go server/CLI and all-in-one Rust server')
 if args.scan_count_parity and (args.database != 'postgres' or not args.go_matching or args.two_history):
     ap.error('--scan-count-parity requires PostgreSQL and single-host Go peers')
 if args.go_matching and (args.rust_history_binary or args.rust_worker_binary):
@@ -263,7 +267,9 @@ if args.worker_cassandra_scanner:
             f'  - value: true\n    constraints: {{domainName: "{DOMAIN}"}}\n')
 if args.history_semaphore:
     dyn += '\nsystem.enableDistributedSemaphore:\n  - value: true\n'
-if args.es_url:
+if args.pinot_parity:
+    dyn = (root / 'go/config/dynamicconfig/development_pinot.yaml').read_text()
+elif args.es_url:
     assert 'value: "db"' in dyn
     dyn = dyn.replace('value: "db"', 'value: "es"')
 # development.yaml already sets system.minRetentionDays=0 and system.workflowDeletionJitterRange=1 (retention-0 archival scenario).
@@ -290,7 +296,7 @@ if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'off':
             rust_dyn += f'\n{k}:\n  - value: false\n'
 (work / 'rust-dynamic-config.yaml').write_text(rust_dyn + f'\nsystem.enableGRPCOutbound:\n  - value: {str(args.rust_outbound == "grpc").lower()}\nfrontend.sendRawWorkflowHistory:\n  - value: true\n' + (''.join(f'\n{k}:\n  - value: true\n' for k in ('history.enableTimerQueueV2', 'history.enableTransferQueueV2') if k + ':' not in dyn) if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'true' else ''))
 (work / 'config/base.yaml').write_text((root / 'go/config/base.yaml').read_text())
-matching_seed = 'MATCHING_PORT' if args.go_matching or args.go_rebalance_capture or args.worker_parent_close or isolated_history else 'RUST_MATCHING_PORT'
+matching_seed = 'MATCHING_PORT' if args.pinot_parity or args.go_matching or args.go_rebalance_capture or args.worker_parent_close or isolated_history else 'RUST_MATCHING_PORT'
 if (args.worker_async_recovery or args.worker_rebalance_live or worker_archival_recovery
         or args.worker_scheduler or args.worker_domain_deprecation or args.worker_cassandra_scanner):
     # Ringpop sizes bootstrap quorum from the seed list. The core has to be
@@ -389,6 +395,15 @@ if args.es_url:
     (work / f'config/development_{plugin}.yaml').write_text(persistence)
     if args.two_history:
         (work / f'config2/development_{plugin}.yaml').write_text(persistence)
+if args.pinot_parity:
+    # Use the same broker/topic application and the same direct realtime
+    # ingestion mode as Go's development_pinot config.
+    pinot = (root / 'go/config/development_pinot.yaml').read_text()
+    pinot_stores = pinot.split('    es-visibility:', 1)[0].split('  datastores:\n', 1)[1]
+    kafka = pinot.split('\nkafka:', 1)[1].split('\ndynamicconfig:', 1)[0]
+    persistence = persistence.replace('  numHistoryShards:', '  advancedVisibilityStore: pinot-visibility\n  numHistoryShards:', 1)
+    persistence += pinot_stores + '\nkafka:' + kafka.replace('127.0.0.1:9092', args.kafka_broker)
+    (work / f'config/development_{plugin}.yaml').write_text(persistence)
 # Capture consumes only the Go configuration and exits before the mixed lane.
 if args.go_rebalance_capture:
     cmd = [args.go_server, '--config', work / 'config', '--zone', plugin,
@@ -989,8 +1004,53 @@ def scan_count_parity_gate():
     record_services_alive('after-scan-count')
 
 
+def pinot_parity_gate():
+    services = ('frontend', 'history', 'matching', 'worker')
+    service_list = ','.join(services)
+    go_server = [args.go_server, '--config', work / 'config', '--zone', plugin,
+                 'start', '--auto-setup', '--services', service_list]
+    rust_server = [args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
+                   'start', '--services', service_list, '--data-dir', work / 'rust-pinot-data',
+                   '--history-grpc-port', ports['HISTORY_PORT_GRPC'],
+                   '--matching-grpc-port', ports['MATCHING_PORT_GRPC'],
+                   '--matching-tchannel-port', ports['MATCHING_PORT']]
+    observations = {}
+    for arm, command in (('go', go_server), ('rust', rust_server)):
+        service = f'pinot-{arm}'
+        domain = f'pinot-visibility-{arm}'
+        service_names[:] = [service]
+        start(service, command, env={**frontend_env, 'RUST_LOG': 'info'} if arm == 'rust' else None)
+        if arm == 'go':
+            if not wait_go_services(service, services):
+                return
+        elif not wait_service_markers(service, {f'{name} started' for name in services}):
+            return
+        running_binary = Path(f'/proc/{procs[service].pid}/exe')
+        digest = subprocess.check_output(['sha256sum', running_binary], text=True)
+        (work / f'{service}-running.sha256').write_text(digest)
+        if not run(f'{service}-register', [*cli_t, '--domain', domain, 'domain', 'register', '--retention', '1']):
+            return
+        output = work / f'{service}-observation.json'
+        if not run(f'{service}-sdk', [args.driver], timeout=250, env={
+            **os.environ, 'FE_MODE': 'pinot', 'FE_DOMAIN': domain,
+            'FE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}',
+            'FE_SCAN_COUNT_OUT': str(output),
+        }):
+            return
+        observations[arm] = json.loads(output.read_text())
+        record_services_alive('after-pinot-probe')
+        kill(service, signal.SIGTERM)
+        record(f'{service}-stopped', procs[service].poll() is not None)
+    for key, expected in observations['go'].items():
+        actual = observations['rust'].get(key)
+        record(f'pinot-{key}-parity', actual == expected, f'Go={expected!r} Rust={actual!r}')
+
+
 status = 0
 try:
+    if args.pinot_parity:
+        pinot_parity_gate()
+        raise SystemExit(1 if any(not step['ok'] for step in steps) else 0)
     if args.scan_count_parity:
         scan_count_parity_gate()
         raise SystemExit(1 if any(not step['ok'] for step in steps) else 0)

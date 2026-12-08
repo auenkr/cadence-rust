@@ -24,12 +24,14 @@ KAFKA_TOPIC=${CADENCE_KAFKA_TOPIC:-cadence-async-gate}
 source "$ROOT/tests/gates/lib-es.sh"
 source "$ROOT/tests/gates/lib-s3.sh"
 source "$ROOT/tests/gates/lib-gcs.sh"
+source "$ROOT/tests/gates/lib-pinot.sh"
 cleanup() {
   local status=$?
   trap - EXIT INT TERM
   es_cleanup
   s3_cleanup
   gcs_cleanup
+  pinot_cleanup
   if [[ -n "$KAFKA_CONTAINER" ]]; then
     docker logs "$KAFKA_CONTAINER" > "$ARTIFACTS/kafka-container.log" 2>&1 || true
     docker rm --force "$KAFKA_CONTAINER" > "$ARTIFACTS/kafka-container-cleanup.txt" 2>&1 || true
@@ -146,6 +148,10 @@ JAAS
     sleep 5
   done
   KAFKA_ARGS=(--kafka-broker "127.0.0.1:${KAFKA_PORT}" --kafka-container "$KAFKA_CONTAINER" --kafka-topic "$KAFKA_TOPIC")
+fi
+if [[ "${CADENCE_GATE_PINOT:-}" == true ]]; then
+  [[ -n "$KAFKA_CONTAINER" ]] && pinot_start || exit 9
+  KAFKA_ARGS+=(--pinot-parity)
 fi
 es_start
 s3_start
