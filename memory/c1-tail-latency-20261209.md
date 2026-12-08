@@ -37,8 +37,8 @@ All dispatches use `b640d028eff023281f7ee5dfa31d6553cc31ec4d`, Rust tree `1c4ce3
 
 | Run | Inputs | Conclusion |
 | --- | --- | --- |
-| [48157825765](https://github.com/auenkr/cadence-rust/actions/runs/48157825765) | c1, 2 repetitions, `trace_decision=true` | Pending |
-| [48157932963](https://github.com/auenkr/cadence-rust/actions/runs/48157932963) | c1/16/64, 5 repetitions, untraced, defaults | Pending |
+| [48157825765](https://github.com/auenkr/cadence-rust/actions/runs/48157825765) | c1, 2 repetitions, `trace_decision=true` | Success. Artifact verification passed. |
+| [48157932963](https://github.com/auenkr/cadence-rust/actions/runs/48157932963) | c1/16/64, 5 repetitions, untraced, defaults | Success. Artifact verification passed. |
 | [48157940059](https://github.com/auenkr/cadence-rust/actions/runs/48157940059) | c1/16/64, 5 repetitions, untraced, `history.transferProcessorMaxPollRPS=1000` in both arms | Pending |
 | [48157920411](https://github.com/auenkr/cadence-rust/actions/runs/48157920411) | Workspace `rust-ci.yml`, `clean_target=true` | Success. Formatting and clippy passed, 4,072 tests passed and 36 were ignored. Target `/home/runner/work/_temp/cargo-target-final`. |
 | [48157927001](https://github.com/auenkr/cadence-rust/actions/runs/48157927001) | `docker-dropin-e2e.yml`, `db=mysql`, `worker_impl=rust`, canaries on | Success. SDK samples, restart, and all four canary jobs passed. |
@@ -50,3 +50,28 @@ The MySQL drop-in ran Rust Frontend, Matching and Worker with Go History. Its Ru
 | `cadence-server` | `6c65f6320f1f9c6773466a22ae6022fa238ec6498ccb4924595bdc264b5262cc` |
 | `cadence-history` | `fd5f77495ed82cbba99522e10a4c4f81b259494e663d313da5a039ccb0b256ea` |
 | `cadence-worker` | `ffe7abec29b0250bf5227a60b7dc6f03212261728423affd2f22c6b86145cfd1` |
+
+### Default configuration
+
+On a Xeon 6975P-C, both arms hit the ~100 ms plateau at c1. In each arm, all 100 sampled histories closest to the p95 cutoff had two decision dispatches of at least 35 ms. The median decision dispatch gaps were 42.35/42.35 ms in Go and 44.31/44.10 ms in Rust. Rust throughput led in all 15 pairs. [Run 48157932963](https://github.com/auenkr/cadence-rust/actions/runs/48157932963)
+
+| Concurrency | Go / Rust workflows/s | Go / Rust p50, ms | Go / Rust p95, ms |
+| ---: | ---: | ---: | ---: |
+| 1 | 25.303 / 26.693 | 25.013 / 16.994 | 100.152 / 100.289 |
+| 16 | 50.048 / 55.602 | 308.631 / 297.684 | 558.370 / 413.815 |
+| 64 | 44.411 / 50.673 | 1519.650 / 1427.756 | 2141.273 / 1696.344 |
+
+Every repetition completed 1,000/1,000 workflows in each arm and at each concurrency. The Rust hashes above matched all three binaries. The Go server SHA256 was `1bacf2b3eb8ee224e235deb2f71b2178491f00cdc76cc986ea74e2a598aae98d`.
+
+### All-Rust decision trace
+
+On EPYC 7763, all 4,000 measured workflows completed. The c1 median p95 was 50.736 ms in Go and 99.767 ms in Rust. Throughput was 23.324 versus 25.436 workflows/s. The three Rust hashes matched the MySQL drop-in manifest above. The Go server, with the diagnostic patch applied, was `18e82eeedc04309492b74027f814431ddbba34136b80a1952e3d47684a619798`. [Run 48157825765](https://github.com/auenkr/cadence-rust/actions/runs/48157825765)
+
+| Measured-window trace statistic | Go | Rust |
+| --- | ---: | ---: |
+| Transfer permits waiting more than 1 ms | 106 / 5,995 (1.77%) | 1,190 / 5,866 (20.29%) |
+| p95 of transfer waits over 1 ms | 50.17 ms | 50.40 ms |
+| Timer permits waiting more than 1 ms | 0 / 240 | 0 / 211 |
+| Histories near p95 with both decision loads waiting more than 5 ms | 0 / 40 | 40 / 40 |
+
+For the Rust workflows near p95, the second decision’s notification-to-read interval was 36.80 ms median and 38.27 ms p95. Across the full trace, including warmup, first start RPC send to first transfer read was 39.72 ms at p95. The Matching hop measured 0.83/0.79 ms at p95 for the two decisions, and `RecordDecisionTaskStarted` return to Frontend poll return measured 0.57/0.57 ms. The traced p95 span of 98.84 ms closely matched the client’s 99.77 ms. Run `python3 memory/evidence/perf-c1-hop-trace-analysis.py <paired-benchmark-dir>` for the full hop breakdown.
