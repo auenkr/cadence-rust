@@ -31,6 +31,9 @@ use cadence_api::types::{
     RegisterDomainRequest, SignalWorkflowExecutionRequest, StartWorkflowExecutionRequest,
 };
 use cadence_api::validation::{self, Limits};
+use cadence_persistence::semaphores::{
+    bucket_budget, AcquireError, SemaphoreError, SemaphoreMetadata, SemaphorePersistence,
+};
 use cadence_persistence::{
     InMemoryDomainStore, InMemoryExecutionStore, TaskError, WorkflowMutationError,
 };
@@ -868,6 +871,76 @@ async fn list_domains(
     }
 }
 
+/// Resolve a repeated create against the stored settings after a conditional
+/// insert finds an existing row. An omitted bucket size uses the store default.
+pub(crate) async fn create_semaphore_metadata(
+    store: &dyn SemaphorePersistence,
+    domain_id: &str,
+    request: &cadence_api::types::CreateSemaphoreRequest,
+) -> Result<SemaphoreMetadata, SemaphoreError> {
+    let name = &request.semaphore_name;
+    let error = match store
+        .create_semaphore(domain_id, name, request.capacity, request.bucket_capacity)
+        .await
+    {
+        Err(error @ SemaphoreError::Exists(_)) => error,
+        result => return result,
+    };
+    let stored = store
+        .get_semaphore_metadata(domain_id, name)
+        .await
+        .map_err(|error| match error {
+            AcquireError::NotFound(error) => SemaphoreError::NotFound(error),
+            AcquireError::Invalid(message) => SemaphoreError::Invalid(message),
+            AcquireError::Internal(message) | AcquireError::TypedInternal(message) => {
+                SemaphoreError::Internal(message)
+            }
+            AcquireError::Throttled(message) | AcquireError::ServiceBusy { message, .. } => {
+                SemaphoreError::Throttled(message)
+            }
+        })?;
+    if stored.size == request.capacity && stored.bucket_size == bucket_budget(request.bucket_capacity)
+    {
+        return Ok(stored);
+    }
+    Err(error)
+}
+
+#[cfg(test)]
+mod semaphore_tests {
+    use super::*;
+    use cadence_api::types::CreateSemaphoreRequest;
+    use cadence_persistence::semaphores::DEFAULT_BUCKET_SIZE;
+
+    #[tokio::test]
+    async fn repeat_create_matches_effective_capacity_and_bucket_size() {
+        let store = InMemoryExecutionStore::new();
+        let mut request = CreateSemaphoreRequest {
+            domain: "test".into(),
+            semaphore_name: "permits".into(),
+            capacity: 2,
+            bucket_capacity: 0,
+        };
+        let created = create_semaphore_metadata(&store, "domain-id", &request)
+            .await
+            .unwrap();
+        assert_eq!(created.bucket_size, DEFAULT_BUCKET_SIZE);
+
+        request.bucket_capacity = DEFAULT_BUCKET_SIZE;
+        let repeated = create_semaphore_metadata(&store, "domain-id", &request)
+            .await
+            .unwrap();
+        assert_eq!(repeated.size, created.size);
+        assert_eq!(repeated.bucket_size, created.bucket_size);
+
+        request.capacity += 1;
+        assert!(matches!(
+            create_semaphore_metadata(&store, "domain-id", &request).await,
+            Err(SemaphoreError::Exists(_))
+        ));
+    }
+}
+
 /// Create a semaphore, mirroring Go frontend `CreateSemaphore`.
 async fn create_semaphore(
     State(state): State<Arc<AppState>>,
@@ -898,15 +971,7 @@ async fn create_semaphore(
         Ok(store) => store,
         Err(error) => return entity_not_exists(error),
     };
-    match semaphores
-        .create_semaphore(
-            &domain_id,
-            &req.semaphore_name,
-            req.capacity,
-            req.bucket_capacity,
-        )
-        .await
-    {
+    match create_semaphore_metadata(semaphores.as_ref(), &domain_id, &req).await {
         Ok(meta) => (
             StatusCode::OK,
             Json(cadence_api::types::CreateSemaphoreResponse {

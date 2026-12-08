@@ -2188,15 +2188,7 @@ async fn handle_create_semaphore(state: &AppState, body: &Struct) -> HandlerResu
     let (semaphores, domain_id) = state
         .semaphore_store_for_domain(&req.domain)
         .map_err(|e| AppError::entity_not_exists(e.message))?;
-    match semaphores
-        .create_semaphore(
-            &domain_id,
-            &req.semaphore_name,
-            req.capacity,
-            req.bucket_capacity,
-        )
-        .await
-    {
+    match crate::handlers::create_semaphore_metadata(semaphores.as_ref(), &domain_id, &req).await {
         Ok(meta) => Ok(wrap_success(&CreateSemaphoreResponse {
             semaphore: Some(Semaphore {
                 semaphore_name: req.semaphore_name.clone(),
