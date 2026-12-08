@@ -1944,7 +1944,10 @@ pub async fn merge_domain_dlq_messages(
         let task = cadence_api::types::ReplicationTask::from_thrift(&thrift)
             .map_err(|error| error.to_string())?;
         if task.task_type == Some(cadence_api::enums::ReplicationTaskType::SemaphoreMetadata) {
-            let store = state.semaphore_persistence.as_deref().unwrap_or(&state.executions);
+            let store = state
+                .semaphore_persistence
+                .as_deref()
+                .unwrap_or(&state.executions);
             crate::handlers::apply_semaphore_metadata_task(
                 store,
                 task.semaphore_metadata_task_attributes.as_ref(),
