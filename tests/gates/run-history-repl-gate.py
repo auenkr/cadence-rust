@@ -773,8 +773,10 @@ def worker_domain_replication_gate():
                               timeout=30, check=True).stdout.strip()
 
     def register(side, domain, global_domain):
-        options = ['--global_domain', 'true', '--active_cluster', 'cluster1',
-                   '--clusters', 'cluster0,cluster1'] if global_domain else []
+        # The Go CLI defaults to global registration, which the secondary rejects.
+        options = ['--global_domain', 'true' if global_domain else 'false']
+        if global_domain:
+            options.extend(['--active_cluster', 'cluster1', '--clusters', 'cluster0,cluster1'])
         rc, output = cli(ADDR[side], '--domain', domain, 'domain', 'register',
                          '--retention', '1', *options)
         record(f'register-{side}-{domain}', rc == 0, output)
