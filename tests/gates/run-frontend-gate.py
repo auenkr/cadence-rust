@@ -55,6 +55,8 @@ ap.add_argument('--worker-scheduler', choices=['go', 'rust'],
                 help='run the scheduler timer restart gate, with Go Frontend, Matching and History')
 ap.add_argument('--es-url', help='http://host:port of Elasticsearch; enables advanced visibility (needs --kafka-broker for the Go indexer)')
 ap.add_argument('--go-matching', action='store_true', help='run only Rust Frontend with Go Matching, History and Worker')
+ap.add_argument('--scan-count-parity', action='store_true',
+                help='compare the same visibility data before and after replacing Go Frontend')
 ap.add_argument('--history-semaphore', choices=['go', 'rust'],
                 help='run only the Cassandra workflow semaphore probe with Go Frontend, Matching and Worker')
 ap.add_argument('--history-visibility-fixture', type=Path,
@@ -74,6 +76,8 @@ ap.add_argument('--gcs-bucket', default='cadence-archival-gate-gcs')
 ap.add_argument('--gcs-seed', help='path of the gcs-seed Go helper (prints Go gstorage history filenames)')
 ap.add_argument('--gcs-reader', help='path of the pinned Go gstorage history reader')
 args = ap.parse_args()
+if args.scan_count_parity and (args.database != 'postgres' or not args.go_matching or args.two_history):
+    ap.error('--scan-count-parity requires PostgreSQL and single-host Go peers')
 if args.go_matching and (args.rust_history_binary or args.rust_worker_binary):
     ap.error('--go-matching requires Go History and Worker')
 isolated_history = args.history_visibility_fixture or args.history_semaphore or args.history_preparing
@@ -922,8 +926,70 @@ def prepare_worker_only_stack(arm):
     return worker_name, worker_cmd
 
 
+def scan_count_parity_gate():
+    domain = 'scan-count-parity'
+    go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
+    all_go = 'scan-count-all-go'
+    peers = ('history', 'matching', 'worker')
+    service_names[:] = [all_go]
+    start(all_go, [*go_cmd, '--auto-setup', '--services', ','.join((*peers, 'frontend'))])
+    if not wait_go_services(all_go, (*peers, 'frontend')):
+        return
+    if not run('scan-count-register-domain', [*cli_t, '--domain', domain, 'domain', 'register', '--retention', '1']):
+        return
+
+    env = {
+        **os.environ,
+        'FE_MODE': 'scan-count',
+        'FE_DOMAIN': domain,
+        'FE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}',
+        'FE_SCAN_COUNT_ES': str(bool(args.es_url)).lower(),
+    }
+    go_result = work / 'scan-count-go.json'
+    rust_result = work / 'scan-count-rust.json'
+    if not run('scan-count-go', [args.driver], timeout=250,
+               env={**env, 'FE_SCAN_COUNT_SEED': 'true', 'FE_SCAN_COUNT_OUT': str(go_result)}):
+        return
+    kill(all_go, signal.SIGTERM)
+    (work / 'rust-binary.sha256').write_text(subprocess.run(
+        ['sha256sum', str(args.rust_binary)], check=True, capture_output=True, text=True).stdout)
+    service_names[:] = [worker_name, 'rust-frontend']
+    start(worker_name, [*go_cmd, '--services', ','.join(peers)])
+    start('rust-frontend', rust_frontend(), env=frontend_env)
+    if not wait_go_services(worker_name, peers):
+        return
+    ready = wait_port(ports['FRONTEND_PORT'], 120, 'rust-frontend')
+    record('scan-count-rust-listening', ready)
+    if not ready:
+        return
+    if not run('scan-count-rust', [args.driver], timeout=250,
+               env={**env, 'FE_SCAN_COUNT_OUT': str(rust_result)}):
+        return
+
+    expected = json.loads(go_result.read_text())
+    actual = json.loads(rust_result.read_text())
+    for case in sorted(expected.keys() | actual.keys()):
+        equal = expected.get(case) == actual.get(case)
+        record(case, equal, '' if equal else f'Go={expected.get(case)!r} Rust={actual.get(case)!r}')
+    if args.es_url:
+        record('es-count-and-pagination-exercised',
+               expected['count-custom'].get('count') == 3
+               and expected['scan-custom'].get('pageSizes') == [1, 1, 1, 0]
+               and expected['scan-custom-range'].get('pageSizes') == [1, 1, 0])
+    else:
+        record('postgres-unsupported-and-token-path-exercised',
+               expected['count-custom'].get('message') == 'Operation is not supported'
+               and expected['scan-custom'].get('message') == 'Operation is not supported'
+               and 'looking for beginning of object key string'
+               in expected['list-open-bad-sql-token'].get('message', ''))
+    record_services_alive('after-scan-count')
+
+
 status = 0
 try:
+    if args.scan_count_parity:
+        scan_count_parity_gate()
+        raise SystemExit(1 if any(not step['ok'] for step in steps) else 0)
     if args.history_preparing:
         from history_preparing_probe import run_probe
 

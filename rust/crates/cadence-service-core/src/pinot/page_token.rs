@@ -1,6 +1,6 @@
 //! Go `common/pinot/page_token.go`.
 
-use serde_json::Value;
+use cadence_api::go_json;
 
 use super::PinotError;
 
@@ -17,57 +17,21 @@ fn deser_err(e: impl std::fmt::Display) -> PinotError {
 /// Go `DeserializePageToken` (`json.Decoder` with `UseNumber`: first JSON
 /// value only, case-insensitive field match, `From` must be an integer).
 pub fn deserialize_page_token(data: &[u8]) -> Result<PinotVisibilityPageToken, PinotError> {
-    let mut stream = serde_json::Deserializer::from_slice(data).into_iter::<Value>();
-    let value = match stream.next() {
-        Some(Ok(v)) => v,
-        Some(Err(e)) => return Err(deser_err(e)),
-        None => return Err(deser_err("EOF")),
-    };
+    let fields =
+        go_json::token_fields(data, "pinot.PinotVisibilityPageToken", true).map_err(deser_err)?;
     let mut token = PinotVisibilityPageToken::default();
-    match value {
-        Value::Null => {}
-        Value::Object(m) => {
-            let field = m.get("From").or_else(|| {
-                m.iter()
-                    .find(|(k, _)| k.eq_ignore_ascii_case("from"))
-                    .map(|(_, v)| v)
-            });
-            match field {
-                None | Some(Value::Null) => {}
-                Some(Value::Number(n)) => {
-                    token.from = n.as_i64().ok_or_else(|| {
-                        deser_err(format!(
-                            "json: cannot unmarshal number {n} into Go struct field PinotVisibilityPageToken.From of type int"
-                        ))
-                    })?;
-                }
-                Some(other) => {
-                    return Err(deser_err(format!(
-                        "json: cannot unmarshal {} into Go struct field PinotVisibilityPageToken.From of type int",
-                        json_kind(other)
-                    )))
-                }
-            }
-        }
-        other => {
-            return Err(deser_err(format!(
-                "json: cannot unmarshal {} into Go value of type pinot.PinotVisibilityPageToken",
-                json_kind(&other)
-            )))
+    for (field, value) in fields {
+        if field.eq_ignore_ascii_case("From") && go_json::kind(value) != "null" {
+            token.from = value.get().parse().map_err(|_| {
+                deser_err(go_json::field_type_error(
+                    value,
+                    "PinotVisibilityPageToken.From",
+                    "int",
+                ))
+            })?;
         }
     }
     Ok(token)
-}
-
-fn json_kind(v: &Value) -> &'static str {
-    match v {
-        Value::Null => "null",
-        Value::Bool(_) => "bool",
-        Value::Number(_) => "number",
-        Value::String(_) => "string",
-        Value::Array(_) => "array",
-        Value::Object(_) => "object",
-    }
 }
 
 /// Go `SerializePageToken`.
@@ -92,10 +56,18 @@ mod tests {
     #[test]
     fn deserialize_page_token_cases() {
         assert_eq!(deserialize_page_token(br#"{"From":10}"#).unwrap().from, 10);
-        assert!(matches!(
+        assert_eq!(
             deserialize_page_token(b"invalid"),
-            Err(PinotError::BadRequest(_))
-        ));
+            Err(PinotError::BadRequest(
+                "unable to deserialize page token. err: invalid character 'i' looking for beginning of value".into()
+            ))
+        );
+        assert_eq!(
+            deserialize_page_token(br#"{"From":1,"from":2,"From":null}"#)
+                .unwrap()
+                .from,
+            2,
+        );
         assert_eq!(deserialize_page_token(br#"{"from":3}"#).unwrap().from, 3);
         assert_eq!(deserialize_page_token(b"null").unwrap().from, 0);
     }

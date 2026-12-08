@@ -31,6 +31,8 @@ pub enum HistogramSpec {
     /// Go `common/metrics.Low1ms100s`: 1 ms to 100 s intent, scale 1,
     /// with the same 40 sampled exponential buckets (plus sentinel bounds).
     GoLow1ms100s,
+    /// Go `common/metrics.Mid1ms24h`, used by advanced visibility reads.
+    GoMid1ms24h,
     /// Go `common/metrics.Mid1To16k`, used for integer attempt counts.
     GoMid1To16k,
     /// Go `common/metrics.Mid8B16MB`, used for archival byte counts.
@@ -55,6 +57,12 @@ pub fn go_persistence_latency_bounds_nanos() -> Vec<u64> {
     GO_PERSISTENCE_LATENCY_BUCKETS_MS
         .iter()
         .map(|ms| ms * 1_000_000)
+        .collect()
+}
+
+pub(crate) fn go_mid_1ms24h_bounds_nanos() -> Vec<u64> {
+    std::iter::once(0)
+        .chain((0..=56).map(|index| (1_000_000.0 * 2_f64.powf(f64::from(index) / 2.0)) as u64))
         .collect()
 }
 
@@ -112,6 +120,7 @@ impl MetricSink for HistogramTagSink {
                 }
                 HistogramSpec::GoDefault1ms100s => ("1ms", "17m28.576s", "2"),
                 HistogramSpec::GoLow1ms100s => ("1ms", "17m28.576s", "1"),
+                HistogramSpec::GoMid1ms24h => ("1ms", "74h33m55.456s", "1"),
                 HistogramSpec::GoMid1To16k => ("8", "524288", "2"),
                 HistogramSpec::GoMid8B16MB => ("8", "34359738368", "2"),
             };
@@ -131,12 +140,15 @@ impl MetricSink for HistogramTagSink {
     }
 }
 
-/// Emit Go MetricDefs[Matching] root rollups beside their per-task-list series.
+/// Emit service-specific Go MetricDefs root rollups beside their tagged series.
 /// The rollup name is migration-filtered independently by the wrapped sink.
-struct GoRollupSink(Arc<dyn MetricSink>);
+struct GoRollupSink {
+    sink: Arc<dyn MetricSink>,
+    rollup_name: fn(&str) -> Option<&'static str>,
+}
 impl MetricSink for GoRollupSink {
     fn record(&self, event: MetricEvent) {
-        let rollup = crate::matching_metrics_rollup::rollup(event.name).map(|name| {
+        let rollup = (self.rollup_name)(event.name).map(|name| {
             let mut tags = BTreeMap::new();
             for key in [
                 "operation",
@@ -156,15 +168,26 @@ impl MetricSink for GoRollupSink {
                 histogram: event.histogram,
             }
         });
-        self.0.record(event);
+        self.sink.record(event);
         if let Some(rollup) = rollup {
-            self.0.record(rollup);
+            self.sink.record(rollup);
         }
     }
 
     fn flush(&self) -> std::io::Result<()> {
-        self.0.flush()
+        self.sink.flush()
     }
+}
+
+/// Apply Go's histogram tags and metric-definition rollups before export.
+pub fn with_go_metric_tags_and_rollups(
+    sink: Arc<dyn MetricSink>,
+    rollup_name: fn(&str) -> Option<&'static str>,
+) -> Arc<dyn MetricSink> {
+    Arc::new(HistogramTagSink(Arc::new(GoRollupSink {
+        sink,
+        rollup_name,
+    })))
 }
 
 pub trait MetricSink: Send + Sync + 'static {
@@ -751,7 +774,10 @@ impl Default for MatchingMetrics {
 
 impl MatchingMetrics {
     pub fn new(sink: Arc<dyn MetricSink>) -> Self {
-        Self(Arc::new(HistogramTagSink(Arc::new(GoRollupSink(sink)))))
+        Self(with_go_metric_tags_and_rollups(
+            sink,
+            crate::matching_metrics_rollup::rollup,
+        ))
     }
 
     pub fn membership_view(&self, host: &str, identifier: u32) {

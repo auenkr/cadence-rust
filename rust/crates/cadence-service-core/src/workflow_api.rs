@@ -722,11 +722,24 @@ pub fn error_to_thrift(error: &CadenceError) -> (&'static str, Struct, String) {
 /// Thrift reply: `(result struct, application error (name, details))`.
 pub type ThriftReply = (Struct, Option<(&'static str, String)>);
 
+#[derive(Debug, thiserror::Error)]
+pub enum ThriftDispatchError {
+    #[error("{0}")]
+    Dispatch(String),
+    #[error("{0}")]
+    UndeclaredException(String),
+}
+
+impl From<String> for ThriftDispatchError {
+    fn from(message: String) -> Self {
+        Self::Dispatch(message)
+    }
+}
+
 fn encode_call_error(
     def: &cadence_thrift::service::MethodDef,
-    method: &str,
     error: CadenceError,
-) -> Result<ThriftReply, String> {
+) -> Result<ThriftReply, ThriftDispatchError> {
     let (mut name, mut value, message) = error_to_thrift(&error);
     let mut field = cadence_thrift::service::exception_field(def, name);
     if field.is_none() {
@@ -740,8 +753,10 @@ fn encode_call_error(
             field = Some(id);
         }
     }
-    let field =
-        field.ok_or_else(|| format!("error {name} ({message}) not declared for {method}"))?;
+    let Some(field) = field else {
+        // The Go generated WrapResponse returns the original error to YARPC.
+        return Err(ThriftDispatchError::UndeclaredException(message));
+    };
     Ok((
         Struct {
             fields: vec![(field, Value::Struct(value))],
@@ -758,7 +773,7 @@ pub async fn dispatch_redirected_with_local(
     args: &Struct,
     ctx: CallerContext,
     local: LocalCall,
-) -> Result<Option<ThriftReply>, String> {
+) -> Result<Option<ThriftReply>, ThriftDispatchError> {
     let name = method.rsplit("::").next().unwrap_or(method);
     if method.starts_with("AdminService::")
         || !REDIRECTED_SCHEDULE_OPERATIONS.contains(&name)
@@ -773,8 +788,8 @@ pub async fn dispatch_redirected_with_local(
     let request = (codec.decode)(args)?;
     match api.redirect_with_local(name, &request, &ctx, local).await {
         Ok(RedirectedReply::Forwarded(response)) => Ok(Some(((codec.encode)(response)?, None))),
-        Ok(RedirectedReply::Local(reply)) => reply.map(Some),
-        Err(error) => encode_call_error(def, method, error).map(Some),
+        Ok(RedirectedReply::Local(reply)) => Ok(Some(reply?)),
+        Err(error) => encode_call_error(def, error).map(Some),
     }
 }
 
@@ -785,7 +800,7 @@ pub async fn dispatch_thrift(
     method: &str,
     args: &Struct,
     ctx: CallerContext,
-) -> Result<Option<ThriftReply>, String> {
+) -> Result<Option<ThriftReply>, ThriftDispatchError> {
     let name = method.rsplit("::").next().unwrap_or(method);
     let redirected = !method.starts_with("AdminService::")
         && REDIRECTED_SCHEDULE_OPERATIONS.contains(&name)
@@ -809,6 +824,37 @@ pub async fn dispatch_thrift(
     };
     match result {
         Ok(response) => Ok(Some(((codec.encode)(response)?, None))),
-        Err(error) => encode_call_error(def, method, error).map(Some),
+        Err(error) => encode_call_error(def, error).map(Some),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadence_api::errors::{BadRequestError, InternalServiceError};
+
+    #[test]
+    fn visibility_errors_use_only_declared_thrift_exceptions() {
+        for method in [
+            "ListOpenWorkflowExecutions",
+            "ScanWorkflowExecutions",
+            "CountWorkflowExecutions",
+        ] {
+            let def = find_method(method).unwrap();
+            let message = "cadence internal uncategorized error, msg: unexpected end of JSON input";
+            let error =
+                encode_call_error(def, InternalServiceError::new(message).into()).unwrap_err();
+            assert!(
+                matches!(error, ThriftDispatchError::UndeclaredException(ref text) if text == message)
+            );
+
+            let (reply, application_error) =
+                encode_call_error(def, BadRequestError::new("bad query").into()).unwrap();
+            assert!(matches!(reply.get(1), Some(Value::Struct(_))));
+            assert_eq!(
+                application_error,
+                Some(("BadRequestError", "bad query".into()))
+            );
+        }
     }
 }

@@ -25,6 +25,7 @@ const ZERO_TIME_UNIX_NANO: i64 = -6795364578871345152;
 /// Pinot visibility read binding.
 #[derive(Clone)]
 pub struct PinotBinding {
+    pub limiter: Option<Arc<cadence_persistence::rate_limited::PersistenceLimiter>>,
     pub client: PinotClient,
     pub attrs: Arc<dyn Fn() -> HashMap<String, IndexedValueType> + Send + Sync>,
     /// Go `frontend.pinotOptimizedQueryColumns` (map keys).
@@ -47,7 +48,8 @@ pub fn read_store_selects_pinot(configured: &str) -> bool {
 fn map_err(e: PinotError) -> CadenceError {
     match e {
         PinotError::BadRequest(m) => bad_request(m),
-        PinotError::Internal(m) | PinotError::Other(m) => internal(m),
+        PinotError::Internal(m) => internal(m),
+        PinotError::Other(m) => CadenceError::Unknown(m),
     }
 }
 
@@ -141,6 +143,7 @@ impl PinotBinding {
         request: &serde_json::Value,
         count: bool,
     ) -> Result<serde_json::Value, CadenceError> {
+        crate::workflow_visibility::admit_advanced_query(self.limiter.as_deref())?;
         let store = self.store();
         let domain_id = str_field(request, "domainUUID").unwrap_or_default();
         let query = str_field(request, "query").unwrap_or_default();
@@ -171,6 +174,7 @@ impl PinotBinding {
         request: &serde_json::Value,
         closed: bool,
     ) -> Result<serde_json::Value, CadenceError> {
+        crate::workflow_visibility::admit_advanced_query(self.limiter.as_deref())?;
         let store = self.store();
         let req = ListRequest {
             domain_uuid: str_field(request, "domainUUID").unwrap_or_default(),

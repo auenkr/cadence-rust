@@ -1094,6 +1094,11 @@ impl RateLimitedVisibilityStore {
     }
 }
 impl VisibilityStore for RateLimitedVisibilityStore {
+    fn admit_query(&self) -> Result<(), VisibilityError> {
+        self.check()?;
+        self.inner.admit_query()
+    }
+
     fn admin_delete(&self, domain_id: &str, run_id: &str) -> Result<(), VisibilityError> {
         self.check()?;
         self.inner.admin_delete(domain_id, run_id)

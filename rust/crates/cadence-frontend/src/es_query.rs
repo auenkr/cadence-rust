@@ -6,6 +6,8 @@
 //! Pure logic (no I/O) so it is unit-testable; the HTTP client lives in
 //! `es_visibility.rs`.
 
+use cadence_api::go_json;
+use cadence_persistence::visibility_reader::parse_rfc3339;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -57,9 +59,12 @@ pub fn validate_query<V>(
     valid_attrs: &HashMap<String, V>,
     enable_validation: bool,
 ) -> Result<String, QueryError> {
-    let clause = clause.trim();
     if clause.is_empty() {
         return Ok(String::new());
+    }
+    let clause = clause.trim();
+    if clause.is_empty() {
+        return Err(bad("Invalid query."));
     }
     let mut parsed = parse_clause(clause).map_err(|_| {
         // Go's parser accepts `<where> UNION SELECT ...` as a Union statement,
@@ -185,10 +190,9 @@ fn convert_expr(e: &Expr, parent: Option<&str>) -> Result<Value, QueryError> {
             Ok(json!({"bool": { key: items }}))
         }
         Expr::Cmp(l, op, r) => {
-            let c = es_col(l)?;
-            if matches!(r, Operand::Col(..))
-                && !matches!(r, Operand::Col(n, false) if n.eq_ignore_ascii_case("missing"))
-            {
+            let c = col_name(l)?.replace('`', "");
+            let missing = matches!(r, Operand::Col(n, false) if n == "missing");
+            if matches!(r, Operand::Col(..)) && !missing {
                 return Err(bad(
                     "elasticsql: column name on the right side of compare operator is not supported",
                 ));
@@ -197,13 +201,14 @@ fn convert_expr(e: &Expr, parent: Option<&str>) -> Result<Value, QueryError> {
             let mp = |c: &str, v: &str| json!({"match_phrase": { c: {"query": v}}});
             let rng = |c: &str, k: &str, v: &str| json!({"range": { c: { k: v }}});
             let node = match op.as_str() {
-                "=" | "<=>" => {
-                    if matches!(r, Operand::Col(n, false) if n.eq_ignore_ascii_case("missing")) {
+                "=" => {
+                    if missing {
                         json!({"missing": {"field": c}})
                     } else {
                         mp(&c, &v)
                     }
                 }
+                "!=" if missing => json!({"bool": {"must_not": [{"missing": {"field": c}}]}}),
                 "!=" => json!({"bool": {"must_not": [mp(&c, &v)]}}),
                 ">=" => rng(&c, "from", &v),
                 "<=" => rng(&c, "to", &v),
@@ -211,16 +216,24 @@ fn convert_expr(e: &Expr, parent: Option<&str>) -> Result<Value, QueryError> {
                 "<" => rng(&c, "lt", &v),
                 "in" | "not in" => {
                     let items: Vec<Value> = match r {
-                        Operand::Tuple(t) => {
-                            t.iter().map(|(x, _)| Value::String(x.clone())).collect()
-                        }
+                        Operand::Tuple(t) => t
+                            .iter()
+                            .map(|(x, quoted)| {
+                                if *quoted {
+                                    Value::String(x.clone())
+                                } else {
+                                    serde_json::from_str(x)
+                                        .unwrap_or_else(|_| Value::String(x.clone()))
+                                }
+                            })
+                            .collect(),
                         _ => vec![],
                     };
-                    let terms = json!({"terms": { c.clone(): items }});
+                    let terms = json!({"terms": { c: items }});
                     if op == "in" {
                         terms
                     } else {
-                        json!({"bool": {"must_not": [terms]}})
+                        json!({"bool": {"must_not": terms}})
                     }
                 }
                 "wildcard" => {
@@ -232,7 +245,7 @@ fn convert_expr(e: &Expr, parent: Option<&str>) -> Result<Value, QueryError> {
                     }
                 }
                 "like" => mp(&c, &v.replace('%', "")),
-                "not like" => json!({"bool": {"must_not": [mp(&c, &v.replace('%', ""))]}}),
+                "not like" => json!({"bool": {"must_not": mp(&c, &v.replace('%', ""))}}),
                 _ => return Err(bad(format!("elasticsql: {op} is not supported"))),
             };
             Ok(wrap_top(node, parent))
@@ -309,15 +322,23 @@ fn preprocess_like(e: &Expr) -> Expr {
 const TIME_KEYS: [&str; 4] = ["StartTime", "CloseTime", "ExecutionTime", "UpdateTime"];
 const RANGE_KEYS: [&str; 5] = ["from", "to", "gt", "lt", "query"];
 
-fn close_status_from_str(s: &str) -> Option<i64> {
-    Some(match s.to_ascii_uppercase().as_str() {
+fn close_status_from_str(s: &str) -> Result<i64, QueryError> {
+    let upper = s.to_ascii_uppercase();
+    Ok(match upper.as_str() {
         "COMPLETED" => 0,
         "FAILED" => 1,
         "CANCELED" => 2,
         "TERMINATED" => 3,
         "CONTINUED_AS_NEW" => 4,
         "TIMED_OUT" => 5,
-        other => other.parse::<i64>().ok()?,
+        other => i64::from(other.parse::<i32>().map_err(|error| {
+            use std::num::IntErrorKind;
+            let reason = match error.kind() {
+                IntErrorKind::PosOverflow | IntErrorKind::NegOverflow => "value out of range",
+                _ => "invalid syntax",
+            };
+            bad(format!("unknown enum value {upper:?} for \"WorkflowExecutionCloseStatus\": strconv.ParseInt: parsing {upper:?}: {reason}"))
+        })?),
     })
 }
 
@@ -332,30 +353,16 @@ fn process_values(v: &mut Value) -> Result<(), QueryError> {
                     let inner = m.get_mut(&k).and_then(|x| x.as_object_mut()).unwrap();
                     for rk in RANGE_KEYS {
                         if let Some(Value::String(s)) = inner.get(rk).cloned() {
-                            let nv = if is_time {
-                                match chrono::DateTime::parse_from_rfc3339(&s) {
-                                    Ok(t) => t.timestamp_nanos_opt().map(|n| n.to_string()),
-                                    Err(_) => {
-                                        if s.parse::<i64>().is_ok() {
-                                            None
-                                        } else {
-                                            return Err(bad(format!(
-                                                "Invalid query. Cannot parse time value: {s}"
-                                            )));
-                                        }
-                                    }
-                                }
-                            } else {
-                                match close_status_from_str(&s) {
-                                    Some(n) => Some(n.to_string()),
-                                    None => {
-                                        return Err(bad(format!("Invalid CloseStatus value: {s}")))
-                                    }
-                                }
-                            };
-                            if let Some(n) = nv {
-                                inner.insert(rk.to_string(), Value::String(n));
+                            if s.parse::<i64>().is_ok() {
+                                continue;
                             }
+                            let n = if is_time {
+                                let (sec, nano) = parse_rfc3339(&s).map_err(bad)?;
+                                sec.wrapping_mul(1_000_000_000).wrapping_add(nano)
+                            } else {
+                                close_status_from_str(&s)?
+                            };
+                            inner.insert(rk.to_string(), Value::String(n.to_string()));
                         }
                     }
                 } else if let Some(x) = m.get_mut(&k) {
@@ -432,46 +439,29 @@ impl PageToken {
             return Ok(PageToken::default());
         }
         let derr = |e: String| bad(format!("unable to deserialize page token. err: {e}"));
-        // Go json.Decoder.Decode: first JSON value only, `null` is a no-op,
-        // object keys match field names case-insensitively (last one wins).
-        let first = serde_json::Deserializer::from_slice(data)
-            .into_iter::<Value>()
-            .next()
-            .ok_or_else(|| derr("EOF".into()))?
-            .map_err(|e| derr(e.to_string()))?;
+        let fields = go_json::token_fields(data, "elasticsearch.ElasticVisibilityPageToken", true)
+            .map_err(derr)?;
         let mut token = PageToken::default();
-        let obj = match first {
-            Value::Null => return Ok(token),
-            Value::Object(o) => o,
-            other => {
-                return Err(derr(format!(
-                    "json: cannot unmarshal {other} into Go value of type elasticsearch.ElasticVisibilityPageToken"
-                )))
-            }
-        };
-        for (k, v) in obj {
-            let bad_field = |name: &str| {
-                derr(format!("json: cannot unmarshal {v} into Go struct field ElasticVisibilityPageToken.{name}"))
+        for (field, value) in fields {
+            let bad_field = |name: &str, ty: &str| {
+                derr(go_json::field_type_error(
+                    value,
+                    &format!("ElasticVisibilityPageToken.{name}"),
+                    ty,
+                ))
             };
-            if k.eq_ignore_ascii_case("From") {
-                match &v {
-                    Value::Null => {}
-                    Value::Number(n) if n.is_i64() => token.from = n.as_i64().unwrap_or(0),
-                    _ => return Err(bad_field("From")),
-                }
-            } else if k.eq_ignore_ascii_case("SortValue") {
-                token.sort_value = v;
-            } else if k.eq_ignore_ascii_case("TieBreaker") {
-                match &v {
-                    Value::Null => {}
-                    Value::String(x) => token.tie_breaker = x.clone(),
-                    _ => return Err(bad_field("TieBreaker")),
-                }
-            } else if k.eq_ignore_ascii_case("ScrollID") {
-                match &v {
-                    Value::Null => {}
-                    Value::String(x) => token.scroll_id = x.clone(),
-                    _ => return Err(bad_field("ScrollID")),
+            if field.eq_ignore_ascii_case("SortValue") {
+                token.sort_value =
+                    serde_json::from_str(value.get()).map_err(|error| derr(error.to_string()))?;
+            } else if go_json::kind(value) != "null" {
+                if field.eq_ignore_ascii_case("From") {
+                    token.from = value.get().parse().map_err(|_| bad_field("From", "int"))?;
+                } else if field.eq_ignore_ascii_case("TieBreaker") {
+                    token.tie_breaker = serde_json::from_str(value.get())
+                        .map_err(|_| bad_field("TieBreaker", "string"))?;
+                } else if field.eq_ignore_ascii_case("ScrollID") {
+                    token.scroll_id = serde_json::from_str(value.get())
+                        .map_err(|_| bad_field("ScrollID", "string"))?;
                 }
             }
         }
@@ -592,7 +582,7 @@ pub fn dsl_for_list(
     attr_types: &dyn Fn(&str) -> Option<i32>,
 ) -> Result<String, QueryError> {
     let mut dsl = sql_to_dsl_checked(query, page_size)?;
-    standard_processing(&mut dsl, domain_id)?;
+    standard_processing(&mut dsl, domain_id).map_err(query_parse_error)?;
     process_sort(&mut dsl, token, attr_types)?;
     Ok(clean_dsl(&serde_json::to_string(&dsl).unwrap_or_default()))
 }
@@ -600,30 +590,42 @@ pub fn dsl_for_list(
 /// `getESQueryDSLForScan`: no sort, scroll based.
 pub fn dsl_for_scan(query: &str, domain_id: &str, page_size: i64) -> Result<String, QueryError> {
     let mut dsl = sql_to_dsl_checked(query, page_size)?;
-    standard_processing(&mut dsl, domain_id)?;
+    standard_processing(&mut dsl, domain_id).map_err(query_parse_error)?;
     if let Some(m) = dsl.as_object_mut() {
         m.remove("sort");
     }
-    Ok(clean_dsl(&serde_json::to_string(&dsl).unwrap_or_default()))
+    Ok(serde_json::to_string(&dsl).unwrap_or_default())
 }
 
 /// `getESQueryDSLForCount`: only the query part.
 pub fn dsl_for_count(query: &str, domain_id: &str) -> Result<String, QueryError> {
+    // Go's count store always appends a nonempty query after WHERE.
+    let trimmed = query.trim_start();
+    if trimmed.to_ascii_lowercase().starts_with("order by") {
+        let position = "select * from dummy where order ".len() + query.len() - trimmed.len();
+        return Err(bad(format!(
+            "Error when parse query: syntax error at position {position} near 'order'"
+        )));
+    }
     let mut dsl = sql_to_dsl_checked(query, 1)?;
-    standard_processing(&mut dsl, domain_id)?;
+    standard_processing(&mut dsl, domain_id).map_err(query_parse_error)?;
     if let Some(m) = dsl.as_object_mut() {
         m.remove("from");
         m.remove("size");
         m.remove("sort");
     }
-    Ok(clean_dsl(&serde_json::to_string(&dsl).unwrap_or_default()))
+    Ok(serde_json::to_string(&dsl).unwrap_or_default())
 }
 
 fn sql_to_dsl_checked(query: &str, page_size: i64) -> Result<Value, QueryError> {
-    sql_to_dsl(query.trim(), page_size).map_err(|e| match e {
-        QueryError::BadRequest(m) => bad(format!("Error when parse query: {m}")),
-        o => o,
-    })
+    sql_to_dsl(query.trim(), page_size).map_err(query_parse_error)
+}
+
+fn query_parse_error(error: QueryError) -> QueryError {
+    match error {
+        QueryError::BadRequest(message) => bad(format!("Error when parse query: {message}")),
+        other => other,
+    }
 }
 
 /// Body of `ListOpenWorkflowExecutions` / `ListClosed…` (`getSearchResult`).
@@ -692,7 +694,14 @@ mod tests {
         let t = PageToken::decode(br#"{"scrollid":"abc","FROM":3} {"x":1}"#).unwrap();
         assert_eq!((t.scroll_id.as_str(), t.from), ("abc", 3));
         assert!(PageToken::decode(b"[1]").is_err());
-        assert!(PageToken::decode(br#"{"From":"x"}"#).is_err());
+        assert_eq!(PageToken::decode(br#"{"From":"x"}"#),
+            Err(bad("unable to deserialize page token. err: json: cannot unmarshal string into Go struct field ElasticVisibilityPageToken.From of type int")));
+        assert_eq!(
+            PageToken::decode(br#"{"ScrollID":"a","scrollid":"b","ScrollID":null}"#)
+                .unwrap()
+                .scroll_id,
+            "b"
+        );
     }
 
     use super::*;
@@ -737,6 +746,7 @@ mod tests {
             Err(bad("invalid order by attribute"))
         );
         assert_eq!(validate_query("", &a, true), Ok(String::new()));
+        assert_eq!(validate_query(" ", &a, true), Err(bad("Invalid query.")));
         // validation disabled accepts unknown keys
         assert!(validate_query("Nope = 'x'", &a, false).is_ok());
     }
@@ -775,6 +785,38 @@ mod tests {
         assert!(s.contains("\"gt\":\"1609459200000000000\""), "{s}");
         let v: Value = serde_json::from_str(&s).unwrap();
         assert!(v.get("size").is_none() && v.get("from").is_none());
+    }
+
+    #[test]
+    fn order_only_query_is_accepted_by_scan_and_rejected_by_count() {
+        let query = " order by StartTime desc";
+        let scan: Value = serde_json::from_str(&dsl_for_scan(query, "d", 3).unwrap()).unwrap();
+        assert_eq!(scan["size"], 3);
+        assert!(scan.get("sort").is_none());
+        assert_eq!(
+            dsl_for_count(query, "d"),
+            Err(bad(
+                "Error when parse query: syntax error at position 33 near 'order'"
+            ))
+        );
+    }
+
+    #[test]
+    fn scan_and_count_keep_go_custom_between_field() {
+        let q = validate_query("CustomKeywordField between 'a' and 'z'", &attrs(), true).unwrap();
+        for dsl in [dsl_for_scan(&q, "d", 3), dsl_for_count(&q, "d")] {
+            assert!(dsl.unwrap().contains("\"`Attr.CustomKeywordField`\""));
+        }
+    }
+
+    #[test]
+    fn scan_and_count_forward_rfc3339_conversion_error() {
+        let query = "StartTime > 'bad'";
+        let expected = bad(
+            r#"Error when parse query: parsing time "bad" as "2006-01-02T15:04:05Z07:00": cannot parse "bad" as "2006""#,
+        );
+        assert_eq!(dsl_for_scan(query, "d", 3), Err(expected.clone()));
+        assert_eq!(dsl_for_count(query, "d"), Err(expected));
     }
 
     #[test]

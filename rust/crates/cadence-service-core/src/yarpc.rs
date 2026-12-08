@@ -25,6 +25,7 @@ use cadence_thrift::service::find_method;
 use cadence_thrift::value::{read_struct, write_struct, FromThrift, Struct, ToThrift, Value};
 
 use crate::handlers::AppState;
+use crate::workflow_api::{ThriftDispatchError, ThriftReply};
 
 const SERVICE: &str = "cadence-frontend";
 
@@ -2609,7 +2610,7 @@ pub async fn dispatch(
     method: &str,
     body: &Struct,
     deadline: Instant,
-) -> Result<(Struct, Option<(&'static str, String)>), String> {
+) -> Result<ThriftReply, ThriftDispatchError> {
     dispatch_with_headers(state, method, body, deadline, Default::default()).await
 }
 
@@ -2621,7 +2622,7 @@ pub async fn dispatch_with_headers(
     body: &Struct,
     deadline: Instant,
     caller_headers: std::collections::HashMap<String, String>,
-) -> Result<(Struct, Option<(&'static str, String)>), String> {
+) -> Result<ThriftReply, ThriftDispatchError> {
     dispatch_with_transport(state, method, body, deadline, caller_headers, "tchannel").await
 }
 
@@ -2633,7 +2634,7 @@ pub async fn dispatch_with_transport(
     deadline: Instant,
     caller_headers: std::collections::HashMap<String, String>,
     transport: &'static str,
-) -> Result<(Struct, Option<(&'static str, String)>), String> {
+) -> Result<ThriftReply, ThriftDispatchError> {
     if let Some(api) = &state.workflow_api {
         let ctx = crate::workflow_api::CallerContext {
             deadline: Some(deadline),
@@ -2673,7 +2674,7 @@ pub async fn dispatch_with_transport(
             return Ok(reply);
         }
     }
-    dispatch_local(state, method, body, deadline, caller_headers, transport).await
+    Ok(dispatch_local(state, method, body, deadline, caller_headers, transport).await?)
 }
 
 async fn dispatch_local(
@@ -3191,7 +3192,17 @@ pub async fn yarpc_handler(
         .collect();
     match dispatch_with_transport(&state, &method, &args, deadline, caller_headers, "http").await {
         Ok((result, app_error)) => ok_reply(service_echo, result, app_error),
-        Err(e) => transport_error(StatusCode::INTERNAL_SERVER_ERROR, e),
+        Err(ThriftDispatchError::UndeclaredException(message)) => {
+            let mut response =
+                transport_error(StatusCode::INTERNAL_SERVER_ERROR, format!("{message}\n"));
+            response
+                .headers_mut()
+                .insert("Rpc-Error-Code", "unknown".parse().unwrap());
+            response
+        }
+        Err(ThriftDispatchError::Dispatch(message)) => {
+            transport_error(StatusCode::INTERNAL_SERVER_ERROR, message)
+        }
     }
 }
 

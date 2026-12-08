@@ -92,17 +92,16 @@ pub fn source_to_info(src: &Value) -> st::WorkflowExecutionInfo {
             .ok()
             .flatten()
         });
-    let search_attributes = src
-        .get("Attr")
-        .and_then(Value::as_object)
-        .filter(|m| !m.is_empty())
-        .map(|m| ty::SearchAttributes {
-            indexed_fields: Some(
-                m.iter()
-                    .map(|(k, v)| (k.clone(), serde_json::to_vec(v).unwrap_or_default()))
-                    .collect(),
-            ),
-        });
+    let search_attributes = ty::SearchAttributes {
+        indexed_fields: Some(
+            src.get("Attr")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .map(|(k, v)| (k.clone(), serde_json::to_vec(v).unwrap_or_default()))
+                .collect(),
+        ),
+    };
     fn enum_of<T: serde::de::DeserializeOwned>(src: &Value, k: &str) -> Option<T> {
         serde_json::from_value(Value::from(i64_of(src, k))).ok()
     }
@@ -116,15 +115,14 @@ pub fn source_to_info(src: &Value) -> st::WorkflowExecutionInfo {
         }),
         start_time: Some(start),
         execution_time: Some(if exec == 0 { start } else { exec }),
-        memo,
-        search_attributes,
+        memo: Some(memo.unwrap_or_default()),
+        search_attributes: Some(search_attributes),
         task_list: Some(ty::TaskList {
             name: src["TaskList"].as_str().unwrap_or("").to_string(),
             ..Default::default()
         }),
         is_cron: src["IsCron"].as_bool().unwrap_or(false),
         cron_schedule: Some(src["CronSchedule"].as_str().unwrap_or("").to_string()),
-        update_time: Some(i64_of(src, "UpdateTime")),
         execution_status: enum_of(src, "ExecutionStatus"),
         scheduled_execution_time: Some(i64_of(src, "ScheduledExecutionTime")),
         ..Default::default()
@@ -222,48 +220,47 @@ impl EsVisibility {
     ) -> Result<ListResult, QueryError> {
         let page_size = Self::page_size(page_size);
         let token = PageToken::decode(next_page_token)?;
-        let fresh_scroll = || -> Result<Value, String> {
-            let body = es_query::dsl_for_scan(query, domain_id, page_size)
-                .map_err(|e| format!("{e:?}"))?;
+        let query_dsl = if token.scroll_id.is_empty() {
+            es_query::dsl_for_scan(query, domain_id, page_size)?
+        } else {
+            String::new()
+        };
+        let fresh_scroll = || {
             self.client.call(
                 "POST",
                 &format!("/{}/_search?scroll=5m", self.index),
-                Some(body),
+                (!query_dsl.is_empty()).then(|| query_dsl.clone()),
             )
         };
-        let resp = if token.scroll_id.is_empty() {
-            es_query::dsl_for_scan(query, domain_id, page_size)?;
-            fresh_scroll().map_err(|e| internal("ScanWorkflowExecutions failed, ", e))?
+        let result = if token.scroll_id.is_empty() {
+            fresh_scroll()
         } else {
-            match self.client.call(
+            self.client.call(
                 "POST",
                 "/_search/scroll",
                 Some(json!({"scroll": "5m", "scroll_id": token.scroll_id}).to_string()),
-            ) {
-                Ok(r) => r,
-                // Go isNodeUnavailableError: retry once with a fresh scroll.
-                Err(e) if e.contains("node") && e.contains("not available") => fresh_scroll()
-                    .map_err(|_| {
-                        QueryError::Internal(format!(
-                            "ScanByQuery failed after fresh scroll. Error: {e}"
-                        ))
-                    })?,
-                Err(e) => return Err(internal("ScanWorkflowExecutions failed, ", e)),
-            }
+            )
+        };
+        let scan_error = |message: &str, error: String| {
+            QueryError::Internal(format!(
+                "ScanWorkflowExecutions failed: {message}{error}, scanRequest: &{{Index:{} Query:{query_dsl} NextPageToken:{next_page_token:?} PageSize:{page_size}}}",
+                self.index,
+            ))
+        };
+        let resp = match result {
+            Ok(resp) => resp,
+            Err(err) if err.contains("node") && err.contains("not available") => fresh_scroll()
+                .map_err(|_| scan_error("ScanByQuery failed after fresh scroll. Error: ", err))?,
+            Err(err) => return Err(scan_error("ScanByQuery failed. Error: ", err)),
         };
         let hits = parse_hits(&resp);
-        let scroll_id = if hits.scroll_id.is_empty() {
-            token.scroll_id.clone()
-        } else {
-            hits.scroll_id.clone()
-        };
         if hits.sources.is_empty() {
             // io.EOF: last page, release the scroll context.
-            if !scroll_id.is_empty() {
+            if !hits.scroll_id.is_empty() {
                 let _ = self.client.call(
                     "DELETE",
                     "/_search/scroll",
-                    Some(json!({"scroll_id": [scroll_id]}).to_string()),
+                    Some(json!({"scroll_id": [hits.scroll_id]}).to_string()),
                 );
             }
             return Ok((vec![], vec![]));
@@ -275,16 +272,11 @@ impl EsVisibility {
             .collect();
         let next = if hits.sources.len() as i64 == page_size {
             PageToken {
-                scroll_id,
+                scroll_id: hits.scroll_id,
                 ..Default::default()
             }
             .encode()
         } else {
-            let _ = self.client.call(
-                "DELETE",
-                "/_search/scroll",
-                Some(json!({"scroll_id": [scroll_id]}).to_string()),
-            );
             Vec::new()
         };
         Ok((infos, next))
@@ -437,6 +429,8 @@ mod tests {
         let (infos, _) = v.scan("d", "", 5, &tok).unwrap();
         assert_eq!(infos.len(), 1);
         assert_eq!(f.calls.lock().unwrap()[1].1, "/idx/_search?scroll=5m");
+        assert_eq!(f.calls.lock().unwrap()[1].2, None);
+        assert_eq!(f.calls.lock().unwrap().len(), 2);
         let (_, v) = fake(vec![Err("node 1 not available".into()), Err("boom".into())]);
         let err = v.scan("d", "", 5, &tok).unwrap_err();
         assert!(format!("{err:?}")

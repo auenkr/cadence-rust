@@ -31,9 +31,9 @@ on:
         type: boolean
         default: false
       database:
-        description: Persistence lane
+        description: Persistence lane (postgres-scan-count compares all-Go with Rust Frontend, optionally with Elasticsearch)
         type: choice
-        options: [mysql, postgres, cassandra]
+        options: [mysql, postgres, cassandra, postgres-scan-count]
         default: mysql
       kafka:
         description: Also run the async workflow (Kafka) acceptance steps
@@ -156,6 +156,11 @@ jobs:
         run: |
           mkdir -p out
           echo "rust_ref=${{ inputs.rust_ref || github.ref_name }} head=$(git -C rustsrc rev-parse HEAD) gate_head=$(git rev-parse HEAD)" | tee out/commit.txt
+          if [[ "${{ inputs.database }}" == postgres-scan-count ]]; then
+            test "${{ inputs.fresh }}" = true
+            test ! -e "$CARGO_TARGET_DIR"
+            git -C go rev-parse HEAD | tee out/go-head.txt
+          fi
           if [[ "${{ inputs.repl_task_dlq }}" == true ]]; then
             test ! -e "$CARGO_TARGET_DIR"
             git -C go rev-parse HEAD | tee out/go-head.txt
@@ -188,6 +193,9 @@ jobs:
           if [ "${{ inputs.go_matching }}" = true ]; then
             MATCHING_ARGS=(--go-matching)
           fi
+          if [ "${{ inputs.database }}" = postgres-scan-count ]; then
+            MATCHING_ARGS=(--go-matching --scan-count-parity)
+          fi
           set +e
           if [ -n "${{ inputs.repl_rust_cluster }}" ]; then
             tests/gates/run-history-repl-lane.sh ${{ inputs.database || 'mysql' }} out/gate \
@@ -213,7 +221,7 @@ jobs:
               --driver "$GITHUB_WORKSPACE/out/frontend-gate-driver" \
               --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound ${{ inputs.outbound_transport || 'grpc' }} "${MATCHING_ARGS[@]}" > out/gate.log 2>&1
           else
-            tests/gates/run-frontend-${{ inputs.database || 'mysql' }}-lane.sh out/gate \
+            tests/gates/run-frontend-${{ inputs.database == 'postgres-scan-count' && 'postgres' || inputs.database || 'mysql' }}-lane.sh out/gate \
               --rust-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
               --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \

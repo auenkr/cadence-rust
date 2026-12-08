@@ -358,6 +358,9 @@ impl MetricSink for StatsdMetricSink {
                 let bounds = match event.histogram {
                     Some(HistogramSpec::GoDefault1ms100s) => go_default_exponential_bounds(),
                     Some(HistogramSpec::GoLow1ms100s) => go_low_1ms100s_bounds_nanos(),
+                    Some(HistogramSpec::GoMid1ms24h) => {
+                        crate::matching_metrics::go_mid_1ms24h_bounds_nanos()
+                    }
                     Some(HistogramSpec::GoMid1To16k) => go_low_1ms100s_bounds_nanos(),
                     Some(HistogramSpec::GoPersistenceLatency) => {
                         crate::matching_metrics::go_persistence_latency_bounds_nanos()
