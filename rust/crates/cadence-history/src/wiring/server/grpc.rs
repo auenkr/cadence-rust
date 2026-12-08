@@ -372,6 +372,23 @@ impl HistoryApi for GrpcHistory {
         .await
         .map(Response::new)
     }
+    async fn replicate_workflow_preparing_ended(
+        &self,
+        request: Request<pb::ReplicateWorkflowPreparingEndedRequest>,
+    ) -> Result<Response<pb::ReplicateWorkflowPreparingEndedResponse>, Status> {
+        let req = request.into_inner();
+        let execution = req.workflow_execution.unwrap_or_default();
+        self.state
+            .handler
+            .replicate_workflow_preparing_ended(
+                &req.domain_id,
+                &execution.workflow_id,
+                &execution.run_id,
+            )
+            .await
+            .map_err(|e| super::errors::grpc_status(&e))?;
+        Ok(Response::new(pb::ReplicateWorkflowPreparingEndedResponse {}))
+    }
     async fn sync_shard_status(
         &self,
         request: Request<pb::SyncShardStatusRequest>,

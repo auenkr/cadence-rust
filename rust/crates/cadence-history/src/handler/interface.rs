@@ -115,6 +115,12 @@ pub trait Handler: Send + Sync {
         &self,
         request: Option<&crate::engine::types::ReplicateEventsV2Request>,
     ) -> HResult<()>;
+    async fn replicate_workflow_preparing_ended(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> HResult<()>;
     async fn request_cancel_workflow_execution(
         &self,
         request: Option<&crate::engine::types::HistoryRequestCancelWorkflowExecutionRequest>,

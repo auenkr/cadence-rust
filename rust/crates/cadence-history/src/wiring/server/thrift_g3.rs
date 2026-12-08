@@ -45,6 +45,7 @@ const D_RATELIMIT: Declared = &[(BR, 1), (IS, 2), (SB, 3), (SOL, 4)];
 /// Thrift names of the methods served by this module.
 pub const METHODS: &[&str] = &[
     "ReplicateEventsV2",
+    "ReplicateWorkflowPreparingEnded",
     "SyncActivity",
     "SyncShardStatus",
     "NotifyFailoverMarkers",
@@ -159,6 +160,19 @@ async fn run(state: &ServerState, method: &str, req: &Struct) -> Result<Outcome,
             replicate_events_v2,
             |_x| None
         ),
+        "ReplicateWorkflowPreparingEnded" => {
+            let domain_id = req.req_string(10, "").map_err(|e| e.to_string())?;
+            let workflow_id = req.req_string(20, "").map_err(|e| e.to_string())?;
+            let run_id = req.req_string(30, "").map_err(|e| e.to_string())?;
+            match state
+                .handler
+                .replicate_workflow_preparing_ended(&domain_id, &workflow_id, &run_id)
+                .await
+            {
+                Ok(()) => ok(None),
+                Err(e) => fail(&e, declared_for(method)),
+            }
+        }
         "SyncActivity" => unary!(
             state,
             req,
@@ -278,7 +292,7 @@ pub async fn dispatch(
     if !METHODS.contains(&name) {
         return None;
     }
-    if !state.limiter.allow() {
+    if name != "ReplicateWorkflowPreparingEnded" && !state.limiter.allow() {
         let busy = errors::busy();
         let decl = declared_for(name);
         return Some(Ok(fail(&busy, decl)));
@@ -293,7 +307,7 @@ pub async fn dispatch(
 fn declared_for(name: &str) -> Declared {
     match name {
         "ReplicateEventsV2" => D_REPLICATE_EVENTS_V2,
-        "SyncActivity" => D_SYNC_ACTIVITY,
+        "ReplicateWorkflowPreparingEnded" | "SyncActivity" => D_SYNC_ACTIVITY,
         "SyncShardStatus" => D_SYNC_SHARD_STATUS,
         "NotifyFailoverMarkers" => D_NOTIFY_FAILOVER,
         "GetReplicationMessages" => D_GET_REPLICATION,

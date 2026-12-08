@@ -748,6 +748,29 @@ impl Handler for HandlerImpl {
             .await
     }
 
+    async fn replicate_workflow_preparing_ended(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> HResult<()> {
+        self.check_shutdown()?;
+        if uuid::Uuid::parse_str(domain_id).is_err() {
+            return Err(constants::err_domain_not_set().into());
+        }
+        self.check_rate()?;
+        if workflow_id.is_empty() {
+            return Err(constants::err_workflow_id_not_set().into());
+        }
+        if uuid::Uuid::parse_str(run_id).is_err() {
+            return Err(constants::err_run_id_not_valid().into());
+        }
+        self.engine(workflow_id).await?;
+        Err(HistoryError::bad_request(
+            "workflow preparing ended replication is not supported yet",
+        ))
+    }
+
     async fn request_cancel_workflow_execution(
         &self,
         request: Option<&HistoryRequestCancelWorkflowExecutionRequest>,

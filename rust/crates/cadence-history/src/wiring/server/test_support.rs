@@ -197,6 +197,14 @@ impl Handler for MockHandler {
     ) -> HResult<()> {
         Err(HistoryError::internal("mock"))
     }
+    async fn replicate_workflow_preparing_ended(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> HResult<()> {
+        Err(HistoryError::internal("mock"))
+    }
     async fn request_cancel_workflow_execution(
         &self,
         request: Option<&crate::engine::types::HistoryRequestCancelWorkflowExecutionRequest>,
