@@ -60,6 +60,15 @@ func workerDomainDeprecation(rpc workflowserviceclient.Interface, domain string)
 	}); err != nil {
 		return fmt.Errorf("wait for victim in visibility: %w", err)
 	}
+	if err := scenPoll(ctx, 65*time.Second, func() error {
+		_, err := rpc.UpdateDomain(ctx, &shared.UpdateDomainRequest{
+			Name:        &domain,
+			UpdatedInfo: &shared.UpdateDomainInfo{Description: ptr("deprecation retry fixture")},
+		})
+		return err
+	}); err != nil {
+		return fmt.Errorf("arm the Frontend domain update cooldown: %w", err)
+	}
 
 	// Match the pinned Go CLI's system domain, task list, workflow type and
 	// parameter keys. Force is false so the worker also checks active pollers.
@@ -93,12 +102,17 @@ func workerDomainDeprecation(rpc workflowserviceclient.Interface, domain string)
 	}
 	scheduled := make(map[int64]string)
 	var completed []string
+	var archivalRetried bool
 	for _, event := range events {
 		if a := event.ActivityTaskScheduledEventAttributes; a != nil {
 			scheduled[event.GetEventId()] = a.ActivityType.GetName()
 		}
 		if a := event.ActivityTaskCompletedEventAttributes; a != nil {
 			completed = append(completed, scheduled[a.GetScheduledEventId()])
+		}
+		if a := event.ActivityTaskStartedEventAttributes; a != nil && scheduled[a.GetScheduledEventId()] == "disableArchival" {
+			archivalRetried = a.GetAttempt() > 0 && strings.Contains(string(a.LastFailureDetails), "Domain update too frequent.")
+			fmt.Printf("deprecation archival attempt=%d previous failure=%q\n", a.GetAttempt(), a.LastFailureDetails)
 		}
 		if a := event.ChildWorkflowExecutionCompletedEventAttributes; a != nil {
 			completed = append(completed, a.WorkflowType.GetName())
@@ -107,6 +121,9 @@ func workerDomainDeprecation(rpc workflowserviceclient.Interface, domain string)
 	want := []string{"checkActivePollers", "disableArchival", "deprecateDomain", "cadence-sys-batch-workflow-v2", "checkOpenWorkflows"}
 	if !slices.Equal(completed, want) {
 		return fmt.Errorf("completed history steps = %v, want %v", completed, want)
+	}
+	if !archivalRetried {
+		return fmt.Errorf("archival update did not retry after the Frontend cooldown rejection")
 	}
 	fmt.Printf("deprecation completed history steps=%v\n", completed)
 	victimHistory, err := scenHistory(ctx, rpc, domain, victimID, victim.GetRunID())

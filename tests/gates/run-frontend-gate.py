@@ -238,6 +238,12 @@ if args.worker_rebalance_live and 'system.enableFailoverManager:' not in dyn:
     dyn += '\nsystem.enableFailoverManager:\n  - value: true\n'
 if args.worker_scheduler:
     dyn += '\nworker.schedulerRefreshInterval:\n  - value: "2s"\n'
+if args.worker_domain_deprecation:
+    # The SDK driver updates the domain just before starting deprecation.
+    # Frontend rejects the first archival update until this cooldown expires.
+    cooldown = 'frontend.failoverCoolDown:\n- value: 1s\n'
+    assert cooldown in dyn
+    dyn = dyn.replace(cooldown, 'frontend.failoverCoolDown:\n- value: 30s\n', 1)
 if args.worker_cassandra_scanner:
     from worker_cassandra_scanner import DOMAIN
     dyn += ('\nworker.executionsScannerEnabled:\n  - value: true\n'
