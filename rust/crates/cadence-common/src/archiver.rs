@@ -44,16 +44,24 @@ pub enum ArchiverError {
     BadRequest(String),
     EntityNotExists(String),
     Internal(String),
+    ServiceBusy(String),
     /// Plain Go `error` (provider/URI failures).
     Other(String),
 }
 
 impl ArchiverError {
+    /// Transient service errors retain service-busy identity for throttling.
+    pub fn is_transient(&self) -> bool {
+        matches!(self, Self::Internal(_) | Self::ServiceBusy(_))
+    }
+
     pub fn message(&self) -> &str {
         match self {
-            Self::BadRequest(m) | Self::EntityNotExists(m) | Self::Internal(m) | Self::Other(m) => {
-                m
-            }
+            Self::BadRequest(m)
+            | Self::EntityNotExists(m)
+            | Self::Internal(m)
+            | Self::ServiceBusy(m)
+            | Self::Other(m) => m,
         }
     }
 }
