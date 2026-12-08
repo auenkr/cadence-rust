@@ -13,6 +13,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 from uuid import UUID
+from xml.etree import ElementTree
 
 
 def require(condition, detail):
@@ -31,13 +32,21 @@ def wait_for(probe, seconds, description):
 
 def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_core, mysql,
                       start_worker, stop_worker, start_rust, procs, record, multipart=False,
-                      gcs_seed=None):
+                      gcs_seed=None, restart_worker=None):
+    initial_impl = 'rust-initial' if restart_worker else 'go'
     backend_name = 'gcs' if gcs_seed else 's3'
     domain = f'worker-{backend_name}-redelivery'
     workflow = f'{domain}-source'
     archiver = 'cadence-archival-0'
     prefix = 'worker-redelivery'
     uri = f'{"gs" if gcs_seed else "s3"}://{bucket}/{prefix}'
+    visibility_domain = f'{domain}-visibility'
+    visibility_workflow = f'{visibility_domain}-source'
+    visibility_type = 'WorkerRedeliveryVisibility'
+    visibility_prefix = 'worker-redelivery-visibility'
+    visibility_uri = uri.rsplit('/', 1)[0] + '/' + visibility_prefix
+    visibility_held = threading.Event()
+    visibility_paths = []
     backend = urlsplit(endpoint)
     held = threading.Event()
     close_hold = threading.Event()
@@ -72,13 +81,24 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
 
         def forward(self):
             body = self.read_body()
-            key = self.history_object(urlsplit(self.path))
+            url = urlsplit(self.path)
+            key = self.history_object(url)
+            if restart_worker:
+                visibility_object = (parse_qs(url.query).get('name', [''])[0] if gcs_seed else unquote(url.path))
+                visibility_put = (self.command == 'POST' and visibility_object.startswith(f'{visibility_prefix}/')
+                                  if gcs_seed else self.command == 'PUT'
+                                  and visibility_object.startswith(f'/{bucket}/{visibility_prefix}/'))
+                if visibility_put and not close_hold.is_set():
+                    visibility_paths.append(visibility_object)
+                    visibility_held.set()
+                    close_hold.wait()
+                    return
             if key:
-                phase = 'rust' if close_hold.is_set() else 'go'
+                phase = 'rust' if close_hold.is_set() else initial_impl
                 requests.append((phase, self.command, key))
                 hold = (self.command == 'POST' and key.startswith(f'{prefix}/') and key.endswith('_1.history')
                         if gcs_seed else self.command == 'PUT' and key.endswith(f'/{held_part}'))
-                if phase == 'go' and hold:
+                if phase == initial_impl and hold:
                     put_path.append(key)
                     held.set()
                     close_hold.wait()
@@ -87,7 +107,14 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             try:
                 # S3 SigV4 requires the original Host and request path. GCS may
                 # send chunked uploads, which read_body decodes for forwarding.
-                conn.putrequest(self.command, self.path, skip_host=True, skip_accept_encoding=True)
+                backend_path = self.path
+                if gcs_seed and self.command == 'GET' and url.path.startswith(f'/{bucket}/'):
+                    # The Go GCS SDK defaults to XML media reads. The emulator's
+                    # public route cannot serve escaped slashes with ':' in
+                    # visibility keys, so disambiguate via its JSON media API.
+                    object_name = unquote(url.path.removeprefix(f'/{bucket}/'))
+                    backend_path = f'{gcs_objects}/{quote(object_name, safe="")}?alt=media'
+                conn.putrequest(self.command, backend_path, skip_host=True, skip_accept_encoding=True)
                 excluded = ('connection', 'expect')
                 if gcs_seed:
                     excluded += ('content-length', 'transfer-encoding')
@@ -179,6 +206,19 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
         return command(label, [*signed_curl, '--head', '--output', '/dev/null',
                                '--write-out', '%{http_code}', endpoint + path])
 
+    def visibility_object_exists(label, path):
+        if gcs_seed:
+            status = object_status(label, path)
+            require(status in ('200', '404'), f'unexpected GCS metadata HTTP status: {status}')
+            return status == '200'
+        # List exact keys rather than signing a HEAD URL with the timestamp
+        # and suffix delimiters used by the S3 visibility index.
+        key = path.removeprefix(f'/{bucket}/')
+        xml = command(label, [*signed_curl, '--fail-with-body', '--get',
+                              '--data-urlencode', 'list-type=2',
+                              '--data-urlencode', f'prefix={key}', f'{endpoint}/{bucket}'])
+        return any(node.text == key for node in ElementTree.fromstring(xml).findall('.//{*}Key'))
+
     def archive_part(label, path):
         if gcs_seed:
             status, raw = gcs_request(f'{gcs_objects}/{quote(path, safe="")}?alt=media')
@@ -224,7 +264,7 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
         part_field = 'CurrentPageNumber' if gcs_seed else 'BatchIdx'
         require(checkpoint[part_field] == 1 and iterator['FinishedIteration'] is False
                 and iterator['NextEventID'] == first_part['header']['last_event_id'] + 1,
-                f'database heartbeat does not point past Go part 0: {checkpoint}, {iterator}')
+                f'database heartbeat does not point past part 0: {checkpoint}, {iterator}')
         evidence = {'archive_run': archive_run, 'schedule_id': pending['scheduleID'],
                     'heartbeat_time': activity['LastHeartBeatUpdatedTime'],
                     'checkpoint': checkpoint, 'iterator': iterator}
@@ -247,11 +287,24 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             cadence(f'register-{backend_name}-domain', domain, 'domain', 'register', '--retention', '0',
                     '--history_archival_status', 'enabled', '--history_uri', uri,
                     '--visibility_archival_status', 'disabled')
-            start_worker()
-            go_worker = procs['go-worker']
-            running_hash('go-worker-running-sha256', go_worker)
+            if restart_worker:
+                cadence('register-visibility-domain', visibility_domain, 'domain', 'register', '--retention', '1',
+                        '--history_archival_status', 'disabled',
+                        '--visibility_archival_status', 'enabled', '--visibility_uri', visibility_uri)
+                initial_worker = restart_worker('rust-worker-initial')
+            else:
+                start_worker()
+                initial_worker = procs['go-worker']
+            running_hash(f'{initial_impl}-worker-running-sha256', initial_worker)
             # Allow registration to reach the Go History domain cache.
             time.sleep(12)
+            if restart_worker:
+                vis_start = cadence('start-visibility-source', visibility_domain, 'workflow', 'start',
+                                    '--wid', visibility_workflow, '--tl', 'no-application-poller',
+                                    '--wt', visibility_type, '--et', '600', '--dt', '10')
+                vis_match = re.search(r'run Id: ([0-9a-f-]{36})', vis_start)
+                require(vis_match, f'no visibility source run ID in {vis_start!r}')
+                vis_run = vis_match[1]
             started = cadence('start-source', domain, 'workflow', 'start', '--wid', workflow,
                               '--tl', 'no-application-poller', '--wt',
                               'WorkerGcsRedelivery' if gcs_seed else 'WorkerS3Redelivery',
@@ -279,7 +332,7 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             branch_key = f'shard={shard} tree={tree} branch={branch}'
             cadence('terminate-source', domain, 'workflow', 'terminate', '--wid', workflow,
                     '--rid', run_id, '--reason', domain)
-            require(held.wait(timeout=160), f'Go Worker never reached {backend_name} history upload for part {held_part}')
+            require(held.wait(timeout=160), f'Initial Worker never reached {backend_name} history upload for part {held_part}')
             path = put_path[0]
             if not gcs_seed:
                 require(f'/history/{workflow}/{run_id}/' in path, f'held PUT belongs to another run: {path}')
@@ -315,34 +368,51 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
 
                     first_path = gcs_key(0)
                     require(path == gcs_key(1), f'held GCS upload belongs to another run: {path}')
-                    require(('go', 'POST', first_path) in requests, 'Go part 0 upload was not observed')
+                    require((initial_impl, 'POST', first_path) in requests, 'Initial part 0 upload was not observed')
                 else:
                     first_path = path.rsplit('/', 1)[0] + '/0'
                 first_part, first_events = archive_part('go-part-zero', first_path)
                 if not gcs_seed:
-                    require(first_part['header']['is_last'] is False, 'Go part 0 was marked final')
+                    require(first_part['header']['is_last'] is False, 'Initial part 0 was marked final')
                 persisted_heartbeat(archive_run, pending, first_part)
 
+            if restart_worker:
+                cadence('terminate-visibility-source', visibility_domain, 'workflow', 'terminate',
+                        '--wid', visibility_workflow, '--rid', vis_run, '--reason', visibility_domain)
+                require(visibility_held.wait(timeout=30), 'Rust Worker never reached the visibility upload')
+                visibility_path = visibility_paths[0]
+                require(not visibility_object_exists('visibility-object-before-restart', visibility_path),
+                        'visibility object existed before the held write')
+                before = json.loads(cadence('visibility-inflight-describe', 'cadence-system', 'workflow',
+                                            'describe', '--wid', archiver, '--rid', archive_run, '--print_raw'))
+                visibility_pending, = [activity for activity in before['pendingActivities']
+                                       if activity['activityType']['name'] == 'archiveVisibilityActivity']
+                require(visibility_pending.get('lastStartedTimestamp'), 'visibility activity was never started')
+                record('visibility-upload-interrupted', True, f'{archive_run} {visibility_pending}')
             metadata, nodes = source_branch_counts('source-branch-during-upload', shard, tree, branch)
             require(metadata == 1 and nodes > 0,
                     f'source branch must persist during blocked upload: {branch_key} rows={metadata}/{nodes}')
             record('source-branch-present-during-upload', True, f'{branch_key} rows={metadata}/{nodes}')
             stop_worker()
-            require(go_worker.returncode == -signal.SIGKILL, 'Go Worker was not killed')
+            require(initial_worker.returncode == -signal.SIGKILL, 'Initial Worker was not killed')
             close_hold.set()  # Discard the held request without forwarding it to storage.
             require(core.poll() is None, 'Go core exited during the swap')
-            start_rust()
-            rust_worker = procs['rust-worker']
+            if restart_worker:
+                rust_worker = restart_worker('rust-worker')
+                require(initial_worker.pid != rust_worker.pid, 'Worker PID did not change')
+            else:
+                start_rust()
+                rust_worker = procs['rust-worker']
             running_hash('rust-worker-running-sha256', rust_worker)
             rust_identity = f'{rust_worker.pid}@cadence-worker'
 
-            def completed():
+            def completed(target_schedule=schedule_id):
                 events = history('rust-retry-history', 'cadence-system', archiver, archive_run, required=False)
                 starts = {event['eventId']: event['activityTaskStartedEventAttributes'] for event in events
                           if event['eventType'] == 'ActivityTaskStarted'}
                 for event in events:
                     event_attrs = event.get('activityTaskCompletedEventAttributes', {})
-                    if event_attrs.get('scheduledEventId') == schedule_id:
+                    if event_attrs.get('scheduledEventId') == target_schedule:
                         return starts[event_attrs['startedEventId']], event_attrs, event['eventId']
                 return None
 
@@ -376,7 +446,7 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             if multipart:
                 kept_part, _ = archive_part('rust-part-zero', first_path)
                 last_part, last_events = archive_part('rust-part-one', path)
-                require(kept_part == first_part, 'Go part 0 bytes changed during Rust retry')
+                require(kept_part == first_part, 'Part 0 bytes changed during Rust retry')
                 require(last_part['header']['first_event_id'] == first_part['header']['last_event_id'] + 1
                         and (gcs_seed or last_part['header']['is_last'] is True),
                         'Rust wrote an invalid final part boundary')
@@ -412,11 +482,36 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
                 first_keys = {first_path, first_path.rsplit('/', 1)[1]} if gcs_seed else {first_path}
                 require(not any(phase == 'rust' and key in first_keys for phase, _, key in requests),
                         'Rust touched part 0, which indicates it replayed from the beginning')
-                record('rust-resumed-without-replaying-go-part-zero', True,
+                record('rust-resumed-without-replaying-part-zero', True,
                        f'{first_path} sha256={first_part["sha256"]}, final part={path}')
+            if restart_worker:
+                vis_schedule = visibility_pending['scheduleID']
+                vis_started, vis_completed, _ = wait_for(
+                    lambda: completed(vis_schedule), 150, 'original visibility activity to complete')
+                require(vis_started.get('attempt', 0) == visibility_pending.get('attempt', 0) + 1
+                        and vis_started.get('identity') == rust_identity
+                        and vis_completed.get('identity') == rust_identity,
+                        f'visibility was not redelivered to Rust: {vis_started}, {vis_completed}')
+                require(visibility_object_exists('visibility-object-after-restart', visibility_path),
+                        'restarted Rust Worker did not write the held visibility key')
+                if gcs_seed:
+                    timestamp = re.search(r'_(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)_', visibility_path)
+                    require(timestamp, f'Go-compatible GCS visibility time missing in {visibility_path}')
+                    query = (f"CloseTime = '{timestamp[1]}' AND SearchPrecision = 'Day' "
+                             f"AND WorkflowID = '{visibility_workflow}'")
+                else:
+                    query = f"WorkflowID = '{visibility_workflow}'"
+                listed = cadence('go-list-archived-visibility', visibility_domain, 'workflow', 'listarchived',
+                                 '--query', query, '--all', '--print_json')
+                matching = [row for row in json.loads(listed) if row['execution']['workflowId'] == visibility_workflow]
+                require(len(matching) == 1 and matching[0]['execution']['runId'] == vis_run
+                        and matching[0]['type']['name'] == visibility_type
+                        and matching[0]['closeStatus'] in (3, 'TERMINATED', 'Terminated'),
+                        f'Go Frontend returned incorrect archived visibility: {listed}')
+                record('go-frontend-read-restarted-rust-visibility', True, listed.strip())
             running_hash('go-core-after-sha256', core)
-            record('go-core-stayed-running', core.poll() is None and go_worker.poll() == -signal.SIGKILL,
-                   f'core={core.pid} go_worker={go_worker.pid} rust_worker={rust_worker.pid}')
+            record('go-core-stayed-running', core.poll() is None and initial_worker.poll() == -signal.SIGKILL,
+                   f'core={core.pid} initial_worker={initial_worker.pid} rust_worker={rust_worker.pid}')
         finally:
             close_hold.set()
             proxy.shutdown()

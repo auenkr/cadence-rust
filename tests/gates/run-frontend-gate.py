@@ -51,10 +51,15 @@ ap.add_argument('--worker-s3-multipart-checkpoint', action='store_true',
                 help='hold part 1 and require reuse of the Go History heartbeat for part 0')
 ap.add_argument('--worker-gcs-multipart-checkpoint', action='store_true',
                 help='replace Go Worker during a live multipart GCS upload with a persisted heartbeat')
+ap.add_argument('--worker-filestore-restart', type=Path,
+                help='interrupt Rust Worker filestore writes with this test-only shared library')
+ap.add_argument('--worker-cloud-rust-restart', action='store_true',
+                help='kill and restart Rust Worker during a multipart cloud history upload')
 ap.add_argument('--worker-scheduler', choices=['go', 'rust'],
                 help='run the scheduler timer restart gate, with Go Frontend, Matching and History')
 ap.add_argument('--es-url', help='http://host:port of Elasticsearch; enables advanced visibility (needs --kafka-broker for the Go indexer)')
 ap.add_argument('--go-matching', action='store_true', help='run only Rust Frontend with Go Matching, History and Worker')
+ap.add_argument('--pinot-parity', action='store_true', help='compare Kafka-backed Pinot visibility on all-Go and all-Rust clusters')
 ap.add_argument('--scan-count-parity', action='store_true',
                 help='compare the same visibility data before and after replacing Go Frontend')
 ap.add_argument('--history-semaphore', choices=['go', 'rust'],
@@ -76,6 +81,10 @@ ap.add_argument('--gcs-bucket', default='cadence-archival-gate-gcs')
 ap.add_argument('--gcs-seed', help='path of the gcs-seed Go helper (prints Go gstorage history filenames)')
 ap.add_argument('--gcs-reader', help='path of the pinned Go gstorage history reader')
 args = ap.parse_args()
+if args.pinot_parity and (args.database != 'mysql' or not args.kafka_broker or args.es_url or
+                          not all((args.go_server, args.go_cli, args.rust_binary,
+                                   args.rust_history_binary, args.rust_worker_binary))):
+    ap.error('--pinot-parity requires MySQL, Kafka, pinned Go server/CLI and the three Rust service binaries')
 if args.scan_count_parity and (args.database != 'postgres' or not args.go_matching or args.two_history):
     ap.error('--scan-count-parity requires PostgreSQL and single-host Go peers')
 if args.go_matching and (args.rust_history_binary or args.rust_worker_binary):
@@ -84,7 +93,7 @@ isolated_history = args.history_visibility_fixture or args.history_semaphore or 
 if sum(map(bool, (args.go_rebalance_capture, args.worker_rebalance_live,
                   args.worker_parent_close, args.worker_domain_deprecation, args.worker_cassandra_scanner,
                   args.worker_async_recovery, args.worker_s3_redelivery,
-                  args.worker_gcs_multipart_checkpoint, args.worker_scheduler,
+                  args.worker_gcs_multipart_checkpoint, args.worker_filestore_restart, args.worker_scheduler,
                   args.history_semaphore, args.history_visibility_fixture, args.history_preparing))) > 1:
     ap.error('choose one focused gate')
 if args.history_semaphore:
@@ -103,6 +112,8 @@ if args.history_visibility_fixture or args.history_preparing:
     if (not os.environ.get('CADENCE_CASSANDRA_DOCKER_CONTAINER')
             or os.environ.get('CADENCE_CASSANDRA_CONTACT_POINTS') != '127.0.0.1'):
         ap.error('run the focused probe with the disposable Cassandra lane')
+if args.worker_cloud_rust_restart and not (args.worker_s3_multipart_checkpoint or args.worker_gcs_multipart_checkpoint):
+    ap.error('--worker-cloud-rust-restart requires a multipart cloud checkpoint gate')
 if args.worker_s3_multipart_checkpoint and not args.worker_s3_redelivery:
     ap.error('--worker-s3-multipart-checkpoint requires --worker-s3-redelivery')
 if args.worker_s3_redelivery:
@@ -111,6 +122,9 @@ if args.worker_s3_redelivery:
 elif args.worker_gcs_multipart_checkpoint:
     if not (args.database == 'mysql' and args.gcs_endpoint and args.gcs_seed and args.gcs_reader):
         ap.error('--worker-gcs-multipart-checkpoint requires MySQL and the GCS endpoint, seed and reader')
+elif args.worker_filestore_restart:
+    if not (args.database == 'mysql' and args.rust_binary and args.go_server and args.go_cli):
+        ap.error('--worker-filestore-restart requires MySQL, the Rust Worker and Go server/CLI')
 elif not args.driver and not (isolated_history or args.worker_cassandra_scanner):
     ap.error('--driver is required')
 if args.go_rebalance_capture and not args.go_server:
@@ -208,7 +222,8 @@ keys = ['FRONTEND_PORT', 'MATCHING_PORT', 'HISTORY_PORT', 'WORKER_PORT', 'FRONTE
         'HISTORY_PORT_GRPC', 'FRONTEND_PORT_PPROF', 'MATCHING_PORT_PPROF', 'HISTORY_PORT_PPROF', 'WORKER_PORT_PPROF',
         'RUST_MATCHING_PORT', 'RUST_MATCHING_PORT_GRPC', 'HISTORY2_PORT', 'HISTORY2_PORT_GRPC', 'HISTORY2_PORT_PPROF',
         'FRONTEND_METRICS_PORT']
-worker_archival_recovery = args.worker_s3_redelivery or args.worker_gcs_multipart_checkpoint
+worker_archival_recovery = (args.worker_s3_redelivery or args.worker_gcs_multipart_checkpoint
+                            or args.worker_filestore_restart)
 if worker_archival_recovery:
     keys.append('ARCHIVE_HOLD_PORT')
 socks = [socket.socket() for _ in keys]
@@ -234,6 +249,10 @@ if worker_archival_recovery:
     dyn += ('\nhistory.timerProcessorHistoryArchivalSizeLimit:\n  - value: 0\n'
             'history.numArchiveSystemWorkflows:\n  - value: 1\n'
             'worker.historyScannerEnabled:\n  - value: false\n')
+if args.worker_cloud_rust_restart or args.worker_filestore_restart:
+    dyn += '\nhistory.archiveInlineVisibilityRPS:\n  - value: 0\n'
+if args.go_rebalance_capture and os.getenv('WORKER_SYSTEM_CAPTURE') == 'true':
+    dyn += '\nworker.ArchivalsPerIteration:\n  - value: 1\n'
 if args.worker_parent_close:
     dyn += ('\nsystem.enableParentClosePolicyWorker:\n  - value: true\n'
             'history.parentClosePolicyThreshold:\n  - value: 1\n'
@@ -259,7 +278,9 @@ if args.worker_cassandra_scanner:
             f'  - value: true\n    constraints: {{domainName: "{DOMAIN}"}}\n')
 if args.history_semaphore:
     dyn += '\nsystem.enableDistributedSemaphore:\n  - value: true\n'
-if args.es_url:
+if args.pinot_parity:
+    dyn = (root / 'go/config/dynamicconfig/development_pinot.yaml').read_text()
+elif args.es_url:
     assert 'value: "db"' in dyn
     dyn = dyn.replace('value: "db"', 'value: "es"')
 # development.yaml already sets system.minRetentionDays=0 and system.workflowDeletionJitterRange=1 (retention-0 archival scenario).
@@ -300,7 +321,10 @@ seeds = ', '.join(f'"127.0.0.1:{ports[k]}"' for k in seed_keys)
 text = (root / 'go/config/development.yaml').read_text()
 for k, v in ports.items():
     text = re.sub(r'\$\{' + k + r':\d+\}', v, text)
-text = text.replace('"127.0.0.1:7933", "127.0.0.1:7934", "127.0.0.1:7935"', seeds)
+go_seeds = seeds
+if args.pinot_parity:
+    go_seeds = seeds.replace(f'127.0.0.1:{ports["RUST_MATCHING_PORT"]}', f'127.0.0.1:{ports["MATCHING_PORT"]}')
+text = text.replace('"127.0.0.1:7933", "127.0.0.1:7934", "127.0.0.1:7935"', go_seeds)
 text = text.replace('localhost:7833', f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}')
 text = text.replace('"config/dynamicconfig/development.yaml"', json.dumps(str(work / 'dynamic-config.yaml')))
 text = text.replace('/tmp/cadence_archival/development', str(work / 'history-archive'))
@@ -385,6 +409,15 @@ if args.es_url:
     (work / f'config/development_{plugin}.yaml').write_text(persistence)
     if args.two_history:
         (work / f'config2/development_{plugin}.yaml').write_text(persistence)
+if args.pinot_parity:
+    # Use the same broker/topic application and the same direct realtime
+    # ingestion mode as Go's development_pinot config.
+    pinot = (root / 'go/config/development_pinot.yaml').read_text()
+    pinot_stores = pinot.split('    es-visibility:', 1)[0].split('  datastores:\n', 1)[1]
+    kafka = pinot.split('\nkafka:', 1)[1].split('\ndynamicconfig:', 1)[0]
+    persistence = persistence.replace('  numHistoryShards:', '  advancedVisibilityStore: pinot-visibility\n  numHistoryShards:', 1)
+    persistence += pinot_stores + '\nkafka:' + kafka.replace('127.0.0.1:9092', args.kafka_broker)
+    (work / f'config/development_{plugin}.yaml').write_text(persistence)
 # Capture consumes only the Go configuration and exits before the mixed lane.
 if args.go_rebalance_capture:
     cmd = [args.go_server, '--config', work / 'config', '--zone', plugin,
@@ -985,8 +1018,70 @@ def scan_count_parity_gate():
     record_services_alive('after-scan-count')
 
 
+def pinot_parity_gate():
+    services = ('frontend', 'history', 'matching', 'worker')
+    go_server = [args.go_server, '--config', work / 'config', '--zone', plugin,
+                 'start', '--auto-setup', '--services', ','.join(services)]
+    def standalone(binary, role):
+        return [binary, '--config', work / 'rust.yaml', '--root', work, 'start', '--services', role]
+
+    rust_commands = {
+        'pinot-rust-worker': standalone(args.rust_worker_binary, 'worker'),
+        'pinot-rust-history': standalone(args.rust_history_binary, 'history'),
+        'pinot-rust-matching': rust_matching(),
+        'pinot-rust-frontend': [*rust_frontend(), '--port', '0'],
+    }
+    observations = {}
+    for arm in ('go', 'rust'):
+        service = f'pinot-{arm}'
+        domain = f'pinot-visibility-{arm}'
+        if arm == 'go':
+            service_names[:] = [service]
+            start(service, go_server)
+            if not wait_go_services(service, services):
+                return
+        else:
+            # Start the Ringpop peers before waiting for any of them to join.
+            service_names[:] = list(rust_commands)
+            for name, command in rust_commands.items():
+                start(name, command, env={**frontend_env, 'RUST_LOG': 'info'})
+            for key, name in (('HISTORY_PORT_GRPC', 'history'), ('RUST_MATCHING_PORT_GRPC', 'matching'),
+                              ('FRONTEND_PORT_GRPC', 'frontend'), ('FRONTEND_PORT', 'frontend')):
+                process = f'pinot-rust-{name}'
+                ready = wait_port(ports[key], 120, process)
+                record(f'{process}-{key}-ready', ready)
+                if not ready:
+                    return
+            if not wait_service_markers('pinot-rust-worker', {'worker started'}):
+                return
+        for name in service_names:
+            running_binary = Path(f'/proc/{procs[name].pid}/exe')
+            digest = subprocess.check_output(['sha256sum', running_binary], text=True)
+            (work / f'{name}-running.sha256').write_text(digest)
+        if not run(f'{service}-register', [*cli_t, '--domain', domain, 'domain', 'register', '--retention', '1']):
+            return
+        output = work / f'{service}-observation.json'
+        if not run(f'{service}-sdk', [args.driver], timeout=250, env={
+            **os.environ, 'FE_MODE': 'pinot', 'FE_DOMAIN': domain,
+            'FE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}',
+            'FE_SCAN_COUNT_OUT': str(output),
+        }):
+            return
+        observations[arm] = json.loads(output.read_text())
+        record_services_alive('after-pinot-probe')
+        if arm == 'go':
+            kill(service, signal.SIGTERM)
+            record(f'{service}-stopped', procs[service].poll() is not None)
+    for key, expected in observations['go'].items():
+        actual = observations['rust'].get(key)
+        record(f'pinot-{key}-parity', actual == expected, f'Go={expected!r} Rust={actual!r}')
+
+
 status = 0
 try:
+    if args.pinot_parity:
+        pinot_parity_gate()
+        raise SystemExit(1 if any(not step['ok'] for step in steps) else 0)
     if args.scan_count_parity:
         scan_count_parity_gate()
         raise SystemExit(1 if any(not step['ok'] for step in steps) else 0)
@@ -1108,13 +1203,34 @@ try:
     if args.worker_rebalance_live:
         worker_rebalance_gate()
         raise SystemExit(0)
+    if args.worker_filestore_restart:
+        from worker_filestore_restart import verify_filestore
+
+        go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
+        core = 'go-frontend-matching-history'
+        peers = ['frontend', 'matching', 'history']
+        service_names = [core, 'go-worker', 'rust-worker-initial', 'rust-worker']
+        start(core, [*go_cmd, '--auto-setup', '--services', ','.join(peers)])
+        if not wait_go_services(core, peers):
+            raise SystemExit(1)
+        verify_filestore(
+            work=work, cli=cli_g, start=start, stop=kill, procs=procs, record=record,
+            go_worker=[*go_cmd, '--services', 'worker'],
+            rust_worker=[args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
+                         'start', '--services', 'worker'],
+            hold_library=args.worker_filestore_restart,
+        )
+        service_names = [core, 'rust-worker']
+        record_services_alive('after-filestore-restart')
+        raise SystemExit(1 if any(not step['ok'] for step in steps) else 0)
     if worker_archival_recovery:
         from worker_s3_redelivery import verify_redelivery
 
         go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
         go_core = ['frontend', 'matching', 'history']
         core_name = 'go-frontend-matching-history'
-        service_names = [core_name, 'go-worker', 'rust-worker']
+        initial_worker_name = 'rust-worker-initial' if args.worker_cloud_rust_restart else 'go-worker'
+        service_names = [core_name, initial_worker_name, 'rust-worker']
         gcs = args.worker_gcs_multipart_checkpoint
         hold_port = ports['ARCHIVE_HOLD_PORT']
         service_env = None
@@ -1128,6 +1244,13 @@ try:
                 raise RuntimeError('Go core did not start')
             return procs[core_name]
 
+        worker_cmd = [args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
+                      'start', '--services', 'worker']
+
+        def start_rust_worker(name):
+            start(name, worker_cmd, env=service_env)
+            return procs[name]
+
         verify_redelivery(
             work=work, cli=cli_g, endpoint=args.gcs_endpoint if gcs else args.s3_endpoint,
             bucket=args.gcs_bucket if gcs else args.s3_bucket,
@@ -1135,10 +1258,9 @@ try:
             mysql=['docker', 'exec', os.environ['CADENCE_MYSQL_DOCKER_CONTAINER'], 'mysql',
                    '-uroot', f'-p{my_pass}', '-h127.0.0.1', '-N', '-B', '-e'],
             start_worker=lambda: start('go-worker', [*go_cmd, '--services', 'worker'], env=service_env),
-            stop_worker=lambda: kill('go-worker'),
-            start_rust=lambda: start('rust-worker', [
-                args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
-                'start', '--services', 'worker'], env=service_env),
+            stop_worker=lambda: kill(initial_worker_name),
+            start_rust=lambda: start_rust_worker('rust-worker'),
+            restart_worker=start_rust_worker if args.worker_cloud_rust_restart else None,
             procs=procs, record=record, multipart=gcs or args.worker_s3_multipart_checkpoint,
             gcs_seed=args.gcs_seed if gcs else None,
         )

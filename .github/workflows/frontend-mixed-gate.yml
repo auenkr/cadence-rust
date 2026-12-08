@@ -19,9 +19,10 @@ on:
         type: boolean
         default: false
       worker_s3_multipart_checkpoint:
-        description: For Worker S3 redelivery, hold part 1 and verify resume from a persisted heartbeat
-        type: boolean
-        default: false
+        description: Hold cloud part 1 (true starts Go, rust-restart starts Rust) or run filestore-restart
+        type: choice
+        options: ['false', 'true', rust-restart, filestore-restart]
+        default: 'false'
       worker_gcs_multipart_checkpoint:
         description: Replace Go Worker during a live GCS upload and verify resume from a persisted heartbeat
         type: boolean
@@ -104,12 +105,12 @@ on:
 
 concurrency:
   # Keep Frontend samples independent and cancel superseded Worker gate runs on a branch.
-  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.repl_task_dlq && 'history-task-dlq' || inputs.worker_s3_redelivery && 'worker-s3-redelivery' || inputs.worker_gcs_multipart_checkpoint && 'worker-gcs-redelivery' || inputs.worker_scheduler && 'worker-scheduler' || inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}-${{ inputs.worker_s3_redelivery && inputs.worker_s3_multipart_checkpoint }}-${{ inputs.worker_gcs_multipart_checkpoint }}
+  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.repl_task_dlq && 'history-task-dlq' || inputs.worker_s3_redelivery && 'worker-s3-redelivery' || inputs.worker_gcs_multipart_checkpoint && 'worker-gcs-redelivery' || inputs.worker_scheduler && 'worker-scheduler' || inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}-${{ inputs.worker_s3_multipart_checkpoint }}-${{ inputs.worker_gcs_multipart_checkpoint }}
   cancel-in-progress: true
 
 jobs:
   gate:
-    if: ${{ !inputs.worker_async_recovery && !inputs.worker_s3_redelivery && !inputs.worker_gcs_multipart_checkpoint && !inputs.worker_scheduler }}
+    if: ${{ !inputs.worker_async_recovery && !inputs.worker_s3_redelivery && !inputs.worker_gcs_multipart_checkpoint && inputs.worker_s3_multipart_checkpoint != 'filestore-restart' && !inputs.worker_scheduler }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -360,12 +361,12 @@ jobs:
             out/*/run/*.sha256
           retention-days: 3
   worker-cloud-redelivery:
-    if: ${{ (inputs.worker_s3_redelivery || inputs.worker_gcs_multipart_checkpoint) && github.repository == 'auenkr/cadence-rust' }}
+    if: ${{ (inputs.worker_s3_redelivery || inputs.worker_gcs_multipart_checkpoint || inputs.worker_s3_multipart_checkpoint == 'filestore-restart') && github.repository == 'auenkr/cadence-rust' }}
     name: worker-${{ matrix.backend }}-redelivery
     strategy:
       fail-fast: false
       matrix:
-        backend: ${{ fromJSON(inputs.worker_s3_redelivery && inputs.worker_gcs_multipart_checkpoint && '["s3","gcs"]' || inputs.worker_s3_redelivery && '["s3"]' || '["gcs"]') }}
+        backend: ${{ fromJSON(inputs.worker_s3_multipart_checkpoint == 'filestore-restart' && '["file"]' || inputs.worker_s3_redelivery && inputs.worker_gcs_multipart_checkpoint && '["s3","gcs"]' || inputs.worker_s3_redelivery && '["s3"]' || '["gcs"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -409,7 +410,7 @@ jobs:
           test ! -s "$GITHUB_WORKSPACE/out/go-gcs-reader-format.diff"
           go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/gcs-reader" "$reader_source"
           sha256sum "$GITHUB_WORKSPACE/out/gcs-reader" > "$GITHUB_WORKSPACE/out/go-gcs-reader.sha256"
-      - name: Verify Rust redelivery and source branch deletion after Go Worker SIGKILL
+      - name: Verify Rust redelivery and source branch deletion after Worker SIGKILL
         env:
           ARCHIVE_BACKEND: ${{ matrix.backend }}
           CADENCE_GATE_S3: ${{ matrix.backend == 's3' }}
@@ -417,14 +418,21 @@ jobs:
           CADENCE_S3_READER: "true"
           CADENCE_GATE_GCS: ${{ matrix.backend == 'gcs' }}
           CADENCE_GATE_MULTIPART_CHECKPOINT: ${{ inputs.worker_s3_multipart_checkpoint }}
+          RUST_RESTART: ${{ inputs.worker_s3_multipart_checkpoint == 'rust-restart' }}
         run: |
-          if [ "$ARCHIVE_BACKEND" = gcs ]; then
+          if [ "$ARCHIVE_BACKEND" = file ]; then
+            cc -shared -fPIC -Wall -Wextra -Werror tests/gates/hold-archive-write.c -ldl -o out/hold-archive-write.so
+            gate_args=(--worker-filestore-restart "$GITHUB_WORKSPACE/out/hold-archive-write.so")
+          elif [ "$ARCHIVE_BACKEND" = gcs ]; then
             gate_args=(--worker-gcs-multipart-checkpoint --gcs-reader "$GITHUB_WORKSPACE/out/gcs-reader")
           else
             gate_args=(--worker-s3-redelivery)
-            if [ "$CADENCE_GATE_MULTIPART_CHECKPOINT" = "true" ]; then
+            if [ "$CADENCE_GATE_MULTIPART_CHECKPOINT" != "false" ]; then
               gate_args+=(--worker-s3-multipart-checkpoint)
             fi
+          fi
+          if [ "$RUST_RESTART" = true ]; then
+            gate_args+=(--worker-cloud-rust-restart)
           fi
           status=0
           tests/gates/run-frontend-mysql-lane.sh "$GITHUB_WORKSPACE/out/gate" \
@@ -444,9 +452,21 @@ jobs:
           test "$status" = 0
           go_sha=$(awk '$2 == "out/cadence-go-server" {print $1}' out/go-binaries.sha256)
           rust_sha=$(awk '{print $1}' out/rust-binary.sha256)
-          for phase in go-core-running go-worker-running go-core-after; do
+          if [ "$ARCHIVE_BACKEND" = file ]; then
+            test "$(awk '{print $1}' out/gate/run/go-worker-running.sha256)" = "$go_sha"
+            for phase in rust-worker-initial rust-worker; do
+              test "$(awk '{print $1}' "out/gate/run/$phase-running.sha256")" = "$rust_sha"
+            done
+            exit 0
+          fi
+          for phase in go-core-running go-core-after; do
             test "$(awk '{print $1}' "out/gate/run/$phase-sha256.log")" = "$go_sha"
           done
+          if [ "$RUST_RESTART" = true ]; then
+            test "$(awk '{print $1}' out/gate/run/rust-initial-worker-running-sha256.log)" = "$rust_sha"
+          else
+            test "$(awk '{print $1}' out/gate/run/go-worker-running-sha256.log)" = "$go_sha"
+          fi
           test "$(awk '{print $1}' out/gate/run/rust-worker-running-sha256.log)" = "$rust_sha"
       - uses: actions/upload-artifact@v4
         if: always()

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	adminv1 "github.com/uber/cadence-idl/go/proto/admin/v1"
 	apiv1 "github.com/uber/cadence-idl/go/proto/api/v1"
 	"github.com/uber/cadence/common/constants"
 	"github.com/uber/cadence/service/worker/failovermanager"
@@ -87,6 +88,10 @@ func capture() error {
 			return fmt.Errorf("wait for Go system domain: %w", err)
 		}
 		time.Sleep(time.Second)
+	}
+
+	if os.Getenv("WORKER_SYSTEM_CAPTURE") == "true" {
+		return captureSystemWorkflows(ctx, rpc, historyRPC, adminv1.NewAdminAPIYARPCClient(cfg))
 	}
 
 	if phase := os.Getenv("REBALANCE_LIVE_PHASE"); phase != "" {

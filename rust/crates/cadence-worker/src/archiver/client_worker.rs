@@ -103,7 +103,7 @@ pub fn cluster_configured_for_archival(
     norm(&dynamic.string("system.historyArchivalStatus", "enabled")) == "enabled"
 }
 
-struct DynWorkflowConfig(WorkerDynamicConfig);
+pub(crate) struct DynWorkflowConfig(pub(crate) WorkerDynamicConfig);
 
 impl ArchiverWorkflowConfig for DynWorkflowConfig {
     fn archiver_concurrency(&self) -> i64 {

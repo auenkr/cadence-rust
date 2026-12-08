@@ -1,7 +1,7 @@
 //! Go `common/pinot/pinot_client.go` plus the pinot-client-go broker HTTP
 //! call (`Connection.ExecuteSQL` with a static broker list).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::Value;
 
@@ -61,14 +61,14 @@ pub trait PinotTransport: Send + Sync {
 /// pinot-client-go `jsonAsyncHTTPClientTransport` against one broker.
 pub struct HttpTransport {
     broker: String,
-    http: reqwest::blocking::Client,
+    http: OnceLock<reqwest::blocking::Client>,
 }
 
 impl HttpTransport {
     pub fn new(broker: &str) -> Self {
         Self {
             broker: broker.to_string(),
-            http: reqwest::blocking::Client::new(),
+            http: OnceLock::new(),
         }
     }
 
@@ -89,6 +89,8 @@ impl PinotTransport for HttpTransport {
         });
         let resp = self
             .http
+            // Service startup runs on Tokio. Only the blocking query path may build the client.
+            .get_or_init(reqwest::blocking::Client::new)
             .post(self.url())
             .header("Content-Type", "application/json; charset=utf-8")
             .body(body.to_string())
@@ -251,6 +253,12 @@ pub mod tests {
             resp,
         });
         (m.clone(), PinotClient::new(m, "tbl", "svc"))
+    }
+
+    #[tokio::test]
+    async fn can_construct_pinot_client_during_async_service_startup() {
+        let client = PinotClient::from_config("127.0.0.1:8099", "visibility", "cadence");
+        assert_eq!(client.table_name(), "visibility");
     }
 
     #[test]
