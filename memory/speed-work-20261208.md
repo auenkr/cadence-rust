@@ -64,7 +64,7 @@ establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
 
 | Run | Head | Inputs | Result |
 |---|---|---|---|
-| [Before, all-Rust](https://github.com/auenkr/cadence-rust/actions/runs/48121131310) | `d33cf3944` | Unprofiled two-arm, five repetitions | Pending |
+| [Before, all-Rust](https://github.com/auenkr/cadence-rust/actions/runs/48121131310) | `d33cf3944c26e4f5186fd75ea8e5d916231f465a` | Unprofiled two-arm, five repetitions | Success, artifact verification passed |
 | [History CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121089376) | `d33cf3944c26e4f5186fd75ea8e5d916231f465a` | One repetition, History perf | Success, artifact verification passed |
 | [Matching CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121021362) | `d33cf3944c26e4f5186fd75ea8e5d916231f465a` | One repetition, Matching perf | Success, artifact verification passed |
 | [Three-arm change isolation](https://github.com/auenkr/cadence-rust/actions/runs/48121390060) | `b077a8d7d` | Three repetitions, Rust control `d33cf3944` | Pending |
@@ -125,3 +125,25 @@ The largest copy site in any of the three samples was about 0.54% of
 History CPU. Together with the earlier queue trace, this points to
 SQL/network work and the transfer limiter as the primary constraints,
 with smaller isolated opportunities to move owned buffers.
+
+## Current unprofiled all-Rust baseline
+
+Run 48121131310 used an Intel Xeon Platinum 8370C. All 30 measurements
+completed 1,000/1,000 workflows and captured verified service identities.
+Each row reports the median of five runs per arm. Rust throughput won
+all five pairs at each concurrency. Go History throttled for a median
+19.094 s at c64 versus 0.027 s under Rust, matching the direction of the
+9V74 result on another runner model.
+
+| Concurrency | Go / Rust workflows/s | Rust vs Go | Go / Rust p50 ms | Go / Rust p95 ms | Go / Rust p99 ms |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 23.988 / 25.296 | +5.45% | 35.904 / 23.114 | 95.922 / 100.826 | 112.099 / 107.977 |
+| 16 | 50.173 / 71.572 | +42.65% | 321.432 / 217.514 | 426.820 / 305.512 | 474.001 / 457.809 |
+| 64 | 27.162 / 65.660 | +141.73% | 2527.647 / 1117.410 | 3579.453 / 1322.193 | 3661.359 / 1418.441 |
+
+| Runtime | SHA256 |
+|---|---|
+| Go | `fc34e8fab646f4289e749b191547581d08375b6bb3705d375684e485dcc421dc` |
+| Rust Frontend/Matching | `1c28597fd2306057c1aa565a283fe0c397c6de850b162c0ae2ed341221d02291` |
+| Rust History | `91b35afa0409ed113964691e5dc16baee1e53cf6012129158e63ebb468a648fc` |
+| Rust Worker | `90a5b336a1a6cfb3ceb838385442cb7b73c8031ca6156700cb962599bd70f540` |
