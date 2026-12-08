@@ -214,6 +214,6 @@ Code head `b1794c41d0956d1dc572001fdd87e4b5c8c9f534`. The following run IDs were
 |---|---|
 | Worker package `package=cadence-worker clean_target=true` | Success. Format, Clippy, 361 package tests, and the SQL queue housekeeping test passed. [48020017133](https://github.com/auenkr/cadence-rust/actions/runs/48020017133) |
 | Workspace `clean_target=true` | Success. Format and Clippy passed, then 4,022 tests passed and 36 were ignored. The separate SQL queue housekeeping test passed. Artifact target `/home/runner/work/_temp/cargo-target-final`. [48020174455](https://github.com/auenkr/cadence-rust/actions/runs/48020174455) |
-| MySQL Rust Worker drop-in and canaries | [48020174974](https://github.com/auenkr/cadence-rust/actions/runs/48020174974) |
+| MySQL Rust Worker drop-in and canaries | Drop-in job passed SDK samples and restart. Its image manifest records Worker SHA256 `ed6d4dff94e64b4ac537743d79b3984eba152c611bdc320daab3ae604fb99c37`. [48020174974](https://github.com/auenkr/cadence-rust/actions/runs/48020174974) |
 | Cassandra Rust Worker drop-in and canaries | The all-Go advanced canary failed six archival visibility workflows with `START_TO_CLOSE` and six corresponding sanity workflows. Ordinary visibility completed all 23. [48020174380](https://github.com/auenkr/cadence-rust/actions/runs/48020174380) |
 | MySQL Rust Worker only, Go core kept fixed | [48020376688](https://github.com/auenkr/cadence-rust/actions/runs/48020376688) |
