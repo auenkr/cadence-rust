@@ -168,20 +168,23 @@ if args.worker_scheduler and (args.database != 'postgres' or args.two_history
     ap.error('--worker-scheduler requires the standalone PostgreSQL Worker lane')
 ASYNC_QUEUE = 'gate-async-queue'
 async_yaml = ''
+kafka_sasl_tls = os.environ.get('CADENCE_GATE_KAFKA_SASL_TLS') == 'true'
 if args.kafka_broker:
     auth_config = ''
     kafka_sasl = ''
-    if os.environ.get('CADENCE_GATE_KAFKA_AUTH', '').lower() in ('true', '1'):
+    if kafka_sasl_tls or os.environ.get('CADENCE_GATE_KAFKA_AUTH', '').lower() in ('true', '1'):
         auth_config = ('        sasl:\n          enabled: true\n          user: cadence\n'
                        '          password: cadence-password\n          algorithm: plain\n')
         kafka_sasl = ('  sasl:\n    enabled: true\n    user: cadence\n'
                       '    password: cadence-password\n    algorithm: plain\n')
     kafka_tls = '  tls:\n    enabled: false\n'
     tls_async = ''
-    if os.environ.get('CADENCE_GATE_KAFKA_TLS', '').lower() in ('true', '1'):
+    if kafka_sasl_tls or os.environ.get('CADENCE_GATE_KAFKA_TLS', '').lower() in ('true', '1'):
         td = os.environ['CADENCE_KAFKA_TLS_DIR']
-        kafka_tls = (f'  tls:\n    enabled: true\n    caFile: {td}/ca.pem\n    certFile: {td}/client.pem\n'
-                     f'    keyFile: {td}/client.key\n    enableHostVerification: true\n    serverName: localhost\n')
+        kafka_tls = (f'  tls:\n    enabled: true\n    caFile: {td}/ca.pem\n'
+                     '    enableHostVerification: true\n    serverName: localhost\n')
+        if not kafka_sasl_tls:
+            kafka_tls += f'    certFile: {td}/client.pem\n    keyFile: {td}/client.key\n'
         tls_async = kafka_tls.replace('  tls:', '        tls:', 1).replace('\n    ', '\n          ')
     async_yaml = (f'\nasyncWorkflowQueues:\n  {ASYNC_QUEUE}:\n    type: "kafka"\n    config:\n'
                   f'      connection:\n        brokers:\n          - "{args.kafka_broker}"\n'
@@ -1162,10 +1165,36 @@ try:
             if not killed:
                 raise SystemExit(1)
 
+        def start_async_worker():
+            start(worker_name, worker_cmd)
+            if args.worker_async_recovery == 'rust':
+                executable = f'/proc/{procs[worker_name].pid}/exe'
+                runtime = subprocess.check_output(['sha256sum', executable], text=True)
+                (work / 'rust-worker-runtime.sha256').write_text(runtime)
+                built = (work / 'rust-binary.sha256').read_text()
+                if runtime.split()[0] != built.split()[0]:
+                    raise RuntimeError(f'Unexpected Worker executable: {runtime}')
+
+        broker_config = {'bootstrap.servers': args.kafka_broker}
+        if kafka_sasl_tls:
+            broker_config.update({
+                'security.protocol': 'sasl_ssl',
+                'sasl.mechanism': 'PLAIN',
+                'sasl.username': 'cadence',
+                'sasl.password': 'cadence-password',
+                'ssl.ca.location': str(Path(os.environ['CADENCE_KAFKA_TLS_DIR']) / 'ca.pem'),
+                # The oracle uses stock librdkafka with CA verification. The
+                # Cadence clients also verify the configured DNS identity.
+                'ssl.endpoint.identification.algorithm': 'none',
+            })
+
         verify_recovery(
-            broker=args.kafka_broker, topic=args.kafka_topic,
-            work=work, start_worker=lambda: start(worker_name, worker_cmd),
+            config=broker_config, topic=args.kafka_topic, work=work,
+            start_worker=start_async_worker,
             stop_worker=crash_worker, sdk=sdk, record=record,
+            wait_for_decode=(lambda: wait_service_markers(
+                worker_name, {'Failed to decode message'}, 'rejected-record-without-dlq'
+            )) if kafka_sasl_tls else None,
         )
         record_services_alive('after-restart')
         raise SystemExit(0)

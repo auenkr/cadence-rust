@@ -333,7 +333,9 @@ impl MetricSink for M3MetricSink {
                         crate::matching_metrics::go_persistence_latency_bounds_nanos()
                     }
                     Some(
-                        HistogramSpec::GoResponseRowSize | HistogramSpec::GoResponsePayloadSize,
+                        HistogramSpec::GoResponseRowSize
+                        | HistogramSpec::GoResponsePayloadSize
+                        | HistogramSpec::GoMid8B16MB,
                     ) => {
                         return;
                     }

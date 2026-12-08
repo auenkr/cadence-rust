@@ -10,6 +10,10 @@ on:
         description: Run the PostgreSQL Go vs Rust Worker Kafka restart and DLQ gate
         type: boolean
         default: false
+      worker_kafka_auth:
+        description: Require SASL over TLS and withhold the DLQ topic during the async Worker gate
+        type: boolean
+        default: false
       worker_s3_redelivery:
         description: Replace Go Worker during a live S3 history upload on a Go core
         type: boolean
@@ -278,9 +282,14 @@ jobs:
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
           (cd tests/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
+      - name: Build pinned Go replication payload oracle
+        if: ${{ inputs.worker_kafka_auth && !inputs.worker_scheduler }}
+        working-directory: go
+        run: go build -p 2 -o "$GITHUB_WORKSPACE/out/worker-replication-payload" ../tests/gates/worker_replication_payload.go
       - name: Compare Worker-only restarts
         env:
           CADENCE_GATE_KAFKA: ${{ inputs.worker_scheduler && 'false' || 'true' }}
+          CADENCE_GATE_KAFKA_SASL_TLS: ${{ inputs.worker_kafka_auth && !inputs.worker_scheduler }}
           CADENCE_KAFKA_PARTITIONS: "1"
           CADENCE_GATE_SCRIPT: run-frontend-gate.py
           WORKER_GATE: ${{ inputs.worker_scheduler && 'worker-scheduler' || 'worker-async-recovery' }}
@@ -308,6 +317,21 @@ jobs:
               test "$(wc -l < "out/$arm-oracle.txt")" = 3
             done
             diff -u out/go-oracle.txt out/rust-oracle.txt
+          fi
+          if [ "$CADENCE_GATE_KAFKA_SASL_TLS" = true ]; then
+            for arm in go rust; do
+              arm_status=0
+              tests/gates/run-history-repl-lane.sh mysql "out/replication-$arm" \
+                --worker-domain-replication "$arm" \
+                --replication-payload-oracle "$GITHUB_WORKSPACE/out/worker-replication-payload" \
+                --rust-worker-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
+                --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
+                --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
+                --rust-root "$GITHUB_WORKSPACE" > "out/replication-$arm.log" 2>&1 || arm_status=$?
+              echo "$arm_status" > "out/replication-$arm.exit"
+              tail -80 "out/replication-$arm.log"
+              if [ "$arm_status" != 0 ]; then status=1; fi
+            done
           fi
           exit "$status"
       - uses: actions/upload-artifact@v4

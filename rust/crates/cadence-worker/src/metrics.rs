@@ -10,6 +10,82 @@ use cadence_service_core::matching_metrics::{
 
 pub type Sink = Arc<dyn MetricSink>;
 
+pub(crate) struct CloudArchiveMetrics(pub(crate) Sink);
+
+impl cadence_common::cloud_archiver::ArchiverMetrics for CloudArchiveMetrics {
+    fn inc_counter(&self, scope: &str, domain: &str, name: &'static str) {
+        self.add_counter(scope, domain, name, 1);
+    }
+
+    fn add_counter(&self, scope: &str, domain: &str, name: &'static str, delta: i64) {
+        let domain = if domain.is_empty() {
+            "_unknown_"
+        } else {
+            domain
+        };
+        add_counter(self.0.as_ref(), scope, name, delta, &[("domain", domain)]);
+    }
+
+    fn record_timer(&self, scope: &str, domain: &str, name: &'static str, value: i64) {
+        let domain = if domain.is_empty() {
+            "_unknown_"
+        } else {
+            domain
+        };
+        let duration = Duration::from_nanos(value.max(0) as u64);
+        for domain in [domain, "all"] {
+            record_timer_tagged_only(
+                self.0.as_ref(),
+                scope,
+                name,
+                duration,
+                &[("domain", domain)],
+            );
+        }
+    }
+
+    fn int_histogram(&self, scope: &str, domain: &str, name: &'static str, value: i64) {
+        let domain = if domain.is_empty() {
+            "_unknown_"
+        } else {
+            domain
+        };
+        for domain in [domain, "all"] {
+            if name == CADENCE_LATENCY_HISTOGRAM {
+                record_histogram_tagged(
+                    self.0.as_ref(),
+                    scope,
+                    name,
+                    Duration::from_nanos(value.max(0) as u64),
+                    HistogramSpec::GoLow1ms100s,
+                    &[
+                        ("domain", domain),
+                        ("histogram_start", "1ms"),
+                        ("histogram_end", "17m28.576s"),
+                        ("histogram_scale", "1"),
+                    ],
+                );
+            } else {
+                self.0.record(MetricEvent {
+                    name,
+                    kind: MetricKind::Histogram,
+                    value: MetricValue::Count(value),
+                    tags: tags(
+                        scope,
+                        &[
+                            ("domain", domain),
+                            ("histogram_start", "8"),
+                            ("histogram_end", "34359738368"),
+                            ("histogram_scale", "2"),
+                        ],
+                    ),
+                    histogram: Some(HistogramSpec::GoMid8B16MB),
+                });
+            }
+        }
+    }
+}
+
 pub fn noop() -> Sink {
     Arc::new(NoopMetricSink)
 }

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use cadence_persistence::history_contract::{
     GoHistoryV2Store, HistoryBranchRequest, PersistenceError,
 };
+use cadence_persistence::matching_domain_metadata::DomainReadError;
 use tokio::sync::{mpsc, Mutex};
 
 use super::persistence_metrics::Request;
@@ -82,6 +83,7 @@ pub type DescribeFn = Arc<
             String,
             String,
             String,
+            Option<Instant>,
         )
             -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), DescribeError>> + Send>>
         + Send
@@ -133,6 +135,7 @@ pub struct Deps {
     pub describe: DescribeFn,
     pub domain_name: super::tasklist_scavenger::DomainNameFn,
     pub metrics: Sink,
+    pub manual_latency_histogram: bool,
     pub max_retention_days: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
@@ -150,7 +153,7 @@ pub async fn run<H, HF>(
     rps: i64,
     mut hbd: ScavengerHeartbeatDetails,
     heartbeat: H,
-    cancelled: impl Fn() -> bool,
+    ctx: &ActivityContext,
 ) -> Result<ScavengerHeartbeatDetails, (ScavengerHeartbeatDetails, String)>
 where
     H: Fn(ScavengerHeartbeatDetails) -> HF + Send + Sync + Clone + 'static,
@@ -170,13 +173,18 @@ where
         let limiter = limiter.clone();
         let hb = heartbeat.clone();
         let current = current.clone();
+        let ctx = ctx.clone();
         processors.push(tokio::spawn(async move {
             loop {
                 let task = { rx.lock().await.recv().await };
                 let Some(task) = task else { return };
                 let snapshot = current.lock().unwrap().clone();
                 hb(snapshot).await;
-                let r = process_task(&deps, &limiter, &task).await;
+                let r = tokio::select! {
+                    biased;
+                    _ = ctx.done() => return,
+                    result = process_task(&deps, &limiter, &task, ctx.deadline()) => result,
+                };
                 if tx.send(r).await.is_err() {
                     return;
                 }
@@ -192,19 +200,38 @@ where
         };
         request.started(&deps.metrics);
         let started = Instant::now();
-        let result = deps
-            .db
-            .get_all_history_tree_branches(0, PAGE_SIZE as i32, hbd.next_page_token.clone())
-            .await;
+        let result = tokio::select! {
+            biased;
+            error = ctx.done() => break Err(error.to_owned()),
+            result = deps.db.get_all_history_tree_branches(
+                0, PAGE_SIZE as i32, hbd.next_page_token.clone()
+            ) => result,
+        };
         request.finished(
             &deps.metrics,
             started.elapsed(),
             result.as_ref().err().map(Into::into),
+            deps.manual_latency_histogram,
         );
         let page = match result {
             Ok(p) => p,
             Err(error) => break Err(history_error_text(error)),
         };
+        // Go ByteSize counts two slice headers and 72 bytes per branch
+        // (three string headers and time.Time on amd64) plus the payload.
+        let bytes = 48
+            + page.next_page_token.len() as u64
+            + page
+                .branches
+                .iter()
+                .map(|br| 72 + (br.tree_id.len() + br.branch_id.len() + br.info.len()) as u64)
+                .sum::<u64>();
+        super::persistence_metrics::record_list_response(
+            &deps.metrics,
+            request.operation,
+            page.branches.len(),
+            bytes,
+        );
         let mut batch_count = page.branches.len();
         let mut skips = 0;
         let mut errors_on_splitting = 0;
@@ -246,9 +273,11 @@ where
         }
         let mut succ = 0;
         let mut errs = 0;
-        let mut cancelled_now = false;
+        let mut interrupted = None;
         while batch_count > 0 && succ + errs < batch_count {
             tokio::select! {
+                biased;
+                error = ctx.done() => { interrupted = Some(error); break; }
                 r = resp_rx.recv() => match r {
                     Some(Ok(())) => {
                         metrics::inc_counter(&*deps.metrics, SCOPE, "scavenger_success", &[]);
@@ -258,15 +287,12 @@ where
                         metrics::inc_counter(&*deps.metrics, SCOPE, "scavenger_errors", &[]);
                         errs += 1;
                     }
-                    None => { cancelled_now = true; break; }
+                    None => { interrupted = Some("context canceled"); break; }
                 },
-                _ = tokio::time::sleep(Duration::from_secs(1)) => {
-                    if cancelled() { cancelled_now = true; break; }
-                }
             }
         }
-        if cancelled_now {
-            break Err("context canceled".to_string());
+        if let Some(error) = interrupted {
+            break Err(error.to_owned());
         }
         hbd.current_page += 1;
         hbd.next_page_token = page.next_page_token;
@@ -280,8 +306,11 @@ where
         }
     };
     drop(task_tx);
-    for p in processors {
+    for p in &processors {
         p.abort();
+    }
+    for p in processors {
+        let _ = p.await;
     }
     match result {
         Ok(()) => Ok(hbd),
@@ -290,7 +319,12 @@ where
 }
 
 /// Go `startTaskProcessor` body for one task.
-async fn process_task(deps: &Deps, limiter: &Limiter, task: &Task) -> Result<(), String> {
+async fn process_task(
+    deps: &Deps,
+    limiter: &Limiter,
+    task: &Task,
+    deadline: Option<Instant>,
+) -> Result<(), String> {
     let log = |e: &str, what: &str| {
         eprintln!(
             "{what}: {e} domain={} wf={} run={} tree={} branch={}",
@@ -305,6 +339,7 @@ async fn process_task(deps: &Deps, limiter: &Limiter, task: &Task) -> Result<(),
         task.domain_id.clone(),
         task.workflow_id.clone(),
         task.run_id.clone(),
+        deadline,
     )
     .await
     {
@@ -314,8 +349,8 @@ async fn process_task(deps: &Deps, limiter: &Limiter, task: &Task) -> Result<(),
             // Go passes the domain name only as a persistence rate-limit tag.
             let domain_name = match (deps.domain_name)(&task.domain_id) {
                 Ok(n) => n,
-                Err(e) if is_entity_not_exists(&e) => String::new(),
-                Err(e) => {
+                Err(DomainReadError::NotFound(_)) => String::new(),
+                Err(DomainReadError::Other(e)) => {
                     log(
                         &e,
                         "Unexpected: Encountered error while fetching domain name",
@@ -341,6 +376,7 @@ async fn process_task(deps: &Deps, limiter: &Limiter, task: &Task) -> Result<(),
                 &deps.metrics,
                 started.elapsed(),
                 result.as_ref().err().map(Into::into),
+                deps.manual_latency_histogram,
             );
             match result {
                 Ok(()) => {
@@ -381,9 +417,22 @@ fn history_error_text(error: PersistenceError) -> String {
     }
 }
 
-fn is_entity_not_exists(e: &str) -> bool {
-    let l = e.to_ascii_lowercase();
-    l.contains("not exist") || l.contains("not found")
+fn describe_error(status: tonic::Status) -> DescribeError {
+    use tonic::Code;
+
+    let detail = crate::parentclosepolicy_processor::detail_name(&status);
+    match (status.code(), detail.as_str()) {
+        (Code::NotFound, "uber.cadence.api.v1.EntityNotExistsError") => {
+            DescribeError::EntityNotExists
+        }
+        (Code::Internal | Code::DataLoss | Code::PermissionDenied, _)
+        | (Code::InvalidArgument, "" | "uber.cadence.api.v1.QueryFailedError")
+        | (Code::ResourceExhausted, "uber.cadence.api.v1.ServiceBusyError")
+        | (Code::NotFound, "uber.cadence.api.v1.WorkflowExecutionAlreadyCompletedError") => {
+            DescribeError::Other(status.message().to_owned())
+        }
+        _ => DescribeError::Other(status.to_string()),
+    }
 }
 
 /// gRPC `HistoryAPI.DescribeMutableState` routed by workflow ID.
@@ -391,7 +440,7 @@ pub fn grpc_describe(
     resolver: Arc<cadence_matching::matching_history_peer_resolver::MatchingHistoryPeerResolver>,
 ) -> DescribeFn {
     use cadence_proto::{api as p, history as h};
-    Arc::new(move |domain_id, workflow_id, run_id| {
+    Arc::new(move |domain_id, workflow_id, run_id, deadline| {
         let resolver = resolver.clone();
         Box::pin(async move {
             let peer = resolver
@@ -420,12 +469,15 @@ pub fn grpc_describe(
                 "rpc-encoding",
                 tonic::metadata::MetadataValue::from_static("proto"),
             );
-            req.set_timeout(Duration::from_secs(30));
-            match client.describe_mutable_state(req).await {
-                Ok(_) => Ok(()),
-                Err(s) if s.code() == tonic::Code::NotFound => Err(DescribeError::EntityNotExists),
-                Err(s) => Err(DescribeError::Other(s.to_string())),
-            }
+            let timeout = Duration::from_secs(30);
+            req.set_timeout(deadline.map_or(timeout, |deadline| {
+                timeout.min(deadline.saturating_duration_since(Instant::now()))
+            }));
+            client
+                .describe_mutable_state(req)
+                .await
+                .map(|_| ())
+                .map_err(describe_error)
         })
     })
 }
@@ -455,8 +507,7 @@ pub async fn activity(ctx: ActivityContext, deps: Arc<Deps>, rps: i64) -> Activi
                 .await;
         }
     };
-    let cctx = ctx.clone();
-    match run(deps, rps, hbd, hb, move || cctx.is_cancelled()).await {
+    match run(deps, rps, hbd, hb, &ctx).await {
         Ok(d) => Ok(crate::sdk::converter::encode(&d).ok()),
         Err(_) if ctx.is_cancelled() => Err(ActivityFailure::Canceled),
         Err((_, e)) => Err(ActivityFailure::generic(e)),
@@ -466,6 +517,18 @@ pub async fn activity(ctx: ActivityContext, deps: Arc<Deps>, rps: i64) -> Activi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn describe_requires_cadence_not_found_details_and_renders_internal_message() {
+        assert!(matches!(
+            describe_error(tonic::Status::not_found("unknown procedure")),
+            DescribeError::Other(_)
+        ));
+        assert!(matches!(
+            describe_error(tonic::Status::internal("database offline")),
+            DescribeError::Other(message) if message == "database offline"
+        ));
+    }
 
     #[test]
     fn split_info_like_go() {

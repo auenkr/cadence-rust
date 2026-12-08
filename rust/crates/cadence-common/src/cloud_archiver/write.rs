@@ -69,12 +69,12 @@ pub mod metric {
 
 /// Go `metrics.Scope` as used by the archivers (`MetricsClient.Scope(scope, DomainTag(domain))`).
 pub trait ArchiverMetrics: Send + Sync {
-    fn inc_counter(&self, scope: &str, domain: &str, name: &str);
-    fn add_counter(&self, scope: &str, domain: &str, name: &str, delta: i64);
+    fn inc_counter(&self, scope: &str, domain: &str, name: &'static str);
+    fn add_counter(&self, scope: &str, domain: &str, name: &'static str, delta: i64);
     /// Go `RecordTimer(name, time.Duration(v))` (also used for byte sizes).
-    fn record_timer(&self, scope: &str, domain: &str, name: &str, value: i64);
+    fn record_timer(&self, scope: &str, domain: &str, name: &'static str, value: i64);
     /// Go `IntExponentialHistogram`.
-    fn int_histogram(&self, scope: &str, domain: &str, name: &str, value: i64);
+    fn int_histogram(&self, scope: &str, domain: &str, name: &'static str, value: i64);
 }
 
 /// Metrics sink that drops everything (Go `metrics.NoopClient`).
@@ -82,10 +82,10 @@ pub trait ArchiverMetrics: Send + Sync {
 pub struct NoopArchiverMetrics;
 
 impl ArchiverMetrics for NoopArchiverMetrics {
-    fn inc_counter(&self, _: &str, _: &str, _: &str) {}
-    fn add_counter(&self, _: &str, _: &str, _: &str, _: i64) {}
-    fn record_timer(&self, _: &str, _: &str, _: &str, _: i64) {}
-    fn int_histogram(&self, _: &str, _: &str, _: &str, _: i64) {}
+    fn inc_counter(&self, _: &str, _: &str, _: &'static str) {}
+    fn add_counter(&self, _: &str, _: &str, _: &'static str, _: i64) {}
+    fn record_timer(&self, _: &str, _: &str, _: &'static str, _: i64) {}
+    fn int_histogram(&self, _: &str, _: &str, _: &'static str, _: i64) {}
 }
 
 /// Go `archiver.ProgressManager` payload shared by the s3 `uploadProgress` (`BatchIdx`) and the
@@ -575,14 +575,14 @@ impl<'a> Scoped<'a> {
             start: Instant::now(),
         }
     }
-    fn inc(&self, name: &str) {
+    fn inc(&self, name: &'static str) {
         self.opts.metrics.inc_counter(self.scope, self.domain, name);
     }
     fn finish(
         self,
         result: Result<(), Failure>,
-        transient_metric: &str,
-        non_retryable_metric: &str,
+        transient_metric: &'static str,
+        non_retryable_metric: &'static str,
     ) -> Result<(), ArchiverError> {
         let ns = i64::try_from(self.start.elapsed().as_nanos()).unwrap_or(i64::MAX);
         self.opts
@@ -1192,19 +1192,19 @@ mod tests {
     #[derive(Default)]
     struct Rec(Mutex<Vec<String>>);
     impl ArchiverMetrics for Rec {
-        fn inc_counter(&self, scope: &str, domain: &str, name: &str) {
+        fn inc_counter(&self, scope: &str, domain: &str, name: &'static str) {
             self.0
                 .lock()
                 .unwrap()
                 .push(format!("inc {scope}/{domain}/{name}"));
         }
-        fn add_counter(&self, _: &str, _: &str, name: &str, d: i64) {
+        fn add_counter(&self, _: &str, _: &str, name: &'static str, d: i64) {
             self.0.lock().unwrap().push(format!("add {name}={d}"));
         }
-        fn record_timer(&self, _: &str, _: &str, name: &str, v: i64) {
+        fn record_timer(&self, _: &str, _: &str, name: &'static str, v: i64) {
             self.0.lock().unwrap().push(format!("timer {name}={v}"));
         }
-        fn int_histogram(&self, _: &str, _: &str, name: &str, v: i64) {
+        fn int_histogram(&self, _: &str, _: &str, name: &'static str, v: i64) {
             self.0.lock().unwrap().push(format!("hist {name}={v}"));
         }
     }

@@ -98,8 +98,9 @@ fn decode_input(input: &[u8]) -> Result<ArchiveRequest, ActivityFailure> {
     crate::sdk::converter::decode(input).map_err(|e| ActivityFailure::generic(e.to_string()))
 }
 
-fn archive_options(sentinel: &'static str) -> ArchiveOptions {
+fn archive_options(sentinel: &'static str, metrics: crate::metrics::Sink) -> ArchiveOptions {
     ArchiveOptions {
+        metrics: Arc::new(crate::metrics::CloudArchiveMetrics(metrics)),
         non_retriable_error: Some(Arc::new(move || ArchiverError::Other(sentinel.into()))),
         ..Default::default()
     }
@@ -157,15 +158,22 @@ fn activity_metrics(
     non_retryable: bool,
 ) {
     let d = start.elapsed();
+    let domain = if domain.is_empty() {
+        "_unknown_"
+    } else {
+        domain
+    };
     let dom = [("domain", domain)];
-    crate::metrics::record_timer_tagged(
-        sink,
-        scope,
-        crate::metrics::CADENCE_LATENCY,
-        crate::metrics::CADENCE_LATENCY_HISTOGRAM,
-        d,
-        &dom,
-    );
+    for domain in [domain, "all"] {
+        crate::metrics::record_timer_tagged(
+            sink,
+            scope,
+            crate::metrics::CADENCE_LATENCY,
+            crate::metrics::CADENCE_LATENCY_HISTOGRAM,
+            d,
+            &[("domain", domain)],
+        );
+    }
     if non_retryable {
         crate::metrics::inc_counter(
             sink,
@@ -212,7 +220,7 @@ async fn upload_history(
         next_event_id: request.next_event_id,
         close_failover_version: request.close_failover_version,
     };
-    let mut options = archive_options(ERR_UPLOAD_NON_RETRIABLE);
+    let mut options = archive_options(ERR_UPLOAD_NON_RETRIABLE, c.metrics.clone());
     if uri.scheme != FILESTORE_SCHEME {
         options.progress_manager = Some(Arc::new(HeartbeatProgress::new(ctx, &uri.scheme)));
     }
@@ -361,7 +369,7 @@ async fn archive_visibility(c: BootstrapContainer, request: &ArchiveRequest) -> 
         ),
         history_archival_uri: request.uri.clone(),
     };
-    let options = archive_options(ERR_ARCHIVE_VISIBILITY_NON_RETRIABLE);
+    let options = archive_options(ERR_ARCHIVE_VISIBILITY_NON_RETRIABLE, c.metrics.clone());
     let result = tokio::task::spawn_blocking(move || {
         let backend = c
             .visibility
@@ -486,6 +494,44 @@ impl HistoryBatchSource for NodeBatchSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloud_archive_metrics_report_domain_and_aggregate_with_go_buckets() {
+        use cadence_common::cloud_archiver::{metric, HISTORY_ARCHIVER_SCOPE};
+        use cadence_service_core::matching_metrics::{
+            go_value_histogram_bounds, HistogramSpec, MetricValue, RecordingMetricSink,
+        };
+
+        let sink = Arc::new(RecordingMetricSink::default());
+        let opts = archive_options(ERR_UPLOAD_NON_RETRIABLE, sink.clone());
+        opts.metrics.int_histogram(
+            HISTORY_ARCHIVER_SCOPE,
+            "demo",
+            metric::HISTORY_BLOB_SIZE_HISTOGRAM,
+            1024,
+        );
+        opts.metrics.inc_counter(
+            HISTORY_ARCHIVER_SCOPE,
+            "demo",
+            metric::HISTORY_ARCHIVE_SUCCESS,
+        );
+
+        let events = sink.events();
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[0].tags["domain"], "demo");
+        assert_eq!(events[1].tags["domain"], "all");
+        assert_eq!(events[2].name, metric::HISTORY_ARCHIVE_SUCCESS);
+        assert_eq!(events[2].tags["domain"], "demo");
+        for event in &events[..2] {
+            assert_eq!(event.value, MetricValue::Count(1024));
+            assert_eq!(event.histogram, Some(HistogramSpec::GoMid8B16MB));
+            assert_eq!(event.tags["histogram_end"], "34359738368");
+        }
+        let buckets = go_value_histogram_bounds(HistogramSpec::GoMid8B16MB).unwrap();
+        assert_eq!(&buckets[..6], &[0, 8, 9, 11, 13, 16]);
+        assert_eq!(buckets.len(), 130);
+        assert_eq!(buckets.last(), Some(&34_359_738_368));
+    }
 
     #[test]
     fn close_status_ordinals_match_go() {

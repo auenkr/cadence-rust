@@ -89,8 +89,12 @@ pub(crate) fn endpoint_with_user_agent(
 }
 
 fn req<T>(msg: T) -> tonic::Request<T> {
+    req_with_timeout(msg, RPC_TIMEOUT)
+}
+
+pub(crate) fn req_with_timeout<T>(msg: T, remaining: std::time::Duration) -> tonic::Request<T> {
     let mut r = tonic::Request::new(msg);
-    r.set_timeout(RPC_TIMEOUT);
+    r.set_timeout(remaining.min(RPC_TIMEOUT));
     r
 }
 
@@ -344,8 +348,8 @@ impl CadenceClient {
         next_page_token: Vec<u8>,
         timeout: std::time::Duration,
     ) -> Result<cadence_proto::api::GetWorkflowExecutionHistoryResponse, tonic::Status> {
-        let mut request =
-            tonic::Request::new(cadence_proto::api::GetWorkflowExecutionHistoryRequest {
+        let request = req_with_timeout(
+            cadence_proto::api::GetWorkflowExecutionHistoryRequest {
                 domain,
                 workflow_execution: execution,
                 page_size: 1000,
@@ -354,8 +358,9 @@ impl CadenceClient {
                 history_event_filter_type: 1,
                 skip_archival: true,
                 query_consistency_level: 0,
-            });
-        request.set_timeout(timeout.min(RPC_TIMEOUT));
+            },
+            timeout,
+        );
         let response = self
             .frontend
             .get_workflow_execution_history(request)
@@ -437,6 +442,23 @@ impl CadenceClient {
 #[cfg(test)]
 mod metadata_tests {
     use super::*;
+
+    #[test]
+    fn activity_rpc_timeout_is_capped_by_the_remaining_budget() {
+        use std::time::Duration;
+
+        let short = req_with_timeout((), Duration::from_millis(125));
+        let intercepted = FrontendMetadata::Sdk.call(short).unwrap();
+        assert_eq!(
+            intercepted.metadata().get("grpc-timeout").unwrap(),
+            "125000u"
+        );
+        let long = req_with_timeout((), Duration::from_secs(20));
+        assert_eq!(
+            long.metadata().get("grpc-timeout"),
+            req(()).metadata().get("grpc-timeout")
+        );
+    }
 
     #[test]
     fn sdk_metadata_supplies_yarpc_and_cadence_headers() {

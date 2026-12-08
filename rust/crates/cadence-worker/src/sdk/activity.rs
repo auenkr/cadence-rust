@@ -6,7 +6,6 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -83,7 +82,7 @@ pub struct ActivityContext {
     client: CadenceClient,
     task_token: Vec<u8>,
     identity: String,
-    cancel: Arc<AtomicBool>,
+    cancel: watch::Sender<bool>,
     heartbeat_timeout: Duration,
     deadline: Option<Instant>,
 }
@@ -105,7 +104,7 @@ impl ActivityContext {
             Err(status) => heartbeat_cancellation(status),
         };
         if cancelled {
-            self.cancel.store(true, Ordering::SeqCst);
+            self.cancel.send_replace(true);
         }
         result.map(|_| ())
     }
@@ -120,7 +119,22 @@ impl ActivityContext {
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.cancel.load(Ordering::SeqCst)
+        *self.cancel.borrow()
+    }
+
+    /// Wait for the context errors that Go activities observe through ctx.Done.
+    pub(crate) async fn done(&self) -> &'static str {
+        let mut cancel = self.cancel.subscribe();
+        tokio::select! {
+            biased;
+            _ = cancel.wait_for(|cancelled| *cancelled) => "context canceled",
+            () = async {
+                match self.deadline {
+                    Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
+                    None => std::future::pending().await,
+                }
+            } => "context deadline exceeded",
+        }
     }
 }
 
@@ -277,7 +291,7 @@ impl ActivityWorker {
             client: self.client.clone(),
             task_token: task.task_token.clone(),
             identity: self.options.identity.clone(),
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: watch::channel(false).0,
             deadline: activity_remaining(&task, SystemTime::now())
                 .and_then(|remaining| Instant::now().checked_add(remaining)),
             heartbeat_timeout: task
@@ -415,6 +429,31 @@ impl ActivityWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn activity_context_wakes_waiters_on_cancellation_or_deadline() {
+        let mut ctx = ActivityContext {
+            info: ActivityInfo::default(),
+            client: CadenceClient::connect_lazy("http://127.0.0.1:1").unwrap(),
+            task_token: Vec::new(),
+            identity: String::new(),
+            cancel: watch::channel(false).0,
+            heartbeat_timeout: Duration::ZERO,
+            deadline: None,
+        };
+        let waiting = tokio::spawn({
+            let ctx = ctx.clone();
+            async move { ctx.done().await }
+        });
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished());
+        ctx.cancel.send_replace(true);
+        assert_eq!(waiting.await.unwrap(), "context canceled");
+
+        ctx.cancel = watch::channel(false).0;
+        ctx.deadline = Some(Instant::now());
+        assert_eq!(ctx.done().await, "context deadline exceeded");
+    }
 
     #[test]
     fn generic_activity_failure_preserves_raw_go_details() {

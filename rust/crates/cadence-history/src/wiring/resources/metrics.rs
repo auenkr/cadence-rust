@@ -451,16 +451,16 @@ impl ArchiverMetricsAdapter {
 }
 
 impl cadence_common::cloud_archiver::ArchiverMetrics for ArchiverMetricsAdapter {
-    fn inc_counter(&self, scope: &str, domain: &str, name: &str) {
+    fn inc_counter(&self, scope: &str, domain: &str, name: &'static str) {
         self.scope(scope, domain).counter(name, 1.0);
     }
-    fn add_counter(&self, scope: &str, domain: &str, name: &str, delta: i64) {
+    fn add_counter(&self, scope: &str, domain: &str, name: &'static str, delta: i64) {
         self.scope(scope, domain).counter(name, delta as f64);
     }
-    fn record_timer(&self, scope: &str, domain: &str, name: &str, value: i64) {
+    fn record_timer(&self, scope: &str, domain: &str, name: &'static str, value: i64) {
         self.scope(scope, domain).obs(name, value as f64);
     }
-    fn int_histogram(&self, scope: &str, domain: &str, name: &str, value: i64) {
+    fn int_histogram(&self, scope: &str, domain: &str, name: &'static str, value: i64) {
         self.scope(scope, domain).obs(name, value as f64);
     }
 }
