@@ -9,6 +9,16 @@ on:
       minutes:
         description: Canary run time in minutes
         default: "12"
+      database:
+        description: Persistence backend
+        type: choice
+        options: [mysql, postgres, cassandra]
+        default: mysql
+      arm:
+        description: Server implementation to run
+        type: choice
+        options: [both, go, rust]
+        default: both
       fresh_build:
         description: Ignore cached Rust binaries and rebuild them
         type: boolean
@@ -20,6 +30,14 @@ on:
         type: string
         description: Canary run time in minutes
         default: "12"
+      database:
+        description: Persistence backend (mysql, postgres, cassandra)
+        type: string
+        default: mysql
+      arm:
+        description: Server implementation to run (both, go, rust)
+        type: string
+        default: both
       fresh_build:
         description: Ignore cached Rust binaries and rebuild them
         type: boolean
@@ -32,10 +50,12 @@ jobs:
   canary:
     runs-on: ubuntu-latest
     timeout-minutes: 85
+    env:
+      CANARY_DATABASE: ${{ inputs.database || 'mysql' }}
     strategy:
       fail-fast: false
       matrix:
-        arm: [go, rust]
+        arm: ${{ fromJSON(inputs.arm == 'go' && '["go"]' || inputs.arm == 'rust' && '["rust"]' || '["go","rust"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -93,8 +113,27 @@ jobs:
         run: |
           IMG=cadence-go:ci; [ "${{ matrix.arm }}" = rust ] && IMG=cadence-rustall:ci
           docker network create cad
-          docker run -d --name db --network cad --memory 1400m --memory-swap 1400m --cpus 1 --pids-limit 2048 \
-            -e MYSQL_ROOT_PASSWORD=root mysql:8.0
+          case "$CANARY_DATABASE" in
+            mysql)
+              docker run -d --name db --network cad --memory 1400m --memory-swap 1400m --cpus 1 --pids-limit 2048 \
+                -e MYSQL_ROOT_PASSWORD=root mysql:8.0
+              db_env=(-e DB=mysql -e MYSQL_USER=root -e MYSQL_PWD=root -e MYSQL_SEEDS=db)
+              db_ready=(mysqladmin ping -uroot -proot)
+              ;;
+            postgres)
+              docker run -d --name db --network cad --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 \
+                -e POSTGRES_PASSWORD=root postgres:15
+              db_env=(-e DB=postgres -e POSTGRES_USER=postgres -e POSTGRES_PWD=root -e POSTGRES_SEEDS=db)
+              db_ready=(pg_isready -h 127.0.0.1 -U postgres)
+              ;;
+            cassandra)
+              docker run -d --name db --network cad --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 \
+                -e MAX_HEAP_SIZE=1G -e HEAP_NEWSIZE=256M cassandra:4.1
+              db_env=(-e DB=cassandra -e KEYSPACE=cadence -e VISIBILITY_KEYSPACE=cadence_visibility -e CASSANDRA_SEEDS=db)
+              db_ready=(cqlsh -e 'describe keyspaces')
+              ;;
+            *) echo "Unsupported canary database: $CANARY_DATABASE" >&2; exit 1 ;;
+          esac
           docker run -d --name kafka --network cad --memory 1400m --memory-swap 1400m --cpus 0.75 --pids-limit 2048 \
             -e KAFKA_CFG_NODE_ID=0 -e KAFKA_CFG_PROCESS_ROLES=controller,broker \
             -e KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@kafka:9093 \
@@ -107,8 +146,9 @@ jobs:
             -e discovery.type=single-node -e ES_JAVA_OPTS='-Xms512m -Xmx512m' \
             docker.elastic.co/elasticsearch/elasticsearch-oss:7.9.3
           for i in $(seq 1 90); do
-            docker exec db mysqladmin ping -uroot -proot >/dev/null 2>&1 && break; sleep 2
+            docker exec db "${db_ready[@]}" >/dev/null 2>&1 && break; sleep 2
           done
+          docker exec db "${db_ready[@]}" >/dev/null
           for i in $(seq 1 90); do
             docker exec kafka bash -c '/opt/bitnami/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null 2>&1' && break; sleep 2
           done
@@ -124,7 +164,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/out/archival/history" "$GITHUB_WORKSPACE/out/archival/visibility"
           chmod -R a+rwX "$GITHUB_WORKSPACE/out/archival"
           docker run -d --name cadence --network cad --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 -p 7833:7833 \
-            -e DB=mysql -e MYSQL_USER=root -e MYSQL_PWD=root -e MYSQL_SEEDS=db \
+            "${db_env[@]}" \
             -e DYNAMIC_CONFIG_FILE_PATH=dynamicconfig/canary_es.yaml \
             -e ENABLE_ES=true -e ES_SEEDS=elasticsearch -e ES_VERSION=v7 -e KAFKA_SEEDS=kafka \
             -e HISTORY_ARCHIVAL_STATUS=enabled -e HISTORY_ARCHIVAL_ENABLE_READ=true \
