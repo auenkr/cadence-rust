@@ -176,7 +176,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/cadence-history-semaphore-target
       CARGO_BUILD_JOBS: 2
       HISTORY_SEMAPHORE: ${{ inputs.history_semaphore }}
       HISTORY_OUTBOUND: ${{ inputs.outbound }}
@@ -199,6 +198,9 @@ jobs:
           go-version-file: go/go.mod
       - uses: dtolnay/rust-toolchain@stable
         if: ${{ inputs.history_semaphore == 'rust' }}
+      - name: Select a fresh Rust target
+        if: ${{ inputs.history_semaphore == 'rust' }}
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/cadence-history-semaphore-target" >> "$GITHUB_ENV"
       - name: Build the pinned Go server
         run: |
           mkdir -p out
