@@ -33,6 +33,7 @@ def run_probe(frontend, history, go_root, work, stop_seed, start_go, stop_go, st
     from uber.cadence.api.v1 import service_domain_pb2, service_domain_pb2_grpc
     from uber.cadence.api.v1 import service_workflow_pb2, service_workflow_pb2_grpc
     from uber.cadence.history.v1 import service_pb2, service_pb2_grpc
+    from uber.cadence.shared.v1 import workflow_pb2
 
     identity = 'history-preparing-probe'
     domain = f'{identity}-{uuid4().hex[:12]}'
@@ -44,12 +45,18 @@ def run_probe(frontend, history, go_root, work, stop_seed, start_go, stop_go, st
             ('rpc-caller', identity),
         ), timeout=15)
 
+    def is_startup_error(err):
+        if err.code() in (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED):
+            return True
+        details = err.details() or ''
+        return ('domain exists but cannot be loaded' in details
+                or details == 'cadence internal error, msg: Not enough hosts to serve the request')
+
     def retry_ready(operation):
         try:
             return operation()
         except grpc.RpcError as err:
-            if (err.code() in (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED)
-                    or 'domain exists but cannot be loaded' in (err.details() or '')):
+            if is_startup_error(err):
                 return None
             raise
 
@@ -148,16 +155,36 @@ def run_probe(frontend, history, go_root, work, stop_seed, start_go, stop_go, st
                     try:
                         call(workflows.SignalWorkflowExecution, signal)
                     except grpc.RpcError as err:
-                        if err.code() in (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED):
+                        if is_startup_error(err):
                             return None
                         return {'code': err.code().name, 'message': err.details()}
                     raise AssertionError(f'{arm} accepted a signal against Preparing state')
 
                 before = snapshot()
+                mutable_state_requests = (
+                    (history_api.GetMutableState, service_pb2.GetMutableStateRequest(
+                        domain_id=str(domain_id), workflow_execution=execution,
+                    )),
+                    (history_api.PollMutableState, service_pb2.PollMutableStateRequest(
+                        domain_id=str(domain_id), workflow_execution=execution,
+                    )),
+                )
+                wire_states = {}
+                for method, request in mutable_state_requests:
+                    rpc = request.DESCRIPTOR.name.removesuffix('Request')
+                    response = wait_for(f'{arm} {rpc}', lambda: retry_ready(
+                        lambda: call(method, request, 'history')), timeout=90)
+                    wire_states[rpc] = response.workflow_state
+                    assert response.workflow_state == workflow_pb2.WORKFLOW_STATE_PREPARING, wire_states
+                    assert response.next_event_id == expected['NextEventID'], response
+                record(f'preparing-{arm}-wire-state', True, json.dumps(wire_states))
                 result = wait_for(f'{arm} SDK signal result', rejected_signal, timeout=90)
                 after = snapshot()
             unchanged = (read(key), read(pointer_key)) == seeded
-            observed = {'before': before, 'signal': result, 'after': after, 'rowsUnchanged': unchanged}
+            observed = {
+                'before': before, 'wireStates': wire_states, 'signal': result,
+                'after': after, 'rowsUnchanged': unchanged,
+            }
             (work / f'preparing-{arm}.json').write_text(json.dumps(observed, indent=2))
             assert before == after == expected, observed
             assert unchanged, observed

@@ -425,6 +425,8 @@ jobs:
           tail -100 out/gate.log
           if [[ "$status" == 0 ]]; then
             grep -Fx 'GATE ok   preparing-sdk-signal-parity ' out/gate.log &&
+              grep -Fx 'GATE ok   preparing-go-wire-state ' out/gate.log &&
+              grep -Fx 'GATE ok   preparing-rust-wire-state ' out/gate.log &&
               grep -Fx 'GATE ok   preparing-rust-fields-preserved ' out/gate.log &&
               grep -Fx 'GATE SUMMARY failed: []' out/gate.log || status=1
             built=$(cut -d' ' -f1 out/rust-binaries.sha256)
