@@ -19,7 +19,7 @@ The Rust server accepts the existing `nosql.pluginName` YAML spelling and reject
 | [shard.go:31](../go/common/persistence/nosql/nosqlplugin/dynamodb/shard.go#L31) | [dynamodb.rs:159](../rust/crates/cadence-persistence/src/dynamodb.rs#L159) | Four panics. |
 | [task.go:31](../go/common/persistence/nosql/nosqlplugin/dynamodb/task.go#L31) | [dynamodb.rs:165](../rust/crates/cadence-persistence/src/dynamodb.rs#L165) | Ten panics. |
 | [visibility.go:29](../go/common/persistence/nosql/nosqlplugin/dynamodb/visibility.go#L29) | [dynamodb.rs:177](../rust/crates/cadence-persistence/src/dynamodb.rs#L177) | Five panics. |
-| [workflow.go:34](../go/common/persistence/nosql/nosqlplugin/dynamodb/workflow.go#L34) | [dynamodb.rs:184](../rust/crates/cadence-persistence/src/dynamodb.rs#L184) | Thirty-one panics. |
+| [workflow.go:34](../go/common/persistence/nosql/nosqlplugin/dynamodb/workflow.go#L34) | [dynamodb.rs:184](../rust/crates/cadence-persistence/src/dynamodb.rs#L184) | Thirty-two panics. |
 | [plugin.go:75](../go/common/persistence/nosql/plugin.go#L75) | [matching_task_store.rs:46](../rust/crates/cadence-matching/src/matching_task_store.rs#L46) | The configured plugin is unregistered. |
 
 ## Validation
@@ -32,4 +32,13 @@ scripts/ci/gh-run.sh dispatch rust-ci.yml t3/dynamodb-persistence-20261209 clean
 
 The lane compares all 108 direct plugin observations, including returned errors, recovered panics, the name, and three sentinel cases. It also compares registry rejection for the same YAML fixture, probes DynamoDB Local before and after the oracle, and records the Go pin, source head, container image digest, and both Rust test binary SHA256 values. The local database checks exercise endpoint availability and confirm an empty database before and after the probes. The pinned plugin has no CRUD or workflow behavior for the lane to exercise.
 
-CI evidence pending.
+| Check | Tested head | Conclusion |
+|---|---|---|
+| [DynamoDB Local comparison](https://github.com/auenkr/cadence-rust/actions/runs/48186381719/job/147902412891) | `8a394368c5cb4edb79a58f1b27523a75b1f705fa` | Success. All 108 outcomes matched. The shared YAML selected an unregistered plugin and DynamoDB Local remained empty. |
+| [Workspace formatting, clean clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/48186381719) | `8a394368c5cb4edb79a58f1b27523a75b1f705fa` | Success. Formatting, clippy, workspace tests, and the workflow's integration checks passed. |
+
+| Oracle artifact | SHA256 |
+|---|---|
+| Rust `cadence-persistence` test binary | `8a6e0df123d3ab267a1f0d072c5f72c59668973098a2591dbb860dad871d309e` |
+| Rust `cadence-matching` test binary | `344fd19418116207b78b5068e422156ca7f0abddba5d4feb8beb2a260cc6e7a6` |
+| `amazon/dynamodb-local` image digest | `6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86` |
