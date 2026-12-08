@@ -217,6 +217,22 @@ Earlier builds passed a [deprecation mixed gate on an empty domain](https://gith
 | Task-list scanner persistence retries | Go `scanner/tasklist/db.go` retries all ordinary operations while the scavenger is alive and retries deletion only on service-busy. The Rust scanner applies the separate jittered retry and busy throttle policies and preserves the preceding attempt's error when Go `ThrottleRetry.Do` would return it. Orphan deferral recognizes the persistence QPS error instead of every backend busy failure. Tests cover stop after a retry has begun and initial terminal deletion. Real Cassandra corruption and interrupted scanner recovery remain open. |
 | Shared SDK | Failover, deprecation and diagnostics use the pinned Go SDK's 1,000 execution slots per task type behind independent poll limits of 2, 10 and 10. Activity reports are suppressed after the computed deadline. Deprecation RPCs and diagnostics history pagination receive the remaining deadline budget. Heartbeats mark cancellation for the server's cancellation flag and the three SDK-classified Cadence errors. Generic activity, local activity and workflow failures use raw Go error bytes, with regression coverage for the deadline formula and raw bytes. Tracing, replay cache and exact SDK metrics, all activity context propagation, and live cancellation/restart verification remain open. |
 
+#### Part 8 verification
+
+GitHub Actions is testing code head `0bf8b1a5af730eb2f0e36ea4b2dadcf43b10c009`. The GitHub-hosted rustfmt patch came from [48034448954](https://github.com/auenkr/cadence-rust/actions/runs/48034448954). The drop-ins enable filestore archival and run the Go and Rust canaries. In the Worker-only runs, all three core services stay on Go.
+
+| Gate | Run |
+|---|---|
+| Worker package, clean target | [48034604977](https://github.com/auenkr/cadence-rust/actions/runs/48034604977) |
+| Workspace, clean target | [48034604739](https://github.com/auenkr/cadence-rust/actions/runs/48034604739) |
+| MySQL split drop-in, archival and canaries | [48034604830](https://github.com/auenkr/cadence-rust/actions/runs/48034604830) |
+| Cassandra split drop-in, archival and canaries | [48034604856](https://github.com/auenkr/cadence-rust/actions/runs/48034604856) |
+| MySQL Worker-only SIGKILL recovery | [48034604655](https://github.com/auenkr/cadence-rust/actions/runs/48034604655) |
+| MySQL Worker-only domain deprecation | [48034791359](https://github.com/auenkr/cadence-rust/actions/runs/48034791359) |
+| MySQL Worker-only diagnostics | [48034810253](https://github.com/auenkr/cadence-rust/actions/runs/48034810253) |
+
+The Cassandra split workflow skips the SQL task-list scavenger check. It does not start the concrete or current execution scanner/fixer pairs with corrupted records. There is no existing gate for the configured scanner blobstore and interrupted recovery. A targeted gate needs an isolated Cassandra schema, the scanner/fixer dynamic config for a disposable domain, a persisted workflow record whose history is missing, and checks of the original run's scan/fix report and blobstore keys after restarting the Worker. See the pinned `go/service/worker/scanner/README.md` for the scanner/fixer configuration and workflow invocation. The Cassandra queue purge is deliberately disabled.
+
 ### Actions validation
 
 All five runs tested code head `b1794c41d0956d1dc572001fdd87e4b5c8c9f534`. Later commits on this branch only update this audit. Dispatch with `scripts/ci/gh-run.sh dispatch rust-ci.yml t3/worker-parity-audit-7 clean_target=true`, adding `package=cadence-worker` for the focused run. For split drop-ins use `docker-dropin-e2e.yml` with `worker_impl=rust` and `db=mysql` or `db=cassandra`. Add `worker_only=true` to the MySQL inputs for the lane that keeps Go Frontend, Matching and History. The standard split lane runs Rust Frontend, Matching and Worker against Go History.
