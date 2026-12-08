@@ -116,6 +116,8 @@ except Exception as e:
     results.append({'name': 'delete-persisted-workflow', 'ok': False, 'detail': repr(e)})
 
 def check_workflow_export():
+    from google.protobuf.wrappers_pb2 import Int64Value
+
     workflow_id = 'export-probe-' + str(uuid.uuid4())
     rpc = {'metadata': md, 'timeout': 15}
     started = workflow_stub.StartWorkflowExecution(workflow.StartWorkflowExecutionRequest(
@@ -126,12 +128,15 @@ def check_workflow_export():
         task_start_to_close_timeout=Duration(seconds=10),
     ), **rpc)
     execution = exe(workflow_id=workflow_id, run_id=started.run_id)
+    request = workflow.ExportWorkflowExecutionRequest
+    export = workflow_stub.ExportWorkflowExecution
+    check('export-running-without-stop-event', lambda **k: export(request(
+        domain=domain, workflow_execution=execution,
+    ), **k), 'INVALID_ARGUMENT', 'The running workflow has no event that the export can stop at.')
     workflow_stub.TerminateWorkflowExecution(workflow.TerminateWorkflowExecutionRequest(
         domain=domain, workflow_execution=execution, reason='close the export fixture',
     ), **rpc)
 
-    request = workflow.ExportWorkflowExecutionRequest
-    export = workflow_stub.ExportWorkflowExecution
     full = export(request(domain=domain, workflow_execution=execution), **rpc)
     if full.execution != execution or full.version != 1 or full.next_page_token:
         raise ValueError('unexpected execution, version or continuation in full export')
@@ -155,6 +160,9 @@ def check_workflow_export():
     check('export-invalid-next-page-token', lambda **k: export(request(
         domain=domain, workflow_execution=execution, next_page_token=b'not-json',
     ), **k), 'INVALID_ARGUMENT', 'Invalid NextPageToken.')
+    check('export-explicit-zero-last-event', lambda **k: export(request(
+        domain=domain, workflow_execution=execution, last_event_id=Int64Value(value=0),
+    ), **k), 'INVALID_ARGUMENT', 'LastEventID is out of range')
 
 
 try:
