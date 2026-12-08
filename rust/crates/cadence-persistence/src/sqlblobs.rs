@@ -11,9 +11,10 @@ use crate::history_contract::{
     ReplicationTask, RequestCancelInfo, SignalInfo, SqlWorkflowExecutionInfo, TimerInfo, TimerTask,
     TransferTask,
 };
+use crate::matching_blob::GO_ZERO_TIME_NANOS;
 use cadence_thrift::Value;
 use cadence_thrift::{
-    value::{read_struct, write_value, Struct, ToThrift},
+    value::{read_struct, write_value, Struct},
     Error, Reader, Result, TType, Writer,
 };
 
@@ -528,9 +529,17 @@ pub fn sql_workflow_execution_info_to_struct(x: &SqlWorkflowExecutionInfo) -> St
         ],
     };
     if let Some(source) = &x.import_source_execution {
-        wire.fields.push((140, Value::Struct(source.to_thrift())));
+        wire.fields.push((
+            140,
+            Value::Struct(cadence_thrift::Struct {
+                fields: vec![(10, text(&source.workflow_id)), (20, text(&source.run_id))],
+            }),
+        ));
     }
-    if let Some(timestamp) = x.import_timestamp_unix_nanos {
+    if let Some(timestamp) = x
+        .import_timestamp_unix_nanos
+        .filter(|timestamp| *timestamp != GO_ZERO_TIME_NANOS)
+    {
         wire.fields.push((142, I64(timestamp)));
     }
     if x.import_in_progress {
@@ -672,7 +681,9 @@ pub fn sql_workflow_execution_info_from_struct(v: &Struct) -> Result<SqlWorkflow
         active_cluster_selection_policy: bytes(137)?,
         active_cluster_selection_policy_encoding: string(138)?,
         import_source_execution: v.opt_struct(140)?,
-        import_timestamp_unix_nanos: v.opt_i64(142)?,
+        import_timestamp_unix_nanos: v
+            .opt_i64(142)?
+            .filter(|timestamp| *timestamp != GO_ZERO_TIME_NANOS),
         import_in_progress: boolv(144)?,
     })
 }
