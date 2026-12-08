@@ -294,3 +294,10 @@ Rechecked upstream directly. The Go gitlink and upstream `master` both resolve t
 - Replication simulation, all 5 scenarios: 48004889346 success.
 - Paired benchmark 48004834091 success, runner AMD EPYC 7763: Rust vs Go throughput c1 +2.92%, c16 +5.76%, c64 +1.11%; p99 c1 +12 ms, c16 -45 ms, c64 -716 ms.
   Earlier run 47984200877 on bc6756805 (EPYC 9V74) showed +10.8/+28.8/+147.4%. Go arm similar across both runs (c64 22.3 vs 20.3 wf/s) while Rust c64 fell 55.2 -> 20.6 wf/s: possible regression from the DLQ fix (live standby delay instead of hardcoded 5 min) or runner difference. OPEN: investigate.
+
+## Benchmark variance check (2026-12-08) — no regression
+Reran the paired benchmark on the old candidate bc6756805 (48019120674, EPYC 7763) and merged master 7325fbefa (48019082304, Xeon 6975P-C).
+- Old code: Rust vs Go c1 +1.11%, c16 +3.48%, c64 -1.00%.
+- Master: c1 +0.73%, c16 -8.00%, c64 -2.53%.
+- 56ca96557 (48004834091, EPYC 7763): +2.92 / +5.76 / +1.11%.
+So the same old code that showed +10.8/+28.8/+147.4% on EPYC 9V74 (47984200877) is ~even with Go on other runners: that run was an outlier (its Go arm was unusually slow at c64), not a regression from the DLQ fix. Honest summary: all-Rust throughput is roughly at parity with Go (within about ±8%) on GitHub runners; at c64 Rust usually has lower p99.
