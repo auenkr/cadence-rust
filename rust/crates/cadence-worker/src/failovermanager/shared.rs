@@ -66,7 +66,10 @@ pub struct DomainFailoverPreferences {
     )]
     pub cluster_attribute_updates: Vec<ClusterAttributePreference>,
     /// `> 0` requests graceful failover with this timeout; `0` requests force failover.
-    #[serde(rename = "FailoverTimeoutSeconds", deserialize_with = "null_as_default")]
+    #[serde(
+        rename = "FailoverTimeoutSeconds",
+        deserialize_with = "null_as_default"
+    )]
     pub failover_timeout_seconds: i32,
 }
 
@@ -80,7 +83,10 @@ pub struct FailoverActivityV2Params {
         serialize_with = "empty_as_null"
     )]
     pub domain_preferences: Vec<DomainFailoverPreferences>,
-    #[serde(rename = "SkipDestinationClusterCheck", deserialize_with = "null_as_default")]
+    #[serde(
+        rename = "SkipDestinationClusterCheck",
+        deserialize_with = "null_as_default"
+    )]
     pub skip_destination_cluster_check: bool,
 }
 

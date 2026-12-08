@@ -263,13 +263,16 @@ impl Backend for GrpcBackend {
         })
     }
 
-    async fn task_lists_by_domain(&self, cluster: &str, domain: &str) -> Result<TaskLists, TaskListsError> {
+    async fn task_lists_by_domain(
+        &self,
+        cluster: &str,
+        domain: &str,
+    ) -> Result<TaskLists, TaskListsError> {
         use pb::workflow_api_client::WorkflowApiClient;
         let channel = if cluster == self.current_cluster {
             self.local.clone()
         } else {
-            (self.remote)(cluster)
-                .ok_or_else(|| {
+            (self.remote)(cluster).ok_or_else(|| {
                 TaskListsError::Resolve(format!("unknown cluster name: {cluster}"))
             })?
         };
@@ -369,7 +372,11 @@ mod tests {
                 Ok(self.info.clone())
             }
         }
-        async fn task_lists_by_domain(&self, c: &str, _: &str) -> Result<TaskLists, TaskListsError> {
+        async fn task_lists_by_domain(
+            &self,
+            c: &str,
+            _: &str,
+        ) -> Result<TaskLists, TaskListsError> {
             if let Some(error) = self.task_lists_error {
                 return Err(error("unavailable".to_owned()));
             }
@@ -448,7 +455,9 @@ mod tests {
         f.task_lists_error = Some(TaskListsError::Resolve);
         assert_eq!(
             block(check_active_pollers(&f, &params())).unwrap_err(),
-            ActivityFailure::generic("failed to get frontend client for cluster remote: unavailable")
+            ActivityFailure::generic(
+                "failed to get frontend client for cluster remote: unavailable"
+            )
         );
         f.task_lists_error = Some(TaskListsError::Fetch);
         assert_eq!(

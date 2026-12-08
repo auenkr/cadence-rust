@@ -11,9 +11,9 @@ use cadence_proto::api as pb;
 use serde::{Deserialize, Serialize};
 
 use crate::client::CadenceClient;
-use crate::sdk::converter::null_as_default;
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 use crate::sdk::converter;
+use crate::sdk::converter::null_as_default;
 use crate::sdk::core::{
     ActivityError, ActivityOptions, RetryPolicy, WorkflowContext, WorkflowError, WorkflowResult,
     DEFAULT_VERSION, REASON_GENERIC,
@@ -75,7 +75,10 @@ pub struct FailoverParams {
     pub source_cluster: String,
     #[serde(rename = "BatchFailoverSize", deserialize_with = "null_as_default")]
     pub batch_failover_size: i64,
-    #[serde(rename = "BatchFailoverWaitTimeInSeconds", deserialize_with = "null_as_default")]
+    #[serde(
+        rename = "BatchFailoverWaitTimeInSeconds",
+        deserialize_with = "null_as_default"
+    )]
     pub batch_failover_wait_time_in_seconds: i64,
     #[serde(rename = "Domains")]
     pub domains: Option<Vec<String>>,
@@ -179,7 +182,10 @@ pub struct QueryResult {
 pub struct RebalanceParams {
     #[serde(rename = "BatchFailoverSize", deserialize_with = "null_as_default")]
     pub batch_failover_size: i64,
-    #[serde(rename = "BatchFailoverWaitTimeInSeconds", deserialize_with = "null_as_default")]
+    #[serde(
+        rename = "BatchFailoverWaitTimeInSeconds",
+        deserialize_with = "null_as_default"
+    )]
     pub batch_failover_wait_time_in_seconds: i64,
 }
 
