@@ -573,6 +573,60 @@ fn close_run(h: &Harness, run: &str, close_status: i32, cancel_request_id: &str)
 }
 
 #[tokio::test]
+async fn child_on_stale_parent_branch_can_be_replaced_despite_reject_duplicate() {
+    use crate::execution::child_workflow::deterministic_create_request_id;
+
+    for old_run_closed in [false, true] {
+        let h = Harness::build_with_config(
+            |_| {},
+            |config| {
+                config.enable_existing_child_workflow_run_handling = Arc::new(|_| true);
+                config.enable_child_workflow_stale_branch_replacement = Arc::new(|_| true);
+            },
+        );
+        let policy = Some(WorkflowIDReusePolicy::RejectDuplicate);
+        let parent = ParentExecutionInfo {
+            domain_uuid: DOMAIN_ID.into(),
+            domain: DOMAIN_NAME.into(),
+            execution: Some(WorkflowExecution::new("parent", "parent-run")),
+            initiated_id: 6,
+        };
+        let old_request_id = deterministic_create_request_id("parent-run", 6, 10);
+        let mut old = start_req(&old_request_id, policy);
+        old.parent_execution_info = Some(parent.clone());
+        let previous = h.engine.start_workflow_execution(&old).await.unwrap();
+        if old_run_closed {
+            close_run(&h, &previous.run_id, WORKFLOW_CLOSE_STATUS_COMPLETED, "");
+            seed_current(
+                &h,
+                &previous.run_id,
+                WORKFLOW_STATE_COMPLETED,
+                WORKFLOW_CLOSE_STATUS_COMPLETED,
+            );
+        }
+
+        let new_request_id = deterministic_create_request_id("parent-run", 6, 20);
+        let mut new = start_req(&new_request_id, policy);
+        new.parent_execution_info = Some(parent);
+        new.parent_version_history_items = vec![VersionHistoryItem {
+            event_id: 7,
+            version: 20,
+        }];
+        let replacement = h.engine.start_workflow_execution(&new).await.unwrap();
+        assert_ne!(replacement.run_id, previous.run_id);
+        let snapshot = h.execs.snapshot(WF, &replacement.run_id).unwrap();
+        assert_eq!(snapshot.execution_info.create_request_id, new_request_id);
+        let previous = h.execs.snapshot(WF, &previous.run_id).unwrap();
+        let expected_close_status = if old_run_closed {
+            WORKFLOW_CLOSE_STATUS_COMPLETED
+        } else {
+            WORKFLOW_CLOSE_STATUS_TERMINATED
+        };
+        assert_eq!(previous.execution_info.close_status, expected_close_status);
+    }
+}
+
+#[tokio::test]
 async fn request_cancel_already_cancelled_same_request_id_is_success() {
     let h = Harness::new();
     let run = started(&h).await;
