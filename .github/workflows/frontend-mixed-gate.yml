@@ -10,6 +10,10 @@ on:
         description: Run the PostgreSQL Go vs Rust Worker Kafka restart and DLQ gate
         type: boolean
         default: false
+      worker_kafka_auth:
+        description: Require SASL over TLS and withhold the DLQ topic during the async Worker gate
+        type: boolean
+        default: false
       worker_s3_redelivery:
         description: Replace Go Worker during a live S3 history upload on a Go core
         type: boolean
@@ -281,6 +285,7 @@ jobs:
       - name: Compare Worker-only restarts
         env:
           CADENCE_GATE_KAFKA: ${{ inputs.worker_scheduler && 'false' || 'true' }}
+          CADENCE_GATE_KAFKA_SASL_TLS: ${{ inputs.worker_kafka_auth && !inputs.worker_scheduler }}
           CADENCE_KAFKA_PARTITIONS: "1"
           CADENCE_GATE_SCRIPT: run-frontend-gate.py
           WORKER_GATE: ${{ inputs.worker_scheduler && 'worker-scheduler' || 'worker-async-recovery' }}

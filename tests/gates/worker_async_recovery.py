@@ -4,7 +4,7 @@ from collections import Counter
 import json
 import time
 
-from confluent_kafka import Consumer, OFFSET_INVALID, Producer, TopicPartition
+from confluent_kafka import Consumer, KafkaException, OFFSET_INVALID, Producer, TopicPartition
 from confluent_kafka.admin import AdminClient, NewTopic
 
 
@@ -13,14 +13,26 @@ def require(condition, detail):
         raise RuntimeError(detail)
 
 
-def verify_recovery(*, broker, topic, work, start_worker, stop_worker, sdk, record):
-    config = {"bootstrap.servers": broker}
+def verify_recovery(*, config, topic, work, start_worker, stop_worker, sdk, record,
+                    wait_for_decode=None):
     group = f"{topic}-asyncwf-consumer"
     dlq = f"{topic}-dlq"
     source = TopicPartition(topic, 0)
     dead_letters = TopicPartition(dlq, 0, 0)
     admin = AdminClient(config)
-    admin.create_topics([NewTopic(dlq, 1, 1)], request_timeout=20)[dlq].result()
+    def create_dlq():
+        admin.create_topics([NewTopic(dlq, 1, 1)], request_timeout=20)[dlq].result()
+
+    if wait_for_decode is None:
+        create_dlq()
+    else:
+        no_override = AdminClient({**config, "ssl.endpoint.identification.algorithm": "https"})
+        try:
+            no_override.list_topics(timeout=3)
+        except KafkaException:
+            record("tls-rejects-dial-address-as-identity", True)
+        else:
+            raise RuntimeError("TLS unexpectedly accepted the broker dial address as its identity")
     producer = Producer({**config, "acks": "all", "message.timeout.ms": 15000})
     offsets = Consumer({**config, "group.id": group, "enable.auto.commit": False})
     reader = Consumer({**config, "group.id": f"{topic}-test-reader", "enable.auto.commit": False})
@@ -78,10 +90,17 @@ def verify_recovery(*, broker, topic, work, start_worker, stop_worker, sdk, reco
         require(deliveries == [(None, expected_offset)], f"unexpected Kafka delivery: {deliveries}")
 
     try:
-        reader.assign([dead_letters])
-        require(snapshot("fresh-broker")["sourceEnd"] == 0, "source topic must be empty")
+        require(offsets.get_watermark_offsets(source, timeout=10)[1] == 0,
+                "source topic must be empty")
         publish_invalid(first, 0)
         start_worker()
+        if wait_for_decode is not None:
+            require(wait_for_decode(), "Worker did not reject the malformed record")
+            require(dlq not in admin.list_topics(timeout=10).topics,
+                    "broker created the DLQ before it was restored by the fixture")
+            create_dlq()
+            record("dlq-created-after-decode-failure", True)
+        reader.assign([dead_letters])
         wait_for("before-crash", lambda state: records == [first] and state["sourceEnd"] == 1)
 
         stop_worker()
