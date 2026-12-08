@@ -25,17 +25,25 @@ ap.add_argument('--rust-history-binary', type=Path)
 ap.add_argument('--rust-cluster', choices=['A', 'B'])
 ap.add_argument('--task-dlq-failover', action='store_true')
 ap.add_argument('--worker-rebalance', choices=['go', 'rust'])
+ap.add_argument('--worker-domain-replication', choices=['go', 'rust'])
 ap.add_argument('--rebalance-driver', type=Path)
 ap.add_argument('--rust-worker-binary', type=Path)
 ap.add_argument('--go-server', type=Path, required=True)
 ap.add_argument('--go-cli', type=Path, required=True)
-ap.add_argument('--driver', type=Path, required=True)
+ap.add_argument('--driver', type=Path)
 ap.add_argument('--rust-root', type=Path, required=True)
 args = ap.parse_args()
 if args.task_dlq_failover and (args.database != 'cassandra' or args.rust_cluster != 'A' or
                               not os.environ.get('CADENCE_REPL_CASSANDRA_CONTAINER')):
     ap.error('Task DLQ failover requires the disposable Cassandra lane with Rust History on standby A')
-if args.worker_rebalance:
+if not args.worker_domain_replication and not args.driver:
+    ap.error('--driver is required for workflow replication and rebalance')
+if args.worker_domain_replication:
+    if (args.database != 'mysql' or not os.environ.get('CADENCE_REPL_MYSQL_CONTAINER')
+            or args.worker_rebalance or args.rust_cluster or args.rust_history_binary
+            or (args.worker_domain_replication == 'rust' and not args.rust_worker_binary)):
+        ap.error('Worker domain replication requires the disposable MySQL lane and two Go cores')
+elif args.worker_rebalance:
     if (args.database != 'mysql' or not os.environ.get('CADENCE_REPL_MYSQL_CONTAINER')
             or not args.rebalance_driver or (args.worker_rebalance == 'rust' and not args.rust_worker_binary)):
         ap.error('Worker rebalance requires the disposable MySQL lane, --rebalance-driver and --rust-worker-binary for the Rust arm')
@@ -76,6 +84,8 @@ if args.worker_rebalance:
     scheduler_enabled = 'worker.enableScheduler:\n- value: true\n  constraints: {}\n'
     assert dyn.count(scheduler_enabled) == 1
     dyn = dyn.replace(scheduler_enabled, 'worker.enableScheduler:\n- value: false\n  constraints: {}\n', 1)
+if args.worker_domain_replication:
+    dyn += '\nworker.replicationTaskMaxRetryDuration:\n  - value: 2s\n'
 rust_dyn = dyn + '\nsystem.enableGRPCOutbound:\n  - value: true\n'
 if args.task_dlq_failover:
     # The only Go History in this lane is the source. Its scheduled queue
@@ -136,7 +146,9 @@ def group_block(current):
             '  clusterRedirectionPolicy:\n    policy: "noop"\n    allDomainApisForwardingTargetCluster: ""\n\n')
 
 DB = {'A': ('cadence_a', 'cadence_a_visibility'), 'B': ('cadence_b', 'cadence_b_visibility')}
-seed_services = ['FE', 'HIST', 'MATCH'] if args.worker_rebalance else ['FE', 'HIST', 'MATCH', 'WORKER']
+seed_services = ['FE', 'HIST', 'MATCH']
+if not (args.worker_rebalance or args.worker_domain_replication):
+    seed_services.append('WORKER')
 seeds = {c: ', '.join(f'"127.0.0.1:{P[c + "_" + k]}"' for k in seed_services) for c in 'AB'}
 cur = {'A': 'cluster0', 'B': 'cluster1'}
 
@@ -744,6 +756,101 @@ DELIMITER ;
             record(f'{name}-alive-at-end', process.poll() is None, f'pid={process.pid} exit={process.poll()}')
 
 
+def worker_domain_replication_gate():
+    arm = args.worker_domain_replication
+    worker = f'{arm}-worker-a'
+    bad_domain = 'worker-replication-conflict'
+    good_domain = 'worker-replication-following-task'
+    failure = 'fixture blocks replication DLQ writes'
+
+    def go_cmd(side):
+        return [args.go_server, '--config', cfg[side], '--zone', plugin, 'start']
+
+    def mysql(side, query):
+        command = ['docker', 'exec', '-i', os.environ['CADENCE_REPL_MYSQL_CONTAINER'],
+                   'mysql', '-uroot', '-pcadence', '--batch', '--skip-column-names', DB[side][0]]
+        return subprocess.run(command, input=query, text=True, capture_output=True,
+                              timeout=30, check=True).stdout.strip()
+
+    def register(side, domain, global_domain):
+        options = ['--global_domain', 'true', '--active_cluster', 'cluster1',
+                   '--clusters', 'cluster0,cluster1'] if global_domain else []
+        rc, output = cli(ADDR[side], '--domain', domain, 'domain', 'register',
+                         '--retention', '1', *options)
+        record(f'register-{side}-{domain}', rc == 0, output)
+        return rc == 0
+
+    for side in 'AB':
+        start(f'go-core-{side}', [*go_cmd(side), '--auto-setup', '--services', 'frontend,matching,history'])
+    for side in 'AB':
+        def ready():
+            log = (work / f'go-core-{side}.log').read_text(errors='replace')
+            missing = [service for service in ('frontend', 'matching', 'history')
+                       if f'"msg":"{service} started"' not in log]
+            return not missing, str(missing)
+        if not poll(f'go-core-{side}-ready', ready, 150, 1):
+            return
+    if not (register('A', bad_domain, False) and register('B', bad_domain, True)
+            and register('B', good_domain, True)):
+        return
+    source_payload = mysql(
+        'B', f"SELECT HEX(message_payload) FROM queue WHERE queue_type=1 "
+             f"AND INSTR(message_payload, '{bad_domain}') > 0;"
+    )
+    if not source_payload:
+        record('conflicting-replication-task-in-source-queue', False)
+        return
+
+    mysql('A', f"""DELIMITER //
+CREATE TRIGGER block_dlq BEFORE INSERT ON queue FOR EACH ROW
+BEGIN
+  IF NEW.queue_type = -1 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '{failure}';
+  END IF;
+END//
+""")
+    try:
+        if arm == 'rust':
+            config = work / 'rust-worker.yaml'
+            config.write_text(rust_yaml('A'))
+            start(worker, [args.rust_worker_binary, '--config', config,
+                           '--root', work, 'start', '--services', 'worker'])
+            built = subprocess.check_output(['sha256sum', args.rust_worker_binary], text=True)
+            launched = subprocess.check_output(
+                ['sha256sum', f'/proc/{procs[worker].pid}/exe'], text=True)
+            (work / 'rust-built.sha256').write_text(built)
+            (work / 'rust-launched.sha256').write_text(launched)
+            record('rust-worker-executable', built.split()[0] == launched.split()[0], launched)
+        else:
+            start(worker, [*go_cmd('A'), '--services', 'worker'])
+
+        def failed_write():
+            log = (work / f'{worker}.log').read_text(errors='replace')
+            return failure in log, log[-3000:]
+
+        if not poll('worker-observed-dlq-write-failure', failed_write, 150, 1):
+            return
+        blocked = mysql('A', f"SELECT name FROM domains WHERE name = '{good_domain}';")
+        dlq = mysql('A', 'SELECT message_id FROM queue WHERE queue_type=-1;')
+        record('failed-dlq-write-blocked-following-task', not blocked and not dlq)
+    finally:
+        mysql('A', 'DROP TRIGGER block_dlq;')
+
+    expected_id = mysql('B', f"SELECT HEX(id) FROM domains WHERE name = '{good_domain}';")
+
+    def recovered():
+        actual_id = mysql('A', f"SELECT HEX(id) FROM domains WHERE name = '{good_domain}';")
+        dlq_payload = mysql('A', 'SELECT HEX(message_payload) FROM queue WHERE queue_type=-1;')
+        evidence = {'expectedDomainId': expected_id, 'replicatedDomainId': actual_id,
+                    'sourcePayload': source_payload, 'dlqPayload': dlq_payload}
+        (work / 'domain-replication-dlq.json').write_text(json.dumps(evidence, indent=2))
+        return bool(expected_id and expected_id == actual_id and dlq_payload == source_payload), str(evidence)
+
+    poll('dlq-recovered-original-payload-and-replicated-following-task', recovered, 120, 1)
+    for name, process in procs.items():
+        record(f'{name}-alive-at-end', process.poll() is None, f'pid={process.pid} exit={process.poll()}')
+
+
 def cassandra_query(tag, keyspace, query):
     result = subprocess.run(
         ['docker', 'exec', os.environ['CADENCE_REPL_CASSANDRA_CONTAINER'], 'cqlsh',
@@ -964,7 +1071,9 @@ def history_replication_gate():
 
 
 try:
-    if args.worker_rebalance:
+    if args.worker_domain_replication:
+        worker_domain_replication_gate()
+    elif args.worker_rebalance:
         worker_rebalance_gate()
     else:
         history_replication_gate()
