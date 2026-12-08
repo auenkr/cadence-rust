@@ -376,7 +376,9 @@ impl crate::engine::runtime::EngineMetrics for MetricsClientImpl {
     fn child_workflow_start(&self, domain: &str, outcome: ChildWorkflowStartOutcome) {
         let name = match outcome {
             ChildWorkflowStartOutcome::ChainAdopted => "child_workflow_chain_adopted",
-            ChildWorkflowStartOutcome::StaleBranchReplaced => "child_workflow_stale_branch_replaced",
+            ChildWorkflowStartOutcome::StaleBranchReplaced => {
+                "child_workflow_stale_branch_replaced"
+            }
             ChildWorkflowStartOutcome::StaleBranchNewExecution => {
                 "child_workflow_stale_branch_new_execution"
             }
@@ -508,7 +510,8 @@ mod tests {
         ] {
             client.child_workflow_start("test-domain", outcome);
             assert_eq!(
-                registry.snapshot()[&format!("StartWorkflowExecution/{name}{{domain=test-domain}}")],
+                registry.snapshot()
+                    [&format!("StartWorkflowExecution/{name}{{domain=test-domain}}")],
                 1.0
             );
         }
