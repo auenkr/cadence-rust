@@ -2,6 +2,10 @@ name: Matching mixed gate (Cassandra, Rust Matching with Go services)
 on:
   workflow_dispatch:
     inputs:
+      worker_purge_probe:
+        description: Run only the Worker queue purge CQL probe
+        type: boolean
+        default: false
       extra_args:
         description: Extra harness arguments (Cassandra already enables two-node failure recovery)
         required: false
@@ -18,6 +22,7 @@ concurrency:
 
 jobs:
   cassandra-acceptance:
+    if: ${{ !inputs.worker_purge_probe }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -82,4 +87,78 @@ jobs:
             !out/**/cadence-server
             !out/**/shard-distributor-real
             !out/**/configstore-seed
+          retention-days: 3
+
+  worker-purge-probe:
+    if: ${{ inputs.worker_purge_probe }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    concurrency:
+      group: worker-cassandra-purge-probe-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      CASSANDRA_IMAGE: cassandra:4.1.7
+      CASSANDRA_CONTAINER: cadence-worker-purge-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Set the evidence directory
+        run: echo "EVIDENCE_DIR=$RUNNER_TEMP/worker-cassandra-purge" >> "$GITHUB_ENV"
+      - name: Record source and install the CQL driver
+        run: |
+          mkdir -p "$EVIDENCE_DIR"
+          git rev-parse HEAD | tee "$EVIDENCE_DIR/source-head.txt"
+          test "$(cat "$EVIDENCE_DIR/source-head.txt")" = "$GITHUB_SHA"
+          git submodule update --init go
+          git -C go rev-parse HEAD | tee "$EVIDENCE_DIR/go-head.txt"
+          test "$(cat "$EVIDENCE_DIR/go-head.txt")" = "$(git rev-parse HEAD:go)"
+          printf '%s\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$EVIDENCE_DIR/run-url.txt"
+          python -m pip install --disable-pip-version-check cassandra-driver==3.29.3
+          python -m pip freeze > "$EVIDENCE_DIR/python-packages.txt"
+      - name: Start disposable Cassandra using the mixed lane's image and limits
+        run: |
+          docker run --detach --name "$CASSANDRA_CONTAINER" \
+            --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 \
+            --publish 127.0.0.1:9042:9042 --env MAX_HEAP_SIZE=1G --env HEAP_NEWSIZE=256M \
+            "$CASSANDRA_IMAGE" > "$EVIDENCE_DIR/container-id.txt"
+          docker image inspect "$CASSANDRA_IMAGE" --format '{{json .RepoDigests}} {{.Id}}' | tee "$EVIDENCE_DIR/image.txt"
+          for attempt in $(seq 1 120); do
+            if docker exec "$CASSANDRA_CONTAINER" cqlsh -e 'DESCRIBE CLUSTER' >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'Cassandra did not become ready' >&2
+          exit 1
+      - name: Replay the paused writer interleaving
+        shell: bash
+        run: |
+          set +e
+          python tests/gates/worker-cassandra-queue-purge-probe.py \
+            go/schema/cassandra/cadence/schema.cql "$EVIDENCE_DIR" 2>&1 | tee "$EVIDENCE_DIR/probe.log"
+          status=${PIPESTATUS[0]}
+          echo "$status" > "$EVIDENCE_DIR/probe.exit"
+          if [[ -f "$EVIDENCE_DIR/verdict.txt" ]]; then
+            cat "$EVIDENCE_DIR/verdict.txt" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+      - name: Stop disposable Cassandra
+        if: always()
+        run: |
+          if docker container inspect "$CASSANDRA_CONTAINER" >/dev/null 2>&1; then
+            docker logs --tail 250 "$CASSANDRA_CONTAINER" > "$EVIDENCE_DIR/cassandra.log" 2>&1 || true
+            docker rm --force "$CASSANDRA_CONTAINER"
+          fi
+      - name: Upload CQL probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-cassandra-purge-probe
+          path: ${{ env.EVIDENCE_DIR }}/
           retention-days: 3
