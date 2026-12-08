@@ -255,8 +255,9 @@ def check_batch_operations():
         signals = [event.workflow_execution_signaled_event_attributes for event in history(domain, target)]
         if not any(signal.signal_name == signal_name and signal.input.data == signal_input for signal in signals):
             raise ValueError(f'Go batcher did not deliver the signal to {target}')
-    results.append({'name': 'batch-worker-completion', 'ok': True,
-                    'detail': {'batch_id': completed_id, 'target_runs': [target.run_id for target in targets]}})
+    results.append({'name': 'batch-worker-completion', 'ok': True, 'detail': json.dumps({
+        'batch_id': completed_id, 'target_runs': [target.run_id for target in targets],
+    })})
 
     stopped_id = 'stopped-' + fixture
     batches.StartBatchOperation(start_request(stopped_id, 'stop-' + signal_name), **rpc)
@@ -276,7 +277,7 @@ def check_batch_operations():
         if len(entries) != 1 or entries[0].state != state or entries[0].started_by != identity:
             raise ValueError(f'filtered list returned unexpected entries: {entries}')
     results.append({'name': 'batch-stop-and-list', 'ok': True,
-                    'detail': {'completed': completed_id, 'stopped': stopped_id}})
+                    'detail': json.dumps({'completed': completed_id, 'stopped': stopped_id})})
 
 
 if os.environ.get('ADMIN_PROBE_BATCH') == '1':
