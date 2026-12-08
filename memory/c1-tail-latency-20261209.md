@@ -40,5 +40,13 @@ All dispatches use `b640d028eff023281f7ee5dfa31d6553cc31ec4d`, Rust tree `1c4ce3
 | [48157825765](https://github.com/auenkr/cadence-rust/actions/runs/48157825765) | c1, 2 repetitions, `trace_decision=true` | Pending |
 | [48157932963](https://github.com/auenkr/cadence-rust/actions/runs/48157932963) | c1/16/64, 5 repetitions, untraced, defaults | Pending |
 | [48157940059](https://github.com/auenkr/cadence-rust/actions/runs/48157940059) | c1/16/64, 5 repetitions, untraced, `history.transferProcessorMaxPollRPS=1000` in both arms | Pending |
-| [48157920411](https://github.com/auenkr/cadence-rust/actions/runs/48157920411) | Workspace `rust-ci.yml`, `clean_target=true` | Pending |
-| [48157927001](https://github.com/auenkr/cadence-rust/actions/runs/48157927001) | `docker-dropin-e2e.yml`, `db=mysql`, `worker_impl=rust`, canaries on | Pending |
+| [48157920411](https://github.com/auenkr/cadence-rust/actions/runs/48157920411) | Workspace `rust-ci.yml`, `clean_target=true` | Success. Formatting and clippy passed, 4,072 tests passed and 36 were ignored. Target `/home/runner/work/_temp/cargo-target-final`. |
+| [48157927001](https://github.com/auenkr/cadence-rust/actions/runs/48157927001) | `docker-dropin-e2e.yml`, `db=mysql`, `worker_impl=rust`, canaries on | Success. SDK samples, restart, and all four canary jobs passed. |
+
+The MySQL drop-in ran Rust Frontend, Matching and Worker with Go History. Its Rust image SHA256 manifest matched the two Rust canary artifacts. The advanced canary’s success criteria tolerated one Go and three Rust non-completions each for `workflow.archival.visibility` and `workflow.sanity`.
+
+| Rust binary | MySQL drop-in and canary SHA256 |
+| --- | --- |
+| `cadence-server` | `6c65f6320f1f9c6773466a22ae6022fa238ec6498ccb4924595bdc264b5262cc` |
+| `cadence-history` | `fd5f77495ed82cbba99522e10a4c4f81b259494e663d313da5a039ccb0b256ea` |
+| `cadence-worker` | `ffe7abec29b0250bf5227a60b7dc6f03212261728423affd2f22c6b86145cfd1` |
