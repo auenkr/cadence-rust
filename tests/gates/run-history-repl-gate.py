@@ -384,6 +384,15 @@ def worker_rebalance_gate():
         (work / f'{phase}-{side}-{name}.json').write_text(r.stdout)
         return json.loads(r.stdout), ''
 
+    def start_v2(workflow_id, params):
+        rc, output = cli(ADDR['B'], '--domain', 'cadence-system', 'workflow', 'start',
+                         '--wid', workflow_id, '--workflow_type', 'cadence-sys-failover-v2-workflow',
+                         '--tasklist', 'cadence-sys-failoverManager-tasklist', '--execution_timeout', '180',
+                         '--decision_timeout', '10', '--input', json.dumps(params))
+        match = re.search(r'run Id: ([a-f0-9-]+)', output, re.IGNORECASE)
+        record(f'{workflow_id}-started', rc == 0 and match is not None, output)
+        return match[1] if rc == 0 and match else None
+
     def domain_state(name, phase, active, version, initial=None):
         left, err_a = observe('A', name, phase)
         right, err_b = observe('B', name, phase)
@@ -489,6 +498,36 @@ def worker_rebalance_gate():
             return
     (work / 'parked-runs.json').write_text(json.dumps(parked, indent=2))
 
+    # These domains have no preferred cluster, so the legacy rebalance skips
+    # them while the V2 workflow moves them explicitly in two batches.
+    v2_domains = ['live-failover-v2-a', 'live-failover-v2-b']
+    for name in v2_domains:
+        rc, output = cli(ADDR['B'], '--domain', name, 'domain', 'register', '--rd', '1',
+                         '--global_domain', 'true', '--active_cluster', cur['A'],
+                         '--clusters', ','.join(cur.values()), '--domain_data', 'IsManagedByCadence=true')
+        record(f'{name}-registered', rc == 0, output)
+        if rc:
+            return
+    v2_id = 'worker-failover-v2-handoff'
+    v2_run = start_v2(v2_id, {
+        'SourceClusters': [cur['A']], 'TargetCluster': cur['B'],
+        'Domains': v2_domains, 'BatchSize': 1, 'WaitBetweenBatchSeconds': 60,
+    })
+    if not v2_run:
+        return
+    v2_prefix = []
+
+    def v2_waiting_between_batches():
+        rc, events, _ = show('B', v2_id, v2_run, 'cadence-system', 'v2-before')
+        types = [event[1] for event in events]
+        waiting = rc == 0 and types[-1:] == ['TimerStarted'] and types.count('ActivityTaskCompleted') == 2
+        if waiting:
+            v2_prefix[:] = events
+        return waiting, str(events[-6:])
+
+    if not poll('go-v2-waiting-after-first-batch', v2_waiting_between_batches, 60, 1):
+        return
+
     # Tally reports once per second. Drain the last observer samples before
     # the rebalance, then issue no more task-list probes from the harness.
     time.sleep(3)
@@ -519,6 +558,24 @@ def worker_rebalance_gate():
     live_go = fixed + ([replacement] if arm == 'go' else [])
     if not inventory('replacement', live_go) or not rebalance('resume', replacement):
         return
+
+    def v2_resumed():
+        rc, events, _ = show('B', v2_id, v2_run, 'cadence-system', 'v2-after')
+        types = [event[1] for event in events]
+        resumed = (rc == 0 and events[:len(v2_prefix)] == v2_prefix
+                   and types[-1:] == ['WorkflowExecutionCompleted']
+                   and types.count('ActivityTaskCompleted') == 3)
+        return resumed, str(events[-6:])
+
+    if not poll('replacement-resumed-go-v2-run', v2_resumed, 120, 2):
+        return
+    for name in v2_domains:
+        for side in 'AB':
+            report, error = observe(side, name, 'v2-finished')
+            domain = report.get('domain', {})
+            active = domain.get('replicationConfiguration', {}).get('activeClusterName')
+            record(f'{name}-active-on-{side}', active == cur['B'] and domain.get('failoverVersion') == 1,
+                   f'{domain} {error}')
 
     selected = (work / 'post-handoff-domain.txt').read_text().strip()
     if selected not in parked:
@@ -566,19 +623,14 @@ def worker_rebalance_gate():
         return
 
     failover_id = 'worker-failover-v2-destination-rejection'
-    rc, output = cli(ADDR['B'], '--domain', 'cadence-system', 'workflow', 'start',
-                     '--wid', failover_id, '--workflow_type', 'cadence-sys-failover-v2-workflow',
-                     '--tasklist', 'cadence-sys-failoverManager-tasklist', '--execution_timeout', '120',
-                     '--decision_timeout', '10', '--input', json.dumps({
-                         'SourceClusters': [cur['B']], 'TargetCluster': cur['A'], 'Domains': [selected],
-                     }))
-    match = re.search(r'run Id: ([a-f0-9-]+)', output, re.IGNORECASE)
-    record('v2-failover-started-outside-destination', rc == 0 and match is not None, output)
-    if rc or not match:
+    failover_run = start_v2(failover_id, {
+        'SourceClusters': [cur['B']], 'TargetCluster': cur['A'], 'Domains': [selected],
+    })
+    if not failover_run:
         return
 
     def rejected_outside_destination():
-        rc, _, history = show('B', failover_id, match[1], 'cadence-system', 'v2-destination')
+        rc, _, history = show('B', failover_id, failover_run, 'cadence-system', 'v2-destination')
         if rc != 0 or not isinstance(history, list) or not history:
             return False, str(history)
         close = history[-1].get('workflowExecutionFailedEventAttributes', {})
