@@ -1232,11 +1232,6 @@ async fn queued_semaphore_grant_updates_the_hold_once_after_cache_reload() {
         |_| {},
         |config| config.enable_distributed_semaphore = std::sync::Arc::new(|_| true),
     );
-    h.core
-        .semaphore_metadata
-        .create_semaphore(DOMAIN_ID, "permits", 10, 5)
-        .await
-        .unwrap();
     let run = run_first_decision(
         &h,
         Decision {
@@ -1254,6 +1249,13 @@ async fn queued_semaphore_grant_updates_the_hold_once_after_cache_reload() {
     assert_eq!(pending.semaphore_infos.len(), 1);
     let hold = &pending.semaphore_infos[0];
     assert_eq!(hold.token_id, 0);
+    use crate::task::deps::ptask_type::{
+        TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT, TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE,
+        TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE,
+    };
+    assert!(h.execs.transfer_types().contains(&TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE));
+    assert!(h.execs.timer_types().contains(&TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT));
+
     h.cache.clear_all_for_test();
     let mut callback = RecordSemaphoreAcquiredRequest {
         domain_uuid: DOMAIN_ID.into(),
@@ -1292,6 +1294,22 @@ async fn queued_semaphore_grant_updates_the_hold_once_after_cache_reload() {
         after_retries.execution_info.next_event_id,
         granted.execution_info.next_event_id
     );
+
+    let schedule_id = granted.execution_info.decision_schedule_id;
+    decision_started(&h, &run, schedule_id, "release-decision")
+        .await
+        .unwrap();
+    decision_completed(&h, &run, schedule_id, vec![Decision {
+        decision_type: Some(DecisionType::ReleaseSemaphore),
+        release_semaphore_decision_attributes: Some(
+            cadence_api::tasks::ReleaseSemaphoreDecisionAttributes {
+                initiated_event_id: Some(hold.initiated_id),
+            }
+        ),
+        ..Default::default()
+    }]).await.unwrap();
+    assert!(h.execs.snapshot(WF, &run).unwrap().semaphore_infos.is_empty());
+    assert!(h.execs.transfer_types().contains(&TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE));
 }
 
 #[tokio::test]

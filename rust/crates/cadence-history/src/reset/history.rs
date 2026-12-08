@@ -177,6 +177,9 @@ pub trait ResetPreparation:
     fn current_version(&self) -> i64;
     fn update_current_version(&mut self, version: i64, force: bool) -> Result<(), ResetError>;
     fn start_timestamp_unix_nanos(&self) -> i64;
+    fn clear_semaphore_tokens(&mut self) -> Result<(), ResetError> {
+        Ok(())
+    }
     fn schedule_decision(&mut self) -> Result<(), ResetError>;
 }
 #[allow(clippy::too_many_arguments)]
@@ -212,6 +215,7 @@ pub fn prepare_reset_workflow<S: ResetPreparation>(
     )?;
     let start_timestamp = state.start_timestamp_unix_nanos();
     super::fail_inflight_activity(state, start_timestamp, reason)?;
+    state.clear_semaphore_tokens()?;
     if !skip_signal_reapply {
         reapply_reset_and_continue_as_new_workflow_events(
             history,

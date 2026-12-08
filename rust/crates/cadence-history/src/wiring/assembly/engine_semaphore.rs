@@ -153,6 +153,11 @@ impl EngineMutableState {
     ) -> HResult<()> {
         let now = self.now();
         let mut g = self.inner.lock().unwrap();
+        if !g.exec.is_running()
+            || g.semaphores.get_semaphore_info(initiated_id).is_none_or(|hold| hold.token_id > 0)
+        {
+            return Err(HistoryError::internal("invalid semaphore acquire failure"));
+        }
         g.push_event(EventType::SemaphoreAcquireFailed, now, |e| {
             e.semaphore_acquire_failed_event_attributes =
                 Some(SemaphoreAcquireFailedEventAttributes {

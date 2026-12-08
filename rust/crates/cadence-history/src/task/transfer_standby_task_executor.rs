@@ -4,6 +4,7 @@ use super::{
     standby_task_util::HistoryResendInfo, task_util::*, transfer_task_executor_base::*,
 };
 use async_trait::async_trait;
+use crate::execution::semaphore::SemaphoreInfo;
 use std::{sync::Arc, time::Duration};
 #[derive(Clone, Debug)]
 pub struct TransferActivityInfo {
@@ -30,6 +31,9 @@ pub trait TransferWorkflow: DecisionState {
     fn activity_info(&self, id: i64) -> Option<TransferActivityInfo>;
     fn decision_info(&self, id: i64) -> Option<TransferDecisionInfo>;
     fn request_cancel_info(&self, id: i64) -> Option<TransferPendingInfo>;
+    fn semaphore_info(&self, _id: i64) -> Option<SemaphoreInfo> {
+        None
+    }
     fn signal_info(&self, id: i64) -> Option<TransferPendingInfo>;
     fn child_execution_info(&self, id: i64) -> Option<TransferPendingInfo>;
     fn task_list(&self) -> TaskList;
@@ -97,6 +101,7 @@ enum Action {
     Child,
     Start,
     Upsert,
+    AcquireSemaphore(i64),
 }
 enum PostAction {
     Activity(PushMatchingInfo),
@@ -218,6 +223,23 @@ impl TransferStandbyTaskExecutor {
         action: Action,
     ) -> Result<Option<PostAction>> {
         match action {
+            Action::AcquireSemaphore(id) => {
+                let Some(hold) = w.semaphore_info(id) else {
+                    return Ok(None);
+                };
+                if !verify_task_version(
+                    &self.base.shard,
+                    &self.base.logger,
+                    task.get_domain_id(),
+                    hold.version,
+                    task.get_version(),
+                    task,
+                )? || hold.token_id > 0
+                {
+                    return Ok(None);
+                }
+                w.history_resend_info().map(|info| Some(PostAction::Resend(info)))
+            }
             Action::Activity => {
                 let t = task.as_any().downcast_ref::<ActivityTask>().unwrap();
                 let Some(info) = w.activity_info(t.schedule_id) else {
@@ -503,6 +525,10 @@ impl Executor for TransferStandbyTaskExecutor {
                 self.process_close_execution(info.as_ref()).await
             } else if let Some(t) = info.as_any().downcast_ref::<CancelExecutionTask>() {
                 self.process_cancel_execution(t).await
+            } else if let Some(t) = info.as_any().downcast_ref::<AcquireSemaphoreTask>() {
+                self.process_transfer(t, t.initiated_id, false, Action::AcquireSemaphore(t.initiated_id)).await
+            } else if info.as_any().is::<ReleaseSemaphoreTask>() {
+                Ok(())
             } else if let Some(t) = info.as_any().downcast_ref::<SignalExecutionTask>() {
                 self.process_signal_execution(t).await
             } else if let Some(t) = info.as_any().downcast_ref::<StartChildExecutionTask>() {

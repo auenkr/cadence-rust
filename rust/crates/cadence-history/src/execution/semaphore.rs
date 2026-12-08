@@ -34,6 +34,59 @@ pub struct SemaphoreEvent {
     pub timestamp_unix_nanos: i64,
     pub attributes: SemaphoreEventAttributes,
 }
+impl SemaphoreInfo {
+    pub(super) fn from_initiation(
+        workflow_id: &str,
+        run_id: &str,
+        event: &SemaphoreEvent,
+    ) -> Option<Self> {
+        let SemaphoreEventAttributes::AcquireInitiated {
+            semaphore_name,
+            wait_timeout_seconds,
+            ..
+        } = &event.attributes
+        else {
+            return None;
+        };
+        let deadline = event.timestamp_unix_nanos.saturating_add(
+            i64::from(*wait_timeout_seconds) * 1_000_000_000,
+        );
+        Some(Self {
+            version: event.version,
+            initiated_id: event.id,
+            semaphore_name: semaphore_name.clone(),
+            owner_id: cadence_common::semaphore::Owner {
+                workflow_id: workflow_id.into(),
+                run_id: run_id.into(),
+                hold_id: event.id,
+            }
+            .encode(),
+            acquire_deadline_unix_nanos: deadline.div_euclid(1_000_000).saturating_mul(1_000_000),
+            token_id: 0,
+        })
+    }
+}
+
+impl SemaphoreEvent {
+    pub(super) fn from_initiation(event: &cadence_api::service_types::HistoryEvent) -> Self {
+        let attributes = event
+            .semaphore_acquire_initiated_event_attributes
+            .clone()
+            .unwrap_or_default();
+        Self {
+            id: event.event_id,
+            version: event.version,
+            timestamp_unix_nanos: event.timestamp.unwrap_or_default(),
+            attributes: SemaphoreEventAttributes::AcquireInitiated {
+                decision_completed_event_id: attributes.decision_task_completed_event_id,
+                semaphore_name: attributes.semaphore_name,
+                wait_timeout_seconds: attributes.wait_timeout_seconds.unwrap_or_default(),
+                control: attributes.control,
+            },
+        }
+    }
+}
+
 pub trait SemaphoreExecution {
     type Error;
     fn check_mutability(&self, operation: &'static str) -> Result<(), Self::Error>;
@@ -72,12 +125,15 @@ impl SemaphoreState {
         execution: &mut S,
         id: i64,
     ) -> Result<(), S::Error> {
-        if self.pending.remove(&id).is_none() {
+        if self.remove_hold(id).is_none() {
             execution.log_missing_hold(id);
         }
+        Ok(())
+    }
+    pub(super) fn remove_hold(&mut self, id: i64) -> Option<SemaphoreInfo> {
         self.updates.remove(&id);
         self.deletes.insert(id);
-        Ok(())
+        self.pending.remove(&id)
     }
     pub fn add_semaphore_acquire_initiated_event<S: SemaphoreExecution>(
         &mut self,
@@ -106,30 +162,8 @@ impl SemaphoreState {
         execution: &S,
         event: &SemaphoreEvent,
     ) -> Result<SemaphoreInfo, S::Error> {
-        let SemaphoreEventAttributes::AcquireInitiated {
-            semaphore_name,
-            wait_timeout_seconds,
-            ..
-        } = &event.attributes
-        else {
-            return Err(execution.internal_error("add-semaphore-acquire-initiated-event"));
-        };
-        let info = SemaphoreInfo {
-            version: event.version,
-            initiated_id: event.id,
-            semaphore_name: semaphore_name.clone(),
-            owner_id: cadence_common::semaphore::Owner {
-                workflow_id: execution.workflow_id().into(),
-                run_id: execution.run_id().into(),
-                hold_id: event.id,
-            }
-            .encode(),
-            acquire_deadline_unix_nanos: (event.timestamp_unix_nanos
-                + i64::from(*wait_timeout_seconds) * 1_000_000_000)
-            .div_euclid(1_000_000)
-                * 1_000_000,
-            token_id: 0,
-        };
+        let info = SemaphoreInfo::from_initiation(execution.workflow_id(), execution.run_id(), event)
+            .ok_or_else(|| execution.internal_error("add-semaphore-acquire-initiated-event"))?;
         self.upsert_semaphore_info(info.clone());
         Ok(info)
     }
