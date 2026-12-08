@@ -51,6 +51,8 @@ ap.add_argument('--worker-s3-multipart-checkpoint', action='store_true',
                 help='hold part 1 and require reuse of the Go History heartbeat for part 0')
 ap.add_argument('--worker-gcs-multipart-checkpoint', action='store_true',
                 help='replace Go Worker during a live multipart GCS upload with a persisted heartbeat')
+ap.add_argument('--worker-filestore-restart', type=Path,
+                help='interrupt Rust Worker filestore writes with this test-only shared library')
 ap.add_argument('--worker-cloud-rust-restart', action='store_true',
                 help='kill and restart Rust Worker during a multipart cloud history upload')
 ap.add_argument('--worker-scheduler', choices=['go', 'rust'],
@@ -90,7 +92,7 @@ isolated_history = args.history_visibility_fixture or args.history_semaphore or 
 if sum(map(bool, (args.go_rebalance_capture, args.worker_rebalance_live,
                   args.worker_parent_close, args.worker_domain_deprecation, args.worker_cassandra_scanner,
                   args.worker_async_recovery, args.worker_s3_redelivery,
-                  args.worker_gcs_multipart_checkpoint, args.worker_scheduler,
+                  args.worker_gcs_multipart_checkpoint, args.worker_filestore_restart, args.worker_scheduler,
                   args.history_semaphore, args.history_visibility_fixture, args.history_preparing))) > 1:
     ap.error('choose one focused gate')
 if args.history_semaphore:
@@ -119,6 +121,9 @@ if args.worker_s3_redelivery:
 elif args.worker_gcs_multipart_checkpoint:
     if not (args.database == 'mysql' and args.gcs_endpoint and args.gcs_seed and args.gcs_reader):
         ap.error('--worker-gcs-multipart-checkpoint requires MySQL and the GCS endpoint, seed and reader')
+elif args.worker_filestore_restart:
+    if not (args.database == 'mysql' and args.rust_binary and args.go_server and args.go_cli):
+        ap.error('--worker-filestore-restart requires MySQL, the Rust Worker and Go server/CLI')
 elif not args.driver and not (isolated_history or args.worker_cassandra_scanner):
     ap.error('--driver is required')
 if args.go_rebalance_capture and not args.go_server:
@@ -216,7 +221,8 @@ keys = ['FRONTEND_PORT', 'MATCHING_PORT', 'HISTORY_PORT', 'WORKER_PORT', 'FRONTE
         'HISTORY_PORT_GRPC', 'FRONTEND_PORT_PPROF', 'MATCHING_PORT_PPROF', 'HISTORY_PORT_PPROF', 'WORKER_PORT_PPROF',
         'RUST_MATCHING_PORT', 'RUST_MATCHING_PORT_GRPC', 'HISTORY2_PORT', 'HISTORY2_PORT_GRPC', 'HISTORY2_PORT_PPROF',
         'FRONTEND_METRICS_PORT']
-worker_archival_recovery = args.worker_s3_redelivery or args.worker_gcs_multipart_checkpoint
+worker_archival_recovery = (args.worker_s3_redelivery or args.worker_gcs_multipart_checkpoint
+                            or args.worker_filestore_restart)
 if worker_archival_recovery:
     keys.append('ARCHIVE_HOLD_PORT')
 socks = [socket.socket() for _ in keys]
@@ -242,7 +248,7 @@ if worker_archival_recovery:
     dyn += ('\nhistory.timerProcessorHistoryArchivalSizeLimit:\n  - value: 0\n'
             'history.numArchiveSystemWorkflows:\n  - value: 1\n'
             'worker.historyScannerEnabled:\n  - value: false\n')
-if args.worker_cloud_rust_restart:
+if args.worker_cloud_rust_restart or args.worker_filestore_restart:
     dyn += '\nhistory.archiveInlineVisibilityRPS:\n  - value: 0\n'
 if args.go_rebalance_capture and os.getenv('WORKER_SYSTEM_CAPTURE') == 'true':
     dyn += '\nworker.ArchivalsPerIteration:\n  - value: 1\n'
@@ -1178,6 +1184,26 @@ try:
     if args.worker_rebalance_live:
         worker_rebalance_gate()
         raise SystemExit(0)
+    if args.worker_filestore_restart:
+        from worker_filestore_restart import verify_filestore
+
+        go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
+        core = 'go-frontend-matching-history'
+        peers = ['frontend', 'matching', 'history']
+        service_names = [core, 'go-worker', 'rust-worker-initial', 'rust-worker']
+        start(core, [*go_cmd, '--auto-setup', '--services', ','.join(peers)])
+        if not wait_go_services(core, peers):
+            raise SystemExit(1)
+        verify_filestore(
+            work=work, cli=cli_g, start=start, stop=kill, procs=procs, record=record,
+            go_worker=[*go_cmd, '--services', 'worker'],
+            rust_worker=[args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
+                         'start', '--services', 'worker'],
+            hold_library=args.worker_filestore_restart,
+        )
+        service_names = [core, 'rust-worker']
+        record_services_alive('after-filestore-restart')
+        raise SystemExit(1 if any(not step['ok'] for step in steps) else 0)
     if worker_archival_recovery:
         from worker_s3_redelivery import verify_redelivery
 
