@@ -429,6 +429,8 @@ mod tests {
         let (infos, _) = v.scan("d", "", 5, &tok).unwrap();
         assert_eq!(infos.len(), 1);
         assert_eq!(f.calls.lock().unwrap()[1].1, "/idx/_search?scroll=5m");
+        assert_eq!(f.calls.lock().unwrap()[1].2, None);
+        assert_eq!(f.calls.lock().unwrap().len(), 2);
         let (_, v) = fake(vec![Err("node 1 not available".into()), Err("boom".into())]);
         let err = v.scan("d", "", 5, &tok).unwrap_err();
         assert!(format!("{err:?}")

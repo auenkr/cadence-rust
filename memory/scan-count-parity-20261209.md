@@ -1,0 +1,36 @@
+# Frontend Scan and Count parity, 2026-12-09
+
+Go reference is the pinned `go/` submodule. Branch base is `b640d028eff023281f7ee5dfa31d6553cc31ec4d` on `origin/master`.
+
+| Go reference | Rust path | Audit |
+|---|---|---|
+| `service/frontend/api/list_workflow_handlers.go` — shutdown, request validation, query validation, domain cache, request envelope, response | `cadence-frontend/handler_workflow.rs` and `workflow_backend.rs` | The live handler now runs the visibility validator before resolving the domain, including on basic stores. Scan forwards page size and token. Count forwards only domain and query. |
+| `service/frontend/api/request_validator.go` — domain, default Scan size for nonpositive values, advanced result-window limit | `cadence-frontend/request_validator.rs` | Existing domain and page-size rules agree. Added live cases for default and oversized pages and missing domain with an invalid query. |
+| `common/elasticsearch/validator/queryValidator.go` — trim, parse, recurse predicates, validate order, prefix custom fields | `cadence-frontend/es_query.rs` and `ProdSearchAttributes` | Live validity policy uses `frontend.enableQueryAttributeValidation` and current search attributes. Nonempty whitespace-only queries now return Go's `Invalid query.` |
+| `common/persistence/sql/sql_visibility_store.go` and `nosql/nosql_visibility_store.go` — unsupported query-based Scan/Count | `cadence-frontend/workflow_visibility.rs` | MySQL, PostgreSQL, SQLite and Cassandra return the same BadRequest for valid query-based requests. Domain and query validation precede that result. No store attempts token decoding in that path. |
+| `sql/sql_visibility_store.go` — legacy SQL List pagination token | `cadence-persistence/visibility_reader.rs`, `cadence-api/go_json.rs` | Return the JSON/time decode text. Frontend metering treats this as the uncategorized internal error Go emits. Covers malformed syntax, token and field types, date parsing, null and repeated keys. Live PostgreSQL probe separately calls ListOpen for this token path. |
+| `elasticsearch/es_visibility_store.go`, `common/elasticsearch/client.go` and v7 client — Scan scroll | `cadence-frontend/es_query.rs`, `es_visibility.rs` | First request builds the unsorted query. Continuation passes scroll ID. Node-unavailable retry reuses the original request's query, which is empty on continuation. Count and Scan preserve the quoted field in custom BETWEEN, as in Go. Scan clears the scroll at EOF and only emits a token for a full page. |
+| `elasticsearch/es_visibility_store.go` — Count | `cadence-frontend/es_query.rs`, `es_visibility.rs` | Wrap and constrain queries by domain, convert times and close status, omit sort/window, reject order-only query at store parsing step, call the index Count endpoint. |
+| `common/elasticsearch/page_token.go` — streamed JSON with UseNumber, unvalidated opaque scroll ID | `cadence-api/go_json.rs`, `cadence-frontend/es_query.rs` | Process input-order field names case-insensitively, accept null, preserve the raw spelling of ill-typed numeric fields, and report token syntax and Go field-type errors. |
+| `pinot/pinot_visibility_store.go` and `common/pinot/pinot_client.go` — Scan reuses List, Count query, Pinot response and offset | `cadence-frontend/pinot_visibility.rs`, `cadence-service-core/pinot/{query,page_token,client,store}.rs` | Go-compatible Frontend query rewrite now feeds the existing Pinot prefix-stripping parser. Count drops ordering. Scan uses the same filter-free search, raw hit count and offset as List. Token error type and text corrected. Live Pinot coverage was outside the requested gate. |
+| `service/frontend/wrappers/{ratelimited,metered}/api_generated.go` — visibility quota and per-operation request/domain/error/latency metrics | `cadence-frontend/wrappers/{ratelimited,metered,metrics_sink}.rs` | Both names use the visibility limiter and distinct metering scopes with the domain and inbound tags. Audited store-specific wrappers separately. |
+
+## Reproduce
+
+Run on GitHub Actions in the public repository. The focused mixed gate runs an all-Go cluster, then stops it and starts Go History, Matching and Worker with Rust Frontend on the same PostgreSQL database and, for the second run, the same Elasticsearch index. The Go SDK seeds closed executions with custom attributes. Compare full execution records, count values, page sizes and termination, and error type and text. Scan execution ordering and opaque scroll IDs may vary.
+
+```sh
+branch=t3/scan-count-parity-20261209
+scripts/ci/gh-run.sh dispatch rust-ci.yml "$branch" clean_target=true
+scripts/ci/gh-run.sh dispatch frontend-mixed-gate.yml "$branch" database=postgres-scan-count fresh=true es=false kafka=false
+scripts/ci/gh-run.sh dispatch frontend-mixed-gate.yml "$branch" database=postgres-scan-count fresh=true es=true kafka=true
+```
+
+Evidence artifacts include the gate head, Go submodule head, Rust binary SHA256, both response documents, steps, and process commands and logs.
+
+## Runs
+
+Initial PostgreSQL and PostgreSQL/Elasticsearch gates on `2418597b951f3205ef0b60f8901140293a8bc618` were dispatched before the later token and DSL audit changes.
+
+- PostgreSQL [48159086417](https://github.com/auenkr/cadence-rust/actions/runs/48159086417).
+- PostgreSQL/Elasticsearch [48159085772](https://github.com/auenkr/cadence-rust/actions/runs/48159085772).

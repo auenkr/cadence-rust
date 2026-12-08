@@ -47,7 +47,8 @@ pub fn read_store_selects_pinot(configured: &str) -> bool {
 fn map_err(e: PinotError) -> CadenceError {
     match e {
         PinotError::BadRequest(m) => bad_request(m),
-        PinotError::Internal(m) | PinotError::Other(m) => internal(m),
+        PinotError::Internal(m) => internal(m),
+        PinotError::Other(m) => CadenceError::Unknown(m),
     }
 }
 

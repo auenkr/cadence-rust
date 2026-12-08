@@ -20,6 +20,7 @@ fn map_error(error: VisibilityError) -> CadenceError {
             CadenceError::EntityNotExists(cadence_api::errors::EntityNotExistsError::new(m))
         }
         VisibilityError::BadRequest(m) => bad_request(m),
+        VisibilityError::PageToken(m) => CadenceError::Unknown(m),
         VisibilityError::Internal(m)
         | VisibilityError::Timeout(m)
         | VisibilityError::DbUnavailable(m) => internal(m),

@@ -10,6 +10,8 @@ pub enum VisibilityError {
     EntityNotExists(String),
     BadRequest(String),
     Internal(String),
+    /// Go encoding/json or time.Time error returned directly by the SQL store.
+    PageToken(String),
     /// Go `types.ServiceBusyError` (persistence QPS limiter).
     ServiceBusy(String),
     /// Go `persistence.TimeoutError`.
@@ -24,6 +26,7 @@ impl std::fmt::Display for VisibilityError {
             Self::EntityNotExists(m)
             | Self::BadRequest(m)
             | Self::Internal(m)
+            | Self::PageToken(m)
             | Self::ServiceBusy(m)
             | Self::Timeout(m)
             | Self::DbUnavailable(m) => f.write_str(m),
@@ -161,10 +164,10 @@ pub fn format_rfc3339_us(us: i64) -> String {
 
 /// Parses the RFC3339 forms accepted by Go's `time.Time.UnmarshalJSON`.
 pub fn parse_rfc3339_us(text: &str) -> Option<i64> {
-    parse_token_time(text).ok()
+    parse_rfc3339(text).ok().map(|(seconds, nanos)| seconds * 1_000_000 + nanos / 1_000)
 }
 
-fn parse_token_time(text: &str) -> Result<i64, String> {
+pub fn parse_rfc3339(text: &str) -> Result<(i64, i64), String> {
     const LAYOUT: &str = "2006-01-02T15:04:05Z07:00";
     let cannot_parse = |rest: &str, element: &str| {
         format!("parsing time {text:?} as {LAYOUT:?}: cannot parse {rest:?} as {element:?}")
@@ -213,12 +216,12 @@ fn parse_token_time(text: &str) -> Result<i64, String> {
         return Err(out_of_range("second"));
     }
 
-    let mut micros = 0;
+    let mut nanos = 0;
     if let Some(fraction) = rest.strip_prefix(['.', ',']) {
         let digits = fraction.bytes().take_while(u8::is_ascii_digit).count();
         if digits != 0 {
-            let n = digits.min(6);
-            micros = fraction[..n].parse::<i64>().unwrap_or(0) * 10_i64.pow((6 - n) as u32);
+            let n = digits.min(9);
+            nanos = fraction[..n].parse::<i64>().unwrap_or(0) * 10_i64.pow((9 - n) as u32);
             rest = &fraction[digits..];
         }
     }
@@ -256,9 +259,8 @@ fn parse_token_time(text: &str) -> Result<i64, String> {
     if day == 0 || days + day > next_month {
         return Err(out_of_range("day"));
     }
-    Ok(((days + day - 1) * 86_400 + hour * 3600 + minute * 60 + second - offset)
-        * 1_000_000
-        + micros)
+    let seconds = (days + day - 1) * 86_400 + hour * 3600 + minute * 60 + second - offset;
+    Ok((seconds, nanos))
 }
 
 /// Go zero `time.Time` (0001-01-01T00:00:00Z) in microseconds.
@@ -274,44 +276,37 @@ pub fn serialize_page_token(token: &PageToken) -> Vec<u8> {
 
 pub fn deserialize_page_token(data: &[u8]) -> Result<PageToken, VisibilityError> {
     use cadence_api::go_json;
-    use serde_json::Value;
 
-    let value: Value = serde_json::from_slice(data)
-        .map_err(|e| VisibilityError::Internal(go_json::syntax_error(data, &e, false)))?;
+    let fields = go_json::token_fields(data, "sql.visibilityPageToken", false)
+        .map_err(VisibilityError::PageToken)?;
     let mut token = PageToken {
         time_us: GO_ZERO_TIME_US,
         run_id: String::new(),
     };
-    let fields = match value {
-        Value::Object(fields) => fields,
-        Value::Null => return Ok(token),
-        other => {
-            return Err(VisibilityError::Internal(format!(
-                "json: cannot unmarshal {} into Go value of type sql.visibilityPageToken",
-                go_json::kind(&other)
-            )));
-        }
-    };
+    let mut first_type_error = None;
     for (field, value) in fields {
-        if value.is_null() {
+        if go_json::kind(value) == "null" {
             continue;
         }
         if field.eq_ignore_ascii_case("Time") {
-            let text = value.as_str().ok_or_else(|| {
-                VisibilityError::Internal("Time.UnmarshalJSON: input is not a JSON string".into())
+            let text = value.get().strip_prefix('"').and_then(|s| s.strip_suffix('"')).ok_or_else(|| {
+                VisibilityError::PageToken("Time.UnmarshalJSON: input is not a JSON string".into())
             })?;
-            token.time_us = parse_token_time(text).map_err(VisibilityError::Internal)?;
+            let (seconds, nanos) = parse_rfc3339(text).map_err(VisibilityError::PageToken)?;
+            token.time_us = seconds * 1_000_000 + nanos / 1_000;
         } else if field.eq_ignore_ascii_case("RunID") {
-            token.run_id = match value {
-                Value::String(run_id) => run_id,
-                other => {
-                    return Err(VisibilityError::Internal(format!(
-                        "json: cannot unmarshal {} into Go struct field visibilityPageToken.RunID of type string",
-                        go_json::kind(&other)
-                    )));
+            match serde_json::from_str::<String>(value.get()) {
+                Ok(run_id) => token.run_id = run_id,
+                Err(_) => {
+                    first_type_error.get_or_insert_with(|| {
+                        go_json::field_type_error(value, "visibilityPageToken.RunID", "string")
+                    });
                 }
-            };
+            }
         }
+    }
+    if let Some(error) = first_type_error {
+        return Err(VisibilityError::PageToken(error));
     }
     Ok(token)
 }
@@ -444,6 +439,24 @@ mod tests {
         assert!(deserialize_page_token(b"5").is_err());
         assert!(deserialize_page_token(br#"{"Time":"bad"}"#).is_err());
         assert_eq!(format_rfc3339_us(GO_ZERO_TIME_US), "0001-01-01T00:00:00Z");
+    }
+
+    #[test]
+    fn malformed_sql_page_token_preserves_go_error() {
+        for (token, message) in [
+            ("[1]", "json: cannot unmarshal array into Go value of type sql.visibilityPageToken"),
+            (r#"{"RunID":1}"#, "json: cannot unmarshal number into Go struct field visibilityPageToken.RunID of type string"),
+            (r#"{"Time":false}"#, "Time.UnmarshalJSON: input is not a JSON string"),
+            (r#"{"Time":"bad"}"#, r#"parsing time "bad" as "2006-01-02T15:04:05Z07:00": cannot parse "bad" as "2006""#),
+            (r#"{"Time":"2024-02-30T10:11:12Z"}"#, r#"parsing time "2024-02-30T10:11:12Z": day out of range"#),
+        ] {
+            assert_eq!(
+                deserialize_page_token(token.as_bytes()),
+                Err(VisibilityError::PageToken(message.into())),
+            );
+        }
+        let duplicate = br#"{"runid":"first","RunID":"second","runID":null}"#;
+        assert_eq!(deserialize_page_token(duplicate).unwrap().run_id, "second");
     }
 
     #[test]
