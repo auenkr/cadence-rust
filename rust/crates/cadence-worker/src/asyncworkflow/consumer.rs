@@ -235,18 +235,57 @@ where
     }
 }
 
-fn with_headers<T>(req: T, headers: &[(String, Vec<u8>)], timeout: Duration) -> tonic::Request<T> {
+#[allow(clippy::result_large_err)]
+fn with_headers<T>(
+    req: T,
+    headers: &[(String, Vec<u8>)],
+    timeout: Duration,
+) -> Result<tonic::Request<T>, tonic::Status> {
+    use tonic::metadata::{MetadataKey, MetadataValue};
+
+    // YARPC WithHeader folds keys and allows later options to replace them.
+    let headers: std::collections::BTreeMap<_, _> = headers
+        .iter()
+        .map(|(key, value)| (key.to_lowercase(), value))
+        .collect();
     let mut r = tonic::Request::new(req);
-    for (k, v) in headers {
-        if let (Ok(k), Ok(v)) = (
-            tonic::metadata::MetadataKey::from_bytes(k.as_bytes()),
-            tonic::metadata::MetadataValue::try_from(v.as_slice()),
+    for (key, value) in headers {
+        if key.starts_with("rpc-") {
+            return Err(tonic::Status::invalid_argument(format!(
+                "cannot use reserved header in application headers: {key}"
+            )));
+        }
+        // YARPC addToMetadata omits empty values. gRPC ignores pseudo-headers
+        // and uses its own values for transport metadata.
+        if value.is_empty() || key.starts_with(':') || matches!(
+            key.as_str(),
+            "content-type" | "user-agent" | "grpc-message-type" | "grpc-encoding"
+                | "grpc-message" | "grpc-status" | "grpc-timeout" | "te"
         ) {
-            r.metadata_mut().insert(k, v);
+            continue;
+        }
+        let invalid_key = |_| {
+            tonic::Status::internal(format!(
+                "header key {key:?} contains illegal characters not in [0-9a-z-_.]"
+            ))
+        };
+        if key.ends_with("-bin") {
+            let name = MetadataKey::from_bytes(key.as_bytes()).map_err(invalid_key)?;
+            r.metadata_mut().insert_bin(name, MetadataValue::from_bytes(value));
+        } else {
+            let name = MetadataKey::from_bytes(key.as_bytes()).map_err(invalid_key)?;
+            if !value.iter().all(|byte| (b' '..=b'~').contains(byte)) {
+                return Err(tonic::Status::internal(format!(
+                    "header key {key:?} contains value with non-printable ASCII characters"
+                )));
+            }
+            let metadata = MetadataValue::try_from(value.as_slice())
+                .map_err(|error| tonic::Status::internal(error.to_string()))?;
+            r.metadata_mut().insert(name, metadata);
         }
     }
     r.set_timeout(timeout);
-    r
+    Ok(r)
 }
 
 /// Go `DefaultConsumer`.
@@ -434,7 +473,7 @@ impl Processor {
                     let r = with_headers(proto.clone(), &headers, self.start_wf_timeout);
                     let run_id = run_id.clone();
                     async move {
-                        match api.start_workflow_execution(r).await {
+                        match api.start_workflow_execution(r?).await {
                             Ok(resp) => {
                                 *run_id.lock().unwrap_or_else(|e| e.into_inner()) =
                                     resp.into_inner().run_id;
@@ -484,7 +523,7 @@ impl Processor {
                     let r = with_headers(proto.clone(), &headers, self.start_wf_timeout);
                     let run_id = run_id.clone();
                     async move {
-                        match api.signal_with_start_workflow_execution(r).await {
+                        match api.signal_with_start_workflow_execution(r?).await {
                             Ok(resp) => {
                                 *run_id.lock().unwrap_or_else(|e| e.into_inner()) =
                                     resp.into_inner().run_id;
@@ -569,6 +608,49 @@ mod tests {
                 (18, Value::Bytes(payload)),
             ],
         })
+    }
+
+    #[test]
+    fn async_frontend_headers_match_yarpc_wire_metadata() {
+        let request = with_headers(
+            (),
+            &[
+                ("Trace-Bin".into(), vec![0, 128, 255]),
+                ("X-Caller".into(), b"first".to_vec()),
+                ("empty-bin".into(), Vec::new()),
+                ("grpc-timeout".into(), b"300m".to_vec()),
+                ("x-caller".into(), b"second".to_vec()),
+            ],
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        let metadata = request.metadata();
+        let binary = metadata.get_bin("trace-bin").unwrap().to_bytes().unwrap();
+        assert_eq!(binary.as_ref(), &[0, 128, 255]);
+        assert_eq!(metadata.get("x-caller").unwrap(), "second");
+        assert!(metadata.get_bin("empty-bin").is_none());
+        assert_ne!(metadata.get("grpc-timeout").unwrap(), "300m");
+    }
+
+    #[test]
+    fn async_frontend_headers_reject_reserved_and_malformed_values() {
+        let reserved = with_headers(
+            (),
+            &[("RPC-Caller".into(), b"unexpected".to_vec())],
+            Duration::from_secs(10),
+        )
+        .unwrap_err();
+        assert_eq!(reserved.code(), tonic::Code::InvalidArgument);
+        assert_eq!(reserved.message(), "cannot use reserved header in application headers: rpc-caller");
+
+        let invalid = with_headers(
+            (),
+            &[("trace".into(), vec![0, 255])],
+            Duration::from_secs(10),
+        )
+        .unwrap_err();
+        assert_eq!(invalid.code(), tonic::Code::Internal);
+        assert!(invalid.message().contains("non-printable ASCII characters"));
     }
 
     #[test]
