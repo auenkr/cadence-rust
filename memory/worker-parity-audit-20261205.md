@@ -287,3 +287,9 @@ To reproduce the V2 comparison, dispatch `rust-ci.yml` with `worker_two_cluster_
 - Propagate cancellation and deadlines through in-flight activity RPCs, persistence, and cloud I/O. Compare archival service-busy throttling and metric tags, and verify task-list scanner deadline and cancellation reports, domain tags, and malformed-history error text.
 - Match Kafka TLS server-name overrides and forwarded Frontend metadata, including the binary-header edge cases. Inject broker and DLQ failures in the authenticated mixed topology. Add typed service-busy errors to the replication DLQ path and exercise apply/DLQ fault recovery.
 - Compare shared SDK startup domain checks, sticky history replay, tracing, and exact metrics. Exercise cancellation of a running activity against Go. Keep Cassandra queue purge disabled while the pinned Go delayed-writer allocation race remains unresolved.
+
+## Part 9 progress against Go `1a6c60a635692bcf024483204b2e339f09aef7be`
+
+| Item | Pinned Go comparison and regression coverage |
+|---|---|
+| Failover JSON | The V1 and V2 workflow and activity parameters use Go field-name folding, including folded overrides in wire order. Scalar null preserves the preceding value. Null resets pointers and slices. Nested attribute preferences keep lower-camel wire names on output. The Go SDK decodes explicit null as a nil pointer. Failover rejects it, V2 rebalance uses defaults, and V1 rebalance only fails the decision attempt when its domain listing requires a batch. Unguarded failover activity pointers report a panic with a Rust stack trace. Tests cover folded fields through workflow dispatch and the null listing and rebalance cases. |

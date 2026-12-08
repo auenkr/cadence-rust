@@ -4,7 +4,6 @@
 //! functions. The Go activity body that calls `FailoverDomain` and the
 //! poller warnings need the frontend client and are not ported yet.
 
-use crate::sdk::converter::null_as_default;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -39,56 +38,59 @@ where
 }
 
 /// Stored form of one scope:name cluster-attribute preference (Go JSON tags).
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct ClusterAttributePreference {
-    #[serde(deserialize_with = "null_as_default")]
     pub scope: String,
-    #[serde(deserialize_with = "null_as_default")]
     pub name: String,
-    #[serde(rename = "preferredCluster", deserialize_with = "null_as_default")]
+    #[serde(rename = "preferredCluster")]
     pub preferred_cluster: String,
 }
 
+super::json::go_json_fields!(ClusterAttributePreference {
+    "scope" => scope: scalar,
+    "name" => name: scalar,
+    "preferredCluster" => preferred_cluster: scalar,
+});
+
 /// Failover instruction for one domain. Go declares no JSON tags, so the
 /// names below are Go's exported field names.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct DomainFailoverPreferences {
-    #[serde(rename = "DomainName", deserialize_with = "null_as_default")]
+    #[serde(rename = "DomainName")]
     pub domain_name: String,
-    #[serde(rename = "TargetCluster", deserialize_with = "null_as_default")]
+    #[serde(rename = "TargetCluster")]
     pub target_cluster: String,
     #[serde(
-        rename = "ClusterAttributeUpdates",
-        deserialize_with = "null_as_empty",
-        serialize_with = "empty_as_null"
+        rename = "ClusterAttributeUpdates", serialize_with = "empty_as_null"
     )]
     pub cluster_attribute_updates: Vec<ClusterAttributePreference>,
     /// `> 0` requests graceful failover with this timeout; `0` requests force failover.
-    #[serde(
-        rename = "FailoverTimeoutSeconds",
-        deserialize_with = "null_as_default"
-    )]
+    #[serde(rename = "FailoverTimeoutSeconds")]
     pub failover_timeout_seconds: i32,
 }
 
+super::json::go_json_fields!(DomainFailoverPreferences {
+    "DomainName" => domain_name: scalar,
+    "TargetCluster" => target_cluster: scalar,
+    "ClusterAttributeUpdates" => cluster_attribute_updates: list,
+    "FailoverTimeoutSeconds" => failover_timeout_seconds: scalar,
+});
+
 /// Arguments of the shared `FailoverActivityV2`.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct FailoverActivityV2Params {
     #[serde(
-        rename = "DomainPreferences",
-        deserialize_with = "null_as_empty",
-        serialize_with = "empty_as_null"
+        rename = "DomainPreferences", serialize_with = "empty_as_null"
     )]
     pub domain_preferences: Vec<DomainFailoverPreferences>,
-    #[serde(
-        rename = "SkipDestinationClusterCheck",
-        deserialize_with = "null_as_default"
-    )]
+    #[serde(rename = "SkipDestinationClusterCheck")]
     pub skip_destination_cluster_check: bool,
 }
+
+super::json::go_json_fields!(FailoverActivityV2Params {
+    "DomainPreferences" => domain_preferences: list,
+    "SkipDestinationClusterCheck" => skip_destination_cluster_check: scalar,
+});
 
 /// A domain that failed over.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]

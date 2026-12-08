@@ -153,7 +153,7 @@ impl Run {
         replaying: bool,
         decision_events: &[pb::HistoryEvent],
     ) -> Result<(), ReplayError> {
-        self.poll_once();
+        self.poll_once()?;
         if replaying {
             for e in decision_events {
                 if let Some(A::MarkerRecordedEventAttributes(m)) = attrs(e) {
@@ -161,13 +161,13 @@ impl Run {
                         && apply_local_marker(&self.core, m)
                             .map_err(ReplayError::NonDeterministic)?
                     {
-                        self.poll_once();
+                        self.poll_once()?;
                     }
                 }
             }
         } else {
             while run_pending_local_activity(&self.core) {
-                self.poll_once();
+                self.poll_once()?;
             }
         }
         Ok(())
@@ -180,9 +180,9 @@ impl Run {
     /// pass is "all blocked" when no coroutine closed, every call kept
     /// blocked (no `unblocked()`), and the spawn sequence is unchanged. The
     /// root's result completes the workflow only after the loop, as in Go.
-    fn poll_once(&mut self) {
+    fn poll_once(&mut self) -> Result<(), ReplayError> {
         if self.fut.is_none() {
-            return;
+            return Ok(());
         }
         let mut root_result = None;
         loop {
@@ -202,7 +202,7 @@ impl Run {
                         root_result = Some(r);
                         all_blocked = false;
                     }
-                    RootPoll::Panicked => return,
+                    RootPoll::Panicked => return Ok(()),
                 }
             }
             let mut list = std::mem::take(&mut self.core.borrow_mut().coroutines.spawned);
@@ -227,7 +227,7 @@ impl Run {
                         }
                         i += 1;
                     }
-                    Err(()) => return,
+                    Err(()) => return Ok(()),
                 }
             }
             let empty = list.is_empty() && self.fut.is_none();
@@ -242,8 +242,12 @@ impl Run {
             }
         }
         if let Some(r) = root_result {
-            self.core.borrow_mut().complete(r);
+            self.core
+                .borrow_mut()
+                .complete(r)
+                .map_err(ReplayError::Internal)?;
         }
+        Ok(())
     }
 
     /// Ok(true) = finished; Err = panicked (workflow failed).

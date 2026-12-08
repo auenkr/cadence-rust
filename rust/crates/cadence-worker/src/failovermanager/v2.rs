@@ -4,7 +4,6 @@
 //! Go ranges over the domain's attribute-scope maps (random order); the Rust
 //! `DomainView` keeps them in a `BTreeMap`, so they are visited sorted.
 
-use crate::sdk::converter::null_as_default;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
@@ -26,7 +25,8 @@ use super::shared::{
     FailoverActivityV2Params, FailoverActivityV2Result,
 };
 use super::workflow::{
-    activity_to_workflow_error, fail, generic_workflow_error, get_all_domains,
+    activity_to_workflow_error, decode_input, decode_required_activity_params, fail,
+    generic_workflow_error, get_all_domains,
     get_domains_activity_options, get_operator, timeout_type_name, validate_task_list_poller_info,
     FailoverContext, QueryResult, ERR_MSG_V2_NOT_DESTINATION_CLUSTER, PAUSE_SIGNAL, QUERY_TYPE,
     RESUME_SIGNAL, WORKFLOW_COMPLETED, WORKFLOW_INITIALIZED, WORKFLOW_PAUSED, WORKFLOW_RUNNING,
@@ -55,20 +55,26 @@ pub struct FailoverV2Result {
 }
 
 /// Go `GetDomainsForFailoverV2Params`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "PascalCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct GetDomainsForFailoverV2Params {
-    #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
+    #[serde(serialize_with = "empty_as_null")]
     pub source_clusters: Vec<String>,
-    #[serde(deserialize_with = "null_as_default")]
     pub target_cluster: String,
-    #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
+    #[serde(serialize_with = "empty_as_null")]
     pub domains: Vec<String>,
-    #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
+    #[serde(serialize_with = "empty_as_null")]
     pub cluster_attributes: Vec<super::domain::ClusterAttribute>,
-    #[serde(deserialize_with = "null_as_default")]
     pub skip_destination_cluster_check: bool,
 }
+
+super::json::go_json_fields!(GetDomainsForFailoverV2Params {
+    "SourceClusters" => source_clusters: list,
+    "TargetCluster" => target_cluster: scalar,
+    "Domains" => domains: list,
+    "ClusterAttributes" => cluster_attributes: list,
+    "SkipDestinationClusterCheck" => skip_destination_cluster_check: scalar,
+});
 
 /// Go `GetDomainsForFailoverV2Result`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,14 +87,17 @@ pub struct GetDomainsForFailoverV2Result {
 }
 
 /// Go `RebalanceV2Params`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "PascalCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct RebalanceV2Params {
-    #[serde(deserialize_with = "null_as_default")]
     pub batch_size: i64,
-    #[serde(deserialize_with = "null_as_default")]
     pub wait_between_batch_seconds: i64,
 }
+
+super::json::go_json_fields!(RebalanceV2Params {
+    "BatchSize" => batch_size: scalar,
+    "WaitBetweenBatchSeconds" => wait_between_batch_seconds: scalar,
+});
 
 /// Go `RebalanceV2Result`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -242,13 +251,6 @@ fn batch_error_message(error: ActivityError) -> String {
     }
 }
 
-fn decode_param<T: serde::de::DeserializeOwned>(raw: &[u8]) -> Result<Option<T>, WorkflowError> {
-    if raw.is_empty() {
-        return Ok(None);
-    }
-    converter::decode::<Option<T>>(raw).map_err(|e| WorkflowError::generic(e.to_string()))
-}
-
 fn encode_result<T: Serialize>(v: &T) -> WorkflowResult {
     converter::encode(v)
         .map(Some)
@@ -257,7 +259,7 @@ fn encode_result<T: Serialize>(v: &T) -> WorkflowResult {
 
 /// Go `FailoverWorkflowV2`.
 pub async fn failover_workflow_v2(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowResult {
-    let Some(mut params) = decode_param::<FailoverV2Params>(&raw)? else {
+    let Some(mut params) = decode_input::<FailoverV2Params>(&raw)? else {
         return Err(generic_workflow_error(ERR_MSG_V2_PARAMS_NIL));
     };
     params.validate().map_err(generic_workflow_error)?;
@@ -319,7 +321,7 @@ pub async fn failover_workflow_v2(ctx: WorkflowContext, raw: Vec<u8>) -> Workflo
 
 /// Go `RebalanceWorkflowV2`.
 pub async fn rebalance_workflow_v2(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowResult {
-    let mut params = decode_param::<RebalanceV2Params>(&raw)?.unwrap_or_default();
+    let mut params = decode_input::<RebalanceV2Params>(&raw)?.unwrap_or_default();
     if params.batch_size <= 0 {
         params.batch_size = DEFAULT_BATCH_SIZE_V2;
     }
@@ -421,7 +423,7 @@ pub async fn get_domains_for_failover_v2_activity(
     raw: Vec<u8>,
 ) -> ActivityOutput {
     let params: GetDomainsForFailoverV2Params =
-        converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
+        decode_required_activity_params(&raw)?;
     if !params.skip_destination_cluster_check && fc.current_cluster != params.target_cluster {
         let details: BTreeMap<&str, &str> = BTreeMap::from([
             ("currentCluster", fc.current_cluster.as_str()),
@@ -508,7 +510,7 @@ pub async fn failover_activity_v2(
     raw: Vec<u8>,
 ) -> ActivityOutput {
     let params: FailoverActivityV2Params =
-        converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
+        decode_required_activity_params(&raw)?;
     let prefs = &params.domain_preferences;
     let mut progress =
         FailoverProgress::from_heartbeat(actx.info.heartbeat_details.as_deref(), prefs.len());

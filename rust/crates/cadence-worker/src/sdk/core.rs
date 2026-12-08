@@ -94,6 +94,8 @@ pub enum WorkflowError {
     Failed { reason: String, details: Vec<u8> },
     Canceled,
     ContinueAsNew(ContinueAsNewParams),
+    /// Fail the decision attempt and leave the workflow execution open.
+    DecisionTaskFailed(String),
 }
 
 impl WorkflowError {
@@ -386,7 +388,7 @@ impl Core {
     }
 
     /// Append the workflow close decision for the workflow function result.
-    pub fn complete(&mut self, result: WorkflowResult) {
+    pub fn complete(&mut self, result: WorkflowResult) -> Result<(), String> {
         match result {
             Ok(r) => self.push(
                 DKey::Complete,
@@ -397,6 +399,7 @@ impl Core {
                 ),
             ),
             Err(WorkflowError::Failed { reason, details }) => self.fail(reason, details),
+            Err(WorkflowError::DecisionTaskFailed(message)) => return Err(message),
             Err(WorkflowError::Canceled) => self.push(
                 DKey::Cancel,
                 DA::CancelWorkflowExecutionDecisionAttributes(
@@ -438,6 +441,7 @@ impl Core {
                 );
             }
         }
+        Ok(())
     }
 
     pub fn fail(&mut self, reason: String, details: Vec<u8>) {

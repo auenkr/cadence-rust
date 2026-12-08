@@ -8,7 +8,6 @@ use crate::failovermanager::domain::{ClusterAttribute, DomainView};
 use crate::failovermanager::shared::{
     empty_as_null, null_as_empty, ClusterAttributePreference, DomainFailoverPreferences,
 };
-use crate::sdk::converter::null_as_default;
 
 /// Go `defaultBatchSizeV2`.
 pub const DEFAULT_BATCH_SIZE_V2: i64 = 20;
@@ -22,24 +21,30 @@ pub const ERR_TARGET_CLUSTER_EMPTY: &str = "targetCluster is empty";
 pub const ERR_SAME_CLUSTER: &str = "targetCluster is also listed as a sourceCluster";
 
 /// Go `FailoverV2Params`.
-#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(default, rename_all = "PascalCase")]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "PascalCase")]
 pub struct FailoverV2Params {
-    #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
+    #[serde(serialize_with = "empty_as_null")]
     pub source_clusters: Vec<String>,
-    #[serde(deserialize_with = "null_as_default")]
     pub target_cluster: String,
-    #[serde(deserialize_with = "null_as_default")]
     pub batch_size: i64,
-    #[serde(deserialize_with = "null_as_default")]
     pub wait_between_batch_seconds: i64,
-    #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
+    #[serde(serialize_with = "empty_as_null")]
     pub domains: Vec<String>,
-    #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
+    #[serde(serialize_with = "empty_as_null")]
     pub cluster_attributes: Vec<ClusterAttribute>,
-    #[serde(deserialize_with = "null_as_default")]
     pub skip_destination_cluster_check: bool,
 }
+
+super::json::go_json_fields!(FailoverV2Params {
+    "SourceClusters" => source_clusters: list,
+    "TargetCluster" => target_cluster: scalar,
+    "BatchSize" => batch_size: scalar,
+    "WaitBetweenBatchSeconds" => wait_between_batch_seconds: scalar,
+    "Domains" => domains: list,
+    "ClusterAttributes" => cluster_attributes: list,
+    "SkipDestinationClusterCheck" => skip_destination_cluster_check: scalar,
+});
 
 impl FailoverV2Params {
     /// Go `validateFailoverV2Params`. Fills non-positive batch settings with the

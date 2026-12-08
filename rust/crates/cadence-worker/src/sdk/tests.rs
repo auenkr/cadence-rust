@@ -2179,7 +2179,7 @@ fn failover_registry() -> Registry {
 #[tokio::test]
 async fn failover_v2_schedules_get_domains_activity() {
     use crate::failovermanager as fm;
-    let params = br#"{"SourceClusters":["c1"],"TargetCluster":"c2"}"#.to_vec();
+    let params = br#"{"\u017fOURcEclUSTeRs":["c1"],"targetcluster":"c2","TargetCluster":null}"#.to_vec();
     let d = first_decision(
         &failover_registry(),
         fm::FAILOVER_V2_WORKFLOW_TYPE,
@@ -2223,7 +2223,7 @@ async fn rebalance_v2_schedules_get_domains_activity() {
         &failover_registry(),
         fm::REBALANCE_V2_WORKFLOW_TYPE,
         fm::TASK_LIST,
-        b"{}".to_vec(),
+        b"null".to_vec(),
     );
     let a = scheduled_activity(&d);
     assert_eq!(
@@ -2237,7 +2237,7 @@ async fn rebalance_v2_schedules_get_domains_activity() {
 #[tokio::test]
 async fn failover_v1_records_version_and_schedules_get_domains() {
     use crate::failovermanager as fm;
-    let params = br#"{"TargetCluster":"c2","SourceCluster":"c1"}"#.to_vec();
+    let params = br#"{"targetcluster":"c2","SoUrCeClUsTeR":"c1"}"#.to_vec();
     let d = first_decision(
         &failover_registry(),
         fm::LEGACY_WORKFLOW_TYPE,
@@ -2330,6 +2330,70 @@ async fn rebalance_v1_schedules_get_rebalance_domains() {
         a.activity_type.as_ref().unwrap().name,
         fm::GET_REBALANCE_DOMAINS_ACTIVITY
     );
+}
+
+#[tokio::test]
+async fn rebalance_v1_null_params_fail_the_decision_only_when_a_batch_is_needed() {
+    use crate::failovermanager as fm;
+    let decisions = first_decision(
+        &failover_registry(),
+        fm::REBALANCE_WORKFLOW_TYPE,
+        fm::TASK_LIST,
+        b"null".to_vec(),
+    );
+    assert_eq!(
+        scheduled_activity(&decisions).activity_type.as_ref().unwrap().name,
+        fm::GET_REBALANCE_DOMAINS_ACTIVITY
+    );
+    let history_after_listing = |result: &[u8]| {
+        vec![
+            ev(1, started_with(fm::TASK_LIST, b"null".to_vec())),
+            ev(2, dt_sched()),
+            ev(3, dt_started()),
+            ev(4, dt_completed()),
+            ev(
+                5,
+                A::ActivityTaskScheduledEventAttributes(pb::ActivityTaskScheduledEventAttributes {
+                    activity_id: "0".into(),
+                    activity_type: Some(pb::ActivityType {
+                        name: fm::GET_REBALANCE_DOMAINS_ACTIVITY.into(),
+                    }),
+                    ..Default::default()
+                }),
+            ),
+            ev(
+                6,
+                A::ActivityTaskCompletedEventAttributes(pb::ActivityTaskCompletedEventAttributes {
+                    scheduled_event_id: 5,
+                    result: Some(pb::Payload {
+                        data: result.to_vec(),
+                    }),
+                    ..Default::default()
+                }),
+            ),
+            ev(7, dt_sched()),
+            ev(8, dt_started()),
+        ]
+    };
+
+    let empty = process_decision_task(
+        &failover_registry(),
+        input(fm::REBALANCE_WORKFLOW_TYPE, history_after_listing(b"null")),
+    )
+    .unwrap();
+    assert!(matches!(
+        empty.decisions[0].attributes,
+        Some(DA::CompleteWorkflowExecutionDecisionAttributes(_))
+    ));
+
+    let populated = process_decision_task(
+        &failover_registry(),
+        input(
+            fm::REBALANCE_WORKFLOW_TYPE,
+            history_after_listing(br#"[{"domainname":"d","preferredcluster":"c"}]"#),
+        ),
+    );
+    assert!(matches!(populated, Err(ReplayError::Internal(message)) if message.contains("nil pointer")));
 }
 
 #[tokio::test]
