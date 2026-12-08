@@ -2,6 +2,8 @@
 //! history_engine3_eventsv2_test.go (deprecated-domain checks, brand-new start, signal-with-start) over the
 //! in-memory stores of `real_engine_harness`. Go's gomock `.Return(nil, err)` persistence errors are injected via
 //! `Inner::create_errors` / `Inner::update_errors`.
+use std::sync::Arc;
+
 use cadence_api::enums::{DecisionType, WorkflowIDReusePolicy};
 use cadence_api::errors::CadenceError;
 use cadence_api::service_types::RequestCancelWorkflowExecutionRequest;
