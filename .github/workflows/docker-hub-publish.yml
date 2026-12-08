@@ -1,9 +1,9 @@
-name: Docker Hub publish (Rust Frontend/Matching/History + Go Worker)
+name: Docker Hub publish (Rust Frontend/Matching/History/Worker)
 # Builds one image per service and pushes it to Docker Hub:
 #   <namespace>/cadence-rust-frontend:<tag>
 #   <namespace>/cadence-rust-matching:<tag>
 #   <namespace>/cadence-rust-history:<tag>
-#   <namespace>/cadence-go-worker:<tag>
+#   <namespace>/cadence-rust-worker:<tag>
 #   <namespace>/server:<tag>-auto-setup (+ master-auto-setup): all-in-one drop-in for ubercadence/server
 # Each image is the same layout as the upstream Go cadence-auto-setup image
 # (entrypoint, config template, schema tools); SERVICES is preset per service,
@@ -79,7 +79,7 @@ jobs:
           build_push cadence-rust:ci cadence-rust-frontend frontend
           build_push cadence-rust:ci cadence-rust-matching matching
           build_push cadence-rust:ci cadence-rust-history  history
-          build_push cadence-go:ci   cadence-go-worker     worker
+          build_push cadence-rust:ci cadence-rust-worker   worker
       - name: Build and push all-in-one auto-setup image (<ns>/server:<tag>-auto-setup)
         run: |
           set -eu
