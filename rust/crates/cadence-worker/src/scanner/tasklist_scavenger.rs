@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use cadence_common::backoff::{ExponentialRetryPolicy, Retrier};
 use cadence_persistence::matching_task_store::{
     BackendErrorKind, MatchingTaskStore, MatchingTaskStoreError, TaskListKey, TaskListListItem,
 };
@@ -144,6 +145,16 @@ fn throttled(e: &MatchingTaskStoreError) -> bool {
             kind: BackendErrorKind::Throttled,
             ..
         }
+    )
+}
+
+fn persistence_limit_exceeded(error: &MatchingTaskStoreError) -> bool {
+    matches!(
+        error,
+        MatchingTaskStoreError::Backend {
+            kind: BackendErrorKind::Throttled,
+            message,
+        } if message == "Persistence Max QPS Reached."
     )
 }
 
@@ -364,33 +375,56 @@ impl Scavenger {
         T: Send + 'static,
         F: Fn() -> Result<T, MatchingTaskStoreError> + Send + Sync + Clone + 'static,
     {
-        let mut backoff = Duration::from_millis(250);
+        let mut retry = Retrier::new(
+            ExponentialRetryPolicy::new(Duration::from_millis(250))
+                .with_maximum_interval(Duration::from_secs(30))
+                .with_expiration_interval(Duration::ZERO),
+        );
+        let mut throttle = Retrier::new(
+            ExponentialRetryPolicy::new(Duration::from_secs(1))
+                .with_expiration_interval(Duration::ZERO),
+        );
+        let mut previous = None;
         loop {
             let stopped = self.stopped.notified();
             if !self.alive() {
-                return Err(MatchingTaskStoreError::Backend {
+                return Err(previous.unwrap_or_else(|| MatchingTaskStoreError::Backend {
                     kind: BackendErrorKind::Internal,
                     message: "task list scavenger stopped".into(),
-                });
+                }));
             }
             let f = op.clone();
-            let r = tokio::task::spawn_blocking(f).await.unwrap_or_else(|e| {
+            let result = tokio::task::spawn_blocking(f).await.unwrap_or_else(|e| {
                 Err(MatchingTaskStoreError::Backend {
                     kind: BackendErrorKind::Internal,
                     message: e.to_string(),
                 })
             });
-            match r {
-                Ok(v) => return Ok(v),
-                Err(e) if self.alive() && retryable(&e) => {
-                    tokio::select! {
-                        _ = stopped => return Err(e),
-                        _ = tokio::time::sleep(backoff) => {}
-                    }
-                    backoff = (backoff * 2).min(Duration::from_secs(30));
-                }
-                Err(e) => return Err(e),
+            let error = match result {
+                Ok(value) => return Ok(value),
+                Err(error) => error,
+            };
+            if !retryable(&error) || !self.alive() {
+                return Err(previous.unwrap_or(error));
             }
+
+            let delay = {
+                let mut rng = rand::thread_rng();
+                let Some(delay) = retry.next_backoff(&mut rng) else {
+                    return Err(previous.unwrap_or(error));
+                };
+                if throttled(&error) {
+                    delay.max(throttle.next_backoff(&mut rng).unwrap_or_default())
+                } else {
+                    delay
+                }
+            };
+            tokio::select! {
+                biased;
+                _ = stopped => return Err(previous.unwrap_or(error)),
+                _ = tokio::time::sleep(delay) => {}
+            }
+            previous = Some(error);
         }
     }
 
@@ -524,7 +558,7 @@ impl Scavenger {
             .await
         {
             Ok(t) => t,
-            Err(e) if throttled(&e) => return Status::Defer,
+            Err(e) if persistence_limit_exceeded(&e) => return Status::Defer,
             Err(_) => {
                 eprintln!("scavenger.completeOrphanTasksHandler error getting orphan tasks");
                 return Status::Err;
@@ -542,7 +576,7 @@ impl Scavenger {
             };
             match r {
                 Ok(()) => {}
-                Err(e) if throttled(&e) => return Status::Defer,
+                Err(e) if persistence_limit_exceeded(&e) => return Status::Defer,
                 Err(_) => return Status::Err,
             }
             self.stats.task_deleted.fetch_add(1, Ordering::SeqCst);
@@ -702,6 +736,38 @@ mod tests {
         s.alive.store(true, Ordering::SeqCst);
         assert_eq!(s.delete_handler(&item()).await, Status::Err);
         assert_eq!(store.get_tasks_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn retry_returns_the_previous_error_when_stop_interrupts_an_attempt() {
+        let s = Scavenger::new(Arc::new(CountingStore::default()), metrics::noop(), Options::default());
+        s.alive.store(true, Ordering::SeqCst);
+        let scavenger = s.clone();
+        let calls = Arc::new(AtomicI64::new(0));
+        let result: R<()> = s
+            .retry_forever(move || {
+                if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Err(MatchingTaskStoreError::ConditionFailed("original error".into()))
+                } else {
+                    scavenger.request_stop();
+                    Err(MatchingTaskStoreError::Backend {
+                        kind: BackendErrorKind::Timeout,
+                        message: "last attempt timed out".into(),
+                    })
+                }
+            })
+            .await;
+        assert!(matches!(result, Err(MatchingTaskStoreError::ConditionFailed(message)) if message == "original error"));
+    }
+
+    #[tokio::test]
+    async fn delete_does_not_retry_an_initial_nonbusy_error() {
+        let s = Scavenger::new(Arc::new(CountingStore::default()), metrics::noop(), Options::default());
+        s.alive.store(true, Ordering::SeqCst);
+        let result: R<()> = s
+            .retry(|| Err(MatchingTaskStoreError::NotFound), throttled)
+            .await;
+        assert!(matches!(result, Err(MatchingTaskStoreError::NotFound)));
     }
 
     #[tokio::test]
