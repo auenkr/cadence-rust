@@ -3,7 +3,9 @@ use aws_sdk_dynamodb::Client;
 use cadence_api::enums::{EncodingType, EventType};
 use cadence_api::service_types::HistoryEvent;
 use cadence_api::types::{DomainConfiguration, DomainInfo, DomainReplicationConfiguration};
-use cadence_persistence::dynamodb::{DynamoDomainStore, DynamoHistoryEvents, DynamoShardStore, DynamoTable};
+use cadence_persistence::dynamodb::{
+    DynamoDomainStore, DynamoHistoryEvents, DynamoShardStore, DynamoTable,
+};
 use cadence_persistence::history_contract::{DataBlob, HistoryBranchRequest, PersistenceError};
 use cadence_persistence::history_sql::{HistoryPersistenceError, ShardRow, ShardStore};
 use cadence_persistence::matching_domain_metadata::{
@@ -95,31 +97,51 @@ async fn write_history(history: &DynamoHistoryEvents) {
         data: event(1, EventType::WorkflowExecutionFailed),
         ..start.clone()
     };
-    assert!(matches!(history.append_history_nodes(conflicting).await, Err(PersistenceError::ConditionFailed(_))));
-    history.append_history_nodes(HistoryBranchRequest {
-        is_new_branch: false,
-        transaction_id: 4,
-        data: event(1, EventType::WorkflowExecutionFailed),
-        ..start
-    }).await.unwrap();
-    history.append_history_nodes(HistoryBranchRequest {
-        node_id: 2,
-        transaction_id: 7,
-        data: event(2, EventType::WorkflowExecutionCompleted),
-        ..history_request()
-    }).await.unwrap();
-    let fork = history.fork_history_branch(history_request(), 2, FORK.into()).await.unwrap();
+    assert!(matches!(
+        history.append_history_nodes(conflicting).await,
+        Err(PersistenceError::ConditionFailed(_))
+    ));
+    history
+        .append_history_nodes(HistoryBranchRequest {
+            is_new_branch: false,
+            transaction_id: 4,
+            data: event(1, EventType::WorkflowExecutionFailed),
+            ..start
+        })
+        .await
+        .unwrap();
+    history
+        .append_history_nodes(HistoryBranchRequest {
+            node_id: 2,
+            transaction_id: 7,
+            data: event(2, EventType::WorkflowExecutionCompleted),
+            ..history_request()
+        })
+        .await
+        .unwrap();
+    let fork = history
+        .fork_history_branch(history_request(), 2, FORK.into())
+        .await
+        .unwrap();
     assert_eq!(fork.ancestors[0].end_node_id, 2);
-    assert!(matches!(history.append_history_nodes(HistoryBranchRequest {
-        node_id: 1,
-        ..fork.clone()
-    }).await, Err(PersistenceError::InvalidPersistenceRequest(_))));
-    history.append_history_nodes(HistoryBranchRequest {
-        node_id: 2,
-        transaction_id: 8,
-        data: event(2, EventType::WorkflowExecutionFailed),
-        ..fork
-    }).await.unwrap();
+    assert!(matches!(
+        history
+            .append_history_nodes(HistoryBranchRequest {
+                node_id: 1,
+                ..fork.clone()
+            })
+            .await,
+        Err(PersistenceError::InvalidPersistenceRequest(_))
+    ));
+    history
+        .append_history_nodes(HistoryBranchRequest {
+            node_id: 2,
+            transaction_id: 8,
+            data: event(2, EventType::WorkflowExecutionFailed),
+            ..fork
+        })
+        .await
+        .unwrap();
 }
 
 async fn read_history(history: &DynamoHistoryEvents) {
@@ -137,11 +159,14 @@ async fn read_history(history: &DynamoHistoryEvents) {
         }
         for blob in page.nodes {
             assert_eq!(blob.encoding, "thriftrw");
-            events.extend(cadence_thrift::history_blob::decode(&cadence_api::types::DataBlob {
-                data: blob.data,
-                encoding_type: Some(EncodingType::ThriftRW),
-                checksum: Vec::new(),
-            }).unwrap());
+            events.extend(
+                cadence_thrift::history_blob::decode(&cadence_api::types::DataBlob {
+                    data: blob.data,
+                    encoding_type: Some(EncodingType::ThriftRW),
+                    checksum: Vec::new(),
+                })
+                .unwrap(),
+            );
         }
         if page.next_page_token.is_empty() {
             break;
@@ -151,16 +176,28 @@ async fn read_history(history: &DynamoHistoryEvents) {
         request.next_page_token = page.next_page_token;
     }
     assert!(skipped_page);
-    assert_eq!(events.iter().map(|event| (event.event_id, event.event_type)).collect::<Vec<_>>(), vec![
-        (1, Some(EventType::WorkflowExecutionStarted)),
-        (2, Some(EventType::WorkflowExecutionCompleted)),
-    ]);
-    let fork = history.read_history_branch(HistoryBranchRequest {
-        branch_id: FORK.into(),
-        min_node_id: 2,
-        ..history_request()
-    }).await.unwrap();
-    assert_eq!(fork.nodes, vec![event(2, EventType::WorkflowExecutionFailed)]);
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (event.event_id, event.event_type))
+            .collect::<Vec<_>>(),
+        vec![
+            (1, Some(EventType::WorkflowExecutionStarted)),
+            (2, Some(EventType::WorkflowExecutionCompleted)),
+        ]
+    );
+    let fork = history
+        .read_history_branch(HistoryBranchRequest {
+            branch_id: FORK.into(),
+            min_node_id: 2,
+            ..history_request()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        fork.nodes,
+        vec![event(2, EventType::WorkflowExecutionFailed)]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -181,7 +218,10 @@ async fn dynamodb_local_restart() {
     let table = DynamoTable::new(Client::from_conf(config), "cadence-rust-restart");
     let shards = DynamoShardStore::new(table.clone());
     let domains = DynamoDomainStore::new(table.clone(), "active").unwrap();
-    let history = DynamoHistoryEvents::new(table.clone(), cadence_persistence::sqlblobs::Encoding::ThriftRW);
+    let history = DynamoHistoryEvents::new(
+        table.clone(),
+        cadence_persistence::sqlblobs::Encoding::ThriftRW,
+    );
     match std::env::var("CADENCE_DYNAMODB_TEST_PHASE").as_deref() {
         Ok("write") => {
             assert!(table.verify().await.is_err());

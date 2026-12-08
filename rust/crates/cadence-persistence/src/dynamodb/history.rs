@@ -29,7 +29,10 @@ impl DynamoHistoryEvents {
     /// Publish a new branch and its first node in one transaction. A retry of
     /// the same node ID and transaction ID succeeds only for identical bytes.
     pub async fn append_history_nodes(&self, request: HistoryBranchRequest) -> Result<()> {
-        let begin = request.ancestors.last().map_or(1, |range| range.end_node_id);
+        let begin = request
+            .ancestors
+            .last()
+            .map_or(1, |range| range.end_node_id);
         if request.node_id < begin {
             return Err(Error::InvalidPersistenceRequest(
                 "cannot append to ancestors' nodes".into(),
@@ -42,7 +45,10 @@ impl DynamoHistoryEvents {
         let mut row = key(&pk, &node);
         row.insert("data".into(), binary(request.data.data.clone()));
         row.insert("encoding".into(), string(&request.data.encoding));
-        let branch_row = request.is_new_branch.then(|| self.encode_branch(&pk, &header, &request)).transpose()?;
+        let branch_row = request
+            .is_new_branch
+            .then(|| self.encode_branch(&pk, &header, &request))
+            .transpose()?;
         let header_write = match &branch_row {
             Some(row) => self.table.insert(row.clone()).map_err(history_error)?,
             None => self.check_branch(&pk, &header)?,
@@ -54,10 +60,20 @@ impl DynamoHistoryEvents {
                 // to distinguish an identical replay from a conflicting write.
                 let persisted = self.table.get(&pk, &header).await.map_err(history_error)?;
                 let Some(persisted) = persisted else {
-                    return Err(Error::EntityNotExists(format!("history branch {branch} does not exist")));
+                    return Err(Error::EntityNotExists(format!(
+                        "history branch {branch} does not exist"
+                    )));
                 };
-                if branch_row.as_ref().is_some_and(|expected| *expected != persisted)
-                    || self.table.get(&pk, &node).await.map_err(history_error)?.as_ref() != Some(&row)
+                if branch_row
+                    .as_ref()
+                    .is_some_and(|expected| *expected != persisted)
+                    || self
+                        .table
+                        .get(&pk, &node)
+                        .await
+                        .map_err(history_error)?
+                        .as_ref()
+                        != Some(&row)
                 {
                     return Err(Error::ConditionFailed(format!(
                         "history branch {branch} or node {} already exists with different data",
@@ -73,9 +89,14 @@ impl DynamoHistoryEvents {
     /// Read node IDs in ascending order and transactions within a node in
     /// descending order. The continuation identifies the last raw item, even
     /// when a page consisted entirely of superseded transactions.
-    pub async fn read_history_branch(&self, request: HistoryBranchRequest) -> Result<HistoryBranchPage> {
+    pub async fn read_history_branch(
+        &self,
+        request: HistoryBranchRequest,
+    ) -> Result<HistoryBranchPage> {
         if request.page_size <= 0 {
-            return Err(Error::InvalidArgument("history page size must be positive".into()));
+            return Err(Error::InvalidArgument(
+                "history page size must be positive".into(),
+            ));
         }
         let pk = tree_partition(&request)?;
         let branch = uuid(&request.branch_id)?;
@@ -94,25 +115,34 @@ impl DynamoHistoryEvents {
         } else {
             let (node_id, txn_id) = decode_cursor(&request.next_page_token)?;
             if !(request.min_node_id..request.max_node_id).contains(&node_id) {
-                return Err(Error::InvalidArgument("history page token is outside the requested range".into()));
+                return Err(Error::InvalidArgument(
+                    "history page token is outside the requested range".into(),
+                ));
             }
             Some(key(&pk, &node_key(branch, node_id, txn_id)))
         };
-        let output = self.table.query(&pk)
+        let output = self
+            .table
+            .query(&pk)
             .key_condition_expression("pk = :pk AND sk BETWEEN :lower AND :upper")
             .expression_attribute_values(":lower", string(lower))
             .expression_attribute_values(":upper", string(upper))
             .set_exclusive_start_key(start_key)
             .limit(request.page_size)
-            .send().await.map_err(sdk_error).map_err(history_error)?;
+            .send()
+            .await
+            .map_err(sdk_error)
+            .map_err(history_error)?;
         for mut row in output.items.unwrap_or_default() {
-            let (node_id, transaction_id) = node_position(get_str(&row, "sk").map_err(history_error)?)?;
+            let (node_id, transaction_id) =
+                node_position(get_str(&row, "sk").map_err(history_error)?)?;
             if transaction_id < page.last_transaction_id {
                 continue;
             }
             if node_id <= page.last_node_id {
                 return Err(Error::InternalDataInconsistency(format!(
-                    "history node ID {node_id} did not advance past {}", page.last_node_id
+                    "history node ID {node_id} did not advance past {}",
+                    page.last_node_id
                 )));
             }
             page.last_node_id = node_id;
@@ -124,8 +154,10 @@ impl DynamoHistoryEvents {
         }
         if let Some(cursor) = output.last_evaluated_key.filter(|item| !item.is_empty()) {
             let (node_id, txn_id) = node_position(get_str(&cursor, "sk").map_err(history_error)?)?;
-            page.next_page_token.extend_from_slice(&node_id.to_le_bytes());
-            page.next_page_token.extend_from_slice(&txn_id.to_le_bytes());
+            page.next_page_token
+                .extend_from_slice(&node_id.to_le_bytes());
+            page.next_page_token
+                .extend_from_slice(&txn_id.to_le_bytes());
         }
         Ok(page)
     }
@@ -141,7 +173,9 @@ impl DynamoHistoryEvents {
         let new = history_branch::fork_request(&request, fork_node_id, new_branch_id);
         let target = branch_key(uuid(&new.branch_id)?);
         if target == source {
-            return Err(Error::InvalidArgument("a history branch cannot fork into itself".into()));
+            return Err(Error::InvalidArgument(
+                "a history branch cannot fork into itself".into(),
+            ));
         }
         let row = self.encode_branch(&pk, &target, &new)?;
         let items = vec![
@@ -150,37 +184,53 @@ impl DynamoHistoryEvents {
         ];
         match self.table.transact(items).await {
             Err(error) if error.canceled_at(0) => Err(Error::EntityNotExists(format!(
-                "source history branch {} does not exist", request.branch_id
+                "source history branch {} does not exist",
+                request.branch_id
             ))),
             Err(error) if error.canceled_at(1) => {
                 if self.table.get(&pk, &target).await.map_err(history_error)? == Some(row) {
                     Ok(new)
                 } else {
-                    Err(Error::ConditionFailed(format!("history branch {} already exists", new.branch_id)))
+                    Err(Error::ConditionFailed(format!(
+                        "history branch {} already exists",
+                        new.branch_id
+                    )))
                 }
             }
             other => other.map(|()| new).map_err(history_error),
         }
     }
 
-    pub async fn get_history_tree(&self, request: HistoryBranchRequest) -> Result<Vec<HistoryTreeBranch>> {
+    pub async fn get_history_tree(
+        &self,
+        request: HistoryBranchRequest,
+    ) -> Result<Vec<HistoryTreeBranch>> {
         let pk = tree_partition(&request)?;
         let mut out = Vec::new();
         let mut cursor = None;
         loop {
-            let output = self.table.query(&pk)
+            let output = self
+                .table
+                .query(&pk)
                 .key_condition_expression("pk = :pk AND begins_with(sk, :branch)")
                 .expression_attribute_values(":branch", string("branch#"))
                 .set_exclusive_start_key(cursor)
-                .send().await.map_err(sdk_error).map_err(history_error)?;
+                .send()
+                .await
+                .map_err(sdk_error)
+                .map_err(history_error)?;
             for mut row in output.items.unwrap_or_default() {
-                let branch_id = get_str(&row, "sk").map_err(history_error)?
+                let branch_id = get_str(&row, "sk")
+                    .map_err(history_error)?
                     .strip_prefix("branch#")
-                    .ok_or_else(|| Error::InternalDataInconsistency("invalid history branch key".into()))?
+                    .ok_or_else(|| {
+                        Error::InternalDataInconsistency("invalid history branch key".into())
+                    })?
                     .to_owned();
                 let data = take_bytes(&mut row, "data").map_err(history_error)?;
                 let encoding = get_str(&row, "encoding").map_err(history_error)?;
-                let info = decode_history_tree_info(&data, encoding).map_err(|error| Error::InternalDataInconsistency(error.to_string()))?;
+                let info = decode_history_tree_info(&data, encoding)
+                    .map_err(|error| Error::InternalDataInconsistency(error.to_string()))?;
                 out.push(HistoryTreeBranch {
                     shard_id: request.shard_id,
                     tree_id: request.tree_id.clone(),
@@ -198,11 +248,15 @@ impl DynamoHistoryEvents {
     }
 
     fn encode_branch(&self, pk: &str, sk: &str, request: &HistoryBranchRequest) -> Result<Item> {
-        let (data, encoding) = encode_history_tree_info(&HistoryTreeInfo {
-            created_time_unix_nanos: request.current_timestamp_unix_nanos,
-            ancestors: request.ancestors.clone(),
-            info: request.info.clone(),
-        }, self.encoding).map_err(|error| Error::Internal(error.to_string()))?;
+        let (data, encoding) = encode_history_tree_info(
+            &HistoryTreeInfo {
+                created_time_unix_nanos: request.current_timestamp_unix_nanos,
+                ancestors: request.ancestors.clone(),
+                info: request.info.clone(),
+            },
+            self.encoding,
+        )
+        .map_err(|error| Error::Internal(error.to_string()))?;
         let mut row = key(pk, sk);
         row.insert("data".into(), binary(data));
         row.insert("encoding".into(), string(encoding));
@@ -210,11 +264,16 @@ impl DynamoHistoryEvents {
     }
 
     fn check_branch(&self, pk: &str, sk: &str) -> Result<TransactWriteItem> {
-        let condition = ConditionCheck::builder().table_name(&self.table.name)
+        let condition = ConditionCheck::builder()
+            .table_name(&self.table.name)
             .set_key(Some(key(pk, sk)))
             .condition_expression("attribute_exists(pk)")
-            .build().map_err(DynamoError::from).map_err(history_error)?;
-        Ok(TransactWriteItem::builder().condition_check(condition).build())
+            .build()
+            .map_err(DynamoError::from)
+            .map_err(history_error)?;
+        Ok(TransactWriteItem::builder()
+            .condition_check(condition)
+            .build())
     }
 }
 
@@ -223,7 +282,11 @@ fn uuid(value: &str) -> Result<Uuid> {
 }
 
 fn tree_partition(request: &HistoryBranchRequest) -> Result<String> {
-    Ok(format!("history#{}#{}", request.shard_id, uuid(&request.tree_id)?))
+    Ok(format!(
+        "history#{}#{}",
+        request.shard_id,
+        uuid(&request.tree_id)?
+    ))
 }
 
 fn branch_key(branch: Uuid) -> String {
@@ -241,12 +304,18 @@ fn node_key(branch: Uuid, node_id: i64, txn_id: i64) -> String {
 }
 
 fn node_position(sk: &str) -> Result<(i64, i64)> {
-    let (node, txn) = sk.rsplit_once('#')
+    let (node, txn) = sk
+        .rsplit_once('#')
         .and_then(|(prefix, txn)| prefix.rsplit_once('#').map(|(_, node)| (node, txn)))
         .ok_or_else(|| Error::InternalDataInconsistency("invalid history node key".into()))?;
-    let read = |hex| u64::from_str_radix(hex, 16)
-        .map_err(|error| Error::InternalDataInconsistency(error.to_string()));
-    Ok(((read(node)? ^ SIGN_BIT) as i64, (!read(txn)? ^ SIGN_BIT) as i64))
+    let read = |hex| {
+        u64::from_str_radix(hex, 16)
+            .map_err(|error| Error::InternalDataInconsistency(error.to_string()))
+    };
+    Ok((
+        (read(node)? ^ SIGN_BIT) as i64,
+        (!read(txn)? ^ SIGN_BIT) as i64,
+    ))
 }
 
 fn decode_cursor(token: &[u8]) -> Result<(i64, i64)> {
