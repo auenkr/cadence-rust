@@ -3,12 +3,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"time"
 
+	adminv1 "github.com/uber/cadence-idl/go/proto/admin/v1"
 	apiv1 "github.com/uber/cadence-idl/go/proto/api/v1"
 	"github.com/uber/cadence/common/types"
 	"github.com/uber/cadence/service/worker/archiver"
@@ -16,12 +18,13 @@ import (
 	"github.com/uber/cadence/service/worker/parentclosepolicy"
 	_ "github.com/uber/cadence/service/worker/scanner"
 	"go.uber.org/cadence/.gen/go/cadence/workflowserviceclient"
+	"go.uber.org/cadence/.gen/go/shared"
 	"go.uber.org/cadence/activity"
 	"go.uber.org/cadence/client"
 	"go.uber.org/cadence/worker"
 )
 
-func captureSystemWorkflows(ctx context.Context, rpc workflowserviceclient.Interface, historyRPC apiv1.WorkflowAPIYARPCClient) error {
+func captureSystemWorkflows(ctx context.Context, rpc workflowserviceclient.Interface, historyRPC apiv1.WorkflowAPIYARPCClient, adminRPC adminv1.AdminAPIYARPCClient) error {
 	const captureList = "go-worker-system-replay"
 	const scannerName = "cadence-sys-tl-scanner-workflow"
 	const parentName = "cadence-sys-parent-close-policy-workflow"
@@ -101,35 +104,88 @@ func captureSystemWorkflows(ctx context.Context, rpc workflowserviceclient.Inter
 		return err
 	}
 
-	// Use the Go server's own Worker for the archiver so SideEffect and
-	// archival activity events come from its production registration.
-	archive := options("archiver", "cadence-archival-tl")
+	// The Go server Worker writes the real visibility and history archives. The
+	// history path also records its local deleteHistoryActivity marker.
+	archive := func(name string, request archiver.ArchiveRequest) error {
+		opts := options(name, "cadence-archival-tl")
+		archiveRun, err := c.SignalWithStartWorkflow(ctx, opts.ID, "cadence-archival-signal",
+			request, opts, "archivalWorkflow", []archiver.ArchiveRequest(nil))
+		if err != nil {
+			return err
+		}
+		execution := &apiv1.WorkflowExecution{WorkflowId: archiveRun.ID, RunId: archiveRun.RunID}
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			h, err := readHistory(ctx, historyRPC, execution)
+			if err != nil {
+				return err
+			}
+			if len(h.Events) > 0 && h.Events[len(h.Events)-1].GetWorkflowExecutionContinuedAsNewEventAttributes() != nil {
+				return save(name, execution, h)
+			}
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("waiting for %s to continue as new: %w", name, ctx.Err())
+			case <-ticker.C:
+			}
+		}
+	}
 	now := time.Now().UnixNano()
-	archiveRun, err := c.SignalWithStartWorkflow(ctx, archive.ID, "cadence-archival-signal", archiver.ArchiveRequest{
-		DomainID: "4b0356ce-1fa4-41d6-a0a3-9aaede3e2c81", DomainName: domain,
+	domainName := domain
+	described, err := rpc.DescribeDomain(ctx, &shared.DescribeDomainRequest{Name: &domainName})
+	if err != nil {
+		return err
+	}
+	domainID := described.GetDomainInfo().GetUUID()
+	if err := archive("archiver", archiver.ArchiveRequest{
+		DomainID: domainID, DomainName: domain,
 		WorkflowID: "replay-archive-source", RunID: "0768c3a6-bc2c-4484-8f60-c388e6748d45",
 		WorkflowTypeName: "ReplaySource", StartTimestamp: now - int64(time.Second), CloseTimestamp: now,
 		VisibilityURI: "file://" + filepath.Join(os.Getenv("REBALANCE_CAPTURE_OUT"), "visibility-archive"),
 		Targets:       []archiver.ArchivalTarget{archiver.ArchiveTargetVisibility},
-	}, archive, "archivalWorkflow", []archiver.ArchiveRequest(nil))
+	}); err != nil {
+		return err
+	}
+
+	source, err := c.StartWorkflow(ctx, options("history-source", "no-application-poller"), "ReplayHistorySource")
 	if err != nil {
 		return err
 	}
-	execution := &apiv1.WorkflowExecution{WorkflowId: archiveRun.ID, RunId: archiveRun.RunID}
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		h, err := readHistory(ctx, historyRPC, execution)
-		if err != nil {
-			return err
-		}
-		if len(h.Events) > 0 && h.Events[len(h.Events)-1].GetWorkflowExecutionContinuedAsNewEventAttributes() != nil {
-			return save("archiver", execution, h)
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("waiting for the Go archiver to continue as new: %w", ctx.Err())
-		case <-ticker.C:
+	if err := c.TerminateWorkflow(ctx, source.ID, source.RunID, "replay history fixture", nil); err != nil {
+		return err
+	}
+	execution := &apiv1.WorkflowExecution{WorkflowId: source.ID, RunId: source.RunID}
+	mutableState, err := adminRPC.DescribeWorkflowExecution(ctx, &adminv1.DescribeWorkflowExecutionRequest{
+		Domain: domain, WorkflowExecution: execution,
+	})
+	if err != nil {
+		return err
+	}
+	var state struct {
+		ExecutionInfo struct{ BranchToken []byte }
+		VersionHistories *struct {
+			CurrentVersionHistoryIndex int
+			Histories                   []struct{ BranchToken []byte }
 		}
 	}
+	if err := json.Unmarshal([]byte(mutableState.GetMutableStateInDatabase()), &state); err != nil {
+		return err
+	}
+	token := state.ExecutionInfo.BranchToken
+	if versions := state.VersionHistories; versions != nil {
+		token = versions.Histories[versions.CurrentVersionHistoryIndex].BranchToken
+	}
+	sourceHistory, err := readHistory(ctx, historyRPC, execution)
+	if err != nil {
+		return err
+	}
+	last := sourceHistory.Events[len(sourceHistory.Events)-1]
+	return archive("archiver-history", archiver.ArchiveRequest{
+		DomainID: domainID, DomainName: domain, WorkflowID: source.ID, RunID: source.RunID,
+		ShardID: int(mutableState.GetShardId()), BranchToken: token,
+		NextEventID: last.GetEventId() + 1, CloseFailoverVersion: last.GetVersion(),
+		URI:     "file://" + filepath.Join(os.Getenv("REBALANCE_CAPTURE_OUT"), "history-archive"),
+		Targets: []archiver.ArchivalTarget{archiver.ArchiveTargetHistory},
+	})
 }

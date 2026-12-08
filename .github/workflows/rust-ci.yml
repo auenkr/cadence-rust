@@ -953,7 +953,7 @@ jobs:
         run: |
           go version > "$EVIDENCE_DIR/go-version.txt"
           go list -m go.uber.org/cadence > "$EVIDENCE_DIR/go-sdk.txt"
-          gofmt -d ../tests/worker-rebalance-{go-capture,live}.go ../tests/worker-system-go-capture.go > "$EVIDENCE_DIR/gofmt.diff"
+          gofmt -d ../tests/worker-rebalance-{go-capture,live}.go ../tests/worker-system-go-capture.go > "$EVIDENCE_DIR/gofmt.diff" || cat "$EVIDENCE_DIR/gofmt.diff"
           set +e
           (
             go build -p 2 -o "$RUNNER_TEMP/rebalance-go-server" ./cmd/server &&
@@ -982,7 +982,7 @@ jobs:
           if [[ "$result" != 0 ]]; then exit "$result"; fi
           set -e
           if [[ "$WORKER_SYSTEM_CAPTURE" == true ]]; then
-            sha256sum "$REBALANCE_CAPTURE_OUT"/{scanner,batcher,archiver,parent-close}/go-{history,execution}.pb > "$EVIDENCE_DIR/go-capture.sha256"
+            sha256sum "$REBALANCE_CAPTURE_OUT"/{scanner,batcher,archiver,archiver-history,parent-close}/go-{history,execution}.pb > "$EVIDENCE_DIR/go-capture.sha256"
           else
             sha256sum "$REBALANCE_CAPTURE_OUT"/go-{history,execution}.pb > "$EVIDENCE_DIR/go-capture.sha256"
           fi

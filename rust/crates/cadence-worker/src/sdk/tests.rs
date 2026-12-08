@@ -3187,7 +3187,7 @@ async fn diagnostics_starter_starts_child_and_answers_query() {
 }
 
 #[test]
-#[ignore = "requires the four persisted Go system histories captured by CI"]
+#[ignore = "requires the persisted Go system histories captured by CI"]
 fn replays_captured_go_system_workflows() {
     use std::path::PathBuf;
     use std::rc::Rc;
@@ -3206,7 +3206,7 @@ fn replays_captured_go_system_workflows() {
             ctx,
             input,
             &DynWorkflowConfig(Default::default()),
-            Rc::new(|_| panic!("visibility-only capture must never delete history")),
+            Rc::new(|_| panic!("replay must consume the recorded deletion marker without executing its body")),
             crate::metrics::noop(),
         )
         .await
@@ -3228,6 +3228,11 @@ fn replays_captured_go_system_workflows() {
             "archiver",
             archiver::WORKFLOW_TYPE,
             archiver::ARCHIVE_VISIBILITY_ACTIVITY_TYPE,
+        ),
+        (
+            "archiver-history",
+            archiver::WORKFLOW_TYPE,
+            archiver::UPLOAD_ACTIVITY_TYPE,
         ),
     ] {
         let dir = root.join(name);
@@ -3262,6 +3267,11 @@ fn replays_captured_go_system_workflows() {
             )
         ));
 
+        if name == "archiver-history" {
+            assert!(events.iter().any(|e| {
+                matches!(&e.attributes, Some(A::MarkerRecordedEventAttributes(m)) if m.marker_name == "LocalActivity")
+            }));
+        }
         let output = process_decision_task(
             &registry,
             TaskInput {
