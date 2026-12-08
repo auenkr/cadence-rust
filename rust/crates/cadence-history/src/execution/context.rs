@@ -636,7 +636,7 @@ impl<M: TransactionState, S: WorkflowContextStore<M>> WorkflowContext<M, S> {
             &mut mutation,
             snapshot.as_mut(),
         )?;
-        if mode == UpdateWorkflowMode::BypassCurrent {
+        if mode == UpdateWorkflowMode::BypassCurrent && !mutation.execution_info.import_in_progress {
             let mut events = current_events;
             events.extend(new_events);
             self.store.reapply_events(&events).await?;
@@ -793,6 +793,7 @@ impl<M: TransactionState, S: ConflictContextStore<M>> WorkflowContext<M, S> {
             }
         }
         if mode == cadence_persistence::history_contract::ConflictResolveWorkflowMode::BypassCurrent
+            && !reset_snapshot.execution_info.import_in_progress
         {
             // Current-workflow events deliberately do not participate.
             let mut events = reset_events;
