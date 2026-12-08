@@ -312,4 +312,10 @@ The first failover-only code head `9e228cb58` passed the clean Worker package wo
 
 The clean Worker run at `71baa2802b82f6107bb6e19ab78abe5fcc0e7e7a` passed after the scanner, archival, metadata and typed DLQ changes. [48060652918](https://github.com/auenkr/cadence-rust/actions/runs/48060652918)
 
-The final clean Worker and workspace runs and the split drop-ins use Rust head `4edd37e5f`. The updated focused deprecation and two-cluster workflows use `d91969184`, which adds only the deprecation fault fixture.
+The final clean Worker and workspace runs and the split drop-ins use Rust head `4edd37e5fe79933afb49a3c9c7918cc60dfecce8`. Later commits change fixtures and the audit. The corrected deprecation fixture uses global domain registration at `c7d10573a0ad4ce6f75147561b4b9db3073c8bea`. The V2 in-activity handoff fixture ran at `8e9bac09a621cc48d8a6e4ab83566dd0a663097e`. It delays the second domain update in disposable MySQL, waits for Go History to expose a checkpoint at index 1 while the update is blocked, then kills the original Go Worker. The replacement must complete that same run with both domains successful on a later attempt.
+
+| Gate | Result |
+|---|---|
+| Clean Worker package | Success. Format, Clippy, 375 unit tests and four integration tests passed. Four unit tests were ignored and the separate SQL queue test passed. Includes the timeout replay regression. [48061309604](https://github.com/auenkr/cadence-rust/actions/runs/48061309604) |
+| Clean workspace | Success. Format and Clippy passed before 4,042 tests passed and 36 were ignored in `/home/runner/work/_temp/cargo-target-final`. Separate SQL queue housekeeping and the Matching metric emission oracle passed. [48061312817](https://github.com/auenkr/cadence-rust/actions/runs/48061312817) |
+| MySQL Worker-only deprecation, local-domain fixture | Both arms completed the deprecation workflow and batch child. The retry assertion failed in both arms because the pinned Go Frontend only applies the cooldown to global domain updates and failover. The built and launched Rust Worker SHA256 matched `1543e10450570db7f59290764b8a861a358f69c36369fb9d8d52eb7ba34c5cc0`. Source `d919691846a6990c8e6f490f383c3261fd521f34`. [48061709763](https://github.com/auenkr/cadence-rust/actions/runs/48061709763) |
