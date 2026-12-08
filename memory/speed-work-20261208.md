@@ -72,7 +72,7 @@ establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
 | [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48121305324) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | MySQL, Rust Worker, canary enabled | Success, including both canary suites |
 | [Three-arm blob copy isolation](https://github.com/auenkr/cadence-rust/actions/runs/48122543508) | `35186666c` | Three repetitions, Rust control `b077a8d7d` | Pending |
 | [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48122542012) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
-| [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48122542239) | `35186666c` | MySQL, Rust Worker, canary enabled | Pending |
+| [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48122542239) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | MySQL, Rust Worker, canary enabled | Success, including both canary suites |
 | [Final paired benchmark 1](https://github.com/auenkr/cadence-rust/actions/runs/48130593260) | `2bcc47f27` | Five repetitions, c1/16/64, all-Rust, unprofiled | Pending |
 
 Profiling runs diagnose CPU use. The unprofiled runs provide throughput and
@@ -158,3 +158,12 @@ canary recorded the same binary SHA256s in run 48121305324:
 | Rust Frontend/Matching | `d7fd4ab6f5afdca005e9d8c2e7f0413abcc25d8c3f87f2456a28ffbc723e162e` |
 | Rust History | `43fdafea0109da6b45625019179a4155ce8ba2e151a536ffbb98cec9d56463de` |
 | Rust Worker | `63308e4d06bc9a6785f30305c8e29d0b58c3a8894121b99602f8062cb54eb4d3` |
+
+The latest code passed the MySQL drop-in and all four Go/Rust canary
+jobs in run 48122542239. Drop-in Rust binary SHA256s:
+
+| Runtime | SHA256 |
+|---|---|
+| Rust Frontend/Matching | `58c2ea0e5d09953ed219ecf9a77df309b0b9dcd63bad37aea0ec04e57d196e7f` |
+| Rust History | `4da1f7f097d0cd035a51912aa1f5fce5a8fae94f54a78d69b9864bc3173ca203` |
+| Rust Worker | `31ac3e83996551ab23604b6aff0dbec6130bdd0cd33fe740efe0ef74f06ab9b0` |
