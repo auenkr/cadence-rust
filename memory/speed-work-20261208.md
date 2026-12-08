@@ -65,7 +65,7 @@ establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
 | Run | Head | Inputs | Result |
 |---|---|---|---|
 | [Before, all-Rust](https://github.com/auenkr/cadence-rust/actions/runs/48121131310) | `d33cf3944` | Unprofiled two-arm, five repetitions | Pending |
-| [History CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121089376) | `d33cf3944` | One repetition, History perf | Pending |
+| [History CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121089376) | `d33cf3944c26e4f5186fd75ea8e5d916231f465a` | One repetition, History perf | Success, artifact verification passed |
 | [Matching CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121021362) | `d33cf3944c26e4f5186fd75ea8e5d916231f465a` | One repetition, Matching perf | Success, artifact verification passed |
 | [Three-arm change isolation](https://github.com/auenkr/cadence-rust/actions/runs/48121390060) | `b077a8d7d` | Three repetitions, Rust control `d33cf3944` | Pending |
 | [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48121305532) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
@@ -101,3 +101,27 @@ Profile SHA256s:
 | Rust Frontend/Matching | `87d994c579a2c171d388c4b87587312e7a1802230c026004faa47a6d4c482193` |
 | Rust History | `997d37d25747c02673782103b6aef9825d1a9c2a255616d54c0d36d85f08daf8` |
 | Rust Worker | `aa8b10b1fc435311ee5422abe3d13cec9b7c84b6a6adcb886dd5dfcd12c79815` |
+
+## History perf
+
+Run 48121089376 used a separate Intel Xeon 6975P-C runner and the same
+binary SHA256s as the Matching profile. Shares below are weighted folded
+stack percentages. Inclusive rows can overlap. The c64 recording had
+9,685 perf samples.
+
+| History stack | c1 | c16 | c64 |
+|---|---:|---:|---:|
+| MySQL driver, inclusive | 24.72% | 29.41% | 30.04% |
+| Kernel syscall, inclusive | 29.42% | 31.86% | 32.37% |
+| MySQL pool checkout, inclusive | 0.03% | 6.37% | 6.56% |
+| MySQL statement preparation, inclusive | 0.33% | 5.66% | 5.53% |
+| `memcpy`, self | 8.98% | 7.80% | 8.20% |
+| History metric registry `add`, inclusive | 2.14% | 1.40% | 1.86% |
+
+At c64, `mysql::Conn::connect` accounted for 2.81% inclusive under
+checkout, and most remaining checkout frames involved connection setup.
+Futex wait and wake together reached 1.59% of all History samples.
+The largest copy site in any of the three samples was about 0.54% of
+History CPU. Together with the earlier queue trace, this points to
+SQL/network work and the transfer limiter as the primary constraints,
+with smaller isolated opportunities to move owned buffers.
