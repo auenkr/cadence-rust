@@ -81,9 +81,10 @@ ap.add_argument('--gcs-bucket', default='cadence-archival-gate-gcs')
 ap.add_argument('--gcs-seed', help='path of the gcs-seed Go helper (prints Go gstorage history filenames)')
 ap.add_argument('--gcs-reader', help='path of the pinned Go gstorage history reader')
 args = ap.parse_args()
-if args.pinot_parity and (args.database != 'mysql' or not args.kafka_broker or
-                          not args.go_server or not args.rust_binary or not args.go_cli or args.es_url):
-    ap.error('--pinot-parity requires MySQL, Kafka, pinned Go server/CLI and all-in-one Rust server')
+if args.pinot_parity and (args.database != 'mysql' or not args.kafka_broker or args.es_url or
+                          not all((args.go_server, args.go_cli, args.rust_binary,
+                                   args.rust_history_binary, args.rust_worker_binary))):
+    ap.error('--pinot-parity requires MySQL, Kafka, pinned Go server/CLI and the three Rust service binaries')
 if args.scan_count_parity and (args.database != 'postgres' or not args.go_matching or args.two_history):
     ap.error('--scan-count-parity requires PostgreSQL and single-host Go peers')
 if args.go_matching and (args.rust_history_binary or args.rust_worker_binary):
@@ -306,7 +307,7 @@ if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'off':
             rust_dyn += f'\n{k}:\n  - value: false\n'
 (work / 'rust-dynamic-config.yaml').write_text(rust_dyn + f'\nsystem.enableGRPCOutbound:\n  - value: {str(args.rust_outbound == "grpc").lower()}\nfrontend.sendRawWorkflowHistory:\n  - value: true\n' + (''.join(f'\n{k}:\n  - value: true\n' for k in ('history.enableTimerQueueV2', 'history.enableTransferQueueV2') if k + ':' not in dyn) if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'true' else ''))
 (work / 'config/base.yaml').write_text((root / 'go/config/base.yaml').read_text())
-matching_seed = 'MATCHING_PORT' if args.pinot_parity or args.go_matching or args.go_rebalance_capture or args.worker_parent_close or isolated_history else 'RUST_MATCHING_PORT'
+matching_seed = 'MATCHING_PORT' if args.go_matching or args.go_rebalance_capture or args.worker_parent_close or isolated_history else 'RUST_MATCHING_PORT'
 if (args.worker_async_recovery or args.worker_rebalance_live or worker_archival_recovery
         or args.worker_scheduler or args.worker_domain_deprecation or args.worker_cassandra_scanner):
     # Ringpop sizes bootstrap quorum from the seed list. The core has to be
@@ -320,7 +321,10 @@ seeds = ', '.join(f'"127.0.0.1:{ports[k]}"' for k in seed_keys)
 text = (root / 'go/config/development.yaml').read_text()
 for k, v in ports.items():
     text = re.sub(r'\$\{' + k + r':\d+\}', v, text)
-text = text.replace('"127.0.0.1:7933", "127.0.0.1:7934", "127.0.0.1:7935"', seeds)
+go_seeds = seeds
+if args.pinot_parity:
+    go_seeds = seeds.replace(f'127.0.0.1:{ports["RUST_MATCHING_PORT"]}', f'127.0.0.1:{ports["MATCHING_PORT"]}')
+text = text.replace('"127.0.0.1:7933", "127.0.0.1:7934", "127.0.0.1:7935"', go_seeds)
 text = text.replace('localhost:7833', f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}')
 text = text.replace('"config/dynamicconfig/development.yaml"', json.dumps(str(work / 'dynamic-config.yaml')))
 text = text.replace('/tmp/cadence_archival/development', str(work / 'history-archive'))
@@ -1016,30 +1020,44 @@ def scan_count_parity_gate():
 
 def pinot_parity_gate():
     services = ('frontend', 'history', 'matching', 'worker')
-    service_list = ','.join(services)
     go_server = [args.go_server, '--config', work / 'config', '--zone', plugin,
-                 'start', '--auto-setup', '--services', service_list]
-    rust_server = [args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
-                   'start', '--services', service_list, '--port', '0', '--data-dir', work / 'rust-pinot-data',
-                   '--history-grpc-port', ports['HISTORY_PORT_GRPC'],
-                   '--matching-grpc-port', ports['MATCHING_PORT_GRPC'],
-                   '--matching-tchannel-port', ports['MATCHING_PORT']]
+                 'start', '--auto-setup', '--services', ','.join(services)]
+    def standalone(binary, role):
+        return [binary, '--config', work / 'rust.yaml', '--root', work, 'start', '--services', role]
+
+    rust_commands = {
+        'pinot-rust-worker': standalone(args.rust_worker_binary, 'worker'),
+        'pinot-rust-history': standalone(args.rust_history_binary, 'history'),
+        'pinot-rust-matching': rust_matching(),
+        'pinot-rust-frontend': [*rust_frontend(), '--port', '0'],
+    }
     observations = {}
-    for arm, command in (('go', go_server), ('rust', rust_server)):
+    for arm in ('go', 'rust'):
         service = f'pinot-{arm}'
         domain = f'pinot-visibility-{arm}'
-        service_names[:] = [service]
-        start(service, command, env={**frontend_env, 'RUST_LOG': 'info'} if arm == 'rust' else None)
         if arm == 'go':
+            service_names[:] = [service]
+            start(service, go_server)
             if not wait_go_services(service, services):
                 return
-        elif not wait_service_markers(service, {'Cadence TChannel frontend listening',
-                                                'Cadence internal matching gRPC listening',
-                                                'history started', 'worker started'}):
-            return
-        running_binary = Path(f'/proc/{procs[service].pid}/exe')
-        digest = subprocess.check_output(['sha256sum', running_binary], text=True)
-        (work / f'{service}-running.sha256').write_text(digest)
+        else:
+            # Start the Ringpop peers before waiting for any of them to join.
+            service_names[:] = list(rust_commands)
+            for name, command in rust_commands.items():
+                start(name, command, env={**frontend_env, 'RUST_LOG': 'info'})
+            for key, name in (('HISTORY_PORT_GRPC', 'history'), ('RUST_MATCHING_PORT_GRPC', 'matching'),
+                              ('FRONTEND_PORT_GRPC', 'frontend'), ('FRONTEND_PORT', 'frontend')):
+                process = f'pinot-rust-{name}'
+                ready = wait_port(ports[key], 120, process)
+                record(f'{process}-{key}-ready', ready)
+                if not ready:
+                    return
+            if not wait_service_markers('pinot-rust-worker', {'worker started'}):
+                return
+        for name in service_names:
+            running_binary = Path(f'/proc/{procs[name].pid}/exe')
+            digest = subprocess.check_output(['sha256sum', running_binary], text=True)
+            (work / f'{name}-running.sha256').write_text(digest)
         if not run(f'{service}-register', [*cli_t, '--domain', domain, 'domain', 'register', '--retention', '1']):
             return
         output = work / f'{service}-observation.json'
@@ -1051,8 +1069,9 @@ def pinot_parity_gate():
             return
         observations[arm] = json.loads(output.read_text())
         record_services_alive('after-pinot-probe')
-        kill(service, signal.SIGTERM)
-        record(f'{service}-stopped', procs[service].poll() is not None)
+        if arm == 'go':
+            kill(service, signal.SIGTERM)
+            record(f'{service}-stopped', procs[service].poll() is not None)
     for key, expected in observations['go'].items():
         actual = observations['rust'].get(key)
         record(f'pinot-{key}-parity', actual == expected, f'Go={expected!r} Rust={actual!r}')

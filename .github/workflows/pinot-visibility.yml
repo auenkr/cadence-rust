@@ -36,14 +36,14 @@ jobs:
           echo "$status" > out/go-build.exit
           test "$status" = 0 || { tail -60 out/go-build.log; exit "$status"; }
           sha256sum out/go-server out/go-cli out/probe > out/go-binaries.sha256
-      - name: Build the Rust server in a fresh target
+      - name: Build the Rust services in a fresh target
         run: |
           test ! -e "$CARGO_TARGET_DIR"
           status=0
-          cargo build --manifest-path rust/Cargo.toml --locked -p cadence-server -j2 > out/rust-build.log 2>&1 || status=$?
+          cargo build --manifest-path rust/Cargo.toml --locked -p cadence-server -p cadence-history -p cadence-worker -j2 > out/rust-build.log 2>&1 || status=$?
           echo "$status" > out/rust-build.exit
           test "$status" = 0 || { tail -60 out/rust-build.log; exit "$status"; }
-          sha256sum "$CARGO_TARGET_DIR/debug/cadence-server" | tee out/rust-binary.sha256
+          sha256sum "$CARGO_TARGET_DIR/debug"/cadence-{server,history,worker} | tee out/rust-binary.sha256
       - name: Compare SDK visibility through the pinned Pinot realtime table
         env:
           CADENCE_GATE_PINOT: "true"
@@ -52,12 +52,20 @@ jobs:
           status=0
           tests/gates/run-frontend-mysql-lane.sh "$GITHUB_WORKSPACE/out/gate" \
             --rust-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
+            --rust-history-binary "$CARGO_TARGET_DIR/debug/cadence-history" \
+            --rust-worker-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
             --go-server "$GITHUB_WORKSPACE/out/go-server" --go-cli "$GITHUB_WORKSPACE/out/go-cli" \
             --driver "$GITHUB_WORKSPACE/out/probe" --rust-root "$GITHUB_WORKSPACE" > out/gate.log 2>&1 || status=$?
           echo "$status" > out/gate.exit
           tail -80 out/gate.log
           test "$status" = 0
-          test "$(awk '{print $1}' out/rust-binary.sha256)" = "$(awk '{print $1}' out/gate/run/pinot-rust-running.sha256)"
+          for role in frontend matching history worker; do
+            binary="cadence-$role"
+            if [[ "$role" == frontend || "$role" == matching ]]; then binary=cadence-server; fi
+            built=$(awk -v path="$CARGO_TARGET_DIR/debug/$binary" '$2 == path {print $1}' out/rust-binary.sha256)
+            running=$(awk '{print $1}' "out/gate/run/pinot-rust-$role-running.sha256")
+            test -n "$built" && test "$built" = "$running"
+          done
           test "$(awk '$2 == "out/go-server" {print $1}' out/go-binaries.sha256)" = "$(awk '{print $1}' out/gate/run/pinot-go-running.sha256)"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -68,5 +76,6 @@ jobs:
             !out/go-server
             !out/go-cli
             !out/probe
-            !out/gate/run/rust-pinot-data/
+            !out/gate/run/rust-frontend-data/
+            !out/gate/run/rust-matching-data/
           retention-days: 3
