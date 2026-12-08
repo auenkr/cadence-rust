@@ -617,6 +617,17 @@ def task_dlq_failover_gate():
     record('identify-source-user-timer-before-due', before_due, str(timer))
     if not before_due:
         return
+    standby_timers = cassandra_query(
+        'dlq-standby-timers', DB['A'][0],
+        f'SELECT JSON visibility_ts, task_id, timer FROM executions '
+        f'WHERE shard_id = {shard} AND {timer_partition};',
+    )
+    standby_user_timers = [row for row in standby_timers
+                           if row.get('timer') and row['timer']['workflow_id'] == wid
+                           and row['timer']['run_id'] == rid and row['timer']['type'] == 2]
+    record('standby-user-timer-queued', len(standby_user_timers) == 1, str(standby_user_timers))
+    if len(standby_user_timers) != 1:
+        return
     exact_key = (f"shard_id = {shard} AND {timer_partition} "
                  f"AND visibility_ts = '{visibility}' AND task_id = {timer['task_id']}")
     cassandra_query('dlq-delete-source-timer', DB['B'][0], f'DELETE FROM executions WHERE {exact_key};')
@@ -688,8 +699,11 @@ def history_replication_gate():
     ok = all(wait_port(P[f'{c}_FE_GRPC'], 300, n) for c, n in [(go_c, 'go-all-' + go_c.lower()), (rust_c, 'go-fmw-' + rust_c.lower())])
     ok = ok and wait_port(P[go_c + '_WORKER'], 300) and wait_port(P[rust_c + '_WORKER'], 300)
     (work / 'rust-history.yaml').write_text(rust_yaml(rust_c))
+    rust_log = 'info,cadence_history::engine=debug,cadence_matching::matching_domain_cache=info'
+    if args.task_dlq_failover:
+        rust_log += ',cadence_history::task=debug,cadence_history::wiring::assembly::queue_v2_wiring=debug'
     start(rc_name, [args.rust_history_binary, '--config', work / 'rust-history.yaml', '--root', work, 'start', '--services', 'history'],
-          env={**os.environ, 'RUST_LOG': 'info,cadence_history::engine=debug,cadence_matching::matching_domain_cache=info'})
+          env={**os.environ, 'RUST_LOG': rust_log})
     ok = ok and wait_port(P[rust_c + '_HIST_GRPC'], 240, rc_name)
     record('clusters-listening', ok)
     if not ok:
