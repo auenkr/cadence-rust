@@ -32,6 +32,29 @@ impl Handler for MockHandler {
             msg: "OK".into(),
         })
     }
+    async fn enqueue_async_workflow_message(
+        &self,
+        request: Option<&crate::engine::types::EnqueueAsyncWorkflowMessageRequest>,
+    ) -> HResult<i64> {
+        let request = request.unwrap();
+        assert_eq!(cadence_persistence::caller_type::current(), "internal");
+        assert_eq!(request.shard_id, 5);
+        assert_eq!(request.domain_name, "domain");
+        assert_eq!(request.workflow_id, "workflow");
+        assert_eq!(request.request_id, "request");
+        assert_eq!(
+            request.request_type,
+            Some(cadence_persistence::async_workflow_queue::AsyncWorkflowRequestType::SignalWithStartWorkflow)
+        );
+        let payload = request.payload.as_ref().unwrap();
+        assert_eq!(
+            payload.encoding_type,
+            Some(cadence_api::enums::EncodingType::ThriftRW)
+        );
+        assert_eq!(payload.data, [0xff, 0x12]);
+        assert_eq!(payload.checksum, [0x99]);
+        Ok(42)
+    }
     async fn close_shard(
         &self,
         request: Option<&cadence_api::admin::CloseShardRequest>,

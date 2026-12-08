@@ -63,8 +63,62 @@ fn task_type(v: i32) -> Option<i32> {
     }
 }
 
+fn enqueue_async_workflow_message_in(
+    request: pb::EnqueueAsyncWorkflowMessageRequest,
+) -> crate::engine::types::EnqueueAsyncWorkflowMessageRequest {
+    use cadence_api::{enums::EncodingType, types::DataBlob};
+    use cadence_persistence::async_workflow_queue::AsyncWorkflowRequestType;
+
+    crate::engine::types::EnqueueAsyncWorkflowMessageRequest {
+        shard_id: request.shard_id,
+        domain_name: request.domain_name,
+        workflow_id: request.workflow_id,
+        request_id: request.request_id,
+        // Go maps both the zero value and unrecognized enum numbers to nil.
+        request_type: match request.request_type {
+            1 => Some(AsyncWorkflowRequestType::StartWorkflow),
+            2 => Some(AsyncWorkflowRequestType::SignalWithStartWorkflow),
+            _ => None,
+        },
+        payload: request.payload.map(|payload| DataBlob {
+            encoding_type: match payload.encoding_type {
+                1 => Some(EncodingType::ThriftRW),
+                2 => Some(EncodingType::JSON),
+                _ => None,
+            },
+            data: payload.data,
+            checksum: payload.checksum,
+        }),
+    }
+}
+
 #[tonic::async_trait]
 impl HistoryApi for GrpcHistory {
+    async fn enqueue_async_workflow_message(
+        &self,
+        request: Request<pb::EnqueueAsyncWorkflowMessageRequest>,
+    ) -> Result<Response<pb::EnqueueAsyncWorkflowMessageResponse>, Status> {
+        use cadence_persistence::caller_type;
+        let caller_type = request
+            .metadata()
+            .get(caller_type::CALLER_TYPE_HEADER)
+            .and_then(|header| header.to_str().ok())
+            .map(str::to_owned);
+        let request = enqueue_async_workflow_message_in(request.into_inner());
+        let result = caller_type::scope_from_header(
+            caller_type.as_deref(),
+            self.state.handler.enqueue_async_workflow_message(Some(&request)),
+        )
+        .await;
+        result
+            .map(|message_id| Response::new(pb::EnqueueAsyncWorkflowMessageResponse { message_id }))
+            .map_err(|error| match error {
+                // Go proto.FromError falls back to UNKNOWN for untyped errors.
+                crate::engine::deps::HistoryError::Other(message) => Status::unknown(message),
+                other => errors::grpc_status(&other),
+            })
+    }
+
     async fn start_workflow_execution(
         &self,
         request: Request<pb::StartWorkflowExecutionRequest>,
@@ -633,5 +687,29 @@ pub async fn serve(
     };
     if let Err(e) = result {
         tracing::error!("history gRPC server stopped: {e}");
+    }
+}
+
+#[cfg(test)]
+mod enqueue_tests {
+    use super::*;
+
+    #[test]
+    fn unrecognized_wire_enums_map_to_missing_values() {
+        for value in [0, -1, 3, 99] {
+            let request = enqueue_async_workflow_message_in(
+                pb::EnqueueAsyncWorkflowMessageRequest {
+                    request_type: value,
+                    payload: Some(cadence_proto::api::DataBlob {
+                        encoding_type: value,
+                        data: vec![1],
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            );
+            assert!(request.request_type.is_none());
+            assert!(request.payload.unwrap().encoding_type.is_none());
+        }
     }
 }

@@ -104,6 +104,16 @@ impl Handler for MetricsHandler {
     async fn health(&self) -> HResult<crate::engine::types::HealthStatus> {
         self.wrapped.health().await
     }
+    async fn enqueue_async_workflow_message(
+        &self,
+        request: Option<&crate::engine::types::EnqueueAsyncWorkflowMessageRequest>,
+    ) -> HResult<i64> {
+        self.profile(
+            "enqueue_async_workflow_message",
+            self.wrapped.enqueue_async_workflow_message(request),
+        )
+        .await
+    }
     async fn close_shard(
         &self,
         request: Option<&cadence_api::admin::CloseShardRequest>,

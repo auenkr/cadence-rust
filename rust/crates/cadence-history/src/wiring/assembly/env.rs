@@ -47,6 +47,7 @@ use crate::wiring::resources::query_matching::{ChannelResolver, GrpcQueryMatchin
 /// SQL persistence bundle shared by all shards (MySQL / PostgreSQL).
 #[derive(Clone)]
 pub struct HistoryPersistence {
+    pub async_workflow_queue: Arc<cadence_persistence::async_workflow_queue::AsyncWorkflowQueueManager>,
     pub shard_rows: Arc<dyn RowShardStore>,
     /// `request.range_id` / `request.shard_id` are passed per call, so one
     /// instance serves every shard.
@@ -318,7 +319,14 @@ impl HistoryEnv {
                 visibility,
                 persistence_limiter.clone(),
             );
+        use cadence_persistence::async_workflow_queue::{
+            AsyncWorkflowQueueManager, UnsupportedAsyncWorkflowQueueStore,
+        };
         let persistence = HistoryPersistence {
+            async_workflow_queue: Arc::new(AsyncWorkflowQueueManager::new(
+                Arc::new(UnsupportedAsyncWorkflowQueueStore),
+                persistence_limiter.clone(),
+            )),
             shard_store: Arc::new(SqlShardStore::new(shard_rows.clone())),
             shard_persistence: Arc::new(SqlShardPersistence::new(shard_rows.clone())),
             shard_rows,

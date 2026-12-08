@@ -338,3 +338,13 @@ wire! { pub struct HealthStatus {
     #[serde(rename = "ok")] pub ok: bool,
     #[serde(rename = "msg")] pub msg: String,
 } }
+
+#[derive(Clone, Debug, Default)]
+pub struct EnqueueAsyncWorkflowMessageRequest {
+    pub shard_id: i32,
+    pub domain_name: String,
+    pub workflow_id: String,
+    pub request_id: String,
+    pub request_type: Option<cadence_persistence::async_workflow_queue::AsyncWorkflowRequestType>,
+    pub payload: Option<DataBlob>,
+}

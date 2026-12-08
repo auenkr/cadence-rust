@@ -7,6 +7,10 @@ pub trait Handler: Send + Sync {
     fn stop(&self);
     async fn prepare_to_stop(&self, remaining: std::time::Duration) -> std::time::Duration;
     async fn health(&self) -> HResult<crate::engine::types::HealthStatus>;
+    async fn enqueue_async_workflow_message(
+        &self,
+        request: Option<&crate::engine::types::EnqueueAsyncWorkflowMessageRequest>,
+    ) -> HResult<i64>;
     async fn close_shard(
         &self,
         request: Option<&cadence_api::admin::CloseShardRequest>,
