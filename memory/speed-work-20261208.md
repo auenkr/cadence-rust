@@ -68,7 +68,7 @@ establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
 | [History CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121089376) | `d33cf3944` | One repetition, History perf | Pending |
 | [Matching CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121021362) | `d33cf3944` | One repetition, Matching perf | Pending |
 | [Three-arm change isolation](https://github.com/auenkr/cadence-rust/actions/runs/48121390060) | `b077a8d7d` | Three repetitions, Rust control `d33cf3944` | Pending |
-| [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48121305532) | `b077a8d7d` | fmt, uncached clippy and tests | Pending |
+| [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48121305532) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
 | [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48121305324) | `b077a8d7d` | MySQL, Rust Worker, canary enabled | Pending |
 | [Three-arm blob copy isolation](https://github.com/auenkr/cadence-rust/actions/runs/48122543508) | `35186666c` | Three repetitions, Rust control `b077a8d7d` | Pending |
 | [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48122542012) | `35186666c` | fmt, uncached clippy and tests | Pending |
