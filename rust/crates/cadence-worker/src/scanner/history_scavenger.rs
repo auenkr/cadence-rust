@@ -6,6 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use cadence_persistence::history_contract::{
     GoHistoryV2Store, HistoryBranchRequest, PersistenceError,
 };
+use cadence_persistence::matching_domain_metadata::DomainReadError;
 use tokio::sync::{mpsc, Mutex};
 
 use super::persistence_metrics::Request;
@@ -348,8 +349,8 @@ async fn process_task(
             // Go passes the domain name only as a persistence rate-limit tag.
             let domain_name = match (deps.domain_name)(&task.domain_id) {
                 Ok(n) => n,
-                Err(e) if is_entity_not_exists(&e) => String::new(),
-                Err(e) => {
+                Err(DomainReadError::NotFound(_)) => String::new(),
+                Err(DomainReadError::Other(e)) => {
                     log(
                         &e,
                         "Unexpected: Encountered error while fetching domain name",
@@ -416,9 +417,20 @@ fn history_error_text(error: PersistenceError) -> String {
     }
 }
 
-fn is_entity_not_exists(e: &str) -> bool {
-    let l = e.to_ascii_lowercase();
-    l.contains("not exist") || l.contains("not found")
+fn describe_error(status: tonic::Status) -> DescribeError {
+    use tonic::Code;
+
+    let detail = crate::parentclosepolicy_processor::detail_name(&status);
+    match (status.code(), detail.as_str()) {
+        (Code::NotFound, "uber.cadence.api.v1.EntityNotExistsError") => DescribeError::EntityNotExists,
+        (Code::Internal | Code::DataLoss | Code::PermissionDenied, _)
+        | (Code::InvalidArgument, "" | "uber.cadence.api.v1.QueryFailedError")
+        | (Code::ResourceExhausted, "uber.cadence.api.v1.ServiceBusyError")
+        | (Code::NotFound, "uber.cadence.api.v1.WorkflowExecutionAlreadyCompletedError") => {
+            DescribeError::Other(status.message().to_owned())
+        }
+        _ => DescribeError::Other(status.to_string()),
+    }
 }
 
 /// gRPC `HistoryAPI.DescribeMutableState` routed by workflow ID.
@@ -459,11 +471,7 @@ pub fn grpc_describe(
             req.set_timeout(deadline.map_or(timeout, |deadline| {
                 timeout.min(deadline.saturating_duration_since(Instant::now()))
             }));
-            match client.describe_mutable_state(req).await {
-                Ok(_) => Ok(()),
-                Err(s) if s.code() == tonic::Code::NotFound => Err(DescribeError::EntityNotExists),
-                Err(s) => Err(DescribeError::Other(s.to_string())),
-            }
+            client.describe_mutable_state(req).await.map(|_| ()).map_err(describe_error)
         })
     })
 }
@@ -503,6 +511,18 @@ pub async fn activity(ctx: ActivityContext, deps: Arc<Deps>, rps: i64) -> Activi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn describe_requires_cadence_not_found_details_and_renders_internal_message() {
+        assert!(matches!(
+            describe_error(tonic::Status::not_found("unknown procedure")),
+            DescribeError::Other(_)
+        ));
+        assert!(matches!(
+            describe_error(tonic::Status::internal("database offline")),
+            DescribeError::Other(message) if message == "database offline"
+        ));
+    }
 
     #[test]
     fn split_info_like_go() {

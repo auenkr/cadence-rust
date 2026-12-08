@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cadence_common::backoff::{ExponentialRetryPolicy, Retrier};
+use cadence_persistence::matching_domain_metadata::DomainReadError;
 use cadence_persistence::matching_task_store::{
     BackendErrorKind, MatchingTaskStore, MatchingTaskStoreError, TaskListKey, TaskListListItem,
 };
@@ -35,7 +36,7 @@ pub struct Options {
     pub domain_name: DomainNameFn,
 }
 
-pub type DomainNameFn = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+pub type DomainNameFn = Arc<dyn Fn(&str) -> Result<String, DomainReadError> + Send + Sync>;
 
 /// Caching `DomainNameFn` over domain metadata persistence (Go domain cache).
 pub fn domain_name_lookup(
@@ -46,7 +47,7 @@ pub fn domain_name_lookup(
         if let Some(n) = cache.lock().unwrap().get(id) {
             return Ok(n.clone());
         }
-        let d = md.get_domain(None, Some(id))?;
+        let d = md.get_domain_typed(None, Some(id))?;
         cache
             .lock()
             .unwrap()
@@ -59,9 +60,14 @@ fn lookup(
     f: &DomainNameFn,
     domain_id: &impl std::fmt::Display,
 ) -> Result<String, MatchingTaskStoreError> {
-    f(&domain_id.to_string()).map_err(|message| MatchingTaskStoreError::Backend {
-        kind: BackendErrorKind::Internal,
-        message,
+    f(&domain_id.to_string()).map_err(|error| {
+        let message = match error {
+            DomainReadError::NotFound(message) | DomainReadError::Other(message) => message,
+        };
+        MatchingTaskStoreError::Backend {
+            kind: BackendErrorKind::Internal,
+            message,
+        }
     })
 }
 
@@ -779,7 +785,7 @@ mod tests {
     async fn domain_lookup_error_fails_handler_without_retry_like_go() {
         let store = Arc::new(CountingStore::default());
         let opts = Options {
-            domain_name: Arc::new(|_| Err("boom".to_string())),
+            domain_name: Arc::new(|_| Err(DomainReadError::Other("boom".to_string()))),
             ..Default::default()
         };
         let s = Scavenger::new(store.clone(), metrics::noop(), opts);
