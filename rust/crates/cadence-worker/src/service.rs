@@ -226,6 +226,7 @@ impl WorkerService {
                         if crate::archiver::client_worker::cluster_configured_for_archival(
                             &section, &dynamic,
                         ) {
+                            verify_system_sdk_worker(&client, "archiver").await?;
                             tasks.extend(crate::archiver::client_worker::start(
                                 section,
                                 &domain_stores,
@@ -279,6 +280,7 @@ impl WorkerService {
                         eprintln!("worker module batcher started");
                     }
                     if module.name == "domaindeprecation" {
+                        verify_system_sdk_worker(&client, "domain deprecator").await?;
                         tasks.extend(self.start_domain_deprecation(
                             svc,
                             endpoint,
@@ -308,7 +310,7 @@ impl WorkerService {
                             &mut activities,
                             dc,
                         );
-                        crate::diagnostics::verify_domain(&client).await?;
+                        verify_system_sdk_worker(&client, "diagnostics").await?;
                         tasks.extend(spawn_worker_pool(
                             client.clone(),
                             (
@@ -327,6 +329,7 @@ impl WorkerService {
                         eprintln!("worker module diagnostics started");
                     }
                     if module.name == "failovermanager" {
+                        verify_system_sdk_worker(&client, "failoverManager").await?;
                         let fc = crate::failovermanager::workflow::FailoverContext {
                             frontend: client.clone(),
                             current_cluster: current_cluster(svc),
@@ -427,20 +430,7 @@ impl WorkerService {
         let request = DescribeDomainRequest {
             describe_by: Some(DescribeBy::Name(BATCHER_DOMAIN.to_owned())),
         };
-        if let Err(error) = client.domain_api().describe_domain(request).await {
-            use tonic::Code;
-            match (
-                error.code(),
-                crate::parentclosepolicy_processor::detail_name(&error).as_str(),
-            ) {
-                (Code::NotFound, "uber.cadence.api.v1.EntityNotExistsError")
-                | (Code::InvalidArgument, "") => {
-                    return Err(anyhow::Error::new(error)
-                        .context(format!("error starting batcher in {BATCHER_DOMAIN}")));
-                }
-                _ => eprintln!("unable to verify batcher domain {BATCHER_DOMAIN}: {error}"),
-            }
-        }
+        verify_sdk_domain(&client, request, BATCHER_DOMAIN, "batcher").await?;
 
         Ok(spawn_worker(
             client,
@@ -1072,6 +1062,69 @@ pub(crate) fn spawn_worker(
 const SDK_TASK_SLOTS_PER_TASK_TYPE: usize = 1000;
 const SDK_POLLERS_PER_TASK_TYPE: usize = 2;
 
+/// The Go workflow and activity workers each check the system domain on start.
+async fn verify_system_sdk_worker(
+    client: &crate::client::CadenceClient,
+    module: &str,
+) -> anyhow::Result<()> {
+    use cadence_proto::api::{describe_domain_request::DescribeBy, DescribeDomainRequest};
+    let domain = crate::workercommon::SYSTEM_DOMAIN;
+    for _ in 0..2 {
+        let request = tonic::Request::new(DescribeDomainRequest {
+            describe_by: Some(DescribeBy::Name(domain.to_owned())),
+        });
+        verify_sdk_domain(client, request, domain, module).await?;
+    }
+    Ok(())
+}
+
+/// Go SDK `verifyDomainExist` accepts other errors. The two errors it returns
+/// are both non-retryable under `isServiceTransientError`.
+async fn verify_sdk_domain(
+    client: &crate::client::CadenceClient,
+    request: tonic::Request<cadence_proto::api::DescribeDomainRequest>,
+    domain: &str,
+    module: &str,
+) -> anyhow::Result<()> {
+    use tonic::Code;
+    if let Err(error) = client.domain_api().describe_domain(request).await {
+        match (
+            error.code(),
+            crate::parentclosepolicy_processor::detail_name(&error).as_str(),
+        ) {
+            (Code::NotFound, "uber.cadence.api.v1.EntityNotExistsError")
+            | (Code::InvalidArgument, "") => {
+                return Err(anyhow::Error::new(error)
+                    .context(format!("error starting {module} in {domain}")));
+            }
+            _ => eprintln!("unable to verify {module} domain {domain}: {error}"),
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn spawn_default_sdk_worker(
+    client: crate::client::CadenceClient,
+    task_list: &str,
+    workflows: crate::sdk::registry::Registry,
+    activities: crate::sdk::activity::ActivityRegistry,
+    identity: &str,
+    stop: &watch::Receiver<bool>,
+) -> Vec<JoinHandle<()>> {
+    spawn_worker_pool(
+        client,
+        (crate::workercommon::SYSTEM_DOMAIN, task_list),
+        workflows,
+        activities,
+        identity,
+        stop,
+        WorkerConcurrency {
+            task_slots: SDK_TASK_SLOTS_PER_TASK_TYPE,
+            poll_limit: Some(SDK_POLLERS_PER_TASK_TYPE),
+        },
+    )
+}
+
 struct WorkerConcurrency {
     task_slots: usize,
     poll_limit: Option<usize>,
@@ -1608,6 +1661,52 @@ mod tests {
                 .expect("pollers must exit on shutdown")
                 .expect("poller panicked");
         }
+    }
+
+    #[tokio::test]
+    async fn archiver_uses_the_default_sdk_execution_slots() {
+        let (_stop_tx, stop_rx) = watch::channel(true);
+        let tasks = spawn_default_sdk_worker(
+            crate::client::CadenceClient::connect_lazy("http://127.0.0.1:1").unwrap(),
+            crate::archiver::TASK_LIST,
+            Default::default(),
+            Default::default(),
+            "test-worker",
+            &stop_rx,
+        );
+        assert_eq!(tasks.len(), 2 * SDK_TASK_SLOTS_PER_TASK_TYPE);
+        for task in tasks {
+            task.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn system_sdk_worker_checks_both_pools_and_rejects_bad_requests() {
+        use cadence_proto::api::domain_api_server::DomainApiServer;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tonic::transport::{server::TcpIncoming, Server};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let incoming = TcpIncoming::from_listener(listener, true, None).unwrap();
+        let frontend = cadence_matching::grpc::Frontend {
+            state: Default::default(),
+        };
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        #[allow(clippy::result_large_err)]
+        let api = DomainApiServer::with_interceptor(frontend, move |_request| {
+            match count.fetch_add(1, Ordering::Relaxed) {
+                0 => Err(tonic::Status::not_found("untyped transport error")),
+                _ => Err(tonic::Status::invalid_argument("invalid domain")),
+            }
+        });
+        let server = tokio::spawn(Server::builder().add_service(api).serve_with_incoming(incoming));
+        let client = crate::client::CadenceClient::connect_lazy(endpoint).unwrap();
+        let error = verify_system_sdk_worker(&client, "diagnostics").await.unwrap_err();
+        assert!(error.root_cause().to_string().contains("invalid domain"));
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        server.abort();
     }
 
     #[test]

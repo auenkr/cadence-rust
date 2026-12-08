@@ -14,27 +14,6 @@ pub const ROOT_CAUSE_ISSUES_ACTIVITY: &str = "rootCauseIssues";
 pub const EMIT_USAGE_LOGS_ACTIVITY: &str = "emitUsageLogs";
 pub const QUERY_REPORT: &str = "query-diagnostics-report";
 
-/// Go SDK worker startup rejects missing/invalid domains and tolerates
-/// other DescribeDomain errors so polling can recover when Frontend is ready.
-pub(crate) async fn verify_domain(client: &crate::client::CadenceClient) -> anyhow::Result<()> {
-    use cadence_proto::api::{describe_domain_request::DescribeBy, DescribeDomainRequest};
-    let domain = crate::workercommon::SYSTEM_DOMAIN;
-    let mut request = tonic::Request::new(DescribeDomainRequest {
-        describe_by: Some(DescribeBy::Name(domain.to_owned())),
-    });
-    request.set_timeout(std::time::Duration::from_secs(10));
-    if let Err(error) = client.domain_api().describe_domain(request).await {
-        if matches!(
-            error.code(),
-            tonic::Code::NotFound | tonic::Code::InvalidArgument
-        ) {
-            anyhow::bail!("error starting diagnostics in {domain}: {error}");
-        }
-        eprintln!("unable to verify diagnostics domain {domain}: {error}");
-    }
-    Ok(())
-}
-
 // ---- Constants from go/service/worker/diagnostics (activities.go, parent_workflow.go) ----
 pub const LINK_TO_TIMEOUTS_RUNBOOK: &str =
     "https://cadenceworkflow.io/docs/workflow-troubleshooting/timeouts/";
@@ -171,7 +150,7 @@ pub fn usage_payload(d: &WfDiagnosticsUsageData) -> Vec<u8> {
     m.insert("environment", json!(d.environment));
     m.insert("diagnostics_start_time", json!(d.diagnostics_start_time_ms));
     m.insert("diagnostics_end_time", json!(d.diagnostics_end_time_ms));
-    serde_json::to_vec(&m).expect("map of json values serializes")
+    cadence_service_core::pinot::go_json::marshal(&json!(m)).into_bytes()
 }
 
 #[cfg(test)]
@@ -237,6 +216,17 @@ mod tests {
             s,
             r#"{"diagnostics_end_time":20,"diagnostics_start_time":10,"diagnostics_workflowID":"dw","diagnostics_workflow_runID":"dr","domain":"d","environment":"c1","identity":"i","issue_type":"-Failure","runID":"r","satisfaction_feedback":false,"workflowID":"w"}"#
         );
+    }
+
+    #[test]
+    fn usage_payload_escapes_go_html_and_unicode_separators() {
+        let payload = usage_payload(&WfDiagnosticsUsageData {
+            domain: "<a>&\u{2028}\u{2029}".into(),
+            ..Default::default()
+        });
+        assert!(String::from_utf8(payload).unwrap().contains(
+            r#""domain":"\u003ca\u003e\u0026\u2028\u2029""#
+        ));
     }
 
     #[test]

@@ -2381,6 +2381,36 @@ async fn failover_v1_state_query_answers_initialized() {
 }
 
 #[tokio::test]
+async fn failover_v1_preserves_nil_and_empty_domain_batches() {
+    use crate::failovermanager as fm;
+    for (listed, expected) in [(b"null".as_slice(), serde_json::Value::Null), (b"[]", serde_json::json!([]))] {
+        let events = vec![
+            ev(1, started_with(fm::TASK_LIST, br#"{"TargetCluster":"c2","SourceCluster":"c1"}"#.to_vec())),
+            ev(2, dt_sched()),
+            ev(3, dt_started()),
+            ev(4, dt_completed()),
+            ev(5, A::ActivityTaskScheduledEventAttributes(pb::ActivityTaskScheduledEventAttributes {
+                activity_id: "0".into(),
+                activity_type: Some(pb::ActivityType { name: fm::GET_DOMAINS_ACTIVITY.into() }),
+                ..Default::default()
+            })),
+            ev(6, A::ActivityTaskCompletedEventAttributes(pb::ActivityTaskCompletedEventAttributes {
+                scheduled_event_id: 5,
+                result: Some(pb::Payload { data: listed.to_vec() }),
+                ..Default::default()
+            })),
+            ev(7, dt_sched()),
+            ev(8, dt_started()),
+        ];
+        let output = process_decision_task(&failover_registry(), input(fm::LEGACY_WORKFLOW_TYPE, events)).unwrap();
+        let activity = scheduled_activity(&output.decisions);
+        assert_eq!(activity.activity_type.as_ref().unwrap().name, fm::FAILOVER_ACTIVITY);
+        let request: serde_json::Value = serde_json::from_slice(&activity.input.as_ref().unwrap().data).unwrap();
+        assert_eq!(request["Domains"], expected);
+    }
+}
+
+#[tokio::test]
 async fn rebalance_v1_schedules_get_rebalance_domains() {
     use crate::failovermanager as fm;
     let d = first_decision(

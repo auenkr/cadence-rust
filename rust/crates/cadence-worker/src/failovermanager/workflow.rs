@@ -394,15 +394,14 @@ pub async fn failover_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowRe
         .get()
         .await
         .map_err(activity_to_workflow_error)?;
-    let domains = domains.unwrap_or_default();
-    st.borrow_mut().total = domains.len() as i64;
+    st.borrow_mut().total = len_of(&domains);
 
     let pause_ch = ctx.signal_channel(PAUSE_SIGNAL);
     let resume_ch = ctx.signal_channel(RESUME_SIGNAL);
 
     let (s, f) = failover_domains_by_batch(
         &ctx,
-        &domains,
+        domains.as_deref(),
         &params,
         Some((&pause_ch, &resume_ch, &st)),
         false,
@@ -429,7 +428,7 @@ pub async fn failover_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowRe
         .await;
     let (s, f) = failover_domains_by_batch(
         &ctx,
-        &domains,
+        domains.as_deref(),
         &params,
         Some((&pause_ch, &resume_ch, &st)),
         true,
@@ -484,14 +483,14 @@ async fn check_pause_signal(h: PauseHandler<'_>) {
 /// Go `failoverDomainsByBatch`. `pause` is `None` for the rebalance no-op handler.
 async fn failover_domains_by_batch(
     ctx: &WorkflowContext,
-    domains: &[String],
+    domains: Option<&[String]>,
     params: &FailoverParams,
     pause: Option<PauseHandler<'_>>,
     reverse_failover: bool,
 ) -> Result<(Option<Vec<String>>, Option<Vec<String>>), WorkflowError> {
     let mut success: Option<Vec<String>> = None;
     let mut failed: Option<Vec<String>> = None;
-    let total = domains.len() as i64;
+    let total = domains.unwrap_or_default().len() as i64;
     let batch_size = params.batch_failover_size;
     let times = total / batch_size + 1;
     let ao = failover_activity_options();
@@ -511,9 +510,9 @@ async fn failover_domains_by_batch(
         )?;
         let lo = (i * batch_size) as usize;
         let hi = ((i + 1) * batch_size).min(total) as usize;
-        let batch = domains[lo..hi].to_vec();
+        let batch = domains.map(|domains| domains[lo..hi].to_vec());
         let mut ap = FailoverActivityParams {
-            domains: Some(batch.clone()),
+            domains: batch.clone(),
             target_cluster: target_cluster.clone(),
             graceful_failover_timeout_in_seconds: params.graceful_failover_timeout_in_seconds,
             cluster_attributes: None,
@@ -526,7 +525,7 @@ async fn failover_domains_by_batch(
             .get::<FailoverActivityResult>()
             .await
         {
-            Err(_) => push_all(&mut failed, &batch),
+            Err(_) => push_all(&mut failed, batch.as_deref().unwrap_or_default()),
             Ok(r) => {
                 push_all(
                     &mut success,
@@ -586,7 +585,7 @@ pub async fn rebalance_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowR
             batch_failover_wait_time_in_seconds: params.batch_failover_wait_time_in_seconds,
             ..Default::default()
         };
-        let (s, f) = failover_domains_by_batch(&ctx, &domains, &fp, None, false).await?;
+        let (s, f) = failover_domains_by_batch(&ctx, Some(&domains), &fp, None, false).await?;
         result.success_domains.extend(s.unwrap_or_default());
         result.failed_domains.extend(f.unwrap_or_default());
     }
@@ -730,13 +729,12 @@ pub(crate) async fn get_all_domains(
     let mut res = Vec::new();
     let mut token = Vec::new();
     loop {
-        let resp = fc
-            .frontend
-            .domain_api()
-            .list_domains(tonic::Request::new(pb::ListDomainsRequest {
+        let mut client = fc.frontend.domain_api();
+        let resp = actx
+            .frontend_call(client.list_domains(actx.frontend_request(pb::ListDomainsRequest {
                 page_size: 200,
                 next_page_token: token,
-            }))
+            })))
             .await
             .map_err(|e| fail(e.message()))?
             .into_inner();
@@ -807,7 +805,7 @@ pub fn build_active_clusters(target: &str, attrs: &[ClusterAttribute]) -> pb::Ac
 /// Go `FailoverActivity`.
 pub async fn failover_activity(
     fc: FailoverContext,
-    _actx: ActivityContext,
+    actx: ActivityContext,
     raw: Vec<u8>,
 ) -> ActivityOutput {
     let params: FailoverActivityParams = decode_required_activity_params(&raw)?;
@@ -815,7 +813,7 @@ pub async fn failover_activity(
     let is_active_active = !attrs.is_empty();
     let mut result = FailoverActivityResult::default();
     for domain in params.domains.clone().unwrap_or_default() {
-        if let Err(e) = validate_task_list_poller_info(&fc, &params.target_cluster, &domain).await {
+        if let Err(e) = validate_task_list_poller_info(&fc, &actx, &params.target_cluster, &domain).await {
             eprintln!("Failed to validate task list poller info: {e}");
             result
                 .failed_domains
@@ -841,12 +839,8 @@ pub async fn failover_activity(
             paths.push("failover_timeout".into());
         }
         req.update_mask = Some(prost_types::FieldMask { paths });
-        match fc
-            .frontend
-            .domain_api()
-            .update_domain(tonic::Request::new(req))
-            .await
-        {
+        let mut client = fc.frontend.domain_api();
+        match actx.frontend_call(client.update_domain(actx.frontend_request(req))).await {
             Err(_) => result
                 .failed_domains
                 .get_or_insert_with(Vec::new)
@@ -863,25 +857,25 @@ pub async fn failover_activity(
 /// Go `validateTaskListPollerInfo`.
 pub(crate) async fn validate_task_list_poller_info(
     fc: &FailoverContext,
+    actx: &ActivityContext,
     target: &str,
     domain: &str,
 ) -> Result<(), String> {
     let remote = fc.remote_client(target)?;
     let req = || {
-        tonic::Request::new(pb::GetTaskListsByDomainRequest {
+        actx.frontend_request(pb::GetTaskListsByDomainRequest {
             domain: domain.to_owned(),
         })
     };
-    let local = fc
-        .frontend
-        .workflow_api()
-        .get_task_lists_by_domain(req())
+    let mut local_client = fc.frontend.workflow_api();
+    let local = actx
+        .frontend_call(local_client.get_task_lists_by_domain(req()))
         .await
         .map_err(|_| format!("failed to get task list for domain {domain}"))?
         .into_inner();
-    let remote = remote
-        .workflow_api()
-        .get_task_lists_by_domain(req())
+    let mut remote_client = remote.workflow_api();
+    let remote = actx
+        .frontend_call(remote_client.get_task_lists_by_domain(req()))
         .await
         .map_err(|_| format!("failed to get task list for domain {domain}"))?
         .into_inner();
