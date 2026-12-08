@@ -13,7 +13,7 @@ use crate::history_contract::{
 };
 use cadence_thrift::Value;
 use cadence_thrift::{
-    value::{read_struct, write_value, Struct},
+    value::{read_struct, write_value, Struct, ToThrift},
     Error, Reader, Result, TType, Writer,
 };
 
@@ -456,7 +456,7 @@ pub fn sql_workflow_execution_info_to_struct(x: &SqlWorkflowExecutionInfo) -> St
     let stringmap = |m: &std::collections::BTreeMap<String, String>| {
         Map(m.iter().map(|(k, v)| (text(k), text(v))).collect())
     };
-    cadence_thrift::Struct {
+    let mut wire = cadence_thrift::Struct {
         fields: vec![
             (10, data(&x.parent_domain_id)),
             (12, text(&x.parent_workflow_id)),
@@ -526,7 +526,17 @@ pub fn sql_workflow_execution_info_to_struct(x: &SqlWorkflowExecutionInfo) -> St
             (137, data(&x.active_cluster_selection_policy)),
             (138, text(&x.active_cluster_selection_policy_encoding)),
         ],
+    };
+    if let Some(source) = &x.import_source_execution {
+        wire.fields.push((140, Value::Struct(source.to_thrift())));
     }
+    if let Some(timestamp) = x.import_timestamp_unix_nanos {
+        wire.fields.push((142, I64(timestamp)));
+    }
+    if x.import_in_progress {
+        wire.fields.push((144, Bool(true)));
+    }
+    wire
 }
 
 // Decoding is intentionally strict about each Go-declared field's wire type.
@@ -661,6 +671,9 @@ pub fn sql_workflow_execution_info_from_struct(v: &Struct) -> Result<SqlWorkflow
         cron_overlap_policy: i32v(134)?,
         active_cluster_selection_policy: bytes(137)?,
         active_cluster_selection_policy_encoding: string(138)?,
+        import_source_execution: v.opt_struct(140)?,
+        import_timestamp_unix_nanos: v.opt_i64(142)?,
+        import_in_progress: boolv(144)?,
     })
 }
 
@@ -1323,6 +1336,7 @@ mod tests {
             cron_overlap_policy: 2,
             active_cluster_selection_policy: vec![14],
             active_cluster_selection_policy_encoding: "policy".into(),
+            ..Default::default()
         };
         assert_eq!(
             sql_workflow_execution_info_from_struct(&sql_workflow_execution_info_to_struct(
