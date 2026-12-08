@@ -1,7 +1,7 @@
 # ExportWorkflowExecution Frontend RPC port (2026-12-08)
 
 Source: `go/service/frontend/api/export_workflow.go` (pinned Go 1a6c60a63).
-Branch: `t3/export-workflow-frontend-rpc` (candidate branch below). Base 42408fdf8.
+Source branch: `t3/export-workflow-frontend-rpc-cand-20261208` at `2a2ab61e4`, based on `42408fdf8`. Integration branch: `upstream-master-sync-20261207`.
 
 ## Ported behavior
 - Validation order: nil request, empty domain, `CheckExecution`.
@@ -10,8 +10,7 @@ Branch: `t3/export-workflow-frontend-rpc` (candidate branch below). Base 42408fd
   running workflow stops at the last stop event. Later pages: JSON token checked
   for domain/cluster/workflowID/runID. Raw branch read min=1..token.MaxEventID.
 - `noMore && !found` -> BadRequest "LastEventID %d not found in the history".
-- Raw batch bytes preserved; checksum = CRC32-IEEE little endian (hand-rolled to
-  avoid a Cargo.lock change). Response version 1.
+- Raw batch bytes preserved; checksum = CRC32-IEEE little endian using the existing workspace `crc32fast` dependency. Response version 1.
 
 ## Files
 - Logic + unit tests: `rust/crates/cadence-frontend/src/workflow_export.rs`
@@ -26,4 +25,7 @@ Branch: `t3/export-workflow-frontend-rpc` (candidate branch below). Base 42408fd
   frontend_remote_grpc.rs forward arm.
 
 ## Validation
-Nothing was compiled on the host (CI only). See CI result appended below.
+The source and first integrated CI runs cancelled on rustfmt output. The [fresh Frontend retry](https://github.com/auenkr/cadence-rust/actions/runs/47955491944) passed formatting, Clippy and package tests at `9f7ad5d1febde6a0f10b14a3e232e9a0fe0e1a9d`.
+
+- [MySQL with gRPC outbound to Go History](https://github.com/auenkr/cadence-rust/actions/runs/47954691499) builds `52ccdc137c48303cd9adee04f0617d803ae1b62b` and exercises the public gRPC export route.
+- [MySQL with TChannel outbound to Go History](https://github.com/auenkr/cadence-rust/actions/runs/47956412161) adds public gRPC checks for a running execution without a stop event and an explicitly present zero `last_event_id` at `8ff1c58c4`.
