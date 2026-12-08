@@ -31,7 +31,9 @@ pub(crate) async fn enqueue_async_workflow_message(
         .filter(|payload| !payload.data.is_empty())
         .ok_or_else(|| HistoryError::bad_request("payload is required"))?;
     if payload.encoding_type != Some(EncodingType::ThriftRW) {
-        return Err(HistoryError::bad_request("payload encoding must be ThriftRW"));
+        return Err(HistoryError::bad_request(
+            "payload encoding must be ThriftRW",
+        ));
     }
     let request_type = request
         .request_type

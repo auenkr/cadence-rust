@@ -16,9 +16,7 @@ use cadence_api::types::WorkflowExecution;
 
 use super::cancellation::RequestCancelInfo;
 use super::mutable_state_builder::TypedMutableState;
-use super::mutable_state_methods_common::{
-    internal_err, Result, CLOSE_STATUS_CANCELED,
-};
+use super::mutable_state_methods_common::{internal_err, Result, CLOSE_STATUS_CANCELED};
 
 impl TypedMutableState {
     /// Go `IsCancelRequested`.

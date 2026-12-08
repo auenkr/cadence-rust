@@ -79,7 +79,10 @@ mod tests {
             .unwrap();
             let stores = crate::persistence::open(&config).unwrap();
             let store = stores.domain_metadata.as_ref();
-            assert!(store.get_domain_replication_ack_levels().unwrap().is_empty());
+            assert!(store
+                .get_domain_replication_ack_levels()
+                .unwrap()
+                .is_empty());
             for message_id in 0..4 {
                 assert_eq!(
                     store.enqueue_domain_replication_message(vec![42]).unwrap(),
@@ -91,7 +94,10 @@ mod tests {
                 .unwrap();
             purge_once(store).unwrap();
             assert_eq!(
-                store.read_domain_replication_messages(-1, 10).unwrap().len(),
+                store
+                    .read_domain_replication_messages(-1, 10)
+                    .unwrap()
+                    .len(),
                 4
             );
 

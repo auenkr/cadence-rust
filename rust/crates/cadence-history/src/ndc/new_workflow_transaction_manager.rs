@@ -86,10 +86,7 @@ impl<'a> TransactionManagerForNewWorkflow<'a> {
                 target_workflow,
             );
         }
-        if !current_workflow
-            .mutable_state()
-            .is_running_or_importing()
-        {
+        if !current_workflow.mutable_state().is_running_or_importing() {
             return self.execute_transaction(
                 now,
                 NdcTransactionPolicy::CreateAsCurrent,
@@ -186,7 +183,11 @@ impl<'a> TransactionManagerForNewWorkflow<'a> {
             current.release(None);
         }
 
-        if !target.mutable_state().get_execution_info().import_in_progress {
+        if !target
+            .mutable_state()
+            .get_execution_info()
+            .import_in_progress
+        {
             target.reapply_events(&events_seq)?;
         }
 

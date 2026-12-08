@@ -22,8 +22,7 @@ pub struct WorkerStores {
     /// Go TaskManager/ConfigStore behind the worker persistence rate limiter.
     pub task_store: Arc<dyn cadence_persistence::matching_task_store::MatchingTaskStore>,
     /// History node reads behind the worker persistence rate limiter.
-    pub history_nodes:
-        Option<Arc<dyn cadence_persistence::history_reader::HistoryNodeStore>>,
+    pub history_nodes: Option<Arc<dyn cadence_persistence::history_reader::HistoryNodeStore>>,
 }
 
 impl WorkerStores {
@@ -92,14 +91,28 @@ fn from_raw_with_limiter(
     use crate::persistence_ratelimit as rl;
     let gate = rl::Gate(limiter);
     let history_nodes = raw.history_node_store.clone().map(|inner| {
-        Arc::new(rl::LimitedNodes { inner, gate: gate.clone() })
-            as Arc<dyn cadence_persistence::history_reader::HistoryNodeStore>
+        Arc::new(rl::LimitedNodes {
+            inner,
+            gate: gate.clone(),
+        }) as Arc<dyn cadence_persistence::history_reader::HistoryNodeStore>
     });
-    let task_store = Arc::new(rl::LimitedTasks { inner: raw.task_store.clone(), gate: gate.clone() });
+    let task_store = Arc::new(rl::LimitedTasks {
+        inner: raw.task_store.clone(),
+        gate: gate.clone(),
+    });
     Ok(WorkerStores {
-        executions: Arc::new(rl::LimitedExecutions { inner: executions, gate: gate.clone() }),
-        history_v2: Arc::new(rl::LimitedHistory { inner: history_v2, gate: gate.clone() }),
-        domain_metadata: Arc::new(rl::LimitedDomains { inner: domain_metadata, gate }),
+        executions: Arc::new(rl::LimitedExecutions {
+            inner: executions,
+            gate: gate.clone(),
+        }),
+        history_v2: Arc::new(rl::LimitedHistory {
+            inner: history_v2,
+            gate: gate.clone(),
+        }),
+        domain_metadata: Arc::new(rl::LimitedDomains {
+            inner: domain_metadata,
+            gate,
+        }),
         task_store,
         history_nodes,
         raw: Arc::new(raw),

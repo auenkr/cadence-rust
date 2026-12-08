@@ -299,10 +299,8 @@ impl Handler for HandlerImpl {
             .map_err(|error| match error {
                 HistoryError::Cadence(mut error) => {
                     if let cadence_api::CadenceError::ShardOwnershipLost(lost) = error.as_mut() {
-                        lost.message = format!(
-                            "Shard is not owned by host: {}",
-                            env.membership.who_am_i()
-                        );
+                        lost.message =
+                            format!("Shard is not owned by host: {}", env.membership.who_am_i());
                     }
                     HistoryError::Cadence(error)
                 }
@@ -706,7 +704,9 @@ impl Handler for HandlerImpl {
             .as_ref()
             .ok_or_else(|| HistoryError::from(constants::err_workflow_execution_not_set()))?;
         if request.token_id <= 0 {
-            return Err(HistoryError::bad_request("Semaphore token id not set on request."));
+            return Err(HistoryError::bad_request(
+                "Semaphore token id not set on request.",
+            ));
         }
         self.engine(&execution.workflow_id)
             .await?

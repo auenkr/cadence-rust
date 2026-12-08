@@ -1471,7 +1471,8 @@ pub struct HistoryEvent {
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub semaphore_token_lost_event_attributes: Option<crate::tasks::SemaphoreTokenLostEventAttributes>,
+    pub semaphore_token_lost_event_attributes:
+        Option<crate::tasks::SemaphoreTokenLostEventAttributes>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -230,7 +230,9 @@ async fn upload_history(
             Backend::S3(store, region) => {
                 s3_archive_history(store.as_ref(), region, &uri, &req, &source, &options)
             }
-            Backend::Gcs(store) => gcs_archive_history(store.as_ref(), &uri, &req, &source, &options),
+            Backend::Gcs(store) => {
+                gcs_archive_history(store.as_ref(), &uri, &req, &source, &options)
+            }
         }
     })
     .await
@@ -461,8 +463,7 @@ impl HistoryBatchSource for NodeBatchSource {
             };
             let is_last = !iter.has_next();
             if let Value::Array(mut body) = blob["body"].take() {
-                if is_history_mutated(request, &body, is_last)
-                    && !self.archive_incomplete_history()
+                if is_history_mutated(request, &body, is_last) && !self.archive_incomplete_history()
                 {
                     return Err(ArchiverError::Other(ERR_HISTORY_MUTATED.into()));
                 }

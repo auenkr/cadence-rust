@@ -235,8 +235,7 @@ pub fn build_queue_v2(
 /// Go `NewVisibilityQueueFactory(...).CreateQueue(shard, ...)`: `None` unless
 /// `history.enableVisibilityQueue` is true for the shard (default false).
 pub fn build_visibility_queue_v2(exec: &QueueV2Exec) -> Option<Arc<dyn QueueProcessor>> {
-    let factory =
-        new_visibility_queue_factory(exec.visibility_processor.clone(), exec.env.clone());
+    let factory = new_visibility_queue_factory(exec.visibility_processor.clone(), exec.env.clone());
     factory
         .create_queue(
             exec.shard.clone(),

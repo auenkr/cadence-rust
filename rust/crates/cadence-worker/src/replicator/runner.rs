@@ -298,7 +298,10 @@ pub fn start(
         .unwrap_or_default();
     let remotes = crate::service::remote_endpoints(svc);
     let semaphores = stores.raw.history_cassandra.as_ref().map_or_else(
-        || Arc::new(cadence_persistence::SqlUnsupportedSemaphorePersistence) as Arc<dyn SemaphorePersistence>,
+        || {
+            Arc::new(cadence_persistence::SqlUnsupportedSemaphorePersistence)
+                as Arc<dyn SemaphorePersistence>
+        },
         |cassandra| cassandra.semaphores.clone(),
     );
     let persistence = &stores.domain_metadata;

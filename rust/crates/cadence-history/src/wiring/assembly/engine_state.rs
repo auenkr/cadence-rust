@@ -664,7 +664,8 @@ impl MutableState for EngineMutableState {
     fn add_record_child_execution_completed_task(&self, version: i64) -> HResult<()> {
         use crate::task::deps::ptask_type::TRANSFER_TASK_TYPE_RECORD_CHILD_EXECUTION_COMPLETED;
         let mut g = self.inner.lock().unwrap();
-        let mut task = g.transfer_base(TRANSFER_TASK_TYPE_RECORD_CHILD_EXECUTION_COMPLETED, version);
+        let mut task =
+            g.transfer_base(TRANSFER_TASK_TYPE_RECORD_CHILD_EXECUTION_COMPLETED, version);
         task.target_domain_id = g.exec.parent_domain_id.clone();
         task.target_workflow_id = g.exec.parent_workflow_id.clone();
         task.target_run_id = g.exec.parent_run_id.clone();

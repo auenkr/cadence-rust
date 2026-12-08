@@ -69,7 +69,11 @@ impl AsyncWorkflowQueueManager {
     }
 
     pub async fn enqueue(&self, request: &EnqueueRequest<'_>) -> Result<(), EnqueueError> {
-        if self.limiter.as_ref().is_some_and(|limiter| !limiter.allow()) {
+        if self
+            .limiter
+            .as_ref()
+            .is_some_and(|limiter| !limiter.allow())
+        {
             return Err(EnqueueError::RateLimited);
         }
 
@@ -80,7 +84,9 @@ impl AsyncWorkflowQueueManager {
             )));
         }
         if request.source_cluster.is_empty() {
-            return Err(EnqueueError::BadRequest("SourceCluster must not be empty".into()));
+            return Err(EnqueueError::BadRequest(
+                "SourceCluster must not be empty".into(),
+            ));
         }
         if request.message_id <= 0 {
             return Err(EnqueueError::BadRequest(format!(
@@ -96,7 +102,9 @@ impl AsyncWorkflowQueueManager {
             ("PayloadEncoding", request.payload_encoding.is_empty()),
         ] {
             if empty {
-                return Err(EnqueueError::BadRequest(format!("{field} must not be empty")));
+                return Err(EnqueueError::BadRequest(format!(
+                    "{field} must not be empty"
+                )));
             }
         }
         self.store.enqueue(request, SystemTime::now()).await

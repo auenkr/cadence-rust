@@ -438,7 +438,10 @@ impl SemaphorePersistence for CassandraSemaphorePersistence {
         };
         let rows = result.into_rows_result().map_err(Self::internal)?;
         let mut output = Vec::new();
-        for row in rows.rows::<(i32, Option<String>)>().map_err(Self::internal)? {
+        for row in rows
+            .rows::<(i32, Option<String>)>()
+            .map_err(Self::internal)?
+        {
             let (token_id, holder) = row.map_err(Self::internal)?;
             output.push(SemaphoreRow::Token {
                 token_id,

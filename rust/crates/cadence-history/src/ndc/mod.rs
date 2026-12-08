@@ -190,7 +190,8 @@ pub trait NdcMutableState {
     fn has_buffered_events(&self) -> bool;
     fn is_workflow_execution_running(&self) -> bool;
     fn is_running_or_importing(&self) -> bool {
-        self.is_workflow_execution_running() || self.get_workflow_state() == WorkflowState::Preparing
+        self.is_workflow_execution_running()
+            || self.get_workflow_state() == WorkflowState::Preparing
     }
     fn restore_import(
         &mut self,
@@ -198,7 +199,9 @@ pub trait NdcMutableState {
         _source: Option<WorkflowExecution>,
         _timestamp_nanos: Option<i64>,
     ) -> NdcResult<()> {
-        Err(NdcError::internal("mutable state does not support workflow import"))
+        Err(NdcError::internal(
+            "mutable state does not support workflow import",
+        ))
     }
     fn is_current_workflow_guaranteed(&self) -> bool;
     fn get_workflow_state(&self) -> WorkflowState;

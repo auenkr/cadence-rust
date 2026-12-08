@@ -58,7 +58,10 @@ impl VisibilityQueryValidator {
         valid_search_attributes: HashMap<String, IndexedValueType>,
         pinot_optimized_query_columns: Option<HashSet<String>>,
     ) -> Self {
-        Self { valid_search_attributes, pinot_optimized_query_columns }
+        Self {
+            valid_search_attributes,
+            pinot_optimized_query_columns,
+        }
     }
 
     /// Go `ValidateQuery`.
@@ -67,12 +70,13 @@ impl VisibilityQueryValidator {
             return Ok(String::new());
         }
         let wc = where_clause.trim();
-        let parsed = parse_clause(wc).map_err(|_| {
-            PinotError::BadRequest(format!("Invalid query: syntax error in: {wc}"))
-        })?;
+        let parsed = parse_clause(wc)
+            .map_err(|_| PinotError::BadRequest(format!("Invalid query: syntax error in: {wc}")))?;
         let mut res = String::new();
         if let Some(w) = &parsed.where_ {
-            res = self.validate_where_expr(w).map_err(PinotError::BadRequest)?;
+            res = self
+                .validate_where_expr(w)
+                .map_err(PinotError::BadRequest)?;
         }
         if !parsed.order.is_empty() {
             let items: Vec<String> = parsed
@@ -108,8 +112,15 @@ impl VisibilityQueryValidator {
         }
     }
 
-    fn validate_range_expr(&self, l: &Operand, not: bool, from: &Operand, to: &Operand) -> Result<String, String> {
-        let col = col_name(l).ok_or_else(|| err("invalid range expression: fail to get colname"))?;
+    fn validate_range_expr(
+        &self,
+        l: &Operand,
+        not: bool,
+        from: &Operand,
+        to: &Operand,
+    ) -> Result<String, String> {
+        let col =
+            col_name(l).ok_or_else(|| err("invalid range expression: fail to get colname"))?;
         if !self.is_valid_search_attributes(&col) {
             return Err(format!("invalid search attribute {col:?}"));
         }
@@ -118,22 +129,31 @@ impl VisibilityQueryValidator {
             let mut to = to.clone();
             if is_time_key(&col) {
                 if let Some(v) = sql_val(&from) {
-                    from = trim_time(v).map_err(|e| format!("trim time field {col} got error: {e}"))?;
+                    from = trim_time(v)
+                        .map_err(|e| format!("trim time field {col} got error: {e}"))?;
                 }
                 if let Some(v) = sql_val(&to) {
-                    to = trim_time(v).map_err(|e| format!("trim time field {col} got error: {e}"))?;
+                    to = trim_time(v)
+                        .map_err(|e| format!("trim time field {col} got error: {e}"))?;
                 }
             }
             return Ok(fmt_expr(&Expr::Range(l.clone(), not, from, to)));
         }
-        let lo = sql_val(from).ok_or_else(|| err("invalid range expression: fail to get lowerbound"))?;
-        let hi = sql_val(to).ok_or_else(|| err("invalid range expression: fail to get upperbound"))?;
+        let lo =
+            sql_val(from).ok_or_else(|| err("invalid range expression: fail to get lowerbound"))?;
+        let hi =
+            sql_val(to).ok_or_else(|| err("invalid range expression: fail to get upperbound"))?;
         Ok(format!(
             "(JSON_MATCH(Attr, '\"$.{col}\" is not null') AND CAST(JSON_EXTRACT_SCALAR(Attr, '$.{col}') AS INT) >= {lo} AND CAST(JSON_EXTRACT_SCALAR(Attr, '$.{col}') AS INT) <= {hi})"
         ))
     }
 
-    fn validate_comparison_expr(&self, l: &Operand, op: &str, r: &Operand) -> Result<String, String> {
+    fn validate_comparison_expr(
+        &self,
+        l: &Operand,
+        op: &str,
+        r: &Operand,
+    ) -> Result<String, String> {
         let col = col_name(l).ok_or_else(|| err("invalid comparison expression, left"))?;
         if !self.is_valid_search_attributes(&col) {
             return Err(format!("invalid search attribute {col:?}"));
@@ -151,7 +171,9 @@ impl VisibilityQueryValidator {
 
     /// Go `IsOptimizedQueryColumn`.
     pub fn is_optimized_query_column(&self, col: &str) -> bool {
-        self.pinot_optimized_query_columns.as_ref().is_some_and(|m| m.contains(col))
+        self.pinot_optimized_query_columns
+            .as_ref()
+            .is_some_and(|m| m.contains(col))
     }
 
     fn process_system_bool_key(&self, col: &str, r: &Operand) -> Result<String, String> {
@@ -164,32 +186,46 @@ impl VisibilityQueryValidator {
                 }
                 Ok(format!("{col} = {v}"))
             }
-            o => Err(format!("failed to process a bool key to SQLVal: {}", fmt_operand(o))),
+            o => Err(format!(
+                "failed to process a bool key to SQLVal: {}",
+                fmt_operand(o)
+            )),
         }
     }
 
-    fn process_system_key(&self, l: &Operand, col: &str, op: &str, r: &Operand) -> Result<String, String> {
+    fn process_system_key(
+        &self,
+        l: &Operand,
+        col: &str,
+        op: &str,
+        r: &Operand,
+    ) -> Result<String, String> {
         if is_system_bool_key(col) {
             return self.process_system_bool_key(col, r);
         }
         if op == "like" {
-            let v = sql_val(r).ok_or_else(|| format!("right comparison is invalid: {}", fmt_operand(r)))?;
+            let v = sql_val(r)
+                .ok_or_else(|| format!("right comparison is invalid: {}", fmt_operand(r)))?;
             return Ok(format!("TEXT_MATCH({col}, '/.*{v}.*/')"));
         }
         let mut right = r.clone();
         if op != "=" && op != "!=" {
             if is_time_key(col) {
-                let v = sql_val(r).ok_or_else(|| format!("right comparison is invalid: {}", fmt_operand(r)))?;
-                right = trim_time(v).map_err(|e| format!("trim time field {col} got error: {e}"))?;
+                let v = sql_val(r)
+                    .ok_or_else(|| format!("right comparison is invalid: {}", fmt_operand(r)))?;
+                right =
+                    trim_time(v).map_err(|e| format!("trim time field {col} got error: {e}"))?;
             }
             return Ok(fmt_expr(&Expr::Cmp(l.clone(), op.to_string(), right)));
         }
         match r {
             Operand::Val(v, _) => {
                 if is_time_key(col) {
-                    right = trim_time(v).map_err(|e| format!("trim time field {col} got error: {e}"))?;
+                    right = trim_time(v)
+                        .map_err(|e| format!("trim time field {col} got error: {e}"))?;
                 } else if col == "CloseStatus" {
-                    right = parse_close_status(v).map_err(|e| format!("parse CloseStatus field got error: {e}"))?;
+                    right = parse_close_status(v)
+                        .map_err(|e| format!("parse CloseStatus field got error: {e}"))?;
                 }
             }
             Operand::Col(n, _) => {
@@ -197,7 +233,11 @@ impl VisibilityQueryValidator {
                 if v != "missing" {
                     return Err(format!("right comparison is invalid string value: {v}"));
                 }
-                let nv = if col.to_lowercase() == "historylength" { "0" } else { "-1" };
+                let nv = if col.to_lowercase() == "historylength" {
+                    "0"
+                } else {
+                    "-1"
+                };
                 right = Operand::Val(nv.into(), false);
             }
             o => return Err(format!("right comparison is invalid: {}", fmt_operand(o))),
@@ -232,7 +272,8 @@ impl VisibilityQueryValidator {
             IndexedValueType::String => process_custom_string(&operator, col, v, optimized),
             IndexedValueType::Keyword => process_custom_keyword(&operator, col, v, optimized),
             IndexedValueType::Datetime => {
-                let t = trim_time(v).map_err(|e| format!("trim time field {col} got error: {e}"))?;
+                let t =
+                    trim_time(v).map_err(|e| format!("trim time field {col} got error: {e}"))?;
                 let tv = sql_val(&t).unwrap_or_default().to_string();
                 process_custom_num(&operator, col, &tv, "BIGINT")
             }
@@ -347,13 +388,25 @@ mod tests {
     fn go_validate_query_cases() {
         assert_eq!(ok(""), "");
         assert_eq!(ok("WorkflowID = 'wid'"), "WorkflowID = 'wid'");
-        assert_eq!(ok("WorkflowID = 'wid' order by StartTime desc"), "WorkflowID = 'wid' order by StartTime desc");
-        assert_eq!(ok("WorkflowID = 'wid' and (RunID = 'rid' or WorkflowType = 'type')"), "WorkflowID = 'wid' and (RunID = 'rid' or WorkflowType = 'type')");
-        assert_eq!(ok("WorkflowID = 'wid' or RunID = 'rid'"), "(WorkflowID = 'wid' or RunID = 'rid')");
+        assert_eq!(
+            ok("WorkflowID = 'wid' order by StartTime desc"),
+            "WorkflowID = 'wid' order by StartTime desc"
+        );
+        assert_eq!(
+            ok("WorkflowID = 'wid' and (RunID = 'rid' or WorkflowType = 'type')"),
+            "WorkflowID = 'wid' and (RunID = 'rid' or WorkflowType = 'type')"
+        );
+        assert_eq!(
+            ok("WorkflowID = 'wid' or RunID = 'rid'"),
+            "(WorkflowID = 'wid' or RunID = 'rid')"
+        );
         assert_eq!(ok("WorkflowID = 'wid' and CustomStringField = 'custom'"), "WorkflowID = 'wid' and JSON_MATCH(Attr, '\"$.CustomStringField\" is not null') AND JSON_MATCH(Attr, 'REGEXP_LIKE(\"$.CustomStringField\", ''.*custom.*'')')");
         assert_eq!(ok("CustomKeywordField = 'keyword'"), "(JSON_MATCH(Attr, '\"$.CustomKeywordField\"=''keyword''') or JSON_MATCH(Attr, '\"$.CustomKeywordField[*]\"=''keyword'''))");
         assert_eq!(ok("CustomKeywordField != 'keyword'"), "(JSON_MATCH(Attr, '\"$.CustomKeywordField\"!=''keyword''') and JSON_MATCH(Attr, '\"$.CustomKeywordField[*]\"!=''keyword'''))");
-        assert_eq!(ok("CustomIntField = 1"), "JSON_MATCH(Attr, '\"$.CustomIntField\"=''1''')");
+        assert_eq!(
+            ok("CustomIntField = 1"),
+            "JSON_MATCH(Attr, '\"$.CustomIntField\"=''1''')"
+        );
         assert_eq!(ok("CustomIntField > 1"), "(JSON_MATCH(Attr, '\"$.CustomIntField\" is not null') AND CAST(JSON_EXTRACT_SCALAR(Attr, '$.CustomIntField') AS INT) > 1)");
         assert_eq!(ok("CustomIntField BETWEEN 1 AND 2"), "(JSON_MATCH(Attr, '\"$.CustomIntField\" is not null') AND CAST(JSON_EXTRACT_SCALAR(Attr, '$.CustomIntField') AS INT) >= 1 AND CAST(JSON_EXTRACT_SCALAR(Attr, '$.CustomIntField') AS INT) <= 2)");
         assert_eq!(ok("CloseTime = missing"), "CloseTime = -1");
@@ -361,11 +414,20 @@ mod tests {
         assert_eq!(ok("CloseStatus = 'COMPLETED'"), "CloseStatus = 0");
         assert_eq!(ok("CloseStatus = 'completed'"), "CloseStatus = 0");
         assert_eq!(ok("CloseStatus = '1'"), "CloseStatus = 1");
-        assert_eq!(ok("StartTime > 1707319950934000000"), "StartTime > 1707319950934");
-        assert_eq!(ok("StartTime = '2024-02-07T15:32:30Z'"), "StartTime = 1707319950000");
+        assert_eq!(
+            ok("StartTime > 1707319950934000000"),
+            "StartTime > 1707319950934"
+        );
+        assert_eq!(
+            ok("StartTime = '2024-02-07T15:32:30Z'"),
+            "StartTime = 1707319950000"
+        );
         assert_eq!(ok("IsCron = true"), "IsCron = true");
         assert_eq!(ok("IsCron = 'false'"), "IsCron = false");
-        assert_eq!(ok("WorkflowID like 'wid'"), "TEXT_MATCH(WorkflowID, '/.*wid.*/')");
+        assert_eq!(
+            ok("WorkflowID like 'wid'"),
+            "TEXT_MATCH(WorkflowID, '/.*wid.*/')"
+        );
         assert_eq!(ok("CustomKeywordField in ('a', 'b')"), "JSON_MATCH(Attr, '\"$.CustomKeywordField\" IN (''a'',''b'')') or JSON_MATCH(Attr, '\"$.CustomKeywordField[*]\" IN (''a'',''b'')')");
         assert_eq!(ok("CustomStringField = ''"), "JSON_MATCH(Attr, '\"$.CustomStringField\" is not null') AND JSON_MATCH(Attr, 'REGEXP_LIKE(\"$.CustomStringField\", ''^$'')')");
         assert_eq!(ok("order by CloseTime desc"), " order by CloseTime desc");
@@ -374,18 +436,32 @@ mod tests {
     #[test]
     fn go_validate_query_errors() {
         let v = validator();
-        assert!(matches!(v.validate_query("Invalid = 'x'"), Err(PinotError::BadRequest(m)) if m == "invalid search attribute \"Invalid\""));
-        assert!(matches!(v.validate_query("IsCron = 'x'"), Err(PinotError::BadRequest(m)) if m == "invalid bool value in pinot_query_validator: x"));
-        assert!(matches!(v.validate_query("CloseTime = abc"), Err(PinotError::BadRequest(m)) if m == "right comparison is invalid string value: abc"));
-        assert!(matches!(v.validate_query("StartTime > 'bad'"), Err(PinotError::BadRequest(m)) if m.starts_with("trim time field StartTime got error")));
-        assert!(matches!(v.validate_query("WorkflowID = "), Err(PinotError::BadRequest(m)) if m.starts_with("Invalid query: ")));
+        assert!(
+            matches!(v.validate_query("Invalid = 'x'"), Err(PinotError::BadRequest(m)) if m == "invalid search attribute \"Invalid\"")
+        );
+        assert!(
+            matches!(v.validate_query("IsCron = 'x'"), Err(PinotError::BadRequest(m)) if m == "invalid bool value in pinot_query_validator: x")
+        );
+        assert!(
+            matches!(v.validate_query("CloseTime = abc"), Err(PinotError::BadRequest(m)) if m == "right comparison is invalid string value: abc")
+        );
+        assert!(
+            matches!(v.validate_query("StartTime > 'bad'"), Err(PinotError::BadRequest(m)) if m.starts_with("trim time field StartTime got error"))
+        );
+        assert!(
+            matches!(v.validate_query("WorkflowID = "), Err(PinotError::BadRequest(m)) if m.starts_with("Invalid query: "))
+        );
     }
 
     #[test]
     fn optimized_columns() {
         let mut v = validator();
-        v.pinot_optimized_query_columns = Some(["CustomStringField".to_string()].into_iter().collect());
-        assert_eq!(v.validate_query("CustomStringField = 'a-b'").unwrap(), "CustomStringField = 'ab'");
+        v.pinot_optimized_query_columns =
+            Some(["CustomStringField".to_string()].into_iter().collect());
+        assert_eq!(
+            v.validate_query("CustomStringField = 'a-b'").unwrap(),
+            "CustomStringField = 'ab'"
+        );
     }
 
     #[test]

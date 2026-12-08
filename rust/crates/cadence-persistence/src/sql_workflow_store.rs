@@ -1324,7 +1324,16 @@ impl GoExecutionStore for SqlWorkflowStore {
         max_timestamp: i64,
         batch_size: i32,
     ) -> Result<Vec<TimerTask>, PersistenceError> {
-        Ok(self.select_timer_tasks_page(shard_id, min_timestamp, max_timestamp, batch_size, Vec::new()).await?.0)
+        Ok(self
+            .select_timer_tasks_page(
+                shard_id,
+                min_timestamp,
+                max_timestamp,
+                batch_size,
+                Vec::new(),
+            )
+            .await?
+            .0)
     }
     async fn select_timer_tasks_page(
         &self,
@@ -1832,7 +1841,13 @@ mod check_state_tests {
             assert!(check_workflow_state(s).is_ok(), "state {s}");
         }
         for s in [-1, 4, 7] {
-            assert!(check_workflow_state(s).unwrap_err().to_string().contains("unknown workflow state"), "state {s}");
+            assert!(
+                check_workflow_state(s)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("unknown workflow state"),
+                "state {s}"
+            );
         }
     }
 }

@@ -91,8 +91,21 @@ pub struct BlobstoreWriter<T> {
 }
 
 impl<T: Serialize> BlobstoreWriter<T> {
-    pub fn new(uuid: String, extension: Extension, client: Arc<dyn Client>, flush_threshold: usize) -> Self {
-        Self { client, uuid, extension, flush_threshold, entities: Vec::new(), current_page: 0, flushed_pages: Vec::new() }
+    pub fn new(
+        uuid: String,
+        extension: Extension,
+        client: Arc<dyn Client>,
+        flush_threshold: usize,
+    ) -> Self {
+        Self {
+            client,
+            uuid,
+            extension,
+            flush_threshold,
+            entities: Vec::new(),
+            current_page: 0,
+            flushed_pages: Vec::new(),
+        }
     }
 
     pub async fn add(&mut self, e: T) -> Result<(), String> {
@@ -127,7 +140,10 @@ impl<T: Serialize> BlobstoreWriter<T> {
             body.extend(serde_json::to_vec(e).map_err(|e| e.to_string())?);
             body.extend_from_slice(SEPARATOR_TOKEN);
         }
-        let blob = Blob { tags: Default::default(), body };
+        let blob = Blob {
+            tags: Default::default(),
+            body,
+        };
         put_with_retry(self.client.clone(), key, blob).await?;
         self.flushed_pages.push(self.current_page);
         self.current_page += 1;
@@ -146,11 +162,14 @@ async fn put_with_retry(client: Arc<dyn Client>, key: String, blob: Blob) -> Res
     loop {
         attempt += 1;
         let (c, k, b) = (client.clone(), key.clone(), blob.clone());
-        let r = match tokio::time::timeout(TIMEOUT, tokio::task::spawn_blocking(move || c.put(&k, &b))).await {
-            Ok(Ok(r)) => r,
-            Ok(Err(e)) => Err(e.to_string()),
-            Err(_) => Err("context deadline exceeded".into()),
-        };
+        let r =
+            match tokio::time::timeout(TIMEOUT, tokio::task::spawn_blocking(move || c.put(&k, &b)))
+                .await
+            {
+                Ok(Ok(r)) => r,
+                Ok(Err(e)) => Err(e.to_string()),
+                Err(_) => Err("context deadline exceeded".into()),
+            };
         let err = match r {
             Ok(()) => return Ok(()),
             Err(e) => e,
@@ -174,7 +193,13 @@ pub struct BlobstoreIterator<E> {
 
 impl<E: Entity> BlobstoreIterator<E> {
     pub fn new(client: Arc<dyn Client>, keys: Keys) -> Self {
-        let mut it = Self { client, next_page: Some(keys.min_page), keys, buffered: Default::default(), pending_err: None };
+        let mut it = Self {
+            client,
+            next_page: Some(keys.min_page),
+            keys,
+            buffered: Default::default(),
+            pending_err: None,
+        };
         it.advance();
         it
     }
@@ -187,7 +212,11 @@ impl<E: Entity> BlobstoreIterator<E> {
             match fetch_page::<E>(&*self.client, &self.keys, index) {
                 Ok(entities) => {
                     self.buffered.extend(entities);
-                    self.next_page = if index + 1 > self.keys.max_page { None } else { Some(index + 1) };
+                    self.next_page = if index + 1 > self.keys.max_page {
+                        None
+                    } else {
+                        Some(index + 1)
+                    };
                 }
                 Err(e) => self.pending_err = Some(e),
             }
@@ -214,7 +243,11 @@ impl<E: Entity> BlobstoreIterator<E> {
     }
 }
 
-fn fetch_page<E: Entity>(client: &dyn Client, keys: &Keys, index: i64) -> Result<Vec<ScanOutputEntity<E>>, String> {
+fn fetch_page<E: Entity>(
+    client: &dyn Client,
+    keys: &Keys,
+    index: i64,
+) -> Result<Vec<ScanOutputEntity<E>>, String> {
     let blob = client.get(&page_number_to_key(&keys.uuid, keys.extension, index))?;
     let mut out = Vec::new();
     for part in split(&blob.body, SEPARATOR_TOKEN) {
@@ -255,16 +288,32 @@ mod tests {
     #[tokio::test]
     async fn writer_iterator_roundtrip() {
         let dir = std::env::temp_dir().join(format!("recon-{}", uuid::Uuid::new_v4()));
-        let client: Arc<dyn Client> = Arc::new(FileClient::new(Some(dir.to_str().unwrap())).unwrap());
+        let client: Arc<dyn Client> =
+            Arc::new(FileClient::new(Some(dir.to_str().unwrap())).unwrap());
         let mut w = BlobstoreWriter::new("u".into(), Extension::Corrupted, client.clone(), 2);
         assert!(w.flushed_keys().is_none());
         for i in 0..7 {
             let e = CurrentExecution {
                 current_run_id: "c".into(),
-                execution: Execution { shard_id: i, domain_id: "d".into(), workflow_id: "w".into(), run_id: "r".into(), state: 1 },
+                execution: Execution {
+                    shard_id: i,
+                    domain_id: "d".into(),
+                    workflow_id: "w".into(),
+                    run_id: "r".into(),
+                    state: 1,
+                },
             };
-            let r = ManagerCheckResult { check_result_type: CheckResultType::Corrupted, determining_invariant_type: None, check_results: None };
-            w.add(ScanOutputEntity { execution: e, result: r }).await.unwrap();
+            let r = ManagerCheckResult {
+                check_result_type: CheckResultType::Corrupted,
+                determining_invariant_type: None,
+                check_results: None,
+            };
+            w.add(ScanOutputEntity {
+                execution: e,
+                result: r,
+            })
+            .await
+            .unwrap();
         }
         w.flush().await.unwrap();
         let keys = w.flushed_keys().unwrap();
@@ -273,7 +322,15 @@ mod tests {
         let mut it = BlobstoreIterator::<CurrentExecution>::new(client, keys);
         let mut n = 0;
         while it.has_next() {
-            assert_eq!(it.next_entity().unwrap().unwrap().execution.execution.shard_id, n);
+            assert_eq!(
+                it.next_entity()
+                    .unwrap()
+                    .unwrap()
+                    .execution
+                    .execution
+                    .shard_id,
+                n
+            );
             n += 1;
         }
         assert_eq!(n, 7);

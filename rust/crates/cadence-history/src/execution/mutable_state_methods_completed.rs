@@ -101,7 +101,11 @@ impl TypedMutableState {
         first_event_id: i64,
         event: &HistoryEvent,
     ) -> Result<()> {
-        self.apply_workflow_close(first_event_id, super::mutable_state_methods_common::CLOSE_STATUS_TERMINATED, event)
+        self.apply_workflow_close(
+            first_event_id,
+            super::mutable_state_methods_common::CLOSE_STATUS_TERMINATED,
+            event,
+        )
     }
 
     /// Go `ReplicateWorkflowExecutionContinuedAsNewEvent`. The production path is
@@ -111,7 +115,11 @@ impl TypedMutableState {
         first_event_id: i64,
         event: &HistoryEvent,
     ) -> Result<()> {
-        self.apply_workflow_close(first_event_id, super::mutable_state_methods_common::CLOSE_STATUS_CONTINUED_AS_NEW, event)
+        self.apply_workflow_close(
+            first_event_id,
+            super::mutable_state_methods_common::CLOSE_STATUS_CONTINUED_AS_NEW,
+            event,
+        )
     }
 
     /// Go `AddFailWorkflowEvent`.
@@ -183,7 +191,9 @@ mod close_task_tests {
 
     #[test]
     fn replicated_import_close_preserves_phase_and_suppresses_close_tasks() {
-        use super::super::mutable_state_methods_common::{CLOSE_STATUS_COMPLETED, WORKFLOW_STATE_ZOMBIE};
+        use super::super::mutable_state_methods_common::{
+            CLOSE_STATUS_COMPLETED, WORKFLOW_STATE_ZOMBIE,
+        };
         use cadence_persistence::history_contract::WORKFLOW_STATE_PREPARING;
 
         let mut ms = TypedMutableState::new();

@@ -415,17 +415,19 @@ impl Core {
                     }),
                     input: Some(pb::Payload { data: p.input }),
                     execution_start_to_close_timeout: Some(prost_types::Duration {
-                        seconds: p.execution_timeout.map_or(
-                            i64::from(info.execution_start_to_close_seconds),
-                            |d| d.as_secs() as i64,
-                        ),
+                        seconds: p
+                            .execution_timeout
+                            .map_or(i64::from(info.execution_start_to_close_seconds), |d| {
+                                d.as_secs() as i64
+                            }),
                         nanos: 0,
                     }),
                     task_start_to_close_timeout: Some(prost_types::Duration {
-                        seconds: p.task_timeout.map_or(
-                            i64::from(info.task_start_to_close_seconds),
-                            |d| d.as_secs() as i64,
-                        ),
+                        seconds: p
+                            .task_timeout
+                            .map_or(i64::from(info.task_start_to_close_seconds), |d| {
+                                d.as_secs() as i64
+                            }),
                         nanos: 0,
                     }),
                     ..Default::default()

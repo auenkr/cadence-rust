@@ -8,13 +8,13 @@ use cadence_api::types::{VersionHistories, WorkflowExecution};
 use cadence_persistence::version_history::VersionHistoriesExt;
 use cadence_thrift::value::FromThrift as _;
 
+use crate::engine::deps::{WORKFLOW_STATE_CORRUPTED, WORKFLOW_STATE_PREPARING};
 use crate::execution::context::{TransactionState, WorkflowEvents, WorkflowExecutionKey};
 use crate::execution::mutable_state_builder::{TypedMutableState, EMPTY_VERSION};
 use crate::execution::mutable_state_methods_common::{
     TaskGenEnv, CLOSE_STATUS_NONE, WORKFLOW_STATE_COMPLETED, WORKFLOW_STATE_CREATED,
     WORKFLOW_STATE_RUNNING, WORKFLOW_STATE_ZOMBIE,
 };
-use crate::engine::deps::{WORKFLOW_STATE_CORRUPTED, WORKFLOW_STATE_PREPARING};
 use crate::execution::workflow::{TransactionPolicy, WorkflowState};
 use crate::ndc::{
     NdcActivityInfo, NdcError, NdcExecutionInfo, NdcMutableState, NdcResult, SyncActivityRequest,
@@ -471,7 +471,9 @@ impl NdcMutableState for OwnedNdcMutableState {
     fn update_workflow_state(&mut self, state: WorkflowState) -> NdcResult<()> {
         // Go preserves close status when suppressing or reviving an import.
         let close_status = match state {
-            WorkflowState::Completed | WorkflowState::Preparing => self.typed.execution_info.close_status,
+            WorkflowState::Completed | WorkflowState::Preparing => {
+                self.typed.execution_info.close_status
+            }
             WorkflowState::Zombie if self.typed.execution_info.import_in_progress => {
                 self.typed.execution_info.close_status
             }
@@ -742,12 +744,19 @@ mod tests {
         state.typed_mut().execution_info.state = WORKFLOW_STATE_CORRUPTED;
         assert_eq!(state.get_workflow_state(), WorkflowState::Corrupted);
         // Go UpdateWorkflowStateCloseStatus: Corrupted -> any is "unknown workflow state".
-        let err = state.update_workflow_state(WorkflowState::Running).unwrap_err();
+        let err = state
+            .update_workflow_state(WorkflowState::Running)
+            .unwrap_err();
         assert!(err.to_string().contains("unknown workflow state"), "{err}");
         // Running -> Corrupted is also rejected by Go's table.
         state.typed_mut().execution_info.state = WORKFLOW_STATE_RUNNING;
-        let err = state.update_workflow_state(WorkflowState::Corrupted).unwrap_err();
-        assert!(err.to_string().contains("unknown workflow state: 5"), "{err}");
+        let err = state
+            .update_workflow_state(WorkflowState::Corrupted)
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("unknown workflow state: 5"),
+            "{err}"
+        );
     }
 
     #[test]

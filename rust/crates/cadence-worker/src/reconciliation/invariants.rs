@@ -11,8 +11,9 @@ use super::entity::{
 };
 use super::fetcher::Retryer;
 use super::invariant::{
-    BoxFut, CheckResult, CheckResultType as C, FixResult, FixResultType as F, Invariant, CONCRETE_EXECUTION_EXISTS,
-    HISTORY_EXISTS, HISTORY_INVALID, INACTIVE_DOMAIN_EXISTS, MISMATCHED_RECORDS, OPEN_CURRENT_EXECUTION, TIMER_INVALID,
+    BoxFut, CheckResult, CheckResultType as C, FixResult, FixResultType as F, Invariant,
+    CONCRETE_EXECUTION_EXISTS, HISTORY_EXISTS, HISTORY_INVALID, INACTIVE_DOMAIN_EXISTS,
+    MISMATCHED_RECORDS, OPEN_CURRENT_EXECUTION, TIMER_INVALID,
 };
 
 pub const FIRST_EVENT_ID: i64 = 1;
@@ -51,8 +52,19 @@ pub fn execution_open(e: &AnyEntity) -> bool {
 pub async fn check_before_fix(iv: &dyn Invariant, e: &AnyEntity) -> Result<CheckResult, FixResult> {
     let r = iv.check(e).await;
     match r.check_result_type {
-        C::Healthy => Err(FixResult { check_result: r, ..FixResult::new(F::Skipped, iv.name(), "skipped fix because execution was healthy", "") }),
-        C::Failed => Err(FixResult { check_result: r, ..FixResult::new(F::Failed, iv.name(), "failed fix because check failed", "") }),
+        C::Healthy => Err(FixResult {
+            check_result: r,
+            ..FixResult::new(
+                F::Skipped,
+                iv.name(),
+                "skipped fix because execution was healthy",
+                "",
+            )
+        }),
+        C::Failed => Err(FixResult {
+            check_result: r,
+            ..FixResult::new(F::Failed, iv.name(), "failed fix because check failed", "")
+        }),
         C::Corrupted => Ok(r),
     }
 }
@@ -63,17 +75,38 @@ pub async fn delete_execution(e: &AnyEntity, pr: &Retryer, dc: &dyn DomainCache)
     if let Err(err) = dc.get_domain_name(&ex.domain_id) {
         return FixResult::new(F::Failed, "", "failed to fetch domainName", err);
     }
-    if let Err(err) = pr.delete_workflow_execution(&ex.domain_id, &ex.workflow_id, &ex.run_id).await {
-        return FixResult::new(F::Failed, "", "failed to delete concrete workflow execution", err_str(&err));
+    if let Err(err) = pr
+        .delete_workflow_execution(&ex.domain_id, &ex.workflow_id, &ex.run_id)
+        .await
+    {
+        return FixResult::new(
+            F::Failed,
+            "",
+            "failed to delete concrete workflow execution",
+            err_str(&err),
+        );
     }
-    if let Err(err) = pr.delete_current_workflow_execution(&ex.domain_id, &ex.workflow_id, &ex.run_id).await {
-        return FixResult::new(F::Failed, "", "failed to delete current workflow execution", err_str(&err));
+    if let Err(err) = pr
+        .delete_current_workflow_execution(&ex.domain_id, &ex.workflow_id, &ex.run_id)
+        .await
+    {
+        return FixResult::new(
+            F::Failed,
+            "",
+            "failed to delete current workflow execution",
+            err_str(&err),
+        );
     }
     FixResult::new(F::Fixed, "", "", "")
 }
 
 /// Shared Go `Fix` body: checkBeforeFix then DeleteExecution.
-pub async fn fix_by_delete(iv: &dyn Invariant, e: &AnyEntity, pr: &Retryer, dc: &dyn DomainCache) -> FixResult {
+pub async fn fix_by_delete(
+    iv: &dyn Invariant,
+    e: &AnyEntity,
+    pr: &Retryer,
+    dc: &dyn DomainCache,
+) -> FixResult {
     let check = match check_before_fix(iv, e).await {
         Ok(c) => c,
         Err(f) => return f,
@@ -85,9 +118,16 @@ pub async fn fix_by_delete(iv: &dyn Invariant, e: &AnyEntity, pr: &Retryer, dc: 
 }
 
 /// Go `ExecutionStillExists`.
-pub async fn execution_still_exists(ex: &Execution, pr: &Retryer, dc: &dyn DomainCache) -> Result<bool, String> {
+pub async fn execution_still_exists(
+    ex: &Execution,
+    pr: &Retryer,
+    dc: &dyn DomainCache,
+) -> Result<bool, String> {
     dc.get_domain_name(&ex.domain_id)?;
-    match pr.get_workflow_execution(&ex.domain_id, &ex.workflow_id, &ex.run_id).await {
+    match pr
+        .get_workflow_execution(&ex.domain_id, &ex.workflow_id, &ex.run_id)
+        .await
+    {
         Ok(_) => Ok(true),
         Err(PersistenceError::EntityNotExists(_)) => Ok(false),
         Err(e) => Err(err_str(&e)),
@@ -95,9 +135,16 @@ pub async fn execution_still_exists(ex: &Execution, pr: &Retryer, dc: &dyn Domai
 }
 
 /// Go `ExecutionStillOpen`.
-pub async fn execution_still_open(ex: &Execution, pr: &Retryer, dc: &dyn DomainCache) -> Result<bool, String> {
+pub async fn execution_still_open(
+    ex: &Execution,
+    pr: &Retryer,
+    dc: &dyn DomainCache,
+) -> Result<bool, String> {
     dc.get_domain_name(&ex.domain_id)?;
-    match pr.get_workflow_execution(&ex.domain_id, &ex.workflow_id, &ex.run_id).await {
+    match pr
+        .get_workflow_execution(&ex.domain_id, &ex.workflow_id, &ex.run_id)
+        .await
+    {
         Ok(s) => Ok(open(s.execution_info.state)),
         Err(PersistenceError::EntityNotExists(_)) => Ok(false),
         Err(e) => Err(err_str(&e)),
@@ -126,7 +173,9 @@ impl Invariant for HistoryExists {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
-            let AnyEntity::Concrete(ce) = e else { return failed(n, "failed to check: expected concrete execution", "") };
+            let AnyEntity::Concrete(ce) = e else {
+                return failed(n, "failed to check: expected concrete execution", "");
+            };
             if let Err(err) = self.dc.get_domain_name(&ce.execution.domain_id) {
                 return failed(n, "failed to check: expected DomainName", err);
             }
@@ -142,20 +191,31 @@ impl Invariant for HistoryExists {
                 })
                 .await;
             match execution_still_exists(&ce.execution, &self.pr, &*self.dc).await {
-                Err(err) => return failed(n, "failed to check if concrete execution still exists", err),
-                Ok(false) => {
-                    return CheckResult::new(C::Healthy, n, "determined execution was healthy because concrete execution no longer exists", "")
+                Err(err) => {
+                    return failed(n, "failed to check if concrete execution still exists", err)
                 }
+                Ok(false) => return CheckResult::new(
+                    C::Healthy,
+                    n,
+                    "determined execution was healthy because concrete execution no longer exists",
+                    "",
+                ),
                 Ok(true) => {}
             }
             match read {
-                Err(HistoryReadError::EntityNotExists(err)) => {
-                    CheckResult::new(C::Corrupted, n, "concrete execution exists but history does not exist", err)
-                }
+                Err(HistoryReadError::EntityNotExists(err)) => CheckResult::new(
+                    C::Corrupted,
+                    n,
+                    "concrete execution exists but history does not exist",
+                    err,
+                ),
                 Err(err) => failed(n, "failed to verify if history exists", err.to_string()),
-                Ok(r) if r.batches.iter().all(|b| b.is_empty()) => {
-                    CheckResult::new(C::Corrupted, n, "concrete execution exists but got empty history", "")
-                }
+                Ok(r) if r.batches.iter().all(|b| b.is_empty()) => CheckResult::new(
+                    C::Corrupted,
+                    n,
+                    "concrete execution exists but got empty history",
+                    "",
+                ),
                 Ok(_) => CheckResult::new(C::Healthy, n, "", ""),
             }
         })
@@ -176,15 +236,27 @@ impl Invariant for InactiveDomainExists {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
-            let AnyEntity::Concrete(ce) = e else { return failed(n, "failed to check: expected concrete execution", "") };
+            let AnyEntity::Concrete(ce) = e else {
+                return failed(n, "failed to check: expected concrete execution", "");
+            };
             let d = match self.dc.get_domain_by_id(&ce.execution.domain_id) {
                 Ok(d) => d,
                 Err(err) => return failed(n, "failed to check: expected Domain", err),
             };
             if d.status == DOMAIN_STATUS_DEPRECATED || d.status == DOMAIN_STATUS_DELETED {
-                return CheckResult::new(C::Corrupted, n, "domain is not active", "The domain has been deprecated or deleted");
+                return CheckResult::new(
+                    C::Corrupted,
+                    n,
+                    "domain is not active",
+                    "The domain has been deprecated or deleted",
+                );
             }
-            CheckResult::new(C::Healthy, n, "workflow's domain is active", "workflow's domain is active")
+            CheckResult::new(
+                C::Healthy,
+                n,
+                "workflow's domain is active",
+                "workflow's domain is active",
+            )
         })
     }
     fix_by_delete_impl!();
@@ -203,7 +275,9 @@ impl Invariant for OpenCurrentExecution {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
-            let AnyEntity::Concrete(ce) = e else { return failed(n, "failed to check: expected concrete execution", "") };
+            let AnyEntity::Concrete(ce) = e else {
+                return failed(n, "failed to check: expected concrete execution", "");
+            };
             let ex = &ce.execution;
             if !open(ex.state) {
                 return CheckResult::new(C::Healthy, n, "", "");
@@ -211,9 +285,18 @@ impl Invariant for OpenCurrentExecution {
             if let Err(err) = self.dc.get_domain_name(&ex.domain_id) {
                 return failed(n, "failed to fetch Domain Name", err);
             }
-            let current = self.pr.get_current_execution(&ex.domain_id, &ex.workflow_id).await;
+            let current = self
+                .pr
+                .get_current_execution(&ex.domain_id, &ex.workflow_id)
+                .await;
             match execution_still_open(ex, &self.pr, &*self.dc).await {
-                Err(err) => return failed(n, "failed to check if concrete execution is still open", err),
+                Err(err) => {
+                    return failed(
+                        n,
+                        "failed to check if concrete execution is still open",
+                        err,
+                    )
+                }
                 Ok(false) => return CheckResult::new(C::Healthy, n, "", ""),
                 Ok(true) => {}
             }
@@ -224,7 +307,11 @@ impl Invariant for OpenCurrentExecution {
                     "execution is open without having current execution",
                     message,
                 ),
-                Err(err) => failed(n, "failed to check if current execution exists", err_str(&err)),
+                Err(err) => failed(
+                    n,
+                    "failed to check if current execution exists",
+                    err_str(&err),
+                ),
                 Ok(c) if c.run_id != ex.run_id => CheckResult::new(
                     C::Corrupted,
                     n,
@@ -241,7 +328,6 @@ impl Invariant for OpenCurrentExecution {
     }
 }
 
-
 /// Go `concreteExecutionExists` (current executions).
 pub struct ConcreteExecutionExists {
     pub pr: Retryer,
@@ -250,15 +336,27 @@ pub struct ConcreteExecutionExists {
 
 impl ConcreteExecutionExists {
     /// Go `validateCurrentRunID`: Ok(updated execution) or a final check result.
-    async fn validate_current_run_id(&self, ce: &CurrentExecution) -> Result<CurrentExecution, CheckResult> {
+    async fn validate_current_run_id(
+        &self,
+        ce: &CurrentExecution,
+    ) -> Result<CurrentExecution, CheckResult> {
         let n = self.name();
         if let Err(err) = self.dc.get_domain_name(&ce.execution.domain_id) {
             return Err(failed(n, "failed to fetch domainName", err));
         }
-        let resp = match self.pr.get_current_execution(&ce.execution.domain_id, &ce.execution.workflow_id).await {
+        let resp = match self
+            .pr
+            .get_current_execution(&ce.execution.domain_id, &ce.execution.workflow_id)
+            .await
+        {
             Ok(r) => r,
             Err(e @ PersistenceError::EntityNotExists(_)) => {
-                return Err(CheckResult::new(C::Healthy, n, "current execution does not exist.", err_str(&e)))
+                return Err(CheckResult::new(
+                    C::Healthy,
+                    n,
+                    "current execution does not exist.",
+                    err_str(&e),
+                ))
             }
             Err(e) => return Err(failed(n, "failed to get current execution.", err_str(&e))),
         };
@@ -277,7 +375,9 @@ impl Invariant for ConcreteExecutionExists {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
-            let AnyEntity::Current(ce) = e else { return failed(n, "failed to check: expected current execution", "") };
+            let AnyEntity::Current(ce) = e else {
+                return failed(n, "failed to check: expected current execution", "");
+            };
             let mut ce = ce.clone();
             if ce.current_run_id.is_empty() {
                 ce = match self.validate_current_run_id(&ce).await {
@@ -289,8 +389,16 @@ impl Invariant for ConcreteExecutionExists {
                 return failed(n, "Failed to fetch Domain Name", err);
             }
             let x = &ce.execution;
-            match self.pr.is_workflow_execution_exists(&x.domain_id, &x.workflow_id, &ce.current_run_id).await {
-                Err(err) => failed(n, "failed to check if concrete execution exists", err_str(&err)),
+            match self
+                .pr
+                .is_workflow_execution_exists(&x.domain_id, &x.workflow_id, &ce.current_run_id)
+                .await
+            {
+                Err(err) => failed(
+                    n,
+                    "failed to check if concrete execution exists",
+                    err_str(&err),
+                ),
                 Ok(false) => {
                     if let Err(r) = self.validate_current_run_id(&ce).await {
                         return r;
@@ -299,7 +407,10 @@ impl Invariant for ConcreteExecutionExists {
                         C::Corrupted,
                         n,
                         "execution is open without having concrete execution",
-                        format!("concrete execution not found. WorkflowId: {}, RunId: {}", x.workflow_id, ce.current_run_id),
+                        format!(
+                            "concrete execution not found. WorkflowId: {}, RunId: {}",
+                            x.workflow_id, ce.current_run_id
+                        ),
                     )
                 }
                 Ok(true) => CheckResult::new(C::Healthy, n, "", ""),
@@ -311,13 +422,23 @@ impl Invariant for ConcreteExecutionExists {
         Box::pin(async move {
             let n = self.name();
             let AnyEntity::Current(ce) = e else {
-                return FixResult::new(F::Failed, n, "failed to fix: expected current execution", "");
+                return FixResult::new(
+                    F::Failed,
+                    n,
+                    "failed to fix: expected current execution",
+                    "",
+                );
             };
             let mut ce = ce.clone();
             if ce.current_run_id.is_empty() {
                 ce = match self.validate_current_run_id(&ce).await {
                     Ok(c) => c,
-                    Err(r) => return FixResult { check_result: r, ..FixResult::new(F::Skipped, n, "", "") },
+                    Err(r) => {
+                        return FixResult {
+                            check_result: r,
+                            ..FixResult::new(F::Skipped, n, "", "")
+                        }
+                    }
                 };
             }
             let entity = AnyEntity::Current(ce.clone());
@@ -329,10 +450,22 @@ impl Invariant for ConcreteExecutionExists {
             if let Err(err) = self.dc.get_domain_name(&x.domain_id) {
                 return FixResult::new(F::Failed, n, "failed to fetch Domain Name", err);
             }
-            if let Err(err) = self.pr.delete_current_workflow_execution(&x.domain_id, &x.workflow_id, &ce.current_run_id).await {
-                return FixResult::new(F::Failed, n, "failed to delete current workflow execution", err_str(&err));
+            if let Err(err) = self
+                .pr
+                .delete_current_workflow_execution(&x.domain_id, &x.workflow_id, &ce.current_run_id)
+                .await
+            {
+                return FixResult::new(
+                    F::Failed,
+                    n,
+                    "failed to delete current workflow execution",
+                    err_str(&err),
+                );
             }
-            FixResult { check_result: check, ..FixResult::new(F::Fixed, n, "", "") }
+            FixResult {
+                check_result: check,
+                ..FixResult::new(F::Fixed, n, "", "")
+            }
         })
     }
 
@@ -351,16 +484,28 @@ impl Invariant for MismatchedRecords {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
-            let AnyEntity::Concrete(ce) = e else { return failed(n, "failed to check: expected concrete execution", "") };
+            let AnyEntity::Concrete(ce) = e else {
+                return failed(n, "failed to check: expected concrete execution", "");
+            };
             let x = &ce.execution;
             if let Err(err) = self.dc.get_domain_name(&x.domain_id) {
                 return failed(n, "failed to check: expected DomainName", err);
             }
-            let current = match self.pr.get_current_execution(&x.domain_id, &x.workflow_id).await {
+            let current = match self
+                .pr
+                .get_current_execution(&x.domain_id, &x.workflow_id)
+                .await
+            {
                 Ok(c) => c,
-                Err(err) => return failed(n, "failed to get current execution record", err_str(&err)),
+                Err(err) => {
+                    return failed(n, "failed to get current execution record", err_str(&err))
+                }
             };
-            let concrete = match self.pr.get_workflow_execution(&x.domain_id, &x.workflow_id, &x.run_id).await {
+            let concrete = match self
+                .pr
+                .get_workflow_execution(&x.domain_id, &x.workflow_id, &x.run_id)
+                .await
+            {
                 Ok(c) => c,
                 Err(err) => return failed(n, "failed to get workflow execution", err_str(&err)),
             };
@@ -394,7 +539,9 @@ impl Invariant for HistoryInvalid {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
-            let AnyEntity::Concrete(ce) = e else { return failed(n, "failed to check: expected concrete execution", "") };
+            let AnyEntity::Concrete(ce) = e else {
+                return failed(n, "failed to check: expected concrete execution", "");
+            };
             let x = &ce.execution;
             if let Err(err) = self.dc.get_domain_name(&x.domain_id) {
                 return failed(n, "failed to check: expected DomainName", err);
@@ -429,9 +576,18 @@ impl Invariant for HistoryInvalid {
                 token = resp.next_page_token;
             }
             if last_event_id == 0 {
-                return CheckResult::new(C::Corrupted, n, "empty history", "no history events found for workflow");
+                return CheckResult::new(
+                    C::Corrupted,
+                    n,
+                    "empty history",
+                    "no history events found for workflow",
+                );
             }
-            let wf = match self.pr.get_workflow_execution(&x.domain_id, &x.workflow_id, &x.run_id).await {
+            let wf = match self
+                .pr
+                .get_workflow_execution(&x.domain_id, &x.workflow_id, &x.run_id)
+                .await
+            {
                 Ok(w) => w,
                 Err(err) => return failed(n, "failed to get workflow execution", err_str(&err)),
             };
@@ -463,17 +619,36 @@ impl Invariant for TimerInvalid {
     fn check<'a>(&'a self, e: &'a AnyEntity) -> BoxFut<'a, CheckResult> {
         Box::pin(async move {
             let n = self.name();
-            let AnyEntity::Timer(t) = e else { return failed(n, "failed to check: expected timer entity", "") };
+            let AnyEntity::Timer(t) = e else {
+                return failed(n, "failed to check: expected timer entity", "");
+            };
             if self.dc.get_domain_name(&t.domain_id).is_err() {
                 return failed(n, "failed to check: expected Domain Name", "");
             }
-            match self.pr.get_workflow_execution(&t.domain_id, &t.workflow_id, &t.run_id).await {
-                Err(PersistenceError::EntityNotExists(_)) => {
-                    CheckResult::new(C::Corrupted, n, "timer scheduled for non existing workflow", "")
-                }
+            match self
+                .pr
+                .get_workflow_execution(&t.domain_id, &t.workflow_id, &t.run_id)
+                .await
+            {
+                Err(PersistenceError::EntityNotExists(_)) => CheckResult::new(
+                    C::Corrupted,
+                    n,
+                    "timer scheduled for non existing workflow",
+                    "",
+                ),
                 Err(_) => failed(n, "failed to get workflow for timer", ""),
-                Ok(w) if matches!(w.execution_info.state, WORKFLOW_STATE_COMPLETED | WORKFLOW_STATE_CORRUPTED) => {
-                    CheckResult::new(C::Corrupted, n, "timer scheduled for workflow in final state", "")
+                Ok(w)
+                    if matches!(
+                        w.execution_info.state,
+                        WORKFLOW_STATE_COMPLETED | WORKFLOW_STATE_CORRUPTED
+                    ) =>
+                {
+                    CheckResult::new(
+                        C::Corrupted,
+                        n,
+                        "timer scheduled for workflow in final state",
+                        "",
+                    )
                 }
                 Ok(_) => CheckResult::new(C::Healthy, n, "", ""),
             }
@@ -487,15 +662,23 @@ impl Invariant for TimerInvalid {
                 Ok(c) => c,
                 Err(f) => return f,
             };
-            let AnyEntity::Timer(t) = e else { unreachable!("check accepted a non-timer") };
+            let AnyEntity::Timer(t) = e else {
+                unreachable!("check accepted a non-timer")
+            };
             if t.task_type != super::fetcher::TASK_TYPE_USER_TIMER {
                 return FixResult::new(F::Skipped, n, "timer is not a TaskTypeUserTimer", "");
             }
-            let ts = t.visibility_timestamp.timestamp_nanos_opt().unwrap_or_default();
+            let ts = t
+                .visibility_timestamp
+                .timestamp_nanos_opt()
+                .unwrap_or_default();
             if let Err(err) = self.pr.complete_timer_task(ts, t.task_id).await {
                 return FixResult::new(F::Failed, n, err_str(&err), "");
             }
-            FixResult { check_result: check, ..FixResult::new(F::Fixed, n, "", "") }
+            FixResult {
+                check_result: check,
+                ..FixResult::new(F::Fixed, n, "", "")
+            }
         })
     }
 

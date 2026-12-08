@@ -285,11 +285,31 @@ impl GoExecutionStore for RateLimitedExecutionStore {
             .select_timer_tasks(shard_id, min_timestamp, max_timestamp, batch_size)
             .await
     }
-    async fn select_timer_tasks_page(&self, shard_id: i32, min_timestamp: i64, max_timestamp: i64, batch_size: i32, next_page_token: Vec<u8>) -> Result<(Vec<TimerTask>, Vec<u8>), PersistenceError> {
+    async fn select_timer_tasks_page(
+        &self,
+        shard_id: i32,
+        min_timestamp: i64,
+        max_timestamp: i64,
+        batch_size: i32,
+        next_page_token: Vec<u8>,
+    ) -> Result<(Vec<TimerTask>, Vec<u8>), PersistenceError> {
         self.check()?;
-        self.inner.select_timer_tasks_page(shard_id, min_timestamp, max_timestamp, batch_size, next_page_token).await
+        self.inner
+            .select_timer_tasks_page(
+                shard_id,
+                min_timestamp,
+                max_timestamp,
+                batch_size,
+                next_page_token,
+            )
+            .await
     }
-    async fn complete_timer_task(&self, shard_id: i32, visibility_timestamp: i64, task_id: i64) -> Result<(), PersistenceError> {
+    async fn complete_timer_task(
+        &self,
+        shard_id: i32,
+        visibility_timestamp: i64,
+        task_id: i64,
+    ) -> Result<(), PersistenceError> {
         self.check()?;
         self.inner
             .complete_timer_task(shard_id, visibility_timestamp, task_id)

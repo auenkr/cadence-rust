@@ -118,10 +118,13 @@ mod tests {
         };
         let decision = super::decide_batch(
             &list("user-tasklist", Duration::from_secs(49 * 60 * 60)),
-            &[expired.clone(), TaskInfo {
-                task_id: 9,
-                expiry: Some(now + Duration::from_secs(1)),
-            }],
+            &[
+                expired.clone(),
+                TaskInfo {
+                    task_id: 9,
+                    expiry: Some(now + Duration::from_secs(1)),
+                },
+            ],
             16,
             0,
             256,
@@ -159,7 +162,14 @@ mod tests {
             .collect();
         // Go deletes the full expired batch, then the loop condition defers.
         assert_eq!(
-            super::decide_batch(&list("user-tasklist", Duration::ZERO), &tasks, 16, 250, 256, now),
+            super::decide_batch(
+                &list("user-tasklist", Duration::ZERO),
+                &tasks,
+                16,
+                250,
+                256,
+                now
+            ),
             BatchDecision::CompleteExpired {
                 through_task_id: 16,
                 limit: 16,
@@ -168,11 +178,21 @@ mod tests {
             }
         );
         assert_eq!(
-            super::decide_batch(&list("user-tasklist", Duration::ZERO), &tasks, 16, 256, 256, now),
+            super::decide_batch(
+                &list("user-tasklist", Duration::ZERO),
+                &tasks,
+                16,
+                256,
+                256,
+                now
+            ),
             BatchDecision::Defer { processed: 256 }
         );
         assert!(!super::task_list_is_idle_and_deletable(
-            &list("cadence-sys-tl-scanner-0", Duration::from_secs(72 * 60 * 60)),
+            &list(
+                "cadence-sys-tl-scanner-0",
+                Duration::from_secs(72 * 60 * 60)
+            ),
             now
         ));
         assert!(super::task_list_is_idle_and_deletable(

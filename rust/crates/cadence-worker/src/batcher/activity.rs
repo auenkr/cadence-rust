@@ -324,7 +324,10 @@ const BATCHER_OPERATION: &str = "batcher";
 
 /// Go `getHeartBeatDetails`: undecodable details count a processor failure and
 /// mean start over.
-fn heartbeat_details<B: Backend, P: Progress>(backend: &B, progress: &P) -> Option<HeartBeatDetails> {
+fn heartbeat_details<B: Backend, P: Progress>(
+    backend: &B,
+    progress: &P,
+) -> Option<HeartBeatDetails> {
     match converter::decode::<HeartBeatDetails>(&progress.prior_details()?) {
         Ok(details) => Some(details),
         Err(_) => {
@@ -689,7 +692,9 @@ mod tests {
         let count = |name: &str| {
             events
                 .iter()
-                .filter(|e| e.name == name && e.tags.get("operation").map(String::as_str) == Some("batcher"))
+                .filter(|e| {
+                    e.name == name && e.tags.get("operation").map(String::as_str) == Some("batcher")
+                })
                 .count()
         };
         // a + gone succeed; bad fails on attempts 0, 1 and 2 (AttemptsOnRetryableError=2).

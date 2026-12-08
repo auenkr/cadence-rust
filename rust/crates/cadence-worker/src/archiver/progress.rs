@@ -101,13 +101,19 @@ mod tests {
         };
         for (gcs, expected) in [
             (false, "{\"BatchIdx\":3,\"IteratorState\":\"e30=\"}\n"),
-            (true, "{\"CurrentPageNumber\":3,\"IteratorState\":\"e30=\"}\n"),
+            (
+                true,
+                "{\"CurrentPageNumber\":3,\"IteratorState\":\"e30=\"}\n",
+            ),
         ] {
             assert_eq!(
                 Checkpoint::encode(&progress, gcs).unwrap(),
                 expected.as_bytes()
             );
-            assert_eq!(Checkpoint::decode(expected.as_bytes(), gcs).unwrap(), progress);
+            assert_eq!(
+                Checkpoint::decode(expected.as_bytes(), gcs).unwrap(),
+                progress
+            );
         }
     }
 }

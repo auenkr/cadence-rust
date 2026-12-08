@@ -115,13 +115,12 @@ async fn apply_once(
                     first_execution_run_id: operation.first_execution_run_id.clone(),
                 }),
                 domain_id: operation.domain_id.clone(),
-                external_workflow_execution: operation
-                    .external_workflow_execution
-                    .as_ref()
-                    .map(|parent| api::WorkflowExecution {
+                external_workflow_execution: operation.external_workflow_execution.as_ref().map(
+                    |parent| api::WorkflowExecution {
                         workflow_id: parent.workflow_id.clone(),
                         run_id: parent.run_id.clone(),
-                    }),
+                    },
+                ),
                 child_workflow_only: operation.child_workflow_only,
             };
             let request = history_request(request, timeout);
@@ -181,7 +180,11 @@ pub struct WorkflowExecution {
         skip_serializing_if = "String::is_empty"
     )]
     pub workflow_id: String,
-    #[serde(rename = "runId", alias = "RunID", skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "runId",
+        alias = "RunID",
+        skip_serializing_if = "String::is_empty"
+    )]
     pub run_id: String,
 }
 
@@ -565,9 +568,8 @@ mod tests {
     use cadence_proto::{history, shared::ShardOwnershipLostError};
     use prost::Message;
     use tonic::{
-        codegen::tokio_stream::wrappers::TcpListenerStream,
-        transport::Server,
-        Code, Request, Response, Status,
+        codegen::tokio_stream::wrappers::TcpListenerStream, transport::Server, Code, Request,
+        Response, Status,
     };
 
     use super::{Action, HistoryClient, Operation};

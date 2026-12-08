@@ -196,7 +196,10 @@ impl<'a> HistoryReplicatorImpl<'a> {
             workflow.release(Some(&e));
             return Err(e);
         }
-        if let Some(start) = &task.get_first_event().workflow_execution_started_event_attributes {
+        if let Some(start) = &task
+            .get_first_event()
+            .workflow_execution_started_event_attributes
+        {
             if start.import_source_execution.is_some()
                 && start.original_execution_run_id == task.get_execution().run_id
             {

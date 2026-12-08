@@ -584,11 +584,13 @@ pub fn replication_task_out(task: t::ReplicationTask) -> pa::ReplicationTask {
             },
         ))
     } else if let Some(a) = task.failover_marker_attributes {
-        Some(Attributes::FailoverMarkerAttributes(pa::FailoverMarkerAttributes {
-            domain_id: a.domain_id.unwrap_or_default(),
-            failover_version: a.failover_version.unwrap_or_default(),
-            creation_time: ts_out(a.creation_time),
-        }))
+        Some(Attributes::FailoverMarkerAttributes(
+            pa::FailoverMarkerAttributes {
+                domain_id: a.domain_id.unwrap_or_default(),
+                failover_version: a.failover_version.unwrap_or_default(),
+                creation_time: ts_out(a.creation_time),
+            },
+        ))
     } else if let Some(a) = task.semaphore_metadata_task_attributes {
         Some(Attributes::SemaphoreMetadataTaskAttributes(
             pa::SemaphoreMetadataTaskAttributes {
@@ -670,14 +672,13 @@ mod tests {
     fn upstream_replication_attributes_survive_the_proto_round_trip() {
         use pa::replication_task::Attributes;
 
-        let semaphore = Attributes::SemaphoreMetadataTaskAttributes(
-            pa::SemaphoreMetadataTaskAttributes {
+        let semaphore =
+            Attributes::SemaphoreMetadataTaskAttributes(pa::SemaphoreMetadataTaskAttributes {
                 domain_id: "domain".into(),
                 semaphore_name: "semaphore".into(),
                 capacity: 5,
                 bucket_capacity: 2,
-            },
-        );
+            });
         let preparing = Attributes::WorkflowPreparingEndedTaskAttributes(
             pa::WorkflowPreparingEndedTaskAttributes {
                 domain_id: "domain".into(),

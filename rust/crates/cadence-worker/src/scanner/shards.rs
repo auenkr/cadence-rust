@@ -105,9 +105,7 @@ impl ScannerSelection {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ScannerSelection, ScannerSelectionError, ShardRange, Shards, ShardsError,
-    };
+    use super::{ScannerSelection, ScannerSelectionError, ShardRange, Shards, ShardsError};
 
     #[test]
     fn go_shards_validation_distinguishes_nil_empty_and_conflicting_inputs() {

@@ -137,7 +137,11 @@ impl<'a> TransactionManagerImpl<'a> {
         events: &WorkflowEvents,
     ) -> NdcResult<(UpdateWorkflowMode, TransactionPolicy)> {
         let is_current = self.is_workflow_current(target)?;
-        if target.mutable_state().get_execution_info().import_in_progress {
+        if target
+            .mutable_state()
+            .get_execution_info()
+            .import_in_progress
+        {
             let mode = if is_current {
                 UpdateWorkflowMode::UpdateCurrent
             } else {

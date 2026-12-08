@@ -1276,7 +1276,11 @@ pub struct ExportWorkflowExecutionRequest {
         deserialize_with = "crate::b64::deserialize_bytes"
     )]
     pub next_page_token: Vec<u8>,
-    #[serde(rename = "lastEventID", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "lastEventID",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub last_event_id: Option<i64>,
 }
 
@@ -1285,7 +1289,11 @@ pub struct ExportWorkflowExecutionRequest {
 pub struct ExportWorkflowExecutionResponse {
     #[serde(rename = "execution", default, skip_serializing_if = "Option::is_none")]
     pub execution: Option<WorkflowExecution>,
-    #[serde(rename = "historyBatches", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        rename = "historyBatches",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub history_batches: Vec<DataBlob>,
     #[serde(
         rename = "nextPageToken",

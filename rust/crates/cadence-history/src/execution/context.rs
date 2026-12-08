@@ -636,7 +636,8 @@ impl<M: TransactionState, S: WorkflowContextStore<M>> WorkflowContext<M, S> {
             &mut mutation,
             snapshot.as_mut(),
         )?;
-        if mode == UpdateWorkflowMode::BypassCurrent && !mutation.execution_info.import_in_progress {
+        if mode == UpdateWorkflowMode::BypassCurrent && !mutation.execution_info.import_in_progress
+        {
             let mut events = current_events;
             events.extend(new_events);
             self.store.reapply_events(&events).await?;

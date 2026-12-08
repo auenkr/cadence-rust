@@ -500,7 +500,10 @@ pub fn generate(descriptor: &Path, output: &Path) -> Result<(), Box<dyn std::err
                 let input = path(&messages[method.input_type()], true);
                 let output = path(&messages[method.output_type()], true);
                 let name = method.name().to_snake_case();
-                if matches!(method.name(), "ReleaseSemaphore" | "GetSemaphoreTokenByOwner") {
+                if matches!(
+                    method.name(),
+                    "ReleaseSemaphore" | "GetSemaphoreTokenByOwner"
+                ) {
                     writeln!(generated, "async fn {name}(&self, _request: ::tonic::Request<{input}>) -> Result<::tonic::Response<{output}>, ::tonic::Status> {{ Err(::tonic::Status::unimplemented({:?})) }}", method.name())?;
                 } else {
                     writeln!(generated, "async fn {name}(&self, request: ::tonic::Request<{input}>) -> Result<::tonic::Response<{output}>, ::tonic::Status>;")?;

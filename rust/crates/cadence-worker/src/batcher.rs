@@ -415,7 +415,8 @@ mod tests {
     #[test]
     fn heartbeat_details_accept_go_nil_page_token() {
         let details: super::HeartBeatDetails =
-            serde_json::from_str(r#"{"PageToken":null,"CurrentPage":2,"TotalEstimate":5}"#).unwrap();
+            serde_json::from_str(r#"{"PageToken":null,"CurrentPage":2,"TotalEstimate":5}"#)
+                .unwrap();
         assert!(details.page_token.is_empty());
         assert_eq!(details.current_page, 2);
         let json = serde_json::to_string(&details).unwrap();

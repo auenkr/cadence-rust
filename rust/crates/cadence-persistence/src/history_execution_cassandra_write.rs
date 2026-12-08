@@ -2668,7 +2668,9 @@ mod semaphore_and_history_task_tests {
     #[test]
     fn import_metadata_round_trips_through_v056_execution_udt() {
         let schema = include_str!("../../../../go/schema/cassandra/cadence/schema.cql");
-        let (_, workflow_execution) = schema.split_once("CREATE TYPE workflow_execution (").unwrap();
+        let (_, workflow_execution) = schema
+            .split_once("CREATE TYPE workflow_execution (")
+            .unwrap();
         let (workflow_execution, _) = workflow_execution.split_once(");").unwrap();
         let migration = include_str!(
             "../../../../go/schema/cassandra/cadence/versioned/v0.56/workflow_execution.cql"
@@ -2818,7 +2820,8 @@ mod semaphore_and_history_task_tests {
             },
             vec![],
         );
-        ok.tasks_by_category.insert(VISIBILITY_TASK_CATEGORY, vec![]);
+        ok.tasks_by_category
+            .insert(VISIBILITY_TASK_CATEGORY, vec![]);
         assert!(validate_history_task_categories(&ok).is_ok());
     }
 
@@ -2939,7 +2942,8 @@ mod semaphore_and_history_task_tests {
 
     #[test]
     fn workflow_cas_requires_an_explicit_shard_range_mismatch() {
-        let mut shard_row = RowMap::from([("type".to_owned(), Some(CqlValue::Int(ROW_TYPE_SHARD)))]);
+        let mut shard_row =
+            RowMap::from([("type".to_owned(), Some(CqlValue::Int(ROW_TYPE_SHARD)))]);
         let untyped_row = RowMap::from([("range_id".to_owned(), Some(CqlValue::BigInt(9)))]);
         let info = WorkflowExecutionInfo::default();
         let create = CasContext {

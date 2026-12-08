@@ -26,10 +26,14 @@ fn check_preparing_mutation(
         return Ok(());
     }
     if child_only {
-        return Err(HistoryError::entity_not_exists("workflow parent does not match"));
+        return Err(HistoryError::entity_not_exists(
+            "workflow parent does not match",
+        ));
     }
     if !first_run_id.is_empty() {
-        return Err(HistoryError::entity_not_exists("Workflow execution not found"));
+        return Err(HistoryError::entity_not_exists(
+            "Workflow execution not found",
+        ));
     }
     Err(import_in_progress())
 }

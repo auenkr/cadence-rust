@@ -129,10 +129,7 @@ impl HistoryEngine {
         };
         let Some(processor) = self.queue_processors.get(&HistoryTaskCategory::Visibility) else {
             // visibility tasks are persisted, but no processor is running to pick them up
-            tracing::warn!(
-                task_id = task.task_id,
-                "visibility processor not found"
-            );
+            tracing::warn!(task_id = task.task_id, "visibility processor not found");
             return;
         };
         processor.notify_new_task(&cluster_name, info);

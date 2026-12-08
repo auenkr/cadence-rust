@@ -146,8 +146,12 @@ impl WorkerService {
                 stop_rx.clone(),
             ));
         }
-        ensure_domain_exists(&domain_stores, &cluster_name, crate::workercommon::SYSTEM_DOMAIN)
-            .await?;
+        ensure_domain_exists(
+            &domain_stores,
+            &cluster_name,
+            crate::workercommon::SYSTEM_DOMAIN,
+        )
+        .await?;
         let config = &gates_from_dynamic(&dynamic, config);
         for module in startup_plan(config) {
             match module.state {
@@ -199,22 +203,20 @@ impl WorkerService {
                     }
                     if module.name == "replicator" {
                         let d = dynamic.clone();
-                        tasks.extend(
-                            crate::replicator::runner::start(
-                                svc,
-                                &domain_stores,
-                                membership.clone(),
-                                dynamic.duration(
-                                    "worker.replicationTaskMaxRetryDuration",
-                                    std::time::Duration::from_secs(600),
-                                ),
-                                std::sync::Arc::new(move || {
-                                    d.bool("system.enableDomainAuditLogging", false)
-                                }),
-                                metrics.clone(),
-                                stop_rx.clone(),
+                        tasks.extend(crate::replicator::runner::start(
+                            svc,
+                            &domain_stores,
+                            membership.clone(),
+                            dynamic.duration(
+                                "worker.replicationTaskMaxRetryDuration",
+                                std::time::Duration::from_secs(600),
                             ),
-                        );
+                            std::sync::Arc::new(move || {
+                                d.bool("system.enableDomainAuditLogging", false)
+                            }),
+                            metrics.clone(),
+                            stop_rx.clone(),
+                        ));
                         eprintln!("worker module replicator started");
                     }
                     if module.name == "archiver" {
@@ -328,11 +330,7 @@ impl WorkerService {
                         };
                         let mut workflows = crate::sdk::registry::Registry::default();
                         let mut activities = crate::sdk::activity::ActivityRegistry::default();
-                        crate::failovermanager::register_sdk(
-                            &mut workflows,
-                            &mut activities,
-                            fc,
-                        );
+                        crate::failovermanager::register_sdk(&mut workflows, &mut activities, fc);
                         tasks.extend(spawn_worker(
                             client.clone(),
                             crate::workercommon::SYSTEM_DOMAIN,
@@ -629,11 +627,13 @@ fn es_analyzer_pinot(
     svc: &cadence_service_core::config::Config,
 ) -> Option<cadence_service_core::pinot::client::PinotClient> {
     let c = svc.persistence.pinot_visibility()?;
-    Some(cadence_service_core::pinot::client::PinotClient::from_config(
-        &c.broker,
-        &c.table,
-        &c.service_name,
-    ))
+    Some(
+        cadence_service_core::pinot::client::PinotClient::from_config(
+            &c.broker,
+            &c.table,
+            &c.service_name,
+        ),
+    )
 }
 
 /// True when Go's `PinotConfig.Migration.Enabled` is set (the inverse of the
@@ -677,7 +677,11 @@ fn indexer_stores<'a>(
         _ => (store("es-visibility")?, None),
     };
     for config in std::iter::once(primary).chain(secondary) {
-        if config.indices.get("visibility").is_none_or(String::is_empty) {
+        if config
+            .indices
+            .get("visibility")
+            .is_none_or(String::is_empty)
+        {
             return Err("visibility index is missing in config".into());
         }
     }
@@ -764,19 +768,21 @@ fn batcher_backend(
 ) -> anyhow::Result<std::sync::Arc<crate::batcher::grpc::GrpcBackend>> {
     let channel = crate::client::endpoint_with_user_agent(frontend)?.connect_lazy();
     let remotes = remote_endpoints(svc);
-    Ok(std::sync::Arc::new(crate::batcher::grpc::GrpcBackend::new(
-        channel,
-        current_cluster(svc),
-        std::sync::Arc::new(move |cluster: &str| {
-            let endpoint = remotes.get(cluster)?;
-            Some(
-                tonic::transport::Endpoint::from_shared(endpoint.clone())
-                    .ok()?
-                    .connect_lazy(),
-            )
-        }),
-    )
-    .with_metrics(metrics.clone())))
+    Ok(std::sync::Arc::new(
+        crate::batcher::grpc::GrpcBackend::new(
+            channel,
+            current_cluster(svc),
+            std::sync::Arc::new(move |cluster: &str| {
+                let endpoint = remotes.get(cluster)?;
+                Some(
+                    tonic::transport::Endpoint::from_shared(endpoint.clone())
+                        .ok()?
+                        .connect_lazy(),
+                )
+            }),
+        )
+        .with_metrics(metrics.clone()),
+    ))
 }
 
 /// Go `scanner.Start` (task-list scanner part): SQL default store and
@@ -798,8 +804,15 @@ fn start_scanner(
         .then(|| membership.history_resolver(svc.persistence.num_history_shards))
         .transpose()?;
     let is_sql = stores.raw.history_sql_backend.is_some();
-    let mut handles =
-        start_shard_scanners(svc, stores, client.clone(), identity, dynamic, metrics.clone(), stop)?;
+    let mut handles = start_shard_scanners(
+        svc,
+        stores,
+        client.clone(),
+        identity,
+        dynamic,
+        metrics.clone(),
+        stop,
+    )?;
     if is_sql && dynamic.bool("worker.taskListScannerEnabled", true) {
         sc::spawn_start(
             client.clone(),
@@ -808,7 +821,8 @@ fn start_scanner(
         );
         let db = stores.task_store();
         let mut opts = sc::tasklist_scavenger::Options::from_dynconfig(dynamic.clone());
-        opts.domain_name = sc::tasklist_scavenger::domain_name_lookup(stores.domain_metadata.clone());
+        opts.domain_name =
+            sc::tasklist_scavenger::domain_name_lookup(stores.domain_metadata.clone());
         let metrics = metrics.clone();
         let mut activities = crate::sdk::activity::ActivityRegistry::default();
         let scavenger_stop = stop.clone();
@@ -877,9 +891,11 @@ fn start_fixer_workflow_worker(
 ) -> Vec<JoinHandle<()>> {
     use crate::scanner::data_corruption as dc;
     let domain_cache: std::sync::Arc<dyn crate::reconciliation::domain_cache::DomainCache> =
-        std::sync::Arc::new(crate::reconciliation::domain_cache::PersistenceDomainCache::new(
-            stores.domain_metadata.clone(),
-        ));
+        std::sync::Arc::new(
+            crate::reconciliation::domain_cache::PersistenceDomainCache::new(
+                stores.domain_metadata.clone(),
+            ),
+        );
     let context = std::sync::Arc::new(dc::DataCorruptionContext {
         exec: stores.executions.clone(),
         history: stores.history_nodes.clone(),
@@ -926,12 +942,20 @@ fn start_shard_scanners(
             }
         };
     let domain_cache: Arc<dyn crate::reconciliation::domain_cache::DomainCache> = Arc::new(
-        crate::reconciliation::domain_cache::PersistenceDomainCache::new(stores.domain_metadata.clone()),
+        crate::reconciliation::domain_cache::PersistenceDomainCache::new(
+            stores.domain_metadata.clone(),
+        ),
     );
     let mut contexts = std::collections::HashMap::new();
     let mut task_lists = Vec::new();
-    for (i, t) in sc::shardscanner::hooks::ScanType::ALL.into_iter().enumerate() {
-        let (scan_opts, fix_opts) = (sc::EXECUTIONS_START_OPTIONS[2 * i], sc::EXECUTIONS_START_OPTIONS[2 * i + 1]);
+    for (i, t) in sc::shardscanner::hooks::ScanType::ALL
+        .into_iter()
+        .enumerate()
+    {
+        let (scan_opts, fix_opts) = (
+            sc::EXECUTIONS_START_OPTIONS[2 * i],
+            sc::EXECUTIONS_START_OPTIONS[2 * i + 1],
+        );
         let ctx = |kind, operation| {
             Arc::new(ShardScannerContext {
                 kind,
@@ -947,11 +971,17 @@ fn start_shard_scanners(
             })
         };
         if t.scanner_enabled(dynamic) {
-            contexts.insert(t.scanner_wf_type().to_owned(), ctx(Kind::Scanner, "ExecutionsScanner"));
+            contexts.insert(
+                t.scanner_wf_type().to_owned(),
+                ctx(Kind::Scanner, "ExecutionsScanner"),
+            );
             let params = sc::executions::ScannerWorkflowParams {
                 shards: sc::shards::Shards {
                     list: None,
-                    range: Some(sc::shards::ShardRange { min: 0, max: svc.persistence.num_history_shards }),
+                    range: Some(sc::shards::ShardRange {
+                        min: 0,
+                        max: svc.persistence.num_history_shards,
+                    }),
                 },
                 ..Default::default()
             };
@@ -964,7 +994,10 @@ fn start_shard_scanners(
             task_lists.push(scan_opts.task_list);
         }
         if t.fixer_enabled(dynamic) {
-            contexts.insert(t.fixer_wf_type().to_owned(), ctx(Kind::Fixer, "ExecutionsFixer"));
+            contexts.insert(
+                t.fixer_wf_type().to_owned(),
+                ctx(Kind::Fixer, "ExecutionsFixer"),
+            );
             let params = sc::executions::FixerWorkflowParams {
                 scanner_workflow_workflow_id: scan_opts.workflow_id.to_owned(),
                 ..Default::default()
@@ -1197,7 +1230,11 @@ pub fn startup_plan(config: &crate::config::Config) -> Vec<Module> {
         // checked when the module starts.
         Module {
             name: "esanalyzer",
-            state: if config.enable_es_analyzer { Run } else { Disabled },
+            state: if config.enable_es_analyzer {
+                Run
+            } else {
+                Disabled
+            },
         },
         Module {
             name: "failovermanager",
@@ -1307,7 +1344,9 @@ async fn ensure_domain_exists(
             eprintln!("domain {domain} does not exist, attempting to register domain");
             register_system_domain(stores, current_cluster, domain).await
         }
-        Err(DomainReadError::Other(e)) => anyhow::bail!("failed to verify if system domain exists: {e}"),
+        Err(DomainReadError::Other(e)) => {
+            anyhow::bail!("failed to verify if system domain exists: {e}")
+        }
     }
 }
 
@@ -1328,7 +1367,8 @@ async fn register_system_domain(
     domain: &str,
 ) -> anyhow::Result<()> {
     use cadence_api::types::{
-        ClusterReplicationConfiguration, DomainConfiguration, DomainInfo, DomainReplicationConfiguration,
+        ClusterReplicationConfiguration, DomainConfiguration, DomainInfo,
+        DomainReplicationConfiguration,
     };
     use cadence_persistence::matching_domain_metadata::MatchingDomainMetadata;
     let now = std::time::SystemTime::now()
@@ -1353,7 +1393,9 @@ async fn register_system_domain(
         replication: DomainReplicationConfiguration {
             active_cluster_name: current_cluster.to_owned(),
             // cluster.GetOrUseDefaultClusters(current, nil)
-            clusters: vec![ClusterReplicationConfiguration { cluster_name: current_cluster.to_owned() }],
+            clusters: vec![ClusterReplicationConfiguration {
+                cluster_name: current_cluster.to_owned(),
+            }],
             active_clusters: None,
         },
         is_global_domain: false,
@@ -1660,7 +1702,10 @@ services:
         )
         .unwrap();
         assert_eq!(
-            WorkerService::default().start(&svc).unwrap_err().to_string(),
+            WorkerService::default()
+                .start(&svc)
+                .unwrap_err()
+                .to_string(),
             "bindOnLocalHost and bindOnIP are mutually exclusive"
         );
 

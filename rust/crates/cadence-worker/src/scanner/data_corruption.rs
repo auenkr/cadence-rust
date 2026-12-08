@@ -16,7 +16,9 @@ use crate::reconciliation::invariant::{FixResult, FixResultType, Invariant};
 use crate::reconciliation::invariants::{HistoryExists, OpenCurrentExecution};
 use crate::sdk::activity::{ActivityContext, ActivityOutput, ActivityRegistry};
 use crate::sdk::converter;
-use crate::sdk::core::{ActivityOptions, SignalChannel, WorkflowContext, WorkflowError, WorkflowResult};
+use crate::sdk::core::{
+    ActivityOptions, SignalChannel, WorkflowContext, WorkflowError, WorkflowResult,
+};
 use crate::sdk::registry::Registry;
 use crate::sdk::selector::Selector;
 
@@ -58,7 +60,10 @@ fn pending_executions(signal: &SignalChannel) -> impl Iterator<Item = Execution>
 }
 
 /// Go `CheckDataCorruptionWorkflow`.
-pub async fn check_data_corruption_workflow(ctx: WorkflowContext, input: Vec<u8>) -> WorkflowResult {
+pub async fn check_data_corruption_workflow(
+    ctx: WorkflowContext,
+    input: Vec<u8>,
+) -> WorkflowResult {
     let mut fix_list: Vec<Execution> = if input.is_empty() {
         Vec::new()
     } else {
@@ -115,7 +120,11 @@ pub async fn check_data_corruption_workflow(ctx: WorkflowContext, input: Vec<u8>
             ..Default::default()
         };
         if let Err(e) = ctx
-            .execute_activity(EMIT_RESULT_METRICS_ACTIVITY, &activity_options, &fix_results)
+            .execute_activity(
+                EMIT_RESULT_METRICS_ACTIVITY,
+                &activity_options,
+                &fix_results,
+            )
             .await
         {
             if !ctx.is_replaying() {
@@ -134,7 +143,9 @@ pub async fn check_data_corruption_workflow(ctx: WorkflowContext, input: Vec<u8>
 
 fn heartbeat_index(details: Option<&[u8]>) -> i64 {
     // Go ignores GetHeartbeatDetails errors, leaving the index at zero.
-    details.and_then(|data| converter::decode(data).ok()).unwrap_or_default()
+    details
+        .and_then(|data| converter::decode(data).ok())
+        .unwrap_or_default()
 }
 
 /// Go `ExecutionFixerActivity`.
@@ -171,12 +182,16 @@ pub async fn execution_fixer_activity(
         };
         result.push(history_invariant.fix(&entity).await);
         let _ = ctx
-            .record_heartbeat(Some(converter::encode(&index).map_err(|e| go_err(e.to_string()))?))
+            .record_heartbeat(Some(
+                converter::encode(&index).map_err(|e| go_err(e.to_string()))?,
+            ))
             .await;
     }
     // A Go nil result slice stays null when the attempt has no executions left.
     let result = (!result.is_empty()).then_some(result);
-    Ok(Some(converter::encode(&result).map_err(|e| go_err(e.to_string()))?))
+    Ok(Some(
+        converter::encode(&result).map_err(|e| go_err(e.to_string()))?,
+    ))
 }
 
 /// Go `EmitResultMetricsActivity`.
@@ -192,9 +207,21 @@ pub async fn emit_result_metrics_activity(
         let tags = [("invariantType", tag_value(&result.invariant_name))];
         inc_counter(&*c.sink, OPERATION, "data_corruption_workflow_count", &tags);
         match result.fix_result_type {
-            FixResultType::Failed => inc_counter(&*c.sink, OPERATION, "data_corruption_workflow_failure", &tags),
-            FixResultType::Fixed => inc_counter(&*c.sink, OPERATION, "data_corruption_workflow_success", &tags),
-            FixResultType::Skipped => inc_counter(&*c.sink, OPERATION, "data_corruption_workflow_skips", &tags),
+            FixResultType::Failed => inc_counter(
+                &*c.sink,
+                OPERATION,
+                "data_corruption_workflow_failure",
+                &tags,
+            ),
+            FixResultType::Fixed => inc_counter(
+                &*c.sink,
+                OPERATION,
+                "data_corruption_workflow_success",
+                &tags,
+            ),
+            FixResultType::Skipped => {
+                inc_counter(&*c.sink, OPERATION, "data_corruption_workflow_skips", &tags)
+            }
         }
     }
     Ok(None)
@@ -273,45 +300,71 @@ mod tests {
             state: 1,
         };
         let signal = |data| {
-            Event::WorkflowExecutionSignaledEventAttributes(pb::WorkflowExecutionSignaledEventAttributes {
-                signal_name: SIGNAL_NAME.into(),
-                input: Some(pb::Payload { data }),
-                ..Default::default()
-            })
+            Event::WorkflowExecutionSignaledEventAttributes(
+                pb::WorkflowExecutionSignaledEventAttributes {
+                    signal_name: SIGNAL_NAME.into(),
+                    input: Some(pb::Payload { data }),
+                    ..Default::default()
+                },
+            )
         };
         let valid = converter::encode(&run).unwrap();
         let events = [
-            Event::WorkflowExecutionStartedEventAttributes(pb::WorkflowExecutionStartedEventAttributes {
-                task_list: Some(pb::TaskList { name: TASK_LIST.into(), ..Default::default() }),
-                ..Default::default()
-            }),
+            Event::WorkflowExecutionStartedEventAttributes(
+                pb::WorkflowExecutionStartedEventAttributes {
+                    task_list: Some(pb::TaskList {
+                        name: TASK_LIST.into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            ),
             signal(b"invalid".to_vec()),
             signal(valid.clone()),
             signal(valid),
             Event::DecisionTaskScheduledEventAttributes(Default::default()),
             Event::DecisionTaskStartedEventAttributes(Default::default()),
-        ].into_iter().enumerate().map(|(index, attributes)| pb::HistoryEvent {
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, attributes)| pb::HistoryEvent {
             event_id: (index + 1) as i64,
             attributes: Some(attributes),
             ..Default::default()
-        }).collect();
+        })
+        .collect();
         let mut registry = Registry::default();
         register_workflows(&mut registry);
-        let output = process_decision_task(&registry, TaskInput {
-            workflow_id: "fixer".into(),
-            run_id: "run".into(),
-            workflow_type: WORKFLOW_TYPE.into(),
-            domain: "cadence-system".into(),
-            events,
-            queries: Vec::new(),
-        }).unwrap();
-        let activity = output.decisions.iter().find_map(|decision| match &decision.attributes {
-            Some(Decision::ScheduleActivityTaskDecisionAttributes(activity)) => Some(activity),
-            _ => None,
-        }).unwrap();
-        assert_eq!(activity.activity_type.as_ref().unwrap().name, EXECUTION_FIXER_ACTIVITY);
-        assert_eq!(activity.start_to_close_timeout.as_ref().unwrap().seconds, 120);
-        let batch: Vec<Execution> = converter::decode(&activity.input.as_ref().unwrap().data).unwrap();
+        let output = process_decision_task(
+            &registry,
+            TaskInput {
+                workflow_id: "fixer".into(),
+                run_id: "run".into(),
+                workflow_type: WORKFLOW_TYPE.into(),
+                domain: "cadence-system".into(),
+                events,
+                queries: Vec::new(),
+            },
+        )
+        .unwrap();
+        let activity = output
+            .decisions
+            .iter()
+            .find_map(|decision| match &decision.attributes {
+                Some(Decision::ScheduleActivityTaskDecisionAttributes(activity)) => Some(activity),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            activity.activity_type.as_ref().unwrap().name,
+            EXECUTION_FIXER_ACTIVITY
+        );
+        assert_eq!(
+            activity.start_to_close_timeout.as_ref().unwrap().seconds,
+            120
+        );
+        let batch: Vec<Execution> =
+            converter::decode(&activity.input.as_ref().unwrap().data).unwrap();
         assert_eq!(batch, vec![run.clone(), run]);
     }
 }

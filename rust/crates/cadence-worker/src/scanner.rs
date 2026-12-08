@@ -1,14 +1,14 @@
 //! Scanner and fixer system workflow names from Go `scanner`.
 pub mod daemon_workflows;
 pub mod data_corruption;
+pub mod executions;
 pub mod history_scavenger;
+pub mod pagination;
+pub mod shard_batches;
+pub mod shards;
+pub mod shardscanner;
 pub mod tasklist;
 pub mod tasklist_scavenger;
-pub mod shard_batches;
-pub mod executions;
-pub mod shards;
-pub mod pagination;
-pub mod shardscanner;
 
 pub const TASK_LIST: &str = "cadence-sys-tl-scanner-tasklist-0";
 pub const WORKFLOW_ID: &str = "cadence-sys-tl-scanner";
@@ -245,7 +245,11 @@ pub const START_UP_DELAY: std::time::Duration = std::time::Duration::from_secs(4
 
 /// Go `startScanner`: start the cron workflow in the background, treating
 /// WorkflowExecutionAlreadyStarted as success.
-pub fn spawn_start(client: crate::client::CadenceClient, opts: StartOptions, workflow_type: &'static str) {
+pub fn spawn_start(
+    client: crate::client::CadenceClient,
+    opts: StartOptions,
+    workflow_type: &'static str,
+) {
     spawn_start_with_input(client, opts, workflow_type, None);
 }
 
@@ -261,7 +265,10 @@ pub fn spawn_start_with_input(
             let mut c = client.clone();
             let input = input.clone();
             async move {
-                match c.start_workflow(start_request(&opts, workflow_type, input)).await {
+                match c
+                    .start_workflow(start_request(&opts, workflow_type, input))
+                    .await
+                {
                     Ok(_) => Ok(()),
                     Err(s) if s.code() == tonic::Code::AlreadyExists => Ok(()),
                     Err(s) => {

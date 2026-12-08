@@ -277,14 +277,19 @@ impl NativeSemaphoreService {
             .get_token_by_owner(&r.owner_id, &context)
             .await
             .map_err(status)?;
-        Ok(Response::new(n::matching::GetSemaphoreTokenByOwnerResponse { token_id }))
+        Ok(Response::new(
+            n::matching::GetSemaphoreTokenByOwnerResponse { token_id },
+        ))
     }
 }
 
 fn semaphore_call_context<T>(request: &Request<T>) -> SemaphoreCallContext {
     SemaphoreCallContext {
         deadline: crate::matching_sync::request_deadline(request),
-        cancelled: request.extensions().get::<CallerCancel>().map(|c| c.0.clone()),
+        cancelled: request
+            .extensions()
+            .get::<CallerCancel>()
+            .map(|c| c.0.clone()),
         dropped: None,
     }
 }

@@ -81,7 +81,10 @@ mod tests {
             &values,
         )
         .unwrap();
-        assert_eq!(page.result, BTreeMap::from([(1, "running"), (4, "success")]));
+        assert_eq!(
+            page.result,
+            BTreeMap::from([(1, "running"), (4, "success")])
+        );
         assert_eq!(
             page.pagination,
             ShardQueryPaginationToken {

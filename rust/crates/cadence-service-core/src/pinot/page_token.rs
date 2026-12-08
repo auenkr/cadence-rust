@@ -92,7 +92,10 @@ mod tests {
     #[test]
     fn deserialize_page_token_cases() {
         assert_eq!(deserialize_page_token(br#"{"From":10}"#).unwrap().from, 10);
-        assert!(matches!(deserialize_page_token(b"invalid"), Err(PinotError::BadRequest(_))));
+        assert!(matches!(
+            deserialize_page_token(b"invalid"),
+            Err(PinotError::BadRequest(_))
+        ));
         assert_eq!(deserialize_page_token(br#"{"from":3}"#).unwrap().from, 3);
         assert_eq!(deserialize_page_token(b"null").unwrap().from, 0);
     }

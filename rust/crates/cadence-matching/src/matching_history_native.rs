@@ -23,7 +23,8 @@ const GET_MUTABLE_STATE: &str = "/uber.cadence.history.v1.HistoryAPI/GetMutableS
 const DESCRIBE_WORKFLOW_EXECUTION: &str =
     "/uber.cadence.history.v1.HistoryAPI/DescribeWorkflowExecution";
 const REFRESH_WORKFLOW_TASKS: &str = "/uber.cadence.history.v1.HistoryAPI/RefreshWorkflowTasks";
-const RECORD_SEMAPHORE_ACQUIRED: &str = "/uber.cadence.history.v1.HistoryAPI/RecordSemaphoreAcquired";
+const RECORD_SEMAPHORE_ACQUIRED: &str =
+    "/uber.cadence.history.v1.HistoryAPI/RecordSemaphoreAcquired";
 
 /// One unary call over the configured channel with the native prost codec.
 async fn native_unary<Req, Resp>(
@@ -183,8 +184,9 @@ impl MatchingHistoryClient {
             .clone();
         let mut client = self.clone();
         if let Some(resolver) = client.tchannel_peer_resolver.take() {
-            client.peer_resolver =
-                Some(std::sync::Arc::new(resolver.with_named_port(NamedPort::Grpc)));
+            client.peer_resolver = Some(std::sync::Arc::new(
+                resolver.with_named_port(NamedPort::Grpc),
+            ));
         }
         let max = client.max_message_size;
         client

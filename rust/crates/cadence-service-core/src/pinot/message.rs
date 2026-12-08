@@ -37,7 +37,9 @@ pub fn is_time_struct(value: &[u8]) -> Vec<u8> {
         Ok(Value::Null) => b"-62135596800000".to_vec(),
         Ok(Value::String(s)) => match chrono::DateTime::parse_from_rfc3339(&s) {
             // Go's time.RFC3339 parser requires the 'T' separator.
-            Ok(t) if s.as_bytes().get(10) == Some(&b'T') => t.timestamp_millis().to_string().into_bytes(),
+            Ok(t) if s.as_bytes().get(10) == Some(&b'T') => {
+                t.timestamp_millis().to_string().into_bytes()
+            }
             _ => value.to_vec(),
         },
         _ => value.to_vec(),
@@ -84,7 +86,13 @@ pub fn create_visibility_message(m: &VisibilityMessage<'_>) -> Result<Vec<u8>, S
 }
 
 /// Go `createDeleteVisibilityMessage`.
-pub fn create_delete_visibility_message(domain_id: &str, wid: &str, rid: &str, is_deleted: bool, now_ms: i64) -> Vec<u8> {
+pub fn create_delete_visibility_message(
+    domain_id: &str,
+    wid: &str,
+    rid: &str,
+    is_deleted: bool,
+    now_ms: i64,
+) -> Vec<u8> {
     let mut map = Map::new();
     map.insert("DomainID".into(), domain_id.into());
     map.insert("WorkflowID".into(), wid.into());
@@ -117,7 +125,10 @@ mod tests {
             search_attributes: vec![
                 ("CustomIntField".into(), b"12".to_vec()),
                 ("CustomStringField".into(), b"\"a<b\"".to_vec()),
-                ("CustomDatetimeField".into(), b"\"2024-02-07T15:32:30Z\"".to_vec()),
+                (
+                    "CustomDatetimeField".into(),
+                    b"\"2024-02-07T15:32:30Z\"".to_vec(),
+                ),
             ],
             memo: Some(("thriftrw", b"Y")),
             ..Default::default()

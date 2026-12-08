@@ -457,7 +457,13 @@ pub(crate) fn get_replication_tasks(
         .collect()
 }
 
-pub(crate) fn select_timer_tasks(driver: &CassandraBlockingSession, shard: i32, min: i64, max: i64, batch: i32) -> Result<Vec<TimerTask>, E> {
+pub(crate) fn select_timer_tasks(
+    driver: &CassandraBlockingSession,
+    shard: i32,
+    min: i64,
+    max: i64,
+    batch: i32,
+) -> Result<Vec<TimerTask>, E> {
     Ok(select_timer_tasks_page(driver, shard, min, max, batch, &[])?.0)
 }
 

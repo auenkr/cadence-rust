@@ -710,14 +710,46 @@ mod tests {
     fn frontend_status_details_match_go_retry_classification() {
         use tonic::Code;
         for (code, name, retry) in [
-            (Code::Aborted, "uber.cadence.shared.v1.ShardOwnershipLostError", true),
-            (Code::Aborted, "uber.cadence.shared.v1.TaskListNotOwnedByHostError", true),
-            (Code::Aborted, "uber.cadence.shared.v1.SemaphoreNotOwnedByHostError", true),
-            (Code::Aborted, "uber.cadence.shared.v1.CurrentBranchChangedError", false),
-            (Code::Unavailable, "uber.cadence.shared.v1.RemoteSyncMatchedError", false),
-            (Code::Unavailable, "uber.cadence.api.v1.StickyWorkerUnavailableError", false),
-            (Code::ResourceExhausted, "uber.cadence.api.v1.ServiceBusyError", true),
-            (Code::ResourceExhausted, "uber.cadence.api.v1.LimitExceededError", false),
+            (
+                Code::Aborted,
+                "uber.cadence.shared.v1.ShardOwnershipLostError",
+                true,
+            ),
+            (
+                Code::Aborted,
+                "uber.cadence.shared.v1.TaskListNotOwnedByHostError",
+                true,
+            ),
+            (
+                Code::Aborted,
+                "uber.cadence.shared.v1.SemaphoreNotOwnedByHostError",
+                true,
+            ),
+            (
+                Code::Aborted,
+                "uber.cadence.shared.v1.CurrentBranchChangedError",
+                false,
+            ),
+            (
+                Code::Unavailable,
+                "uber.cadence.shared.v1.RemoteSyncMatchedError",
+                false,
+            ),
+            (
+                Code::Unavailable,
+                "uber.cadence.api.v1.StickyWorkerUnavailableError",
+                false,
+            ),
+            (
+                Code::ResourceExhausted,
+                "uber.cadence.api.v1.ServiceBusyError",
+                true,
+            ),
+            (
+                Code::ResourceExhausted,
+                "uber.cadence.api.v1.LimitExceededError",
+                false,
+            ),
         ] {
             assert_eq!(
                 is_service_transient(&status_with_test_detail(code, name)),
@@ -730,7 +762,9 @@ mod tests {
             "uber.cadence.api.v1.WorkflowExecutionAlreadyStartedError",
         );
         assert!(already_started_ok(already_started).is_ok());
-        assert!(!is_service_transient(&tonic::Status::aborted("unknown error")));
+        assert!(!is_service_transient(&tonic::Status::aborted(
+            "unknown error"
+        )));
     }
 
     #[tokio::test]

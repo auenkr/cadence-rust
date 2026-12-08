@@ -391,17 +391,17 @@ impl ShardContext {
         loop {
             {
                 let mut inner = self.inner.lock().unwrap();
-                request.message_id = self.generate_task_id_locked(&mut inner).map_err(|error| {
-                    match error {
-                        ShardContextError::ShardOwnershipLost(message) => {
-                            HistoryError::PersistenceShardOwnershipLost {
-                                message,
-                                shard_id: Some(self.shard_id),
+                request.message_id =
+                    self.generate_task_id_locked(&mut inner)
+                        .map_err(|error| match error {
+                            ShardContextError::ShardOwnershipLost(message) => {
+                                HistoryError::PersistenceShardOwnershipLost {
+                                    message,
+                                    shard_id: Some(self.shard_id),
+                                }
                             }
-                        }
-                        other => HistoryError::Other(other.to_string()),
-                    }
-                })?;
+                            other => HistoryError::Other(other.to_string()),
+                        })?;
                 if let Some(error) = self.closed_error() {
                     return Err(HistoryError::Other(error.to_string()));
                 }
@@ -414,7 +414,8 @@ impl ShardContext {
                 }
                 Err(EnqueueError::RateLimited) => {
                     return Err(cadence_api::errors::ServiceBusyError {
-                        message: cadence_persistence::rate_limited::PERSISTENCE_LIMIT_EXCEEDED.into(),
+                        message: cadence_persistence::rate_limited::PERSISTENCE_LIMIT_EXCEEDED
+                            .into(),
                         reason: None,
                     }
                     .into());
@@ -1193,7 +1194,10 @@ mod tests {
         let visibility = HistoryTaskCategory::Visibility;
         c.update_queue_ack_level(transfer, HistoryTaskKey::immediate(9))
             .unwrap();
-        assert_eq!(c.get_queue_state(visibility).unwrap(), QueueState::default());
+        assert_eq!(
+            c.get_queue_state(visibility).unwrap(),
+            QueueState::default()
+        );
 
         let state = QueueState {
             exclusive_max_read_level: TaskKey {

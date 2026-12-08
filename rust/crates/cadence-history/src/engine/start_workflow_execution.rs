@@ -728,16 +728,14 @@ impl HistoryEngine {
                         }
                     };
                     let info = state.get_execution_info();
-                    let first_run_request_id = match self
-                        .first_child_run_request_id(&info, parent)
-                        .await
-                    {
-                        Ok(id) => id,
-                        Err(error) => {
-                            release(None);
-                            return Err(error);
-                        }
-                    };
+                    let first_run_request_id =
+                        match self.first_child_run_request_id(&info, parent).await {
+                            Ok(id) => id,
+                            Err(error) => {
+                                release(None);
+                                return Err(error);
+                            }
+                        };
                     if first_run_request_id == request.request_id {
                         let version = state.get_last_write_version();
                         release(None);
@@ -960,7 +958,9 @@ impl HistoryEngine {
                     return Ok(());
                 }
                 if run.close_status != WORKFLOW_CLOSE_STATUS_CONTINUED_AS_NEW
-                    && self.config.enable_existing_child_workflow_run_handling(&domain.info.name)
+                    && self
+                        .config
+                        .enable_existing_child_workflow_run_handling(&domain.info.name)
                 {
                     return self
                         .request_child_completion(&domain.info.id, request, parent, &run.run_id)
@@ -1031,7 +1031,10 @@ impl HistoryEngine {
         let already_started = |reason| {
             workflow_already_started_error(reason, &request.request_id, workflow_id, run_id)
         };
-        let duplicate = match self.load_child_run_info(domain_id, workflow_id, run_id).await {
+        let duplicate = match self
+            .load_child_run_info(domain_id, workflow_id, run_id)
+            .await
+        {
             Err(err) if err.is_entity_not_exists() => {
                 return Err(already_started(
                     "Workflow execution was started by this request but no longer exists, so it can not be adopted.",
@@ -1065,7 +1068,9 @@ impl HistoryEngine {
             .load_child_run_info(domain_id, workflow_id, &current_run_id)
             .await
         {
-            Err(err) if err.is_entity_not_exists() => return Err(chain_end_unknown(&current_run_id)),
+            Err(err) if err.is_entity_not_exists() => {
+                return Err(chain_end_unknown(&current_run_id))
+            }
             result => result?,
         };
         if !duplicate.first_run_id.is_empty() && current.first_run_id == duplicate.first_run_id {
@@ -1073,7 +1078,8 @@ impl HistoryEngine {
                 .validate_child_chain_end(domain, request, parent, &current)
                 .await;
         }
-        if !domain.is_active_active() && duplicate.last_write_version == current.last_write_version {
+        if !domain.is_active_active() && duplicate.last_write_version == current.last_write_version
+        {
             return self
                 .validate_child_chain_end(domain, request, parent, &duplicate)
                 .await;
@@ -1680,13 +1686,31 @@ mod child_adoption_tests {
         ];
         let current = deterministic_create_request_id("parent-run", 5, 20);
         let stale = deterministic_create_request_id("parent-run", 5, 10);
-        assert!(!is_child_run_from_stale_branch(&parent, &branch, &child, &current));
-        assert!(is_child_run_from_stale_branch(&parent, &branch, &child, &stale));
-        assert!(is_child_run_from_stale_branch(&parent, &branch[..1], &child, &current));
-        assert!(!is_child_run_from_stale_branch(&parent, &[], &child, &stale));
-        assert!(!is_child_run_from_stale_branch(&parent, &branch, &child, "legacy"));
+        assert!(!is_child_run_from_stale_branch(
+            &parent, &branch, &child, &current
+        ));
+        assert!(is_child_run_from_stale_branch(
+            &parent, &branch, &child, &stale
+        ));
+        assert!(is_child_run_from_stale_branch(
+            &parent,
+            &branch[..1],
+            &child,
+            &current
+        ));
+        assert!(!is_child_run_from_stale_branch(
+            &parent,
+            &[],
+            &child,
+            &stale
+        ));
+        assert!(!is_child_run_from_stale_branch(
+            &parent, &branch, &child, "legacy"
+        ));
         child.parent_run_id = "another-run".into();
-        assert!(!is_child_run_from_stale_branch(&parent, &branch, &child, &stale));
+        assert!(!is_child_run_from_stale_branch(
+            &parent, &branch, &child, &stale
+        ));
     }
 
     #[tokio::test]
@@ -1777,9 +1801,11 @@ mod child_adoption_tests {
             .request_child_completion(&domain.info.id, &request, &parent, "child-run")
             .await
             .unwrap();
-        assert_eq!(state.calls(), ["add_record_child_execution_completed_task:10"]);
+        assert_eq!(
+            state.calls(),
+            ["add_record_child_execution_completed_task:10"]
+        );
         assert_eq!(context.calls(), ["update_workflow_execution_tasks:77"]);
         assert_eq!(*cache.releases.lock().unwrap(), [true, false]);
     }
-
 }

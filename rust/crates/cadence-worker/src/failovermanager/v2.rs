@@ -25,11 +25,10 @@ use super::shared::{
     FailoverActivityV2Params, FailoverActivityV2Result,
 };
 use super::workflow::{
-    activity_to_workflow_error, fail, generic_workflow_error,
-    get_all_domains, get_domains_activity_options, get_operator, timeout_type_name,
-    validate_task_list_poller_info, FailoverContext, QueryResult, ERR_MSG_V2_NOT_DESTINATION_CLUSTER,
-    PAUSE_SIGNAL, QUERY_TYPE, RESUME_SIGNAL, WORKFLOW_COMPLETED, WORKFLOW_INITIALIZED,
-    WORKFLOW_PAUSED, WORKFLOW_RUNNING,
+    activity_to_workflow_error, fail, generic_workflow_error, get_all_domains,
+    get_domains_activity_options, get_operator, timeout_type_name, validate_task_list_poller_info,
+    FailoverContext, QueryResult, ERR_MSG_V2_NOT_DESTINATION_CLUSTER, PAUSE_SIGNAL, QUERY_TYPE,
+    RESUME_SIGNAL, WORKFLOW_COMPLETED, WORKFLOW_INITIALIZED, WORKFLOW_PAUSED, WORKFLOW_RUNNING,
 };
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 use crate::sdk::converter;
@@ -503,7 +502,8 @@ pub async fn failover_activity_v2(
     actx: ActivityContext,
     raw: Vec<u8>,
 ) -> ActivityOutput {
-    let params: FailoverActivityV2Params = converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
+    let params: FailoverActivityV2Params =
+        converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
     let prefs = &params.domain_preferences;
     let mut progress =
         FailoverProgress::from_heartbeat(actx.info.heartbeat_details.as_deref(), prefs.len());
@@ -566,7 +566,9 @@ pub async fn failover_activity_v2(
         {
             Err(error) => {
                 // Learn about cancellation without advancing the retry cursor.
-                let heartbeat = actx.record_heartbeat(converter::encode(&progress).ok()).await;
+                let heartbeat = actx
+                    .record_heartbeat(converter::encode(&progress).ok())
+                    .await;
                 if actx.is_cancelled()
                     || heartbeat.is_err_and(|status| status.code() == tonic::Code::NotFound)
                 {
@@ -582,7 +584,9 @@ pub async fn failover_activity_v2(
             }),
         }
         progress.next_index = index + 1;
-        let _ = actx.record_heartbeat(converter::encode(&progress).ok()).await;
+        let _ = actx
+            .record_heartbeat(converter::encode(&progress).ok())
+            .await;
         if actx.is_cancelled() {
             return Err(ActivityFailure::Canceled);
         }
@@ -599,7 +603,8 @@ mod tests {
 
     #[test]
     fn failover_progress_resumes_from_go_heartbeat() {
-        let details = br#"{"NextIndex":2,"FailedDomains":[{"DomainName":"a","Error":"unavailable"}]}"#;
+        let details =
+            br#"{"NextIndex":2,"FailedDomains":[{"DomainName":"a","Error":"unavailable"}]}"#;
         let progress = FailoverProgress::from_heartbeat(Some(details), 3);
         assert_eq!(progress.next_index, 2);
         assert_eq!(progress.failed_domains[0].domain_name, "a");

@@ -28,11 +28,17 @@ pub struct PinotQuery {
 
 impl PinotQuery {
     pub fn new(table: &str) -> Self {
-        Self { query: format!("SELECT *\nFROM {table}\n"), ..Default::default() }
+        Self {
+            query: format!("SELECT *\nFROM {table}\n"),
+            ..Default::default()
+        }
     }
 
     pub fn new_count(table: &str) -> Self {
-        Self { query: format!("SELECT COUNT(*)\nFROM {table}\n"), ..Default::default() }
+        Self {
+            query: format!("SELECT COUNT(*)\nFROM {table}\n"),
+            ..Default::default()
+        }
     }
 
     pub fn concat_sorter(&mut self, s: &str) {
@@ -63,7 +69,8 @@ impl PinotQuery {
 
     pub fn add_equal_str(&mut self, obj: &str, val: &str) {
         self.check_first_filter();
-        self.filters.push_str(&format!("{obj} = '{}'\n", escape_pinot_string_literal(val)));
+        self.filters
+            .push_str(&format!("{obj} = '{}'\n", escape_pinot_string_literal(val)));
     }
 
     pub fn add_equal_int(&mut self, obj: &str, val: i64) {
@@ -83,13 +90,18 @@ impl PinotQuery {
 
     pub fn add_time_range(&mut self, obj: &str, earliest: i64, latest: i64) {
         self.check_first_filter();
-        self.filters.push_str(&format!("{obj} BETWEEN {earliest} AND {latest}\n"));
+        self.filters
+            .push_str(&format!("{obj} BETWEEN {earliest} AND {latest}\n"));
     }
 }
 
 impl std::fmt::Display for PinotQuery {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}{}{}{}", self.query, self.filters, self.sorters, self.limits)
+        write!(
+            f,
+            "{}{}{}{}",
+            self.query, self.filters, self.sorters, self.limits
+        )
     }
 }
 
@@ -172,8 +184,17 @@ pub enum ListFilter {
 }
 
 /// Go `getListWorkflowExecutionsQuery` / `...ByTypeQuery` / `...ByWorkflowIDQuery`.
-pub fn get_list_query(table: &str, req: &ListRequest, filter: &ListFilter, is_closed: bool) -> Result<String, PinotError> {
-    let from = if matches!(filter, ListFilter::All) { Some(token_from(&req.next_page_token)?) } else { None };
+pub fn get_list_query(
+    table: &str,
+    req: &ListRequest,
+    filter: &ListFilter,
+    is_closed: bool,
+) -> Result<String, PinotError> {
+    let from = if matches!(filter, ListFilter::All) {
+        Some(token_from(&req.next_page_token)?)
+    } else {
+        None
+    };
     let mut q = PinotQuery::new(table);
     q.add_equal_str(DOMAIN_ID, &req.domain_uuid);
     match filter {
@@ -206,11 +227,19 @@ pub fn unix_milli(ns: i64) -> i64 {
 }
 
 /// Go `getListWorkflowExecutionsByStatusQuery` (status already as its int value).
-pub fn get_list_by_status_query(table: &str, req: &ListRequest, status: i32) -> Result<String, PinotError> {
+pub fn get_list_by_status_query(
+    table: &str,
+    req: &ListRequest,
+    status: i32,
+) -> Result<String, PinotError> {
     let mut q = PinotQuery::new(table);
     q.add_equal_str(DOMAIN_ID, &req.domain_uuid);
     q.add_equal_int(CLOSE_STATUS, status as i64);
-    q.add_time_range(CLOSE_TIME, unix_milli(req.earliest_ns), unix_milli(req.latest_ns));
+    q.add_time_range(
+        CLOSE_TIME,
+        unix_milli(req.earliest_ns),
+        unix_milli(req.latest_ns),
+    );
     q.add_pinot_sorter(START_TIME, DESCENDING_ORDER);
     let from = token_from(&req.next_page_token)?;
     q.add_offset_and_limits(from, req.page_size as i64);
@@ -218,7 +247,12 @@ pub fn get_list_by_status_query(table: &str, req: &ListRequest, status: i32) -> 
 }
 
 /// Go `getGetClosedWorkflowExecutionQuery`.
-pub fn get_closed_execution_query(table: &str, domain_uuid: &str, workflow_id: &str, run_id: &str) -> String {
+pub fn get_closed_execution_query(
+    table: &str,
+    domain_uuid: &str,
+    workflow_id: &str,
+    run_id: &str,
+) -> String {
     let mut q = PinotQuery::new(table);
     q.add_equal_str(DOMAIN_ID, domain_uuid);
     q.add_gte(CLOSE_STATUS, 0);
@@ -269,7 +303,12 @@ pub fn get_list_by_query_query(
 }
 
 /// Go `getCountWorkflowExecutionsQuery`.
-pub fn get_count_query(v: &VisibilityQueryValidator, table: &str, domain_uuid: &str, query: &str) -> Result<String, PinotError> {
+pub fn get_count_query(
+    v: &VisibilityQueryValidator,
+    table: &str,
+    domain_uuid: &str,
+    query: &str,
+) -> Result<String, PinotError> {
     let mut q = PinotQuery::new_count(table);
     q.add_equal_str(DOMAIN_ID, domain_uuid);
     let rq = query.trim();
@@ -329,8 +368,12 @@ mod tests {
             get_list_by_query_query(&v, "tbl", "d", "CustomIntField = 1 Order by StartTime ASC", 10, &[]).unwrap(),
             "SELECT *\nFROM tbl\nWHERE DomainID = 'd'\nAND JSON_MATCH(Attr, '\"$.CustomIntField\"=''1''')\nOrder by StartTime ASC\nLIMIT 0, 10\n"
         );
-        assert!(matches!(get_list_by_query_query(&v, "tbl", "d", "Bad = 1", 10, &[]), Err(PinotError::BadRequest(m)) if m == "pinot query validator error: invalid search attribute \"Bad\", query: Bad = 1"));
-        assert!(matches!(get_list_by_query_query(&v, "tbl", "d", "", 10, b"x"), Err(PinotError::Other(m)) if m.starts_with("next page token: ")));
+        assert!(
+            matches!(get_list_by_query_query(&v, "tbl", "d", "Bad = 1", 10, &[]), Err(PinotError::BadRequest(m)) if m == "pinot query validator error: invalid search attribute \"Bad\", query: Bad = 1")
+        );
+        assert!(
+            matches!(get_list_by_query_query(&v, "tbl", "d", "", 10, b"x"), Err(PinotError::Other(m)) if m.starts_with("next page token: "))
+        );
     }
 
     #[test]
@@ -340,7 +383,13 @@ mod tests {
             get_count_query(&v, "tbl", "d", "WorkflowID = 'w' order by StartTime").unwrap(),
             "SELECT COUNT(*)\nFROM tbl\nWHERE DomainID = 'd'\nAND WorkflowID = 'w'\n"
         );
-        let req = ListRequest { domain_uuid: "d".into(), earliest_ns: 10_000_000, latest_ns: 20_000_000, page_size: 5, ..Default::default() };
+        let req = ListRequest {
+            domain_uuid: "d".into(),
+            earliest_ns: 10_000_000,
+            latest_ns: 20_000_000,
+            page_size: 5,
+            ..Default::default()
+        };
         assert_eq!(
             get_list_query("tbl", &req, &ListFilter::All, false).unwrap(),
             "SELECT *\nFROM tbl\nWHERE DomainID = 'd'\nAND StartTime BETWEEN -990 AND 1020\nAND CloseStatus = -1\nAND CloseTime = -1\nOrder BY StartTime DESC\nLIMIT 0, 5\n"
@@ -363,10 +412,19 @@ mod tests {
     // Go TestParseOrderBy / TestFilterPrefix
     #[test]
     fn parse_order_by_cases() {
-        assert_eq!(parse_order_by("a = 'order by x'"), ("a = 'order by x'".into(), "".into()));
+        assert_eq!(
+            parse_order_by("a = 'order by x'"),
+            ("a = 'order by x'".into(), "".into())
+        );
         assert_eq!(parse_order_by("a = 1"), ("a = 1".into(), "".into()));
-        assert_eq!(parse_order_by("a = 1 order by b desc"), ("a = 1".into(), "order by b desc".into()));
-        assert_eq!(parse_order_by("order by b"), ("".into(), "order by b".into()));
+        assert_eq!(
+            parse_order_by("a = 1 order by b desc"),
+            ("a = 1".into(), "order by b desc".into())
+        );
+        assert_eq!(
+            parse_order_by("order by b"),
+            ("".into(), "order by b".into())
+        );
         assert_eq!(filter_prefix("`Attr.a` = 1 and `b` = 2"), "a = 1 and b = 2");
     }
 }

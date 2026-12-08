@@ -528,11 +528,14 @@ mod tests {
         use cadence_persistence::history_sql_sqlite::SqlitePool;
         use cadence_persistence::history_sqlite_stores::SqliteReadStore;
         use cadence_persistence::visibility_reader::{VisibilityFilter, VisibilityStore};
-        let pool = SqlitePool::open("", "rwc", std::time::Duration::from_secs(60), "memory").unwrap();
+        let pool =
+            SqlitePool::open("", "rwc", std::time::Duration::from_secs(60), "memory").unwrap();
         let backend = SqlBackend::sqlite(std::sync::Arc::new(pool));
         backend
             .autocommit(|tx| {
-                for stmt in include_str!("../../../../../../go/schema/sqlite/visibility/schema.sql").split(';') {
+                for stmt in include_str!("../../../../../../go/schema/sqlite/visibility/schema.sql")
+                    .split(';')
+                {
                     if !stmt.trim().is_empty() {
                         tx.execute(stmt, &[])?;
                     }
@@ -576,14 +579,20 @@ mod tests {
         let one = reader.select(&filter(false, Some("vis-wf-2"))).unwrap();
         assert_eq!(one.len(), 1);
         assert_eq!(one[0].run_id, r2.run_id);
-        let closed_row = VisibilityWriteRow { closed: Some((start + 5_000_000_000, 1, 7)), ..r1.clone() };
+        let closed_row = VisibilityWriteRow {
+            closed: Some((start + 5_000_000_000, 1, 7)),
+            ..r1.clone()
+        };
         writer.record_closed(&closed_row).unwrap();
         assert_eq!(reader.select(&filter(false, None)).unwrap().len(), 1);
         let closed = reader.select(&filter(true, None)).unwrap();
         assert_eq!(closed.len(), 1);
         assert_eq!(closed[0].close_status, Some(1));
         assert_eq!(closed[0].history_length, Some(7));
-        assert_eq!(closed[0].close_time_us, Some((start + 5_000_000_000) / 1000));
+        assert_eq!(
+            closed[0].close_time_us,
+            Some((start + 5_000_000_000) / 1000)
+        );
         let got = reader.get_closed(domain, &r1.run_id).unwrap().unwrap();
         assert_eq!(got.workflow_id, "vis-wf-1");
         assert!(reader.get_closed(domain, &r2.run_id).unwrap().is_none());
@@ -591,4 +600,3 @@ mod tests {
         assert!(reader.get_closed(domain, &r1.run_id).unwrap().is_none());
     }
 }
-

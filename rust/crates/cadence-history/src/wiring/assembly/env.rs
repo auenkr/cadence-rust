@@ -49,7 +49,8 @@ use crate::wiring::resources::query_matching::{ChannelResolver, GrpcQueryMatchin
 pub struct HistoryPersistence {
     pub task_dlq_manager: Arc<dyn crate::taskdlq::processor::HistoryTaskDLQManager>,
     pub task_dlq_writer: Arc<dyn crate::task::standby_task_util::TaskDLQWriter>,
-    pub async_workflow_queue: Arc<cadence_persistence::async_workflow_queue::AsyncWorkflowQueueManager>,
+    pub async_workflow_queue:
+        Arc<cadence_persistence::async_workflow_queue::AsyncWorkflowQueueManager>,
     pub shard_rows: Arc<dyn RowShardStore>,
     /// `request.range_id` / `request.shard_id` are passed per call, so one
     /// instance serves every shard.
@@ -246,7 +247,10 @@ impl HistoryEnv {
             let backend = stores.history_sql_backend.clone().ok_or_else(|| {
                 anyhow::anyhow!("History requires a MySQL, PostgreSQL or Cassandra default store")
             })?;
-            let visibility_backend = stores.history_visibility_sql_backend.clone().unwrap_or_else(|| backend.clone());
+            let visibility_backend = stores
+                .history_visibility_sql_backend
+                .clone()
+                .unwrap_or_else(|| backend.clone());
             (
                 Arc::new(SqlWorkflowStore::new(
                     backend.clone(),
@@ -321,14 +325,14 @@ impl HistoryEnv {
                 visibility,
                 persistence_limiter.clone(),
             );
-        use cadence_persistence::async_workflow_queue::{
-            AsyncWorkflowQueueManager, UnsupportedAsyncWorkflowQueueStore,
-        };
         use crate::task::standby_task_util::TaskDLQWriter;
         use crate::taskdlq::processor::HistoryTaskDLQManager;
         use crate::wiring::persistence::domain_dlq::SqlTaskDlqWriter;
         use crate::wiring::persistence::shard_events::SqlHistoryTaskDLQManager;
         use crate::wiring::persistence::task_dlq::CassandraHistoryTaskDlqManager;
+        use cadence_persistence::async_workflow_queue::{
+            AsyncWorkflowQueueManager, UnsupportedAsyncWorkflowQueueStore,
+        };
 
         let (task_dlq_manager, task_dlq_writer): (
             Arc<dyn HistoryTaskDLQManager>,
