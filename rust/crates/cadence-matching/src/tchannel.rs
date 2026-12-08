@@ -5,6 +5,7 @@
 use crate::handlers::AppState;
 use crate::ringpop_tchannel::{RingpopError, RingpopHandler};
 use anyhow::{anyhow, bail, Context, Result};
+use cadence_service_core::workflow_api::ThriftDispatchError;
 use cadence_thrift::{
     protocol::{Reader, Writer},
     value::{read_struct, write_struct},
@@ -600,10 +601,11 @@ async fn handle_call(
                     ),
                 )
                 .await
+                .map_err(ThriftDispatchError::Dispatch)
             }
             None => {
                 if definition.service == "HistoryService" {
-                    return Err(format!("HistoryService::{method} is not implemented yet"));
+                    return Err(format!("HistoryService::{method} is not implemented yet").into());
                 }
                 let caller_headers = call
                     .headers
@@ -630,7 +632,10 @@ async fn handle_call(
     .await;
     let (result, application_error) = match result {
         Err(_) => return error(&writer, id, 1, &call.trace, "Request timed out").await,
-        Ok(Err(message)) => {
+        Ok(Err(ThriftDispatchError::UndeclaredException(message))) => {
+            return error(&writer, id, 0x05, &call.trace, &message).await;
+        }
+        Ok(Err(ThriftDispatchError::Dispatch(message))) => {
             let code = crate::thrift_matching::tchannel_error_code(&message);
             return error(&writer, id, code, &call.trace, &message).await;
         }

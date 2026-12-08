@@ -2399,7 +2399,8 @@ impl ToThrift for WorkflowExecutionInfo {
         f.ostruct(101, self.search_attributes.as_ref());
         f.ostruct(110, self.auto_reset_points.as_ref());
         let task_list = self.task_list.as_ref().map_or("", |t| t.name.as_str());
-        f.fields.push((120, Value::Bytes(task_list.as_bytes().to_vec())));
+        f.fields
+            .push((120, Value::Bytes(task_list.as_bytes().to_vec())));
         f.ostruct(121, self.task_list.as_ref());
         f.fields.push((130, Value::Bool(self.is_cron)));
         f.oi64(140, self.update_time);

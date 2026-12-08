@@ -16,11 +16,11 @@
 
 pub mod admin;
 pub mod b64;
-pub mod go_json;
 pub mod batch;
 pub mod domain;
 pub mod enums;
 pub mod errors;
+pub mod go_json;
 pub mod history_request;
 pub mod schedule;
 pub mod search_attributes;

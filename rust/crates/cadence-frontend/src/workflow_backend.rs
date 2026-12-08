@@ -1495,9 +1495,11 @@ pub fn build_workflow_api(
             Some(std::sync::Arc::new(move || {
                 bypass.lock().map_or_else(
                     |_| Vec::new(),
-                    |overlay| cadence_persistence::dynamic_config::string_list_lenient(
-                        overlay.property_values("system.rateLimiterBypassCallerTypes"),
-                    ),
+                    |overlay| {
+                        cadence_persistence::dynamic_config::string_list_lenient(
+                            overlay.property_values("system.rateLimiterBypassCallerTypes"),
+                        )
+                    },
                 )
             })),
         )
@@ -1895,7 +1897,10 @@ pub fn build_workflow_api(
             shared_metrics_sink.clone(),
         ),
     );
-    backend.visibility_manual_latency = ctx.config.persistence.enable_persistence_latency_histogram_metrics;
+    backend.visibility_manual_latency = ctx
+        .config
+        .persistence
+        .enable_persistence_latency_histogram_metrics;
     let matching_backend = backend.clone();
     let async_history_client = std::sync::Arc::new(backend.clone());
     let forwarding_backend = crate::wrappers::redirection_runtime::ForwardingBackend::new(

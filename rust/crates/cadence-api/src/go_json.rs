@@ -47,8 +47,8 @@ pub fn token_fields<'a>(
     stream: bool,
 ) -> Result<Vec<(String, &'a RawValue)>, String> {
     let end = token_end(bytes, stream)?;
-    let value = serde_json::from_slice::<&RawValue>(&bytes[..end])
-        .map_err(|error| error.to_string())?;
+    let value =
+        serde_json::from_slice::<&RawValue>(&bytes[..end]).map_err(|error| error.to_string())?;
     match kind(value) {
         "null" => Ok(Vec::new()),
         "object" => serde_json::from_str::<Fields<'a>>(value.get())
@@ -75,7 +75,11 @@ pub fn field_type_error(value: &RawValue, field: &str, ty: &str) -> String {
 /// The encoding/json scanner checks syntax before struct decoding. Scan
 /// separately to retain Go's byte-level error text and first-value semantics.
 fn token_end(bytes: &[u8], stream: bool) -> Result<usize, String> {
-    let mut scan = Scanner { bytes, pos: 0, stream };
+    let mut scan = Scanner {
+        bytes,
+        pos: 0,
+        stream,
+    };
     scan.space();
     if stream && scan.peek().is_none() {
         return Err("EOF".into());
@@ -306,10 +310,22 @@ mod tests {
     #[test]
     fn token_reader_reports_go_syntax_errors() {
         for (token, stream, expected) in [
-            (&b"{x"[..], false, "invalid character 'x' looking for beginning of object key string"),
+            (
+                &b"{x"[..],
+                false,
+                "invalid character 'x' looking for beginning of object key string",
+            ),
             (&b"{\"Time\":"[..], false, "unexpected end of JSON input"),
-            (&b"{}x"[..], false, "invalid character 'x' after top-level value"),
-            (&b"nope"[..], false, "invalid character 'o' in literal null (expecting 'u')"),
+            (
+                &b"{}x"[..],
+                false,
+                "invalid character 'x' after top-level value",
+            ),
+            (
+                &b"nope"[..],
+                false,
+                "invalid character 'o' in literal null (expecting 'u')",
+            ),
             (&b"{"[..], true, "unexpected EOF"),
             (&b" "[..], true, "EOF"),
         ] {

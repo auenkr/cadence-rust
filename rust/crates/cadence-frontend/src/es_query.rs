@@ -6,11 +6,11 @@
 //! Pure logic (no I/O) so it is unit-testable; the HTTP client lives in
 //! `es_visibility.rs`.
 
+use cadence_api::go_json;
+use cadence_persistence::visibility_reader::parse_rfc3339;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use cadence_api::go_json;
-use cadence_persistence::visibility_reader::parse_rfc3339;
 
 /// Error classification mirroring the Go error types the callers map to.
 #[derive(Debug, Clone, PartialEq)]
@@ -216,17 +216,17 @@ fn convert_expr(e: &Expr, parent: Option<&str>) -> Result<Value, QueryError> {
                 "<" => rng(&c, "lt", &v),
                 "in" | "not in" => {
                     let items: Vec<Value> = match r {
-                        Operand::Tuple(t) => {
-                            t.iter()
-                                .map(|(x, quoted)| {
-                                    if *quoted {
-                                        Value::String(x.clone())
-                                    } else {
-                                        serde_json::from_str(x).unwrap_or_else(|_| Value::String(x.clone()))
-                                    }
-                                })
-                                .collect()
-                        }
+                        Operand::Tuple(t) => t
+                            .iter()
+                            .map(|(x, quoted)| {
+                                if *quoted {
+                                    Value::String(x.clone())
+                                } else {
+                                    serde_json::from_str(x)
+                                        .unwrap_or_else(|_| Value::String(x.clone()))
+                                }
+                            })
+                            .collect(),
                         _ => vec![],
                     };
                     let terms = json!({"terms": { c: items }});
@@ -451,8 +451,8 @@ impl PageToken {
                 ))
             };
             if field.eq_ignore_ascii_case("SortValue") {
-                token.sort_value = serde_json::from_str(value.get())
-                    .map_err(|error| derr(error.to_string()))?;
+                token.sort_value =
+                    serde_json::from_str(value.get()).map_err(|error| derr(error.to_string()))?;
             } else if go_json::kind(value) != "null" {
                 if field.eq_ignore_ascii_case("From") {
                     token.from = value.get().parse().map_err(|_| bad_field("From", "int"))?;
@@ -603,7 +603,9 @@ pub fn dsl_for_count(query: &str, domain_id: &str) -> Result<String, QueryError>
     let trimmed = query.trim_start();
     if trimmed.to_ascii_lowercase().starts_with("order by") {
         let position = "select * from dummy where order ".len() + query.len() - trimmed.len();
-        return Err(bad(format!("Error when parse query: syntax error at position {position} near 'order'")));
+        return Err(bad(format!(
+            "Error when parse query: syntax error at position {position} near 'order'"
+        )));
     }
     let mut dsl = sql_to_dsl_checked(query, 1)?;
     standard_processing(&mut dsl, domain_id).map_err(query_parse_error)?;
@@ -694,7 +696,12 @@ mod tests {
         assert!(PageToken::decode(b"[1]").is_err());
         assert_eq!(PageToken::decode(br#"{"From":"x"}"#),
             Err(bad("unable to deserialize page token. err: json: cannot unmarshal string into Go struct field ElasticVisibilityPageToken.From of type int")));
-        assert_eq!(PageToken::decode(br#"{"ScrollID":"a","scrollid":"b","ScrollID":null}"#).unwrap().scroll_id, "b");
+        assert_eq!(
+            PageToken::decode(br#"{"ScrollID":"a","scrollid":"b","ScrollID":null}"#)
+                .unwrap()
+                .scroll_id,
+            "b"
+        );
     }
 
     use super::*;
@@ -786,9 +793,12 @@ mod tests {
         let scan: Value = serde_json::from_str(&dsl_for_scan(query, "d", 3).unwrap()).unwrap();
         assert_eq!(scan["size"], 3);
         assert!(scan.get("sort").is_none());
-        assert_eq!(dsl_for_count(query, "d"), Err(bad(
-            "Error when parse query: syntax error at position 33 near 'order'"
-        )));
+        assert_eq!(
+            dsl_for_count(query, "d"),
+            Err(bad(
+                "Error when parse query: syntax error at position 33 near 'order'"
+            ))
+        );
     }
 
     #[test]
@@ -802,7 +812,9 @@ mod tests {
     #[test]
     fn scan_and_count_forward_rfc3339_conversion_error() {
         let query = "StartTime > 'bad'";
-        let expected = bad(r#"Error when parse query: parsing time "bad" as "2006-01-02T15:04:05Z07:00": cannot parse "bad" as "2006""#);
+        let expected = bad(
+            r#"Error when parse query: parsing time "bad" as "2006-01-02T15:04:05Z07:00": cannot parse "bad" as "2006""#,
+        );
         assert_eq!(dsl_for_scan(query, "d", 3), Err(expected.clone()));
         assert_eq!(dsl_for_count(query, "d"), Err(expected));
     }

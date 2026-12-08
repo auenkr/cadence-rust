@@ -169,7 +169,9 @@ pub fn format_rfc3339_us(us: i64) -> String {
 
 /// Parses the RFC3339 forms accepted by Go's `time.Time.UnmarshalJSON`.
 pub fn parse_rfc3339_us(text: &str) -> Option<i64> {
-    parse_rfc3339(text).ok().map(|(seconds, nanos)| seconds * 1_000_000 + nanos / 1_000)
+    parse_rfc3339(text)
+        .ok()
+        .map(|(seconds, nanos)| seconds * 1_000_000 + nanos / 1_000)
 }
 
 pub fn parse_rfc3339(text: &str) -> Result<(i64, i64), String> {
@@ -189,10 +191,14 @@ pub fn parse_rfc3339(text: &str) -> Result<(i64, i64), String> {
         }
         let (digits, tail) = rest.split_at(n);
         *rest = tail;
-        digits.parse::<i64>().map_err(|_| cannot_parse(digits, element))
+        digits
+            .parse::<i64>()
+            .map_err(|_| cannot_parse(digits, element))
     };
     let take_separator = |rest: &mut &str, sep: &str| {
-        *rest = rest.strip_prefix(sep).ok_or_else(|| cannot_parse(rest, sep))?;
+        *rest = rest
+            .strip_prefix(sep)
+            .ok_or_else(|| cannot_parse(rest, sep))?;
         Ok::<_, String>(())
     };
 
@@ -294,9 +300,15 @@ pub fn deserialize_page_token(data: &[u8]) -> Result<PageToken, VisibilityError>
             continue;
         }
         if field.eq_ignore_ascii_case("Time") {
-            let text = value.get().strip_prefix('"').and_then(|s| s.strip_suffix('"')).ok_or_else(|| {
-                VisibilityError::PageToken("Time.UnmarshalJSON: input is not a JSON string".into())
-            })?;
+            let text = value
+                .get()
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .ok_or_else(|| {
+                    VisibilityError::PageToken(
+                        "Time.UnmarshalJSON: input is not a JSON string".into(),
+                    )
+                })?;
             let (seconds, nanos) = parse_rfc3339(text).map_err(VisibilityError::PageToken)?;
             token.time_us = seconds * 1_000_000 + nanos / 1_000;
         } else if field.eq_ignore_ascii_case("RunID") {

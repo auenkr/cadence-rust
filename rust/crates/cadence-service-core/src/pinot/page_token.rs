@@ -17,8 +17,8 @@ fn deser_err(e: impl std::fmt::Display) -> PinotError {
 /// Go `DeserializePageToken` (`json.Decoder` with `UseNumber`: first JSON
 /// value only, case-insensitive field match, `From` must be an integer).
 pub fn deserialize_page_token(data: &[u8]) -> Result<PinotVisibilityPageToken, PinotError> {
-    let fields = go_json::token_fields(data, "pinot.PinotVisibilityPageToken", true)
-        .map_err(deser_err)?;
+    let fields =
+        go_json::token_fields(data, "pinot.PinotVisibilityPageToken", true).map_err(deser_err)?;
     let mut token = PinotVisibilityPageToken::default();
     for (field, value) in fields {
         if field.eq_ignore_ascii_case("From") && go_json::kind(value) != "null" {
@@ -64,7 +64,8 @@ mod tests {
         );
         assert_eq!(
             deserialize_page_token(br#"{"From":1,"from":2,"From":null}"#)
-                .unwrap().from,
+                .unwrap()
+                .from,
             2,
         );
         assert_eq!(deserialize_page_token(br#"{"from":3}"#).unwrap().from, 3);
