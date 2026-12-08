@@ -294,6 +294,8 @@ pub fn generate(descriptor: &Path, output: &Path) -> Result<(), Box<dyn std::err
                     ".uber.cadence.history.v1.DescribeWorkflowExecutionResponse",
                     ".uber.cadence.history.v1.RefreshWorkflowTasksRequest",
                     ".uber.cadence.history.v1.RefreshWorkflowTasksResponse",
+                    ".uber.cadence.history.v1.RecordSemaphoreAcquiredRequest",
+                    ".uber.cadence.history.v1.RecordSemaphoreAcquiredResponse",
                 ]
                 .contains(&name.as_str())
         })
