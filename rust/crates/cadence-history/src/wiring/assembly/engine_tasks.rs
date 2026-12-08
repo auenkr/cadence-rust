@@ -211,6 +211,7 @@ impl Inner {
 
     pub(super) fn gen_semaphore_acquire_tasks(&mut self, hold: &SemaphoreInfo) {
         let mut task = self.transfer_base(TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE, hold.version);
+        task.target_workflow_id = "20000000-0000-f000-f000-000000000001".into();
         task.schedule_id = hold.initiated_id;
         task.task_list = self.exec.task_list.clone();
         self.transfer_tasks.push(task);
@@ -229,6 +230,7 @@ impl Inner {
 
     pub(super) fn gen_semaphore_release_task(&mut self, hold: &SemaphoreInfo) {
         let mut task = self.transfer_base(TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE, hold.version);
+        task.target_workflow_id = "20000000-0000-f000-f000-000000000001".into();
         task.schedule_id = hold.initiated_id;
         task.semaphore_name = hold.semaphore_name.clone();
         task.task_list = self.exec.task_list.clone();

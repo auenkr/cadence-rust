@@ -480,7 +480,10 @@ impl<O: Operations> TaskHandler<O> {
                     .as_ref()
                     .and_then(|a| a.initiated_event_id)
                     .unwrap_or_default();
-                match self.operations.release_semaphore(self.completed_id, initiated_id) {
+                match self
+                    .operations
+                    .release_semaphore(self.completed_id, initiated_id)
+                {
                     Ok(()) => {}
                     Err(e) if e.kind == ErrorKind::BadRequest => self.handler_fail_decision(
                         "BAD_RELEASE_SEMAPHORE_ATTRIBUTES",
@@ -639,10 +642,7 @@ impl<O: Operations> TaskHandler<O> {
             }
         }
     }
-    pub fn handle_decision_acquire_semaphore(
-        &mut self,
-        decision: &mut Decision,
-    ) -> Result<()> {
+    pub fn handle_decision_acquire_semaphore(&mut self, decision: &mut Decision) -> Result<()> {
         self.operations
             .count_decision(DecisionType::AcquireSemaphore);
         if !self.operations.semaphore_enabled() {
@@ -651,7 +651,10 @@ impl<O: Operations> TaskHandler<O> {
         if !self.validate_decision_attr(decision, "BAD_ACQUIRE_SEMAPHORE_ATTRIBUTES")? {
             return Ok(());
         }
-        let attr = decision.acquire_semaphore_decision_attributes.as_ref().unwrap();
+        let attr = decision
+            .acquire_semaphore_decision_attributes
+            .as_ref()
+            .unwrap();
         let wait = self
             .operations
             .semaphore_wait_timeout_seconds(attr.wait_timeout_seconds);

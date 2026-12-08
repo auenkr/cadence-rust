@@ -166,8 +166,13 @@ impl EngineMutableState {
             g.gen_record_workflow_started(start_event.version);
         }
 
-        let waiting_holds: Vec<_> = g.semaphores.pending.values()
-            .filter(|hold| hold.token_id <= 0).cloned().collect();
+        let waiting_holds: Vec<_> = g
+            .semaphores
+            .pending
+            .values()
+            .filter(|hold| hold.token_id <= 0)
+            .cloned()
+            .collect();
         for hold in &waiting_holds {
             g.gen_semaphore_acquire_tasks(hold);
         }

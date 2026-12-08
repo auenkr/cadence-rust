@@ -26,13 +26,13 @@ use std::time::Duration;
 use async_trait::async_trait;
 use cadence_api::enums::SemaphoreAcquireFailedCause;
 use cadence_api::errors::CadenceError;
+use cadence_api::service_types::HistoryEvent;
+use cadence_api::types as api;
 use cadence_persistence::semaphores::AcquireError;
 use cadence_proto::matching::{
     matching_api_client::MatchingApiClient, AcquireSemaphoreRequest, ReleaseSemaphoreRequest,
     SemaphoreAcquireOutcome,
 };
-use cadence_api::service_types::HistoryEvent;
-use cadence_api::types as api;
 
 use super::controller::ShardRegistry;
 use super::engine_cache::{EngineExecutionCache, EngineExecutionContext};
@@ -235,10 +235,18 @@ impl ActiveMutableState for EngineActiveMutableState {
         self.state.get_semaphore_info(initiated_id)
     }
     fn record_semaphore_grant(&self, initiated_id: i64, token_id: i32) -> TaskResult<()> {
-        self.state.record_semaphore_grant(initiated_id, token_id).map_err(he)
+        self.state
+            .record_semaphore_grant(initiated_id, token_id)
+            .map_err(he)
     }
-    fn fail_semaphore_acquire(&self, initiated_id: i64, cause: SemaphoreAcquireFailedCause) -> TaskResult<()> {
-        self.state.fail_semaphore_acquire(initiated_id, cause).map_err(he)
+    fn fail_semaphore_acquire(
+        &self,
+        initiated_id: i64,
+        cause: SemaphoreAcquireFailedCause,
+    ) -> TaskResult<()> {
+        self.state
+            .fail_semaphore_acquire(initiated_id, cause)
+            .map_err(he)
     }
     fn as_any(&self) -> Option<&dyn std::any::Any> {
         Some(self)
@@ -919,7 +927,12 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
         name: &str,
         owner_id: &str,
     ) -> TaskResult<Option<i32>> {
-        let metadata = match self.env.semaphore_metadata.get_semaphore_metadata(domain_id, name).await {
+        let metadata = match self
+            .env
+            .semaphore_metadata
+            .get_semaphore_metadata(domain_id, name)
+            .await
+        {
             Ok(metadata) => metadata,
             Err(AcquireError::NotFound(_)) => return Ok(None),
             Err(e) => return Err(TaskError::InternalService(e.to_string())),
@@ -953,9 +966,15 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
             acquire_deadline,
         });
         super::queue_deps::matching_metadata(&mut request);
-        let response = client.acquire_semaphore(request).await.map_err(matching_semaphore_error)?.into_inner();
+        let response = client
+            .acquire_semaphore(request)
+            .await
+            .map_err(matching_semaphore_error)?
+            .into_inner();
         match response.outcome {
-            outcome if outcome == SemaphoreAcquireOutcome::Acquired as i32 && response.token_id > 0 => {
+            outcome
+                if outcome == SemaphoreAcquireOutcome::Acquired as i32 && response.token_id > 0 =>
+            {
                 Ok(Some(response.token_id))
             }
             outcome if outcome == SemaphoreAcquireOutcome::Queued as i32 => Ok(None),
@@ -981,7 +1000,10 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
             owner_id,
         });
         super::queue_deps::matching_metadata(&mut request);
-        client.release_semaphore(request).await.map_err(matching_semaphore_error)?;
+        client
+            .release_semaphore(request)
+            .await
+            .map_err(matching_semaphore_error)?;
         Ok(())
     }
 

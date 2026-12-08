@@ -1253,8 +1253,14 @@ async fn queued_semaphore_grant_updates_the_hold_once_after_cache_reload() {
         TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT, TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE,
         TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE,
     };
-    assert!(h.execs.transfer_types().contains(&TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE));
-    assert!(h.execs.timer_types().contains(&TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT));
+    assert!(h
+        .execs
+        .transfer_types()
+        .contains(&TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE));
+    assert!(h
+        .execs
+        .timer_types()
+        .contains(&TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT));
 
     h.cache.clear_all_for_test();
     let mut callback = RecordSemaphoreAcquiredRequest {
@@ -1299,17 +1305,32 @@ async fn queued_semaphore_grant_updates_the_hold_once_after_cache_reload() {
     decision_started(&h, &run, schedule_id, "release-decision")
         .await
         .unwrap();
-    decision_completed(&h, &run, schedule_id, vec![Decision {
-        decision_type: Some(DecisionType::ReleaseSemaphore),
-        release_semaphore_decision_attributes: Some(
-            cadence_api::tasks::ReleaseSemaphoreDecisionAttributes {
-                initiated_event_id: Some(hold.initiated_id),
-            }
-        ),
-        ..Default::default()
-    }]).await.unwrap();
-    assert!(h.execs.snapshot(WF, &run).unwrap().semaphore_infos.is_empty());
-    assert!(h.execs.transfer_types().contains(&TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE));
+    decision_completed(
+        &h,
+        &run,
+        schedule_id,
+        vec![Decision {
+            decision_type: Some(DecisionType::ReleaseSemaphore),
+            release_semaphore_decision_attributes: Some(
+                cadence_api::tasks::ReleaseSemaphoreDecisionAttributes {
+                    initiated_event_id: Some(hold.initiated_id),
+                },
+            ),
+            ..Default::default()
+        }],
+    )
+    .await
+    .unwrap();
+    assert!(h
+        .execs
+        .snapshot(WF, &run)
+        .unwrap()
+        .semaphore_infos
+        .is_empty());
+    assert!(h
+        .execs
+        .transfer_types()
+        .contains(&TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE));
 }
 
 #[tokio::test]

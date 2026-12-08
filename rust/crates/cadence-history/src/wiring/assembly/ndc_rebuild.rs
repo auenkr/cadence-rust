@@ -330,7 +330,9 @@ impl RebuildContext for NdcRebuildContext {
             .run_task_generator_with(&DomainsHandle(domains), schedule_to_start, |adapter| {
                 let mut refresh = RefreshAdapter { adapter, events };
                 refresh_tasks(&mut refresh, now, jitter, advanced)?;
-                let mut generator = MutableStateTaskGenerator { state: refresh.adapter };
+                let mut generator = MutableStateTaskGenerator {
+                    state: refresh.adapter,
+                };
                 for hold in generator.state.semaphore_holds() {
                     if hold.token_id <= 0 {
                         generator.generate_semaphore_acquire_tasks(&hold);

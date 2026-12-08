@@ -106,11 +106,16 @@ pub fn to_transfer_task(t: &GeneratedTask) -> Result<pc::TransferTask, TypedMuta
         TaskKind::UpsertWorkflowSearchAttributes => o.task_type = 8,
         TaskKind::AcquireSemaphore { initiated_id } => {
             o.task_type = TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE;
+            o.target_workflow_id = "20000000-0000-f000-f000-000000000001".into();
             o.task_list = t.task_list.clone();
             o.schedule_id = *initiated_id;
         }
-        TaskKind::ReleaseSemaphore { initiated_id, semaphore_name } => {
+        TaskKind::ReleaseSemaphore {
+            initiated_id,
+            semaphore_name,
+        } => {
             o.task_type = TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE;
+            o.target_workflow_id = "20000000-0000-f000-f000-000000000001".into();
             o.task_list = t.task_list.clone();
             o.schedule_id = *initiated_id;
             o.semaphore_name = semaphore_name.clone();

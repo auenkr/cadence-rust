@@ -781,6 +781,10 @@ pub const KEYS: &[(&str, KeyKind)] = &[
         KeyKind::Duration,
     ),
     (
+        "history.semaphoreAcquireMaxWaitTimeout",
+        KeyKind::Duration,
+    ),
+    (
         "history.normalDecisionScheduleToStartTimeout",
         KeyKind::Duration,
     ),

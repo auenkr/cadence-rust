@@ -1011,8 +1011,7 @@ impl Operations for EngineOps<'_> {
     fn semaphore_wait_timeout_seconds(&self, supplied: Option<i32>) -> i32 {
         let configured_default =
             (self.config.semaphore_acquire_default_wait_timeout)(&self.domain_name);
-        let configured_max =
-            (self.config.semaphore_acquire_max_wait_timeout)(&self.domain_name);
+        let configured_max = (self.config.semaphore_acquire_max_wait_timeout)(&self.domain_name);
         let timeout = match supplied {
             Some(seconds) if seconds > 0 => seconds,
             _ if configured_default.as_secs() > 0 => secs(configured_default),

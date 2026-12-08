@@ -331,13 +331,13 @@ pub fn validate(
                 .release_semaphore_decision_attributes
                 .as_ref()
                 .ok_or_else(|| {
-                    DecisionError::new(
-                        "ReleaseSemaphoreDecisionAttributes is not set on decision.",
-                    )
+                    DecisionError::new("ReleaseSemaphoreDecisionAttributes is not set on decision.")
                 })?;
             let id = attributes.initiated_event_id.unwrap_or_default();
             if id <= 0 {
-                return Err(DecisionError::new(format!("Invalid InitiatedEventID: {id}")));
+                return Err(DecisionError::new(format!(
+                    "Invalid InitiatedEventID: {id}"
+                )));
             }
             Ok(())
         }

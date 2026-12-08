@@ -99,7 +99,9 @@ fn replay_semaphore_event(
                 .semaphore_released_event_attributes
                 .clone()
                 .unwrap_or_default();
-            return Ok(state.remove_hold(attributes.initiated_event_id).map(SemaphoreTaskAction::Release));
+            return Ok(state
+                .remove_hold(attributes.initiated_event_id)
+                .map(SemaphoreTaskAction::Release));
         }
         _ => return Err(StateBuilderError::UnknownEventType),
     };
@@ -512,8 +514,9 @@ impl StateBuilder {
         let mut new_state = TypedMutableState::new();
         new_state
             .task_gen_env
-            .enable_deterministic_child_workflow_request_id =
-            state.task_gen_env.enable_deterministic_child_workflow_request_id;
+            .enable_deterministic_child_workflow_request_id = state
+            .task_gen_env
+            .enable_deterministic_child_workflow_request_id;
         new_state.version_histories = Some(cadence_api::types::VersionHistories {
             current_version_history_index: 0,
             histories: vec![cadence_api::types::VersionHistory {
@@ -727,8 +730,12 @@ impl StateBuilder {
                     let info = &self.mutable_state.execution_info;
                     replay_semaphore_event(
                         &mut self.mutable_state.semaphore_state,
-                        info.get("workflow_id").and_then(|v| v.as_str()).unwrap_or_default(),
-                        info.get("run_id").and_then(|v| v.as_str()).unwrap_or_default(),
+                        info.get("workflow_id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default(),
+                        info.get("run_id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default(),
                         event,
                     )?;
                 }

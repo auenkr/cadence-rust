@@ -4,10 +4,10 @@ use super::{
     task_util::get_transfer_task_metrics_scope, task_util::verify_task_version,
     transfer_task_executor_base::*,
 };
-use async_trait::async_trait;
-use cadence_api::types::VersionHistoryItem;
-use cadence_api::enums::SemaphoreAcquireFailedCause;
 use crate::execution::semaphore::SemaphoreInfo;
+use async_trait::async_trait;
+use cadence_api::enums::SemaphoreAcquireFailedCause;
+use cadence_api::types::VersionHistoryItem;
 use std::{
     collections::{BTreeMap, HashSet},
     future::Future,
@@ -312,11 +312,19 @@ pub trait ActiveMutableState: DecisionState {
     fn semaphore_info(&self, _initiated_id: i64) -> Option<SemaphoreInfo> {
         None
     }
-    fn fail_semaphore_acquire(&self, _initiated_id: i64, _cause: SemaphoreAcquireFailedCause) -> Result<()> {
-        Err(TaskError::InternalService("semaphore transitions unavailable".into()))
+    fn fail_semaphore_acquire(
+        &self,
+        _initiated_id: i64,
+        _cause: SemaphoreAcquireFailedCause,
+    ) -> Result<()> {
+        Err(TaskError::InternalService(
+            "semaphore transitions unavailable".into(),
+        ))
     }
     fn record_semaphore_grant(&self, _initiated_id: i64, _token_id: i32) -> Result<()> {
-        Err(TaskError::InternalService("semaphore transitions unavailable".into()))
+        Err(TaskError::InternalService(
+            "semaphore transitions unavailable".into(),
+        ))
     }
     fn signal_info(&self, initiated_id: i64) -> Option<SignalInfo>;
     fn child_execution_info(&self, initiated_id: i64) -> Option<ChildExecutionInfo>;
@@ -422,7 +430,9 @@ pub trait TransferActiveDependencies: Send + Sync {
         _name: &str,
         _owner_id: &str,
     ) -> Result<Option<i32>> {
-        Err(TaskError::InternalService("semaphore metadata unavailable".into()))
+        Err(TaskError::InternalService(
+            "semaphore metadata unavailable".into(),
+        ))
     }
     async fn acquire_semaphore(
         &self,
@@ -430,7 +440,9 @@ pub trait TransferActiveDependencies: Send + Sync {
         _bucket: i32,
         _hold: &SemaphoreInfo,
     ) -> Result<Option<i32>> {
-        Err(TaskError::InternalService("Matching semaphore client unavailable".into()))
+        Err(TaskError::InternalService(
+            "Matching semaphore client unavailable".into(),
+        ))
     }
     async fn release_semaphore(
         &self,
@@ -439,7 +451,9 @@ pub trait TransferActiveDependencies: Send + Sync {
         _bucket: i32,
         _owner_id: String,
     ) -> Result<()> {
-        Err(TaskError::InternalService("Matching semaphore client unavailable".into()))
+        Err(TaskError::InternalService(
+            "Matching semaphore client unavailable".into(),
+        ))
     }
     // workflowcache.WFCache
     fn allow_internal(&self, domain_id: &str, workflow_id: &str) -> bool;
@@ -1225,7 +1239,12 @@ impl TransferActiveTaskExecutor {
             .await?;
         let result = async {
             let Some(ms) = ctx
-                .load_mutable_state(task, &self.queue_scope(), &self.base.logger, task.initiated_id)
+                .load_mutable_state(
+                    task,
+                    &self.queue_scope(),
+                    &self.base.logger,
+                    task.initiated_id,
+                )
                 .await?
             else {
                 return Ok(());
@@ -1236,26 +1255,30 @@ impl TransferActiveTaskExecutor {
             let Some(hold) = ms.semaphore_info(task.initiated_id) else {
                 return Ok(());
             };
-            if hold.token_id > 0 || !verify_task_version(
-                &self.base.shard,
-                &self.base.logger,
-                task.domain_id(),
-                hold.version,
-                task.get_version(),
-                task,
-            )? {
+            if hold.token_id > 0
+                || !verify_task_version(
+                    &self.base.shard,
+                    &self.base.logger,
+                    task.domain_id(),
+                    hold.version,
+                    task.get_version(),
+                    task,
+                )?
+            {
                 return Ok(());
             }
 
             // Keep the workflow locked through Matching and the durable update.
-            match self.dependencies
+            match self
+                .dependencies
                 .semaphore_owner_bucket(task.domain_id(), &hold.semaphore_name, &hold.owner_id)
                 .await?
             {
                 Some(bucket) => {
                     let token = tokio::time::timeout(
                         TASK_RPC_CALL_TIMEOUT,
-                        self.dependencies.acquire_semaphore(task.domain_id(), bucket, &hold),
+                        self.dependencies
+                            .acquire_semaphore(task.domain_id(), bucket, &hold),
                     )
                     .await
                     .map_err(|_| TaskError::ContextDeadlineExceeded)??;
@@ -1271,7 +1294,8 @@ impl TransferActiveTaskExecutor {
             }
             ms.schedule_decision()?;
             ctx.update_workflow_execution_as_active(self.now()).await
-        }.await;
+        }
+        .await;
         ctx.release(result.clone().err());
         result
     }
@@ -1281,8 +1305,10 @@ impl TransferActiveTaskExecutor {
             workflow_id: task.workflow_id().into(),
             run_id: task.run_id().into(),
             hold_id: task.initiated_id,
-        }.encode();
-        let Some(bucket) = self.dependencies
+        }
+        .encode();
+        let Some(bucket) = self
+            .dependencies
             .semaphore_owner_bucket(task.domain_id(), &task.semaphore_name, &owner_id)
             .await?
         else {
@@ -1299,7 +1325,8 @@ impl TransferActiveTaskExecutor {
             &task.semaphore_name,
             bucket,
             owner_id,
-        )).await
+        ))
+        .await
     }
 
     pub async fn process_signal_execution(&self, task: &SignalExecutionTask) -> Result<()> {
