@@ -167,6 +167,14 @@ pub async fn start_workflow_execution(
         last_completion_result: c::data(req.last_completion_result),
         first_decision_task_backoff_seconds: c::seconds(req.first_decision_task_backoff)?,
         partition_config: req.partition_config,
+        parent_version_history_items: req
+            .parent_version_history_items
+            .into_iter()
+            .map(|item| t::VersionHistoryItem {
+                event_id: item.event_id,
+                version: item.version,
+            })
+            .collect(),
     };
     let resp = state
         .handler

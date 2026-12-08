@@ -5,6 +5,7 @@ use super::{
     transfer_task_executor_base::*,
 };
 use async_trait::async_trait;
+use cadence_api::types::VersionHistoryItem;
 use std::{
     collections::{BTreeMap, HashSet},
     future::Future,
@@ -185,6 +186,7 @@ pub struct HistoryStartWorkflowRequest {
     pub now: Time,
     pub partition_config: BytesMap,
     pub parent_execution_info: Option<ParentExecutionInfo>,
+    pub parent_version_history_items: Vec<VersionHistoryItem>,
 }
 #[derive(Clone, Debug)]
 pub struct RecordChildExecutionCompletedRequest {
@@ -266,10 +268,11 @@ pub struct ResetPointInfo {
     pub binary_checksum: String,
     pub first_decision_completed_id: i64,
 }
-/// `execution.VersionHistory` subset used by resetWorkflow.
+/// Current branch information used by reset and child start.
 pub trait ResetVersionHistory: Send + Sync {
     fn get_event_version(&self, event_id: i64) -> Result<i64>;
     fn get_branch_token(&self) -> Vec<u8>;
+    fn items(&self) -> &[VersionHistoryItem];
 }
 /// Arguments of `reset.WorkflowResetter.ResetWorkflow`.
 #[derive(Clone)]
@@ -1395,6 +1398,9 @@ impl TransferActiveTaskExecutor {
         let attributes = ms
             .child_execution_initiated_event(initiated_event_id)
             .await?;
+        let parent_version_history_items = ms
+            .current_version_history()?
+            .map_or_else(Vec::new, |history| history.items().to_vec());
         let child_run_id = match self
             .start_workflow_with_retry(
                 task,
@@ -1403,6 +1409,7 @@ impl TransferActiveTaskExecutor {
                 &attributes,
                 ms.execution_info().partition_config,
                 ms.execution_info().active_cluster_selection_policy,
+                parent_version_history_items,
             )
             .await
         {
@@ -2197,6 +2204,7 @@ impl TransferActiveTaskExecutor {
         attributes: &StartChildAttributes,
         partition_config: BytesMap,
         active_cluster_selection_policy: Option<ActiveClusterSelectionPolicy>,
+        parent_version_history_items: Vec<VersionHistoryItem>,
     ) -> Result<String> {
         // Get parent domain name
         let domain_name = match self
@@ -2230,6 +2238,7 @@ impl TransferActiveTaskExecutor {
             execution: execution_ref(task.workflow_id(), task.run_id()),
             initiated_id: task.initiated_id,
         });
+        history_start_req.parent_version_history_items = parent_version_history_items;
         let response: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let deps = &self.dependencies;
         self.rpc_with_retry(|| {

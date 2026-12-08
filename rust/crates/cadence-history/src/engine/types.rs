@@ -267,6 +267,7 @@ wire! { pub struct HistoryStartWorkflowExecutionRequest {
     #[serde(rename = "lastCompletionResult")] pub last_completion_result: Vec<u8>,
     #[serde(rename = "firstDecisionTaskBackoffSeconds")] pub first_decision_task_backoff_seconds: Option<i32>,
     #[serde(rename = "PartitionConfig")] pub partition_config: HashMap<String, String>,
+    #[serde(rename = "parentVersionHistoryItems", skip_serializing_if = "Vec::is_empty")] pub parent_version_history_items: Vec<VersionHistoryItem>,
 } }
 wire! { pub struct SyncActivityRequest {
     #[serde(rename = "domainId")] pub domain_id: String,

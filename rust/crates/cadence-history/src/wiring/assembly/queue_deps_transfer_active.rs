@@ -575,6 +575,9 @@ impl ResetVersionHistory for CurrentVersionHistory {
     fn get_branch_token(&self) -> Vec<u8> {
         self.history.branch_token.clone()
     }
+    fn items(&self) -> &[api::VersionHistoryItem] {
+        &self.history.items
+    }
 }
 
 // ---------------------------------------------------------------- context
@@ -774,6 +777,14 @@ impl TransferActiveDepsImpl {
                 .partition_config
                 .iter()
                 .map(|(k, v)| (k.clone(), String::from_utf8_lossy(v).into_owned()))
+                .collect(),
+            parent_version_history_items: r
+                .parent_version_history_items
+                .iter()
+                .map(|item| cadence_proto::admin::VersionHistoryItem {
+                    event_id: item.event_id,
+                    version: item.version,
+                })
                 .collect(),
             ..Default::default()
         };
@@ -1207,6 +1218,7 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
                     initiated_id: p.initiated_id,
                 }),
                 partition_config: Self::partition_config(&r.partition_config),
+                parent_version_history_items: r.parent_version_history_items,
                 ..Default::default()
             })
             .await
@@ -1301,6 +1313,7 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
             now,
             partition_config,
             parent_execution_info: None,
+            parent_version_history_items: Vec::new(),
         })
     }
 
