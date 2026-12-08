@@ -1028,6 +1028,11 @@ async fn run_with_lifecycle(
                         limiter.clone(),
                     ));
                 semaphore_waiter_store = stores.waiters;
+            } else if wanted.contains(&service::ServiceName::Frontend) && !embedded_development {
+                state.semaphore_persistence = Some(
+                    crate::matching_task_store::open_configured_semaphore_store(&cfg.persistence)
+                        .await?,
+                );
             }
             state.matching_http_isolated = wanted.contains(&service::ServiceName::Matching)
                 && cfg

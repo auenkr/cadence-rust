@@ -262,6 +262,7 @@ try:
         ok = wait_port(P['A_FE_GRPC'], 300, 'go-a') and wait_port(P['B_HIST_GRPC'], 300, 'go-b-hmw') and wait_port(P['B_MATCH_GRPC'], 300, 'go-b-hmw')
         (work / 'rust-frontend-b.yaml').write_text(rust_yaml('noop', '', 'grpc', 'B_', ('cadence_b', 'cadence_b_visibility'), b_seeds, 'cluster1'))
         env_b = {**os.environ, 'CADENCE_HISTORY_TCHANNEL_ADDR': f'127.0.0.1:{P["B_HIST"]}', 'CADENCE_MATCHING_TCHANNEL_ADDR': f'127.0.0.1:{P["B_MATCH"]}'}
+        env_b.setdefault('RUST_LOG', 'warn,cadence_service_core=info')
         start('rust-frontend-b', [args.rust_binary, 'start', '--config', work / 'rust-frontend-b.yaml', '--root', work, '--services', 'frontend',
                                   '--history-grpc-port', P['B_HIST_GRPC'], '--data-dir', work / 'rust-frontend-b-data'], env=env_b)
         ok = ok and wait_port(P['B_FE'], 120, 'rust-frontend-b') and wait_port(P['B_FE_GRPC'], 10, 'rust-frontend-b')
