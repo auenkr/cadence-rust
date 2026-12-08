@@ -381,10 +381,7 @@ fn build_dlq_processor(
         core.shard.clone(),
     );
     task_shard.reinjector.bind(
-        crate::wiring::assembly::shard_factory::ShardTaskReinjector::new(
-            core.clone(),
-            env.clone(),
-        ),
+        crate::wiring::assembly::shard_factory::ShardTaskReinjector::new(core.clone(), env.clone()),
     );
     let config = &env.config;
     Arc::new(crate::taskdlq::new_processor_from_shard(

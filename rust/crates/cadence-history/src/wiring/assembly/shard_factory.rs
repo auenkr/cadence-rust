@@ -19,9 +19,9 @@ use crate::shard_context::{
 use cadence_persistence::history_contract::{self as pc, GoExecutionStore};
 use cadence_persistence::sqlblobs;
 
+use super::engine_cache::EngineCore;
 use crate::task::deps as task;
 use crate::taskdlq::interface::TaskReinjector;
-use super::engine_cache::EngineCore;
 use crate::wiring::assembly::env::HistoryEnv;
 use crate::wiring::resources::domain_cache::HistoryDomainCache;
 
@@ -632,7 +632,8 @@ impl TaskReinjector for ShardTaskReinjector {
                 Ok(())
             }
             Err(e) => {
-                self.core.notify_tasks_after_failed_write(&e, &transfer, &timer);
+                self.core
+                    .notify_tasks_after_failed_write(&e, &transfer, &timer);
                 match e {
                     pc::PersistenceError::ShardOwnershipLost { .. } => {
                         tracing::warn!(
