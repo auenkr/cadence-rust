@@ -6,17 +6,19 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cadence_api::{enums::ReplicationTaskType, types::ReplicationTask};
+use cadence_common::backoff::{ExponentialRetryPolicy, Retrier};
 use cadence_persistence::domains::{FrontendDomainError, FrontendDomainManager};
 use cadence_persistence::matching_domain_metadata::DomainMetadataPersistence;
 use cadence_persistence::semaphores::{SemaphoreError, SemaphorePersistence};
 use cadence_proto::admin::admin_api_client::AdminApiClient;
 use rand::Rng;
 use tokio::sync::watch;
+use tonic::transport::Channel;
 
 use super::domain_replication_processor::{
     is_transient_retryable_error, jit_int64_with_addon, require_domain_attributes, ApplyErrorKind,
     Cursor, FETCH_TASK_REQUEST_TIMEOUT, POLL_INTERVAL, POLL_TIMER_JITTER_COEFFICIENT,
-    TASK_PROCESSOR_ERROR_RETRY_WAIT,
+    TASK_PROCESSOR_ERROR_RETRY_BACKOFF_COEFFICIENT, TASK_PROCESSOR_ERROR_RETRY_WAIT,
 };
 
 /// True when this host owns `key` (source cluster) on the worker ring.
@@ -47,21 +49,50 @@ async fn throttle_retry<T, E, F>(
     max_retry: Duration,
     mut op: impl FnMut() -> F,
     retryable: impl Fn(&E) -> bool,
+    throttled: impl Fn(&E) -> bool,
+    mut shutdown: Option<&mut watch::Receiver<bool>>,
 ) -> Result<T, E>
 where
     F: std::future::Future<Output = Result<T, E>>,
 {
-    let deadline = Instant::now() + max_retry;
+    let mut retry = Retrier::new(
+        ExponentialRetryPolicy::new(TASK_PROCESSOR_ERROR_RETRY_WAIT)
+            .with_backoff_coefficient(TASK_PROCESSOR_ERROR_RETRY_BACKOFF_COEFFICIENT)
+            .with_expiration_interval(max_retry),
+    );
+    let mut throttle = Retrier::new(
+        ExponentialRetryPolicy::new(Duration::from_secs(1))
+            .with_expiration_interval(Duration::ZERO),
+    );
+    let mut previous = None;
     loop {
-        match op().await {
-            Ok(v) => return Ok(v),
-            Err(e) => {
-                if !retryable(&e) || Instant::now() + TASK_PROCESSOR_ERROR_RETRY_WAIT > deadline {
-                    return Err(e);
-                }
-                tokio::time::sleep(TASK_PROCESSOR_ERROR_RETRY_WAIT).await;
-            }
+        let error = match op().await {
+            Ok(value) => return Ok(value),
+            Err(error) => error,
+        };
+        if !retryable(&error) {
+            return Err(previous.unwrap_or(error));
         }
+        let delay = {
+            let mut rng = rand::thread_rng();
+            let Some(delay) = retry.next_backoff(&mut rng) else {
+                return Err(previous.unwrap_or(error));
+            };
+            if throttled(&error) {
+                delay.max(throttle.next_backoff(&mut rng).unwrap_or_default())
+            } else {
+                delay
+            }
+        };
+        if let Some(shutdown) = shutdown.as_deref_mut() {
+            tokio::select! {
+                _ = shutdown.wait_for(|stopped| *stopped) => return Err(previous.unwrap_or(error)),
+                _ = tokio::time::sleep(delay) => {}
+            }
+        } else {
+            tokio::time::sleep(delay).await;
+        }
+        previous = Some(error);
     }
 }
 
@@ -91,17 +122,15 @@ pub fn encode_task(task: &ReplicationTask) -> Vec<u8> {
 }
 
 async fn fetch(
-    deps: &ProcessorDeps,
+    client: &mut AdminApiClient<Channel>,
+    current_cluster: &str,
     cursor: Cursor,
 ) -> Result<(Vec<ReplicationTask>, i64), String> {
-    let mut client = AdminApiClient::connect(deps.remote_endpoint.clone())
-        .await
-        .map_err(|e| e.to_string())?;
     let mut request =
         tonic::Request::new(cadence_proto::admin::GetDomainReplicationMessagesRequest {
             last_retrieved_message_id: Some(cursor.last_retrieved_message_id),
             last_processed_message_id: Some(cursor.last_processed_message_id),
-            cluster_name: deps.current_cluster.clone(),
+            cluster_name: current_cluster.to_owned(),
         });
     request.set_timeout(FETCH_TASK_REQUEST_TIMEOUT);
     for (k, v) in [
@@ -135,6 +164,7 @@ async fn process_batch(
     deps: &ProcessorDeps,
     tasks: Vec<ReplicationTask>,
     last: i64,
+    shutdown: &mut watch::Receiver<bool>,
 ) -> Result<Cursor, String> {
     for task in &tasks {
         use crate::metrics as m;
@@ -161,6 +191,7 @@ async fn process_batch(
                     .await
                     .map_err(|error| match error {
                         SemaphoreError::Invalid(message) => FrontendDomainError::Invalid(message),
+                        SemaphoreError::Throttled(message) => FrontendDomainError::Busy(message),
                         error => FrontendDomainError::Persistence(error.to_string()),
                     })
                 } else {
@@ -190,6 +221,8 @@ async fn process_batch(
                 result
             },
             |e| is_transient_retryable_error(error_kind(e)),
+            |e| matches!(e, FrontendDomainError::Busy(_)),
+            Some(&mut *shutdown),
         )
         .await;
         if applied.is_ok() {
@@ -227,6 +260,8 @@ async fn process_batch(
                 persistence.enqueue_domain_replication_dlq_message(payload.clone())
             },
             |_| true,
+            |_| false,
+            None,
         )
         .await;
         if let Err(e) = dlq {
@@ -247,6 +282,18 @@ async fn process_batch(
 
 /// Go processor loop: poll, check ownership, fetch, apply, advance cursor.
 pub async fn run_processor(deps: ProcessorDeps, mut shutdown: watch::Receiver<bool>) {
+    let endpoint = match crate::client::endpoint_with_user_agent(&deps.remote_endpoint) {
+        Ok(endpoint) => endpoint,
+        Err(error) => {
+            eprintln!(
+                "domain replication: invalid endpoint for {}: {error}",
+                deps.source_cluster
+            );
+            return;
+        }
+    };
+    let channel = endpoint.timeout(FETCH_TASK_REQUEST_TIMEOUT).connect_lazy();
+    let mut client = AdminApiClient::new(channel);
     let mut cursor = Cursor::default();
     loop {
         tokio::select! {
@@ -261,10 +308,10 @@ pub async fn run_processor(deps: ProcessorDeps, mut shutdown: watch::Receiver<bo
         }
         let fetched = tokio::select! {
             _ = shutdown.changed() => return,
-            result = fetch(&deps, cursor) => result,
+            result = fetch(&mut client, &deps.current_cluster, cursor) => result,
         };
         match fetched {
-            Ok((tasks, last)) => match process_batch(&deps, tasks, last).await {
+            Ok((tasks, last)) => match process_batch(&deps, tasks, last, &mut shutdown).await {
                 Ok(next) => cursor = next,
                 Err(e) => eprintln!(
                     "domain replication: {} batch failed: {e}",
@@ -370,9 +417,26 @@ mod tests {
                 std::future::ready(Err(FrontendDomainError::Invalid("bad".into())))
             },
             |e| is_transient_retryable_error(error_kind(e)),
+            |_| false,
+            None,
         )
         .await;
         assert!(r.is_err());
         assert_eq!(n, 1);
+    }
+
+    #[tokio::test]
+    async fn throttle_retry_prefers_previous_error_after_retry() {
+        let mut errors = ["busy", "invalid"].into_iter();
+        let result: Result<(), _> = throttle_retry(
+            Duration::from_secs(10),
+            || std::future::ready(Err(errors.next().unwrap())),
+            |error| *error == "busy",
+            |error| *error == "busy",
+            None,
+        )
+        .await;
+        assert_eq!(result, Err("busy"));
+        assert_eq!(errors.next(), None);
     }
 }
