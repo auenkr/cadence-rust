@@ -2163,26 +2163,14 @@ async fn handle_update_schedule(
         .map_err(schedule_error)
 }
 
-fn semaphore_gate(state: &AppState, domain: &str) -> Result<(), AppError> {
-    if state.semaphore_enabled {
-        return Ok(());
-    }
-    Err(AppError::bad_request(format!(
-        "Semaphores are not enabled for domain {domain:?}. Set dynamic config system.enableDistributedSemaphore=true for this domain to enable them."
-    )))
-}
-
 async fn handle_create_semaphore(state: &AppState, body: &Struct) -> HandlerResult {
     use cadence_api::types::{CreateSemaphoreRequest, CreateSemaphoreResponse, Semaphore};
     use cadence_api::validation;
     let req: CreateSemaphoreRequest =
         decode_args(body).map_err(|e| AppError::bad_request(format!("invalid args: {e}")))?;
-    if req.domain.is_empty() {
-        return Err(AppError::bad_request(
-            validation::err_domain_not_set().message,
-        ));
-    }
-    semaphore_gate(state, &req.domain)?;
+    state
+        .validate_semaphore_gate(&req.domain)
+        .map_err(|error| AppError::bad_request(error.message))?;
     domain_guard(state, "CreateSemaphore", &req, None).await?;
     validation::validate_create_semaphore_request(Some(&req))
         .map_err(|e| AppError::bad_request(e.message))?;

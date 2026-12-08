@@ -357,6 +357,23 @@ impl AppState {
         )
     }
 
+    pub(crate) fn validate_semaphore_gate(&self, domain: &str) -> Result<(), BadRequestError> {
+        if domain.is_empty() {
+            return Err(validation::err_domain_not_set());
+        }
+        let overlay = self.admin.dynamic_config.lock().expect("admin config lock");
+        if cadence_persistence::dynamic_config::boolean(
+            overlay.property_values("system.enableDistributedSemaphore"),
+            Some(domain),
+            self.semaphore_enabled,
+        ) {
+            return Ok(());
+        }
+        Err(BadRequestError::new(format!(
+            "Semaphores are not enabled for domain {domain:?}. Set dynamic config system.enableDistributedSemaphore=true for this domain to enable them."
+        )))
+    }
+
     pub fn execution_store(
         &self,
         domain: &str,
@@ -1035,26 +1052,14 @@ async fn create_semaphore(
     State(state): State<Arc<AppState>>,
     Json(req): Json<cadence_api::types::CreateSemaphoreRequest>,
 ) -> Response {
-    if req.domain.is_empty() {
-        return bad_request(validation::err_domain_not_set());
+    if let Err(error) = state.validate_semaphore_gate(&req.domain) {
+        return bad_request(error);
     }
-    if state.semaphore_enabled {
-        if let Err(response) = domain_guard(&state, "CreateSemaphore", &req, None).await {
-            return response;
-        }
+    if let Err(response) = domain_guard(&state, "CreateSemaphore", &req, None).await {
+        return response;
     }
     if let Err(e) = validation::validate_create_semaphore_request(Some(&req)) {
         return bad_request(e);
-    }
-    if !state.semaphore_enabled {
-        return error_response(
-            "BadRequestError",
-            StatusCode::BAD_REQUEST,
-            format!(
-                "Semaphores are not enabled for domain {:?}. Set dynamic config system.enableDistributedSemaphore=true for this domain to enable them.",
-                req.domain
-            ),
-        );
     }
     match state.create_domain_semaphore(&req).await {
         Ok(meta) => (

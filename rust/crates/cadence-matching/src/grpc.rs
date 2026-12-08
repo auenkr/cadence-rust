@@ -2200,8 +2200,6 @@ impl p::semaphore_api_server::SemaphoreApi for Frontend {
             capacity: r.capacity,
             bucket_capacity: r.bucket_capacity,
         };
-        cadence_api::validation::validate_create_semaphore_request(Some(&input))
-            .map_err(|e| Status::invalid_argument(e.message))?;
         let v: cadence_api::types::CreateSemaphoreResponse = self
             .call(Method::POST, "/api/v1/semaphores/create", &input)
             .await?;
