@@ -7,7 +7,7 @@ The `fmt` job runs `cargo fmt --all -- --check` before Clippy and tests. To gene
 Both validation workflows checked out `c84123f3d951fd53a5b14e7056c2258bd7c31169`.
 
 - Full workspace CI passed with `clean_target=true`. The workspace formatting, Clippy, workspace tests, and Worker SQL integration checks each recorded exit `0`. The `rust-ci-logs` artifact records the fresh target at `/home/runner/work/_temp/cargo-target-final`. [Workspace run](https://github.com/auenkr/cadence-rust/actions/runs/48006698293)
-- Docker drop-in was dispatched with `worker_impl=rust db=mysql` and both default canary suites. The drop-in job passed the SDK samples and the Frontend, Matching, and Worker restart checks with the Go History service running. Both Go canaries passed. The two Rust canaries are in progress. [MySQL drop-in run](https://github.com/auenkr/cadence-rust/actions/runs/48006698330)
+- Docker drop-in was dispatched with `worker_impl=rust db=mysql` and both default canary suites. The drop-in job passed the SDK samples and the Frontend, Matching, and Worker restart checks with the Go History service running. Both canary suites passed with Go and Rust. The workflow concluded successfully. [MySQL drop-in run](https://github.com/auenkr/cadence-rust/actions/runs/48006698330)
 
 The drop-in artifact records these image binary SHA256 values.
 
