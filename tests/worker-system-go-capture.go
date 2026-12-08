@@ -114,7 +114,7 @@ func captureSystemWorkflows(ctx context.Context, rpc workflowserviceclient.Inter
 		WorkflowID: "replay-archive-source", RunID: "0768c3a6-bc2c-4484-8f60-c388e6748d45",
 		WorkflowTypeName: "ReplaySource", StartTimestamp: now - int64(time.Second), CloseTimestamp: now,
 		VisibilityURI: "file://" + filepath.Join(os.Getenv("REBALANCE_CAPTURE_OUT"), "visibility-archive"),
-		Targets: []archiver.ArchivalTarget{archiver.ArchiveTargetVisibility},
+		Targets:       []archiver.ArchivalTarget{archiver.ArchiveTargetVisibility},
 	}, archive, "archivalWorkflow", []archiver.ArchiveRequest(nil))
 	if err != nil {
 		return err
