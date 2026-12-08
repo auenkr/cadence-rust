@@ -95,6 +95,7 @@ fn visibility_execution_status(status: WorkflowExecutionStatus) -> i32 {
         WorkflowExecutionStatus::Terminated => 5,
         WorkflowExecutionStatus::ContinuedAsNew => 6,
         WorkflowExecutionStatus::TimedOut => 7,
+        WorkflowExecutionStatus::Preparing => 8,
     }
 }
 

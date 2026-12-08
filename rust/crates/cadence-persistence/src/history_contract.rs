@@ -2,6 +2,7 @@
 //! `data_manager_interfaces.go`. Payloads are kept losslessly as blobs; SQL
 //! implementations must serialize the typed task and mutable-state records.
 use async_trait::async_trait;
+use cadence_api::types::WorkflowExecution;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -35,6 +36,37 @@ pub enum ConflictResolveWorkflowMode {
 pub enum WorkflowRequestMode {
     New = 0,
     Replicated = 1,
+}
+
+/// Go persistence state, distinct from both the public status and protobuf state.
+pub const WORKFLOW_STATE_PREPARING: i32 = 6;
+
+/// Go checkWorkflowState used by the workflow write modes.
+pub(crate) fn check_workflow_state(state: i32) -> Result<(), PersistenceError> {
+    if matches!(state, 0..=3 | 5 | WORKFLOW_STATE_PREPARING) {
+        Ok(())
+    } else {
+        Err(PersistenceError::Internal(format!(
+            "unknown workflow state: {state}"
+        )))
+    }
+}
+
+/// Go #8762 permits imported close events while the persisted state is Preparing.
+pub(crate) fn validate_workflow_state_close(
+    state: i32,
+    close: i32,
+    create: bool,
+) -> Result<(), PersistenceError> {
+    check_workflow_state(state)?;
+    let invalid_pair = state != WORKFLOW_STATE_PREPARING
+        && ((state == 2) == (close == 0) || (create && state == 2));
+    if !(0..=6).contains(&close) || invalid_pair {
+        return Err(PersistenceError::Internal(format!(
+            "invalid workflow state {state}, close status {close}"
+        )));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -100,6 +132,9 @@ pub struct WorkflowExecutionInfo {
     pub search_attributes: BTreeMap<String, Vec<u8>>,
     pub partition_config: BTreeMap<String, String>,
     pub active_cluster_selection_policy: Option<DataBlob>,
+    pub import_source_execution: Option<WorkflowExecution>,
+    pub import_timestamp_unix_nanos: Option<i64>,
+    pub import_in_progress: bool,
     pub history_size: i64,
     pub is_cron: bool,
 }
@@ -254,6 +289,9 @@ pub struct SqlWorkflowExecutionInfo {
     pub cron_overlap_policy: i32,
     pub active_cluster_selection_policy: Vec<u8>,
     pub active_cluster_selection_policy_encoding: String,
+    pub import_source_execution: Option<WorkflowExecution>,
+    pub import_timestamp_unix_nanos: Option<i64>,
+    pub import_in_progress: bool,
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WorkflowSnapshot {

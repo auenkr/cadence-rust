@@ -411,6 +411,7 @@ cadence_enum!(WorkflowExecutionStatus {
     Terminated = 5 => "TERMINATED",
     ContinuedAsNew = 6 => "CONTINUED_AS_NEW",
     TimedOut = 7 => "TIMED_OUT",
+    Preparing = 8 => "PREPARING",
 });
 
 cadence_enum!(WorkflowIDReusePolicy {
