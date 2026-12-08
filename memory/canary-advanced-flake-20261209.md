@@ -50,4 +50,41 @@ scripts/ci/gh-run.sh summary <run-id> --keep
 
 ## Comparison results
 
-The first six paired MySQL Go jobs passed. Across their artifacts, ordinary visibility completed 138 of 138 closed workflows. Archived visibility failed 14 of 134 closed workflows. All 14 failures report `TimeoutType: START_TO_CLOSE`, and each propagated to its sanity parent. The gate tolerated those failures. Rust and the remaining Go jobs are still running or queued.
+All eight paired MySQL Go jobs passed. Archived visibility failed 21 of 180 closed workflows, and ordinary visibility passed 184 of 184. The three standalone MySQL Go jobs also passed, with two archived-visibility timeouts and 69 of 69 ordinary visibility completions. Both PostgreSQL Go jobs passed with four archived-visibility timeouts across the pair. The Rust jobs and both Cassandra Go jobs are still running.
+
+| Run | Backend | Arm | Gate | Visibility | Archived visibility | Sanity | Archived history | Batch | Search attributes |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [48135564022](https://github.com/auenkr/cadence-rust/actions/runs/48135564022) | MySQL | go | success | 23/0 | 18/4 (4 tolerated) | 16/4 (4 tolerated) | 23/0 | 23/0 | 23/0 |
+| [48135564022](https://github.com/auenkr/cadence-rust/actions/runs/48135564022) | MySQL | rust | In progress | — | — | — | — | — | — |
+| [48135571022](https://github.com/auenkr/cadence-rust/actions/runs/48135571022) | MySQL | go | success | 23/0 | 20/3 (3 tolerated) | 18/3 (3 tolerated) | 23/0 | 23/0 | 23/0 |
+| [48135571022](https://github.com/auenkr/cadence-rust/actions/runs/48135571022) | MySQL | rust | In progress | — | — | — | — | — | — |
+| [48135577983](https://github.com/auenkr/cadence-rust/actions/runs/48135577983) | MySQL | go | success | 23/0 | 19/3 (3 tolerated) | 18/3 (3 tolerated) | 23/0 | 23/0 | 23/0 |
+| [48135577983](https://github.com/auenkr/cadence-rust/actions/runs/48135577983) | MySQL | rust | In progress | — | — | — | — | — | — |
+| [48135584839](https://github.com/auenkr/cadence-rust/actions/runs/48135584839) | MySQL | go | success | 23/0 | 21/2 (2 tolerated) | 19/2 (2 tolerated) | 23/0 | 23/0 | 23/0 |
+| [48135584839](https://github.com/auenkr/cadence-rust/actions/runs/48135584839) | MySQL | rust | In progress | — | — | — | — | — | — |
+| [48135590946](https://github.com/auenkr/cadence-rust/actions/runs/48135590946) | MySQL | go | success | 23/0 | 20/2 (2 tolerated) | 18/2 (2 tolerated) | 23/0 | 23/0 | 23/0 |
+| [48135590946](https://github.com/auenkr/cadence-rust/actions/runs/48135590946) | MySQL | rust | In progress | — | — | — | — | — | — |
+| [48135598491](https://github.com/auenkr/cadence-rust/actions/runs/48135598491) | MySQL | go | success | 23/0 | 22/0 | 20/0 | 23/0 | 23/0 | 23/0 |
+| [48135598491](https://github.com/auenkr/cadence-rust/actions/runs/48135598491) | MySQL | rust | In progress | — | — | — | — | — | — |
+| [48135603720](https://github.com/auenkr/cadence-rust/actions/runs/48135603720) | MySQL | go | success | 23/0 | 21/2 (2 tolerated) | 19/2 (2 tolerated) | 23/0 | 23/0 | 23/0 |
+| [48135603720](https://github.com/auenkr/cadence-rust/actions/runs/48135603720) | MySQL | rust | In progress | — | — | — | — | — | — |
+| [48135610176](https://github.com/auenkr/cadence-rust/actions/runs/48135610176) | MySQL | go | success | 23/0 | 18/5 (5 tolerated) | 16/5 (5 tolerated) | 23/0 | 23/0 | 23/0 |
+| [48135610176](https://github.com/auenkr/cadence-rust/actions/runs/48135610176) | MySQL | rust | In progress | — | — | — | — | — | — |
+| [48135799976](https://github.com/auenkr/cadence-rust/actions/runs/48135799976) | MySQL (Go-only) | go | success | 23/0 | 21/1 (1 tolerated) | 19/1 (1 tolerated) | 23/0 | 23/0 | 23/0 |
+| [48135807045](https://github.com/auenkr/cadence-rust/actions/runs/48135807045) | MySQL (Go-only) | go | success | 23/0 | 21/1 (1 tolerated) | 19/1 (1 tolerated) | 23/0 | 23/0 | 23/0 |
+| [48135812596](https://github.com/auenkr/cadence-rust/actions/runs/48135812596) | MySQL (Go-only) | go | success | 23/0 | 23/0 | 21/0 | 23/0 | 23/0 | 23/0 |
+| [48135820362](https://github.com/auenkr/cadence-rust/actions/runs/48135820362) | PostgreSQL | go | success | 23/0 | 20/2 (2 tolerated) | 18/2 (2 tolerated) | 23/0 | 23/0 | 23/0 |
+| [48135820362](https://github.com/auenkr/cadence-rust/actions/runs/48135820362) | PostgreSQL | rust | In progress | — | — | — | — | — | — |
+| [48135826976](https://github.com/auenkr/cadence-rust/actions/runs/48135826976) | PostgreSQL | go | success | 23/0 | 21/2 (2 tolerated) | 19/2 (2 tolerated) | 23/0 | 23/0 | 23/0 |
+| [48135826976](https://github.com/auenkr/cadence-rust/actions/runs/48135826976) | PostgreSQL | rust | In progress | — | — | — | — | — | — |
+| [48135834630](https://github.com/auenkr/cadence-rust/actions/runs/48135834630) | Cassandra | go | In progress | — | — | — | — | — | — |
+| [48135834630](https://github.com/auenkr/cadence-rust/actions/runs/48135834630) | Cassandra | rust | In progress | — | — | — | — | — | — |
+| [48135839392](https://github.com/auenkr/cadence-rust/actions/runs/48135839392) | Cassandra | go | In progress | — | — | — | — | — | — |
+| [48135839392](https://github.com/auenkr/cadence-rust/actions/runs/48135839392) | Cassandra | rust | In progress | — | — | — | — | — | — |
+
+## Failure messages
+
+- `workflow.archival.visibility` FAILED with `TimeoutType: START_TO_CLOSE`.
+  48135564022 go ×4, 48135571022 go ×3, 48135577983 go ×3, 48135584839 go ×2, 48135590946 go ×2, 48135603720 go ×2, 48135610176 go ×5, 48135799976 go ×1, 48135807045 go ×1, 48135820362 go ×2, 48135826976 go ×2.
+- `workflow.sanity` FAILED with `child workflow workflow.archival.visibility failed: TimeoutType: START_TO_CLOSE`.
+  48135564022 go ×4, 48135571022 go ×3, 48135577983 go ×3, 48135584839 go ×2, 48135590946 go ×2, 48135603720 go ×2, 48135610176 go ×5, 48135799976 go ×1, 48135807045 go ×1, 48135820362 go ×2, 48135826976 go ×2.
