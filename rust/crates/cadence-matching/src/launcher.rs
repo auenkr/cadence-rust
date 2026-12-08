@@ -1747,6 +1747,12 @@ async fn run_with_lifecycle(
                                 history: cassandra.history_v2.clone(),
                             });
                         }
+                        if let Some(mongo) = stores.history_mongodb.as_ref() {
+                            return Some(WorkflowDeletionStores {
+                                executions: mongo.clone(),
+                                history: mongo.clone(),
+                            });
+                        }
                         let backend = stores.history_sql_backend.clone()?;
                         Some(WorkflowDeletionStores {
                             executions: std::sync::Arc::new(

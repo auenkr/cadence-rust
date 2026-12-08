@@ -192,6 +192,40 @@ pub struct DomainMetadataPage {
     pub next_page_token: Option<Vec<u8>>,
 }
 
+impl DomainMetadataSource for cadence_persistence::mongodb::MongoDb {
+    fn metadata_version(&self, _timeout: Duration) -> Result<i64, DomainMetadataSourceError> {
+        use cadence_persistence::matching_domain_metadata::GoSqlDomainPersistence;
+        self.get_metadata_version().map_err(metadata_source_error)
+    }
+
+    fn list_domains(
+        &self,
+        page_size: usize,
+        next_page_token: Option<&[u8]>,
+        _timeout: Duration,
+    ) -> Result<DomainMetadataPage, DomainMetadataSourceError> {
+        use cadence_persistence::matching_domain_metadata::GoSqlDomainPersistence;
+        let page_size = i32::try_from(page_size)
+            .map_err(|_| DomainMetadataSourceError::permanent("domain page size exceeds i32"))?;
+        let page = GoSqlDomainPersistence::list_domains(self, page_size, next_page_token)
+            .map_err(metadata_source_error)?;
+        Ok(DomainMetadataPage {
+            domains: page.domains,
+            next_page_token: page.next_page_token,
+        })
+    }
+
+    fn get_domain(
+        &self,
+        name: Option<&str>,
+        id: Option<&str>,
+        _timeout: Duration,
+    ) -> Result<MatchingDomainMetadata, DomainMetadataSourceError> {
+        use cadence_persistence::matching_domain_metadata::GoSqlDomainPersistence;
+        GoSqlDomainPersistence::get_domain(self, name, id).map_err(metadata_source_error)
+    }
+}
+
 impl DomainMetadataSource for MatchingDomainMetadataStore {
     fn metadata_version(&self, _timeout: Duration) -> Result<i64, DomainMetadataSourceError> {
         self.get_metadata_version_with_timeout(_timeout)

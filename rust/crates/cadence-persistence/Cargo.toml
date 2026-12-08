@@ -8,7 +8,7 @@ license.workspace = true
 anyhow = "1"
 async-trait = "0.1"
 scylla = { version = "=1.9.0", features = ["chrono-04", "rustls-023"] }
-mongodb = { version = "=3.5.1", default-features = false, features = ["compat-3-3-0", "bson-2", "rustls-tls"] }
+mongodb = { version = "=3.5.1", default-features = false, features = ["compat-3-3-0", "bson-2", "rustls-tls", "sync"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rustls-pemfile = "2"
 rustls-native-certs = "0.8"

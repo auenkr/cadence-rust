@@ -11,6 +11,7 @@ use cadence_persistence::{
     },
     matching_sqlite::SqliteTaskStore,
     matching_task_store::MatchingTaskStore,
+    mongodb::{MongoDb, PLUGIN_NAME as MONGODB},
 };
 use std::{sync::Arc, time::Duration};
 
@@ -71,6 +72,7 @@ pub struct ConfiguredMatchingStores {
     pub history_shard_store: Option<Arc<dyn cadence_persistence::history_sql::ShardStore>>,
     /// History's Cassandra stores (Cassandra default store only).
     pub history_cassandra: Option<HistoryCassandraStores>,
+    pub history_mongodb: Option<Arc<MongoDb>>,
 }
 
 /// History persistence over a Cassandra default store (Go `nosql` factory outputs).
@@ -162,6 +164,16 @@ fn cassandra_config(
     .with_go_options(options)
 }
 
+fn open_mongodb(nosql: &crate::config::NosqlConfig) -> anyhow::Result<Arc<MongoDb>> {
+    Ok(Arc::new(MongoDb::connect(
+        &nosql.hosts,
+        nosql.port,
+        &nosql.user,
+        &nosql.password,
+        &nosql.keyspace,
+    )?))
+}
+
 /// Open the configured default store's semaphore adapter. SQL deliberately
 /// returns Go's unsupported implementation; Cassandra uses the same async
 /// session primitives as the task/domain adapters.
@@ -187,8 +199,17 @@ pub async fn open_configured_semaphore_stores(
         if datastore.sql.is_some() {
             anyhow::bail!("Matching defaultStore {name:?} configures both SQL and NoSQL backends");
         }
+        if nosql.plugin_name == MONGODB {
+            let nosql = nosql.clone();
+            let store = tokio::task::spawn_blocking(move || open_mongodb(&nosql)).await??;
+            return Ok(ConfiguredSemaphoreStores {
+                legacy: store.clone(),
+                native: store.clone(),
+                waiters: Some(store),
+            });
+        }
         if nosql.plugin_name != "cassandra" {
-            anyhow::bail!("Matching NoSQL persistence does not support plugin {:?}; supported plugin is cassandra", nosql.plugin_name);
+            anyhow::bail!("Matching NoSQL persistence does not support plugin {:?}; supported plugins are cassandra and mongodb", nosql.plugin_name);
         }
         let config = cassandra_config(nosql)?;
         let session = Arc::new(config.connect().await?);
@@ -265,8 +286,26 @@ pub fn open_configured_default_store(
         if datastore.sql.is_some() {
             anyhow::bail!("Matching defaultStore {name:?} configures both SQL and NoSQL backends");
         }
+        if nosql.plugin_name == MONGODB {
+            let store = open_mongodb(nosql)?;
+            return Ok(ConfiguredMatchingStores {
+                history_sql_backend: None,
+                history_visibility_sql_backend: None,
+                history_cassandra: None,
+                history_mongodb: Some(store.clone()),
+                history_shard_store: Some(store.clone()),
+                history_node_store: Some(store.clone()),
+                visibility_store: Some(store.clone()),
+                domain_id_parse: crate::matching_domain_uuid::DomainIdParse::Lenient,
+                task_store: store.clone(),
+                native_task_store: store.clone(),
+                domain_metadata_source: Some(store.clone()),
+                domain_persistence: Some(store.clone()),
+                domain_metadata_persistence: Some(store),
+            });
+        }
         if nosql.plugin_name != "cassandra" {
-            anyhow::bail!("Matching NoSQL persistence does not support plugin {:?}; supported plugin is cassandra", nosql.plugin_name);
+            anyhow::bail!("Matching NoSQL persistence does not support plugin {:?}; supported plugins are cassandra and mongodb", nosql.plugin_name);
         }
         let config = cassandra_config(nosql)?;
         let driver =
@@ -313,6 +352,7 @@ pub fn open_configured_default_store(
             history_shard_store: Some(Arc::new(
                 cadence_persistence::history_shard_cassandra::CassandraShardStore::new(driver.clone()),
             )),
+            history_mongodb: None,
             history_cassandra: Some(HistoryCassandraStores {
                 task_dlq: cadence_persistence::history_task_dlq_cassandra::CassandraHistoryTaskDlqStore::new(
                     driver.clone(),
@@ -397,6 +437,7 @@ pub fn open_configured_default_store(
                 history_visibility_sql_backend: Some(vis_backend.clone()),
                 history_shard_store: Some(Arc::new(cadence_persistence::history_sqlite_stores::SqliteShardStore::new(backend))),
                 history_cassandra: None,
+                history_mongodb: None,
                 history_node_store: Some(reads),
                 visibility_store: Some(Arc::new(cadence_persistence::history_sqlite_stores::SqliteReadStore::new(vis_backend))),
                 domain_id_parse: crate::matching_domain_uuid::DomainIdParse::GoogleUuidPanic,
@@ -491,6 +532,7 @@ pub fn open_configured_default_store(
                 history_visibility_sql_backend: Some(vis_backend),
                 history_shard_store: Some(Arc::new(cadence_persistence::history_shard_sql::MySqlShardStore::from_task_store(&store))),
                 history_cassandra: None,
+                history_mongodb: None,
                 history_node_store: Some(store.clone()),
                 visibility_store: Some(visibility),
                 domain_id_parse: crate::matching_domain_uuid::DomainIdParse::GoogleUuidPanic,
@@ -592,6 +634,7 @@ pub fn open_configured_default_store(
                 history_visibility_sql_backend: Some(vis_backend),
                 history_shard_store: Some(Arc::new(cadence_persistence::history_shard_sql::PostgresShardStore::from_task_store(&store))),
                 history_cassandra: None,
+                history_mongodb: None,
                 history_node_store: Some(store.clone()),
                 visibility_store: Some(visibility),
                 domain_id_parse: crate::matching_domain_uuid::DomainIdParse::GoogleUuidPanic,

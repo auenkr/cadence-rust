@@ -72,6 +72,8 @@ fn from_raw_with_limiter(
     let (executions, history_v2): (Arc<dyn GoExecutionStore>, Arc<dyn GoHistoryV2Store>) =
         if let Some(c) = raw.history_cassandra.clone() {
             (c.executions, c.history_v2)
+        } else if let Some(mongo) = raw.history_mongodb.clone() {
+            (mongo.clone(), mongo)
         } else {
             let backend = raw.history_sql_backend.clone().ok_or_else(|| {
                 anyhow::anyhow!("worker requires a MySQL, PostgreSQL or Cassandra default store")
