@@ -139,6 +139,11 @@ def main():
     rust_services = {x for x in args.rust_services.split(",") if x}
     if not rust_services <= {"frontend", "matching", "history", "worker"}:
         parser.error("bad --rust-services")
+    profile_services = set()
+    if os.environ.get("PROFILE") == "1":
+        profile_services = set(os.environ.get("PROFILE_SERVICES", "history").split(","))
+        if not profile_services <= rust_services:
+            parser.error(f"profile services must be Rust services: {', '.join(sorted(profile_services - rust_services))}")
     concurrency = [int(value) for value in args.concurrency.split(",")]
     if not concurrency or any(value < 1 for value in concurrency):
         parser.error("concurrency must be a comma separated list of positive integers")
@@ -221,6 +226,7 @@ def main():
         "order": "three-arm: rotated go/control/rust per repetition" if three else "alternates by repetition; each arm gets a new database",
         "target_rate": float(args.target_rate) if args.target_rate else 0,
         "control_image": args.control_image or None,
+        "cpu_profile_services": sorted(profile_services),
         "sql_digest": capture_sql_digest,
         "database": {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service], "rust_services": sorted(rust_services),
         "service_images": service_images,
@@ -302,9 +308,9 @@ def main():
                     collector_started = time.time()
                     collector_stream = collector_log.open("w")
                     profiler = None
-                    if os.environ.get("PROFILE") == "1" and arm == "rust":
+                    if profile_services and arm == "rust":
                         pids = [subprocess.check_output(["docker", "inspect", "--format", "{{.State.Pid}}", identities[s]["container_id"]], text=True).strip()
-                                for s in sorted(rust_services & set(os.environ.get("PROFILE_SERVICES", "history").split(",")))]
+                                for s in sorted(profile_services)]
                         profiler = subprocess.Popen([sys.executable, str(ROOT / "Benchmark/profile.py"), "--start", start_marker, "--end", end_marker,
                             "--output-prefix", str(OUT / f"profile-{rep:02d}-{arm}-c{conc}"), "--flamegraph-dir", os.environ["FLAMEGRAPH_DIR"],
                             "--max-seconds", "1800", "--pids", *pids], stdout=(OUT / f"profile-{rep:02d}-{arm}-c{conc}.log").open("w"), stderr=subprocess.STDOUT)
