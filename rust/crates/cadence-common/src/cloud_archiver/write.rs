@@ -10,7 +10,7 @@
 
 use std::fmt;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -429,6 +429,53 @@ impl<'a> HistoryIterator<'a> {
         self.state = state;
         Ok(history_blob(self.request, &taken, state.finished))
     }
+
+    /// Go getNextHistoryBlob retries a failed Next with the same iterator state.
+    pub fn next_blob_with_retry(&mut self) -> Result<Value, ArchiverError> {
+        use crate::backoff::{ExponentialRetryPolicy, Retrier};
+
+        let mut result = self.next_blob();
+        while let Err(error) = result {
+            let Some(remaining) = self.source.history_retry_remaining() else {
+                return Err(error);
+            };
+            if remaining.is_zero() {
+                return Err(ArchiverError::Other("archive aborted because context timed out".into()));
+            }
+            if !matches!(error, ArchiverError::Internal(_)) {
+                return Err(error);
+            }
+
+            // ThrottleRetry starts with an immediate attempt. The outer Go loop
+            // opens another retry window if the persistence error is still transient.
+            let mut retrier = Retrier::new(
+                ExponentialRetryPolicy::new(Duration::from_millis(50))
+                    .with_expiration_interval(Duration::from_secs(30)),
+            );
+            let mut previous = None;
+            result = loop {
+                match self.next_blob() {
+                    Ok(blob) => return Ok(blob),
+                    Err(error) => {
+                        let remaining = self.source.history_retry_remaining().unwrap_or_default();
+                        let next = retrier.next_backoff(&mut rand::thread_rng());
+                        if remaining.is_zero()
+                            || !matches!(error, ArchiverError::Internal(_))
+                            || next.is_none()
+                        {
+                            break Err(previous.unwrap_or(error));
+                        }
+                        std::thread::sleep(next.unwrap_or_default().min(remaining));
+                        previous = Some(error);
+                        if self.source.history_retry_remaining().is_some_and(|left| left.is_zero()) {
+                            break Err(previous.expect("last persistence error"));
+                        }
+                    }
+                }
+            };
+        }
+        result
+    }
 }
 
 /// `ErrHistoryMutated` text.
@@ -637,7 +684,7 @@ fn s3_archive_history_inner(
     let mut it = load_iterator(request, source, opts, &mut progress);
     let (mut uploaded_size, mut history_size) = (0_i64, 0_i64);
     while it.has_next() {
-        let blob = match it.next_blob() {
+        let blob = match it.next_blob_with_retry() {
             Ok(b) => b,
             Err(ArchiverError::EntityNotExists(_)) => {
                 scoped.inc(metric::HISTORY_DUPLICATE_ARCHIVALS);
@@ -839,7 +886,7 @@ fn gcs_archive_history_inner(
     let mut total_upload_size = 0_i64;
     while it.has_next() {
         let part = progress.batch_idx;
-        let blob = match it.next_blob() {
+        let blob = match it.next_blob_with_retry() {
             Ok(b) => b,
             Err(ArchiverError::EntityNotExists(_)) => {
                 scoped.inc(metric::HISTORY_DUPLICATE_ARCHIVALS);
@@ -1028,6 +1075,37 @@ mod tests {
             next_event_id: 4,
             close_failover_version: 7,
         }
+    }
+
+    #[test]
+    fn transient_history_read_retries_the_same_blob() {
+        struct Flaky(std::cell::Cell<usize>);
+
+        impl HistoryBatchSource for Flaky {
+            fn read_all(
+                &self,
+                _: &ArchiveHistoryRequest,
+            ) -> Result<Option<Vec<Value>>, ArchiverError> {
+                let count = self.0.get();
+                self.0.set(count + 1);
+                if count == 0 {
+                    return Err(ArchiverError::Internal("unavailable".into()));
+                }
+                Ok(Some(batches()))
+            }
+
+            fn history_retry_remaining(&self) -> Option<Duration> {
+                Some(Duration::from_secs(1))
+            }
+        }
+
+        let request = hist_req();
+        let source = Flaky(std::cell::Cell::new(0));
+        let mut iterator = HistoryIterator::new(&request, &source, 1);
+        let blob = iterator.next_blob_with_retry().unwrap();
+        assert_eq!(source.0.get(), 2);
+        assert_eq!(blob["header"]["first_event_id"], 1);
+        assert_eq!(blob["header"]["last_event_id"], 2);
     }
 
     fn vis_req() -> ArchiveVisibilityRequest {

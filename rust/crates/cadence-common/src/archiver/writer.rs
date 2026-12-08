@@ -128,6 +128,11 @@ pub trait HistoryBatchSource {
         Ok(page)
     }
 
+    /// Remaining context budget for retrying one history blob read.
+    fn history_retry_remaining(&self) -> Option<std::time::Duration> {
+        None
+    }
+
     /// Go `featureCatalog.ArchiveIncompleteHistory()`.
     fn archive_incomplete_history(&self) -> bool {
         false

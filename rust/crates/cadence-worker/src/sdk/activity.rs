@@ -8,7 +8,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cadence_proto::api as pb;
 use tokio::sync::{watch, Semaphore};
@@ -49,6 +49,34 @@ pub struct ActivityInfo {
     pub heartbeat_details: Option<Vec<u8>>,
 }
 
+/// Go SDK WithActivityTask takes the earlier deadline for this attempt.
+fn activity_deadline(task: &pb::PollForActivityTaskResponse) -> Option<Instant> {
+    fn end(time: &prost_types::Timestamp, timeout: &prost_types::Duration) -> i128 {
+        (i128::from(time.seconds) + i128::from(timeout.seconds)) * 1_000_000_000
+            + i128::from(time.nanos)
+            + i128::from(timeout.nanos)
+    }
+
+    let schedule = task
+        .scheduled_time_of_this_attempt
+        .as_ref()
+        .zip(task.schedule_to_close_timeout.as_ref());
+    let start = task
+        .started_time
+        .as_ref()
+        .zip(task.start_to_close_timeout.as_ref());
+    let deadline = schedule
+        .into_iter()
+        .chain(start)
+        .map(|(time, timeout)| end(time, timeout))
+        .min()?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+    let remaining = deadline - i128::try_from(now.as_nanos()).ok()?;
+    Instant::now().checked_add(Duration::from_nanos(
+        u64::try_from(remaining.max(0)).unwrap_or(u64::MAX),
+    ))
+}
+
 #[derive(Clone)]
 pub struct ActivityContext {
     pub info: ActivityInfo,
@@ -57,6 +85,7 @@ pub struct ActivityContext {
     identity: String,
     cancel: Arc<AtomicBool>,
     heartbeat_timeout: Duration,
+    deadline: Option<Instant>,
 }
 
 impl ActivityContext {
@@ -75,6 +104,10 @@ impl ActivityContext {
             self.cancel.store(true, Ordering::SeqCst);
         }
         Ok(())
+    }
+
+    pub(crate) fn remaining_time(&self) -> Option<Duration> {
+        self.deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()))
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -227,6 +260,7 @@ impl ActivityWorker {
             task_token: task.task_token.clone(),
             identity: self.options.identity.clone(),
             cancel: Arc::new(AtomicBool::new(false)),
+            deadline: activity_deadline(&task),
             heartbeat_timeout: task
                 .heartbeat_timeout
                 .and_then(|timeout| Duration::try_from(timeout).ok())

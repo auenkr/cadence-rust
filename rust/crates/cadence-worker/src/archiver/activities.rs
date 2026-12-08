@@ -199,6 +199,7 @@ async fn upload_history(
     };
     let source = NodeBatchSource {
         store: nodes,
+        activity: ctx.clone(),
         shard_id: request.shard_id as i32,
         allow_incomplete: c.allow_incomplete,
     };
@@ -388,6 +389,7 @@ const HISTORY_PAGE_SIZE: i64 = cadence_common::archiver::HISTORY_PAGE_SIZE;
 /// History service's inline archival source).
 struct NodeBatchSource {
     store: Arc<dyn HistoryNodeStore>,
+    activity: ActivityContext,
     shard_id: i32,
     allow_incomplete: Arc<dyn Fn() -> bool + Send + Sync>,
 }
@@ -445,6 +447,13 @@ impl HistoryBatchSource for NodeBatchSource {
         }
     }
 
+    fn history_retry_remaining(&self) -> Option<std::time::Duration> {
+        if self.activity.is_cancelled() {
+            return Some(std::time::Duration::ZERO);
+        }
+        self.activity.remaining_time()
+    }
+
     fn archive_incomplete_history(&self) -> bool {
         (self.allow_incomplete)()
     }
@@ -456,7 +465,7 @@ impl HistoryBatchSource for NodeBatchSource {
         let mut batches = Vec::new();
         let mut iter = HistoryIterator::new(request, self, TARGET_HISTORY_BLOB_SIZE);
         while iter.has_next() {
-            let mut blob = match iter.next_blob() {
+            let mut blob = match iter.next_blob_with_retry() {
                 Ok(blob) => blob,
                 Err(ArchiverError::EntityNotExists(_)) => return Ok(None),
                 Err(e) => return Err(e),

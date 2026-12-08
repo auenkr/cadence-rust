@@ -89,18 +89,21 @@ pub fn apply_auth(cc: &mut ClientConfig, tls: &KafkaTls, sasl: &KafkaSasl) -> Re
     };
     cc.set("security.protocol", protocol);
     if tls.enabled {
-        let ca = if !tls.ca_file.is_empty() {
-            Some(tls.ca_file.clone())
-        } else {
-            tls.ca_files.first().cloned()
-        };
-        if let Some(ca) = ca {
-            cc.set("ssl.ca.location", ca);
+        let mut ca_pem = String::new();
+        for file in tls.ca_files.iter().chain(
+            std::iter::once(&tls.ca_file).filter(|file| !file.is_empty()),
+        ) {
+            ca_pem.push_str(
+                &std::fs::read_to_string(file)
+                    .map_err(|error| format!("reading Kafka CA file {file}: {error}"))?,
+            );
+            ca_pem.push('\n');
         }
-        if !tls.cert_file.is_empty() {
+        if !ca_pem.is_empty() {
+            cc.set("ssl.ca.pem", ca_pem);
+        }
+        if !tls.cert_file.is_empty() && !tls.key_file.is_empty() {
             cc.set("ssl.certificate.location", &tls.cert_file);
-        }
-        if !tls.key_file.is_empty() {
             cc.set("ssl.key.location", &tls.key_file);
         }
         // Go: InsecureSkipVerify = !EnableHostVerification.
@@ -116,8 +119,12 @@ pub fn apply_auth(cc: &mut ClientConfig, tls: &KafkaTls, sasl: &KafkaSasl) -> Re
         let mech = match sasl.algorithm.as_str() {
             "sha512" => "SCRAM-SHA-512",
             "sha256" => "SCRAM-SHA-256",
-            "plain" | "" => "PLAIN",
-            other => return Err(format!("unknown sasl algorithm {other}")),
+            "plain" => "PLAIN",
+            other => {
+                return Err(format!(
+                    "invalid SHA algorithm {other}: can be either sha256 or sha512"
+                ));
+            }
         };
         cc.set("sasl.mechanism", mech);
         cc.set("sasl.username", &sasl.user);
@@ -392,6 +399,42 @@ impl KafkaConsumer {
 mod tests {
     use super::*;
     use cadence_service_core::config::{KafkaClusterConfig, KafkaTopicConfig, KafkaTopicList};
+
+    #[test]
+    fn kafka_tls_loads_every_configured_ca_and_only_accepts_a_client_key_pair() {
+        let dir = std::env::temp_dir().join(format!("worker-kafka-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let first = dir.join("first.pem");
+        let second = dir.join("second.pem");
+        std::fs::write(&first, "first CA").unwrap();
+        std::fs::write(&second, "second CA").unwrap();
+        let tls = KafkaTls {
+            enabled: true,
+            ca_files: vec![first.to_string_lossy().into_owned()],
+            ca_file: second.to_string_lossy().into_owned(),
+            cert_file: "single certificate".into(),
+            ..Default::default()
+        };
+        let mut config = ClientConfig::new();
+        let result = apply_auth(&mut config, &tls, &KafkaSasl::default());
+        std::fs::remove_dir_all(dir).unwrap();
+        result.unwrap();
+        assert_eq!(config.get("ssl.ca.pem"), Some("first CA\nsecond CA\n"));
+        assert_eq!(config.get("ssl.certificate.location"), None);
+    }
+
+    #[test]
+    fn kafka_sasl_requires_an_explicit_go_algorithm() {
+        let mut config = ClientConfig::new();
+        let mut sasl = KafkaSasl {
+            enabled: true,
+            ..Default::default()
+        };
+        assert!(apply_auth(&mut config, &KafkaTls::default(), &sasl).is_err());
+        sasl.algorithm = "plain".into();
+        apply_auth(&mut config, &KafkaTls::default(), &sasl).unwrap();
+        assert_eq!(config.get("sasl.mechanism"), Some("PLAIN"));
+    }
 
     #[test]
     fn app_topics_resolves_topic_and_dlq_brokers() {
