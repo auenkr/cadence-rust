@@ -403,7 +403,7 @@ jobs:
           mkdir -p out
           git rev-parse HEAD > out/head-sha.txt
           git -C go rev-parse HEAD > out/go-head-sha.txt
-          grep -Fx '1a6c60a635692bcf024483204b2e339f09aef7be' out/go-head-sha.txt
+          grep -Fx "$(git rev-parse HEAD:go)" out/go-head-sha.txt
           python3 -m py_compile tests/gates/{run-frontend-gate,history_preparing_probe}.py
           cd go
           go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server
@@ -429,6 +429,7 @@ jobs:
           tail -100 out/gate.log
           if [[ "$status" == 0 ]]; then
             grep -Fx 'GATE ok   preparing-sdk-signal-parity ' out/gate.log &&
+              grep -Fx 'GATE ok   preparing-ended-rpc-parity ' out/gate.log &&
               grep -Fx 'GATE ok   preparing-go-wire-state ' out/gate.log &&
               grep -Fx 'GATE ok   preparing-rust-wire-state ' out/gate.log &&
               grep -Fx 'GATE ok   preparing-rust-fields-preserved ' out/gate.log &&
