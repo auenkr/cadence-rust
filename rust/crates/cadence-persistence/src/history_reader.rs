@@ -237,11 +237,11 @@ fn parse_uuid(value: &str) -> Result<[u8; 16]> {
         .map_err(|e| HistoryReadError::Internal(format!("invalid history uuid {value:?}: {e}")))
 }
 
-fn decode_batch(row: &HistoryNodeRowData) -> Result<Vec<HistoryEvent>> {
+fn decode_batch(row: HistoryNodeRowData) -> Result<(Vec<HistoryEvent>, Vec<u8>)> {
     // Go `DeserializeBatchEvents`: empty data yields zero events (caller then
     // reports "corrupted history event batch, empty events").
     if row.data.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), row.data));
     }
     let encoding = match row.encoding.to_ascii_lowercase().as_str() {
         "thriftrw" => cadence_api::enums::EncodingType::ThriftRW,
@@ -251,12 +251,14 @@ fn decode_batch(row: &HistoryNodeRowData) -> Result<Vec<HistoryEvent>> {
             )))
         }
     };
-    cadence_thrift::history_blob::decode(&DataBlob {
+    let blob = DataBlob {
         checksum: Vec::new(),
         encoding_type: Some(encoding),
-        data: row.data.clone(),
-    })
-    .map_err(|e| HistoryReadError::Internal(e.to_string()))
+        data: row.data,
+    };
+    let events = cadence_thrift::history_blob::decode(&blob)
+        .map_err(|e| HistoryReadError::Internal(e.to_string()))?;
+    Ok((events, blob.data))
 }
 
 struct HistoryNodeRowData {
@@ -296,7 +298,7 @@ fn store_read(
         return Ok((Vec::new(), next, last_node_id, last_txn_id));
     }
     let mut history = Vec::new();
-    for row in &rows {
+    for row in rows {
         if row.txn_id < last_txn_id {
             if row.node_id < last_node_id {
                 return Err(corrupted("corrupted data, nodeID cannot decrease"));
@@ -315,8 +317,8 @@ fn store_read(
         last_txn_id = row.txn_id;
         last_node_id = row.node_id;
         history.push(HistoryNodeRowData {
-            data: row.data.clone(),
-            encoding: row.encoding.clone(),
+            data: row.data,
+            encoding: row.encoding,
         });
     }
     Ok((history, next, last_node_id, last_txn_id))
@@ -459,8 +461,8 @@ pub fn read_history_branch(
     let mut batches = Vec::new();
     let mut raw_blobs = Vec::new();
     let mut last_first_event_id = -23i64;
-    for blob in &blobs {
-        let events = decode_batch(blob)?;
+    for blob in blobs {
+        let (events, raw_blob) = decode_batch(blob)?;
         let (Some(first), Some(last)) = (events.first(), events.last()) else {
             return Err(corrupted("corrupted history event batch, empty events"));
         };
@@ -487,7 +489,7 @@ pub fn read_history_branch(
         token.last_event_version = first.version;
         token.last_event_id = last.event_id;
         last_first_event_id = first.event_id;
-        raw_blobs.push(blob.data.clone());
+        raw_blobs.push(raw_blob);
         batches.push(events);
     }
     let next_page_token = serialize_token(token)?;
