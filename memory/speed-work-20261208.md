@@ -70,7 +70,7 @@ establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
 | [Three-arm change isolation](https://github.com/auenkr/cadence-rust/actions/runs/48121390060) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | Three repetitions, Rust control `d33cf3944` | Success, all 27 measurements completed |
 | [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48121305532) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
 | [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48121305324) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | MySQL, Rust Worker, canary enabled | Success, including both canary suites |
-| [Three-arm blob copy isolation](https://github.com/auenkr/cadence-rust/actions/runs/48122543508) | `35186666c` | Three repetitions, Rust control `b077a8d7d` | Pending |
+| [Three-arm blob copy isolation](https://github.com/auenkr/cadence-rust/actions/runs/48122543508) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | Three repetitions, Rust control `b077a8d7d` | Success, all 27 measurements completed |
 | [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48122542012) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
 | [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48122542239) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | MySQL, Rust Worker, canary enabled | Success, including both canary suites |
 | [Final paired benchmark 1](https://github.com/auenkr/cadence-rust/actions/runs/48130593260) | `2bcc47f2726d85f743dbc46fe787a578dbb1fbfa` | Five repetitions, c1/16/64, all-Rust, unprofiled | Success, artifact verification passed |
@@ -191,11 +191,30 @@ and each paired range included a win and a loss. At c64 the candidate
 spent 9.358 s throttled in MySQL versus 6.613 s for the control. This run
 does not establish a throughput gain from eliminating the row copies.
 
+### History payload ownership
+
+Run 48122543508 on AMD EPYC 9V74 ran Go, Rust with the MySQL row change,
+and Rust with both copy changes. The Go SHA256 matched the other runs.
+The Rust control and candidate SHA256s matched their respective MySQL
+drop-in runs above. Each measurement completed 1,000/1,000 workflows.
+
+| Concurrency | Go workflows/s | Rust before / after workflows/s | Paired change range | Rust before / after p95 ms | Rust before / after p99 ms |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 17.014 | 22.809 / 21.974 | −12.79% to +2.30% | 119.677 / 137.102 | 230.895 / 290.205 |
+| 16 | 39.049 | 66.795 / 54.304 | −30.90% to −8.86% | 440.043 / 527.855 | 673.454 / 857.063 |
+| 64 | 19.859 | 53.907 / 54.818 | −17.96% to +7.50% | 1961.618 / 2368.487 | 2132.396 / 2617.896 |
+
+The c16 control won each of the three pairs. The candidate c64 median
+was higher, but the median paired ratio favored the control. This
+comparison does not show a throughput improvement from the history
+payload change. It is one runner sample, and the c16 drop warrants
+attention if considering the change independently of the Go comparison.
+
 ## Final all-Rust comparisons
 
 ### Run 48130593260, AMD EPYC 7763
 
-All measurements completed 1,000/1,000 workflows. Median throughput
+All measurements completed 1,000/1,000 workflows. Rust throughput
 won in all 15 pairs. The Go SHA256 matched the earlier runs and all
 three Rust SHA256s matched the final MySQL drop-in values above.
 
