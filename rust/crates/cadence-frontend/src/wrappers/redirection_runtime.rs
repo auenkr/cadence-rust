@@ -47,6 +47,7 @@ const REDIRECTED: &[&str] = &[
     "UpdateSchedule",
     "DescribeTaskList",
     "DescribeWorkflowExecution",
+    "ExportWorkflowExecution",
     "GetTaskListsByDomain",
     "GetWorkflowExecutionHistory",
     "ListArchivedWorkflowExecutions",
@@ -94,6 +95,7 @@ const TOKEN_OPERATIONS: &[&str] = &[
 ];
 
 const EXECUTION_OPERATIONS: &[&str] = &[
+    "ExportWorkflowExecution",
     "GetWorkflowExecutionHistory",
     "RequestCancelWorkflowExecution",
     "ResetWorkflowExecution",
@@ -248,7 +250,10 @@ impl RedirectRequestResolver for DomainCacheResolver {
 
 /// JSON field holding the workflow execution of a redirected operation.
 fn execution_field_name(operation: &str) -> &'static str {
-    if operation == "GetWorkflowExecutionHistory" {
+    if matches!(
+        operation,
+        "GetWorkflowExecutionHistory" | "ExportWorkflowExecution"
+    ) {
         "execution"
     } else {
         "workflowExecution"
@@ -1219,8 +1224,8 @@ mod tests {
 
     #[test]
     fn redirected_list_matches_go_generated_wrapper_count() {
-        // 44 `redirectionPolicy.Redirect(` call sites in Go api_generated.go.
-        assert_eq!(REDIRECTED.len(), 44);
+        // 45 `redirectionPolicy.Redirect(` call sites in Go api_generated.go.
+        assert_eq!(REDIRECTED.len(), 45);
         for operation in TOKEN_OPERATIONS
             .iter()
             .chain(EXECUTION_OPERATIONS)

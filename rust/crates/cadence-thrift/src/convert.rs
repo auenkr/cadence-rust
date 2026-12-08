@@ -3071,6 +3071,52 @@ impl ToThrift for RestartWorkflowExecutionResponse {
     }
 }
 
+impl FromThrift for ExportWorkflowExecutionRequest {
+    fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
+        Ok(Self {
+            domain: s.req_string(10, "")?,
+            execution: s.opt_struct(20)?,
+            page_size: s.opt_i32(30)?.unwrap_or(0),
+            next_page_token: s.bytes_or_empty(40)?,
+            last_event_id: s.opt_i64(50)?,
+        })
+    }
+}
+
+impl ToThrift for ExportWorkflowExecutionRequest {
+    fn to_thrift(&self) -> Struct {
+        let mut f = Fields::new();
+        f.sstr(10, &self.domain);
+        f.ostruct(20, self.execution.as_ref());
+        f.oi32(30, Some(self.page_size).filter(|v| *v != 0));
+        f.sbytes(40, &self.next_page_token);
+        f.oi64(50, self.last_event_id);
+        f.finish()
+    }
+}
+
+impl FromThrift for ExportWorkflowExecutionResponse {
+    fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
+        Ok(Self {
+            execution: s.opt_struct(10)?,
+            history_batches: s.opt_list::<DataBlob>(20)?.unwrap_or_default(),
+            next_page_token: s.bytes_or_empty(30)?,
+            version: s.opt_i32(40)?.unwrap_or(0),
+        })
+    }
+}
+
+impl ToThrift for ExportWorkflowExecutionResponse {
+    fn to_thrift(&self) -> Struct {
+        let mut f = Fields::new();
+        f.ostruct(10, self.execution.as_ref());
+        f.olist(20, &self.history_batches);
+        f.sbytes(30, &self.next_page_token);
+        f.oi32(40, Some(self.version).filter(|v| *v != 0));
+        f.finish()
+    }
+}
+
 impl FromThrift for ClusterAttribute {
     fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
         Ok(Self {
@@ -7522,6 +7568,27 @@ mod tests {
         });
         round_trip(&RestartWorkflowExecutionResponse {
             run_id: "new-run".to_string(),
+        });
+    }
+
+    #[test]
+    fn export_round_trip_preserves_raw_batches_and_stop_event() {
+        round_trip(&ExportWorkflowExecutionRequest {
+            domain: "d".to_string(),
+            execution: Some(WorkflowExecution::new("w", "r")),
+            page_size: 7,
+            next_page_token: vec![1, 2, 3],
+            last_event_id: Some(9),
+        });
+        round_trip(&ExportWorkflowExecutionResponse {
+            execution: Some(WorkflowExecution::new("w", "r")),
+            history_batches: vec![DataBlob {
+                encoding_type: Some(EncodingType::ThriftRW),
+                data: vec![0x59, 0, 1],
+                checksum: vec![4, 3, 2, 1],
+            }],
+            next_page_token: vec![9],
+            version: 1,
         });
     }
 

@@ -44,6 +44,7 @@ pub enum WorkflowOperation {
     ResetWorkflowExecution,
     RequestCancelWorkflowExecution,
     RestartWorkflowExecution,
+    ExportWorkflowExecution,
     GetSearchAttributes,
     QueryWorkflow,
     DescribeWorkflowExecution,
@@ -114,6 +115,7 @@ impl WorkflowOperation {
         Self::ResetWorkflowExecution,
         Self::RequestCancelWorkflowExecution,
         Self::RestartWorkflowExecution,
+        Self::ExportWorkflowExecution,
         Self::GetSearchAttributes,
         Self::QueryWorkflow,
         Self::DescribeWorkflowExecution,
@@ -158,6 +160,7 @@ impl WorkflowOperation {
             Self::ResetWorkflowExecution => "ResetWorkflowExecution",
             Self::RequestCancelWorkflowExecution => "RequestCancelWorkflowExecution",
             Self::RestartWorkflowExecution => "RestartWorkflowExecution",
+            Self::ExportWorkflowExecution => "ExportWorkflowExecution",
             Self::GetSearchAttributes => "GetSearchAttributes",
             Self::QueryWorkflow => "QueryWorkflow",
             Self::DescribeWorkflowExecution => "DescribeWorkflowExecution",
@@ -2403,6 +2406,18 @@ impl<B: WorkflowBackend> Handler<B> {
                 self.validator
                     .validate_reset_sticky_task_list_request(Some(&request))?;
             }
+            WorkflowOperation::ExportWorkflowExecution => {
+                // Go `ExportWorkflowExecution`: request, domain, then execution checks.
+                if value.is_null() {
+                    return Err(cadence_api::validation::err_request_not_set().into());
+                }
+                let request: cadence_api::types::ExportWorkflowExecutionRequest =
+                    parse_request(value.clone())?;
+                if request.domain.is_empty() {
+                    return Err(cadence_api::validation::err_domain_not_set().into());
+                }
+                cadence_api::validation::check_execution(request.execution.as_ref())?;
+            }
             WorkflowOperation::RefreshWorkflowTasks => {
                 let request: cadence_api::types::RefreshWorkflowTasksRequest =
                     parse_request(value.clone())?;
@@ -3559,7 +3574,7 @@ mod tests {
 
     #[test]
     fn operation_names_round_trip_and_include_list_tasklist_surface() {
-        assert_eq!(WorkflowOperation::ALL.len(), 40);
+        assert_eq!(WorkflowOperation::ALL.len(), 41);
         for operation in WorkflowOperation::ALL {
             assert_eq!(
                 WorkflowOperation::from_name(operation.name()),

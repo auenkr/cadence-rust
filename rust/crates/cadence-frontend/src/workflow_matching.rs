@@ -96,6 +96,24 @@ impl HistoryAccess {
         Self { store, num_shards }
     }
 
+    pub(crate) fn num_shards(&self) -> i32 {
+        self.num_shards
+    }
+
+    /// Go `HistoryManager.ReadRawHistoryBranch`: durable blobs, not decoded.
+    pub(crate) async fn read_raw_branch(
+        &self,
+        request: ReadHistoryBranchRequest,
+    ) -> Result<(Vec<ty::DataBlob>, Vec<u8>), CadenceError> {
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || {
+            cadence_persistence::history_reader::read_raw_history_branch(store.as_ref(), &request)
+        })
+        .await
+        .map_err(|e| internal(format!("history read task failed: {e}")))?
+        .map_err(read_error)
+    }
+
     /// Go `persistenceutils.ReadFullPageV2Events`.
     async fn read_full_page(
         &self,
@@ -1023,6 +1041,85 @@ impl ProductionBackend {
         })
     }
 
+    /// History `GetMutableState` fields the export needs (Go
+    /// `newExportContinuationToken`).
+    async fn get_mutable_state_for_export(
+        &self,
+        domain_id: &str,
+        execution: &ty::WorkflowExecution,
+    ) -> Result<crate::workflow_export::ExportMutableState, CadenceError> {
+        // Go's thrift mapper always sends `expectedNextEventId` (0 here).
+        let envelope = Struct {
+            fields: vec![
+                (10, Value::Bytes(domain_id.as_bytes().to_vec())),
+                (20, Value::Struct(execution.to_thrift())),
+                (30, Value::I64(0)),
+            ],
+        };
+        let timeout = Duration::from_secs(30);
+        let reply = crate::workflow_backend::retry_history_call(
+            || self.history_addr_for_workflow(&execution.workflow_id),
+            |address| {
+                let envelope = envelope.clone();
+                async move {
+                    self.call_with_timeout(
+                        &address,
+                        "cadence-history",
+                        "HistoryService",
+                        "GetMutableState",
+                        envelope,
+                        timeout,
+                    )
+                    .await
+                }
+            },
+            timeout,
+        )
+        .await?;
+        let e = |x| thrift_err("GetMutableState response", x);
+        let version_histories = match reply.get(170) {
+            Some(Value::Struct(v)) => ty::VersionHistories {
+                current_version_history_index: v.opt_i32(10).map_err(e)?.unwrap_or(0),
+                histories: v
+                    .opt_list::<ty::VersionHistory>(20)
+                    .map_err(e)?
+                    .unwrap_or_default(),
+            },
+            _ => ty::VersionHistories::default(),
+        };
+        Ok(crate::workflow_export::ExportMutableState {
+            execution: reply.opt_struct::<ty::WorkflowExecution>(10).map_err(e)?,
+            is_running: reply.opt_bool(100).map_err(e)?.unwrap_or(false),
+            workflow_state: reply.opt_i32(150).map_err(e)?,
+            previous_started_event_id: reply.opt_i64(35).map_err(e)?.unwrap_or(0),
+            version_histories,
+        })
+    }
+
+    /// Go `WorkflowHandler.ExportWorkflowExecution` after validation.
+    pub(crate) async fn export_workflow_execution(
+        &self,
+        request: serde_json::Value,
+    ) -> Result<serde_json::Value, CadenceError> {
+        let req: ty::ExportWorkflowExecutionRequest = serde_json::from_value(request)
+            .map_err(|e| bad_request(format!("invalid request: {e}")))?;
+        let domain_id = self.domain_id(&req.domain)?;
+        let access = self.access()?;
+        let source = ExportBackendSource {
+            backend: self,
+            access,
+        };
+        let response = crate::workflow_export::export_workflow_execution(
+            &source,
+            &req,
+            &domain_id,
+            &self.current_cluster_name,
+            access.num_shards(),
+        )
+        .await?;
+        to_json(&response)
+    }
+
     /// Go `WorkflowHandler.GetWorkflowExecutionHistory` after validation and
     /// archival handling (raw-history responses are not produced).
     pub(crate) async fn get_workflow_execution_history(
@@ -1192,6 +1289,44 @@ impl ProductionBackend {
             raw_history,
             next_page_token,
             archived: false,
+        })
+    }
+}
+
+/// `ExportSource` over the production History client and history persistence.
+struct ExportBackendSource<'x> {
+    backend: &'x ProductionBackend,
+    access: &'x HistoryAccess,
+}
+
+impl crate::workflow_export::ExportSource for ExportBackendSource<'_> {
+    fn get_mutable_state<'a>(
+        &'a self,
+        domain_id: &'a str,
+        execution: &'a ty::WorkflowExecution,
+    ) -> crate::workflow_export::ExportFuture<'a, crate::workflow_export::ExportMutableState> {
+        Box::pin(async move {
+            self.backend
+                .get_mutable_state_for_export(domain_id, execution)
+                .await
+        })
+    }
+
+    fn read_raw_history<'a>(
+        &'a self,
+        request: crate::workflow_export::RawRead,
+    ) -> crate::workflow_export::ExportFuture<'a, (Vec<ty::DataBlob>, Vec<u8>)> {
+        Box::pin(async move {
+            self.access
+                .read_raw_branch(ReadHistoryBranchRequest {
+                    branch_token: request.branch_token,
+                    min_event_id: request.min_event_id,
+                    max_event_id: request.max_event_id,
+                    page_size: request.page_size,
+                    next_page_token: request.next_page_token,
+                    shard_id: request.shard_id,
+                })
+                .await
         })
     }
 }

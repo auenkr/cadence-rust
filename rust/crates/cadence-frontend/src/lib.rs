@@ -35,6 +35,7 @@ pub mod production_hooks;
 pub mod request_validator;
 pub mod search_attr_validator;
 pub mod workflow_backend;
+pub mod workflow_export;
 pub mod workflow_matching;
 pub mod workflow_visibility;
 pub use cadence_service_core::scheduler_wire;

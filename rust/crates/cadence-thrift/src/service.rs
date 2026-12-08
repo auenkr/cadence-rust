@@ -120,6 +120,18 @@ pub const METHODS: &[MethodDef] = &[
     },
     MethodDef {
         service: "WorkflowService",
+        method: "ExportWorkflowExecution",
+        arg_type: "ExportWorkflowExecutionRequest",
+        exceptions: &[
+            ("BadRequestError", 1),
+            ("InternalServiceError", 2),
+            ("EntityNotExistsError", 3),
+            ("ServiceBusyError", 4),
+            ("AccessDeniedError", 5),
+        ],
+    },
+    MethodDef {
+        service: "WorkflowService",
         method: "DiagnoseWorkflowExecution",
         arg_type: "DiagnoseWorkflowExecutionRequest",
         exceptions: &[

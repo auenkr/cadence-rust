@@ -34,6 +34,7 @@ pub fn operation_rule(operation: &str) -> Option<OperationRule> {
         | "DescribeTaskList"
         | "DescribeWorkflowExecution"
         | "DiagnoseWorkflowExecution"
+        | "ExportWorkflowExecution"
         | "FailoverDomain"
         | "GetTaskListsByDomain"
         | "GetWorkflowExecutionHistory"

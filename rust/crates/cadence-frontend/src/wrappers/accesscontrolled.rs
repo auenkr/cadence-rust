@@ -37,6 +37,7 @@ pub fn attributes_for_request(operation: &str, request: &Value, actor: &str) -> 
         | "DescribeSchedule"
         | "DescribeTaskList"
         | "DescribeWorkflowExecution"
+        | "ExportWorkflowExecution"
         | "GetTaskListsByDomain"
         | "GetWorkflowExecutionHistory"
         | "ListArchivedWorkflowExecutions"

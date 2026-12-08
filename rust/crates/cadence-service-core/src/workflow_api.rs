@@ -464,6 +464,10 @@ fn codec(method: &str) -> Option<Codec> {
             ty::RestartWorkflowExecutionRequest,
             ty::RestartWorkflowExecutionResponse
         ),
+        "ExportWorkflowExecution" => op!(
+            ty::ExportWorkflowExecutionRequest,
+            ty::ExportWorkflowExecutionResponse
+        ),
         "DiagnoseWorkflowExecution" => op!(
             ty::DiagnoseWorkflowExecutionRequest,
             ty::DiagnoseWorkflowExecutionResponse

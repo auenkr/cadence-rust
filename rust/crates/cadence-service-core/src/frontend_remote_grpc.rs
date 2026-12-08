@@ -439,6 +439,13 @@ pub async fn call(
             c::history_request_out,
             c::history_response_in
         ),
+        "ExportWorkflowExecution" => forward!(
+            workflow,
+            export_workflow_execution,
+            t::ExportWorkflowExecutionRequest,
+            c::export_request_out,
+            c::export_response_in
+        ),
         "ListOpenWorkflowExecutions" => forward!(
             visibility,
             list_open_workflow_executions,
