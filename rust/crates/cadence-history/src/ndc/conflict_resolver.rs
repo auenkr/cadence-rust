@@ -114,6 +114,13 @@ impl<'a> ConflictResolver<'a> {
         version_histories.set_current_index(branch_index)?;
         rebuilt.set_version_histories(version_histories)?;
         rebuilt.set_update_condition(workflow.mutable_state().get_update_condition());
+        if info.import_in_progress {
+            rebuilt.restore_import(
+                workflow.mutable_state().get_workflow_state(),
+                info.import_source_execution,
+                info.import_timestamp_nanos,
+            )?;
+        }
         workflow.clear();
         workflow.set_history_size(rebuilt_history_size);
         Ok(rebuilt)

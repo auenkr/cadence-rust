@@ -49,11 +49,7 @@ impl TypedMutableState {
         first_event_id: i64,
         event: &HistoryEvent,
     ) -> Result<()> {
-        self.update_workflow_state_close_status(WORKFLOW_STATE_COMPLETED, CLOSE_STATUS_COMPLETED)?;
-        self.execution_info.completion_event_batch_id = first_event_id;
-        self.clear_stickyness();
-        // Go: taskGenerator.GenerateWorkflowCloseTasks (close tasks generated; Go `writeEventToCache` is perf-only, the executor falls back to the history reader)
-        self.generate_workflow_close_tasks(event)
+        self.apply_workflow_close(first_event_id, CLOSE_STATUS_COMPLETED, event)
     }
 
     /// Go `AddWorkflowExecutionTerminatedEvent` .
@@ -105,13 +101,7 @@ impl TypedMutableState {
         first_event_id: i64,
         event: &HistoryEvent,
     ) -> Result<()> {
-        self.update_workflow_state_close_status(
-            WORKFLOW_STATE_COMPLETED,
-            super::mutable_state_methods_common::CLOSE_STATUS_TERMINATED,
-        )?;
-        self.execution_info.completion_event_batch_id = first_event_id;
-        self.clear_stickyness();
-        self.generate_workflow_close_tasks(event)
+        self.apply_workflow_close(first_event_id, super::mutable_state_methods_common::CLOSE_STATUS_TERMINATED, event)
     }
 
     /// Go `ReplicateWorkflowExecutionContinuedAsNewEvent`. The production path is
@@ -121,13 +111,7 @@ impl TypedMutableState {
         first_event_id: i64,
         event: &HistoryEvent,
     ) -> Result<()> {
-        self.update_workflow_state_close_status(
-            WORKFLOW_STATE_COMPLETED,
-            super::mutable_state_methods_common::CLOSE_STATUS_CONTINUED_AS_NEW,
-        )?;
-        self.execution_info.completion_event_batch_id = first_event_id;
-        self.clear_stickyness();
-        self.generate_workflow_close_tasks(event)
+        self.apply_workflow_close(first_event_id, super::mutable_state_methods_common::CLOSE_STATUS_CONTINUED_AS_NEW, event)
     }
 
     /// Go `AddFailWorkflowEvent`.
@@ -160,11 +144,7 @@ impl TypedMutableState {
         first_event_id: i64,
         event: &HistoryEvent,
     ) -> Result<()> {
-        self.update_workflow_state_close_status(WORKFLOW_STATE_COMPLETED, CLOSE_STATUS_FAILED)?;
-        self.execution_info.completion_event_batch_id = first_event_id;
-        self.clear_stickyness();
-        // Go: taskGenerator.GenerateWorkflowCloseTasks (close tasks generated; Go `writeEventToCache` is perf-only, the executor falls back to the history reader)
-        self.generate_workflow_close_tasks(event)
+        self.apply_workflow_close(first_event_id, CLOSE_STATUS_FAILED, event)
     }
 }
 
@@ -199,6 +179,28 @@ mod close_task_tests {
         ms.replicate_workflow_execution_completed_event(3, &ev())
             .unwrap();
         assert_close_tasks(&ms);
+    }
+
+    #[test]
+    fn replicated_import_close_preserves_phase_and_suppresses_close_tasks() {
+        use super::super::mutable_state_methods_common::{CLOSE_STATUS_COMPLETED, WORKFLOW_STATE_ZOMBIE};
+        use cadence_persistence::history_contract::WORKFLOW_STATE_PREPARING;
+
+        let mut ms = TypedMutableState::new();
+        ms.execution_info.state = WORKFLOW_STATE_PREPARING;
+        ms.execution_info.import_in_progress = true;
+        ms.replicate_workflow_execution_completed_event(3, &ev())
+            .unwrap();
+        assert_eq!(ms.execution_info.state, WORKFLOW_STATE_PREPARING);
+        assert_eq!(ms.execution_info.close_status, CLOSE_STATUS_COMPLETED);
+        assert_eq!(ms.execution_info.completion_event_batch_id, 3);
+        assert!(ms.transfer_tasks.is_empty());
+        assert!(ms.timer_tasks.is_empty());
+
+        ms.update_workflow_state_close_status(WORKFLOW_STATE_ZOMBIE, CLOSE_STATUS_COMPLETED)
+            .unwrap();
+        ms.update_workflow_state_close_status(WORKFLOW_STATE_PREPARING, CLOSE_STATUS_COMPLETED)
+            .unwrap();
     }
 
     #[test]

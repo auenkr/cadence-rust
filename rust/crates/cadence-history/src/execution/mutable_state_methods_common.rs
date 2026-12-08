@@ -8,6 +8,7 @@
 
 use cadence_api::enums::EventType;
 use cadence_api::service_types::HistoryEvent;
+use cadence_persistence::history_contract::WORKFLOW_STATE_PREPARING;
 
 use super::mutable_state_builder::{TypedMutableState, TypedMutableStateError};
 use super::mutable_state_task_generator::{
@@ -93,6 +94,7 @@ impl TypedMutableState {
         match cur {
             WORKFLOW_STATE_VOID => {}
             WORKFLOW_STATE_CREATED => match state {
+                WORKFLOW_STATE_PREPARING => return bad(),
                 WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING | WORKFLOW_STATE_ZOMBIE => {
                     if !none {
                         return bad();
@@ -112,7 +114,7 @@ impl TypedMutableState {
                 _ => return unknown(),
             },
             WORKFLOW_STATE_RUNNING => match state {
-                WORKFLOW_STATE_CREATED => return bad(),
+                WORKFLOW_STATE_CREATED | WORKFLOW_STATE_PREPARING => return bad(),
                 WORKFLOW_STATE_RUNNING | WORKFLOW_STATE_ZOMBIE => {
                     if !none {
                         return bad();
@@ -126,9 +128,10 @@ impl TypedMutableState {
                 _ => return unknown(),
             },
             WORKFLOW_STATE_COMPLETED => match state {
-                WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING | WORKFLOW_STATE_ZOMBIE => {
-                    return bad()
-                }
+                WORKFLOW_STATE_CREATED
+                | WORKFLOW_STATE_RUNNING
+                | WORKFLOW_STATE_ZOMBIE
+                | WORKFLOW_STATE_PREPARING => return bad(),
                 WORKFLOW_STATE_COMPLETED => {
                     if close_status != cur_close {
                         return bad();
@@ -147,6 +150,35 @@ impl TypedMutableState {
                         return bad();
                     }
                 }
+                WORKFLOW_STATE_PREPARING => {
+                    if !self.execution_info.import_in_progress || close_status != cur_close {
+                        return bad();
+                    }
+                }
+                _ => return unknown(),
+            },
+            WORKFLOW_STATE_PREPARING => match state {
+                WORKFLOW_STATE_PREPARING => {}
+                WORKFLOW_STATE_ZOMBIE => {
+                    let required = if self.execution_info.import_in_progress {
+                        cur_close
+                    } else {
+                        CLOSE_STATUS_NONE
+                    };
+                    if close_status != required {
+                        return bad();
+                    }
+                }
+                WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING => {
+                    if !none {
+                        return bad();
+                    }
+                }
+                WORKFLOW_STATE_COMPLETED => {
+                    if none {
+                        return bad();
+                    }
+                }
                 _ => return unknown(),
             },
             _ => return unknown(),
@@ -154,6 +186,27 @@ impl TypedMutableState {
         self.execution_info.state = state;
         self.execution_info.close_status = close_status;
         Ok(())
+    }
+
+    pub(crate) fn apply_workflow_close(
+        &mut self,
+        first_event_id: i64,
+        close_status: i32,
+        event: &HistoryEvent,
+    ) -> Result<()> {
+        let importing = self.execution_info.import_in_progress;
+        let state = if importing {
+            self.execution_info.state
+        } else {
+            WORKFLOW_STATE_COMPLETED
+        };
+        self.update_workflow_state_close_status(state, close_status)?;
+        self.execution_info.completion_event_batch_id = first_event_id;
+        self.clear_stickyness();
+        if importing {
+            return Ok(());
+        }
+        self.generate_workflow_close_tasks(event)
     }
 
     /// Go `hBuilder.addEvent` for a freshly created event: create the event,

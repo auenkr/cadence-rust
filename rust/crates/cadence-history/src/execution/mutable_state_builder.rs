@@ -439,6 +439,7 @@ impl TypedMutableState {
         matches!(
             self.state_in_db,
             WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING
+                | cadence_persistence::history_contract::WORKFLOW_STATE_PREPARING
         )
     }
 
@@ -668,6 +669,10 @@ impl TypedMutableState {
     ) -> Result<()> {
         if policy == super::workflow::TransactionPolicy::Active {
             self.flush_buffered_events()?;
+        }
+        if self.execution_info.import_in_progress {
+            self.delete_transfer_tasks();
+            self.delete_timer_tasks();
         }
         // Go prepareCloseTransaction: the activity/user timer tasks are generated last, for both
         // the active and passive policy (a standby cluster needs them to fire after a failover).

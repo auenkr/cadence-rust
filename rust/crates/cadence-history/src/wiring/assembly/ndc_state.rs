@@ -14,7 +14,7 @@ use crate::execution::mutable_state_methods_common::{
     TaskGenEnv, CLOSE_STATUS_NONE, WORKFLOW_STATE_COMPLETED, WORKFLOW_STATE_CREATED,
     WORKFLOW_STATE_RUNNING, WORKFLOW_STATE_ZOMBIE,
 };
-use crate::engine::deps::WORKFLOW_STATE_CORRUPTED;
+use crate::engine::deps::{WORKFLOW_STATE_CORRUPTED, WORKFLOW_STATE_PREPARING};
 use crate::execution::workflow::{TransactionPolicy, WorkflowState};
 use crate::ndc::{
     NdcActivityInfo, NdcError, NdcExecutionInfo, NdcMutableState, NdcResult, SyncActivityRequest,
@@ -229,6 +229,9 @@ impl NdcMutableState for OwnedNdcMutableState {
             workflow_id: self.workflow_id.clone(),
             run_id: self.run_id.clone(),
             start_timestamp_nanos: self.typed.execution_info.start_time_unix_nanos,
+            import_source_execution: self.typed.execution_info.import_source_execution.clone(),
+            import_timestamp_nanos: self.typed.execution_info.import_timestamp_unix_nanos,
+            import_in_progress: self.typed.execution_info.import_in_progress,
         }
     }
 
@@ -291,8 +294,30 @@ impl NdcMutableState for OwnedNdcMutableState {
             WORKFLOW_STATE_COMPLETED => WorkflowState::Completed,
             WORKFLOW_STATE_ZOMBIE => WorkflowState::Zombie,
             WORKFLOW_STATE_CORRUPTED => WorkflowState::Corrupted,
+            WORKFLOW_STATE_PREPARING => WorkflowState::Preparing,
             _ => WorkflowState::Created,
         }
+    }
+
+    fn restore_import(
+        &mut self,
+        state: WorkflowState,
+        source: Option<WorkflowExecution>,
+        timestamp_nanos: Option<i64>,
+    ) -> NdcResult<()> {
+        let raw = match state {
+            WorkflowState::Preparing => WORKFLOW_STATE_PREPARING,
+            WorkflowState::Zombie => WORKFLOW_STATE_ZOMBIE,
+            _ => return Err(NdcError::internal("invalid workflow import state")),
+        };
+        self.typed.delete_transfer_tasks();
+        self.typed.delete_timer_tasks();
+        let info = &mut self.typed.execution_info;
+        info.state = raw;
+        info.import_source_execution = source;
+        info.import_timestamp_unix_nanos = timestamp_nanos;
+        info.import_in_progress = true;
+        Ok(())
     }
 
     fn get_previous_started_event_id(&self) -> i64 {
@@ -444,9 +469,12 @@ impl NdcMutableState for OwnedNdcMutableState {
     }
 
     fn update_workflow_state(&mut self, state: WorkflowState) -> NdcResult<()> {
-        // Go callers pass the existing close status (Completed keeps it, others reset to none).
+        // Go preserves close status when suppressing or reviving an import.
         let close_status = match state {
-            WorkflowState::Completed => self.typed.execution_info.close_status,
+            WorkflowState::Completed | WorkflowState::Preparing => self.typed.execution_info.close_status,
+            WorkflowState::Zombie if self.typed.execution_info.import_in_progress => {
+                self.typed.execution_info.close_status
+            }
             _ => CLOSE_STATUS_NONE,
         };
         let raw = match state {
@@ -454,6 +482,7 @@ impl NdcMutableState for OwnedNdcMutableState {
             WorkflowState::Running => WORKFLOW_STATE_RUNNING,
             WorkflowState::Zombie => WORKFLOW_STATE_ZOMBIE,
             WorkflowState::Completed => WORKFLOW_STATE_COMPLETED,
+            WorkflowState::Preparing => WORKFLOW_STATE_PREPARING,
             // Go passes the raw state to UpdateWorkflowStateCloseStatus, whose transition table
             // rejects Corrupted as "unknown workflow state" (except from Void).
             WorkflowState::Corrupted => WORKFLOW_STATE_CORRUPTED,

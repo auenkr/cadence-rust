@@ -120,6 +120,9 @@ pub struct NdcExecutionInfo {
     pub workflow_id: String,
     pub run_id: String,
     pub start_timestamp_nanos: i64,
+    pub import_source_execution: Option<WorkflowExecution>,
+    pub import_timestamp_nanos: Option<i64>,
+    pub import_in_progress: bool,
 }
 
 /// Subset of Go `persistence.ActivityInfo` used by the activity replicator.
@@ -186,6 +189,17 @@ pub trait NdcMutableState {
     fn set_update_condition(&mut self, c: i64);
     fn has_buffered_events(&self) -> bool;
     fn is_workflow_execution_running(&self) -> bool;
+    fn is_running_or_importing(&self) -> bool {
+        self.is_workflow_execution_running() || self.get_workflow_state() == WorkflowState::Preparing
+    }
+    fn restore_import(
+        &mut self,
+        _state: WorkflowState,
+        _source: Option<WorkflowExecution>,
+        _timestamp_nanos: Option<i64>,
+    ) -> NdcResult<()> {
+        Err(NdcError::internal("mutable state does not support workflow import"))
+    }
     fn is_current_workflow_guaranteed(&self) -> bool;
     fn get_workflow_state(&self) -> WorkflowState;
     fn get_previous_started_event_id(&self) -> i64;

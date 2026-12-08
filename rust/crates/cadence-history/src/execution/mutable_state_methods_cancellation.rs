@@ -17,7 +17,7 @@ use cadence_api::types::WorkflowExecution;
 use super::cancellation::RequestCancelInfo;
 use super::mutable_state_builder::TypedMutableState;
 use super::mutable_state_methods_common::{
-    internal_err, Result, CLOSE_STATUS_CANCELED, WORKFLOW_STATE_COMPLETED,
+    internal_err, Result, CLOSE_STATUS_CANCELED,
 };
 
 impl TypedMutableState {
@@ -119,11 +119,7 @@ impl TypedMutableState {
         first_event_id: i64,
         event: &HistoryEvent,
     ) -> Result<()> {
-        self.update_workflow_state_close_status(WORKFLOW_STATE_COMPLETED, CLOSE_STATUS_CANCELED)?;
-        self.execution_info.completion_event_batch_id = first_event_id;
-        self.clear_stickyness();
-        // Go: taskGenerator.GenerateWorkflowCloseTasks (close tasks generated; Go `writeEventToCache` is perf-only, the executor falls back to the history reader)
-        self.generate_workflow_close_tasks(event)
+        self.apply_workflow_close(first_event_id, CLOSE_STATUS_CANCELED, event)
     }
 
     /// Go `AddRequestCancelExternalWorkflowExecutionInitiatedEvent`.

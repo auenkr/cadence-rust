@@ -37,6 +37,7 @@ pub enum WorkflowState {
     Completed,
     Zombie,
     Corrupted,
+    Preparing,
 }
 
 /// Operations supplied by the execution context. Each mutating operation stays
@@ -45,6 +46,7 @@ pub trait WorkflowStateAccess {
     type Error;
     fn vector_clock(&self) -> Result<WorkflowVectorClock, Self::Error>;
     fn state(&self) -> WorkflowState;
+    fn import_in_progress(&self) -> bool;
     fn is_running(&self) -> bool;
     fn has_processed_or_pending_decision(&self) -> bool;
     fn has_buffered_events(&self) -> bool;
@@ -85,7 +87,9 @@ impl<S: WorkflowStateAccess> Workflow<S> {
         if self.state.state() != WorkflowState::Zombie {
             return Ok(());
         }
-        let state = if self.state.has_processed_or_pending_decision() {
+        let state = if self.state.import_in_progress() {
+            WorkflowState::Preparing
+        } else if self.state.has_processed_or_pending_decision() {
             WorkflowState::Running
         } else {
             WorkflowState::Created
@@ -101,6 +105,10 @@ impl<S: WorkflowStateAccess> Workflow<S> {
             return Err(self
                 .state
                 .internal_error("nDCWorkflow cannot suppress workflow by older workflow"));
+        }
+        if self.state.state() == WorkflowState::Preparing {
+            self.state.update_state(WorkflowState::Zombie)?;
+            return Ok(TransactionPolicy::Passive);
         }
         if !self.state.is_running() {
             return Ok(TransactionPolicy::Passive);
