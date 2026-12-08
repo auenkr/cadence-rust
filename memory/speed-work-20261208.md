@@ -66,7 +66,7 @@ establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
 |---|---|---|---|
 | [Before, all-Rust](https://github.com/auenkr/cadence-rust/actions/runs/48121131310) | `d33cf3944` | Unprofiled two-arm, five repetitions | Pending |
 | [History CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121089376) | `d33cf3944` | One repetition, History perf | Pending |
-| [Matching CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121021362) | `d33cf3944` | One repetition, Matching perf | Pending |
+| [Matching CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121021362) | `d33cf3944c26e4f5186fd75ea8e5d916231f465a` | One repetition, Matching perf | Success, artifact verification passed |
 | [Three-arm change isolation](https://github.com/auenkr/cadence-rust/actions/runs/48121390060) | `b077a8d7d` | Three repetitions, Rust control `d33cf3944` | Pending |
 | [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48121305532) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
 | [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48121305324) | `b077a8d7d` | MySQL, Rust Worker, canary enabled | Pending |
@@ -79,3 +79,25 @@ Profiling runs diagnose CPU use. The unprofiled runs provide throughput and
 latency evidence. A candidate speedup requires gains over Go at all three
 concurrencies on two independent runners and a comparison against the Rust
 control to establish the effect of the change.
+
+## Matching perf
+
+Run 48121021362 sampled the Matching container on Intel Xeon 6975P-C.
+At c1/c16/c64, weighted stacks containing an HTTP/2 frame accounted for
+61.02%/51.10%/50.33% of the profile. That includes handler execution below
+the transport. Kernel syscall stacks were 25.28%/29.54%/28.54%, overlapping
+the HTTP/2 stacks. The main leaf was `memcpy` at 8.05%/7.41%/7.48%.
+The largest identifiable copy caller was the async wrapper of
+`SharedNativeMatching::poll_for_decision_task` at 2.30%/1.75%/1.75% of
+Matching CPU. At c64 that is about 0.05 CPU-s per 1,000 workflows,
+given Matching's 2.79 observed CPU-s. The remaining copy sites were
+distributed across request, dispatch and transport paths.
+
+Profile SHA256s:
+
+| Runtime | SHA256 |
+|---|---|
+| Go | `fc34e8fab646f4289e749b191547581d08375b6bb3705d375684e485dcc421dc` |
+| Rust Frontend/Matching | `87d994c579a2c171d388c4b87587312e7a1802230c026004faa47a6d4c482193` |
+| Rust History | `997d37d25747c02673782103b6aef9825d1a9c2a255616d54c0d36d85f08daf8` |
+| Rust Worker | `aa8b10b1fc435311ee5422abe3d13cec9b7c84b6a6adcb886dd5dfcd12c79815` |
