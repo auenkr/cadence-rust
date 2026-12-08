@@ -73,6 +73,7 @@ establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
 | [Three-arm blob copy isolation](https://github.com/auenkr/cadence-rust/actions/runs/48122543508) | `35186666c` | Three repetitions, Rust control `b077a8d7d` | Pending |
 | [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48122542012) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
 | [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48122542239) | `35186666c` | MySQL, Rust Worker, canary enabled | Pending |
+| [Final paired benchmark 1](https://github.com/auenkr/cadence-rust/actions/runs/48130593260) | `2bcc47f27` | Five repetitions, c1/16/64, all-Rust, unprofiled | Pending |
 
 Profiling runs diagnose CPU use. The unprofiled runs provide throughput and
 latency evidence. A candidate speedup requires gains over Go at all three
