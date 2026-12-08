@@ -166,9 +166,10 @@ pub(crate) fn check_export_last_event(event: &HistoryEvent) -> Result<(), Cadenc
             event.event_id - 1
         )));
     }
-    let name = event
-        .event_type
-        .map_or_else(|| "WorkflowExecutionStarted".to_owned(), |t| format!("{t:?}"));
+    let name = event.event_type.map_or_else(
+        || "WorkflowExecutionStarted".to_owned(),
+        |t| format!("{t:?}"),
+    );
     Err(bad_request(format!(
         "LastEventID {} must be a DecisionTaskStarted, DecisionTaskTimedOut, DecisionTaskFailed or workflow close event, got: {}",
         event.event_id, name
@@ -269,9 +270,14 @@ async fn find_export_stop_event(
             other => return other,
         }
     }
-    let stop_event_id =
-        read_export_stop_event(source, branch_token, FIRST_EVENT_ID, last_event_id, shard_id)
-            .await?;
+    let stop_event_id = read_export_stop_event(
+        source,
+        branch_token,
+        FIRST_EVENT_ID,
+        last_event_id,
+        shard_id,
+    )
+    .await?;
     if stop_event_id == 0 {
         return Err(bad_request(
             "The running workflow has no event that the export can stop at.",
@@ -418,7 +424,8 @@ pub(crate) async fn export_workflow_execution(
     let mut next_page_token = Vec::new();
     if !last_page {
         token.persistence_token = Some(next_persistence_token);
-        next_page_token = serde_json::to_vec(&token).map_err(|error| internal(error.to_string()))?;
+        next_page_token =
+            serde_json::to_vec(&token).map_err(|error| internal(error.to_string()))?;
     }
 
     Ok(ExportWorkflowExecutionResponse {
@@ -463,7 +470,10 @@ mod tests {
                 event(4, EventType::DecisionTaskCompleted),
                 event(5, EventType::TimerStarted),
             ]),
-            batch(vec![event(6, EventType::TimerFired), event(7, EventType::DecisionTaskScheduled)]),
+            batch(vec![
+                event(6, EventType::TimerFired),
+                event(7, EventType::DecisionTaskScheduled),
+            ]),
             batch(vec![event(8, EventType::DecisionTaskStarted)]),
         ]
     }
@@ -674,8 +684,8 @@ mod tests {
 
     #[tokio::test]
     async fn decision_task_completed_stop_event_suggests_started_event() {
-        let error = check_export_last_event(&event(4, EventType::DecisionTaskCompleted))
-            .unwrap_err();
+        let error =
+            check_export_last_event(&event(4, EventType::DecisionTaskCompleted)).unwrap_err();
         assert_eq!(
             bad_message(error),
             "LastEventID cannot be a DecisionTaskCompleted event: use the DecisionTaskStarted event ID 3"
@@ -825,8 +835,8 @@ mod tests {
             cluster_name: "c".into(),
             persistence_token: None,
         };
-        let json: serde_json::Value = serde_json::from_slice(&serde_json::to_vec(&token).unwrap())
-            .unwrap();
+        let json: serde_json::Value =
+            serde_json::from_slice(&serde_json::to_vec(&token).unwrap()).unwrap();
         assert_eq!(
             json,
             serde_json::json!({
