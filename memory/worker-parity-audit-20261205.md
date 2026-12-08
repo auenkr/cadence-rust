@@ -113,3 +113,12 @@ Final CI results (head 6cb8c6446 + this note):
 Per-worker concurrency: Rust spawns TASK_LIST_BATCH_SIZE workers; Go executor worker count NOT yet compared to the 10/10 limits (open).
 NOT DONE (open): item 2 shardscanner aggregators/types/iterator/hooks line audit; item 3 executions invariants, timers, data_corruption.
 CI: rust-ci package=cadence-worker run 47483559388 on 03d5d3aef: SUCCESS. Full workspace and dropin-e2e (mysql/cassandra) NOT run.
+
+## Part 7 (branch t3/worker-parity-audit-7, Go pin 1a6c60a63)
+
+| Go | Rust | Verdict |
+|---|---|---|
+| `scanner.Start` SDK worker limits (`scanner.go:160`, `workflow.go:40`) | `service.rs:823` / `spawn_scanner_worker:1112` / `spawn_worker_pool:1063` | match for the task-list scanner. 10 simultaneous activity and 10 simultaneous decision executions per task-list worker, with independent two-poll limits. Existing test `scanner_task_list_starts_twenty_task_slots` covers the pool size. |
+| `tasklist.NewScavenger` / `fixedPoolExecutor.Start` (`tasklist/scavenger.go:126`, `executor/executor.go:97`) | `scanner/tasklist_scavenger.rs:179` | match. Each scavenger activity separately starts 32 executor jobs, with a 32-slot queue and 10,000 deferred jobs. This count is independent of the SDK worker execution limits. |
+| Task-list workflow/activity envelope (`workflow.go:44–76`, `TaskListScannerWorkflow`) | `scanner.rs:13` / `scanner.rs:53` / `scanner/daemon_workflows.rs:13` | match. ID `cadence-sys-tl-scanner`, workflow `cadence-sys-tl-scanner-workflow`, activity `cadence-sys-tl-scanner-scvg-activity`, task list `cadence-sys-tl-scanner-tasklist-0`, 12h cron, 5d workflow timeout, 5m schedule-to-start and heartbeat timeouts, 20y start-to-close and retry expiry, retry 10s/1.7/5m. |
+| Task-list options and executor metrics | `scanner/tasklist_scavenger.rs:78` / `:190` / `:267` / `:331` | match for the executor and runtime configuration. Operation `tasklistscavenger`; started/stopped, deferred/dropped, outstanding and progress gauges. Keys `worker.taskListScannerEnabled=true`, `worker.scannerGetOrphanTasksPageSize=1000`, `worker.scannerBatchSizeForTasklistHandler=1000`, `worker.enableCleaningOrphanTaskInTasklistScavenger=false`, `worker.scannerMaxTasksProcessedPerTasklistJob=256`. |
