@@ -97,3 +97,24 @@ The Go gitlink and GitHub master matched at `1a6c60a635692bcf024483204b2e339f09a
 | [Fresh workspace with completion requeue](https://github.com/auenkr/cadence-rust/actions/runs/47950200222) | `4ef8fadb7` | Pending |
 
 Unfinished upstream features include the Frontend Batch Operations and export APIs, History async-workflow admission and consumers, workflow import/preparing semantics, and semaphore waiter dispatch, grants, timeout and replay. Record the new CI conclusions and hashes before claiming integrated validation. The paired benchmark follows the validated integrated candidate. Cassandra outbound purge is still disabled. No remote branches are eligible for cleanup against `origin/master`; the visibility integration is on the sync branch and the separate earlier sync worktree still has a staged gitlink.
+
+## Child failover and semaphore persistence checkpoint
+
+The Go gitlink still matches the advertised Go master at `1a6c60a635692bcf024483204b2e339f09aef7be`. The outbound domain replication code and Cassandra purge decision have not changed.
+
+- [Workspace run 47949535285](https://github.com/auenkr/cadence-rust/actions/runs/47949535285) at `dfb1fad29` passed Clippy and failed in the deterministic child replay fixture. The fixture exercised a same-domain child with an unset parent domain, causing task generation to ask an absent domain cache about cross-domain eligibility. `72e56f7d9` supplies the persisted parent domain. `42408fdf8` also resolves a nonempty child domain name on typed replay, matching the pinned Go StateBuilder, with coverage for the resolved domain.
+- `7cd3446cb` attributes visibility queue execution and mutable-state load metrics to the visibility scopes. Runtime coverage for category 4 tasks remains open.
+- `1a996e9c0` carries the parent's current version history in child starts over gRPC, Thrift field 70 and local History routing. [Focused History CI](https://github.com/auenkr/cadence-rust/actions/runs/47952368932) covers the wire change. `82967ed45` ports current-chain adoption and default-off stale branch replacement. The latter checks the parent identity and deterministic first-run request ID before a transactional replacement or reuse-policy bypass. `e5ed3ee22` adds engine coverage for open and closed stale runs. Mixed active-active failover and the upstream adoption/replacement counters remain open.
+- `8628aeef1` integrates the durable Cassandra waiter store from `t3/matching-semaphore-persistence`. Its [source-branch persistence run](https://github.com/auenkr/cadence-rust/actions/runs/47949699368) passed all waiter tests and failed the visibility fixture that was corrected on the integration branch. `77b5af3ba` enables an opt-in probe on the pinned Go schema for Cassandra waiter writes, reads and bucket takeover. Acquire admission still needs the reader, writer, granter, deadline and callback lifecycle.
+- The candidate already ports the configured Frontend poll shutdown path in `8b7e0955c` and deletes the active-cluster policy row before the admin execution deletion. The export and Batch Operations APIs remain open.
+
+| Validation | Tested head | State at dispatch |
+| --- | --- | --- |
+| [Fresh workspace after the child replay fixture fix](https://github.com/auenkr/cadence-rust/actions/runs/47951450831) | `42408fdf8` | Pending |
+| [MySQL drop-in and both canaries](https://github.com/auenkr/cadence-rust/actions/runs/47951456432) | `42408fdf8` | Pending |
+| [PostgreSQL drop-in and both canaries](https://github.com/auenkr/cadence-rust/actions/runs/47951461835) | `42408fdf8` | Pending |
+| [Cassandra drop-in and both canaries](https://github.com/auenkr/cadence-rust/actions/runs/47951467373) | `42408fdf8` | Pending |
+| [Mixed Cassandra Matching and waiter-store probe](https://github.com/auenkr/cadence-rust/actions/runs/47953442198) | `77b5af3ba` | Pending |
+| [Fresh integrated workspace Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/47953447653) | `77b5af3ba` | Pending |
+
+Six local branches already reachable from `origin/master` were deleted. None had a checkout or an existing remote branch. The two older upstream sync and Go submodule worktrees have local gitlink changes and remain available.
