@@ -15,8 +15,8 @@ use aws_sdk_dynamodb::error::{BuildError, DisplayErrorContext, ProvideErrorMetad
 use aws_sdk_dynamodb::operation::query::builders::QueryFluentBuilder;
 use aws_sdk_dynamodb::primitives::Blob;
 use aws_sdk_dynamodb::types::{
-    AttributeDefinition, AttributeValue, BillingMode, CancellationReason, KeySchemaElement, KeyType,
-    Put, ScalarAttributeType, TableStatus, TransactWriteItem,
+    AttributeDefinition, AttributeValue, BillingMode, CancellationReason, KeySchemaElement,
+    KeyType, Put, ScalarAttributeType, TableStatus, TransactWriteItem,
 };
 use aws_sdk_dynamodb::Client;
 use uuid::Uuid;
@@ -61,16 +61,27 @@ impl DynamoError {
 }
 
 fn sdk_error<E: ProvideErrorMetadata + std::error::Error>(error: SdkError<E>) -> DynamoError {
-    let code = error.as_service_error().and_then(ProvideErrorMetadata::code);
+    let code = error
+        .as_service_error()
+        .and_then(ProvideErrorMetadata::code);
     let message = DisplayErrorContext(&error).to_string();
     match code {
-        Some("ThrottlingException" | "ProvisionedThroughputExceededException" | "RequestLimitExceeded"
-        | "TransactionConflictException" | "TransactionInProgressException") => DynamoError::Busy(message),
+        Some(
+            "ThrottlingException"
+            | "ProvisionedThroughputExceededException"
+            | "RequestLimitExceeded"
+            | "TransactionConflictException"
+            | "TransactionInProgressException",
+        ) => DynamoError::Busy(message),
         Some("InternalServerError" | "ServiceUnavailable") => DynamoError::Unavailable(message),
         _ => match error {
             SdkError::TimeoutError(_) => DynamoError::Timeout(message),
-            SdkError::DispatchFailure(ref failure) if failure.is_timeout() => DynamoError::Timeout(message),
-            SdkError::DispatchFailure(ref failure) if failure.is_io() => DynamoError::Unavailable(message),
+            SdkError::DispatchFailure(ref failure) if failure.is_timeout() => {
+                DynamoError::Timeout(message)
+            }
+            SdkError::DispatchFailure(ref failure) if failure.is_io() => {
+                DynamoError::Unavailable(message)
+            }
             _ => DynamoError::Request(message),
         },
     }
@@ -87,7 +98,10 @@ impl DynamoTable {
     /// Use an explicit SDK client for DynamoDB Local, assumed roles, or custom
     /// SDK settings. Call bootstrap (provisioning) or verify (runtime) before use.
     pub fn new(client: Client, name: impl Into<String>) -> Self {
-        Self { client, name: name.into() }
+        Self {
+            client,
+            name: name.into(),
+        }
     }
 
     /// Use the AWS SDK region and credential provider chains.
@@ -107,38 +121,67 @@ impl DynamoTable {
     /// Create the on-demand table if needed and initialize its version and
     /// domain notification counter atomically. Safe for concurrent provisioners.
     pub async fn bootstrap(&self) -> Result<()> {
-        match self.client.describe_table().table_name(&self.name).send().await {
+        match self
+            .client
+            .describe_table()
+            .table_name(&self.name)
+            .send()
+            .await
+        {
             Ok(_) => {}
-            Err(error) if error.as_service_error().is_some_and(|e| e.is_resource_not_found_exception()) => {
-                let mut create = self.client.create_table()
+            Err(error)
+                if error
+                    .as_service_error()
+                    .is_some_and(|e| e.is_resource_not_found_exception()) =>
+            {
+                let mut create = self
+                    .client
+                    .create_table()
                     .table_name(&self.name)
                     .billing_mode(BillingMode::PayPerRequest);
                 for (name, kind) in [("pk", KeyType::Hash), ("sk", KeyType::Range)] {
                     create = create
-                        .key_schema(KeySchemaElement::builder().attribute_name(name).key_type(kind).build()?)
-                        .attribute_definitions(AttributeDefinition::builder().attribute_name(name).attribute_type(ScalarAttributeType::S).build()?);
+                        .key_schema(
+                            KeySchemaElement::builder()
+                                .attribute_name(name)
+                                .key_type(kind)
+                                .build()?,
+                        )
+                        .attribute_definitions(
+                            AttributeDefinition::builder()
+                                .attribute_name(name)
+                                .attribute_type(ScalarAttributeType::S)
+                                .build()?,
+                        );
                 }
                 if let Err(error) = create.send().await {
-                    if !error.as_service_error().is_some_and(|e| e.is_resource_in_use_exception()) {
+                    if !error
+                        .as_service_error()
+                        .is_some_and(|e| e.is_resource_in_use_exception())
+                    {
                         return Err(sdk_error(error));
                     }
                 }
             }
             Err(error) => return Err(sdk_error(error)),
         }
-        self.client.wait_until_table_exists().table_name(&self.name)
-            .wait(Duration::from_secs(120)).await
-            .map_err(|error| DynamoError::Request(format!("wait for table {}: {error}", self.name)))?;
+        self.client
+            .wait_until_table_exists()
+            .table_name(&self.name)
+            .wait(Duration::from_secs(120))
+            .await
+            .map_err(|error| {
+                DynamoError::Request(format!("wait for table {}: {error}", self.name))
+            })?;
         self.verify_keys().await?;
         if self.get(SYSTEM, SCHEMA).await?.is_none() {
             let mut schema = key(SYSTEM, SCHEMA);
             schema.insert(VERSION.into(), number(SCHEMA_VERSION));
             let mut counter = key(SYSTEM, DOMAIN_VERSION);
             counter.insert(VERSION.into(), number(0));
-            let initialized = self.transact(vec![
-                self.insert(schema)?,
-                self.insert(counter)?,
-            ]).await;
+            let initialized = self
+                .transact(vec![self.insert(schema)?, self.insert(counter)?])
+                .await;
             if let Err(error) = initialized {
                 if !error.canceled_at(0) {
                     return Err(error);
@@ -155,20 +198,34 @@ impl DynamoTable {
     }
 
     async fn verify_keys(&self) -> Result<()> {
-        let description = self.client.describe_table().table_name(&self.name).send().await
+        let description = self
+            .client
+            .describe_table()
+            .table_name(&self.name)
+            .send()
+            .await
             .map_err(sdk_error)?;
-        let table = description.table().ok_or_else(|| DynamoError::Data("missing table description".into()))?;
+        let table = description
+            .table()
+            .ok_or_else(|| DynamoError::Data("missing table description".into()))?;
         if table.table_status() != Some(&TableStatus::Active)
             || table.key_schema().len() != 2
-            || [("pk", KeyType::Hash), ("sk", KeyType::Range)].iter().any(|(name, kind)| {
-                !table.key_schema().iter().any(|key| key.attribute_name() == *name && key.key_type() == kind)
-                    || !table.attribute_definitions().iter().any(|attribute| {
-                        attribute.attribute_name() == *name && *attribute.attribute_type() == ScalarAttributeType::S
-                    })
-            })
+            || [("pk", KeyType::Hash), ("sk", KeyType::Range)]
+                .iter()
+                .any(|(name, kind)| {
+                    !table
+                        .key_schema()
+                        .iter()
+                        .any(|key| key.attribute_name() == *name && key.key_type() == kind)
+                        || !table.attribute_definitions().iter().any(|attribute| {
+                            attribute.attribute_name() == *name
+                                && *attribute.attribute_type() == ScalarAttributeType::S
+                        })
+                })
         {
             return Err(DynamoError::Data(format!(
-                "table {} must be active with string keys pk (partition) and sk (sort)", self.name
+                "table {} must be active with string keys pk (partition) and sk (sort)",
+                self.name
             )));
         }
         Ok(())
@@ -180,39 +237,60 @@ impl DynamoTable {
         })?;
         let version = get_i64(&schema, VERSION)?;
         if version != SCHEMA_VERSION {
-            return Err(DynamoError::Data(format!("unsupported schema version {version}")));
+            return Err(DynamoError::Data(format!(
+                "unsupported schema version {version}"
+            )));
         }
         self.domain_version().await?;
         Ok(())
     }
 
     async fn domain_version(&self) -> Result<i64> {
-        let row = self.get(SYSTEM, DOMAIN_VERSION).await?
+        let row = self
+            .get(SYSTEM, DOMAIN_VERSION)
+            .await?
             .ok_or_else(|| DynamoError::Data("missing domain notification counter".into()))?;
         get_i64(&row, VERSION)
     }
 
     async fn get(&self, pk: &str, sk: &str) -> Result<Option<Item>> {
-        let output = self.client.get_item().table_name(&self.name)
-            .set_key(Some(key(pk, sk))).consistent_read(true).send().await.map_err(sdk_error)?;
+        let output = self
+            .client
+            .get_item()
+            .table_name(&self.name)
+            .set_key(Some(key(pk, sk)))
+            .consistent_read(true)
+            .send()
+            .await
+            .map_err(sdk_error)?;
         Ok(output.item)
     }
 
     fn query(&self, pk: &str) -> QueryFluentBuilder {
-        self.client.query().table_name(&self.name).consistent_read(true)
+        self.client
+            .query()
+            .table_name(&self.name)
+            .consistent_read(true)
             .key_condition_expression("pk = :pk")
             .expression_attribute_values(":pk", string(pk))
     }
 
     fn insert(&self, item: Item) -> Result<TransactWriteItem> {
-        Ok(TransactWriteItem::builder().put(
-            Put::builder().table_name(&self.name).set_item(Some(item))
-                .condition_expression(ABSENT).build()?,
-        ).build())
+        Ok(TransactWriteItem::builder()
+            .put(
+                Put::builder()
+                    .table_name(&self.name)
+                    .set_item(Some(item))
+                    .condition_expression(ABSENT)
+                    .build()?,
+            )
+            .build())
     }
 
     async fn transact(&self, items: Vec<TransactWriteItem>) -> Result<()> {
-        let request = self.client.transact_write_items()
+        let request = self
+            .client
+            .transact_write_items()
             .set_transact_items(Some(items))
             .client_request_token(Uuid::new_v4().to_string());
         for attempt in 0.. {
@@ -223,11 +301,25 @@ impl DynamoTable {
                         return Err(sdk_error(error));
                     };
                     let reasons = canceled.cancellation_reasons();
-                    if reasons.iter().any(|reason| matches!(reason.code(), Some("ConditionalCheckFailed"))) {
+                    if reasons
+                        .iter()
+                        .any(|reason| matches!(reason.code(), Some("ConditionalCheckFailed")))
+                    {
                         return Err(DynamoError::Canceled(reasons.to_vec()));
                     }
-                    if !reasons.iter().any(|reason| matches!(reason.code(), Some("TransactionConflict" | "ThrottlingError" | "ProvisionedThroughputExceeded"))) {
-                        return Err(DynamoError::Request(DisplayErrorContext(&error).to_string()));
+                    if !reasons.iter().any(|reason| {
+                        matches!(
+                            reason.code(),
+                            Some(
+                                "TransactionConflict"
+                                    | "ThrottlingError"
+                                    | "ProvisionedThroughputExceeded"
+                            )
+                        )
+                    }) {
+                        return Err(DynamoError::Request(
+                            DisplayErrorContext(&error).to_string(),
+                        ));
                     }
                     if attempt == 3 {
                         return Err(DynamoError::Busy(DisplayErrorContext(&error).to_string()));
@@ -260,7 +352,9 @@ fn binary(value: Vec<u8>) -> AttributeValue {
 fn get_str<'a>(item: &'a Item, name: &str) -> Result<&'a str> {
     match item.get(name) {
         Some(AttributeValue::S(value)) => Ok(value),
-        _ => Err(DynamoError::Data(format!("missing string attribute {name}"))),
+        _ => Err(DynamoError::Data(format!(
+            "missing string attribute {name}"
+        ))),
     }
 }
 
@@ -270,12 +364,16 @@ fn get_i64(item: &Item, name: &str) -> Result<i64> {
             return Ok(value);
         }
     }
-    Err(DynamoError::Data(format!("missing or invalid integer attribute {name}")))
+    Err(DynamoError::Data(format!(
+        "missing or invalid integer attribute {name}"
+    )))
 }
 
 fn take_bytes(item: &mut Item, name: &str) -> Result<Vec<u8>> {
     match item.remove(name) {
         Some(AttributeValue::B(value)) => Ok(value.into_inner()),
-        _ => Err(DynamoError::Data(format!("missing binary attribute {name}"))),
+        _ => Err(DynamoError::Data(format!(
+            "missing binary attribute {name}"
+        ))),
     }
 }
