@@ -89,6 +89,10 @@ history.historyTaskDLQProcessorInterval:
   - value: 1h
 history.historyTaskDLQProcessorFailoverJitterMaxDelay:
   - value: 1s
+history.standbyClusterDelay:
+  - value: 5s
+history.standbyTaskMissingEventsResendDelay:
+  - value: 15s
 history.standbyTaskMissingEventsDiscardDelay:
   - value: 35s
 """
