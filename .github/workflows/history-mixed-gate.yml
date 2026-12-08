@@ -53,6 +53,10 @@ on:
         description: Replay Go category 4 fixtures in isolated Rust History on Cassandra (set database=cassandra and two_history=false)
         type: boolean
         default: false
+      history_preparing:
+        description: Compare Go and standalone Rust History on a pinned Go Cassandra Preparing import
+        type: boolean
+        default: false
       s3_archival:
         description: Run only the Rust History S3 archival end-to-end phase (MinIO container, mysql lane)
         type: boolean
@@ -73,12 +77,12 @@ on:
         default: grpc
 
 concurrency:
-  group: history-mixed-${{ github.ref }}-${{ inputs.database }}-${{ inputs.outbound }}-${{ inputs.two_history }}-${{ inputs.s3_archival }}-${{ inputs.gcs }}-${{ inputs.queue_v2 }}-${{ inputs.all_rust_recovery }}-${{ inputs.history_semaphore }}-${{ inputs.history_task_dlq }}-${{ inputs.history_visibility }}-${{ github.sha }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
+  group: history-mixed-${{ github.ref }}-${{ inputs.database }}-${{ inputs.outbound }}-${{ inputs.two_history }}-${{ inputs.s3_archival }}-${{ inputs.gcs }}-${{ inputs.queue_v2 }}-${{ inputs.all_rust_recovery }}-${{ inputs.history_semaphore }}-${{ inputs.history_task_dlq }}-${{ inputs.history_visibility }}-${{ inputs.history_preparing }}-${{ github.sha }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
   cancel-in-progress: true
 
 jobs:
   gate:
-    if: ${{ !inputs.worker_parent_close && !inputs.worker_parent_close_transfer && !inputs.worker_domain_deprecation && !inputs.history_task_dlq && !inputs.history_visibility && inputs.history_semaphore == 'off' }}
+    if: ${{ !inputs.worker_parent_close && !inputs.worker_parent_close_transfer && !inputs.worker_domain_deprecation && !inputs.history_task_dlq && !inputs.history_visibility && !inputs.history_preparing && inputs.history_semaphore == 'off' }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -364,6 +368,80 @@ jobs:
             !out/cadence-go-server
             !out/history-visibility-fixture
             !out/**/visibility-probe-gen/**
+
+  history-preparing:
+    if: ${{ github.repository == 'auenkr/cadence-rust' && inputs.history_preparing }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      CARGO_BUILD_JOBS: 2
+      HISTORY_OUTBOUND: ${{ inputs.outbound }}
+    steps:
+      - name: Validate dispatch inputs
+        env:
+          DATABASE: ${{ inputs.database }}
+          INCOMPATIBLE: ${{ inputs.two_history || inputs.s3_archival || inputs.gcs || inputs.all_rust_recovery || inputs.worker_parent_close || inputs.worker_parent_close_transfer || inputs.worker_domain_deprecation || inputs.history_task_dlq || inputs.history_visibility || inputs.history_semaphore != 'off' }}
+        run: |
+          if [[ "$DATABASE" != cassandra || "$INCOMPATIBLE" == true ]]; then
+            echo "The Preparing probe needs Cassandra, one History host and a dedicated dispatch." >&2
+            exit 2
+          fi
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Validate harness and build pinned Go server
+        run: |
+          mkdir -p out
+          git rev-parse HEAD > out/head-sha.txt
+          git -C go rev-parse HEAD > out/go-head-sha.txt
+          grep -Fx '1a6c60a635692bcf024483204b2e339f09aef7be' out/go-head-sha.txt
+          python3 -m py_compile tests/gates/{run-frontend-gate,history_preparing_probe}.py
+          cd go
+          go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server
+      - name: Build standalone Rust History in a fresh target
+        run: |
+          target="$RUNNER_TEMP/cadence-history-preparing-target"
+          status=0
+          CARGO_TARGET_DIR="$target" cargo build --locked --manifest-path rust/Cargo.toml -p cadence-history > out/cargo-build.log 2>&1 || status=$?
+          echo "$status" > out/cargo-build.exit
+          tail -60 out/cargo-build.log
+          if [[ "$status" != 0 ]]; then exit "$status"; fi
+          sha256sum "$target/debug/cadence-history" | tee out/rust-binaries.sha256
+      - name: Compare Go and Rust History on the Preparing fixture
+        env:
+          RUST_LOG: warn
+        run: |
+          python3 -m pip install --user grpcio grpcio-tools cassandra-driver
+          status=0
+          tests/gates/run-frontend-cassandra-lane.sh out/gate \
+            --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
+            --rust-history-binary "$RUNNER_TEMP/cadence-history-preparing-target/debug/cadence-history" \
+            --history-preparing --rust-outbound "$HISTORY_OUTBOUND" > out/gate.log 2>&1 || status=$?
+          tail -100 out/gate.log
+          if [[ "$status" == 0 ]]; then
+            grep -Fx 'GATE ok   preparing-sdk-signal-parity ' out/gate.log &&
+              grep -Fx 'GATE ok   preparing-rust-fields-preserved ' out/gate.log &&
+              grep -Fx 'GATE SUMMARY failed: []' out/gate.log || status=1
+            built=$(cut -d' ' -f1 out/rust-binaries.sha256)
+            launched=$(cut -d' ' -f1 out/gate/run/rust-history-runtime.sha256)
+            [[ "$launched" == "$built" ]] || status=1
+          fi
+          echo "$status" > out/gate.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: history-preparing-cassandra
+          retention-days: 3
+          path: |
+            out/
+            !out/cadence-go-server
+            !out/**/preparing-probe-gen/**
 
   worker-parent-close:
     name: ${{ inputs.worker_domain_deprecation && 'Worker domain deprecation' || inputs.worker_parent_close_transfer && 'Worker parent close after History transfer' || 'Worker parent close' }}
