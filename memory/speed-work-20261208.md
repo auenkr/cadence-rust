@@ -73,7 +73,7 @@ establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
 | [Three-arm blob copy isolation](https://github.com/auenkr/cadence-rust/actions/runs/48122543508) | `35186666c` | Three repetitions, Rust control `b077a8d7d` | Pending |
 | [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48122542012) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
 | [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48122542239) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | MySQL, Rust Worker, canary enabled | Success, including both canary suites |
-| [Final paired benchmark 1](https://github.com/auenkr/cadence-rust/actions/runs/48130593260) | `2bcc47f27` | Five repetitions, c1/16/64, all-Rust, unprofiled | Pending |
+| [Final paired benchmark 1](https://github.com/auenkr/cadence-rust/actions/runs/48130593260) | `2bcc47f2726d85f743dbc46fe787a578dbb1fbfa` | Five repetitions, c1/16/64, all-Rust, unprofiled | Success, artifact verification passed |
 | [Final paired benchmark 2](https://github.com/auenkr/cadence-rust/actions/runs/48140014351) | `e16e3c7c2` | Same inputs, separate runner, same Rust source tree | Pending |
 
 Profiling runs diagnose CPU use. The unprofiled runs provide throughput and
@@ -190,3 +190,22 @@ The observed candidate medians were lower at all three concurrencies,
 and each paired range included a win and a loss. At c64 the candidate
 spent 9.358 s throttled in MySQL versus 6.613 s for the control. This run
 does not establish a throughput gain from eliminating the row copies.
+
+## Final all-Rust comparisons
+
+### Run 48130593260, AMD EPYC 7763
+
+All measurements completed 1,000/1,000 workflows. Median throughput
+won in all 15 pairs. The Go SHA256 matched the earlier runs and all
+three Rust SHA256s matched the final MySQL drop-in values above.
+
+| Concurrency | Go / Rust workflows/s | Rust vs Go | Go / Rust p50 ms | Go / Rust p95 ms | Go / Rust p99 ms |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 23.041 / 25.412 | +10.29% | 41.322 / 26.472 | 51.473 / 99.876 | 98.472 / 101.818 |
+| 16 | 42.714 / 63.548 | +48.77% | 379.618 / 253.939 | 507.616 / 328.810 | 560.454 / 361.384 |
+| 64 | 21.600 / 59.625 | +176.04% | 3399.355 / 1221.376 | 4152.578 / 1367.864 | 5244.763 / 1427.012 |
+
+At c64, median History CPU usage was 43.965/11.523 s (Go/Rust), and
+History throttling was 19.123/0.099 s. MySQL used 36.314/24.869 CPU-s,
+with 0.153/4.757 s of throttling. At c1 neither service was throttled.
+The Rust c1 tail plateau matches the previously observed queue limiter.
