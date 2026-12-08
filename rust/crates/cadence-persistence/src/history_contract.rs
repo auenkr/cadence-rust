@@ -54,14 +54,21 @@ pub(crate) fn check_workflow_state(state: i32) -> Result<(), PersistenceError> {
 
 /// Go #8762 permits imported close events while the persisted state is Preparing.
 pub(crate) fn validate_workflow_state_close(
-    state: i32,
-    close: i32,
+    info: &WorkflowExecutionInfo,
     create: bool,
 ) -> Result<(), PersistenceError> {
+    let state = info.state;
+    let close = info.close_status;
     check_workflow_state(state)?;
-    let invalid_pair = state != WORKFLOW_STATE_PREPARING
-        && ((state == 2) == (close == 0) || (create && state == 2));
-    if !(0..=6).contains(&close) || invalid_pair {
+    let valid_pair = if create {
+        state != 2 && close == 0
+    } else {
+        // Replication may apply the close event before an import ends, including
+        // while the run is a zombie after losing a current-run conflict.
+        (info.import_in_progress && matches!(state, 3 | WORKFLOW_STATE_PREPARING))
+            || (state == 2) == (close != 0)
+    };
+    if !(0..=6).contains(&close) || !valid_pair {
         return Err(PersistenceError::Internal(format!(
             "invalid workflow state {state}, close status {close}"
         )));

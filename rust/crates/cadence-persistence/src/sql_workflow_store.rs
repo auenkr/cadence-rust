@@ -203,7 +203,7 @@ impl SqlWorkflowStore {
         insert: bool,
     ) -> Result<(), PersistenceError> {
         let info = &snapshot.execution_info;
-        validate_workflow_state_close(info.state, info.close_status, insert)?;
+        validate_workflow_state_close(info, insert)?;
         let mut snapshot = snapshot.clone();
         if insert && snapshot.execution_info.start_time_unix_nanos == 0 {
             snapshot.execution_info.start_time_unix_nanos = chrono::Utc::now()
@@ -1796,15 +1796,33 @@ mod check_state_tests {
     use super::*;
 
     #[test]
-    fn preparing_accepts_all_known_close_statuses_on_insert_and_update() {
-        for create in [false, true] {
-            for close in 0..=6 {
-                assert!(
-                    validate_workflow_state_close(WORKFLOW_STATE_PREPARING, close, create).is_ok()
+    fn only_updates_of_preparing_or_zombie_imports_accept_close_statuses() {
+        for state in [3, WORKFLOW_STATE_PREPARING] {
+            for close_status in 0..=6 {
+                let mut info = WorkflowExecutionInfo {
+                    state,
+                    close_status,
+                    import_in_progress: true,
+                    ..Default::default()
+                };
+                assert_eq!(
+                    validate_workflow_state_close(&info, true).is_ok(),
+                    close_status == 0
+                );
+                assert!(validate_workflow_state_close(&info, false).is_ok());
+                info.import_in_progress = false;
+                assert_eq!(
+                    validate_workflow_state_close(&info, false).is_ok(),
+                    close_status == 0
                 );
             }
-            assert!(validate_workflow_state_close(WORKFLOW_STATE_PREPARING, 7, create).is_err());
-            assert!(validate_workflow_state_close(3, 1, create).is_err());
+            let info = WorkflowExecutionInfo {
+                state,
+                close_status: 7,
+                import_in_progress: true,
+                ..Default::default()
+            };
+            assert!(validate_workflow_state_close(&info, false).is_err());
         }
     }
 
