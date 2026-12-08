@@ -12,12 +12,7 @@ use cadence_service_core::matching_metrics::{
 
 use crate::metrics::{self, Sink};
 
-pub(super) fn record_list_response(
-    sink: &Sink,
-    operation: &'static str,
-    rows: usize,
-    bytes: u64,
-) {
+pub(super) fn record_list_response(sink: &Sink, operation: &'static str, rows: usize, bytes: u64) {
     if rows == 0 {
         record_persistence_empty_response(sink.as_ref(), operation);
     } else {
