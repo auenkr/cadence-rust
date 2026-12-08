@@ -197,7 +197,7 @@ pub async fn check_open_workflows<B: Backend>(
 }
 
 fn decode_params(input: &[u8]) -> Result<DomainDeprecationParams, ActivityFailure> {
-    converter::decode(input).map_err(|e| ActivityFailure::generic(e.to_string()))
+    super::entities::decode_params(input).map_err(|e| ActivityFailure::generic(e.to_string()))
 }
 
 pub fn register_activities<B: Backend>(registry: &mut ActivityRegistry, backend: Arc<B>) {

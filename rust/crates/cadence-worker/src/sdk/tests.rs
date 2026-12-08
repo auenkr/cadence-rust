@@ -2381,6 +2381,63 @@ async fn failover_v1_state_query_answers_initialized() {
 }
 
 #[tokio::test]
+async fn failover_v1_preserves_nil_and_empty_domain_batches() {
+    use crate::failovermanager as fm;
+    for (listed, expected) in [
+        (b"null".as_slice(), serde_json::Value::Null),
+        (b"[]", serde_json::json!([])),
+    ] {
+        let events = vec![
+            ev(
+                1,
+                started_with(
+                    fm::TASK_LIST,
+                    br#"{"TargetCluster":"c2","SourceCluster":"c1"}"#.to_vec(),
+                ),
+            ),
+            ev(2, dt_sched()),
+            ev(3, dt_started()),
+            ev(4, dt_completed()),
+            ev(
+                5,
+                A::ActivityTaskScheduledEventAttributes(pb::ActivityTaskScheduledEventAttributes {
+                    activity_id: "0".into(),
+                    activity_type: Some(pb::ActivityType {
+                        name: fm::GET_DOMAINS_ACTIVITY.into(),
+                    }),
+                    ..Default::default()
+                }),
+            ),
+            ev(
+                6,
+                A::ActivityTaskCompletedEventAttributes(pb::ActivityTaskCompletedEventAttributes {
+                    scheduled_event_id: 5,
+                    result: Some(pb::Payload {
+                        data: listed.to_vec(),
+                    }),
+                    ..Default::default()
+                }),
+            ),
+            ev(7, dt_sched()),
+            ev(8, dt_started()),
+        ];
+        let output = process_decision_task(
+            &failover_registry(),
+            input(fm::LEGACY_WORKFLOW_TYPE, events),
+        )
+        .unwrap();
+        let activity = scheduled_activity(&output.decisions);
+        assert_eq!(
+            activity.activity_type.as_ref().unwrap().name,
+            fm::FAILOVER_ACTIVITY
+        );
+        let request: serde_json::Value =
+            serde_json::from_slice(&activity.input.as_ref().unwrap().data).unwrap();
+        assert_eq!(request["Domains"], expected);
+    }
+}
+
+#[tokio::test]
 async fn rebalance_v1_schedules_get_rebalance_domains() {
     use crate::failovermanager as fm;
     let d = first_decision(
@@ -2831,6 +2888,59 @@ async fn diagnostics_workflow_schedules_identify_issues() {
     assert_eq!(a.schedule_to_start_timeout.as_ref().unwrap().seconds, 5);
     assert_eq!(a.start_to_close_timeout.as_ref().unwrap().seconds, 5);
     assert!(a.retry_policy.is_none());
+}
+
+#[tokio::test]
+async fn diagnostics_workflow_wraps_the_go_activity_failure_message() {
+    use crate::diagnostics as dg;
+    let events = vec![
+        ev(1, started_with(dg::TASK_LIST, diagnostics_input())),
+        ev(2, dt_sched()),
+        ev(3, dt_started()),
+        ev(4, dt_completed()),
+        ev(5, activity_scheduled("0")),
+        ev(
+            6,
+            A::ActivityTaskFailedEventAttributes(pb::ActivityTaskFailedEventAttributes {
+                scheduled_event_id: 5,
+                failure: Some(pb::Failure {
+                    reason: super::core::REASON_GENERIC.to_owned(),
+                    details: b"failed to get history: frontend unavailable".to_vec(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        ),
+        ev(7, dt_sched()),
+        ev(8, dt_started()),
+    ];
+    let out =
+        process_decision_task(&diagnostics_registry(), input(dg::WORKFLOW_TYPE, events)).unwrap();
+    let Some(DA::FailWorkflowExecutionDecisionAttributes(failure)) = &out.decisions[0].attributes
+    else {
+        panic!("expected workflow failure, got {:?}", out.decisions);
+    };
+    let failure = failure.failure.as_ref().unwrap();
+    assert_eq!(failure.reason, super::core::REASON_GENERIC);
+    assert_eq!(
+        failure.details,
+        b"IdentifyIssues: failed to get history: frontend unavailable"
+    );
+}
+
+#[test]
+fn child_error_wrapping_uses_the_go_sdk_message() {
+    use super::features::ChildError;
+    let child_failure = ChildError::Failed {
+        reason: super::core::REASON_GENERIC.to_owned(),
+        details: b"batch retry exhausted".to_vec(),
+    };
+    assert_eq!(child_failure.go_message(), "batch retry exhausted");
+    assert_eq!(ChildError::Canceled.go_message(), "CanceledError");
+    assert_eq!(
+        ChildError::TimedOut(1).go_message(),
+        "TimeoutType: START_TO_CLOSE"
+    );
 }
 
 #[tokio::test]

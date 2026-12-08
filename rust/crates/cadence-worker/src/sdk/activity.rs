@@ -146,6 +146,30 @@ impl ActivityContext {
             } => "context deadline exceeded",
         }
     }
+
+    /// Apply the frontend client's per-call timeout inside the activity context.
+    pub(crate) fn frontend_request<T>(&self, message: T) -> tonic::Request<T> {
+        match self.remaining_time() {
+            Some(remaining) => crate::client::req_with_timeout(message, remaining),
+            None => tonic::Request::new(message),
+        }
+    }
+
+    #[allow(clippy::result_large_err)]
+    pub(crate) async fn frontend_call<T>(
+        &self,
+        rpc: impl Future<Output = Result<T, tonic::Status>>,
+    ) -> Result<T, tonic::Status> {
+        tokio::select! {
+            biased;
+            error = self.done() => Err(if self.is_cancelled() {
+                tonic::Status::cancelled(error)
+            } else {
+                tonic::Status::deadline_exceeded(error)
+            }),
+            result = rpc => result,
+        }
+    }
 }
 
 fn heartbeat_cancellation(status: &tonic::Status) -> bool {
@@ -463,6 +487,30 @@ mod tests {
         ctx.cancel = watch::channel(false).0;
         ctx.deadline = Some(Instant::now());
         assert_eq!(ctx.done().await, "context deadline exceeded");
+    }
+
+    #[tokio::test]
+    async fn activity_frontend_call_carries_the_budget_and_observes_cancellation() {
+        let ctx = ActivityContext {
+            info: ActivityInfo::default(),
+            client: CadenceClient::connect_lazy("http://127.0.0.1:1").unwrap(),
+            task_token: Vec::new(),
+            identity: String::new(),
+            cancel: watch::channel(false).0,
+            heartbeat_timeout: Duration::ZERO,
+            deadline: Some(Instant::now() + Duration::from_secs(1)),
+        };
+        assert!(ctx
+            .frontend_request(())
+            .metadata()
+            .contains_key("grpc-timeout"));
+        let pending = ctx.frontend_call(std::future::pending::<Result<(), tonic::Status>>());
+        let cancel = async {
+            tokio::task::yield_now().await;
+            ctx.cancel.send_replace(true);
+        };
+        let (result, ()) = tokio::join!(pending, cancel);
+        assert_eq!(result.unwrap_err().code(), tonic::Code::Cancelled);
     }
 
     #[test]

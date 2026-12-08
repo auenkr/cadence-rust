@@ -58,6 +58,18 @@ impl std::fmt::Display for ChildError {
     }
 }
 
+impl ChildError {
+    /// Go SDK error text used when the parent workflow wraps a child failure.
+    pub(crate) fn go_message(&self) -> String {
+        match self {
+            Self::Failed { reason, details } => go_failure_message(reason, details),
+            Self::Canceled => "CanceledError".to_owned(),
+            Self::TimedOut(kind) => format!("TimeoutType: {}", timeout_type_name(*kind)),
+            _ => self.to_string(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExternalError {
     /// Go `UnknownExternalWorkflowExecutionError`.

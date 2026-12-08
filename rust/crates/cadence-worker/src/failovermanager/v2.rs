@@ -34,8 +34,7 @@ use super::workflow::{
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 use crate::sdk::converter;
 use crate::sdk::core::{
-    ActivityError, ActivityOptions, RetryPolicy, SignalChannel, WorkflowContext, WorkflowError,
-    WorkflowResult, REASON_GENERIC, REASON_PANIC,
+    ActivityOptions, RetryPolicy, SignalChannel, WorkflowContext, WorkflowError, WorkflowResult,
 };
 
 pub const FAILOVER_WORKFLOW_V2_ID: &str = "cadence-failover-v2";
@@ -222,7 +221,7 @@ async fn process_in_batches(
             .get::<FailoverActivityV2Result>()
             .await
         {
-            Err(e) => failed.extend(failures_from_batch(batch, &batch_error_message(e))),
+            Err(e) => failed.extend(failures_from_batch(batch, &e.go_message())),
             Ok(r) => {
                 success.extend(r.success_domains);
                 failed.extend(r.failed_domains);
@@ -233,22 +232,6 @@ async fn process_in_batches(
         }
     }
     (success, failed)
-}
-
-/// The Go batch executor records the SDK error's Error() string for each domain.
-fn batch_error_message(error: ActivityError) -> String {
-    match error {
-        ActivityError::Failed { reason, details } if reason == REASON_GENERIC => {
-            String::from_utf8_lossy(&details).into_owned()
-        }
-        ActivityError::Failed { reason, details } if reason == REASON_PANIC => {
-            converter::decode(&details).unwrap_or_default()
-        }
-        ActivityError::Failed { reason, .. } => reason,
-        e @ ActivityError::TimedOut { .. } => e.to_string(),
-        ActivityError::Canceled => "CanceledError".into(),
-        ActivityError::Invalid(message) => message,
-    }
 }
 
 fn encode_result<T: Serialize>(v: &T) -> WorkflowResult {
@@ -405,9 +388,14 @@ fn encode_output<T: Serialize>(v: &T) -> ActivityOutput {
 }
 
 /// Go `warnIfMissingPollers`.
-async fn warn_if_missing_pollers(fc: &FailoverContext, prefs: &DomainFailoverPreferences) {
+async fn warn_if_missing_pollers(
+    fc: &FailoverContext,
+    actx: &ActivityContext,
+    prefs: &DomainFailoverPreferences,
+) {
     for cluster in clusters_touched_by_preferences(prefs) {
-        if let Err(e) = validate_task_list_poller_info(fc, &cluster, &prefs.domain_name).await {
+        if let Err(e) = validate_task_list_poller_info(fc, actx, &cluster, &prefs.domain_name).await
+        {
             eprintln!(
                 "domain has no active pollers in destination cluster; proceeding anyway domain={} targetCluster={cluster} error={e}",
                 prefs.domain_name
@@ -525,10 +513,10 @@ pub async fn failover_activity_v2(
         })
         .collect();
     for (index, p) in prefs.iter().enumerate().skip(progress.next_index) {
-        if actx.is_cancelled() {
-            return Err(ActivityFailure::Canceled);
+        if let Some(error) = actx.context_error() {
+            return Err(fail(error));
         }
-        warn_if_missing_pollers(&fc, p).await;
+        warn_if_missing_pollers(&fc, &actx, p).await;
         let mut req = pb::FailoverDomainRequest {
             domain_name: p.domain_name.clone(),
             skip_destination_cluster_check: params.skip_destination_cluster_check,
@@ -563,21 +551,14 @@ pub async fn failover_activity_v2(
                 nanos: 0,
             });
         }
-        match fc
-            .frontend
-            .domain_api()
-            .failover_domain(tonic::Request::new(req))
+        let mut client = fc.frontend.domain_api();
+        match actx
+            .frontend_call(client.failover_domain(actx.frontend_request(req)))
             .await
         {
             Err(error) => {
-                // Learn about cancellation without advancing the retry cursor.
-                let heartbeat = actx
-                    .record_heartbeat(converter::encode(&progress).ok())
-                    .await;
-                if actx.is_cancelled()
-                    || heartbeat.is_err_and(|status| status.code() == tonic::Code::NotFound)
-                {
-                    return Err(ActivityFailure::Canceled);
+                if let Some(error) = actx.context_error() {
+                    return Err(fail(error));
                 }
                 progress.failed_domains.push(DomainFailoverFailure {
                     domain_name: p.domain_name.clone(),
@@ -592,9 +573,6 @@ pub async fn failover_activity_v2(
         let _ = actx
             .record_heartbeat(converter::encode(&progress).ok())
             .await;
-        if actx.is_cancelled() {
-            return Err(ActivityFailure::Canceled);
-        }
     }
     encode_output(&FailoverActivityV2Result {
         success_domains,
@@ -605,6 +583,7 @@ pub async fn failover_activity_v2(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sdk::core::{ActivityError, REASON_GENERIC};
 
     #[test]
     fn failover_progress_resumes_from_go_heartbeat() {
@@ -655,30 +634,30 @@ mod tests {
     #[test]
     fn batch_errors_use_go_sdk_error_text() {
         assert_eq!(
-            batch_error_message(ActivityError::Failed {
+            ActivityError::Failed {
                 reason: REASON_GENERIC.into(),
                 details: b"frontend unavailable".to_vec(),
-            }),
+            }
+            .go_message(),
             "frontend unavailable"
         );
         assert_eq!(
-            batch_error_message(ActivityError::Failed {
+            ActivityError::Failed {
                 reason: "custom failure".into(),
                 details: b"ignored".to_vec(),
-            }),
+            }
+            .go_message(),
             "custom failure"
         );
         assert_eq!(
-            batch_error_message(ActivityError::TimedOut {
+            ActivityError::TimedOut {
                 timeout_type: 2,
                 details: Vec::new()
-            }),
+            }
+            .go_message(),
             "TimeoutType: SCHEDULE_TO_START"
         );
-        assert_eq!(
-            batch_error_message(ActivityError::Canceled),
-            "CanceledError"
-        );
+        assert_eq!(ActivityError::Canceled.go_message(), "CanceledError");
     }
 
     #[test]

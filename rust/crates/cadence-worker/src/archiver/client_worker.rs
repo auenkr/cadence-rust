@@ -172,15 +172,7 @@ pub fn start(
     acts.register(crate::archiver::DELETE_ACTIVITY_TYPE, move |_ctx, input| {
         activities::delete_history_remote(container.clone(), input)
     });
-    crate::service::spawn_worker(
-        client,
-        crate::workercommon::SYSTEM_DOMAIN,
-        TASK_LIST,
-        workflows,
-        acts,
-        identity,
-        stop,
-    )
+    crate::service::spawn_default_sdk_worker(client, TASK_LIST, workflows, acts, identity, stop)
 }
 
 #[cfg(test)]
