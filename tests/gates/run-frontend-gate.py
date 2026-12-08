@@ -92,6 +92,9 @@ if args.history_visibility_fixture:
         ap.error('the visibility queue probe requires basic Cassandra visibility and one Rust History with Go peers')
     if not (args.go_server and args.rust_history_binary):
         ap.error('--history-visibility-fixture requires --go-server and --rust-history-binary')
+    if (not os.environ.get('CADENCE_CASSANDRA_DOCKER_CONTAINER')
+            or os.environ.get('CADENCE_CASSANDRA_CONTACT_POINTS') != '127.0.0.1'):
+        ap.error('run the visibility probe with the disposable Cassandra lane')
 if args.worker_s3_multipart_checkpoint and not args.worker_s3_redelivery:
     ap.error('--worker-s3-multipart-checkpoint requires --worker-s3-redelivery')
 if args.worker_s3_redelivery:
@@ -236,8 +239,7 @@ if args.rust_outbound == 'tchannel':
 (work / 'dynamic-config.yaml').write_text(go_dyn)
 rust_dyn = dyn
 if args.history_visibility_fixture:
-    rust_dyn += ('\nhistory.enableVisibilityQueue:\n  - value: true\n'
-                 'history.visibilityProcessorMaxPollInterval:\n  - value: "2s"\n'
+    rust_dyn += ('\nhistory.visibilityProcessorMaxPollInterval:\n  - value: "2s"\n'
                  'history.visibilityProcessorUpdateAckInterval:\n  - value: "2s"\n'
                  'history.transferProcessorUpdateAckInterval:\n  - value: "2s"\n'
                  'history.shardUpdateMinInterval:\n  - value: "1s"\n')
@@ -940,6 +942,10 @@ try:
                 record(f'rust-history-{phase}-executable', True, launched.strip())
 
             def restart_history():
+                # The normal workflow phase leaves the category 4 processor disabled,
+                # so any accidental writes would still be present during fixture setup.
+                with (work / 'rust-dynamic-config.yaml').open('a') as config:
+                    config.write('\nhistory.enableVisibilityQueue:\n  - value: true\n')
                 launch_history()
                 record_history_executable('restarted')
 
