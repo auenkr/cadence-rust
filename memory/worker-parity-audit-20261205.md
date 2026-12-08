@@ -246,7 +246,18 @@ The Worker package, workspace, and mixed gates use code head `0bf8b1a5af730eb2f0
 | MySQL Worker-only diagnostics | [48034810253](https://github.com/auenkr/cadence-rust/actions/runs/48034810253) |
 | All-Rust indexer visibility with Kafka mTLS | Success. All 488 gate checks passed. Built and launched Worker SHA256 `7ba37f9f1bb900acd6bd275733810cc20309e349acc41d3c6dba15a604e37cb8`. [48035496013](https://github.com/auenkr/cadence-rust/actions/runs/48035496013) |
 | All-Rust indexer visibility with Kafka SASL/PLAIN | Success. All 488 gate checks passed. Built and launched Worker SHA256 `383dc9d365cf5f36443bf1ecae3fca502d1a18d00dbb8464978ff1a63cc48147`. [48035507956](https://github.com/auenkr/cadence-rust/actions/runs/48035507956) |
+| Cassandra Worker-only scanner fixture, first attempt | Failed at `99cb0ea2f52adeb2497dc2f2bf9e7597c89cb392`. Both arms hit the Go Frontend domain cache before the new fixture domain propagated, before either Worker ran. The build SHA256 was `3396d52e6735c02a1f974fe4a9a6b5ec3d409be367bfe58b1ab47bea9682531e`. [48040047893](https://github.com/auenkr/cadence-rust/actions/runs/48040047893) |
+| Cassandra Worker-only scanner fixture, cache refresh and startup wait | Dispatched at `2207689e7cc83c268015ee1d5ed7c62f81bd91c3`. [48041664903](https://github.com/auenkr/cadence-rust/actions/runs/48041664903) |
 
 The Cassandra split workflow skips the SQL task-list scavenger check. It does not start the concrete or current execution scanner/fixer pairs with corrupted records. The new opt-in `history-mixed-gate.yml worker_cassandra_scanner=true` fixture uses the pinned Go Cassandra schema and Go core in both arms. It deletes the history of a disposable workflow, verifies the concrete scanner writes a corrupted blob, queues the fixer while the sole Worker is down, then verifies the restarted Worker writes a fixed blob and removes the concrete row. A crash during a running activity remains a separate recovery case. See the pinned `go/service/worker/scanner/README.md` for the scanner/fixer configuration and workflow invocation. The Cassandra queue purge is deliberately disabled.
 
 The domain replicator follows `domain_replication_processor.go::fetchDomainReplicationTasks` with a retained Admin gRPC client and fetch deadline. Apply and DLQ use Go's jittered retry policy and previous-error precedence. The apply path uses a separate throttle policy for service-busy errors and observes shutdown while waiting to retry. DLQ retries use a background wait like Go. The Rust DLQ persistence API exposes string errors, so typed service-busy throttling there remains open. A unit test covers a retryable apply error followed by a terminal error. Live coverage still needs a remote Admin peer and apply/DLQ fault injection. The authenticated Kafka visibility gates exercise the indexer's broker transport.
+
+Validation for the replicator change uses Rust source head `8ee11aa0fe4014a9ded61393dacc1cce80b30af5`. The later scanner fixture wait only changes the Python harness.
+
+| Gate | Run |
+|---|---|
+| Clean Worker package | Success. Format, Clippy, 371 tests including the replicator regression, and separate SQL queue housekeeping passed. Four tests were ignored. [48040441474](https://github.com/auenkr/cadence-rust/actions/runs/48040441474) |
+| Clean workspace | [48040448115](https://github.com/auenkr/cadence-rust/actions/runs/48040448115) |
+| MySQL split drop-in, archival and canaries | [48040645268](https://github.com/auenkr/cadence-rust/actions/runs/48040645268) |
+| Cassandra split drop-in, archival and canaries | [48040651805](https://github.com/auenkr/cadence-rust/actions/runs/48040651805) |
