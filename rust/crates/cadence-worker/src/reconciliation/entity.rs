@@ -9,6 +9,7 @@ pub const WORKFLOW_STATE_COMPLETED: i32 = 2;
 pub const WORKFLOW_STATE_ZOMBIE: i32 = 3;
 pub const WORKFLOW_STATE_VOID: i32 = 4;
 pub const WORKFLOW_STATE_CORRUPTED: i32 = 5;
+pub const WORKFLOW_STATE_PREPARING: i32 = 6;
 
 pub(crate) mod b64 {
     use base64::Engine;
@@ -146,7 +147,7 @@ fn validate_execution(e: &Execution) -> Result<(), String> {
     if e.run_id.is_empty() {
         return Err("empty RunID".into());
     }
-    if e.state < WORKFLOW_STATE_CREATED || e.state > WORKFLOW_STATE_CORRUPTED {
+    if !(WORKFLOW_STATE_CREATED..=WORKFLOW_STATE_PREPARING).contains(&e.state) {
         return Err(format!("unknown workflow state: {}", e.state));
     }
     Ok(())
@@ -249,5 +250,21 @@ mod tests {
         assert_eq!(serde_json::from_value::<ConcreteExecution>(v).unwrap(), c);
         assert!(c.validate().is_ok());
         assert!(ConcreteExecution::default().validate().is_err());
+    }
+
+    #[test]
+    fn preparing_execution_is_valid_and_open_for_reconciliation() {
+        let execution = CurrentExecution {
+            execution: Execution {
+                shard_id: 1,
+                domain_id: "d".into(),
+                workflow_id: "w".into(),
+                run_id: "r".into(),
+                state: WORKFLOW_STATE_PREPARING,
+            },
+            current_run_id: "r".into(),
+        };
+        execution.validate().unwrap();
+        assert!(super::super::invariants::execution_open(&execution.into_any()));
     }
 }
