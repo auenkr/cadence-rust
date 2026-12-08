@@ -22,7 +22,8 @@ mysql)
   docker run --detach --name "$CONTAINER" "${LIM[@]}" --publish 127.0.0.1:3306:3306 --env MYSQL_ROOT_PASSWORD=cadence mysql:8.0.36 > "$ARTIFACTS/db-container-id.txt" || exit 3
   for i in $(seq 1 60); do docker exec "$CONTAINER" mysql -uroot -pcadence -h127.0.0.1 -e 'SELECT 1' >/dev/null 2>&1 && break; (( i == 60 )) && exit 4; sleep 5; done
   for d in "${DBS[@]}"; do docker exec "$CONTAINER" mysql -uroot -pcadence -h127.0.0.1 -e "CREATE DATABASE IF NOT EXISTS $d" || exit 5; done
-  export CADENCE_MYSQL_ADDR=127.0.0.1:3306 CADENCE_MYSQL_PASSWORD=cadence ;;
+  export CADENCE_MYSQL_ADDR=127.0.0.1:3306 CADENCE_MYSQL_PASSWORD=cadence
+  export CADENCE_REPL_MYSQL_CONTAINER="$CONTAINER" ;;
 postgres)
   docker run --detach --name "$CONTAINER" "${LIM[@]}" --publish 127.0.0.1:5432:5432 --env POSTGRES_PASSWORD=cadence postgres:13 > "$ARTIFACTS/db-container-id.txt" || exit 3
   for i in $(seq 1 60); do docker exec "$CONTAINER" pg_isready -U postgres >/dev/null 2>&1 && break; (( i == 60 )) && exit 4; sleep 5; done
