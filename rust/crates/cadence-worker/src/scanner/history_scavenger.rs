@@ -422,7 +422,9 @@ fn describe_error(status: tonic::Status) -> DescribeError {
 
     let detail = crate::parentclosepolicy_processor::detail_name(&status);
     match (status.code(), detail.as_str()) {
-        (Code::NotFound, "uber.cadence.api.v1.EntityNotExistsError") => DescribeError::EntityNotExists,
+        (Code::NotFound, "uber.cadence.api.v1.EntityNotExistsError") => {
+            DescribeError::EntityNotExists
+        }
         (Code::Internal | Code::DataLoss | Code::PermissionDenied, _)
         | (Code::InvalidArgument, "" | "uber.cadence.api.v1.QueryFailedError")
         | (Code::ResourceExhausted, "uber.cadence.api.v1.ServiceBusyError")
@@ -471,7 +473,11 @@ pub fn grpc_describe(
             req.set_timeout(deadline.map_or(timeout, |deadline| {
                 timeout.min(deadline.saturating_duration_since(Instant::now()))
             }));
-            client.describe_mutable_state(req).await.map(|_| ()).map_err(describe_error)
+            client
+                .describe_mutable_state(req)
+                .await
+                .map(|_| ())
+                .map_err(describe_error)
         })
     })
 }
