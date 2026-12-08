@@ -1,5 +1,5 @@
 use crate::{
-    matching_history::{start_error_kind, MatchingHistoryClient, StartErrorKind},
+    matching_history::{missing_execution, start_error_kind, MatchingHistoryClient, StartErrorKind},
     matching_semaphore_manager_native::{Manager, ManagerError},
     matching_semaphore_waiter_reader::WaiterExecutor,
 };
@@ -120,6 +120,7 @@ impl MatchingWaiterExecutor {
                 .await?
             {
                 Ok(()) => return Some(()),
+                Err(error) if missing_execution(&error) => return Some(()),
                 Err(error) => {
                     tracing::error!(%error, "Semaphore grant loop failed to refresh a run's tasks");
                     backoff(shutdown, &mut retries).await?;
