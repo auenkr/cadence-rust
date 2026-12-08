@@ -57,6 +57,8 @@ ap.add_argument('--history-semaphore', choices=['go', 'rust'],
                 help='run only the Cassandra workflow semaphore probe with Go Frontend, Matching and Worker')
 ap.add_argument('--history-visibility-fixture', type=Path,
                 help='run the isolated Cassandra visibility queue probe using this pinned Go serializer')
+ap.add_argument('--history-preparing', action='store_true',
+                help='seed Go Cassandra Preparing state and compare Go and standalone Rust History')
 ap.add_argument('--es-index', default='cadence-visibility-dev')
 ap.add_argument('--es-version', default='v7')
 ap.add_argument('--es-container', help='docker container of the ES/OpenSearch node; enables the restart-resilience steps')
@@ -72,12 +74,12 @@ ap.add_argument('--gcs-reader', help='path of the pinned Go gstorage history rea
 args = ap.parse_args()
 if args.go_matching and (args.rust_history_binary or args.rust_worker_binary):
     ap.error('--go-matching requires Go History and Worker')
-isolated_history = args.history_visibility_fixture or args.history_semaphore
+isolated_history = args.history_visibility_fixture or args.history_semaphore or args.history_preparing
 if sum(map(bool, (args.go_rebalance_capture, args.worker_rebalance_live,
                   args.worker_parent_close, args.worker_domain_deprecation,
                   args.worker_async_recovery, args.worker_s3_redelivery,
                   args.worker_gcs_multipart_checkpoint, args.worker_scheduler,
-                  args.history_semaphore, args.history_visibility_fixture))) > 1:
+                  args.history_semaphore, args.history_visibility_fixture, args.history_preparing))) > 1:
     ap.error('choose one focused gate')
 if args.history_semaphore:
     if args.database != 'cassandra' or args.two_history or args.go_matching or args.rust_worker_binary:
@@ -86,15 +88,15 @@ if args.history_semaphore:
         ap.error('--history-semaphore requires --go-server')
     if (args.history_semaphore == 'rust') != bool(args.rust_history_binary):
         ap.error('--rust-history-binary is required only for the Rust History semaphore arm')
-if args.history_visibility_fixture:
+if args.history_visibility_fixture or args.history_preparing:
     if (args.database != 'cassandra' or args.two_history or args.go_matching
             or args.rust_worker_binary or args.es_url or args.kafka_broker):
-        ap.error('the visibility queue probe requires basic Cassandra visibility and one Rust History with Go peers')
+        ap.error('the focused probe requires basic Cassandra visibility and one Rust History with Go peers')
     if not (args.go_server and args.rust_history_binary):
-        ap.error('--history-visibility-fixture requires --go-server and --rust-history-binary')
+        ap.error('the focused probe requires --go-server and --rust-history-binary')
     if (not os.environ.get('CADENCE_CASSANDRA_DOCKER_CONTAINER')
             or os.environ.get('CADENCE_CASSANDRA_CONTACT_POINTS') != '127.0.0.1'):
-        ap.error('run the visibility probe with the disposable Cassandra lane')
+        ap.error('run the focused probe with the disposable Cassandra lane')
 if args.worker_s3_multipart_checkpoint and not args.worker_s3_redelivery:
     ap.error('--worker-s3-multipart-checkpoint requires --worker-s3-redelivery')
 if args.worker_s3_redelivery:
@@ -897,6 +899,53 @@ def prepare_worker_only_stack(arm):
 
 status = 0
 try:
+    if args.history_preparing:
+        from history_preparing_probe import run_probe
+
+        go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
+        peers = ['frontend', 'matching', 'worker']
+        go_core = [*peers, 'history']
+        rust_name = 'rust-history'
+        rust_cmd = [args.rust_history_binary, '--config', work / 'rust.yaml',
+                    '--root', work, 'start', '--services', 'history']
+
+        def start_go(phase, services, setup=False):
+            service_names[:] = [phase]
+            cmd = [*go_cmd, '--services', ','.join(services)]
+            if setup:
+                cmd.append('--auto-setup')
+            start(phase, cmd)
+            if setup or 'history' in services:
+                assert wait_go_services(phase, services), phase
+
+        def start_rust():
+            start_go('go-peers', peers)
+            start(rust_name, rust_cmd)
+            service_names.append(rust_name)
+            assert wait_port(ports['HISTORY_PORT_GRPC'], 240, rust_name)
+            assert wait_go_services('go-peers', peers)
+            executable = f'/proc/{procs[rust_name].pid}/exe'
+            launched = subprocess.check_output(['sha256sum', executable], text=True)
+            (work / 'rust-history-runtime.sha256').write_text(launched)
+            built = subprocess.check_output(['sha256sum', args.rust_history_binary], text=True)
+            assert launched.split()[0] == built.split()[0], (launched, built)
+            assert all(procs[name].poll() is not None for name in ('go-seed', 'go-reference'))
+            (work / 'preparing-service-stack.json').write_text(json.dumps({
+                'goPeers': peers, 'goPeersPID': procs['go-peers'].pid,
+                'goHistoryExitCodes': {name: procs[name].returncode for name in ('go-seed', 'go-reference')},
+                'rustHistoryPID': procs[rust_name].pid, 'historyHosts': 1,
+            }, indent=2))
+            record('preparing-standalone-rust-history', True, launched)
+
+        start_go('go-seed', go_core, setup=True)
+        run_probe(
+            f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}',
+            f'127.0.0.1:{ports["HISTORY_PORT_GRPC"]}', root / 'go', work,
+            lambda: kill('go-seed'), lambda: start_go('go-reference', go_core),
+            lambda: kill('go-reference'), start_rust, record,
+        )
+        record_services_alive('after-preparing-probe')
+        raise SystemExit(0)
     if isolated_history:
         go_name = 'go-services'
         go_services = ['frontend', 'matching', 'worker']
