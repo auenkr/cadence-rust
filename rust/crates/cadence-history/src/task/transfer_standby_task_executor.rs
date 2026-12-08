@@ -547,9 +547,11 @@ impl Executor for TransferStandbyTaskExecutor {
                 self.process_transfer(info.as_ref(), t.initiated_id, false, Action::Child)
                     .await
             } else if info.as_any().is::<RecordWorkflowStartedTask>() {
-                self.process_transfer(info.as_ref(), 0, false, Action::Start).await
+                self.process_transfer(info.as_ref(), 0, false, Action::Start)
+                    .await
             } else if info.as_any().is::<UpsertWorkflowSearchAttributesTask>() {
-                self.process_transfer(info.as_ref(), 0, false, Action::Upsert).await
+                self.process_transfer(info.as_ref(), 0, false, Action::Upsert)
+                    .await
             } else if info.as_any().is::<RecordChildExecutionCompletedTask>()
                 || info.as_any().is::<ResetWorkflowTask>()
             {

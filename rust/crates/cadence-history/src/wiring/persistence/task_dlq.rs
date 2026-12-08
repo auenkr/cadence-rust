@@ -62,7 +62,9 @@ impl TaskDLQWriter for ShardedTaskDlqWriter {
         if self.ack_levels.contains(&key) {
             return Ok(());
         }
-        self.writer.create_history_dlq_ack_level_if_not_exists(req).await?;
+        self.writer
+            .create_history_dlq_ack_level_if_not_exists(req)
+            .await?;
         self.ack_levels.record(key);
         Ok(())
     }
