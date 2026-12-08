@@ -1,5 +1,8 @@
 //! Go's outbound domain replication queue housekeeping.
-use std::{sync::Arc, time::{Duration, Instant}};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use cadence_persistence::matching_domain_metadata::DomainMetadataPersistence;
 use tokio::{sync::watch, task::JoinHandle, time};
@@ -48,9 +51,12 @@ fn purge_once(
         store.get_domain_replication_ack_levels()
     })?;
     if let Some(minimum) = purge_boundary(acks.into_values()) {
-        metered(metrics, manual_latency_histogram, "DeleteQueueMessages", || {
-            store.delete_domain_replication_messages_before(minimum)
-        })?;
+        metered(
+            metrics,
+            manual_latency_histogram,
+            "DeleteQueueMessages",
+            || store.delete_domain_replication_messages_before(minimum),
+        )?;
     }
     Ok(())
 }

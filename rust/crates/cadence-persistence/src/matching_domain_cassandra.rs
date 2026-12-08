@@ -284,7 +284,9 @@ impl CassandraDomainMetadataPersistence {
             .chain(watermark)
             .fold(tail, i64::max)
             .checked_add(1)
-            .ok_or_else(|| PersistenceError::Internal("domain replication queue ID exhausted".into()))?;
+            .ok_or_else(|| {
+                PersistenceError::Internal("domain replication queue ID exhausted".into())
+            })?;
         Ok((watermark, id))
     }
 
@@ -302,13 +304,16 @@ impl CassandraDomainMetadataPersistence {
         batch.append_statement(Statement::new(DOMAIN_QUEUE_ADVANCE_WATERMARK));
         batch.append_statement(Statement::new(DOMAIN_QUEUE_INSERT));
         let session = self.driver.session();
-        let result = self.driver.run(session.batch(
-            &batch,
-            (
-                (id, DOMAIN_REPLICATION_QUEUE_TYPE, watermark),
-                (DOMAIN_REPLICATION_QUEUE_TYPE, id, payload, current_time),
-            ),
-        )).map_err(queue_write_error)?;
+        let result = self
+            .driver
+            .run(session.batch(
+                &batch,
+                (
+                    (id, DOMAIN_REPLICATION_QUEUE_TYPE, watermark),
+                    (DOMAIN_REPLICATION_QUEUE_TYPE, id, payload, current_time),
+                ),
+            ))
+            .map_err(queue_write_error)?;
         Ok(lwt_outcome(result).map_err(queue_write_error)?.applied)
     }
 
@@ -334,10 +339,13 @@ impl CassandraDomainMetadataPersistence {
             if watermark.is_some_and(|watermark| watermark >= boundary) {
                 return Ok(());
             }
-            let result = self.driver.run(session.query_unpaged(
-                advance.clone(),
-                (boundary, DOMAIN_REPLICATION_QUEUE_TYPE, watermark),
-            )).map_err(queue_write_error)?;
+            let result = self
+                .driver
+                .run(session.query_unpaged(
+                    advance.clone(),
+                    (boundary, DOMAIN_REPLICATION_QUEUE_TYPE, watermark),
+                ))
+                .map_err(queue_write_error)?;
             if lwt_outcome(result).map_err(queue_write_error)?.applied {
                 return Ok(());
             }
@@ -542,7 +550,9 @@ impl CassandraDomainMetadataPersistence {
                 (levels, version + 1, Utc::now(), queue_type, version),
             ))
             .map_err(|error| error.to_string())?;
-        let applied = lwt_outcome(result).map_err(|error| error.to_string())?.applied;
+        let applied = lwt_outcome(result)
+            .map_err(|error| error.to_string())?
+            .applied;
         if applied {
             Ok(())
         } else {
@@ -1206,6 +1216,67 @@ fn domain_dlq_next_page_token(paging_response: PagingStateResponse) -> Vec<u8> {
 mod tests {
     use super::*;
     use cadence_api::types::{DomainConfiguration, DomainInfo, DomainReplicationConfiguration};
+
+    #[test]
+    #[ignore = "requires the isolated Cassandra Worker purge gate keyspace"]
+    fn fenced_queue_reallocates_delayed_writer_after_purge() {
+        let keyspace = std::env::var("CADENCE_FENCED_QUEUE_TEST_KEYSPACE").unwrap();
+        let writer = |fence| {
+            let config = crate::cassandra::CassandraSessionConfig::from_parts(
+                ["127.0.0.1".to_owned()],
+                9042,
+                "",
+                "",
+                &keyspace,
+            )
+            .unwrap();
+            let driver = Arc::new(CassandraBlockingSession::connect(&config).unwrap());
+            CassandraDomainMetadataPersistence::new(
+                driver,
+                Arc::new(|| "thriftrw".into()),
+                "cluster1",
+            )
+            .with_queue_settings(fence, Arc::new(|| true))
+        };
+        let delayed = writer(true);
+        let active = writer(true);
+        let legacy = writer(false);
+        let now = Utc::now();
+        assert_eq!(active.enqueue_domain_replication_message(vec![10]).unwrap(), 0);
+        let (watermark, stale_id) = delayed.fenced_queue_candidate(now).unwrap();
+        assert_eq!((watermark, stale_id), (Some(0), 1));
+
+        for id in 1..=2 {
+            assert_eq!(active.enqueue_domain_replication_message(vec![11]).unwrap(), id);
+        }
+        assert_eq!(active.enqueue_domain_replication_dlq_message(vec![13]).unwrap(), 0);
+        active.update_domain_replication_ack_level("standby".into(), 2).unwrap();
+        assert!(legacy.delete_domain_replication_messages_before(2).is_err());
+        assert_eq!(active.read_domain_replication_messages(-1, 10).unwrap().len(), 3);
+        active.delete_domain_replication_messages_before(2).unwrap();
+
+        let rows = active.read_domain_replication_messages(-1, 10).unwrap();
+        assert!(rows.into_iter().map(|row| row.id).eq([2]));
+        assert_eq!(active.domain_replication_dlq_size().unwrap(), 1);
+        assert!(!delayed.try_enqueue_fenced(watermark, stale_id, &[12], now).unwrap());
+        assert_eq!(delayed.enqueue_domain_replication_message(vec![12]).unwrap(), 3);
+        let rows = active.read_domain_replication_messages(2, 10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, 3);
+        assert_eq!(rows[0].payload, [12]);
+        assert_eq!(active.get_domain_replication_ack_levels().unwrap()["standby"], 2);
+
+        // An ack above the current tail can remove every message. The static
+        // watermark remains, and the next insert still advances past the ack.
+        let (watermark, stale_id) = delayed.fenced_queue_candidate(now).unwrap();
+        active.update_domain_replication_ack_level("standby".into(), 9).unwrap();
+        active.delete_domain_replication_messages_before(9).unwrap();
+        assert_eq!(active.queue_watermark().unwrap(), Some(9));
+        assert!(active.read_domain_replication_messages(-1, 10).unwrap().is_empty());
+        assert!(!delayed.try_enqueue_fenced(watermark, stale_id, &[14], now).unwrap());
+        assert_eq!(delayed.enqueue_domain_replication_message(vec![14]).unwrap(), 10);
+        println!("delayed writes rejected after purge, retried IDs 3 and 10 visible");
+    }
 
     #[test]
     fn dlq_next_page_token_round_trips_opaque_cassandra_bytes() {
