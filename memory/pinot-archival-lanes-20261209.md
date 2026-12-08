@@ -24,15 +24,24 @@ scripts/ci/gh-run.sh dispatch rust-ci.yml "$branch" clean_target=true
 | --- | --- | --- |
 | Pinot visibility | `730424134e9e56354c0d55fbfe05cece68846ccd` | Go visibility assertions passed. Rust startup hit a port conflict. [48182105318](https://github.com/auenkr/cadence-rust/actions/runs/48182105318) |
 | Pinot visibility with standalone Rust services | `ffd8572037f044632abbeea057840e588448607b` | Go passed. Rust History and Frontend panicked during Pinot client construction. [48184595989](https://github.com/auenkr/cadence-rust/actions/runs/48184595989) |
-| Pinot visibility with lazy HTTP client initialization | `0e4d8e1a3c48e19cc8ca60ce71ed8eaaa178aa0f` | Running. [48186866974](https://github.com/auenkr/cadence-rust/actions/runs/48186866974) |
+| Pinot visibility with lazy HTTP client initialization | `0e4d8e1a3c48e19cc8ca60ce71ed8eaaa178aa0f` | Passed. [48186866974](https://github.com/auenkr/cadence-rust/actions/runs/48186866974) |
 | S3 restart | `2159bc2be90b61eb4ed5c82d5b7a04cf09573b53` | Passed. [48180602626](https://github.com/auenkr/cadence-rust/actions/runs/48180602626) |
 | GCS restart | `50cd5bdba740f43e569f04326ea1abcb354b3d09` | Passed. [48179929307](https://github.com/auenkr/cadence-rust/actions/runs/48179929307) |
 | Filestore restart | `730424134e9e56354c0d55fbfe05cece68846ccd` | Passed. [48182105401](https://github.com/auenkr/cadence-rust/actions/runs/48182105401) |
 | Go system history replay | `03d41ce958667dd02e5b84b1606710cf48f0d7bd` | Passed scanner, Batcher V2, parent-close-policy and visibility archiver. [48179073171](https://github.com/auenkr/cadence-rust/actions/runs/48179073171) |
 | Go system history replay with local deletion marker | `ba7e030998e36fab5f1a1dac2643a9265d64acca` | Passed all five captured histories. [48180888008](https://github.com/auenkr/cadence-rust/actions/runs/48180888008) |
 | Fresh workspace formatting, Clippy and tests | `f65609386a1746c16abaff61f75fef738361dc09` | Passed on the last revision that changed Rust. [48181127564](https://github.com/auenkr/cadence-rust/actions/runs/48181127564) |
-| Fresh workspace CI on the split Pinot revision | `ffd8572037f044632abbeea057840e588448607b` | Running. [48184676843](https://github.com/auenkr/cadence-rust/actions/runs/48184676843) |
+| Fresh workspace CI on the split Pinot revision | `ffd8572037f044632abbeea057840e588448607b` | Passed. [48184676843](https://github.com/auenkr/cadence-rust/actions/runs/48184676843) |
 | Fresh workspace CI with the Pinot client fix | `0e4d8e1a3c48e19cc8ca60ce71ed8eaaa178aa0f` | Running. [48186867230](https://github.com/auenkr/cadence-rust/actions/runs/48186867230) |
+
+The passing Pinot run kept all four standalone Rust services alive throughout the SDK probe, after stopping the Go server. The two normalized observation JSON files were byte-identical. Count returned 3, 1 and 0 for the three filters. List and Scan matched the same rows and page sizes, including the terminal empty pages, and both clusters returned the same search-attribute registry and values. The running binaries matched the build hashes.
+
+| Pinot process | SHA256 |
+| --- | --- |
+| Go server | `a63472dfba18018e765f479be6f4a4e73582ba237168247767f09cc343a6cdc2` |
+| Rust Frontend and Matching | `10f82539be971bbfb49f38f015b88a4fe86a1be2ef5645b25f2d6652c15178ea` |
+| Rust History | `fd6df40992fd4fd5d03055ffef044e331a0f8bb6e8975db0f9de7e76c24e4d90` |
+| Rust Worker | `84712200b3dc0dbfe477e5ca9281ec8bd10e97f326b0d61086386f29b204eca0` |
 
 Both cloud runs verified checkpoint resume on the replacement Worker, completion of the original visibility activity, and archived reads through pinned Go. S3 used Rust Worker SHA256 `fba26fdb6b1c71087498d0c1e25e4a8ca65cd126d0220e4b1c8e8e51354f4702` and Go server `51d915cb43cc8b656675100603089e81452472807b0bf0111f48cae2b1e47a69`. GCS used Rust Worker `f43a0ffa363c1a8e283841920962569e4f35b2b71efafca9e93cb9d8677a5a05` and Go server `8c92243580c431179d42c8e83537fe3e6e1b44733b32d16b30221aabaabe4979`. Each Rust hash was verified on both running processes.
 
