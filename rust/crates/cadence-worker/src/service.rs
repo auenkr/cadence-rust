@@ -867,7 +867,7 @@ fn start_scanner(
         });
         let mut workflows = crate::sdk::registry::Registry::default();
         sc::daemon_workflows::register_sdk(&mut workflows);
-        handles.extend(spawn_worker(
+        handles.extend(spawn_scanner_worker(
             client.clone(),
             crate::workercommon::SYSTEM_DOMAIN,
             sc::HISTORY_TASK_LIST,
@@ -906,7 +906,7 @@ fn start_fixer_workflow_worker(
     dc::register_activities(&mut activities, context);
     let mut workflows = crate::sdk::registry::Registry::default();
     dc::register_workflows(&mut workflows);
-    spawn_worker(
+    spawn_scanner_worker(
         client,
         crate::workercommon::SYSTEM_DOMAIN,
         dc::TASK_LIST,
@@ -1460,20 +1460,26 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn scanner_task_list_starts_twenty_task_slots() {
+    async fn scanner_workers_start_twenty_task_slots_each() {
         let (_stop, stopped) = tokio::sync::watch::channel(true);
-        let handles = spawn_scanner_worker(
-            crate::client::CadenceClient::connect_lazy("http://127.0.0.1:1").unwrap(),
-            crate::workercommon::SYSTEM_DOMAIN,
+        for task_list in [
             crate::scanner::TASK_LIST,
-            Default::default(),
-            Default::default(),
-            "scanner-test",
-            &stopped,
-        );
-        assert_eq!(handles.len(), 20);
-        for handle in handles {
-            handle.await.unwrap();
+            crate::scanner::HISTORY_TASK_LIST,
+            crate::scanner::data_corruption::TASK_LIST,
+        ] {
+            let handles = spawn_scanner_worker(
+                crate::client::CadenceClient::connect_lazy("http://127.0.0.1:1").unwrap(),
+                crate::workercommon::SYSTEM_DOMAIN,
+                task_list,
+                Default::default(),
+                Default::default(),
+                "scanner-test",
+                &stopped,
+            );
+            assert_eq!(handles.len(), 20);
+            for handle in handles {
+                handle.await.unwrap();
+            }
         }
     }
 
