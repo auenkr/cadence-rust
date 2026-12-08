@@ -1060,6 +1060,65 @@ async fn respond_decision_start_child_workflow_records_initiated() {
     release(None);
 }
 
+#[tokio::test]
+async fn loading_failed_over_decision_commits_the_replacement_before_returning() {
+    use cadence_api::enums::{DecisionTaskFailedCause, EventType};
+
+    struct FailedOverCluster;
+    impl ClusterMetadata for FailedOverCluster {
+        fn get_current_cluster_name(&self) -> String {
+            CLUSTER.into()
+        }
+
+        fn cluster_name_for_failover_version(&self, version: i64) -> HResult<String> {
+            Ok(if version == 2 { CLUSTER } else { "previous" }.into())
+        }
+    }
+
+    let h = Harness::new();
+    let run = start(&h).await;
+    decision_started(&h, &run, 2, "dec-req").await.unwrap();
+    let execution = exec(&run).unwrap();
+    let (context, release) = h.cache.get_or_create(DOMAIN_ID, &execution).await.unwrap();
+    let snapshot = h.execs.snapshot(WF, &run).unwrap();
+    let now = h.clock.now();
+    let mut state = super::engine_state::EngineMutableState::from_snapshot(
+        snapshot,
+        DomainCacheEntry::default(),
+        0,
+        std::sync::Arc::new(move || now),
+    )
+    .unwrap();
+    state.domain.is_global_domain = true;
+    state.domain.clusters = vec![CLUSTER.into(), "previous".into()];
+    state.params = (h.core.state_params)(DOMAIN_ID);
+    state.params.close_policy = Some(super::engine_state::ClosePolicy {
+        cluster: std::sync::Arc::new(FailedOverCluster),
+        replication_enabled: std::sync::Arc::new(|_, _| true),
+    });
+    let state = std::sync::Arc::new(state);
+
+    for _ in 0..2 {
+        context.start_transaction_at_version(&state, 2).await.unwrap();
+        let persisted = h.execs.snapshot(WF, &run).unwrap().execution_info;
+        assert_eq!(persisted.next_event_id, 6);
+        assert_eq!(persisted.decision_schedule_id, 5);
+        assert_eq!(persisted.decision_started_id, EMPTY_EVENT_ID);
+    }
+    let events = state.read_events(4, 6).await.unwrap();
+    assert_eq!(events[0].version, 2);
+    assert_eq!(
+        events[0]
+            .decision_task_failed_event_attributes
+            .as_ref()
+            .unwrap()
+            .cause,
+        Some(DecisionTaskFailedCause::FailoverCloseDecision)
+    );
+    assert_eq!(events[1].event_type, Some(EventType::DecisionTaskScheduled));
+    release(None);
+}
+
 async fn start_child_with_policy(policy: Option<ParentClosePolicy>, expect: i32) {
     // TestRespondDecisionTaskCompletedStartChildWorkflowWithAbandonPolicy / WithTerminatePolicy.
     let h = Harness::new();

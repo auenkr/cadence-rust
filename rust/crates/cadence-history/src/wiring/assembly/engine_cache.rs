@@ -398,11 +398,29 @@ impl EngineExecutionContext {
                 &self.execution.run_id,
             )
             .await?;
-        if let Some(v) = version {
-            state.update_current_version(v, false)?;
-            state.start_transaction_handle_decision_failover(
-                crate::wiring::assembly::engine_state::EMPTY_VERSION,
-            )?;
+        if let Some(version) = version {
+            self.start_transaction_at_version(state, version).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn start_transaction_at_version(
+        &self,
+        state: &Arc<EngineMutableState>,
+        version: i64,
+    ) -> HResult<()> {
+        use super::engine_state::EMPTY_VERSION;
+
+        state.update_current_version(version, false)?;
+        if state.start_transaction_handle_decision_failover(EMPTY_VERSION)? {
+            self.persist(state.clone(), self.core.clock.now(), true)
+                .await?;
+            state.update_current_version(version, false)?;
+            if state.start_transaction_handle_decision_failover(EMPTY_VERSION)? {
+                return Err(HistoryError::internal(
+                    "workflowExecutionContext counter flushBeforeReady status after loading mutable state from DB",
+                ));
+            }
         }
         Ok(())
     }
