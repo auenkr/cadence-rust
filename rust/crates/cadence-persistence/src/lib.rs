@@ -4,6 +4,7 @@
 //! implementation is in-memory so the Rust server runs standalone; durable
 //! backends (SQL/NoSQL) implement the same traits in follow-ups.
 
+pub mod async_workflow_queue;
 pub mod caller_type;
 pub mod cassandra;
 pub mod cassandra_errors;

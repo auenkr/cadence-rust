@@ -63,8 +63,54 @@ fn task_type(v: i32) -> Option<i32> {
     }
 }
 
+fn enqueue_async_workflow_message_in(
+    request: pb::EnqueueAsyncWorkflowMessageRequest,
+) -> crate::engine::types::EnqueueAsyncWorkflowMessageRequest {
+    use cadence_api::{enums::EncodingType, types::DataBlob};
+    use cadence_persistence::async_workflow_queue::AsyncWorkflowRequestType;
+
+    crate::engine::types::EnqueueAsyncWorkflowMessageRequest {
+        shard_id: request.shard_id,
+        domain_name: request.domain_name,
+        workflow_id: request.workflow_id,
+        request_id: request.request_id,
+        // Go maps both the zero value and unrecognized enum numbers to nil.
+        request_type: match request.request_type {
+            1 => Some(AsyncWorkflowRequestType::StartWorkflow),
+            2 => Some(AsyncWorkflowRequestType::SignalWithStartWorkflow),
+            _ => None,
+        },
+        payload: request.payload.map(|payload| DataBlob {
+            encoding_type: match payload.encoding_type {
+                1 => Some(EncodingType::ThriftRW),
+                2 => Some(EncodingType::JSON),
+                _ => None,
+            },
+            data: payload.data,
+            checksum: payload.checksum,
+        }),
+    }
+}
+
 #[tonic::async_trait]
 impl HistoryApi for GrpcHistory {
+    async fn enqueue_async_workflow_message(
+        &self,
+        request: Request<pb::EnqueueAsyncWorkflowMessageRequest>,
+    ) -> Result<Response<pb::EnqueueAsyncWorkflowMessageResponse>, Status> {
+        let request = enqueue_async_workflow_message_in(request.into_inner());
+        self.state
+            .handler
+            .enqueue_async_workflow_message(Some(&request))
+            .await
+            .map(|message_id| Response::new(pb::EnqueueAsyncWorkflowMessageResponse { message_id }))
+            .map_err(|error| match error {
+                // Go proto.FromError falls back to UNKNOWN for untyped errors.
+                crate::engine::deps::HistoryError::Other(message) => Status::unknown(message),
+                other => errors::grpc_status(&other),
+            })
+    }
+
     async fn start_workflow_execution(
         &self,
         request: Request<pb::StartWorkflowExecutionRequest>,

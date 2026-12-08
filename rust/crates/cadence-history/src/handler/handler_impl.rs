@@ -278,6 +278,32 @@ impl Handler for HandlerImpl {
         })
     }
 
+    async fn enqueue_async_workflow_message(
+        &self,
+        request: Option<&EnqueueAsyncWorkflowMessageRequest>,
+    ) -> HResult<i64> {
+        self.check_shutdown()?;
+        let request = request.ok_or_else(|| HistoryError::bad_request("Request is nil."))?;
+        let env = self.registry.env();
+        if !(0..env.config.number_of_shards.max(1)).contains(&i64::from(request.shard_id)) {
+            // The pinned controller returns the generated Thrift error, which
+            // proto.FromError treats as an unrecognized error.
+            return Err(HistoryError::Other(
+                "BadRequestError{Message: shard ID is out of boundary}".into(),
+            ));
+        }
+        let entry = self
+            .registry
+            .engine_entry_for_shard(request.shard_id as u32)
+            .await?;
+        crate::engine::enqueue_async_workflow_message::enqueue_async_workflow_message(
+            &entry.shard,
+            self.registry.shard_id_for_workflow(&request.workflow_id) as i32,
+            request,
+            &env.persistence.async_workflow_queue,
+        )
+        .await
+    }
     async fn close_shard(&self, request: Option<&adm::CloseShardRequest>) -> HResult<()> {
         let r = nil(request)?;
         if r.shard_id < 0 {

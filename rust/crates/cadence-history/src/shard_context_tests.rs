@@ -915,3 +915,154 @@ fn history_server_key_by_shard_id_is_rune_string() {
     assert_eq!(history_server_key_by_shard_id(65), "A");
     assert_eq!(history_server_key_by_shard_id(0x1F600), "\u{1F600}");
 }
+
+mod async_workflow_enqueue {
+    use super::*;
+    use crate::engine::enqueue_async_workflow_message::enqueue_async_workflow_message;
+    use crate::engine::types::EnqueueAsyncWorkflowMessageRequest;
+    use cadence_api::{enums::EncodingType, types::DataBlob};
+    use cadence_persistence::async_workflow_queue::{
+        AsyncWorkflowQueueManager, AsyncWorkflowQueueStore, AsyncWorkflowRequestType, EnqueueError,
+        EnqueueRequest, UnsupportedAsyncWorkflowQueueStore,
+    };
+    use std::time::SystemTime;
+
+    fn request() -> EnqueueAsyncWorkflowMessageRequest {
+        EnqueueAsyncWorkflowMessageRequest {
+            shard_id: 3,
+            domain_name: "domain".into(),
+            workflow_id: "workflow\x07".into(),
+            request_id: "request".into(),
+            request_type: Some(AsyncWorkflowRequestType::StartWorkflow),
+            payload: Some(DataBlob {
+                encoding_type: Some(EncodingType::ThriftRW),
+                data: vec![0xff],
+                checksum: vec![0x11],
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn validation_order_and_unsupported_store() {
+        let f = fixture();
+        let manager =
+            AsyncWorkflowQueueManager::new(Arc::new(UnsupportedAsyncWorkflowQueueStore), None);
+        let mut r = EnqueueAsyncWorkflowMessageRequest {
+            workflow_id: request().workflow_id,
+            shard_id: 1,
+            ..Default::default()
+        };
+        for (expected_shard, message) in [
+            (2, "request shard 1 does not match shard 3"),
+            (2, r#"workflow "workflow\a" belongs to shard 2, not shard 3"#),
+        ] {
+            let error = enqueue_async_workflow_message(&f.ctx, expected_shard, &r, &manager)
+                .await
+                .unwrap_err();
+            assert_eq!(error.to_string(), message);
+            r.shard_id = 3;
+        }
+        let error = enqueue_async_workflow_message(&f.ctx, 3, &r, &manager)
+            .await
+            .unwrap_err();
+        assert_eq!(error.to_string(), "payload is required");
+        r.payload = Some(DataBlob {
+            encoding_type: None,
+            data: vec![0xff],
+            checksum: vec![],
+        });
+        let error = enqueue_async_workflow_message(&f.ctx, 3, &r, &manager)
+            .await
+            .unwrap_err();
+        assert_eq!(error.to_string(), "payload encoding must be ThriftRW");
+
+        r.payload = request().payload;
+        let error = enqueue_async_workflow_message(&f.ctx, 3, &r, &manager)
+            .await
+            .unwrap_err();
+        assert_eq!(error.to_string(), "request type is required");
+        assert_eq!(f.ctx.generate_task_id().unwrap(), 80);
+
+        r.request_type = request().request_type;
+        for message in [
+            "DomainName must not be empty",
+            "WorkflowID must not be empty",
+            "RequestID must not be empty",
+            "async workflow queue persistence is not implemented",
+        ] {
+            let error = enqueue_async_workflow_message(&f.ctx, 3, &r, &manager)
+                .await
+                .unwrap_err();
+            assert_eq!(error.to_string(), message);
+            match message {
+                "DomainName must not be empty" => {
+                    r.domain_name = request().domain_name;
+                    r.workflow_id.clear();
+                }
+                "WorkflowID must not be empty" => r.workflow_id = request().workflow_id,
+                "RequestID must not be empty" => r.request_id = request().request_id,
+                _ => assert!(matches!(error, crate::engine::deps::HistoryError::Other(_))),
+            }
+        }
+        assert_eq!(f.ctx.generate_task_id().unwrap(), 85);
+    }
+
+    struct RecordingStore {
+        shard: Arc<ShardContext>,
+        renew_on_first_write: bool,
+        calls: Mutex<Vec<(i64, i64)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl AsyncWorkflowQueueStore for RecordingStore {
+        async fn enqueue(&self, r: &EnqueueRequest<'_>, _: SystemTime) -> Result<(), EnqueueError> {
+            assert_eq!(r.shard_id, 3);
+            assert_eq!(r.source_cluster, "a");
+            assert_eq!(r.domain_name, "domain");
+            assert_eq!(r.workflow_id, "workflow\x07");
+            assert_eq!(r.request_id, "request");
+            assert_eq!(r.payload, &[0xff]);
+            assert_eq!(r.payload_encoding, "thriftrw");
+            assert_eq!(r.request_type, AsyncWorkflowRequestType::StartWorkflow);
+            let mut calls = self.calls.lock().unwrap();
+            calls.push((r.message_id, r.range_id));
+            if calls.len() > 1 {
+                return Ok(());
+            }
+            if self.renew_on_first_write {
+                self.shard.renew_range_after_unknown_write_error();
+            }
+            Err(EnqueueError::ShardOwnershipLost("range changed".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn retries_with_new_id_after_own_renewal_and_closes_on_ownership_loss() {
+        for renew_on_first_write in [true, false] {
+            let f = fixture();
+            let store = Arc::new(RecordingStore {
+                shard: f.ctx.clone(),
+                renew_on_first_write,
+                calls: Mutex::default(),
+            });
+            let manager = AsyncWorkflowQueueManager::new(store.clone(), None);
+            let result = enqueue_async_workflow_message(&f.ctx, 3, &request(), &manager).await;
+            let calls = store.calls.lock().unwrap();
+            if renew_on_first_write {
+                assert_eq!(result.unwrap(), 96);
+                assert_eq!(*calls, [(80, 5), (96, 6)]);
+                assert!(!f.ctx.is_closed());
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(crate::engine::deps::HistoryError::PersistenceShardOwnershipLost {
+                        shard_id: Some(3),
+                        ..
+                    })
+                ));
+                assert_eq!(*calls, [(80, 5)]);
+                assert!(f.ctx.is_closed());
+            }
+        }
+    }
+}
