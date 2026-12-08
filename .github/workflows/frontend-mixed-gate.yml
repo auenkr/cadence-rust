@@ -19,15 +19,12 @@ on:
         type: boolean
         default: false
       worker_s3_multipart_checkpoint:
-        description: For Worker S3 redelivery, hold part 1 and verify resume from a persisted heartbeat
-        type: boolean
-        default: false
+        description: Hold cloud part 1 and verify checkpoint resume (true starts Go, rust-restart starts Rust)
+        type: choice
+        options: ['false', 'true', rust-restart]
+        default: 'false'
       worker_gcs_multipart_checkpoint:
         description: Replace Go Worker during a live GCS upload and verify resume from a persisted heartbeat
-        type: boolean
-        default: false
-      worker_cloud_rust_restart:
-        description: Kill and restart Rust Worker in the selected multipart cloud gates
         type: boolean
         default: false
       worker_scheduler:
@@ -108,7 +105,7 @@ on:
 
 concurrency:
   # Keep Frontend samples independent and cancel superseded Worker gate runs on a branch.
-  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.repl_task_dlq && 'history-task-dlq' || inputs.worker_s3_redelivery && 'worker-s3-redelivery' || inputs.worker_gcs_multipart_checkpoint && 'worker-gcs-redelivery' || inputs.worker_scheduler && 'worker-scheduler' || inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}-${{ inputs.worker_s3_redelivery && inputs.worker_s3_multipart_checkpoint }}-${{ inputs.worker_gcs_multipart_checkpoint }}-${{ inputs.worker_cloud_rust_restart }}
+  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.repl_task_dlq && 'history-task-dlq' || inputs.worker_s3_redelivery && 'worker-s3-redelivery' || inputs.worker_gcs_multipart_checkpoint && 'worker-gcs-redelivery' || inputs.worker_scheduler && 'worker-scheduler' || inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}-${{ inputs.worker_s3_multipart_checkpoint }}-${{ inputs.worker_gcs_multipart_checkpoint }}
   cancel-in-progress: true
 
 jobs:
@@ -421,13 +418,13 @@ jobs:
           CADENCE_S3_READER: "true"
           CADENCE_GATE_GCS: ${{ matrix.backend == 'gcs' }}
           CADENCE_GATE_MULTIPART_CHECKPOINT: ${{ inputs.worker_s3_multipart_checkpoint }}
-          RUST_RESTART: ${{ inputs.worker_cloud_rust_restart }}
+          RUST_RESTART: ${{ inputs.worker_s3_multipart_checkpoint == 'rust-restart' }}
         run: |
           if [ "$ARCHIVE_BACKEND" = gcs ]; then
             gate_args=(--worker-gcs-multipart-checkpoint --gcs-reader "$GITHUB_WORKSPACE/out/gcs-reader")
           else
             gate_args=(--worker-s3-redelivery)
-            if [ "$CADENCE_GATE_MULTIPART_CHECKPOINT" = "true" ]; then
+            if [ "$CADENCE_GATE_MULTIPART_CHECKPOINT" != "false" ]; then
               gate_args+=(--worker-s3-multipart-checkpoint)
             fi
           fi
