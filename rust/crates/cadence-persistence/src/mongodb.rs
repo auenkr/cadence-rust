@@ -49,7 +49,7 @@ impl MongoConfigError {
             || error.contains_label("NetworkTimeoutError")
             || match error.kind.as_ref() {
                 ErrorKind::Io(_) | ErrorKind::ServerSelection { .. } => true,
-                ErrorKind::Command(error) => error.code == 50,
+                ErrorKind::Command(error) => error.code == 50 || error.code_name == "MaxTimeMSExpired",
                 ErrorKind::Write(WriteFailure::WriteConcernError(error)) => error.code == 50,
                 _ => false,
             }

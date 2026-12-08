@@ -18,6 +18,7 @@ import (
 	"github.com/uber/cadence/common/persistence/nosql"
 	"github.com/uber/cadence/common/persistence/nosql/nosqlplugin"
 	"github.com/uber/cadence/common/persistence/nosql/nosqlplugin/mongodb"
+	"github.com/uber/cadence/common/types"
 )
 
 type testDatabase interface {
@@ -44,6 +45,13 @@ func entry(rowType int, version int64) *persistence.InternalConfigStoreEntry {
 	}
 }
 
+func configManager(cfg *config.NoSQL) persistence.ConfigStoreManager {
+	logger := log.NewNoop()
+	store, err := nosql.NewNoSQLConfigStore(*cfg.ConvertToShardedNoSQLConfig(), logger, metrics.NewNoopMetricsClient(), nil)
+	must(err)
+	return persistence.NewConfigStoreManagerImpl(store, logger)
+}
+
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -63,6 +71,13 @@ func main() {
 		require(rust.Version == 3 && rust.Timestamp.Unix() == -97 &&
 			fmt.Sprintf("%x", rust.Values.Data) == "5903ff" &&
 			rust.Values.GetEncodingString() == "thriftrw", "Go cannot read the Rust row")
+		manager := configManager(&cfg)
+		defer manager.Close()
+		decoded, err := manager.FetchDynamicConfig(ctx, 6)
+		must(err)
+		require(decoded.Snapshot.Version == 7 && decoded.Snapshot.Values.SchemaVersion == 1 &&
+			decoded.Snapshot.Values.Entries[0].Name == "test_parameter" &&
+			string(decoded.Snapshot.Values.Entries[0].Values[0].Value.Data) == `"test_value"`, "Go cannot decode Rust dynamic config")
 		return
 	case "seed":
 		must(admin.SetupTestDatabase("schema/mongodb/", 1))
@@ -105,6 +120,22 @@ func main() {
 	require(metadata == nil, "expected empty queue metadata")
 	_, err = db.SelectSemaphoreMetadata(ctx, "", "")
 	require(err.Error() == "SelectSemaphoreMetadata is not implemented", "wrong semaphore error")
+
+	manager := persistence.NewConfigStoreManagerImpl(store, logger)
+	must(manager.UpdateDynamicConfig(ctx, &persistence.UpdateDynamicConfigRequest{
+		Snapshot: &persistence.DynamicConfigSnapshot{
+			Version: 7,
+			Values: &types.DynamicConfigBlob{
+				SchemaVersion: 1,
+				Entries: []*types.DynamicConfigEntry{{
+					Name: "test_parameter",
+					Values: []*types.DynamicConfigValue{{
+						Value: &types.DataBlob{EncodingType: types.EncodingTypeJSON.Ptr(), Data: []byte(`"test_value"`)},
+					}},
+				}},
+			},
+		},
+	}, 6))
 
 	must(json.NewEncoder(os.Stdout).Encode(map[string]interface{}{
 		"empty": empty, "simple": simple.Version, "collision": collision.Error(), "rawCollision": rawCollision.Error(),
