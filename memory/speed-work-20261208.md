@@ -67,7 +67,7 @@ establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
 | [Before, all-Rust](https://github.com/auenkr/cadence-rust/actions/runs/48121131310) | `d33cf3944c26e4f5186fd75ea8e5d916231f465a` | Unprofiled two-arm, five repetitions | Success, artifact verification passed |
 | [History CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121089376) | `d33cf3944c26e4f5186fd75ea8e5d916231f465a` | One repetition, History perf | Success, artifact verification passed |
 | [Matching CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121021362) | `d33cf3944c26e4f5186fd75ea8e5d916231f465a` | One repetition, Matching perf | Success, artifact verification passed |
-| [Three-arm change isolation](https://github.com/auenkr/cadence-rust/actions/runs/48121390060) | `b077a8d7d` | Three repetitions, Rust control `d33cf3944` | Pending |
+| [Three-arm change isolation](https://github.com/auenkr/cadence-rust/actions/runs/48121390060) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | Three repetitions, Rust control `d33cf3944` | Success, all 27 measurements completed |
 | [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48121305532) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
 | [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48121305324) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | MySQL, Rust Worker, canary enabled | Success, including both canary suites |
 | [Three-arm blob copy isolation](https://github.com/auenkr/cadence-rust/actions/runs/48122543508) | `35186666c` | Three repetitions, Rust control `b077a8d7d` | Pending |
@@ -169,3 +169,24 @@ identical Rust binary SHA256 lists:
 | Rust Frontend/Matching | `58c2ea0e5d09953ed219ecf9a77df309b0b9dcd63bad37aea0ec04e57d196e7f` |
 | Rust History | `4da1f7f097d0cd035a51912aa1f5fce5a8fae94f54a78d69b9864bc3173ca203` |
 | Rust Worker | `31ac3e83996551ab23604b6aff0dbec6130bdd0cd33fe740efe0ef74f06ab9b0` |
+
+## Per-change comparisons
+
+### MySQL row ownership
+
+Run 48121390060 on AMD EPYC 9V45 ran Go, the original Rust control and
+the MySQL row change on the same runner. Each measurement completed
+1,000/1,000 workflows. The Go hash and Rust control hashes match the
+original baseline above. The candidate hashes match the first MySQL
+drop-in and canary run.
+
+| Concurrency | Go workflows/s | Rust before / after workflows/s | Paired change range | Rust before / after p95 ms | Rust before / after p99 ms |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 24.887 | 26.527 / 25.881 | −3.73% to +1.58% | 100.403 / 101.000 | 108.741 / 109.057 |
+| 16 | 67.727 | 70.175 / 69.844 | −11.58% to +3.36% | 422.175 / 418.679 | 498.972 / 485.799 |
+| 64 | 28.269 | 71.483 / 63.196 | −16.79% to +5.35% | 1575.214 / 1490.426 | 1711.396 / 1618.087 |
+
+The observed candidate medians were lower at all three concurrencies,
+and each paired range included a win and a loss. At c64 the candidate
+spent 9.358 s throttled in MySQL versus 6.613 s for the control. This run
+does not establish a throughput gain from eliminating the row copies.
