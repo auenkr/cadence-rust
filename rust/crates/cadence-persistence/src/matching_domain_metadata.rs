@@ -267,6 +267,15 @@ pub trait DomainMetadataPersistence: std::fmt::Debug + Send + Sync {
         Err("domain replication DLQ is unavailable for this persistence backend".into())
     }
 
+    /// Worker replication retries must distinguish service-busy from other DLQ errors.
+    fn enqueue_domain_replication_dlq_message_typed(
+        &self,
+        payload: Vec<u8>,
+    ) -> Result<i64, crate::history_contract::PersistenceError> {
+        self.enqueue_domain_replication_dlq_message(payload)
+            .map_err(crate::history_contract::PersistenceError::Internal)
+    }
+
     fn read_domain_replication_messages(
         &self,
         _last_message_id: i64,
