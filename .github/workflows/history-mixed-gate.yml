@@ -11,6 +11,10 @@ on:
         description: Compare parent-close policy processing after a graceful Go History shard transfer in both Worker arms
         type: boolean
         default: false
+      worker_cassandra_scanner:
+        description: Compare concrete scan/fix and Worker restart with Go core services on Cassandra
+        type: boolean
+        default: false
       worker_domain_deprecation:
         description: Compare Go and Rust Worker domain deprecation with Go Frontend, Matching and History
         type: boolean
@@ -82,7 +86,7 @@ concurrency:
 
 jobs:
   gate:
-    if: ${{ !inputs.worker_parent_close && !inputs.worker_parent_close_transfer && !inputs.worker_domain_deprecation && !inputs.history_task_dlq && !inputs.history_visibility && !inputs.history_preparing && inputs.history_semaphore == 'off' }}
+    if: ${{ !inputs.worker_parent_close && !inputs.worker_parent_close_transfer && !inputs.worker_domain_deprecation && !inputs.worker_cassandra_scanner && !inputs.history_task_dlq && !inputs.history_visibility && !inputs.history_preparing && inputs.history_semaphore == 'off' }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -446,20 +450,20 @@ jobs:
             !out/**/preparing-probe-gen/**
 
   worker-parent-close:
-    name: ${{ inputs.worker_domain_deprecation && 'Worker domain deprecation' || inputs.worker_parent_close_transfer && 'Worker parent close after History transfer' || 'Worker parent close' }}
-    if: ${{ github.repository == 'auenkr/cadence-rust' && (inputs.worker_parent_close || inputs.worker_parent_close_transfer || inputs.worker_domain_deprecation) }}
+    name: ${{ inputs.worker_cassandra_scanner && 'Worker Cassandra concrete scan and fix' || inputs.worker_domain_deprecation && 'Worker domain deprecation' || inputs.worker_parent_close_transfer && 'Worker parent close after History transfer' || 'Worker parent close' }}
+    if: ${{ github.repository == 'auenkr/cadence-rust' && (inputs.worker_parent_close || inputs.worker_parent_close_transfer || inputs.worker_domain_deprecation || inputs.worker_cassandra_scanner) }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     concurrency:
-      group: worker-mixed-${{ github.ref }}-${{ inputs.worker_domain_deprecation && 'deprecation' || inputs.worker_parent_close_transfer && 'parent-close-transfer' || 'parent-close' }}
+      group: worker-mixed-${{ github.ref }}-${{ inputs.worker_cassandra_scanner && 'cassandra-scanner' || inputs.worker_domain_deprecation && 'deprecation' || inputs.worker_parent_close_transfer && 'parent-close-transfer' || 'parent-close' }}
       cancel-in-progress: true
     defaults:
       run:
         shell: bash
     env:
-      WORKER_GATE: ${{ inputs.worker_domain_deprecation && 'worker-domain-deprecation' || 'worker-parent-close' }}
-      WORKER_PARENT_CLOSE_TRANSFER: ${{ inputs.worker_parent_close_transfer && !inputs.worker_domain_deprecation }}
-      CADENCE_GATE_TWO_HISTORY: ${{ inputs.worker_domain_deprecation && 'false' || 'true' }}
+      WORKER_GATE: ${{ inputs.worker_cassandra_scanner && 'worker-cassandra-scanner' || inputs.worker_domain_deprecation && 'worker-domain-deprecation' || 'worker-parent-close' }}
+      WORKER_PARENT_CLOSE_TRANSFER: ${{ inputs.worker_parent_close_transfer && !inputs.worker_domain_deprecation && !inputs.worker_cassandra_scanner }}
+      CADENCE_GATE_TWO_HISTORY: ${{ (inputs.worker_domain_deprecation || inputs.worker_cassandra_scanner) && 'false' || 'true' }}
       CADENCE_GATE_ES: ${{ inputs.worker_domain_deprecation && 'true' || 'false' }}
       CADENCE_GATE_KAFKA: ${{ inputs.worker_domain_deprecation && 'true' || 'false' }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/worker-mixed-target-${{ github.run_id }}-${{ github.run_attempt }}
@@ -482,7 +486,7 @@ jobs:
           test "$go_head" = "$(git rev-parse HEAD:go)"
           printf 'head=%s\ngo_head=%s\nrun_url=%s/%s/actions/runs/%s\n' \
             "$GITHUB_SHA" "$go_head" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" | tee out/source.txt
-          python3 -m py_compile tests/gates/run-frontend-gate.py
+          python3 -m py_compile tests/gates/run-frontend-gate.py tests/gates/worker_cassandra_scanner.py
           diff -u tests/frontend-gate/parent_close.go <(gofmt tests/frontend-gate/parent_close.go)
           diff -u tests/frontend-gate/worker_domain_deprecation.go <(gofmt tests/frontend-gate/worker_domain_deprecation.go)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/gate-bin/cadence-go-server" ./cmd/server)
@@ -493,7 +497,9 @@ jobs:
           transfer=()
           if [[ "$WORKER_PARENT_CLOSE_TRANSFER" == true ]]; then transfer+=(--worker-parent-close-transfer); fi
           status=0
-          tests/gates/run-frontend-mysql-lane.sh out/go "--$WORKER_GATE" go "${transfer[@]}" \
+          lane=tests/gates/run-frontend-mysql-lane.sh
+          if [[ "$WORKER_GATE" == worker-cassandra-scanner ]]; then lane=tests/gates/run-frontend-cassandra-lane.sh; fi
+          "$lane" out/go "--$WORKER_GATE" go "${transfer[@]}" \
             --go-server "$RUNNER_TEMP/gate-bin/cadence-go-server" \
             --go-cli "$RUNNER_TEMP/gate-bin/cadence-cli" \
             --driver "$RUNNER_TEMP/gate-bin/frontend-gate-driver" |& tee out/go.log || status=$?
@@ -519,7 +525,9 @@ jobs:
           transfer=()
           if [[ "$WORKER_PARENT_CLOSE_TRANSFER" == true ]]; then transfer+=(--worker-parent-close-transfer); fi
           status=0
-          tests/gates/run-frontend-mysql-lane.sh out/rust "--$WORKER_GATE" rust "${transfer[@]}" \
+          lane=tests/gates/run-frontend-mysql-lane.sh
+          if [[ "$WORKER_GATE" == worker-cassandra-scanner ]]; then lane=tests/gates/run-frontend-cassandra-lane.sh; fi
+          "$lane" out/rust "--$WORKER_GATE" rust "${transfer[@]}" \
             --go-server "$RUNNER_TEMP/gate-bin/cadence-go-server" \
             --go-cli "$RUNNER_TEMP/gate-bin/cadence-cli" \
             --driver "$RUNNER_TEMP/gate-bin/frontend-gate-driver" \
@@ -532,7 +540,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: ${{ inputs.worker_domain_deprecation && 'worker-domain-deprecation-mixed' || inputs.worker_parent_close_transfer && 'worker-parent-close-history-transfer' || 'worker-parent-close-mixed-history' }}
+          name: ${{ inputs.worker_cassandra_scanner && 'worker-cassandra-scanner-mixed' || inputs.worker_domain_deprecation && 'worker-domain-deprecation-mixed' || inputs.worker_parent_close_transfer && 'worker-parent-close-history-transfer' || 'worker-parent-close-mixed-history' }}
           path: |
             out/*.txt
             out/*.exit
@@ -543,6 +551,7 @@ jobs:
             out/*/*.log
             out/*/run/*.json
             out/*/run/*.log
+            out/*/run/blobstore/*
             out/*/run/*.cmd
             out/*/run/*.sha256
             out/*/run/*.yaml

@@ -34,6 +34,8 @@ ap.add_argument('--worker-parent-close-transfer', action='store_true',
                 help='gracefully move the terminate child shard while the SDK parent is open')
 ap.add_argument('--worker-domain-deprecation', choices=['go', 'rust'],
                 help='run only the domain deprecation workflow with Go Frontend, Matching and History')
+ap.add_argument('--worker-cassandra-scanner', choices=['go', 'rust'],
+                help='run concrete execution scan/fix with only the selected Worker on Cassandra')
 ap.add_argument('--rust-outbound', choices=['grpc', 'tchannel'], default='grpc')
 ap.add_argument('--sdk-timeout-seconds', type=int, default=900,
                 help='SDK driver wall-clock limit, including restart and shutdown (default: 900)')
@@ -76,7 +78,7 @@ if args.go_matching and (args.rust_history_binary or args.rust_worker_binary):
     ap.error('--go-matching requires Go History and Worker')
 isolated_history = args.history_visibility_fixture or args.history_semaphore or args.history_preparing
 if sum(map(bool, (args.go_rebalance_capture, args.worker_rebalance_live,
-                  args.worker_parent_close, args.worker_domain_deprecation,
+                  args.worker_parent_close, args.worker_domain_deprecation, args.worker_cassandra_scanner,
                   args.worker_async_recovery, args.worker_s3_redelivery,
                   args.worker_gcs_multipart_checkpoint, args.worker_scheduler,
                   args.history_semaphore, args.history_visibility_fixture, args.history_preparing))) > 1:
@@ -105,7 +107,7 @@ if args.worker_s3_redelivery:
 elif args.worker_gcs_multipart_checkpoint:
     if not (args.database == 'mysql' and args.gcs_endpoint and args.gcs_seed and args.gcs_reader):
         ap.error('--worker-gcs-multipart-checkpoint requires MySQL and the GCS endpoint, seed and reader')
-elif not args.driver and not isolated_history:
+elif not args.driver and not (isolated_history or args.worker_cassandra_scanner):
     ap.error('--driver is required')
 if args.go_rebalance_capture and not args.go_server:
     ap.error('--go-rebalance-capture requires --go-server')
@@ -129,6 +131,14 @@ elif args.worker_domain_deprecation:
     if not (args.database == 'mysql' and args.go_server and args.go_cli and args.es_url) or args.two_history:
         ap.error('--worker-domain-deprecation needs MySQL, --go-server, --go-cli and Elasticsearch with one History host')
     if args.worker_domain_deprecation == 'rust' and not (args.rust_binary and args.rust_root):
+        ap.error('the Rust Worker arm needs --rust-binary (cadence-worker) and --rust-root')
+elif args.worker_cassandra_scanner:
+    if not (args.database == 'cassandra' and args.go_server and args.go_cli) or args.two_history:
+        ap.error('--worker-cassandra-scanner requires the disposable Cassandra lane and Go core')
+    if (not os.environ.get('CADENCE_CASSANDRA_DOCKER_CONTAINER')
+            or os.environ.get('CADENCE_CASSANDRA_CONTACT_POINTS') != '127.0.0.1'):
+        ap.error('run --worker-cassandra-scanner with run-frontend-cassandra-lane.sh')
+    if args.worker_cassandra_scanner == 'rust' and not (args.rust_binary and args.rust_root):
         ap.error('the Rust Worker arm needs --rust-binary (cadence-worker) and --rust-root')
 elif not (args.go_rebalance_capture or args.worker_rebalance_live or isolated_history) and not (args.rust_binary and args.go_cli and args.rust_root):
     ap.error('the mixed gate needs --rust-binary, --go-cli and --rust-root')
@@ -228,6 +238,12 @@ if args.worker_rebalance_live and 'system.enableFailoverManager:' not in dyn:
     dyn += '\nsystem.enableFailoverManager:\n  - value: true\n'
 if args.worker_scheduler:
     dyn += '\nworker.schedulerRefreshInterval:\n  - value: "2s"\n'
+if args.worker_cassandra_scanner:
+    from worker_cassandra_scanner import DOMAIN
+    dyn += ('\nworker.executionsScannerEnabled:\n  - value: true\n'
+            'worker.concreteExecutionFixerEnabled:\n  - value: true\n'
+            'worker.concreteExecutionFixerDomainAllow:\n'
+            f'  - value: true\n    constraints: {{domainName: "{DOMAIN}"}}\n')
 if args.history_semaphore:
     dyn += '\nsystem.enableDistributedSemaphore:\n  - value: true\n'
 if args.es_url:
@@ -259,7 +275,7 @@ if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'off':
 (work / 'config/base.yaml').write_text((root / 'go/config/base.yaml').read_text())
 matching_seed = 'MATCHING_PORT' if args.go_matching or args.go_rebalance_capture or args.worker_parent_close or isolated_history else 'RUST_MATCHING_PORT'
 if (args.worker_async_recovery or args.worker_rebalance_live or worker_archival_recovery
-        or args.worker_scheduler or args.worker_domain_deprecation):
+        or args.worker_scheduler or args.worker_domain_deprecation or args.worker_cassandra_scanner):
     # Ringpop sizes bootstrap quorum from the seed list. The core has to be
     # ready before the independently managed Worker joins it.
     seed_keys = ['FRONTEND_PORT', 'HISTORY_PORT', 'MATCHING_PORT']
@@ -1055,6 +1071,36 @@ try:
         raise SystemExit(0)
     if args.worker_parent_close:
         worker_parent_close_gate()
+        raise SystemExit(0)
+    if args.worker_cassandra_scanner:
+        from worker_cassandra_scanner import verify_scanner
+
+        arm = args.worker_cassandra_scanner
+        worker_name, worker_cmd = prepare_worker_only_stack(arm)
+
+        def start_scanner_worker(phase):
+            process = f'{worker_name}-{phase}'
+            service_names[-1] = process
+            start(process, worker_cmd)
+            if arm == 'go':
+                ready = wait_go_services(process, ['worker'], f'{phase}-go-worker-ready')
+            else:
+                ready = wait_port(ports['WORKER_PORT'], 120, process)
+                runtime = subprocess.check_output(
+                    ['sha256sum', f'/proc/{procs[process].pid}/exe'], text=True)
+                (work / f'{phase}-rust-runtime.sha256').write_text(runtime)
+                built = (work / 'rust-binary.sha256').read_text()
+                record(f'{phase}-rust-worker-executable', runtime.split()[0] == built.split()[0])
+            if not ready:
+                raise RuntimeError(f'{phase} Worker did not start')
+
+        verify_scanner(
+            work=work, cli=cli_g, start_worker=start_scanner_worker,
+            stop_worker=lambda: kill(service_names[-1]), record=record,
+            cassandra=['docker', 'exec', os.environ['CADENCE_CASSANDRA_DOCKER_CONTAINER'],
+                       'cqlsh', '-k', cassandra_keyspace],
+        )
+        record_services_alive('after')
         raise SystemExit(0)
     if args.worker_domain_deprecation:
         worker_name, worker_cmd = prepare_worker_only_stack(args.worker_domain_deprecation)
