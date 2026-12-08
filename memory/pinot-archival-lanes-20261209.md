@@ -23,7 +23,7 @@ scripts/ci/gh-run.sh dispatch rust-ci.yml "$branch" clean_target=true
 | Lane | Source head | Result |
 | --- | --- | --- |
 | Pinot visibility | `730424134e9e56354c0d55fbfe05cece68846ccd` | Go visibility assertions passed. Rust startup hit a port conflict. [48182105318](https://github.com/auenkr/cadence-rust/actions/runs/48182105318) |
-| Pinot visibility with standalone Rust services | `ffd8572037f044632abbeea057840e588448607b` | Running. [48184595989](https://github.com/auenkr/cadence-rust/actions/runs/48184595989) |
+| Pinot visibility with standalone Rust services | `ffd8572037f044632abbeea057840e588448607b` | Go passed. Rust History and Frontend panicked during Pinot client construction. [48184595989](https://github.com/auenkr/cadence-rust/actions/runs/48184595989) |
 | S3 restart | `2159bc2be90b61eb4ed5c82d5b7a04cf09573b53` | Passed. [48180602626](https://github.com/auenkr/cadence-rust/actions/runs/48180602626) |
 | GCS restart | `50cd5bdba740f43e569f04326ea1abcb354b3d09` | Passed. [48179929307](https://github.com/auenkr/cadence-rust/actions/runs/48179929307) |
 | Filestore restart | `730424134e9e56354c0d55fbfe05cece68846ccd` | Passed. [48182105401](https://github.com/auenkr/cadence-rust/actions/runs/48182105401) |
@@ -38,11 +38,13 @@ Filestore matched the Go baseline's normalized history events, signal input and 
 
 The extended replay used Rust test executable SHA256 `1c2e1f242ab57e7be43eb7647b146ea9af7cd4f9b683b9f5fb9b3e4743dde06d`, Go server `f70796062e33b49bf1a53b7361d388a82c80993d521cb8576c4a68a06e84b948` and capture driver `a722faa51f85165855ba311d3c00c94e1153afabf962d3e0b556a1be7f100997`.
 
-At `2159bc2be90b61eb4ed5c82d5b7a04cf09573b53`, Pinot's Go arm passed the equality queries for all three rows and panicked in Count on `CustomIntField >= 41`. The Rust server built as `bdd154659cc4d1d2ff3688c10410701bdaf36bb0a3546fc695cc155f2af89d9e` and the run stopped before launching it. [48180602837](https://github.com/auenkr/cadence-rust/actions/runs/48180602837)
+At `2159bc2be90b61eb4ed5c82d5b7a04cf09573b53`, Pinot's Go arm passed the equality queries for all three rows and panicked in Count on `CustomIntField >= 41`. The broker returned SQL parsing error 150 because Go emits the two-argument form of `JSON_EXTRACT_SCALAR` and Pinot 1.4.0 expects three or four arguments. Go `PinotClient.CountByQuery` then dereferenced the absent result table. The Rust server built as `bdd154659cc4d1d2ff3688c10410701bdaf36bb0a3546fc695cc155f2af89d9e` and the run stopped before launching it. The parity probe exercises equality filters and still verifies integer attribute values in returned rows. [48180602837](https://github.com/auenkr/cadence-rust/actions/runs/48180602837)
 
 At `730424134e9e56354c0d55fbfe05cece68846ccd` the Go Pinot SDK probe completed, including supported List, Scan, Count and attribute queries. The running Go server SHA256 was `2a4d974098928a63564e8803bf5735a2a0478fb3a1987c523995041950cf011c`. Rust built with SHA256 `bdd154659cc4d1d2ff3688c10410701bdaf36bb0a3546fc695cc155f2af89d9e` and exited before readiness with `EADDRINUSE` while trying to serve HTTP on 8080. The retry requests an ephemeral HTTP port. The SDK continues to use the configured Frontend TChannel endpoint. [48182105318](https://github.com/auenkr/cadence-rust/actions/runs/48182105318)
 
 The split run superseded the port-only retry at `09d778baaafd4c0ccc53b70682dcbc57a7f44fcb` because `cadence-server` alone cannot launch the standalone History and Worker implementations. [48184205242](https://github.com/auenkr/cadence-rust/actions/runs/48184205242)
+
+The split gate passed the Go baseline, stopped Go, then found that Rust History and Frontend both panicked when configuring Pinot. Tokio rejected a blocking runtime created by `reqwest::blocking::Client::new` in async startup. Pinot now initializes its shared HTTP client on the first blocking query. A Tokio unit test covers creation during async service startup. The failed build recorded Rust server `ed0372bfc99e903ee499caf5705d56bb840d7c6bdd69327178be7028fbb99146`, History `e746a04bdf6121efab720132326f9d188e5cc18fc2aebaf87806df2763811983` and Worker `09668c5f34247a4b864fa5f264fd3a052ccad84bb9b197d9b51c27a14cafe0b9`. The running Go server matched build SHA256 `378209a61ce1cf21750ffd46dbfb834cd5b33ad37e11fa2051a919d929f31129`. [48184595989](https://github.com/auenkr/cadence-rust/actions/runs/48184595989)
 
 The filestore Go baseline at that same head read an empty history between source deletion and file creation, then indexed the empty event list. It stopped before Rust startup. The Rust Worker build SHA256 was `807ec7b5b48f762804a52f5c463ad62b7de93d11380277ebc56aae40493c568d`. [48180602608](https://github.com/auenkr/cadence-rust/actions/runs/48180602608)
 
