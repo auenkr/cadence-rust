@@ -831,6 +831,7 @@ fn start_scanner(
         );
         let db = stores.task_store();
         let mut opts = sc::tasklist_scavenger::Options::from_dynconfig(dynamic.clone());
+        opts.manual_latency_histogram = svc.persistence.enable_persistence_latency_histogram_metrics;
         opts.domain_name =
             sc::tasklist_scavenger::domain_name_lookup(stores.domain_metadata.clone());
         let metrics = metrics.clone();
@@ -864,6 +865,7 @@ fn start_scanner(
             describe: sc::history_scavenger::grpc_describe(resolver),
             domain_name: sc::tasklist_scavenger::domain_name_lookup(stores.domain_metadata.clone()),
             metrics: metrics.clone(),
+            manual_latency_histogram: svc.persistence.enable_persistence_latency_histogram_metrics,
             max_retention_days: {
                 let d = dynamic.clone();
                 std::sync::Arc::new(move || d.int("system.maxRetentionDays", 30))

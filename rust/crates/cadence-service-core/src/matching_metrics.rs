@@ -33,6 +33,8 @@ pub enum HistogramSpec {
     GoLow1ms100s,
     /// Go `common/metrics.Mid1To16k`, used for integer attempt counts.
     GoMid1To16k,
+    /// Go `common/metrics.Mid8B16MB`, used for archival byte counts.
+    GoMid8B16MB,
     /// Go `PersistenceLatencyBuckets` (explicit duration buckets, 1ms..60s).
     GoPersistenceLatency,
     /// Go `ResponseRowSizeBuckets`: 0 then 1..65536 powers of two.
@@ -74,6 +76,11 @@ pub fn go_response_payload_size_bounds() -> Vec<i64> {
 /// buckets; `None` for duration or exponential specs.
 pub fn go_value_histogram_bounds(spec: HistogramSpec) -> Option<Vec<i64>> {
     match spec {
+        HistogramSpec::GoMid8B16MB => Some(
+            std::iter::once(0)
+                .chain((0..=128).map(|index| (8.0 * 2_f64.powf(f64::from(index) / 4.0)) as i64))
+                .collect(),
+        ),
         HistogramSpec::GoResponseRowSize => Some(go_response_row_size_bounds()),
         HistogramSpec::GoResponsePayloadSize => Some(go_response_payload_size_bounds()),
         _ => None,
@@ -106,6 +113,7 @@ impl MetricSink for HistogramTagSink {
                 HistogramSpec::GoDefault1ms100s => ("1ms", "17m28.576s", "2"),
                 HistogramSpec::GoLow1ms100s => ("1ms", "17m28.576s", "1"),
                 HistogramSpec::GoMid1To16k => ("8", "524288", "2"),
+                HistogramSpec::GoMid8B16MB => ("8", "34359738368", "2"),
             };
             for (key, value) in [
                 ("histogram_start", start),
@@ -421,6 +429,25 @@ pub fn record_persistence_manual_latency(
         tags: BTreeMap::from([(OPERATION_TAG.to_owned(), operation.to_owned())]),
         histogram: Some(HistogramSpec::GoPersistenceLatency),
     });
+}
+
+/// Process hostname used by Go's persistence metrics.
+pub fn persistence_host_name() -> &'static str {
+    static HOSTNAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    HOSTNAME.get_or_init(|| {
+        let mut hostname = [0 as libc::c_char; 256];
+        // SAFETY: the array is writable for its full length and is explicitly
+        // terminated before converting the result to a C string.
+        let result = unsafe { libc::gethostname(hostname.as_mut_ptr(), hostname.len()) };
+        if result != 0 {
+            return String::new();
+        }
+        hostname[hostname.len() - 1] = 0;
+        // SAFETY: the buffer was zero-initialized and its final byte is NUL.
+        unsafe { std::ffi::CStr::from_ptr(hostname.as_ptr()) }
+            .to_string_lossy()
+            .into_owned()
+    })
 }
 
 /// Go `base.recordLatencyHistogram`: the per-host series is emitted on Go's

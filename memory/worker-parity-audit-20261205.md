@@ -348,3 +348,11 @@ Reproduce the split gates with `docker-dropin-e2e.yml worker_impl=rust archival=
 - The Worker package format, Clippy and tests succeeded for the hostname override at `1ae2d75a4132be1736fc8f38d0cee242595488fc`. [48075609317](https://github.com/auenkr/cadence-rust/actions/runs/48075609317)
 - The first authenticated lane for `02a0a0ff0` failed before either Worker started. The broker reported a null keystore location for the custom listener. The fixture now sets the standard Kafka keystore location and password properties. The Rust build for that run succeeded with SHA256 `d218e65455d1c98ed616254e13e855ea2d16bbe630fa6bef297706303c84ccbe`. [48076080575](https://github.com/auenkr/cadence-rust/actions/runs/48076080575)
 - CI rustfmt produced the scanner helper formatting patch for `acf0dbbfe`. [48077621864](https://github.com/auenkr/cadence-rust/actions/runs/48077621864)
+
+### Part 10 scanner and archival follow-up
+
+| Go | Rust | Status |
+|---|---|---|
+| History scavenger `Scavenger.Run` / `startTaskProcessor` | `scanner/history_scavenger.rs`, `sdk/activity.rs` | The SDK context now wakes the scout and its processors on a heartbeat cancellation or deadline. The history RPC carries the remaining deadline, and processor futures are joined on exit. This cancels awaited RPCs. Synchronous SQL/storage operations still require native cancellation support. A unit test covers both context wakeups. |
+| Go metered persistence `recordLatencyHistogram` | `scanner/persistence_metrics.rs` | Task-list and history scavengers emit the per-host latency histogram using the OS hostname and emit the operation manual histogram when enabled in persistence configuration. |
+| S3 and GCS archive metrics | `archiver/activities.rs`, `metrics.rs` | Worker connects the shared backend metrics to its configured sink. Byte-size histograms use Go Mid8B16MB buckets. Activity and backend latency histograms and timers emit both the domain and aggregate series. The adapter test checks byte values, bounds, and labels. |

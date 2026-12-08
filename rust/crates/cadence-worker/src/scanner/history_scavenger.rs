@@ -134,6 +134,7 @@ pub struct Deps {
     pub describe: DescribeFn,
     pub domain_name: super::tasklist_scavenger::DomainNameFn,
     pub metrics: Sink,
+    pub manual_latency_histogram: bool,
     pub max_retention_days: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
@@ -209,6 +210,7 @@ where
             &deps.metrics,
             started.elapsed(),
             result.as_ref().err().map(Into::into),
+            deps.manual_latency_histogram,
         );
         let page = match result {
             Ok(p) => p,
@@ -373,6 +375,7 @@ async fn process_task(
                 &deps.metrics,
                 started.elapsed(),
                 result.as_ref().err().map(Into::into),
+                deps.manual_latency_histogram,
             );
             match result {
                 Ok(()) => {

@@ -29,6 +29,7 @@ pub struct Options {
     pub enable_cleaning: Arc<dyn Fn() -> bool + Send + Sync>,
     pub max_tasks_per_job: Arc<dyn Fn() -> usize + Send + Sync>,
     pub executor_poll_interval: Duration,
+    pub manual_latency_histogram: bool,
     /// Go `cache.DomainCache.GetDomainName`, looked up before each
     /// persistence call (db.go); a lookup error fails that call.
     pub domain_name: DomainNameFn,
@@ -72,6 +73,7 @@ impl Default for Options {
             enable_cleaning: Arc::new(|| false),
             max_tasks_per_job: Arc::new(|| 256),
             executor_poll_interval: Duration::from_secs(60),
+            manual_latency_histogram: false,
             domain_name: Arc::new(|_| Ok(String::new())),
         }
     }
@@ -99,6 +101,7 @@ impl Options {
                     .max(0) as usize
             }),
             executor_poll_interval: Duration::from_secs(60),
+            manual_latency_histogram: false,
             domain_name: Arc::new(|_| Ok(String::new())),
         }
     }
@@ -422,6 +425,7 @@ impl Scavenger {
                 &self.metrics,
                 started.elapsed(),
                 result.as_ref().err().map(Into::into),
+                self.opts.manual_latency_histogram,
             );
             let error = match result {
                 Ok(value) => return Ok(value),

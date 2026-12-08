@@ -27,23 +27,7 @@ fn domain_name_for(
         .and_then(|response| response.domain_info.map(|info| info.name))
         .filter(|name| !name.is_empty())
 }
-pub(crate) fn matching_host_name() -> &'static str {
-    static HOSTNAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    HOSTNAME.get_or_init(|| {
-        let mut hostname = [0 as libc::c_char; 256];
-        // SAFETY: the array is writable for its full length and is explicitly
-        // terminated before converting the result to a C string.
-        let result = unsafe { libc::gethostname(hostname.as_mut_ptr(), hostname.len()) };
-        if result != 0 {
-            return String::new();
-        }
-        hostname[hostname.len() - 1] = 0;
-        // SAFETY: the buffer was zero-initialized and its final byte is NUL.
-        unsafe { std::ffi::CStr::from_ptr(hostname.as_ptr()) }
-            .to_string_lossy()
-            .into_owned()
-    })
-}
+pub(crate) use cadence_service_core::matching_metrics::persistence_host_name as matching_host_name;
 fn task_delete_batch_size_provider(
     domains: cadence_persistence::InMemoryDomainStore,
     overlay: Arc<Mutex<crate::admin::DynamicConfigOverlay>>,

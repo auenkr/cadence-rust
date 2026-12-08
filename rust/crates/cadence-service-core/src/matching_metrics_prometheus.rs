@@ -452,7 +452,9 @@ impl MetricSink for PrometheusMetricSink {
                 }
                 Some(
                     spec
-                    @ (HistogramSpec::GoResponseRowSize | HistogramSpec::GoResponsePayloadSize),
+                    @ (HistogramSpec::GoResponseRowSize
+                            | HistogramSpec::GoResponsePayloadSize
+                            | HistogramSpec::GoMid8B16MB),
                 ) => {
                     let bounds = crate::matching_metrics::go_value_histogram_bounds(spec)
                         .unwrap_or_default();

@@ -6,7 +6,8 @@ use cadence_persistence::{
     matching_task_store::{BackendErrorKind, MatchingTaskStoreError},
 };
 use cadence_service_core::matching_metrics::{
-    record_persistence_empty_response, record_persistence_response_payload,
+    persistence_host_name, record_persistence_empty_response, record_persistence_host_latency,
+    record_persistence_manual_latency, record_persistence_response_payload,
     record_persistence_response_rows, HistogramSpec,
 };
 
@@ -94,7 +95,13 @@ impl Request<'_> {
         metrics::inc_counter(sink.as_ref(), self.operation, counter, &self.tags());
     }
 
-    pub fn finished(&self, sink: &Sink, elapsed: Duration, error: Option<ErrorClass>) {
+    pub fn finished(
+        &self,
+        sink: &Sink,
+        elapsed: Duration,
+        error: Option<ErrorClass>,
+        manual_latency_histogram: bool,
+    ) {
         let tags = self.tags();
         let (latency, histogram) = if self.domain.is_some() {
             metrics::record_timer(
@@ -113,6 +120,13 @@ impl Request<'_> {
         };
         metrics::record_timer_tagged_only(sink.as_ref(), self.operation, latency, elapsed, &tags);
         self.histogram(sink, histogram, elapsed, &tags);
+        let host = persistence_host_name();
+        if !host.is_empty() {
+            record_persistence_host_latency(sink.as_ref(), host, elapsed);
+        }
+        if manual_latency_histogram {
+            record_persistence_manual_latency(sink.as_ref(), self.operation, elapsed);
+        }
         if let Some(error) = error {
             self.record_error(sink, error, &tags);
         }
@@ -235,6 +249,38 @@ mod tests {
         for event in events {
             assert_eq!(event.tags.len(), 2);
             assert_eq!(event.tags["task_category"], "none");
+        }
+    }
+
+    #[test]
+    fn persistence_latency_uses_go_host_and_manual_histogram_scopes() {
+        let recorded = Arc::new(RecordingMetricSink::default());
+        let sink: Sink = recorded.clone();
+        let request = Request {
+            operation: "GetTasks",
+            domain: Some("demo"),
+            is_retry: true,
+        };
+        request.finished(&sink, Duration::from_millis(2), None, true);
+        let events = recorded.events();
+        let manual = events
+            .iter()
+            .find(|event| event.name == "persistence_latency_histogram")
+            .unwrap();
+        assert_eq!(manual.tags.len(), 1);
+        assert_eq!(manual.tags["operation"], "GetTasks");
+        assert_eq!(manual.histogram, Some(HistogramSpec::GoPersistenceLatency));
+        let per_host = events
+            .iter()
+            .find(|event| event.name == "persistence_latency_histogram_per_host");
+        let host = persistence_host_name();
+        if host.is_empty() {
+            assert!(per_host.is_none());
+        } else {
+            let per_host = per_host.unwrap();
+            assert_eq!(per_host.tags["host"], host);
+            assert_eq!(per_host.tags["operation"], "persistence_operations");
+            assert_eq!(per_host.tags.len(), 2);
         }
     }
 }
