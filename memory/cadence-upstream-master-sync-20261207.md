@@ -303,3 +303,11 @@ Reran the paired benchmark on the old candidate bc6756805 (48019120674, EPYC 776
 - Master: c1 +0.73%, c16 -8.00%, c64 -2.53%.
 - 56ca96557 (48004834091, EPYC 7763): +2.92 / +5.76 / +1.11%.
 So the same old code that showed +10.8/+28.8/+147.4% on EPYC 9V74 (47984200877) is ~even with Go on other runners: that run was an outlier (its Go arm was unusually slow at c64), not a regression from the DLQ fix. Honest summary: all-Rust throughput is roughly at parity with Go (within about ±8%) on GitHub runners; at c64 Rust usually has lower p99.
+
+## Live resync on Go 1942827eb (2026-12-09)
+
+- The Cassandra standby History task DLQ failover and SDK completion passed again on the newer Go pin with isolated Rust History. The 23 checks include the persisted user timer, initial and advanced acknowledgments, task removal, and exactly one timer firing on the destination failover version. The pinned Admin DLQ API supports replication and domain queues. [Live run](https://github.com/auenkr/cadence-rust/actions/runs/48174346027)
+- Category 4 Cassandra processing is verified again on the newer Go pin. Standalone Rust History replayed Go-encoded start, upsert and close rows with `history.enableVisibilityQueue=true`, and the gate verified effects, ack and removal after restart. This closes the runtime reader/executor item above. Normal pinned workflows still enqueue transfer tasks, so new category 4 write notifications are outside the gate's evidence. [Live run](https://github.com/auenkr/cadence-rust/actions/runs/48174589232)
+- The Preparing fixture passed on the newer pin with Go Frontend, Matching and Worker. Both History implementations preserved the rows and import fields, rejected a public signal, and rejected the internal Preparing-ended RPC with the same typed error and message. The pin leaves import completion unsupported. [Live run](https://github.com/auenkr/cadence-rust/actions/runs/48174879764)
+
+[Resync dispatches, executable hashes and remaining upstream boundaries](resync-live-gates-20261209.md)
