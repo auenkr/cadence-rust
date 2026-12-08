@@ -35,6 +35,10 @@ on:
         description: Also run the async workflow (Kafka) acceptance steps
         type: boolean
         default: true
+      go_matching:
+        description: In the single-cluster lane, replace only Go Frontend
+        type: boolean
+        default: false
       es:
         description: Also run the advanced visibility (Elasticsearch + Kafka + Go indexer) steps; requires kafka
         type: boolean
@@ -153,6 +157,10 @@ jobs:
           CADENCE_GATE_GCS: ${{ inputs.gcs }}
           CADENCE_GATE_TWO_HISTORY: ${{ inputs.two_history }}
         run: |
+          MATCHING_ARGS=()
+          if [ "${{ inputs.go_matching }}" = true ]; then
+            MATCHING_ARGS=(--go-matching)
+          fi
           set +e
           if [ -n "${{ inputs.repl_rust_cluster }}" ]; then
             tests/gates/run-history-repl-lane.sh ${{ inputs.database || 'mysql' }} out/gate \
@@ -175,14 +183,14 @@ jobs:
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
               --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
               --driver "$GITHUB_WORKSPACE/out/frontend-gate-driver" \
-              --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound ${{ inputs.outbound_transport || 'grpc' }} > out/gate.log 2>&1
+              --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound ${{ inputs.outbound_transport || 'grpc' }} "${MATCHING_ARGS[@]}" > out/gate.log 2>&1
           else
             tests/gates/run-frontend-${{ inputs.database || 'mysql' }}-lane.sh out/gate \
               --rust-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
               --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
               --driver "$GITHUB_WORKSPACE/out/frontend-gate-driver" \
-              --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound ${{ inputs.outbound_transport || 'grpc' }} > out/gate.log 2>&1
+              --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound ${{ inputs.outbound_transport || 'grpc' }} "${MATCHING_ARGS[@]}" > out/gate.log 2>&1
           fi
           echo $? > out/gate.exit
           grep -E '^(GATE|STEP|SDK|---|RESULT|panic)' out/gate.log | cut -c1-400

@@ -52,6 +52,7 @@ ap.add_argument('--worker-gcs-multipart-checkpoint', action='store_true',
 ap.add_argument('--worker-scheduler', choices=['go', 'rust'],
                 help='run the scheduler timer restart gate, with Go Frontend, Matching and History')
 ap.add_argument('--es-url', help='http://host:port of Elasticsearch; enables advanced visibility (needs --kafka-broker for the Go indexer)')
+ap.add_argument('--go-matching', action='store_true', help='run only Rust Frontend with Go Matching, History and Worker')
 ap.add_argument('--es-index', default='cadence-visibility-dev')
 ap.add_argument('--es-version', default='v7')
 ap.add_argument('--es-container', help='docker container of the ES/OpenSearch node; enables the restart-resilience steps')
@@ -65,6 +66,8 @@ ap.add_argument('--gcs-bucket', default='cadence-archival-gate-gcs')
 ap.add_argument('--gcs-seed', help='path of the gcs-seed Go helper (prints Go gstorage history filenames)')
 ap.add_argument('--gcs-reader', help='path of the pinned Go gstorage history reader')
 args = ap.parse_args()
+if args.go_matching and (args.rust_history_binary or args.rust_worker_binary):
+    ap.error('--go-matching requires Go History and Worker')
 if sum(map(bool, (args.go_rebalance_capture, args.worker_rebalance_live,
                   args.worker_parent_close, args.worker_domain_deprecation,
                   args.worker_async_recovery, args.worker_s3_redelivery,
@@ -223,7 +226,7 @@ if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'off':
             rust_dyn += f'\n{k}:\n  - value: false\n'
 (work / 'rust-dynamic-config.yaml').write_text(rust_dyn + f'\nsystem.enableGRPCOutbound:\n  - value: {str(args.rust_outbound == "grpc").lower()}\nfrontend.sendRawWorkflowHistory:\n  - value: true\n' + (''.join(f'\n{k}:\n  - value: true\n' for k in ('history.enableTimerQueueV2', 'history.enableTransferQueueV2') if k + ':' not in dyn) if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'true' else ''))
 (work / 'config/base.yaml').write_text((root / 'go/config/base.yaml').read_text())
-matching_seed = 'MATCHING_PORT' if args.go_rebalance_capture or args.worker_parent_close else 'RUST_MATCHING_PORT'
+matching_seed = 'MATCHING_PORT' if args.go_matching or args.go_rebalance_capture or args.worker_parent_close else 'RUST_MATCHING_PORT'
 if (args.worker_async_recovery or args.worker_rebalance_live or worker_archival_recovery
         or args.worker_scheduler or args.worker_domain_deprecation):
     # Ringpop sizes bootstrap quorum from the seed list. The core has to be
@@ -377,7 +380,11 @@ if args.rust_history_binary and args.two_history:
 worker_name = ('rust-worker' if args.rust_worker_binary else 'go-worker') if args.rust_history_binary else 'go-history-worker'
 history_name = 'rust-history' if args.rust_history_binary else worker_name
 history2_name = 'rust-history-2' if args.rust_history_binary else 'go-history-2'
-service_names = [worker_name, 'rust-matching', 'rust-frontend']
+matching_name = worker_name if args.go_matching else 'rust-matching'
+matching_grpc = ports[matching_seed + '_GRPC']
+service_names = [worker_name, 'rust-frontend']
+if not args.go_matching:
+    service_names.insert(1, matching_name)
 if args.rust_history_binary:
     service_names.append(history_name)
 if args.two_history:
@@ -471,9 +478,9 @@ rust_frontend = lambda: [args.rust_binary, 'start', '--config', work / 'rust.yam
 frontend_env = {
     **os.environ,
     'CADENCE_HISTORY_TCHANNEL_ADDR': f'127.0.0.1:{ports["HISTORY_PORT"]}',
-    'CADENCE_MATCHING_TCHANNEL_ADDR': f'127.0.0.1:{ports["RUST_MATCHING_PORT"]}',
+    'CADENCE_MATCHING_TCHANNEL_ADDR': f'127.0.0.1:{ports[matching_seed]}',
     'CADENCE_HISTORY_GRPC_PORT': ports['HISTORY_PORT_GRPC'],
-    'CADENCE_MATCHING_GRPC_PORT': ports['RUST_MATCHING_PORT_GRPC'],
+    'CADENCE_MATCHING_GRPC_PORT': matching_grpc,
 }
 cli_t = [args.go_cli, '--address', f'127.0.0.1:{ports["FRONTEND_PORT"]}', '--transport', 'tchannel']
 cli_g = [args.go_cli, '--address', f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}', '--transport', 'grpc']
@@ -966,6 +973,8 @@ try:
         raise SystemExit(0)
     (work / 'rust-binary.sha256').write_text(subprocess.run(['sha256sum', str(args.rust_binary)], capture_output=True, text=True).stdout)
     go_services = 'worker' if args.rust_history_binary else 'history,worker'
+    if args.go_matching:
+        go_services += ',matching'
     if args.rust_worker_binary:
         # Go `--auto-setup` equivalent (the Go server is not part of this stack).
         go_services = ''
@@ -1007,10 +1016,6 @@ try:
         history_cmd = lambda cfg: [args.rust_history_binary, '--config', cfg, '--root', work, 'start', '--services', 'history']
         start(history_name, history_cmd(work / 'rust.yaml'))
         history2_cmd = lambda: history_cmd(work / 'rust-history2.yaml')
-        (work / 'service-stack.json').write_text(json.dumps({
-            'history': 'rust', 'frontend': 'rust', 'matching': 'rust', 'worker': 'rust' if args.rust_worker_binary else 'go',
-            'goServices': go_services, 'historyHosts': 2 if args.two_history else 1,
-        }, indent=2))
     else:
         ready = wait_port(ports['HISTORY_PORT_GRPC'], 240, history_name)
         record('go-history-listening', ready)
@@ -1019,9 +1024,15 @@ try:
         history2_cmd = lambda: [args.go_server, '--config', work / 'config2', '--zone', plugin, 'start', '--services', 'history']
     if args.two_history:
         start(history2_name, history2_cmd())
+    (work / 'service-stack.json').write_text(json.dumps({
+        'history': 'rust' if args.rust_history_binary else 'go', 'frontend': 'rust',
+        'matching': 'go' if args.go_matching else 'rust', 'worker': 'rust' if args.rust_worker_binary else 'go',
+        'goServices': go_services, 'historyHosts': 2 if args.two_history else 1,
+    }, indent=2))
     # Matching opens gRPC only after Ringpop bootstrap. Launch its Frontend
     # seed before waiting for Matching readiness so both can join the ring.
-    start('rust-matching', rust_matching())
+    if not args.go_matching:
+        start(matching_name, rust_matching())
     start('rust-frontend', rust_frontend(), env=frontend_env)
     history_ready = wait_port(ports['HISTORY_PORT_GRPC'], 240, history_name)
     record(f'{history_name}-listening', history_ready)
@@ -1030,8 +1041,8 @@ try:
         record(f'{history2_name}-listening', h2)
     else:
         h2 = True
-    matching_ready = wait_port(ports['RUST_MATCHING_PORT_GRPC'], 120, 'rust-matching')
-    record('rust-matching-listening', matching_ready)
+    matching_ready = wait_port(matching_grpc, 120, matching_name)
+    record('go-matching-listening' if args.go_matching else 'rust-matching-listening', matching_ready)
     fe_t = wait_port(ports['FRONTEND_PORT'], 120, 'rust-frontend')
     fe_g = wait_port(ports['FRONTEND_PORT_GRPC'], 10, 'rust-frontend')
     record('rust-frontend-tchannel-listening', fe_t)
