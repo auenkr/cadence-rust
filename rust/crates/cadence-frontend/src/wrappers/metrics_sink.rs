@@ -422,6 +422,7 @@ mod tests {
         ("DescribeTaskList", "DescribeTaskList"),
         ("DescribeWorkflowExecution", "DescribeWorkflowExecution"),
         ("DiagnoseWorkflowExecution", "DiagnoseWorkflowExecution"),
+        ("ExportWorkflowExecution", "ExportWorkflowExecution"),
         ("FailoverDomain", "FailoverDomain"),
         ("GetClusterInfo", "GetClusterInfo"),
         ("GetSearchAttributes", "GetSearchAttributes"),
@@ -532,7 +533,7 @@ mod tests {
 
     #[test]
     fn every_frontend_scope_operation_matches_go_defs() {
-        assert_eq!(GO_FRONTEND_SCOPES.len(), 56);
+        assert_eq!(GO_FRONTEND_SCOPES.len(), 57);
         for (method, operation) in GO_FRONTEND_SCOPES {
             let tags = SinkMetrics::tags(method, &[]);
             assert_eq!(&tags["operation"], operation, "method {method}");

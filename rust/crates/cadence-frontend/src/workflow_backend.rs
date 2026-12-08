@@ -62,6 +62,8 @@ pub struct ProductionBackend {
     pub(crate) matching_polls: crate::workflow_matching::MatchingPolls,
     /// Go `system.enableGRPCOutbound`: gRPC transport for mapped methods.
     grpc: Option<crate::grpc_outbound::GrpcOutbound>,
+    /// Go `ClusterMetadata.GetCurrentClusterName` (export continuation tokens).
+    pub(crate) current_cluster_name: String,
 }
 
 impl std::fmt::Debug for ProductionBackend {
@@ -238,7 +240,14 @@ impl ProductionBackend {
             matching_lb: None,
             matching_polls: Default::default(),
             grpc: None,
+            current_cluster_name: String::new(),
         }
+    }
+
+    /// Name of the cluster this Frontend serves.
+    pub fn with_current_cluster(mut self, name: String) -> Self {
+        self.current_cluster_name = name;
+        self
     }
 
     /// Honour `system.enableGRPCOutbound` (see `grpc_outbound`).
@@ -650,6 +659,7 @@ impl ProductionBackend {
             Op::ListTaskListPartitions => self.list_task_list_partitions(&request).await,
             Op::GetTaskListsByDomain => self.get_task_lists_by_domain(&request).await,
             Op::GetWorkflowExecutionHistory => self.get_workflow_execution_history(request).await,
+            Op::ExportWorkflowExecution => self.export_workflow_execution(request).await,
             Op::ListOpenWorkflowExecutions => self.list_visibility(&request, false).await,
             Op::ListClosedWorkflowExecutions => self.list_visibility(&request, true).await,
             Op::ListWorkflowExecutions => self.es_query_op(&request, EsOp::List).await,
@@ -1792,6 +1802,7 @@ pub fn build_workflow_api(
             std::sync::Arc::new(move || domains.global_isolation_groups()),
         )
     };
+    let backend = backend.with_current_cluster(metadata.current_cluster_name.clone());
     let matching_backend = backend.clone();
     let forwarding_backend = crate::wrappers::redirection_runtime::ForwardingBackend::new(
         backend,

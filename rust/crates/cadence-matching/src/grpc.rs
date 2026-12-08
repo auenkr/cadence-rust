@@ -370,6 +370,7 @@ fn hook_operation(
         ("POST", "/api/v1/workflows/terminate") => "TerminateWorkflowExecution",
         ("POST", "/api/v1/workflows/restart") => "RestartWorkflowExecution",
         ("POST", "/api/v1/workflows/reset") => "ResetWorkflowExecution",
+        ("POST", "/api/v1/workflows/export") => "ExportWorkflowExecution",
         ("POST", "/api/v1/workflows/refresh-tasks") => "RefreshWorkflowTasks",
         ("POST", "/api/v1/workflows/diagnose") => "DiagnoseWorkflowExecution",
         ("POST", "/api/v1/workflows/request-cancel") => "RequestCancelWorkflowExecution",
@@ -1451,6 +1452,42 @@ impl p::workflow_api_server::WorkflowApi for Frontend {
             .await?;
         Ok(Response::new(p::RestartWorkflowExecutionResponse {
             run_id: v.run_id,
+        }))
+    }
+    async fn export_workflow_execution(
+        &self,
+        request: tonic::Request<p::ExportWorkflowExecutionRequest>,
+    ) -> Result<Response<p::ExportWorkflowExecutionResponse>, Status> {
+        let r = request.into_inner();
+        // Go validates in the handler (request, domain, execution), so the
+        // adapter forwards the request unchanged.
+        let input = cadence_api::types::ExportWorkflowExecutionRequest {
+            domain: r.domain,
+            execution: r.workflow_execution.map(cv::execution),
+            page_size: r.page_size,
+            next_page_token: r.next_page_token,
+            last_event_id: r.last_event_id,
+        };
+        let v: cadence_api::types::ExportWorkflowExecutionResponse = self
+            .call(Method::POST, "/api/v1/workflows/export", &input)
+            .await?;
+        Ok(Response::new(p::ExportWorkflowExecutionResponse {
+            execution: v.execution.map(cv::execution_out),
+            history_batches: v
+                .history_batches
+                .into_iter()
+                .map(|b| p::DataBlob {
+                    checksum: b.checksum,
+                    encoding_type: match b.encoding_type {
+                        Some(enums::EncodingType::ThriftRW) => 1,
+                        Some(enums::EncodingType::JSON) => 2,
+                        _ => 0,
+                    },
+                    data: b.data,
+                })
+                .collect(),
+            next_page_token: v.next_page_token,
+            version: v.version,
         }))
     }
     async fn reset_workflow_execution(

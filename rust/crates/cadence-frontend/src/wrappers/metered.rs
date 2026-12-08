@@ -126,6 +126,7 @@ pub fn request_tags(operation: &str, request: &serde_json::Value) -> Vec<MetricT
         }
         "DescribeWorkflowExecution"
         | "DiagnoseWorkflowExecution"
+        | "ExportWorkflowExecution"
         | "RequestCancelWorkflowExecution"
         | "ResetWorkflowExecution"
         | "RestartWorkflowExecution"
