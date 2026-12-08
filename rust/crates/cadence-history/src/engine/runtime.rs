@@ -158,6 +158,9 @@ pub trait EngineConfig: Send + Sync {
     fn enable_existing_child_workflow_run_handling(&self, _domain: &str) -> bool {
         false
     }
+    fn enable_child_workflow_stale_branch_replacement(&self, _domain: &str) -> bool {
+        false
+    }
 }
 pub trait ShardClock: Send + Sync {
     fn set_current_time(&self, cluster: &str, timestamp: i64);

@@ -79,6 +79,9 @@ impl EngineConfig for ConfigAdapter {
     fn enable_existing_child_workflow_run_handling(&self, domain: &str) -> bool {
         (self.0.enable_existing_child_workflow_run_handling)(domain)
     }
+    fn enable_child_workflow_stale_branch_replacement(&self, domain: &str) -> bool {
+        (self.0.enable_child_workflow_stale_branch_replacement)(domain)
+    }
 }
 
 impl FailoverConfig for ConfigAdapter {

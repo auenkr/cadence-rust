@@ -941,6 +941,9 @@ impl super::start_workflow_execution::WorkflowStartHost for Nop {
     fn has_visibility(&self) -> bool {
         unimplemented!()
     }
+    async fn read_create_request_id(&self, _: &str, _: &str, _: &str) -> HResult<String> {
+        unimplemented!()
+    }
     async fn active_cluster_info_by_cluster_attribute(
         &self,
         _: &str,
@@ -1036,6 +1039,9 @@ impl super::start_workflow_execution::WorkflowStartHost for NopShard {
         unimplemented!()
     }
     fn has_visibility(&self) -> bool {
+        unimplemented!()
+    }
+    async fn read_create_request_id(&self, _: &str, _: &str, _: &str) -> HResult<String> {
         unimplemented!()
     }
     async fn active_cluster_info_by_cluster_attribute(

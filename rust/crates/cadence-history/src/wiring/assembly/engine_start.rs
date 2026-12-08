@@ -598,6 +598,27 @@ impl WorkflowStartHost for EngineStartHost {
             .await
     }
 
+    async fn read_create_request_id(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> HResult<String> {
+        let core = &self.core;
+        let snapshot = core
+            .executions
+            .get_workflow_execution(
+                core.shard.shard_id(),
+                domain_id.to_owned(),
+                workflow_id.to_owned(),
+                run_id.to_owned(),
+                core.shard.range_id(),
+            )
+            .await
+            .map_err(to_history_error)?;
+        Ok(snapshot.execution_info.create_request_id)
+    }
+
     fn new_mutable_state(
         &self,
         domain: &DomainCacheEntry,

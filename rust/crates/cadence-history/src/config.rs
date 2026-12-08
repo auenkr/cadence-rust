@@ -191,6 +191,7 @@ pub struct Config {
     pub enable_parent_close_policy: PropDomain<bool>,
     pub enable_deterministic_child_workflow_request_id: PropDomain<bool>,
     pub enable_existing_child_workflow_run_handling: PropDomain<bool>,
+    pub enable_child_workflow_stale_branch_replacement: PropDomain<bool>,
     pub num_parent_close_policy_system_workflows: Prop<i64>,
     pub enable_parent_close_policy_worker: Prop<bool>,
     pub parent_close_policy_threshold: PropDomain<i64>,
@@ -722,6 +723,10 @@ impl Config {
             ),
             enable_existing_child_workflow_run_handling: dc.prop_domain::<bool>(
                 "history.enableExistingChildWorkflowRunHandling",
+                false,
+            ),
+            enable_child_workflow_stale_branch_replacement: dc.prop_domain::<bool>(
+                "history.enableChildWorkflowStaleBranchReplacement",
                 false,
             ),
             num_parent_close_policy_system_workflows: dc

@@ -29,6 +29,7 @@ pub const CONTEXT_LOCK_TIMEOUT: Duration = Duration::from_millis(500);
 pub const CONDITIONAL_RETRY_COUNT: usize = 5;
 /// `TerminateIfRunningReason`
 pub const TERMINATE_IF_RUNNING_REASON: &str = "TerminateIfRunning Policy";
+const CHILD_FROM_STALE_BRANCH_REPLACED_REASON: &str = "Replaced by a new run because a failover made stale the branch of the parent workflow that started this run";
 /// `execution.IdentityHistoryService`
 pub const IDENTITY_HISTORY_SERVICE: &str = "history-service";
 
@@ -118,6 +119,13 @@ pub trait WorkflowStartHost: Send + Sync {
         workflow_id: &str,
         run_id: &str,
     ) -> HResult<Option<cadence_api::types::ActiveClusterSelectionPolicy>>;
+    /// Read immutable request identity without locking another run in the chain.
+    async fn read_create_request_id(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> HResult<String>;
 
     /// `execution.NewMutableStateBuilderWithVersionHistories` + `SetHistoryTree(runID)`
     fn new_mutable_state(
@@ -203,6 +211,35 @@ struct ChildRunInfo {
     state: i32,
     close_status: i32,
     last_write_version: i64,
+}
+
+fn is_child_run_from_stale_branch(
+    parent: &ParentExecutionInfo,
+    parent_branch: &[cadence_api::types::VersionHistoryItem],
+    run: &WorkflowExecutionInfo,
+    first_run_request_id: &str,
+) -> bool {
+    let Some(parent_execution) = &parent.execution else {
+        return false;
+    };
+    if run.parent_domain_id != parent.domain_uuid
+        || run.parent_workflow_id != parent_execution.workflow_id
+        || run.parent_run_id != parent_execution.run_id
+        || !uuid::Uuid::parse_str(first_run_request_id).is_ok_and(|id| id.get_version_num() == 5)
+        || parent_branch.is_empty()
+    {
+        return false;
+    }
+    parent_branch
+        .iter()
+        .find(|item| run.initiated_id <= item.event_id)
+        .is_none_or(|item| {
+            crate::execution::child_workflow::deterministic_create_request_id(
+                &run.parent_run_id,
+                run.initiated_id,
+                item.version,
+            ) != first_run_request_id
+        })
 }
 
 fn now_wall_nanos() -> i64 {
@@ -670,7 +707,79 @@ impl HistoryEngine {
                     }
                 }
                 let prev_run_id = t.run_id.clone();
-                if should_terminate_and_start(start_request, t.state) {
+                let mut termination = None;
+                let mut ignore_reuse_policy = false;
+                if let Some(parent) = parent.as_ref().filter(|_| {
+                    self.config
+                        .enable_existing_child_workflow_run_handling(&domain_entry.info.name)
+                }) {
+                    let (context, release) = self
+                        .execution_cache
+                        .get_or_create_workflow_execution(
+                            &domain_id,
+                            &WorkflowExecution::new(workflow_id.clone(), prev_run_id.clone()),
+                        )
+                        .await?;
+                    let state = match context.load_workflow_execution().await {
+                        Ok(state) => state,
+                        Err(error) => {
+                            release(Some(&error));
+                            return Err(error);
+                        }
+                    };
+                    let info = state.get_execution_info();
+                    let first_run_request_id = match self
+                        .first_child_run_request_id(&info, parent)
+                        .await
+                    {
+                        Ok(id) => id,
+                        Err(error) => {
+                            release(None);
+                            return Err(error);
+                        }
+                    };
+                    if first_run_request_id == request.request_id {
+                        let version = state.get_last_write_version();
+                        release(None);
+                        self.validate_child_chain_end(
+                            domain_entry,
+                            &request,
+                            parent,
+                            &ChildRunInfo {
+                                run_id: prev_run_id.clone(),
+                                first_run_id: info.first_execution_run_id.clone(),
+                                state: info.state,
+                                close_status: info.close_status,
+                                last_write_version: version?,
+                            },
+                        )
+                        .await?;
+                        return Ok(StartWorkflowExecutionResponse {
+                            run_id: info.first_execution_run_id,
+                        });
+                    }
+                    let stale = self
+                        .config
+                        .enable_child_workflow_stale_branch_replacement(&domain_entry.info.name)
+                        && is_child_run_from_stale_branch(
+                            parent,
+                            &start_request.parent_version_history_items,
+                            &info,
+                            &first_run_request_id,
+                        );
+                    if stale && info.is_running() {
+                        termination = Some((
+                            context,
+                            state,
+                            release,
+                            CHILD_FROM_STALE_BRANCH_REPLACED_REASON,
+                        ));
+                    } else {
+                        release(None);
+                        ignore_reuse_policy = stale && info.state == WORKFLOW_STATE_COMPLETED;
+                    }
+                }
+                if termination.is_none() && should_terminate_and_start(start_request, t.state) {
                     let (running_ctx, release) = self
                         .execution_cache
                         .get_or_create_workflow_execution(
@@ -689,6 +798,14 @@ impl HistoryEngine {
                             return Err(e);
                         }
                     };
+                    termination = Some((
+                        running_ctx,
+                        running_state,
+                        release,
+                        TERMINATE_IF_RUNNING_REASON,
+                    ));
+                }
+                if let Some((running_ctx, running_state, release, reason)) = termination {
                     deferred_releases.push(release);
                     match self
                         .terminate_and_start_workflow(
@@ -699,6 +816,7 @@ impl HistoryEngine {
                             &domain_id,
                             Some(start_request.clone()),
                             None,
+                            reason,
                         )
                         .await
                     {
@@ -710,16 +828,18 @@ impl HistoryEngine {
                         other => return other,
                     }
                 }
-                apply_workflow_id_reuse_policy_helper(
-                    &t.start_request_id,
-                    &prev_run_id,
-                    t.state,
-                    t.close_status,
-                    &workflow_execution,
-                    request
-                        .workflow_id_reuse_policy
-                        .unwrap_or(WorkflowIDReusePolicy::AllowDuplicateFailedOnly),
-                )?;
+                if !ignore_reuse_policy {
+                    apply_workflow_id_reuse_policy_helper(
+                        &t.start_request_id,
+                        &prev_run_id,
+                        t.state,
+                        t.close_status,
+                        &workflow_execution,
+                        request
+                            .workflow_id_reuse_policy
+                            .unwrap_or(WorkflowIDReusePolicy::AllowDuplicateFailedOnly),
+                    )?;
+                }
                 // create as ID reuse
                 let second = host
                     .create_workflow_execution(
@@ -754,6 +874,36 @@ impl HistoryEngine {
         Ok(StartWorkflowExecutionResponse {
             run_id: workflow_execution.run_id,
         })
+    }
+
+    async fn first_child_run_request_id(
+        &self,
+        info: &WorkflowExecutionInfo,
+        parent: &ParentExecutionInfo,
+    ) -> HResult<String> {
+        if info.first_execution_run_id == info.run_id
+            || parent
+                .execution
+                .as_ref()
+                .is_none_or(|execution| execution.run_id != info.parent_run_id)
+        {
+            return Ok(info.create_request_id.clone());
+        }
+        if info.first_execution_run_id.is_empty() {
+            return Ok(String::new());
+        }
+        match self
+            .start_host
+            .read_create_request_id(
+                &info.domain_id,
+                &info.workflow_id,
+                &info.first_execution_run_id,
+            )
+            .await
+        {
+            Err(error) if error.is_entity_not_exists() => Ok(String::new()),
+            result => result,
+        }
     }
 
     async fn load_child_run_info(
@@ -1087,6 +1237,7 @@ impl HistoryEngine {
                                 &domain_id,
                                 None,
                                 Some(request),
+                                TERMINATE_IF_RUNNING_REASON,
                             )
                             .await;
                         // By the time we try to terminate the workflow, it was already terminated
@@ -1318,6 +1469,7 @@ impl HistoryEngine {
         domain_id: &str,
         start_request: Option<HistoryStartWorkflowExecutionRequest>,
         signal_with_start_request: Option<&HistorySignalWithStartWorkflowExecutionRequest>,
+        reason: &str,
     ) -> HResult<StartWorkflowExecutionResponse> {
         let start_request = match signal_with_start_request {
             Some(sws) => get_start_request(
@@ -1355,7 +1507,7 @@ impl HistoryEngine {
             }
             if let Err(err) = running_state.terminate_workflow(
                 running_state.get_next_event_id(),
-                TERMINATE_IF_RUNNING_REASON,
+                reason,
                 &terminate_if_running_details(&workflow_execution.run_id),
                 IDENTITY_HISTORY_SERVICE,
             ) {
@@ -1497,6 +1649,45 @@ impl HistoryEngine {
 mod child_adoption_tests {
     use super::*;
     use crate::engine::test_support::{nop_engine, FixedClusterMetadata};
+
+    #[test]
+    fn stale_child_classification_requires_matching_parent_and_branch_history() {
+        use crate::execution::child_workflow::deterministic_create_request_id;
+        use cadence_api::types::VersionHistoryItem;
+
+        let parent = ParentExecutionInfo {
+            domain_uuid: "domain".into(),
+            execution: Some(WorkflowExecution::new("parent", "parent-run")),
+            initiated_id: 7,
+            ..Default::default()
+        };
+        let mut child = WorkflowExecutionInfo {
+            parent_domain_id: "domain".into(),
+            parent_workflow_id: "parent".into(),
+            parent_run_id: "parent-run".into(),
+            initiated_id: 5,
+            ..Default::default()
+        };
+        let branch = [
+            VersionHistoryItem {
+                event_id: 4,
+                version: 10,
+            },
+            VersionHistoryItem {
+                event_id: 9,
+                version: 20,
+            },
+        ];
+        let current = deterministic_create_request_id("parent-run", 5, 20);
+        let stale = deterministic_create_request_id("parent-run", 5, 10);
+        assert!(!is_child_run_from_stale_branch(&parent, &branch, &child, &current));
+        assert!(is_child_run_from_stale_branch(&parent, &branch, &child, &stale));
+        assert!(is_child_run_from_stale_branch(&parent, &branch[..1], &child, &current));
+        assert!(!is_child_run_from_stale_branch(&parent, &[], &child, &stale));
+        assert!(!is_child_run_from_stale_branch(&parent, &branch, &child, "legacy"));
+        child.parent_run_id = "another-run".into();
+        assert!(!is_child_run_from_stale_branch(&parent, &branch, &child, &stale));
+    }
 
     #[tokio::test]
     async fn a_duplicate_child_closed_in_another_cluster_cannot_be_adopted() {
