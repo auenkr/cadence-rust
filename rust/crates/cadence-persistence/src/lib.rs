@@ -35,6 +35,7 @@ pub mod isolation_group_store;
 pub mod rate_limited;
 pub mod raw_history;
 pub mod schedules;
+pub mod semaphore_tasks;
 pub mod semaphores;
 pub mod semaphores_native;
 pub mod sql_execution_store;
