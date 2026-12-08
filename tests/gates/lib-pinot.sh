@@ -12,11 +12,16 @@ pinot_cleanup() {
 pinot_start() {
   local prefix="pinot-$RUN_ID" component attempt
   local limits=(--network host --memory 1600m --memory-swap 1600m --cpus 1 --pids-limit 2048)
-  local pinot=(docker run -d "${limits[@]}" -e 'JAVA_OPTS=-Dplugins.dir=/opt/pinot/plugins -Xms128m -Xmx768m')
+  local pinot=(docker run -d "${limits[@]}" --hostname localhost -e 'JAVA_OPTS=-Dplugins.dir=/opt/pinot/plugins -Xms128m -Xmx768m')
   local controller=http://127.0.0.1:9001 broker=http://127.0.0.1:8099
   local schema="$ROOT/go/schema/pinot"
   docker run -d "${limits[@]}" --name "$prefix-zk" -e ZOO_HEAP_SIZE=256 zookeeper:3.8 || return
   PINOT_CONTAINERS+=("$prefix-zk")
+  for attempt in $(seq 1 30); do
+    if docker exec "$prefix-zk" zkServer.sh status >/dev/null 2>&1; then break; fi
+    if (( attempt == 30 )); then echo 'ZooKeeper did not become ready' >&2; return 1; fi
+    sleep 2
+  done
   docker exec "$KAFKA_CONTAINER" /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9094 \
     --create --topic cadence-visibility-pinot --partitions 1 --replication-factor 1 || return
   docker exec "$KAFKA_CONTAINER" /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9094 \

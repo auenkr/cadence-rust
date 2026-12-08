@@ -53,7 +53,7 @@ jobs:
           tests/gates/run-frontend-mysql-lane.sh "$GITHUB_WORKSPACE/out/gate" \
             --rust-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
             --go-server "$GITHUB_WORKSPACE/out/go-server" --go-cli "$GITHUB_WORKSPACE/out/go-cli" \
-            --driver "$GITHUB_WORKSPACE/out/probe" > out/gate.log 2>&1 || status=$?
+            --driver "$GITHUB_WORKSPACE/out/probe" --rust-root "$GITHUB_WORKSPACE" > out/gate.log 2>&1 || status=$?
           echo "$status" > out/gate.exit
           tail -80 out/gate.log
           test "$status" = 0
