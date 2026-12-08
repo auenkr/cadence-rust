@@ -1,0 +1,10 @@
+persistence:
+  defaultStore: dynamodb
+  visibilityStore: dynamodb
+  numHistoryShards: 4
+  datastores:
+    dynamodb:
+      nosql:
+        pluginName: dynamodb
+        hosts: 127.0.0.1
+        port: 8000

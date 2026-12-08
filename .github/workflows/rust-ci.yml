@@ -28,6 +28,10 @@ on:
         description: "Use a fresh uncached target for final validation"
         type: boolean
         default: false
+      dynamodb_plugin_oracle:
+        description: "Compare the pinned Go and Rust DynamoDB stub behavior with DynamoDB Local running"
+        type: boolean
+        default: false
       worker_s3_checkpoint:
         description: Run the Go-to-Rust S3 archival checkpoint integration test
         type: boolean
@@ -90,6 +94,119 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dynamodb-plugin-oracle:
+    if: github.repository == 'auenkr/cadence-rust' && inputs.dynamodb_plugin_oracle == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/dynamodb-target
+      CARGO_BUILD_JOBS: 2
+      DYNAMODB_EVIDENCE: ${{ runner.temp }}/dynamodb-evidence
+      DYNAMODB_ORACLE_CONFIG: ${{ github.workspace }}/tests/dynamodb-plugin.yaml
+      DYNAMODB_GO_OUTCOMES: ${{ runner.temp }}/dynamodb-evidence/go-outcomes.json
+      DYNAMODB_GO_REGISTRY: ${{ runner.temp }}/dynamodb-evidence/go-registry.txt
+      DYNAMODB_RUST_OUTCOMES: ${{ runner.temp }}/dynamodb-evidence/rust-outcomes.json
+      DYNAMODB_RUST_REGISTRY: ${{ runner.temp }}/dynamodb-evidence/rust-registry.txt
+      AWS_ACCESS_KEY_ID: cadencelocal
+      AWS_SECRET_ACCESS_KEY: cadence-local
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Initialize pinned Go source
+        run: |
+          mkdir -p "$DYNAMODB_EVIDENCE"
+          git submodule update --init --recursive go
+          git rev-parse HEAD > "$DYNAMODB_EVIDENCE/head-sha.txt"
+          git -C go rev-parse HEAD > "$DYNAMODB_EVIDENCE/go-source-sha.txt"
+          test "$(cat "$DYNAMODB_EVIDENCE/head-sha.txt")" = "$GITHUB_SHA"
+          test "$(cat "$DYNAMODB_EVIDENCE/go-source-sha.txt")" = "$(git rev-parse HEAD:go)"
+          printf '%s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$DYNAMODB_EVIDENCE/run-url.txt"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Start DynamoDB Local
+        run: |
+          docker run --detach --name cadence-dynamodb-oracle --publish 127.0.0.1:8000:8000 \
+            --memory=1000m --memory-swap=1000m --cpus=1.5 --pids-limit=2048 \
+            amazon/dynamodb-local:latest -jar DynamoDBLocal.jar -inMemory -sharedDb
+          docker image inspect amazon/dynamodb-local:latest --format '{{json .RepoDigests}}' > "$DYNAMODB_EVIDENCE/dynamodb-image.json"
+          for attempt in {1..15}; do
+            if aws dynamodb list-tables --endpoint-url http://127.0.0.1:8000 --cli-connect-timeout 2 --cli-read-timeout 2 \
+              > "$DYNAMODB_EVIDENCE/tables-before.json"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Capture Go plugin and registry outcomes
+        working-directory: go
+        run: |
+          pkg=common/persistence/nosql/nosqlplugin/dynamodb
+          cp ../tests/dynamodb-plugin-oracle.go "$pkg/cadence_oracle_test.go"
+          gofmt -w "$pkg/cadence_oracle_test.go"
+          status=0
+          go test -p 2 -count=1 -run '^TestDynamoDBPluginOracle$' "./$pkg" \
+            > "$DYNAMODB_EVIDENCE/go.log" 2>&1 || status=$?
+          echo "$status" > "$DYNAMODB_EVIDENCE/go.exit"
+          cat "$DYNAMODB_EVIDENCE/go.log"
+          exit "$status"
+      - name: Capture Rust plugin and configured startup outcomes
+        working-directory: rust
+        run: |
+          test ! -e "$CARGO_TARGET_DIR"
+          status=0
+          cargo test --locked -p cadence-persistence -p cadence-matching --lib --no-run --message-format=json \
+            > "$RUNNER_TEMP/dynamodb-rust-build.jsonl" 2> "$DYNAMODB_EVIDENCE/rust-build.log" || status=$?
+          echo "$status" > "$DYNAMODB_EVIDENCE/rust-build.exit"
+          if [[ "$status" != 0 ]]; then
+            tail -80 "$DYNAMODB_EVIDENCE/rust-build.log"
+            exit "$status"
+          fi
+          for crate in cadence_persistence cadence_matching; do
+            binary=$(jq -er --arg crate "$crate" 'select(.reason == "compiler-artifact" and .profile.test and .target.name == $crate and .executable != null) | .executable' \
+              "$RUNNER_TEMP/dynamodb-rust-build.jsonl")
+            sha256sum "$binary" >> "$DYNAMODB_EVIDENCE/rust-binaries.sha256"
+            status=0
+            "$binary" dynamodb_ > "$DYNAMODB_EVIDENCE/$crate.log" 2>&1 || status=$?
+            echo "$status" > "$DYNAMODB_EVIDENCE/$crate.exit"
+            cat "$DYNAMODB_EVIDENCE/$crate.log"
+            test "$status" = 0
+          done
+      - name: Compare the outcomes and the local database state
+        run: |
+          aws dynamodb list-tables --endpoint-url http://127.0.0.1:8000 > "$DYNAMODB_EVIDENCE/tables-after.json"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          evidence = Path(os.environ["DYNAMODB_EVIDENCE"])
+          def read_json(name):
+              return json.loads((evidence / name).read_text())
+
+          go = read_json("go-outcomes.json")
+          rust = read_json("rust-outcomes.json")
+          assert go == rust, {key: (go.get(key), rust.get(key)) for key in go.keys() | rust.keys() if go.get(key) != rust.get(key)}
+          go_registry = (evidence / "go-registry.txt").read_text()
+          rust_registry = (evidence / "rust-registry.txt").read_text()
+          prefix, separator, registry = go_registry.partition(", only supported: ")
+          assert separator and registry.startswith("map[cassandra:") and registry.endswith("]"), go_registry
+          assert rust_registry == f"{prefix}{separator}cassandra", (go_registry, rust_registry)
+          assert read_json("tables-before.json") == read_json("tables-after.json") == {"TableNames": []}
+          print(f"{len(go)} Go/Rust outcomes matched, configured startup rejected the unregistered plugin, and DynamoDB Local remained empty.")
+          PY
+      - name: Stop DynamoDB Local
+        if: always()
+        run: docker rm --force cadence-dynamodb-oracle || true
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: dynamodb-plugin-oracle
+          retention-days: 3
+          path: ${{ env.DYNAMODB_EVIDENCE }}
   worker-cloud-checkpoint:
     if: github.event_name == 'workflow_dispatch' && (inputs.worker_s3_checkpoint == true || inputs.worker_gcs_checkpoint == true)
     name: worker-${{ matrix.backend }}-checkpoint

@@ -4,6 +4,7 @@
 //! tables. It opens Cadence's shared schema and never creates a
 //! parallel production database or installs a partial schema.
 use cadence_persistence::{
+    dynamodb::{DynamoDbError, PLUGIN_NAME as DYNAMODB_PLUGIN_NAME},
     matching_blob::BlobEncoding,
     matching_mysql::{MySqlTaskStore, MySqlTaskStoreConfig, MySqlTlsConfig},
     matching_postgres::{
@@ -38,7 +39,19 @@ fn configured_default_datastore(
         .datastore_for(crate::config::PersistenceStoreRole::Default)
         .map_err(anyhow::Error::msg)?
         .expect("a configured default store has a datastore");
+    reject_unregistered_dynamodb(datastore)?;
     Ok((name, datastore))
+}
+
+fn reject_unregistered_dynamodb(datastore: &crate::config::DatastoreConfig) -> anyhow::Result<()> {
+    if datastore
+        .nosql
+        .as_ref()
+        .is_some_and(|nosql| nosql.plugin_name == DYNAMODB_PLUGIN_NAME)
+    {
+        return Err(DynamoDbError::Unregistered.into());
+    }
+    Ok(())
 }
 
 pub struct ConfiguredMatchingStores {
@@ -261,6 +274,9 @@ pub fn open_configured_default_store(
     read_closed_executions_v2: bool,
 ) -> anyhow::Result<ConfiguredMatchingStores> {
     let (name, datastore) = configured_default_datastore(persistence)?;
+    if let Some(visibility) = persistence.datastores.get(&persistence.visibility_store) {
+        reject_unregistered_dynamodb(visibility)?;
+    }
     if let Some(nosql) = datastore.nosql.as_ref() {
         if datastore.sql.is_some() {
             anyhow::bail!("Matching defaultStore {name:?} configures both SQL and NoSQL backends");
@@ -757,6 +773,51 @@ mod tests {
     use super::*;
     use crate::config::{DatastoreConfig, SqlConfig};
     use std::collections::HashMap;
+
+    #[test]
+    fn dynamodb_configured_plugin_oracle() {
+        let config = crate::config::Config::from_yaml(include_str!(
+            "../../../../tests/dynamodb-plugin.yaml"
+        ))
+        .unwrap();
+        let mut persistence = config.persistence;
+        persistence.validate_go().unwrap();
+        let open = |config: &crate::config::PersistenceConfig| {
+            open_configured_default_store(
+                config,
+                "active",
+                Arc::new(|| false),
+                Arc::new(|| "thriftrw".into()),
+                false,
+            )
+            .err()
+            .expect("DynamoDB is unregistered")
+        };
+        let default_error = open(&persistence);
+        assert!(matches!(
+            default_error.downcast_ref::<DynamoDbError>(),
+            Some(DynamoDbError::Unregistered)
+        ));
+        persistence.datastores.insert(
+            "primary".into(),
+            DatastoreConfig {
+                sql: Some(SqlConfig {
+                    plugin_name: "sqlite".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+        persistence.default_store = "primary".into();
+        let visibility_error = open(&persistence);
+        assert!(matches!(
+            visibility_error.downcast_ref::<DynamoDbError>(),
+            Some(DynamoDbError::Unregistered)
+        ));
+        if let Some(path) = std::env::var_os("DYNAMODB_RUST_REGISTRY") {
+            std::fs::write(path, default_error.to_string()).unwrap();
+        }
+    }
 
     fn nosql_from_yaml(body: &str) -> crate::config::NosqlConfig {
         let yaml = format!("persistence:\n  datastores:\n    c:\n      nosql:\n        pluginName: cassandra\n        hosts: \"h1,h2\"\n        keyspace: cadence\n{body}");
