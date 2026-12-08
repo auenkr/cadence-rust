@@ -43,15 +43,21 @@ jobs:
           git -C /tmp/gobuild add -A >/dev/null
           git -C /tmp/gobuild -c user.email=ci@example.com -c user.name=ci commit -qm ci
           docker build -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci /tmp/gobuild > out/go-build.log 2>&1 || { tail -40 out/go-build.log; exit 1; }
-      - name: Build Rust image and all-Rust auto-setup image
+      - name: Build the Rust image and selected simulation image
+        env:
+          MIXED_HISTORY: ${{ inputs.mixed_history }}
         run: |
           set -o pipefail
+          release_args=()
+          if [[ "$MIXED_HISTORY" == true ]]; then
+            release_args=(--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16)
+          fi
           docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci \
-            --build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16 -t cadence-rust:ci . \
+            "${release_args[@]}" -t cadence-rust:ci . \
             > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
           git rev-parse HEAD > out/head-sha.txt
           git -C go rev-parse HEAD > out/go-head-sha.txt
-          if [[ '${{ inputs.mixed_history }}' == true ]]; then
+          if [[ "$MIXED_HISTORY" == true ]]; then
             docker build -f tests/replication/Dockerfile.mixed-history -t cadence-mixed-history:ci .
             docker run --rm --entrypoint sha256sum cadence-mixed-history:ci /usr/local/bin/cadence-history \
               | tee out/rust-binary.sha256
@@ -71,6 +77,10 @@ jobs:
           cd go
           override=rust-override.yml
           if [[ "$MIXED_HISTORY" == true ]]; then override=mixed-history-override.yml; fi
+          simulation_timeout=240s
+          if [[ "$MIXED_HISTORY" == true && "$SCENARIO" == child_failover_activeactive ]]; then
+            simulation_timeout=300s
+          fi
           files=(-f docker/github_actions/docker-compose-local-replication-simulation.yml -f "../tests/replication/$override")
           export DOCKERFILE_SUFFIX=
           trap 'docker compose "${files[@]}" down --volumes --remove-orphans' EXIT
@@ -78,7 +88,7 @@ jobs:
           result=0
           docker compose "${files[@]}" run -e "REPLICATION_SIMULATION_CONFIG=testdata/replication_simulation_${SCENARIO}.yaml" \
             --rm --remove-orphans --service-ports --use-aliases replication-simulator \
-            bash -o pipefail -c 'go test -timeout 300s -run "^TestReplicationSimulation$" -count 1 -v github.com/uber/cadence/simulation/replication | tee test.log' || result=$?
+            bash -o pipefail -c 'go test -timeout "$1" -run "^TestReplicationSimulation$" -count 1 -v github.com/uber/cadence/simulation/replication | tee test.log' _ "$simulation_timeout" || result=$?
           docker compose "${files[@]}" logs cadence-cluster0 cadence-cluster1 > ../out/clusters.log 2>&1 || result=1
           if [[ -f test.log ]]; then
             cp test.log ../out/test.log
