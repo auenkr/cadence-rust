@@ -547,6 +547,23 @@ def worker_rebalance_gate():
                and final[-1][1:] == ('WorkflowExecutionCompleted', version))
     record('original-sdk-run-finished-at-destination-version', resumed,
            f'{selected} workflow={wid} run={rid} parked_tail={previous[-1:]} continued_tail={final[-6:]}')
+    if not resumed:
+        return
+
+    # Publish from A after replacing B's Worker so B must fetch and apply
+    # a new domain replication task from the remote Go Admin service.
+    time.sleep(1)  # The pinned development failover cooldown is one second.
+    rc, output = cli(ADDR['A'], '--domain', selected, 'domain', 'update', '--active_cluster', cur['B'])
+    record('go-destination-published-failback', rc == 0, output)
+    if rc != 0:
+        return
+
+    def replicated_back():
+        ok, _, detail = domain_state(selected, 'failed-back-domain', cur['B'], 11, initial[selected])
+        return ok, detail
+
+    if not poll('replacement-applied-remote-domain-task', replicated_back):
+        return
     inventory('finished', live_go)
     for name, process in procs.items():
         if name != original:
