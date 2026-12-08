@@ -46,5 +46,14 @@ python3 "$ROOT/tests/run-go-service-baseline.py" --rust-services matching --cass
   --cassandra-port "$PORT" --cassandra-keyspace "$KEYSPACE" --cassandra-visibility-keyspace "$VISIBILITY_KEYSPACE" \
   --rust-production-binary "$BINARY" --artifacts-dir "$ARTIFACTS/run" "$@"
 status=$?
+# This opt-in CI probe reuses the database after the SDK gate has exited.
+if (( status == 0 )) && [[ "${CADENCE_TEST_SEMAPHORE_WAITERS:-false}" == true && "${GITHUB_ACTIONS:-false}" == true ]]; then
+  CADENCE_CASSANDRA_PORT="$PORT" CADENCE_CASSANDRA_KEYSPACE="$KEYSPACE" \
+    cargo test --manifest-path "$ROOT/rust/Cargo.toml" --locked -p cadence-persistence --lib -j2 \
+      semaphore_tasks::tests::cassandra_waiters_persist_across_bucket_takeover -- --ignored --exact \
+      > "$ARTIFACTS/semaphore-waiters.log" 2>&1
+  status=$?
+  echo "$status" > "$ARTIFACTS/semaphore-waiters.exit"
+fi
 echo "$status" > "$ARTIFACTS/lane.exit"
 exit "$status"

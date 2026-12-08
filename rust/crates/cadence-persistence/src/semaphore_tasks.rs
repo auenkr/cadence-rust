@@ -894,6 +894,79 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    #[ignore = "requires the Cassandra mixed gate and Go schema"]
+    async fn cassandra_waiters_persist_across_bucket_takeover() {
+        use crate::cassandra::CassandraSessionConfig;
+
+        let port = std::env::var("CADENCE_CASSANDRA_PORT")
+            .unwrap()
+            .parse()
+            .unwrap();
+        let config = CassandraSessionConfig::from_parts(
+            vec!["127.0.0.1".into()],
+            port,
+            String::new(),
+            String::new(),
+            std::env::var("CADENCE_CASSANDRA_KEYSPACE").unwrap(),
+        )
+        .unwrap();
+        let writer = SemaphoreTaskManager::new(CassandraSemaphoreTaskStore::new(Arc::new(
+            config.connect().await.unwrap(),
+        )));
+        let bucket = SemaphoreTaskBucket {
+            domain_id: Uuid::new_v4().to_string(),
+            ..bucket()
+        };
+        let lease = writer.claim_bucket(&bucket, 0).await.unwrap();
+        let task = SemaphoreTask {
+            task_id: 1,
+            workflow_id: "cadence-semaphore-gate".into(),
+            run_id: Uuid::new_v4().to_string(),
+            hold_id: 42,
+            acquire_deadline: None,
+            created_time: None,
+        };
+        writer
+            .create_tasks(&bucket, lease.range_id, std::slice::from_ref(&task))
+            .await
+            .unwrap();
+
+        let replacement = SemaphoreTaskManager::new(CassandraSemaphoreTaskStore::new(Arc::new(
+            config.connect().await.unwrap(),
+        )));
+        let new_lease = replacement.claim_bucket(&bucket, 0).await.unwrap();
+        assert_eq!(new_lease.range_id, lease.range_id + 1);
+        let rejected = SemaphoreTask {
+            task_id: 2,
+            ..task.clone()
+        };
+        assert!(matches!(
+            writer.create_tasks(&bucket, lease.range_id, &[rejected]).await,
+            Err(SemaphoreTaskError::ConditionFailed(_))
+        ));
+        let tasks = replacement.get_tasks(&bucket, 0, 2, 2).await.unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert!(tasks[0].created_time.is_some());
+        assert_eq!(
+            tasks[0],
+            SemaphoreTask {
+                created_time: tasks[0].created_time,
+                ..task
+            }
+        );
+        replacement
+            .update_bucket_state(&bucket, new_lease.range_id, 1)
+            .await
+            .unwrap();
+        replacement.range_complete_tasks(&bucket, 0, 1).await.unwrap();
+        assert_eq!(replacement.get_tasks_count(&bucket, 0).await.unwrap(), 0);
+        assert_eq!(
+            replacement.get_bucket_state(&bucket).await.unwrap().ack_level,
+            1
+        );
+    }
+
     /// The statements must stay byte-identical to Go's `semaphore_tasks_cql.go`
     /// (reproduced from pinned master 1a6c60a63); a drift would silently write
     /// rows Go hosts cannot read.

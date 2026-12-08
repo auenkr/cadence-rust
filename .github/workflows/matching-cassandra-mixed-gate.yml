@@ -6,6 +6,10 @@ on:
         description: Extra harness arguments (Cassandra already enables two-node failure recovery)
         required: false
         default: "--matching-restart --matching-idle-check-seconds 3"
+      semaphore_waiters:
+        description: Exercise the durable semaphore waiter store on the Go Cassandra schema
+        type: boolean
+        default: false
 
 concurrency:
   # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
@@ -54,6 +58,7 @@ jobs:
         env:
           EXTRA_ARGS: ${{ inputs.extra_args }}
           DEFAULT_ARGS: --matching-restart --matching-idle-check-seconds 3
+          CADENCE_TEST_SEMAPHORE_WAITERS: ${{ inputs.semaphore_waiters }}
         run: |
           BINARY="$CARGO_TARGET_DIR/debug/cadence-matching"
           ARGS=${EXTRA_ARGS:-$DEFAULT_ARGS}
