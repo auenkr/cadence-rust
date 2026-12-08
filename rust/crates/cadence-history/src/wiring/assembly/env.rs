@@ -349,7 +349,10 @@ impl HistoryEnv {
                 ));
                 (manager.clone(), manager)
             }
-            None => (Arc::new(SqlHistoryTaskDLQManager), Arc::new(SqlTaskDlqWriter)),
+            None => (
+                Arc::new(SqlHistoryTaskDLQManager),
+                Arc::new(SqlTaskDlqWriter),
+            ),
         };
         let persistence = HistoryPersistence {
             task_dlq_manager,

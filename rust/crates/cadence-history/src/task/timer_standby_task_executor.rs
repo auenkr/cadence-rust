@@ -389,7 +389,7 @@ impl Executor for TimerStandbyTaskExecutor {
                     t.event_id,
                     Action::SemaphoreAcquireTimeout(t.event_id),
                 )
-                    .await
+                .await
             } else if let Some(t) = info.as_any().downcast_ref::<DecisionTimeoutTask>() {
                 if t.timeout_type == 1 {
                     return Ok(());

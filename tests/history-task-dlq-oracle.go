@@ -43,8 +43,8 @@ func main() {
 	case "seed":
 		task := &persistence.CloseExecutionTask{
 			WorkflowIdentifier: persistence.WorkflowIdentifier{DomainID: domain, WorkflowID: "workflow", RunID: run},
-			TaskData: persistence.TaskData{Version: 7, TaskID: 40, VisibilityTimestamp: time.Now()},
-			TaskList: "from-go",
+			TaskData:           persistence.TaskData{Version: 7, TaskID: 40, VisibilityTimestamp: time.Now()},
+			TaskList:           "from-go",
 		}
 		payload, err := codec.SerializeTask(task.GetTaskCategory(), task)
 		must(err)
