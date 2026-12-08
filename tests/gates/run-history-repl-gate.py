@@ -78,6 +78,17 @@ if args.worker_rebalance:
 (work / 'dynamic-config.yaml').write_text(dyn)
 rust_dyn = dyn + '\nsystem.enableGRPCOutbound:\n  - value: true\n'
 if args.task_dlq_failover:
+    # Override the pinned development settings without duplicating YAML keys.
+    for key, seconds in (
+        ('history.standbyClusterDelay', 5),
+        ('history.standbyTaskMissingEventsResendDelay', 15),
+    ):
+        rust_dyn, count = re.subn(
+            rf'(?m)^{re.escape(key)}:\n([ \t]*- value:[ \t]*)[^\n]+',
+            lambda match: f'{key}:\n{match[1]}{seconds}s',
+            rust_dyn,
+        )
+        assert count == 1, f'expected exactly one {key} setting'
     rust_dyn += f"""
 history.historyTaskDLQMode:
   - value: enabled
@@ -89,10 +100,6 @@ history.historyTaskDLQProcessorInterval:
   - value: 1h
 history.historyTaskDLQProcessorFailoverJitterMaxDelay:
   - value: 1s
-history.standbyClusterDelay:
-  - value: 5s
-history.standbyTaskMissingEventsResendDelay:
-  - value: 15s
 history.standbyTaskMissingEventsDiscardDelay:
   - value: 35s
 """
