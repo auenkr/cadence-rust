@@ -222,7 +222,7 @@ impl<'a> QueryMetrics<'a> {
                 "pinot_requests_per_domain",
                 "pinot_latency_per_domain",
                 "pinot_latency_per_domain_ns",
-                HistogramSpec::GoDefault1ms100s,
+                HistogramSpec::GoLow1ms100s,
                 "pinot_errors_bad_request_per_domain",
                 "pinot_errors_busy_per_domain",
                 "pinot_errors_per_domain",
@@ -745,15 +745,25 @@ mod timestamp_handler_tests {
 
     #[test]
     fn store_query_metrics_match_go_error_counters_and_scope() {
-        use cadence_service_core::matching_metrics::RecordingMetricSink;
-        let sink = RecordingMetricSink::default();
+        use cadence_service_core::matching_metrics::{
+            with_go_metric_tags_and_rollups, RecordingMetricSink,
+        };
+        let sink = Arc::new(RecordingMetricSink::default());
+        let exporter = with_go_metric_tags_and_rollups(sink.clone(), query_metric_rollup);
         let error = not_supported();
-        let db = QueryMetrics::new(&sink, EsOp::Count, "domain", QueryStore::Db);
+        let db = QueryMetrics::new(exporter.as_ref(), EsOp::Count, "domain", QueryStore::Db);
         db.counter(db.requests);
         db.finish(EsOp::Count, Duration::ZERO, Some(&error), false);
-        let es = QueryMetrics::new(&sink, EsOp::Scan, "domain", QueryStore::Elasticsearch);
+        let es = QueryMetrics::new(
+            exporter.as_ref(),
+            EsOp::Scan,
+            "domain",
+            QueryStore::Elasticsearch,
+        );
         es.counter(es.requests);
         es.finish(EsOp::Scan, Duration::ZERO, Some(&error), false);
+        let pinot = QueryMetrics::new(exporter.as_ref(), EsOp::Count, "domain", QueryStore::Pinot);
+        pinot.finish(EsOp::Count, Duration::ZERO, None, false);
 
         let events = sink.events();
         let has = |name: &str| events.iter().any(|event| event.name == name);
@@ -768,6 +778,13 @@ mod timestamp_handler_tests {
         assert_eq!(histogram.tags["operation"], "ScanWorkflowExecutions");
         assert_eq!(histogram.tags["domain"], "domain");
         assert_eq!(histogram.histogram, Some(HistogramSpec::GoMid1ms24h));
+        let pinot_rollup = events
+            .iter()
+            .find(|event| event.name == "pinot_latency_ns")
+            .unwrap();
+        assert_eq!(pinot_rollup.tags["operation"], "CountWorkflowExecutions");
+        assert!(!pinot_rollup.tags.contains_key("domain"));
+        assert_eq!(pinot_rollup.histogram, Some(HistogramSpec::GoLow1ms100s));
     }
 
     #[derive(Debug)]
