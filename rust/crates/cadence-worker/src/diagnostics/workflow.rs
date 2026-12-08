@@ -1710,15 +1710,17 @@ pub async fn diagnostics_starter_workflow(
             run_id: params.run_id.clone(),
         },
     );
-    let child_run_id = child
-        .started()
-        .await
-        .map_err(|e| WorkflowError::generic(format!("Workflow Diagnostics start failed: {}", e.go_message())))?;
+    let child_run_id = child.started().await.map_err(|e| {
+        WorkflowError::generic(format!(
+            "Workflow Diagnostics start failed: {}",
+            e.go_message()
+        ))
+    })?;
     let child_wf_id = child.workflow_id().to_owned();
     let child_start = ctx.now_nanos();
-    let result = child
-        .await
-        .map_err(|e| WorkflowError::generic(format!("Workflow Diagnostics failed: {}", e.go_message())))?;
+    let result = child.await.map_err(|e| {
+        WorkflowError::generic(format!("Workflow Diagnostics failed: {}", e.go_message()))
+    })?;
     let result: DiagnosticsWorkflowResult = decode_workflow_result(result)
         .map_err(|e| WorkflowError::generic(format!("Workflow Diagnostics failed: {e}")))?
         .unwrap_or_default();

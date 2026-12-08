@@ -637,27 +637,27 @@ mod tests {
             ActivityError::Failed {
                 reason: REASON_GENERIC.into(),
                 details: b"frontend unavailable".to_vec(),
-            }.go_message(),
+            }
+            .go_message(),
             "frontend unavailable"
         );
         assert_eq!(
             ActivityError::Failed {
                 reason: "custom failure".into(),
                 details: b"ignored".to_vec(),
-            }.go_message(),
+            }
+            .go_message(),
             "custom failure"
         );
         assert_eq!(
             ActivityError::TimedOut {
                 timeout_type: 2,
                 details: Vec::new()
-            }.go_message(),
+            }
+            .go_message(),
             "TimeoutType: SCHEDULE_TO_START"
         );
-        assert_eq!(
-            ActivityError::Canceled.go_message(),
-            "CanceledError"
-        );
+        assert_eq!(ActivityError::Canceled.go_message(), "CanceledError");
     }
 
     #[test]

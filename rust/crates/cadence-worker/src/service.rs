@@ -426,11 +426,7 @@ impl WorkerService {
         crate::batcher::workflow::register_sdk(&mut workflows);
 
         // The Go SDK verifies the domain on the public Frontend before polling.
-        use cadence_proto::api::{describe_domain_request::DescribeBy, DescribeDomainRequest};
-        let request = DescribeDomainRequest {
-            describe_by: Some(DescribeBy::Name(BATCHER_DOMAIN.to_owned())),
-        };
-        verify_sdk_domain(&client, request, BATCHER_DOMAIN, "batcher").await?;
+        verify_sdk_domain(&client, BATCHER_DOMAIN, "batcher").await?;
 
         Ok(spawn_worker(
             client,
@@ -1067,13 +1063,8 @@ async fn verify_system_sdk_worker(
     client: &crate::client::CadenceClient,
     module: &str,
 ) -> anyhow::Result<()> {
-    use cadence_proto::api::{describe_domain_request::DescribeBy, DescribeDomainRequest};
-    let domain = crate::workercommon::SYSTEM_DOMAIN;
     for _ in 0..2 {
-        let request = tonic::Request::new(DescribeDomainRequest {
-            describe_by: Some(DescribeBy::Name(domain.to_owned())),
-        });
-        verify_sdk_domain(client, request, domain, module).await?;
+        verify_sdk_domain(client, crate::workercommon::SYSTEM_DOMAIN, module).await?;
     }
     Ok(())
 }
@@ -1082,11 +1073,14 @@ async fn verify_system_sdk_worker(
 /// are both non-retryable under `isServiceTransientError`.
 async fn verify_sdk_domain(
     client: &crate::client::CadenceClient,
-    request: tonic::Request<cadence_proto::api::DescribeDomainRequest>,
     domain: &str,
     module: &str,
 ) -> anyhow::Result<()> {
+    use cadence_proto::api::{describe_domain_request::DescribeBy, DescribeDomainRequest};
     use tonic::Code;
+    let request = DescribeDomainRequest {
+        describe_by: Some(DescribeBy::Name(domain.to_owned())),
+    };
     if let Err(error) = client.domain_api().describe_domain(request).await {
         match (
             error.code(),
