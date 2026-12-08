@@ -564,6 +564,37 @@ def worker_rebalance_gate():
 
     if not poll('replacement-applied-remote-domain-task', replicated_back):
         return
+
+    failover_id = 'worker-failover-v2-destination-rejection'
+    rc, output = cli(ADDR['B'], '--domain', 'cadence-system', 'workflow', 'start',
+                     '--wid', failover_id, '--workflow_type', 'cadence-sys-failover-v2-workflow',
+                     '--tasklist', 'cadence-sys-failoverManager-tasklist', '--execution_timeout', '120',
+                     '--decision_timeout', '10', '--input', json.dumps({
+                         'SourceClusters': [cur['B']], 'TargetCluster': cur['A'], 'Domains': [selected],
+                     }))
+    match = re.search(r'run Id: ([a-f0-9-]+)', output, re.IGNORECASE)
+    record('v2-failover-started-outside-destination', rc == 0 and match is not None, output)
+    if rc or not match:
+        return
+
+    def rejected_outside_destination():
+        rc, _, history = show('B', failover_id, match[1], 'cadence-system', 'v2-destination')
+        if rc != 0 or not isinstance(history, list) or not history:
+            return False, str(history)
+        close = history[-1].get('workflowExecutionFailedEventAttributes', {})
+        scheduled = [
+            event['activityTaskScheduledEventAttributes']['activityType']['name']
+            for event in history if event['eventType'] == 'ActivityTaskScheduled'
+        ]
+        return (close.get('reason') == (
+            'failover must be run from the destination cluster (targetCluster); '
+            'set skipDestinationClusterCheck to run it from elsewhere'
+        ) and scheduled == ['cadence-sys-getDomainsForFailoverV2-activity'], str(history[-2:]))
+
+    if not poll('v2-failover-rejected-before-apply', rejected_outside_destination, 120, 2):
+        return
+    ok, _, detail = domain_state(selected, 'after-v2-rejection', cur['B'], 11, initial[selected])
+    record('v2-rejection-kept-replicated-domain', ok, detail)
     inventory('finished', live_go)
     for name, process in procs.items():
         if name != original:
