@@ -60,9 +60,7 @@ pub struct DomainFailoverPreferences {
     pub domain_name: String,
     #[serde(rename = "TargetCluster")]
     pub target_cluster: String,
-    #[serde(
-        rename = "ClusterAttributeUpdates", serialize_with = "empty_as_null"
-    )]
+    #[serde(rename = "ClusterAttributeUpdates", serialize_with = "empty_as_null")]
     pub cluster_attribute_updates: Vec<ClusterAttributePreference>,
     /// `> 0` requests graceful failover with this timeout; `0` requests force failover.
     #[serde(rename = "FailoverTimeoutSeconds")]
@@ -79,9 +77,7 @@ super::json::go_json_fields!(DomainFailoverPreferences {
 /// Arguments of the shared `FailoverActivityV2`.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct FailoverActivityV2Params {
-    #[serde(
-        rename = "DomainPreferences", serialize_with = "empty_as_null"
-    )]
+    #[serde(rename = "DomainPreferences", serialize_with = "empty_as_null")]
     pub domain_preferences: Vec<DomainFailoverPreferences>,
     #[serde(rename = "SkipDestinationClusterCheck")]
     pub skip_destination_cluster_check: bool,

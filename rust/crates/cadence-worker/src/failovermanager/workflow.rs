@@ -583,9 +583,9 @@ pub async fn rebalance_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowR
 
     let mut result = RebalanceResult::default();
     while !per_cluster.is_empty() {
-        let params = params.as_ref().ok_or_else(|| {
-            WorkflowError::DecisionTaskFailed(NIL_PARAMS_PANIC.to_owned())
-        })?;
+        let params = params
+            .as_ref()
+            .ok_or_else(|| WorkflowError::DecisionTaskFailed(NIL_PARAMS_PANIC.to_owned()))?;
         // Go's map traversal can start with any cluster. Honor the recorded
         // choice on replay and use a stable order when scheduling new work.
         let recorded = ctx
@@ -825,8 +825,7 @@ pub async fn failover_activity(
     _actx: ActivityContext,
     raw: Vec<u8>,
 ) -> ActivityOutput {
-    let params: FailoverActivityParams =
-        decode_required_activity_params(&raw)?;
+    let params: FailoverActivityParams = decode_required_activity_params(&raw)?;
     let attrs = params.cluster_attributes.clone().unwrap_or_default();
     let is_active_active = !attrs.is_empty();
     let mut result = FailoverActivityResult::default();

@@ -91,7 +91,10 @@ pub struct ContinueAsNewParams {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkflowError {
-    Failed { reason: String, details: Vec<u8> },
+    Failed {
+        reason: String,
+        details: Vec<u8>,
+    },
     Canceled,
     ContinueAsNew(ContinueAsNewParams),
     /// Fail the decision attempt and leave the workflow execution open.

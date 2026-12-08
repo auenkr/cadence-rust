@@ -2179,7 +2179,8 @@ fn failover_registry() -> Registry {
 #[tokio::test]
 async fn failover_v2_schedules_get_domains_activity() {
     use crate::failovermanager as fm;
-    let params = br#"{"\u017fOURcEclUSTeRs":["c1"],"targetcluster":"c2","TargetCluster":null}"#.to_vec();
+    let params =
+        br#"{"\u017fOURcEclUSTeRs":["c1"],"targetcluster":"c2","TargetCluster":null}"#.to_vec();
     let d = first_decision(
         &failover_registry(),
         fm::FAILOVER_V2_WORKFLOW_TYPE,
@@ -2342,7 +2343,11 @@ async fn rebalance_v1_null_params_fail_the_decision_only_when_a_batch_is_needed(
         b"null".to_vec(),
     );
     assert_eq!(
-        scheduled_activity(&decisions).activity_type.as_ref().unwrap().name,
+        scheduled_activity(&decisions)
+            .activity_type
+            .as_ref()
+            .unwrap()
+            .name,
         fm::GET_REBALANCE_DOMAINS_ACTIVITY
     );
     let history_after_listing = |result: &[u8]| {
@@ -2393,7 +2398,9 @@ async fn rebalance_v1_null_params_fail_the_decision_only_when_a_batch_is_needed(
             history_after_listing(br#"[{"domainname":"d","preferredcluster":"c"}]"#),
         ),
     );
-    assert!(matches!(populated, Err(ReplayError::Internal(message)) if message.contains("nil pointer")));
+    assert!(
+        matches!(populated, Err(ReplayError::Internal(message)) if message.contains("nil pointer"))
+    );
 }
 
 #[tokio::test]

@@ -26,10 +26,10 @@ use super::shared::{
 };
 use super::workflow::{
     activity_to_workflow_error, decode_input, decode_required_activity_params, fail,
-    generic_workflow_error, get_all_domains,
-    get_domains_activity_options, get_operator, timeout_type_name, validate_task_list_poller_info,
-    FailoverContext, QueryResult, ERR_MSG_V2_NOT_DESTINATION_CLUSTER, PAUSE_SIGNAL, QUERY_TYPE,
-    RESUME_SIGNAL, WORKFLOW_COMPLETED, WORKFLOW_INITIALIZED, WORKFLOW_PAUSED, WORKFLOW_RUNNING,
+    generic_workflow_error, get_all_domains, get_domains_activity_options, get_operator,
+    timeout_type_name, validate_task_list_poller_info, FailoverContext, QueryResult,
+    ERR_MSG_V2_NOT_DESTINATION_CLUSTER, PAUSE_SIGNAL, QUERY_TYPE, RESUME_SIGNAL,
+    WORKFLOW_COMPLETED, WORKFLOW_INITIALIZED, WORKFLOW_PAUSED, WORKFLOW_RUNNING,
 };
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 use crate::sdk::converter;
@@ -422,8 +422,7 @@ pub async fn get_domains_for_failover_v2_activity(
     actx: ActivityContext,
     raw: Vec<u8>,
 ) -> ActivityOutput {
-    let params: GetDomainsForFailoverV2Params =
-        decode_required_activity_params(&raw)?;
+    let params: GetDomainsForFailoverV2Params = decode_required_activity_params(&raw)?;
     if !params.skip_destination_cluster_check && fc.current_cluster != params.target_cluster {
         let details: BTreeMap<&str, &str> = BTreeMap::from([
             ("currentCluster", fc.current_cluster.as_str()),
@@ -509,8 +508,7 @@ pub async fn failover_activity_v2(
     actx: ActivityContext,
     raw: Vec<u8>,
 ) -> ActivityOutput {
-    let params: FailoverActivityV2Params =
-        decode_required_activity_params(&raw)?;
+    let params: FailoverActivityV2Params = decode_required_activity_params(&raw)?;
     let prefs = &params.domain_preferences;
     let mut progress =
         FailoverProgress::from_heartbeat(actx.info.heartbeat_details.as_deref(), prefs.len());
