@@ -3,6 +3,14 @@
 Branch `t3/speed-20261208`, based on `c2fbae61c81f6936179751e16b02600dc54b5d3f`.
 All build, test, and benchmark commands run on standard GitHub Actions runners in the public repository.
 
+## Post-port performance target
+
+Begin optimization after the Cassandra outbound purge, MongoDB and DynamoDB work passes workspace CI and live compatibility gates. The shard-distributor server and Cloud SQL IAM remain deferred.
+
+Use 100× higher sustained, successful workflow throughput as the stretch target. Freeze the verified post-port Rust build as the baseline and keep pinned Go as the external comparison. Measure throughput at the same resource limits and track CPU-seconds per 1,000 workflows, peak memory, p95 and p99 completion latency, and errors. Use repeated paired runs on the same runner for each head-to-head comparison. Keep storage durability, API and workflow semantics, retry behavior, and fault-recovery assertions intact.
+
+Keep the established all-Rust versus all-Go MySQL workload for continuity. Add load points above 64 concurrent workflows when measuring saturation, and test representative timer, activity and long-history workflows before generalizing a gain. Profile server components and persistence under load, then keep changes that demonstrate reproducible gains against the Rust baseline and pass compatibility checks. Report end-to-end and component gains with their separate denominators. The [v0.4.0 release measurements](release-v0.4.0-20261209.md) are historical reference points.
+
 ## Baseline scope
 
 Download a run with `scripts/ci/gh-run.sh summary <run-id> --keep`. Check
