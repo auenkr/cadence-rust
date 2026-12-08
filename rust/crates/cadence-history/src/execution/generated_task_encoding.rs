@@ -8,6 +8,11 @@ use std::collections::BTreeMap;
 use cadence_persistence::history_contract::{self as pc, HistoryTaskCategory, Task};
 use cadence_persistence::sqlblobs::{timer_task_to_struct, transfer_task_to_struct, Encoding};
 
+use crate::task::deps::ptask_type::{
+    TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT, TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE,
+    TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE,
+};
+
 use super::mutable_state_builder::TypedMutableStateError;
 use super::mutable_state_task_generator::{GeneratedTask, TaskKind};
 
@@ -99,6 +104,17 @@ pub fn to_transfer_task(t: &GeneratedTask) -> Result<pc::TransferTask, TypedMuta
         TaskKind::RecordWorkflowStarted => o.task_type = 6,
         TaskKind::ResetWorkflow => o.task_type = 7,
         TaskKind::UpsertWorkflowSearchAttributes => o.task_type = 8,
+        TaskKind::AcquireSemaphore { initiated_id } => {
+            o.task_type = TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE;
+            o.task_list = t.task_list.clone();
+            o.schedule_id = *initiated_id;
+        }
+        TaskKind::ReleaseSemaphore { initiated_id, semaphore_name } => {
+            o.task_type = TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE;
+            o.task_list = t.task_list.clone();
+            o.schedule_id = *initiated_id;
+            o.semaphore_name = semaphore_name.clone();
+        }
         other => return Err(enc_err(format!("not a transfer task: {other:?}"))),
     }
     // The thrift blob requires a UUID; tasks without a target use their own domain.
@@ -159,6 +175,11 @@ pub fn to_timer_task(t: &GeneratedTask) -> Result<pc::TimerTask, TypedMutableSta
         TaskKind::WorkflowBackoff { timeout_type } => {
             o.task_type = 6;
             o.timeout_type = *timeout_type;
+        }
+        TaskKind::SemaphoreAcquireTimeout { event_id } => {
+            o.task_type = TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT;
+            o.task_list = t.task_list.clone();
+            o.event_id = *event_id;
         }
         other => return Err(enc_err(format!("not a timer task: {other:?}"))),
     }

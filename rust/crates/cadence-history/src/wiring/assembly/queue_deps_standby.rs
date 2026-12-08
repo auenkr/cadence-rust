@@ -142,6 +142,10 @@ fn pending(version: i64, started_id: i64) -> TransferPendingInfo {
 
 #[async_trait]
 impl TransferWorkflow for EngineTransferWorkflow {
+    fn semaphore_info(&self, id: i64) -> Option<crate::execution::semaphore::SemaphoreInfo> {
+        self.state.get_semaphore_info(id)
+    }
+
     fn release(&self, error: Option<TaskError>) {
         match error {
             Some(e) => (self.release)(Some(&HistoryError::internal(e.to_string()))),

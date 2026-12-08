@@ -66,6 +66,7 @@ enum Action {
     Activity,
     Decision,
     Backoff,
+    SemaphoreAcquireTimeout(i64),
     Workflow,
 }
 impl TimerStandbyTaskExecutor {
@@ -180,6 +181,23 @@ impl TimerStandbyTaskExecutor {
         action: Action,
     ) -> Result<Option<HistoryResendInfo>> {
         match action {
+            Action::SemaphoreAcquireTimeout(id) => {
+                let Some(hold) = w.semaphore_info(id) else {
+                    return Ok(None);
+                };
+                if !verify_task_version(
+                    &self.base.shard,
+                    &self.base.logger,
+                    task.get_domain_id(),
+                    hold.version,
+                    task.get_version(),
+                    task,
+                )? || hold.token_id > 0 || hold.acquire_deadline_unix_nanos == 0
+                {
+                    return Ok(None);
+                }
+                w.history_resend_info().map(Some)
+            }
             Action::User => {
                 if let Some(sequence) = w.user_timers().first() {
                     if w.user_timer_info(sequence.event_id).is_none() {
@@ -361,6 +379,8 @@ impl Executor for TimerStandbyTaskExecutor {
                 self.execute_user_timer_timeout_task(t).await
             } else if let Some(t) = info.as_any().downcast_ref::<ActivityTimeoutTask>() {
                 self.execute_activity_timeout_task(t).await
+            } else if let Some(t) = info.as_any().downcast_ref::<SemaphoreAcquireTimeoutTask>() {
+                self.process_timer(t, t.event_id, Action::SemaphoreAcquireTimeout(t.event_id)).await
             } else if let Some(t) = info.as_any().downcast_ref::<DecisionTimeoutTask>() {
                 self.execute_decision_timeout_task(t).await
             } else if let Some(t) = info.as_any().downcast_ref::<WorkflowTimeoutTask>() {

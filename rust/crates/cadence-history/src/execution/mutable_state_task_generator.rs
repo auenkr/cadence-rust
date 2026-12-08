@@ -2,6 +2,7 @@
 use super::{
     child_workflow::ChildExecutionInfo,
     context::WorkflowExecutionKey,
+    semaphore::SemaphoreInfo,
     timer_sequence::{TimerSequence, TimerSequenceState, TimerType},
 };
 use crate::{mutable_state::DecisionInfo, mutable_state_activity::ActivityInfo};
@@ -71,6 +72,9 @@ pub enum TaskKind {
         event_id: i64,
         attempt: i64,
     },
+    AcquireSemaphore { initiated_id: i64 },
+    ReleaseSemaphore { initiated_id: i64, semaphore_name: String },
+    SemaphoreAcquireTimeout { event_id: i64 },
     UpsertWorkflowSearchAttributes,
     ResetWorkflow,
 }
@@ -93,6 +97,9 @@ pub trait TaskGeneratorState: TimerSequenceState {
     fn decision_schedule_to_start_timeout_nanos(&self) -> i64;
     fn activity_info(&self, schedule_id: i64) -> Option<ActivityInfo>;
     fn child_info(&self, initiated_id: i64) -> Option<ChildExecutionInfo>;
+    fn semaphore_holds(&self) -> Vec<SemaphoreInfo> {
+        Vec::new()
+    }
     fn has_request_cancel(&self, initiated_id: i64) -> bool;
     fn has_signal(&self, initiated_id: i64) -> bool;
     fn domain_id(&self, name: &str) -> Result<String, Self::Error>;
@@ -170,6 +177,9 @@ impl<S: TaskGeneratorState> MutableStateTaskGenerator<'_, S> {
             TaskKind::CloseExecution,
         );
         self.state.add_transfer_task(task);
+        for hold in &self.state.semaphore_holds() {
+            self.generate_semaphore_release_task(hold);
+        }
         let retention = self.state.retention_days()?.unwrap_or(1);
         let mut duration = i64::from(retention) * 24 * 60 * 60 * 1_000_000_000;
         if jitter_range > 1 {
@@ -184,6 +194,40 @@ impl<S: TaskGeneratorState> MutableStateTaskGenerator<'_, S> {
         self.state.add_timer_task(task);
         Ok(())
     }
+    pub fn generate_semaphore_acquire_tasks(&mut self, hold: &SemaphoreInfo) {
+        let list = self.state.execution().task_list;
+        let initiated_id = hold.initiated_id;
+        let acquire = self.task(
+            hold.version,
+            None,
+            list.clone(),
+            TaskKind::AcquireSemaphore { initiated_id },
+        );
+        self.state.add_transfer_task(acquire);
+        if hold.acquire_deadline_unix_nanos != 0 {
+            let timeout = self.task(
+                hold.version,
+                Some(hold.acquire_deadline_unix_nanos),
+                list,
+                TaskKind::SemaphoreAcquireTimeout { event_id: initiated_id },
+            );
+            self.state.add_timer_task(timeout);
+        }
+    }
+
+    pub fn generate_semaphore_release_task(&mut self, hold: &SemaphoreInfo) {
+        let release = self.task(
+            hold.version,
+            None,
+            self.state.execution().task_list,
+            TaskKind::ReleaseSemaphore {
+                initiated_id: hold.initiated_id,
+                semaphore_name: hold.semaphore_name.clone(),
+            },
+        );
+        self.state.add_transfer_task(release);
+    }
+
     pub fn generate_delayed_decision_tasks(
         &mut self,
         event: &HistoryEvent,
@@ -743,6 +787,10 @@ impl<D: TaskGeneratorDomains> TaskGeneratorState for TypedTaskGeneratorState<'_,
             .get(&initiated_id)
             .cloned()
     }
+    fn semaphore_holds(&self) -> Vec<SemaphoreInfo> {
+        self.state.semaphore_state.pending.values().cloned().collect()
+    }
+
     fn has_request_cancel(&self, initiated_id: i64) -> bool {
         self.state
             .pending_request_cancel_info_ids
