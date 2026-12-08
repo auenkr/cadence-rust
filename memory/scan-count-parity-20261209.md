@@ -43,3 +43,17 @@ Initial PostgreSQL and PostgreSQL/Elasticsearch gates on `2418597b951f3205ef0b60
 - The Elasticsearch oracle [48162139126](https://github.com/auenkr/cadence-rust/actions/runs/48162139126) on `7f01d9f0280d6ddc06e2365bae985e3850f8333c` passed all 38 recorded steps. Rust binary SHA256 `9028d008c9ef3d0edb4eb92fdc24afc202e1678cc535d65d2e622b78df53bc43`.
 - The PostgreSQL oracle [48162139441](https://github.com/auenkr/cadence-rust/actions/runs/48162139441) on the same head and binary failed because the Go domain cache was still refreshing after registration. The driver now waits for Count to reach the expected SQL unsupported-operation result before recording observations.
 - Fresh workspace [48163727155](https://github.com/auenkr/cadence-rust/actions/runs/48163727155) on `73d65133510e62f6131860e7a6397bf722d25937` passed formatting and failed the Matching rollup audit before clippy. Moved the Elasticsearch and Pinot names to Frontend's rollup lookup and retained the shared exporter adapter.
+
+### Final implementation head
+
+Runs below checked `eb64c869179d112549742269312db85a924cbf8e` against Go `1942827eba428917911824b8b701d0ff9861fb73`. Both live lanes built and ran Rust binary SHA256 `4b784a6c5d2f0955bfab99a85a8d59ed4c08ee147d142d4b40fb435dbb7a2427` using fresh target directories. The attached Go and Rust observation documents were equal in both lanes.
+
+| Lane | Result | Run |
+|---|---|---|
+| PostgreSQL alone | Success, 39 steps and 30 matched observations. Includes the exact malformed SQL token message inside the SDK's internal status. | [48165418631](https://github.com/auenkr/cadence-rust/actions/runs/48165418631) |
+| PostgreSQL with Elasticsearch | Success, 38 steps and 29 matched observations. Includes indexed custom attributes, invalid query and token errors, and complete paginated Scan results. | [48165418591](https://github.com/auenkr/cadence-rust/actions/runs/48165418591) |
+| Fresh workspace | Success, including formatting, clippy and workspace tests in the uncached target directory, and the workflow's integration checks. | [48165386204](https://github.com/auenkr/cadence-rust/actions/runs/48165386204) |
+
+The PostgreSQL SQL store returned `invalid character 'x' looking for beginning of object key string` for `{x`. Both SDK clients observed `code:internal message:cadence internal uncategorized error, msg: invalid character 'x' looking for beginning of object key string`. Elasticsearch returned `BadRequest` with `unable to deserialize page token. err: invalid character 'x' looking for beginning of object key string` on both stacks.
+
+The live comparison uses the existing Go SDK over Thrift/TChannel. PostgreSQL exercises basic visibility and Elasticsearch exercises advanced visibility. MySQL, SQLite, Cassandra, and Pinot are covered here by source audit and Rust unit tests for their shared paths.
