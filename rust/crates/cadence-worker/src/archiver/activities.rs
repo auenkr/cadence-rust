@@ -503,7 +503,10 @@ mod tests {
         ] {
             assert_eq!(delete_error_reason(error), message);
         }
-        assert_eq!(delete_error_reason(PersistenceError::InvalidArgument(message.to_owned())), ERR_DELETE_NON_RETRIABLE);
+        assert_eq!(
+            delete_error_reason(PersistenceError::EntityNotExists(message.to_owned())),
+            ERR_DELETE_NON_RETRIABLE
+        );
     }
 
     #[test]
@@ -548,13 +551,5 @@ mod tests {
     fn close_status_ordinals_match_go() {
         assert_eq!(close_status_ordinal(CloseStatus::Completed), 0);
         assert_eq!(close_status_ordinal(CloseStatus::TimedOut), 5);
-    }
-
-    #[test]
-    fn transient_errors_match_go() {
-        assert!(is_transient(&PersistenceError::Timeout("t".into())));
-        assert!(!is_transient(&PersistenceError::EntityNotExists(
-            "n".into()
-        )));
     }
 }

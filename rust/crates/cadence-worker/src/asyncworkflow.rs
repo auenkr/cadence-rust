@@ -65,7 +65,10 @@ fn read_domain_configs(
                 return Err(error);
             }
             if domain.notification_version < version {
-                out.insert(domain.info.uuid, (domain.info.name, domain.decoded_async_workflow_config));
+                out.insert(
+                    domain.info.uuid,
+                    (domain.info.name, domain.decoded_async_workflow_config),
+                );
             }
         }
         match page.next_page_token {
@@ -106,10 +109,7 @@ impl ConsumerManager {
 
     /// Go `Start` + `run` + `Stop`: initial refresh when enabled, then every
     /// refresh interval refresh (enabled) or stop all consumers (disabled).
-    pub fn start(
-        mut self,
-        stop: watch::Receiver<bool>,
-    ) -> tokio::task::JoinHandle<()> {
+    pub fn start(mut self, stop: watch::Receiver<bool>) -> tokio::task::JoinHandle<()> {
         eprintln!("Starting ConsumerManager");
         tokio::spawn(async move {
             let mut stop = stop;
@@ -288,7 +288,9 @@ impl ConsumerManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cadence_persistence::matching_domain_metadata::{MatchingDomainMetadata, MatchingDomainPage};
+    use cadence_persistence::matching_domain_metadata::{
+        MatchingDomainMetadata, MatchingDomainPage,
+    };
 
     #[derive(Debug)]
     struct Domains;
@@ -298,7 +300,11 @@ mod tests {
             Ok(4)
         }
 
-        fn list_domains(&self, size: i32, token: Option<&[u8]>) -> Result<MatchingDomainPage, String> {
+        fn list_domains(
+            &self,
+            size: i32,
+            token: Option<&[u8]>,
+        ) -> Result<MatchingDomainPage, String> {
             assert_eq!(size, 200);
             let (name, version, next_page_token) = match token {
                 None => ("pending", 4, Some(vec![1])),

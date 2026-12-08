@@ -53,7 +53,10 @@ mod tests {
             b"null".as_slice(),
             br#"{"domain_name":null,"security_token":null,"force":null}"#,
         ] {
-            assert_eq!(super::decode_params(input).unwrap(), DomainDeprecationParams::default());
+            assert_eq!(
+                super::decode_params(input).unwrap(),
+                DomainDeprecationParams::default()
+            );
         }
     }
 }
