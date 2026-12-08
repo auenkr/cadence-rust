@@ -810,6 +810,7 @@ mod typed_replay_tests {
     fn typed_child_replay_uses_go_request_id_when_enabled() {
         let mut state = state();
         state.task_gen_env.enable_deterministic_child_workflow_request_id = true;
+        state.execution_info.domain_id = "domain".into();
         let run_id = "1d00698f-08e1-4d36-a3e2-3bf109f5d2d6";
         let execution = WorkflowExecution::new("parent", run_id);
         let initiated = HistoryEvent {
