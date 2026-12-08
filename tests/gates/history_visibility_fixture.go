@@ -16,8 +16,8 @@ import (
 
 type request struct {
 	Kind, Domain, Workflow, Run, Encoding string
-	TaskID, Version                     int64
-	Data                                []byte
+	TaskID, Version                       int64
+	Data                                  []byte
 }
 
 func main() {

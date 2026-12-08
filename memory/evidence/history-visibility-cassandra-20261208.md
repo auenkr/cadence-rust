@@ -21,4 +21,4 @@ require a separate advanced-visibility lane.
 
 | GitHub Actions run | Head | Conclusion | History SHA256 |
 | --- | --- | --- | --- |
-| [47974551990](https://github.com/auenkr/cadence-rust/actions/runs/47974551990) | `098a1c26c1d09435921820d47ed9955ec188bd73` | Pending | Pending |
+| [47974551990](https://github.com/auenkr/cadence-rust/actions/runs/47974551990) | `098a1c26c1d09435921820d47ed9955ec188bd73` | Failed at Go fixture formatting | Build skipped |
