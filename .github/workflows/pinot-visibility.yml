@@ -10,8 +10,6 @@ jobs:
     if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
     timeout-minutes: 85
-    env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/pinot-visibility-target
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,6 +22,7 @@ jobs:
       - name: Record source and build the Go baseline and SDK probe
         run: |
           mkdir -p out
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/pinot-visibility-target" >> "$GITHUB_ENV"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C go rev-parse HEAD)" = "$(git rev-parse HEAD:go)"
           printf 'head=%s\ngo_head=%s\nrun_url=%s/%s/actions/runs/%s\n' \
