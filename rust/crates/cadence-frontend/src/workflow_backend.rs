@@ -320,6 +320,10 @@ impl ProductionBackend {
             workflow_id,
             self.num_history_shards,
         );
+        self.history_addr_for_shard(shard)
+    }
+
+    fn history_addr_for_shard(&self, shard: i32) -> Result<String, CadenceError> {
         let owner = self
             .membership
             .get()
@@ -667,6 +671,49 @@ impl ProductionBackend {
             Op::CountWorkflowExecutions => self.es_query_op(&request, EsOp::Count).await,
             other => Err(crate::handler_workflow::unimplemented_operation(other.name()).into()),
         }
+    }
+}
+
+#[tonic::async_trait]
+impl crate::async_history::HistoryQueueClient for ProductionBackend {
+    async fn enqueue(
+        &self,
+        request: cadence_proto::history::EnqueueAsyncWorkflowMessageRequest,
+    ) -> Result<(), CadenceError> {
+        let grpc = self
+            .grpc
+            .as_ref()
+            .ok_or_else(|| bad_request("Feature not supported on TChannel"))?;
+        let shard_id = request.shard_id;
+        let timeout =
+            cadence_service_core::header_forwarding::clamp_to_inbound_deadline(HISTORY_TIMEOUT);
+        retry_history_call(
+            || self.history_addr_for_shard(shard_id),
+            |address| {
+                let request = request.clone();
+                async move {
+                    let member_grpc = self.membership.get().and_then(|resolver| {
+                        resolver
+                            .history_host(&address)
+                            .ok()
+                            .flatten()
+                            .map(|host| host.grpc_address)
+                    });
+                    grpc.enqueue_async_workflow_message(
+                        &address,
+                        member_grpc.as_deref(),
+                        request,
+                        cadence_service_core::header_forwarding::clamp_to_inbound_deadline(
+                            HISTORY_TIMEOUT,
+                        ),
+                        &self.header_rules,
+                    )
+                    .await
+                }
+            },
+            timeout,
+        )
+        .await
     }
 }
 
@@ -1804,6 +1851,7 @@ pub fn build_workflow_api(
     };
     let backend = backend.with_current_cluster(metadata.current_cluster_name.clone());
     let matching_backend = backend.clone();
+    let async_history_client = std::sync::Arc::new(backend.clone());
     let forwarding_backend = crate::wrappers::redirection_runtime::ForwardingBackend::new(
         backend,
         metadata.current_cluster_name.clone(),
@@ -1857,65 +1905,69 @@ pub fn build_workflow_api(
         }),
         metrics: shared_metrics_sink.clone(),
     };
-    let handler = install_async_publisher(
-        crate::handler_workflow::Handler::with_validator(forwarding_backend, validator),
+    let async_publisher = crate::async_publisher::production_publisher(
         async_domains,
         ctx.config.async_workflow_queues.clone(),
-    )
-    .with_domain_lookup(lookup)
-    .with_poll_admission(std::sync::Arc::new(bad_binary_admission))
-    .with_isolation_group_state(std::sync::Arc::new(isolation_state.clone()))
-    .with_poll_isolation_waiter(std::sync::Arc::new(isolation_state))
-    .with_blob_size_policy(std::sync::Arc::new(DynamicBlobSizePolicy(
-        dynamic_overlay.clone(),
-    )))
-    .with_workflow_query_policy(std::sync::Arc::new(DynamicQueryPolicy(
-        dynamic_overlay.clone(),
-    )))
-    .with_visibility_filter_policy(std::sync::Arc::new(DynamicVisibilityFilterPolicy(
-        dynamic_overlay.clone(),
-    )))
-    .with_signal_name_metrics_policy(std::sync::Arc::new(DynamicSignalNameMetrics(
-        dynamic_overlay.clone(),
-    )))
-    .with_decision_result_limit_policy(std::sync::Arc::new(DynamicDecisionResultLimit(
-        dynamic_overlay.clone(),
-    )))
-    .with_history_page_size_policy(std::sync::Arc::new(DynamicHistoryPageSize(
-        dynamic_overlay.clone(),
-    )))
-    .with_throttled_log(Box::new({
-        let overlay = dynamic_overlay.clone();
-        move || {
-            overlay.lock().map_or(20, |config| {
-                cadence_persistence::dynamic_config::integer(
-                    config.property_values("frontend.throttledLogRPS"),
-                    None,
-                    20,
-                )
-            }) as f64
-        }
-    }))
-    .with_raw_history_policy(std::sync::Arc::new(DynamicRawHistory(
-        dynamic_overlay.clone(),
-    )))
-    .with_archived_history_reader(archived_history)
-    .with_search_attribute_provider(std::sync::Arc::new(ProdSearchAttributes {
-        state: ctx.state.clone(),
-    }))
-    .with_archived_visibility_reader(archived_visibility)
-    .with_metrics_sink(shared_metrics_sink.clone())
-    .with_rate_limit_policies(rate_limit)
-    .with_access_control(std::sync::Arc::new(
-        crate::wrappers::accesscontrolled::HandlerAuthorization::new(
-            SharedAuthorizer(selected_authorizer.clone()),
-            NopAuthorizationMetrics,
-        ),
-    ))
-    .with_version_check(
-        version_check_enabled,
-        std::sync::Arc::new(crate::wrappers::versioncheck::GoVersionChecker),
-    );
+        Some(async_history_client),
+        ctx.state.num_history_shards,
+        shared_metrics_sink.clone(),
+    )?;
+    let handler = crate::handler_workflow::Handler::with_validator(forwarding_backend, validator)
+        .with_async_publisher(async_publisher)
+        .with_domain_lookup(lookup)
+        .with_poll_admission(std::sync::Arc::new(bad_binary_admission))
+        .with_isolation_group_state(std::sync::Arc::new(isolation_state.clone()))
+        .with_poll_isolation_waiter(std::sync::Arc::new(isolation_state))
+        .with_blob_size_policy(std::sync::Arc::new(DynamicBlobSizePolicy(
+            dynamic_overlay.clone(),
+        )))
+        .with_workflow_query_policy(std::sync::Arc::new(DynamicQueryPolicy(
+            dynamic_overlay.clone(),
+        )))
+        .with_visibility_filter_policy(std::sync::Arc::new(DynamicVisibilityFilterPolicy(
+            dynamic_overlay.clone(),
+        )))
+        .with_signal_name_metrics_policy(std::sync::Arc::new(DynamicSignalNameMetrics(
+            dynamic_overlay.clone(),
+        )))
+        .with_decision_result_limit_policy(std::sync::Arc::new(DynamicDecisionResultLimit(
+            dynamic_overlay.clone(),
+        )))
+        .with_history_page_size_policy(std::sync::Arc::new(DynamicHistoryPageSize(
+            dynamic_overlay.clone(),
+        )))
+        .with_throttled_log(Box::new({
+            let overlay = dynamic_overlay.clone();
+            move || {
+                overlay.lock().map_or(20, |config| {
+                    cadence_persistence::dynamic_config::integer(
+                        config.property_values("frontend.throttledLogRPS"),
+                        None,
+                        20,
+                    )
+                }) as f64
+            }
+        }))
+        .with_raw_history_policy(std::sync::Arc::new(DynamicRawHistory(
+            dynamic_overlay.clone(),
+        )))
+        .with_archived_history_reader(archived_history)
+        .with_search_attribute_provider(std::sync::Arc::new(ProdSearchAttributes {
+            state: ctx.state.clone(),
+        }))
+        .with_archived_visibility_reader(archived_visibility)
+        .with_metrics_sink(shared_metrics_sink.clone())
+        .with_rate_limit_policies(rate_limit)
+        .with_access_control(std::sync::Arc::new(
+            crate::wrappers::accesscontrolled::HandlerAuthorization::new(
+                SharedAuthorizer(selected_authorizer.clone()),
+                NopAuthorizationMetrics,
+            ),
+        ))
+        .with_version_check(
+            version_check_enabled,
+            std::sync::Arc::new(crate::wrappers::versioncheck::GoVersionChecker),
+        );
     let (handler, schedule_redirect) = if !wraps_cluster_redirection(metadata) {
         (handler, None)
     } else {
@@ -2165,20 +2217,6 @@ fn frontend_metrics_sink(
     }
 }
 
-/// Installs the production async publisher on the handler.
-fn install_async_publisher<B: WorkflowBackend>(
-    handler: crate::handler_workflow::Handler<B>,
-    domains: std::sync::Arc<dyn crate::async_publisher::AsyncDomainConfigLookup>,
-    queues: std::collections::HashMap<
-        String,
-        cadence_service_core::config::AsyncWorkflowQueueProviderConfig,
-    >,
-) -> crate::handler_workflow::Handler<B> {
-    handler.with_async_publisher(crate::async_publisher::production_publisher(
-        domains, queues,
-    ))
-}
-
 /// Go's `authorization.NewAuthorizer`: nop unless oauth is enabled.
 enum SelectedAuthorizer {
     /// `authorization.NewNopAuthorizer`: allows every request.
@@ -2393,15 +2431,15 @@ fn jitter_sample() -> u64 {
 /// ShardOwnershipLost is followed immediately to the owner named in the error
 /// (no backoff); other retryable errors back off and re-resolve the owner.
 /// `caller_timeout` bounds the whole call like the incoming context deadline.
-pub(crate) async fn retry_history_call<R, C, Fut>(
+pub(crate) async fn retry_history_call<R, C, Fut, T>(
     mut resolve: R,
     mut call: C,
     caller_timeout: Duration,
-) -> Result<Struct, CadenceError>
+) -> Result<T, CadenceError>
 where
     R: FnMut() -> Result<String, CadenceError>,
     C: FnMut(String) -> Fut,
-    Fut: std::future::Future<Output = Result<Struct, CadenceError>>,
+    Fut: std::future::Future<Output = Result<T, CadenceError>>,
 {
     let started = tokio::time::Instant::now();
     let mut attempts = 0u32;
@@ -2569,7 +2607,7 @@ mod history_retry_tests {
                 let n = n2.clone();
                 async move {
                     *n.lock().unwrap() += 1;
-                    Err(busy(Some(WORKFLOW_ID_RATE_LIMIT_REASON)))
+                    Err::<(), _>(busy(Some(WORKFLOW_ID_RATE_LIMIT_REASON)))
                 }
             },
             HISTORY_TIMEOUT,
@@ -2589,7 +2627,7 @@ mod history_retry_tests {
                 let n = n2.clone();
                 async move {
                     *n.lock().unwrap() += 1;
-                    Err(internal("down"))
+                    Err::<(), _>(internal("down"))
                 }
             },
             Duration::from_secs(300),
@@ -2619,7 +2657,7 @@ mod history_retry_tests {
                 let n = n2.clone();
                 async move {
                     *n.lock().unwrap() += 1;
-                    Err(internal("down"))
+                    Err::<(), _>(internal("down"))
                 }
             },
             Duration::from_millis(200),
@@ -2653,7 +2691,15 @@ mod async_publisher_install_tests {
             "127.0.0.1:2".into(),
         ));
         assert!(!plain.has_async_publisher());
-        let installed = install_async_publisher(plain, Arc::new(NoDomains), Default::default());
+        let publisher = crate::async_publisher::production_publisher(
+            Arc::new(NoDomains),
+            Default::default(),
+            None,
+            0,
+            Arc::new(cadence_service_core::matching_metrics::NoopMetricSink),
+        )
+        .unwrap();
+        let installed = plain.with_async_publisher(publisher);
         assert!(installed.has_async_publisher());
     }
 }

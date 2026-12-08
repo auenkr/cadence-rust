@@ -1,8 +1,9 @@
 //! Production `AsyncWorkflowPublisher` (Go `api/producer_manager.go` plus the
-//! async branches of `handler.go`). Queue transport is abstracted behind
-//! `AsyncMessageProducer`; the Kafka client is a later slice.
+//! async branches of `handler.go`).
 #![allow(clippy::result_large_err)]
 
+use crate::async_history::{HistoryProducer, HistoryQueue, HistoryQueueClient};
+use crate::async_kafka::KafkaTransport;
 use crate::async_queue::{
     resolve_domain_queue, AsyncWorkflowQueue, AsyncWorkflowQueueProvider,
     AsyncWorkflowQueueProviderFactory, PRODUCER_CACHE_MAX_COUNT, PRODUCER_CACHE_TTL_SECS,
@@ -11,22 +12,61 @@ use crate::handler_workflow::{AsyncWorkflowPublisher, WorkflowFuture};
 use crate::handler_workflow_async::AsyncWorkflowMessage;
 use cadence_api::errors::{CadenceError, InternalServiceError};
 use cadence_api::types::{AsyncWorkflowConfiguration, DataBlob};
+use cadence_service_core::config::{
+    validate_history_async_queue_blob, validate_history_async_queue_yaml,
+    AsyncWorkflowQueueProviderConfig, HISTORY_ASYNC_QUEUE_TYPE,
+};
+use cadence_service_core::matching_metrics::MetricSink;
+use cadence_thrift::value::{write_struct, Struct, Value};
+use cadence_thrift::Writer;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Queue message: partition key, type (0 start / 1 signal-with-start), the
-/// original RPC headers and the versioned ThriftRW payload. Domain is not a
-/// message field in Go.
+/// Go's ThriftRW async request envelope.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProducerMessage {
     pub partition_key: String,
+    pub domain_name: String,
+    pub request_id: String,
     pub request_type: i32,
     pub headers: HashMap<String, Vec<u8>>,
     pub encoding: String,
     pub payload: Vec<u8>,
+}
+
+/// Versioned ThriftRW `sqlblobs.AsyncRequestMessage` (Go codec prefix 0x59).
+pub(crate) fn encode_async_request_message(message: &ProducerMessage) -> Vec<u8> {
+    let mut header_fields: Vec<(Value, Value)> = message
+        .headers
+        .iter()
+        .map(|(k, v)| (Value::Bytes(k.as_bytes().to_vec()), Value::Bytes(v.clone())))
+        .collect();
+    header_fields.sort_by(|a, b| match (&a.0, &b.0) {
+        (Value::Bytes(x), Value::Bytes(y)) => x.cmp(y),
+        _ => std::cmp::Ordering::Equal,
+    });
+    let header = Struct {
+        fields: vec![(10, Value::Map(header_fields))],
+    };
+    let body = Struct {
+        fields: vec![
+            (10, Value::Bytes(message.partition_key.as_bytes().to_vec())),
+            (12, Value::I32(message.request_type)),
+            (14, Value::Struct(header)),
+            (16, Value::Bytes(message.encoding.as_bytes().to_vec())),
+            (18, Value::Bytes(message.payload.clone())),
+            (20, Value::Bytes(message.domain_name.as_bytes().to_vec())),
+            (22, Value::Bytes(message.request_id.as_bytes().to_vec())),
+        ],
+    };
+    let mut writer = Writer::new();
+    write_struct(&mut writer, &body);
+    let mut out = vec![0x59];
+    out.extend(writer.into_bytes());
+    out
 }
 
 pub type ProducerFuture<'a> = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + 'a>>;
@@ -206,41 +246,57 @@ impl AsyncWorkflowPublisher for QueueAsyncPublisher {
             producer
                 .publish(ProducerMessage {
                     partition_key: message.partition_key,
+                    domain_name: message.domain,
+                    request_id: message.request_id,
                     request_type: message.request_type,
                     headers: message.headers,
                     encoding: message.encoding.to_owned(),
                     payload: message.payload,
                 })
                 .await
-                .map_err(Self::internal)?;
+                .map_err(|error| {
+                    error
+                        .downcast::<CadenceError>()
+                        .unwrap_or_else(Self::internal)
+                })?;
             Ok(serde_json::json!({}))
         })
     }
 }
 
-/// Provider over the server's `asyncWorkflowQueues` map. Concrete queue
-/// construction is delegated to `factory` (Kafka arrives in a later slice).
+/// Provider over the server's `asyncWorkflowQueues` map.
 pub struct ConfiguredQueueProvider {
-    providers: HashMap<String, cadence_service_core::config::AsyncWorkflowQueueProviderConfig>,
+    providers: HashMap<String, AsyncWorkflowQueueProviderConfig>,
     factory: Arc<dyn AsyncWorkflowQueueProviderFactory>,
 }
 
 impl ConfiguredQueueProvider {
     pub fn new(
-        providers: HashMap<String, cadence_service_core::config::AsyncWorkflowQueueProviderConfig>,
+        providers: HashMap<String, AsyncWorkflowQueueProviderConfig>,
         factory: Arc<dyn AsyncWorkflowQueueProviderFactory>,
-    ) -> Self {
-        Self { providers, factory }
+    ) -> anyhow::Result<Self> {
+        for config in providers
+            .values()
+            .filter(|config| config.queue_type == HISTORY_ASYNC_QUEUE_TYPE)
+        {
+            validate_history_async_queue_yaml(config.config.as_ref())
+                .map_err(anyhow::Error::msg)?;
+        }
+        Ok(Self { providers, factory })
     }
 }
 
 impl AsyncWorkflowQueueProvider for ConfiguredQueueProvider {
     fn get_predefined_queue(&self, name: &str) -> anyhow::Result<Arc<dyn AsyncWorkflowQueue>> {
-        let cfg = self
+        let config = self
             .providers
             .get(name)
             .ok_or_else(|| anyhow::anyhow!("no predefined async queue named {name}"))?;
-        self.factory.create(&cfg.queue_type, cfg.config.as_ref())
+        if config.queue_type == HISTORY_ASYNC_QUEUE_TYPE {
+            return Ok(Arc::new(HistoryQueue));
+        }
+        self.factory
+            .create(&config.queue_type, config.config.as_ref())
     }
 
     fn get_queue(
@@ -248,6 +304,10 @@ impl AsyncWorkflowQueueProvider for ConfiguredQueueProvider {
         queue_type: &str,
         queue_config: Option<&DataBlob>,
     ) -> anyhow::Result<Arc<dyn AsyncWorkflowQueue>> {
+        if queue_type == HISTORY_ASYNC_QUEUE_TYPE {
+            validate_history_async_queue_blob(queue_config).map_err(anyhow::Error::msg)?;
+            return Ok(Arc::new(HistoryQueue));
+        }
         let value = match queue_config {
             Some(blob) if !blob.data.is_empty() => Some(serde_yaml::from_slice(&blob.data)?),
             _ => None,
@@ -282,24 +342,58 @@ impl AsyncProducerFactory for UnsupportedTransport {
     }
 }
 
-/// Builds the production publisher from the server config. Queue type
-/// `kafka` uses the Rust Kafka transport; other types fail the publish.
+struct ProductionProducerFactory {
+    kafka: Arc<KafkaTransport>,
+    history_client: Option<Arc<dyn HistoryQueueClient>>,
+    num_history_shards: i32,
+    metrics: Arc<dyn MetricSink>,
+}
+
+impl AsyncProducerFactory for ProductionProducerFactory {
+    fn create(
+        &self,
+        queue: &Arc<dyn AsyncWorkflowQueue>,
+    ) -> anyhow::Result<Arc<dyn AsyncMessageProducer>> {
+        if queue.id() == HISTORY_ASYNC_QUEUE_TYPE {
+            return Ok(Arc::new(HistoryProducer::new(
+                self.history_client.clone(),
+                self.num_history_shards,
+                self.metrics.clone(),
+            )?));
+        }
+        AsyncProducerFactory::create(self.kafka.as_ref(), queue)
+    }
+}
+
 pub fn production_publisher(
     domains: Arc<dyn AsyncDomainConfigLookup>,
-    queues: HashMap<String, cadence_service_core::config::AsyncWorkflowQueueProviderConfig>,
-) -> Arc<dyn AsyncWorkflowPublisher> {
-    let kafka = Arc::new(crate::async_kafka::KafkaTransport::default());
-    Arc::new(QueueAsyncPublisher::new(
+    queues: HashMap<String, AsyncWorkflowQueueProviderConfig>,
+    history_client: Option<Arc<dyn HistoryQueueClient>>,
+    num_history_shards: i32,
+    metrics: Arc<dyn MetricSink>,
+) -> anyhow::Result<Arc<dyn AsyncWorkflowPublisher>> {
+    let kafka = Arc::new(KafkaTransport::default());
+    let provider = ConfiguredQueueProvider::new(queues, kafka.clone())?;
+    Ok(Arc::new(QueueAsyncPublisher::new(
         domains,
-        Arc::new(ConfiguredQueueProvider::new(queues, kafka.clone())),
-        kafka,
+        Arc::new(provider),
+        Arc::new(ProductionProducerFactory {
+            kafka,
+            history_client,
+            num_history_shards,
+            metrics,
+        }),
         ProducerCache::go_defaults(),
-    ))
+    )))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cadence_proto::history::EnqueueAsyncWorkflowMessageRequest;
+    use cadence_service_core::matching_metrics::RecordingMetricSink;
+    use cadence_thrift::value::read_struct;
+    use cadence_thrift::Reader;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Domains(AsyncWorkflowConfiguration);
@@ -379,6 +473,7 @@ mod tests {
     fn msg(kind: i32) -> AsyncWorkflowMessage {
         AsyncWorkflowMessage {
             domain: "demo".into(),
+            request_id: "request-1".into(),
             partition_key: "wf-1".into(),
             request_type: kind,
             headers: HashMap::from([("k".to_owned(), b"v".to_vec())]),
@@ -418,6 +513,8 @@ mod tests {
         assert_eq!(sent[0].request_type, 0);
         assert_eq!(sent[1].request_type, 1);
         assert_eq!(sent[1].partition_key, "wf-1");
+        assert_eq!(sent[1].domain_name, "demo");
+        assert_eq!(sent[1].request_id, "request-1");
         assert_eq!(sent[1].headers["k"], b"v");
         assert_eq!(sent[1].encoding, "thriftrw");
         assert_eq!(sent[1].payload, [0x59, 0x00]);
@@ -480,8 +577,184 @@ mod tests {
 
     #[tokio::test]
     async fn production_publisher_reports_missing_transport() {
-        let p = production_publisher(Arc::new(Domains(enabled("fast"))), HashMap::new());
+        let p = production_publisher(
+            Arc::new(Domains(enabled("fast"))),
+            HashMap::new(),
+            None,
+            0,
+            Arc::new(cadence_service_core::matching_metrics::NoopMetricSink),
+        )
+        .unwrap();
         let err = p.publish(msg(0)).await.unwrap_err();
         assert!(matches!(err, CadenceError::Internal(_)));
+    }
+
+    #[derive(Default)]
+    struct HistoryClient {
+        requests: Mutex<Vec<EnqueueAsyncWorkflowMessageRequest>>,
+        fail: bool,
+    }
+
+    #[tonic::async_trait]
+    impl HistoryQueueClient for HistoryClient {
+        async fn enqueue(
+            &self,
+            request: EnqueueAsyncWorkflowMessageRequest,
+        ) -> Result<(), CadenceError> {
+            self.requests.lock().unwrap().push(request);
+            if self.fail {
+                return Err(cadence_api::errors::ServiceBusyError::new("shard moved").into());
+            }
+            Ok(())
+        }
+    }
+
+    fn history_queues() -> HashMap<String, AsyncWorkflowQueueProviderConfig> {
+        serde_yaml::from_str("fast: {type: history, config: {}}").unwrap()
+    }
+
+    #[tokio::test]
+    async fn history_queue_routes_both_async_apis_and_preserves_the_envelope() {
+        let client = Arc::new(HistoryClient::default());
+        for (kind, config) in [
+            (0, enabled("fast")),
+            (
+                1,
+                AsyncWorkflowConfiguration {
+                    enabled: true,
+                    queue_type: "history".into(),
+                    queue_config: Some(DataBlob {
+                        data: b"{}".to_vec(),
+                        encoding_type: Some(cadence_api::enums::EncodingType::JSON),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            ),
+        ] {
+            let p = production_publisher(
+                Arc::new(Domains(config)),
+                history_queues(),
+                Some(client.clone()),
+                16,
+                Arc::new(RecordingMetricSink::default()),
+            )
+            .unwrap();
+            p.publish(msg(kind)).await.unwrap();
+        }
+        let requests = client.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        for (request, request_type) in requests.iter().zip([1, 2]) {
+            assert_eq!(
+                request.shard_id,
+                crate::workflow_matching::workflow_id_to_history_shard("wf-1", 16)
+            );
+            assert_eq!(request.domain_name, "demo");
+            assert_eq!(request.workflow_id, "wf-1");
+            assert_eq!(request.request_id, "request-1");
+            assert_eq!(request.request_type, request_type);
+            let payload = request.payload.as_ref().unwrap();
+            assert_eq!(payload.encoding_type, 1);
+            assert_eq!(payload.data[0], 0x59);
+            let envelope = read_struct(&mut Reader::new(&payload.data[1..])).unwrap();
+            let value = |id| {
+                envelope
+                    .fields
+                    .iter()
+                    .find(|(key, _)| *key == id)
+                    .map(|(_, value)| value)
+            };
+            assert_eq!(value(10), Some(&Value::Bytes(b"wf-1".to_vec())));
+            assert_eq!(value(12), Some(&Value::I32(request_type - 1)));
+            assert_eq!(value(16), Some(&Value::Bytes(b"thriftrw".to_vec())));
+            assert_eq!(value(18), Some(&Value::Bytes(vec![0x59, 0])));
+            assert_eq!(value(20), Some(&Value::Bytes(b"demo".to_vec())));
+            assert_eq!(value(22), Some(&Value::Bytes(b"request-1".to_vec())));
+            assert_eq!(
+                value(14),
+                Some(&Value::Struct(Struct {
+                    fields: vec![(
+                        10,
+                        Value::Map(vec![(
+                            Value::Bytes(b"k".to_vec()),
+                            Value::Bytes(b"v".to_vec())
+                        )])
+                    )],
+                })),
+            );
+            if let Some(path) = std::env::var_os("FRONTEND_ASYNC_WIRE_EVIDENCE") {
+                let path = std::path::PathBuf::from(path);
+                std::fs::create_dir_all(&path).unwrap();
+                std::fs::write(
+                    path.join(format!("history-{request_type}.bin")),
+                    &payload.data,
+                )
+                .unwrap();
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn history_queue_requires_identity_and_propagates_history_errors() {
+        let client = Arc::new(HistoryClient {
+            fail: true,
+            ..Default::default()
+        });
+        let metrics = Arc::new(RecordingMetricSink::default());
+        let p = production_publisher(
+            Arc::new(Domains(enabled("fast"))),
+            history_queues(),
+            Some(client.clone()),
+            16,
+            metrics.clone(),
+        )
+        .unwrap();
+        let mut missing_domain = msg(0);
+        missing_domain.domain.clear();
+        let mut missing_request = msg(0);
+        missing_request.request_id.clear();
+        for (request, message) in [
+            (
+                missing_domain,
+                "Domain is required for async requests on a history-backed queue.",
+            ),
+            (
+                missing_request,
+                "RequestID is required for async requests on a history-backed queue.",
+            ),
+            (
+                msg(42),
+                "unsupported async request type AsyncRequestType(42)",
+            ),
+        ] {
+            let error = p.publish(request).await.unwrap_err();
+            assert!(
+                matches!(error, CadenceError::BadRequest(ref error) if error.to_string() == message)
+            );
+        }
+        assert!(client.requests.lock().unwrap().is_empty());
+        let error = p.publish(msg(0)).await.unwrap_err();
+        assert!(
+            matches!(error, CadenceError::ServiceBusy(ref error) if error.to_string() == "shard moved")
+        );
+        assert_eq!(client.requests.lock().unwrap().len(), 1);
+        let events = metrics.events();
+        assert!(events.iter().all(|event| event.tags["topic"] == "history"));
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event.name == "cadence_client_errors")
+                .count(),
+            4
+        );
+    }
+
+    #[test]
+    fn history_producer_requires_client_and_positive_shard_count() {
+        let metrics = Arc::new(RecordingMetricSink::default());
+        assert!(HistoryProducer::new(None, 16, metrics.clone()).is_err());
+        let client = Arc::new(HistoryClient::default());
+        assert!(HistoryProducer::new(Some(client.clone()), 0, metrics.clone()).is_err());
+        assert!(HistoryProducer::new(Some(client), 16, metrics).is_ok());
     }
 }

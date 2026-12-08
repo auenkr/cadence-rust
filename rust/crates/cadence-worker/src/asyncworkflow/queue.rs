@@ -1,11 +1,14 @@
 //! Port of Go `common/asyncworkflow/queue/{provider.go,provider/provider.go}`
-//! and `queue/kafka/{config.go,decoder.go,queue.go}` (consumer side).
+//! and the Kafka and History queue providers (consumer side).
 
 use std::collections::HashMap;
 
 use cadence_api::enums::EncodingType;
 use cadence_api::types::DataBlob;
-use cadence_service_core::config::{AsyncWorkflowQueueProviderConfig, KafkaSasl, KafkaTls};
+use cadence_service_core::config::{
+    validate_history_async_queue_blob, validate_history_async_queue_yaml,
+    AsyncWorkflowQueueProviderConfig, KafkaSasl, KafkaTls, HISTORY_ASYNC_QUEUE_TYPE,
+};
 use serde::Deserialize;
 
 use crate::messaging::kafka::{AppTopics, KafkaConsumer};
@@ -43,25 +46,34 @@ impl QueueConfig {
 
 /// Go `provider.Queue` for kafka (`queueImpl`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Queue {
-    pub config: QueueConfig,
+pub enum Queue {
+    Kafka(Box<QueueConfig>),
+    History,
 }
 
 impl Queue {
     /// Go `newQueue`: brokers are sorted.
     fn new(mut config: QueueConfig) -> Self {
         config.connection.brokers.sort();
-        Self { config }
+        Self::Kafka(Box::new(config))
     }
 
     pub fn id(&self) -> String {
-        self.config.id()
+        match self {
+            Self::Kafka(config) => config.id(),
+            Self::History => HISTORY_ASYNC_QUEUE_TYPE.to_owned(),
+        }
     }
 
     /// Go `queueImpl.CreateConsumer`: consumer group `<topic>-asyncwf-consumer`,
     /// DLQ `<topic>-dlq` on the same brokers.
-    pub fn create_consumer(&self) -> Result<KafkaConsumer, String> {
-        let c = &self.config;
+    pub fn create_consumer(&self) -> Result<Option<KafkaConsumer>, String> {
+        let Self::Kafka(c) = self else {
+            eprintln!(
+                "History-backed async workflow queues are consumed inside the history service"
+            );
+            return Ok(None);
+        };
         validate_sasl(&c.connection.sasl)
             .map_err(|e| format!("failed to create kafka sarama config: {e}"))?;
         let topics = AppTopics {
@@ -80,6 +92,7 @@ impl Queue {
             &c.connection.sasl,
             false,
         )
+        .map(Some)
         .map_err(|e| format!("failed to create kafka consumer: {e}"))
     }
 }
@@ -160,6 +173,11 @@ impl Provider {
     pub fn new(cfg: &HashMap<String, AsyncWorkflowQueueProviderConfig>) -> Result<Self, String> {
         let mut queues = HashMap::new();
         for (name, q) in cfg {
+            if q.queue_type == HISTORY_ASYNC_QUEUE_TYPE {
+                validate_history_async_queue_yaml(q.config.as_ref())?;
+                queues.insert(name.clone(), Queue::History);
+                continue;
+            }
             if q.queue_type != KAFKA_QUEUE_TYPE {
                 return Err(format!("queue type {} not registered", q.queue_type));
             }
@@ -184,6 +202,10 @@ impl Provider {
 
     /// Go `GetQueue`.
     pub fn get_queue(&self, queue_type: &str, config: Option<&DataBlob>) -> Result<Queue, String> {
+        if queue_type == HISTORY_ASYNC_QUEUE_TYPE {
+            validate_history_async_queue_blob(config)?;
+            return Ok(Queue::History);
+        }
         if queue_type != KAFKA_QUEUE_TYPE {
             return Err(format!("queue type {queue_type} not registered"));
         }
@@ -231,6 +253,30 @@ mod tests {
             Provider::new(&cfg).unwrap_err(),
             "queue type sqs not registered"
         );
+    }
+
+    #[test]
+    fn history_queue_is_registered_with_no_worker_consumer() {
+        let cfg = serde_yaml::from_str("q1: {type: history, config: {}}").unwrap();
+        let provider = Provider::new(&cfg).unwrap();
+        let history = provider.get_predefined_queue("q1").unwrap();
+        assert_eq!(history.id(), "history");
+        assert!(history.create_consumer().unwrap().is_none());
+
+        for (encoding_type, data, valid) in [
+            (EncodingType::JSON, &b"{}"[..], true),
+            (EncodingType::JSON, &b"{"[..], false),
+            (EncodingType::ThriftRW, &b"{}"[..], false),
+        ] {
+            let blob = DataBlob {
+                encoding_type: Some(encoding_type),
+                data: data.to_vec(),
+                ..Default::default()
+            };
+            assert_eq!(provider.get_queue("history", Some(&blob)).is_ok(), valid);
+        }
+        let invalid = serde_yaml::from_str("q1: {type: history, config: []}").unwrap();
+        assert!(Provider::new(&invalid).is_err());
     }
 
     #[test]

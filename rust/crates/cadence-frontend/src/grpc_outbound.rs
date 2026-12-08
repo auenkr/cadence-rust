@@ -150,6 +150,36 @@ impl GrpcOutbound {
         select_transport(Some((self.enabled)()))
     }
 
+    pub(crate) async fn enqueue_async_workflow_message(
+        &self,
+        addr: &str,
+        member_grpc: Option<&str>,
+        payload: h::EnqueueAsyncWorkflowMessageRequest,
+        timeout: Duration,
+        header_rules: &[cadence_service_core::header_forwarding::HeaderRule],
+    ) -> Result<(), CadenceError> {
+        if self.transport() != OutboundTransport::Grpc {
+            return Err(crate::workflow_backend::bad_request(
+                "Feature not supported on TChannel",
+            ));
+        }
+        let target = resolve_grpc_target(addr, member_grpc, self.history_port);
+        let forwarded =
+            cadence_service_core::header_forwarding::forward_for_current_call(header_rules, &[]);
+        crate::history_client::generated(self.channel(&target)?, 64 << 20)
+            .enqueue_async_workflow_message(Self::request(
+                "cadence-history",
+                payload,
+                timeout,
+                &forwarded,
+            ))
+            .await
+            .map(|_| ())
+            .map_err(|status| {
+                cadence_service_core::frontend_remote_grpc::error_from_status_typed(&status)
+            })
+    }
+
     fn channel(&self, addr: &str) -> Result<Channel, CadenceError> {
         let mut channels = self
             .channels

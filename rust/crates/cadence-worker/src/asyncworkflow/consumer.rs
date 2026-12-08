@@ -55,6 +55,8 @@ pub struct AsyncRequestMessage {
     pub header: Option<Vec<(String, Vec<u8>)>>,
     pub encoding: Option<String>,
     pub payload: Vec<u8>,
+    pub domain_name: Option<String>,
+    pub request_id: Option<String>,
 }
 
 impl AsyncRequestMessage {
@@ -90,6 +92,12 @@ impl AsyncRequestMessage {
                     out.encoding = Some(String::from_utf8_lossy(b).into_owned());
                 }
                 (18, Value::Bytes(p)) => out.payload = p.clone(),
+                (20, Value::Bytes(b)) => {
+                    out.domain_name = Some(String::from_utf8_lossy(b).into_owned());
+                }
+                (22, Value::Bytes(b)) => {
+                    out.request_id = Some(String::from_utf8_lossy(b).into_owned());
+                }
                 _ => {}
             }
         }
@@ -678,6 +686,8 @@ mod tests {
         let raw = message(0, "thriftrw", versioned(&start.to_thrift()));
         let m = AsyncRequestMessage::decode(&raw).unwrap();
         assert_eq!(m.partition_key.as_deref(), Some("wid"));
+        assert!(m.domain_name.is_none());
+        assert!(m.request_id.is_none());
         assert_eq!(m.type_name(), "StartWorkflowExecutionAsyncRequest");
         assert_eq!(
             m.sorted_headers(),
@@ -686,6 +696,21 @@ mod tests {
         let decoded: StartWorkflowExecutionAsyncRequest =
             decode_payload(&m.payload, m.encoding.as_deref().unwrap()).unwrap();
         assert_eq!(decoded, start);
+    }
+
+    #[test]
+    fn decodes_identity_fields_from_updated_async_request_message() {
+        let raw = versioned(&Struct {
+            fields: vec![
+                (10, Value::Bytes(b"wid".to_vec())),
+                (20, Value::Bytes(b"domain".to_vec())),
+                (22, Value::Bytes(b"request".to_vec())),
+            ],
+        });
+        let message = AsyncRequestMessage::decode(&raw).unwrap();
+        assert_eq!(message.partition_key.as_deref(), Some("wid"));
+        assert_eq!(message.domain_name.as_deref(), Some("domain"));
+        assert_eq!(message.request_id.as_deref(), Some("request"));
     }
 
     #[test]
