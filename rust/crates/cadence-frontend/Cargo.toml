@@ -18,6 +18,7 @@ cadence-service-core = { path = "../cadence-service-core" }
 cadence-proto = { path = "../cadence-proto" }
 cadence-persistence = { path = "../cadence-persistence" }
 cadence-thrift = { path = "../cadence-thrift" }
+cadence-worker = { path = "../cadence-worker" }
 chrono = "0.4"
 crc32fast = "1"
 jmespath = "0.3"

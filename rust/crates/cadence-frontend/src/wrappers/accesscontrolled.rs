@@ -50,6 +50,11 @@ pub fn attributes_for_request(operation: &str, request: &Value, actor: &str) -> 
         | "ScanWorkflowExecutions" => Read,
         "CreateSchedule"
         | "DeleteSchedule"
+        | "StartBatchOperation"
+        | "DescribeBatchOperation"
+        | "ListBatchOperations"
+        | "StopBatchOperation"
+        | "UpdateBatchOperation"
         | "FailoverDomain"
         | "PauseSchedule"
         | "RefreshWorkflowTasks"

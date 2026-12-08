@@ -411,6 +411,11 @@ mod tests {
     /// `metrics.Frontend*Scope` it uses (go/common/metrics/defs.go).
     const GO_FRONTEND_SCOPES: &[(&str, &str)] = &[
         ("BackfillSchedule", "BackfillSchedule"),
+        ("StartBatchOperation", "StartBatchOperation"),
+        ("DescribeBatchOperation", "DescribeBatchOperation"),
+        ("ListBatchOperations", "ListBatchOperations"),
+        ("StopBatchOperation", "StopBatchOperation"),
+        ("UpdateBatchOperation", "UpdateBatchOperation"),
         ("CountWorkflowExecutions", "CountWorkflowExecutions"),
         ("CreateSchedule", "CreateSchedule"),
         ("CreateSemaphore", "CreateSemaphore"),
@@ -533,7 +538,7 @@ mod tests {
 
     #[test]
     fn every_frontend_scope_operation_matches_go_defs() {
-        assert_eq!(GO_FRONTEND_SCOPES.len(), 57);
+        assert_eq!(GO_FRONTEND_SCOPES.len(), 62);
         for (method, operation) in GO_FRONTEND_SCOPES {
             let tags = SinkMetrics::tags(method, &[]);
             assert_eq!(&tags["operation"], operation, "method {method}");
