@@ -13,11 +13,11 @@ import (
 )
 
 type pinotRow struct {
-	ID      string                     `json:"workflowId"`
-	Type    string                     `json:"workflowType"`
+	ID      string                              `json:"workflowId"`
+	Type    string                              `json:"workflowType"`
 	Status  shared.WorkflowExecutionCloseStatus `json:"closeStatus"`
-	Keyword json.RawMessage            `json:"keyword"`
-	Int     json.RawMessage            `json:"int"`
+	Keyword json.RawMessage                     `json:"keyword"`
+	Int     json.RawMessage                     `json:"int"`
 }
 
 type pinotPageResult struct {

@@ -3213,35 +3213,53 @@ fn replays_captured_go_system_workflows() {
     });
 
     for (name, workflow_type, activity_type) in [
-        ("scanner", scanner::TASK_LIST_WORKFLOW_TYPE, scanner::SCAVENGER_ACTIVITY_TYPE),
-        ("batcher", batcher::V2_WORKFLOW_TYPE, batcher::V2_ACTIVITY_TYPE),
+        (
+            "scanner",
+            scanner::TASK_LIST_WORKFLOW_TYPE,
+            scanner::SCAVENGER_ACTIVITY_TYPE,
+        ),
+        (
+            "batcher",
+            batcher::V2_WORKFLOW_TYPE,
+            batcher::V2_ACTIVITY_TYPE,
+        ),
         ("parent-close", pcp::WORKFLOW_TYPE, pcp::ACTIVITY_TYPE),
-        ("archiver", archiver::WORKFLOW_TYPE, archiver::ARCHIVE_VISIBILITY_ACTIVITY_TYPE),
+        (
+            "archiver",
+            archiver::WORKFLOW_TYPE,
+            archiver::ARCHIVE_VISIBILITY_ACTIVITY_TYPE,
+        ),
     ] {
         let dir = root.join(name);
         let read = |file| std::fs::read(dir.join(file)).unwrap();
         let execution = pb::WorkflowExecution::decode(read("go-execution.pb").as_slice()).unwrap();
         let history = pb::History::decode(read("go-history.pb").as_slice()).unwrap();
         let events = history.events;
-        let Some(A::WorkflowExecutionStartedEventAttributes(started)) = &events[0].attributes else {
+        let Some(A::WorkflowExecutionStartedEventAttributes(started)) = &events[0].attributes
+        else {
             panic!("{name}: missing workflow start");
         };
         assert_eq!(started.workflow_type.as_ref().unwrap().name, workflow_type);
-        let scheduled_id = events.iter().find_map(|e| match &e.attributes {
-            Some(A::ActivityTaskScheduledEventAttributes(activity))
-                if activity.activity_type.as_ref().unwrap().name == activity_type =>
-            {
-                Some(e.event_id)
-            }
-            _ => None,
-        }).expect("capture must contain a real activity decision");
+        let scheduled_id = events
+            .iter()
+            .find_map(|e| match &e.attributes {
+                Some(A::ActivityTaskScheduledEventAttributes(activity))
+                    if activity.activity_type.as_ref().unwrap().name == activity_type =>
+                {
+                    Some(e.event_id)
+                }
+                _ => None,
+            })
+            .expect("capture must contain a real activity decision");
         assert!(events.iter().any(|e| {
             matches!(&e.attributes, Some(A::ActivityTaskCompletedEventAttributes(a)) if a.scheduled_event_id == scheduled_id)
         }), "{name}: activity did not complete");
         assert!(matches!(
             &events.last().unwrap().attributes,
-            Some(A::WorkflowExecutionCompletedEventAttributes(_)
-                | A::WorkflowExecutionContinuedAsNewEventAttributes(_))
+            Some(
+                A::WorkflowExecutionCompletedEventAttributes(_)
+                    | A::WorkflowExecutionContinuedAsNewEventAttributes(_)
+            )
         ));
 
         let output = process_decision_task(
@@ -3256,7 +3274,10 @@ fn replays_captured_go_system_workflows() {
             },
         )
         .unwrap_or_else(|error| panic!("{name}: {error}"));
-        assert!(output.decisions.is_empty(), "{name}: replay emitted fresh decisions");
+        assert!(
+            output.decisions.is_empty(),
+            "{name}: replay emitted fresh decisions"
+        );
         println!("{name} replayed its persisted Go history through completion");
     }
 }
