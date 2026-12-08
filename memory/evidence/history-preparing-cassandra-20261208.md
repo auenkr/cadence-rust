@@ -11,3 +11,5 @@ gh workflow run history-mixed-gate.yml --ref t3/history-cassandra-compat-gate \
   -f database=cassandra -f two_history=false -f history_preparing=true -f outbound=grpc
 gh run watch 47986075568 --interval 60 --exit-status
 ```
+
+The retry passed. Both arms returned Preparing (7) from GetMutableState and PollMutableState. The same public signal reached both History implementations and returned `INVALID_ARGUMENT` with `workflow import is in progress`. Both Cassandra rows and all checked mutable-state fields remained unchanged. The runtime inventory confirmed both Go History processes had exited and the live stack used Go Frontend, Matching and Worker with one Rust History process. The built and launched Rust History SHA256 matched at `bb94591148b09c194d4185a6e17c2ca6a9be6c53d61726f1aa15b844312668b3`. The gate exit was 0.
