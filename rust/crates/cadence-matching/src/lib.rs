@@ -109,6 +109,7 @@ pub mod matching_semaphore;
 #[allow(clippy::result_large_err)]
 pub mod matching_semaphore_manager_native;
 pub mod matching_semaphore_native;
+pub mod matching_semaphore_waiter_reader;
 #[allow(clippy::result_large_err)]
 pub mod matching_semaphore_service_native;
 #[allow(clippy::result_large_err)]
