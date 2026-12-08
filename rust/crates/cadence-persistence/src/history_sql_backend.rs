@@ -214,7 +214,7 @@ impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
             .exec(sql, mysql_params(params))
             .map_err(|e| self.fail(e))?;
         rows.into_iter()
-            .map(|mut row| {
+            .map(|row| {
                 columns
                     .iter()
                     .enumerate()
@@ -226,27 +226,27 @@ impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
                         };
                         match col {
                             Column::I32 => row
-                                .take_opt::<i32, _>(i)
+                                .get_opt::<i32, _>(i)
                                 .ok_or_else(bad)?
                                 .map(Value::I32)
                                 .map_err(internal),
                             Column::I64 => row
-                                .take_opt::<i64, _>(i)
+                                .get_opt::<i64, _>(i)
                                 .ok_or_else(bad)?
                                 .map(Value::I64)
                                 .map_err(internal),
                             Column::Bytes => row
-                                .take_opt::<Option<Vec<u8>>, _>(i)
+                                .get_opt::<Option<Vec<u8>>, _>(i)
                                 .ok_or_else(bad)?
                                 .map(|value| Value::Bytes(value.unwrap_or_default()))
                                 .map_err(internal),
                             Column::Text => row
-                                .take_opt::<String, _>(i)
+                                .get_opt::<String, _>(i)
                                 .ok_or_else(bad)?
                                 .map(Value::Text)
                                 .map_err(internal),
                             Column::Timestamp => row
-                                .take_opt::<chrono::NaiveDateTime, _>(i)
+                                .get_opt::<chrono::NaiveDateTime, _>(i)
                                 .ok_or_else(bad)?
                                 .map(Value::Timestamp)
                                 .map_err(internal),
