@@ -290,7 +290,10 @@ pub fn validate_history_async_queue_blob(
         .and_then(|blob| blob.encoding_type)
         .unwrap_or(EncodingType::ThriftRW);
     if encoding != EncodingType::JSON {
-        return Err(format!("bad config: unsupported encoding type {}", encoding.as_str()));
+        return Err(format!(
+            "bad config: unsupported encoding type {}",
+            encoding.as_str()
+        ));
     }
     let data = config.map(|blob| blob.data.as_slice()).unwrap_or_default();
     match serde_json::from_slice::<serde_json::Value>(data) {

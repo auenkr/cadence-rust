@@ -69,7 +69,9 @@ impl Queue {
     /// DLQ `<topic>-dlq` on the same brokers.
     pub fn create_consumer(&self) -> Result<Option<KafkaConsumer>, String> {
         let Self::Kafka(c) = self else {
-            eprintln!("History-backed async workflow queues are consumed inside the history service");
+            eprintln!(
+                "History-backed async workflow queues are consumed inside the history service"
+            );
             return Ok(None);
         };
         validate_sasl(&c.connection.sasl)

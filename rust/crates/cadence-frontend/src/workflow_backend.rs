@@ -680,24 +680,35 @@ impl crate::async_history::HistoryQueueClient for ProductionBackend {
         &self,
         request: cadence_proto::history::EnqueueAsyncWorkflowMessageRequest,
     ) -> Result<(), CadenceError> {
-        let grpc = self.grpc.as_ref().ok_or_else(|| bad_request("Feature not supported on TChannel"))?;
+        let grpc = self
+            .grpc
+            .as_ref()
+            .ok_or_else(|| bad_request("Feature not supported on TChannel"))?;
         let shard_id = request.shard_id;
-        let timeout = cadence_service_core::header_forwarding::clamp_to_inbound_deadline(HISTORY_TIMEOUT);
+        let timeout =
+            cadence_service_core::header_forwarding::clamp_to_inbound_deadline(HISTORY_TIMEOUT);
         retry_history_call(
             || self.history_addr_for_shard(shard_id),
             |address| {
                 let request = request.clone();
                 async move {
                     let member_grpc = self.membership.get().and_then(|resolver| {
-                        resolver.history_host(&address).ok().flatten().map(|host| host.grpc_address)
+                        resolver
+                            .history_host(&address)
+                            .ok()
+                            .flatten()
+                            .map(|host| host.grpc_address)
                     });
                     grpc.enqueue_async_workflow_message(
                         &address,
                         member_grpc.as_deref(),
                         request,
-                        cadence_service_core::header_forwarding::clamp_to_inbound_deadline(HISTORY_TIMEOUT),
+                        cadence_service_core::header_forwarding::clamp_to_inbound_deadline(
+                            HISTORY_TIMEOUT,
+                        ),
                         &self.header_rules,
-                    ).await
+                    )
+                    .await
                 }
             },
             timeout,
@@ -1902,61 +1913,61 @@ pub fn build_workflow_api(
         shared_metrics_sink.clone(),
     )?;
     let handler = crate::handler_workflow::Handler::with_validator(forwarding_backend, validator)
-    .with_async_publisher(async_publisher)
-    .with_domain_lookup(lookup)
-    .with_poll_admission(std::sync::Arc::new(bad_binary_admission))
-    .with_isolation_group_state(std::sync::Arc::new(isolation_state.clone()))
-    .with_poll_isolation_waiter(std::sync::Arc::new(isolation_state))
-    .with_blob_size_policy(std::sync::Arc::new(DynamicBlobSizePolicy(
-        dynamic_overlay.clone(),
-    )))
-    .with_workflow_query_policy(std::sync::Arc::new(DynamicQueryPolicy(
-        dynamic_overlay.clone(),
-    )))
-    .with_visibility_filter_policy(std::sync::Arc::new(DynamicVisibilityFilterPolicy(
-        dynamic_overlay.clone(),
-    )))
-    .with_signal_name_metrics_policy(std::sync::Arc::new(DynamicSignalNameMetrics(
-        dynamic_overlay.clone(),
-    )))
-    .with_decision_result_limit_policy(std::sync::Arc::new(DynamicDecisionResultLimit(
-        dynamic_overlay.clone(),
-    )))
-    .with_history_page_size_policy(std::sync::Arc::new(DynamicHistoryPageSize(
-        dynamic_overlay.clone(),
-    )))
-    .with_throttled_log(Box::new({
-        let overlay = dynamic_overlay.clone();
-        move || {
-            overlay.lock().map_or(20, |config| {
-                cadence_persistence::dynamic_config::integer(
-                    config.property_values("frontend.throttledLogRPS"),
-                    None,
-                    20,
-                )
-            }) as f64
-        }
-    }))
-    .with_raw_history_policy(std::sync::Arc::new(DynamicRawHistory(
-        dynamic_overlay.clone(),
-    )))
-    .with_archived_history_reader(archived_history)
-    .with_search_attribute_provider(std::sync::Arc::new(ProdSearchAttributes {
-        state: ctx.state.clone(),
-    }))
-    .with_archived_visibility_reader(archived_visibility)
-    .with_metrics_sink(shared_metrics_sink.clone())
-    .with_rate_limit_policies(rate_limit)
-    .with_access_control(std::sync::Arc::new(
-        crate::wrappers::accesscontrolled::HandlerAuthorization::new(
-            SharedAuthorizer(selected_authorizer.clone()),
-            NopAuthorizationMetrics,
-        ),
-    ))
-    .with_version_check(
-        version_check_enabled,
-        std::sync::Arc::new(crate::wrappers::versioncheck::GoVersionChecker),
-    );
+        .with_async_publisher(async_publisher)
+        .with_domain_lookup(lookup)
+        .with_poll_admission(std::sync::Arc::new(bad_binary_admission))
+        .with_isolation_group_state(std::sync::Arc::new(isolation_state.clone()))
+        .with_poll_isolation_waiter(std::sync::Arc::new(isolation_state))
+        .with_blob_size_policy(std::sync::Arc::new(DynamicBlobSizePolicy(
+            dynamic_overlay.clone(),
+        )))
+        .with_workflow_query_policy(std::sync::Arc::new(DynamicQueryPolicy(
+            dynamic_overlay.clone(),
+        )))
+        .with_visibility_filter_policy(std::sync::Arc::new(DynamicVisibilityFilterPolicy(
+            dynamic_overlay.clone(),
+        )))
+        .with_signal_name_metrics_policy(std::sync::Arc::new(DynamicSignalNameMetrics(
+            dynamic_overlay.clone(),
+        )))
+        .with_decision_result_limit_policy(std::sync::Arc::new(DynamicDecisionResultLimit(
+            dynamic_overlay.clone(),
+        )))
+        .with_history_page_size_policy(std::sync::Arc::new(DynamicHistoryPageSize(
+            dynamic_overlay.clone(),
+        )))
+        .with_throttled_log(Box::new({
+            let overlay = dynamic_overlay.clone();
+            move || {
+                overlay.lock().map_or(20, |config| {
+                    cadence_persistence::dynamic_config::integer(
+                        config.property_values("frontend.throttledLogRPS"),
+                        None,
+                        20,
+                    )
+                }) as f64
+            }
+        }))
+        .with_raw_history_policy(std::sync::Arc::new(DynamicRawHistory(
+            dynamic_overlay.clone(),
+        )))
+        .with_archived_history_reader(archived_history)
+        .with_search_attribute_provider(std::sync::Arc::new(ProdSearchAttributes {
+            state: ctx.state.clone(),
+        }))
+        .with_archived_visibility_reader(archived_visibility)
+        .with_metrics_sink(shared_metrics_sink.clone())
+        .with_rate_limit_policies(rate_limit)
+        .with_access_control(std::sync::Arc::new(
+            crate::wrappers::accesscontrolled::HandlerAuthorization::new(
+                SharedAuthorizer(selected_authorizer.clone()),
+                NopAuthorizationMetrics,
+            ),
+        ))
+        .with_version_check(
+            version_check_enabled,
+            std::sync::Arc::new(crate::wrappers::versioncheck::GoVersionChecker),
+        );
     let (handler, schedule_redirect) = if !wraps_cluster_redirection(metadata) {
         (handler, None)
     } else {

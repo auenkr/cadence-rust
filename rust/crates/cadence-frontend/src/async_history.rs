@@ -49,7 +49,10 @@ impl HistoryProducer {
         metrics: Arc<dyn MetricSink>,
     ) -> anyhow::Result<Self> {
         let client = client.ok_or_else(|| anyhow::anyhow!("history client is required"))?;
-        anyhow::ensure!(num_history_shards > 0, "number of history shards must be positive");
+        anyhow::ensure!(
+            num_history_shards > 0,
+            "number of history shards must be positive"
+        );
         Ok(Self {
             client,
             num_history_shards,
@@ -71,23 +74,30 @@ impl HistoryProducer {
         let request_type = match message.request_type {
             0 => history::AsyncWorkflowRequestType::StartWorkflowExecution,
             1 => history::AsyncWorkflowRequestType::SignalWithStartWorkflowExecution,
-            other => return Err(bad_request(format!("unsupported async request type AsyncRequestType({other})"))),
+            other => {
+                return Err(bad_request(format!(
+                    "unsupported async request type AsyncRequestType({other})"
+                )))
+            }
         };
         let data = encode_async_request_message(&message);
         let shard_id =
             workflow_id_to_history_shard(&message.partition_key, self.num_history_shards);
-        let result = self.client.enqueue(history::EnqueueAsyncWorkflowMessageRequest {
-            shard_id,
-            domain_name: message.domain_name,
-            workflow_id: message.partition_key.clone(),
-            request_id: message.request_id,
-            request_type: request_type as i32,
-            payload: Some(api::DataBlob {
-                encoding_type: api::EncodingType::Thriftrw as i32,
-                data,
-                checksum: Vec::new(),
-            }),
-        }).await;
+        let result = self
+            .client
+            .enqueue(history::EnqueueAsyncWorkflowMessageRequest {
+                shard_id,
+                domain_name: message.domain_name,
+                workflow_id: message.partition_key.clone(),
+                request_id: message.request_id,
+                request_type: request_type as i32,
+                payload: Some(api::DataBlob {
+                    encoding_type: api::EncodingType::Thriftrw as i32,
+                    data,
+                    checksum: Vec::new(),
+                }),
+            })
+            .await;
         if let Err(error) = &result {
             tracing::debug!(
                 shard_id,
@@ -104,7 +114,10 @@ impl AsyncMessageProducer for HistoryProducer {
     fn publish(&self, message: ProducerMessage) -> ProducerFuture<'_> {
         Box::pin(async move {
             let tags = BTreeMap::from([
-                (OPERATION_TAG.to_owned(), "MessagingClientPublish".to_owned()),
+                (
+                    OPERATION_TAG.to_owned(),
+                    "MessagingClientPublish".to_owned(),
+                ),
                 ("topic".to_owned(), HISTORY_ASYNC_QUEUE_TYPE.to_owned()),
             ]);
             let record = |name, kind, value, histogram| {
@@ -116,14 +129,34 @@ impl AsyncMessageProducer for HistoryProducer {
                     histogram,
                 });
             };
-            record(CADENCE_CLIENT_REQUESTS, MetricKind::Counter, MetricValue::Count(1), None);
+            record(
+                CADENCE_CLIENT_REQUESTS,
+                MetricKind::Counter,
+                MetricValue::Count(1),
+                None,
+            );
             let started = Instant::now();
             let result = self.enqueue(message).await;
             let latency = MetricValue::Duration(started.elapsed());
-            record(CADENCE_CLIENT_LATENCY, MetricKind::Timer, latency.clone(), None);
-            record(CADENCE_CLIENT_LATENCY_NS, MetricKind::Histogram, latency, Some(HistogramSpec::GoLow1ms100s));
+            record(
+                CADENCE_CLIENT_LATENCY,
+                MetricKind::Timer,
+                latency.clone(),
+                None,
+            );
+            record(
+                CADENCE_CLIENT_LATENCY_NS,
+                MetricKind::Histogram,
+                latency,
+                Some(HistogramSpec::GoLow1ms100s),
+            );
             if result.is_err() {
-                record(CADENCE_CLIENT_ERRORS, MetricKind::Counter, MetricValue::Count(1), None);
+                record(
+                    CADENCE_CLIENT_ERRORS,
+                    MetricKind::Counter,
+                    MetricValue::Count(1),
+                    None,
+                );
             }
             result.map_err(anyhow::Error::new)
         })

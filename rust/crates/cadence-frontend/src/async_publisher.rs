@@ -2,23 +2,23 @@
 //! async branches of `handler.go`).
 #![allow(clippy::result_large_err)]
 
+use crate::async_history::{HistoryProducer, HistoryQueue, HistoryQueueClient};
+use crate::async_kafka::KafkaTransport;
 use crate::async_queue::{
     resolve_domain_queue, AsyncWorkflowQueue, AsyncWorkflowQueueProvider,
     AsyncWorkflowQueueProviderFactory, PRODUCER_CACHE_MAX_COUNT, PRODUCER_CACHE_TTL_SECS,
 };
-use crate::async_history::{HistoryQueue, HistoryQueueClient, HistoryProducer};
-use crate::async_kafka::KafkaTransport;
 use crate::handler_workflow::{AsyncWorkflowPublisher, WorkflowFuture};
 use crate::handler_workflow_async::AsyncWorkflowMessage;
 use cadence_api::errors::{CadenceError, InternalServiceError};
 use cadence_api::types::{AsyncWorkflowConfiguration, DataBlob};
-use cadence_thrift::value::{write_struct, Struct, Value};
-use cadence_thrift::Writer;
 use cadence_service_core::config::{
     validate_history_async_queue_blob, validate_history_async_queue_yaml,
     AsyncWorkflowQueueProviderConfig, HISTORY_ASYNC_QUEUE_TYPE,
 };
 use cadence_service_core::matching_metrics::MetricSink;
+use cadence_thrift::value::{write_struct, Struct, Value};
+use cadence_thrift::Writer;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -254,7 +254,11 @@ impl AsyncWorkflowPublisher for QueueAsyncPublisher {
                     payload: message.payload,
                 })
                 .await
-                .map_err(|error| error.downcast::<CadenceError>().unwrap_or_else(Self::internal))?;
+                .map_err(|error| {
+                    error
+                        .downcast::<CadenceError>()
+                        .unwrap_or_else(Self::internal)
+                })?;
             Ok(serde_json::json!({}))
         })
     }
@@ -273,12 +277,14 @@ impl ConfiguredQueueProvider {
     ) -> anyhow::Result<Self> {
         let mut queues = HashMap::with_capacity(providers.len());
         for (name, config) in providers {
-            let queue: Arc<dyn AsyncWorkflowQueue> = if config.queue_type == HISTORY_ASYNC_QUEUE_TYPE {
-                validate_history_async_queue_yaml(config.config.as_ref()).map_err(anyhow::Error::msg)?;
-                Arc::new(HistoryQueue)
-            } else {
-                factory.create(&config.queue_type, config.config.as_ref())?
-            };
+            let queue: Arc<dyn AsyncWorkflowQueue> =
+                if config.queue_type == HISTORY_ASYNC_QUEUE_TYPE {
+                    validate_history_async_queue_yaml(config.config.as_ref())
+                        .map_err(anyhow::Error::msg)?;
+                    Arc::new(HistoryQueue)
+                } else {
+                    factory.create(&config.queue_type, config.config.as_ref())?
+                };
             queues.insert(name, queue);
         }
         Ok(Self { queues, factory })
@@ -591,7 +597,10 @@ mod tests {
 
     #[tonic::async_trait]
     impl HistoryQueueClient for HistoryClient {
-        async fn enqueue(&self, request: EnqueueAsyncWorkflowMessageRequest) -> Result<(), CadenceError> {
+        async fn enqueue(
+            &self,
+            request: EnqueueAsyncWorkflowMessageRequest,
+        ) -> Result<(), CadenceError> {
             self.requests.lock().unwrap().push(request);
             if self.fail {
                 return Err(cadence_api::errors::ServiceBusyError::new("shard moved").into());
@@ -609,16 +618,19 @@ mod tests {
         let client = Arc::new(HistoryClient::default());
         for (kind, config) in [
             (0, enabled("fast")),
-            (1, AsyncWorkflowConfiguration {
-                enabled: true,
-                queue_type: "history".into(),
-                queue_config: Some(DataBlob {
-                    data: b"{}".to_vec(),
-                    encoding_type: Some(cadence_api::enums::EncodingType::JSON),
+            (
+                1,
+                AsyncWorkflowConfiguration {
+                    enabled: true,
+                    queue_type: "history".into(),
+                    queue_config: Some(DataBlob {
+                        data: b"{}".to_vec(),
+                        encoding_type: Some(cadence_api::enums::EncodingType::JSON),
+                        ..Default::default()
+                    }),
                     ..Default::default()
-                }),
-                ..Default::default()
-            }),
+                },
+            ),
         ] {
             let p = production_publisher(
                 Arc::new(Domains(config)),
@@ -633,7 +645,10 @@ mod tests {
         let requests = client.requests.lock().unwrap();
         assert_eq!(requests.len(), 2);
         for (request, request_type) in requests.iter().zip([1, 2]) {
-            assert_eq!(request.shard_id, crate::workflow_matching::workflow_id_to_history_shard("wf-1", 16));
+            assert_eq!(
+                request.shard_id,
+                crate::workflow_matching::workflow_id_to_history_shard("wf-1", 16)
+            );
             assert_eq!(request.domain_name, "demo");
             assert_eq!(request.workflow_id, "wf-1");
             assert_eq!(request.request_id, "request-1");
@@ -642,7 +657,13 @@ mod tests {
             assert_eq!(payload.encoding_type, 1);
             assert_eq!(payload.data[0], 0x59);
             let envelope = read_struct(&mut Reader::new(&payload.data[1..])).unwrap();
-            let value = |id| envelope.fields.iter().find(|(key, _)| *key == id).map(|(_, value)| value);
+            let value = |id| {
+                envelope
+                    .fields
+                    .iter()
+                    .find(|(key, _)| *key == id)
+                    .map(|(_, value)| value)
+            };
             assert_eq!(value(10), Some(&Value::Bytes(b"wf-1".to_vec())));
             assert_eq!(value(12), Some(&Value::I32(request_type - 1)));
             assert_eq!(value(16), Some(&Value::Bytes(b"thriftrw".to_vec())));
@@ -652,13 +673,23 @@ mod tests {
             assert_eq!(
                 value(14),
                 Some(&Value::Struct(Struct {
-                    fields: vec![(10, Value::Map(vec![(Value::Bytes(b"k".to_vec()), Value::Bytes(b"v".to_vec()))]))],
+                    fields: vec![(
+                        10,
+                        Value::Map(vec![(
+                            Value::Bytes(b"k".to_vec()),
+                            Value::Bytes(b"v".to_vec())
+                        )])
+                    )],
                 })),
             );
             if let Some(path) = std::env::var_os("FRONTEND_ASYNC_WIRE_EVIDENCE") {
                 let path = std::path::PathBuf::from(path);
                 std::fs::create_dir_all(&path).unwrap();
-                std::fs::write(path.join(format!("history-{request_type}.bin")), &payload.data).unwrap();
+                std::fs::write(
+                    path.join(format!("history-{request_type}.bin")),
+                    &payload.data,
+                )
+                .unwrap();
             }
         }
     }
@@ -683,20 +714,39 @@ mod tests {
         let mut missing_request = msg(0);
         missing_request.request_id.clear();
         for (request, message) in [
-            (missing_domain, "Domain is required for async requests on a history-backed queue."),
-            (missing_request, "RequestID is required for async requests on a history-backed queue."),
-            (msg(42), "unsupported async request type AsyncRequestType(42)"),
+            (
+                missing_domain,
+                "Domain is required for async requests on a history-backed queue.",
+            ),
+            (
+                missing_request,
+                "RequestID is required for async requests on a history-backed queue.",
+            ),
+            (
+                msg(42),
+                "unsupported async request type AsyncRequestType(42)",
+            ),
         ] {
             let error = p.publish(request).await.unwrap_err();
-            assert!(matches!(error, CadenceError::BadRequest(ref error) if error.to_string() == message));
+            assert!(
+                matches!(error, CadenceError::BadRequest(ref error) if error.to_string() == message)
+            );
         }
         assert!(client.requests.lock().unwrap().is_empty());
         let error = p.publish(msg(0)).await.unwrap_err();
-        assert!(matches!(error, CadenceError::ServiceBusy(ref error) if error.to_string() == "shard moved"));
+        assert!(
+            matches!(error, CadenceError::ServiceBusy(ref error) if error.to_string() == "shard moved")
+        );
         assert_eq!(client.requests.lock().unwrap().len(), 1);
         let events = metrics.events();
         assert!(events.iter().all(|event| event.tags["topic"] == "history"));
-        assert_eq!(events.iter().filter(|event| event.name == "cadence_client_errors").count(), 4);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event.name == "cadence_client_errors")
+                .count(),
+            4
+        );
     }
 
     #[test]

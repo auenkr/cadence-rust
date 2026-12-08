@@ -175,7 +175,9 @@ impl GrpcOutbound {
             ))
             .await
             .map(|_| ())
-            .map_err(|status| cadence_service_core::frontend_remote_grpc::error_from_status_typed(&status))
+            .map_err(|status| {
+                cadence_service_core::frontend_remote_grpc::error_from_status_typed(&status)
+            })
     }
 
     fn channel(&self, addr: &str) -> Result<Channel, CadenceError> {
