@@ -151,9 +151,17 @@ def main(address, idl, work):
     release = wait_event(holder, 'semaphore_released_event_attributes').semaphore_released_event_attributes
     assert release.initiated_event_id == holder_id and release.token_id == token_id, release
     assert grant(waiter, waiter_id) == token_id
+    print(f'PASS release from {holder.run_id} and grant to {waiter.run_id}', flush=True)
+
+    successor = begin('successor', 'capacity-one', 120)
+    successor_id = initiation(successor, 'successor', 'capacity-one')
+    assert not any(e.HasField('semaphore_acquired_event_attributes') for e in history(successor))
     finish(poll(waiter))
     wait_event(waiter, 'workflow_execution_completed_event_attributes')
-    print(f'PASS release from {holder.run_id} and grant to {waiter.run_id}', flush=True)
+    assert grant(successor, successor_id) == token_id
+    finish(poll(successor))
+    wait_event(successor, 'workflow_execution_completed_event_attributes')
+    print(f'PASS release on completion of {waiter.run_id} and grant to {successor.run_id}', flush=True)
 
     missing = begin('missing', 'not-created', 120)
     missing_id = initiation(missing, 'missing', 'not-created')
