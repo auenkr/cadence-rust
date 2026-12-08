@@ -398,8 +398,16 @@ impl Manager {
         // arrives during a slow scan is not counted idle once it finishes.
         self.liveness.mark_alive(now_nanos());
         self.await_startup(context).await?;
+        if let Some(token_id) = self.cached_token(owner_id) {
+            if self.read_token_holder(token_id, context).await?.as_ref() == Some(owner_id) {
+                return Ok(AcquireResult {
+                    outcome: SemaphoreAcquireOutcome::Acquired,
+                    token_id,
+                });
+            }
+        }
         let _bucket = self.lock_bucket(context).await?;
-        self.grant(owner_id, context).await
+        self.grant_locked(owner_id, context).await
     }
 
     async fn await_startup(&self, context: &SemaphoreCallContext) -> Result<(), ManagerError> {
@@ -543,21 +551,22 @@ impl Manager {
         result.map_err(ManagerError::from)
     }
 
-    /// Go `grant`: confirm an existing hold, else draw a free id and settle it
-    /// with a conditional write. Stops retrying once `deadline` has passed.
-    async fn grant(
+    /// Recheck the owner's hold under the write lock before choosing a free token.
+    async fn grant_locked(
         &self,
         owner_id: &GoString,
         context: &SemaphoreCallContext,
     ) -> Result<AcquireResult, ManagerError> {
         let existing = self.cached_token(owner_id);
         if let Some(token_id) = existing {
-            if self.confirm_hold(owner_id, token_id, context).await? {
+            let holder = self.read_token_holder(token_id, context).await?;
+            if holder.as_ref() == Some(owner_id) {
                 return Ok(AcquireResult {
                     outcome: SemaphoreAcquireOutcome::Acquired,
                     token_id,
                 });
             }
+            self.refresh_stale_hold(owner_id, token_id, holder.as_ref());
         }
         for may_reload in [true, false] {
             // Go checks ctx before each write: a caller that gave up stops here
@@ -635,13 +644,11 @@ impl Manager {
         })
     }
 
-    /// Go `confirmHold`: verify the reverse-index entry against the token row.
-    async fn confirm_hold(
+    async fn read_token_holder(
         &self,
-        owner_id: &GoString,
         token_id: i32,
         context: &SemaphoreCallContext,
-    ) -> Result<bool, ManagerError> {
+    ) -> Result<Option<GoString>, ManagerError> {
         match self
             .store
             .confirm_with_context(
@@ -653,15 +660,8 @@ impl Manager {
             )
             .await
         {
-            Ok(holder) if holder == *owner_id => Ok(true),
-            Ok(holder) => {
-                self.refresh_stale_hold(owner_id, token_id, Some(&holder));
-                Ok(false)
-            }
-            Err(AcquireError::NotFound(_)) => {
-                self.refresh_stale_hold(owner_id, token_id, None);
-                Ok(false)
-            }
+            Ok(holder) => Ok(Some(holder)),
+            Err(AcquireError::NotFound(_)) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
@@ -1090,6 +1090,21 @@ pub(crate) mod tests {
                 .unwrap(),
             bytes(b"1:y:r:2")
         );
+        let competing_grant = {
+            let manager = manager.clone();
+            tokio::spawn(async move { manager.acquire(&bytes(b"1:z:r:3"), None).await })
+        };
+        store.entered.notified().await;
+        let retry = tokio::time::timeout(
+            Duration::from_secs(1),
+            manager.acquire(&bytes(b"1:y:r:2"), None),
+        )
+        .await
+        .expect("confirming an existing hold should not wait for a competing grant")
+        .unwrap();
+        assert_eq!(retry, result);
+        competing_grant.abort();
+        assert!(competing_grant.await.unwrap_err().is_cancelled());
         manager.stop();
         let restarted = registry.get_or_create(id).await.unwrap();
         assert_eq!(restarted.free_count(), 2);
