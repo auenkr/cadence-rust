@@ -21,7 +21,9 @@ Use `scripts/ci/gh-run.sh dispatch rust-ci.yml t3/upstream-sync-20261208 package
 | [Frontend](https://github.com/auenkr/cadence-rust/actions/runs/48117421322) | `dc25005674f144147f0c4c9ae04237b880523161` | Success |
 | [Worker](https://github.com/auenkr/cadence-rust/actions/runs/48117429437) | `dc25005674f144147f0c4c9ae04237b880523161` | Success |
 | [Service Core](https://github.com/auenkr/cadence-rust/actions/runs/48117437536) | `dc25005674f144147f0c4c9ae04237b880523161` | Success |
-| [Fresh workspace](https://github.com/auenkr/cadence-rust/actions/runs/48118790011) | `dc25005674f144147f0c4c9ae04237b880523161` | Formatting, Clippy and tests passed. Supplemental checks running. |
+| [Fresh workspace](https://github.com/auenkr/cadence-rust/actions/runs/48118790011) | `dc25005674f144147f0c4c9ae04237b880523161` | Success |
 | [MySQL drop-in and both canaries](https://github.com/auenkr/cadence-rust/actions/runs/48121784463) | `dc25005674f144147f0c4c9ae04237b880523161` | Pending |
 
 The Frontend run's `frontend-async-wire-evidence` artifact records `go-decode.exit=0` and `go_decodes_rust_history_envelope=true`. The oracle decodes both History envelopes with the pinned Go codec. The Go formatter patch from that artifact contains spacing only.
+
+The fresh workspace artifact reports exit 0 for formatting, Clippy, workspace tests, the Worker SQL queue check and the Go wire oracle. Clippy ran before tests in the uncached `cargo-target-final` directory. The live comparison built the Matching metrics oracle with SHA256 `7505edc333d52c526e475513c50aa21196864b8f96d38734b0979cce79778ef2`.
