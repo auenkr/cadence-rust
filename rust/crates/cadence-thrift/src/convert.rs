@@ -2358,10 +2358,14 @@ impl FromThrift for WorkflowExecutionInfo {
             execution_time: s.opt_i64(90)?,
             search_attributes: s.opt_struct(101)?,
             task_list: s.opt_struct(121)?.or_else(|| {
-                s.opt_string(120).ok().flatten().map(|name| TaskList {
-                    name,
-                    ..Default::default()
-                })
+                s.opt_string(120)
+                    .ok()
+                    .flatten()
+                    .filter(|name| !name.is_empty())
+                    .map(|name| TaskList {
+                        name,
+                        ..Default::default()
+                    })
             }),
             is_cron: s.opt_bool(130)?.unwrap_or_default(),
             update_time: s.opt_i64(140)?,
@@ -2385,9 +2389,7 @@ impl ToThrift for WorkflowExecutionInfo {
         f.oi64(30, self.start_time);
         f.oi64(40, self.close_time);
         f.oenum(50, self.close_status);
-        if self.history_length != 0 {
-            f.fields.push((60, Value::I64(self.history_length)));
-        }
+        f.fields.push((60, Value::I64(self.history_length)));
         f.ostruct(100, self.memo.as_ref());
         f.ostr(70, &self.parent_domain_id);
         f.ostr(71, &self.parent_domain);
@@ -2396,9 +2398,10 @@ impl ToThrift for WorkflowExecutionInfo {
         f.oi64(90, self.execution_time);
         f.ostruct(101, self.search_attributes.as_ref());
         f.ostruct(110, self.auto_reset_points.as_ref());
-        f.ostr(120, &self.task_list.as_ref().map(|t| t.name.clone()));
+        let task_list = self.task_list.as_ref().map_or("", |t| t.name.as_str());
+        f.fields.push((120, Value::Bytes(task_list.as_bytes().to_vec())));
         f.ostruct(121, self.task_list.as_ref());
-        f.obool(130, self.is_cron);
+        f.fields.push((130, Value::Bool(self.is_cron)));
         f.oi64(140, self.update_time);
         f.omap_str_str(150, &self.partition_config);
         f.oenum(160, self.cron_overlap_policy);
@@ -7069,6 +7072,9 @@ mod tests {
             ..Default::default()
         };
         let wire = info.to_thrift();
+        assert_eq!(wire.get(60), Some(&Value::I64(0)));
+        assert_eq!(wire.get(120), Some(&Value::Bytes(vec![])));
+        assert_eq!(wire.get(130), Some(&Value::Bool(false)));
         assert_eq!(wire.get(190), Some(&Value::I32(8)));
         assert_eq!(WorkflowExecutionInfo::from_thrift(&wire).unwrap(), info);
     }

@@ -600,8 +600,10 @@ pub fn dsl_for_scan(query: &str, domain_id: &str, page_size: i64) -> Result<Stri
 /// `getESQueryDSLForCount`: only the query part.
 pub fn dsl_for_count(query: &str, domain_id: &str) -> Result<String, QueryError> {
     // Go's count store always appends a nonempty query after WHERE.
-    if query.trim_start().to_ascii_lowercase().starts_with("order by") {
-        return Err(bad("Error when parse query: syntax error at position 32 near 'order'"));
+    let trimmed = query.trim_start();
+    if trimmed.to_ascii_lowercase().starts_with("order by") {
+        let position = "select * from dummy where order ".len() + query.len() - trimmed.len();
+        return Err(bad(format!("Error when parse query: syntax error at position {position} near 'order'")));
     }
     let mut dsl = sql_to_dsl_checked(query, 1)?;
     standard_processing(&mut dsl, domain_id).map_err(query_parse_error)?;
@@ -785,7 +787,7 @@ mod tests {
         assert_eq!(scan["size"], 3);
         assert!(scan.get("sort").is_none());
         assert_eq!(dsl_for_count(query, "d"), Err(bad(
-            "Error when parse query: syntax error at position 32 near 'order'"
+            "Error when parse query: syntax error at position 33 near 'order'"
         )));
     }
 

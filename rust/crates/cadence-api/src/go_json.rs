@@ -46,20 +46,14 @@ pub fn token_fields<'a>(
     go_type: &str,
     stream: bool,
 ) -> Result<Vec<(String, &'a RawValue)>, String> {
-    let value = if stream {
-        serde_json::Deserializer::from_slice(bytes)
-            .into_iter::<&RawValue>()
-            .next()
-            .ok_or("EOF")?
-    } else {
-        serde_json::from_slice::<&RawValue>(bytes)
-    }
-    .map_err(|error| syntax_error(bytes, &error, stream))?;
+    let end = token_end(bytes, stream)?;
+    let value = serde_json::from_slice::<&RawValue>(&bytes[..end])
+        .map_err(|error| error.to_string())?;
     match kind(value) {
         "null" => Ok(Vec::new()),
         "object" => serde_json::from_str::<Fields<'a>>(value.get())
             .map(|fields| fields.0)
-            .map_err(|error| syntax_error(value.get().as_bytes(), &error, stream)),
+            .map_err(|error| error.to_string()),
         other => Err(format!(
             "json: cannot unmarshal {other} into Go value of type {go_type}"
         )),
@@ -78,28 +72,215 @@ pub fn field_type_error(value: &RawValue, field: &str, ty: &str) -> String {
     }
 }
 
-/// Translate a serde JSON syntax failure at the same byte position used by
-/// encoding/json's scanner. Decoder.Decode distinguishes an empty stream
-/// (EOF) from a truncated value (unexpected EOF).
-pub fn syntax_error(bytes: &[u8], error: &serde_json::Error, stream: bool) -> String {
-    if error.is_eof() {
-        return if stream {
-            "unexpected EOF"
-        } else {
-            "unexpected end of JSON input"
-        }
-        .into();
+/// The encoding/json scanner checks syntax before struct decoding. Scan
+/// separately to retain Go's byte-level error text and first-value semantics.
+fn token_end(bytes: &[u8], stream: bool) -> Result<usize, String> {
+    let mut scan = Scanner { bytes, pos: 0, stream };
+    scan.space();
+    if stream && scan.peek().is_none() {
+        return Err("EOF".into());
     }
-    let message = error.to_string();
-    let line_start = bytes
-        .split_inclusive(|b| *b == b'\n')
-        .take(error.line().saturating_sub(1))
-        .map(<[u8]>::len)
-        .sum::<usize>();
-    let offset = line_start + error.column().saturating_sub(1);
-    let Some(&byte) = bytes.get(offset) else {
-        return message;
-    };
+    let mut stack = Vec::new();
+    stack.extend(scan.value()?);
+    while !stack.is_empty() {
+        if stack.len() > 10_000 {
+            let opener = bytes[scan.pos - 1];
+            return Err(invalid_character(opener, "exceeded max depth"));
+        }
+        let frame = stack.last_mut().expect("stack is nonempty");
+        scan.space();
+        match frame {
+            Frame::ObjectFirst | Frame::ObjectKey => {
+                if matches!(frame, Frame::ObjectFirst) && scan.take(b'}') {
+                    stack.pop();
+                    continue;
+                }
+                if !scan.take(b'"') {
+                    return Err(scan.error("looking for beginning of object key string"));
+                }
+                scan.string()?;
+                scan.space();
+                if !scan.take(b':') {
+                    return Err(scan.error("after object key"));
+                }
+                *frame = Frame::ObjectEnd;
+            }
+            Frame::ArrayFirst if scan.take(b']') => {
+                stack.pop();
+                continue;
+            }
+            Frame::ArrayFirst => *frame = Frame::ArrayEnd,
+            Frame::ObjectEnd => {
+                if scan.take(b'}') {
+                    stack.pop();
+                } else if scan.take(b',') {
+                    *frame = Frame::ObjectKey;
+                } else {
+                    return Err(scan.error("after object key:value pair"));
+                }
+                continue;
+            }
+            Frame::ArrayEnd => {
+                if scan.take(b']') {
+                    stack.pop();
+                    continue;
+                }
+                if !scan.take(b',') {
+                    return Err(scan.error("after array element"));
+                }
+            }
+        }
+        scan.space();
+        stack.extend(scan.value()?);
+    }
+    let end = scan.pos;
+    if !stream {
+        scan.space();
+        if scan.peek().is_some() {
+            return Err(scan.error("after top-level value"));
+        }
+    }
+    Ok(end)
+}
+
+enum Frame {
+    ObjectFirst,
+    ObjectKey,
+    ObjectEnd,
+    ArrayFirst,
+    ArrayEnd,
+}
+
+struct Scanner<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+    stream: bool,
+}
+
+impl Scanner<'_> {
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn take(&mut self, expected: u8) -> bool {
+        if self.peek() != Some(expected) {
+            return false;
+        }
+        self.pos += 1;
+        true
+    }
+
+    fn space(&mut self) {
+        while matches!(self.peek(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+            self.pos += 1;
+        }
+    }
+
+    fn error(&self, context: &str) -> String {
+        match self.peek() {
+            Some(byte) => invalid_character(byte, context),
+            None if self.stream => "unexpected EOF".into(),
+            None => "unexpected end of JSON input".into(),
+        }
+    }
+
+    fn value(&mut self) -> Result<Option<Frame>, String> {
+        let literal: &str = match self.peek() {
+            Some(b'{') => {
+                self.pos += 1;
+                return Ok(Some(Frame::ObjectFirst));
+            }
+            Some(b'[') => {
+                self.pos += 1;
+                return Ok(Some(Frame::ArrayFirst));
+            }
+            Some(b'"') => {
+                self.pos += 1;
+                self.string()?;
+                return Ok(None);
+            }
+            Some(b'-' | b'0'..=b'9') => {
+                self.number()?;
+                return Ok(None);
+            }
+            Some(b'n') => "null",
+            Some(b't') => "true",
+            Some(b'f') => "false",
+            _ => return Err(self.error("looking for beginning of value")),
+        };
+        for expected in literal.bytes() {
+            if !self.take(expected) {
+                return Err(self.error(&format!(
+                    "in literal {literal} (expecting '{}')",
+                    char::from(expected),
+                )));
+            }
+        }
+        Ok(None)
+    }
+
+    fn string(&mut self) -> Result<(), String> {
+        while let Some(byte) = self.peek() {
+            match byte {
+                b'"' => {
+                    self.pos += 1;
+                    return Ok(());
+                }
+                b'\\' => {
+                    self.pos += 1;
+                    match self.peek() {
+                        Some(b'b' | b'f' | b'n' | b'r' | b't' | b'\\' | b'/' | b'"') => {}
+                        Some(b'u') => {
+                            self.pos += 1;
+                            for _ in 0..4 {
+                                if !self.peek().is_some_and(|b| b.is_ascii_hexdigit()) {
+                                    return Err(self.error("in \\u hexadecimal character escape"));
+                                }
+                                self.pos += 1;
+                            }
+                            continue;
+                        }
+                        _ => return Err(self.error("in string escape code")),
+                    }
+                }
+                0..=31 => return Err(self.error("in string literal")),
+                _ => {}
+            }
+            self.pos += 1;
+        }
+        Err(self.error("in string literal"))
+    }
+
+    fn digits(&mut self, context: &str) -> Result<(), String> {
+        let start = self.pos;
+        while self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
+            self.pos += 1;
+        }
+        if self.pos == start {
+            return Err(self.error(context));
+        }
+        Ok(())
+    }
+
+    fn number(&mut self) -> Result<(), String> {
+        self.take(b'-');
+        if !self.take(b'0') {
+            self.digits("in numeric literal")?;
+        }
+        if self.take(b'.') {
+            self.digits("after decimal point in numeric literal")?;
+        }
+        if self.take(b'e') || self.take(b'E') {
+            if !self.take(b'+') {
+                self.take(b'-');
+            }
+            self.digits("in exponent of numeric literal")?;
+        }
+        Ok(())
+    }
+}
+
+fn invalid_character(byte: u8, context: &str) -> String {
     let quote = match byte {
         b'\'' => "'\\''".into(),
         b'"' => "'\"'".into(),
@@ -111,50 +292,9 @@ pub fn syntax_error(bytes: &[u8], error: &serde_json::Error, stream: bool) -> St
         8 => "'\\b'".into(),
         11 => "'\\v'".into(),
         12 => "'\\f'".into(),
-        32..=126 => format!("'{}'", char::from(byte)),
-        _ => format!("'\\x{byte:02x}'"),
-    };
-    let context = if message.starts_with("key must be a string") {
-        "looking for beginning of object key string"
-    } else if message.starts_with("expected `:`") {
-        "after object key"
-    } else if message.starts_with("expected `,` or `}`") {
-        "after object key:value pair"
-    } else if message.starts_with("expected `,` or `]`") {
-        "after array element"
-    } else if message.starts_with("trailing comma") {
-        if byte == b'}' {
-            "looking for beginning of object key string"
-        } else {
-            "looking for beginning of value"
-        }
-    } else if message.starts_with("trailing characters") {
-        "after top-level value"
-    } else if message.starts_with("invalid escape") {
-        if bytes[..offset].iter().rev().position(|b| *b == b'\\').is_some_and(|distance| {
-            distance <= 4 && bytes.get(offset - distance + 1) == Some(&b'u')
-        }) {
-            "in \\u hexadecimal character escape"
-        } else {
-            "in string escape code"
-        }
-    } else if message.starts_with("control character") {
-        "in string literal"
-    } else if message.starts_with("expected ident") {
-        let prefix = &bytes[..offset];
-        for literal in ["true", "false", "null"] {
-            for consumed in (1..literal.len()).rev() {
-                if prefix.ends_with(&literal.as_bytes()[..consumed]) {
-                    return format!(
-                        "invalid character {quote} in literal {literal} (expecting '{}')",
-                        char::from(literal.as_bytes()[consumed])
-                    );
-                }
-            }
-        }
-        "looking for beginning of value"
-    } else {
-        "looking for beginning of value"
+        32..=126 | 0xa1..=0xac | 0xae..=0xff => format!("'{}'", char::from(byte)),
+        0..=31 | 127 => format!("'\\x{byte:02x}'"),
+        _ => format!("'\\u{byte:04x}'"),
     };
     format!("invalid character {quote} {context}")
 }

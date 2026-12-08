@@ -5,6 +5,7 @@ Go reference is the pinned `go/` submodule. Branch base is `b640d028eff023281f7e
 | Go reference | Rust path | Audit |
 |---|---|---|
 | `service/frontend/api/list_workflow_handlers.go` — shutdown, request validation, query validation, domain cache, request envelope, response | `cadence-frontend/handler_workflow.rs` and `workflow_backend.rs` | The live handler now runs the visibility validator before resolving the domain, including on basic stores. Scan forwards page size and token. Count forwards only domain and query. |
+| `common/types/mapper/thrift/shared.go` — WorkflowExecutionInfo | `cadence-thrift/convert.rs` | Preserve explicit Go Thrift values for false IsCron, zero HistoryLength, and the empty legacy task-list name. The first ES probe exposed missing IsCron on Rust's Scan responses. |
 | `service/frontend/api/request_validator.go` — domain, default Scan size for nonpositive values, advanced result-window limit | `cadence-frontend/request_validator.rs` | Existing domain and page-size rules agree. Added live cases for default and oversized pages and missing domain with an invalid query. |
 | `common/elasticsearch/validator/queryValidator.go` — trim, parse, recurse predicates, validate order, prefix custom fields | `cadence-frontend/es_query.rs` and `ProdSearchAttributes` | Live validity policy uses `frontend.enableQueryAttributeValidation` and current search attributes. Nonempty whitespace-only queries now return Go's `Invalid query.` |
 | `common/persistence/sql/sql_visibility_store.go` and `nosql/nosql_visibility_store.go` — unsupported query-based Scan/Count | `cadence-frontend/workflow_visibility.rs` | MySQL, PostgreSQL, SQLite and Cassandra return the same BadRequest for valid query-based requests. Domain and query validation precede that result. No store attempts token decoding in that path. |
@@ -35,5 +36,5 @@ Evidence artifacts include the gate head, Go submodule head, Rust binary SHA256,
 
 Initial PostgreSQL and PostgreSQL/Elasticsearch gates on `2418597b951f3205ef0b60f8901140293a8bc618` were dispatched before the later token and DSL audit changes.
 
-- PostgreSQL [48159086417](https://github.com/auenkr/cadence-rust/actions/runs/48159086417).
-- PostgreSQL/Elasticsearch [48159085772](https://github.com/auenkr/cadence-rust/actions/runs/48159085772).
+- PostgreSQL [48159086417](https://github.com/auenkr/cadence-rust/actions/runs/48159086417) cancelled before start after the candidate changed.
+- PostgreSQL/Elasticsearch [48159085772](https://github.com/auenkr/cadence-rust/actions/runs/48159085772) failed after both stacks answered requests. Rust binary SHA256 `c92f18356ed73f6bba0d3edd3d7743bdbfc9b13b09783ba4d180a77d82b0b3c5`. Malformed tokens and page boundaries agreed. Go returned zero hits for custom BETWEEN, included IsCron=false in execution records, and reported order-only Count syntax position 33. The branch incorporates corrections for each observed difference.
