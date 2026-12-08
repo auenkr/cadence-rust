@@ -6,7 +6,7 @@
 //! config files load without modification. Like the Go loader, `${VAR:default}`
 //! and `$VAR` expressions are expanded from the environment before parsing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -61,6 +61,8 @@ pub struct Config {
     /// Matching's shard-manager namespace/executor settings.
     #[serde(default, rename = "shard-distributor-matching")]
     pub shard_distributor_matching: ShardDistributorMatchingConfig,
+    #[serde(default, rename = "shard-distributor-history")]
+    pub shard_distributor_history: ShardDistributorConfig,
     #[serde(default, rename = "numMatchingShards")]
     pub num_matching_shards: u32,
     /// Go common/config.Config.AsyncWorkflowQueues. Provider-specific `config`
@@ -315,12 +317,14 @@ pub struct ShardDistributorClientConfig {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShardDistributorMatchingConfig {
+pub struct ShardDistributorConfig {
     #[serde(default)]
     pub namespaces: Vec<ShardDistributorNamespaceConfig>,
     #[serde(default, deserialize_with = "de_go_duration", rename = "peer_ttl")]
     pub peer_ttl_nanos: i64,
 }
+
+pub type ShardDistributorMatchingConfig = ShardDistributorConfig;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShardDistributorNamespaceConfig {
@@ -338,7 +342,7 @@ pub struct ShardDistributorNamespaceConfig {
     pub ttl_report_nanos: i64,
 }
 
-impl ShardDistributorMatchingConfig {
+impl ShardDistributorConfig {
     pub const DEFAULT_PEER_TTL_NANOS: i64 = 120_000_000_000;
     pub const DEFAULT_REPORT_TTL_NANOS: i64 = 60_000_000_000;
 
@@ -395,6 +399,38 @@ impl ShardDistributorMatchingConfig {
             self.namespaces.is_empty() || self.active(client),
             "shard-distributor-matching namespaces require shardDistributorClient.hostPort"
         );
+        Ok(())
+    }
+
+    fn validate_for_history(&self) -> anyhow::Result<()> {
+        let mut namespaces = HashSet::new();
+        for (index, config) in self.namespaces.iter().enumerate() {
+            let name = &config.namespace;
+            anyhow::ensure!(
+                !name.is_empty(),
+                "shard-distributor-history: namespace {index}: namespace name cannot be empty"
+            );
+            anyhow::ensure!(
+                config.heartbeat_interval_nanos > 0,
+                "shard-distributor-history: namespace {index} ({name}): heartbeat_interval must be greater than 0"
+            );
+            anyhow::ensure!(
+                namespaces.insert(name),
+                "shard-distributor-history: duplicate namespace: {name}"
+            );
+        }
+        anyhow::ensure!(
+            self.namespaces.len() <= 1,
+            "shard-distributor-history: exactly one namespace must be configured, got {}",
+            self.namespaces.len()
+        );
+        if let Some(config) = self.namespaces.first() {
+            anyhow::ensure!(
+                config.ttl_shard_nanos == 0,
+                "shard-distributor-history: ttl_shard must be 0 because history shards are permanent, got {}",
+                crate::openfeature::client::go_duration_string(config.ttl_shard_nanos)
+            );
+        }
         Ok(())
     }
 }
@@ -1317,6 +1353,7 @@ impl Config {
         let config: Self = serde_yaml::from_value(strip_null_values(value))?;
         let config = config.finish();
         config.validate_metric_migrations()?;
+        config.shard_distributor_history.validate_for_history()?;
         Ok(config)
     }
 
@@ -1353,6 +1390,7 @@ impl Config {
         let config: Self = serde_yaml::from_value(strip_null_values(merged))?;
         let config = config.finish();
         config.validate_metric_migrations()?;
+        config.shard_distributor_history.validate_for_history()?;
         Ok(config)
     }
 
@@ -1414,6 +1452,7 @@ impl Config {
         }
         self.shard_distributor_matching
             .validate_for_matching(&self.shard_distributor_client)?;
+        self.shard_distributor_history.validate_for_history()?;
         Ok(())
     }
 
@@ -2070,6 +2109,35 @@ shard-distributor-matching:
             .unwrap_err()
             .to_string()
             .contains("cannot be empty"));
+    }
+
+    #[test]
+    fn history_shard_distributor_accepts_one_permanent_namespace() {
+        let mut cfg = Config::development().unwrap();
+        let yaml = r#"
+shard-distributor-history:
+  namespaces:
+    - namespace: cadence-history
+      heartbeat_interval: 1s
+      ttl_report: 1m
+"#;
+        cfg.shard_distributor_history = Config::from_yaml(yaml).unwrap().shard_distributor_history;
+        cfg.validate().unwrap();
+
+        let mut namespace = cfg.shard_distributor_history.namespaces[0].clone();
+        namespace.namespace = "other-history".into();
+        cfg.shard_distributor_history.namespaces.push(namespace);
+        assert_eq!(
+            cfg.validate().unwrap_err().to_string(),
+            "shard-distributor-history: exactly one namespace must be configured, got 2"
+        );
+
+        cfg.shard_distributor_history.namespaces.pop();
+        cfg.shard_distributor_history.namespaces[0].ttl_shard_nanos = 300_000_000_000;
+        assert_eq!(
+            cfg.validate().unwrap_err().to_string(),
+            "shard-distributor-history: ttl_shard must be 0 because history shards are permanent, got 5m0s"
+        );
     }
 
     #[test]
