@@ -242,6 +242,8 @@ if worker_archival_recovery:
     dyn += ('\nhistory.timerProcessorHistoryArchivalSizeLimit:\n  - value: 0\n'
             'history.numArchiveSystemWorkflows:\n  - value: 1\n'
             'worker.historyScannerEnabled:\n  - value: false\n')
+if args.worker_cloud_rust_restart:
+    dyn += '\nhistory.archiveInlineVisibilityRPS:\n  - value: 0\n'
 if args.go_rebalance_capture and os.getenv('WORKER_SYSTEM_CAPTURE') == 'true':
     dyn += '\nworker.ArchivalsPerIteration:\n  - value: 1\n'
 if args.worker_parent_close:
