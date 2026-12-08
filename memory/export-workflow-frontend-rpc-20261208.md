@@ -27,5 +27,5 @@ Source branch: `t3/export-workflow-frontend-rpc-cand-20261208` at `2a2ab61e4`, b
 ## Validation
 The source and first integrated CI runs cancelled on rustfmt output. The [fresh Frontend retry](https://github.com/auenkr/cadence-rust/actions/runs/47955491944) passed formatting, Clippy and package tests at `9f7ad5d1febde6a0f10b14a3e232e9a0fe0e1a9d`.
 
-- [MySQL with gRPC outbound to Go History](https://github.com/auenkr/cadence-rust/actions/runs/47954691499) builds `52ccdc137c48303cd9adee04f0617d803ae1b62b` and exercises the public gRPC export route.
+- [MySQL with gRPC outbound to Go History](https://github.com/auenkr/cadence-rust/actions/runs/47954691499) passed at `52ccdc137c48303cd9adee04f0617d803ae1b62b`. The public gRPC route returned both raw history batches in order with the expected CRC32. The malformed continuation returned the pinned Go error. Built and launched Rust server SHA256s matched at `40a2fea415a4dacd62d90e92abef92d155cd98e08caf974a6043d2d16415e439`.
 - [MySQL with TChannel outbound to Go History](https://github.com/auenkr/cadence-rust/actions/runs/47956412161) adds public gRPC checks for a running execution without a stop event and an explicitly present zero `last_event_id` at `8ff1c58c4`.
