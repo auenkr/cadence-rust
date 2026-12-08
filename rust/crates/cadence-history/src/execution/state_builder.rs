@@ -322,6 +322,20 @@ impl StateBuilder {
                         state.replicate_timer_canceled_event(event)?
                     }
                     Some(EventType::StartChildWorkflowExecutionInitiated) => {
+                        let child_domain = event
+                            .start_child_workflow_execution_initiated_event_attributes
+                            .as_ref()
+                            .map_or("", |attributes| attributes.domain.as_str());
+                        let child_domain_id = if child_domain.is_empty() {
+                            domain_id.to_owned()
+                        } else {
+                            let domains = state.task_gen_env.domains.as_ref().ok_or_else(|| {
+                                TypedMutableStateError::Internal(
+                                    "domain cache is not configured for child domain lookup".into(),
+                                )
+                            })?;
+                            domains.domain_id_by_name(child_domain)?
+                        };
                         let create_request_id = if state
                             .task_gen_env
                             .enable_deterministic_child_workflow_request_id
@@ -338,7 +352,7 @@ impl StateBuilder {
                             first.event_id,
                             event,
                             &create_request_id,
-                            domain_id,
+                            &child_domain_id,
                         )?;
                     }
                     Some(EventType::ChildWorkflowExecutionStarted) => {
@@ -783,6 +797,7 @@ fn add_or_update_version_item(
 #[cfg(test)]
 mod typed_replay_tests {
     use super::*;
+    use crate::execution::mutable_state_task_generator::TaskGeneratorDomains;
     use cadence_api::{
         enums::EventType,
         service_types::WorkflowExecutionStartedEventAttributes,
@@ -804,6 +819,49 @@ mod typed_replay_tests {
             }],
         });
         state
+    }
+
+    struct ChildDomains;
+
+    impl TaskGeneratorDomains for ChildDomains {
+        fn domain_id_by_name(&self, name: &str) -> Result<String, TypedMutableStateError> {
+            Ok(format!("{name}-id"))
+        }
+
+        fn retention_days(&self, _: &str, _: &str) -> Result<Option<i32>, TypedMutableStateError> {
+            Ok(None)
+        }
+
+        fn is_global_domain(&self, _: &str) -> Result<bool, TypedMutableStateError> {
+            Ok(false)
+        }
+    }
+
+    #[test]
+    fn typed_child_replay_resolves_named_domain() {
+        let mut state = state();
+        state.execution_info.domain_id = "parent-id".into();
+        state.task_gen_env.domains = Some(std::sync::Arc::new(ChildDomains));
+        let execution = WorkflowExecution::new("parent", "run");
+        let initiated = HistoryEvent {
+            event_id: 5,
+            event_type: Some(EventType::StartChildWorkflowExecutionInitiated),
+            version: 10,
+            start_child_workflow_execution_initiated_event_attributes: Some(
+                cadence_api::tasks::StartChildWorkflowExecutionInitiatedEventAttributes {
+                    domain: "child-domain".into(),
+                    workflow_id: "child".into(),
+                    ..Default::default()
+                },
+            ),
+            ..Default::default()
+        };
+        StateBuilder::apply_events_typed(&mut state, "parent-id", "request", &execution, &[initiated])
+            .unwrap();
+        assert_eq!(
+            state.pending_child_execution_info_ids[&5].domain_id,
+            "child-domain-id"
+        );
     }
 
     #[test]
