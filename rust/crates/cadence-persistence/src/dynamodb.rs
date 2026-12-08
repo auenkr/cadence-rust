@@ -2,9 +2,11 @@
 //! Go DynamoDB plugin. Cadence payloads retain their existing encodings.
 
 mod domains;
+mod history;
 mod shards;
 
 pub use domains::DynamoDomainStore;
+pub use history::DynamoHistoryEvents;
 pub use shards::DynamoShardStore;
 
 use std::collections::HashMap;

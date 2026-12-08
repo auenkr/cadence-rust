@@ -1,7 +1,10 @@
 use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_dynamodb::Client;
+use cadence_api::enums::{EncodingType, EventType};
+use cadence_api::service_types::HistoryEvent;
 use cadence_api::types::{DomainConfiguration, DomainInfo, DomainReplicationConfiguration};
-use cadence_persistence::dynamodb::{DynamoDomainStore, DynamoShardStore, DynamoTable};
+use cadence_persistence::dynamodb::{DynamoDomainStore, DynamoHistoryEvents, DynamoShardStore, DynamoTable};
+use cadence_persistence::history_contract::{DataBlob, HistoryBranchRequest, PersistenceError};
 use cadence_persistence::history_sql::{HistoryPersistenceError, ShardRow, ShardStore};
 use cadence_persistence::matching_domain_metadata::{
     DomainMetadataPersistence, DomainReadError, MatchingDomainMetadata,
@@ -9,6 +12,7 @@ use cadence_persistence::matching_domain_metadata::{
 
 const ALPHA: &str = "00000000-0000-4000-8000-000000000001";
 const BETA: &str = "00000000-0000-4000-8000-000000000002";
+const FORK: &str = "00000000-0000-4000-8000-000000000003";
 
 fn domain(id: &str, name: &str) -> MatchingDomainMetadata {
     MatchingDomainMetadata {
@@ -52,6 +56,113 @@ fn shard(range_id: i64) -> ShardRow {
     }
 }
 
+fn history_request() -> HistoryBranchRequest {
+    HistoryBranchRequest {
+        shard_id: 17,
+        tree_id: ALPHA.into(),
+        branch_id: BETA.into(),
+        current_timestamp_unix_nanos: 1_000,
+        min_node_id: 1,
+        max_node_id: 3,
+        page_size: 1,
+        ..Default::default()
+    }
+}
+
+fn event(node_id: i64, event_type: EventType) -> DataBlob {
+    let batch = cadence_thrift::history_blob::encode(vec![HistoryEvent {
+        event_id: node_id,
+        event_type: Some(event_type),
+        ..Default::default()
+    }]);
+    DataBlob {
+        data: batch.data,
+        encoding: "thriftrw".into(),
+    }
+}
+
+async fn write_history(history: &DynamoHistoryEvents) {
+    let start = HistoryBranchRequest {
+        node_id: 1,
+        transaction_id: 5,
+        data: event(1, EventType::WorkflowExecutionStarted),
+        is_new_branch: true,
+        ..history_request()
+    };
+    history.append_history_nodes(start.clone()).await.unwrap();
+    history.append_history_nodes(start.clone()).await.unwrap();
+    let conflicting = HistoryBranchRequest {
+        data: event(1, EventType::WorkflowExecutionFailed),
+        ..start.clone()
+    };
+    assert!(matches!(history.append_history_nodes(conflicting).await, Err(PersistenceError::ConditionFailed(_))));
+    history.append_history_nodes(HistoryBranchRequest {
+        is_new_branch: false,
+        transaction_id: 4,
+        data: event(1, EventType::WorkflowExecutionFailed),
+        ..start
+    }).await.unwrap();
+    history.append_history_nodes(HistoryBranchRequest {
+        node_id: 2,
+        transaction_id: 7,
+        data: event(2, EventType::WorkflowExecutionCompleted),
+        ..history_request()
+    }).await.unwrap();
+    let fork = history.fork_history_branch(history_request(), 2, FORK.into()).await.unwrap();
+    assert_eq!(fork.ancestors[0].end_node_id, 2);
+    assert!(matches!(history.append_history_nodes(HistoryBranchRequest {
+        node_id: 1,
+        ..fork.clone()
+    }).await, Err(PersistenceError::InvalidPersistenceRequest(_))));
+    history.append_history_nodes(HistoryBranchRequest {
+        node_id: 2,
+        transaction_id: 8,
+        data: event(2, EventType::WorkflowExecutionFailed),
+        ..fork
+    }).await.unwrap();
+}
+
+async fn read_history(history: &DynamoHistoryEvents) {
+    let mut request = history_request();
+    let branches = history.get_history_tree(request.clone()).await.unwrap();
+    assert_eq!(branches.len(), 2);
+    assert_eq!(branches[1].branch_id, FORK);
+    assert_eq!(branches[1].ancestors[0].branch_id, BETA);
+    let mut events = Vec::new();
+    let mut skipped_page = false;
+    for _ in 0..4 {
+        let page = history.read_history_branch(request.clone()).await.unwrap();
+        if page.nodes.is_empty() && !page.next_page_token.is_empty() {
+            skipped_page = true;
+        }
+        for blob in page.nodes {
+            assert_eq!(blob.encoding, "thriftrw");
+            events.extend(cadence_thrift::history_blob::decode(&cadence_api::types::DataBlob {
+                data: blob.data,
+                encoding_type: Some(EncodingType::ThriftRW),
+                checksum: Vec::new(),
+            }).unwrap());
+        }
+        if page.next_page_token.is_empty() {
+            break;
+        }
+        request.last_node_id = page.last_node_id;
+        request.last_transaction_id = page.last_transaction_id;
+        request.next_page_token = page.next_page_token;
+    }
+    assert!(skipped_page);
+    assert_eq!(events.iter().map(|event| (event.event_id, event.event_type)).collect::<Vec<_>>(), vec![
+        (1, Some(EventType::WorkflowExecutionStarted)),
+        (2, Some(EventType::WorkflowExecutionCompleted)),
+    ]);
+    let fork = history.read_history_branch(HistoryBranchRequest {
+        branch_id: FORK.into(),
+        min_node_id: 2,
+        ..history_request()
+    }).await.unwrap();
+    assert_eq!(fork.nodes, vec![event(2, EventType::WorkflowExecutionFailed)]);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "run via rust-ci dynamodb_local after provisioning DynamoDB Local"]
 async fn dynamodb_local_restart() {
@@ -70,6 +181,7 @@ async fn dynamodb_local_restart() {
     let table = DynamoTable::new(Client::from_conf(config), "cadence-rust-restart");
     let shards = DynamoShardStore::new(table.clone());
     let domains = DynamoDomainStore::new(table.clone(), "active").unwrap();
+    let history = DynamoHistoryEvents::new(table.clone(), cadence_persistence::sqlblobs::Encoding::ThriftRW);
     match std::env::var("CADENCE_DYNAMODB_TEST_PHASE").as_deref() {
         Ok("write") => {
             assert!(table.verify().await.is_err());
@@ -130,6 +242,7 @@ async fn dynamodb_local_restart() {
                     current_range_id: 2,
                 })
             );
+            write_history(&history).await;
         }
         Ok("read") => {
             table.verify().await.unwrap();
@@ -151,6 +264,7 @@ async fn dynamodb_local_restart() {
                 .domains
                 .is_empty());
             assert_eq!(shards.get_shard(17).await.unwrap(), shard(2));
+            read_history(&history).await;
 
             domains.delete_domain(ALPHA).unwrap();
             domains.delete_domain(ALPHA).unwrap();
