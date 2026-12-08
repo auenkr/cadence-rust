@@ -1,0 +1,151 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>Cadence v0.4.0 Benchmark</title>
+<style>
+:root{--panel:var(--card);--fg:var(--foreground);--muted:var(--muted-foreground);--line:var(--border);--go:var(--chart-1);--rust:var(--chart-2);--good:var(--success);--warn:var(--warning);--bad:var(--destructive);--mono:var(--font-mono)}
+body{color:var(--fg);font-family:var(--font-sans);font-size:15px;line-height:1.55;margin:0}
+.wrap{max-width:980px;margin:0 auto;padding-block:8px 32px;display:flex;flex-direction:column;gap:30px}
+h1,h2{text-wrap:balance;margin:0}
+h1{font-size:1.7rem;line-height:1.15}
+h2{font-size:1.2rem}
+p{margin:0;max-width:72ch}
+.meta{color:var(--muted);font-size:.82rem;font-family:var(--mono)}
+.legend{display:flex;gap:18px;font-size:.85rem;color:var(--muted);flex-wrap:wrap}
+.sw{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+section{display:flex;flex-direction:column;gap:12px}
+.verdicts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.v{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius,8px);padding:16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.v h3{margin:0;font-size:.78rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.v ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:.92rem}
+.v.rust h3{color:var(--rust)} .v.go h3{color:var(--go)}
+.big{font-size:1.9rem;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.1}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.chart{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius,8px);padding:14px;min-width:0}
+.chart h3{margin:0 0 2px;font-size:.95rem}
+.chart .sub{font-size:.8rem;color:var(--muted)}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:var(--mono);font-size:11px;fill:var(--muted)}
+svg .val{fill:var(--fg)}
+.tbl{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius,8px)}
+table{border-collapse:collapse;width:100%;font-size:.84rem;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+th{font-weight:600;color:var(--muted);font-size:.76rem;text-transform:uppercase;letter-spacing:.04em}
+tr.ratio td{font-weight:600}
+.g{color:var(--good)} .b{color:var(--bad)} .n{color:var(--muted)}
+code{font-family:var(--mono);font-size:.85em}
+a{color:var(--go)}
+</style>
+</head><body>
+<div class="wrap">
+<header style="display:flex;flex-direction:column;gap:10px">
+  <h1>Cadence Rust vs Go benchmark: v0.4.0</h1>
+  <p><b>2026-12-09:</b> with every server in Rust (Frontend, Matching, History and Worker), throughput beat all-Go at 1, 16 and 64 concurrent workflows on both runners. The gain ranged from +2% to +185% depending on the runner CPU.</p>
+  <p>Release-gate runs on master <code>3b501683a</code>, Go upstream <code>1942827eb</code>. Closed-loop paired benchmark: 5 interleaved Go/Rust reps × 1,000 echo workflows (1 KiB payload, TChannel, MySQL 8.0). The values are medians.</p>
+  <div class="meta">workflow frontend-matching-benchmark.yml · rust_services=frontend,matching,history,worker · every workflow completed in every arm</div>
+  <div class="legend"><span><span class="sw" style="background:var(--go)"></span>Go</span><span><span class="sw" style="background:var(--rust)"></span>Rust</span></div>
+</header>
+
+<section>
+  <h2>Verdict</h2>
+  <div class="verdicts">
+    <div class="v rust"><h3>Throughput, AMD EPYC 7763</h3><div class="big">2.85×</div><ul><li>Rust ÷ Go: 1.20× at c1, 1.59× at c16, 2.85× at c64</li><li>Fresh build, no cache</li></ul></div>
+    <div class="v rust"><h3>Throughput, Intel Xeon 6975P-C</h3><div class="big">1.23×</div><ul><li>Rust ÷ Go: 1.07× at c1, 1.02× at c16, 1.23× at c64</li><li>Go was much faster on this runner (40.9 vs 19.4 wf/s at c64)</li></ul></div>
+    <div class="v"><h3>Resources</h3><ul><li>All four services used 37–66% less CPU in total</li><li>History CPU: 0.27–0.52× Go</li><li>Frontend and Matching use about half Go's memory</li><li>Rust Worker uses about 33 MiB more memory than Go's</li></ul></div>
+    <div class="v go"><h3>Where Go is close or ahead</h3><ul><li>c1 p95 on EPYC: Go 60 ms, Rust 100 ms</li><li>c1 is capped at about 100 ms p95 by the per-shard transfer-queue read limit (20/s), which Go has too</li><li>Xeon c16: within noise (+1.9%)</li></ul></div>
+  </div>
+</section>
+
+<section>
+  <h2>Throughput</h2>
+  <div class="charts" id="tp"></div>
+</section>
+
+<section>
+  <h2>Latency (p50 / p95 / p99)</h2>
+  <p style="color:var(--muted);font-size:.9rem">Rust ÷ Go per percentile. Bars left of 1.0 mean Rust is faster. Green: Rust better by more than 5%. Amber: within ±5%. Red: Go better.</p>
+  <div class="chart"><svg id="lat" role="img" aria-label="Latency ratio chart"></svg></div>
+</section>
+
+<section>
+  <h2>Full results</h2>
+  <div class="tbl"><table id="tbl"></table></div>
+</section>
+
+<section>
+  <h2>CPU and memory per service (c64)</h2>
+  <div class="tbl"><table id="res"></table></div>
+  <p class="meta">CPU seconds per 1,000-workflow run, and peak cgroup memory in MiB. Each service has a 1 CPU / 1400 MiB limit; MySQL has 1.5 CPU.</p>
+</section>
+
+<section>
+  <h2>Caveats</h2>
+  <p>GitHub runners vary in CPU model, so only same-runner Go/Rust pairs are compared. On the Xeon runner Go ran about twice as fast at c64 as on EPYC, which shrinks the Rust lead. Earlier reports that showed parity had Go History and Go Worker in the "Rust" arm; this report checks that all four services are Rust.</p>
+  <p>Runs: <a href="https://github.com/auenkr/cadence-rust/actions/runs/48155917371">48155917371</a> (EPYC 7763, fresh build) · <a href="https://github.com/auenkr/cadence-rust/actions/runs/48155923340">48155923340</a> (Xeon 6975P-C). Both runners have 4 vCPU and 15 GiB.</p>
+  <p class="meta">Rust SHA256: cadence-server 6c65f632…, cadence-history fd5f7749…, cadence-worker ffe7abec… · Go cadence-server 1bacf2b3… · Source: memory/release-v0.4.0-20261209.md</p>
+</section>
+</div>
+
+<script>
+const R=[
+ {n:"EPYC 7763",rows:[
+  {c:1,go:[20.443,47.826,59.719,67.224],ru:[24.448,30.666,99.936,111.024]},
+  {c:16,go:[37.173,436.075,591.025,658.302],ru:[58.921,275.852,352.244,383.478]},
+  {c:64,go:[19.381,3377.677,4947.733,5658.139],ru:[55.165,1313.237,1437.454,1506.271]}],
+  res:{frontend:[7.918,4.443,45.42,23.42],history:[48.327,12.981,112.12,106.40],matching:[5.706,3.481,36.03,23.71],worker:[0.275,0.078,30.79,62.91]}},
+ {n:"Xeon 6975P-C",rows:[
+  {c:1,go:[24.994,26.569,99.781,102.717],ru:[26.706,17.838,100.206,101.645]},
+  {c:16,go:[53.588,273.690,522.699,612.510],ru:[54.626,301.043,425.683,485.567]},
+  {c:64,go:[40.877,1623.599,2403.957,2524.814],ru:[50.134,1464.918,1803.380,1904.112]}],
+  res:{frontend:[4.575,2.903,45.43,23.58],history:[23.248,8.170,116.63,109.87],matching:[2.812,2.059,36.01,24.28],worker:[0.085,0.065,30.16,63.48]}}];
+const NS="http://www.w3.org/2000/svg";
+const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e};
+const txt=(p,x,y,s,a={})=>{const t=el("text",Object.assign({x,y},a),p);t.textContent=s;return t};
+const col=r=>r<0.95?"var(--good)":r<=1.05?"var(--warn)":"var(--bad)";
+
+// throughput grouped bars, one chart per runner
+(function(){const box=document.getElementById("tp");
+ R.forEach(r=>{const c=document.createElement("div");c.className="chart";
+  c.innerHTML=`<h3>${r.n}</h3><div class="sub">workflows/s, higher is better</div>`;
+  const s=el("svg",{viewBox:"0 0 400 200",role:"img","aria-label":"throughput "+r.n},c);box.appendChild(c);
+  const max=60,base=170,h=140,bw=34,gx=125;
+  for(let i=0;i<=3;i++){const y=base-h*i/3;el("line",{x1:30,x2:395,y1:y,y2:y,stroke:"var(--line)"},s);txt(s,26,y+4,String(max*i/3),{"text-anchor":"end"})}
+  r.rows.forEach((row,i)=>{const x0=55+i*gx;
+   [[row.go[0],"var(--go)"],[row.ru[0],"var(--rust)"]].forEach(([v,f],j)=>{const vh=v/max*h;
+    el("rect",{x:x0+j*(bw+4),y:base-vh,width:bw,height:vh,fill:f,rx:2},s);
+    txt(s,x0+j*(bw+4)+bw/2,base-vh-4,v.toFixed(1),{"text-anchor":"middle",class:"val"})});
+   const sp=row.ru[0]/row.go[0];
+   txt(s,x0+bw+2,base+15,"c"+row.c,{"text-anchor":"middle"});
+   txt(s,x0+bw+2,base+28,sp.toFixed(2)+"×",{"text-anchor":"middle",class:"val","font-weight":"600"})});
+  s.setAttribute("viewBox","0 0 400 205");
+ });})();
+
+// latency ratio chart
+(function(){const s=document.getElementById("lat"),W=900,lab=150,RH=18,gap=12,top=26,max=1.8;
+ const n=R.length*3;const H=top+n*(3*RH+gap)+6;s.setAttribute("viewBox",`0 0 ${W} ${H}`);
+ const x=v=>lab+50+(W-lab-130)*Math.min(v,max)/max;
+ [0,0.5,1,1.5].forEach(t=>{el("line",{x1:x(t),x2:x(t),y1:top-6,y2:H-4,stroke:"var(--line)","stroke-width":t===1?2:1},s);txt(s,x(t),top-10,t.toFixed(1),{"text-anchor":"middle"})});
+ let y=top;
+ R.forEach(r=>r.rows.forEach(row=>{txt(s,0,y+12,r.n.split(" ")[0]+" c"+row.c,{class:"val","font-weight":"600"});
+  ["p50","p95","p99"].forEach((k,i)=>{const q=row.ru[i+1]/row.go[i+1];
+   txt(s,lab,y+12,k);
+   el("rect",{x:x(0),y:y+3,width:Math.max(1,x(q)-x(0)),height:RH-6,fill:col(q),rx:2},s);
+   txt(s,x(q)+6,y+12,q.toFixed(2)+"×  ("+Math.round(row.go[i+1])+" → "+Math.round(row.ru[i+1])+" ms)",{class:"val"});y+=RH});
+  y+=gap}));})();
+
+// full table
+(function(){const t=document.getElementById("tbl");
+ let h="<tr><th>Runner</th><th>Arm</th><th>Conc.</th><th>wf/s</th><th>p50 ms</th><th>p95 ms</th><th>p99 ms</th></tr>";
+ R.forEach(r=>r.rows.forEach(row=>{
+  h+=`<tr><td>${r.n}</td><td>Go</td><td>${row.c}</td>`+row.go.map(v=>`<td>${v.toFixed(1)}</td>`).join("")+"</tr>";
+  h+=`<tr><td></td><td>Rust</td><td>${row.c}</td>`+row.ru.map(v=>`<td>${v.toFixed(1)}</td>`).join("")+"</tr>";
+  h+=`<tr class="ratio"><td></td><td>Rust/Go</td><td></td>`+row.ru.map((v,i)=>{const q=v/row.go[i];const good=i===0?q>1.05:q<0.95,ok=Math.abs(q-1)<=0.05;return `<td class="${good?"g":ok?"n":"b"}">${q.toFixed(2)}</td>`}).join("")+"</tr>";
+ }));t.innerHTML=h;})();
+
+// resources table
+(function(){const t=document.getElementById("res");
+ let h="<tr><th>Runner</th><th>Service</th><th>Go CPU s</th><th>Rust CPU s</th><th>CPU R/Go</th><th>Go MiB</th><th>Rust MiB</th><th>Mem R/Go</th></tr>";
+ R.forEach(r=>{let first=true;Object.entries(r.res).forEach(([k,v])=>{const c=v[1]/v[0],m=v[3]/v[2];
+  h+=`<tr><td>${first?r.n:""}</td><td>${k}</td><td>${v[0]}</td><td>${v[1]}</td><td class="${c<0.95?"g":c<=1.05?"n":"b"}">${c.toFixed(2)}</td><td>${v[2]}</td><td>${v[3]}</td><td class="${m<0.95?"g":m<=1.05?"n":"b"}">${m.toFixed(2)}</td></tr>`;first=false})});
+ t.innerHTML=h;})();
+</script>
+</body></html>
