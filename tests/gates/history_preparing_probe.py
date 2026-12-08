@@ -139,6 +139,9 @@ def run_probe(frontend, history, go_root, work, stop_seed, start_go, stop_go, st
             domain=domain, workflow_execution=execution, identity=identity,
             signal_name='must-reject-import', request_id=str(uuid4()),
         )
+        preparing_ended = service_pb2.ReplicateWorkflowPreparingEndedRequest(
+            domain_id=str(domain_id), workflow_execution=execution,
+        )
 
         def observe(arm):
             with grpc.insecure_channel(history) as history_channel, grpc.insecure_channel(frontend) as frontend_channel:
@@ -151,14 +154,14 @@ def run_probe(frontend, history, go_root, work, stop_seed, start_go, stop_go, st
                     info = json.loads(response.mutable_state_in_database)['ExecutionInfo']
                     return {field: info[field] for field in expected}
 
-                def rejected_signal():
+                def rejected(method, request, service):
                     try:
-                        call(workflows.SignalWorkflowExecution, signal)
+                        call(method, request, service)
                     except grpc.RpcError as err:
                         if is_startup_error(err):
                             return None
                         return {'code': err.code().name, 'message': err.details()}
-                    raise AssertionError(f'{arm} accepted a signal against Preparing state')
+                    raise AssertionError(f'{arm} accepted {request.DESCRIPTOR.name} against Preparing state')
 
                 before = snapshot()
                 mutable_state_requests = (
@@ -178,26 +181,34 @@ def run_probe(frontend, history, go_root, work, stop_seed, start_go, stop_go, st
                     assert response.workflow_state == workflow_pb2.WORKFLOW_STATE_PREPARING, wire_states
                     assert response.next_event_id == expected['NextEventID'], response
                 record(f'preparing-{arm}-wire-state', True, json.dumps(wire_states))
-                result = wait_for(f'{arm} SDK signal result', rejected_signal, timeout=90)
+                result = wait_for(f'{arm} SDK signal result', lambda: rejected(
+                    workflows.SignalWorkflowExecution, signal, 'frontend'), timeout=90)
+                ended = wait_for(f'{arm} Preparing completion result', lambda: rejected(
+                    history_api.ReplicateWorkflowPreparingEnded, preparing_ended, 'history'), timeout=90)
                 after = snapshot()
             unchanged = (read(key), read(pointer_key)) == seeded
             observed = {
                 'before': before, 'wireStates': wire_states, 'signal': result,
-                'after': after, 'rowsUnchanged': unchanged,
+                'preparingEnded': ended, 'after': after, 'rowsUnchanged': unchanged,
             }
             (work / f'preparing-{arm}.json').write_text(json.dumps(observed, indent=2))
             assert before == after == expected, observed
             assert unchanged, observed
             record(f'preparing-{arm}-fields-preserved', True, json.dumps(observed))
-            return result
+            return result, ended
 
         start_go()
-        reference = observe('go')
+        reference, reference_ended = observe('go')
         assert reference == {'code': 'INVALID_ARGUMENT', 'message': 'workflow import is in progress'}, reference
+        assert reference_ended == {
+            'code': 'INVALID_ARGUMENT', 'message': 'workflow preparing ended replication is not supported yet',
+        }, reference_ended
         stop_go()
         start_rust()
-        candidate = observe('rust')
+        candidate, candidate_ended = observe('rust')
         assert candidate == reference, (reference, candidate)
+        assert candidate_ended == reference_ended, (reference_ended, candidate_ended)
         record('preparing-sdk-signal-parity', True, json.dumps(candidate))
+        record('preparing-ended-rpc-parity', True, json.dumps(candidate_ended))
     finally:
         cluster.shutdown()

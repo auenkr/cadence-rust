@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::engine::runtime::ChildWorkflowStartOutcome;
 use crate::failover::{FailoverMetric, FailoverMetrics};
 use crate::queue::deps as q1;
 use crate::queuev2::deps as q2;
@@ -372,6 +373,22 @@ impl crate::engine::runtime::EngineMetrics for MetricsClientImpl {
         self.reg
             .add(operation, "StaleMutableStateCounter", &[], "", 1.0);
     }
+    fn child_workflow_start(&self, domain: &str, outcome: ChildWorkflowStartOutcome) {
+        let name = match outcome {
+            ChildWorkflowStartOutcome::ChainAdopted => "child_workflow_chain_adopted",
+            ChildWorkflowStartOutcome::StaleBranchReplaced => "child_workflow_stale_branch_replaced",
+            ChildWorkflowStartOutcome::StaleBranchNewExecution => {
+                "child_workflow_stale_branch_new_execution"
+            }
+        };
+        self.reg.add(
+            "StartWorkflowExecution",
+            name,
+            &domain_tags(Some(domain)),
+            "",
+            1.0,
+        );
+    }
     fn activity_e2e_latency(
         &self,
         operation: &str,
@@ -468,7 +485,34 @@ impl cadence_common::cloud_archiver::ArchiverMetrics for ArchiverMetricsAdapter 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::runtime::EngineMetrics;
     use crate::task::deps::MetricsClient;
+
+    #[test]
+    fn child_start_counts_match_go_names_and_scope() {
+        let registry = MetricsRegistry::new();
+        let client = MetricsClientImpl::new(registry.clone());
+        for (outcome, name) in [
+            (
+                ChildWorkflowStartOutcome::ChainAdopted,
+                "child_workflow_chain_adopted",
+            ),
+            (
+                ChildWorkflowStartOutcome::StaleBranchReplaced,
+                "child_workflow_stale_branch_replaced",
+            ),
+            (
+                ChildWorkflowStartOutcome::StaleBranchNewExecution,
+                "child_workflow_stale_branch_new_execution",
+            ),
+        ] {
+            client.child_workflow_start("test-domain", outcome);
+            assert_eq!(
+                registry.snapshot()[&format!("StartWorkflowExecution/{name}{{domain=test-domain}}")],
+                1.0
+            );
+        }
+    }
 
     #[test]
     fn counters_and_timers_are_recorded() {

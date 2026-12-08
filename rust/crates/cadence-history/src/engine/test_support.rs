@@ -693,6 +693,7 @@ pub struct CountingMetrics {
 }
 impl EngineMetrics for CountingMetrics {
     fn stale_mutable_state(&self, _: &str) {}
+    fn child_workflow_start(&self, _: &str, _: ChildWorkflowStartOutcome) {}
     fn activity_e2e_latency(&self, _: &str, _: &str, _: &str, _: &str, _: &str, _: i64) {}
     fn replication_latency(&self, _: &str, _: std::time::Duration) {
         self.replication_latency_calls
