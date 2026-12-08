@@ -3,7 +3,9 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use cadence_persistence::history_contract::{GoHistoryV2Store, HistoryBranchRequest, PersistenceError};
+use cadence_persistence::history_contract::{
+    GoHistoryV2Store, HistoryBranchRequest, PersistenceError,
+};
 use tokio::sync::{mpsc, Mutex};
 
 use super::persistence_metrics::Request;
@@ -194,7 +196,11 @@ where
             .db
             .get_all_history_tree_branches(0, PAGE_SIZE as i32, hbd.next_page_token.clone())
             .await;
-        request.finished(&deps.metrics, started.elapsed(), result.as_ref().err().map(Into::into));
+        request.finished(
+            &deps.metrics,
+            started.elapsed(),
+            result.as_ref().err().map(Into::into),
+        );
         let page = match result {
             Ok(p) => p,
             Err(error) => break Err(history_error_text(error)),
@@ -331,7 +337,11 @@ async fn process_task(deps: &Deps, limiter: &Limiter, task: &Task) -> Result<(),
             request.started(&deps.metrics);
             let started = Instant::now();
             let result = deps.db.delete_history_branch(req).await;
-            request.finished(&deps.metrics, started.elapsed(), result.as_ref().err().map(Into::into));
+            request.finished(
+                &deps.metrics,
+                started.elapsed(),
+                result.as_ref().err().map(Into::into),
+            );
             match result {
                 Ok(()) => {
                     eprintln!(
@@ -468,7 +478,9 @@ mod tests {
             "not able to split info for  d:r"
         );
         assert_eq!(
-            history_error_text(PersistenceError::InternalDataInconsistency("malformed history".into())),
+            history_error_text(PersistenceError::InternalDataInconsistency(
+                "malformed history".into()
+            )),
             "malformed history"
         );
     }

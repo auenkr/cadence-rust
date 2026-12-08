@@ -69,7 +69,12 @@ impl Request<'_> {
 
     pub fn started(&self, sink: &Sink) {
         let counter = if self.domain.is_some() {
-            metrics::inc_counter(sink.as_ref(), self.operation, "persistence_requests_rollup", &[]);
+            metrics::inc_counter(
+                sink.as_ref(),
+                self.operation,
+                "persistence_requests_rollup",
+                &[],
+            );
             "persistence_requests_per_domain"
         } else {
             "persistence_requests"
@@ -80,9 +85,17 @@ impl Request<'_> {
     pub fn finished(&self, sink: &Sink, elapsed: Duration, error: Option<ErrorClass>) {
         let tags = self.tags();
         let (latency, histogram) = if self.domain.is_some() {
-            metrics::record_timer(sink.as_ref(), self.operation, "persistence_latency_rollup", elapsed);
+            metrics::record_timer(
+                sink.as_ref(),
+                self.operation,
+                "persistence_latency_rollup",
+                elapsed,
+            );
             self.histogram(sink, "persistence_latency_ns_rollup", elapsed, &[]);
-            ("persistence_latency_per_domain", "persistence_latency_per_domain_ns")
+            (
+                "persistence_latency_per_domain",
+                "persistence_latency_per_domain_ns",
+            )
         } else {
             ("persistence_latency", "persistence_latency_ns")
         };
@@ -101,42 +114,65 @@ impl Request<'_> {
             ("histogram_scale", "2"),
         ]);
         metrics::record_histogram_tagged(
-            sink.as_ref(), self.operation, name, elapsed, HistogramSpec::GoDefault1ms100s, &tags,
+            sink.as_ref(),
+            self.operation,
+            name,
+            elapsed,
+            HistogramSpec::GoDefault1ms100s,
+            &tags,
         );
     }
 
     fn record_error(&self, sink: &Sink, error: ErrorClass, tags: &[(&str, &str)]) {
         let (specific, failure) = match error {
-            ErrorClass::BadRequest => (Some((
-                "persistence_errors_bad_request",
-                "persistence_errors_bad_request_per_domain",
-                "persistence_errors_bad_request_rollup",
-            )), false),
-            ErrorClass::ConditionFailed => (Some((
-                "persistence_errors_condition_failed",
-                "persistence_errors_condition_failed_per_domain",
-                "persistence_errors_condition_failed_rollup",
-            )), false),
-            ErrorClass::NotFound => (Some((
-                "persistence_errors_entity_not_exists",
-                "persistence_errors_entity_not_exists_per_domain",
-                "persistence_errors_entity_not_exists_rollup",
-            )), false),
-            ErrorClass::Busy => (Some((
-                "persistence_errors_busy",
-                "persistence_errors_busy_per_domain",
-                "persistence_errors_busy_rollup",
-            )), true),
-            ErrorClass::DbUnavailable => (Some((
-                "persistence_errors_db_unavailable",
-                "persistence_errors_db_unavailable_per_domain",
-                "persistence_errors_db_unavailable_rollup",
-            )), true),
-            ErrorClass::Timeout => (Some((
-                "persistence_errors_timeout",
-                "persistence_errors_timeout_per_domain",
-                "persistence_errors_timeout_rollup",
-            )), true),
+            ErrorClass::BadRequest => (
+                Some((
+                    "persistence_errors_bad_request",
+                    "persistence_errors_bad_request_per_domain",
+                    "persistence_errors_bad_request_rollup",
+                )),
+                false,
+            ),
+            ErrorClass::ConditionFailed => (
+                Some((
+                    "persistence_errors_condition_failed",
+                    "persistence_errors_condition_failed_per_domain",
+                    "persistence_errors_condition_failed_rollup",
+                )),
+                false,
+            ),
+            ErrorClass::NotFound => (
+                Some((
+                    "persistence_errors_entity_not_exists",
+                    "persistence_errors_entity_not_exists_per_domain",
+                    "persistence_errors_entity_not_exists_rollup",
+                )),
+                false,
+            ),
+            ErrorClass::Busy => (
+                Some((
+                    "persistence_errors_busy",
+                    "persistence_errors_busy_per_domain",
+                    "persistence_errors_busy_rollup",
+                )),
+                true,
+            ),
+            ErrorClass::DbUnavailable => (
+                Some((
+                    "persistence_errors_db_unavailable",
+                    "persistence_errors_db_unavailable_per_domain",
+                    "persistence_errors_db_unavailable_rollup",
+                )),
+                true,
+            ),
+            ErrorClass::Timeout => (
+                Some((
+                    "persistence_errors_timeout",
+                    "persistence_errors_timeout_per_domain",
+                    "persistence_errors_timeout_rollup",
+                )),
+                true,
+            ),
             ErrorClass::Internal => (None, true),
         };
         if let Some((overall, domain, rollup)) = specific {
@@ -150,7 +186,12 @@ impl Request<'_> {
         }
         if failure {
             let name = if self.domain.is_some() {
-                metrics::inc_counter(sink.as_ref(), self.operation, "persistence_errors_rollup", &[]);
+                metrics::inc_counter(
+                    sink.as_ref(),
+                    self.operation,
+                    "persistence_errors_rollup",
+                    &[],
+                );
                 "persistence_errors_per_domain"
             } else {
                 "persistence_errors"

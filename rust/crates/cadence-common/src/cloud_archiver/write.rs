@@ -1156,7 +1156,9 @@ mod tests {
         let source = Flaky(std::cell::Cell::new(0));
         let mut iterator = HistoryIterator::new(&request, &source, 1);
         let mut delays = Vec::new();
-        let blob = iterator.next_blob_with_retry_wait(|delay| delays.push(delay)).unwrap();
+        let blob = iterator
+            .next_blob_with_retry_wait(|delay| delays.push(delay))
+            .unwrap();
         assert_eq!(source.0.get(), 5);
         assert_eq!(blob["header"]["first_event_id"], 1);
         let [first_busy, ordinary_retry, second_busy] = delays.as_slice() else {

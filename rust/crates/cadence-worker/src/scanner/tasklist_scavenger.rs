@@ -474,7 +474,7 @@ impl Scavenger {
                     self.retry_forever("GetTasks", Some(&domain), move || {
                         db.get_tasks(&key, -1, i64::MAX, batch as i64)
                     })
-                        .await
+                    .await
                 }
                 Err(e) => Err(e),
             };
@@ -557,8 +557,13 @@ impl Scavenger {
         let range = item.range_id;
         let r = match lookup(&self.opts.domain_name, &key.domain_id) {
             Ok(domain) => {
-                self.retry("DeleteTaskList", Some(&domain), move || db.delete_task_list(&key, range), throttled)
-                    .await
+                self.retry(
+                    "DeleteTaskList",
+                    Some(&domain),
+                    move || db.delete_task_list(&key, range),
+                    throttled,
+                )
+                .await
             }
             Err(e) => Err(e),
         };
@@ -579,7 +584,9 @@ impl Scavenger {
         let batch = (self.opts.get_orphan_tasks_page_size)();
         let db = self.db.clone();
         let tasks = match self
-            .retry_forever("GetOrphanTasks", None, move || db.get_orphan_tasks(batch as i64))
+            .retry_forever("GetOrphanTasks", None, move || {
+                db.get_orphan_tasks(batch as i64)
+            })
             .await
         {
             Ok(t) => t,
@@ -594,8 +601,10 @@ impl Scavenger {
             let db = self.db.clone();
             let r = match lookup(&self.opts.domain_name, &t.key.domain_id) {
                 Ok(domain) => {
-                    self.retry_forever("CompleteTask", Some(&domain), move || db.complete_task(&t.key, t.task_id))
-                        .await
+                    self.retry_forever("CompleteTask", Some(&domain), move || {
+                        db.complete_task(&t.key, t.task_id)
+                    })
+                    .await
                 }
                 Err(e) => Err(e),
             };
@@ -799,18 +808,34 @@ mod tests {
             matches!(result, Err(MatchingTaskStoreError::ConditionFailed(message)) if message == "original error")
         );
         let events = sink.events();
-        let requests: Vec<_> = events.iter()
+        let requests: Vec<_> = events
+            .iter()
             .filter(|event| event.name == "persistence_requests_per_domain")
-            .map(|event| (event.tags["domain"].as_str(), event.tags["is_retry"].as_str()))
+            .map(|event| {
+                (
+                    event.tags["domain"].as_str(),
+                    event.tags["is_retry"].as_str(),
+                )
+            })
             .collect();
-        assert_eq!(requests, [("fixture-domain", "false"), ("fixture-domain", "true")]);
-        assert!(events.iter().any(|event| event.name == "persistence_errors_condition_failed_per_domain"));
-        assert!(events.iter().any(|event| event.name == "persistence_errors_timeout_per_domain"));
+        assert_eq!(
+            requests,
+            [("fixture-domain", "false"), ("fixture-domain", "true")]
+        );
+        assert!(events
+            .iter()
+            .any(|event| event.name == "persistence_errors_condition_failed_per_domain"));
+        assert!(events
+            .iter()
+            .any(|event| event.name == "persistence_errors_timeout_per_domain"));
     }
 
     #[test]
     fn task_list_activity_distinguishes_cancelled_and_expired_contexts() {
-        assert_eq!(activity_context_error(true, None), Some(ActivityFailure::Canceled));
+        assert_eq!(
+            activity_context_error(true, None),
+            Some(ActivityFailure::Canceled)
+        );
         assert_eq!(
             activity_context_error(false, Some(Duration::ZERO)),
             Some(ActivityFailure::generic("context deadline exceeded"))
@@ -827,7 +852,12 @@ mod tests {
         );
         s.alive.store(true, Ordering::SeqCst);
         let result: R<()> = s
-            .retry("DeleteTaskList", Some(""), || Err(MatchingTaskStoreError::NotFound), throttled)
+            .retry(
+                "DeleteTaskList",
+                Some(""),
+                || Err(MatchingTaskStoreError::NotFound),
+                throttled,
+            )
             .await;
         assert!(matches!(result, Err(MatchingTaskStoreError::NotFound)));
     }
@@ -886,7 +916,11 @@ mod tests {
             .await
             .expect("stop must finish after the delete returns")
             .unwrap();
-        assert_eq!(result, Ok(None), "daemon shutdown is not server activity cancellation");
+        assert_eq!(
+            result,
+            Ok(None),
+            "daemon shutdown is not server activity cancellation"
+        );
         assert_eq!(store.delete_calls.load(Ordering::SeqCst), 1);
     }
 
