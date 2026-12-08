@@ -878,29 +878,30 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(reply, serde_json::json!({"batchID": "b1"}));
-        let calls = env.calls.lock().unwrap();
-        assert_eq!(calls[0].0, "StartWorkflowExecution");
-        let sent: StartWorkflowExecutionRequest =
-            serde_json::from_value(calls[0].1.clone()).unwrap();
-        assert_eq!(sent.domain, "cadence-batcher");
-        assert_eq!(sent.workflow_id, "cadence-sys-batch-operation:d:b1");
-        assert_eq!(
-            sent.workflow_type.unwrap().name,
-            "cadence-sys-batch-workflow-v2"
-        );
-        assert_eq!(sent.task_list.unwrap().name, "cadence-sys-batcher-tasklist");
-        assert_eq!(
-            sent.execution_start_to_close_timeout_seconds,
-            Some(INFINITE_SECONDS)
-        );
-        assert_eq!(sent.task_start_to_close_timeout_seconds, Some(10));
-        assert!(!sent.request_id.is_empty());
-        assert!(sent.workflow_id_reuse_policy.is_none());
-        let input: Value = serde_json::from_slice(&sent.input).unwrap();
-        assert_eq!(input["BatchType"], "terminate");
-        assert_eq!(input["DomainName"], "d");
-        assert_eq!(input["RPS"], 7);
-        drop(calls);
+        {
+            let calls = env.calls.lock().unwrap();
+            assert_eq!(calls[0].0, "StartWorkflowExecution");
+            let sent: StartWorkflowExecutionRequest =
+                serde_json::from_value(calls[0].1.clone()).unwrap();
+            assert_eq!(sent.domain, "cadence-batcher");
+            assert_eq!(sent.workflow_id, "cadence-sys-batch-operation:d:b1");
+            assert_eq!(
+                sent.workflow_type.unwrap().name,
+                "cadence-sys-batch-workflow-v2"
+            );
+            assert_eq!(sent.task_list.unwrap().name, "cadence-sys-batcher-tasklist");
+            assert_eq!(
+                sent.execution_start_to_close_timeout_seconds,
+                Some(INFINITE_SECONDS)
+            );
+            assert_eq!(sent.task_start_to_close_timeout_seconds, Some(10));
+            assert!(!sent.request_id.is_empty());
+            assert!(sent.workflow_id_reuse_policy.is_none());
+            let input: Value = serde_json::from_slice(&sent.input).unwrap();
+            assert_eq!(input["BatchType"], "terminate");
+            assert_eq!(input["DomainName"], "d");
+            assert_eq!(input["RPS"], 7);
+        }
 
         let env = FakeEnv::new(vec![Err(CadenceError::WorkflowAlreadyStarted(
             WorkflowExecutionAlreadyStartedError::default(),
