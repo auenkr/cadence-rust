@@ -1180,6 +1180,15 @@ mod tests {
         assert_eq!(old.import_source_execution, None);
         assert_eq!(old.import_timestamp_unix_nanos, None);
         assert!(!old.import_in_progress);
+        let zero_time = Struct {
+            fields: vec![(142, Value::I64(crate::matching_blob::GO_ZERO_TIME_NANOS))],
+        };
+        assert_eq!(
+            crate::sqlblobs::sql_workflow_execution_info_from_struct(&zero_time)
+                .unwrap()
+                .import_timestamp_unix_nanos,
+            None
+        );
 
         let source = cadence_api::types::WorkflowExecution::new(
             "source",
