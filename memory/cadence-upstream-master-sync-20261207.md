@@ -296,6 +296,8 @@ Rechecked upstream directly. The Go gitlink and upstream `master` both resolve t
   Earlier run 47984200877 on bc6756805 (EPYC 9V74) showed +10.8/+28.8/+147.4%. Go arm similar across both runs (c64 22.3 vs 20.3 wf/s) while Rust c64 fell 55.2 -> 20.6 wf/s: possible regression from the DLQ fix (live standby delay instead of hardcoded 5 min) or runner difference. OPEN: investigate.
 
 ## Benchmark variance check (2026-12-08) — no regression
+**Deployment scope correction (2026-12-09).** The artifacts for the three reruns below identify Go History and Worker in both arms. The [all-Rust benchmark evidence](speed-work-20261208.md#current-unprofiled-all-rust-baseline) measures the four-service Rust replacement separately.
+
 Reran the paired benchmark on the old candidate bc6756805 (48019120674, EPYC 7763) and merged master 7325fbefa (48019082304, Xeon 6975P-C).
 - Old code: Rust vs Go c1 +1.11%, c16 +3.48%, c64 -1.00%.
 - Master: c1 +0.73%, c16 -8.00%, c64 -2.53%.

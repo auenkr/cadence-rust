@@ -1,0 +1,264 @@
+# All-Rust MySQL echo benchmark, 2026-12-08
+
+Branch `t3/speed-20261208`, based on `c2fbae61c81f6936179751e16b02600dc54b5d3f`.
+All build, test, and benchmark commands run on standard GitHub Actions runners in the public repository.
+
+## Baseline scope
+
+Download a run with `scripts/ci/gh-run.sh summary <run-id> --keep`. Check
+`paired-benchmark/host.json` (`rust_services` and `service_images`) and
+`paired-benchmark/identities-*-rust.json` before comparing results.
+The candidate input for this task is `rust_services=frontend,matching,history,worker`.
+The driver uses TChannel, 1,024-byte echo payloads, and closed-loop concurrency 1/16/64.
+
+The [bc6756805 benchmark](benchmark-results-bc6756805-20261208.md) is confirmed
+all-Rust. On the EPYC 9V74 runner it measured c1/c16/c64 throughput of
+22.502/56.911/55.238 workflows/s versus Go 20.309/44.178/22.327. At c1, Rust
+p95/p99 were 144.041/278.071 ms versus Go 129.001/226.942 ms. Treat it as one
+runner sample.
+
+The same run's `cgroup-extra-*-{go,rust}-c64.json` shows median History CPU
+usage of 36.254/10.678 s and cgroup throttling of 12.761/0.043 s (Go/Rust).
+MySQL used 25.909/17.244 CPU-s, with 0.022/0.954 s throttling. All four
+service containers had a one-CPU quota. Rust Worker used under 0.15 CPU-s
+per 1,000 workflows at every concurrency, so the initial profiles prioritize
+History and Matching.
+
+The three later runs cited in the upstream sync's variance note all used
+**Rust Frontend and Matching with Go History and Worker** in the candidate,
+according to their uploaded `host.json`. Their throughput deltas do not
+establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
+[48019082304](https://github.com/auenkr/cadence-rust/actions/runs/48019082304) ·
+[48019120674](https://github.com/auenkr/cadence-rust/actions/runs/48019120674) ·
+[48004834091](https://github.com/auenkr/cadence-rust/actions/runs/48004834091)
+
+## Changes and rationale
+
+- `d33cf3944` extends existing optional perf sampling to all four service
+  selections. `profile=matching` and `profile=worker` use the same
+  frame-pointer release build and measurement markers as History and Frontend.
+  The report records the selected services. Existing SQL general-log mode
+  remains available as `profile=2`. Default benchmarks leave profiling off.
+- `b077a8d7d` moves column values out of owned MySQL History result rows.
+  The [History profile](evidence/perf-history-profile-c64-20261124.md) identified
+  copies as a material CPU category, and the [long-history profile](evidence/perf-long-history-20261130.md)
+  attributed about 0.5% of total History CPU directly to MySQL result-decoding
+  copies. Each column is read once, so `take_opt` can transfer the value into
+  the same mysql-common conversion used by `get_opt` without cloning it.
+  SQL statements, ordering, retry rules, error mapping, and NULL-to-empty
+  blob conversion are unchanged. A same-job control measures this one change.
+- `35186666c` reuses the same history batch bytes while paging, decoding
+  and returning the stored payload. The [Frontend profile](evidence/frontend-history-cpu-20261203.md)
+  identified history decoding at about 14.7% of Frontend CPU on the long-history
+  shape and traced one copy of the discarded raw bytes. The reader owned the
+  database rows but copied the payload three times along this path. Moving
+  it through the existing decoder preserves decoded events, original raw
+  bytes, ordering, page tokens and errors. The control for this change
+  already includes the MySQL row optimization.
+- The [previous c1 hop trace](evidence/perf-c1-hop-trace-20261128.md) linked
+  the tail plateau to the 20-per-second transfer queue limiter shared with
+  Go. Faster processing can consume the burst sooner. The benchmark leaves
+  this limit and the Go-compatible MySQL pool defaults in place.
+
+## Dispatches
+
+| Run | Head | Inputs | Result |
+|---|---|---|---|
+| [Before, all-Rust](https://github.com/auenkr/cadence-rust/actions/runs/48121131310) | `d33cf3944c26e4f5186fd75ea8e5d916231f465a` | Unprofiled two-arm, five repetitions | Success, artifact verification passed |
+| [History CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121089376) | `d33cf3944c26e4f5186fd75ea8e5d916231f465a` | One repetition, History perf | Success, artifact verification passed |
+| [Matching CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121021362) | `d33cf3944c26e4f5186fd75ea8e5d916231f465a` | One repetition, Matching perf | Success, artifact verification passed |
+| [Three-arm change isolation](https://github.com/auenkr/cadence-rust/actions/runs/48121390060) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | Three repetitions, Rust control `d33cf3944` | Success, all 27 measurements completed |
+| [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48121305532) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
+| [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48121305324) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | MySQL, Rust Worker, canary enabled | Success, including both canary suites |
+| [Three-arm blob copy isolation](https://github.com/auenkr/cadence-rust/actions/runs/48122543508) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | Three repetitions, Rust control `b077a8d7d` | Success, all 27 measurements completed |
+| [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48122542012) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
+| [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48122542239) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | MySQL, Rust Worker, canary enabled | Success, including both canary suites |
+| [Final paired benchmark 1](https://github.com/auenkr/cadence-rust/actions/runs/48130593260) | `2bcc47f2726d85f743dbc46fe787a578dbb1fbfa` | Five repetitions, c1/16/64, all-Rust, unprofiled | Success, artifact verification passed |
+| [Final paired benchmark 2](https://github.com/auenkr/cadence-rust/actions/runs/48140014351) | `e16e3c7c2bbe975c196ef5673ae8b1b2401a2f34` | Same inputs, separate runner, same Rust source tree | Success, artifact verification passed |
+
+Profiling runs diagnose CPU use. The unprofiled runs provide throughput and
+latency evidence. A candidate speedup requires gains over Go at all three
+concurrencies on two independent runners and a comparison against the Rust
+control to establish the effect of the change.
+
+## Matching perf
+
+Run 48121021362 sampled the Matching container on Intel Xeon 6975P-C.
+At c1/c16/c64, weighted stacks containing an HTTP/2 frame accounted for
+61.02%/51.10%/50.33% of the profile. That includes handler execution below
+the transport. Kernel syscall stacks were 25.28%/29.54%/28.54%, overlapping
+the HTTP/2 stacks. The main leaf was `memcpy` at 8.05%/7.41%/7.48%.
+The largest identifiable copy caller was the async wrapper of
+`SharedNativeMatching::poll_for_decision_task` at 2.30%/1.75%/1.75% of
+Matching CPU. At c64 that is about 0.05 CPU-s per 1,000 workflows,
+given Matching's 2.79 observed CPU-s. The remaining copy sites were
+distributed across request, dispatch and transport paths.
+
+Profile SHA256s:
+
+| Runtime | SHA256 |
+|---|---|
+| Go | `fc34e8fab646f4289e749b191547581d08375b6bb3705d375684e485dcc421dc` |
+| Rust Frontend/Matching | `87d994c579a2c171d388c4b87587312e7a1802230c026004faa47a6d4c482193` |
+| Rust History | `997d37d25747c02673782103b6aef9825d1a9c2a255616d54c0d36d85f08daf8` |
+| Rust Worker | `aa8b10b1fc435311ee5422abe3d13cec9b7c84b6a6adcb886dd5dfcd12c79815` |
+
+## History perf
+
+Run 48121089376 used a separate Intel Xeon 6975P-C runner and the same
+binary SHA256s as the Matching profile. Shares below are weighted folded
+stack percentages. Inclusive rows can overlap. The c64 recording had
+9,685 perf samples.
+
+| History stack | c1 | c16 | c64 |
+|---|---:|---:|---:|
+| MySQL driver, inclusive | 24.72% | 29.41% | 30.04% |
+| Kernel syscall, inclusive | 29.42% | 31.86% | 32.37% |
+| MySQL pool checkout, inclusive | 0.03% | 6.37% | 6.56% |
+| MySQL statement preparation, inclusive | 0.33% | 5.66% | 5.53% |
+| `memcpy`, self | 8.98% | 7.80% | 8.20% |
+| History metric registry `add`, inclusive | 2.14% | 1.40% | 1.86% |
+
+At c64, `mysql::Conn::connect` accounted for 2.81% inclusive under
+checkout, and most remaining checkout frames involved connection setup.
+Futex wait and wake together reached 1.59% of all History samples.
+The largest copy site in any of the three samples was about 0.54% of
+History CPU. Together with the earlier queue trace, this points to
+SQL/network work and the transfer limiter as the primary constraints,
+with smaller isolated opportunities to move owned buffers.
+
+## Current unprofiled all-Rust baseline
+
+Run 48121131310 used an Intel Xeon Platinum 8370C. All 30 measurements
+completed 1,000/1,000 workflows and captured verified service identities.
+Each row reports the median of five runs per arm. Rust throughput won
+all five pairs at each concurrency. Go History throttled for a median
+19.094 s at c64 versus 0.027 s under Rust, matching the direction of the
+9V74 result on another runner model.
+
+| Concurrency | Go / Rust workflows/s | Rust vs Go | Go / Rust p50 ms | Go / Rust p95 ms | Go / Rust p99 ms |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 23.988 / 25.296 | +5.45% | 35.904 / 23.114 | 95.922 / 100.826 | 112.099 / 107.977 |
+| 16 | 50.173 / 71.572 | +42.65% | 321.432 / 217.514 | 426.820 / 305.512 | 474.001 / 457.809 |
+| 64 | 27.162 / 65.660 | +141.73% | 2527.647 / 1117.410 | 3579.453 / 1322.193 | 3661.359 / 1418.441 |
+
+| Runtime | SHA256 |
+|---|---|
+| Go | `fc34e8fab646f4289e749b191547581d08375b6bb3705d375684e485dcc421dc` |
+| Rust Frontend/Matching | `1c28597fd2306057c1aa565a283fe0c397c6de850b162c0ae2ed341221d02291` |
+| Rust History | `91b35afa0409ed113964691e5dc16baee1e53cf6012129158e63ebb468a648fc` |
+| Rust Worker | `90a5b336a1a6cfb3ceb838385442cb7b73c8031ca6156700cb962599bd70f540` |
+
+## MySQL drop-in
+
+For the first patch, the drop-in, standard Rust canary and advanced Rust
+canary recorded the same binary SHA256s in run 48121305324:
+
+| Runtime | SHA256 |
+|---|---|
+| Rust Frontend/Matching | `d7fd4ab6f5afdca005e9d8c2e7f0413abcc25d8c3f87f2456a28ffbc723e162e` |
+| Rust History | `43fdafea0109da6b45625019179a4155ce8ba2e151a536ffbb98cec9d56463de` |
+| Rust Worker | `63308e4d06bc9a6785f30305c8e29d0b58c3a8894121b99602f8062cb54eb4d3` |
+
+The latest code passed the MySQL drop-in and all four Go/Rust canary
+jobs in run 48122542239. The drop-in and both Rust canaries recorded
+identical Rust binary SHA256 lists:
+
+| Runtime | SHA256 |
+|---|---|
+| Rust Frontend/Matching | `58c2ea0e5d09953ed219ecf9a77df309b0b9dcd63bad37aea0ec04e57d196e7f` |
+| Rust History | `4da1f7f097d0cd035a51912aa1f5fce5a8fae94f54a78d69b9864bc3173ca203` |
+| Rust Worker | `31ac3e83996551ab23604b6aff0dbec6130bdd0cd33fe740efe0ef74f06ab9b0` |
+
+## Per-change comparisons
+
+### MySQL row ownership
+
+Run 48121390060 on AMD EPYC 9V45 ran Go, the original Rust control and
+the MySQL row change on the same runner. Each measurement completed
+1,000/1,000 workflows. The Go hash and Rust control hashes match the
+original baseline above. The candidate hashes match the first MySQL
+drop-in and canary run.
+
+| Concurrency | Go workflows/s | Rust before / after workflows/s | Paired change range | Rust before / after p95 ms | Rust before / after p99 ms |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 24.887 | 26.527 / 25.881 | −3.73% to +1.58% | 100.403 / 101.000 | 108.741 / 109.057 |
+| 16 | 67.727 | 70.175 / 69.844 | −11.58% to +3.36% | 422.175 / 418.679 | 498.972 / 485.799 |
+| 64 | 28.269 | 71.483 / 63.196 | −16.79% to +5.35% | 1575.214 / 1490.426 | 1711.396 / 1618.087 |
+
+The observed candidate medians were lower at all three concurrencies,
+and each paired range included a win and a loss. At c64 the candidate
+spent 9.358 s throttled in MySQL versus 6.613 s for the control. This run
+does not establish a throughput gain from eliminating the row copies.
+
+### History payload ownership
+
+Run 48122543508 on AMD EPYC 9V74 ran Go, Rust with the MySQL row change,
+and Rust with both copy changes. The Go SHA256 matched the other runs.
+The Rust control and candidate SHA256s matched their respective MySQL
+drop-in runs above. Each measurement completed 1,000/1,000 workflows.
+
+| Concurrency | Go workflows/s | Rust before / after workflows/s | Paired change range | Rust before / after p95 ms | Rust before / after p99 ms |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 17.014 | 22.809 / 21.974 | −12.79% to +2.30% | 119.677 / 137.102 | 230.895 / 290.205 |
+| 16 | 39.049 | 66.795 / 54.304 | −30.90% to −8.86% | 440.043 / 527.855 | 673.454 / 857.063 |
+| 64 | 19.859 | 53.907 / 54.818 | −17.96% to +7.50% | 1961.618 / 2368.487 | 2132.396 / 2617.896 |
+
+The c16 control won each of the three pairs. The candidate c64 median
+was higher, but the median paired ratio favored the control. This
+comparison does not show a throughput improvement from the history
+payload change. It is one runner sample, and the c16 drop warrants
+attention if considering the change independently of the Go comparison.
+
+## Final all-Rust comparisons
+
+### Run 48130593260, AMD EPYC 7763
+
+All measurements completed 1,000/1,000 workflows. Rust throughput
+won in all 15 pairs. The Go SHA256 matched the earlier runs and all
+three Rust SHA256s matched the final MySQL drop-in values above.
+
+| Concurrency | Go / Rust workflows/s | Rust vs Go | Go / Rust p50 ms | Go / Rust p95 ms | Go / Rust p99 ms |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 23.041 / 25.412 | +10.29% | 41.322 / 26.472 | 51.473 / 99.876 | 98.472 / 101.818 |
+| 16 | 42.714 / 63.548 | +48.77% | 379.618 / 253.939 | 507.616 / 328.810 | 560.454 / 361.384 |
+| 64 | 21.600 / 59.625 | +176.04% | 3399.355 / 1221.376 | 4152.578 / 1367.864 | 5244.763 / 1427.012 |
+
+The five individual Rust-over-Go throughput deltas ranged from
++8.05% to +14.21% at c1, +45.60% to +49.63% at c16, and +172.82% to
++180.12% at c64.
+
+At c64, median History CPU usage was 43.965/11.523 s (Go/Rust), and
+History throttling was 19.123/0.099 s. MySQL used 36.314/24.869 CPU-s,
+with 0.153/4.757 s of throttling. At c1 neither service was throttled.
+The Rust c1 tail plateau matches the previously observed queue limiter.
+
+### Run 48140014351, AMD EPYC 9V74
+
+All measurements completed 1,000/1,000 workflows. Go and all three Rust
+binary SHA256s matched run 48130593260. The two runs used separate runner
+instances and CPU models.
+
+| Concurrency | Go / Rust workflows/s | Rust vs Go | Go / Rust p50 ms | Go / Rust p95 ms | Go / Rust p99 ms |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 20.249 / 21.090 | +4.15% | 34.853 / 22.442 | 119.493 / 170.105 | 268.919 / 242.817 |
+| 16 | 36.374 / 66.954 | +84.07% | 348.024 / 200.176 | 878.866 / 501.414 | 1260.353 / 730.472 |
+| 64 | 21.349 / 64.304 | +201.21% | 3108.291 / 1025.093 | 4961.579 / 1663.613 | 6015.843 / 2183.098 |
+
+Rust won 13/15 individual pairs. Paired throughput deltas ranged from
+−2.45% to +45.16% at c1, −0.43% to +127.20% at c16, and +94.79% to
++265.64% at c64. At c64, median History CPU usage was 33.783/9.700 s
+(Go/Rust), with 10.951/0.029 s of History throttling. MySQL used
+26.333/18.211 CPU-s, with 0.027/0.878 s of throttling.
+
+## Conclusion
+
+The final cluster exceeded Go median throughput at all three
+concurrencies in both unprofiled runs, winning 28/30 pairs. The
+unmodified all-Rust control already showed the same direction. The
+one-run change-isolation results do not attribute the throughput lead
+to either copy optimization. The c1 p95 remained about 48–51 ms higher
+on Rust, and c1 p99 moved in different directions on the two runners.
+This branch retains both changes as isolated commits for review. The
+validation applies to the same Rust tree `14d29efd40ab33df20fd886f302c172ac44ed855`;
+the different workflow heads above contain only intervening memory edits.

@@ -73,7 +73,9 @@ on:
         type: number
         default: 1024
       profile:
-        description: 'perf record during measurement (1 = Rust History, frontend = Rust Frontend, 0 = off)'
+        description: 'Rust service to sample with perf (1 = history, 0 = off, 2 = SQL general log)'
+        type: choice
+        options: ['0', '1', '2', frontend, matching, history, worker]
         default: '0'
       heap_profile:
         description: 'Build Rust History with jemalloc heap profiling and attach jeprof --text of the peak dump (1 = on)'
@@ -124,7 +126,7 @@ jobs:
         id: binkey
         run: |
           src=benchmark-source
-          key="bench-bin-v1-${{ inputs.service || 'matching' }}-p${{ (inputs.profile == 'frontend' && '1') || inputs.profile || '0' }}-h${{ inputs.heap_profile || '0' }}-$(git -C $src rev-parse HEAD:rust)-$(git -C $src rev-parse HEAD:go)-$(git -C $src rev-parse HEAD:go-overlay)-$(sha256sum Benchmark/Dockerfile | cut -c1-16)"
+          key="bench-bin-v1-${{ inputs.service || 'matching' }}-p${{ inputs.profile == '2' && '2' || (inputs.profile != '0' && '1') || '0' }}-h${{ inputs.heap_profile || '0' }}-$(git -C $src rev-parse HEAD:rust)-$(git -C $src rev-parse HEAD:go)-$(git -C $src rev-parse HEAD:go-overlay)-$(sha256sum Benchmark/Dockerfile | cut -c1-16)"
           echo "key=$key" >> "$GITHUB_OUTPUT"; echo "$key"
       - uses: actions/cache/restore@v4
         id: bincache
@@ -255,13 +257,15 @@ jobs:
       - uses: docker/setup-buildx-action@v3.10.0
       - uses: crazy-max/ghaction-github-runtime@v3.0.0
       - name: Build optimized Rust server image
+        env:
+          PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
         run: |
           # Benchmarks keep fat LTO / codegen-units=1. The dependency layer (cargo-chef) and the build are
           # restored from the GHA layer cache when Cargo.toml/Cargo.lock/sources are unchanged.
           rm -rf /tmp/rustbin
           { echo "RUST IMAGE PROFILE: lto=fat codegen_units=1 (benchmark)"; echo "CPU: $(grep -m1 'model name' /proc/cpuinfo)"; } | tee out/rust-image-profile.txt
-          docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE="${{ (inputs.profile == 'frontend' && '1') || inputs.profile || '0' }}" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
-            --cache-from type=gha,scope=rust-image-fat-p${{ (inputs.profile == 'frontend' && '1') || inputs.profile || '0' }} --cache-to type=gha,mode=max,scope=rust-image-fat-p${{ (inputs.profile == 'frontend' && '1') || inputs.profile || '0' }} . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
+          docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
+            --cache-from type=gha,scope=rust-image-fat-p"$PROFILE_BUILD" --cache-to type=gha,mode=max,scope=rust-image-fat-p"$PROFILE_BUILD" . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=/tmp/rustbin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker image inspect cadence-rust:ci --format '{{.Id}} {{.Size}}' > out/rust-image.txt
           docker run --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
@@ -303,15 +307,15 @@ jobs:
           go version > ../../out/go-version.txt
           docker version > ../../out/docker-version.txt
       - name: Install perf and FlameGraph
-        if: ${{ inputs.profile == '1' || inputs.profile == 'frontend' }}
+        if: ${{ inputs.profile != '0' && inputs.profile != '2' }}
         run: |
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 || sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           git clone -q --depth 1 https://github.com/brendangregg/FlameGraph /tmp/FlameGraph
       - name: Run paired Go and Rust workload
         env:
-          PROFILE: ${{ (inputs.profile == 'frontend' && '1') || inputs.profile }}
-          PROFILE_SERVICES: ${{ inputs.profile == 'frontend' && 'frontend' || 'history' }}
+          PROFILE: ${{ inputs.profile == '2' && '2' || (inputs.profile != '0' && '1') || '0' }}
+          PROFILE_SERVICES: ${{ inputs.profile == '1' && 'history' || inputs.profile }}
           BENCH_HEAP_PROFILE: ${{ inputs.heap_profile }}
           FLAMEGRAPH_DIR: /tmp/FlameGraph
           REQUESTS: ${{ inputs.requests || 1000 }}
