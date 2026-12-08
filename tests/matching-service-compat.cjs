@@ -111,6 +111,81 @@ function acquireSemaphore(client, request) {
   return new Promise((resolve, reject) => client.AcquireSemaphore(request, metadata,
     { deadline: Date.now() + 20000 }, (error, response) => error ? reject(error) : resolve(response)));
 }
+async function verifyQueuedWorkflowGrant(domain, domainId, id, startRequest) {
+  const semaphoreName = `workflow-grant-${id}`;
+  await call('SemaphoreAPI', 'CreateSemaphore', { domain, semaphoreName, capacity: 1, bucketCapacity: 1 });
+  const identity = 'semaphore-workflow-probe';
+  const start = async role => {
+    const workflowId = `semaphore-${role}-${id}`;
+    const taskList = { name: workflowId };
+    const { runId } = await call('WorkflowAPI', 'StartWorkflowExecution', {
+      ...startRequest, workflowId, taskList, requestId: randomUUID(),
+      taskStartToCloseTimeout: { seconds: '90' },
+    });
+    const workflowExecution = { workflowId, runId };
+    const poll = async () => {
+      const task = await call('WorkerAPI', 'PollForDecisionTask', { domain, taskList, identity });
+      assert(task.taskToken?.length, `no semaphore decision task for ${role}`);
+      assert.equal(task.workflowExecution.workflowId, workflowId);
+      assert.equal(task.workflowExecution.runId, runId);
+      return task;
+    };
+    const history = async () => (await call('WorkflowAPI', 'GetWorkflowExecutionHistory', {
+      domain, workflowExecution,
+    })).history.events;
+    const initial = await poll();
+    await call('WorkerAPI', 'RespondDecisionTaskCompleted', {
+      taskToken: initial.taskToken, identity,
+      decisions: [{ acquireSemaphoreDecisionAttributes: { semaphoreName, waitTimeout: { seconds: '120' } } }],
+    });
+    return { workflowExecution, poll, history };
+  };
+  const grantFrom = (events, role) => {
+    const initiated = events.filter(event => event.semaphoreAcquireInitiatedEventAttributes?.semaphoreName === semaphoreName);
+    const acquired = events.filter(event => event.semaphoreAcquiredEventAttributes);
+    assert.equal(initiated.length, 1, `${role} must record one acquire initiation`);
+    assert.equal(acquired.length, 1, `${role} must record one grant`);
+    const grant = acquired[0].semaphoreAcquiredEventAttributes;
+    assert.equal(grant.initiatedEventId, initiated[0].eventId);
+    assert(grant.tokenId > 0, `${role} must receive a positive token`);
+    return { initiatedEventId: initiated[0].eventId, grantEventId: acquired[0].eventId, tokenId: grant.tokenId };
+  };
+
+  const holder = await start('holder');
+  const holderDecision = await holder.poll();
+  const holderGrant = grantFrom(await holder.history(), 'holder');
+  const waiter = await start('waiter');
+  const pending = cassandraCommand(['wait-semaphore-waiters', domainId, semaphoreName, '1'], 'workflow-semaphore-queued');
+  assert.equal(pending.remaining_waiters, 1);
+  assert(!(await waiter.history()).some(event => event.semaphoreAcquiredEventAttributes), 'waiter received a grant while the token was held');
+  await call('WorkerAPI', 'RespondDecisionTaskCompleted', {
+    taskToken: holderDecision.taskToken, identity,
+    decisions: [
+      { releaseSemaphoreDecisionAttributes: { initiatedEventId: holderGrant.initiatedEventId } },
+      { completeWorkflowExecutionDecisionAttributes: { result: payload('released') } },
+    ],
+  });
+  const waiterDecision = await waiter.poll();
+  const waiterGrant = grantFrom(await waiter.history(), 'waiter');
+  assert.equal(waiterGrant.tokenId, holderGrant.tokenId, 'queued workflow must receive the released token');
+  const { workflowId, runId } = waiter.workflowExecution;
+  const owner = `${Buffer.byteLength(workflowId)}:${workflowId}:${runId}:${waiterGrant.initiatedEventId}`;
+  const persisted = cassandraCommand([
+    'verify-semaphore', domainId, semaphoreName, owner, String(waiterGrant.tokenId),
+  ], 'workflow-semaphore-granted');
+  assert.equal(persisted.owner_id, owner);
+  assert.equal(persisted.token_id, waiterGrant.tokenId);
+  const drained = cassandraCommand(['wait-semaphore-waiters', domainId, semaphoreName, '0'], 'workflow-semaphore-drained');
+  assert.equal(drained.remaining_waiters, 0);
+  await call('WorkerAPI', 'RespondDecisionTaskCompleted', {
+    taskToken: waiterDecision.taskToken, identity,
+    decisions: [{ completeWorkflowExecutionDecisionAttributes: { result: payload('granted') } }],
+  });
+  return {
+    semaphoreName, holder: { ...holder.workflowExecution, ...holderGrant },
+    waiter: { ...waiter.workflowExecution, ...waiterGrant }, pending, persisted, drained,
+  };
+}
 let managedShardNames = new Set();
 let assignedExecutorId = '';
 let shardAssignmentLock = Promise.resolve();
@@ -904,7 +979,7 @@ async function run() {
       const queued = grants.filter(grant => grant.outcome === 'SEMAPHORE_ACQUIRE_OUTCOME_QUEUED');
       assert.equal(acquired.length, 1, `Cassandra semaphore capacity one must grant exactly one concurrent owner; grants=${JSON.stringify(grants)}`);
       assert.equal(queued.length, 1, 'Cassandra semaphore capacity one must queue the competing owner');
-      const retired = cassandraCommand(['wait-semaphore-empty', domainId, semaphoreName], 'semaphore-expired-waiter');
+      const retired = cassandraCommand(['wait-semaphore-waiters', domainId, semaphoreName, '0'], 'semaphore-expired-waiter');
       assert.equal(retired.remaining_waiters, 0, 'Matching did not retire the expired waiter');
       const expectedToken = Number(acquired[0].grant.tokenId);
       const stored = cassandraCommand(['verify-semaphore', domainId, semaphoreName, acquired[0].owner, String(expectedToken)], 'semaphore-before-recovery');
@@ -934,6 +1009,9 @@ async function run() {
         persistedHoldBeforeCrash: { ownerId: stored.owner_id, tokenId: stored.token_id },
         initialTokenRowsSeeded: false,
       };
+      if (process.env.CADENCE_TEST_SEMAPHORE_WAITERS === 'true') {
+        semaphoreEvidence.workflowGrant = await verifyQueuedWorkflowGrant(domain, domainId, id, startRequest);
+      }
     }
     const primaryMembershipPeer = directMatchingClient(`127.0.0.1:${rustGrpcPort}`);
     const secondaryPeer = directMatchingClient(`127.0.0.1:${process.env.CADENCE_RUST_MATCHING_SECONDARY_GRPC_PORT}`);
