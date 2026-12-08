@@ -34,8 +34,7 @@ use super::workflow::{
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 use crate::sdk::converter;
 use crate::sdk::core::{
-    ActivityError, ActivityOptions, RetryPolicy, SignalChannel, WorkflowContext, WorkflowError,
-    WorkflowResult, REASON_GENERIC, REASON_PANIC,
+    ActivityOptions, RetryPolicy, SignalChannel, WorkflowContext, WorkflowError, WorkflowResult,
 };
 
 pub const FAILOVER_WORKFLOW_V2_ID: &str = "cadence-failover-v2";
@@ -222,7 +221,7 @@ async fn process_in_batches(
             .get::<FailoverActivityV2Result>()
             .await
         {
-            Err(e) => failed.extend(failures_from_batch(batch, &batch_error_message(e))),
+            Err(e) => failed.extend(failures_from_batch(batch, &e.go_message())),
             Ok(r) => {
                 success.extend(r.success_domains);
                 failed.extend(r.failed_domains);
@@ -233,22 +232,6 @@ async fn process_in_batches(
         }
     }
     (success, failed)
-}
-
-/// The Go batch executor records the SDK error's Error() string for each domain.
-fn batch_error_message(error: ActivityError) -> String {
-    match error {
-        ActivityError::Failed { reason, details } if reason == REASON_GENERIC => {
-            String::from_utf8_lossy(&details).into_owned()
-        }
-        ActivityError::Failed { reason, details } if reason == REASON_PANIC => {
-            converter::decode(&details).unwrap_or_default()
-        }
-        ActivityError::Failed { reason, .. } => reason,
-        e @ ActivityError::TimedOut { .. } => e.to_string(),
-        ActivityError::Canceled => "CanceledError".into(),
-        ActivityError::Invalid(message) => message,
-    }
 }
 
 fn encode_result<T: Serialize>(v: &T) -> WorkflowResult {
@@ -600,6 +583,7 @@ pub async fn failover_activity_v2(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sdk::core::{ActivityError, REASON_GENERIC};
 
     #[test]
     fn failover_progress_resumes_from_go_heartbeat() {
@@ -650,28 +634,28 @@ mod tests {
     #[test]
     fn batch_errors_use_go_sdk_error_text() {
         assert_eq!(
-            batch_error_message(ActivityError::Failed {
+            ActivityError::Failed {
                 reason: REASON_GENERIC.into(),
                 details: b"frontend unavailable".to_vec(),
-            }),
+            }.go_message(),
             "frontend unavailable"
         );
         assert_eq!(
-            batch_error_message(ActivityError::Failed {
+            ActivityError::Failed {
                 reason: "custom failure".into(),
                 details: b"ignored".to_vec(),
-            }),
+            }.go_message(),
             "custom failure"
         );
         assert_eq!(
-            batch_error_message(ActivityError::TimedOut {
+            ActivityError::TimedOut {
                 timeout_type: 2,
                 details: Vec::new()
-            }),
+            }.go_message(),
             "TimeoutType: SCHEDULE_TO_START"
         );
         assert_eq!(
-            batch_error_message(ActivityError::Canceled),
+            ActivityError::Canceled.go_message(),
             "CanceledError"
         );
     }

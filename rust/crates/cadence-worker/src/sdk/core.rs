@@ -86,6 +86,27 @@ impl std::fmt::Display for ActivityError {
     }
 }
 
+impl ActivityError {
+    /// Go SDK error text used when a workflow wraps an activity error.
+    pub(crate) fn go_message(&self) -> String {
+        match self {
+            Self::Failed { reason, details } => go_failure_message(reason, details),
+            Self::TimedOut { .. } => self.to_string(),
+            Self::Canceled => "CanceledError".to_owned(),
+            Self::Invalid(message) => message.clone(),
+        }
+    }
+}
+
+pub(super) fn go_failure_message(reason: &str, details: &[u8]) -> String {
+    match reason {
+        REASON_GENERIC => String::from_utf8_lossy(details).into_owned(),
+        REASON_PANIC => converter::decode(details).unwrap_or_default(),
+        super::features::REASON_CANCELED => "CanceledError".to_owned(),
+        _ => reason.to_owned(),
+    }
+}
+
 pub(crate) fn timeout_type_name(kind: i32) -> String {
     match kind {
         1 => "START_TO_CLOSE".into(),

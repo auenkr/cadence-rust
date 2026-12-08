@@ -207,17 +207,17 @@ pub async fn domain_deprecation_workflow(ctx: WorkflowContext, input: Vec<u8>) -
             .get::<HeartBeatDetails>()
             .await
             .map_err(|e| {
-                WorkflowError::generic(format!("batch workflow failed on attempt {attempt}: {e}"))
+                WorkflowError::generic(format!("batch workflow failed on attempt {attempt}: {}", e.go_message()))
             })?;
         ctx.timer(VISIBILITY_REFRESH_WAIT_TIME).await.map_err(|e| {
-            WorkflowError::generic(format!("workflow sleep failed on attempt {attempt}: {e}"))
+            WorkflowError::generic(format!("workflow sleep failed on attempt {attempt}: {}", e.go_message()))
         })?;
         let open = ctx
             .execute_activity(CHECK_OPEN_WORKFLOWS_ACTIVITY, &activity_options(), &params)
             .await
             .map_err(|e| {
                 WorkflowError::generic(format!(
-                    "failed to check open workflows on attempt {attempt}: {e}"
+                    "failed to check open workflows on attempt {attempt}: {}", e.go_message()
                 ))
             })?;
         let has_open: bool = converter::decode(&open.unwrap_or_default()).map_err(|e| {

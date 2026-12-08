@@ -1627,7 +1627,7 @@ pub async fn diagnostics_workflow(
                 },
             )
             .await
-            .map_err(|e| format!("IdentifyIssues: {e}"))?;
+            .map_err(|e| format!("IdentifyIssues: {}", e.go_message()))?;
         let root_cause_input = RootCauseIssuesParams {
             domain: params.domain.clone(),
             issues: decode_workflow_result(check).map_err(|e| format!("IdentifyIssues: {e}"))?,
@@ -1635,7 +1635,7 @@ pub async fn diagnostics_workflow(
         let rcs = ctx
             .execute_activity(ROOT_CAUSE_ISSUES_ACTIVITY, &opts, &root_cause_input)
             .await
-            .map_err(|e| format!("RootCauseIssues: {e}"))?;
+            .map_err(|e| format!("RootCauseIssues: {}", e.go_message()))?;
         let rcs: Vec<InvariantRootCauseResult> = decode_workflow_result(rcs)
             .map_err(|e| format!("RootCauseIssues: {e}"))?
             .unwrap_or_default();
@@ -1713,12 +1713,12 @@ pub async fn diagnostics_starter_workflow(
     let child_run_id = child
         .started()
         .await
-        .map_err(|e| WorkflowError::generic(format!("Workflow Diagnostics start failed: {e}")))?;
+        .map_err(|e| WorkflowError::generic(format!("Workflow Diagnostics start failed: {}", e.go_message())))?;
     let child_wf_id = child.workflow_id().to_owned();
     let child_start = ctx.now_nanos();
     let result = child
         .await
-        .map_err(|e| WorkflowError::generic(format!("Workflow Diagnostics failed: {e}")))?;
+        .map_err(|e| WorkflowError::generic(format!("Workflow Diagnostics failed: {}", e.go_message())))?;
     let result: DiagnosticsWorkflowResult = decode_workflow_result(result)
         .map_err(|e| WorkflowError::generic(format!("Workflow Diagnostics failed: {e}")))?
         .unwrap_or_default();

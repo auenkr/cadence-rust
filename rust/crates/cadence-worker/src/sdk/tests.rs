@@ -2891,6 +2891,51 @@ async fn diagnostics_workflow_schedules_identify_issues() {
 }
 
 #[tokio::test]
+async fn diagnostics_workflow_wraps_the_go_activity_failure_message() {
+    use crate::diagnostics as dg;
+    let events = vec![
+        ev(1, started_with(dg::TASK_LIST, diagnostics_input())),
+        ev(2, dt_sched()),
+        ev(3, dt_started()),
+        ev(4, dt_completed()),
+        ev(5, activity_scheduled("0")),
+        ev(
+            6,
+            A::ActivityTaskFailedEventAttributes(pb::ActivityTaskFailedEventAttributes {
+                scheduled_event_id: 5,
+                failure: Some(pb::Failure {
+                    reason: super::core::REASON_GENERIC.to_owned(),
+                    details: b"failed to get history: frontend unavailable".to_vec(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        ),
+        ev(7, dt_sched()),
+        ev(8, dt_started()),
+    ];
+    let out = process_decision_task(&diagnostics_registry(), input(dg::WORKFLOW_TYPE, events)).unwrap();
+    let Some(DA::FailWorkflowExecutionDecisionAttributes(failure)) = &out.decisions[0].attributes else {
+        panic!("expected workflow failure, got {:?}", out.decisions);
+    };
+    let failure = failure.failure.as_ref().unwrap();
+    assert_eq!(failure.reason, super::core::REASON_GENERIC);
+    assert_eq!(failure.details, b"IdentifyIssues: failed to get history: frontend unavailable");
+}
+
+#[test]
+fn child_error_wrapping_uses_the_go_sdk_message() {
+    use super::features::ChildError;
+    let child_failure = ChildError::Failed {
+        reason: super::core::REASON_GENERIC.to_owned(),
+        details: b"batch retry exhausted".to_vec(),
+    };
+    assert_eq!(child_failure.go_message(), "batch retry exhausted");
+    assert_eq!(ChildError::Canceled.go_message(), "CanceledError");
+    assert_eq!(ChildError::TimedOut(1).go_message(), "TimeoutType: START_TO_CLOSE");
+}
+
+#[tokio::test]
 async fn diagnostics_workflow_runs_root_cause_after_identify() {
     use crate::diagnostics as dg;
     let mut events = vec![
