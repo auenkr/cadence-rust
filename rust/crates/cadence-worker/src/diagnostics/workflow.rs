@@ -1164,7 +1164,7 @@ pub fn check_all(events: &[pb::HistoryEvent]) -> Result<Vec<InvariantCheckResult
 
 async fn identify_issues_activity(
     dc: DiagnosticsContext,
-    _actx: ActivityContext,
+    actx: ActivityContext,
     raw: Vec<u8>,
 ) -> ActivityOutput {
     let params: IdentifyIssuesParams =
@@ -1175,6 +1175,9 @@ async fn identify_issues_activity(
     });
     let mut client = dc.client.clone();
     let tags = [("cadence_role", "frontend_client")];
+    let timeout = Duration::from_secs(60);
+    let activity_limit = actx.remaining_time().map_or(timeout, |left| left.min(timeout));
+    let history_deadline = std::time::Instant::now() + activity_limit;
     let fetch = async {
         let mut events = Vec::new();
         let mut token = Vec::new();
@@ -1187,7 +1190,12 @@ async fn identify_issues_activity(
             );
             let start = std::time::Instant::now();
             let response = client
-                .get_workflow_history_page(params.domain.clone(), execution.clone(), token)
+                .get_workflow_history_page(
+                    params.domain.clone(),
+                    execution.clone(),
+                    token,
+                    history_deadline.saturating_duration_since(std::time::Instant::now()),
+                )
                 .await;
             record_client_result(
                 &dc.metrics,
@@ -1207,7 +1215,7 @@ async fn identify_issues_activity(
         }
         Ok::<_, String>(events)
     };
-    let events = tokio::time::timeout(Duration::from_secs(60), fetch)
+    let events = tokio::time::timeout(activity_limit, fetch)
         .await
         .map_err(|_| ActivityFailure::generic("failed to get history: context deadline exceeded"))?
         .map_err(ActivityFailure::generic)?;

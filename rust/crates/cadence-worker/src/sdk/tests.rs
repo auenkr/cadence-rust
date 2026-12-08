@@ -569,7 +569,7 @@ fn child_workflow_terminal_events_map_to_errors() {
         else {
             panic!("expected fail");
         };
-        let msg: String = converter::decode(&f.failure.as_ref().unwrap().details).unwrap();
+        let msg = std::str::from_utf8(&f.failure.as_ref().unwrap().details).unwrap();
         assert!(msg.contains(want), "{msg}");
     }
 }
@@ -597,7 +597,7 @@ fn start_child_failed_reports_already_started() {
     let Some(DA::FailWorkflowExecutionDecisionAttributes(f)) = &out.decisions[0].attributes else {
         panic!("expected fail");
     };
-    let msg: String = converter::decode(&f.failure.as_ref().unwrap().details).unwrap();
+    let msg = std::str::from_utf8(&f.failure.as_ref().unwrap().details).unwrap();
     assert!(msg.contains("already started"), "{msg}");
 }
 
@@ -823,7 +823,7 @@ fn signal_external_workflow_decision_and_results() {
     let Some(DA::FailWorkflowExecutionDecisionAttributes(f)) = &out.decisions[0].attributes else {
         panic!("expected fail");
     };
-    let msg: String = converter::decode(&f.failure.as_ref().unwrap().details).unwrap();
+    let msg = std::str::from_utf8(&f.failure.as_ref().unwrap().details).unwrap();
     assert_eq!(
         msg,
         ExternalError::UnknownExternalWorkflowExecution.to_string()
@@ -882,7 +882,7 @@ fn cancel_external_workflow_decision_and_result() {
     let Some(DA::FailWorkflowExecutionDecisionAttributes(f)) = &out.decisions[0].attributes else {
         panic!("expected fail");
     };
-    let msg: String = converter::decode(&f.failure.as_ref().unwrap().details).unwrap();
+    let msg = std::str::from_utf8(&f.failure.as_ref().unwrap().details).unwrap();
     assert!(msg.starts_with("cancel external workflow failed"), "{msg}");
 }
 
@@ -1217,7 +1217,7 @@ mod batcher_workflows {
         else {
             panic!("expected fail");
         };
-        let msg: String = converter::decode(&f.failure.as_ref().unwrap().details).unwrap();
+        let msg = std::str::from_utf8(&f.failure.as_ref().unwrap().details).unwrap();
         assert_eq!(msg, "not supported batch type: bogus");
     }
 

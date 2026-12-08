@@ -333,7 +333,7 @@ impl CadenceClient {
         execution: cadence_proto::api::WorkflowExecution,
         next_page_token: Vec<u8>,
     ) -> Result<cadence_proto::api::GetWorkflowExecutionHistoryResponse, tonic::Status> {
-        self.get_workflow_history_page(domain.into(), Some(execution), next_page_token)
+        self.get_workflow_history_page(domain.into(), Some(execution), next_page_token, RPC_TIMEOUT)
             .await
     }
 
@@ -342,11 +342,9 @@ impl CadenceClient {
         domain: String,
         execution: Option<cadence_proto::api::WorkflowExecution>,
         next_page_token: Vec<u8>,
+        timeout: std::time::Duration,
     ) -> Result<cadence_proto::api::GetWorkflowExecutionHistoryResponse, tonic::Status> {
-        let response = self
-            .frontend
-            .get_workflow_execution_history(req(
-                cadence_proto::api::GetWorkflowExecutionHistoryRequest {
+        let mut request = tonic::Request::new(cadence_proto::api::GetWorkflowExecutionHistoryRequest {
                     domain,
                     workflow_execution: execution,
                     page_size: 1000,
@@ -355,9 +353,9 @@ impl CadenceClient {
                     history_event_filter_type: 1,
                     skip_archival: true,
                     query_consistency_level: 0,
-                },
-            ))
-            .await?;
+        });
+        request.set_timeout(timeout.min(RPC_TIMEOUT));
+        let response = self.frontend.get_workflow_execution_history(request).await?;
         Ok(response.into_inner())
     }
 

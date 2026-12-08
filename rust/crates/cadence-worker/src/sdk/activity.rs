@@ -31,7 +31,7 @@ impl ActivityFailure {
     pub fn generic(message: impl AsRef<str>) -> Self {
         Self::Failed {
             reason: REASON_GENERIC.to_owned(),
-            details: super::converter::encode(message.as_ref()).unwrap_or_default(),
+            details: message.as_ref().as_bytes().to_vec(),
         }
     }
 }
@@ -50,7 +50,10 @@ pub struct ActivityInfo {
 }
 
 /// Go SDK WithActivityTask takes the earlier deadline for this attempt.
-fn activity_deadline(task: &pb::PollForActivityTaskResponse) -> Option<Instant> {
+fn activity_remaining(
+    task: &pb::PollForActivityTaskResponse,
+    now: SystemTime,
+) -> Option<Duration> {
     fn end(time: &prost_types::Timestamp, timeout: &prost_types::Duration) -> i128 {
         (i128::from(time.seconds) + i128::from(timeout.seconds)) * 1_000_000_000
             + i128::from(time.nanos)
@@ -70,9 +73,9 @@ fn activity_deadline(task: &pb::PollForActivityTaskResponse) -> Option<Instant> 
         .chain(start)
         .map(|(time, timeout)| end(time, timeout))
         .min()?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+    let now = now.duration_since(UNIX_EPOCH).ok()?;
     let remaining = deadline - i128::try_from(now.as_nanos()).ok()?;
-    Instant::now().checked_add(Duration::from_nanos(
+    Some(Duration::from_nanos(
         u64::try_from(remaining.max(0)).unwrap_or(u64::MAX),
     ))
 }
@@ -93,17 +96,25 @@ impl ActivityContext {
     /// Go `activity.RecordHeartbeat`; also learns about server-side cancellation.
     pub async fn record_heartbeat(&self, details: Option<Vec<u8>>) -> Result<(), tonic::Status> {
         let mut client = self.client.clone();
-        let resp = client
+        let result = client
             .heartbeat_activity_task(
                 self.task_token.clone(),
                 details.map(|data| pb::Payload { data }),
                 self.identity.clone(),
             )
-            .await?;
-        if resp.cancel_requested {
+            .await;
+        let cancelled = match &result {
+            Ok(response) => response.cancel_requested,
+            Err(status) => heartbeat_cancellation(status),
+        };
+        if cancelled {
             self.cancel.store(true, Ordering::SeqCst);
         }
-        Ok(())
+        result.map(|_| ())
+    }
+
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        self.deadline
     }
 
     pub(crate) fn remaining_time(&self) -> Option<Duration> {
@@ -113,6 +124,15 @@ impl ActivityContext {
     pub fn is_cancelled(&self) -> bool {
         self.cancel.load(Ordering::SeqCst)
     }
+}
+
+fn heartbeat_cancellation(status: &tonic::Status) -> bool {
+    matches!(
+        crate::parentclosepolicy_processor::detail_name(status).as_str(),
+        "uber.cadence.api.v1.EntityNotExistsError"
+            | "uber.cadence.api.v1.WorkflowExecutionAlreadyCompletedError"
+            | "uber.cadence.api.v1.DomainNotActiveError"
+    )
 }
 
 pub type ActivityOutput = Result<Option<Vec<u8>>, ActivityFailure>;
@@ -169,7 +189,7 @@ async fn auto_heartbeat(ctx: &ActivityContext, interval: Duration) {
         ticks.tick().await;
         let result = tokio::time::timeout(interval, ctx.record_heartbeat(None)).await;
         match result {
-            Ok(Err(status)) if status.code() == tonic::Code::NotFound => return,
+            Ok(Err(status)) if heartbeat_cancellation(&status) => return,
             Ok(Err(status)) => eprintln!("activity auto heartbeat failed: {status}"),
             _ => {}
         }
@@ -260,7 +280,8 @@ impl ActivityWorker {
             task_token: task.task_token.clone(),
             identity: self.options.identity.clone(),
             cancel: Arc::new(AtomicBool::new(false)),
-            deadline: activity_deadline(&task),
+            deadline: activity_remaining(&task, SystemTime::now())
+                .and_then(|remaining| Instant::now().checked_add(remaining)),
             heartbeat_timeout: task
                 .heartbeat_timeout
                 .and_then(|timeout| Duration::try_from(timeout).ok())
@@ -270,7 +291,7 @@ impl ActivityWorker {
         let output = match self.registry.get(&name) {
             Some(f) => {
                 // A panicking activity fails the attempt like Go's recover.
-                match tokio::spawn(f(ctx, input)).await {
+                match tokio::spawn(f(ctx.clone(), input)).await {
                     Ok(o) => o,
                     Err(e) => Err(ActivityFailure::Failed {
                         reason: super::core::REASON_PANIC.to_owned(),
@@ -282,6 +303,10 @@ impl ActivityWorker {
                 "unable to find activityType={name}"
             ))),
         };
+        if ctx.remaining_time().is_some_and(|left| left.is_zero()) {
+            // The server owns timeout history and any retry of this attempt.
+            return Ok(true);
+        }
         let report = self.report(task.task_token, output);
         if let Some(stop) = drain_stop {
             // Daemon shutdown leaves the attempt for server redelivery.
@@ -386,5 +411,42 @@ impl ActivityWorker {
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generic_activity_failure_preserves_raw_go_details() {
+        assert_eq!(
+            ActivityFailure::generic("error with \"quotes\"\n"),
+            ActivityFailure::Failed {
+                reason: REASON_GENERIC.to_owned(),
+                details: b"error with \"quotes\"\n".to_vec(),
+            }
+        );
+    }
+
+    #[test]
+    fn deadline_uses_the_current_attempt_and_earlier_timeout() {
+        let time = |seconds| Some(prost_types::Timestamp { seconds, nanos: 0 });
+        let timeout = |seconds| Some(prost_types::Duration { seconds, nanos: 0 });
+        let mut task = pb::PollForActivityTaskResponse {
+            scheduled_time: time(10),
+            scheduled_time_of_this_attempt: time(100),
+            started_time: time(105),
+            schedule_to_close_timeout: timeout(12),
+            start_to_close_timeout: timeout(10),
+            ..Default::default()
+        };
+        let now = UNIX_EPOCH + Duration::from_secs(107);
+        assert_eq!(activity_remaining(&task, now), Some(Duration::from_secs(5)));
+        task.start_to_close_timeout = timeout(4);
+        assert_eq!(activity_remaining(&task, now), Some(Duration::from_secs(2)));
+        task.start_to_close_timeout = timeout(1);
+        assert_eq!(activity_remaining(&task, now), Some(Duration::ZERO));
     }
 }

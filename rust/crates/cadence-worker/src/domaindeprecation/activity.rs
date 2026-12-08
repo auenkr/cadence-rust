@@ -1,7 +1,7 @@
 //! Port of Go `domaindeprecation/activities.go` over a frontend `Backend`.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cadence_proto::api as pb;
 use tonic::transport::Channel;
@@ -19,10 +19,13 @@ use crate::sdk::converter;
 /// Go `scheduler.TaskListName`, whose pollers are ignored.
 const SCHEDULER_TASK_LIST: &str = crate::scheduler::TASK_LIST;
 
-fn frontend_request<T>(message: T) -> tonic::Request<T> {
+fn frontend_request<T>(message: T, deadline: Option<Instant>) -> tonic::Request<T> {
     let mut request = tonic::Request::new(message);
     // Go client.Bean applies FrontendDefaultTimeout to all four RPC paths.
-    request.set_timeout(Duration::from_secs(10));
+    let timeout = Duration::from_secs(10);
+    request.set_timeout(deadline.map_or(timeout, |deadline| {
+        timeout.min(deadline.saturating_duration_since(Instant::now()))
+    }));
     request
 }
 
@@ -55,11 +58,13 @@ pub trait Backend: Send + Sync + 'static {
     fn describe_domain(
         &self,
         name: &str,
+        deadline: Option<Instant>,
     ) -> impl std::future::Future<Output = Result<DomainInfo, DescribeError>> + Send;
     fn task_lists_by_domain(
         &self,
         cluster: &str,
         domain: &str,
+        deadline: Option<Instant>,
     ) -> impl std::future::Future<Output = Result<TaskLists, TaskListsError>> + Send;
     /// Disables history and visibility archival; returns the resulting
     /// (history_disabled, visibility_disabled).
@@ -67,15 +72,18 @@ pub trait Backend: Send + Sync + 'static {
         &self,
         domain: &str,
         security_token: &str,
+        deadline: Option<Instant>,
     ) -> impl std::future::Future<Output = Result<(bool, bool), String>> + Send;
     fn deprecate_domain(
         &self,
         domain: &str,
         security_token: &str,
+        deadline: Option<Instant>,
     ) -> impl std::future::Future<Output = Result<(), String>> + Send;
     fn count_open(
         &self,
         domain: &str,
+        deadline: Option<Instant>,
     ) -> impl std::future::Future<Output = Result<i64, String>> + Send;
 }
 
@@ -88,8 +96,8 @@ fn custom(reason: &str, message: Option<String>) -> ActivityFailure {
     }
 }
 
-async fn describe<B: Backend>(b: &B, name: &str) -> Result<DomainInfo, ActivityFailure> {
-    b.describe_domain(name).await.map_err(|e| match e {
+async fn describe<B: Backend>(b: &B, name: &str, deadline: Option<Instant>) -> Result<DomainInfo, ActivityFailure> {
+    b.describe_domain(name, deadline).await.map_err(|e| match e {
         DescribeError::NotFound => custom(ERR_DOMAIN_DOES_NOT_EXIST_NON_RETRYABLE, None),
         DescribeError::Other(m) => {
             ActivityFailure::generic(format!("failed to describe domain: {m}"))
@@ -100,15 +108,16 @@ async fn describe<B: Backend>(b: &B, name: &str) -> Result<DomainInfo, ActivityF
 pub async fn check_active_pollers<B: Backend>(
     b: &B,
     params: &DomainDeprecationParams,
+    deadline: Option<Instant>,
 ) -> Result<(), ActivityFailure> {
-    let info = describe(b, &params.domain_name).await?;
+    let info = describe(b, &params.domain_name, deadline).await?;
     if info.clusters.is_empty() {
         return Ok(());
     }
     let mut active = Vec::new();
     for cluster in &info.clusters {
         let lists = b
-            .task_lists_by_domain(cluster, &params.domain_name)
+            .task_lists_by_domain(cluster, &params.domain_name, deadline)
             .await
             .map_err(|e| match e {
                 TaskListsError::Resolve(e) => ActivityFailure::generic(format!(
@@ -141,13 +150,14 @@ pub async fn check_active_pollers<B: Backend>(
 pub async fn disable_archival<B: Backend>(
     b: &B,
     params: &DomainDeprecationParams,
+    deadline: Option<Instant>,
 ) -> Result<(), ActivityFailure> {
-    let info = describe(b, &params.domain_name).await?;
+    let info = describe(b, &params.domain_name, deadline).await?;
     if info.history_archival_disabled && info.visibility_archival_disabled {
         return Ok(());
     }
     let (history, visibility) = b
-        .disable_archival(&params.domain_name, &params.security_token)
+        .disable_archival(&params.domain_name, &params.security_token, deadline)
         .await
         .map_err(|e| ActivityFailure::generic(format!("failed to update domain: {e}")))?;
     if !history || !visibility {
@@ -162,8 +172,9 @@ pub async fn disable_archival<B: Backend>(
 pub async fn deprecate_domain<B: Backend>(
     b: &B,
     params: &DomainDeprecationParams,
+    deadline: Option<Instant>,
 ) -> Result<(), ActivityFailure> {
-    b.deprecate_domain(&params.domain_name, &params.security_token)
+    b.deprecate_domain(&params.domain_name, &params.security_token, deadline)
         .await
         .map_err(|e| ActivityFailure::generic(format!("failed to deprecate domain: {e}")))
 }
@@ -171,8 +182,9 @@ pub async fn deprecate_domain<B: Backend>(
 pub async fn check_open_workflows<B: Backend>(
     b: &B,
     params: &DomainDeprecationParams,
+    deadline: Option<Instant>,
 ) -> Result<bool, ActivityFailure> {
-    b.count_open(&params.domain_name)
+    b.count_open(&params.domain_name, deadline)
         .await
         .map(|c| c > 0)
         .map_err(|e| ActivityFailure::generic(format!("failed to count open workflows: {e}")))
@@ -186,10 +198,10 @@ pub fn register_activities<B: Backend>(registry: &mut ActivityRegistry, backend:
     macro_rules! unit {
         ($name:expr, $f:ident) => {{
             let b = backend.clone();
-            registry.register_with_auto_heartbeat($name, move |_ctx, input| {
+            registry.register_with_auto_heartbeat($name, move |ctx, input| {
                 let b = b.clone();
                 async move {
-                    $f(&*b, &decode_params(&input)?).await?;
+                    $f(&*b, &decode_params(&input)?, ctx.deadline()).await?;
                     Ok(None)
                 }
             });
@@ -199,10 +211,10 @@ pub fn register_activities<B: Backend>(registry: &mut ActivityRegistry, backend:
     unit!(DISABLE_ARCHIVAL_ACTIVITY, disable_archival);
     unit!(DEPRECATE_DOMAIN_ACTIVITY, deprecate_domain);
     let b = backend;
-    registry.register_with_auto_heartbeat(CHECK_OPEN_WORKFLOWS_ACTIVITY, move |_ctx, input| {
+    registry.register_with_auto_heartbeat(CHECK_OPEN_WORKFLOWS_ACTIVITY, move |ctx, input| {
         let b = b.clone();
         async move {
-            let open = check_open_workflows(&*b, &decode_params(&input)?).await?;
+            let open = check_open_workflows(&*b, &decode_params(&input)?, ctx.deadline()).await?;
             converter::encode(&open)
                 .map(Some)
                 .map_err(|e| ActivityFailure::generic(e.to_string()))
@@ -232,7 +244,7 @@ impl GrpcBackend {
 }
 
 impl Backend for GrpcBackend {
-    async fn describe_domain(&self, name: &str) -> Result<DomainInfo, DescribeError> {
+    async fn describe_domain(&self, name: &str, deadline: Option<Instant>) -> Result<DomainInfo, DescribeError> {
         use pb::domain_api_client::DomainApiClient;
         let mut api =
             DomainApiClient::with_interceptor(self.local.clone(), FrontendMetadata::ClientBean);
@@ -241,7 +253,7 @@ impl Backend for GrpcBackend {
                 describe_by: Some(pb::describe_domain_request::DescribeBy::Name(
                     name.to_owned(),
                 )),
-            }))
+            }, deadline))
             .await
             .map_err(|s| {
                 if s.code() == tonic::Code::NotFound
@@ -267,6 +279,7 @@ impl Backend for GrpcBackend {
         &self,
         cluster: &str,
         domain: &str,
+        deadline: Option<Instant>,
     ) -> Result<TaskLists, TaskListsError> {
         use pb::workflow_api_client::WorkflowApiClient;
         let channel = if cluster == self.current_cluster {
@@ -279,7 +292,7 @@ impl Backend for GrpcBackend {
         let resp = WorkflowApiClient::with_interceptor(channel, FrontendMetadata::ClientBean)
             .get_task_lists_by_domain(frontend_request(pb::GetTaskListsByDomainRequest {
                 domain: domain.to_owned(),
-            }))
+            }, deadline))
             .await
             .map_err(|s| TaskListsError::Fetch(s.message().to_owned()))?
             .into_inner();
@@ -294,7 +307,7 @@ impl Backend for GrpcBackend {
         })
     }
 
-    async fn disable_archival(&self, domain: &str, token: &str) -> Result<(bool, bool), String> {
+    async fn disable_archival(&self, domain: &str, token: &str, deadline: Option<Instant>) -> Result<(bool, bool), String> {
         use pb::domain_api_client::DomainApiClient;
         let disabled = pb::ArchivalStatus::Disabled as i32;
         let mut api =
@@ -312,7 +325,7 @@ impl Backend for GrpcBackend {
                     ],
                 }),
                 ..Default::default()
-            }))
+            }, deadline))
             .await
             .map_err(|s| s.message().to_owned())?
             .into_inner();
@@ -323,25 +336,25 @@ impl Backend for GrpcBackend {
         ))
     }
 
-    async fn deprecate_domain(&self, domain: &str, token: &str) -> Result<(), String> {
+    async fn deprecate_domain(&self, domain: &str, token: &str, deadline: Option<Instant>) -> Result<(), String> {
         use pb::domain_api_client::DomainApiClient;
         DomainApiClient::with_interceptor(self.local.clone(), FrontendMetadata::ClientBean)
             .deprecate_domain(frontend_request(pb::DeprecateDomainRequest {
                 security_token: token.to_owned(),
                 name: domain.to_owned(),
-            }))
+            }, deadline))
             .await
             .map(|_| ())
             .map_err(|s| s.message().to_owned())
     }
 
-    async fn count_open(&self, domain: &str) -> Result<i64, String> {
+    async fn count_open(&self, domain: &str, deadline: Option<Instant>) -> Result<i64, String> {
         use pb::visibility_api_client::VisibilityApiClient;
         VisibilityApiClient::with_interceptor(self.local.clone(), FrontendMetadata::ClientBean)
             .count_workflow_executions(frontend_request(pb::CountWorkflowExecutionsRequest {
                 domain: domain.to_owned(),
                 query: "CloseTime = missing".to_owned(),
-            }))
+            }, deadline))
             .await
             .map(|r| r.into_inner().count)
             .map_err(|s| s.message().to_owned())
@@ -365,7 +378,7 @@ mod tests {
     }
 
     impl Backend for Fake {
-        async fn describe_domain(&self, _: &str) -> Result<DomainInfo, DescribeError> {
+        async fn describe_domain(&self, _: &str, _: Option<Instant>) -> Result<DomainInfo, DescribeError> {
             if self.missing {
                 Err(DescribeError::NotFound)
             } else {
@@ -376,6 +389,7 @@ mod tests {
             &self,
             c: &str,
             _: &str,
+            _: Option<Instant>,
         ) -> Result<TaskLists, TaskListsError> {
             if let Some(error) = self.task_lists_error {
                 return Err(error("unavailable".to_owned()));
@@ -387,14 +401,14 @@ mod tests {
                 .map(|(_, l)| l.clone())
                 .unwrap_or_default())
         }
-        async fn disable_archival(&self, _: &str, _: &str) -> Result<(bool, bool), String> {
+        async fn disable_archival(&self, _: &str, _: &str, _: Option<Instant>) -> Result<(bool, bool), String> {
             *self.updates.lock().unwrap() += 1;
             Ok(self.update_result)
         }
-        async fn deprecate_domain(&self, _: &str, _: &str) -> Result<(), String> {
+        async fn deprecate_domain(&self, _: &str, _: &str, _: Option<Instant>) -> Result<(), String> {
             Ok(())
         }
-        async fn count_open(&self, _: &str) -> Result<i64, String> {
+        async fn count_open(&self, _: &str, _: Option<Instant>) -> Result<i64, String> {
             Ok(self.open)
         }
     }
@@ -419,7 +433,7 @@ mod tests {
             missing: true,
             ..Default::default()
         };
-        let err = block(check_active_pollers(&f, &params())).unwrap_err();
+        let err = block(check_active_pollers(&f, &params(), None)).unwrap_err();
         assert_eq!(err, custom("domain does not exist", None));
     }
 
@@ -434,7 +448,7 @@ mod tests {
                 activity: vec![("idle".into(), 0)],
             },
         )];
-        let err = block(check_active_pollers(&f, &params())).unwrap_err();
+        let err = block(check_active_pollers(&f, &params(), None)).unwrap_err();
         let ActivityFailure::Failed { reason, details } = err else {
             panic!()
         };
@@ -445,7 +459,7 @@ mod tests {
             "domain d has active pollers on task lists: [tl (cluster: c1)], use Force to override"
         );
         f.lists[0].1.decision.remove(1);
-        assert!(block(check_active_pollers(&f, &params())).is_ok());
+        assert!(block(check_active_pollers(&f, &params(), None)).is_ok());
     }
 
     #[test]
@@ -454,14 +468,14 @@ mod tests {
         f.info.clusters = vec!["remote".into()];
         f.task_lists_error = Some(TaskListsError::Resolve);
         assert_eq!(
-            block(check_active_pollers(&f, &params())).unwrap_err(),
+            block(check_active_pollers(&f, &params(), None)).unwrap_err(),
             ActivityFailure::generic(
                 "failed to get frontend client for cluster remote: unavailable"
             )
         );
         f.task_lists_error = Some(TaskListsError::Fetch);
         assert_eq!(
-            block(check_active_pollers(&f, &params())).unwrap_err(),
+            block(check_active_pollers(&f, &params(), None)).unwrap_err(),
             ActivityFailure::generic(
                 "failed to get task lists for domain d in cluster remote: unavailable"
             )
@@ -470,7 +484,7 @@ mod tests {
 
     #[test]
     fn no_replication_config_skips_poller_check() {
-        assert!(block(check_active_pollers(&Fake::default(), &params())).is_ok());
+        assert!(block(check_active_pollers(&Fake::default(), &params(), None)).is_ok());
     }
 
     #[test]
@@ -478,20 +492,20 @@ mod tests {
         let mut f = Fake::default();
         f.info.history_archival_disabled = true;
         f.info.visibility_archival_disabled = true;
-        block(disable_archival(&f, &params())).unwrap();
+        block(disable_archival(&f, &params(), None)).unwrap();
         assert_eq!(*f.updates.lock().unwrap(), 0);
         f.info.visibility_archival_disabled = false;
         f.update_result = (true, false);
-        assert!(block(disable_archival(&f, &params())).is_err());
+        assert!(block(disable_archival(&f, &params(), None)).is_err());
         f.update_result = (true, true);
-        block(disable_archival(&f, &params())).unwrap();
+        block(disable_archival(&f, &params(), None)).unwrap();
     }
 
     #[test]
     fn open_workflow_count_maps_to_bool() {
         let mut f = Fake::default();
-        assert!(!block(check_open_workflows(&f, &params())).unwrap());
+        assert!(!block(check_open_workflows(&f, &params(), None)).unwrap());
         f.open = 3;
-        assert!(block(check_open_workflows(&f, &params())).unwrap());
+        assert!(block(check_open_workflows(&f, &params(), None)).unwrap());
     }
 }

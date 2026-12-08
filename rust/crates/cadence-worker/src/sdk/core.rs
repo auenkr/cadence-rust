@@ -97,11 +97,11 @@ pub enum WorkflowError {
 }
 
 impl WorkflowError {
-    /// Go generic error: reason `cadenceInternal:Generic`, details are the JSON message.
+    /// Go generic error: reason `cadenceInternal:Generic`, details contain the raw message.
     pub fn generic(message: impl AsRef<str>) -> Self {
         Self::Failed {
             reason: REASON_GENERIC.to_owned(),
-            details: converter::encode(message.as_ref()).unwrap_or_default(),
+            details: message.as_ref().as_bytes().to_vec(),
         }
     }
 }
