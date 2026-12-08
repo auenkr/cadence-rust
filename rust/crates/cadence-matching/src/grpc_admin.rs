@@ -72,6 +72,7 @@ fn encoding_type_out(v: Option<cadence_api::enums::EncodingType>) -> i32 {
 
 fn data_blob_out(v: cadence_api::types::DataBlob) -> cadence_proto::api::DataBlob {
     cadence_proto::api::DataBlob {
+        checksum: v.checksum,
         encoding_type: encoding_type_out(v.encoding_type),
         data: v.data,
     }
@@ -79,6 +80,7 @@ fn data_blob_out(v: cadence_api::types::DataBlob) -> cadence_proto::api::DataBlo
 
 fn data_blob_in(v: Option<cadence_proto::api::DataBlob>) -> Option<cadence_api::types::DataBlob> {
     v.map(|b| cadence_api::types::DataBlob {
+        checksum: b.checksum,
         encoding_type: match b.encoding_type {
             1 => Some(cadence_api::enums::EncodingType::ThriftRW),
             2 => Some(cadence_api::enums::EncodingType::JSON),
@@ -768,6 +770,7 @@ impl a::admin_api_server::AdminApi for Admin {
                 .history_batches
                 .into_iter()
                 .map(|b| cadence_proto::api::DataBlob {
+                    checksum: b.checksum,
                     encoding_type: match b.encoding_type {
                         Some(cadence_api::enums::EncodingType::ThriftRW) => 1,
                         Some(cadence_api::enums::EncodingType::JSON) => 2,
@@ -1109,6 +1112,7 @@ impl a::admin_api_server::AdminApi for Admin {
                         ..Default::default()
                     },
                 )
+                .await
                 .map_err(Status::internal)?;
                 return Ok(Response::new(a::MergeDlqMessagesResponse {
                     next_page_token: response.next_page_token,
@@ -1345,6 +1349,7 @@ mod fix_fe_admin_tests {
             (None, 0),
         ] {
             let out = data_blob_out(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: enc,
                 data: vec![7],
             });

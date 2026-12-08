@@ -272,22 +272,22 @@ impl DomainRecord {
         &self,
         operation: cadence_api::enums::DomainOperation,
     ) -> Result<Vec<u8>, String> {
-        use cadence_thrift::{protocol::Writer, value::write_struct, ToThrift};
-
         let task = self.to_domain_replication_task(operation)?;
-        let mut writer = Writer::new();
-        write_struct(&mut writer, &task.to_thrift());
-        // Go's ThriftRWEncoder prefixes the payload with preambleVersion0.
-        let body = writer.into_bytes();
-        let mut out = Vec::with_capacity(1 + body.len());
-        out.push(THRIFTRW_PREAMBLE_VERSION0);
-        out.extend_from_slice(&body);
-        Ok(out)
+        Ok(encode_replication_task(&task))
     }
 }
 
 /// Go `codec` preambleVersion0 (0x59): first byte of every ThriftRW payload.
 pub const THRIFTRW_PREAMBLE_VERSION0: u8 = 0x59;
+
+pub fn encode_replication_task(task: &cadence_api::types::ReplicationTask) -> Vec<u8> {
+    use cadence_thrift::{protocol::Writer, value::write_struct, ToThrift};
+
+    let mut writer = Writer::new();
+    writer.write_u8(THRIFTRW_PREAMBLE_VERSION0);
+    write_struct(&mut writer, &task.to_thrift());
+    writer.into_bytes()
+}
 
 /// Decode a queue / DLQ payload as Go's `ThriftRWEncoder.Decode` does.
 /// Compatibility fallback (read side only): rows written by earlier Rust

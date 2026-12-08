@@ -111,6 +111,84 @@ function acquireSemaphore(client, request) {
   return new Promise((resolve, reject) => client.AcquireSemaphore(request, metadata,
     { deadline: Date.now() + 20000 }, (error, response) => error ? reject(error) : resolve(response)));
 }
+const semaphoreProbeIdentity = 'semaphore-workflow-probe';
+async function startSemaphoreWorkflow(startRequest, semaphoreName, workflowId) {
+  const identity = semaphoreProbeIdentity;
+  const { domain } = startRequest;
+  const taskList = { name: workflowId };
+  const { runId } = await call('WorkflowAPI', 'StartWorkflowExecution', {
+    ...startRequest, workflowId, taskList, requestId: randomUUID(),
+    taskStartToCloseTimeout: { seconds: '90' },
+  });
+  const workflowExecution = { workflowId, runId };
+  const poll = async () => {
+    const task = await call('WorkerAPI', 'PollForDecisionTask', { domain, taskList, identity });
+    assert(task.taskToken?.length, `no semaphore decision task for ${workflowId}`);
+    assert.equal(task.workflowExecution.workflowId, workflowId);
+    assert.equal(task.workflowExecution.runId, runId);
+    return task;
+  };
+  const history = async () => (await call('WorkflowAPI', 'GetWorkflowExecutionHistory', {
+    domain, workflowExecution,
+  })).history.events;
+  const initial = await poll();
+  await call('WorkerAPI', 'RespondDecisionTaskCompleted', {
+    taskToken: initial.taskToken, identity,
+    decisions: [{ acquireSemaphoreDecisionAttributes: { semaphoreName, waitTimeout: { seconds: '120' } } }],
+  });
+  return { workflowExecution, poll, history };
+}
+function workflowSemaphoreGrant(events, semaphoreName, role) {
+  const initiated = events.filter(event => event.semaphoreAcquireInitiatedEventAttributes?.semaphoreName === semaphoreName);
+  const acquired = events.filter(event => event.semaphoreAcquiredEventAttributes);
+  assert.equal(initiated.length, 1, `${role} must record one acquire initiation`);
+  assert.equal(acquired.length, 1, `${role} must record one grant`);
+  const grant = acquired[0].semaphoreAcquiredEventAttributes;
+  assert.equal(grant.initiatedEventId, initiated[0].eventId);
+  assert(grant.tokenId > 0, `${role} must receive a positive token`);
+  return { initiatedEventId: initiated[0].eventId, grantEventId: acquired[0].eventId, tokenId: grant.tokenId };
+}
+function semaphoreWorkflowOwner({ workflowId, runId }, { initiatedEventId }) {
+  return `${Buffer.byteLength(workflowId)}:${workflowId}:${runId}:${initiatedEventId}`;
+}
+async function verifyQueuedWorkflowGrant(domain, domainId, id, startRequest) {
+  const semaphoreName = `workflow-grant-${id}`;
+  await call('SemaphoreAPI', 'CreateSemaphore', { domain, semaphoreName, capacity: 1, bucketCapacity: 1 });
+  const identity = semaphoreProbeIdentity;
+  const holder = await startSemaphoreWorkflow(startRequest, semaphoreName, `semaphore-holder-${id}`);
+  const holderDecision = await holder.poll();
+  const holderGrant = workflowSemaphoreGrant(await holder.history(), semaphoreName, 'holder');
+  const waiter = await startSemaphoreWorkflow(startRequest, semaphoreName, `semaphore-waiter-${id}`);
+  const pending = cassandraCommand(['wait-semaphore-waiters', domainId, semaphoreName, '1'], 'workflow-semaphore-queued');
+  assert.equal(pending.remaining_waiters, 1);
+  assert(!(await waiter.history()).some(event => event.semaphoreAcquiredEventAttributes), 'waiter received a grant while the token was held');
+  await call('WorkerAPI', 'RespondDecisionTaskCompleted', {
+    taskToken: holderDecision.taskToken, identity,
+    decisions: [
+      { releaseSemaphoreDecisionAttributes: { initiatedEventId: holderGrant.initiatedEventId } },
+      { completeWorkflowExecutionDecisionAttributes: { result: payload('released') } },
+    ],
+  });
+  const waiterDecision = await waiter.poll();
+  const waiterGrant = workflowSemaphoreGrant(await waiter.history(), semaphoreName, 'waiter');
+  assert.equal(waiterGrant.tokenId, holderGrant.tokenId, 'queued workflow must receive the released token');
+  const owner = semaphoreWorkflowOwner(waiter.workflowExecution, waiterGrant);
+  const persisted = cassandraCommand([
+    'verify-semaphore', domainId, semaphoreName, owner, String(waiterGrant.tokenId),
+  ], 'workflow-semaphore-granted');
+  assert.equal(persisted.owner_id, owner);
+  assert.equal(persisted.token_id, waiterGrant.tokenId);
+  const drained = cassandraCommand(['wait-semaphore-waiters', domainId, semaphoreName, '0'], 'workflow-semaphore-drained');
+  assert.equal(drained.remaining_waiters, 0);
+  await call('WorkerAPI', 'RespondDecisionTaskCompleted', {
+    taskToken: waiterDecision.taskToken, identity,
+    decisions: [{ completeWorkflowExecutionDecisionAttributes: { result: payload('granted') } }],
+  });
+  return {
+    semaphoreName, holder: { ...holder.workflowExecution, ...holderGrant },
+    waiter: { ...waiter.workflowExecution, ...waiterGrant }, pending, persisted, drained,
+  };
+}
 let managedShardNames = new Set();
 let assignedExecutorId = '';
 let shardAssignmentLock = Promise.resolve();
@@ -889,34 +967,23 @@ async function run() {
       const semaphoreClients = [directMatchingClient(`127.0.0.1:${rustGrpcPort}`), directMatchingClient(`127.0.0.1:${process.env.CADENCE_RUST_MATCHING_SECONDARY_GRPC_PORT}`)];
       semaphoreAcquire = (owner, clientIndex = 0) => acquireSemaphore(semaphoreClients[clientIndex], {
         domainId, semaphoreName, bucket: 0, ownerId: owner,
+        acquireDeadline: { seconds: Math.floor(Date.now() / 1000) - 1 },
       }).catch(error => {
         if ((error.code === grpc.status.ABORTED || error.code === grpc.status.UNAVAILABLE)
             && clientIndex + 1 < semaphoreClients.length) return semaphoreAcquire(owner, clientIndex + 1);
         throw error;
       });
-      // Parity gap (Go-side): Go never seeds token rows, and a bucket loads its
-      // free set once at startup. A fresh capacity-1 semaphore therefore returns
-      // NO_SLOT on its first acquire, the same as Go. Use a separate semaphore for
-      // that evidence, then seed the race semaphore before its first acquire so
-      // a row is visible to the bucket that serves the race.
-      const gapSemaphoreName = `durable-gap-${id}`;
-      await call('SemaphoreAPI', 'CreateSemaphore', {
-        domain, semaphoreName: gapSemaphoreName, capacity: 1, bucketCapacity: 1,
-      });
-      const gapRequest = { domainId, semaphoreName: gapSemaphoreName, bucket: 0, ownerId: `${id.length}:${id}:${randomUUID()}:1` };
-      const gapGrant = await acquireSemaphore(semaphoreClients[0], gapRequest).catch(error => {
-        if (error.code === grpc.status.ABORTED || error.code === grpc.status.UNAVAILABLE) return acquireSemaphore(semaphoreClients[1], gapRequest);
-        throw error;
-      });
-      assert.equal(gapGrant.outcome, 'SEMAPHORE_ACQUIRE_OUTCOME_NO_SLOT', 'fresh Cassandra semaphore with no token rows must answer NO_SLOT on its first acquire');
-      cassandraCommand(['seed-semaphore', domainId, semaphoreName], 'semaphore-free-token-seed');
+      // Upstream builds the free set from metadata and materializes a token on
+      // its first grant. Race two owners on the freshly created semaphore.
       const owners = [`${id.length}:${id}:${randomUUID()}:1`, `${id.length}:${id}:${randomUUID()}:2`];
       const grants = await Promise.all(owners.map(owner => semaphoreAcquire(owner)));
       const acquired = grants.map((grant, index) => ({ grant, owner: owners[index] }))
         .filter(({ grant }) => grant.outcome === 'SEMAPHORE_ACQUIRE_OUTCOME_ACQUIRED');
-      const unavailable = grants.filter(grant => grant.outcome === 'SEMAPHORE_ACQUIRE_OUTCOME_NO_SLOT');
+      const queued = grants.filter(grant => grant.outcome === 'SEMAPHORE_ACQUIRE_OUTCOME_QUEUED');
       assert.equal(acquired.length, 1, `Cassandra semaphore capacity one must grant exactly one concurrent owner; grants=${JSON.stringify(grants)}`);
-      assert.equal(unavailable.length, 1, 'Cassandra semaphore capacity one must reject the competing owner');
+      assert.equal(queued.length, 1, 'Cassandra semaphore capacity one must queue the competing owner');
+      const retired = cassandraCommand(['wait-semaphore-waiters', domainId, semaphoreName, '0'], 'semaphore-expired-waiter');
+      assert.equal(retired.remaining_waiters, 0, 'Matching did not retire the expired waiter');
       const expectedToken = Number(acquired[0].grant.tokenId);
       const stored = cassandraCommand(['verify-semaphore', domainId, semaphoreName, acquired[0].owner, String(expectedToken)], 'semaphore-before-recovery');
       assert.equal(stored.owner_id, acquired[0].owner, 'Go gocql must observe the exact Rust semaphore owner row');
@@ -941,10 +1008,13 @@ async function run() {
         semaphoreName, bucket: 0, ringKey: semaphoreRingKey,
         bucketOwner: primarySemaphoreOwner, bucketOwnerIndex: semaphoreOwnerIndex,
         createdThroughGoFrontend: true, ownerId: semaphoreOwner, tokenId: stored.token_id,
-        concurrentGrants: acquired.length, noSlotResponses: unavailable.length,
+        concurrentGrants: acquired.length, queuedResponses: queued.length,
         persistedHoldBeforeCrash: { ownerId: stored.owner_id, tokenId: stored.token_id },
-        freshSemaphoreFirstAcquire: { semaphoreName: gapSemaphoreName, outcome: gapGrant.outcome },
+        initialTokenRowsSeeded: false,
       };
+      if (process.env.CADENCE_TEST_SEMAPHORE_WAITERS === 'true') {
+        semaphoreEvidence.workflowGrant = await verifyQueuedWorkflowGrant(domain, domainId, id, startRequest);
+      }
     }
     const primaryMembershipPeer = directMatchingClient(`127.0.0.1:${rustGrpcPort}`);
     const secondaryPeer = directMatchingClient(`127.0.0.1:${process.env.CADENCE_RUST_MATCHING_SECONDARY_GRPC_PORT}`);
@@ -1481,12 +1551,13 @@ async function run() {
         await new Promise(resolve => setTimeout(resolve, 200));
       }
       assert.equal(freshBucketOwner, targetOwner, 'remaining Rust host did not own the released semaphore bucket');
-      const freshOwnerID = `${id.length}:${id}:${randomUUID()}:3`;
-      const freshGrant = await acquireSemaphore(remainingPeer, {
-        domainId, semaphoreName: semaphoreEvidence.semaphoreName, bucket: 0, ownerId: freshOwnerID,
-      });
-      assert.equal(freshGrant.outcome, 'SEMAPHORE_ACQUIRE_OUTCOME_ACQUIRED', 'fresh owner did not acquire the released semaphore slot');
-      assert.equal(Number(freshGrant.tokenId), semaphoreEvidence.tokenId, 'fresh owner must acquire the released token slot');
+      // A fresh bucket can serve the acquire directly or queue it while the
+      // reader catches up to the claimed range. Both must grant this run.
+      const fresh = await startSemaphoreWorkflow(startRequest, semaphoreEvidence.semaphoreName, `semaphore-recovered-${id}`);
+      const freshDecision = await fresh.poll();
+      const freshGrant = workflowSemaphoreGrant(await fresh.history(), semaphoreEvidence.semaphoreName, 'recovered');
+      const freshOwnerID = semaphoreWorkflowOwner(fresh.workflowExecution, freshGrant);
+      assert.equal(freshGrant.tokenId, semaphoreEvidence.tokenId, 'fresh owner must acquire the released token slot');
       const freshPersisted = cassandraCommand(['verify-semaphore', domainId, semaphoreEvidence.semaphoreName, freshOwnerID, String(semaphoreEvidence.tokenId)], 'semaphore-fresh-owner-after-release');
       assert.equal(freshPersisted.owner_id, freshOwnerID);
       assert.equal(freshPersisted.token_id, semaphoreEvidence.tokenId);
@@ -1494,9 +1565,14 @@ async function run() {
         releaseFixture: 'Cassandra storage fixture mirroring Go CDB.ReleaseSemaphoreToken; not SDK/API release evidence',
         releaseFixtureOutput: release.stdout.trim(),
         oldOwnerAbsentAndTokenFree: released,
-        freshOwnerId: freshOwnerID, freshTokenId: Number(freshGrant.tokenId),
+        freshOwnerId: freshOwnerID, freshTokenId: freshGrant.tokenId,
+        workflowExecution: fresh.workflowExecution, grantEventId: freshGrant.grantEventId,
         persistedFreshHold: freshPersisted,
       };
+      await call('WorkerAPI', 'RespondDecisionTaskCompleted', {
+        taskToken: freshDecision.taskToken, identity: semaphoreProbeIdentity,
+        decisions: [{ completeWorkflowExecutionDecisionAttributes: { result: payload('recovered') } }],
+      });
 
       if (recoveredOwnerIndex === 0) {
         rust = startRust('after-semaphore-release-recovery');

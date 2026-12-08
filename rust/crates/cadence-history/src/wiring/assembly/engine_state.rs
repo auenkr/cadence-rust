@@ -81,6 +81,7 @@ pub struct StateParams {
     pub checksum_invalidate_before_secs: i64,
     /// `config.EnableCorruptionAutoRepair(domain)`.
     pub enable_corruption_auto_repair: bool,
+    pub enable_deterministic_child_workflow_request_id: bool,
     /// `config.CorruptionRepairTimeout(domain)`.
     pub corruption_repair_timeout: std::time::Duration,
     /// `config.RequireChecksumMatchAfterRebuildRepair(domain)`.
@@ -108,6 +109,7 @@ impl Default for StateParams {
             checksum_verify_probability: 0,
             checksum_invalidate_before_secs: 0,
             enable_corruption_auto_repair: false,
+            enable_deterministic_child_workflow_request_id: false,
             corruption_repair_timeout: std::time::Duration::from_secs(30),
             require_checksum_match_after_rebuild_repair: true,
             data_inconsistency: Default::default(),
@@ -469,6 +471,7 @@ impl EngineMutableState {
             last_updated_timestamp: i.last_updated_time_unix_nanos,
             parent_domain_id: i.parent_domain_id.clone(),
             initiated_id: i.initiated_id,
+            import_in_progress: i.import_in_progress,
         };
         let mut activities = BTreeMap::new();
         let mut pc_acts = BTreeMap::new();
@@ -488,6 +491,7 @@ impl EngineMutableState {
                 ChildExecutionInfo {
                     started_id: c.started_id,
                     started_workflow_id: c.started_workflow_id.clone(),
+                    started_run_id: super::mutable_state_json::uuid_string(&c.started_run_id),
                 },
             );
         }
@@ -624,6 +628,20 @@ impl EngineMutableState {
 
 #[async_trait]
 impl MutableState for EngineMutableState {
+    fn get_semaphore_info(
+        &self,
+        initiated_id: i64,
+    ) -> Option<crate::execution::semaphore::SemaphoreInfo> {
+        self.inner
+            .lock()
+            .unwrap()
+            .semaphores
+            .get_semaphore_info(initiated_id)
+            .cloned()
+    }
+    fn add_semaphore_acquired_event(&self, initiated_id: i64, token_id: i32) -> HResult<()> {
+        self.record_semaphore_grant(initiated_id, token_id)
+    }
     fn add_workflow_execution_started_event(
         &self,
         execution: &WorkflowExecution,
@@ -642,6 +660,18 @@ impl MutableState for EngineMutableState {
     }
     fn as_any_arc(self: Arc<Self>) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
         Some(self)
+    }
+    fn add_record_child_execution_completed_task(&self, version: i64) -> HResult<()> {
+        use crate::task::deps::ptask_type::TRANSFER_TASK_TYPE_RECORD_CHILD_EXECUTION_COMPLETED;
+        let mut g = self.inner.lock().unwrap();
+        let mut task = g.transfer_base(TRANSFER_TASK_TYPE_RECORD_CHILD_EXECUTION_COMPLETED, version);
+        task.target_domain_id = g.exec.parent_domain_id.clone();
+        task.target_workflow_id = g.exec.parent_workflow_id.clone();
+        task.target_run_id = g.exec.parent_run_id.clone();
+        task.task_list = g.exec.task_list.clone();
+        g.transfer_tasks.push(task);
+        g.dirty = true;
+        Ok(())
     }
     fn get_last_write_version(&self) -> HResult<i64> {
         Ok(self.inner.lock().unwrap().pc_exec.last_write_version)

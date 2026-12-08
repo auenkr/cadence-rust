@@ -23,13 +23,15 @@ use super::{
 use crate::sdk::converter;
 use crate::sdk::core::{
     ActivityFuture, ActivityOptions, RetryPolicy, SignalChannel, TimerFuture, WorkflowContext,
-    WorkflowError, WorkflowResult,
+    WorkflowError, WorkflowResult, DEFAULT_VERSION,
 };
 use crate::sdk::features::{LocalActivityOptions, LocalFailure, CADENCE_CHANGE_VERSION};
 use crate::sdk::selector::Selector;
 
 /// Go `processScheduleFireActivity` (local activity type name).
 pub const PROCESS_FIRE_ACTIVITY_TYPE: &str = "processScheduleFireActivity";
+pub(crate) const RECOUNT_BACKFILL_ACTIVITY: &str = "recountBackfillActivity";
+const FRACTIONAL_START_CHANGE: &str = "scheduler-fractional-start-time";
 
 const MAX_ITERATIONS_BEFORE_CONTINUE_AS_NEW: i64 = 500;
 const MAX_ACTIVITIES_PER_EXECUTION: i64 = 500;
@@ -189,7 +191,7 @@ pub async fn scheduler_workflow(
         delete: ctx.signal_channel(SIGNAL_DELETE),
     };
 
-    let sched = match parse_standard(&input.spec.cron_expression) {
+    let mut sched = match parse_standard(&input.spec.cron_expression) {
         Ok(s) => s,
         Err(e) => {
             return Err(WorkflowError::generic(format!(
@@ -198,6 +200,19 @@ pub async fn scheduler_workflow(
             )))
         }
     };
+    if input.spec.start_time.nanos != 0
+        && ctx.get_version_with_minimum(FRACTIONAL_START_CHANGE, DEFAULT_VERSION, 1)? == 1
+    {
+        sched = Schedule::FractionalStart {
+            base: Box::new(sched),
+            start: input.spec.start_time,
+        };
+        let next = input.state.next_run_time;
+        if !next.is_zero() && next.before(&input.spec.start_time) {
+            input.state.next_run_time = compute_next_run_time(&sched, next, &input.spec);
+        }
+    }
+    reconcile_backfill_totals(&env, &sched, &input.spec, &mut input.state.pending_backfills).await?;
 
     let mut budget = MAX_ACTIVITIES_PER_EXECUTION;
     // Go `watcherFuture`/`watcherCancel`: both are set or both are nil.
@@ -1090,18 +1105,98 @@ fn count_cron_fires(
     end: GoTime,
     spec: &ScheduleSpec,
     limit: usize,
-) -> (usize, bool) {
+    cancelled: impl Fn() -> bool,
+) -> usize {
     let mut count = 0;
     let mut t = start;
-    while count < limit {
+    while count < limit && !cancelled() {
         let next = compute_next_run_time(sched, t, spec);
         if next.is_zero() || next.after(&end) {
-            return (count, false);
+            break;
         }
         count += 1;
         t = next;
     }
-    (count, true)
+    count
+}
+
+pub(crate) fn backfill_total(
+    sched: &Schedule,
+    spec: &ScheduleSpec,
+    backfill: &BackfillRequest,
+    completed: i32,
+    cancelled: impl Fn() -> bool,
+) -> i32 {
+    let completed = completed.clamp(0, MAX_BACKFILL_RUNS_TOTAL_COUNT as i32);
+    let remaining = count_cron_fires(
+        sched,
+        backfill.start_time.add_secs(-1),
+        backfill.end_time,
+        spec,
+        MAX_BACKFILL_RUNS_TOTAL_COUNT - completed as usize,
+        cancelled,
+    );
+    completed + remaining as i32
+}
+
+fn repeats_before_start(sched: &Schedule, spec: &ScheduleSpec, start: GoTime, end: GoTime) -> bool {
+    let cursor = start.add_secs(-1);
+    if !cursor.before(&spec.start_time) {
+        return false;
+    }
+    let first = compute_next_run_time(sched, cursor, spec);
+    !first.is_zero() && first.before(&spec.start_time) && !first.after(&end)
+}
+
+async fn reconcile_backfill_totals(
+    env: &Env<'_>,
+    sched: &Schedule,
+    spec: &ScheduleSpec,
+    pending: &mut [BackfillRequest],
+) -> Result<(), WorkflowError> {
+    let fractional = matches!(sched, Schedule::FractionalStart { .. });
+    let options = ActivityOptions {
+        schedule_to_start: Duration::from_secs(60),
+        start_to_close: Duration::from_secs(60),
+        ..Default::default()
+    };
+    let mut recounts = Vec::new();
+    for (i, bf) in pending.iter_mut().enumerate() {
+        if !bf.runs_total_computed || bf.runs_total_with_fractional_start == fractional {
+            continue;
+        }
+        if let Schedule::FractionalStart { base, .. } = sched {
+            let start = if bf.runs_completed > 0 { spec.start_time } else { bf.start_time };
+            let limit = MAX_BACKFILL_RUNS_TOTAL_COUNT as i32;
+            if bf.runs_total == limit
+                && bf.runs_completed < limit
+                && repeats_before_start(base, spec, start, bf.end_time)
+            {
+                recounts.push((i, env.ctx.execute_activity_args(
+                    RECOUNT_BACKFILL_ACTIVITY,
+                    &options,
+                    &[serde_json::json!(spec), serde_json::json!(bf)],
+                )));
+                continue;
+            }
+        } else if repeats_before_start(sched, spec, bf.start_time, bf.end_time) {
+            bf.runs_total = MAX_BACKFILL_RUNS_TOTAL_COUNT as i32;
+        }
+        bf.runs_total_with_fractional_start = fractional;
+    }
+    for (i, recount) in recounts {
+        match recount.get::<i32>().await {
+            Ok(total) => {
+                pending[i].runs_total = total;
+                pending[i].runs_total_with_fractional_start = true;
+            }
+            Err(_) if env.ctx.cancel_requested() => return Err(WorkflowError::Canceled),
+            Err(error) => env.log(|| format!(
+                "could not refresh backfill total backfillId={}: {error:?}", pending[i].backfill_id
+            )),
+        }
+    }
+    Ok(())
 }
 
 /// Go `processBackfills`.
@@ -1114,25 +1209,20 @@ async fn process_backfills(
     if input.state.pending_backfills.is_empty() {
         return false;
     }
-    for i in 0..input.state.pending_backfills.len() {
-        let bf = &input.state.pending_backfills[i];
+    let fractional = matches!(sched, Schedule::FractionalStart { .. });
+    for bf in &mut input.state.pending_backfills {
         if bf.runs_total_computed {
             continue;
         }
-        let (total, truncated) = count_cron_fires(
+        bf.runs_total = backfill_total(
             sched,
-            bf.start_time.add_secs(-1),
-            bf.end_time,
             &input.spec,
-            MAX_BACKFILL_RUNS_TOTAL_COUNT,
+            bf,
+            if fractional { bf.runs_completed } else { 0 },
+            || false,
         );
-        let bf = &mut input.state.pending_backfills[i];
-        bf.runs_total = if truncated {
-            MAX_BACKFILL_RUNS_TOTAL_COUNT as i32
-        } else {
-            total as i32
-        };
         bf.runs_total_computed = true;
+        bf.runs_total_with_fractional_start = fractional;
     }
     if input.state.paused {
         return false;
@@ -1192,6 +1282,26 @@ mod tests {
     use super::*;
     use crate::sdk::registry::Registry;
     use crate::sdk::replay::{process_decision_task, Query, TaskInput};
+
+    #[test]
+    fn fractional_start_keeps_the_first_eligible_backfill_tick() {
+        let minute = GoTime::from_unix_nanos(1_767_225_600 * SECOND);
+        let spec = ScheduleSpec {
+            cron_expression: "* * * * *".into(),
+            start_time: minute.add_nanos(500_000_000),
+            ..Default::default()
+        };
+        let backfill = BackfillRequest {
+            start_time: minute.add_secs(-60),
+            end_time: minute.add_secs(60),
+            ..Default::default()
+        };
+        let base = parse_standard(&spec.cron_expression).unwrap();
+        assert!(repeats_before_start(&base, &spec, backfill.start_time, backfill.end_time));
+        let sched = Schedule::FractionalStart { base: Box::new(base), start: spec.start_time };
+        assert_eq!(compute_next_run_time(&sched, minute, &spec), backfill.end_time);
+        assert_eq!(backfill_total(&sched, &spec, &backfill, 0, || false), 1);
+    }
 
     fn event(event_id: i64, attributes: H) -> pb::HistoryEvent {
         pb::HistoryEvent {

@@ -32,7 +32,11 @@ use crate::{
     matching_sync_native::NativeSyncMatcher,
     matching_writer_native::{NativeFatalSink, NativeTaskWriter},
 };
-use cadence_common::{go_string::GoString, task_list::TaskListNameBytes};
+use cadence_common::{
+    go_string::GoString,
+    matching_shards::{fixed_shard_index, TaskListShardMode},
+    task_list::TaskListNameBytes,
+};
 use cadence_persistence::{
     matching_blob::TaskDataBytes,
     matching_native_queue::{DurableTaskQueueBytes, NativeQueueError, PendingTaskBytes},
@@ -43,7 +47,7 @@ use cadence_persistence::{
     matching_task_store::MatchingTaskStoreError as LegacyStoreError,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     num::NonZeroU32,
     sync::{Arc, Mutex, RwLock, Weak},
     time::Duration,
@@ -147,10 +151,14 @@ pub struct NativeMembership {
 }
 
 /// Synchronous snapshot policy used while the registry lock is held.
+pub type NativeShardSelection =
+    Arc<dyn for<'a> Fn(Uuid, &'a GoString) -> Option<std::borrow::Cow<'a, [u8]>> + Send + Sync>;
+pub type NativeShardProcessorCheck = Arc<dyn Fn(&[u8]) -> bool + Send + Sync>;
+
 #[derive(Clone)]
 pub struct NativeQueueOwnershipPolicy {
-    pub is_shard_distributor_eligible: Arc<dyn Fn(&GoString) -> bool + Send + Sync>,
-    pub has_local_processor: Arc<dyn Fn(&GoString) -> bool + Send + Sync>,
+    pub onboarded_shard: NativeShardSelection,
+    pub has_local_processor: NativeShardProcessorCheck,
 }
 
 /// Domain-cache seams (Go `domainCache`). Names are diagnostic tags only.
@@ -167,7 +175,7 @@ pub struct NativeDomainHooks {
 /// local: `Ok(Some(api))` forwards remotely, `Ok(None)` resolves locally, `Err`
 /// abandons forwarding (legacy shard router / membership `remote_channel`).
 pub type NativeParentRouter = Arc<
-    dyn Fn(&GoString) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>>
+    dyn Fn(&TaskListKeyBytes) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>>
         + Send
         + Sync,
 >;
@@ -305,16 +313,19 @@ impl Owner {
 fn tolerate_lost_ownership(result: Result<(), NativeQueueError>) -> Result<(), NativeQueueError> {
     match result {
         Err(NativeQueueError::Storage(StoreError::ConditionFailed { message })) => {
-            eprintln!(
-                "Matching task list lost ownership during shutdown: {}",
-                diag(message.as_bytes())
+            tracing::info!(
+                error = %diag(message.as_bytes()),
+                "Final ack level write failed because another owner holds the task list lease."
             );
             Ok(())
         }
         Err(NativeQueueError::Storage(StoreError::Legacy(LegacyStoreError::ConditionFailed(
             reason,
         )))) => {
-            eprintln!("Matching task list lost ownership during shutdown: {reason}");
+            tracing::info!(
+                error = %reason,
+                "Final ack level write failed because another owner holds the task list lease."
+            );
             Ok(())
         }
         other => other,
@@ -328,7 +339,65 @@ impl Drop for Owner {
 #[derive(Default)]
 struct State {
     owners: HashMap<Key, Arc<Owner>>,
+    fixed_shard_count: Option<NonZeroU32>,
+    owners_by_shard: HashMap<u32, HashSet<Key>>,
     stopped: bool,
+}
+
+impl State {
+    fn index_shards(&mut self, count: NonZeroU32) {
+        if self.fixed_shard_count == Some(count) {
+            return;
+        }
+        self.owners_by_shard.clear();
+        self.fixed_shard_count = Some(count);
+        for key in self.owners.keys() {
+            for index in shard_indexes(count, key) {
+                self.owners_by_shard
+                    .entry(index)
+                    .or_default()
+                    .insert(key.clone());
+            }
+        }
+    }
+
+    fn insert_owner(&mut self, key: Key, owner: Arc<Owner>) {
+        if let Some(count) = self.fixed_shard_count {
+            for index in shard_indexes(count, &key) {
+                self.owners_by_shard
+                    .entry(index)
+                    .or_default()
+                    .insert(key.clone());
+            }
+        }
+        self.owners.insert(key, owner);
+    }
+
+    fn remove_owner(&mut self, key: &Key) -> Option<Arc<Owner>> {
+        let owner = self.owners.remove(key)?;
+        if let Some(count) = self.fixed_shard_count {
+            for index in shard_indexes(count, key) {
+                if let std::collections::hash_map::Entry::Occupied(mut entry) =
+                    self.owners_by_shard.entry(index)
+                {
+                    entry.get_mut().remove(key);
+                    if entry.get().is_empty() {
+                        entry.remove();
+                    }
+                }
+            }
+        }
+        Some(owner)
+    }
+}
+
+fn shard_indexes(count: NonZeroU32, (domain, name, _): &Key) -> [u32; 2] {
+    let mut domain_buffer = Uuid::encode_buffer();
+    let domain = domain.hyphenated().encode_lower(&mut domain_buffer);
+    [
+        fixed_shard_index(count, None, name.as_bytes()),
+        fixed_shard_index(count, Some(domain.as_bytes()), name.as_bytes()),
+    ]
 }
 
 type NativeShardRouterSlot =
@@ -742,9 +811,10 @@ impl NativeQueueRegistry {
         }
         let parent_membership = membership.clone();
         let parent_router = self.shard_router.clone();
-        let parent: NativeParentRouter = Arc::new(move |name| {
+        let parent: NativeParentRouter = Arc::new(move |key| {
             let membership = parent_membership.clone();
-            let name = name.clone();
+            let domain = key.domain_id;
+            let name = key.name.clone();
             let router = parent_router
                 .read()
                 .expect("native shard router lock")
@@ -752,7 +822,7 @@ impl NativeQueueRegistry {
             Box::pin(async move {
                 let channel = if let Some(router) = router {
                     router
-                        .remote_channel_bytes(name.as_bytes())
+                        .remote_channel_for_domain(Some(domain), name.as_bytes())
                         .await
                         .map_err(|error| Status::unavailable(error.to_string()))?
                         .0
@@ -992,15 +1062,54 @@ impl NativeQueueRegistry {
         }
     }
 
-    /// Sum current QPS for loaded owners with this exact task-list name bytes.
-    pub fn qps_for_task_list_name(&self, name: &GoString) -> f64 {
+    pub(crate) fn index_shards(&self, count: NonZeroU32) {
+        self.state
+            .lock()
+            .expect("Matching registry lock")
+            .index_shards(count);
+    }
+
+    fn shard_owners(&self, state: &State, shard: &GoString, mode: TaskListShardMode) -> Vec<Key> {
+        match mode {
+            TaskListShardMode::TaskListName => state
+                .owners
+                .keys()
+                .filter(|(_, name, _)| name == shard)
+                .cloned()
+                .collect(),
+            TaskListShardMode::Fixed { .. } => {
+                let index = shard.as_utf8().ok().and_then(|id| id.parse::<u32>().ok());
+                let Some(candidates) = index.and_then(|index| state.owners_by_shard.get(&index))
+                else {
+                    return Vec::new();
+                };
+                let policy = self
+                    .ownership_policy
+                    .read()
+                    .expect("Matching ownership policy lock");
+                let Some(policy) = policy.as_ref() else {
+                    return Vec::new();
+                };
+                candidates
+                    .iter()
+                    .filter(|(domain, name, _)| {
+                        (policy.onboarded_shard)(*domain, name).as_deref() == Some(shard.as_bytes())
+                    })
+                    .cloned()
+                    .collect()
+            }
+        }
+    }
+
+    /// Sum QPS only across managers assigned to the shard in the current mode.
+    pub(crate) fn qps_for_shard(&self, shard: &GoString, mode: TaskListShardMode) -> f64 {
         let owners = {
             let state = self.state.lock().expect("Matching registry lock");
-            state
-                .owners
+            self.shard_owners(&state, shard, mode)
                 .iter()
-                .filter(|((_, task_list, _), owner)| task_list == name && !owner.queue.is_stopped())
-                .map(|(_, owner)| owner.qps.clone())
+                .filter_map(|key| state.owners.get(key))
+                .filter(|owner| !owner.queue.is_stopped())
+                .map(|owner| owner.qps.clone())
                 .collect::<Vec<_>>()
         };
         owners.iter().map(|qps| qps.qps()).sum()
@@ -1015,21 +1124,20 @@ impl NativeQueueRegistry {
             .len()
     }
 
-    /// Stop all loaded owners for one exact task-list name so a later Get rebuilds them.
-    pub async fn stop_task_list_name(&self, name: &GoString) -> Result<(), Status> {
+    /// Stop the current shard's managers so a later Get can rebuild them.
+    pub(crate) async fn stop_shard(
+        &self,
+        shard: &GoString,
+        mode: TaskListShardMode,
+    ) -> Result<(), Status> {
         let registry = self.clone();
-        let name = name.clone();
+        let shard = shard.clone();
         owner_work(move |readers| {
             let owners = {
                 let mut state = registry.state.lock().expect("Matching registry lock");
-                let keys = state
-                    .owners
-                    .keys()
-                    .filter(|(_, task_list, _)| task_list == &name)
-                    .cloned()
-                    .collect::<Vec<_>>();
+                let keys = registry.shard_owners(&state, &shard, mode);
                 keys.into_iter()
-                    .filter_map(|key| state.owners.remove(&key))
+                    .filter_map(|key| state.remove_owner(&key))
                     .collect::<Vec<_>>()
             };
             let now = registry_now();
@@ -1081,6 +1189,7 @@ impl NativeQueueRegistry {
 
     pub(crate) fn check_task_list_ownership(
         &self,
+        domain: Uuid,
         name: &GoString,
         cached: bool,
     ) -> Result<(), Status> {
@@ -1095,8 +1204,8 @@ impl NativeQueueRegistry {
                 .as_ref()
                 .map_or(Ok(()), |membership| (membership.check_task_list)(name));
         };
-        if (policy.is_shard_distributor_eligible)(name) {
-            if (policy.has_local_processor)(name) {
+        if let Some(shard) = (policy.onboarded_shard)(domain, name) {
+            if (policy.has_local_processor)(&shard) {
                 return Ok(());
             }
             return Err(self.membership.as_ref().map_or_else(
@@ -1130,14 +1239,14 @@ impl NativeQueueRegistry {
                     .clone();
                 let mut candidates = Vec::new();
                 for (key, owner) in &state.owners {
-                    let owned = policy
+                    // The shard executor unloads onboarded lists when a shard moves.
+                    if policy
                         .as_ref()
-                        .filter(|policy| (policy.is_shard_distributor_eligible)(&key.1))
-                        .map_or_else(
-                            || (membership.owns)(&key.1),
-                            |policy| Ok((policy.has_local_processor)(&key.1)),
-                        )?;
-                    if !owned {
+                        .is_some_and(|policy| (policy.onboarded_shard)(key.0, &key.1).is_some())
+                    {
+                        continue;
+                    }
+                    if !(membership.owns)(&key.1)? {
                         candidates.push((key.clone(), owner.clone()));
                     }
                 }
@@ -1193,7 +1302,7 @@ impl NativeQueueRegistry {
                     .clone();
                 if let Some(check) = check {
                     let cached = self.contains_cached(&key);
-                    check(key.name.clone(), cached).await?;
+                    check(key.domain_id, key.name.clone(), cached).await?;
                 }
                 // Do not dispatch startup if admission completed after expiry.
                 if deadline.is_some_and(|d| tokio::time::Instant::now() >= d) {
@@ -1247,7 +1356,8 @@ impl NativeQueueRegistry {
         if owner.queue.is_stopped() {
             return None;
         }
-        self.check_task_list_ownership(&key.name, true).ok()?;
+        self.check_task_list_ownership(key.domain_id, &key.name, true)
+            .ok()?;
         Some(Self::handle_of(owner))
     }
 
@@ -1287,13 +1397,13 @@ impl NativeQueueRegistry {
             .owners
             .get(&lookup)
             .is_some_and(|owner| !owner.queue.is_stopped());
-        registry.check_task_list_ownership(&key.name, cached)?;
+        registry.check_task_list_ownership(key.domain_id, &key.name, cached)?;
         if state
             .owners
             .get(&lookup)
             .is_some_and(|owner| owner.queue.is_stopped())
         {
-            if let Some(owner) = state.owners.remove(&lookup) {
+            if let Some(owner) = state.remove_owner(&lookup) {
                 registry
                     .metrics
                     .task_list_managers_gauge(state.owners.len());
@@ -1321,7 +1431,7 @@ impl NativeQueueRegistry {
             }
             return Err(Status::unavailable("Matching registry stopped."));
         }
-        if let Err(error) = registry.check_task_list_ownership(&key.name, false) {
+        if let Err(error) = registry.check_task_list_ownership(key.domain_id, &key.name, false) {
             drop(state);
             let _ = owner.finish(now, readers);
             return Err(error);
@@ -1397,7 +1507,7 @@ impl NativeQueueRegistry {
                 }
             }
         }
-        state.owners.insert(lookup, owner.clone());
+        state.insert_owner(lookup, owner.clone());
         registry
             .metrics
             .task_list_managers_gauge(state.owners.len());
@@ -2138,7 +2248,7 @@ impl NativeQueueRegistry {
             if !Arc::ptr_eq(&owner.queue, &handle.queue) {
                 return Ok(false);
             }
-            let owner = state.owners.remove(&lookup).expect("checked owner");
+            let owner = state.remove_owner(&lookup).expect("checked owner");
             registry
                 .metrics
                 .task_list_managers_gauge(state.owners.len());
@@ -2163,7 +2273,7 @@ impl NativeQueueRegistry {
                 .find_map(|(key, owner)| owner.ticker_start_failed.then(|| key.clone()));
             if let Some(key) = failed_key {
                 state.stopped = true;
-                let owner = state.owners.remove(&key);
+                let owner = state.remove_owner(&key);
                 self.metrics.task_list_managers_gauge(state.owners.len());
                 owner
             } else {
@@ -2301,7 +2411,7 @@ impl NativeQueueRegistry {
             .get(key)
             .is_some_and(|owner| Arc::ptr_eq(owner, expected))
         {
-            state.owners.remove(key);
+            state.remove_owner(key);
             self.metrics.task_list_managers_gauge(state.owners.len());
             true
         } else {
@@ -2318,6 +2428,7 @@ impl NativeQueueRegistry {
                 }
                 if stop {
                     state.stopped = true;
+                    state.owners_by_shard.clear();
                     let owners = state.owners.drain().collect::<Vec<_>>();
                     for count in (0..owners.len()).rev() {
                         registry.metrics.task_list_managers_gauge(count);
@@ -2407,7 +2518,7 @@ async fn resolve_parent_dispatcher(
     kind: i16,
 ) -> Option<NativeParent> {
     if let Some(router) = registry.parent_router.clone() {
-        match router(&key.name).await {
+        match router(&key).await {
             Ok(Some(api)) => return Some(NativeParent::Service(api)),
             Ok(None) => {}
             Err(_) => return None,
@@ -2704,6 +2815,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn shard_stop_rechecks_the_current_domain_hash_and_updates_the_index() {
+        let (_dir, registry) = fixture();
+        let count = NonZeroU32::new(1000).unwrap();
+        let mode = TaskListShardMode::Fixed {
+            count,
+            hash_domain_id: true,
+        };
+        let first_domain = Uuid::parse_str("e58e058d-5156-40ab-9a48-eca5ba55d0c5").unwrap();
+        let second_domain = Uuid::parse_str("291f4b66-2a7f-4289-8583-0355cae40a06").unwrap();
+        registry.index_shards(count);
+        registry.set_ownership_policy(NativeQueueOwnershipPolicy {
+            onboarded_shard: Arc::new(move |domain, name| {
+                let mut buffer = Uuid::encode_buffer();
+                let domain = domain.hyphenated().encode_lower(&mut buffer);
+                mode.onboarded_key(domain.as_bytes(), name.as_bytes(), 100, true)
+            }),
+            has_local_processor: Arc::new(|_| true),
+        });
+        let mut first = key(b"orders");
+        first.domain_id = first_domain;
+        let mut second = first.clone();
+        second.domain_id = second_domain;
+        let first = registry.get(first, 0, registry_now()).await.unwrap();
+        let second = registry.get(second, 0, registry_now()).await.unwrap();
+
+        // Both queues are indexed under the name-only bucket, but neither owns it.
+        registry.stop_shard(&"639".into(), mode).await.unwrap();
+        assert!(!first.queue.is_stopped() && !second.queue.is_stopped());
+        registry.stop_shard(&"127".into(), mode).await.unwrap();
+        assert!(first.queue.is_stopped());
+        assert!(!second.queue.is_stopped());
+        assert!(!registry
+            .state
+            .lock()
+            .unwrap()
+            .owners_by_shard
+            .contains_key(&127));
+        registry.shutdown(registry_now()).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn async_admission_runs_for_raw_cached_and_stopped_queues() {
         use std::sync::atomic::{AtomicBool, Ordering};
         let (_dir, registry) = fixture();
@@ -2719,13 +2871,12 @@ mod tests {
         let (drain, receiver) = tokio::sync::watch::channel(false);
         let check = crate::matching_runtime::native_shard_ownership_check(
             crate::matching_membership::Membership::new("local", vec![]),
-            Arc::new(|| 100),
-            Arc::new(|| false),
+            Arc::new(|_, name| Some(std::borrow::Cow::Borrowed(name.as_bytes()))),
             receiver,
             lookup,
         );
         registry.set_ownership_policy(NativeQueueOwnershipPolicy {
-            is_shard_distributor_eligible: Arc::new(|_| true),
+            onboarded_shard: Arc::new(|_, name| Some(std::borrow::Cow::Borrowed(name.as_bytes()))),
             has_local_processor: Arc::new(move |_| assigned.load(Ordering::SeqCst)),
         });
         let clone = registry.clone();
@@ -2749,7 +2900,7 @@ mod tests {
         let (_dir, registry) = fixture();
         let calls = Arc::new(Mutex::new(Vec::new()));
         let seen = calls.clone();
-        registry.set_shard_admission(Arc::new(move |_, cached| {
+        registry.set_shard_admission(Arc::new(move |_, _, cached| {
             seen.lock().unwrap().push(cached);
             Box::pin(async { Ok(()) })
         }));
@@ -2765,7 +2916,7 @@ mod tests {
     #[tokio::test]
     async fn admission_failure_cancellation_and_shutdown_never_publish() {
         let (_dir, registry) = fixture();
-        registry.set_shard_admission(Arc::new(|_, _| {
+        registry.set_shard_admission(Arc::new(|_, _, _| {
             Box::pin(async { Err(Status::unavailable("heartbeat failed")) })
         }));
         assert_eq!(
@@ -2782,7 +2933,7 @@ mod tests {
         let release = Arc::new(tokio::sync::Notify::new());
         let started = entered.clone();
         let unblock = release.clone();
-        registry.set_shard_admission(Arc::new(move |_, _| {
+        registry.set_shard_admission(Arc::new(move |_, _, _| {
             let started = started.clone();
             let unblock = unblock.clone();
             Box::pin(async move {

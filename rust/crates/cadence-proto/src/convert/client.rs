@@ -259,6 +259,41 @@ pub fn history_request_out(
     }
 }
 
+/// Go `proto.FromExportWorkflowExecutionRequest`.
+pub fn export_request_out(
+    v: t::ExportWorkflowExecutionRequest,
+) -> p::ExportWorkflowExecutionRequest {
+    p::ExportWorkflowExecutionRequest {
+        domain: v.domain,
+        workflow_execution: v.execution.map(execution_out),
+        page_size: v.page_size,
+        next_page_token: v.next_page_token,
+        last_event_id: v.last_event_id,
+    }
+}
+
+/// Go `proto.ToExportWorkflowExecutionResponse`; raw batches stay byte-exact.
+pub fn export_response_in(
+    v: p::ExportWorkflowExecutionResponse,
+) -> Result<t::ExportWorkflowExecutionResponse, Status> {
+    Ok(t::ExportWorkflowExecutionResponse {
+        execution: v.execution.map(execution),
+        history_batches: v
+            .history_batches
+            .into_iter()
+            .map(|b| {
+                Ok::<_, Status>(t::DataBlob {
+                    checksum: b.checksum,
+                    encoding_type: enum_in(b.encoding_type, e::EncodingType::from_i32)?,
+                    data: b.data,
+                })
+            })
+            .collect::<Result<_, _>>()?,
+        next_page_token: v.next_page_token,
+        version: v.version,
+    })
+}
+
 pub fn history_in(v: p::History) -> Result<st::History, Status> {
     Ok(st::History {
         events: v
@@ -279,6 +314,7 @@ pub fn history_response_in(
             .into_iter()
             .map(|b| {
                 Ok::<_, Status>(t::DataBlob {
+                    checksum: b.checksum,
                     encoding_type: enum_in(b.encoding_type, e::EncodingType::from_i32)?,
                     data: b.data,
                 })

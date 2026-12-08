@@ -3,6 +3,7 @@
 use super::mutable_state_builder::{TypedMutableState, TypedMutableStateError};
 use super::mutable_state_methods_decision::DecisionEnv;
 use super::mutable_state_methods_started::StartedEnv;
+use super::semaphore::{SemaphoreEvent, SemaphoreInfo, SemaphoreState};
 use super::{child_workflow::ChildWorkflowError, timer::TimerError};
 use crate::mutable_state::{MutableStateBuilder, MutableStateError};
 use cadence_api::types::WorkflowExecution;
@@ -49,86 +50,75 @@ pub struct StateBuilder {
     pub mutable_state: MutableStateBuilder,
 }
 
-impl StateBuilder {
-    /// Go `ReplicateSemaphoreAcquireInitiatedEvent`: the hold derives only from the event and run.
-    fn replicate_semaphore_acquire_initiated(
-        &mut self,
-        event: &HistoryEvent,
-    ) -> Result<(), StateBuilderError> {
-        let attributes = event
-            .semaphore_acquire_initiated_event_attributes
-            .clone()
-            .unwrap_or_default();
-        let info = &self.mutable_state.execution_info;
-        let workflow_id = info
-            .get("workflow_id")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
-        let run_id = info
-            .get("run_id")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
-        // Same encoding as `execution::semaphore` (Go commonsemaphore.Owner.String()).
-        let owner_id = format!(
-            "{}:{}:{}:{}",
-            workflow_id.len(),
-            workflow_id,
-            run_id,
-            event.event_id
-        );
-        let wait_nanos =
-            i64::from(attributes.wait_timeout_seconds.unwrap_or_default()) * 1_000_000_000;
-        self.mutable_state
-            .semaphore_state
-            .upsert_semaphore_info(super::semaphore::SemaphoreInfo {
-                version: event.version,
-                initiated_id: event.event_id,
-                semaphore_name: attributes.semaphore_name,
-                owner_id,
-                // Measured from the event's own timestamp so replay gets the same deadline.
-                acquire_deadline_unix_nanos: event.timestamp.unwrap_or_default() + wait_nanos,
-                token_id: 0,
-            });
-        Ok(())
-    }
-    /// Go `ReplicateSemaphoreAcquiredEvent`.
-    fn replicate_semaphore_acquired(
-        &mut self,
-        event: &HistoryEvent,
-    ) -> Result<(), StateBuilderError> {
-        let attributes = event
-            .semaphore_acquired_event_attributes
-            .clone()
-            .unwrap_or_default();
-        let mut info = self
-            .mutable_state
-            .semaphore_state
-            .get_semaphore_info(attributes.initiated_event_id)
-            .cloned()
+enum SemaphoreTaskAction {
+    Acquire(SemaphoreInfo),
+    Release(SemaphoreInfo),
+}
+
+fn replay_semaphore_event(
+    state: &mut SemaphoreState,
+    workflow_id: &str,
+    run_id: &str,
+    event: &HistoryEvent,
+) -> Result<Option<SemaphoreTaskAction>, StateBuilderError> {
+    let (id, token, reacquire) = match event.event_type {
+        Some(EventType::SemaphoreAcquireInitiated) => {
+            let hold = SemaphoreInfo::from_initiation(
+                workflow_id,
+                run_id,
+                &SemaphoreEvent::from_initiation(event),
+            )
             .ok_or(StateBuilderError::MissingSemaphoreInfo)?;
-        info.version = event.version;
-        info.token_id = attributes.token_id;
-        self.mutable_state
-            .semaphore_state
-            .upsert_semaphore_info(info);
-        Ok(())
+            state.upsert_semaphore_info(hold.clone());
+            return Ok(Some(SemaphoreTaskAction::Acquire(hold)));
+        }
+        Some(EventType::SemaphoreAcquired) => {
+            let attributes = event
+                .semaphore_acquired_event_attributes
+                .clone()
+                .unwrap_or_default();
+            (attributes.initiated_event_id, attributes.token_id, false)
+        }
+        Some(EventType::SemaphoreTokenLost) => {
+            let attributes = event
+                .semaphore_token_lost_event_attributes
+                .clone()
+                .unwrap_or_default();
+            (attributes.initiated_event_id, 0, true)
+        }
+        Some(EventType::SemaphoreAcquireFailed) => {
+            let attributes = event
+                .semaphore_acquire_failed_event_attributes
+                .clone()
+                .unwrap_or_default();
+            state.remove_hold(attributes.initiated_event_id);
+            return Ok(None);
+        }
+        Some(EventType::SemaphoreReleased) => {
+            let attributes = event
+                .semaphore_released_event_attributes
+                .clone()
+                .unwrap_or_default();
+            return Ok(state
+                .remove_hold(attributes.initiated_event_id)
+                .map(SemaphoreTaskAction::Release));
+        }
+        _ => return Err(StateBuilderError::UnknownEventType),
+    };
+    let mut hold = state
+        .get_semaphore_info(id)
+        .cloned()
+        .ok_or(StateBuilderError::MissingSemaphoreInfo)?;
+    hold.version = event.version;
+    hold.token_id = token;
+    if reacquire {
+        hold.acquire_deadline_unix_nanos = 0;
     }
-    /// Go `ReplicateSemaphoreReleasedEvent` -> `DeleteSemaphoreInfo`.
-    fn replicate_semaphore_released(
-        &mut self,
-        event: &HistoryEvent,
-    ) -> Result<(), StateBuilderError> {
-        let id = event
-            .semaphore_released_event_attributes
-            .clone()
-            .unwrap_or_default()
-            .initiated_event_id;
-        let state = &mut self.mutable_state.semaphore_state;
-        state.pending.remove(&id);
-        state.updates.remove(&id);
-        state.deletes.insert(id);
-        Ok(())
-    }
+    state.upsert_semaphore_info(hold.clone());
+    Ok(reacquire.then_some(SemaphoreTaskAction::Acquire(hold)))
+}
+
+impl StateBuilder {
     pub fn new(mutable_state: MutableStateBuilder) -> Self {
         Self { mutable_state }
     }
@@ -322,11 +312,37 @@ impl StateBuilder {
                         state.replicate_timer_canceled_event(event)?
                     }
                     Some(EventType::StartChildWorkflowExecutionInitiated) => {
+                        let child_domain = event
+                            .start_child_workflow_execution_initiated_event_attributes
+                            .as_ref()
+                            .map_or("", |attributes| attributes.domain.as_str());
+                        let child_domain_id = if child_domain.is_empty() {
+                            domain_id.to_owned()
+                        } else {
+                            let domains = state.task_gen_env.domains.as_ref().ok_or_else(|| {
+                                TypedMutableStateError::Internal(
+                                    "domain cache is not configured for child domain lookup".into(),
+                                )
+                            })?;
+                            domains.domain_id_by_name(child_domain)?
+                        };
+                        let create_request_id = if state
+                            .task_gen_env
+                            .enable_deterministic_child_workflow_request_id
+                        {
+                            super::child_workflow::deterministic_create_request_id(
+                                &workflow_execution.run_id,
+                                event.event_id,
+                                event.version,
+                            )
+                        } else {
+                            uuid::Uuid::new_v4().to_string()
+                        };
                         state.replicate_start_child_workflow_execution_initiated_event(
                             first.event_id,
                             event,
-                            request_id,
-                            domain_id,
+                            &create_request_id,
+                            &child_domain_id,
                         )?;
                     }
                     Some(EventType::ChildWorkflowExecutionStarted) => {
@@ -405,60 +421,36 @@ impl StateBuilder {
                             first.event_id,
                             event,
                         )?,
-                    Some(EventType::SemaphoreAcquireInitiated) => {
-                        // Go `ReplicateSemaphoreAcquireInitiatedEvent`: the hold derives only from the event and run.
-                        let attributes = event
-                            .semaphore_acquire_initiated_event_attributes
-                            .clone()
-                            .unwrap_or_default();
-                        let workflow_id = state.execution_info.workflow_id.clone();
-                        let owner_id = format!(
-                            "{}:{}:{}:{}",
-                            workflow_id.len(),
-                            workflow_id,
-                            state.execution_info.run_id,
-                            event.event_id
-                        );
-                        let wait_nanos =
-                            i64::from(attributes.wait_timeout_seconds.unwrap_or_default())
-                                * 1_000_000_000;
-                        state.semaphore_state.upsert_semaphore_info(
-                            super::semaphore::SemaphoreInfo {
-                                version: event.version,
-                                initiated_id: event.event_id,
-                                semaphore_name: attributes.semaphore_name,
-                                owner_id,
-                                acquire_deadline_unix_nanos: event
-                                    .timestamp
-                                    .unwrap_or_default()
-                                    .saturating_add(wait_nanos),
-                                token_id: 0,
-                            },
-                        );
-                    }
-                    Some(EventType::SemaphoreAcquired) => {
-                        let attributes = event
-                            .semaphore_acquired_event_attributes
-                            .clone()
-                            .unwrap_or_default();
-                        let mut info = state
-                            .semaphore_state
-                            .get_semaphore_info(attributes.initiated_event_id)
-                            .cloned()
-                            .ok_or(StateBuilderError::MissingSemaphoreInfo)?;
-                        info.version = event.version;
-                        info.token_id = attributes.token_id;
-                        state.semaphore_state.upsert_semaphore_info(info);
-                    }
-                    Some(EventType::SemaphoreReleased) => {
-                        let id = event
-                            .semaphore_released_event_attributes
-                            .clone()
-                            .unwrap_or_default()
-                            .initiated_event_id;
-                        state.semaphore_state.pending.remove(&id);
-                        state.semaphore_state.updates.remove(&id);
-                        state.semaphore_state.deletes.insert(id);
+                    Some(
+                        EventType::SemaphoreAcquireInitiated
+                        | EventType::SemaphoreAcquired
+                        | EventType::SemaphoreReleased
+                        | EventType::SemaphoreAcquireFailed
+                        | EventType::SemaphoreTokenLost,
+                    ) => {
+                        let action = replay_semaphore_event(
+                            &mut state.semaphore_state,
+                            &workflow_execution.workflow_id,
+                            &workflow_execution.run_id,
+                            event,
+                        )?;
+                        if !state.suppress_task_generation {
+                            match action {
+                                Some(SemaphoreTaskAction::Acquire(hold)) => {
+                                    state.run_task_generator(0, |g| {
+                                        g.generate_semaphore_acquire_tasks(&hold);
+                                        Ok(())
+                                    })?;
+                                }
+                                Some(SemaphoreTaskAction::Release(hold)) => {
+                                    state.run_task_generator(0, |g| {
+                                        g.generate_semaphore_release_task(&hold);
+                                        Ok(())
+                                    })?;
+                                }
+                                None => {}
+                            }
+                        }
                     }
                     None => return Err(StateBuilderError::UnknownEventType),
                     other => {
@@ -520,6 +512,11 @@ impl StateBuilder {
             return Err(StateBuilderError::NewRunBranchVersion);
         }
         let mut new_state = TypedMutableState::new();
+        new_state
+            .task_gen_env
+            .enable_deterministic_child_workflow_request_id = state
+            .task_gen_env
+            .enable_deterministic_child_workflow_request_id;
         new_state.version_histories = Some(cadence_api::types::VersionHistories {
             current_version_history_index: 0,
             histories: vec![cadence_api::types::VersionHistory {
@@ -723,11 +720,25 @@ impl StateBuilder {
                 // Go: no mutable state action is needed
                 Some(EventType::RequestCancelActivityTaskFailed | EventType::CancelTimerFailed) => {
                 }
-                Some(EventType::SemaphoreAcquireInitiated) => {
-                    self.replicate_semaphore_acquire_initiated(event)?
+                Some(
+                    EventType::SemaphoreAcquireInitiated
+                    | EventType::SemaphoreAcquired
+                    | EventType::SemaphoreReleased
+                    | EventType::SemaphoreAcquireFailed
+                    | EventType::SemaphoreTokenLost,
+                ) => {
+                    let info = &self.mutable_state.execution_info;
+                    replay_semaphore_event(
+                        &mut self.mutable_state.semaphore_state,
+                        info.get("workflow_id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default(),
+                        info.get("run_id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default(),
+                        event,
+                    )?;
                 }
-                Some(EventType::SemaphoreAcquired) => self.replicate_semaphore_acquired(event)?,
-                Some(EventType::SemaphoreReleased) => self.replicate_semaphore_released(event)?,
                 // Go: BadRequestError "Unknown event type"
                 _ => return Err(StateBuilderError::UnknownEventType),
             }
@@ -767,6 +778,7 @@ fn add_or_update_version_item(
 #[cfg(test)]
 mod typed_replay_tests {
     use super::*;
+    use crate::execution::mutable_state_task_generator::TaskGeneratorDomains;
     use cadence_api::{
         enums::EventType,
         service_types::WorkflowExecutionStartedEventAttributes,
@@ -788,6 +800,76 @@ mod typed_replay_tests {
             }],
         });
         state
+    }
+
+    struct ChildDomains;
+
+    impl TaskGeneratorDomains for ChildDomains {
+        fn domain_id_by_name(&self, name: &str) -> Result<String, TypedMutableStateError> {
+            Ok(format!("{name}-id"))
+        }
+
+        fn retention_days(&self, _: &str, _: &str) -> Result<Option<i32>, TypedMutableStateError> {
+            Ok(None)
+        }
+
+        fn is_global_domain(&self, _: &str) -> Result<bool, TypedMutableStateError> {
+            Ok(false)
+        }
+    }
+
+    #[test]
+    fn typed_child_replay_resolves_named_domain() {
+        let mut state = state();
+        state.execution_info.domain_id = "parent-id".into();
+        state.task_gen_env.domains = Some(std::sync::Arc::new(ChildDomains));
+        let execution = WorkflowExecution::new("parent", "run");
+        let initiated = HistoryEvent {
+            event_id: 5,
+            event_type: Some(EventType::StartChildWorkflowExecutionInitiated),
+            version: 10,
+            start_child_workflow_execution_initiated_event_attributes: Some(
+                cadence_api::tasks::StartChildWorkflowExecutionInitiatedEventAttributes {
+                    domain: "child-domain".into(),
+                    workflow_id: "child".into(),
+                    ..Default::default()
+                },
+            ),
+            ..Default::default()
+        };
+        StateBuilder::apply_events_typed(&mut state, "parent-id", "request", &execution, &[initiated])
+            .unwrap();
+        assert_eq!(
+            state.pending_child_execution_info_ids[&5].domain_id,
+            "child-domain-id"
+        );
+    }
+
+    #[test]
+    fn typed_child_replay_uses_go_request_id_when_enabled() {
+        let mut state = state();
+        state.task_gen_env.enable_deterministic_child_workflow_request_id = true;
+        state.execution_info.domain_id = "domain".into();
+        let run_id = "1d00698f-08e1-4d36-a3e2-3bf109f5d2d6";
+        let execution = WorkflowExecution::new("parent", run_id);
+        let initiated = HistoryEvent {
+            event_id: 5,
+            event_type: Some(EventType::StartChildWorkflowExecutionInitiated),
+            version: 10,
+            start_child_workflow_execution_initiated_event_attributes: Some(
+                cadence_api::tasks::StartChildWorkflowExecutionInitiatedEventAttributes {
+                    workflow_id: "child".into(),
+                    ..Default::default()
+                },
+            ),
+            ..Default::default()
+        };
+        StateBuilder::apply_events_typed(&mut state, "domain", "request", &execution, &[initiated])
+            .unwrap();
+        assert_eq!(
+            state.pending_child_execution_info_ids[&5].create_request_id,
+            "ee365b47-d0b9-5a4e-922c-d975ef2857fd",
+        );
     }
 
     #[test]
@@ -1267,6 +1349,7 @@ mod typed_replay_tests {
                     semaphore_name: "s".into(),
                     wait_timeout_seconds: Some(2),
                     decision_task_completed_event_id: 4,
+                    control: vec![1, 2],
                 },
             ),
             ..Default::default()
@@ -1286,7 +1369,7 @@ mod typed_replay_tests {
         let info = state.semaphore_state.get_semaphore_info(5).unwrap();
         assert_eq!(
             (info.token_id, info.acquire_deadline_unix_nanos),
-            (3, 1_000 + 2_000_000_000)
+            (3, 2_000_000_000)
         );
         let released = HistoryEvent {
             event_id: 7,

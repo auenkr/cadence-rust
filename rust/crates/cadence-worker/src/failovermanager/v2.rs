@@ -5,7 +5,7 @@
 //! `DomainView` keeps them in a `BTreeMap`, so they are visited sorted.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -25,17 +25,17 @@ use super::shared::{
     FailoverActivityV2Params, FailoverActivityV2Result,
 };
 use super::workflow::{
-    activity_to_workflow_error, fail, failover_activity_options, generic_workflow_error,
+    activity_to_workflow_error, fail, generic_workflow_error,
     get_all_domains, get_domains_activity_options, get_operator, timeout_type_name,
     validate_task_list_poller_info, FailoverContext, QueryResult, ERR_MSG_V2_NOT_DESTINATION_CLUSTER,
-    PAUSE_SIGNAL, QUERY_TYPE, RESUME_SIGNAL,
-    WORKFLOW_COMPLETED, WORKFLOW_INITIALIZED, WORKFLOW_PAUSED, WORKFLOW_RUNNING,
+    PAUSE_SIGNAL, QUERY_TYPE, RESUME_SIGNAL, WORKFLOW_COMPLETED, WORKFLOW_INITIALIZED,
+    WORKFLOW_PAUSED, WORKFLOW_RUNNING,
 };
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 use crate::sdk::converter;
 use crate::sdk::core::{
-    ActivityError, SignalChannel, WorkflowContext, WorkflowError, WorkflowResult, REASON_GENERIC,
-    REASON_PANIC,
+    ActivityError, ActivityOptions, RetryPolicy, SignalChannel, WorkflowContext, WorkflowError,
+    WorkflowResult, REASON_GENERIC, REASON_PANIC,
 };
 
 pub const FAILOVER_WORKFLOW_V2_ID: &str = "cadence-failover-v2";
@@ -152,6 +152,23 @@ async fn check_pause(
     st.borrow_mut().state = WORKFLOW_RUNNING;
 }
 
+fn failover_v2_activity_options(batch_size: usize) -> ActivityOptions {
+    let start_to_close = Duration::from_secs((batch_size.clamp(6, 60) as u64) * 10);
+    ActivityOptions {
+        schedule_to_start: Duration::from_secs(10),
+        start_to_close,
+        heartbeat: Duration::from_secs(60),
+        retry_policy: Some(RetryPolicy {
+            initial_interval: Duration::from_secs(2),
+            backoff_coefficient: 2.0,
+            maximum_interval: Duration::from_secs(60),
+            expiration_interval: start_to_close * 2,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
 /// Go `processInBatches` with `executeFailoverBatch(skip)` and the pause handler.
 async fn process_in_batches(
     ctx: &WorkflowContext,
@@ -186,7 +203,7 @@ async fn process_in_batches(
         match ctx
             .execute_activity(
                 super::FAILOVER_V2_ACTIVITY,
-                &failover_activity_options(),
+                &failover_v2_activity_options(batch.len()),
                 &params,
             )
             .get::<FailoverActivityV2Result>()
@@ -426,7 +443,6 @@ pub async fn get_domains_for_failover_v2_activity(
         ) else {
             continue;
         };
-        warn_if_missing_pollers(&fc, &prefs).await;
         result.preferences.push(prefs);
         result.snapshots.push(snapshot);
     }
@@ -447,10 +463,7 @@ pub async fn get_domains_for_rebalance_v2_activity(
                 "skipping domain: no rebalance required domain={} error={e:?}",
                 d.name
             ),
-            Ok(prefs) => {
-                warn_if_missing_pollers(&fc, &prefs).await;
-                res.push(prefs);
-            }
+            Ok(prefs) => res.push(prefs),
         }
     }
     // Go returns a nil slice when nothing needs rebalancing.
@@ -460,16 +473,57 @@ pub async fn get_domains_for_rebalance_v2_activity(
     encode_output(&res)
 }
 
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "PascalCase")]
+struct FailoverProgress {
+    next_index: usize,
+    #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
+    failed_domains: Vec<DomainFailoverFailure>,
+}
+
+impl FailoverProgress {
+    fn from_heartbeat(details: Option<&[u8]>, domain_count: usize) -> Self {
+        let Some(details) = details else {
+            return Self::default();
+        };
+        if let Some(progress) = converter::decode::<Self>(details)
+            .ok()
+            .filter(|progress| progress.next_index <= domain_count)
+        {
+            return progress;
+        }
+        eprintln!("Failed to read failover progress, starting from the first domain");
+        Self::default()
+    }
+}
+
 /// Go `FailoverActivityV2` / `failoverDomains`.
 pub async fn failover_activity_v2(
     fc: FailoverContext,
-    _actx: ActivityContext,
+    actx: ActivityContext,
     raw: Vec<u8>,
 ) -> ActivityOutput {
-    let params: FailoverActivityV2Params =
-        converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
-    let mut result = FailoverActivityV2Result::default();
-    for p in &params.domain_preferences {
+    let params: FailoverActivityV2Params = converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
+    let prefs = &params.domain_preferences;
+    let mut progress =
+        FailoverProgress::from_heartbeat(actx.info.heartbeat_details.as_deref(), prefs.len());
+    let failed_names: HashSet<&str> = progress
+        .failed_domains
+        .iter()
+        .map(|failure| failure.domain_name.as_str())
+        .collect();
+    let mut success_domains: Vec<_> = prefs[..progress.next_index]
+        .iter()
+        .filter(|p| !failed_names.contains(p.domain_name.as_str()))
+        .map(|p| DomainFailoverSuccess {
+            domain_name: p.domain_name.clone(),
+        })
+        .collect();
+    for (index, p) in prefs.iter().enumerate().skip(progress.next_index) {
+        if actx.is_cancelled() {
+            return Err(ActivityFailure::Canceled);
+        }
+        warn_if_missing_pollers(&fc, p).await;
         let mut req = pb::FailoverDomainRequest {
             domain_name: p.domain_name.clone(),
             skip_destination_cluster_check: params.skip_destination_cluster_check,
@@ -510,21 +564,63 @@ pub async fn failover_activity_v2(
             .failover_domain(tonic::Request::new(req))
             .await
         {
-            Err(e) => result.failed_domains.push(DomainFailoverFailure {
-                domain_name: p.domain_name.clone(),
-                error: e.message().to_owned(),
-            }),
-            Ok(_) => result.success_domains.push(DomainFailoverSuccess {
+            Err(error) => {
+                // Learn about cancellation without advancing the retry cursor.
+                let heartbeat = actx.record_heartbeat(converter::encode(&progress).ok()).await;
+                if actx.is_cancelled()
+                    || heartbeat.is_err_and(|status| status.code() == tonic::Code::NotFound)
+                {
+                    return Err(ActivityFailure::Canceled);
+                }
+                progress.failed_domains.push(DomainFailoverFailure {
+                    domain_name: p.domain_name.clone(),
+                    error: error.message().to_owned(),
+                });
+            }
+            Ok(_) => success_domains.push(DomainFailoverSuccess {
                 domain_name: p.domain_name.clone(),
             }),
         }
+        progress.next_index = index + 1;
+        let _ = actx.record_heartbeat(converter::encode(&progress).ok()).await;
+        if actx.is_cancelled() {
+            return Err(ActivityFailure::Canceled);
+        }
     }
-    encode_output(&result)
+    encode_output(&FailoverActivityV2Result {
+        success_domains,
+        failed_domains: progress.failed_domains,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failover_progress_resumes_from_go_heartbeat() {
+        let details = br#"{"NextIndex":2,"FailedDomains":[{"DomainName":"a","Error":"unavailable"}]}"#;
+        let progress = FailoverProgress::from_heartbeat(Some(details), 3);
+        assert_eq!(progress.next_index, 2);
+        assert_eq!(progress.failed_domains[0].domain_name, "a");
+        assert_eq!(
+            FailoverProgress::from_heartbeat(Some(details), 1).next_index,
+            0
+        );
+    }
+
+    #[test]
+    fn v2_timeout_scales_with_the_batch_and_stays_bounded() {
+        for (batch_size, seconds) in [(1, 60), (7, 70), (75, 600)] {
+            let options = failover_v2_activity_options(batch_size);
+            assert_eq!(options.start_to_close, Duration::from_secs(seconds));
+            assert_eq!(options.heartbeat, Duration::from_secs(60));
+            assert_eq!(
+                options.retry_policy.unwrap().expiration_interval,
+                Duration::from_secs(2 * seconds)
+            );
+        }
+    }
 
     #[test]
     fn v2_params_decode_go_json() {

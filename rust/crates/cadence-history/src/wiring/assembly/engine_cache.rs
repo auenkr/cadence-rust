@@ -66,8 +66,6 @@ pub struct EngineCore {
     /// Go `clientBean.GetRemoteAdminClient`.
     pub remote_admin_clients:
         Arc<crate::wiring::resources::replication_clients::RemoteAdminClients>,
-    /// Go `semaphoreMetadataManager`.
-    pub semaphore_metadata: Arc<dyn cadence_persistence::SemaphorePersistence>,
     /// Go `shard.GetClusterMetadata()`.
     pub cluster_metadata: Arc<dyn crate::engine::deps::ClusterMetadata>,
     /// Go `config.EnableReplicationTaskGeneration(domainID, workflowID)`.

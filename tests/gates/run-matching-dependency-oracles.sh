@@ -132,7 +132,7 @@ run_exact_ignored() { # <label> <pkg> <test> <logname>
 ########################################################################
 log "== Oracle 1: Go History peer wire oracle"
 PEER_BIN="$(dirname "$SECRET_DIR")/cadence-rust-history-peer"
-(cd "$ROOT/go" && GOTOOLCHAIN=go1.25.14 CGO_ENABLED=0 go build -trimpath \
+(cd "$ROOT/go" && CGO_ENABLED=0 go build -trimpath \
   -o "$PEER_BIN" ./tools/cadence-rust-history-peer) \
   > "$EVIDENCE_DIR/go-peer-build.log" 2>&1
 rc=$?; record go-peer-build "$rc"

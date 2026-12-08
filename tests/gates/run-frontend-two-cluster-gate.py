@@ -19,7 +19,7 @@ Steps land in OUT/steps.json. Usage:
 MySQL: CADENCE_MYSQL_{ADDR,USER,PASSWORD}; databases cadence_a, cadence_a_visibility,
 cadence_b, cadence_b_visibility must exist.
 """
-import argparse, json, os, re, secrets, signal, socket, subprocess, sys, time
+import argparse, importlib, json, os, re, secrets, signal, socket, subprocess, sys, time, uuid
 from pathlib import Path
 
 ap = argparse.ArgumentParser()
@@ -63,6 +63,8 @@ _ms = socket.socket(); _ms.bind(('127.0.0.1', 0)); prom_port = _ms.getsockname()
 dyn = (root / 'go/config/dynamicconfig/development.yaml').read_text()
 if 'worker.enableScheduler' not in dyn:
     dyn += '\nworker.enableScheduler:\n  - value: true\n'
+if plugin == 'cassandra' and args.rust_frontend_active:
+    dyn += '\nsystem.enableDistributedSemaphore:\n  - value: true\n'
 (work / 'dynamic-config.yaml').write_text(dyn)
 (work / 'rust-dynamic-config.yaml').write_text(dyn + '\nsystem.enableGRPCOutbound:\n  - value: true\n')
 
@@ -181,6 +183,57 @@ def poll(name, fn, secs=180, every=4):
         time.sleep(every)
     record(name, False, last); return False
 
+def verify_global_semaphore_metadata(domain):
+    import grpc
+
+    idl = root / 'go' / 'idls' / 'proto'
+    gen = work / 'semaphore-probe-gen'
+    gen.mkdir(exist_ok=True)
+    files = sorted((idl / 'uber/cadence/api/v1').glob('*.proto'))
+    subprocess.run([sys.executable, '-m', 'grpc_tools.protoc', f'-I{idl}', f'--python_out={gen}',
+                    f'--grpc_python_out={gen}', *files], check=True, timeout=20)
+    sys.path.insert(0, str(gen))
+    semaphore = importlib.import_module('uber.cadence.api.v1.service_semaphore_pb2')
+    semaphore_grpc = importlib.import_module('uber.cadence.api.v1.service_semaphore_pb2_grpc')
+    domains = importlib.import_module('uber.cadence.api.v1.service_domain_pb2')
+    domains_grpc = importlib.import_module('uber.cadence.api.v1.service_domain_pb2_grpc')
+    name = 'replicated-' + secrets.token_hex(5)
+    metadata = (('rpc-caller', 'semaphore-replication-gate'), ('rpc-service', 'cadence-frontend'),
+                ('rpc-encoding', 'proto'))
+    rpc = {'timeout': 15, 'metadata': metadata}
+    request = semaphore.CreateSemaphoreRequest(domain=domain, semaphore_name=name, capacity=7, bucket_capacity=2)
+    with grpc.insecure_channel(B_G) as source, grpc.insecure_channel(A_G) as destination:
+        domain_info = domains_grpc.DomainAPIStub(source).DescribeDomain(domains.DescribeDomainRequest(name=domain), **rpc)
+        domain_id = str(uuid.UUID(domain_info.domain.id))
+        primary = semaphore_grpc.SemaphoreAPIStub(source)
+        first = primary.CreateSemaphore(request, **rpc).semaphore
+        replay = primary.CreateSemaphore(request, **rpc).semaphore
+        record('global-semaphore-created-idempotently',
+               first == replay and (first.semaphore_name, first.capacity, first.bucket_capacity) == (name, 7, 2),
+               str(first))
+        non_primary = semaphore_grpc.SemaphoreAPIStub(destination)
+        try:
+            non_primary.CreateSemaphore(request, **rpc)
+        except grpc.RpcError as error:
+            record('go-non-primary-rejects-global-semaphore-create',
+                   error.code() == grpc.StatusCode.INVALID_ARGUMENT and 'not primary cluster' in (error.details() or ''),
+                   str(error))
+        else:
+            record('go-non-primary-rejects-global-semaphore-create', False, 'unexpected success')
+
+    container = os.environ['CADENCE_CASSANDRA_DOCKER_CONTAINER']
+    def read_metadata(keyspace):
+        query = (f"SELECT JSON size, bucket_size FROM {keyspace}.semaphore_metadata "
+                 f"WHERE domain_id = {domain_id} AND semaphore_name = '{name}'")
+        result = subprocess.run(['docker', 'exec', container, 'cqlsh', '-e', query],
+                                capture_output=True, text=True, timeout=15)
+        rows = [json.loads(line.strip()) for line in result.stdout.splitlines() if line.strip().startswith('{')]
+        return result.returncode == 0 and rows == [{'size': 7, 'bucket_size': 2}], result.stdout + result.stderr
+
+    source_ok, source_row = read_metadata('cadence_b')
+    record('global-semaphore-metadata-in-source', source_ok, source_row)
+    poll('global-semaphore-metadata-applied-by-go-worker', lambda: read_metadata('cadence_a'), 120)
+
 rust_env = {**os.environ, 'CADENCE_HISTORY_TCHANNEL_ADDR': f'127.0.0.1:{P["A_HIST"]}', 'CADENCE_MATCHING_TCHANNEL_ADDR': f'127.0.0.1:{P["A_RMATCH"]}'}
 def start_rust_frontend(tag, policy, target, b_transport):
     kill('rust-frontend')
@@ -209,6 +262,7 @@ try:
         ok = wait_port(P['A_FE_GRPC'], 300, 'go-a') and wait_port(P['B_HIST_GRPC'], 300, 'go-b-hmw') and wait_port(P['B_MATCH_GRPC'], 300, 'go-b-hmw')
         (work / 'rust-frontend-b.yaml').write_text(rust_yaml('noop', '', 'grpc', 'B_', ('cadence_b', 'cadence_b_visibility'), b_seeds, 'cluster1'))
         env_b = {**os.environ, 'CADENCE_HISTORY_TCHANNEL_ADDR': f'127.0.0.1:{P["B_HIST"]}', 'CADENCE_MATCHING_TCHANNEL_ADDR': f'127.0.0.1:{P["B_MATCH"]}'}
+        env_b.setdefault('RUST_LOG', 'warn,cadence_service_core=info')
         start('rust-frontend-b', [args.rust_binary, 'start', '--config', work / 'rust-frontend-b.yaml', '--root', work, '--services', 'frontend',
                                   '--history-grpc-port', P['B_HIST_GRPC'], '--data-dir', work / 'rust-frontend-b-data'], env=env_b)
         ok = ok and wait_port(P['B_FE'], 120, 'rust-frontend-b') and wait_port(P['B_FE_GRPC'], 10, 'rust-frontend-b')
@@ -226,6 +280,11 @@ try:
                 return rc == 0 and token in out, out
             return f
         poll('domain-registered-replicated-to-A', a_dom('d0'), 240)
+        if plugin == 'cassandra':
+            try:
+                verify_global_semaphore_metadata(dom)
+            except Exception as error:
+                record('global-semaphore-metadata-probe', False, repr(error))
         def retry_cooldown(*a):
             # Go domain handler rejects updates inside FailoverCoolDown ("Domain update too frequent")
             for _ in range(20):
@@ -240,12 +299,16 @@ try:
         # Isolation-group + async-workflow config set on Rust Frontend B must replicate to A
         # (Go UpdateIsolationGroups / UpdateAsyncWorkflowConfiguraton publish Update tasks;
         # Go FromDescribeDomainResponseDomain maps both into the Domain proto).
+        # The development cooldown is one second. These Thrift methods do not
+        # declare ServiceBusyError, so wait past the cooldown before each write.
+        time.sleep(1)
         rc, out = retry_cooldown('admin', 'isolation-groups', 'update-domain', '--set-drains', 'zone-gate-1')
         record('set-isolation-groups-on-rust-frontend-B', rc == 0, out)
         def a_ig():
             rc, out = cli(A_T, 'tchannel', '--domain', dom, 'admin', 'isolation-groups', 'get-domain')
             return rc == 0 and 'zone-gate-1' in out, out
         poll('isolation-groups-replicated-to-A', a_ig, 240)
+        time.sleep(1)
         rc, out = retry_cooldown('admin', 'async-wf-queue', 'update', '--json',
                       '{"Enabled":false,"PredefinedQueueName":"gate-queue","QueueType":"kafka"}')
         record('set-async-workflow-config-on-rust-frontend-B', rc == 0, out)

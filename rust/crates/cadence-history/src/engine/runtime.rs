@@ -155,6 +155,12 @@ pub trait EngineConfig: Send + Sync {
     fn long_poll_expiration_interval(&self, domain: &str) -> std::time::Duration;
     fn maximum_signals_per_execution(&self, domain: &str) -> i32;
     fn enable_history_corruption_check(&self, domain: &str) -> bool;
+    fn enable_existing_child_workflow_run_handling(&self, _domain: &str) -> bool {
+        false
+    }
+    fn enable_child_workflow_stale_branch_replacement(&self, _domain: &str) -> bool {
+        false
+    }
 }
 pub trait ShardClock: Send + Sync {
     fn set_current_time(&self, cluster: &str, timestamp: i64);
@@ -171,6 +177,7 @@ pub trait EngineMetrics: Send + Sync {
         started_time: i64,
     );
     fn replication_latency(&self, operation: &str, elapsed: std::time::Duration);
+    fn workflow_query_age_days(&self, domain: &str, close_status: &str, age_days: f64);
 }
 /// Components are supplied by the shard factory. TODO(link): factory wiring in history_engine.go.
 pub struct HistoryEngine {

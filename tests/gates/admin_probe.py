@@ -11,8 +11,9 @@ Expected values mirror Go (go/service/frontend/adminHandler.go):
   ReapplyEvents unknown domain -> NOT_FOUND
   ReapplyEvents bad batch      -> INTERNAL DeserializeBatchEvents (Go History, forwarded unchanged)
 """
-import importlib, json, os, subprocess, sys, uuid
+import importlib, json, os, subprocess, sys, time, uuid
 from pathlib import Path
+from zlib import crc32
 
 addr, domain, idl, work = sys.argv[1], sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
 gen = work / 'admin-probe-gen'
@@ -113,6 +114,181 @@ try:
         svc.DescribeWorkflowExecutionRequest(domain=domain, workflow_execution=execution), **k), 'NOT_FOUND')
 except Exception as e:
     results.append({'name': 'delete-persisted-workflow', 'ok': False, 'detail': repr(e)})
+
+def check_workflow_export():
+    from google.protobuf.wrappers_pb2 import Int64Value
+
+    workflow_id = 'export-probe-' + str(uuid.uuid4())
+    rpc = {'metadata': md, 'timeout': 15}
+    started = workflow_stub.StartWorkflowExecution(workflow.StartWorkflowExecutionRequest(
+        domain=domain, workflow_id=workflow_id, request_id=str(uuid.uuid4()),
+        workflow_type=api.WorkflowType(name='WorkflowExportProbe'),
+        task_list=tasklist.TaskList(name='workflow-export-probe'),
+        execution_start_to_close_timeout=Duration(seconds=600),
+        task_start_to_close_timeout=Duration(seconds=10),
+    ), **rpc)
+    execution = exe(workflow_id=workflow_id, run_id=started.run_id)
+    request = workflow.ExportWorkflowExecutionRequest
+    export = workflow_stub.ExportWorkflowExecution
+    check('export-running-without-stop-event', lambda **k: export(request(
+        domain=domain, workflow_execution=execution,
+    ), **k), 'INVALID_ARGUMENT', 'The running workflow has no event that the export can stop at.')
+    workflow_stub.TerminateWorkflowExecution(workflow.TerminateWorkflowExecutionRequest(
+        domain=domain, workflow_execution=execution, reason='close the export fixture',
+    ), **rpc)
+
+    full = export(request(domain=domain, workflow_execution=execution), **rpc)
+    if full.execution != execution or full.version != 1 or full.next_page_token:
+        raise ValueError('unexpected execution, version or continuation in full export')
+    if len(full.history_batches) < 2:
+        raise ValueError(f'expected separate start and termination batches, got {len(full.history_batches)}')
+
+    token = b''
+    for index, batch in enumerate(full.history_batches, 1):
+        if not batch.data or batch.checksum != crc32(batch.data).to_bytes(4, 'little'):
+            raise ValueError(f'bad checksum or empty data for batch {index}')
+        page = export(request(domain=domain, workflow_execution=execution, page_size=1,
+                              next_page_token=token), **rpc)
+        if page.execution != execution or page.version != 1 or list(page.history_batches) != [batch]:
+            raise ValueError(f'page {index} differs from the corresponding full export batch')
+        next_token = page.next_page_token
+        if bool(next_token) != (index < len(full.history_batches)) or (token and token == next_token):
+            raise ValueError(f'invalid continuation after page {index}')
+        token = next_token
+    results.append({'name': 'export-closed-workflow-pages', 'ok': True,
+                    'detail': f'run={execution.run_id} checksummed batches={len(full.history_batches)}'})
+    check('export-invalid-next-page-token', lambda **k: export(request(
+        domain=domain, workflow_execution=execution, next_page_token=b'not-json',
+    ), **k), 'INVALID_ARGUMENT', 'Invalid NextPageToken.')
+    check('export-explicit-zero-last-event', lambda **k: export(request(
+        domain=domain, workflow_execution=execution, last_event_id=Int64Value(value=0),
+    ), **k), 'INVALID_ARGUMENT', 'LastEventID is out of range')
+
+
+try:
+    check_workflow_export()
+except Exception as e:
+    results.append({'name': 'export-closed-workflow-pages', 'ok': False, 'detail': repr(e)})
+
+def check_batch_operations():
+    batch = importlib.import_module('uber.cadence.api.v1.batch_pb2')
+    service_batch = importlib.import_module('uber.cadence.api.v1.service_batch_pb2')
+    batch_grpc = importlib.import_module('uber.cadence.api.v1.service_batch_pb2_grpc')
+    visibility = importlib.import_module('uber.cadence.api.v1.service_visibility_pb2')
+    visibility_grpc = importlib.import_module('uber.cadence.api.v1.service_visibility_pb2_grpc')
+    batches = batch_grpc.BatchAPIStub(chan)
+    visible = visibility_grpc.VisibilityAPIStub(chan)
+    rpc = {'metadata': md, 'timeout': 15}
+    fixture = uuid.uuid4().hex
+    work_type = 'BatchProbe' + fixture
+    query = f"WorkflowType = '{work_type}'"
+    identity = 'batch-api-probe'
+    reason = 'verify batch operations with the pinned Go Worker'
+    signal_name = 'batch-probe-' + fixture
+    signal_input = b'"batch-probe"'
+
+    check('batch-start-no-query', lambda **k: batches.StartBatchOperation(
+        service_batch.StartBatchOperationRequest(domain=domain, batch_id=fixture), **k,
+    ), 'INVALID_ARGUMENT', 'WorkflowQuery is not set on request.')
+
+    def until(label, read, matches):
+        deadline = time.monotonic() + 60
+        while True:
+            value = read()
+            if matches(value):
+                return value
+            if time.monotonic() >= deadline:
+                raise ValueError(f'{label}: unexpected result {value}')
+            time.sleep(0.5)
+
+    targets = []
+    for index in range(8):
+        wid = f'batch-probe-{fixture}-{index}'
+        started = workflow_stub.StartWorkflowExecution(workflow.StartWorkflowExecutionRequest(
+            domain=domain, workflow_id=wid, request_id=str(uuid.uuid4()),
+            workflow_type=api.WorkflowType(name=work_type),
+            task_list=tasklist.TaskList(name='batch-probe-unpolled'),
+            execution_start_to_close_timeout=Duration(seconds=600),
+            task_start_to_close_timeout=Duration(seconds=10),
+        ), **rpc)
+        targets.append(exe(workflow_id=wid, run_id=started.run_id))
+
+    until('parked workflow visibility', lambda: visible.CountWorkflowExecutions(
+        visibility.CountWorkflowExecutionsRequest(domain=domain, query=query), **rpc,
+    ).count, lambda count: count == len(targets))
+
+    def start_request(batch_id, name):
+        return service_batch.StartBatchOperationRequest(
+            domain=domain, batch_id=batch_id, query=query, identity=identity, reason=reason,
+            limits=batch.BatchOperationLimits(rps=1, concurrency=1, page_size=2),
+            operation=batch.BatchOperation(signal=batch.SignalBatchOperation(
+                signal_name=name, input=api.Payload(data=signal_input),
+            )),
+        )
+
+    def describe(batch_id):
+        return batches.DescribeBatchOperation(service_batch.DescribeBatchOperationRequest(
+            domain=domain, batch_id=batch_id,
+        ), **rpc)
+
+    def history(domain_name, execution):
+        return workflow_stub.GetWorkflowExecutionHistory(workflow.GetWorkflowExecutionHistoryRequest(
+            domain=domain_name, workflow_execution=execution, page_size=100,
+        ), **rpc).history.events
+
+    completed_id = 'completed-' + fixture
+    request = start_request(completed_id, signal_name)
+    for _ in range(2):
+        if batches.StartBatchOperation(request, **rpc).batch_id != completed_id:
+            raise ValueError('Start did not return the same BatchID on retry')
+    batches.UpdateBatchOperation(service_batch.UpdateBatchOperationRequest(
+        domain=domain, batch_id=completed_id, rps=4, concurrency=2, identity=identity,
+    ), **rpc)
+    completed = until('completed batch', lambda: describe(completed_id),
+                      lambda response: response.state == batch.BATCH_OPERATION_STATE_COMPLETED)
+    if (completed.reason, completed.started_by) != (reason, identity) or not completed.HasField('close_time'):
+        raise ValueError(f'completed batch metadata differs: {completed}')
+
+    batch_workflow = exe(workflow_id=f'cadence-sys-batch-operation:{domain}:{completed_id}')
+    tune_events = [event.workflow_execution_signaled_event_attributes
+                   for event in history('cadence-batcher', batch_workflow)
+                   if event.workflow_execution_signaled_event_attributes.signal_name == 'cadence-sys-batch-tune-signal']
+    if len(tune_events) != 1 or json.loads(tune_events[0].input.data) != {'RPS': 4, 'Concurrency': 2}:
+        raise ValueError(f'expected one persisted tune signal with updated limits, got {tune_events}')
+    for target in targets:
+        signals = [event.workflow_execution_signaled_event_attributes for event in history(domain, target)]
+        if not any(signal.signal_name == signal_name and signal.input.data == signal_input for signal in signals):
+            raise ValueError(f'Go batcher did not deliver the signal to {target}')
+    results.append({'name': 'batch-worker-completion', 'ok': True, 'detail': json.dumps({
+        'batch_id': completed_id, 'target_runs': [target.run_id for target in targets],
+    })})
+
+    stopped_id = 'stopped-' + fixture
+    batches.StartBatchOperation(start_request(stopped_id, 'stop-' + signal_name), **rpc)
+    stop = service_batch.StopBatchOperationRequest(domain=domain, batch_id=stopped_id, reason=reason, identity=identity)
+    batches.StopBatchOperation(stop, **rpc)
+    batches.StopBatchOperation(stop, **rpc)
+    stopped = describe(stopped_id)
+    if stopped.state != batch.BATCH_OPERATION_STATE_STOPPED:
+        raise ValueError(f'Stop did not terminate the batch workflow: {stopped}')
+
+    for batch_id, state in [(completed_id, batch.BATCH_OPERATION_STATE_COMPLETED),
+                            (stopped_id, batch.BATCH_OPERATION_STATE_STOPPED)]:
+        response = until(f'listed batch {batch_id}', lambda: batches.ListBatchOperations(
+            service_batch.ListBatchOperationsRequest(domain=domain, state=state, page_size=10), **rpc,
+        ), lambda response: any(entry.batch_id == batch_id for entry in response.batch_operations))
+        entries = [entry for entry in response.batch_operations if entry.batch_id == batch_id]
+        if len(entries) != 1 or entries[0].state != state or entries[0].started_by != identity:
+            raise ValueError(f'filtered list returned unexpected entries: {entries}')
+    results.append({'name': 'batch-stop-and-list', 'ok': True,
+                    'detail': json.dumps({'completed': completed_id, 'stopped': stopped_id})})
+
+
+if os.environ.get('ADMIN_PROBE_BATCH') == '1':
+    try:
+        check_batch_operations()
+    except Exception as e:
+        results.append({'name': 'batch-operations', 'ok': False, 'detail': repr(e)})
 
 # Corrupt mutable state: remove a middle history_node batch row directly in the database
 # (Go's "eventID is not continuous" corruption), then MaintainCorruptWorkflow must delete the

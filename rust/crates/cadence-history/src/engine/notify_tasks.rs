@@ -35,6 +35,8 @@ pub struct NotifiedTask {
 pub enum FullPersistedTask {
     Transfer(cadence_persistence::history_contract::TransferTask),
     Timer(cadence_persistence::history_contract::TimerTask),
+    /// Visibility (category 4) task; Go stores it as a `TransferTaskInfo` blob.
+    Visibility(cadence_persistence::history_contract::TransferTask),
 }
 impl NotifiedTask {
     /// Notified view of a persisted transfer task.
@@ -46,6 +48,13 @@ impl NotifiedTask {
             visibility_timestamp: t.visibility_time_unix_nanos,
             kind: NotifiedTaskKind::Generic,
             full: Some(FullPersistedTask::Transfer(t.clone())),
+        }
+    }
+    /// Notified view of a persisted visibility (category 4) task.
+    pub fn from_visibility(t: &cadence_persistence::history_contract::TransferTask) -> Self {
+        Self {
+            full: Some(FullPersistedTask::Visibility(t.clone())),
+            ..Self::from_transfer(t)
         }
     }
     /// Notified view of a persisted timer task.
@@ -102,6 +111,31 @@ impl HistoryEngine {
             "transfer processor not found",
             info,
         );
+    }
+    /// `NotifyNewVisibilityTasks`: wakes the visibility queue processor, if one is running.
+    pub fn notify_new_visibility_tasks(&self, info: &NotifyTaskInfo) {
+        let Some(task) = info.tasks.first() else {
+            return;
+        };
+        let cluster_name = match self
+            .cluster_metadata
+            .cluster_name_for_failover_version(task.version)
+        {
+            Ok(name) => name,
+            Err(err) => {
+                tracing::warn!(error = %err, value = task.version, task_id = task.task_id, "cluster name for failover version not found");
+                return;
+            }
+        };
+        let Some(processor) = self.queue_processors.get(&HistoryTaskCategory::Visibility) else {
+            // visibility tasks are persisted, but no processor is running to pick them up
+            tracing::warn!(
+                task_id = task.task_id,
+                "visibility processor not found"
+            );
+            return;
+        };
+        processor.notify_new_task(&cluster_name, info);
     }
     /// `NotifyNewTimerTasks`
     pub fn notify_new_timer_tasks(&self, info: &NotifyTaskInfo) {
@@ -223,6 +257,32 @@ mod full_task_tests {
         let n = NotifiedTask::from_transfer(&t);
         assert_eq!(n.full, Some(FullPersistedTask::Transfer(t.clone())));
         assert_eq!((n.task_id, n.version, n.visibility_timestamp), (42, 7, 99));
+    }
+
+    #[test]
+    fn visibility_notification_carries_transfer_blob_task() {
+        let t = pc::TransferTask {
+            domain_id: "d".into(),
+            workflow_id: "w".into(),
+            run_id: "r".into(),
+            task_id: 44,
+            task_type: 6,
+            version: 9,
+            visibility_time_unix_nanos: 101,
+            ..Default::default()
+        };
+        let n = NotifiedTask::from_visibility(&t);
+        assert_eq!(n.full, Some(FullPersistedTask::Visibility(t.clone())));
+        assert_eq!(
+            (n.task_id, n.task_type, n.version, n.visibility_timestamp),
+            (44, 6, 9, 101)
+        );
+        let p = crate::wiring::persistence::queues::SqlHistoryTask::from_visibility(t);
+        assert_eq!(crate::queuev2::deps::PersistenceTask::get_task_id(&p), 44);
+        assert_eq!(
+            crate::queuev2::deps::PersistenceTask::get_task_key(&p),
+            crate::queuev2::deps::HistoryTaskKey::new_immediate(44)
+        );
     }
 
     #[test]

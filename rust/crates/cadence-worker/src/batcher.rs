@@ -1,6 +1,8 @@
 //! Batch system workflow wire names from Go `batcher`.
 use std::collections::VecDeque;
 
+use cadence_api::batch::BatchOperation;
+
 pub mod activity;
 pub mod grpc;
 pub mod workflow;
@@ -223,12 +225,64 @@ pub struct BatchParams {
     pub non_retryable_errors: Option<Vec<String>>,
     #[serde(rename = "Progress")]
     pub progress: Option<HeartBeatDetails>,
+    #[serde(rename = "Operation", skip_serializing_if = "Option::is_none")]
+    pub operation: Option<BatchOperation>,
+}
+
+impl BatchParams {
+    pub fn normalize_operation(&mut self) {
+        let Some(op) = &self.operation else { return };
+        self.batch_type = match op.operation_type {
+            Some(1) => {
+                if let Some(settings) = &op.terminate_batch_operation {
+                    self.terminate_params.terminate_children = settings.terminate_children;
+                }
+                "terminate"
+            }
+            Some(2) => {
+                if let Some(settings) = &op.cancel_batch_operation {
+                    self.cancel_params.cancel_children = settings.cancel_children;
+                }
+                "cancel"
+            }
+            Some(3) => {
+                if let Some(settings) = &op.signal_batch_operation {
+                    let payload = settings.input.as_deref().unwrap_or_default();
+                    let mut input = String::with_capacity(payload.len());
+                    for chunk in payload.utf8_chunks() {
+                        input.push_str(chunk.valid());
+                        for _ in chunk.invalid() {
+                            input.push(char::REPLACEMENT_CHARACTER);
+                        }
+                    }
+                    self.signal_params = SignalParams {
+                        signal_name: settings.signal_name.clone(),
+                        input,
+                    };
+                }
+                "signal"
+            }
+            Some(4) => {
+                if let Some(settings) = &op.replicate_batch_operation {
+                    self.replicate_params = ReplicateParams {
+                        source_cluster: settings.source_cluster.clone(),
+                        target_cluster: settings.target_cluster.clone(),
+                    };
+                }
+                "replicate"
+            }
+            Some(5) => "refresh",
+            _ => "",
+        }
+        .to_owned();
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ValidatedBatchParams(pub BatchParams);
 
 pub fn validate_and_default(mut params: BatchParams) -> Result<ValidatedBatchParams, String> {
+    params.normalize_operation();
     if params.batch_type.is_empty()
         || params.reason.is_empty()
         || params.domain_name.is_empty()
@@ -328,6 +382,23 @@ mod tests {
             })
             .unwrap_err(),
             "not supported batch type: invalid"
+        );
+    }
+
+    #[test]
+    fn go_typed_batch_input_overrides_legacy_settings_and_keeps_the_operation() {
+        let params: super::BatchParams = serde_json::from_str(
+            r#"{"DomainName":"d","Query":"q","Reason":"r","BatchType":"terminate","Operation":{"operationType":3,"signalBatchOperation":{"signalName":"refresh","input":"WzFd"}}}"#,
+        )
+        .unwrap();
+        let params = super::validate_and_default(params).unwrap().0;
+        assert_eq!(params.batch_type, "signal");
+        assert_eq!(params.signal_params.signal_name, "refresh");
+        assert_eq!(params.signal_params.input, "[1]");
+        let activity_payload = serde_json::to_value(&params).unwrap();
+        assert_eq!(
+            activity_payload["Operation"]["signalBatchOperation"]["input"],
+            "WzFd"
         );
     }
 

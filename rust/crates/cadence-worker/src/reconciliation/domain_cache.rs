@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use cadence_persistence::matching_domain_metadata::DomainMetadataPersistence;
+use cadence_persistence::matching_domain_metadata::{DomainMetadataPersistence, DomainReadError};
 
 /// Go `persistence.DomainStatusDeprecated` / `DomainStatusDeleted`.
 pub const DOMAIN_STATUS_DEPRECATED: i32 = 1;
@@ -60,9 +60,73 @@ impl DomainEntry {
 }
 
 pub trait DomainCache: Send + Sync {
-    fn get_domain_by_id(&self, id: &str) -> Result<DomainEntry, String>;
+    fn get_domain(&self, id: &str) -> Result<DomainEntry, DomainReadError>;
+
+    fn get_domain_by_id(&self, id: &str) -> Result<DomainEntry, String> {
+        self.get_domain(id).map_err(|error| match error {
+            DomainReadError::NotFound(message) | DomainReadError::Other(message) => message,
+        })
+    }
+
     fn get_domain_name(&self, id: &str) -> Result<String, String> {
         self.get_domain_by_id(id).map(|d| d.name)
+    }
+}
+
+const NEGATIVE_TTL: Duration = Duration::from_secs(10);
+const MAX_NEGATIVE_ENTRIES: usize = 1000;
+
+/// One cache per scan or fix activity. Cache only typed misses.
+pub struct NegativeDomainCache {
+    inner: Arc<dyn DomainCache>,
+    missing: Mutex<HashMap<String, MissingDomain>>,
+}
+
+struct MissingDomain {
+    error: String,
+    expires: Instant,
+    last_used: Instant,
+}
+
+impl NegativeDomainCache {
+    pub fn new(inner: Arc<dyn DomainCache>) -> Self {
+        Self { inner, missing: Mutex::default() }
+    }
+}
+
+impl DomainCache for NegativeDomainCache {
+    fn get_domain(&self, id: &str) -> Result<DomainEntry, DomainReadError> {
+        let now = Instant::now();
+        {
+            let mut missing = self.missing.lock().expect("negative domain cache lock");
+            if let Some(entry) = missing.get_mut(id) {
+                if now < entry.expires {
+                    entry.last_used = now;
+                    return Err(DomainReadError::NotFound(entry.error.clone()));
+                }
+                missing.remove(id);
+            }
+        }
+        let result = self.inner.get_domain(id);
+        if let Err(DomainReadError::NotFound(error)) = &result {
+            let now = Instant::now();
+            let mut missing = self.missing.lock().expect("negative domain cache lock");
+            if missing.len() == MAX_NEGATIVE_ENTRIES && !missing.contains_key(id) {
+                let oldest = missing
+                    .iter()
+                    .min_by_key(|(_, entry)| (entry.expires > now, entry.last_used))
+                    .expect("full negative domain cache")
+                    .0
+                    .clone();
+                missing.remove(&oldest);
+            }
+            missing.insert(id.to_string(), MissingDomain {
+                error: error.clone(),
+                expires: now + NEGATIVE_TTL,
+                last_used: now,
+            });
+        }
+        result
     }
 }
 
@@ -82,13 +146,13 @@ impl PersistenceDomainCache {
 }
 
 impl DomainCache for PersistenceDomainCache {
-    fn get_domain_by_id(&self, id: &str) -> Result<DomainEntry, String> {
+    fn get_domain(&self, id: &str) -> Result<DomainEntry, DomainReadError> {
         if let Some((at, e)) = self.entries.lock().unwrap().get(id) {
             if at.elapsed() < REFRESH {
                 return Ok(e.clone());
             }
         }
-        let d = self.md.get_domain(None, Some(id))?;
+        let d = self.md.get_domain_typed(None, Some(id))?;
         let e = DomainEntry {
             id: id.to_string(),
             name: d.info.name.clone(),
@@ -104,6 +168,36 @@ impl DomainCache for PersistenceDomainCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Default)]
+    struct MissingDomains {
+        reads: AtomicUsize,
+    }
+
+    impl DomainCache for MissingDomains {
+        fn get_domain(&self, id: &str) -> Result<DomainEntry, DomainReadError> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            if id == "unavailable" {
+                return Err(DomainReadError::Other(id.to_owned()));
+            }
+            Err(DomainReadError::NotFound(id.to_owned()))
+        }
+    }
+
+    #[test]
+    fn negative_cache_reuses_only_missing_domains_until_expiry() {
+        let store = Arc::new(MissingDomains::default());
+        let cache = NegativeDomainCache::new(store.clone());
+        for _ in 0..2 {
+            assert!(matches!(cache.get_domain("missing"), Err(DomainReadError::NotFound(_))));
+            assert!(matches!(cache.get_domain("unavailable"), Err(DomainReadError::Other(_))));
+        }
+        assert_eq!(store.reads.load(Ordering::SeqCst), 3);
+        cache.missing.lock().unwrap().get_mut("missing").unwrap().expires = Instant::now();
+        assert!(cache.get_domain_by_id("missing").is_err());
+        assert_eq!(store.reads.load(Ordering::SeqCst), 4);
+    }
 
     #[test]
     fn fnv_matches_go() {

@@ -57,6 +57,7 @@ pub trait Metrics {
     fn increment_error(&self, _operation: &str, _tags: &[MetricTag], counter: Counter) {
         self.increment(counter);
     }
+    fn increment_async_request_missing_request_id(&self, _tags: &[MetricTag]) {}
     fn increment_requests(&self, _operation: &str) {}
     fn record_operation(
         &self,
@@ -115,7 +116,12 @@ pub fn request_tags(operation: &str, request: &serde_json::Value) -> Vec<MetricT
         | "ListClosedWorkflowExecutions"
         | "ListOpenWorkflowExecutions"
         | "ListWorkflowExecutions"
-        | "ScanWorkflowExecutions" => add("wf-domain-name", domain()),
+        | "ScanWorkflowExecutions"
+        | "StartBatchOperation"
+        | "DescribeBatchOperation"
+        | "ListBatchOperations"
+        | "StopBatchOperation"
+        | "UpdateBatchOperation" => add("wf-domain-name", domain()),
         "DescribeTaskList" => {
             add("wf-domain-name", domain());
             let task_list = request.get("taskList").unwrap_or(&serde_json::Value::Null);
@@ -125,6 +131,7 @@ pub fn request_tags(operation: &str, request: &serde_json::Value) -> Vec<MetricT
         }
         "DescribeWorkflowExecution"
         | "DiagnoseWorkflowExecution"
+        | "ExportWorkflowExecution"
         | "RequestCancelWorkflowExecution"
         | "ResetWorkflowExecution"
         | "RestartWorkflowExecution"

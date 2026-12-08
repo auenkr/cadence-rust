@@ -137,6 +137,14 @@ impl<'a> TransactionManagerImpl<'a> {
         events: &WorkflowEvents,
     ) -> NdcResult<(UpdateWorkflowMode, TransactionPolicy)> {
         let is_current = self.is_workflow_current(target)?;
+        if target.mutable_state().get_execution_info().import_in_progress {
+            let mode = if is_current {
+                UpdateWorkflowMode::UpdateCurrent
+            } else {
+                UpdateWorkflowMode::BypassCurrent
+            };
+            return Ok((mode, TransactionPolicy::Passive));
+        }
         let is_running = target.mutable_state().is_workflow_execution_running();
         let target_active_cluster = self.env.get_active_cluster_name(target.mutable_state())?;
         let current_cluster = self.env.get_current_cluster_name();

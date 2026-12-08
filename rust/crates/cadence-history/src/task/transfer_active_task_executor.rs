@@ -4,7 +4,10 @@ use super::{
     task_util::get_transfer_task_metrics_scope, task_util::verify_task_version,
     transfer_task_executor_base::*,
 };
+use crate::execution::semaphore::SemaphoreInfo;
 use async_trait::async_trait;
+use cadence_api::enums::SemaphoreAcquireFailedCause;
+use cadence_api::types::VersionHistoryItem;
 use std::{
     collections::{BTreeMap, HashSet},
     future::Future,
@@ -101,6 +104,7 @@ pub struct ActiveExecutionInfo {
     pub parent_domain_id: String,
     pub parent_workflow_id: String,
     pub parent_run_id: String,
+    pub first_execution_run_id: String,
     pub initiated_id: i64,
     pub workflow_type_name: String,
     pub close_status: i32,
@@ -184,6 +188,7 @@ pub struct HistoryStartWorkflowRequest {
     pub now: Time,
     pub partition_config: BytesMap,
     pub parent_execution_info: Option<ParentExecutionInfo>,
+    pub parent_version_history_items: Vec<VersionHistoryItem>,
 }
 #[derive(Clone, Debug)]
 pub struct RecordChildExecutionCompletedRequest {
@@ -192,6 +197,8 @@ pub struct RecordChildExecutionCompletedRequest {
     pub initiated_id: i64,
     pub completed_execution: WorkflowExecutionRef,
     pub completion_event: CloseEvent,
+    pub first_execution_run_id: String,
+    pub child_start_version: Option<i64>,
 }
 #[derive(Clone, Debug)]
 pub struct HistoryRequestCancelRequest {
@@ -263,10 +270,11 @@ pub struct ResetPointInfo {
     pub binary_checksum: String,
     pub first_decision_completed_id: i64,
 }
-/// `execution.VersionHistory` subset used by resetWorkflow.
+/// Current branch information used by reset and child start.
 pub trait ResetVersionHistory: Send + Sync {
     fn get_event_version(&self, event_id: i64) -> Result<i64>;
     fn get_branch_token(&self) -> Vec<u8>;
+    fn items(&self) -> &[VersionHistoryItem];
 }
 /// Arguments of `reset.WorkflowResetter.ResetWorkflow`.
 #[derive(Clone)]
@@ -301,6 +309,23 @@ pub trait ActiveMutableState: DecisionState {
     fn activity_info(&self, schedule_id: i64) -> Option<ActiveActivityInfo>;
     fn decision_info(&self, schedule_id: i64) -> Option<ActiveDecisionInfo>;
     fn request_cancel_info(&self, initiated_id: i64) -> Option<RequestCancelInfo>;
+    fn semaphore_info(&self, _initiated_id: i64) -> Option<SemaphoreInfo> {
+        None
+    }
+    fn fail_semaphore_acquire(
+        &self,
+        _initiated_id: i64,
+        _cause: SemaphoreAcquireFailedCause,
+    ) -> Result<()> {
+        Err(TaskError::InternalService(
+            "semaphore transitions unavailable".into(),
+        ))
+    }
+    fn record_semaphore_grant(&self, _initiated_id: i64, _token_id: i32) -> Result<()> {
+        Err(TaskError::InternalService(
+            "semaphore transitions unavailable".into(),
+        ))
+    }
     fn signal_info(&self, initiated_id: i64) -> Option<SignalInfo>;
     fn child_execution_info(&self, initiated_id: i64) -> Option<ChildExecutionInfo>;
     fn pending_child_execution_infos(&self) -> BTreeMap<i64, ChildExecutionInfo>;
@@ -399,8 +424,48 @@ pub trait TransferActiveDependencies: Send + Sync {
         run_id: &str,
         timeout: Duration,
     ) -> Result<Arc<dyn ActiveTransferContext>>;
+    async fn semaphore_owner_bucket(
+        &self,
+        _domain_id: &str,
+        _name: &str,
+        _owner_id: &str,
+    ) -> Result<Option<i32>> {
+        Err(TaskError::InternalService(
+            "semaphore metadata unavailable".into(),
+        ))
+    }
+    async fn acquire_semaphore(
+        &self,
+        _domain_id: &str,
+        _bucket: i32,
+        _hold: &SemaphoreInfo,
+    ) -> Result<Option<i32>> {
+        Err(TaskError::InternalService(
+            "Matching semaphore client unavailable".into(),
+        ))
+    }
+    async fn release_semaphore(
+        &self,
+        _domain_id: &str,
+        _name: &str,
+        _bucket: i32,
+        _owner_id: String,
+    ) -> Result<()> {
+        Err(TaskError::InternalService(
+            "Matching semaphore client unavailable".into(),
+        ))
+    }
     // workflowcache.WFCache
     fn allow_internal(&self, domain_id: &str, workflow_id: &str) -> bool;
+    async fn child_chain_start_version(
+        &self,
+        _task: &dyn PersistenceTask,
+        _first_run_id: &str,
+        _closed_run_policy: Option<&ActiveClusterSelectionPolicy>,
+        closed_run_start_version: i64,
+    ) -> Result<i64> {
+        Ok(closed_run_start_version)
+    }
     // history.Client
     async fn record_child_execution_completed(
         &self,
@@ -463,13 +528,20 @@ pub trait TransferActiveDependencies: Send + Sync {
 pub struct TransferActiveTaskExecutor {
     pub base: TransferTaskExecutorBase,
     pub dependencies: Arc<dyn TransferActiveDependencies>,
+    pub(super) queue_metrics_scope: ScopeIdx,
+    pub(super) workflow_started_metrics_scope: ScopeIdx,
 }
 /// `NewTransferActiveTaskExecutor`
 pub fn new_transfer_active_task_executor(
     base: TransferTaskExecutorBase,
     dependencies: Arc<dyn TransferActiveDependencies>,
 ) -> Arc<dyn Executor> {
-    Arc::new(TransferActiveTaskExecutor { base, dependencies })
+    Arc::new(TransferActiveTaskExecutor {
+        base,
+        dependencies,
+        queue_metrics_scope: "TransferQueueProcessorScope",
+        workflow_started_metrics_scope: metrics::TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE,
+    })
 }
 
 fn tg(key: &'static str, value: &str) -> Tag {
@@ -515,7 +587,7 @@ impl TransferActiveTaskExecutor {
         self.base
             .shard
             .get_metrics_client()
-            .scope("TransferQueueProcessorScope", vec![])
+            .scope(self.queue_metrics_scope, vec![])
     }
     fn now(&self) -> Time {
         self.base.shard.get_time_source().now()
@@ -932,6 +1004,17 @@ impl TransferActiveTaskExecutor {
                 + i64::from(start_event.first_decision_task_backoff_seconds) * 1_000_000_000;
         }
         let has_parent = ms.has_parent_execution();
+        let reply_to_parent_workflow = reply_to_parent_workflow_if_applicable
+            && has_parent
+            && !execution_info.is_continued_as_new;
+        let first_run_id = &execution_info.first_execution_run_id;
+        let closed_run_start_version = if reply_to_parent_workflow
+            && execution_info.parent_domain_id == task.get_domain_id()
+        {
+            Some(ms.start_version()?)
+        } else {
+            None
+        };
         // we've gathered all necessary information from mutable state.
         // release the context lock since we no longer need mutable state builder and
         // the rest of logic is making RPC call, which takes time.
@@ -963,10 +1046,22 @@ impl TransferActiveTaskExecutor {
         }
         // Communicate the result to parent execution if this is Child Workflow execution
         // and parent domain is in the same cluster
-        let reply_to_parent_workflow = reply_to_parent_workflow_if_applicable
-            && has_parent
-            && !execution_info.is_continued_as_new;
         if reply_to_parent_workflow {
+            let child_start_version = match closed_run_start_version {
+                Some(version) if !first_run_id.is_empty() && first_run_id != task.get_run_id() => {
+                    Some(
+                        self.dependencies
+                            .child_chain_start_version(
+                                task,
+                                first_run_id,
+                                execution_info.active_cluster_selection_policy.as_ref(),
+                                version,
+                            )
+                            .await?,
+                    )
+                }
+                version => version,
+            };
             let request = RecordChildExecutionCompletedRequest {
                 domain_uuid: execution_info.parent_domain_id.clone(),
                 workflow_execution: execution_ref(
@@ -976,6 +1071,8 @@ impl TransferActiveTaskExecutor {
                 initiated_id: execution_info.initiated_id,
                 completed_execution: execution_ref(task.get_workflow_id(), task.get_run_id()),
                 completion_event: completion_event.clone(),
+                first_execution_run_id: first_run_id.clone(),
+                child_start_version,
             };
             let result = self
                 .rpc_with_timeout(self.dependencies.record_child_execution_completed(request))
@@ -1136,6 +1233,102 @@ impl TransferActiveTaskExecutor {
         )
         .await
     }
+    pub async fn process_acquire_semaphore(&self, task: &AcquireSemaphoreTask) -> Result<()> {
+        let ctx = self
+            .get_context(task.domain_id(), task.workflow_id(), task.run_id())
+            .await?;
+        let result = async {
+            let Some(ms) = ctx
+                .load_mutable_state(
+                    task,
+                    &self.queue_scope(),
+                    &self.base.logger,
+                    task.initiated_id,
+                )
+                .await?
+            else {
+                return Ok(());
+            };
+            if !ms.is_workflow_execution_running() {
+                return Ok(());
+            }
+            let Some(hold) = ms.semaphore_info(task.initiated_id) else {
+                return Ok(());
+            };
+            if hold.token_id > 0
+                || !verify_task_version(
+                    &self.base.shard,
+                    &self.base.logger,
+                    task.domain_id(),
+                    hold.version,
+                    task.get_version(),
+                    task,
+                )?
+            {
+                return Ok(());
+            }
+
+            // Keep the workflow locked through Matching and the durable update.
+            match self
+                .dependencies
+                .semaphore_owner_bucket(task.domain_id(), &hold.semaphore_name, &hold.owner_id)
+                .await?
+            {
+                Some(bucket) => {
+                    let token = tokio::time::timeout(
+                        TASK_RPC_CALL_TIMEOUT,
+                        self.dependencies
+                            .acquire_semaphore(task.domain_id(), bucket, &hold),
+                    )
+                    .await
+                    .map_err(|_| TaskError::ContextDeadlineExceeded)??;
+                    let Some(token) = token else {
+                        return Ok(());
+                    };
+                    ms.record_semaphore_grant(task.initiated_id, token)?;
+                }
+                None => ms.fail_semaphore_acquire(
+                    task.initiated_id,
+                    SemaphoreAcquireFailedCause::NotFound,
+                )?,
+            }
+            ms.schedule_decision()?;
+            ctx.update_workflow_execution_as_active(self.now()).await
+        }
+        .await;
+        ctx.release(result.clone().err());
+        result
+    }
+
+    pub async fn process_release_semaphore(&self, task: &ReleaseSemaphoreTask) -> Result<()> {
+        let owner_id = cadence_common::semaphore::Owner {
+            workflow_id: task.workflow_id().into(),
+            run_id: task.run_id().into(),
+            hold_id: task.initiated_id,
+        }
+        .encode();
+        let Some(bucket) = self
+            .dependencies
+            .semaphore_owner_bucket(task.domain_id(), &task.semaphore_name, &owner_id)
+            .await?
+        else {
+            tracing::warn!(
+                domain_id = task.domain_id(),
+                semaphore_name = %task.semaphore_name,
+                owner_id,
+                "Semaphore metadata missing during release",
+            );
+            return Ok(());
+        };
+        self.rpc_with_timeout(self.dependencies.release_semaphore(
+            task.domain_id(),
+            &task.semaphore_name,
+            bucket,
+            owner_id,
+        ))
+        .await
+    }
+
     pub async fn process_signal_execution(&self, task: &SignalExecutionTask) -> Result<()> {
         let ctx = self
             .get_context(task.domain_id(), task.workflow_id(), task.run_id())
@@ -1351,6 +1544,9 @@ impl TransferActiveTaskExecutor {
         let attributes = ms
             .child_execution_initiated_event(initiated_event_id)
             .await?;
+        let parent_version_history_items = ms
+            .current_version_history()?
+            .map_or_else(Vec::new, |history| history.items().to_vec());
         let child_run_id = match self
             .start_workflow_with_retry(
                 task,
@@ -1359,6 +1555,7 @@ impl TransferActiveTaskExecutor {
                 &attributes,
                 ms.execution_info().partition_config,
                 ms.execution_info().active_cluster_selection_policy,
+                parent_version_history_items,
             )
             .await
         {
@@ -1449,7 +1646,7 @@ impl TransferActiveTaskExecutor {
     ) -> Result<()> {
         let workflow_started_scope = get_or_create_domain_tagged_scope(
             &self.base.shard,
-            metrics::TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE,
+            self.workflow_started_metrics_scope,
             task.get_domain_id(),
             &self.base.logger,
         );
@@ -2153,6 +2350,7 @@ impl TransferActiveTaskExecutor {
         attributes: &StartChildAttributes,
         partition_config: BytesMap,
         active_cluster_selection_policy: Option<ActiveClusterSelectionPolicy>,
+        parent_version_history_items: Vec<VersionHistoryItem>,
     ) -> Result<String> {
         // Get parent domain name
         let domain_name = match self
@@ -2186,6 +2384,7 @@ impl TransferActiveTaskExecutor {
             execution: execution_ref(task.workflow_id(), task.run_id()),
             initiated_id: task.initiated_id,
         });
+        history_start_req.parent_version_history_items = parent_version_history_items;
         let response: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         let deps = &self.dependencies;
         self.rpc_with_retry(|| {
@@ -2436,6 +2635,10 @@ impl Executor for TransferActiveTaskExecutor {
                 self.process_record_child_execution_completed(t).await
             } else if let Some(t) = info.as_any().downcast_ref::<CancelExecutionTask>() {
                 self.process_cancel_execution(t).await
+            } else if let Some(t) = info.as_any().downcast_ref::<AcquireSemaphoreTask>() {
+                self.process_acquire_semaphore(t).await
+            } else if let Some(t) = info.as_any().downcast_ref::<ReleaseSemaphoreTask>() {
+                self.process_release_semaphore(t).await
             } else if let Some(t) = info.as_any().downcast_ref::<SignalExecutionTask>() {
                 self.process_signal_execution(t).await
             } else if let Some(t) = info.as_any().downcast_ref::<StartChildExecutionTask>() {

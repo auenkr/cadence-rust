@@ -46,6 +46,12 @@ impl Handler for HistoryHandler {
     async fn health(&self) -> HResult<crate::engine::types::HealthStatus> {
         self.wrapped.health().await
     }
+    async fn enqueue_async_workflow_message(
+        &self,
+        request: Option<&crate::engine::types::EnqueueAsyncWorkflowMessageRequest>,
+    ) -> HResult<i64> {
+        self.wrapped.enqueue_async_workflow_message(request).await
+    }
     async fn close_shard(
         &self,
         request: Option<&cadence_api::admin::CloseShardRequest>,
@@ -178,6 +184,12 @@ impl Handler for HistoryHandler {
     ) -> HResult<()> {
         self.wrapped.record_child_execution_completed(request).await
     }
+    async fn record_semaphore_acquired(
+        &self,
+        request: Option<&crate::engine::types::RecordSemaphoreAcquiredRequest>,
+    ) -> HResult<()> {
+        self.wrapped.record_semaphore_acquired(request).await
+    }
     async fn record_decision_task_started(
         &self,
         request: Option<&crate::engine::types::RecordDecisionTaskStartedRequest>,
@@ -207,6 +219,16 @@ impl Handler for HistoryHandler {
         request: Option<&crate::engine::types::ReplicateEventsV2Request>,
     ) -> HResult<()> {
         self.wrapped.replicate_events_v2(request).await
+    }
+    async fn replicate_workflow_preparing_ended(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> HResult<()> {
+        self.wrapped
+            .replicate_workflow_preparing_ended(domain_id, workflow_id, run_id)
+            .await
     }
     async fn request_cancel_workflow_execution(
         &self,

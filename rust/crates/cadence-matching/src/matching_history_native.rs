@@ -23,6 +23,7 @@ const GET_MUTABLE_STATE: &str = "/uber.cadence.history.v1.HistoryAPI/GetMutableS
 const DESCRIBE_WORKFLOW_EXECUTION: &str =
     "/uber.cadence.history.v1.HistoryAPI/DescribeWorkflowExecution";
 const REFRESH_WORKFLOW_TASKS: &str = "/uber.cadence.history.v1.HistoryAPI/RefreshWorkflowTasks";
+const RECORD_SEMAPHORE_ACQUIRED: &str = "/uber.cadence.history.v1.HistoryAPI/RecordSemaphoreAcquired";
 
 /// One unary call over the configured channel with the native prost codec.
 async fn native_unary<Req, Resp>(
@@ -166,6 +167,56 @@ pub(super) fn activity_response(
 }
 
 impl MatchingHistoryClient {
+    /// The pinned Go server exposes queued semaphore grant callbacks over gRPC.
+    pub async fn record_semaphore_acquired(
+        &self,
+        payload: n::history::RecordSemaphoreAcquiredRequest,
+        caller_deadline: tokio::time::Instant,
+    ) -> Result<(), Status> {
+        use crate::matching_history_peer_resolver::NamedPort;
+
+        let workflow_id = payload
+            .workflow_execution
+            .as_ref()
+            .ok_or_else(|| Status::invalid_argument("WorkflowExecution is not set."))?
+            .workflow_id
+            .clone();
+        let mut client = self.clone();
+        if let Some(resolver) = client.tchannel_peer_resolver.take() {
+            client.peer_resolver =
+                Some(std::sync::Arc::new(resolver.with_named_port(NamedPort::Grpc)));
+        }
+        let max = client.max_message_size;
+        client
+            .instrument_history(
+                "RecordSemaphoreAcquired",
+                client.retry(
+                    payload,
+                    None,
+                    Some(caller_deadline),
+                    workflow_id.as_bytes(),
+                    move |connection, request| async move {
+                        match connection {
+                            HistoryConnection::Grpc(_, channel) => {
+                                native_unary::<_, n::history::RecordSemaphoreAcquiredResponse>(
+                                    channel,
+                                    max,
+                                    RECORD_SEMAPHORE_ACQUIRED,
+                                    request,
+                                )
+                                .await
+                                .map(|_| ())
+                            }
+                            HistoryConnection::Tchannel(_, _) => Err(Status::unimplemented(
+                                "RecordSemaphoreAcquired requires the History gRPC API",
+                            )),
+                        }
+                    },
+                ),
+            )
+            .await
+    }
+
     /// Byte-aware providers can resolve raw domains without aliasing invalid
     /// bytes to a valid domain containing a replacement rune.
     fn record_started_operation_timeout_bytes(

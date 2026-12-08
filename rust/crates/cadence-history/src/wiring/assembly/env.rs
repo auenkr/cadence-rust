@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
 
 use cadence_common::cluster::Metadata;
+use cadence_common::dynamic_rate_limiter::DynamicRateLimiter;
 use cadence_common::membership::Host;
 use cadence_matching::matching_domain_cache::MatchingDomainCache;
 use cadence_matching::matching_task_store::open_configured_default_store;
@@ -46,6 +47,9 @@ use crate::wiring::resources::query_matching::{ChannelResolver, GrpcQueryMatchin
 /// SQL persistence bundle shared by all shards (MySQL / PostgreSQL).
 #[derive(Clone)]
 pub struct HistoryPersistence {
+    pub task_dlq_manager: Arc<dyn crate::taskdlq::processor::HistoryTaskDLQManager>,
+    pub task_dlq_writer: Arc<dyn crate::task::standby_task_util::TaskDLQWriter>,
+    pub async_workflow_queue: Arc<cadence_persistence::async_workflow_queue::AsyncWorkflowQueueManager>,
     pub shard_rows: Arc<dyn RowShardStore>,
     /// `request.range_id` / `request.shard_id` are passed per call, so one
     /// instance serves every shard.
@@ -104,9 +108,8 @@ pub struct HistoryEnv {
     pub identity: String,
     /// Go `failover.NewCoordinator` (handler-level; started by the handler).
     pub failover_coordinator: Arc<crate::failover::CoordinatorImpl>,
-    /// Go handler `dlqHostLimiter`: `taskdlq.NewHostLimiter(config.HistoryTaskDLQProcessorHostConcurrency())`,
-    /// shared by every shard's task DLQ processor.
-    pub dlq_host_limiter: crate::taskdlq::HostLimiter,
+    /// This History host's share of the cluster-wide budget, shared by every shard.
+    pub dlq_host_budget: Arc<DynamicRateLimiter>,
     /// Go `shard.GetService().GetSemaphoreMetadataManager()`: SQL returns Go's
     /// "not supported on SQL" error, Cassandra reads `semaphore_metadata`.
     pub semaphore_metadata: Arc<dyn cadence_persistence::SemaphorePersistence>,
@@ -318,7 +321,46 @@ impl HistoryEnv {
                 visibility,
                 persistence_limiter.clone(),
             );
+        use cadence_persistence::async_workflow_queue::{
+            AsyncWorkflowQueueManager, UnsupportedAsyncWorkflowQueueStore,
+        };
+        use crate::task::standby_task_util::TaskDLQWriter;
+        use crate::taskdlq::processor::HistoryTaskDLQManager;
+        use crate::wiring::persistence::domain_dlq::SqlTaskDlqWriter;
+        use crate::wiring::persistence::shard_events::SqlHistoryTaskDLQManager;
+        use crate::wiring::persistence::task_dlq::CassandraHistoryTaskDlqManager;
+
+        let (task_dlq_manager, task_dlq_writer): (
+            Arc<dyn HistoryTaskDLQManager>,
+            Arc<dyn TaskDLQWriter>,
+        ) = match stores.history_cassandra.as_ref() {
+            Some(cassandra) => {
+                let encoding = dynamic_client
+                    .as_ref()
+                    .map(|client| {
+                        Collection::new(client.clone())
+                            .prop("history.serializationEncoding", "thriftrw".to_owned())
+                    })
+                    .unwrap_or_else(|| Arc::new(|| "thriftrw".to_owned()));
+                let manager = Arc::new(CassandraHistoryTaskDlqManager::new(
+                    cassandra.task_dlq.clone(),
+                    persistence_limiter.clone(),
+                    encoding,
+                ));
+                (manager.clone(), manager)
+            }
+            None => (
+                Arc::new(SqlHistoryTaskDLQManager),
+                Arc::new(SqlTaskDlqWriter),
+            ),
+        };
         let persistence = HistoryPersistence {
+            task_dlq_manager,
+            task_dlq_writer,
+            async_workflow_queue: Arc::new(AsyncWorkflowQueueManager::new(
+                Arc::new(UnsupportedAsyncWorkflowQueueStore),
+                persistence_limiter.clone(),
+            )),
             shard_store: Arc::new(SqlShardStore::new(shard_rows.clone())),
             shard_persistence: Arc::new(SqlShardPersistence::new(shard_rows.clone())),
             shard_rows,
@@ -379,10 +421,17 @@ impl HistoryEnv {
             ))),
         })
         .coordinator;
-        let dlq_host_limiter = crate::taskdlq::new_host_limiter(
-            (config.history_task_dlq_processor_host_concurrency)()
-                .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
-        );
+        let dlq_host_budget = {
+            let membership = membership.clone();
+            let global_qps = config.history_task_dlq_processor_global_max_qps.clone();
+            Arc::new(DynamicRateLimiter::new(Box::new(move || {
+                let members = membership.member_count();
+                if members == 0 {
+                    return 1.0;
+                }
+                (global_qps() as f64 / members as f64).max(1.0)
+            })))
+        };
         let cluster = Arc::new(ClusterMetadataImpl::new(cluster));
         let archiver_client = Arc::new(
             super::archiver_wiring::build_client(
@@ -406,7 +455,7 @@ impl HistoryEnv {
         ));
         Ok(Arc::new(Self {
             archiver_client,
-            dlq_host_limiter,
+            dlq_host_budget,
             semaphore_metadata,
             isolation_group_store,
             config_adapter,

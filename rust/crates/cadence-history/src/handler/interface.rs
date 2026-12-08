@@ -7,6 +7,10 @@ pub trait Handler: Send + Sync {
     fn stop(&self);
     async fn prepare_to_stop(&self, remaining: std::time::Duration) -> std::time::Duration;
     async fn health(&self) -> HResult<crate::engine::types::HealthStatus>;
+    async fn enqueue_async_workflow_message(
+        &self,
+        request: Option<&crate::engine::types::EnqueueAsyncWorkflowMessageRequest>,
+    ) -> HResult<i64>;
     async fn close_shard(
         &self,
         request: Option<&cadence_api::admin::CloseShardRequest>,
@@ -87,6 +91,14 @@ pub trait Handler: Send + Sync {
         &self,
         request: Option<&crate::engine::types::RecordChildExecutionCompletedRequest>,
     ) -> HResult<()>;
+    async fn record_semaphore_acquired(
+        &self,
+        _request: Option<&crate::engine::types::RecordSemaphoreAcquiredRequest>,
+    ) -> HResult<()> {
+        Err(crate::engine::deps::HistoryError::internal(
+            "RecordSemaphoreAcquired is unavailable",
+        ))
+    }
     async fn record_decision_task_started(
         &self,
         request: Option<&crate::engine::types::RecordDecisionTaskStartedRequest>,
@@ -106,6 +118,12 @@ pub trait Handler: Send + Sync {
     async fn replicate_events_v2(
         &self,
         request: Option<&crate::engine::types::ReplicateEventsV2Request>,
+    ) -> HResult<()>;
+    async fn replicate_workflow_preparing_ended(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
     ) -> HResult<()>;
     async fn request_cancel_workflow_execution(
         &self,

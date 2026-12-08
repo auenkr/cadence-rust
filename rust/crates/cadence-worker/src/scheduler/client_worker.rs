@@ -18,7 +18,7 @@ use cadence_persistence::matching_domain_metadata::DomainMetadataPersistence;
 use cadence_service_core::matching_metrics::HistogramSpec;
 
 use super::activity::{self, SchedulerContext};
-use super::workflow::{scheduler_workflow, CounterFn, ProcessFireFn};
+use super::workflow::{scheduler_workflow, CounterFn, ProcessFireFn, RECOUNT_BACKFILL_ACTIVITY};
 use super::{TASK_LIST, WATCH_WORKFLOW_ACTIVITY, WORKFLOW_TYPE};
 use crate::dynconfig::WorkerDynamicConfig;
 use crate::membership::WorkerMembership;
@@ -90,6 +90,7 @@ fn create_worker(sc: &SchedulerContext, domain: &str, identity: &str) -> WorkerH
     acts.register(WATCH_WORKFLOW_ACTIVITY, move |ctx, input| {
         activity::watch_workflow_activity(asc.clone(), ctx, input)
     });
+    acts.register(RECOUNT_BACKFILL_ACTIVITY, activity::recount_backfill_activity);
     let (stop, rx) = tokio::sync::watch::channel(false);
     let tasks = crate::service::spawn_worker(
         sc.frontend.clone(),

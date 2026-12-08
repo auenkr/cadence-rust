@@ -2269,6 +2269,7 @@ async fn matching_rpc_semaphore_acquire_grants_and_reports_no_slot() {
             MatchingApi::acquire_semaphore(
                 &matching,
                 Request::new(m::AcquireSemaphoreRequest {
+                    acquire_deadline: None,
                     domain_id: domain,
                     semaphore_name: "sem".into(),
                     bucket: 0,
@@ -2299,6 +2300,7 @@ async fn matching_rpc_semaphore_acquire_grants_and_reports_no_slot() {
     let missing = MatchingApi::acquire_semaphore(
         &matching,
         Request::new(m::AcquireSemaphoreRequest {
+            acquire_deadline: None,
             domain_id: domain.clone(),
             semaphore_name: "absent".into(),
             bucket: 0,
@@ -2359,6 +2361,7 @@ async fn matching_rpc_sql_semaphore_matches_go_unsupported_backend_error() {
     let response = MatchingApi::acquire_semaphore(
         &matching,
         Request::new(m::AcquireSemaphoreRequest {
+            acquire_deadline: None,
             domain_id: Uuid::from_u128(1).to_string(),
             semaphore_name: "sem".into(),
             bucket: 0,
@@ -2381,6 +2384,7 @@ fn semaphore_request(
     owner: &str,
 ) -> Request<m::AcquireSemaphoreRequest> {
     Request::new(m::AcquireSemaphoreRequest {
+        acquire_deadline: None,
         domain_id: domain.into(),
         semaphore_name: name.into(),
         bucket,
@@ -7837,6 +7841,7 @@ async fn matching_semaphore_domain_filter_and_ring_admission_precede_creation() 
     matching.frontend.state.semaphore_enabled = true;
     let request = || {
         Request::new(m::AcquireSemaphoreRequest {
+            acquire_deadline: None,
             domain_id: key.domain_id.to_string(),
             semaphore_name: "sem".into(),
             bucket: 0,

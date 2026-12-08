@@ -278,6 +278,44 @@ impl Handler for HandlerImpl {
         })
     }
 
+    async fn enqueue_async_workflow_message(
+        &self,
+        request: Option<&EnqueueAsyncWorkflowMessageRequest>,
+    ) -> HResult<i64> {
+        self.check_shutdown()?;
+        let request = request.ok_or_else(|| HistoryError::bad_request("Request is nil."))?;
+        let env = self.registry.env();
+        if !(0..env.config.number_of_shards.max(1)).contains(&i64::from(request.shard_id)) {
+            // The pinned controller returns the generated Thrift error, which
+            // proto.FromError treats as an unrecognized error.
+            return Err(HistoryError::Other(
+                "BadRequestError{Message: shard ID is out of boundary}".into(),
+            ));
+        }
+        let entry = self
+            .registry
+            .engine_entry_for_shard(request.shard_id as u32)
+            .await
+            .map_err(|error| match error {
+                HistoryError::Cadence(mut error) => {
+                    if let cadence_api::CadenceError::ShardOwnershipLost(lost) = error.as_mut() {
+                        lost.message = format!(
+                            "Shard is not owned by host: {}",
+                            env.membership.who_am_i()
+                        );
+                    }
+                    HistoryError::Cadence(error)
+                }
+                other => other,
+            })?;
+        crate::engine::enqueue_async_workflow_message::enqueue_async_workflow_message(
+            &entry.shard,
+            self.registry.shard_id_for_workflow(&request.workflow_id) as i32,
+            request,
+            &env.persistence.async_workflow_queue,
+        )
+        .await
+    }
     async fn close_shard(&self, request: Option<&adm::CloseShardRequest>) -> HResult<()> {
         let r = nil(request)?;
         if r.shard_id < 0 {
@@ -601,6 +639,7 @@ impl Handler for HandlerImpl {
         let engine = self.prep(true, &r.domain_uuid, wf).await?;
         // Go `GetPayloadSerializer().DeserializeBatchEvents` (ThriftRW) before the engine call.
         let blob = cadence_api::types::DataBlob {
+            checksum: Vec::new(),
             encoding_type: Some(cadence_api::enums::EncodingType::ThriftRW),
             data: inner
                 .events
@@ -652,6 +691,26 @@ impl Handler for HandlerImpl {
         self.prep(true, &r.domain_uuid, wf_id(&r.workflow_execution))
             .await?
             .record_child_execution_completed(r)
+            .await
+    }
+
+    async fn record_semaphore_acquired(
+        &self,
+        request: Option<&RecordSemaphoreAcquiredRequest>,
+    ) -> HResult<()> {
+        let request = nil(request)?;
+        self.check_shutdown()?;
+        self.check_domain_and_rate(&request.domain_uuid)?;
+        let execution = request
+            .workflow_execution
+            .as_ref()
+            .ok_or_else(|| HistoryError::from(constants::err_workflow_execution_not_set()))?;
+        if request.token_id <= 0 {
+            return Err(HistoryError::bad_request("Semaphore token id not set on request."));
+        }
+        self.engine(&execution.workflow_id)
+            .await?
+            .record_semaphore_acquired(request)
             .await
     }
 
@@ -725,6 +784,29 @@ impl Handler for HandlerImpl {
             .await?
             .replicate_events_v2(r)
             .await
+    }
+
+    async fn replicate_workflow_preparing_ended(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> HResult<()> {
+        self.check_shutdown()?;
+        if uuid::Uuid::parse_str(domain_id).is_err() {
+            return Err(constants::err_domain_not_set().into());
+        }
+        self.check_rate()?;
+        if workflow_id.is_empty() {
+            return Err(constants::err_workflow_id_not_set().into());
+        }
+        if uuid::Uuid::parse_str(run_id).is_err() {
+            return Err(constants::err_run_id_not_valid().into());
+        }
+        self.engine(workflow_id).await?;
+        Err(HistoryError::bad_request(
+            "workflow preparing ended replication is not supported yet",
+        ))
     }
 
     async fn request_cancel_workflow_execution(

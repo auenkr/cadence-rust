@@ -277,6 +277,7 @@ impl DecisionAddContext for NativeMatchingEngineContext {
     }
     fn remote_parent(
         &self,
+        domain: uuid::Uuid,
         name: GoString,
     ) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>> {
         let router = self.current_router();
@@ -284,7 +285,7 @@ impl DecisionAddContext for NativeMatchingEngineContext {
         Box::pin(async move {
             let channel = if let Some(router) = router {
                 router
-                    .remote_channel_bytes(name.as_bytes())
+                    .remote_channel_for_domain(Some(domain), name.as_bytes())
                     .await
                     .map(|(channel, _)| channel)
                     .map_err(|error| Status::unavailable(error.to_string()))?
@@ -389,6 +390,7 @@ impl NativeQueryContext for NativeMatchingEngineContext {
     }
     fn remote_parent(
         &self,
+        domain: uuid::Uuid,
         name: GoString,
     ) -> NativeFuture<Result<Option<Arc<dyn NativeQueryParent>>, Status>> {
         let router = self.current_router();
@@ -396,7 +398,7 @@ impl NativeQueryContext for NativeMatchingEngineContext {
         Box::pin(async move {
             let channel = if let Some(router) = router {
                 router
-                    .remote_channel_bytes(name.as_bytes())
+                    .remote_channel_for_domain(Some(domain), name.as_bytes())
                     .await
                     .map(|(channel, _)| channel)
                     .map_err(|error| Status::unavailable(error.to_string()))?
@@ -483,12 +485,14 @@ mod tests {
     fn task_list_config_filter_keeps_invalid_utf8_distinct() {
         let configured = DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: b"17".to_vec(),
             }),
             filters: vec![DynamicConfigFilter {
                 name: "taskListName".into(),
                 value: Some(cadence_api::types::DataBlob {
+                    checksum: Vec::new(),
                     encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                     data: br#""\ufffd""#.to_vec(),
                 }),

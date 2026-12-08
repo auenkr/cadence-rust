@@ -15,6 +15,7 @@ use crate::matching_engine_native::{
     DecisionAddContext, NativeControlContext, NativeMatchingEngine, NativePollContext,
     NativeQueryContext,
 };
+use crate::matching_semaphore_service_native::NativeSemaphoreService;
 
 /// Mandatory host callbacks used by the native handler. There are no
 /// permissive defaults: the runtime must provide Go-equivalent lifecycle,
@@ -45,6 +46,9 @@ pub trait NativeMatchingIntegration:
     ) -> crate::matching_dispatch_native::NativeFuture<
         Result<Response<n::matching::AcquireSemaphoreResponse>, Status>,
     >;
+    fn semaphore_service(&self) -> Option<&NativeSemaphoreService> {
+        None
+    }
 }
 
 /// A native Matching service over an already constructed native engine.
@@ -739,6 +743,44 @@ impl<C: NativeMatchingIntegration> n::NativeMatchingApi for NativeMatchingServic
         .await
         .unwrap_or_else(|message| Err(Status::unknown(message)))
     }
+
+    async fn release_semaphore(
+        &self,
+        request: Request<n::matching::ReleaseSemaphoreRequest>,
+    ) -> Result<Response<n::matching::ReleaseSemaphoreResponse>, Status> {
+        const METHOD: &str = "release_semaphore";
+        crate::matching_panic::capture(METHOD, async move {
+            let domain_id = &request.get_ref().domain_id;
+            self.integration.check_domain(domain_id, METHOD)?;
+            self.enter(METHOD, Some(domain_id)).await?;
+            let service = self
+                .integration
+                .semaphore_service()
+                .ok_or_else(|| Status::unimplemented("ReleaseSemaphore"))?;
+            service.release(request).await
+        })
+        .await
+        .unwrap_or_else(|message| Err(Status::unknown(message)))
+    }
+
+    async fn get_semaphore_token_by_owner(
+        &self,
+        request: Request<n::matching::GetSemaphoreTokenByOwnerRequest>,
+    ) -> Result<Response<n::matching::GetSemaphoreTokenByOwnerResponse>, Status> {
+        const METHOD: &str = "get_semaphore_token_by_owner";
+        crate::matching_panic::capture(METHOD, async move {
+            let domain_id = &request.get_ref().domain_id;
+            self.integration.check_domain(domain_id, METHOD)?;
+            self.enter(METHOD, Some(domain_id)).await?;
+            let service = self
+                .integration
+                .semaphore_service()
+                .ok_or_else(|| Status::unimplemented("GetSemaphoreTokenByOwner"))?;
+            service.get_token_by_owner(request).await
+        })
+        .await
+        .unwrap_or_else(|message| Err(Status::unknown(message)))
+    }
 }
 
 // The generated native model retains protobuf enum values. Metrics consume
@@ -942,6 +984,7 @@ mod tests {
         }
         fn remote_parent(
             &self,
+            _: uuid::Uuid,
             _: GoString,
         ) -> NativeFuture<Result<Option<Arc<dyn NativeMatchingApi>>, Status>> {
             Box::pin(async { Ok(None) })
@@ -994,6 +1037,7 @@ mod tests {
         }
         fn remote_parent(
             &self,
+            _: uuid::Uuid,
             _: GoString,
         ) -> NativeFuture<Result<Option<Arc<dyn NativeQueryParent>>, Status>> {
             let parent = self.query_parent.clone();
@@ -1028,7 +1072,7 @@ mod tests {
         fn write_partition_count(&self, _: &GoString, _: &GoString, _: i32) -> i64 {
             1
         }
-        fn owner_host(&self, _: GoString) -> NativeFuture<Result<GoString, Status>> {
+        fn owner_host(&self, _: uuid::Uuid, _: GoString) -> NativeFuture<Result<GoString, Status>> {
             Box::pin(async { Ok(GoString::default()) })
         }
     }
@@ -1339,7 +1383,7 @@ mod tests {
                 service
                     .engine
                     .registry
-                    .set_shard_admission(Arc::new(|_, _| {
+                    .set_shard_admission(Arc::new(|_, _, _| {
                         Box::pin(async { Err(Status::internal("manager unavailable")) })
                     }));
                 let domain: GoString = uuid::Uuid::from_u128(1).to_string().into();
@@ -1509,7 +1553,7 @@ mod tests {
         service
             .engine
             .registry
-            .set_shard_admission(Arc::new(move |_, _| {
+            .set_shard_admission(Arc::new(move |_, _, _| {
                 calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let release = release.clone();
                 let completion = completion.clone();
@@ -1745,9 +1789,9 @@ mod tests {
     }
 
     #[test]
-    fn native_trait_surface_keeps_all_thirteen_matching_rpc_names() {
+    fn native_trait_surface_keeps_all_matching_rpc_names() {
         let methods = n::NATIVE_MATCHING_METHODS;
-        assert_eq!(methods.len(), 13);
+        assert_eq!(methods.len(), 15);
         for name in [
             "PollForDecisionTask",
             "PollForActivityTask",
@@ -1762,6 +1806,8 @@ mod tests {
             "UpdateTaskListPartitionConfig",
             "RefreshTaskListPartitionConfig",
             "AcquireSemaphore",
+            "ReleaseSemaphore",
+            "GetSemaphoreTokenByOwner",
         ] {
             assert!(methods.contains(&name), "missing native RPC {name}");
         }

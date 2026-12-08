@@ -402,6 +402,14 @@ impl crate::engine::runtime::EngineMetrics for MetricsClientImpl {
         self.reg
             .observe(operation, "ReplicationLatency", &[], elapsed.as_secs_f64());
     }
+    fn workflow_query_age_days(&self, domain: &str, close_status: &str, age_days: f64) {
+        let tags = [
+            ("domain".to_owned(), domain.to_owned()),
+            ("workflow_close_status".to_owned(), close_status.to_owned()),
+        ];
+        self.reg
+            .observe("QueryWorkflow", "workflow_query_age_days", &tags, age_days);
+    }
 }
 
 type ScopeMap = Mutex<HashMap<(String, &'static str), Arc<dyn task::MetricsScope>>>;

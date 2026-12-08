@@ -20,6 +20,7 @@ fn gate(state: &ServerState) -> Result<(), Status> {
 fn blob_in(b: Option<cadence_proto::api::DataBlob>) -> Result<Option<t::DataBlob>, Status> {
     b.map(|b| {
         Ok(t::DataBlob {
+            checksum: b.checksum,
             encoding_type: c::enum_in(b.encoding_type, e::EncodingType::from_i32)?,
             data: b.data,
         })

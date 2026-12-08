@@ -26,6 +26,8 @@ pub enum QueueType {
     Replication,
     Transfer,
     Timer,
+    /// QueueTypeVisibility is the queue type for visibility queue processor
+    Visibility,
 }
 
 pub const QUEUE_TYPE_ACTIVE_TRANSFER: QueueType = QueueType::ActiveTransfer;
@@ -35,6 +37,7 @@ pub const QUEUE_TYPE_STANDBY_TIMER: QueueType = QueueType::StandbyTimer;
 pub const QUEUE_TYPE_REPLICATION: QueueType = QueueType::Replication;
 pub const QUEUE_TYPE_TRANSFER: QueueType = QueueType::Transfer;
 pub const QUEUE_TYPE_TIMER: QueueType = QueueType::Timer;
+pub const QUEUE_TYPE_VISIBILITY: QueueType = QueueType::Visibility;
 
 /// Go `Task` interface: `task.PriorityTask` + `persistence.Task` + history specific accessors.
 #[async_trait]

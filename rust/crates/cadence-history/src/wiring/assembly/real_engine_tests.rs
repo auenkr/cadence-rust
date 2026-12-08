@@ -1227,6 +1227,113 @@ async fn reload_after_cache_clear_preserves_decision_state() {
 }
 
 #[tokio::test]
+async fn queued_semaphore_grant_updates_the_hold_once_after_cache_reload() {
+    let h = Harness::build_with_config(
+        |_| {},
+        |config| config.enable_distributed_semaphore = std::sync::Arc::new(|_| true),
+    );
+    let run = run_first_decision(
+        &h,
+        Decision {
+            decision_type: Some(DecisionType::AcquireSemaphore),
+            acquire_semaphore_decision_attributes: Some(AcquireSemaphoreDecisionAttributes {
+                semaphore_name: "permits".into(),
+                wait_timeout_seconds: Some(60),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )
+    .await;
+    let pending = h.execs.snapshot(WF, &run).unwrap();
+    assert_eq!(pending.semaphore_infos.len(), 1);
+    let hold = &pending.semaphore_infos[0];
+    assert_eq!(hold.token_id, 0);
+    use crate::task::deps::ptask_type::{
+        TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT, TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE,
+        TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE,
+    };
+    assert!(h
+        .execs
+        .transfer_types()
+        .contains(&TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE));
+    assert!(h
+        .execs
+        .timer_types()
+        .contains(&TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT));
+
+    h.cache.clear_all_for_test();
+    let mut callback = RecordSemaphoreAcquiredRequest {
+        domain_uuid: DOMAIN_ID.into(),
+        workflow_execution: exec(&run),
+        initiated_id: hold.initiated_id,
+        token_id: 3,
+        semaphore_name: "another-semaphore".into(),
+    };
+    assert_eq!(
+        h.engine
+            .record_semaphore_acquired(&callback)
+            .await
+            .unwrap_err()
+            .to_string(),
+        "Pending semaphore hold is for a different semaphore."
+    );
+    callback.semaphore_name = "permits".into();
+    h.engine.record_semaphore_acquired(&callback).await.unwrap();
+    let granted = h.execs.snapshot(WF, &run).unwrap();
+    assert_eq!(granted.semaphore_infos[0].token_id, 3);
+    assert_eq!(
+        granted.execution_info.next_event_id,
+        pending.execution_info.next_event_id + 2,
+        "the grant records an event and schedules a decision"
+    );
+    h.cache.clear_all_for_test();
+    h.engine.record_semaphore_acquired(&callback).await.unwrap();
+    callback.token_id = 4;
+    assert!(matches!(
+        h.engine.record_semaphore_acquired(&callback).await,
+        Err(HistoryError::EventAlreadyStarted(_))
+    ));
+    let after_retries = h.execs.snapshot(WF, &run).unwrap();
+    assert_eq!(after_retries.semaphore_infos[0].token_id, 3);
+    assert_eq!(
+        after_retries.execution_info.next_event_id,
+        granted.execution_info.next_event_id
+    );
+
+    let schedule_id = granted.execution_info.decision_schedule_id;
+    decision_started(&h, &run, schedule_id, "release-decision")
+        .await
+        .unwrap();
+    decision_completed(
+        &h,
+        &run,
+        schedule_id,
+        vec![Decision {
+            decision_type: Some(DecisionType::ReleaseSemaphore),
+            release_semaphore_decision_attributes: Some(
+                cadence_api::tasks::ReleaseSemaphoreDecisionAttributes {
+                    initiated_event_id: Some(hold.initiated_id),
+                },
+            ),
+            ..Default::default()
+        }],
+    )
+    .await
+    .unwrap();
+    assert!(h
+        .execs
+        .snapshot(WF, &run)
+        .unwrap()
+        .semaphore_infos
+        .is_empty());
+    assert!(h
+        .execs
+        .transfer_types()
+        .contains(&TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE));
+}
+
+#[tokio::test]
 async fn record_child_execution_completed_unknown_child_entity_not_exists() {
     let h = Harness::new();
     let run = start(&h).await;
@@ -1245,6 +1352,7 @@ async fn record_child_execution_completed_unknown_child_entity_not_exists() {
                 ..Default::default()
             }),
             started_id: 3,
+            ..Default::default()
         })
         .await
         .unwrap_err();
@@ -1287,6 +1395,7 @@ async fn record_child_execution_completed_child_not_started_is_stale() {
                 ..Default::default()
             }),
             started_id: 7,
+            ..Default::default()
         })
         .await;
     assert!(res.is_err());
@@ -2160,6 +2269,7 @@ async fn check_child_completion_reload(cancel_update: bool) {
         domain_uuid: DOMAIN_ID.into(),
         workflow_execution: Some(parent),
         initiated_id: 5,
+        first_execution_run_id: child.run_id.clone(),
         completed_execution: Some(child),
         completion_event: Some(HistoryEvent {
             event_type: Some(cadence_api::enums::EventType::WorkflowExecutionCompleted),
@@ -2172,7 +2282,16 @@ async fn check_child_completion_reload(cancel_update: bool) {
             ..Default::default()
         }),
         started_id: EMPTY_EVENT_ID,
+        child_start_version: None,
     };
+    let mut other_branch = request.clone();
+    other_branch.first_execution_run_id = uuid::Uuid::new_v4().to_string();
+    let err = h
+        .engine
+        .record_child_execution_completed(&other_branch)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("another branch"), "{err}");
     if cancel_update {
         let entered = std::sync::Arc::new(tokio::sync::Notify::new());
         let resume = std::sync::Arc::new(tokio::sync::Notify::new());

@@ -182,6 +182,7 @@ mod resend_tests {
     #[test]
     fn replication_request_carries_batch_and_version_items() {
         let blob = cadence_proto::api::DataBlob {
+            checksum: Vec::new(),
             encoding_type: 2,
             data: vec![1, 2, 3],
         };
@@ -497,6 +498,7 @@ pub async fn reapply_events(
                     .events
                     .as_ref()
                     .map(|blob| cadence_proto::api::DataBlob {
+                        checksum: blob.checksum.clone(),
                         encoding_type: match blob.encoding_type {
                             Some(cadence_api::enums::EncodingType::ThriftRW) => 1,
                             Some(cadence_api::enums::EncodingType::JSON) => 2,

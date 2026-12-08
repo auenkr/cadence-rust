@@ -279,6 +279,7 @@ pub fn decision(v: p::Decision) -> Result<tasks::Decision, Status> {
                 Some(tasks::AcquireSemaphoreDecisionAttributes {
                     semaphore_name: v.semaphore_name,
                     wait_timeout_seconds: seconds(v.wait_timeout)?,
+                    control: v.control,
                 });
         }
         p::decision::Attributes::ReleaseSemaphoreDecisionAttributes(v) => {

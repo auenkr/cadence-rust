@@ -32,7 +32,8 @@ cassandra)
   docker run --detach --name "$CONTAINER" "${LIM[@]}" --publish 127.0.0.1:9042:9042 --env MAX_HEAP_SIZE=1G --env HEAP_NEWSIZE=256M cassandra:4.1.7 > "$ARTIFACTS/db-container-id.txt" || exit 3
   for i in $(seq 1 120); do docker exec "$CONTAINER" cqlsh -e 'DESCRIBE CLUSTER' >/dev/null 2>&1 && break; (( i == 120 )) && exit 4; sleep 5; done
   for d in "${DBS[@]}"; do echo "CREATE KEYSPACE IF NOT EXISTS $d WITH replication = {'class':'SimpleStrategy','replication_factor':1};" | docker exec -i "$CONTAINER" cqlsh || exit 5; done
-  export CADENCE_CASSANDRA_CONTACT_POINTS=127.0.0.1 CADENCE_CASSANDRA_PORT=9042 ;;
+  export CADENCE_CASSANDRA_CONTACT_POINTS=127.0.0.1 CADENCE_CASSANDRA_PORT=9042
+  export CADENCE_REPL_CASSANDRA_CONTAINER="$CONTAINER" ;;
 *) echo "bad database $DBK" >&2; exit 2 ;;
 esac
 python3 "$ROOT/tests/gates/run-history-repl-gate.py" --database "$DBK" --out "$ARTIFACTS/run" "$@"

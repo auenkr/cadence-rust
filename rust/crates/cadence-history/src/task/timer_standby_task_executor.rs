@@ -66,6 +66,7 @@ enum Action {
     Activity,
     Decision,
     Backoff,
+    SemaphoreAcquireTimeout(i64),
     Workflow,
 }
 impl TimerStandbyTaskExecutor {
@@ -138,6 +139,12 @@ impl TimerStandbyTaskExecutor {
             }
         };
         w.release(None);
+        tracing::debug!(
+            workflow_id = task.get_workflow_id(),
+            task_id = task.get_task_id(),
+            needs_resend = info.is_some(),
+            "Standby timer checked mutable state"
+        );
         let Some(info) = info else {
             return Ok(());
         };
@@ -150,6 +157,13 @@ impl TimerStandbyTaskExecutor {
                 ));
             }
         };
+        tracing::debug!(
+            workflow_id = task.get_workflow_id(),
+            task_id = task.get_task_id(),
+            remote_time_nanos = now.0,
+            visibility_nanos = task.get_visibility_timestamp().0,
+            "Standby timer checked remote shard time"
+        );
         if now.before(
             task.get_visibility_timestamp()
                 .add(self.dependencies.resend_delay()),
@@ -180,6 +194,24 @@ impl TimerStandbyTaskExecutor {
         action: Action,
     ) -> Result<Option<HistoryResendInfo>> {
         match action {
+            Action::SemaphoreAcquireTimeout(id) => {
+                let Some(hold) = w.semaphore_info(id) else {
+                    return Ok(None);
+                };
+                if !verify_task_version(
+                    &self.base.shard,
+                    &self.base.logger,
+                    task.get_domain_id(),
+                    hold.version,
+                    task.get_version(),
+                    task,
+                )? || hold.token_id > 0
+                    || hold.acquire_deadline_unix_nanos == 0
+                {
+                    return Ok(None);
+                }
+                w.history_resend_info().map(Some)
+            }
             Action::User => {
                 if let Some(sequence) = w.user_timers().first() {
                     if w.user_timer_info(sequence.event_id).is_none() {
@@ -356,15 +388,29 @@ impl Executor for TimerStandbyTaskExecutor {
         } else {
             TASK_DEFAULT_TIMEOUT
         };
+        // Keep the persisted task wrapper so DLQ writes retain fields such as task list.
         let operation = async {
             if let Some(t) = info.as_any().downcast_ref::<UserTimerTask>() {
-                self.execute_user_timer_timeout_task(t).await
+                self.process_timer(info.as_ref(), t.event_id, Action::User)
+                    .await
             } else if let Some(t) = info.as_any().downcast_ref::<ActivityTimeoutTask>() {
-                self.execute_activity_timeout_task(t).await
+                self.process_timer(info.as_ref(), t.event_id, Action::Activity)
+                    .await
+            } else if let Some(t) = info.as_any().downcast_ref::<SemaphoreAcquireTimeoutTask>() {
+                self.process_timer(
+                    info.as_ref(),
+                    t.event_id,
+                    Action::SemaphoreAcquireTimeout(t.event_id),
+                )
+                .await
             } else if let Some(t) = info.as_any().downcast_ref::<DecisionTimeoutTask>() {
-                self.execute_decision_timeout_task(t).await
-            } else if let Some(t) = info.as_any().downcast_ref::<WorkflowTimeoutTask>() {
-                self.execute_workflow_timeout_task(t).await
+                if t.timeout_type == 1 {
+                    return Ok(());
+                }
+                self.process_timer(info.as_ref(), t.event_id, Action::Decision)
+                    .await
+            } else if info.as_any().is::<WorkflowTimeoutTask>() {
+                self.process_timer(info.as_ref(), 0, Action::Workflow).await
             } else if info.as_any().is::<ActivityRetryTimerTask>() {
                 self.base.logger.warn(
                     "Activity retry timer task on standby cluster will be dropped",
@@ -372,8 +418,8 @@ impl Executor for TimerStandbyTaskExecutor {
                 );
                 response.scope.inc_counter("TaskDiscarded");
                 Ok(())
-            } else if let Some(t) = info.as_any().downcast_ref::<WorkflowBackoffTimerTask>() {
-                self.execute_workflow_backoff_timer_task(t).await
+            } else if info.as_any().is::<WorkflowBackoffTimerTask>() {
+                self.process_timer(info.as_ref(), 0, Action::Backoff).await
             } else if let Some(t) = info.as_any().downcast_ref::<DeleteHistoryEventTask>() {
                 self.base.execute_delete_history_event_task(t).await
             } else {

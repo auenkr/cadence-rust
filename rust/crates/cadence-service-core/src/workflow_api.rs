@@ -196,6 +196,10 @@ pub fn record_graceful_outcome(
 }
 
 pub trait WorkflowApi: Send + Sync + std::fmt::Debug {
+    fn cancel_outstanding_polls(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        Box::pin(async {})
+    }
+
     /// Domain pre-checks installed by the Frontend; `None` skips them.
     fn domain_validator(&self) -> Option<&dyn DomainValidator> {
         None
@@ -459,6 +463,10 @@ fn codec(method: &str) -> Option<Codec> {
         "RestartWorkflowExecution" => op!(
             ty::RestartWorkflowExecutionRequest,
             ty::RestartWorkflowExecutionResponse
+        ),
+        "ExportWorkflowExecution" => op!(
+            ty::ExportWorkflowExecutionRequest,
+            ty::ExportWorkflowExecutionResponse
         ),
         "DiagnoseWorkflowExecution" => op!(
             ty::DiagnoseWorkflowExecutionRequest,

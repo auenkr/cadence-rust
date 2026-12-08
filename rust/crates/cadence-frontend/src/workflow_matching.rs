@@ -3,7 +3,7 @@
 #![allow(clippy::result_large_err)]
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cadence_api::errors::{CadenceError, EntityNotExistsError};
@@ -26,6 +26,8 @@ use crate::workflow_backend::{
 const MATCHING_SERVICE: &str = "cadence-matching";
 /// Go's matching client long-poll timeout headroom.
 const POLL_TIMEOUT: Duration = Duration::from_secs(75);
+const CANCEL_POLLS_TIMEOUT: Duration = Duration::from_secs(2);
+const CANCEL_POLLS_CONCURRENCY: usize = 100;
 /// Go `constants.GetHistoryMaxPageSize`.
 const HISTORY_MAX_PAGE_SIZE: i32 = 1000;
 const FIRST_EVENT_ID: i64 = 1;
@@ -94,6 +96,24 @@ impl HistoryAccess {
         Self { store, num_shards }
     }
 
+    pub(crate) fn num_shards(&self) -> i32 {
+        self.num_shards
+    }
+
+    /// Go `HistoryManager.ReadRawHistoryBranch`: durable blobs, not decoded.
+    pub(crate) async fn read_raw_branch(
+        &self,
+        request: ReadHistoryBranchRequest,
+    ) -> Result<(Vec<ty::DataBlob>, Vec<u8>), CadenceError> {
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || {
+            cadence_persistence::history_reader::read_raw_history_branch(store.as_ref(), &request)
+        })
+        .await
+        .map_err(|e| internal(format!("history read task failed: {e}")))?
+        .map_err(read_error)
+    }
+
     /// Go `persistenceutils.ReadFullPageV2Events`.
     async fn read_full_page(
         &self,
@@ -149,6 +169,7 @@ impl HistoryAccess {
             .raw_blobs
             .into_iter()
             .map(|data| ty::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::ThriftRW),
                 data,
             })
@@ -586,10 +607,93 @@ impl ProductionBackend {
         (partition != task_list.name).then_some(partition)
     }
 
-    /// Remember the partition a poller is waiting on until the returned guard
-    /// drops (poll finished, failed or its future was dropped).
-    fn track_poll(&self, poller: &str, partition: Option<&str>) -> Option<PollGuard> {
-        track_poll(&self.poll_partitions, poller, partition?)
+    fn track_poll(
+        &self,
+        request: &serde_json::Value,
+        task_list: Option<&ty::TaskList>,
+        task_list_type: i32,
+    ) -> Result<Option<PollCancellation>, CadenceError> {
+        let poller_id = str_field(request, "pollerID");
+        let Some(task_list) = task_list.filter(|_| !poller_id.is_empty()) else {
+            return Ok(None);
+        };
+        let list = ty::TaskList {
+            name: task_list.name.clone(),
+            kind: task_list.kind,
+            ..Default::default()
+        };
+        let envelope = Struct {
+            fields: vec![
+                (10, domain_uuid(request, "domainUUID")?),
+                (20, Value::I32(task_list_type)),
+                (30, Value::Struct(list.to_thrift())),
+                (40, Value::Bytes(poller_id.as_bytes().to_vec())),
+            ],
+        };
+        self.matching_polls
+            .lock()
+            .expect("Matching polls lock")
+            .insert(poller_id.clone(), (list.name, envelope));
+        Ok(Some(PollCancellation {
+            backend: self.clone(),
+            poller_id,
+            cancel_on_drop: true,
+        }))
+    }
+
+    pub(crate) async fn cancel_matching_polls(&self) {
+        let start = std::time::Instant::now();
+        let polls = self
+            .matching_polls
+            .lock()
+            .expect("Matching polls lock")
+            .values()
+            .cloned()
+            .collect::<Vec<_>>();
+        let total = polls.len();
+        let mut cancelled = 0;
+        if tokio::time::timeout(CANCEL_POLLS_TIMEOUT, async {
+            let mut cancellations = tokio::task::JoinSet::new();
+            for (partition, request) in polls {
+                if cancellations.len() == CANCEL_POLLS_CONCURRENCY {
+                    cancelled +=
+                        usize::from(matches!(cancellations.join_next().await, Some(Ok(true))));
+                }
+                let backend = self.clone();
+                cancellations
+                    .spawn(async move { backend.cancel_matching_poll(partition, request).await });
+            }
+            while let Some(result) = cancellations.join_next().await {
+                cancelled += usize::from(matches!(result, Ok(true)));
+            }
+        })
+        .await
+        .is_err()
+        {
+            tracing::warn!("Timed out cancelling outstanding Matching polls");
+        }
+        tracing::info!(
+            cancelled,
+            failed = total - cancelled,
+            elapsed_ms = start.elapsed().as_millis(),
+            "Finished cancelling outstanding polls"
+        );
+    }
+
+    async fn cancel_matching_poll(&self, partition: String, request: Struct) -> bool {
+        if let Err(error) = self
+            .matching_for(
+                &partition,
+                "CancelOutstandingPoll",
+                request,
+                CANCEL_POLLS_TIMEOUT,
+            )
+            .await
+        {
+            tracing::warn!(task_list = %partition, %error, "Failed to cancel outstanding poller");
+            return false;
+        }
+        true
     }
 
     /// Go matching client poll feedback (client.go PollForDecisionTask /
@@ -618,53 +722,6 @@ impl ProductionBackend {
         }
     }
 
-    /// Go `MatchingClient.CancelOutstandingPoll`: routed to the same owner as
-    /// the original poll (by task-list name).
-    pub(crate) async fn cancel_outstanding_poll(
-        &self,
-        request: &serde_json::Value,
-    ) -> Result<(), CadenceError> {
-        let mut task_list: Option<ty::TaskList> = typed(request, "taskList")?;
-        // Go cancels with the request whose task list was rewritten to the
-        // partition actually polled.
-        let poller_id = str_field(request, "pollerID");
-        let polled = self
-            .poll_partitions
-            .lock()
-            .ok()
-            .and_then(|mut polls| polls.remove(&poller_id))
-            .map(|(_, partition)| partition);
-        if let (Some(partition), Some(task_list)) = (polled, task_list.as_mut()) {
-            task_list.name = partition;
-        }
-        let name = task_list
-            .as_ref()
-            .map_or("", |t| t.name.as_str())
-            .to_owned();
-        let mut fields = vec![(10, domain_uuid(request, "domainUUID")?)];
-        if let Some(kind) = request
-            .get("taskListType")
-            .and_then(serde_json::Value::as_i64)
-        {
-            fields.push((20, Value::I32(kind as i32)));
-        }
-        if let Some(task_list) = &task_list {
-            fields.push((30, Value::Struct(task_list.to_thrift())));
-        }
-        let poller = str_field(request, "pollerID");
-        if !poller.is_empty() {
-            fields.push((40, Value::Bytes(poller.into_bytes())));
-        }
-        self.matching_for(
-            &name,
-            "CancelOutstandingPoll",
-            Struct { fields },
-            Duration::from_secs(30),
-        )
-        .await
-        .map(|_| ())
-    }
-
     pub(crate) async fn poll_decision(
         &self,
         request: &serde_json::Value,
@@ -680,13 +737,18 @@ impl ProductionBackend {
             task_list.name = partition.clone();
         }
         let envelope = self.poll_envelope(request, "pollRequest", poll.to_thrift())?;
-        let poller = str_field(request, "pollerID");
-        let guard = self.track_poll(&poller, partition.as_deref());
+        let guard = self.track_poll(
+            request,
+            poll.task_list.as_ref(),
+            cadence_common::matching_lb::TASK_LIST_TYPE_DECISION,
+        )?;
         let polled = poll.task_list.as_ref().map_or("", |t| t.name.as_str());
         let reply = self
             .matching_for(polled, "PollForDecisionTask", envelope, POLL_TIMEOUT)
             .await;
-        drop(guard);
+        if let Some(guard) = guard {
+            guard.disarm();
+        }
         let reply = reply?;
         let (config, hints) = crate::grpc_outbound::poll_feedback(&reply);
         self.poll_feedback(
@@ -729,13 +791,18 @@ impl ProductionBackend {
             task_list.name = partition.clone();
         }
         let envelope = self.poll_envelope(request, "pollRequest", poll.to_thrift())?;
-        let poller = str_field(request, "pollerID");
-        let guard = self.track_poll(&poller, partition.as_deref());
+        let guard = self.track_poll(
+            request,
+            poll.task_list.as_ref(),
+            cadence_common::matching_lb::TASK_LIST_TYPE_ACTIVITY,
+        )?;
         let polled = poll.task_list.as_ref().map_or("", |t| t.name.as_str());
         let reply = self
             .matching_for(polled, "PollForActivityTask", envelope, POLL_TIMEOUT)
             .await;
-        drop(guard);
+        if let Some(guard) = guard {
+            guard.disarm();
+        }
         let reply = reply?;
         let (config, hints) = crate::grpc_outbound::poll_feedback(&reply);
         self.poll_feedback(
@@ -974,6 +1041,85 @@ impl ProductionBackend {
         })
     }
 
+    /// History `GetMutableState` fields the export needs (Go
+    /// `newExportContinuationToken`).
+    async fn get_mutable_state_for_export(
+        &self,
+        domain_id: &str,
+        execution: &ty::WorkflowExecution,
+    ) -> Result<crate::workflow_export::ExportMutableState, CadenceError> {
+        // Go's thrift mapper always sends `expectedNextEventId` (0 here).
+        let envelope = Struct {
+            fields: vec![
+                (10, Value::Bytes(domain_id.as_bytes().to_vec())),
+                (20, Value::Struct(execution.to_thrift())),
+                (30, Value::I64(0)),
+            ],
+        };
+        let timeout = Duration::from_secs(30);
+        let reply = crate::workflow_backend::retry_history_call(
+            || self.history_addr_for_workflow(&execution.workflow_id),
+            |address| {
+                let envelope = envelope.clone();
+                async move {
+                    self.call_with_timeout(
+                        &address,
+                        "cadence-history",
+                        "HistoryService",
+                        "GetMutableState",
+                        envelope,
+                        timeout,
+                    )
+                    .await
+                }
+            },
+            timeout,
+        )
+        .await?;
+        let e = |x| thrift_err("GetMutableState response", x);
+        let version_histories = match reply.get(170) {
+            Some(Value::Struct(v)) => ty::VersionHistories {
+                current_version_history_index: v.opt_i32(10).map_err(e)?.unwrap_or(0),
+                histories: v
+                    .opt_list::<ty::VersionHistory>(20)
+                    .map_err(e)?
+                    .unwrap_or_default(),
+            },
+            _ => ty::VersionHistories::default(),
+        };
+        Ok(crate::workflow_export::ExportMutableState {
+            execution: reply.opt_struct::<ty::WorkflowExecution>(10).map_err(e)?,
+            is_running: reply.opt_bool(100).map_err(e)?.unwrap_or(false),
+            workflow_state: reply.opt_i32(150).map_err(e)?,
+            previous_started_event_id: reply.opt_i64(35).map_err(e)?.unwrap_or(0),
+            version_histories,
+        })
+    }
+
+    /// Go `WorkflowHandler.ExportWorkflowExecution` after validation.
+    pub(crate) async fn export_workflow_execution(
+        &self,
+        request: serde_json::Value,
+    ) -> Result<serde_json::Value, CadenceError> {
+        let req: ty::ExportWorkflowExecutionRequest = serde_json::from_value(request)
+            .map_err(|e| bad_request(format!("invalid request: {e}")))?;
+        let domain_id = self.domain_id(&req.domain)?;
+        let access = self.access()?;
+        let source = ExportBackendSource {
+            backend: self,
+            access,
+        };
+        let response = crate::workflow_export::export_workflow_execution(
+            &source,
+            &req,
+            &domain_id,
+            &self.current_cluster_name,
+            access.num_shards(),
+        )
+        .await?;
+        to_json(&response)
+    }
+
     /// Go `WorkflowHandler.GetWorkflowExecutionHistory` after validation and
     /// archival handling (raw-history responses are not produced).
     pub(crate) async fn get_workflow_execution_history(
@@ -1147,6 +1293,44 @@ impl ProductionBackend {
     }
 }
 
+/// `ExportSource` over the production History client and history persistence.
+struct ExportBackendSource<'x> {
+    backend: &'x ProductionBackend,
+    access: &'x HistoryAccess,
+}
+
+impl crate::workflow_export::ExportSource for ExportBackendSource<'_> {
+    fn get_mutable_state<'a>(
+        &'a self,
+        domain_id: &'a str,
+        execution: &'a ty::WorkflowExecution,
+    ) -> crate::workflow_export::ExportFuture<'a, crate::workflow_export::ExportMutableState> {
+        Box::pin(async move {
+            self.backend
+                .get_mutable_state_for_export(domain_id, execution)
+                .await
+        })
+    }
+
+    fn read_raw_history<'a>(
+        &'a self,
+        request: crate::workflow_export::RawRead,
+    ) -> crate::workflow_export::ExportFuture<'a, (Vec<ty::DataBlob>, Vec<u8>)> {
+        Box::pin(async move {
+            self.access
+                .read_raw_branch(ReadHistoryBranchRequest {
+                    branch_token: request.branch_token,
+                    min_event_id: request.min_event_id,
+                    max_event_id: request.max_event_id,
+                    page_size: request.page_size,
+                    next_page_token: request.next_page_token,
+                    shard_id: request.shard_id,
+                })
+                .await
+        })
+    }
+}
+
 impl crate::archive_readers::ExecutionProbe for ProductionBackend {
     fn exists<'a>(
         &'a self,
@@ -1213,51 +1397,39 @@ mod decision_time_precision_tests {
     }
 }
 
-/// pollerID -> (poll generation, partition polled), so a cancellation reaches
-/// the same partition (Go rewrites the request task list to the partition).
-pub(crate) type PollPartitions = Arc<std::sync::Mutex<HashMap<String, (u64, String)>>>;
+pub(crate) type MatchingPolls = Arc<Mutex<HashMap<String, (String, Struct)>>>;
 
-static POLL_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// Removes its own poll entry on drop; a newer overlapping poll for the same
-/// poller (other generation) is left untouched.
-pub(crate) struct PollGuard {
-    polls: PollPartitions,
-    poller: String,
-    generation: u64,
+struct PollCancellation {
+    backend: ProductionBackend,
+    poller_id: String,
+    cancel_on_drop: bool,
 }
 
-impl Drop for PollGuard {
+impl PollCancellation {
+    fn disarm(mut self) {
+        self.cancel_on_drop = false;
+    }
+}
+
+impl Drop for PollCancellation {
     fn drop(&mut self) {
-        if let Ok(mut polls) = self.polls.lock() {
-            if polls
-                .get(&self.poller)
-                .is_some_and(|(g, _)| *g == self.generation)
-            {
-                polls.remove(&self.poller);
-            }
-        }
+        let poll = self
+            .backend
+            .matching_polls
+            .lock()
+            .expect("Matching polls lock")
+            .remove(&self.poller_id);
+        let Some((partition, request)) = poll.filter(|_| self.cancel_on_drop) else {
+            return;
+        };
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let backend = self.backend.clone();
+        runtime.spawn(async move {
+            backend.cancel_matching_poll(partition, request).await;
+        });
     }
-}
-
-pub(crate) fn track_poll(
-    polls: &PollPartitions,
-    poller: &str,
-    partition: &str,
-) -> Option<PollGuard> {
-    if poller.is_empty() {
-        return None;
-    }
-    let generation = POLL_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    polls
-        .lock()
-        .ok()?
-        .insert(poller.to_owned(), (generation, partition.to_owned()));
-    Some(PollGuard {
-        polls: polls.clone(),
-        poller: poller.to_owned(),
-        generation,
-    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1292,44 +1464,37 @@ pub(crate) fn poll_feedback(
 mod poll_tracking_tests {
     use super::*;
     use cadence_common::matching_lb::{LbDynamicConfig, MatchingLoadBalancer, PartitionConfig};
-    use std::future::Future;
 
     #[test]
-    fn overlapping_polls_keep_newest_entry() {
-        let polls = PollPartitions::default();
-        let first = track_poll(&polls, "p", "/__cadence_sys/tl/1").unwrap();
-        let second = track_poll(&polls, "p", "/__cadence_sys/tl/2").unwrap();
-        drop(first);
-        assert_eq!(polls.lock().unwrap()["p"].1, "/__cadence_sys/tl/2");
-        drop(second);
-        assert!(polls.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn dropped_poll_future_releases_entry() {
-        let polls = PollPartitions::default();
-        let fut = {
-            let polls = polls.clone();
-            async move {
-                let _guard = track_poll(&polls, "p", "/__cadence_sys/tl/3");
-                std::future::pending::<()>().await;
-            }
+    fn cancellation_uses_the_matching_partition_without_changing_the_request() {
+        let backend = ProductionBackend::new(String::new(), String::new());
+        let request = serde_json::json!({
+            "domainUUID": "47b31d32-8294-49ed-98f9-c88e6d550a6e",
+            "pollerID": "poller",
+            "pollRequest": { "taskList": { "name": "queue" } }
+        });
+        let partition = ty::TaskList {
+            name: "/__cadence_sys/queue/2".into(),
+            kind: Some(cadence_api::enums::TaskListKind::Normal),
+            ..Default::default()
         };
-        let mut fut = Box::pin(fut);
-        let waker = std::task::Waker::noop();
-        let _ = fut
-            .as_mut()
-            .poll(&mut std::task::Context::from_waker(waker));
-        assert_eq!(polls.lock().unwrap().len(), 1);
-        drop(fut);
-        assert!(polls.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn empty_poller_is_not_tracked() {
-        let polls = PollPartitions::default();
-        assert!(track_poll(&polls, "", "x").is_none());
-        assert!(polls.lock().unwrap().is_empty());
+        let guard = backend
+            .track_poll(&request, Some(&partition), 1)
+            .unwrap()
+            .unwrap();
+        let outstanding = backend.matching_polls.lock().unwrap();
+        let (name, envelope) = outstanding.get("poller").unwrap();
+        assert_eq!(name, &partition.name);
+        assert_eq!(
+            envelope.opt_struct::<ty::TaskList>(30).unwrap(),
+            Some(partition)
+        );
+        assert_eq!(envelope.opt_i32(20).unwrap(), Some(1));
+        assert_eq!(envelope.opt_string(40).unwrap().as_deref(), Some("poller"));
+        assert_eq!(request["pollRequest"]["taskList"]["name"], "queue");
+        drop(outstanding);
+        guard.disarm();
+        assert!(backend.matching_polls.lock().unwrap().is_empty());
     }
 
     struct Dc;

@@ -946,6 +946,7 @@ async fn failover_moves_global_domain_and_lists_history() {
         "frontend.failoverCoolDown",
         vec![cadence_api::admin::DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: br#""0s""#.to_vec(),
             }),
@@ -1241,22 +1242,19 @@ async fn schedule_crud_and_firing_flow() {
     assert_eq!(status, StatusCode::OK);
 }
 
-fn semaphore_app() -> axum::Router {
-    router(AppState {
-        semaphore_enabled: true,
-        ..Default::default()
-    })
-}
-
 #[tokio::test]
 async fn semaphore_create_and_gate_flow() {
-    let app = semaphore_app();
+    use cadence_api::{
+        admin::{DynamicConfigFilter, DynamicConfigValue},
+        enums::EncodingType,
+        types::DataBlob,
+    };
+
+    let state = AppState::default();
+    let app = router(state.clone());
     setup_domain(app.clone()).await;
-    // Disabled hosts are rejected with Go's exact message.
-    let plain = router(AppState::default());
-    setup_domain(plain.clone()).await;
     let (status, resp) = call(
-        plain.clone(),
+        app.clone(),
         Method::POST,
         "/api/v1/semaphores/create",
         json!({"domain": "e2e-domain", "semaphoreName": "s", "capacity": 2}),
@@ -1267,6 +1265,38 @@ async fn semaphore_create_and_gate_flow() {
         .as_str()
         .unwrap()
         .contains("system.enableDistributedSemaphore"));
+
+    state.admin.dynamic_config.lock().unwrap().update(
+        false,
+        "system.enableDistributedSemaphore",
+        vec![DynamicConfigValue {
+            value: Some(DataBlob {
+                encoding_type: Some(EncodingType::JSON),
+                data: b"true".to_vec(),
+                checksum: Vec::new(),
+            }),
+            filters: vec![DynamicConfigFilter {
+                name: "domainName".into(),
+                value: Some(DataBlob {
+                    encoding_type: Some(EncodingType::JSON),
+                    data: br#""e2e-domain""#.to_vec(),
+                    checksum: Vec::new(),
+                }),
+            }],
+        }],
+    );
+    let (status, resp) = call(
+        app.clone(),
+        Method::POST,
+        "/api/v1/semaphores/create",
+        json!({"domain": "other-domain", "semaphoreName": "s", "capacity": 2}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(resp["message"]
+        .as_str()
+        .unwrap()
+        .contains("Semaphores are not enabled for domain \"other-domain\""));
 
     let (status, resp) = call(
         app.clone(),
@@ -1424,6 +1454,7 @@ async fn admin_isolation_and_async_config_flow() {
         "frontend.failoverCoolDown",
         vec![cadence_api::admin::DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: br#""0s""#.to_vec(),
             }),

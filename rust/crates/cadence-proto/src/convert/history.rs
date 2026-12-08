@@ -52,6 +52,9 @@ fn workflow_execution_started_event_attributes(
         active_cluster_selection_policy: v
             .active_cluster_selection_policy
             .map(selection_policy_out),
+        import_source_execution: v.import_source_execution.map(execution_out),
+        import_time: v.import_timestamp.map(timestamp_nanos),
+        import_last_event_id: v.import_last_event_id.unwrap_or_default(),
     }
 }
 fn workflow_execution_completed_event_attributes(
@@ -311,6 +314,7 @@ fn semaphore_acquire_initiated_event_attributes(
         semaphore_name: v.semaphore_name,
         wait_timeout: v.wait_timeout_seconds.map(|s| duration(s.into())),
         decision_task_completed_event_id: v.decision_task_completed_event_id,
+        control: v.control,
     }
 }
 fn semaphore_acquired_event_attributes(
@@ -319,6 +323,23 @@ fn semaphore_acquired_event_attributes(
     p::SemaphoreAcquiredEventAttributes {
         token_id: v.token_id,
         initiated_event_id: v.initiated_event_id,
+    }
+}
+fn semaphore_acquire_failed_event_attributes(
+    v: tasks::SemaphoreAcquireFailedEventAttributes,
+) -> p::SemaphoreAcquireFailedEventAttributes {
+    p::SemaphoreAcquireFailedEventAttributes {
+        cause: v.cause.map_or(0, |cause| cause as i32 + 1),
+        initiated_event_id: v.initiated_event_id,
+    }
+}
+fn semaphore_token_lost_event_attributes(
+    v: tasks::SemaphoreTokenLostEventAttributes,
+) -> p::SemaphoreTokenLostEventAttributes {
+    p::SemaphoreTokenLostEventAttributes {
+        token_id: v.token_id,
+        initiated_event_id: v.initiated_event_id,
+        cause: v.cause.map_or(0, |cause| cause as i32 + 1),
     }
 }
 fn semaphore_released_event_attributes(
@@ -596,6 +617,8 @@ pub fn event(v: st::HistoryEvent) -> Result<p::HistoryEvent, Status> {
         Some(EventType::SemaphoreAcquireInitiated) => v.semaphore_acquire_initiated_event_attributes.map(semaphore_acquire_initiated_event_attributes).map(p::history_event::Attributes::SemaphoreAcquireInitiatedEventAttributes),
         Some(EventType::SemaphoreAcquired) => v.semaphore_acquired_event_attributes.map(semaphore_acquired_event_attributes).map(p::history_event::Attributes::SemaphoreAcquiredEventAttributes),
         Some(EventType::SemaphoreReleased) => v.semaphore_released_event_attributes.map(semaphore_released_event_attributes).map(p::history_event::Attributes::SemaphoreReleasedEventAttributes),
+        Some(EventType::SemaphoreAcquireFailed) => v.semaphore_acquire_failed_event_attributes.map(semaphore_acquire_failed_event_attributes).map(p::history_event::Attributes::SemaphoreAcquireFailedEventAttributes),
+        Some(EventType::SemaphoreTokenLost) => v.semaphore_token_lost_event_attributes.map(semaphore_token_lost_event_attributes).map(p::history_event::Attributes::SemaphoreTokenLostEventAttributes),
         Some(EventType::CancelTimerFailed) => v.cancel_timer_failed_event_attributes.map(cancel_timer_failed_event_attributes).map(p::history_event::Attributes::CancelTimerFailedEventAttributes),
         Some(EventType::WorkflowExecutionContinuedAsNew) => v.workflow_execution_continued_as_new_event_attributes.map(workflow_execution_continued_as_new_event_attributes).map(p::history_event::Attributes::WorkflowExecutionContinuedAsNewEventAttributes),
         Some(EventType::WorkflowExecutionCancelRequested) => v.workflow_execution_cancel_requested_event_attributes.map(workflow_execution_cancel_requested_event_attributes).map(p::history_event::Attributes::WorkflowExecutionCancelRequestedEventAttributes),

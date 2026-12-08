@@ -132,6 +132,9 @@ impl ResetVersionHistory for FakeVersionHistory {
     fn get_branch_token(&self) -> Vec<u8> {
         b"branch".to_vec()
     }
+    fn items(&self) -> &[cadence_api::types::VersionHistoryItem] {
+        &[]
+    }
 }
 struct Ms(Mutex<MsState>);
 impl Ms {
@@ -586,6 +589,7 @@ impl TransferActiveDependencies for ADeps {
             now,
             partition_config,
             parent_execution_info: None,
+            parent_version_history_items: Vec::new(),
         })
     }
     async fn send_parent_close_policy_request(&self, r: ParentClosePolicyRequest) -> Result<()> {
@@ -668,6 +672,8 @@ fn harness_with(allow: bool, policy_worker: bool) -> H {
     let exec = TransferActiveTaskExecutor {
         base,
         dependencies: deps.clone(),
+        queue_metrics_scope: "TransferQueueProcessorScope",
+        workflow_started_metrics_scope: metrics::TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE,
     };
     H {
         ms,

@@ -6,7 +6,7 @@ use cadence_api::tasks::WorkflowExecutionTimedOutEventAttributes;
 
 use super::mutable_state_builder::TypedMutableState;
 use super::mutable_state_methods_common::{
-    Result, CLOSE_STATUS_TIMED_OUT, WORKFLOW_STATE_COMPLETED,
+    Result, CLOSE_STATUS_TIMED_OUT,
 };
 
 impl TypedMutableState {
@@ -39,10 +39,6 @@ impl TypedMutableState {
         first_event_id: i64,
         event: &HistoryEvent,
     ) -> Result<()> {
-        self.update_workflow_state_close_status(WORKFLOW_STATE_COMPLETED, CLOSE_STATUS_TIMED_OUT)?;
-        self.execution_info.completion_event_batch_id = first_event_id;
-        self.clear_stickyness();
-        // Go: taskGenerator.GenerateWorkflowCloseTasks (events cache write is perf-only)
-        self.generate_workflow_close_tasks(event)
+        self.apply_workflow_close(first_event_id, CLOSE_STATUS_TIMED_OUT, event)
     }
 }

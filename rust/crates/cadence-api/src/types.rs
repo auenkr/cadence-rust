@@ -93,6 +93,14 @@ pub struct DataBlob {
         deserialize_with = "crate::b64::deserialize_bytes"
     )]
     pub data: Vec<u8>,
+    #[serde(
+        rename = "Checksum",
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "crate::b64::serialize_bytes",
+        deserialize_with = "crate::b64::deserialize_bytes"
+    )]
+    pub checksum: Vec<u8>,
 }
 
 impl DataBlob {
@@ -101,6 +109,7 @@ impl DataBlob {
         Self {
             encoding_type: Some(encoding_type),
             data,
+            checksum: Vec::new(),
         }
     }
 
@@ -710,11 +719,49 @@ pub struct ReplicationTask {
     )]
     pub failover_marker_attributes: Option<FailoverMarkerAttributes>,
     #[serde(
+        rename = "semaphoreMetadataTaskAttributes",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub semaphore_metadata_task_attributes: Option<SemaphoreMetadataTaskAttributes>,
+    #[serde(
+        rename = "workflowPreparingEndedTaskAttributes",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub workflow_preparing_ended_task_attributes: Option<WorkflowPreparingEndedTaskAttributes>,
+    #[serde(
         rename = "creationTime",
         default,
         skip_serializing_if = "Option::is_none"
     )]
     pub creation_time: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemaphoreMetadataTaskAttributes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub semaphore_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket_capacity: Option<i32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowPreparingEndedTaskAttributes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_history: Option<VersionHistory>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1210,6 +1257,46 @@ pub struct RestartWorkflowExecutionRequest {
 pub struct RestartWorkflowExecutionResponse {
     #[serde(rename = "runId", default, skip_serializing_if = "String::is_empty")]
     pub run_id: String,
+}
+
+/// Go `types.ExportWorkflowExecutionRequest`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportWorkflowExecutionRequest {
+    #[serde(rename = "domain", default, skip_serializing_if = "String::is_empty")]
+    pub domain: String,
+    #[serde(rename = "execution", default, skip_serializing_if = "Option::is_none")]
+    pub execution: Option<WorkflowExecution>,
+    #[serde(rename = "pageSize", default, skip_serializing_if = "is_zero_i32")]
+    pub page_size: i32,
+    #[serde(
+        rename = "nextPageToken",
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "crate::b64::serialize_bytes",
+        deserialize_with = "crate::b64::deserialize_bytes"
+    )]
+    pub next_page_token: Vec<u8>,
+    #[serde(rename = "lastEventID", default, skip_serializing_if = "Option::is_none")]
+    pub last_event_id: Option<i64>,
+}
+
+/// Go `types.ExportWorkflowExecutionResponse`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportWorkflowExecutionResponse {
+    #[serde(rename = "execution", default, skip_serializing_if = "Option::is_none")]
+    pub execution: Option<WorkflowExecution>,
+    #[serde(rename = "historyBatches", default, skip_serializing_if = "Vec::is_empty")]
+    pub history_batches: Vec<DataBlob>,
+    #[serde(
+        rename = "nextPageToken",
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "crate::b64::serialize_bytes",
+        deserialize_with = "crate::b64::deserialize_bytes"
+    )]
+    pub next_page_token: Vec<u8>,
+    #[serde(rename = "version", default, skip_serializing_if = "is_zero_i32")]
+    pub version: i32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

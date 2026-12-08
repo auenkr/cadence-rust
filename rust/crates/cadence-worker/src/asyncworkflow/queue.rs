@@ -237,6 +237,7 @@ mod tests {
     fn inline_json_blob_matches_keys_case_insensitively() {
         let p = Provider::default();
         let blob = DataBlob {
+            checksum: Vec::new(),
             encoding_type: Some(EncodingType::JSON),
             data: br#"{"Connection":{"Brokers":["k2","k1"],"SASL":{"Enabled":false}},"Topic":"t"}"#
                 .to_vec(),
@@ -246,6 +247,7 @@ mod tests {
             "kafka::t/k1,k2"
         );
         let thrift = DataBlob {
+            checksum: Vec::new(),
             encoding_type: Some(EncodingType::ThriftRW),
             data: vec![],
         };

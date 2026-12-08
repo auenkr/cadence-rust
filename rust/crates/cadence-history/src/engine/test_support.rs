@@ -336,6 +336,10 @@ impl MutableState for FakeMs {
         self.rec(format!("cancel_requested:{cause}"));
         Ok(())
     }
+    fn add_record_child_execution_completed_task(&self, version: i64) -> HResult<()> {
+        self.rec(format!("add_record_child_execution_completed_task:{version}"));
+        Ok(())
+    }
     fn get_last_write_version(&self) -> HResult<i64> {
         Ok(self.last_write_version)
     }
@@ -692,6 +696,7 @@ impl EngineMetrics for CountingMetrics {
         self.replication_latency_calls
             .fetch_add(1, Ordering::SeqCst);
     }
+    fn workflow_query_age_days(&self, _: &str, _: &str, _: f64) {}
 }
 
 /// Panics on any use. Implements every engine trait so that engines in tests only
@@ -936,6 +941,9 @@ impl super::start_workflow_execution::WorkflowStartHost for Nop {
     fn has_visibility(&self) -> bool {
         unimplemented!()
     }
+    async fn read_create_request_id(&self, _: &str, _: &str, _: &str) -> HResult<String> {
+        unimplemented!()
+    }
     async fn active_cluster_info_by_cluster_attribute(
         &self,
         _: &str,
@@ -1031,6 +1039,9 @@ impl super::start_workflow_execution::WorkflowStartHost for NopShard {
         unimplemented!()
     }
     fn has_visibility(&self) -> bool {
+        unimplemented!()
+    }
+    async fn read_create_request_id(&self, _: &str, _: &str, _: &str) -> HResult<String> {
         unimplemented!()
     }
     async fn active_cluster_info_by_cluster_attribute(

@@ -225,7 +225,7 @@ jobs:
         run: git submodule update --init --recursive go && scripts/go-overlay.sh
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.25.14"
+          go-version-file: go/go.mod
           cache: false
       - uses: actions/setup-node@v5
         if: inputs.go_sdk_compile == true
@@ -411,7 +411,17 @@ jobs:
       - name: Verify Go mapped IPv4 CIDR oracle
         run: GO111MODULE=off go run tests/matching-unleash/go_ipnet_oracle.go
       - name: Verify reviewed Go History TChannel wire fixture
+        id: history-wire
         run: scripts/verify-history-tchannel-wire-oracle.sh
+        env:
+          CADENCE_THRIFT_WIRE_FIXTURE_OUT: ${{ runner.temp }}/history-tchannel-wire-observed.json
+      - name: Upload mismatched Go History TChannel wire fixture
+        if: failure() && steps.history-wire.outcome == 'failure'
+        uses: actions/upload-artifact@v5
+        with:
+          name: history-tchannel-wire-observed
+          retention-days: 3
+          path: ${{ runner.temp }}/history-tchannel-wire-observed.json
       - name: Execute production Go Matching owner ordering oracle
         run: python3 tests/run-matching-owner-order-oracle.py
       - name: Verify Matching Thrift decoder schema matches Go
@@ -776,12 +786,13 @@ jobs:
             evidence="$RUNNER_TEMP/matching-panic-quote-oracle"
             mkdir -p "$evidence"
             set +e
-            go run "$GITHUB_WORKSPACE/tests/matching-panic-quote-oracle.go" > "$evidence/go-1.25.14-quote.txt" 2> "$evidence/go-1.25.14-quote.log"
+            go version > "$evidence/go-version.txt"
+            go run "$GITHUB_WORKSPACE/tests/matching-panic-quote-oracle.go" > "$evidence/go-quote.txt" 2> "$evidence/go-quote.log"
             result=$?
-            echo "$result" > "$evidence/go-1.25.14-quote.exit"
-            cat "$evidence/go-1.25.14-quote.log"
+            echo "$result" > "$evidence/go-quote.exit"
+            cat "$evidence/go-quote.log"
             if [ "$result" -ne 0 ]; then exit "$result"; fi
-            export MATCHING_GO_PANIC_ORACLE="$evidence/go-1.25.14-quote.txt"
+            export MATCHING_GO_PANIC_ORACLE="$evidence/go-quote.txt"
           fi
           if [ "$PKG" = "cadence-frontend" ] || [ -z "$PKG" ]; then
             export FRONTEND_ASYNC_WIRE_EVIDENCE="$RUNNER_TEMP/frontend-async-wire"

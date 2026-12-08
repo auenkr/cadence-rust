@@ -88,7 +88,7 @@ impl<'a> TransactionManagerForNewWorkflow<'a> {
         }
         if !current_workflow
             .mutable_state()
-            .is_workflow_execution_running()
+            .is_running_or_importing()
         {
             return self.execute_transaction(
                 now,
@@ -186,7 +186,9 @@ impl<'a> TransactionManagerForNewWorkflow<'a> {
             current.release(None);
         }
 
-        target.reapply_events(&events_seq)?;
+        if !target.mutable_state().get_execution_info().import_in_progress {
+            target.reapply_events(&events_seq)?;
+        }
 
         match target.create_workflow_execution(
             snapshot,

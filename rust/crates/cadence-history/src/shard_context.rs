@@ -16,12 +16,13 @@ use std::sync::{Arc, Mutex};
 /// `persistence.DBTimestampMinPrecision` (1ms) in nanoseconds.
 pub const DB_TIMESTAMP_MIN_PRECISION_NANOS: i64 = 1_000_000;
 
-/// `persistence.HistoryTaskCategory` (IDs match Go: transfer=1, timer=2, replication=3).
+/// `persistence.HistoryTaskCategory` with Go's persistence IDs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HistoryTaskCategory {
     Transfer,
     Timer,
     Replication,
+    Visibility,
 }
 
 impl HistoryTaskCategory {
@@ -30,6 +31,7 @@ impl HistoryTaskCategory {
             Self::Transfer => 1,
             Self::Timer => 2,
             Self::Replication => 3,
+            Self::Visibility => 4,
         }
     }
 }
@@ -238,6 +240,7 @@ pub struct ShardContext {
     closed: AtomicBool,
     /// Serialises task-id allocation -> DB write -> max-read-level update (Go holds the shard lock across all three).
     task_write_gate: Arc<tokio::sync::Mutex<()>>,
+    async_enqueue_gate: tokio::sync::Mutex<()>,
     inner: Mutex<Inner>,
     previous_shard_owner_was_different: bool,
 }
@@ -292,6 +295,7 @@ impl ShardContext {
             range_id: AtomicI64::new(updated.range_id),
             closed_at: Mutex::new(None),
             closed: AtomicBool::new(false),
+            async_enqueue_gate: tokio::sync::Mutex::new(()),
             task_write_gate: Arc::new(tokio::sync::Mutex::new(())),
             inner: Mutex::new(Inner {
                 shard_info: updated,
@@ -366,6 +370,72 @@ impl ShardContext {
     }
 
     // ---- task IDs --------------------------------------------------------
+
+    pub(crate) fn current_cluster_name(&self) -> String {
+        self.cluster.current_cluster_name()
+    }
+
+    pub(crate) async fn enqueue_async_workflow_message(
+        &self,
+        mut request: cadence_persistence::async_workflow_queue::EnqueueRequest<'_>,
+        manager: &cadence_persistence::async_workflow_queue::AsyncWorkflowQueueManager,
+    ) -> crate::engine::deps::HResult<i64> {
+        use crate::engine::deps::HistoryError;
+        use cadence_persistence::async_workflow_queue::EnqueueError;
+
+        if let Some(error) = self.closed_error() {
+            return Err(HistoryError::Other(error.to_string()));
+        }
+        // Keep writes in message ID order. Other task allocations may still renew the range.
+        let _enqueue = self.async_enqueue_gate.lock().await;
+        loop {
+            {
+                let mut inner = self.inner.lock().unwrap();
+                request.message_id = self.generate_task_id_locked(&mut inner).map_err(|error| {
+                    match error {
+                        ShardContextError::ShardOwnershipLost(message) => {
+                            HistoryError::PersistenceShardOwnershipLost {
+                                message,
+                                shard_id: Some(self.shard_id),
+                            }
+                        }
+                        other => HistoryError::Other(other.to_string()),
+                    }
+                })?;
+                if let Some(error) = self.closed_error() {
+                    return Err(HistoryError::Other(error.to_string()));
+                }
+                request.range_id = inner.shard_info.range_id;
+            }
+            match manager.enqueue(&request).await {
+                Ok(()) => return Ok(request.message_id),
+                Err(EnqueueError::BadRequest(message)) => {
+                    return Err(HistoryError::bad_request(message));
+                }
+                Err(EnqueueError::RateLimited) => {
+                    return Err(cadence_api::errors::ServiceBusyError {
+                        message: cadence_persistence::rate_limited::PERSISTENCE_LIMIT_EXCEEDED.into(),
+                        reason: None,
+                    }
+                    .into());
+                }
+                Err(EnqueueError::ShardOwnershipLost(message)) => {
+                    let mut inner = self.inner.lock().unwrap();
+                    if self.is_closed() || inner.shard_info.range_id == request.range_id {
+                        self.close_shard(Some(&mut inner.shard_info));
+                        return Err(HistoryError::PersistenceShardOwnershipLost {
+                            message,
+                            shard_id: Some(self.shard_id),
+                        });
+                    }
+                    // This host renewed the range while the write was in flight.
+                }
+                Err(error @ EnqueueError::Unsupported) => {
+                    return Err(HistoryError::Other(error.to_string()));
+                }
+            }
+        }
+    }
 
     pub fn generate_task_id(&self) -> Result<i64, ShardContextError> {
         let mut g = self.inner.lock().unwrap();
@@ -523,6 +593,7 @@ impl ShardContext {
             HistoryTaskCategory::Replication => {
                 HistoryTaskKey::immediate(g.shard_info.replication_ack_level)
             }
+            HistoryTaskCategory::Visibility => HistoryTaskKey::default(),
         }
     }
 
@@ -562,6 +633,9 @@ impl ShardContext {
             HistoryTaskCategory::Replication => {
                 g.shard_info.replication_ack_level = ack_level.task_id
             }
+            HistoryTaskCategory::Visibility => {
+                return Err(ShardContextError::UnknownCategory("Visibility".into()));
+            }
         }
         g.shard_info.stolen_since_renew = 0;
         self.persist_shard_info_locked(&mut g, false)
@@ -595,6 +669,7 @@ impl ShardContext {
                     .copied()
                     .unwrap_or(-1),
             ),
+            HistoryTaskCategory::Visibility => HistoryTaskKey::default(),
         }
     }
 
@@ -620,6 +695,9 @@ impl ShardContext {
                 g.shard_info
                     .cluster_replication_level
                     .insert(cluster.to_string(), ack_level.task_id);
+            }
+            HistoryTaskCategory::Visibility => {
+                return Err(ShardContextError::UnknownCategory("Visibility".into()));
             }
         }
         g.shard_info.stolen_since_renew = 0;
@@ -651,6 +729,7 @@ impl ShardContext {
                 },
                 ..Default::default()
             }),
+            HistoryTaskCategory::Visibility => Ok(QueueState::default()),
             HistoryTaskCategory::Replication => Err(ShardContextError::UnknownCategory(format!(
                 "{:?}",
                 category
@@ -704,6 +783,7 @@ impl ShardContext {
                     "replication queue state is not supported".into(),
                 ));
             }
+            HistoryTaskCategory::Visibility => {}
         }
         g.shard_info.stolen_since_renew = 0;
         self.persist_shard_info_locked(&mut g, false)
@@ -1040,12 +1120,20 @@ impl ShardedDlqAckLevelCache {
         key: DlqAckLevelKey,
         write: impl FnOnce() -> Result<(), E>,
     ) -> Result<(), E> {
-        if self.created.lock().unwrap().contains(&key) {
+        if self.contains(&key) {
             return Ok(());
         }
         write()?;
-        self.created.lock().unwrap().insert(key);
+        self.record(key);
         Ok(())
+    }
+
+    pub(crate) fn contains(&self, key: &DlqAckLevelKey) -> bool {
+        self.created.lock().unwrap().contains(key)
+    }
+
+    pub(crate) fn record(&self, key: DlqAckLevelKey) {
+        self.created.lock().unwrap().insert(key);
     }
 }
 
@@ -1095,6 +1183,28 @@ mod tests {
                 closed.fetch_add(1, Ordering::SeqCst);
             }),
         )
+    }
+
+    #[test]
+    fn visibility_queue_state_starts_at_zero_and_preserves_transfer_ack() {
+        let store = Arc::new(Store(Mutex::new(vec![]), false));
+        let c = ctx(store, Arc::new(AtomicUsize::new(0))).unwrap();
+        let transfer = HistoryTaskCategory::Transfer;
+        let visibility = HistoryTaskCategory::Visibility;
+        c.update_queue_ack_level(transfer, HistoryTaskKey::immediate(9))
+            .unwrap();
+        assert_eq!(c.get_queue_state(visibility).unwrap(), QueueState::default());
+
+        let state = QueueState {
+            exclusive_max_read_level: TaskKey {
+                task_id: 17,
+                scheduled_time_nano: 0,
+            },
+            ..Default::default()
+        };
+        c.update_queue_state(visibility, state.clone()).unwrap();
+        assert_eq!(c.get_queue_state(visibility).unwrap(), state);
+        assert_eq!(c.get_queue_ack_level(transfer).task_id, 9);
     }
 
     #[test]

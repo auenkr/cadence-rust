@@ -1,5 +1,5 @@
 //! Port of engineimpl/reset_workflow_execution.go.
-use super::{deps::*, runtime::*, types::*};
+use super::{deps::*, runtime::*, types::*, workflow_mutations::import_in_progress};
 use cadence_api::{
     enums::EventType,
     service_types::HistoryEvent,
@@ -51,7 +51,8 @@ impl HistoryEngine {
                 let state = context.load_workflow_execution().await?;
                 (context, state)
             };
-            if state.get_execution_info().create_request_id == request.request_id {
+            let current = state.get_execution_info();
+            if current.create_request_id == request.request_id {
                 tracing::info!(
                     workflow_id = execution.workflow_id,
                     run_id = current_run,
@@ -61,6 +62,11 @@ impl HistoryEngine {
                 return Ok(ResetWorkflowExecutionResponse {
                     run_id: current_run,
                 });
+            }
+            if base.get_execution_info().import_in_progress
+                || current.state == WORKFLOW_STATE_PREPARING
+            {
+                return Err(import_in_progress());
             }
             let reset_run_id = uuid::Uuid::new_v4().to_string();
             let last_event_id = finish - 1;

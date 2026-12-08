@@ -4,7 +4,7 @@
 //! validates `text` as UTF-8; values returned by it are therefore copied from
 //! the driver's validated text bytes without normalization.
 
-use super::CassandraSemaphorePersistence;
+use super::{semaphore_metadata_insert_applied, CassandraSemaphorePersistence};
 use crate::{
     semaphores::{
         AcquireError, GrantOutcome, SemaphoreError, SemaphoreMetadata, DEFAULT_BUCKET_SIZE,
@@ -39,7 +39,7 @@ const FREE: &str = "0::30000000-0000-f000-f000-000000000000:-2";
 const META_INSERT: &str = "INSERT INTO semaphore_metadata (domain_id, semaphore_name, size, bucket_size, created_time) VALUES (?, ?, ?, ?, ?) IF NOT EXISTS";
 const META_GET: &str =
     "SELECT size, bucket_size FROM semaphore_metadata WHERE domain_id = ? AND semaphore_name = ?";
-const BUCKET_GET: &str = "SELECT type, token_id, owner_id, holder, held_token FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ?";
+const BUCKET_GET: &str = "SELECT token_id, holder FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = 1";
 const TOKEN_GET: &str = "SELECT holder FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ? AND token_id = ?";
 const OWNER_GET: &str = "SELECT held_token FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ? AND token_id = ? AND owner_id = ?";
 const GRANT: &str = "UPDATE semaphore_tokens SET holder = ?, updated_time = ? WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ? AND token_id = ? AND owner_id = ? IF holder IN (?, null)";
@@ -192,39 +192,7 @@ impl SemaphorePersistenceBytes for CassandraSemaphorePersistence {
             .query_unpaged(META_INSERT, (did, raw(name), size, bs, now))
             .await
             .map_err(|e| SemaphoreError::Internal(e.to_string()))?;
-        let rows = res
-            .into_rows_result()
-            .map_err(|e| SemaphoreError::Internal(e.to_string()))?;
-        // Cassandra's successful INSERT IF NOT EXISTS response contains only
-        // `[applied]`. On a conflict it appends the existing row columns. Do
-        // not decode the success shape as though nullable existing-row columns
-        // were always present: Scylla checks tuple arity against result
-        // metadata before decoding values.
-        let applied = match rows.column_specs().len() {
-            1 => rows
-                .maybe_first_row::<(bool,)>()
-                .map_err(|e| SemaphoreError::Internal(e.to_string()))?
-                .map(|r| r.0)
-                .unwrap_or(false),
-            6 => rows
-                .maybe_first_row::<(
-                    bool,
-                    Option<Uuid>,
-                    Option<String>,
-                    Option<i32>,
-                    Option<i32>,
-                    Option<DateTime<Utc>>,
-                )>()
-                .map_err(|e| SemaphoreError::Internal(e.to_string()))?
-                .map(|r| r.0)
-                .unwrap_or(false),
-            columns => {
-                return Err(SemaphoreError::Internal(format!(
-                    "unexpected semaphore metadata LWT result shape: {columns} columns"
-                )))
-            }
-        };
-        if !applied {
+        if !semaphore_metadata_insert_applied(res)? {
             return Err(SemaphoreError::Exists(format!(
                 "semaphore {} already exists",
                 name.go_quoted_string()
@@ -286,35 +254,21 @@ impl SemaphorePersistenceBytes for CassandraSemaphorePersistence {
             ControlFlow::Break(()) => None,
         };
         let rows = res.into_rows_result().map_err(internal)?;
-        let mut out = Vec::new();
-        for row in rows
-            .rows::<(i32, i32, Option<String>, Option<String>, Option<i32>)>()
-            .map_err(internal)?
-        {
-            let (ty, token, owner, holder, held) = row.map_err(internal)?;
-            match ty {
-                TOKEN => out.push(SemaphoreRowBytes::Token {
-                    token_id: token,
-                    holder: GoString::from(
-                        holder
-                            .filter(|h| h != FREE)
-                            .unwrap_or_default()
-                            .into_bytes(),
-                    ),
-                }),
-                OWNER => {
-                    if let (Some(owner), Some(held_token)) = (owner, held) {
-                        out.push(SemaphoreRowBytes::Owner {
-                            owner_id: GoString::from(owner.into_bytes()),
-                            held_token,
-                        });
-                    }
-                }
-                _ => out.push(SemaphoreRowBytes::Unknown),
-            }
+        let mut output = Vec::new();
+        for row in rows.rows::<(i32, Option<String>)>().map_err(internal)? {
+            let (token_id, holder) = row.map_err(internal)?;
+            output.push(SemaphoreRowBytes::Token {
+                token_id,
+                holder: GoString::from(
+                    holder
+                        .filter(|holder| holder != FREE)
+                        .unwrap_or_default()
+                        .into_bytes(),
+                ),
+            });
         }
         Ok(SemaphoreBucketPageBytes {
-            rows: out,
+            rows: output,
             next_page_token,
         })
     }

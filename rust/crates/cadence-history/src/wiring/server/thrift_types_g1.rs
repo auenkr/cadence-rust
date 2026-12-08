@@ -57,6 +57,7 @@ impl FromThrift for HistoryStartWorkflowExecutionRequest {
             last_completion_result: s.bytes_or_empty(58)?,
             first_decision_task_backoff_seconds: s.opt_i32(60)?,
             partition_config: map_in(s, 62)?,
+            parent_version_history_items: s.opt_list(70)?.unwrap_or_default(),
         })
     }
 }
@@ -75,6 +76,7 @@ impl ToThrift for HistoryStartWorkflowExecutionRequest {
         f.sbytes(58, &self.last_completion_result);
         f.oi32(60, self.first_decision_task_backoff_seconds);
         map_out(&mut f, 62, &self.partition_config);
+        f.olist(70, &self.parent_version_history_items);
         f.finish()
     }
 }
@@ -376,6 +378,10 @@ mod tests {
                 initiated_id: 4,
             }),
             partition_config: pc,
+            parent_version_history_items: vec![cadence_api::types::VersionHistoryItem {
+                event_id: 45,
+                version: 12,
+            }],
             ..Default::default()
         };
         let back = HistoryStartWorkflowExecutionRequest::from_thrift(&r.to_thrift()).unwrap();
@@ -383,6 +389,10 @@ mod tests {
         assert_eq!(back.expiration_timestamp, Some(99));
         assert_eq!(back.continued_failure_details, vec![1, 2]);
         assert_eq!(back.first_decision_task_backoff_seconds, Some(5));
+        assert_eq!(
+            back.parent_version_history_items,
+            r.parent_version_history_items
+        );
         assert_eq!(
             back.partition_config.get("k").map(String::as_str),
             Some("v")

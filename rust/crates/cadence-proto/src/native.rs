@@ -361,11 +361,13 @@ mod tests {
 
     #[test]
     fn native_matching_trait_covers_the_full_matching_rpc_surface() {
-        assert_eq!(NATIVE_MATCHING_METHODS.len(), 13);
+        assert_eq!(NATIVE_MATCHING_METHODS.len(), 15);
         for method in [
             "PollForDecisionTask",
             "AddActivityTask",
             "AcquireSemaphore",
+            "ReleaseSemaphore",
+            "GetSemaphoreTokenByOwner",
             "RefreshTaskListPartitionConfig",
         ] {
             assert!(

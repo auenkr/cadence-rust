@@ -161,6 +161,16 @@ impl Metrics for SinkMetrics {
         );
     }
 
+    fn increment_async_request_missing_request_id(&self, tags: &[MetricTag]) {
+        self.emit(
+            "async_request_missing_request_id_per_domain",
+            MetricKind::Counter,
+            MetricValue::Count(1),
+            Self::tags("SignalWithStartWorkflowExecutionAsync", tags),
+            None,
+        );
+    }
+
     fn increment_requests(&self, operation: &str) {
         self.increment_requests_tagged(operation, &[]);
     }
@@ -401,6 +411,11 @@ mod tests {
     /// `metrics.Frontend*Scope` it uses (go/common/metrics/defs.go).
     const GO_FRONTEND_SCOPES: &[(&str, &str)] = &[
         ("BackfillSchedule", "BackfillSchedule"),
+        ("StartBatchOperation", "StartBatchOperation"),
+        ("DescribeBatchOperation", "DescribeBatchOperation"),
+        ("ListBatchOperations", "ListBatchOperations"),
+        ("StopBatchOperation", "StopBatchOperation"),
+        ("UpdateBatchOperation", "UpdateBatchOperation"),
         ("CountWorkflowExecutions", "CountWorkflowExecutions"),
         ("CreateSchedule", "CreateSchedule"),
         ("CreateSemaphore", "CreateSemaphore"),
@@ -412,6 +427,7 @@ mod tests {
         ("DescribeTaskList", "DescribeTaskList"),
         ("DescribeWorkflowExecution", "DescribeWorkflowExecution"),
         ("DiagnoseWorkflowExecution", "DiagnoseWorkflowExecution"),
+        ("ExportWorkflowExecution", "ExportWorkflowExecution"),
         ("FailoverDomain", "FailoverDomain"),
         ("GetClusterInfo", "GetClusterInfo"),
         ("GetSearchAttributes", "GetSearchAttributes"),
@@ -522,7 +538,7 @@ mod tests {
 
     #[test]
     fn every_frontend_scope_operation_matches_go_defs() {
-        assert_eq!(GO_FRONTEND_SCOPES.len(), 56);
+        assert_eq!(GO_FRONTEND_SCOPES.len(), 62);
         for (method, operation) in GO_FRONTEND_SCOPES {
             let tags = SinkMetrics::tags(method, &[]);
             assert_eq!(&tags["operation"], operation, "method {method}");

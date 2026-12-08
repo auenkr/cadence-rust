@@ -326,6 +326,21 @@ pub fn validate(
                 .as_ref(),
             &context.search_policy(domain_name)?,
         ),
+        D::ReleaseSemaphore => {
+            let attributes = decision
+                .release_semaphore_decision_attributes
+                .as_ref()
+                .ok_or_else(|| {
+                    DecisionError::new("ReleaseSemaphoreDecisionAttributes is not set on decision.")
+                })?;
+            let id = attributes.initiated_event_id.unwrap_or_default();
+            if id <= 0 {
+                return Err(DecisionError::new(format!(
+                    "Invalid InitiatedEventID: {id}"
+                )));
+            }
+            Ok(())
+        }
         D::AcquireSemaphore => {
             if let Some(a) = decision
                 .acquire_semaphore_decision_attributes

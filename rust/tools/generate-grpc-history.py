@@ -56,7 +56,7 @@ for name, body in messages.items():
             expression = 'external_info(v.external_workflow_execution, v.external_initiated_event_id)'
             used.update(['external_workflow_execution', 'external_initiated_event_id'])
         else:
-            aliases = {'expiration_time': 'expiration_timestamp', 'first_scheduled_time': 'first_scheduled_time_nano', 'first_run_at': 'first_run_at_timestamp', 'backoff_start_interval': 'backoff_start_interval_in_seconds'}
+            aliases = {'expiration_time': 'expiration_timestamp', 'first_scheduled_time': 'first_scheduled_time_nano', 'first_run_at': 'first_run_at_timestamp', 'backoff_start_interval': 'backoff_start_interval_in_seconds', 'import_time': 'import_timestamp'}
             source = aliases.get(field, field)
             if typ == 'google.protobuf.Duration' and source not in fields:
                 source += '_seconds'
@@ -67,7 +67,7 @@ for name, body in messages.items():
                 if typ == 'Payload': expression = f'payload({f})'
                 elif typ == 'google.protobuf.Duration': expression = f'{f}.map(duration)' if fields[source]=='Option<i64>' else f'{f}.map(|s|duration(s.into()))'
                 elif typ == 'google.protobuf.Timestamp':
-                    expression = f'{f}.map(timestamp_nanos)' if source.endswith('_nano') else f'{f}.map(timestamp)'
+                    expression = f'{f}.map(timestamp_nanos)' if source.endswith('_nano') or field == 'import_time' else f'{f}.map(timestamp)'
                 elif typ in ['WorkflowType', 'ActivityType']: expression = f'{f}.map(|t|p::{typ} {{name:t.name}})'
                 elif typ == 'TaskList': expression = f'{f}.map(task_list_out)'
                 elif typ == 'WorkflowExecution': expression = f'{f}.map(execution_out)'

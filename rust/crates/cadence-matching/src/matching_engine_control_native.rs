@@ -23,6 +23,7 @@ pub trait NativeControlContext: Send + Sync {
     fn write_partition_count(&self, domain: &GoString, root: &GoString, task_type: i32) -> i64;
     fn owner_host(
         &self,
+        domain: uuid::Uuid,
         partition: GoString,
     ) -> crate::matching_dispatch_native::NativeFuture<Result<GoString, Status>>;
 }
@@ -280,7 +281,7 @@ impl NativeMatchingEngine {
         context: &dyn NativeControlContext,
     ) -> Result<matching::ListTaskListPartitionsResponse, Status> {
         crate::matching_service_native::trace_list_partitions_stage("domain-resolution-begin");
-        context.domain_id(&request.domain)?;
+        let domain = context.domain_id(&request.domain)?;
         crate::matching_service_native::trace_list_partitions_stage("domain-resolution-complete");
         let list = request.task_list.unwrap_or_default();
         let name = helper::task_list_name(&list.name)?;
@@ -304,7 +305,10 @@ impl NativeMatchingEngine {
                         "decision-owner-lookup-begin"
                     });
                 }
-                let owner_host_name = context.owner_host(key.clone()).await.unwrap_or_default();
+                let owner_host_name = context
+                    .owner_host(domain, key.clone())
+                    .await
+                    .unwrap_or_default();
                 if i == 0 {
                     crate::matching_service_native::trace_list_partitions_stage(if ty == 1 {
                         "activity-owner-lookup-complete"
@@ -359,6 +363,7 @@ mod tests {
         }
         fn owner_host(
             &self,
+            _: uuid::Uuid,
             _: GoString,
         ) -> crate::matching_dispatch_native::NativeFuture<Result<GoString, Status>> {
             Box::pin(async { Err(Status::unavailable("owner")) })

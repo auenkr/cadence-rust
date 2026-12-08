@@ -31,6 +31,7 @@ pub trait NativeQueryContext: Send + Sync {
     fn forward_degree(&self, domain: uuid::Uuid, root: &GoString) -> i64;
     fn remote_parent(
         &self,
+        domain: uuid::Uuid,
         name: GoString,
     ) -> NativeFuture<Result<Option<Arc<dyn NativeQueryParent>>, Status>>;
     /// Handler's deadline policy when the caller did not supply a deadline.
@@ -163,7 +164,7 @@ impl NativeMatchingEngine {
             };
             shape.task_list_absent = false;
             if let Some(remote) = context
-                .remote_parent(parent.clone())
+                .remote_parent(domain, parent.clone())
                 .await
                 .map_err(status)?
             {
@@ -252,6 +253,7 @@ mod tests {
         }
         fn remote_parent(
             &self,
+            _: uuid::Uuid,
             _: GoString,
         ) -> NativeFuture<Result<Option<Arc<dyn NativeQueryParent>>, Status>> {
             Box::pin(async { Ok(None) })

@@ -250,7 +250,7 @@ impl<'a> TransactionManagerForExistingWorkflow<'a> {
         mut new_workflow: Option<&mut dyn NdcWorkflow>,
     ) -> NdcResult<()> {
         let mut current_policy = TransactionPolicy::Passive;
-        if current.mutable_state().is_workflow_execution_running() {
+        if current.mutable_state().is_running_or_importing() {
             current_policy = current.suppress_by(&*target)?;
         }
         target.revive()?;

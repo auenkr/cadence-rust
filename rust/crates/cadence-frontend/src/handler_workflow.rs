@@ -44,6 +44,12 @@ pub enum WorkflowOperation {
     ResetWorkflowExecution,
     RequestCancelWorkflowExecution,
     RestartWorkflowExecution,
+    ExportWorkflowExecution,
+    StartBatchOperation,
+    DescribeBatchOperation,
+    ListBatchOperations,
+    StopBatchOperation,
+    UpdateBatchOperation,
     GetSearchAttributes,
     QueryWorkflow,
     DescribeWorkflowExecution,
@@ -114,6 +120,12 @@ impl WorkflowOperation {
         Self::ResetWorkflowExecution,
         Self::RequestCancelWorkflowExecution,
         Self::RestartWorkflowExecution,
+        Self::ExportWorkflowExecution,
+        Self::StartBatchOperation,
+        Self::DescribeBatchOperation,
+        Self::ListBatchOperations,
+        Self::StopBatchOperation,
+        Self::UpdateBatchOperation,
         Self::GetSearchAttributes,
         Self::QueryWorkflow,
         Self::DescribeWorkflowExecution,
@@ -158,6 +170,12 @@ impl WorkflowOperation {
             Self::ResetWorkflowExecution => "ResetWorkflowExecution",
             Self::RequestCancelWorkflowExecution => "RequestCancelWorkflowExecution",
             Self::RestartWorkflowExecution => "RestartWorkflowExecution",
+            Self::ExportWorkflowExecution => "ExportWorkflowExecution",
+            Self::StartBatchOperation => "StartBatchOperation",
+            Self::DescribeBatchOperation => "DescribeBatchOperation",
+            Self::ListBatchOperations => "ListBatchOperations",
+            Self::StopBatchOperation => "StopBatchOperation",
+            Self::UpdateBatchOperation => "UpdateBatchOperation",
             Self::GetSearchAttributes => "GetSearchAttributes",
             Self::QueryWorkflow => "QueryWorkflow",
             Self::DescribeWorkflowExecution => "DescribeWorkflowExecution",
@@ -258,6 +276,30 @@ impl WorkflowDomainLookup for PersistenceWorkflowDomainLookup {
                     ..Default::default()
                 })?;
         Ok(described.domain_info.map(|info| info.name))
+    }
+}
+
+/// Bridges the BatchAPI handler to this `Handler`'s domain cache and inner
+/// (unwrapped) workflow dispatch, like Go's `wh.GetDomainCache()` / `wh.Xxx`.
+struct BatchHandlerEnv<'h, B> {
+    handler: &'h Handler<B>,
+    caller: &'h CallerMetadata,
+}
+
+impl<B: WorkflowBackend> crate::handler_batch::BatchEnv for BatchHandlerEnv<'_, B> {
+    fn check_domain(&self, domain: &str) -> Result<(), CadenceError> {
+        if let Some(domains) = &self.handler.domain_lookup {
+            domains.domain_id(domain)?;
+        }
+        Ok(())
+    }
+
+    fn dispatch<'a>(&'a self, operation: &'static str, request: Value) -> WorkflowFuture<'a> {
+        Box::pin(async move {
+            self.handler
+                .dispatch_inner_with_metadata(operation, request, self.caller)
+                .await
+        })
     }
 }
 
@@ -1185,6 +1227,15 @@ impl<B: WorkflowBackend> Handler<B> {
                     .map_err(|error| CadenceError::Unknown(error.to_string()));
             }
         }
+        if crate::handler_batch::is_batch_operation(operation.name()) {
+            // Go `handler_batch.go`: validation and the inner workflow calls
+            // live in the handler; wrappers above already ran for public calls.
+            let env = BatchHandlerEnv {
+                handler: self,
+                caller,
+            };
+            return crate::handler_batch::run(&env, operation.name(), request).await;
+        }
         if matches!(
             operation,
             WorkflowOperation::PollForActivityTask | WorkflowOperation::PollForDecisionTask
@@ -1334,6 +1385,19 @@ impl<B: WorkflowBackend> Handler<B> {
             return self
                 .diagnose_workflow_execution(request, caller, target_cluster)
                 .await;
+        }
+        if operation == WorkflowOperation::SignalWithStartWorkflowExecutionAsync
+            && request
+                .get("request")
+                .and_then(|nested| nested.get("requestId"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .is_empty()
+        {
+            let mut tags = crate::wrappers::metered::request_tags(operation.name(), &request);
+            tags.extend(transport_tags(caller));
+            self.metrics
+                .increment_async_request_missing_request_id(&tags);
         }
         if matches!(
             operation,
@@ -2389,6 +2453,18 @@ impl<B: WorkflowBackend> Handler<B> {
                     parse_request(value.clone())?;
                 self.validator
                     .validate_reset_sticky_task_list_request(Some(&request))?;
+            }
+            WorkflowOperation::ExportWorkflowExecution => {
+                // Go `ExportWorkflowExecution`: request, domain, then execution checks.
+                if value.is_null() {
+                    return Err(cadence_api::validation::err_request_not_set().into());
+                }
+                let request: cadence_api::types::ExportWorkflowExecutionRequest =
+                    parse_request(value.clone())?;
+                if request.domain.is_empty() {
+                    return Err(cadence_api::validation::err_domain_not_set().into());
+                }
+                cadence_api::validation::check_execution(request.execution.as_ref())?;
             }
             WorkflowOperation::RefreshWorkflowTasks => {
                 let request: cadence_api::types::RefreshWorkflowTasksRequest =
@@ -3546,7 +3622,7 @@ mod tests {
 
     #[test]
     fn operation_names_round_trip_and_include_list_tasklist_surface() {
-        assert_eq!(WorkflowOperation::ALL.len(), 40);
+        assert_eq!(WorkflowOperation::ALL.len(), 46);
         for operation in WorkflowOperation::ALL {
             assert_eq!(
                 WorkflowOperation::from_name(operation.name()),

@@ -131,6 +131,14 @@ wire! { pub struct RecordActivityTaskStartedResponse {
     #[serde(rename = "workflowType")] pub workflow_type: Option<WorkflowType>,
     #[serde(rename = "workflowDomain")] pub workflow_domain: String,
 } }
+wire! { pub struct RecordSemaphoreAcquiredRequest {
+    #[serde(rename = "domainUUID")] pub domain_uuid: String,
+    #[serde(rename = "workflowExecution")] pub workflow_execution: Option<WorkflowExecution>,
+    #[serde(rename = "initiatedId")] pub initiated_id: i64,
+    #[serde(rename = "tokenId")] pub token_id: i32,
+    #[serde(rename = "semaphoreName")] pub semaphore_name: String,
+} }
+
 wire! { pub struct RecordChildExecutionCompletedRequest {
     #[serde(rename = "domainUUID")] pub domain_uuid: String,
     #[serde(rename = "workflowExecution")] pub workflow_execution: Option<WorkflowExecution>,
@@ -138,6 +146,8 @@ wire! { pub struct RecordChildExecutionCompletedRequest {
     #[serde(rename = "completedExecution")] pub completed_execution: Option<WorkflowExecution>,
     #[serde(rename = "completionEvent")] pub completion_event: Option<HistoryEvent>,
     #[serde(rename = "startedId")] pub started_id: i64,
+    #[serde(rename = "firstExecutionRunId")] pub first_execution_run_id: String,
+    #[serde(rename = "childStartVersion")] pub child_start_version: Option<i64>,
 } }
 wire! { pub struct RecordDecisionTaskStartedRequest {
     #[serde(rename = "domainUUID")] pub domain_uuid: String,
@@ -265,6 +275,7 @@ wire! { pub struct HistoryStartWorkflowExecutionRequest {
     #[serde(rename = "lastCompletionResult")] pub last_completion_result: Vec<u8>,
     #[serde(rename = "firstDecisionTaskBackoffSeconds")] pub first_decision_task_backoff_seconds: Option<i32>,
     #[serde(rename = "PartitionConfig")] pub partition_config: HashMap<String, String>,
+    #[serde(rename = "parentVersionHistoryItems", skip_serializing_if = "Vec::is_empty")] pub parent_version_history_items: Vec<VersionHistoryItem>,
 } }
 wire! { pub struct SyncActivityRequest {
     #[serde(rename = "domainId")] pub domain_id: String,
@@ -327,3 +338,13 @@ wire! { pub struct HealthStatus {
     #[serde(rename = "ok")] pub ok: bool,
     #[serde(rename = "msg")] pub msg: String,
 } }
+
+#[derive(Clone, Debug, Default)]
+pub struct EnqueueAsyncWorkflowMessageRequest {
+    pub shard_id: i32,
+    pub domain_name: String,
+    pub workflow_id: String,
+    pub request_id: String,
+    pub request_type: Option<cadence_persistence::async_workflow_queue::AsyncWorkflowRequestType>,
+    pub payload: Option<DataBlob>,
+}

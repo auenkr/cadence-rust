@@ -117,6 +117,8 @@ pub fn new_queue_base(
     );
     let queue_type = if category == HistoryTaskCategory::TRANSFER {
         QueueType::Transfer
+    } else if category == HistoryTaskCategory::VISIBILITY {
+        QueueType::Visibility
     } else {
         QueueType::Timer
     };

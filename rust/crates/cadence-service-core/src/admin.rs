@@ -95,6 +95,29 @@ fn blob_to_json(blob: Option<&cadence_api::types::DataBlob>) -> Result<serde_jso
     }
 }
 
+fn validate_onboarding_percentage(
+    name: &str,
+    blob: Option<&cadence_api::types::DataBlob>,
+) -> Result<(), DynamicConfigError> {
+    let blob = blob
+        .filter(|blob| blob.encoding_type == Some(cadence_api::enums::EncodingType::JSON))
+        .ok_or_else(|| {
+            DynamicConfigError::BadRequest(format!("{name} value must be JSON encoded"))
+        })?;
+    let value = serde_json::from_slice::<f64>(&blob.data)
+        .ok()
+        .filter(|value| value.fract() == 0.0)
+        .ok_or_else(|| {
+            DynamicConfigError::BadRequest(format!("{name} value must be an integer"))
+        })?;
+    if !(0.0..=100.0).contains(&value) {
+        return Err(DynamicConfigError::BadRequest(format!(
+            "{name} must be between 0 and 100, got {value}"
+        )));
+    }
+    Ok(())
+}
+
 fn go_value_type(value: &serde_json::Value) -> &'static str {
     match value {
         serde_json::Value::Null => "<nil>",
@@ -262,6 +285,7 @@ impl DynamicConfigOverlay {
                             filters.push(DynamicConfigFilter {
                                 name: filter_name.to_string(),
                                 value: Some(cadence_api::types::DataBlob {
+                                    checksum: Vec::new(),
                                     encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                                     // Go does not recursively convert constraints.
                                     // A nested non-string map key therefore stays
@@ -278,6 +302,7 @@ impl DynamicConfigOverlay {
                 }
                 values.push(DynamicConfigValue {
                     value: Some(cadence_api::types::DataBlob {
+                        checksum: Vec::new(),
                         encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                         data,
                     }),
@@ -327,6 +352,11 @@ impl DynamicConfigOverlay {
                 .as_ref()
                 .map(|provider| RuntimePropertyRead::new(name, provider.clone())),
         )
+    }
+
+    /// Runtime properties backed by the operational store use its snapshot.
+    pub fn operational_property_values(&self, name: &str) -> PropertyValues {
+        PropertyValues::snapshot(self.operational.get(name).cloned().unwrap_or_default())
     }
 
     /// Enable live typed reads for OpenFeature while retaining ordered
@@ -458,8 +488,16 @@ impl DynamicConfigOverlay {
     ) -> Result<(), DynamicConfigError> {
         let kind = lookup_kind(name)?;
         for value in &values {
-            validate_key_blob(name, kind, value.value.as_ref())
-                .map_err(DynamicConfigError::Internal)?;
+            if matches!(
+                name,
+                "matching.percentageOnboardedToShardManager"
+                    | "history.percentageOnboardedToShardManager"
+            ) {
+                validate_onboarding_percentage(name, value.value.as_ref())?;
+            } else {
+                validate_key_blob(name, kind, value.value.as_ref())
+                    .map_err(DynamicConfigError::Internal)?;
+            }
         }
         self.apply_values(operational, name, values)
     }
@@ -639,6 +677,7 @@ impl DynamicConfigOverlay {
 
 fn json_blob(value: &serde_json::Value) -> cadence_api::types::DataBlob {
     cadence_api::types::DataBlob {
+        checksum: Vec::new(),
         encoding_type: Some(cadence_api::enums::EncodingType::JSON),
         data: serde_json::to_vec(value).unwrap_or_default(),
     }
@@ -1011,6 +1050,24 @@ pub async fn delete_workflow(
             }
         }
 
+        if let Err(error) = stores
+            .executions
+            .delete_active_cluster_selection_policy(
+                shard_id,
+                domain_id.clone(),
+                execution.workflow_id.clone(),
+                execution.run_id.clone(),
+            )
+            .await
+        {
+            tracing::warn!(%error, "Admin active cluster selection policy deletion failed");
+            return cadence_api::admin::DeleteWorkflowResponse {
+                history_deleted: history_deleted && !history_delete_failed,
+                executions_deleted: false,
+                visibility_deleted: false,
+            };
+        }
+
         let deleted = stores
             .executions
             .delete_workflow_execution(
@@ -1265,6 +1322,7 @@ pub fn add_search_attribute_core(
         VALID_SEARCH_ATTRIBUTES,
         vec![DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: encoded,
             }),
@@ -1847,7 +1905,7 @@ pub async fn merge_dlq_messages(
             "History Admin client is not configured.".into(),
         );
     }
-    match merge_domain_dlq_messages(&state, req) {
+    match merge_domain_dlq_messages(&state, req).await {
         Ok(response) => ok_json(response),
         Err(error) => crate::handlers::error_response(
             "InternalServiceError",
@@ -1857,7 +1915,7 @@ pub async fn merge_dlq_messages(
     }
 }
 
-pub fn merge_domain_dlq_messages(
+pub async fn merge_domain_dlq_messages(
     state: &AppState,
     req: cadence_api::admin::MergeDLQMessagesRequest,
 ) -> Result<cadence_api::admin::MergeDLQMessagesResponse, String> {
@@ -1885,7 +1943,20 @@ pub fn merge_domain_dlq_messages(
         let thrift = decode_thriftrw_payload(&row.payload)?;
         let task = cadence_api::types::ReplicationTask::from_thrift(&thrift)
             .map_err(|error| error.to_string())?;
-        // Go only checks GetDomainTaskAttributes() == nil.
+        if task.task_type == Some(cadence_api::enums::ReplicationTaskType::SemaphoreMetadata) {
+            let store = state
+                .semaphore_persistence
+                .as_deref()
+                .unwrap_or(&state.executions);
+            crate::handlers::apply_semaphore_metadata_task(
+                store,
+                task.semaphore_metadata_task_attributes.as_ref(),
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+            last_processed = row.id;
+            continue;
+        }
         let attributes = task.domain_task_attributes.as_ref().ok_or_else(|| {
             "Encounter non domain replication task in domain replication queue.".to_string()
         })?;
@@ -3008,6 +3079,34 @@ pub async fn update_domain_async_workflow_configuration(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn onboarding_percentage_rejects_invalid_updates_before_writing() {
+        use super::{json_blob, DynamicConfigError, DynamicConfigOverlay, DynamicConfigValue};
+
+        for (operational, service) in [(false, "matching"), (true, "history")] {
+            let mut overlay = DynamicConfigOverlay::default();
+            let name = format!("{service}.percentageOnboardedToShardManager");
+            for invalid in [
+                serde_json::json!(-1),
+                serde_json::json!(101),
+                serde_json::json!(0.5),
+                serde_json::json!("42"),
+                serde_json::Value::Null,
+            ] {
+                let result = overlay.admin_update(
+                    operational,
+                    &name,
+                    vec![DynamicConfigValue {
+                        value: Some(json_blob(&invalid)),
+                        ..Default::default()
+                    }],
+                );
+                assert!(matches!(result, Err(DynamicConfigError::BadRequest(_))));
+                assert!(overlay.get(operational, &name, &[]).is_none());
+            }
+        }
+    }
+
     #[tokio::test]
     async fn remove_task_without_type_returns_request_not_set_before_shard_check() {
         use axum::extract::State;
@@ -3205,11 +3304,13 @@ mod tests {
         use cadence_api::enums::EncodingType;
         use cadence_api::types::DataBlob;
         let json_blob = DataBlob {
+            checksum: Vec::new(),
             encoding_type: Some(EncodingType::JSON),
             data: b"[]".to_vec(),
         };
         assert!(decode_reapply_events(&json_blob).unwrap().is_empty());
         let bad = DataBlob {
+            checksum: Vec::new(),
             encoding_type: Some(EncodingType::JSON),
             data: b"not json".to_vec(),
         };
@@ -3217,11 +3318,13 @@ mod tests {
         let thrift = cadence_thrift::history_blob::encode(Vec::new());
         assert!(decode_reapply_events(&thrift).unwrap().is_empty());
         let none = DataBlob {
+            checksum: Vec::new(),
             encoding_type: None,
             data: thrift.data.clone(),
         };
         assert!(decode_reapply_events(&none).unwrap().is_empty());
         let garbage = DataBlob {
+            checksum: Vec::new(),
             encoding_type: None,
             data: b"xx".to_vec(),
         };
@@ -3604,6 +3707,7 @@ mod dynamic_config_admin_tests {
 
     fn json(s: &str) -> cadence_api::types::DataBlob {
         cadence_api::types::DataBlob {
+            checksum: Vec::new(),
             encoding_type: Some(cadence_api::enums::EncodingType::JSON),
             data: s.as_bytes().to_vec(),
         }
@@ -3703,6 +3807,7 @@ mod dynamic_config_admin_tests {
         o.admin_update(false, INT, vec![value("5", &[])]).unwrap();
         let bad_encoding = DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::ThriftRW),
                 data: vec![],
             }),

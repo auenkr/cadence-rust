@@ -2,6 +2,7 @@
 //! `data_manager_interfaces.go`. Payloads are kept losslessly as blobs; SQL
 //! implementations must serialize the typed task and mutable-state records.
 use async_trait::async_trait;
+use cadence_api::types::WorkflowExecution;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -35,6 +36,44 @@ pub enum ConflictResolveWorkflowMode {
 pub enum WorkflowRequestMode {
     New = 0,
     Replicated = 1,
+}
+
+/// Go persistence state, distinct from both the public status and protobuf state.
+pub const WORKFLOW_STATE_PREPARING: i32 = 6;
+
+/// Go checkWorkflowState used by the workflow write modes.
+pub(crate) fn check_workflow_state(state: i32) -> Result<(), PersistenceError> {
+    if matches!(state, 0..=3 | 5 | WORKFLOW_STATE_PREPARING) {
+        Ok(())
+    } else {
+        Err(PersistenceError::Internal(format!(
+            "unknown workflow state: {state}"
+        )))
+    }
+}
+
+/// Go #8762 permits imported close events while the persisted state is Preparing.
+pub(crate) fn validate_workflow_state_close(
+    info: &WorkflowExecutionInfo,
+    create: bool,
+) -> Result<(), PersistenceError> {
+    let state = info.state;
+    let close = info.close_status;
+    check_workflow_state(state)?;
+    let valid_pair = if create {
+        state != 2 && close == 0
+    } else {
+        // Replication may apply the close event before an import ends, including
+        // while the run is a zombie after losing a current-run conflict.
+        (info.import_in_progress && matches!(state, 3 | WORKFLOW_STATE_PREPARING))
+            || (state == 2) == (close != 0)
+    };
+    if !(0..=6).contains(&close) || !valid_pair {
+        return Err(PersistenceError::Internal(format!(
+            "invalid workflow state {state}, close status {close}"
+        )));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -100,6 +139,9 @@ pub struct WorkflowExecutionInfo {
     pub search_attributes: BTreeMap<String, Vec<u8>>,
     pub partition_config: BTreeMap<String, String>,
     pub active_cluster_selection_policy: Option<DataBlob>,
+    pub import_source_execution: Option<WorkflowExecution>,
+    pub import_timestamp_unix_nanos: Option<i64>,
+    pub import_in_progress: bool,
     pub history_size: i64,
     pub is_cron: bool,
 }
@@ -254,6 +296,9 @@ pub struct SqlWorkflowExecutionInfo {
     pub cron_overlap_policy: i32,
     pub active_cluster_selection_policy: Vec<u8>,
     pub active_cluster_selection_policy_encoding: String,
+    pub import_source_execution: Option<WorkflowExecution>,
+    pub import_timestamp_unix_nanos: Option<i64>,
+    pub import_in_progress: bool,
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WorkflowSnapshot {
@@ -346,6 +391,12 @@ pub struct HistoryTaskCategory {
     pub category_type: i32,
     pub category_id: i32,
 }
+/// Go HistoryTaskCategoryVisibility is immediate and uses category ID 4.
+pub const VISIBILITY_TASK_CATEGORY: HistoryTaskCategory = HistoryTaskCategory {
+    category_type: 1,
+    category_id: 4,
+};
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Task {
     pub visibility_timestamp_unix_nanos: i64,
@@ -391,6 +442,7 @@ pub struct TransferTask {
     pub record_visibility: bool,
     pub original_task_list: String,
     pub original_task_list_kind: i32,
+    pub semaphore_name: String,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TimerTask {

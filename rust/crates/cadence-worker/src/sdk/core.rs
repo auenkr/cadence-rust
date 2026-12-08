@@ -672,6 +672,27 @@ impl WorkflowContext {
         min_supported: i32,
         max_supported: i32,
     ) -> Result<i32, WorkflowError> {
+        self.select_version(change_id, min_supported, max_supported, max_supported)
+    }
+
+    /// Go `workflow.ExecuteWithMinVersion`: replay recorded versions and keep
+    /// new executions on the minimum until the rollout enables the change.
+    pub fn get_version_with_minimum(
+        &self,
+        change_id: &str,
+        min_supported: i32,
+        max_supported: i32,
+    ) -> Result<i32, WorkflowError> {
+        self.select_version(change_id, min_supported, max_supported, min_supported)
+    }
+
+    fn select_version(
+        &self,
+        change_id: &str,
+        min_supported: i32,
+        max_supported: i32,
+        new_version: i32,
+    ) -> Result<i32, WorkflowError> {
         let mut core = self.core.borrow_mut();
         let validate = |version: i32| {
             if version < min_supported || version > max_supported {
@@ -688,7 +709,7 @@ impl WorkflowContext {
         let version = if core.replaying {
             DEFAULT_VERSION
         } else {
-            max_supported
+            new_version
         };
         validate(version)?;
         if !core.replaying && version != DEFAULT_VERSION {

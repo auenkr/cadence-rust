@@ -20,6 +20,7 @@ use super::env::HistoryEnv;
 use super::queue_deps::TransferDepsImpl;
 use crate::engine::deps::{HistoryError, ReleaseFunc, WorkflowExecution};
 use crate::engine::deps_ms::MutableState as _;
+use crate::execution::semaphore::SemaphoreInfo;
 use crate::task::deps::{BytesMap, PersistenceTask, Result as TaskResult, TaskError, Time};
 use crate::task::standby_task_util::HistoryResendInfo;
 use crate::task::timer_active_task_executor::{
@@ -28,7 +29,7 @@ use crate::task::timer_active_task_executor::{
 };
 use crate::task::timer_standby_task_executor::StandbyTimerWorkflow;
 use crate::task::transfer_task_executor_base::{AddMatchingTaskRequest, TransferDependencies};
-use cadence_api::enums::TimeoutType;
+use cadence_api::enums::{SemaphoreAcquireFailedCause, TimeoutType};
 
 fn seq(t: SeqTimer) -> TimerSequenceId {
     TimerSequenceId {
@@ -82,6 +83,18 @@ pub(super) struct EngineTimerWorkflow {
 
 #[async_trait]
 impl TimerWorkflow for EngineTimerWorkflow {
+    fn semaphore_info(&self, initiated_id: i64) -> Option<SemaphoreInfo> {
+        self.state.get_semaphore_info(initiated_id)
+    }
+    fn fail_semaphore_acquire(
+        &self,
+        initiated_id: i64,
+        cause: SemaphoreAcquireFailedCause,
+    ) -> TaskResult<()> {
+        self.state
+            .fail_semaphore_acquire(initiated_id, cause)
+            .map_err(he)
+    }
     fn release(&self, error: Option<TaskError>) {
         match error {
             Some(e) => (self.release)(Some(&HistoryError::internal(e.to_string()))),
@@ -396,8 +409,11 @@ pub struct TimerActiveDepsImpl {
 }
 
 impl TimerActiveDepsImpl {
-    pub fn new(env: Arc<HistoryEnv>, cache: Arc<EngineExecutionCache>) -> Arc<Self> {
-        let matching = TransferDepsImpl::new(env.clone());
+    pub fn new(
+        env: Arc<HistoryEnv>,
+        cache: Arc<EngineExecutionCache>,
+        matching: Arc<TransferDepsImpl>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             env,
             cache,

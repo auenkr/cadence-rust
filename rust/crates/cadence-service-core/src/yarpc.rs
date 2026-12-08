@@ -1048,8 +1048,9 @@ async fn handle_merge_dlq_messages(state: &AppState, body: &Struct) -> HandlerRe
             "History Admin client is not configured.".to_string(),
         ));
     }
-    let response =
-        crate::admin::merge_domain_dlq_messages(state, req).map_err(AppError::internal)?;
+    let response = crate::admin::merge_domain_dlq_messages(state, req)
+        .await
+        .map_err(AppError::internal)?;
     Ok(wrap_success(&response))
 }
 
@@ -1180,6 +1181,7 @@ fn handle_raw_history_v2(state: &AppState, body: &Struct) -> HandlerResult {
             Ok(wrap_success(&Response {
                 next_page_token,
                 history_batches: vec![cadence_api::types::DataBlob {
+                    checksum: Vec::new(),
                     encoding_type: Some(cadence_api::enums::EncodingType::ThriftRW),
                     data: cadence_thrift::history_blob::encode(events).data,
                 }],
@@ -2161,41 +2163,18 @@ async fn handle_update_schedule(
         .map_err(schedule_error)
 }
 
-fn semaphore_gate(state: &AppState, domain: &str) -> Result<(), AppError> {
-    if state.semaphore_enabled {
-        return Ok(());
-    }
-    Err(AppError::bad_request(format!(
-        "Semaphores are not enabled for domain {domain:?}. Set dynamic config system.enableDistributedSemaphore=true for this domain to enable them."
-    )))
-}
-
 async fn handle_create_semaphore(state: &AppState, body: &Struct) -> HandlerResult {
     use cadence_api::types::{CreateSemaphoreRequest, CreateSemaphoreResponse, Semaphore};
     use cadence_api::validation;
     let req: CreateSemaphoreRequest =
         decode_args(body).map_err(|e| AppError::bad_request(format!("invalid args: {e}")))?;
-    if req.domain.is_empty() {
-        return Err(AppError::bad_request(
-            validation::err_domain_not_set().message,
-        ));
-    }
-    semaphore_gate(state, &req.domain)?;
+    state
+        .validate_semaphore_gate(&req.domain)
+        .map_err(|error| AppError::bad_request(error.message))?;
     domain_guard(state, "CreateSemaphore", &req, None).await?;
     validation::validate_create_semaphore_request(Some(&req))
         .map_err(|e| AppError::bad_request(e.message))?;
-    let (semaphores, domain_id) = state
-        .semaphore_store_for_domain(&req.domain)
-        .map_err(|e| AppError::entity_not_exists(e.message))?;
-    match semaphores
-        .create_semaphore(
-            &domain_id,
-            &req.semaphore_name,
-            req.capacity,
-            req.bucket_capacity,
-        )
-        .await
-    {
+    match state.create_domain_semaphore(&req).await {
         Ok(meta) => Ok(wrap_success(&CreateSemaphoreResponse {
             semaphore: Some(Semaphore {
                 semaphore_name: req.semaphore_name.clone(),

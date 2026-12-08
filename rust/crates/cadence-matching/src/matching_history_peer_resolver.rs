@@ -92,6 +92,13 @@ impl MatchingHistoryPeerResolver {
         self.shard_key(workflow_id)
     }
 
+    pub(super) fn with_named_port(&self, named_port: NamedPort) -> Self {
+        Self {
+            named_port,
+            ..self.clone()
+        }
+    }
+
     pub fn domain(&self, domain_id: &str) -> Result<String, Status> {
         self.shard_key(domain_id)
     }

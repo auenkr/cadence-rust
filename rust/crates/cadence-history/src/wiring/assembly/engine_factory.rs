@@ -127,7 +127,6 @@ pub fn build_core(
             })
         },
         engine_slot: Arc::new(std::sync::OnceLock::new()),
-        semaphore_metadata: env.semaphore_metadata.clone(),
         cluster_metadata: env.cluster.clone() as Arc<dyn crate::engine::deps::ClusterMetadata>,
         enable_replication_task_generation: env.config.enable_replication_task_generation.clone(),
         strong_idempotency_sanity_check: env.config.enable_strong_idempotency_sanity_check.clone(),
@@ -209,6 +208,8 @@ pub fn build_core(
                         (cfg.mutable_state_checksum_verify_probability)(&name);
                     p.checksum_invalidate_before_secs =
                         (cfg.mutable_state_checksum_invalidate_before)() as i64;
+                    p.enable_deterministic_child_workflow_request_id =
+                        (cfg.enable_deterministic_child_workflow_request_id)(&name);
                     p.enable_corruption_auto_repair = (cfg.enable_corruption_auto_repair)(&name);
                     p.corruption_repair_timeout = (cfg.corruption_repair_timeout)(&name);
                     p.require_checksum_match_after_rebuild_repair =
@@ -233,7 +234,7 @@ pub fn build_engine(
     replication: ReplicationParts,
 ) -> Arc<HistoryEngine> {
     let start_host = super::engine_start::EngineStartHost::new(core.clone(), env.config.clone());
-    let dlq_processor = build_dlq_processor(env, shard);
+    let dlq_processor = build_dlq_processor(env, &core);
     let failover_host = super::engine_start::EngineFailoverHost::new(
         shard.clone(),
         env.domain_cache.clone(),
@@ -373,17 +374,14 @@ fn reapply_signal_events(
 /// The shard's task reinjector is bound to `ShardTaskReinjector`, as for the queue processors.
 fn build_dlq_processor(
     env: &Arc<HistoryEnv>,
-    shard: &Arc<ShardContext>,
+    core: &Arc<EngineCore>,
 ) -> Arc<dyn crate::taskdlq::Processor> {
-    let task_shard =
-        crate::wiring::assembly::shard_factory::TaskShardContext::new(env.clone(), shard.clone());
+    let task_shard = crate::wiring::assembly::shard_factory::TaskShardContext::new(
+        env.clone(),
+        core.shard.clone(),
+    );
     task_shard.reinjector.bind(
-        crate::wiring::assembly::shard_factory::ShardTaskReinjector::new(
-            shard.clone(),
-            env.domain_cache.clone(),
-            env.persistence.executions.clone(),
-            env.cluster.metadata().current_cluster_name.clone(),
-        ),
+        crate::wiring::assembly::shard_factory::ShardTaskReinjector::new(core.clone(), env.clone()),
     );
     let config = &env.config;
     Arc::new(crate::taskdlq::new_processor_from_shard(
@@ -395,7 +393,7 @@ fn build_dlq_processor(
             .clone(),
         config.history_task_dlq_mode.clone(),
         config.history_task_dlq_processor_enabled.clone(),
-        env.dlq_host_limiter.clone(),
+        Some(env.dlq_host_budget.clone()),
     ))
 }
 

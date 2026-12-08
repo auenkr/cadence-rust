@@ -198,8 +198,8 @@ pub fn build_scheduler(
     domains: Arc<dyn t::DomainCache>,
     logger: t::Logger,
     time_source: Arc<dyn t::TimeSource>,
+    workers: crate::config_collection::Prop<i64>,
 ) -> (Arc<ParallelTaskProcessor>, Arc<SchedulerProcessor>) {
-    let workers = config.task_scheduler_worker_count.clone();
     let task_processor = Arc::new(ParallelTaskProcessor::new(ParallelTaskProcessorOptions {
         queue_size: 1,
         worker_count: Arc::new(move || workers().max(0) as usize),
@@ -266,6 +266,8 @@ impl t::ShardController for RegistryShardController {
 
 struct Shared {
     processor: Arc<dyn ti::Processor>,
+    /// Dedicated processor of the visibility queue (Go `handler.visibilityTaskProcessor`).
+    visibility_processor: Arc<dyn ti::Processor>,
     resender: Arc<dyn HistoryResender>,
 }
 
@@ -295,6 +297,7 @@ impl HistoryQueueExecProvider {
         let shared = self.shared.lock().unwrap().take();
         if let Some(s) = shared {
             s.processor.stop().await;
+            s.visibility_processor.stop().await;
         }
     }
 
@@ -314,6 +317,7 @@ impl HistoryQueueExecProvider {
             domains.clone(),
             logger.clone(),
             env.clock.clone() as Arc<dyn t::TimeSource>,
+            env.config.task_scheduler_worker_count.clone(),
         );
         let assigner = new_priority_assigner(
             env.cluster.metadata().current_cluster_name.clone(),
@@ -331,8 +335,37 @@ impl HistoryQueueExecProvider {
             env.config_adapter.clone(),
             Arc::new(RegistryShardController(self.registry.clone())),
         );
-        let processor = new_rate_limited_processor(base, limiter);
+        let processor = new_rate_limited_processor(base, limiter.clone());
         handle.block_on(processor.start());
+
+        // Go `newVisibilityTaskProcessor`: the visibility queue has its own workers and priority
+        // assigner, so a visibility backlog doesn't take workers from transfer and timer tasks or
+        // use up the per-domain priority budget of the shared processor. It shares the rate
+        // limiter, so visibility tasks still count against the domain's task scheduling budget.
+        let visibility_logger = t::Logger::new();
+        let (visibility_task_processor, visibility_scheduler) = build_scheduler(
+            env.config.clone(),
+            env.domain_cache.clone() as Arc<dyn t::DomainCache>,
+            visibility_logger.clone(),
+            env.clock.clone() as Arc<dyn t::TimeSource>,
+            env.config.visibility_task_scheduler_worker_count.clone(),
+        );
+        let visibility_assigner = new_priority_assigner(
+            env.cluster.metadata().current_cluster_name.clone(),
+            env.domain_cache.clone() as Arc<dyn t::DomainCache>,
+            env.active_cluster_manager.clone(),
+            visibility_logger.clone(),
+            env.metrics.clone(),
+            env.config_adapter.clone(),
+        );
+        let visibility_base = new_processor(
+            visibility_assigner,
+            visibility_task_processor,
+            visibility_scheduler,
+            visibility_logger,
+        );
+        let visibility_processor = new_rate_limited_processor(visibility_base, limiter);
+        handle.block_on(visibility_processor.start());
 
         let bean: Arc<dyn ClientBean> = Arc::new(ReplicationClientBean::new(
             self.history.clone(),
@@ -347,6 +380,7 @@ impl HistoryQueueExecProvider {
         ));
         let shared = Arc::new(Shared {
             processor,
+            visibility_processor,
             resender,
         });
         *guard = Some(shared.clone());
@@ -365,10 +399,8 @@ impl QueueExecProvider for HistoryQueueExecProvider {
         let task_shard = TaskShardContext::new(env.clone(), ctx.shard.clone());
         task_shard.reinjector.bind(
             crate::wiring::assembly::shard_factory::ShardTaskReinjector::new(
-                ctx.shard.clone(),
-                env.domain_cache.clone(),
-                env.persistence.executions.clone(),
-                env.cluster.metadata().current_cluster_name.clone(),
+                ctx.core.clone(),
+                env.clone(),
             ),
         );
         let task_shard_dyn: Arc<dyn t::ShardContext> = task_shard;
@@ -435,7 +467,12 @@ impl QueueExecProvider for HistoryQueueExecProvider {
         let remote_clusters = queue_shard.remote_cluster_names();
 
         // Transfer executors.
-        let transfer_deps = TransferDepsImpl::new(env.clone());
+        let dlq_writer = Arc::new(
+            crate::wiring::persistence::task_dlq::ShardedTaskDlqWriter::new(
+                env.persistence.task_dlq_writer.clone(),
+            ),
+        );
+        let transfer_deps = TransferDepsImpl::new(env.clone(), dlq_writer.clone());
         let active_deps = TransferActiveDepsImpl::new(env.clone(), ctx.cache.clone());
         if let Some(r) = &registry {
             active_deps.bind(r);
@@ -465,6 +502,7 @@ impl QueueExecProvider for HistoryQueueExecProvider {
                         ctx.shard.clone(),
                         ctx.cache.clone(),
                         shared.resender.clone(),
+                        dlq_writer.clone(),
                     ),
                 ),
             );
@@ -482,7 +520,7 @@ impl QueueExecProvider for HistoryQueueExecProvider {
         };
         let timer_active = crate::task::timer_active_task_executor::new_timer_active_task_executor(
             timer_base(),
-            TimerActiveDepsImpl::new(env.clone(), ctx.cache.clone()),
+            TimerActiveDepsImpl::new(env.clone(), ctx.cache.clone(), transfer_deps.clone()),
         );
         let mut timer_standby = HashMap::new();
         for cluster in &remote_clusters {
@@ -496,6 +534,7 @@ impl QueueExecProvider for HistoryQueueExecProvider {
                         ctx.shard.clone(),
                         ctx.cache.clone(),
                         shared.resender.clone(),
+                        dlq_writer.clone(),
                     ),
                 ),
             );
@@ -520,6 +559,7 @@ impl QueueExecProvider for HistoryQueueExecProvider {
                     ctx.shard.clone(),
                     ctx.cache.clone(),
                     shared.resender.clone(),
+                    dlq_writer.clone(),
                 ),
             ),
             logger.clone(),
@@ -536,6 +576,7 @@ impl QueueExecProvider for HistoryQueueExecProvider {
                     ctx.shard.clone(),
                     ctx.cache.clone(),
                     shared.resender.clone(),
+                    dlq_writer.clone(),
                 ),
             ),
             logger.clone(),
@@ -563,12 +604,29 @@ impl QueueExecProvider for HistoryQueueExecProvider {
                 Vec::new(),
             )) as Arc<dyn t::MetricsScope>,
         });
+        // Visibility queue executor (Go `task.NewVisibilityTaskExecutor`): serves active and
+        // standby domains alike, so it is not wrapped in an executor wrapper.
+        let visibility_active_deps = TransferActiveDepsImpl::new(env.clone(), ctx.cache.clone());
+        if let Some(r) = &registry {
+            visibility_active_deps.bind(r);
+        }
+        let visibility_executor =
+            crate::task::visibility_task_executor::new_visibility_task_executor(
+                crate::task::transfer_task_executor_base::new_transfer_task_executor_base(
+                    task_shard_dyn.clone(),
+                    transfer_deps.clone(),
+                    logger.clone(),
+                ),
+                visibility_active_deps,
+            );
         let v2 = QueueV2Exec {
             shard: v2_shard,
             env: v2_env,
             processor: V2ProcessorAdapter::new(shared.processor.clone()),
             transfer_executor: transfer_wrapper,
             timer_executor: timer_wrapper,
+            visibility_processor: V2ProcessorAdapter::new(shared.visibility_processor.clone()),
+            visibility_executor,
         };
 
         let common = QueueExecCommon {
@@ -663,6 +721,7 @@ mod tests {
             Arc::new(NoDomains),
             t::Logger::new(),
             Arc::new(t::RealTimeSource),
+            config(&client).task_scheduler_worker_count.clone(),
         );
         t::Daemon::start(processor.as_ref()).await;
         t::Daemon::start(scheduler.as_ref()).await;

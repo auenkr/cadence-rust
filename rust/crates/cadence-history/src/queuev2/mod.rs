@@ -26,3 +26,4 @@ pub mod transfer_queue_factory;
 pub mod virtual_queue;
 pub mod virtual_queue_manager;
 pub mod virtual_slice;
+pub mod visibility_queue_factory;

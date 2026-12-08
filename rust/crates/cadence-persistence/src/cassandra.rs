@@ -10,12 +10,15 @@ use crate::{
     SemaphoreRow,
 };
 use async_trait::async_trait;
+use cadence_common::ExponentialRetryPolicy;
 use chrono::{DateTime, Utc};
 use scylla::{
     client::execution_profile::ExecutionProfile,
     client::{session::Session, session_builder::SessionBuilder},
     frame::types::{Consistency, SerialConsistency},
+    response::query_result::QueryResult,
     statement::batch::{Batch, BatchType},
+    value::{CqlValue, Row},
     DeserializeValue, SerializeValue,
 };
 use std::{
@@ -39,13 +42,29 @@ const FREE_SENTINEL: &str = "0::30000000-0000-f000-f000-000000000000:-2";
 const INSERT_METADATA: &str = "INSERT INTO semaphore_metadata (domain_id, semaphore_name, size, bucket_size, created_time) VALUES (?, ?, ?, ?, ?) IF NOT EXISTS";
 const SELECT_METADATA: &str =
     "SELECT size, bucket_size FROM semaphore_metadata WHERE domain_id = ? AND semaphore_name = ?";
-const SELECT_BUCKET: &str = "SELECT type, token_id, owner_id, holder, held_token FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ?";
+const SELECT_BUCKET: &str = "SELECT token_id, holder FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = 1";
 const SELECT_TOKEN: &str = "SELECT holder FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ? AND token_id = ?";
 const SELECT_OWNER: &str = "SELECT held_token FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ? AND token_id = ? AND owner_id = ?";
 const GRANT_TOKEN: &str = "UPDATE semaphore_tokens SET holder = ?, updated_time = ? WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ? AND token_id = ? AND owner_id = ? IF holder IN (?, null)";
 const INSERT_OWNER: &str = "INSERT INTO semaphore_tokens (domain_id, semaphore_name, bucket, type, token_id, owner_id, holder, held_token, updated_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) IF NOT EXISTS";
 const RELEASE_TOKEN: &str = "UPDATE semaphore_tokens SET holder = ?, updated_time = ? WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ? AND token_id = ? AND owner_id = ? IF holder = ?";
 const DELETE_OWNER: &str = "DELETE FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ? AND token_id = ? AND owner_id = ?";
+
+fn semaphore_metadata_insert_applied(result: QueryResult) -> Result<bool, SemaphoreError> {
+    // Cassandra appends the existing row columns only when the insert conflicts.
+    let rows = result
+        .into_rows_result()
+        .map_err(|error| SemaphoreError::Internal(error.to_string()))?;
+    let row = rows
+        .maybe_first_row::<Row>()
+        .map_err(|error| SemaphoreError::Internal(error.to_string()))?;
+    match row.as_ref().and_then(|row| row.columns.first()) {
+        Some(Some(CqlValue::Boolean(applied))) => Ok(*applied),
+        _ => Err(SemaphoreError::Internal(
+            "missing [applied] in semaphore metadata insert result".into(),
+        )),
+    }
+}
 
 /// Current Go Cassandra `task` UDT from schema.cql. Field names are part of
 /// the wire/storage contract and deliberately match the Go UDT exactly.
@@ -243,6 +262,10 @@ impl fmt::Debug for CassandraSemaphorePersistence {
 }
 
 impl CassandraSemaphorePersistence {
+    pub fn from_blocking_session(driver: &CassandraBlockingSession) -> Self {
+        Self::new(driver.session())
+    }
+
     pub fn new(session: Arc<CqlSession>) -> Self {
         Self { session }
     }
@@ -353,24 +376,7 @@ impl SemaphorePersistence for CassandraSemaphorePersistence {
             )
             .await
             .map_err(|error| SemaphoreError::Internal(error.to_string()))?;
-        // Cassandra returns `[applied]` plus the previous metadata on a
-        // conditional conflict. Both shapes use the same typed columns.
-        let rows = result
-            .into_rows_result()
-            .map_err(|error| SemaphoreError::Internal(error.to_string()))?;
-        let applied = rows
-            .maybe_first_row::<(
-                bool,
-                Option<Uuid>,
-                Option<String>,
-                Option<i32>,
-                Option<i32>,
-                Option<DateTime<Utc>>,
-            )>()
-            .map_err(|error| SemaphoreError::Internal(error.to_string()))?
-            .map(|(applied, ..)| applied)
-            .unwrap_or(false);
-        if !applied {
+        if !semaphore_metadata_insert_applied(result)? {
             return Err(SemaphoreError::Exists(format!(
                 "semaphore {name:?} already exists"
             )));
@@ -432,28 +438,14 @@ impl SemaphorePersistence for CassandraSemaphorePersistence {
         };
         let rows = result.into_rows_result().map_err(Self::internal)?;
         let mut output = Vec::new();
-        for row in rows
-            .rows::<(i32, i32, Option<String>, Option<String>, Option<i32>)>()
-            .map_err(Self::internal)?
-        {
-            let (row_type, token_id, owner_id, holder, held_token) = row.map_err(Self::internal)?;
-            match row_type {
-                TOKEN_ROW => output.push(SemaphoreRow::Token {
-                    token_id,
-                    holder: holder
-                        .filter(|holder| holder != FREE_SENTINEL)
-                        .unwrap_or_default(),
-                }),
-                OWNER_ROW => {
-                    if let (Some(owner_id), Some(held_token)) = (owner_id, held_token) {
-                        output.push(SemaphoreRow::Owner {
-                            owner_id,
-                            held_token,
-                        });
-                    }
-                }
-                _ => output.push(SemaphoreRow::Unknown),
-            }
+        for row in rows.rows::<(i32, Option<String>)>().map_err(Self::internal)? {
+            let (token_id, holder) = row.map_err(Self::internal)?;
+            output.push(SemaphoreRow::Token {
+                token_id,
+                holder: holder
+                    .filter(|holder| holder != FREE_SENTINEL)
+                    .unwrap_or_default(),
+            });
         }
         Ok(SemaphoreBucketPage {
             rows: output,
@@ -1016,7 +1008,33 @@ impl CassandraSessionConfig {
                 allowed: self.allowed_authenticators.clone(),
             }));
         }
-        Ok(CqlSession::new(builder.build().await?))
+        // Go retries session creation on startup (Cadence #8842). The
+        // session's per-query retry policy stays independent.
+        let retry = ExponentialRetryPolicy::new(Duration::from_secs(1))
+            .with_expiration_interval(Duration::from_secs(30))
+            .with_maximum_attempts(3);
+        let started = tokio::time::Instant::now();
+        let mut attempt = 0;
+        loop {
+            match builder.build().await {
+                Ok(session) => return Ok(CqlSession::new(session)),
+                Err(error) => {
+                    eprintln!(
+                        "Failed to create Cassandra session on attempt {}: {error}",
+                        attempt + 1
+                    );
+                    let Some(delay) = retry.compute_next_delay(
+                        &mut rand::thread_rng(),
+                        started.elapsed(),
+                        attempt,
+                    ) else {
+                        return Err(error.into());
+                    };
+                    attempt += 1;
+                    tokio::time::sleep(delay).await;
+                }
+            }
+        }
     }
 }
 

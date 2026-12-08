@@ -8,6 +8,12 @@ use cadence_api::{
 use cadence_persistence::version_history::{VersionHistoriesExt, VersionHistoryExt};
 use std::time::{Duration, Instant};
 
+fn is_open_for_long_poll(state: &GetMutableStateResponse) -> bool {
+    state.is_workflow_running
+        || (state.workflow_state == Some(WORKFLOW_STATE_PREPARING)
+            && state.workflow_close_state.unwrap_or_default() == WORKFLOW_CLOSE_STATUS_NONE)
+}
+
 struct HistoryEventWatch<'a> {
     notifier: &'a dyn HistoryEventNotifier,
     domain_id: &'a str,
@@ -191,7 +197,7 @@ impl HistoryEngine {
         } else {
             request.expected_next_event_id
         };
-        if expected < state.next_event_id || !state.is_workflow_running {
+        if expected < state.next_event_id || !is_open_for_long_poll(&state) {
             return Ok(state);
         }
         self.long_poll_for_event_id(expected, &request.domain_uuid, &execution, &item, deadline)
@@ -219,7 +225,7 @@ impl HistoryEngine {
             // Recheck after subscribing to close the load/subscribe race.
             let (mut state, history) = self.get_mutable_state_with_current_version_history(domain_id, execution).await?;
             if !history.contains_item(item) { return Err(branch_changed(&state, false)); }
-            if expected < state.next_event_id || !state.is_workflow_running { return Ok(state); }
+            if expected < state.next_event_id || !is_open_for_long_poll(&state) { return Ok(state); }
             let domain = self.domain_cache.get_domain_name(domain_id)?;
             let mut expiration = self.config.long_poll_expiration_interval(&domain);
             if let Some(deadline) = deadline {
@@ -240,7 +246,7 @@ impl HistoryEngine {
                         state.workflow_state = Some(event.workflow_state); state.workflow_close_state = Some(event.workflow_close_state);
                         let history = event.version_histories.current_history().map_err(|err| HistoryError::Other(format!("unexpected error getting current version history while polling for mutable state: {err}")))?;
                         if !history.contains_item(item) { return Err(branch_changed(&state, true)); }
-                        if expected < state.next_event_id || !state.is_workflow_running { return Ok(state); }
+                        if expected < state.next_event_id || !is_open_for_long_poll(&state) { return Ok(state); }
                     }
                     _ = &mut timer => return Ok(state),
                 }

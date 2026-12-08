@@ -76,6 +76,7 @@ impl WorkerService {
             AsyncQueueProvider::new(&svc.async_workflow_queues)
                 .map_err(|e| anyhow::anyhow!("failed to create async queue provider: {e}"))?,
         );
+        let dynamic = crate::dynconfig::WorkerDynamicConfig::load(svc)?;
         let metrics = crate::metrics::worker_metrics_sink(svc);
         // Go starts the resource (including worker membership) before checking
         // that the system domain exists.
@@ -90,6 +91,7 @@ impl WorkerService {
                 &endpoint,
                 client,
                 async_queue_provider,
+                dynamic,
                 &membership,
                 metrics,
                 stop_rx,
@@ -116,6 +118,7 @@ impl WorkerService {
         endpoint: &str,
         client: crate::client::CadenceClient,
         async_queue_provider: Arc<AsyncQueueProvider>,
+        dynamic: crate::dynconfig::WorkerDynamicConfig,
         membership: &Arc<crate::membership::WorkerMembership>,
         metrics: crate::metrics::Sink,
         stop_rx: watch::Receiver<bool>,
@@ -124,7 +127,6 @@ impl WorkerService {
     ) -> anyhow::Result<()> {
         let identity = format!("{}@cadence-worker", std::process::id());
         let cluster_name = current_cluster(svc);
-        let dynamic = crate::dynconfig::WorkerDynamicConfig::load(svc);
         let limiter = {
             // Go resource_impl.go: PerMember(worker, global QPS, instance QPS, resolver).
             let dynamic = dynamic.clone();
@@ -200,7 +202,7 @@ impl WorkerService {
                         tasks.extend(
                             crate::replicator::runner::start(
                                 svc,
-                                domain_stores.domain_metadata.clone(),
+                                &domain_stores,
                                 membership.clone(),
                                 dynamic.duration(
                                     "worker.replicationTaskMaxRetryDuration",

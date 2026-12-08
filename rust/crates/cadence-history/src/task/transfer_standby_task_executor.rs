@@ -3,6 +3,7 @@ use super::{
     deps::*, history_task::get_or_create_domain_tagged_scope, interface::*,
     standby_task_util::HistoryResendInfo, task_util::*, transfer_task_executor_base::*,
 };
+use crate::execution::semaphore::SemaphoreInfo;
 use async_trait::async_trait;
 use std::{sync::Arc, time::Duration};
 #[derive(Clone, Debug)]
@@ -30,6 +31,9 @@ pub trait TransferWorkflow: DecisionState {
     fn activity_info(&self, id: i64) -> Option<TransferActivityInfo>;
     fn decision_info(&self, id: i64) -> Option<TransferDecisionInfo>;
     fn request_cancel_info(&self, id: i64) -> Option<TransferPendingInfo>;
+    fn semaphore_info(&self, _id: i64) -> Option<SemaphoreInfo> {
+        None
+    }
     fn signal_info(&self, id: i64) -> Option<TransferPendingInfo>;
     fn child_execution_info(&self, id: i64) -> Option<TransferPendingInfo>;
     fn task_list(&self) -> TaskList;
@@ -97,6 +101,7 @@ enum Action {
     Child,
     Start,
     Upsert,
+    AcquireSemaphore(i64),
 }
 enum PostAction {
     Activity(PushMatchingInfo),
@@ -218,6 +223,24 @@ impl TransferStandbyTaskExecutor {
         action: Action,
     ) -> Result<Option<PostAction>> {
         match action {
+            Action::AcquireSemaphore(id) => {
+                let Some(hold) = w.semaphore_info(id) else {
+                    return Ok(None);
+                };
+                if !verify_task_version(
+                    &self.base.shard,
+                    &self.base.logger,
+                    task.get_domain_id(),
+                    hold.version,
+                    task.get_version(),
+                    task,
+                )? || hold.token_id > 0
+                {
+                    return Ok(None);
+                }
+                w.history_resend_info()
+                    .map(|info| Some(PostAction::Resend(info)))
+            }
             Action::Activity => {
                 let t = task.as_any().downcast_ref::<ActivityTask>().unwrap();
                 let Some(info) = w.activity_info(t.schedule_id) else {
@@ -492,28 +515,43 @@ impl Executor for TransferStandbyTaskExecutor {
             is_active_task: false,
         };
         let info = task.get_info();
+        // Keep the persisted task wrapper so DLQ writes retain fields such as task list.
         let operation = async {
             if let Some(t) = info.as_any().downcast_ref::<ActivityTask>() {
-                self.process_activity_task(t).await
+                self.process_transfer(info.as_ref(), t.schedule_id, false, Action::Activity)
+                    .await
             } else if let Some(t) = info.as_any().downcast_ref::<DecisionTask>() {
-                self.process_decision_task(t).await
+                self.process_transfer(info.as_ref(), t.schedule_id, false, Action::Decision)
+                    .await
             } else if info.as_any().is::<CloseExecutionTask>()
                 || info.as_any().is::<RecordWorkflowClosedTask>()
             {
                 self.process_close_execution(info.as_ref()).await
             } else if let Some(t) = info.as_any().downcast_ref::<CancelExecutionTask>() {
-                self.process_cancel_execution(t).await
+                self.process_transfer(info.as_ref(), t.initiated_id, false, Action::Cancel)
+                    .await
+            } else if let Some(t) = info.as_any().downcast_ref::<AcquireSemaphoreTask>() {
+                self.process_transfer(
+                    info.as_ref(),
+                    t.initiated_id,
+                    false,
+                    Action::AcquireSemaphore(t.initiated_id),
+                )
+                .await
+            } else if info.as_any().is::<ReleaseSemaphoreTask>() {
+                Ok(())
             } else if let Some(t) = info.as_any().downcast_ref::<SignalExecutionTask>() {
-                self.process_signal_execution(t).await
+                self.process_transfer(info.as_ref(), t.initiated_id, false, Action::Signal)
+                    .await
             } else if let Some(t) = info.as_any().downcast_ref::<StartChildExecutionTask>() {
-                self.process_start_child_execution(t).await
-            } else if let Some(t) = info.as_any().downcast_ref::<RecordWorkflowStartedTask>() {
-                self.process_record_workflow_started(t).await
-            } else if let Some(t) = info
-                .as_any()
-                .downcast_ref::<UpsertWorkflowSearchAttributesTask>()
-            {
-                self.process_upsert_workflow_search_attributes(t).await
+                self.process_transfer(info.as_ref(), t.initiated_id, false, Action::Child)
+                    .await
+            } else if info.as_any().is::<RecordWorkflowStartedTask>() {
+                self.process_transfer(info.as_ref(), 0, false, Action::Start)
+                    .await
+            } else if info.as_any().is::<UpsertWorkflowSearchAttributesTask>() {
+                self.process_transfer(info.as_ref(), 0, false, Action::Upsert)
+                    .await
             } else if info.as_any().is::<RecordChildExecutionCompletedTask>()
                 || info.as_any().is::<ResetWorkflowTask>()
             {

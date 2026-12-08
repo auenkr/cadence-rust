@@ -12,10 +12,7 @@ use std::time::{Duration, Instant};
 use cadence_api::errors::{BadRequestError, CadenceError};
 use cadence_api::types::IsolationGroupConfiguration;
 
-use crate::handler_workflow::{
-    IsolationGroupState, OutstandingPollCanceller, PollAdmissionPolicy, PollIsolationGroupWaiter,
-    WorkflowFuture,
-};
+use crate::handler_workflow::{IsolationGroupState, PollAdmissionPolicy, PollIsolationGroupWaiter};
 use crate::wrappers::metered::{Counter, Metrics};
 
 /// Go `isolationgroup.GroupKey`.
@@ -183,24 +180,6 @@ impl PollAdmissionPolicy for BadBinaryAdmission {
                 }
             }
             Ok(())
-        })
-    }
-}
-
-/// Go `cancelOutstandingPoll` over the production Thrift Matching transport.
-pub struct ProductionPollCanceller {
-    pub backend: crate::workflow_backend::ProductionBackend,
-}
-
-impl OutstandingPollCanceller for ProductionPollCanceller {
-    fn cancel_poll<'a>(
-        &'a self,
-        request: serde_json::Value,
-        _target_cluster: Option<String>,
-    ) -> WorkflowFuture<'a> {
-        Box::pin(async move {
-            self.backend.cancel_outstanding_poll(&request).await?;
-            Ok(serde_json::Value::Null)
         })
     }
 }

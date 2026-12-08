@@ -104,6 +104,16 @@ impl Handler for MetricsHandler {
     async fn health(&self) -> HResult<crate::engine::types::HealthStatus> {
         self.wrapped.health().await
     }
+    async fn enqueue_async_workflow_message(
+        &self,
+        request: Option<&crate::engine::types::EnqueueAsyncWorkflowMessageRequest>,
+    ) -> HResult<i64> {
+        self.profile(
+            "enqueue_async_workflow_message",
+            self.wrapped.enqueue_async_workflow_message(request),
+        )
+        .await
+    }
     async fn close_shard(
         &self,
         request: Option<&cadence_api::admin::CloseShardRequest>,
@@ -286,6 +296,16 @@ impl Handler for MetricsHandler {
         )
         .await
     }
+    async fn record_semaphore_acquired(
+        &self,
+        request: Option<&crate::engine::types::RecordSemaphoreAcquiredRequest>,
+    ) -> HResult<()> {
+        self.profile(
+            "record_semaphore_acquired",
+            self.wrapped.record_semaphore_acquired(request),
+        )
+        .await
+    }
     async fn record_decision_task_started(
         &self,
         request: Option<&crate::engine::types::RecordDecisionTaskStartedRequest>,
@@ -330,6 +350,19 @@ impl Handler for MetricsHandler {
         self.profile(
             "replicate_events_v2",
             self.wrapped.replicate_events_v2(request),
+        )
+        .await
+    }
+    async fn replicate_workflow_preparing_ended(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> HResult<()> {
+        self.profile(
+            "replicate_workflow_preparing_ended",
+            self.wrapped
+                .replicate_workflow_preparing_ended(domain_id, workflow_id, run_id),
         )
         .await
     }

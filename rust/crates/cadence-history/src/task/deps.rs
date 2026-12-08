@@ -730,6 +730,8 @@ pub mod ptask_type {
     pub const TRANSFER_TASK_TYPE_RECORD_WORKFLOW_CLOSED: i32 = 9;
     pub const TRANSFER_TASK_TYPE_RECORD_CHILD_EXECUTION_COMPLETED: i32 = 10;
     pub const TRANSFER_TASK_TYPE_APPLY_PARENT_CLOSE_POLICY: i32 = 11;
+    pub const TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE: i32 = 12;
+    pub const TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE: i32 = 13;
     // persistence.TaskType* (timer)
     pub const TASK_TYPE_DECISION_TIMEOUT: i32 = 0;
     pub const TASK_TYPE_ACTIVITY_TIMEOUT: i32 = 1;
@@ -738,6 +740,7 @@ pub mod ptask_type {
     pub const TASK_TYPE_DELETE_HISTORY_EVENT: i32 = 4;
     pub const TASK_TYPE_ACTIVITY_RETRY_TIMER: i32 = 5;
     pub const TASK_TYPE_WORKFLOW_BACKOFF_TIMER: i32 = 6;
+    pub const TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT: i32 = 7;
 }
 
 /// persistence.WorkflowBackoffTimeoutType*
@@ -980,6 +983,15 @@ define_ptask!(
     TASK_TYPE_DELETE_HISTORY_EVENT,
     {}
 );
+define_ptask!(AcquireSemaphoreTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE,
+    { initiated_id: i64, task_list: String },
+    { fn get_original_task_list(&self) -> String { self.task_list.clone() } });
+define_ptask!(ReleaseSemaphoreTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE,
+    { initiated_id: i64, task_list: String, semaphore_name: String },
+    { fn get_original_task_list(&self) -> String { self.task_list.clone() } });
+define_ptask!(SemaphoreAcquireTimeoutTask, HistoryTaskCategory::Timer, TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT,
+    { event_id: i64, task_list: String },
+    { fn get_original_task_list(&self) -> String { self.task_list.clone() } });
 define_ptask!(ActivityRetryTimerTask, HistoryTaskCategory::Timer, TASK_TYPE_ACTIVITY_RETRY_TIMER,
     { event_id: i64, attempt: i64 });
 define_ptask!(WorkflowBackoffTimerTask, HistoryTaskCategory::Timer, TASK_TYPE_WORKFLOW_BACKOFF_TIMER,
@@ -1191,6 +1203,13 @@ pub mod metrics {
         "TRANSFER_ACTIVE_TASK_RECORD_CHILD_EXECUTION_COMPLETED_SCOPE";
     pub const TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_CLOSED_SCOPE: &str =
         "TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_CLOSED_SCOPE";
+    pub const VISIBILITY_QUEUE_PROCESSOR_V2_SCOPE: &str = "VisibilityQueueProcessorV2";
+    pub const VISIBILITY_TASK_RECORD_WORKFLOW_STARTED_SCOPE: &str =
+        "VisibilityTaskRecordWorkflowStarted";
+    pub const VISIBILITY_TASK_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_SCOPE: &str =
+        "VisibilityTaskUpsertWorkflowSearchAttributes";
+    pub const VISIBILITY_TASK_RECORD_WORKFLOW_CLOSED_SCOPE: &str =
+        "VisibilityTaskRecordWorkflowClosed";
     pub const TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE: &str =
         "TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE";
     pub const TRANSFER_ACTIVE_TASK_RESET_WORKFLOW_SCOPE: &str =

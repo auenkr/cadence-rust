@@ -3,18 +3,23 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 expected="$repo_root/rust/crates/cadence-matching/tests/fixtures/history_tchannel_wire_oracle.json"
-export GOTOOLCHAIN=go1.25.14
+GOTOOLCHAIN="$(awk '$1 == "toolchain" { print $2 }' "$repo_root/go/go.mod")"
+export GOTOOLCHAIN
 go_version="$(cd "$repo_root/go" && go version)"
 case "$go_version" in
-  *go1.25.14*) ;;
+  *" $GOTOOLCHAIN "*) ;;
   *)
-    echo "expected pinned Go toolchain go1.25.14 (go.mod toolchain directive); got: $go_version" >&2
+    echo "expected pinned Go toolchain $GOTOOLCHAIN (go.mod toolchain directive); got: $go_version" >&2
     exit 2
     ;;
 esac
 
-observed="$(mktemp "${TMPDIR:-/tmp}/history-tchannel-wire-oracle.XXXXXX.json")"
-trap 'rm -f "$observed"' EXIT
+if [[ -n "${CADENCE_THRIFT_WIRE_FIXTURE_OUT:-}" ]]; then
+  observed="$CADENCE_THRIFT_WIRE_FIXTURE_OUT"
+else
+  observed="$(mktemp "${TMPDIR:-/tmp}/history-tchannel-wire-oracle.XXXXXX.json")"
+  trap 'rm -f "$observed"' EXIT
+fi
 (
   cd "$repo_root/go"
   CADENCE_THRIFT_WIRE_FIXTURE_OUT="$observed" \

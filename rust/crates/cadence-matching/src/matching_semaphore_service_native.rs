@@ -1,12 +1,12 @@
 //! Native byte-preserving Matching semaphore handler. Runtime owns its lifecycle.
 use crate::{
     grpc_matching::CallerCancel,
-    matching_host_native::NativeSemaphore,
     matching_membership::Membership,
-    matching_semaphore_manager_native::{ManagerError, Registry},
+    matching_semaphore_manager_native::{Manager, ManagerError, Registry},
     matching_semaphore_native::{IdentifierBytes, IdentifierError},
 };
 use cadence_common::{go_string::GoString, semaphore_bytes::parse_owner_bytes};
+use cadence_persistence::semaphores_native::SemaphoreCallContext;
 use cadence_proto::native as n;
 use prost::Message;
 use std::{sync::Arc, time::Duration};
@@ -48,17 +48,15 @@ impl NativeSemaphoreService {
             context_timeout,
         }
     }
-    pub fn callback(&self) -> NativeSemaphore {
-        let service = self.clone();
-        Arc::new(move |request| {
-            let service = service.clone();
-            Box::pin(async move { service.acquire(request).await })
-        })
-    }
     pub fn stop_all(&self) {
         for manager in self.registry.all_managers() {
             manager.stop();
         }
+    }
+    pub(crate) async fn stop_all_and_wait(&self) {
+        let managers = self.registry.all_managers();
+        let stops = managers.iter().map(|manager| manager.stop_and_wait());
+        futures_util::future::join_all(stops).await;
     }
     pub fn sweep_idle(&self, now_nanos: i64) {
         self.registry.sweep_idle(now_nanos);
@@ -172,47 +170,122 @@ impl NativeSemaphoreService {
         }
         let id = IdentifierBytes::new(r.domain_id.clone(), r.semaphore_name.clone(), r.bucket)
             .map_err(identifier_status)?;
-        // Go gives only Manager.Start its independent background timeout. Domain
-        // lookup and ring ownership checks happen before that clock starts.
-        let manager = if let Some(manager) = self.registry.by_identifier(&id) {
-            tokio::time::timeout(Duration::from_secs(30), manager.start())
-                .await
-                .map_err(|_| startup_timeout_status(&id))?
-                .map_err(status)?;
-            manager
-        } else {
-            let domain = (self.domain_name)(&id.domain_id)?;
-            let (enabled, ttl) = (self.config)(&domain);
-            if !enabled {
-                return Err(status(ManagerError::Disabled));
-            }
-            self.check_ownership(&id)?;
-            tokio::time::timeout(
-                Duration::from_secs(30),
-                self.registry.get_or_create_with_idle_ttl(id.clone(), ttl),
-            )
-            .await
-            .map_err(|_| startup_timeout_status(&id))?
-            .map_err(status)?
-        };
-        let context = cadence_persistence::semaphores_native::SemaphoreCallContext {
+        let domain = (self.domain_name)(&id.domain_id)?;
+        let (enabled, idle_ttl) = (self.config)(&domain);
+        if !enabled {
+            return Err(status(ManagerError::Disabled));
+        }
+        let manager = self.manager(id, Some((domain, idle_ttl))).await?;
+        let context = SemaphoreCallContext {
             deadline,
             cancelled,
             dropped: Some(dropped),
         };
+        let acquire_deadline = r
+            .acquire_deadline
+            .as_ref()
+            .map(|deadline| {
+                let extra_seconds = deadline.nanos.div_euclid(1_000_000_000);
+                let seconds = deadline.seconds.saturating_add(i64::from(extra_seconds));
+                let nanos = deadline.nanos.rem_euclid(1_000_000_000) as u32;
+                chrono::DateTime::from_timestamp(seconds, nanos).ok_or_else(|| {
+                    Status::invalid_argument("semaphore acquire deadline is out of range")
+                })
+            })
+            .transpose()?;
         let result = manager
-            .acquire_with_context(&r.owner_id, &context)
+            .acquire_or_queue(&r.owner_id, owner, acquire_deadline, &context)
             .await
             .map_err(status)?;
         let outcome = match result.outcome {
             cadence_api::enums::SemaphoreAcquireOutcome::Acquired => 1,
             cadence_api::enums::SemaphoreAcquireOutcome::NoSlot => 2,
+            cadence_api::enums::SemaphoreAcquireOutcome::Queued => 3,
             _ => 0,
         };
         Ok(Response::new(n::matching::AcquireSemaphoreResponse {
             outcome,
             token_id: result.token_id,
         }))
+    }
+
+    async fn manager(
+        &self,
+        id: IdentifierBytes,
+        domain_config: Option<(GoString, i64)>,
+    ) -> Result<Arc<Manager>, Status> {
+        // Go gives only Manager.Start its independent background timeout. Domain
+        // lookup and ring ownership checks happen before that clock starts.
+        if let Some(manager) = self.registry.by_identifier(&id) {
+            tokio::time::timeout(Duration::from_secs(30), manager.start())
+                .await
+                .map_err(|_| startup_timeout_status(&id))?
+                .map_err(status)?;
+            Ok(manager)
+        } else {
+            let (domain, idle_ttl) = match domain_config {
+                Some(config) => config,
+                None => {
+                    let domain = (self.domain_name)(&id.domain_id)?;
+                    let idle_ttl = (self.config)(&domain).1;
+                    (domain, idle_ttl)
+                }
+            };
+            self.check_ownership(&id)?;
+            tokio::time::timeout(
+                Duration::from_secs(30),
+                self.registry
+                    .get_or_create_for_domain(id.clone(), domain, idle_ttl),
+            )
+            .await
+            .map_err(|_| startup_timeout_status(&id))?
+            .map_err(status)
+        }
+    }
+
+    pub async fn release(
+        &self,
+        request: Request<n::matching::ReleaseSemaphoreRequest>,
+    ) -> Result<Response<n::matching::ReleaseSemaphoreResponse>, Status> {
+        let context = semaphore_call_context(&request);
+        let r = request.into_inner();
+        parse_owner_bytes(r.owner_id.as_bytes())
+            .map_err(|e| Status::invalid_argument(format!("invalid owner id: {e}")))?;
+        let id = IdentifierBytes::new(r.domain_id, r.semaphore_name, r.bucket)
+            .map_err(identifier_status)?;
+        self.manager(id, None)
+            .await?
+            .release(&r.owner_id, &context)
+            .await
+            .map_err(status)?;
+        Ok(Response::new(n::matching::ReleaseSemaphoreResponse {}))
+    }
+
+    pub async fn get_token_by_owner(
+        &self,
+        request: Request<n::matching::GetSemaphoreTokenByOwnerRequest>,
+    ) -> Result<Response<n::matching::GetSemaphoreTokenByOwnerResponse>, Status> {
+        let context = semaphore_call_context(&request);
+        let r = request.into_inner();
+        parse_owner_bytes(r.owner_id.as_bytes())
+            .map_err(|e| Status::invalid_argument(format!("invalid owner id: {e}")))?;
+        let id = IdentifierBytes::new(r.domain_id, r.semaphore_name, r.bucket)
+            .map_err(identifier_status)?;
+        let token_id = self
+            .manager(id, None)
+            .await?
+            .get_token_by_owner(&r.owner_id, &context)
+            .await
+            .map_err(status)?;
+        Ok(Response::new(n::matching::GetSemaphoreTokenByOwnerResponse { token_id }))
+    }
+}
+
+fn semaphore_call_context<T>(request: &Request<T>) -> SemaphoreCallContext {
+    SemaphoreCallContext {
+        deadline: crate::matching_sync::request_deadline(request),
+        cancelled: request.extensions().get::<CallerCancel>().map(|c| c.0.clone()),
+        dropped: None,
     }
 }
 
@@ -270,6 +343,7 @@ fn status(error: ManagerError) -> Status {
         ),
         ManagerError::Deadline => Status::deadline_exceeded("semaphore acquire deadline exceeded"),
         ManagerError::NotReady => busy("semaphore manager is not ready".into(), String::new()),
+        ManagerError::StaleCache => Status::internal("semaphore bucket cache is stale"),
         ManagerError::ServiceBusy(message) => busy(message, String::new()),
         ManagerError::ServiceBusyReason { message, reason } => busy(message, reason),
         ManagerError::Internal(message) | ManagerError::TypedInternal(message) => {
@@ -380,6 +454,7 @@ mod tests {
     }
     fn request(owner: &[u8]) -> Request<n::matching::AcquireSemaphoreRequest> {
         Request::new(n::matching::AcquireSemaphoreRequest {
+            acquire_deadline: None,
             domain_id: bytes(b"d"),
             semaphore_name: bytes(b"s\xff"),
             bucket: 0,
@@ -387,7 +462,7 @@ mod tests {
         })
     }
     #[tokio::test]
-    async fn raw_owners_cached_fast_path_disabled_and_cancelled() {
+    async fn disabling_acquire_still_allows_cold_bucket_lookup_and_release() {
         let store = Arc::new(InMemorySemaphorePersistenceBytes::default());
         store
             .create_semaphore(&bytes(b"d"), &bytes(b"s\xff"), 1, 1)
@@ -436,7 +511,6 @@ mod tests {
                 .as_bytes(),
             owner
         );
-        enabled.store(false, Ordering::SeqCst);
         assert_eq!(
             service
                 .acquire(request(owner))
@@ -446,7 +520,7 @@ mod tests {
                 .token_id,
             first.token_id
         );
-        assert_eq!(lookups.load(Ordering::SeqCst), 1);
+        assert_eq!(lookups.load(Ordering::SeqCst), 2);
         assert_eq!(
             service
                 .acquire(request(b"1:x:r:2"))
@@ -465,6 +539,63 @@ mod tests {
         );
         assert_eq!(metrics.load(Ordering::SeqCst), 1);
         drop(tx);
+
+        enabled.store(false, Ordering::SeqCst);
+        assert_eq!(
+            service.acquire(request(owner)).await.unwrap_err().message(),
+            "distributed semaphore is not enabled for this domain"
+        );
+        service.stop_all();
+
+        let lookup = |owner| {
+            Request::new(n::matching::GetSemaphoreTokenByOwnerRequest {
+                domain_id: bytes(b"d"),
+                semaphore_name: bytes(b"s\xff"),
+                bucket: 0,
+                owner_id: bytes(owner),
+            })
+        };
+        let release = |owner| {
+            Request::new(n::matching::ReleaseSemaphoreRequest {
+                domain_id: bytes(b"d"),
+                semaphore_name: bytes(b"s\xff"),
+                bucket: 0,
+                owner_id: bytes(owner),
+            })
+        };
+        assert_eq!(
+            service
+                .get_token_by_owner(lookup(owner))
+                .await
+                .unwrap()
+                .into_inner()
+                .token_id,
+            first.token_id
+        );
+        service.stop_all();
+        service.release(release(owner)).await.unwrap();
+        service.release(release(owner)).await.unwrap();
+        assert_eq!(
+            service
+                .get_token_by_owner(lookup(owner))
+                .await
+                .unwrap()
+                .into_inner()
+                .token_id,
+            0
+        );
+        enabled.store(true, Ordering::SeqCst);
+        assert_eq!(
+            service
+                .acquire(request(b"1:x:r:2"))
+                .await
+                .unwrap()
+                .into_inner()
+                .token_id,
+            first.token_id
+        );
+
+        enabled.store(false, Ordering::SeqCst);
         service.stop_all();
         assert_eq!(
             service.acquire(request(owner)).await.unwrap_err().message(),

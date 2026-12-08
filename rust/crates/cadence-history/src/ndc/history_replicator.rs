@@ -196,6 +196,20 @@ impl<'a> HistoryReplicatorImpl<'a> {
             workflow.release(Some(&e));
             return Err(e);
         }
+        if let Some(start) = &task.get_first_event().workflow_execution_started_event_attributes {
+            if start.import_source_execution.is_some()
+                && start.original_execution_run_id == task.get_execution().run_id
+            {
+                if let Err(err) = mutable_state.restore_import(
+                    crate::execution::workflow::WorkflowState::Preparing,
+                    start.import_source_execution.clone(),
+                    Some(start.import_timestamp.unwrap_or_default()),
+                ) {
+                    workflow.release(Some(&err));
+                    return Err(err);
+                }
+            }
+        }
         workflow.replace_mutable_state(mutable_state);
         let result = self
             .env

@@ -143,6 +143,8 @@ wrap_enum!(
     IndexedValueType,
     IsolationGroupState,
     ParentClosePolicy,
+    SemaphoreAcquireFailedCause,
+    SemaphoreTokenLostCause,
     PendingActivityState,
     PendingDecisionState,
     QueryConsistencyLevel,
@@ -256,6 +258,7 @@ impl FromThrift for DataBlob {
         Ok(Self {
             encoding_type: s.opt_enum(10)?,
             data: s.bytes_or_empty(20)?,
+            checksum: s.bytes_or_empty(30)?,
         })
     }
 }
@@ -265,6 +268,7 @@ impl ToThrift for DataBlob {
         let mut f = Fields::new();
         f.oenum(10, self.encoding_type);
         f.sbytes(20, &self.data);
+        f.sbytes(30, &self.checksum);
         f.finish()
     }
 }
@@ -1502,7 +1506,53 @@ impl ToThrift for ReplicationTask {
         f.ostruct(70, self.history_task_v2_attributes.as_ref());
         f.ostruct(80, self.failover_marker_attributes.as_ref());
         f.oi64(90, self.creation_time);
+        f.ostruct(100, self.semaphore_metadata_task_attributes.as_ref());
+        f.ostruct(110, self.workflow_preparing_ended_task_attributes.as_ref());
         f.finish()
+    }
+}
+
+impl ToThrift for SemaphoreMetadataTaskAttributes {
+    fn to_thrift(&self) -> Struct {
+        let mut f = Fields::new();
+        f.ostr(10, &self.domain_id);
+        f.ostr(20, &self.semaphore_name);
+        f.oi32(30, self.capacity);
+        f.oi32(40, self.bucket_capacity);
+        f.finish()
+    }
+}
+
+impl FromThrift for SemaphoreMetadataTaskAttributes {
+    fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
+        Ok(Self {
+            domain_id: s.opt_string(10)?,
+            semaphore_name: s.opt_string(20)?,
+            capacity: s.opt_i32(30)?,
+            bucket_capacity: s.opt_i32(40)?,
+        })
+    }
+}
+
+impl ToThrift for WorkflowPreparingEndedTaskAttributes {
+    fn to_thrift(&self) -> Struct {
+        let mut f = Fields::new();
+        f.ostr(10, &self.domain_id);
+        f.ostr(20, &self.workflow_id);
+        f.ostr(30, &self.run_id);
+        f.ostruct(40, self.version_history.as_ref());
+        f.finish()
+    }
+}
+
+impl FromThrift for WorkflowPreparingEndedTaskAttributes {
+    fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
+        Ok(Self {
+            domain_id: s.opt_string(10)?,
+            workflow_id: s.opt_string(20)?,
+            run_id: s.opt_string(30)?,
+            version_history: s.opt_struct(40)?,
+        })
     }
 }
 
@@ -1844,6 +1894,8 @@ impl FromThrift for ReplicationTask {
             history_task_v2_attributes: s.opt_struct(70)?,
             failover_marker_attributes: s.opt_struct(80)?,
             creation_time: s.opt_i64(90)?,
+            semaphore_metadata_task_attributes: s.opt_struct(100)?,
+            workflow_preparing_ended_task_attributes: s.opt_struct(110)?,
         })
     }
 }
@@ -3015,6 +3067,52 @@ impl ToThrift for RestartWorkflowExecutionResponse {
     fn to_thrift(&self) -> Struct {
         let mut f = Fields::new();
         f.sstr(10, &self.run_id);
+        f.finish()
+    }
+}
+
+impl FromThrift for ExportWorkflowExecutionRequest {
+    fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
+        Ok(Self {
+            domain: s.req_string(10, "")?,
+            execution: s.opt_struct(20)?,
+            page_size: s.opt_i32(30)?.unwrap_or(0),
+            next_page_token: s.bytes_or_empty(40)?,
+            last_event_id: s.opt_i64(50)?,
+        })
+    }
+}
+
+impl ToThrift for ExportWorkflowExecutionRequest {
+    fn to_thrift(&self) -> Struct {
+        let mut f = Fields::new();
+        f.sstr(10, &self.domain);
+        f.ostruct(20, self.execution.as_ref());
+        f.oi32(30, Some(self.page_size).filter(|v| *v != 0));
+        f.sbytes(40, &self.next_page_token);
+        f.oi64(50, self.last_event_id);
+        f.finish()
+    }
+}
+
+impl FromThrift for ExportWorkflowExecutionResponse {
+    fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
+        Ok(Self {
+            execution: s.opt_struct(10)?,
+            history_batches: s.opt_list::<DataBlob>(20)?.unwrap_or_default(),
+            next_page_token: s.bytes_or_empty(30)?,
+            version: s.opt_i32(40)?.unwrap_or(0),
+        })
+    }
+}
+
+impl ToThrift for ExportWorkflowExecutionResponse {
+    fn to_thrift(&self) -> Struct {
+        let mut f = Fields::new();
+        f.ostruct(10, self.execution.as_ref());
+        f.olist(20, &self.history_batches);
+        f.sbytes(30, &self.next_page_token);
+        f.oi32(40, Some(self.version).filter(|v| *v != 0));
         f.finish()
     }
 }
@@ -5038,6 +5136,7 @@ impl FromThrift for AcquireSemaphoreDecisionAttributes {
         Ok(Self {
             semaphore_name: s.req_string(10, "")?,
             wait_timeout_seconds: s.opt_i32(20)?,
+            control: s.bytes_or_empty(30)?,
         })
     }
 }
@@ -5047,6 +5146,7 @@ impl ToThrift for AcquireSemaphoreDecisionAttributes {
         let mut f = Fields::new();
         f.sstr(10, &self.semaphore_name);
         f.oi32(20, self.wait_timeout_seconds);
+        f.sbytes(30, &self.control);
         f.finish()
     }
 }
@@ -5694,6 +5794,9 @@ impl FromThrift for WorkflowExecutionStartedEventAttributes {
             cron_overlap_policy: s.opt_enum(170)?,
             active_cluster_selection_policy: s.opt_struct(180)?,
             prev_auto_reset_points: s.opt_struct(130)?,
+            import_source_execution: s.opt_struct(190)?,
+            import_timestamp: s.opt_i64(200)?,
+            import_last_event_id: s.opt_i64(210)?,
             // No Thrift field ID: Go `common/types`-only, like the Rust struct.
             jitter_start_seconds: None,
             parent_workflow_domain_id: None,
@@ -5736,6 +5839,9 @@ impl ToThrift for WorkflowExecutionStartedEventAttributes {
         f.sstr(160, &self.request_id);
         f.oenum(170, self.cron_overlap_policy);
         f.ostruct(180, self.active_cluster_selection_policy.as_ref());
+        f.ostruct(190, self.import_source_execution.as_ref());
+        f.oi64(200, self.import_timestamp);
+        f.oi64(210, self.import_last_event_id);
         f.finish()
     }
 }
@@ -5953,6 +6059,7 @@ impl FromThrift for SemaphoreAcquireInitiatedEventAttributes {
             semaphore_name: s.req_string(10, "")?,
             wait_timeout_seconds: s.opt_i32(20)?,
             decision_task_completed_event_id: s.opt_i64(30)?.unwrap_or(0),
+            control: s.bytes_or_empty(40)?,
         })
     }
 }
@@ -5963,6 +6070,7 @@ impl ToThrift for SemaphoreAcquireInitiatedEventAttributes {
         f.oi32(20, self.wait_timeout_seconds);
         f.fields
             .push((30, Value::I64(self.decision_task_completed_event_id)));
+        f.sbytes(40, &self.control);
         f.finish()
     }
 }
@@ -6000,6 +6108,44 @@ impl ToThrift for SemaphoreReleasedEventAttributes {
         f.fields.push((20, Value::I64(self.initiated_event_id)));
         f.fields
             .push((30, Value::I64(self.decision_task_completed_event_id)));
+        f.finish()
+    }
+}
+
+impl FromThrift for SemaphoreAcquireFailedEventAttributes {
+    fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
+        Ok(Self {
+            cause: s.opt_enum(10)?,
+            initiated_event_id: s.opt_i64(20)?.unwrap_or(0),
+        })
+    }
+}
+
+impl ToThrift for SemaphoreAcquireFailedEventAttributes {
+    fn to_thrift(&self) -> Struct {
+        let mut f = Fields::new();
+        f.oenum(10, self.cause);
+        f.fields.push((20, Value::I64(self.initiated_event_id)));
+        f.finish()
+    }
+}
+
+impl FromThrift for SemaphoreTokenLostEventAttributes {
+    fn from_thrift(s: &Struct) -> Result<Self, crate::protocol::Error> {
+        Ok(Self {
+            token_id: s.opt_i32(10)?.unwrap_or(0),
+            initiated_event_id: s.opt_i64(20)?.unwrap_or(0),
+            cause: s.opt_enum(30)?,
+        })
+    }
+}
+
+impl ToThrift for SemaphoreTokenLostEventAttributes {
+    fn to_thrift(&self) -> Struct {
+        let mut f = Fields::new();
+        f.fields.push((10, Value::I32(self.token_id)));
+        f.fields.push((20, Value::I64(self.initiated_event_id)));
+        f.oenum(30, self.cause);
         f.finish()
     }
 }
@@ -6465,6 +6611,8 @@ impl FromThrift for HistoryEvent {
             semaphore_acquire_initiated_event_attributes: s.opt_struct(460)?,
             semaphore_acquired_event_attributes: s.opt_struct(470)?,
             semaphore_released_event_attributes: s.opt_struct(480)?,
+            semaphore_acquire_failed_event_attributes: s.opt_struct(490)?,
+            semaphore_token_lost_event_attributes: s.opt_struct(500)?,
             marker_recorded_event_attributes: s.opt_struct(250)?,
             workflow_execution_continued_as_new_event_attributes: s.opt_struct(330)?,
             start_child_workflow_execution_initiated_event_attributes: s.opt_struct(340)?,
@@ -6540,6 +6688,8 @@ impl ToThrift for HistoryEvent {
         );
         f.ostruct(470, self.semaphore_acquired_event_attributes.as_ref());
         f.ostruct(480, self.semaphore_released_event_attributes.as_ref());
+        f.ostruct(490, self.semaphore_acquire_failed_event_attributes.as_ref());
+        f.ostruct(500, self.semaphore_token_lost_event_attributes.as_ref());
         f.ostruct(250, self.marker_recorded_event_attributes.as_ref());
         f.ostruct(
             260,
@@ -6913,6 +7063,17 @@ mod tests {
     }
 
     #[test]
+    fn workflow_execution_info_round_trips_preparing_status() {
+        let info = WorkflowExecutionInfo {
+            execution_status: Some(WorkflowExecutionStatus::Preparing),
+            ..Default::default()
+        };
+        let wire = info.to_thrift();
+        assert_eq!(wire.get(190), Some(&Value::I32(8)));
+        assert_eq!(WorkflowExecutionInfo::from_thrift(&wire).unwrap(), info);
+    }
+
+    #[test]
     fn admin_deletion_responses_encode_false_flags() {
         for response in [
             cadence_api::admin::DeleteWorkflowResponse::default().to_thrift(),
@@ -6935,6 +7096,7 @@ mod tests {
             semaphore_name: "sem".into(),
             wait_timeout_seconds: Some(30),
             decision_task_completed_event_id: 4,
+            control: vec![0, 255],
         });
         round_trip(&SemaphoreAcquiredEventAttributes {
             token_id: 3,
@@ -6944,6 +7106,15 @@ mod tests {
             token_id: 3,
             initiated_event_id: 9,
             decision_task_completed_event_id: 12,
+        });
+        round_trip(&SemaphoreAcquireFailedEventAttributes {
+            cause: Some(SemaphoreAcquireFailedCause::TimedOut),
+            initiated_event_id: 9,
+        });
+        round_trip(&SemaphoreTokenLostEventAttributes {
+            token_id: 3,
+            initiated_event_id: 9,
+            cause: Some(SemaphoreTokenLostCause::Reset),
         });
     }
 
@@ -7033,7 +7204,14 @@ mod tests {
             kind: Some(TaskListKind::Sticky),
             base_name: "base".to_string(),
         });
-        round_trip(&DataBlob::new(EncodingType::JSON, b"{}".to_vec()));
+        let mut blob = DataBlob::new(EncodingType::JSON, b"{}".to_vec());
+        round_trip(&blob);
+        blob.checksum = vec![0x43, 0xbf, 0xa6, 0xa3];
+        assert_eq!(
+            blob.to_thrift().opt_bytes(30).unwrap(),
+            Some(blob.checksum.clone())
+        );
+        round_trip(&blob);
         round_trip(&RetryPolicy {
             initial_interval_in_seconds: 1,
             backoff_coefficient: 2.0,
@@ -7405,6 +7583,27 @@ mod tests {
     }
 
     #[test]
+    fn export_round_trip_preserves_raw_batches_and_stop_event() {
+        round_trip(&ExportWorkflowExecutionRequest {
+            domain: "d".to_string(),
+            execution: Some(WorkflowExecution::new("w", "r")),
+            page_size: 7,
+            next_page_token: vec![1, 2, 3],
+            last_event_id: Some(9),
+        });
+        round_trip(&ExportWorkflowExecutionResponse {
+            execution: Some(WorkflowExecution::new("w", "r")),
+            history_batches: vec![DataBlob {
+                encoding_type: Some(EncodingType::ThriftRW),
+                data: vec![0x59, 0, 1],
+                checksum: vec![4, 3, 2, 1],
+            }],
+            next_page_token: vec![9],
+            version: 1,
+        });
+    }
+
+    #[test]
     fn requests_round_trip() {
         round_trip(&StartWorkflowExecutionRequest {
             domain: "d".to_string(),
@@ -7464,6 +7663,12 @@ mod tests {
                     }),
                     identity: "id".to_string(),
                     request_id: "r".to_string(),
+                    import_source_execution: Some(WorkflowExecution {
+                        workflow_id: "source-workflow".to_string(),
+                        run_id: "source-run".to_string(),
+                    }),
+                    import_timestamp: Some(1_700_000_000_123_000_000),
+                    import_last_event_id: Some(4),
                     ..Default::default()
                 },
             ),
@@ -8140,10 +8345,12 @@ mod timeout_wire_tests {
                 version: -2,
             }]),
             events: Some(DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(EncodingType::ThriftRW),
                 data: vec![0, 255],
             }),
             new_run_events: Some(DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(EncodingType::JSON),
                 data: vec![],
             }),

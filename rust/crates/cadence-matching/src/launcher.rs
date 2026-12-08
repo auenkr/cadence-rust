@@ -79,36 +79,6 @@ fn history_named_port(grpc_outbound: bool) -> crate::matching_history_peer_resol
     }
 }
 
-fn dynamic_i64_property(
-    overlay: std::sync::Arc<std::sync::Mutex<crate::admin::DynamicConfigOverlay>>,
-    name: &str,
-    default: i64,
-) -> i64 {
-    let Ok(overlay) = overlay.lock() else {
-        return default;
-    };
-    let values = overlay.property_values(name);
-    if let Some(result) = values.evaluate(
-        cadence_persistence::dynamic_config::RuntimePropertyType::Integer,
-        serde_json::Value::from(default),
-        &std::collections::BTreeMap::new(),
-    ) {
-        return result
-            .ok()
-            .and_then(|value| value.as_i64())
-            .unwrap_or(default);
-    }
-    values
-        .snapshot_values()
-        .iter()
-        .filter(|value| value.filters.is_empty())
-        .filter_map(|value| value.value.as_ref())
-        .filter(|blob| blob.encoding_type == Some(cadence_api::enums::EncodingType::JSON))
-        .filter_map(|blob| serde_json::from_slice::<i64>(&blob.data).ok())
-        .next_back()
-        .unwrap_or(default)
-}
-
 /// Owns the process-wide OpenFeature registration for this Matching process.
 /// Go installs it from an fx lifecycle hook and deregisters it on shutdown.
 struct OpenFeatureLifecycle;
@@ -722,7 +692,7 @@ async fn run_with_lifecycle(
             };
             cfg.validate()?;
             cfg.persistence.validate_go().map_err(anyhow::Error::msg)?;
-            let dynamic_config_provider = cfg.dynamic_config_provider();
+            let dynamic_config_provider = cfg.dynamic_config_provider()?;
             let mut openfeature_lifecycle: Option<OpenFeatureLifecycle> = None;
             let mut runtime_property_provider: Option<
                 std::sync::Arc<dyn cadence_persistence::dynamic_config::RuntimePropertyProvider>,
@@ -745,20 +715,13 @@ async fn run_with_lifecycle(
             let update_retry_attempts_cfg;
             let dynamic_config_path = match dynamic_config_provider {
                 config::DynamicConfigProvider::FileBased(provider) => {
-                    if provider.filepath.is_empty() {
-                        eprintln!(
-                            "warning: filebased dynamic config has no filepath; using no-op configuration"
-                        );
-                        None
+                    let path = std::path::PathBuf::from(&provider.filepath);
+                    let path = if path.is_absolute() {
+                        path
                     } else {
-                        let path = std::path::PathBuf::from(&provider.filepath);
-                        let path = if path.is_absolute() {
-                            path
-                        } else {
-                            process_root.join(path)
-                        };
-                        Some(path)
-                    }
+                        process_root.join(path)
+                    };
+                    Some(path)
                 }
                 config::DynamicConfigProvider::Nop => {
                     eprintln!("initialising NOP dynamic config client");
@@ -768,8 +731,6 @@ async fn run_with_lifecycle(
                     // Go configstore.NewConfigStoreClient opens a raw store and
                     // creates an unwrapped manager, independently of the resource
                     // persistence factory and its datastore rate limiters.
-                    // Go dynamicconfigfx: a client that cannot be created
-                    // (store unreachable, first fetch fails) means NOP.
                     eprintln!("initialising ConfigStore dynamic config client");
                     let client_config = cadence_persistence::config_store::ClientConfig {
                         poll_interval: std::time::Duration::from_nanos(
@@ -831,9 +792,9 @@ async fn run_with_lifecycle(
                                 schema_version: 0,
                             });
                         }
-                        Err(error) => eprintln!(
-                            "warning: creating ConfigStore dynamic config client: {error}; using no-op configuration"
-                        ),
+                        Err(error) => {
+                            anyhow::bail!("initialising ConfigStore dynamic config client: {error}")
+                        }
                     }
                     None
                 }
@@ -969,10 +930,7 @@ async fn run_with_lifecycle(
                         true
                     }
                     Err(error) => {
-                        eprintln!(
-                            "warning: loading dynamic config {path:?}: {error}; using no-op configuration"
-                        );
-                        false
+                        anyhow::bail!("loading dynamic config {path:?}: {error}");
                     }
                 }
             } else {
@@ -1051,6 +1009,7 @@ async fn run_with_lifecycle(
                 .get(&cfg.persistence.default_store)
                 .cloned();
             let mut native_semaphore_store = None;
+            let mut semaphore_waiter_store = None;
             if let Some(limiter) = matching_persistence_limiter.as_ref() {
                 // Go constructs semaphore persistence from the configured
                 // default datastore and shares that datastore's limiter with
@@ -1068,6 +1027,12 @@ async fn run_with_lifecycle(
                         stores.native,
                         limiter.clone(),
                     ));
+                semaphore_waiter_store = stores.waiters;
+            } else if wanted.contains(&service::ServiceName::Frontend) && !embedded_development {
+                state.semaphore_persistence = Some(
+                    crate::matching_task_store::open_configured_semaphore_store(&cfg.persistence)
+                        .await?,
+                );
             }
             state.matching_http_isolated = wanted.contains(&service::ServiceName::Matching)
                 && cfg
@@ -2139,6 +2104,7 @@ async fn run_with_lifecycle(
                             crate::matching_launch_native::ConfiguredNativeAssembly {
                                 task_store: stores.native_task_store.clone(),
                                 semaphore_store: native_semaphore_store.clone().ok_or_else(|| anyhow::anyhow!("configured Matching requires its native semaphore store"))?,
+                                semaphore_waiter_store: semaphore_waiter_store.clone(),
                                 history,
                                 cache,
                                 membership,
@@ -2234,21 +2200,59 @@ async fn run_with_lifecycle(
             }
             let overlay = state.admin.dynamic_config.clone();
             let percentage = std::sync::Arc::new(move || {
-                dynamic_i64_property(
-                    overlay.clone(),
-                    "matching.percentageOnboardedToShardManager",
+                let overlay = overlay.lock().expect("Matching dynamic config lock");
+                cadence_persistence::dynamic_config::integer(
+                    overlay
+                        .operational_property_values("matching.percentageOnboardedToShardManager"),
+                    None,
                     0,
                 )
             }) as std::sync::Arc<dyn Fn() -> i64 + Send + Sync>;
             let overlay = state.admin.dynamic_config.clone();
             let exclude_short_lived = std::sync::Arc::new(move || {
-                dynamic_bool_property(
-                    overlay.clone(),
-                    "matching.excludeShortLivedTaskListsFromShardManager",
+                let overlay = overlay.lock().expect("Matching dynamic config lock");
+                cadence_persistence::dynamic_config::boolean(
+                    overlay.operational_property_values(
+                        "matching.excludeShortLivedTaskListsFromShardManager",
+                    ),
+                    None,
                     true,
                 )
             })
                 as std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
+            let overlay = state.admin.dynamic_config.clone();
+            let count = cfg.matching_shard_count();
+            let shard_controls = crate::matching_runtime::MatchingShardControls {
+                count,
+                mode: std::sync::Arc::new(move || {
+                    use cadence_common::matching_shards::TaskListShardMode;
+                    use cadence_persistence::dynamic_config::boolean;
+
+                    let overlay = overlay.lock().expect("Matching dynamic config lock");
+                    if boolean(
+                        overlay.operational_property_values(
+                            "matching.shardTaskListsByHashForShardManager",
+                        ),
+                        None,
+                        true,
+                    ) {
+                        TaskListShardMode::Fixed {
+                            count,
+                            hash_domain_id: boolean(
+                                overlay.operational_property_values(
+                                    "matching.hashDomainIDForShardManager",
+                                ),
+                                None,
+                                true,
+                            ),
+                        }
+                    } else {
+                        TaskListShardMode::TaskListName
+                    }
+                }),
+                percentage,
+                exclude_short_lived,
+            };
             // Embedded development deliberately has no production listeners or
             // Ringpop membership, so its copied development shard-manager
             // settings cannot be activated in this mode.
@@ -2266,13 +2270,27 @@ async fn run_with_lifecycle(
                 let runtime = matching_runtime.take().ok_or_else(|| {
                     anyhow::anyhow!("Matching runtime is unavailable for shard-distributor setup")
                 })?;
-                let target = if cfg.shard_distributor_client.host_port.contains("://") {
-                    cfg.shard_distributor_client.host_port.clone()
-                } else {
-                    format!("http://{}", cfg.shard_distributor_client.host_port)
-                };
-                let shard_distributor_channel =
-                    tonic::transport::Endpoint::from_shared(target)?.connect_lazy();
+                let overlay = state.admin.dynamic_config.clone();
+                let hedge_share = std::sync::Arc::new(move || {
+                    use crate::matching_shard_distributor::DEFAULT_HEDGE_SHARE;
+                    let Ok(config) = overlay.lock() else {
+                        return DEFAULT_HEDGE_SHARE;
+                    };
+                    cadence_persistence::dynamic_config::float(
+                        config
+                            .operational_property_values("system.shardDistributorClientHedgeShare"),
+                        DEFAULT_HEDGE_SHARE,
+                    )
+                });
+                let rpc = crate::matching_shard_distributor::TonicExecutorRpc::connect_lazy(
+                    &cfg.shard_distributor_client.host_port,
+                )?
+                .with_hedging(
+                    hedge_share,
+                    matching_metric_sink
+                        .clone()
+                        .map(crate::matching_metrics::MatchingMetrics::new),
+                );
                 let mut metadata = std::collections::HashMap::new();
                 metadata.insert(
                     "tchannel".to_string(),
@@ -2287,11 +2305,10 @@ async fn run_with_lifecycle(
                     runtime
                         .with_shard_distributor(
                             &cfg.shard_distributor_matching,
-                            shard_distributor_channel,
+                            rpc,
                             membership,
                             metadata,
-                            percentage.clone(),
-                            exclude_short_lived.clone(),
+                            shard_controls.clone(),
                         )
                         .await?,
                 );
@@ -2304,11 +2321,8 @@ async fn run_with_lifecycle(
             {
                 if let Some(membership) = matching_membership.clone() {
                     if let Some(runtime) = matching_runtime.take() {
-                        matching_runtime = Some(runtime.with_noop_shard_distributor(
-                            membership,
-                            percentage.clone(),
-                            exclude_short_lived.clone(),
-                        ));
+                        matching_runtime =
+                            Some(runtime.with_noop_shard_distributor(membership, shard_controls));
                     }
                 }
             }
@@ -2459,6 +2473,7 @@ async fn run_with_lifecycle(
                     tchannel_state.workflow_api = Some(api);
                 }
             }
+            let frontend_workflow_api = tchannel_state.workflow_api.clone();
             let frontend_http_state = tchannel_state.clone();
             // The listener accepts Ringpop JOIN before provider bootstrap
             // starts. Use the final Frontend state, including its workflow
@@ -2737,6 +2752,9 @@ async fn run_with_lifecycle(
                     },
                     move || async move {
                         handler_state.stop_frontend_handler();
+                        if let Some(api) = frontend_workflow_api {
+                            api.cancel_outstanding_polls().await;
+                        }
                         handler_state.stop_frontend_admin_handler();
                     },
                     move || async move {

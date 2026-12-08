@@ -809,6 +809,7 @@ mod tests {
         let overlay = Arc::new(Mutex::new(DynamicConfigOverlay::default()));
         let value = |json: &[u8]| DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: json.to_vec(),
             }),
@@ -816,6 +817,7 @@ mod tests {
                 DynamicConfigFilter {
                     name: "domainName".into(),
                     value: Some(cadence_api::types::DataBlob {
+                        checksum: Vec::new(),
                         encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                         data: br#""manager-name""#.to_vec(),
                     }),
@@ -823,6 +825,7 @@ mod tests {
                 DynamicConfigFilter {
                     name: "taskListName".into(),
                     value: Some(cadence_api::types::DataBlob {
+                        checksum: Vec::new(),
                         encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                         data: br#""queue""#.to_vec(),
                     }),
@@ -854,12 +857,14 @@ mod tests {
     fn native_config_filter_preserves_invalid_task_list_bytes() {
         let value = DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: b"false".to_vec(),
             }),
             filters: vec![DynamicConfigFilter {
                 name: "taskListName".into(),
                 value: Some(cadence_api::types::DataBlob {
+                    checksum: Vec::new(),
                     encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                     data: br#""\ufffd""#.to_vec(),
                 }),
@@ -901,6 +906,7 @@ mod tests {
         assert_eq!((raw.dispatch_timeout)(), 3_000_000_000);
         let value = |json: &[u8], filters| DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: json.to_vec(),
             }),
@@ -909,6 +915,7 @@ mod tests {
         let filter = |name: &str, json: &[u8]| DynamicConfigFilter {
             name: name.into(),
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: json.to_vec(),
             }),
@@ -970,6 +977,7 @@ mod tests {
                 "matching.recordTaskStartedTimeout",
                 vec![DynamicConfigValue {
                     value: Some(cadence_api::types::DataBlob {
+                        checksum: Vec::new(),
                         encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                         data: value.to_vec(),
                     }),
@@ -993,6 +1001,7 @@ mod tests {
         let invalid_group = GoString::from(&b"zone-\xff"[..]);
         let configured_value = DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: br#"["zone-\uFFFD"]"#.to_vec(),
             }),

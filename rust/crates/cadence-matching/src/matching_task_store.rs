@@ -76,8 +76,10 @@ pub struct ConfiguredMatchingStores {
 /// History persistence over a Cassandra default store (Go `nosql` factory outputs).
 #[derive(Clone)]
 pub struct HistoryCassandraStores {
+    pub task_dlq: cadence_persistence::history_task_dlq_cassandra::CassandraHistoryTaskDlqStore,
     pub executions: Arc<dyn cadence_persistence::history_contract::GoExecutionStore>,
     pub history_v2: Arc<dyn cadence_persistence::history_contract::GoHistoryV2Store>,
+    pub semaphores: Arc<dyn cadence_persistence::SemaphorePersistence>,
     /// Visibility keyspace writer (separate visibility store when configured).
     pub visibility: cadence_persistence::history_visibility_cassandra::CassandraVisibilityStore,
 }
@@ -166,6 +168,7 @@ fn cassandra_config(
 pub struct ConfiguredSemaphoreStores {
     pub legacy: Arc<dyn cadence_persistence::SemaphorePersistence>,
     pub native: Arc<dyn cadence_persistence::semaphores_native::SemaphorePersistenceBytes>,
+    pub waiters: Option<Arc<dyn cadence_persistence::semaphore_tasks::SemaphoreTaskStore>>,
 }
 
 pub async fn open_configured_semaphore_store(
@@ -189,11 +192,16 @@ pub async fn open_configured_semaphore_stores(
         }
         let config = cassandra_config(nosql)?;
         let session = Arc::new(config.connect().await?);
-        let store =
-            Arc::new(cadence_persistence::cassandra::CassandraSemaphorePersistence::new(session));
+        let store = Arc::new(
+            cadence_persistence::cassandra::CassandraSemaphorePersistence::new(session.clone()),
+        );
+        let waiters = cadence_persistence::semaphore_tasks::SemaphoreTaskManager::new(
+            cadence_persistence::semaphore_tasks::CassandraSemaphoreTaskStore::new(session),
+        );
         return Ok(ConfiguredSemaphoreStores {
             legacy: store.clone(),
             native: store,
+            waiters: Some(Arc::new(waiters)),
         });
     }
     if datastore.sql.is_some() {
@@ -201,6 +209,7 @@ pub async fn open_configured_semaphore_stores(
         return Ok(ConfiguredSemaphoreStores {
             legacy: store.clone(),
             native: store,
+            waiters: None,
         });
     }
     anyhow::bail!("Matching defaultStore {name:?} has neither SQL nor NoSQL configuration")
@@ -305,6 +314,12 @@ pub fn open_configured_default_store(
                 cadence_persistence::history_shard_cassandra::CassandraShardStore::new(driver.clone()),
             )),
             history_cassandra: Some(HistoryCassandraStores {
+                task_dlq: cadence_persistence::history_task_dlq_cassandra::CassandraHistoryTaskDlqStore::new(
+                    driver.clone(),
+                ),
+                semaphores: Arc::new(
+                    cadence_persistence::cassandra::CassandraSemaphorePersistence::from_blocking_session(&driver),
+                ),
                 executions: Arc::new(
                     cadence_persistence::history_execution_cassandra::CassandraExecutionStore::new(driver.clone())
                         .with_shard_id(0)

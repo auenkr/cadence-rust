@@ -52,6 +52,13 @@ ap.add_argument('--worker-gcs-multipart-checkpoint', action='store_true',
 ap.add_argument('--worker-scheduler', choices=['go', 'rust'],
                 help='run the scheduler timer restart gate, with Go Frontend, Matching and History')
 ap.add_argument('--es-url', help='http://host:port of Elasticsearch; enables advanced visibility (needs --kafka-broker for the Go indexer)')
+ap.add_argument('--go-matching', action='store_true', help='run only Rust Frontend with Go Matching, History and Worker')
+ap.add_argument('--history-semaphore', choices=['go', 'rust'],
+                help='run only the Cassandra workflow semaphore probe with Go Frontend, Matching and Worker')
+ap.add_argument('--history-visibility-fixture', type=Path,
+                help='run the isolated Cassandra visibility queue probe using this pinned Go serializer')
+ap.add_argument('--history-preparing', action='store_true',
+                help='seed Go Cassandra Preparing state and compare Go and standalone Rust History')
 ap.add_argument('--es-index', default='cadence-visibility-dev')
 ap.add_argument('--es-version', default='v7')
 ap.add_argument('--es-container', help='docker container of the ES/OpenSearch node; enables the restart-resilience steps')
@@ -65,11 +72,31 @@ ap.add_argument('--gcs-bucket', default='cadence-archival-gate-gcs')
 ap.add_argument('--gcs-seed', help='path of the gcs-seed Go helper (prints Go gstorage history filenames)')
 ap.add_argument('--gcs-reader', help='path of the pinned Go gstorage history reader')
 args = ap.parse_args()
+if args.go_matching and (args.rust_history_binary or args.rust_worker_binary):
+    ap.error('--go-matching requires Go History and Worker')
+isolated_history = args.history_visibility_fixture or args.history_semaphore or args.history_preparing
 if sum(map(bool, (args.go_rebalance_capture, args.worker_rebalance_live,
                   args.worker_parent_close, args.worker_domain_deprecation,
                   args.worker_async_recovery, args.worker_s3_redelivery,
-                  args.worker_gcs_multipart_checkpoint, args.worker_scheduler))) > 1:
+                  args.worker_gcs_multipart_checkpoint, args.worker_scheduler,
+                  args.history_semaphore, args.history_visibility_fixture, args.history_preparing))) > 1:
     ap.error('choose one focused gate')
+if args.history_semaphore:
+    if args.database != 'cassandra' or args.two_history or args.go_matching or args.rust_worker_binary:
+        ap.error('--history-semaphore requires Cassandra and a single History host with Go peers')
+    if not args.go_server:
+        ap.error('--history-semaphore requires --go-server')
+    if (args.history_semaphore == 'rust') != bool(args.rust_history_binary):
+        ap.error('--rust-history-binary is required only for the Rust History semaphore arm')
+if args.history_visibility_fixture or args.history_preparing:
+    if (args.database != 'cassandra' or args.two_history or args.go_matching
+            or args.rust_worker_binary or args.es_url or args.kafka_broker):
+        ap.error('the focused probe requires basic Cassandra visibility and one Rust History with Go peers')
+    if not (args.go_server and args.rust_history_binary):
+        ap.error('the focused probe requires --go-server and --rust-history-binary')
+    if (not os.environ.get('CADENCE_CASSANDRA_DOCKER_CONTAINER')
+            or os.environ.get('CADENCE_CASSANDRA_CONTACT_POINTS') != '127.0.0.1'):
+        ap.error('run the focused probe with the disposable Cassandra lane')
 if args.worker_s3_multipart_checkpoint and not args.worker_s3_redelivery:
     ap.error('--worker-s3-multipart-checkpoint requires --worker-s3-redelivery')
 if args.worker_s3_redelivery:
@@ -78,7 +105,7 @@ if args.worker_s3_redelivery:
 elif args.worker_gcs_multipart_checkpoint:
     if not (args.database == 'mysql' and args.gcs_endpoint and args.gcs_seed and args.gcs_reader):
         ap.error('--worker-gcs-multipart-checkpoint requires MySQL and the GCS endpoint, seed and reader')
-elif not args.driver:
+elif not args.driver and not isolated_history:
     ap.error('--driver is required')
 if args.go_rebalance_capture and not args.go_server:
     ap.error('--go-rebalance-capture requires --go-server')
@@ -103,7 +130,7 @@ elif args.worker_domain_deprecation:
         ap.error('--worker-domain-deprecation needs MySQL, --go-server, --go-cli and Elasticsearch with one History host')
     if args.worker_domain_deprecation == 'rust' and not (args.rust_binary and args.rust_root):
         ap.error('the Rust Worker arm needs --rust-binary (cadence-worker) and --rust-root')
-elif not (args.go_rebalance_capture or args.worker_rebalance_live) and not (args.rust_binary and args.go_cli and args.rust_root):
+elif not (args.go_rebalance_capture or args.worker_rebalance_live or isolated_history) and not (args.rust_binary and args.go_cli and args.rust_root):
     ap.error('the mixed gate needs --rust-binary, --go-cli and --rust-root')
 if args.rust_worker_binary and not args.rust_history_binary:
     ap.error('--rust-worker-binary requires --rust-history-binary')
@@ -201,6 +228,8 @@ if args.worker_rebalance_live and 'system.enableFailoverManager:' not in dyn:
     dyn += '\nsystem.enableFailoverManager:\n  - value: true\n'
 if args.worker_scheduler:
     dyn += '\nworker.schedulerRefreshInterval:\n  - value: "2s"\n'
+if args.history_semaphore:
+    dyn += '\nsystem.enableDistributedSemaphore:\n  - value: true\n'
 if args.es_url:
     assert 'value: "db"' in dyn
     dyn = dyn.replace('value: "db"', 'value: "es"')
@@ -211,6 +240,11 @@ if args.rust_outbound == 'tchannel':
     go_dyn = dyn + ('' if dyn.endswith('\n') else '\n') + '\nsystem.enableGRPCOutbound:\n  - value: false\n'
 (work / 'dynamic-config.yaml').write_text(go_dyn)
 rust_dyn = dyn
+if args.history_visibility_fixture:
+    rust_dyn += ('\nhistory.visibilityProcessorMaxPollInterval:\n  - value: "2s"\n'
+                 'history.visibilityProcessorUpdateAckInterval:\n  - value: "2s"\n'
+                 'history.transferProcessorUpdateAckInterval:\n  - value: "2s"\n'
+                 'history.shardUpdateMinInterval:\n  - value: "1s"\n')
 isolation_poll_seconds = 2
 if plugin in ('mysql', 'postgres'):
     rust_dyn += '\n' if not rust_dyn.endswith('\n') else ''
@@ -223,7 +257,7 @@ if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'off':
             rust_dyn += f'\n{k}:\n  - value: false\n'
 (work / 'rust-dynamic-config.yaml').write_text(rust_dyn + f'\nsystem.enableGRPCOutbound:\n  - value: {str(args.rust_outbound == "grpc").lower()}\nfrontend.sendRawWorkflowHistory:\n  - value: true\n' + (''.join(f'\n{k}:\n  - value: true\n' for k in ('history.enableTimerQueueV2', 'history.enableTransferQueueV2') if k + ':' not in dyn) if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'true' else ''))
 (work / 'config/base.yaml').write_text((root / 'go/config/base.yaml').read_text())
-matching_seed = 'MATCHING_PORT' if args.go_rebalance_capture or args.worker_parent_close else 'RUST_MATCHING_PORT'
+matching_seed = 'MATCHING_PORT' if args.go_matching or args.go_rebalance_capture or args.worker_parent_close or isolated_history else 'RUST_MATCHING_PORT'
 if (args.worker_async_recovery or args.worker_rebalance_live or worker_archival_recovery
         or args.worker_scheduler or args.worker_domain_deprecation):
     # Ringpop sizes bootstrap quorum from the seed list. The core has to be
@@ -377,7 +411,11 @@ if args.rust_history_binary and args.two_history:
 worker_name = ('rust-worker' if args.rust_worker_binary else 'go-worker') if args.rust_history_binary else 'go-history-worker'
 history_name = 'rust-history' if args.rust_history_binary else worker_name
 history2_name = 'rust-history-2' if args.rust_history_binary else 'go-history-2'
-service_names = [worker_name, 'rust-matching', 'rust-frontend']
+matching_name = worker_name if args.go_matching else 'rust-matching'
+matching_grpc = ports[matching_seed + '_GRPC']
+service_names = [worker_name, 'rust-frontend']
+if not args.go_matching:
+    service_names.insert(1, matching_name)
 if args.rust_history_binary:
     service_names.append(history_name)
 if args.two_history:
@@ -471,9 +509,9 @@ rust_frontend = lambda: [args.rust_binary, 'start', '--config', work / 'rust.yam
 frontend_env = {
     **os.environ,
     'CADENCE_HISTORY_TCHANNEL_ADDR': f'127.0.0.1:{ports["HISTORY_PORT"]}',
-    'CADENCE_MATCHING_TCHANNEL_ADDR': f'127.0.0.1:{ports["RUST_MATCHING_PORT"]}',
+    'CADENCE_MATCHING_TCHANNEL_ADDR': f'127.0.0.1:{ports[matching_seed]}',
     'CADENCE_HISTORY_GRPC_PORT': ports['HISTORY_PORT_GRPC'],
-    'CADENCE_MATCHING_GRPC_PORT': ports['RUST_MATCHING_PORT_GRPC'],
+    'CADENCE_MATCHING_GRPC_PORT': matching_grpc,
 }
 cli_t = [args.go_cli, '--address', f'127.0.0.1:{ports["FRONTEND_PORT"]}', '--transport', 'tchannel']
 cli_g = [args.go_cli, '--address', f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}', '--transport', 'grpc']
@@ -861,6 +899,118 @@ def prepare_worker_only_stack(arm):
 
 status = 0
 try:
+    if args.history_preparing:
+        from history_preparing_probe import run_probe
+
+        go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
+        peers = ['frontend', 'matching', 'worker']
+        go_core = [*peers, 'history']
+        rust_name = 'rust-history'
+        rust_cmd = [args.rust_history_binary, '--config', work / 'rust.yaml',
+                    '--root', work, 'start', '--services', 'history']
+
+        def start_go(phase, services, setup=False):
+            service_names[:] = [phase]
+            cmd = [*go_cmd, '--services', ','.join(services)]
+            if setup:
+                cmd.append('--auto-setup')
+            start(phase, cmd)
+            if setup or 'history' in services:
+                assert wait_go_services(phase, services), phase
+
+        def start_rust():
+            start_go('go-peers', peers)
+            start(rust_name, rust_cmd)
+            service_names.append(rust_name)
+            assert wait_port(ports['HISTORY_PORT_GRPC'], 240, rust_name)
+            assert wait_go_services('go-peers', peers)
+            executable = f'/proc/{procs[rust_name].pid}/exe'
+            launched = subprocess.check_output(['sha256sum', executable], text=True)
+            (work / 'rust-history-runtime.sha256').write_text(launched)
+            built = subprocess.check_output(['sha256sum', args.rust_history_binary], text=True)
+            assert launched.split()[0] == built.split()[0], (launched, built)
+            assert all(procs[name].poll() is not None for name in ('go-seed', 'go-reference'))
+            (work / 'preparing-service-stack.json').write_text(json.dumps({
+                'goPeers': peers, 'goPeersPID': procs['go-peers'].pid,
+                'goHistoryExitCodes': {name: procs[name].returncode for name in ('go-seed', 'go-reference')},
+                'rustHistoryPID': procs[rust_name].pid, 'historyHosts': 1,
+            }, indent=2))
+            record('preparing-standalone-rust-history', True, launched)
+
+        start_go('go-seed', go_core, setup=True)
+        run_probe(
+            f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}',
+            f'127.0.0.1:{ports["HISTORY_PORT_GRPC"]}', root / 'go', work,
+            lambda: kill('go-seed'), lambda: start_go('go-reference', go_core),
+            lambda: kill('go-reference'), start_rust, record,
+        )
+        record_services_alive('after-preparing-probe')
+        raise SystemExit(0)
+    if isolated_history:
+        go_name = 'go-services'
+        go_services = ['frontend', 'matching', 'worker']
+        service_names[:] = [go_name]
+        if args.history_semaphore == 'go':
+            go_services.append('history')
+        else:
+            service_names.append('rust-history')
+        (work / 'service-stack.json').write_text(json.dumps({
+            'frontend': 'go', 'matching': 'go', 'worker': 'go',
+            'history': args.history_semaphore or 'rust', 'goServices': go_services, 'historyHosts': 1,
+        }, indent=2))
+        start(go_name, [args.go_server, '--config', work / 'config', '--zone', plugin,
+                        'start', '--auto-setup', '--services', ','.join(go_services)])
+        def launch_history():
+            start('rust-history', [args.rust_history_binary, '--config', work / 'rust.yaml',
+                                   '--root', work, 'start', '--services', 'history'])
+            ready = wait_port(ports['HISTORY_PORT_GRPC'], 240, 'rust-history')
+            record('rust-history-listening', ready)
+            if not ready:
+                raise SystemExit(1)
+
+        if args.rust_history_binary:
+            ready = wait_port(ports['WORKER_PORT'], 240, go_name)
+            record('go-schema-ready', ready)
+            if not ready:
+                raise SystemExit(1)
+            (work / 'rust-history-binary.sha256').write_text(subprocess.check_output(
+                ['sha256sum', str(args.rust_history_binary)], text=True))
+            launch_history()
+        if not wait_go_services(go_name, go_services):
+            raise SystemExit(1)
+        if args.history_visibility_fixture:
+            from history_visibility_probe import run_probe
+
+            built = (work / 'rust-history-binary.sha256').read_text().split()[0]
+
+            def record_history_executable(phase):
+                executable = f'/proc/{procs["rust-history"].pid}/exe'
+                launched = subprocess.check_output(['sha256sum', executable], text=True)
+                (work / f'rust-history-{phase}.sha256').write_text(launched)
+                assert launched.split()[0] == built, launched
+                record(f'rust-history-{phase}-executable', True, launched.strip())
+
+            def restart_history():
+                # The normal workflow phase leaves the category 4 processor disabled,
+                # so any accidental writes would still be present during fixture setup.
+                with (work / 'rust-dynamic-config.yaml').open('a') as config:
+                    config.write('\nhistory.enableVisibilityQueue:\n  - value: true\n')
+                launch_history()
+                record_history_executable('restarted')
+
+            record_history_executable('initial')
+            run_probe(
+                f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}', root / 'go/idls/proto', work,
+                args.history_visibility_fixture, lambda: kill('rust-history'), restart_history, record,
+            )
+            record_services_alive('after-visibility-probe')
+            raise SystemExit(0)
+        run('history-semaphore-probe', [
+            sys.executable, str(Path(__file__).with_name('history_semaphore_probe.py')),
+            f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}', str(root / 'go/idls/proto'), str(work),
+        ], timeout=600)
+        record_services_alive('after-semaphore-probe')
+        raise SystemExit(0)
     if args.worker_scheduler:
         worker_scheduler_gate()
         raise SystemExit(0)
@@ -966,6 +1116,8 @@ try:
         raise SystemExit(0)
     (work / 'rust-binary.sha256').write_text(subprocess.run(['sha256sum', str(args.rust_binary)], capture_output=True, text=True).stdout)
     go_services = 'worker' if args.rust_history_binary else 'history,worker'
+    if args.go_matching:
+        go_services += ',matching'
     if args.rust_worker_binary:
         # Go `--auto-setup` equivalent (the Go server is not part of this stack).
         go_services = ''
@@ -1007,10 +1159,6 @@ try:
         history_cmd = lambda cfg: [args.rust_history_binary, '--config', cfg, '--root', work, 'start', '--services', 'history']
         start(history_name, history_cmd(work / 'rust.yaml'))
         history2_cmd = lambda: history_cmd(work / 'rust-history2.yaml')
-        (work / 'service-stack.json').write_text(json.dumps({
-            'history': 'rust', 'frontend': 'rust', 'matching': 'rust', 'worker': 'rust' if args.rust_worker_binary else 'go',
-            'goServices': go_services, 'historyHosts': 2 if args.two_history else 1,
-        }, indent=2))
     else:
         ready = wait_port(ports['HISTORY_PORT_GRPC'], 240, history_name)
         record('go-history-listening', ready)
@@ -1019,9 +1167,15 @@ try:
         history2_cmd = lambda: [args.go_server, '--config', work / 'config2', '--zone', plugin, 'start', '--services', 'history']
     if args.two_history:
         start(history2_name, history2_cmd())
+    (work / 'service-stack.json').write_text(json.dumps({
+        'history': 'rust' if args.rust_history_binary else 'go', 'frontend': 'rust',
+        'matching': 'go' if args.go_matching else 'rust', 'worker': 'rust' if args.rust_worker_binary else 'go',
+        'goServices': go_services, 'historyHosts': 2 if args.two_history else 1,
+    }, indent=2))
     # Matching opens gRPC only after Ringpop bootstrap. Launch its Frontend
     # seed before waiting for Matching readiness so both can join the ring.
-    start('rust-matching', rust_matching())
+    if not args.go_matching:
+        start(matching_name, rust_matching())
     start('rust-frontend', rust_frontend(), env=frontend_env)
     history_ready = wait_port(ports['HISTORY_PORT_GRPC'], 240, history_name)
     record(f'{history_name}-listening', history_ready)
@@ -1030,8 +1184,8 @@ try:
         record(f'{history2_name}-listening', h2)
     else:
         h2 = True
-    matching_ready = wait_port(ports['RUST_MATCHING_PORT_GRPC'], 120, 'rust-matching')
-    record('rust-matching-listening', matching_ready)
+    matching_ready = wait_port(matching_grpc, 120, matching_name)
+    record('go-matching-listening' if args.go_matching else 'rust-matching-listening', matching_ready)
     fe_t = wait_port(ports['FRONTEND_PORT'], 120, 'rust-frontend')
     fe_g = wait_port(ports['FRONTEND_PORT_GRPC'], 10, 'rust-frontend')
     record('rust-frontend-tchannel-listening', fe_t)
@@ -1475,7 +1629,7 @@ try:
     try:
         pr = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / 'admin_probe.py'), f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}', dom_t,
                              str(Path(__file__).resolve().parents[2] / 'go' / 'idls' / 'proto'), str(work)], capture_output=True, text=True, timeout=240,
-                            env={**os.environ, 'ADMIN_PROBE_DB': plugin})
+                            env={**os.environ, 'ADMIN_PROBE_DB': plugin, 'ADMIN_PROBE_BATCH': '1' if args.es_url else '0'})
         (work / 'admin-probe.log').write_text(pr.stdout + pr.stderr)
         for line in pr.stdout.splitlines():
             try:

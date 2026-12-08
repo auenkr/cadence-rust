@@ -209,6 +209,17 @@ pub fn build_queue_processors(
     let mut processors = deps.processors;
     let mut out: HashMap<HistoryTaskCategory, Arc<dyn QueueProcessor>> = HashMap::new();
     if let Some(exec) = deps.exec {
+        // Go `queuev2.NewVisibilityQueueFactory`: no processor unless the visibility queue is
+        // enabled for the shard (`history.enableVisibilityQueue`, default false).
+        if !processors.contains_key(&HistoryTaskCategory::Visibility) {
+            if let Some(v) = exec
+                .v2
+                .as_ref()
+                .and_then(super::queue_v2_wiring::build_visibility_queue_v2)
+            {
+                out.insert(HistoryTaskCategory::Visibility, v);
+            }
+        }
         for category in [HistoryTaskCategory::Transfer, HistoryTaskCategory::Timer] {
             if processors.contains_key(&category) {
                 continue;

@@ -27,6 +27,7 @@ const SELECTED_V1: &[&str] = &[
     "RequestCancelWorkflowExecution",
     "TerminateWorkflowExecution",
     "ResetWorkflowExecution",
+    "ExportWorkflowExecution",
     "CreateSchedule",
     "DeleteSchedule",
     "UpdateSchedule",
@@ -691,7 +692,7 @@ mod tests {
 
     #[test]
     fn allowlists_match_go_policy_versions() {
-        assert_eq!(api_allowlist(ForwardingPolicy::SelectedV1).len(), 12);
+        assert_eq!(api_allowlist(ForwardingPolicy::SelectedV1).len(), 13);
         assert!(!ForwardingPolicy::SelectedV1.allows_api("RespondActivityTaskCompleted"));
         assert!(ForwardingPolicy::SelectedV2.allows_api("RespondActivityTaskCompletedByID"));
         assert!(!ForwardingPolicy::SelectedV2.allows_api("StartWorkflowExecutionAsync"));

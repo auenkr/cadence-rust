@@ -35,6 +35,10 @@ on:
         description: Also run the async workflow (Kafka) acceptance steps
         type: boolean
         default: true
+      go_matching:
+        description: In the single-cluster lane, replace only Go Frontend
+        type: boolean
+        default: false
       es:
         description: Also run the advanced visibility (Elasticsearch + Kafka + Go indexer) steps; requires kafka
         type: boolean
@@ -73,6 +77,10 @@ on:
       repl_run_tag:
         description: Optional unique tag to allow concurrent repetitions of the same replication lane
         default: ""
+      repl_task_dlq:
+        description: Exercise standby timer DLQ and failover reinjection (Cassandra, repl_rust_cluster=A, fresh=true)
+        type: boolean
+        default: false
       two_history_graceful:
         description: With two_cluster+rust_history (side standby), run two Rust History hosts on cluster A and a graceful failover to A asserting cross-host failover markers
         type: boolean
@@ -92,7 +100,7 @@ on:
 
 concurrency:
   # Keep Frontend samples independent and cancel superseded Worker gate runs on a branch.
-  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.worker_s3_redelivery && 'worker-s3-redelivery' || inputs.worker_gcs_multipart_checkpoint && 'worker-gcs-redelivery' || inputs.worker_scheduler && 'worker-scheduler' || inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}-${{ inputs.worker_s3_redelivery && inputs.worker_s3_multipart_checkpoint }}-${{ inputs.worker_gcs_multipart_checkpoint }}
+  group: frontend-mixed-gate-${{ github.ref }}-${{ inputs.database }}-${{ inputs.es_flavor }}-${{ inputs.es }}-${{ inputs.gcs }}-${{ inputs.two_history_graceful }}-${{ inputs.rust_history }}-${{ inputs.two_cluster }}-${{ inputs.rust_history_side }}-${{ inputs.rust_frontend_active }}-${{ inputs.repl_rust_cluster }}-${{ inputs.repl_run_tag }}-${{ inputs.repl_task_dlq && 'history-task-dlq' || inputs.worker_s3_redelivery && 'worker-s3-redelivery' || inputs.worker_gcs_multipart_checkpoint && 'worker-gcs-redelivery' || inputs.worker_scheduler && 'worker-scheduler' || inputs.worker_async_recovery && 'worker-async-recovery' || github.run_id }}-${{ inputs.worker_s3_redelivery && inputs.worker_s3_multipart_checkpoint }}-${{ inputs.worker_gcs_multipart_checkpoint }}
   cancel-in-progress: true
 
 jobs:
@@ -103,6 +111,17 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/cadence-target
     steps:
+      - name: Validate task DLQ lane options
+        if: inputs.repl_task_dlq
+        env:
+          DATABASE: ${{ inputs.database }}
+          RUST_CLUSTER: ${{ inputs.repl_rust_cluster }}
+          FRESH: ${{ inputs.fresh }}
+        run: |
+          test "$GITHUB_REPOSITORY" = auenkr/cadence-rust
+          test "$DATABASE" = cassandra
+          test "$RUST_CLUSTER" = A
+          test "$FRESH" = true
       - uses: actions/checkout@v4
       - name: Checkout Rust sources
         uses: actions/checkout@v4
@@ -133,11 +152,19 @@ jobs:
         run: |
           mkdir -p out
           echo "rust_ref=${{ inputs.rust_ref || github.ref_name }} head=$(git -C rustsrc rev-parse HEAD) gate_head=$(git rev-parse HEAD)" | tee out/commit.txt
+          if [[ "${{ inputs.repl_task_dlq }}" == true ]]; then
+            test ! -e "$CARGO_TARGET_DIR"
+            git -C go rev-parse HEAD | tee out/go-head.txt
+            test "$(git ls-tree HEAD go | awk '{print $3}')" = "$(cat out/go-head.txt)"
+          fi
           set +e
           cargo build --manifest-path rustsrc/rust/Cargo.toml -p cadence-server ${{ (inputs.rust_history || inputs.repl_rust_cluster != '') && '-p cadence-history' || '' }} -j2 > out/cargo-build.log 2>&1; echo $? > out/cargo-build.exit
           set -e
           test "$(cat out/cargo-build.exit)" = 0 || { tail -60 out/cargo-build.log; exit 1; }
           sha256sum "$CARGO_TARGET_DIR/debug/cadence-server" | tee out/binary.sha256
+          if [[ "${{ inputs.repl_task_dlq }}" == true ]]; then
+            sha256sum "$CARGO_TARGET_DIR/debug/cadence-history" | tee out/rust-history-built.sha256
+          fi
       - name: Build Go server, CLI and SDK driver
         run: |
           (cd go/cmd/server && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" .)
@@ -153,9 +180,14 @@ jobs:
           CADENCE_GATE_GCS: ${{ inputs.gcs }}
           CADENCE_GATE_TWO_HISTORY: ${{ inputs.two_history }}
         run: |
+          MATCHING_ARGS=()
+          if [ "${{ inputs.go_matching }}" = true ]; then
+            MATCHING_ARGS=(--go-matching)
+          fi
           set +e
           if [ -n "${{ inputs.repl_rust_cluster }}" ]; then
             tests/gates/run-history-repl-lane.sh ${{ inputs.database || 'mysql' }} out/gate \
+              ${{ inputs.repl_task_dlq && '--task-dlq-failover' || '' }} \
               --rust-history-binary "$CARGO_TARGET_DIR/debug/cadence-history" --rust-cluster ${{ inputs.repl_rust_cluster }} \
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
               --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
@@ -175,14 +207,14 @@ jobs:
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
               --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
               --driver "$GITHUB_WORKSPACE/out/frontend-gate-driver" \
-              --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound ${{ inputs.outbound_transport || 'grpc' }} > out/gate.log 2>&1
+              --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound ${{ inputs.outbound_transport || 'grpc' }} "${MATCHING_ARGS[@]}" > out/gate.log 2>&1
           else
             tests/gates/run-frontend-${{ inputs.database || 'mysql' }}-lane.sh out/gate \
               --rust-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
               --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
               --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
               --driver "$GITHUB_WORKSPACE/out/frontend-gate-driver" \
-              --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound ${{ inputs.outbound_transport || 'grpc' }} > out/gate.log 2>&1
+              --rust-root "$GITHUB_WORKSPACE/rustsrc" --rust-outbound ${{ inputs.outbound_transport || 'grpc' }} "${MATCHING_ARGS[@]}" > out/gate.log 2>&1
           fi
           echo $? > out/gate.exit
           grep -E '^(GATE|STEP|SDK|---|RESULT|panic)' out/gate.log | cut -c1-400

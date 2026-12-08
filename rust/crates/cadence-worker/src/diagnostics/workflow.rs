@@ -39,6 +39,7 @@ pub const DIAGNOSTICS_WORKFLOW_EXECUTION_LATENCY_HISTOGRAM: &str =
     "diagnostics_workflow_execution_latency_ns";
 const HISTORY_SCOPE: &str = "FrontendClientGetWorkflowExecutionHistory";
 const PUBLISH_SCOPE: &str = "MessagingClientPublish";
+const EMPTY_EVENT_ID: i64 = -23;
 
 // ---- antipattern invariant types (antipatterns/types.go) ----
 pub const ACTIVITY_SCHEDULE_BURST: &str = "Activities scheduled in quick succession";
@@ -594,39 +595,54 @@ fn get_execution_time(start_id: i64, timeout_id: i64, events: &[pb::HistoryEvent
 
 // --------------------------------------------------------- invariant: timeout
 
+fn execution_timeout_type(event: &pb::HistoryEvent) -> Option<TimeoutType> {
+    match &event.attributes {
+        Some(A::WorkflowExecutionTimedOutEventAttributes(a)) => {
+            Some(timeout_type_or_default(a.timeout_type))
+        }
+        Some(A::WorkflowExecutionContinuedAsNewEventAttributes(a))
+            if a.failure.is_some() && a.decision_task_completed_event_id == EMPTY_EVENT_ID =>
+        {
+            Some(TimeoutType::StartToClose)
+        }
+        _ => None,
+    }
+}
+
 fn timeout_check(events: &[pb::HistoryEvent]) -> Result<Vec<InvariantCheckResult>, String> {
     let mut result = Vec::new();
     let mut issue_id = 0;
     for event in events {
+        if let Some(timeout_type) = execution_timeout_type(event) {
+            let started = find(events, 1).and_then(wf_started);
+            let timeout_limit = started
+                .map(|s| secs(&s.execution_start_to_close_timeout))
+                .unwrap_or(0);
+            let last_ongoing = events
+                .len()
+                .checked_sub(2)
+                .and_then(|i| events.get(i))
+                .and_then(|e| cadence_proto::convert::history_in::event(e.clone()).ok());
+            let data = TimeoutIssuesMetadata {
+                event_id: event.event_id,
+                configured_timeout: sec_dur(timeout_limit),
+                execution_timeout: Some(ExecutionTimeoutMetadata {
+                    execution_time: get_execution_time(1, event.event_id, events),
+                    tasklist: started.and_then(|s| task_list(&s.task_list)),
+                    last_ongoing_event: last_ongoing,
+                }),
+                ..Default::default()
+            };
+            result.push(InvariantCheckResult {
+                issue_id,
+                invariant_type: inv::TIMEOUT_TYPE_EXECUTION.to_owned(),
+                reason: timeout_type.as_str().to_owned(),
+                metadata: marshal(&data),
+            });
+            issue_id += 1;
+            continue;
+        }
         match &event.attributes {
-            Some(A::WorkflowExecutionTimedOutEventAttributes(a)) => {
-                let started = find(events, 1).and_then(wf_started);
-                let timeout_limit = started
-                    .map(|s| secs(&s.execution_start_to_close_timeout))
-                    .unwrap_or(0);
-                let last_ongoing = events
-                    .len()
-                    .checked_sub(2)
-                    .and_then(|i| events.get(i))
-                    .and_then(|e| cadence_proto::convert::history_in::event(e.clone()).ok());
-                let data = TimeoutIssuesMetadata {
-                    event_id: event.event_id,
-                    configured_timeout: sec_dur(timeout_limit),
-                    execution_timeout: Some(ExecutionTimeoutMetadata {
-                        execution_time: get_execution_time(1, event.event_id, events),
-                        tasklist: started.and_then(|s| task_list(&s.task_list)),
-                        last_ongoing_event: last_ongoing,
-                    }),
-                    ..Default::default()
-                };
-                result.push(InvariantCheckResult {
-                    issue_id,
-                    invariant_type: inv::TIMEOUT_TYPE_EXECUTION.to_owned(),
-                    reason: timeout_type_or_default(a.timeout_type).as_str().to_owned(),
-                    metadata: marshal(&data),
-                });
-                issue_id += 1;
-            }
             Some(A::ActivityTaskTimedOutEventAttributes(a)) => {
                 let metadata = get_activity_task_metadata(event, a, events)?;
                 result.push(InvariantCheckResult {
@@ -858,57 +874,67 @@ fn check_heartbeat_status(
 
 // --------------------------------------------------------- invariant: failure
 
+fn workflow_failure(event: &pb::HistoryEvent) -> Option<(&str, i64)> {
+    let (failure, decision_id) = match &event.attributes {
+        Some(A::WorkflowExecutionFailedEventAttributes(a)) => {
+            (a.failure.as_ref(), a.decision_task_completed_event_id)
+        }
+        Some(A::WorkflowExecutionContinuedAsNewEventAttributes(a))
+            if a.decision_task_completed_event_id != EMPTY_EVENT_ID =>
+        {
+            (a.failure.as_ref(), a.decision_task_completed_event_id)
+        }
+        _ => return None,
+    };
+    Some((failure?.reason.as_str(), decision_id))
+}
+
 fn failure_check(events: &[pb::HistoryEvent]) -> Vec<InvariantCheckResult> {
     let mut result = Vec::new();
     let mut issue_id = 0;
     for event in events {
-        match &event.attributes {
-            Some(A::WorkflowExecutionFailedEventAttributes(a)) => {
-                let Some(f) = &a.failure else { continue };
-                let identity = find(events, a.decision_task_completed_event_id)
-                    .and_then(|e| match &e.attributes {
-                        Some(A::DecisionTaskCompletedEventAttributes(d)) => {
-                            Some(d.identity.clone())
-                        }
-                        _ => None,
-                    })
-                    .unwrap_or_default();
-                let (t, r) = inv::workflow_failure_issue(&f.reason);
-                result.push(InvariantCheckResult {
-                    issue_id,
-                    invariant_type: t.to_owned(),
-                    reason: r.to_owned(),
-                    metadata: marshal(&FailureIssuesMetadata {
-                        event_id: event.event_id,
-                        identity,
-                        ..Default::default()
-                    }),
-                });
-                issue_id += 1;
-            }
-            Some(A::ActivityTaskFailedEventAttributes(a)) => {
-                let Some(f) = &a.failure else { continue };
-                let activity_type = find(events, a.scheduled_event_id)
-                    .and_then(activity_scheduled)
-                    .and_then(|s| s.activity_type.as_ref())
-                    .map(|t| t.name.clone())
-                    .unwrap_or_default();
-                let (t, r) = inv::activity_failure_issue(&f.reason);
-                result.push(InvariantCheckResult {
-                    issue_id,
-                    invariant_type: t.to_owned(),
-                    reason: r.to_owned(),
-                    metadata: marshal(&FailureIssuesMetadata {
-                        event_id: event.event_id,
-                        identity: a.identity.clone(),
-                        activity_type,
-                        activity_scheduled_id: a.scheduled_event_id,
-                        activity_started_id: a.started_event_id,
-                    }),
-                });
-                issue_id += 1;
-            }
-            _ => {}
+        if let Some((reason, decision_id)) = workflow_failure(event) {
+            let identity = find(events, decision_id)
+                .and_then(|e| match &e.attributes {
+                    Some(A::DecisionTaskCompletedEventAttributes(d)) => Some(d.identity.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            let (t, r) = inv::workflow_failure_issue(reason);
+            result.push(InvariantCheckResult {
+                issue_id,
+                invariant_type: t.to_owned(),
+                reason: r.to_owned(),
+                metadata: marshal(&FailureIssuesMetadata {
+                    event_id: event.event_id,
+                    identity,
+                    ..Default::default()
+                }),
+            });
+            issue_id += 1;
+            continue;
+        }
+        if let Some(A::ActivityTaskFailedEventAttributes(a)) = &event.attributes {
+            let Some(f) = &a.failure else { continue };
+            let activity_type = find(events, a.scheduled_event_id)
+                .and_then(activity_scheduled)
+                .and_then(|s| s.activity_type.as_ref())
+                .map(|t| t.name.clone())
+                .unwrap_or_default();
+            let (t, r) = inv::activity_failure_issue(&f.reason);
+            result.push(InvariantCheckResult {
+                issue_id,
+                invariant_type: t.to_owned(),
+                reason: r.to_owned(),
+                metadata: marshal(&FailureIssuesMetadata {
+                    event_id: event.event_id,
+                    identity: a.identity.clone(),
+                    activity_type,
+                    activity_scheduled_id: a.scheduled_event_id,
+                    activity_started_id: a.started_event_id,
+                }),
+            });
+            issue_id += 1;
         }
     }
     result
@@ -1894,6 +1920,57 @@ mod tests {
             wire["Timeouts"]["Issues"][0]["Metadata"]["ActivityTimeout"]["TimeoutType"],
             "START_TO_CLOSE"
         );
+    }
+
+    #[test]
+    fn continued_runs_report_the_closing_failure_or_timeout() {
+        for (decision_id, reason, timeouts, failures) in [
+            (EMPTY_EVENT_ID, Some("execution timeout"), 1, 0),
+            (2, Some("cadenceInternal:Panic"), 0, 1),
+            (EMPTY_EVENT_ID, None, 0, 0),
+            (2, None, 0, 0),
+        ] {
+            let events = vec![
+                ev(1, 0, started(60)),
+                ev(
+                    2,
+                    1,
+                    A::DecisionTaskCompletedEventAttributes(
+                        pb::DecisionTaskCompletedEventAttributes {
+                            identity: "worker@host".into(),
+                            ..Default::default()
+                        },
+                    ),
+                ),
+                ev(
+                    3,
+                    60,
+                    A::WorkflowExecutionContinuedAsNewEventAttributes(
+                        pb::WorkflowExecutionContinuedAsNewEventAttributes {
+                            decision_task_completed_event_id: decision_id,
+                            failure: reason.map(|reason| pb::Failure {
+                                reason: reason.into(),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                    ),
+                ),
+            ];
+            let timeout_issues = timeout_check(&events).unwrap();
+            let failure_issues = failure_check(&events);
+            assert_eq!(timeout_issues.len(), timeouts);
+            assert_eq!(failure_issues.len(), failures);
+            if let Some(issue) = timeout_issues.first() {
+                assert_eq!(issue.reason, "START_TO_CLOSE");
+            }
+            if let Some(issue) = failure_issues.first() {
+                let metadata: FailureIssuesMetadata =
+                    serde_json::from_slice(&issue.metadata).unwrap();
+                assert_eq!(metadata.event_id, 3);
+                assert_eq!(metadata.identity, "worker@host");
+            }
+        }
     }
 
     #[test]

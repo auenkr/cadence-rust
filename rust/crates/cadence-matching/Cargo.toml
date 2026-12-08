@@ -17,6 +17,7 @@ cadence-persistence = { path = "../cadence-persistence" }
 rusqlite = { version = "0.32.1", features = ["bundled"] }
 cadence-thrift = { path = "../cadence-thrift" }
 cadence-proto = { path = "../cadence-proto" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 prost = "0.13"
 prost-types = "0.13"
 tonic = { version = "0.12", features = ["tls"] }

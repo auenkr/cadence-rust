@@ -11,6 +11,7 @@ use crate::history_contract::{
     ReplicationTask, RequestCancelInfo, SignalInfo, SqlWorkflowExecutionInfo, TimerInfo, TimerTask,
     TransferTask,
 };
+use crate::matching_blob::GO_ZERO_TIME_NANOS;
 use cadence_thrift::Value;
 use cadence_thrift::{
     value::{read_struct, write_value, Struct},
@@ -456,7 +457,7 @@ pub fn sql_workflow_execution_info_to_struct(x: &SqlWorkflowExecutionInfo) -> St
     let stringmap = |m: &std::collections::BTreeMap<String, String>| {
         Map(m.iter().map(|(k, v)| (text(k), text(v))).collect())
     };
-    cadence_thrift::Struct {
+    let mut wire = cadence_thrift::Struct {
         fields: vec![
             (10, data(&x.parent_domain_id)),
             (12, text(&x.parent_workflow_id)),
@@ -526,7 +527,25 @@ pub fn sql_workflow_execution_info_to_struct(x: &SqlWorkflowExecutionInfo) -> St
             (137, data(&x.active_cluster_selection_policy)),
             (138, text(&x.active_cluster_selection_policy_encoding)),
         ],
+    };
+    if let Some(source) = &x.import_source_execution {
+        wire.fields.push((
+            140,
+            Value::Struct(cadence_thrift::Struct {
+                fields: vec![(10, text(&source.workflow_id)), (20, text(&source.run_id))],
+            }),
+        ));
     }
+    if let Some(timestamp) = x
+        .import_timestamp_unix_nanos
+        .filter(|timestamp| *timestamp != GO_ZERO_TIME_NANOS)
+    {
+        wire.fields.push((142, I64(timestamp)));
+    }
+    if x.import_in_progress {
+        wire.fields.push((144, Bool(true)));
+    }
+    wire
 }
 
 // Decoding is intentionally strict about each Go-declared field's wire type.
@@ -661,12 +680,17 @@ pub fn sql_workflow_execution_info_from_struct(v: &Struct) -> Result<SqlWorkflow
         cron_overlap_policy: i32v(134)?,
         active_cluster_selection_policy: bytes(137)?,
         active_cluster_selection_policy_encoding: string(138)?,
+        import_source_execution: v.opt_struct(140)?,
+        import_timestamp_unix_nanos: v
+            .opt_i64(142)?
+            .filter(|timestamp| *timestamp != GO_ZERO_TIME_NANOS),
+        import_in_progress: boolv(144)?,
     })
 }
 
 /// Convert the History task contract to Go `sqlblobs.TransferTaskInfo`.
 pub fn transfer_task_to_struct(task: &TransferTask) -> Result<Struct> {
-    let value = Struct {
+    let mut value = Struct {
         fields: vec![
             (
                 10,
@@ -702,6 +726,9 @@ pub fn transfer_task_to_struct(task: &TransferTask) -> Result<Struct> {
             (38, Value::I32(task.original_task_list_kind)),
         ],
     };
+    if !task.semaphore_name.is_empty() {
+        value.fields.push((40, string_field(&task.semaphore_name)));
+    }
     Ok(value)
 }
 
@@ -788,6 +815,7 @@ pub fn transfer_task_from_struct(value: &Struct) -> Result<TransferTask> {
         record_visibility: false,
         original_task_list: get_string(36, "originalTaskList")?,
         original_task_list_kind,
+        semaphore_name: get_string(40, "semaphoreName")?,
     })
 }
 
@@ -1319,6 +1347,7 @@ mod tests {
             cron_overlap_policy: 2,
             active_cluster_selection_policy: vec![14],
             active_cluster_selection_policy_encoding: "policy".into(),
+            ..Default::default()
         };
         assert_eq!(
             sql_workflow_execution_info_from_struct(&sql_workflow_execution_info_to_struct(
@@ -1368,6 +1397,7 @@ mod tests {
             record_visibility: false,
             original_task_list: "old-queue".into(),
             original_task_list_kind: 1,
+            semaphore_name: "semaphore".into(),
         };
         assert_eq!(
             transfer_task_from_struct(&transfer_task_to_struct(&transfer).unwrap()).unwrap(),

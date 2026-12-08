@@ -777,6 +777,16 @@ impl MatchingMetrics {
         });
     }
 
+    pub fn shard_distributor_hedge(&self, operation: &'static str, name: &'static str) {
+        self.0.record(MetricEvent {
+            name,
+            kind: MetricKind::Counter,
+            value: MetricValue::Count(1),
+            histogram: None,
+            tags: BTreeMap::from([("operation".into(), operation.into())]),
+        });
+    }
+
     pub fn quota_rejection(&self, rejection: crate::matching_quota::QuotaRejection) {
         let mut tags = BTreeMap::new();
         tags.insert("operation".to_owned(), format!("{:?}", rejection.method));

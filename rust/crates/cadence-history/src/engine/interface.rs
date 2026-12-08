@@ -158,6 +158,7 @@ pub trait Engine: Send + Sync {
     fn notify_new_history_event(&self, event: HistoryNotification);
     fn notify_new_transfer_tasks(&self, info: &NotifyTaskInfo);
     fn notify_new_timer_tasks(&self, info: &NotifyTaskInfo);
+    fn notify_new_visibility_tasks(&self, info: &NotifyTaskInfo);
     async fn notify_new_replication_tasks(&self, info: &NotifyTaskInfo);
 }
 
@@ -369,6 +370,9 @@ impl Engine for HistoryEngine {
     }
     fn notify_new_timer_tasks(&self, i: &NotifyTaskInfo) {
         HistoryEngine::notify_new_timer_tasks(self, i)
+    }
+    fn notify_new_visibility_tasks(&self, i: &NotifyTaskInfo) {
+        HistoryEngine::notify_new_visibility_tasks(self, i)
     }
     async fn notify_new_replication_tasks(&self, i: &NotifyTaskInfo) {
         HistoryEngine::notify_new_replication_tasks(self, i).await

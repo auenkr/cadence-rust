@@ -307,7 +307,7 @@ fn scanned_user_timers(shard_id: i32, tasks: Vec<TimerTask>) -> Result<Vec<Timer
             run_id: t.run_id,
             task_type: t.task_type,
             visibility_timestamp: chrono::DateTime::from_timestamp_nanos(t.visibility_timestamp_unix_nanos),
-            // Go getUserTimers leaves TaskID and the other task fields at zero.
+            task_id: t.task_id,
             ..Default::default()
         };
         super::entity::Entity::validate(&timer)?;
@@ -369,7 +369,7 @@ mod tests {
         ];
         let timers = scanned_user_timers(7, tasks).unwrap();
         assert_eq!(timers.len(), 1);
-        assert_eq!(timers[0].task_id, 0);
+        assert_eq!(timers[0].task_id, 21);
         assert_eq!(timers[0].visibility_timestamp.timestamp_nanos_opt(), Some(100));
     }
 

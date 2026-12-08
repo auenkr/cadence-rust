@@ -104,6 +104,7 @@ impl EngineMutableState {
         let run_id = exec.run_id.clone();
         if let Some(ci) = g.children.get_mut(&initiated_id) {
             ci.started_id = event.event_id;
+            ci.started_run_id.clone_from(&run_id);
         }
         if let Some(pci) = g.pc_children.get_mut(&initiated_id) {
             pci.started_id = event.event_id;

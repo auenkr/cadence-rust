@@ -16,6 +16,7 @@ use crate::history_execution_cassandra::{
 };
 use crate::matching_cassandra_exec::{bound, BoundValues};
 use crate::sqlblobs::{self, Encoding};
+use cadence_api::types::WorkflowExecution;
 use chrono::{DateTime, Utc};
 use scylla::cluster::metadata::{CollectionType, ColumnType};
 use scylla::serialize::value::SerializeValue;
@@ -36,6 +37,7 @@ pub(crate) const ROW_TYPE_TIMER: i32 = 3;
 pub(crate) const ROW_TYPE_REPLICATION: i32 = 4;
 pub(crate) const ROW_TYPE_REQUEST_START: i32 = 7;
 pub(crate) const ROW_TYPE_POLICY: i32 = 11;
+pub(crate) const ROW_TYPE_VISIBILITY: i32 = 12;
 pub(crate) const POLICY_TASK_ID: i64 = -1001;
 const EMPTY_REQUEST_VERSION: i64 = -1000;
 const REQUEST_TTL_SECONDS: i32 = 10_800;
@@ -48,6 +50,9 @@ pub(crate) const SHARD_TASK_ID: i64 = -11;
 pub(crate) const TRANSFER_DOMAIN: Uuid = Uuid::from_u128(0x10000000_3000_f000_f000_000000000000);
 pub(crate) const TRANSFER_WORKFLOW: &str = "20000000-3000-f000-f000-000000000000";
 pub(crate) const TRANSFER_RUN: Uuid = Uuid::from_u128(0x30000000_3000_f000_f000_000000000000);
+pub(crate) const VISIBILITY_DOMAIN: Uuid = Uuid::from_u128(0x10000000_d000_f000_f000_000000000000);
+pub(crate) const VISIBILITY_WORKFLOW: &str = "20000000-d000-f000-f000-000000000000";
+pub(crate) const VISIBILITY_RUN: Uuid = Uuid::from_u128(0x30000000_d000_f000_f000_000000000000);
 pub(crate) const TIMER_DOMAIN: Uuid = Uuid::from_u128(0x10000000_4000_f000_f000_000000000000);
 pub(crate) const TIMER_WORKFLOW: &str = "20000000-4000-f000-f000-000000000000";
 pub(crate) const TIMER_RUN: Uuid = Uuid::from_u128(0x30000000_4000_f000_f000_000000000000);
@@ -233,6 +238,13 @@ fn exec_key(shard: i32, domain: Uuid, workflow: &str, run: Uuid) -> BoundValues 
 // ---------------------------------------------------------------- execution UDT
 
 fn exec_fields(info: &WorkflowExecutionInfo) -> Result<Fields, E> {
+    let source = info.import_source_execution.as_ref();
+    let import_run = source
+        .map(|source| parse_uuid(&source.run_id).map(CqlValue::Uuid))
+        .transpose()?;
+    let import_timestamp = info
+        .import_timestamp_unix_nanos
+        .map(|nanos| CqlValue::Timestamp(CqlTimestamp(nanos.div_euclid(1_000_000))));
     Ok(vec![
         ("domain_id", uu(&info.domain_id)?),
         ("workflow_id", s(&info.workflow_id)),
@@ -356,6 +368,13 @@ fn exec_fields(info: &WorkflowExecutionInfo) -> Result<Fields, E> {
             "active_cluster_selection_policy_encoding",
             s(&blob_enc(&info.active_cluster_selection_policy)),
         ),
+        (
+            "import_source_workflow_id",
+            source.and_then(|source| s(&source.workflow_id)),
+        ),
+        ("import_source_run_id", import_run),
+        ("import_timestamp", import_timestamp),
+        ("import_in_progress", bo(info.import_in_progress)),
     ])
 }
 
@@ -695,6 +714,7 @@ pub(crate) fn push_create_execution(
     snapshot: &WorkflowSnapshot,
     now: DateTime<Utc>,
 ) -> Result<(), E> {
+    validate_workflow_state_close(w.info, true)?;
     let fields = exec_fields(w.info)?;
     let cks = checksum_fields(w.checksum);
     let text = format!(
@@ -794,6 +814,7 @@ fn push_update_execution(
     condition: i64,
     now: DateTime<Utc>,
 ) -> Result<(), E> {
+    validate_workflow_state_close(w.info, false)?;
     let fields = exec_fields(w.info)?;
     let cks = checksum_fields(w.checksum);
     let text = format!(
@@ -1276,7 +1297,7 @@ pub(crate) fn transfer_fields(t: &TransferTask) -> Result<Fields, E> {
         .iter()
         .map(|x| parse_uuid(x).map(CqlValue::Uuid))
         .collect::<Result<_, _>>()?;
-    Ok(vec![
+    let mut fields = vec![
         ("domain_id", uu(&t.domain_id)?),
         ("workflow_id", s(&t.workflow_id)),
         ("run_id", uu(&t.run_id)?),
@@ -1304,7 +1325,11 @@ pub(crate) fn transfer_fields(t: &TransferTask) -> Result<Fields, E> {
         ("version", l(t.version)),
         ("original_task_list", s(&t.original_task_list)),
         ("original_task_list_kind", i(t.original_task_list_kind)),
-    ])
+    ];
+    if !t.semaphore_name.is_empty() {
+        fields.push(("semaphore_name", s(&t.semaphore_name)));
+    }
+    Ok(fields)
 }
 
 pub(crate) fn timer_task_fields(t: &TimerTask) -> Result<Fields, E> {
@@ -1383,6 +1408,17 @@ pub(crate) fn push_task_row(
     st.push(text, v);
 }
 
+pub(crate) fn visibility_task_type(blob: &DataBlob) -> Result<i32, E> {
+    // The visibility serializer uses the Go TransferTaskInfo blob for these three tasks.
+    let task = sqlblobs::transfer_task_from_struct(&decode_struct(blob)?).map_err(internal)?;
+    match task.task_type {
+        6 | 8 | 9 => Ok(task.task_type), // RecordWorkflowStarted, UpsertSearchAttributes, RecordWorkflowClosed
+        task_type => Err(E::InvalidArgument(format!(
+            "unknown visibility task type {task_type}"
+        ))),
+    }
+}
+
 /// Go `createTasksByCategory` for the `(type, id)` categories Go handles.
 pub(crate) fn push_tasks_by_category(
     st: &mut Stmts,
@@ -1455,6 +1491,24 @@ pub(crate) fn push_one_task(
                 DEFAULT_VISIBILITY_MS,
                 t.task_id,
                 now,
+            );
+        }
+        (1, 4) => {
+            visibility_task_type(&task.data)?;
+            st.push(
+                "INSERT INTO executions (shard_id, type, domain_id, workflow_id, run_id, data, data_encoding, visibility_ts, task_id, created_time) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                vec![
+                    bound(shard),
+                    bound(ROW_TYPE_VISIBILITY),
+                    bound(VISIBILITY_DOMAIN),
+                    bound(VISIBILITY_WORKFLOW.to_owned()),
+                    bound(VISIBILITY_RUN),
+                    bound(task.data.data.clone()),
+                    bound(task.data.encoding.clone()),
+                    bound(ms_ts(DEFAULT_VISIBILITY_MS)),
+                    bound(task.task_id),
+                    bound(now),
+                ],
             );
         }
         _ => {}
@@ -1608,10 +1662,14 @@ pub(crate) fn cas_error(rows: &[RowMap], c: &CasContext<'_>) -> E {
     let mut columns = Vec::new();
     for row in rows {
         columns.push(format!("{row:?}"));
-        let row_type = get_i32(cell(row, "type"));
+        let Some(row_type) = get_i64(cell(row, "type")) else {
+            break;
+        };
+        let row_type = row_type as i32;
         if row_type == ROW_TYPE_SHARD {
-            let actual = get_i64(cell(row, "range_id")).unwrap_or_default();
-            if actual != c.request_range_id {
+            if let Some(actual) =
+                get_i64(cell(row, "range_id")).filter(|actual| *actual != c.request_range_id)
+            {
                 range_mismatch = Some(actual);
                 break;
             }
@@ -1794,6 +1852,17 @@ pub(crate) fn parse_execution_info(udt: &HashMap<&str, &CqlValue>) -> WorkflowEx
         }
     };
     let empty_uuid = |n: &str| get_str(g(n));
+    let import_source_execution = match g("import_source_run_id") {
+        Some(CqlValue::Uuid(run_id)) if !run_id.is_nil() => Some(WorkflowExecution::new(
+            get_str(g("import_source_workflow_id")),
+            run_id.to_string(),
+        )),
+        _ => None,
+    };
+    let import_timestamp_unix_nanos = match g("import_timestamp") {
+        Some(CqlValue::Timestamp(timestamp)) => timestamp.0.checked_mul(1_000_000),
+        _ => None,
+    };
     WorkflowExecutionInfo {
         domain_id: get_str(g("domain_id")),
         workflow_id: get_str(g("workflow_id")),
@@ -1863,6 +1932,9 @@ pub(crate) fn parse_execution_info(udt: &HashMap<&str, &CqlValue>) -> WorkflowEx
             "active_cluster_selection_policy",
             "active_cluster_selection_policy_encoding",
         ),
+        import_source_execution,
+        import_timestamp_unix_nanos,
+        import_in_progress: get_bool(g("import_in_progress")),
         history_size: get_i64(g("history_size")).unwrap_or_default(),
         is_cron: !get_str(g("cron_schedule")).is_empty(),
     }
@@ -1929,7 +2001,7 @@ pub(crate) fn select_workflow_timer_tasks(
     )))
 }
 
-/// Go `CreateHistoryTasks` (nosql): transfer and timer tasks only, one logged batch guarded by the shard range id.
+/// Go `CreateHistoryTasks`: one logged batch guarded by the shard range ID.
 pub(crate) fn create_history_tasks(
     driver: &CassandraBlockingSession,
     req: CreateHistoryTasksRequest,
@@ -1951,9 +2023,9 @@ pub(crate) fn create_history_tasks(
 
 fn validate_history_task_categories(req: &CreateHistoryTasksRequest) -> Result<(), E> {
     for category in req.tasks_by_category.keys() {
-        if category.category_id != 1 && category.category_id != 2 {
+        if !matches!(category.category_id, 1 | 2 | 4) {
             return Err(E::InvalidArgument(format!(
-                "CreateHistoryTasks only supports transfer and timer tasks, got category: {}",
+                "CreateHistoryTasks only supports transfer, timer and visibility tasks, got category: {}",
                 category.category_id
             )));
         }
@@ -2593,6 +2665,72 @@ pub(crate) fn get_workflow_execution(
 mod semaphore_and_history_task_tests {
     use super::*;
 
+    #[test]
+    fn import_metadata_round_trips_through_v056_execution_udt() {
+        let schema = include_str!("../../../../go/schema/cassandra/cadence/schema.cql");
+        let (_, workflow_execution) = schema.split_once("CREATE TYPE workflow_execution (").unwrap();
+        let (workflow_execution, _) = workflow_execution.split_once(");").unwrap();
+        let migration = include_str!(
+            "../../../../go/schema/cassandra/cadence/versioned/v0.56/workflow_execution.cql"
+        );
+        let columns = [
+            ("import_source_workflow_id", "text"),
+            ("import_source_run_id", "uuid"),
+            ("import_timestamp", "timestamp"),
+            ("import_in_progress", "boolean"),
+        ];
+        for (name, cql_type) in columns {
+            assert!(workflow_execution.lines().any(|line| {
+                let mut words = line.split_whitespace();
+                words.next() == Some(name)
+                    && words.next().map(|word| word.trim_end_matches(',')) == Some(cql_type)
+            }));
+            assert!(migration.contains(&format!(
+                "ALTER TYPE workflow_execution ADD {name} {cql_type};"
+            )));
+        }
+
+        for udt in [
+            HashMap::new(),
+            HashMap::from([("import_source_run_id", &CqlValue::Uuid(Uuid::nil()))]),
+        ] {
+            let info = parse_execution_info(&udt);
+            assert_eq!(info.import_source_execution, None);
+            assert_eq!(info.import_timestamp_unix_nanos, None);
+            assert!(!info.import_in_progress);
+        }
+        let absent = exec_fields(&WorkflowExecutionInfo::default()).unwrap();
+        for (name, _) in &columns[..3] {
+            assert!(absent.contains(&(*name, None)));
+        }
+        assert!(absent.contains(&("import_in_progress", Some(CqlValue::Boolean(false)))));
+
+        let info = WorkflowExecutionInfo {
+            import_source_execution: Some(WorkflowExecution::new(
+                "source",
+                "00000000-0000-0000-0000-000000000003",
+            )),
+            import_timestamp_unix_nanos: Some(1_700_000_000_123_456_789),
+            import_in_progress: true,
+            ..Default::default()
+        };
+        let fields = exec_fields(&info).unwrap();
+        let udt = fields
+            .iter()
+            .filter_map(|(name, value)| value.as_ref().map(|value| (*name, value)))
+            .collect();
+        let decoded = parse_execution_info(&udt);
+        assert_eq!(
+            decoded.import_source_execution,
+            info.import_source_execution
+        );
+        assert_eq!(
+            decoded.import_timestamp_unix_nanos,
+            Some(1_700_000_000_123_000_000)
+        );
+        assert!(decoded.import_in_progress);
+    }
+
     fn rec(id: i64, name: &str) -> SemaphoreInfoRecord {
         SemaphoreInfoRecord {
             version: 3,
@@ -2680,7 +2818,48 @@ mod semaphore_and_history_task_tests {
             },
             vec![],
         );
+        ok.tasks_by_category.insert(VISIBILITY_TASK_CATEGORY, vec![]);
         assert!(validate_history_task_categories(&ok).is_ok());
+    }
+
+    #[test]
+    fn visibility_tasks_use_blob_only_rows_and_reject_other_transfer_types() {
+        let mut statements = Stmts::default();
+        for task_type in [6, 8, 9, 1] {
+            // Go serializes visibility tasks without target workflow fields.
+            use cadence_thrift::{value::Struct, Value};
+            let info = Struct {
+                fields: vec![
+                    (10, Value::Bytes(VISIBILITY_DOMAIN.as_bytes().to_vec())),
+                    (12, Value::Bytes(b"test-workflow".to_vec())),
+                    (14, Value::Bytes(VISIBILITY_RUN.as_bytes().to_vec())),
+                    (16, Value::I16(task_type as i16)),
+                ],
+            };
+            let task = Task {
+                task_type,
+                task_id: 4,
+                data: encode_blob(&info).unwrap(),
+                ..Default::default()
+            };
+            let result = push_one_task(
+                &mut statements,
+                2,
+                &VISIBILITY_TASK_CATEGORY,
+                &task,
+                Utc::now(),
+            );
+            if task_type == 1 {
+                assert!(matches!(result, Err(E::InvalidArgument(_))));
+            } else {
+                result.unwrap();
+            }
+        }
+        assert_eq!(statements.items.len(), 3);
+        for (query, values) in statements.items {
+            assert!(query.contains("run_id, data, data_encoding"));
+            assert_eq!(values.len(), 10);
+        }
     }
 
     #[test]
@@ -2756,6 +2935,36 @@ mod semaphore_and_history_task_tests {
             requested_current: current,
             previous_next_event_id: 7,
         }
+    }
+
+    #[test]
+    fn workflow_cas_requires_an_explicit_shard_range_mismatch() {
+        let mut shard_row = RowMap::from([("type".to_owned(), Some(CqlValue::Int(ROW_TYPE_SHARD)))]);
+        let untyped_row = RowMap::from([("range_id".to_owned(), Some(CqlValue::BigInt(9)))]);
+        let info = WorkflowExecutionInfo::default();
+        let create = CasContext {
+            create: Some(&info),
+            ..update_ctx(None)
+        };
+        for context in [&create, &update_ctx(None)] {
+            assert!(matches!(
+                cas_error(std::slice::from_ref(&shard_row), context),
+                E::ConditionFailed(_)
+            ));
+            assert!(matches!(
+                cas_error(std::slice::from_ref(&untyped_row), context),
+                E::ConditionFailed(_)
+            ));
+        }
+
+        shard_row.extend(untyped_row);
+        assert!(matches!(
+            cas_error(&[shard_row], &create),
+            E::ShardOwnershipLost {
+                actual_range_id: 9,
+                ..
+            }
+        ));
     }
 
     fn current_row_map(run: &str) -> RowMap {

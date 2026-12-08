@@ -1,6 +1,6 @@
 //! Go task_handler.go control flow over primitive mutable-state operations.
 //! TODO(link): bind Operations to execution::MutableState after that package lands.
-use super::{AcquireSemaphoreDecisionAttributes, DecisionError, DecisionErrorKind};
+use super::{DecisionError, DecisionErrorKind};
 use cadence_api::{
     enums::{DecisionType, ParentClosePolicy},
     tasks::Decision,
@@ -177,7 +177,6 @@ pub trait Operations {
         decision: &Decision,
         parent_domain_name: &str,
     ) -> Result<()>;
-    fn max_semaphore_name_length(&self) -> usize;
     fn record_marker(&mut self, completed_id: i64, decision: &Decision) -> Result<()>;
     fn initiate_cancel_external(
         &mut self,
@@ -201,13 +200,14 @@ pub trait Operations {
     fn upsert_search_attributes(&mut self, completed_id: i64, decision: &Decision) -> Result<()>;
     fn domain_name(&self) -> &str;
     fn semaphore_enabled(&self) -> bool;
-    fn semaphore_exists(&mut self, name: &str) -> Result<()>;
+    fn release_semaphore(&mut self, completed_id: i64, initiated_id: i64) -> Result<()>;
     fn semaphore_wait_timeout_seconds(&self, supplied: Option<i32>) -> i32;
     fn initiate_semaphore(
         &mut self,
         completed_id: i64,
         name: &str,
         wait_seconds: i32,
+        control: Vec<u8>,
     ) -> Result<()>;
 }
 pub struct TaskHandler<O: Operations> {
@@ -302,11 +302,7 @@ impl<O: Operations> TaskHandler<O> {
         use DecisionType as D;
         let kind = decision.decision_type.unwrap_or(D::ScheduleActivityTask);
         if kind == D::AcquireSemaphore {
-            let max_name = self.operations.max_semaphore_name_length();
-            self.handle_decision_acquire_semaphore(
-                decision.acquire_semaphore_decision_attributes.as_ref(),
-                max_name,
-            )?;
+            self.handle_decision_acquire_semaphore(decision)?;
             return Ok(None);
         }
         self.operations.count_decision(kind);
@@ -363,6 +359,7 @@ impl<O: Operations> TaskHandler<O> {
         let cause = match kind {
             D::ScheduleActivityTask => "BAD_SCHEDULE_ACTIVITY_ATTRIBUTES",
             D::StartTimer => "BAD_START_TIMER_ATTRIBUTES",
+            D::ReleaseSemaphore => "BAD_RELEASE_SEMAPHORE_ATTRIBUTES",
             D::RequestCancelActivityTask => "BAD_REQUEST_CANCEL_ACTIVITY_ATTRIBUTES",
             D::CancelTimer => "BAD_CANCEL_TIMER_ATTRIBUTES",
             D::CompleteWorkflowExecution => "BAD_COMPLETE_WORKFLOW_EXECUTION_ATTRIBUTES",
@@ -474,6 +471,24 @@ impl<O: Operations> TaskHandler<O> {
                             super::ACTIVITY_CANCELLATION_MSG_ACTIVITY_ID_UNKNOWN,
                         )?
                     }
+                    Err(e) => return Err(e),
+                }
+            }
+            D::ReleaseSemaphore => {
+                let initiated_id = decision
+                    .release_semaphore_decision_attributes
+                    .as_ref()
+                    .and_then(|a| a.initiated_event_id)
+                    .unwrap_or_default();
+                match self
+                    .operations
+                    .release_semaphore(self.completed_id, initiated_id)
+                {
+                    Ok(()) => {}
+                    Err(e) if e.kind == ErrorKind::BadRequest => self.handler_fail_decision(
+                        "BAD_RELEASE_SEMAPHORE_ATTRIBUTES",
+                        format!("Run has no semaphore hold started by event {initiated_id}."),
+                    ),
                     Err(e) => return Err(e),
                 }
             }
@@ -627,52 +642,33 @@ impl<O: Operations> TaskHandler<O> {
             }
         }
     }
-    pub fn handle_decision_acquire_semaphore(
-        &mut self,
-        attr: Option<&AcquireSemaphoreDecisionAttributes>,
-        max_name: usize,
-    ) -> Result<()> {
+    pub fn handle_decision_acquire_semaphore(&mut self, decision: &mut Decision) -> Result<()> {
         self.operations
             .count_decision(DecisionType::AcquireSemaphore);
         if !self.operations.semaphore_enabled() {
             return Err(OperationError { kind: ErrorKind::BadRequest, message: format!("Semaphores are not enabled for domain {:?}. Set dynamic config system.enableDistributedSemaphore=true for this domain to enable them.", self.operations.domain_name()) });
         }
-        if let Err(e) = super::validate_acquire_semaphore_attributes(attr, max_name) {
-            self.handler_fail_decision("BAD_ACQUIRE_SEMAPHORE_ATTRIBUTES", e.message);
+        if !self.validate_decision_attr(decision, "BAD_ACQUIRE_SEMAPHORE_ATTRIBUTES")? {
             return Ok(());
         }
-        let attr = attr.unwrap();
-        match self.operations.semaphore_exists(&attr.semaphore_name) {
-            Err(e) if e.kind == ErrorKind::NotFound => {
-                if self.has_unhandled_events_before_decisions {
-                    self.handler_fail_decision("UNHANDLED_DECISION", "cannot fail workflow for a missing semaphore, new events arrived while this decision was processing");
-                    return Ok(());
-                }
-                self.stop_processing = true;
-                return self.handle_workflow_failure(
-                    Some(super::FAILURE_REASON_SEMAPHORE_NOT_FOUND),
-                    super::fail_workflow_semaphore_not_found_details(
-                        &attr.semaphore_name,
-                        self.operations.domain_name(),
-                    )
-                    .as_bytes(),
-                );
-            }
-            Err(e) => return Err(e),
-            Ok(()) => {}
-        }
+        let attr = decision
+            .acquire_semaphore_decision_attributes
+            .as_ref()
+            .unwrap();
         let wait = self
             .operations
             .semaphore_wait_timeout_seconds(attr.wait_timeout_seconds);
-        match self
-            .operations
-            .initiate_semaphore(self.completed_id, &attr.semaphore_name, wait)
-        {
+        match self.operations.initiate_semaphore(
+            self.completed_id,
+            &attr.semaphore_name,
+            wait,
+            attr.control.clone(),
+        ) {
             Err(e) if e.kind == ErrorKind::BadRequest => {
                 self.handler_fail_decision(
                     "BAD_ACQUIRE_SEMAPHORE_ATTRIBUTES",
                     format!(
-                        "Run already holds or is waiting for semaphore {:?}.",
+                        "Run already holds or is waiting for a semaphore, so it cannot acquire semaphore {:?}.",
                         attr.semaphore_name
                     ),
                 );

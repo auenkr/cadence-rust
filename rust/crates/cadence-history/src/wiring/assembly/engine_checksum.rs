@@ -313,6 +313,21 @@ impl EngineMutableState {
         let (mut rebuilt, history_size) =
             rebuilt.map_err(|e| HistoryError::internal(e.to_string()))?;
 
+        if info.import_in_progress {
+            let state = if info.state == pc::WORKFLOW_STATE_PREPARING {
+                crate::execution::workflow::WorkflowState::Preparing
+            } else {
+                crate::execution::workflow::WorkflowState::Zombie
+            };
+            rebuilt
+                .restore_import(
+                    state,
+                    info.import_source_execution.clone(),
+                    info.import_timestamp_unix_nanos,
+                )
+                .map_err(|e| HistoryError::internal(e.to_string()))?;
+        }
+
         // Sticky task list is in the checksum but not in history: preserve for comparison.
         // Client metadata is not checksummed but kept for continuity.
         {

@@ -5,7 +5,10 @@ use cadence_persistence::history_contract::PersistenceError;
 use cadence_persistence::history_reader::{HistoryReadError, ReadHistoryBranchRequest};
 
 use super::domain_cache::{DomainCache, DOMAIN_STATUS_DELETED, DOMAIN_STATUS_DEPRECATED};
-use super::entity::{AnyEntity, CurrentExecution, Execution, WORKFLOW_STATE_CREATED, WORKFLOW_STATE_RUNNING};
+use super::entity::{
+    AnyEntity, CurrentExecution, Execution, WORKFLOW_STATE_COMPLETED, WORKFLOW_STATE_CORRUPTED,
+    WORKFLOW_STATE_CREATED, WORKFLOW_STATE_PREPARING, WORKFLOW_STATE_RUNNING,
+};
 use super::fetcher::Retryer;
 use super::invariant::{
     BoxFut, CheckResult, CheckResultType as C, FixResult, FixResultType as F, Invariant, CONCRETE_EXECUTION_EXISTS,
@@ -21,9 +24,12 @@ pub(crate) fn err_str(e: &PersistenceError) -> String {
     e.to_string()
 }
 
-/// Go `Open`.
+/// Go `Open`. A Preparing execution can append history before updating its execution row.
 pub fn open(state: i32) -> bool {
-    state == WORKFLOW_STATE_CREATED || state == WORKFLOW_STATE_RUNNING
+    matches!(
+        state,
+        WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING | WORKFLOW_STATE_PREPARING
+    )
 }
 
 /// Go `getExecution` (panics for timers like Go).
@@ -466,8 +472,8 @@ impl Invariant for TimerInvalid {
                     CheckResult::new(C::Corrupted, n, "timer scheduled for non existing workflow", "")
                 }
                 Err(_) => failed(n, "failed to get workflow for timer", ""),
-                Ok(w) if !open(w.execution_info.state) => {
-                    CheckResult::new(C::Corrupted, n, "timer scheduled for closed workflow", "")
+                Ok(w) if matches!(w.execution_info.state, WORKFLOW_STATE_COMPLETED | WORKFLOW_STATE_CORRUPTED) => {
+                    CheckResult::new(C::Corrupted, n, "timer scheduled for workflow in final state", "")
                 }
                 Ok(_) => CheckResult::new(C::Healthy, n, "", ""),
             }

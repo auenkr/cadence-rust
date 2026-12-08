@@ -209,6 +209,8 @@ impl RebuildContext for NdcRebuildContext {
         let params = (self.env.state_params)(domain_id);
         let mut task_gen = TaskGenEnv::default();
         task_gen.domains = Some(self.env.task_domains.clone());
+        task_gen.enable_deterministic_child_workflow_request_id =
+            params.enable_deterministic_child_workflow_request_id;
         task_gen.deletion_jitter_range = params.deletion_jitter_range as i32;
         task_gen.normal_schedule_to_start_timeout_nanos = params.normal_decision_s2s_timeout_nanos;
         task_gen.normal_schedule_to_start_max_attempts = params.normal_decision_s2s_max_attempts;
@@ -327,7 +329,16 @@ impl RebuildContext for NdcRebuildContext {
             .typed_mut()
             .run_task_generator_with(&DomainsHandle(domains), schedule_to_start, |adapter| {
                 let mut refresh = RefreshAdapter { adapter, events };
-                refresh_tasks(&mut refresh, now, jitter, advanced)
+                refresh_tasks(&mut refresh, now, jitter, advanced)?;
+                let mut generator = MutableStateTaskGenerator {
+                    state: refresh.adapter,
+                };
+                for hold in generator.state.semaphore_holds() {
+                    if hold.token_id <= 0 {
+                        generator.generate_semaphore_acquire_tasks(&hold);
+                    }
+                }
+                Ok(())
             })
             .map_err(|e| NdcError::internal(e.to_string()))
     }

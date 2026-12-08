@@ -25,6 +25,7 @@ pub mod timer_task_executor_base;
 pub mod transfer_active_task_executor;
 pub mod transfer_standby_task_executor;
 pub mod transfer_task_executor_base;
+pub mod visibility_task_executor;
 
 #[cfg(test)]
 mod timer_active_task_executor_tests;

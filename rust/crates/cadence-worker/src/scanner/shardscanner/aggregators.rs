@@ -9,7 +9,6 @@ pub struct ShardFixResultAggregator {
     min_shard: i32,
     max_shard: i32,
     reports: HashMap<i32, FixReport>,
-    domain_stats: BTreeMap<String, FixStats>,
     status: ShardStatusResult,
     status_summary: ShardStatusSummaryResult,
     aggregation: AggregateFixReportResult,
@@ -29,7 +28,6 @@ impl ShardFixResultAggregator {
             min_shard,
             max_shard,
             reports: HashMap::new(),
-            domain_stats: BTreeMap::new(),
             status,
             status_summary,
             aggregation: FixStats::default(),
@@ -48,21 +46,6 @@ impl ShardFixResultAggregator {
         get_status_result(self.min_shard, self.max_shard, req, &self.status)
     }
 
-    pub fn get_domain_status(&self, req: DomainReportQueryRequest) -> Result<DomainFixReportQueryResult, String> {
-        let reports = match &req.domain_id {
-            None => self
-                .domain_stats
-                .iter()
-                .map(|(d, s)| DomainFixStats { domain_id: d.clone(), stats: s.clone() })
-                .collect(),
-            Some(d) => match self.domain_stats.get(d) {
-                Some(s) => vec![DomainFixStats { domain_id: d.clone(), stats: s.clone() }],
-                None => return Err(domain_missing(d)),
-            },
-        };
-        Ok(DomainFixReportQueryResult { reports })
-    }
-
     pub fn add_report(&mut self, report: FixReport) {
         self.reports.insert(report.shard_id, report.clone());
         *self.status_summary.entry(SHARD_STATUS_RUNNING.into()).or_default() -= 1;
@@ -79,15 +62,6 @@ impl ShardFixResultAggregator {
             a.skipped_count += report.stats.skipped_count;
             a.failed_count += report.stats.failed_count;
             a.fixed_count += report.stats.fixed_count;
-        }
-        if let Some(ds) = &report.domain_stats {
-            for (domain_id, s) in ds {
-                let agg = self.domain_stats.entry(domain_id.clone()).or_default();
-                agg.entities_count += s.entities_count;
-                agg.fixed_count += s.fixed_count;
-                agg.skipped_count += s.skipped_count;
-                agg.failed_count += s.failed_count;
-            }
         }
     }
 
@@ -110,7 +84,6 @@ pub struct ShardScanResultAggregator {
     min_shard: i32,
     max_shard: i32,
     reports: HashMap<i32, ScanReport>,
-    domain_stats: BTreeMap<String, ScanStats>,
     status: ShardStatusResult,
     status_summary: ShardStatusSummaryResult,
     aggregation: AggregateScanReportResult,
@@ -132,7 +105,6 @@ impl ShardScanResultAggregator {
             min_shard,
             max_shard,
             reports: HashMap::new(),
-            domain_stats: BTreeMap::new(),
             status,
             status_summary,
             aggregation: ScanStats { corruption_by_type: Some(BTreeMap::new()), ..Default::default() },
@@ -197,21 +169,6 @@ impl ShardScanResultAggregator {
                 self.corruption_keys.insert(report.shard_id, c.clone());
             }
         }
-        if let Some(ds) = &report.domain_stats {
-            for (domain_id, s) in ds {
-                let agg = self
-                    .domain_stats
-                    .entry(domain_id.clone())
-                    .or_insert_with(|| ScanStats { corruption_by_type: Some(BTreeMap::new()), ..Default::default() });
-                agg.corrupted_count += s.corrupted_count;
-                agg.check_failed_count += s.check_failed_count;
-                agg.entities_count += s.entities_count;
-                let by_type = agg.corruption_by_type.get_or_insert_with(BTreeMap::new);
-                for (k, v) in s.corruption_by_type.iter().flatten() {
-                    *by_type.entry(k.clone()).or_default() += v;
-                }
-            }
-        }
     }
 
     fn insert_report_into_sizes(&mut self, report: &ScanReport) {
@@ -226,10 +183,12 @@ impl ShardScanResultAggregator {
         self.shard_sizes.insert(i, tuple);
     }
 
-    /// Go `GetShardDistributionStats`; Go panics (index out of range) when no
-    /// shard reported keys. Callers guard on that the same way Go does.
+    /// Go `GetShardDistributionStats`.
     pub fn get_shard_distribution_stats(&self) -> ShardDistributionStats {
         let s = &self.shard_sizes;
+        if s.is_empty() {
+            return ShardDistributionStats::default();
+        }
         let n = s.len() as f64;
         let at = |f: f64| s[(n * f) as usize].entities_count;
         ShardDistributionStats {
@@ -257,30 +216,9 @@ impl ShardScanResultAggregator {
             .ok_or_else(|| format!("shard {shard_id} has not finished yet, check back later for report"))
     }
 
-    pub fn get_domain_status(&self, req: DomainReportQueryRequest) -> Result<DomainScanReportQueryResult, String> {
-        let reports = match &req.domain_id {
-            None => self
-                .domain_stats
-                .iter()
-                .map(|(d, s)| DomainScanStats { domain_id: d.clone(), stats: s.clone() })
-                .collect(),
-            Some(d) => match self.domain_stats.get(d) {
-                Some(s) => vec![DomainScanStats { domain_id: d.clone(), stats: s.clone() }],
-                None => return Err(domain_missing(d)),
-            },
-        };
-        Ok(DomainScanReportQueryResult { reports })
-    }
-
     pub fn get_all_scan_results(&self) -> Result<BTreeMap<i32, ScanResult>, String> {
         Ok(self.reports.iter().filter(|(_, v)| !v.result.empty()).map(|(k, v)| (*k, v.result.clone())).collect())
     }
-}
-
-/// Go formats the `*string` with `%v`, which prints a pointer address; the
-/// domain ID is the only stable value to report.
-fn domain_missing(d: &str) -> String {
-    format!("domain {d} does not exist or relevant stats have not been reported yet")
 }
 
 fn paginate<T: Clone>(
@@ -326,13 +264,13 @@ mod tests {
             shard_id: shard,
             stats: ScanStats { entities_count: n, ..Default::default() },
             result: ScanResult { shard_scan_keys: Some(ScanKeys::default()), control_flow_failure: None },
-            domain_stats: None,
         }
     }
 
     #[test]
     fn scan_aggregator_sizes_and_status() {
         let mut a = ShardScanResultAggregator::new(&[1, 2, 3, 5], 1, 5);
+        assert_eq!(a.get_shard_distribution_stats(), ShardDistributionStats::default());
         a.add_report(report(1, 10));
         a.add_report(report(2, 30));
         a.add_report(report(3, 20));

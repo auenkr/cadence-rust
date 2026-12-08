@@ -315,6 +315,7 @@ mod tests {
         let handler = Handler::default();
         let values = vec![DynamicConfigValue {
             value: Some(cadence_api::types::DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                 data: b"true".to_vec(),
             }),
@@ -489,6 +490,7 @@ mod tests {
                     name,
                     vec![DynamicConfigValue {
                         value: Some(cadence_api::types::DataBlob {
+                            checksum: Vec::new(),
                             encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                             data: json.as_bytes().to_vec(),
                         }),
@@ -518,6 +520,7 @@ mod tests {
                 "worker.enableScheduler",
                 vec![DynamicConfigValue {
                     value: Some(cadence_api::types::DataBlob {
+                        checksum: Vec::new(),
                         encoding_type: Some(cadence_api::enums::EncodingType::JSON),
                         data: b"true".to_vec(),
                     }),

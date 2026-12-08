@@ -1291,6 +1291,30 @@ mod tests {
     }
     #[tonic::async_trait]
     impl h::history_api_server::HistoryApi for RedirectHistory {
+        async fn record_semaphore_acquired(
+            &self,
+            request: Request<h::RecordSemaphoreAcquiredRequest>,
+        ) -> Result<tonic::Response<h::RecordSemaphoreAcquiredResponse>, Status> {
+            assert_eq!(
+                request.metadata().get("rpc-service").unwrap(),
+                "cadence-history"
+            );
+            assert_eq!(
+                request.metadata().get("rpc-caller").unwrap(),
+                "cadence-matching"
+            );
+            let payload = request.into_inner();
+            assert_eq!(payload.domain_id, "domain-id");
+            assert_eq!(payload.workflow_execution.unwrap().run_id, "run-id");
+            assert_eq!(payload.initiated_id, 9);
+            assert_eq!(payload.token_id, 3);
+            assert_eq!(payload.semaphore_name, "permits");
+            if let Some(owner) = &self.redirect_owner {
+                return Err(ownership_status(owner));
+            }
+            Ok(tonic::Response::new(h::RecordSemaphoreAcquiredResponse {}))
+        }
+
         async fn get_mutable_state(
             &self,
             _request: Request<h::GetMutableStateRequest>,
@@ -1336,6 +1360,52 @@ mod tests {
         });
         format!("http://{address}")
     }
+    #[tokio::test]
+    async fn semaphore_grant_callback_uses_grpc_and_follows_history_ownership() {
+        use cadence_proto::native as n;
+
+        let peer_a = start_redirect_history(Some("history-ring-b:7935".into())).await;
+        let peer_b = start_redirect_history(None).await;
+        let resolver = MatchingHistoryPeerResolver::new(
+            1024,
+            NamedPort::Tchannel,
+            Arc::new(TchannelMembership(vec![
+                Host {
+                    address: "history-ring-a:7935".into(),
+                    identity: "a".into(),
+                    grpc_address: peer_a,
+                },
+                Host {
+                    address: "history-ring-b:7935".into(),
+                    identity: "b".into(),
+                    grpc_address: peer_b,
+                },
+            ])),
+        )
+        .unwrap();
+        let workflow_id = (0..1000)
+            .map(|index| format!("semaphore-grant-{index}"))
+            .find(|id| resolver.workflow(id).unwrap() == "history-ring-a:7935")
+            .expect("a workflow mapped to peer A");
+        client()
+            .with_tchannel_outbound(Arc::new(resolver))
+            .record_semaphore_acquired(
+                n::history::RecordSemaphoreAcquiredRequest {
+                    domain_id: "domain-id".into(),
+                    workflow_execution: Some(n::api::WorkflowExecution {
+                        workflow_id: workflow_id.into(),
+                        run_id: "run-id".into(),
+                    }),
+                    initiated_id: 9,
+                    token_id: 3,
+                    semaphore_name: "permits".into(),
+                },
+                tokio::time::Instant::now() + Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+    }
+
     #[tokio::test]
     async fn matching_history_redirects_between_two_tonic_peers_on_typed_owner_loss() {
         let peer_a = start_redirect_history(Some("history-ring-b:7935".into())).await;

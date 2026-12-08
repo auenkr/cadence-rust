@@ -12,6 +12,27 @@ pub fn already_completed() -> HistoryError {
     }
     .into()
 }
+
+pub(super) fn import_in_progress() -> HistoryError {
+    HistoryError::bad_request("workflow import is in progress")
+}
+
+fn check_preparing_mutation(
+    state: &dyn MutableState,
+    child_only: bool,
+    first_run_id: &str,
+) -> HResult<()> {
+    if state.get_execution_info().state != WORKFLOW_STATE_PREPARING {
+        return Ok(());
+    }
+    if child_only {
+        return Err(HistoryError::entity_not_exists("workflow parent does not match"));
+    }
+    if !first_run_id.is_empty() {
+        return Err(HistoryError::entity_not_exists("Workflow execution not found"));
+    }
+    Err(import_in_progress())
+}
 impl HistoryEngine {
     pub async fn get_active_domain_by_workflow(
         &self,
@@ -90,6 +111,7 @@ impl HistoryEngine {
                 self.time_source.now(),
                 Box::new(|_, state| {
                     Box::pin(async move {
+                        check_preparing_mutation(&*state, false, "")?;
                         if !state.is_workflow_execution_running() {
                             return Err(already_completed());
                         }
@@ -128,6 +150,11 @@ impl HistoryEngine {
                     let req = req.clone();
                     let request = request.clone();
                     Box::pin(async move {
+                        check_preparing_mutation(
+                            &*state,
+                            req.child_workflow_only,
+                            &request.first_execution_run_id,
+                        )?;
                         let (cancel_requested, cancel_id) = state.is_cancel_requested();
                         if !state.is_workflow_execution_running() {
                             if cancel_requested
@@ -205,6 +232,11 @@ impl HistoryEngine {
                     let req = req.clone();
                     let request = request.clone();
                     Box::pin(async move {
+                        check_preparing_mutation(
+                            &*state,
+                            req.child_workflow_only,
+                            &request.first_execution_run_id,
+                        )?;
                         if !state.is_workflow_execution_running() {
                             return Err(already_completed());
                         }

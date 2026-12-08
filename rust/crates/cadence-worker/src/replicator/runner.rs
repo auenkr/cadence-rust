@@ -5,9 +5,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use cadence_api::types::ReplicationTask;
+use cadence_api::{enums::ReplicationTaskType, types::ReplicationTask};
 use cadence_persistence::domains::{FrontendDomainError, FrontendDomainManager};
 use cadence_persistence::matching_domain_metadata::DomainMetadataPersistence;
+use cadence_persistence::semaphores::{SemaphoreError, SemaphorePersistence};
 use cadence_proto::admin::admin_api_client::AdminApiClient;
 use rand::Rng;
 use tokio::sync::watch;
@@ -28,6 +29,7 @@ pub struct ProcessorDeps {
     pub owns: OwnershipFn,
     pub manager: Arc<dyn FrontendDomainManager>,
     pub persistence: Arc<dyn DomainMetadataPersistence>,
+    pub semaphores: Arc<dyn SemaphorePersistence>,
     pub max_retry: Duration,
     pub metrics: crate::metrics::Sink,
 }
@@ -41,14 +43,17 @@ fn wait_duration() -> Duration {
 }
 
 /// Go `throttleRetry` with initial 1s, coefficient 1, expiry `max_retry`.
-async fn throttle_retry<T, E>(
+async fn throttle_retry<T, E, F>(
     max_retry: Duration,
-    mut op: impl FnMut() -> Result<T, E>,
+    mut op: impl FnMut() -> F,
     retryable: impl Fn(&E) -> bool,
-) -> Result<T, E> {
+) -> Result<T, E>
+where
+    F: std::future::Future<Output = Result<T, E>>,
+{
     let deadline = Instant::now() + max_retry;
     loop {
-        match op() {
+        match op().await {
             Ok(v) => return Ok(v),
             Err(e) => {
                 if !retryable(&e) || Instant::now() + TASK_PROCESSOR_ERROR_RETRY_WAIT > deadline {
@@ -82,14 +87,7 @@ pub fn execute(
 
 /// ThriftRW (0x59 preamble) encoding used by Go's DLQ `PublishToDLQ`.
 pub fn encode_task(task: &ReplicationTask) -> Vec<u8> {
-    use cadence_thrift::{protocol::Writer, value::write_struct, ToThrift};
-    let mut writer = Writer::new();
-    write_struct(&mut writer, &task.to_thrift());
-    let body = writer.into_bytes();
-    let mut out = Vec::with_capacity(1 + body.len());
-    out.push(0x59);
-    out.extend_from_slice(&body);
-    out
+    cadence_persistence::domains::encode_replication_task(task)
 }
 
 async fn fetch(
@@ -142,10 +140,11 @@ async fn process_batch(
         use crate::metrics as m;
         let manager = deps.manager.clone();
         let attrs = task.domain_task_attributes.clone();
+        let is_semaphore = task.task_type == Some(ReplicationTaskType::SemaphoreMetadata);
         let sink = deps.metrics.clone();
         let applied = throttle_retry(
             deps.max_retry,
-            || {
+            || async {
                 // Go handleDomainReplicationTask.
                 m::inc_counter(
                     sink.as_ref(),
@@ -154,12 +153,24 @@ async fn process_batch(
                     &[],
                 );
                 let started = Instant::now();
-                let result = match &attrs {
-                    Some(a) => execute(manager.as_ref(), a),
-                    None => Err(FrontendDomainError::Invalid(
-                        super::domain_replication_processor::MISSING_DOMAIN_ATTRIBUTE_MESSAGE
-                            .into(),
-                    )),
+                let result = if is_semaphore {
+                    cadence_service_core::handlers::apply_semaphore_metadata_task(
+                        deps.semaphores.as_ref(),
+                        task.semaphore_metadata_task_attributes.as_ref(),
+                    )
+                    .await
+                    .map_err(|error| match error {
+                        SemaphoreError::Invalid(message) => FrontendDomainError::Invalid(message),
+                        error => FrontendDomainError::Persistence(error.to_string()),
+                    })
+                } else {
+                    match &attrs {
+                        Some(a) => execute(manager.as_ref(), a),
+                        None => Err(FrontendDomainError::Invalid(
+                            super::domain_replication_processor::MISSING_DOMAIN_ATTRIBUTE_MESSAGE
+                                .into(),
+                        )),
+                    }
                 };
                 if result.is_err() {
                     m::inc_counter(
@@ -195,14 +206,23 @@ async fn process_batch(
         // Go putDomainReplicationTaskToDLQ inside throttleRetry.Do.
         let dlq = throttle_retry(
             deps.max_retry,
-            || {
-                require_domain_attributes(task.domain_task_attributes.as_ref())
-                    .map_err(str::to_string)?;
+            || async {
+                let domain_tag = [("domain", domain_name.as_str())];
+                let tags = if is_semaphore {
+                    if task.semaphore_metadata_task_attributes.is_none() {
+                        return Err("Semaphore replication task does not set semaphore metadata task attribute".to_string());
+                    }
+                    &[][..]
+                } else {
+                    require_domain_attributes(task.domain_task_attributes.as_ref())
+                        .map_err(str::to_string)?;
+                    &domain_tag[..]
+                };
                 m::inc_counter(
                     sink.as_ref(),
                     m::DOMAIN_REPLICATION_TASK_SCOPE,
                     m::DOMAIN_REPLICATION_ENQUEUE_DLQ_COUNT,
-                    &[("domain", &domain_name)],
+                    tags,
                 );
                 persistence.enqueue_domain_replication_dlq_message(payload.clone())
             },
@@ -263,7 +283,7 @@ pub async fn run_processor(deps: ProcessorDeps, mut shutdown: watch::Receiver<bo
 /// worker resources.
 pub fn start(
     svc: &cadence_service_core::config::Config,
-    persistence: Arc<dyn DomainMetadataPersistence>,
+    stores: &crate::persistence::WorkerStores,
     membership: Arc<crate::membership::WorkerMembership>,
     max_retry: Duration,
     enable_audit: Arc<dyn Fn() -> bool + Send + Sync>,
@@ -277,6 +297,11 @@ pub fn start(
         .map(|m| m.current_cluster_name.clone())
         .unwrap_or_default();
     let remotes = crate::service::remote_endpoints(svc);
+    let semaphores = stores.raw.history_cassandra.as_ref().map_or_else(
+        || Arc::new(cadence_persistence::SqlUnsupportedSemaphorePersistence) as Arc<dyn SemaphorePersistence>,
+        |cassandra| cassandra.semaphores.clone(),
+    );
+    let persistence = &stores.domain_metadata;
     let mut handles = Vec::new();
     let manager: Arc<dyn FrontendDomainManager> = Arc::new(
         cadence_persistence::domains::PersistedFrontendDomainManager::new(
@@ -302,6 +327,7 @@ pub fn start(
             owns: owns.clone(),
             manager: manager.clone(),
             persistence: persistence.clone(),
+            semaphores: semaphores.clone(),
             max_retry,
             metrics: metrics.clone(),
         };
@@ -338,7 +364,7 @@ mod tests {
             Duration::from_secs(10),
             || {
                 n += 1;
-                Err(FrontendDomainError::Invalid("bad".into()))
+                std::future::ready(Err(FrontendDomainError::Invalid("bad".into())))
             },
             |e| is_transient_retryable_error(error_kind(e)),
         )

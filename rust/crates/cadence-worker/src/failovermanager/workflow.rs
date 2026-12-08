@@ -214,7 +214,7 @@ fn len_of(v: &Option<Vec<String>>) -> i64 {
 pub fn get_domains_activity_options() -> ActivityOptions {
     ActivityOptions {
         schedule_to_start: Duration::from_secs(10),
-        start_to_close: Duration::from_secs(20),
+        start_to_close: Duration::from_secs(60),
         retry_policy: Some(RetryPolicy {
             initial_interval: Duration::from_secs(2),
             backoff_coefficient: 2.0,

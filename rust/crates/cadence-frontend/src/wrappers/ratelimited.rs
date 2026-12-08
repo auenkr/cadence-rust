@@ -27,6 +27,11 @@ pub fn operation_rule(operation: &str) -> Option<OperationRule> {
     use RequestClass::{Async, User, Visibility, Worker, WorkerPoll};
     let (class, reject_when_limited) = match operation {
         "BackfillSchedule"
+        | "StartBatchOperation"
+        | "DescribeBatchOperation"
+        | "ListBatchOperations"
+        | "StopBatchOperation"
+        | "UpdateBatchOperation"
         | "CreateSchedule"
         | "CreateSemaphore"
         | "DeleteSchedule"
@@ -34,6 +39,7 @@ pub fn operation_rule(operation: &str) -> Option<OperationRule> {
         | "DescribeTaskList"
         | "DescribeWorkflowExecution"
         | "DiagnoseWorkflowExecution"
+        | "ExportWorkflowExecution"
         | "FailoverDomain"
         | "GetTaskListsByDomain"
         | "GetWorkflowExecutionHistory"

@@ -245,6 +245,9 @@ impl WorkflowStateAccess for PolicyAccess<'_> {
     fn state(&self) -> WorkflowState {
         self.ms.get_workflow_state()
     }
+    fn import_in_progress(&self) -> bool {
+        self.ms.get_execution_info().import_in_progress
+    }
     fn is_running(&self) -> bool {
         self.ms.is_workflow_execution_running()
     }

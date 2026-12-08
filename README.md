@@ -34,7 +34,7 @@ See [switching from Go Cadence](#switching-from-go-cadence-or-updating-to-the-ru
 ## Repository layout
 
 - `rust/` — Rust server workspace, service implementations, configuration, SQL, and container build.
-- `go/` — upstream Cadence Go reference implementation as a submodule, pinned at `bb4833c865311f2e22eb6dfe73cad52b53dbaf4b`.
+- `go/` — upstream Cadence Go reference implementation as a submodule, pinned at `1a6c60a635692bcf024483204b2e339f09aef7be`.
 - `go-overlay/` — project-owned Go tests and oracle changes applied to the reference checkout.
 - `tests/` — SDK compatibility checks, mixed-service gates, recovery and soak harnesses, and fixtures.
 - `Benchmark/` — fixed-arrival service benchmark drivers and report tools.

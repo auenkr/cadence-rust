@@ -75,7 +75,8 @@ for name, body in messages.items():
                       'external_initiated_event_id: external.as_ref().map(|x| x.initiated_id),']
             continue
         aliases = {'expiration_time': 'expiration_timestamp', 'first_scheduled_time': 'first_scheduled_time_nano',
-                   'first_run_at': 'first_run_at_timestamp', 'backoff_start_interval': 'backoff_start_interval_in_seconds'}
+                   'first_run_at': 'first_run_at_timestamp', 'backoff_start_interval': 'backoff_start_interval_in_seconds',
+                   'import_time': 'import_timestamp'}
         source = aliases.get(field, field)
         if typ == 'google.protobuf.Duration' and source not in fields:
             source += '_seconds'
@@ -95,7 +96,7 @@ for name, body in messages.items():
             else:
                 e = f'seconds({f})?' if opt else f'seconds({f})?.unwrap_or_default()'
         elif typ == 'google.protobuf.Timestamp':
-            e = f'nanos({f})' if source.endswith('_nano') else f'{f}.map(millis)'
+            e = f'nanos({f})' if source.endswith('_nano') or field == 'import_time' else f'{f}.map(millis)'
         elif typ == 'WorkflowType':
             e = f'{f}.map(|x| t::WorkflowType {{ name: x.name }})'
         elif typ == 'ActivityType':
@@ -120,6 +121,8 @@ for name, body in messages.items():
             want = 'i64' if typ == 'int64' else 'i32'
             val = f if it == want else f'{f} as {it}'
             e = f'Some({val})' if opt else val
+            if field == 'import_last_event_id':
+                e = f'({f} != 0).then_some({val})'
         else:
             # protobuf enum
             if opt:

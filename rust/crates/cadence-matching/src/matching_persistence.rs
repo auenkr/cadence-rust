@@ -596,6 +596,7 @@ mod list_domain_metric_tests {
             vec![DynamicConfigValue {
                 filters: vec![],
                 value: Some(DataBlob {
+                    checksum: Vec::new(),
                     encoding_type: Some(EncodingType::JSON),
                     data: b"1".to_vec(),
                 }),
@@ -879,6 +880,7 @@ mod list_domain_metric_tests {
             predefined_queue_name: "name".into(),
             queue_type: "type".into(),
             queue_config: Some(DataBlob {
+                checksum: Vec::new(),
                 encoding_type: None,
                 data: vec![1, 2, 3],
             }),

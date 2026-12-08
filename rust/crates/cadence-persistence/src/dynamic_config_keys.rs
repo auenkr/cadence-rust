@@ -105,6 +105,7 @@ pub const KEYS: &[(&str, KeyKind)] = &[
     ("matching.percentageOnboardedToShardManager", KeyKind::Int),
     ("matching.taskListMinimumWritePartitions", KeyKind::Int),
     ("history.rps", KeyKind::Int),
+    ("history.percentageOnboardedToShardManager", KeyKind::Int),
     ("history.persistenceMaxQPS", KeyKind::Int),
     ("history.persistenceGlobalMaxQPS", KeyKind::Int),
     ("history.historyVisibilityOpenMaxQPS", KeyKind::Int),
@@ -177,6 +178,9 @@ pub const KEYS: &[(&str, KeyKind)] = &[
     ("history.archiveInlineVisibilityGlobalRPS", KeyKind::Int),
     ("history.historyMaxAutoResetPoints", KeyKind::Int),
     ("history.parentClosePolicyThreshold", KeyKind::Int),
+    ("history.enableDeterministicChildWorkflowRequestID", KeyKind::Bool),
+    ("history.enableExistingChildWorkflowRunHandling", KeyKind::Bool),
+    ("history.enableChildWorkflowStaleBranchReplacement", KeyKind::Bool),
     ("history.parentClosePolicyBatchSize", KeyKind::Int),
     ("history.numParentClosePolicySystemWorkflows", KeyKind::Int),
     ("history.throttledLogRPS", KeyKind::Int),
@@ -258,7 +262,7 @@ pub const KEYS: &[(&str, KeyKind)] = &[
     ("system.deleteHistoryEventContextTimeout", KeyKind::Int),
     ("history.queueMaxVirtualQueueCount", KeyKind::Int),
     (
-        "history.historyTaskDLQProcessorHostConcurrency",
+        "history.historyTaskDLQProcessorGlobalMaxQPS",
         KeyKind::Int,
     ),
     ("history.taskListNiceValue", KeyKind::Int),
@@ -479,6 +483,12 @@ pub const KEYS: &[(&str, KeyKind)] = &[
         KeyKind::Bool,
     ),
     (
+        "matching.shardTaskListsByHashForShardManager",
+        KeyKind::Bool,
+    ),
+    ("matching.hashDomainIDForShardManager", KeyKind::Bool),
+    ("frontend.cancelOutstandingPollsOnShutdown", KeyKind::Bool),
+    (
         "history.enableHierarchicalWeightedRoundRobinTaskScheduler",
         KeyKind::Bool,
     ),
@@ -490,6 +500,7 @@ pub const KEYS: &[(&str, KeyKind)] = &[
     ("system.enforceSchemaVerificationV2", KeyKind::Bool),
     ("testGetFloat64PropertyKey", KeyKind::Float),
     ("testGetFloat64PropertyFilteredByShardIDKey", KeyKind::Float),
+    ("system.shardDistributorClientHedgeShare", KeyKind::Float),
     ("system.persistenceErrorInjectionRate", KeyKind::Float),
     ("admin.errorInjectionRate", KeyKind::Float),
     (
@@ -767,6 +778,10 @@ pub const KEYS: &[(&str, KeyKind)] = &[
     ("history.decisionHeartbeatTimeout", KeyKind::Duration),
     (
         "history.semaphoreAcquireDefaultWaitTimeout",
+        KeyKind::Duration,
+    ),
+    (
+        "history.semaphoreAcquireMaxWaitTimeout",
         KeyKind::Duration,
     ),
     (

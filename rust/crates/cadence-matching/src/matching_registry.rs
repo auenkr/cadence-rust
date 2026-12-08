@@ -155,7 +155,10 @@ fn tolerate_lost_ownership(
     use cadence_persistence::{matching_queue::QueueError, matching_sqlite::StorageError};
     match result {
         Err(QueueError::Storage(StorageError::ConditionFailed(reason))) => {
-            eprintln!("Matching task list lost ownership during shutdown: {reason}");
+            tracing::info!(
+                error = %reason,
+                "Final ack level write failed because another owner holds the task list lease."
+            );
             Ok(())
         }
         other => other,
@@ -880,14 +883,14 @@ impl QueueRegistry {
                     .clone();
                 let mut candidates = Vec::new();
                 for (key, owner) in &state.owners {
-                    let owned = policy
+                    // The shard executor unloads onboarded lists when a shard moves.
+                    if policy
                         .as_ref()
-                        .filter(|policy| (policy.is_shard_distributor_eligible)(&key.1))
-                        .map_or_else(
-                            || membership.owns(&key.1),
-                            |policy| Ok((policy.has_local_processor)(&key.1)),
-                        )?;
-                    if !owned {
+                        .is_some_and(|policy| (policy.is_shard_distributor_eligible)(&key.1))
+                    {
+                        continue;
+                    }
+                    if !membership.owns(&key.1)? {
                         candidates.push((key.clone(), owner.clone()));
                     }
                 }
@@ -2955,7 +2958,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn assigned_eligible_owner_unloads_when_local_processor_snapshot_is_lost() {
+    async fn ring_cleanup_leaves_onboarded_owner_for_shard_executor() {
         use cadence_common::membership::Host;
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -2974,7 +2977,7 @@ mod tests {
             let assigned = assigned.clone();
             Arc::new(move |_| assigned.load(Ordering::SeqCst))
         }));
-        let handle = registry.get(key, 0, 1).await.unwrap();
+        let handle = registry.get(key.clone(), 0, 1).await.unwrap();
         assigned.store(false, Ordering::SeqCst);
         assert_eq!(
             registry
@@ -2993,7 +2996,9 @@ mod tests {
                 .code(),
             tonic::Code::Aborted
         );
-        registry.unload_non_owned(3).await.unwrap();
+        assert!(registry.unload_non_owned(3).await.unwrap().is_empty());
+        assert!(!handle.queue.is_stopped());
+        assert!(registry.unload(key, handle.clone(), 4).await.unwrap());
         assert!(handle.queue.is_stopped());
     }
 

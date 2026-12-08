@@ -15,6 +15,7 @@ while replacing B's Go Worker at the first persisted rebalance timer.
 """
 import argparse, json, os, re, secrets, signal, socket, subprocess, sys, time
 from pathlib import Path
+from datetime import datetime
 from urllib.request import urlopen
 
 ap = argparse.ArgumentParser()
@@ -22,6 +23,7 @@ ap.add_argument('--database', choices=['mysql', 'postgres', 'cassandra'], defaul
 ap.add_argument('--out', type=Path, required=True)
 ap.add_argument('--rust-history-binary', type=Path)
 ap.add_argument('--rust-cluster', choices=['A', 'B'])
+ap.add_argument('--task-dlq-failover', action='store_true')
 ap.add_argument('--worker-rebalance', choices=['go', 'rust'])
 ap.add_argument('--rebalance-driver', type=Path)
 ap.add_argument('--rust-worker-binary', type=Path)
@@ -30,6 +32,9 @@ ap.add_argument('--go-cli', type=Path, required=True)
 ap.add_argument('--driver', type=Path, required=True)
 ap.add_argument('--rust-root', type=Path, required=True)
 args = ap.parse_args()
+if args.task_dlq_failover and (args.database != 'cassandra' or args.rust_cluster != 'A' or
+                              not os.environ.get('CADENCE_REPL_CASSANDRA_CONTAINER')):
+    ap.error('Task DLQ failover requires the disposable Cassandra lane with Rust History on standby A')
 if args.worker_rebalance:
     if args.database != 'mysql' or not args.rebalance_driver or (args.worker_rebalance == 'rust' and not args.rust_worker_binary):
         ap.error('Worker rebalance requires MySQL, --rebalance-driver and --rust-worker-binary for the Rust arm')
@@ -46,6 +51,7 @@ db_user = os.environ.get(envp + '_USER', 'postgres' if plugin == 'postgres' else
 db_pass = os.environ.get(envp + '_PASSWORD', 'cadence')
 cass_host = os.environ.get('CADENCE_CASSANDRA_CONTACT_POINTS', '127.0.0.1')
 cass_port = int(os.environ.get('CADENCE_CASSANDRA_PORT', '9042'))
+dom = 'tc-repl-' + secrets.token_hex(3)
 
 keys = ['A_FE', 'A_FE_GRPC', 'A_HIST', 'A_HIST_GRPC', 'A_MATCH', 'A_MATCH_GRPC', 'A_WORKER', 'A_PPROF1', 'A_PPROF2', 'A_PPROF3', 'A_PPROF4',
         'B_FE', 'B_FE_GRPC', 'B_HIST', 'B_HIST_GRPC', 'B_MATCH', 'B_MATCH_GRPC', 'B_WORKER', 'B_PPROF1', 'B_PPROF2', 'B_PPROF3', 'B_PPROF4']
@@ -69,8 +75,40 @@ if args.worker_rebalance:
     scheduler_enabled = 'worker.enableScheduler:\n- value: true\n  constraints: {}\n'
     assert dyn.count(scheduler_enabled) == 1
     dyn = dyn.replace(scheduler_enabled, 'worker.enableScheduler:\n- value: false\n  constraints: {}\n', 1)
+rust_dyn = dyn + '\nsystem.enableGRPCOutbound:\n  - value: true\n'
+if args.task_dlq_failover:
+    # The only Go History in this lane is the source. Its scheduled queue
+    # can execute a cached task even after the Cassandra row is deleted.
+    dyn += '\nhistory.timerProcessorCachedQueueReaderMode:\n  - value: disabled\n'
+    # Override the pinned development settings without duplicating YAML keys.
+    for key, seconds in (
+        ('history.standbyClusterDelay', 5),
+        ('history.standbyTaskMissingEventsResendDelay', 15),
+    ):
+        rust_dyn, count = re.subn(
+            rf'(?m)^{re.escape(key)}:\n([ \t]*- value:[ \t]*)[^\n]+',
+            lambda match: f'{key}:\n{match[1]}{seconds}s',
+            rust_dyn,
+        )
+        assert count == 1, f'expected exactly one {key} setting'
+    rust_dyn += f"""
+history.historyTaskDLQMode:
+  - value: enabled
+    constraints:
+      domainName: {dom}
+history.historyTaskDLQProcessorEnabled:
+  - value: true
+history.historyTaskDLQProcessorInterval:
+  - value: 1h
+history.historyTaskDLQProcessorFailoverJitterMaxDelay:
+  - value: 1s
+history.standbyTaskMissingEventsDiscardDelay:
+  - value: 35s
+history.shardSyncMinInterval:
+  - value: 2s
+"""
 (work / 'dynamic-config.yaml').write_text(dyn)
-(work / 'rust-dynamic-config.yaml').write_text(dyn + '\nsystem.enableGRPCOutbound:\n  - value: true\n')
+(work / 'rust-dynamic-config.yaml').write_text(rust_dyn)
 
 def persistence(db, vis):
     if plugin == 'cassandra':
@@ -180,7 +218,6 @@ def poll(name, fn, secs=240, every=5):
 
 A_T, B_T = f'127.0.0.1:{P["A_FE"]}', f'127.0.0.1:{P["B_FE"]}'
 ADDR = {'A': A_T, 'B': B_T}
-dom = 'tc-repl-' + secrets.token_hex(3)
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 
 def show(side, wid, rid, domain=dom, capture='show'):
@@ -516,6 +553,150 @@ def worker_rebalance_gate():
             record(f'{name}-alive-at-end', process.poll() is None, f'pid={process.pid} exit={process.poll()}')
 
 
+def cassandra_query(tag, keyspace, query):
+    result = subprocess.run(
+        ['docker', 'exec', os.environ['CADENCE_REPL_CASSANDRA_CONTAINER'], 'cqlsh',
+         '-k', keyspace, '-e', f'PAGING OFF; CONSISTENCY LOCAL_QUORUM; {query}'],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    (work / f'{tag}.log').write_text(query + '\n' + result.stdout + result.stderr)
+    result.check_returncode()
+    return [json.loads(line) for line in result.stdout.splitlines() if line.lstrip().startswith('{')]
+
+
+def fail_over_to_a():
+    rc, out = cli(B_T, '--domain', dom, 'domain', 'update', '--active_cluster', 'cluster0')
+    record('failover-update-on-B', rc == 0, out)
+    if rc:
+        return False
+    def active_is_a(side):
+        def f():
+            rc, out = cli(ADDR[side], '--domain', dom, 'domain', 'describe')
+            return rc == 0 and re.search(r'ActiveClusterName:\s*cluster0', out) is not None, out
+        return f
+    on_b = poll('failover-visible-on-B', active_is_a('B'), 120)
+    on_a = poll('failover-replicated-to-A', active_is_a('A'), 240)
+    return on_b and on_a
+
+
+def task_dlq_failover_gate():
+    source_poller = 'sdk-poller-b'
+    start(source_poller, [args.driver], sdk_env('B', 'poll', dom))
+    workflow = run_driver('dlq-start', 'dlq-start', {}, 'B').get('DLQ')
+    if not workflow:
+        record('dlq-workflow-id', False)
+        return
+    wid, rid = workflow
+
+    def pending_timer():
+        rc, events, _ = show('A', wid, rid, capture='dlq-standby-before')
+        kinds = [kind for _, kind, _ in events]
+        return rc == 0 and 'TimerStarted' in kinds and 'TimerFired' not in kinds, str(events)
+
+    if not poll('sdk-user-timer-replicated-to-standby', pending_timer, secs=90, every=2):
+        return
+    kill(source_poller)
+
+    # Timer rows use the timer queue's sentinel IDs. The timer UDT records
+    # the actual workflow identity. Only delete the exact user timer row.
+    timer_partition = (
+        "type = 3 AND domain_id = 10000000-4000-f000-f000-000000000000 "
+        "AND workflow_id = '20000000-4000-f000-f000-000000000000' "
+        "AND run_id = 30000000-4000-f000-f000-000000000000"
+    )
+    timers = []
+    for shard in range(4):
+        rows = cassandra_query(f'dlq-source-timers-{shard}', DB['B'][0],
+                               f'SELECT JSON visibility_ts, task_id, timer FROM executions '
+                               f'WHERE shard_id = {shard} AND {timer_partition};')
+        timers.extend((shard, row) for row in rows
+                      if row.get('timer') and row['timer']['workflow_id'] == wid
+                      and row['timer']['run_id'] == rid and row['timer']['type'] == 2)
+    if len(timers) != 1:
+        record('identify-source-user-timer', False, str(timers))
+        return
+    shard, timer = timers[0]
+    visibility = timer['visibility_ts']
+    domain_id = timer['timer']['domain_id']
+    before_due = datetime.fromisoformat(visibility.replace('Z', '+00:00')).timestamp() > time.time() + 5
+    record('identify-source-user-timer-before-due', before_due, str(timer))
+    if not before_due:
+        return
+    standby_timers = cassandra_query(
+        'dlq-standby-timers', DB['A'][0],
+        f'SELECT JSON visibility_ts, task_id, timer FROM executions '
+        f'WHERE shard_id = {shard} AND {timer_partition};',
+    )
+    standby_user_timers = [row for row in standby_timers
+                           if row.get('timer') and row['timer']['workflow_id'] == wid
+                           and row['timer']['run_id'] == rid and row['timer']['type'] == 2]
+    record('standby-user-timer-queued', len(standby_user_timers) == 1, str(standby_user_timers))
+    if len(standby_user_timers) != 1:
+        return
+    standby_timer = standby_user_timers[0]
+    exact_key = (f"shard_id = {shard} AND {timer_partition} "
+                 f"AND visibility_ts = '{visibility}' AND task_id = {timer['task_id']}")
+    cassandra_query('dlq-delete-source-timer', DB['B'][0], f'DELETE FROM executions WHERE {exact_key};')
+    deleted = not cassandra_query('dlq-verify-source-deletion', DB['B'][0],
+                                  f'SELECT JSON task_id FROM executions WHERE {exact_key};')
+    record('source-timer-queue-entry-removed', deleted, exact_key)
+    if not deleted:
+        return
+
+    dlq_partition = (f"shard_id = {shard} AND domain_id = '{domain_id}' "
+                     "AND cluster_attribute_scope = '' AND cluster_attribute_name = '' "
+                     "AND task_category = 2")
+
+    def snapshot(stage):
+        rows = cassandra_query(f'dlq-{stage}-rows', DB['A'][0],
+                               f'SELECT JSON workflow_id, run_id, visibility_ts, task_id, version, '
+                               f'task_payload_encoding, task_payload FROM history_task_dlq WHERE {dlq_partition};')
+        matching = [row for row in rows if row['workflow_id'] == wid and row['run_id'] == rid]
+        acks = cassandra_query(f'dlq-{stage}-ack', DB['A'][0],
+                               f'SELECT JSON ack_level_task_id, ack_level_visibility_ts '
+                               f'FROM history_task_dlq_ack_level WHERE {dlq_partition};')
+        return matching, acks
+
+    persisted = None
+
+    def standby_dlq():
+        nonlocal persisted
+        rows, acks = snapshot('standby')
+        if (len(rows) == 1 and rows[0]['task_payload']
+                and rows[0]['task_id'] == standby_timer['task_id']
+                and rows[0]['visibility_ts'] == standby_timer['visibility_ts']
+                and rows[0]['version'] == standby_timer['timer']['version']
+                and len(acks) == 1 and acks[0]['ack_level_task_id'] == 0):
+            persisted = rows[0]
+            return True, str(persisted)
+        return False, f'rows={rows} ack={acks}'
+
+    dlq_written = poll('rust-standby-persisted-user-timer-dlq-and-initial-ack', standby_dlq, 360, 5)
+    rc, events, _ = show('B', wid, rid, capture='dlq-source-before-failover')
+    source_pending = rc == 0 and bool(events) and all(kind != 'TimerFired' for _, kind, _ in events)
+    record('go-source-timer-did-not-fire', source_pending, str(events))
+    if not (dlq_written and source_pending and fail_over_to_a()):
+        return
+
+    def reinjected():
+        rows, acks = snapshot('after-failover')
+        ack_matches = any(ack['ack_level_task_id'] == persisted['task_id'] and
+                          ack['ack_level_visibility_ts'] == persisted['visibility_ts'] for ack in acks)
+        return not rows and ack_matches, f'rows={rows} ack={acks}'
+
+    if not poll('rust-failover-reinjected-timer-and-acknowledged-dlq', reinjected, 240, 5):
+        return
+    start('sdk-poller-a', [args.driver], sdk_env('A', 'poll', dom))
+    run_driver('dlq-await', 'dlq-await', {'REPL_WID_B': wid, 'REPL_RID_B': rid}, 'A')
+    rc, events, _ = show('A', wid, rid, capture='dlq-destination-after-failover')
+    fired = [version for _, kind, version in events if kind == 'TimerFired']
+    record('timer-fired-on-new-active-version',
+           rc == 0 and len(fired) == 1 and fired[0] != persisted['version']
+           and events[-1][1] == 'WorkflowExecutionCompleted', str(events))
+    for name in ('go-all-b', 'go-fmw-a', 'rust-history'):
+        record(f'{name}-alive-at-end', procs[name].poll() is None, f'exit={procs[name].poll()}')
+
+
 def history_replication_gate():
     rc_name = 'rust-history'
     (work / 'rust-history-binary.sha256').write_text(subprocess.run(['sha256sum', str(args.rust_history_binary)], capture_output=True, text=True).stdout)
@@ -527,12 +708,21 @@ def history_replication_gate():
     ok = all(wait_port(P[f'{c}_FE_GRPC'], 300, n) for c, n in [(go_c, 'go-all-' + go_c.lower()), (rust_c, 'go-fmw-' + rust_c.lower())])
     ok = ok and wait_port(P[go_c + '_WORKER'], 300) and wait_port(P[rust_c + '_WORKER'], 300)
     (work / 'rust-history.yaml').write_text(rust_yaml(rust_c))
+    rust_log = 'info,cadence_history::engine=debug,cadence_matching::matching_domain_cache=info'
+    if args.task_dlq_failover:
+        rust_log += ',cadence_history::task=debug,cadence_history::wiring::assembly::queue_v2_wiring=debug'
     start(rc_name, [args.rust_history_binary, '--config', work / 'rust-history.yaml', '--root', work, 'start', '--services', 'history'],
-          env={**os.environ, 'RUST_LOG': 'info,cadence_history::engine=debug,cadence_matching::matching_domain_cache=info'})
+          env={**os.environ, 'RUST_LOG': rust_log})
     ok = ok and wait_port(P[rust_c + '_HIST_GRPC'], 240, rc_name)
     record('clusters-listening', ok)
     if not ok:
         raise SystemExit(1)
+    launched = subprocess.check_output(['sha256sum', f'/proc/{procs[rc_name].pid}/exe'], text=True)
+    (work / 'rust-history-launched.sha256').write_text(launched)
+    same = launched.split()[0] == (work / 'rust-history-binary.sha256').read_text().split()[0]
+    record('rust-history-executable-matches-build', same, launched.strip())
+    if not same:
+        return
     time.sleep(25)
     rc, out = cli(B_T, '--domain', dom, 'domain', 'register', '--retention', '1', '--global_domain', 'true',
                   '--active_cluster', 'cluster1', '--cl', 'cluster0', '--cl', 'cluster1')
@@ -543,6 +733,9 @@ def history_replication_gate():
     if not poll('domain-replicated-to-A', a_dom, 240):
         raise SystemExit(1)
     time.sleep(15)
+    if args.task_dlq_failover:
+        task_dlq_failover_gate()
+        return
 
     # ---- phase 1: workload on active B, compare with standby A
     w1 = run_driver('phase1', 'phase1', {}, 'B')
@@ -560,15 +753,8 @@ def history_replication_gate():
         compare('p1', f'A-child{i}', cw, cr, 'B', 'A')
 
     # ---- failover: plain domain update on the active cluster B -> cluster0
-    rc, out = cli(B_T, '--domain', dom, 'domain', 'update', '--active_cluster', 'cluster0')
-    record('failover-update-on-B', rc == 0, out)
-    def active_is_a(side):
-        def f():
-            rc, out = cli(ADDR[side], '--domain', dom, 'domain', 'describe')
-            return rc == 0 and re.search(r'ActiveClusterName:\s*cluster0', out) is not None, out
-        return f
-    poll('failover-visible-on-B', active_is_a('B'), 120)
-    poll('failover-replicated-to-A', active_is_a('A'), 240)
+    if not fail_over_to_a():
+        return
     time.sleep(35)  # domain caches refresh, standby timer/transfer queues flip to active
 
     # ---- phase 2: workflow B continues on new active A; new workflow C; histories equal with A active, B standby

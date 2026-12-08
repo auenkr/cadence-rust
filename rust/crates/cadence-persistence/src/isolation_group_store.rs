@@ -364,6 +364,7 @@ pub fn map_update_request(groups: Option<IsolationGroupConfiguration>) -> Vec<Dy
             .collect();
     vec![DynamicConfigValue {
         value: Some(DataBlob {
+            checksum: Vec::new(),
             encoding_type: Some(EncodingType::JSON),
             data: serde_json::to_vec(&list).expect("json"),
         }),

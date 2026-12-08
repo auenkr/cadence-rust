@@ -59,11 +59,11 @@ pub struct ProductionBackend {
     /// Go matching client `multiLoadBalancer` (poll partition selection).
     pub(crate) matching_lb:
         Option<std::sync::Arc<cadence_common::matching_lb::MatchingLoadBalancer>>,
-    /// pollerID -> partition polled, so a cancellation reaches the same
-    /// partition (Go rewrites the request task list to the partition).
-    pub(crate) poll_partitions: crate::workflow_matching::PollPartitions,
+    pub(crate) matching_polls: crate::workflow_matching::MatchingPolls,
     /// Go `system.enableGRPCOutbound`: gRPC transport for mapped methods.
     grpc: Option<crate::grpc_outbound::GrpcOutbound>,
+    /// Go `ClusterMetadata.GetCurrentClusterName` (export continuation tokens).
+    pub(crate) current_cluster_name: String,
 }
 
 impl std::fmt::Debug for ProductionBackend {
@@ -238,9 +238,16 @@ impl ProductionBackend {
             domains: None,
             header_rules: Default::default(),
             matching_lb: None,
-            poll_partitions: Default::default(),
+            matching_polls: Default::default(),
             grpc: None,
+            current_cluster_name: String::new(),
         }
+    }
+
+    /// Name of the cluster this Frontend serves.
+    pub fn with_current_cluster(mut self, name: String) -> Self {
+        self.current_cluster_name = name;
+        self
     }
 
     /// Honour `system.enableGRPCOutbound` (see `grpc_outbound`).
@@ -652,6 +659,7 @@ impl ProductionBackend {
             Op::ListTaskListPartitions => self.list_task_list_partitions(&request).await,
             Op::GetTaskListsByDomain => self.get_task_lists_by_domain(&request).await,
             Op::GetWorkflowExecutionHistory => self.get_workflow_execution_history(request).await,
+            Op::ExportWorkflowExecution => self.export_workflow_execution(request).await,
             Op::ListOpenWorkflowExecutions => self.list_visibility(&request, false).await,
             Op::ListClosedWorkflowExecutions => self.list_visibility(&request, true).await,
             Op::ListWorkflowExecutions => self.es_query_op(&request, EsOp::List).await,
@@ -741,6 +749,9 @@ pub struct HandlerApi {
     domain_guard: crate::domain_guard::DomainGuard,
     admin_metrics: crate::wrappers::metrics_sink::SinkAdminMetrics,
     visibility_producer: Option<(crate::async_kafka::KafkaProducer, bool)>,
+    matching_backend: ProductionBackend,
+    dynamic_config:
+        std::sync::Arc<std::sync::Mutex<cadence_service_core::admin::DynamicConfigOverlay>>,
 }
 
 /// Go `accesscontrolled.NewAdminHandler`: every Admin method needs
@@ -875,6 +886,21 @@ impl HandlerApi {
 }
 
 impl cadence_service_core::workflow_api::WorkflowApi for HandlerApi {
+    fn cancel_outstanding_polls(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        Box::pin(async {
+            let enabled = self.dynamic_config.lock().is_ok_and(|config| {
+                cadence_persistence::dynamic_config::boolean(
+                    config.property_values("frontend.cancelOutstandingPollsOnShutdown"),
+                    None,
+                    false,
+                )
+            });
+            if enabled {
+                self.matching_backend.cancel_matching_polls().await;
+            }
+        })
+    }
+
     fn admin_delete_visibility<'a>(
         &'a self,
         domain_id: &'a str,
@@ -1750,7 +1776,6 @@ pub fn build_workflow_api(
         metadata,
         remote_rules,
     );
-    let canceller_backend = backend.clone();
     let isolation_state = {
         let overlay = ctx.state.admin.dynamic_config.clone();
         let manager = ctx.state.domain_manager.clone();
@@ -1777,6 +1802,8 @@ pub fn build_workflow_api(
             std::sync::Arc::new(move || domains.global_isolation_groups()),
         )
     };
+    let backend = backend.with_current_cluster(metadata.current_cluster_name.clone());
+    let matching_backend = backend.clone();
     let forwarding_backend = crate::wrappers::redirection_runtime::ForwardingBackend::new(
         backend,
         metadata.current_cluster_name.clone(),
@@ -1839,11 +1866,6 @@ pub fn build_workflow_api(
     .with_poll_admission(std::sync::Arc::new(bad_binary_admission))
     .with_isolation_group_state(std::sync::Arc::new(isolation_state.clone()))
     .with_poll_isolation_waiter(std::sync::Arc::new(isolation_state))
-    .with_outstanding_poll_canceller(std::sync::Arc::new(
-        crate::production_hooks::ProductionPollCanceller {
-            backend: canceller_backend,
-        },
-    ))
     .with_blob_size_policy(std::sync::Arc::new(DynamicBlobSizePolicy(
         dynamic_overlay.clone(),
     )))
@@ -1982,6 +2004,8 @@ pub fn build_workflow_api(
     .map_err(anyhow::Error::msg)?;
     Ok(std::sync::Arc::new(HandlerApi {
         handler,
+        matching_backend,
+        dynamic_config: ctx.state.admin.dynamic_config.clone(),
         admin_auth: AdminAccessControl(selected_authorizer),
         visibility_producer,
         schedule_redirect,

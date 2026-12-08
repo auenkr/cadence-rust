@@ -186,6 +186,7 @@ impl EngineMutableState {
             last_completion_result: a.last_completion_result.clone(),
             first_decision_task_backoff_seconds: backoff,
             partition_config,
+            parent_version_history_items: Vec::new(),
         };
 
         let new_state = Arc::new(EngineMutableState::new_for_start(

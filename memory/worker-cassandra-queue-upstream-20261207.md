@@ -1,0 +1,13 @@
+# Upstream Cadence Cassandra replication queue
+
+Pinned Go revision `bb4833c865311f2e22eb6dfe73cad52b53dbaf4b` contains [Cadence PR #5001](https://github.com/cadence-workflow/cadence/pull/5001), merged September 2022. It documents domain updates being missed when message IDs fall behind an acknowledgment and makes the allocator use the maximum of the queue tail and the acknowledgments it read. The merge commit describes the calculation as nontransactional and added a source warning that concurrent enqueue requires a conditional write guard. The same warning and separate reads remain in the upstream default-branch file inspected on December 7, 2026.
+
+Pinned Go source checks confirmed separate metadata and tail reads before enqueue, a Cassandra `IF NOT EXISTS` predicate on the candidate row, an exclusive delete-before predicate, and a forward-only consumer cursor. These establish the source basis of the concern in the [parity audit](worker-domain-replication-queue-parity-20261207.md). The public issues and PRs reviewed did not establish a production report or a live test of the exact delayed-writer and purge sequence.
+
+Other upstream changes are [#2963](https://github.com/cadence-workflow/cadence/pull/2963) for Worker startup of the cleanup loop, [#3259](https://github.com/cadence-workflow/cadence/pull/3259) for correcting the delete predicate and bind count, [#4212](https://github.com/cadence-workflow/cadence/pull/4212) for monotonic acknowledgments, and [#5973](https://github.com/cadence-workflow/cadence/pull/5973) for queue lifecycle and purge unit coverage. The earlier [local-repository CI probe](https://github.com/auenkr/cadence-rust/actions/runs/47772347455) ended in failure with zero jobs and zero artifacts. It supplies no runtime verdict.
+
+Keep Cassandra cleanup disabled while selecting a deployment contract. An unchanged legacy writer does not participate in a new write guard, so a coordinated writer upgrade is required for a guard-based fix.
+
+## Validation on the synced Go pin
+
+Upstream master `1a6c60a635692bcf024483204b2e339f09aef7be` has the same domain queue cleanup, NoSQL enqueue, Cassandra queue implementation and CQL as `bb4833c865`. [Cassandra probe run 47987669163](https://github.com/auenkr/cadence-rust/actions/runs/47987669163) reproduced the delayed write being skipped using the schema at that synced Go pin. The actual DB accepted message 11 after purging below the acknowledgment of 12. A direct read saw message 11 and the normal cursor read did not. The no-purge control rejected the stale insert. This is a CQL-level result on disposable Cassandra with a single replica. See the [probe evidence](worker-cassandra-queue-purge-probe-20261207.md).

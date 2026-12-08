@@ -288,6 +288,13 @@ pub struct AcquireSemaphoreDecisionAttributes {
         skip_serializing_if = "Option::is_none"
     )]
     pub wait_timeout_seconds: Option<i32>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "crate::b64::serialize_bytes",
+        deserialize_with = "crate::b64::deserialize_bytes"
+    )]
+    pub control: Vec<u8>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1628,6 +1635,13 @@ pub struct SemaphoreAcquireInitiatedEventAttributes {
     pub wait_timeout_seconds: Option<i32>,
     #[serde(rename = "decisionTaskCompletedEventId", default)]
     pub decision_task_completed_event_id: i64,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "crate::b64::serialize_bytes",
+        deserialize_with = "crate::b64::deserialize_bytes"
+    )]
+    pub control: Vec<u8>,
 }
 
 /// shared.thrift `SemaphoreAcquiredEventAttributes`.
@@ -1648,6 +1662,24 @@ pub struct SemaphoreReleasedEventAttributes {
     pub initiated_event_id: i64,
     #[serde(rename = "decisionTaskCompletedEventId", default)]
     pub decision_task_completed_event_id: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SemaphoreAcquireFailedEventAttributes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<SemaphoreAcquireFailedCause>,
+    #[serde(rename = "initiatedEventId", default)]
+    pub initiated_event_id: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SemaphoreTokenLostEventAttributes {
+    #[serde(rename = "tokenId", default)]
+    pub token_id: i32,
+    #[serde(rename = "initiatedEventId", default)]
+    pub initiated_event_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<SemaphoreTokenLostCause>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

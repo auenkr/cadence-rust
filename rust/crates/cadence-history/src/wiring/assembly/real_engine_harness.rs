@@ -116,6 +116,15 @@ fn apply_mutation(snap: &mut pc::WorkflowSnapshot, m: &pc::WorkflowMutation) {
         &m.upsert_signal_infos,
         &m.delete_signal_infos,
     );
+    snap.semaphore_infos.retain(|hold| {
+        !m.delete_semaphore_infos.contains(&hold.initiated_id)
+            && !m
+                .upsert_semaphore_infos
+                .iter()
+                .any(|update| update.initiated_id == hold.initiated_id)
+    });
+    snap.semaphore_infos
+        .extend(m.upsert_semaphore_infos.iter().cloned());
     snap.signal_requested_ids
         .retain(|x| !m.delete_signal_requested_ids.contains(x));
     for id in &m.upsert_signal_requested_ids {
@@ -1018,7 +1027,6 @@ impl Harness {
             metrics: Arc::new(crate::task::deps::NoopMetrics),
             cached_queue_reader_shadow: Arc::new(|| (false, false)),
             engine_slot: Arc::new(std::sync::OnceLock::new()),
-            semaphore_metadata: Arc::new(cadence_persistence::InMemoryExecutionStore::new()),
             cluster_metadata: Arc::new(crate::engine::test_support::FixedClusterMetadata(
                 CLUSTER.to_string(),
             )),

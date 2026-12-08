@@ -24,9 +24,15 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use cadence_api::enums::SemaphoreAcquireFailedCause;
 use cadence_api::errors::CadenceError;
 use cadence_api::service_types::HistoryEvent;
 use cadence_api::types as api;
+use cadence_persistence::semaphores::AcquireError;
+use cadence_proto::matching::{
+    matching_api_client::MatchingApiClient, AcquireSemaphoreRequest, ReleaseSemaphoreRequest,
+    SemaphoreAcquireOutcome,
+};
 
 use super::controller::ShardRegistry;
 use super::engine_cache::{EngineExecutionCache, EngineExecutionContext};
@@ -36,6 +42,7 @@ use crate::engine::deps::{HistoryError, ReleaseFunc, WorkflowExecution};
 use crate::engine::deps_ms::MutableState as EngineMs;
 use crate::engine::runtime::HistoryEngine;
 use crate::engine::types as et;
+use crate::execution::semaphore::SemaphoreInfo;
 use crate::task::deps::{
     metrics, ptask_type, tag, ActiveClusterSelectionPolicy, BytesMap, ClusterAttribute,
     DomainCache, DomainCacheEntry, Logger, MetricsScope, PersistenceTask, Result as TaskResult,
@@ -94,6 +101,11 @@ fn reset_err(e: HistoryError) -> TaskError {
         },
         other => he(other),
     }
+}
+
+// Matching failures are retried by the queue, including a NotFound RPC status.
+fn matching_semaphore_error(error: tonic::Status) -> TaskError {
+    TaskError::InternalService(format!("Matching semaphore RPC: {error}"))
 }
 
 type HistoryClientChannel =
@@ -219,6 +231,23 @@ fn event_type_of(event: &HistoryEvent) -> CloseEventType {
 
 #[async_trait]
 impl ActiveMutableState for EngineActiveMutableState {
+    fn semaphore_info(&self, initiated_id: i64) -> Option<SemaphoreInfo> {
+        self.state.get_semaphore_info(initiated_id)
+    }
+    fn record_semaphore_grant(&self, initiated_id: i64, token_id: i32) -> TaskResult<()> {
+        self.state
+            .record_semaphore_grant(initiated_id, token_id)
+            .map_err(he)
+    }
+    fn fail_semaphore_acquire(
+        &self,
+        initiated_id: i64,
+        cause: SemaphoreAcquireFailedCause,
+    ) -> TaskResult<()> {
+        self.state
+            .fail_semaphore_acquire(initiated_id, cause)
+            .map_err(he)
+    }
     fn as_any(&self) -> Option<&dyn std::any::Any> {
         Some(self)
     }
@@ -248,6 +277,7 @@ impl ActiveMutableState for EngineActiveMutableState {
             parent_domain_id: i.parent_domain_id,
             parent_workflow_id: i.parent_workflow_id,
             parent_run_id: i.parent_run_id,
+            first_execution_run_id: i.first_execution_run_id,
             initiated_id: i.initiated_id,
             workflow_type_name: i.workflow_type_name,
             close_status: i.close_status,
@@ -574,6 +604,9 @@ impl ResetVersionHistory for CurrentVersionHistory {
     fn get_branch_token(&self) -> Vec<u8> {
         self.history.branch_token.clone()
     }
+    fn items(&self) -> &[api::VersionHistoryItem] {
+        &self.history.items
+    }
 }
 
 // ---------------------------------------------------------------- context
@@ -686,6 +719,17 @@ impl TransferActiveDepsImpl {
         })
     }
 
+    fn semaphore_client(
+        &self,
+        domain_id: &str,
+        name: &str,
+        bucket: i32,
+    ) -> TaskResult<MatchingApiClient<tonic::transport::Channel>> {
+        let key = format!("{domain_id}_{name}_{bucket}");
+        let channel = (self.env.matching_resolver)(&key).map_err(TaskError::InternalService)?;
+        Ok(MatchingApiClient::new(channel))
+    }
+
     /// Must be called once after the `ShardRegistry` has been built (history client calls).
     pub fn bind(&self, registry: &Arc<ShardRegistry>) {
         let _ = self.registry.set(Arc::downgrade(registry));
@@ -773,6 +817,14 @@ impl TransferActiveDepsImpl {
                 .partition_config
                 .iter()
                 .map(|(k, v)| (k.clone(), String::from_utf8_lossy(v).into_owned()))
+                .collect(),
+            parent_version_history_items: r
+                .parent_version_history_items
+                .iter()
+                .map(|item| cadence_proto::admin::VersionHistoryItem {
+                    event_id: item.event_id,
+                    version: item.version,
+                })
                 .collect(),
             ..Default::default()
         };
@@ -869,6 +921,92 @@ fn to_api_start(
 
 #[async_trait]
 impl TransferActiveDependencies for TransferActiveDepsImpl {
+    async fn semaphore_owner_bucket(
+        &self,
+        domain_id: &str,
+        name: &str,
+        owner_id: &str,
+    ) -> TaskResult<Option<i32>> {
+        let metadata = match self
+            .env
+            .semaphore_metadata
+            .get_semaphore_metadata(domain_id, name)
+            .await
+        {
+            Ok(metadata) => metadata,
+            Err(AcquireError::NotFound(_)) => return Ok(None),
+            Err(e) => return Err(TaskError::InternalService(e.to_string())),
+        };
+        if metadata.size < 1 || metadata.bucket_size < 1 {
+            return Err(TaskError::InternalService(format!(
+                "Invalid semaphore metadata for {domain_id}/{name}: size {}, bucket size {}",
+                metadata.size, metadata.bucket_size,
+            )));
+        }
+        let buckets = 1 + (metadata.size - 1) / metadata.bucket_size;
+        let hash = cadence_common::membership::fingerprint32(owner_id.as_bytes());
+        Ok(Some((hash % buckets as u32) as i32))
+    }
+
+    async fn acquire_semaphore(
+        &self,
+        domain_id: &str,
+        bucket: i32,
+        hold: &SemaphoreInfo,
+    ) -> TaskResult<Option<i32>> {
+        let mut client = self.semaphore_client(domain_id, &hold.semaphore_name, bucket)?;
+        let acquire_deadline = (hold.acquire_deadline_unix_nanos != 0).then(|| {
+            cadence_proto::convert::timestamp_from_nanos(hold.acquire_deadline_unix_nanos)
+        });
+        let mut request = tonic::Request::new(AcquireSemaphoreRequest {
+            domain_id: domain_id.into(),
+            semaphore_name: hold.semaphore_name.clone(),
+            bucket,
+            owner_id: hold.owner_id.clone(),
+            acquire_deadline,
+        });
+        super::queue_deps::matching_metadata(&mut request);
+        let response = client
+            .acquire_semaphore(request)
+            .await
+            .map_err(matching_semaphore_error)?
+            .into_inner();
+        match response.outcome {
+            outcome
+                if outcome == SemaphoreAcquireOutcome::Acquired as i32 && response.token_id > 0 =>
+            {
+                Ok(Some(response.token_id))
+            }
+            outcome if outcome == SemaphoreAcquireOutcome::Queued as i32 => Ok(None),
+            outcome => Err(TaskError::InternalService(format!(
+                "unexpected semaphore acquire response: outcome {outcome}, token {}",
+                response.token_id,
+            ))),
+        }
+    }
+
+    async fn release_semaphore(
+        &self,
+        domain_id: &str,
+        name: &str,
+        bucket: i32,
+        owner_id: String,
+    ) -> TaskResult<()> {
+        let mut client = self.semaphore_client(domain_id, name, bucket)?;
+        let mut request = tonic::Request::new(ReleaseSemaphoreRequest {
+            domain_id: domain_id.into(),
+            semaphore_name: name.into(),
+            bucket,
+            owner_id,
+        });
+        super::queue_deps::matching_metadata(&mut request);
+        client
+            .release_semaphore(request)
+            .await
+            .map_err(matching_semaphore_error)?;
+        Ok(())
+    }
+
     async fn get_or_create_workflow_execution_with_timeout(
         &self,
         domain_id: &str,
@@ -895,6 +1033,75 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
         true
     }
 
+    async fn child_chain_start_version(
+        &self,
+        task: &dyn PersistenceTask,
+        first_run_id: &str,
+        closed_run_policy: Option<&ActiveClusterSelectionPolicy>,
+        closed_run_start_version: i64,
+    ) -> TaskResult<i64> {
+        use cadence_persistence::history_contract::PersistenceError;
+        use cadence_thrift::value::FromThrift;
+
+        let core = self.cache.core();
+        let first_run = core
+            .executions
+            .get_workflow_execution(
+                core.shard.shard_id(),
+                task.get_domain_id().to_owned(),
+                task.get_workflow_id().to_owned(),
+                first_run_id.to_owned(),
+                core.shard.range_id(),
+            )
+            .await;
+        let first_run = match first_run {
+            Ok(run) => run,
+            Err(PersistenceError::EntityNotExists(_)) => return Ok(closed_run_start_version),
+            Err(error) => {
+                return Err(he(crate::wiring::persistence::engine_ndc::to_history_error(
+                    error,
+                )))
+            }
+        };
+        let closed_run_policy = closed_run_policy.map(|policy| api::ActiveClusterSelectionPolicy {
+            cluster_attribute: policy
+                .cluster_attribute
+                .as_ref()
+                .map(|attribute| api::ClusterAttribute {
+                    scope: attribute.scope.clone(),
+                    name: attribute.name.clone(),
+                }),
+        });
+        let first_run_policy = first_run
+            .execution_info
+            .active_cluster_selection_policy
+            .as_ref()
+            .filter(|blob| !blob.data.is_empty())
+            .map(|blob| {
+                let value = super::engine_state::decode(blob).map_err(he)?;
+                api::ActiveClusterSelectionPolicy::from_thrift(&value)
+                    .map_err(|error| TaskError::InternalService(error.to_string()))
+            })
+            .transpose()?;
+        if first_run_policy != closed_run_policy {
+            return Ok(closed_run_start_version);
+        }
+        let Some(history) = first_run.version_histories.as_ref() else {
+            return Ok(closed_run_start_version);
+        };
+        let value = super::engine_state::decode(history).map_err(he)?;
+        let histories = crate::wiring::server::thrift_types_g2::version_histories_from_thrift(&value)
+            .map_err(|error| TaskError::InternalService(error.to_string()))?;
+        histories
+            .histories
+            .get(histories.current_version_history_index as usize)
+            .and_then(|history| history.items.first())
+            .map(|item| item.version)
+            .ok_or_else(|| {
+                TaskError::InternalService("first child run has no current version history item".into())
+            })
+    }
+
     async fn record_child_execution_completed(
         &self,
         r: RecordChildExecutionCompletedRequest,
@@ -918,6 +1125,8 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
                             completed_execution: pb_exec(&r.completed_execution),
                             completion_event: event,
                             started_id: crate::engine::deps::EMPTY_EVENT_ID,
+                            first_execution_run_id: r.first_execution_run_id,
+                            child_start_version: r.child_start_version,
                         },
                     )
                     .await
@@ -934,6 +1143,8 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
                 completed_execution: api_execution(&r.completed_execution),
                 completion_event: event,
                 started_id: crate::engine::deps::EMPTY_EVENT_ID,
+                first_execution_run_id: r.first_execution_run_id,
+                child_start_version: r.child_start_version,
             })
             .await
             .map_err(he)
@@ -1133,6 +1344,7 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
                     initiated_id: p.initiated_id,
                 }),
                 partition_config: Self::partition_config(&r.partition_config),
+                parent_version_history_items: r.parent_version_history_items,
                 ..Default::default()
             })
             .await
@@ -1227,6 +1439,7 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
             now,
             partition_config,
             parent_execution_info: None,
+            parent_version_history_items: Vec::new(),
         })
     }
 

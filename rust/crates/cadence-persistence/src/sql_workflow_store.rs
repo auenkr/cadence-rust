@@ -203,7 +203,7 @@ impl SqlWorkflowStore {
         insert: bool,
     ) -> Result<(), PersistenceError> {
         let info = &snapshot.execution_info;
-        validate_state_close(info.state, info.close_status, insert)?;
+        validate_workflow_state_close(info, insert)?;
         let mut snapshot = snapshot.clone();
         if insert && snapshot.execution_info.start_time_unix_nanos == 0 {
             snapshot.execution_info.start_time_unix_nanos = chrono::Utc::now()
@@ -660,7 +660,7 @@ impl SqlWorkflowStore {
     ) -> Result<CurrentExecution, PersistenceError> {
         let snapshot = &request.new_workflow_snapshot;
         let info = &snapshot.execution_info;
-        check_state(info.state)?;
+        check_workflow_state(info.state)?;
         let invalid = match request.mode {
             CreateWorkflowMode::Zombie => matches!(info.state, 0..=2),
             _ => matches!(info.state, 2 | 3),
@@ -884,32 +884,15 @@ fn strings(values: &[KeyedBlob<String>]) -> Vec<(Value, DataBlob)> {
         .map(|v| (Value::Text(v.key.clone()), v.value.clone()))
         .collect()
 }
-/// Go `checkWorkflowState`: Created, Running, Completed, Zombie or Corrupted (Void=4 rejected).
-fn check_state(state: i32) -> Result<(), PersistenceError> {
-    if !matches!(state, 0..=3 | 5) {
-        Err(internal(format!("unknown workflow state: {state}")))
-    } else {
-        Ok(())
-    }
-}
-fn validate_state_close(state: i32, close: i32, create: bool) -> Result<(), PersistenceError> {
-    check_state(state)?;
-    if (state == 2) == (close == 0) || !(0..=6).contains(&close) || (create && state == 2) {
-        return Err(internal(format!(
-            "invalid workflow state {state}, close status {close}"
-        )));
-    }
-    Ok(())
-}
 fn validate_update(r: &UpdateWorkflowExecutionRequest) -> Result<(), PersistenceError> {
     let state = r.update_workflow_mutation.execution_info.state;
-    check_state(state)?;
+    check_workflow_state(state)?;
     let new = r
         .new_workflow_snapshot
         .as_ref()
         .map(|s| s.execution_info.state);
     if let Some(s) = new {
-        check_state(s)?;
+        check_workflow_state(s)?;
     }
     let invalid = match r.mode {
         UpdateWorkflowMode::UpdateCurrent => match new {
@@ -932,7 +915,7 @@ fn validate_update(r: &UpdateWorkflowExecutionRequest) -> Result<(), Persistence
 }
 fn validate_conflict(r: &ConflictResolveWorkflowExecutionRequest) -> Result<(), PersistenceError> {
     let reset = r.reset_workflow_snapshot.execution_info.state;
-    check_state(reset)?;
+    check_workflow_state(reset)?;
     let new = r
         .new_workflow_snapshot
         .as_ref()
@@ -942,7 +925,7 @@ fn validate_conflict(r: &ConflictResolveWorkflowExecutionRequest) -> Result<(), 
         .as_ref()
         .map(|s| s.execution_info.state);
     for s in [new, current].into_iter().flatten() {
-        check_state(s)?;
+        check_workflow_state(s)?;
     }
     let invalid = match r.mode {
         ConflictResolveWorkflowMode::UpdateCurrent => {
@@ -1810,15 +1793,46 @@ impl SqlWorkflowStore {
 
 #[cfg(test)]
 mod check_state_tests {
-    use super::check_state;
+    use super::*;
+
+    #[test]
+    fn only_updates_of_preparing_or_zombie_imports_accept_close_statuses() {
+        for state in [3, WORKFLOW_STATE_PREPARING] {
+            for close_status in 0..=6 {
+                let mut info = WorkflowExecutionInfo {
+                    state,
+                    close_status,
+                    import_in_progress: true,
+                    ..Default::default()
+                };
+                assert_eq!(
+                    validate_workflow_state_close(&info, true).is_ok(),
+                    close_status == 0
+                );
+                assert!(validate_workflow_state_close(&info, false).is_ok());
+                info.import_in_progress = false;
+                assert_eq!(
+                    validate_workflow_state_close(&info, false).is_ok(),
+                    close_status == 0
+                );
+            }
+            let info = WorkflowExecutionInfo {
+                state,
+                close_status: 7,
+                import_in_progress: true,
+                ..Default::default()
+            };
+            assert!(validate_workflow_state_close(&info, false).is_err());
+        }
+    }
 
     #[test]
     fn check_state_matches_go_check_workflow_state() {
-        for s in [0, 1, 2, 3, 5] {
-            assert!(check_state(s).is_ok(), "state {s}");
+        for s in [0, 1, 2, 3, 5, WORKFLOW_STATE_PREPARING] {
+            assert!(check_workflow_state(s).is_ok(), "state {s}");
         }
-        for s in [-1, 4, 6] {
-            assert!(check_state(s).unwrap_err().to_string().contains("unknown workflow state"), "state {s}");
+        for s in [-1, 4, 7] {
+            assert!(check_workflow_state(s).unwrap_err().to_string().contains("unknown workflow state"), "state {s}");
         }
     }
 }

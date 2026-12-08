@@ -252,6 +252,7 @@ fn decode_batch(row: &HistoryNodeRowData) -> Result<Vec<HistoryEvent>> {
         }
     };
     cadence_thrift::history_blob::decode(&DataBlob {
+        checksum: Vec::new(),
         encoding_type: Some(encoding),
         data: row.data.clone(),
     })
@@ -437,6 +438,7 @@ pub fn read_raw_history_branch(
                 }
             };
             Ok(DataBlob {
+                checksum: Vec::new(),
                 encoding_type: Some(encoding_type),
                 data: row.data,
             })

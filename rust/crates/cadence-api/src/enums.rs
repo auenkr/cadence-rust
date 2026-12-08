@@ -132,6 +132,8 @@ cadence_enum!(ReplicationTaskType {
     HistoryMetadata = 4 => "HistoryMetadata",
     HistoryV2 = 5 => "HistoryV2",
     FailoverMarker = 6 => "FailoverMarker",
+    SemaphoreMetadata = 7 => "SemaphoreMetadata",
+    WorkflowPreparingEnded = 8 => "WorkflowPreparingEnded",
 });
 
 cadence_enum!(CancelExternalWorkflowExecutionFailedCause {
@@ -260,6 +262,18 @@ cadence_enum!(EventType {
     SemaphoreAcquireInitiated = 42 => "SemaphoreAcquireInitiated",
     SemaphoreAcquired = 43 => "SemaphoreAcquired",
     SemaphoreReleased = 44 => "SemaphoreReleased",
+    SemaphoreAcquireFailed = 45 => "SemaphoreAcquireFailed",
+    SemaphoreTokenLost = 46 => "SemaphoreTokenLost",
+});
+
+cadence_enum!(SemaphoreAcquireFailedCause {
+    NotFound = 0 => "NOT_FOUND",
+    TimedOut = 1 => "TIMED_OUT",
+});
+
+cadence_enum!(SemaphoreTokenLostCause {
+    NotHeld = 0 => "NOT_HELD",
+    Reset = 1 => "RESET",
 });
 
 cadence_enum!(HistoryEventFilterType {
@@ -321,6 +335,7 @@ cadence_enum!(SemaphoreAcquireOutcome {
     Invalid = 0 => "INVALID",
     Acquired = 1 => "ACQUIRED",
     NoSlot = 2 => "NO_SLOT",
+    Queued = 3 => "QUEUED",
 });
 
 cadence_enum!(IsolationGroupState {
@@ -396,6 +411,7 @@ cadence_enum!(WorkflowExecutionStatus {
     Terminated = 5 => "TERMINATED",
     ContinuedAsNew = 6 => "CONTINUED_AS_NEW",
     TimedOut = 7 => "TIMED_OUT",
+    Preparing = 8 => "PREPARING",
 });
 
 cadence_enum!(WorkflowIDReusePolicy {
@@ -439,7 +455,9 @@ mod tests {
     fn event_type_values_match_go_iota_order() {
         assert_eq!(EventType::WorkflowExecutionStarted.value(), 0);
         assert_eq!(EventType::DecisionTaskScheduled.value(), 4);
-        assert_eq!(EventType::values().len(), 45);
+        assert_eq!(EventType::SemaphoreAcquireFailed.value(), 45);
+        assert_eq!(EventType::SemaphoreTokenLost.value(), 46);
+        assert_eq!(EventType::values().len(), 47);
     }
 
     #[test]

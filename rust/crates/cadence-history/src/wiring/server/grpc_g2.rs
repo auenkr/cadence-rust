@@ -3,6 +3,7 @@ use super::{errors, ServerState};
 use crate::engine::deps::HistoryError;
 use crate::engine::types as et;
 use cadence_api::{enums, tasks, types as t};
+use cadence_persistence::history_contract::WORKFLOW_STATE_PREPARING;
 use cadence_proto::convert as cv;
 use cadence_proto::history as pb;
 use cadence_proto::{admin, api, shared};
@@ -44,7 +45,7 @@ fn event_in(
 }
 fn workflow_state_out(v: Option<i32>) -> i32 {
     match v {
-        Some(s) if (0..=5).contains(&s) => s + 1,
+        Some(s) if (0..=WORKFLOW_STATE_PREPARING).contains(&s) => s + 1,
         _ => 0,
     }
 }
@@ -507,6 +508,8 @@ pub async fn record_child_execution_completed(
         completed_execution: exec_in(req.completed_execution),
         completion_event: event_in(req.completion_event)?,
         started_id: req.started_id,
+        first_execution_run_id: req.first_execution_run_id,
+        child_start_version: req.child_start_version,
     };
     state
         .handler
@@ -514,6 +517,26 @@ pub async fn record_child_execution_completed(
         .await
         .map_err(err)?;
     Ok(pb::RecordChildExecutionCompletedResponse {})
+}
+
+pub async fn record_semaphore_acquired(
+    state: &ServerState,
+    request: pb::RecordSemaphoreAcquiredRequest,
+) -> Result<pb::RecordSemaphoreAcquiredResponse, Status> {
+    gate(state)?;
+    let request = et::RecordSemaphoreAcquiredRequest {
+        domain_uuid: request.domain_id,
+        workflow_execution: exec_in(request.workflow_execution),
+        initiated_id: request.initiated_id,
+        token_id: request.token_id,
+        semaphore_name: request.semaphore_name,
+    };
+    state
+        .handler
+        .record_semaphore_acquired(Some(&request))
+        .await
+        .map_err(err)?;
+    Ok(pb::RecordSemaphoreAcquiredResponse {})
 }
 
 pub async fn remove_signal_mutable_state(
@@ -532,4 +555,21 @@ pub async fn remove_signal_mutable_state(
         .await
         .map_err(err)?;
     Ok(pb::RemoveSignalMutableStateResponse {})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mutable_state_response_preserves_preparing_wire_value() {
+        let response = get_resp_out(et::GetMutableStateResponse {
+            workflow_state: Some(WORKFLOW_STATE_PREPARING),
+            ..Default::default()
+        });
+        assert_eq!(
+            response.workflow_state,
+            shared::WorkflowState::Preparing as i32
+        );
+    }
 }

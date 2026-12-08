@@ -6,7 +6,7 @@
 //! config files load without modification. Like the Go loader, `${VAR:default}`
 //! and `$VAR` expressions are expanded from the environment before parsing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -61,6 +61,10 @@ pub struct Config {
     /// Matching's shard-manager namespace/executor settings.
     #[serde(default, rename = "shard-distributor-matching")]
     pub shard_distributor_matching: ShardDistributorMatchingConfig,
+    #[serde(default, rename = "shard-distributor-history")]
+    pub shard_distributor_history: ShardDistributorConfig,
+    #[serde(default, rename = "numMatchingShards")]
+    pub num_matching_shards: u32,
     /// Go common/config.Config.AsyncWorkflowQueues. Provider-specific `config`
     /// remains an untyped YAML value, matching Go's yaml.Node contract.
     /// Go `archiverfx.Archival` section; kept as raw YAML and interpreted by
@@ -313,12 +317,14 @@ pub struct ShardDistributorClientConfig {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShardDistributorMatchingConfig {
+pub struct ShardDistributorConfig {
     #[serde(default)]
     pub namespaces: Vec<ShardDistributorNamespaceConfig>,
     #[serde(default, deserialize_with = "de_go_duration", rename = "peer_ttl")]
     pub peer_ttl_nanos: i64,
 }
+
+pub type ShardDistributorMatchingConfig = ShardDistributorConfig;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShardDistributorNamespaceConfig {
@@ -336,7 +342,7 @@ pub struct ShardDistributorNamespaceConfig {
     pub ttl_report_nanos: i64,
 }
 
-impl ShardDistributorMatchingConfig {
+impl ShardDistributorConfig {
     pub const DEFAULT_PEER_TTL_NANOS: i64 = 120_000_000_000;
     pub const DEFAULT_REPORT_TTL_NANOS: i64 = 60_000_000_000;
 
@@ -362,8 +368,7 @@ impl ShardDistributorMatchingConfig {
             .unwrap_or(Self::DEFAULT_REPORT_TTL_NANOS)
     }
 
-    /// Whether shard-distributor ownership is active: namespaces configured and a
-    /// client host:port present; otherwise Matching falls back to the hash ring.
+    /// Whether the configured Matching namespace has a shard-distributor client.
     #[must_use]
     pub fn active(&self, client: &ShardDistributorClientConfig) -> bool {
         !self.namespaces.is_empty() && !client.host_port.trim().is_empty()
@@ -390,11 +395,42 @@ impl ShardDistributorMatchingConfig {
                 );
             }
         }
-        // Go (server.go createShardDistributorClient): without a shard-distributor
-        // client the spectator is not started and Matching keeps hash-ring ownership;
-        // the Docker config template always renders a namespace block, so an empty
-        // hostPort is not an error (see `ShardDistributorMatchingConfig::active`).
-        let _ = client;
+        anyhow::ensure!(
+            self.namespaces.is_empty() || self.active(client),
+            "shard-distributor-matching namespaces require shardDistributorClient.hostPort"
+        );
+        Ok(())
+    }
+
+    fn validate_for_history(&self) -> anyhow::Result<()> {
+        let mut namespaces = HashSet::new();
+        for (index, config) in self.namespaces.iter().enumerate() {
+            let name = &config.namespace;
+            anyhow::ensure!(
+                !name.is_empty(),
+                "shard-distributor-history: namespace {index}: namespace name cannot be empty"
+            );
+            anyhow::ensure!(
+                config.heartbeat_interval_nanos > 0,
+                "shard-distributor-history: namespace {index} ({name}): heartbeat_interval must be greater than 0"
+            );
+            anyhow::ensure!(
+                namespaces.insert(name),
+                "shard-distributor-history: duplicate namespace: {name}"
+            );
+        }
+        anyhow::ensure!(
+            self.namespaces.len() <= 1,
+            "shard-distributor-history: exactly one namespace must be configured, got {}",
+            self.namespaces.len()
+        );
+        if let Some(config) = self.namespaces.first() {
+            anyhow::ensure!(
+                config.ttl_shard_nanos == 0,
+                "shard-distributor-history: ttl_shard must be 0 because history shards are permanent, got {}",
+                crate::openfeature::client::go_duration_string(config.ttl_shard_nanos)
+            );
+        }
         Ok(())
     }
 }
@@ -485,8 +521,7 @@ pub enum DynamicConfigProvider<'a> {
     /// Config as Go uses it: invalid values are replaced by `go_defaults()`.
     ConfigStore(ConfigStoreClientConfig),
     OpenFeature(&'a OpenFeatureClientConfig),
-    /// Go `dynamicconfig.NewNopClient()`: unset, unknown (client names are
-    /// case-sensitive) or legacy-less configuration.
+    /// Go `dynamicconfig.NewNopClient()`: explicit "nop" or no configured client.
     Nop,
 }
 
@@ -503,17 +538,19 @@ impl Config {
         }
     }
 
-    /// Go `dynamicconfigfx.New` switch: `configstore`, `filebased` and
-    /// `openfeature` are matched exactly; anything else gets the no-op client.
-    /// An empty client uses the legacy file-based stanza (a missing stanza
-    /// fails to load in Go and also ends in the no-op client).
-    pub fn dynamic_config_provider(&self) -> DynamicConfigProvider<'_> {
+    /// Resolve the case-sensitive Go client selection and validate its settings.
+    pub fn dynamic_config_provider(&self) -> anyhow::Result<DynamicConfigProvider<'_>> {
         let modern = &self.dynamic_config;
-        match modern.client.as_str() {
+        Ok(match modern.client.as_str() {
             "" => self
                 .legacy_dynamic_config_client
                 .as_ref()
+                .filter(|config| !config.filepath.is_empty())
                 .map_or(DynamicConfigProvider::Nop, DynamicConfigProvider::FileBased),
+            "nop" => DynamicConfigProvider::Nop,
+            "filebased" if modern.file_based.filepath.is_empty() => {
+                anyhow::bail!("initialising filebased dynamic config client: filepath is not set")
+            }
             "filebased" => DynamicConfigProvider::FileBased(&modern.file_based),
             "configstore" => {
                 DynamicConfigProvider::ConfigStore(if modern.config_store.validate().is_ok() {
@@ -523,8 +560,10 @@ impl Config {
                 })
             }
             "openfeature" => DynamicConfigProvider::OpenFeature(&modern.open_feature),
-            _ => DynamicConfigProvider::Nop,
-        }
+            client => {
+                anyhow::bail!("unknown dynamic config client {client:?} (dynamicconfig.client)")
+            }
+        })
     }
 }
 
@@ -1297,7 +1336,10 @@ impl Config {
     /// Embedded development defaults keep the executable independent of the
     /// reference Go checkout. Explicit files still use the Go-shaped parser.
     pub fn development() -> anyhow::Result<Self> {
-        Self::from_yaml(include_str!("../../../config/development.yaml"))
+        let mut config = Self::from_yaml(include_str!("../../../config/development.yaml"))?;
+        // The embedded settings have no external dynamic-config file.
+        config.dynamic_config.client = "nop".to_owned();
+        Ok(config)
     }
 
     pub fn from_file(path: impl AsRef<Path>) -> anyhow::Result<Self> {
@@ -1311,6 +1353,7 @@ impl Config {
         let config: Self = serde_yaml::from_value(strip_null_values(value))?;
         let config = config.finish();
         config.validate_metric_migrations()?;
+        config.shard_distributor_history.validate_for_history()?;
         Ok(config)
     }
 
@@ -1347,6 +1390,7 @@ impl Config {
         let config: Self = serde_yaml::from_value(strip_null_values(merged))?;
         let config = config.finish();
         config.validate_metric_migrations()?;
+        config.shard_distributor_history.validate_for_history()?;
         Ok(config)
     }
 
@@ -1387,6 +1431,12 @@ impl Config {
         self.counter_migration.validate()
     }
 
+    pub fn matching_shard_count(&self) -> std::num::NonZeroU32 {
+        const DEFAULT_MATCHING_SHARDS: std::num::NonZeroU32 =
+            std::num::NonZeroU32::new(8192).unwrap();
+        std::num::NonZeroU32::new(self.num_matching_shards).unwrap_or(DEFAULT_MATCHING_SHARDS)
+    }
+
     pub fn validate(&self) -> anyhow::Result<()> {
         self.validate_metric_migrations()?;
         if self.persistence.num_history_shards < 0 {
@@ -1402,6 +1452,7 @@ impl Config {
         }
         self.shard_distributor_matching
             .validate_for_matching(&self.shard_distributor_client)?;
+        self.shard_distributor_history.validate_for_history()?;
         Ok(())
     }
 
@@ -1638,39 +1689,41 @@ mod tests {
     fn dynamic_config_provider_selection_matches_dynamicconfigfx() {
         let cfg = |yaml: &str| Config::from_yaml(yaml).unwrap();
         assert_eq!(
-            cfg("{}").dynamic_config_provider(),
-            DynamicConfigProvider::Nop
-        );
-        // Names are matched exactly; anything else is the no-op client.
-        assert_eq!(
-            cfg("dynamicconfig: {client: FileBased}").dynamic_config_provider(),
+            cfg("{}").dynamic_config_provider().unwrap(),
             DynamicConfigProvider::Nop
         );
         assert_eq!(
-            cfg("dynamicconfig: {client: bogus}").dynamic_config_provider(),
+            cfg("dynamicconfig: {client: nop}")
+                .dynamic_config_provider()
+                .unwrap(),
             DynamicConfigProvider::Nop
         );
+        for client in ["FileBased", "bogus", "filebased"] {
+            assert!(cfg(&format!("dynamicconfig: {{client: {client}}}"))
+                .dynamic_config_provider()
+                .is_err());
+        }
         let legacy = cfg("dynamicConfigClient: {filepath: l.yaml}");
         assert!(matches!(
             legacy.dynamic_config_provider(),
-            DynamicConfigProvider::FileBased(p) if p.filepath == "l.yaml"
+            Ok(DynamicConfigProvider::FileBased(p)) if p.filepath == "l.yaml"
         ));
         // Numeric pollInterval is a Go time.Duration in nanoseconds.
         let numeric = cfg("dynamicconfig: {client: filebased, filebased: {filepath: f, pollInterval: 7000000000}}");
         assert!(matches!(
             numeric.dynamic_config_provider(),
-            DynamicConfigProvider::FileBased(p) if p.poll_interval == "7000000000ns"
+            Ok(DynamicConfigProvider::FileBased(p)) if p.poll_interval == "7000000000ns"
         ));
         let good = cfg("dynamicconfig: {client: configstore, configstore: {pollInterval: 5s, updateRetryAttempts: 3, FetchTimeout: 4s, UpdateTimeout: 6s}}");
         assert!(matches!(
             good.dynamic_config_provider(),
-            DynamicConfigProvider::ConfigStore(c) if c.poll_interval_nanos == 5_000_000_000
+            Ok(DynamicConfigProvider::ConfigStore(c)) if c.poll_interval_nanos == 5_000_000_000
                 && c.update_retry_attempts == 3 && c.fetch_timeout_nanos == 4_000_000_000
         ));
         // Invalid values fall back to Go's defaults (10s, 1, 2ns, 2ns).
         let bad = cfg("dynamicconfig: {client: configstore, configstore: {pollInterval: 1s, updateRetryAttempts: 1, FetchTimeout: 1s, UpdateTimeout: 1s}}");
         assert_eq!(
-            bad.dynamic_config_provider(),
+            bad.dynamic_config_provider().unwrap(),
             DynamicConfigProvider::ConfigStore(ConfigStoreClientConfig::go_defaults())
         );
         assert!(ConfigStoreClientConfig {
@@ -1688,7 +1741,7 @@ mod tests {
         let feature = cfg("dynamicconfig: {client: openfeature, openfeature: {providerName: unleash, provider: {url: u}}}");
         assert!(matches!(
             feature.dynamic_config_provider(),
-            DynamicConfigProvider::OpenFeature(f) if f.provider_name == "unleash" && f.provider.is_some()
+            Ok(DynamicConfigProvider::OpenFeature(f)) if f.provider_name == "unleash" && f.provider.is_some()
         ));
     }
 
@@ -1829,8 +1882,9 @@ clusterMetadata:
     #[test]
     fn embedded_defaults_match_go_development_config() {
         let embedded = Config::development().unwrap();
-        let reference =
+        let mut reference =
             Config::from_yaml(include_str!("../../../../go/config/development.yaml")).unwrap();
+        reference.dynamic_config.client = "nop".to_owned();
         assert_eq!(embedded, reference);
         embedded.validate().unwrap();
     }
@@ -2008,12 +2062,11 @@ shard-distributor-matching:
             ttl_shard_nanos: 0,
             ttl_report_nanos: 0,
         }];
-        // Go: without a shard-distributor client the spectator is not started and
-        // Matching keeps hash-ring ownership, so this is valid but inactive.
-        cfg.validate().unwrap();
-        assert!(!cfg
-            .shard_distributor_matching
-            .active(&cfg.shard_distributor_client));
+        assert!(cfg
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("shardDistributorClient.hostPort"));
         cfg.shard_distributor_client.host_port = "localhost:7943".into();
         cfg.validate().unwrap();
         assert!(cfg
@@ -2056,6 +2109,35 @@ shard-distributor-matching:
             .unwrap_err()
             .to_string()
             .contains("cannot be empty"));
+    }
+
+    #[test]
+    fn history_shard_distributor_accepts_one_permanent_namespace() {
+        let mut cfg = Config::development().unwrap();
+        let yaml = r#"
+shard-distributor-history:
+  namespaces:
+    - namespace: cadence-history
+      heartbeat_interval: 1s
+      ttl_report: 1m
+"#;
+        cfg.shard_distributor_history = Config::from_yaml(yaml).unwrap().shard_distributor_history;
+        cfg.validate().unwrap();
+
+        let mut namespace = cfg.shard_distributor_history.namespaces[0].clone();
+        namespace.namespace = "other-history".into();
+        cfg.shard_distributor_history.namespaces.push(namespace);
+        assert_eq!(
+            cfg.validate().unwrap_err().to_string(),
+            "shard-distributor-history: exactly one namespace must be configured, got 2"
+        );
+
+        cfg.shard_distributor_history.namespaces.pop();
+        cfg.shard_distributor_history.namespaces[0].ttl_shard_nanos = 300_000_000_000;
+        assert_eq!(
+            cfg.validate().unwrap_err().to_string(),
+            "shard-distributor-history: ttl_shard must be 0 because history shards are permanent, got 5m0s"
+        );
     }
 
     #[test]

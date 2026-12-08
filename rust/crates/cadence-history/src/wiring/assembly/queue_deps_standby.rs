@@ -43,7 +43,6 @@ use crate::task::transfer_task_executor_base::{
     get_workflow_execution_timestamp, DecisionState, StartEvent, VisibilityRecord,
     WorkflowExecutionStatus,
 };
-use crate::wiring::persistence::domain_dlq::SqlTaskDlqWriter;
 
 fn he(e: HistoryError) -> TaskError {
     match e {
@@ -142,6 +141,10 @@ fn pending(version: i64, started_id: i64) -> TransferPendingInfo {
 
 #[async_trait]
 impl TransferWorkflow for EngineTransferWorkflow {
+    fn semaphore_info(&self, id: i64) -> Option<crate::execution::semaphore::SemaphoreInfo> {
+        self.state.get_semaphore_info(id)
+    }
+
     fn release(&self, error: Option<TaskError>) {
         match error {
             Some(e) => (self.release)(Some(&HistoryError::internal(e.to_string()))),
@@ -400,6 +403,7 @@ fn close_execution_status(event: &HistoryEvent) -> WorkflowExecutionStatus {
 
 /// `TransferStandbyDependencies` over the shard's execution cache, config and history resender.
 pub struct TransferStandbyDepsImpl {
+    dlq_writer: Arc<dyn TaskDLQWriter>,
     env: Arc<HistoryEnv>,
     shard: Arc<ShardContext>,
     cache: Arc<EngineExecutionCache>,
@@ -413,6 +417,7 @@ impl TransferStandbyDepsImpl {
         shard: Arc<ShardContext>,
         cache: Arc<EngineExecutionCache>,
         resender: Arc<dyn HistoryResender>,
+        dlq_writer: Arc<dyn TaskDLQWriter>,
     ) -> Arc<Self> {
         let domains = env.domain_cache.clone() as Arc<dyn DomainCache>;
         Arc::new(Self {
@@ -420,6 +425,7 @@ impl TransferStandbyDepsImpl {
             shard,
             cache,
             resender,
+            dlq_writer,
             domains,
         })
     }
@@ -496,7 +502,7 @@ impl TransferStandbyDependencies for TransferStandbyDepsImpl {
             .map_err(|e| TaskError::InternalService(e.to_string()))
     }
     fn dlq_writer(&self) -> Arc<dyn TaskDLQWriter> {
-        Arc::new(SqlTaskDlqWriter)
+        self.dlq_writer.clone()
     }
     fn history_task_dlq_mode(&self) -> StringPropertyFnWithDomainFilter {
         let f = self.env.config.history_task_dlq_mode.clone();
@@ -506,6 +512,7 @@ impl TransferStandbyDependencies for TransferStandbyDepsImpl {
 
 /// `TimerStandbyDependencies` over the shard's config, clock and history resender.
 pub struct TimerStandbyDepsImpl {
+    dlq_writer: Arc<dyn TaskDLQWriter>,
     env: Arc<HistoryEnv>,
     shard: Arc<ShardContext>,
     cache: Arc<EngineExecutionCache>,
@@ -518,12 +525,14 @@ impl TimerStandbyDepsImpl {
         shard: Arc<ShardContext>,
         cache: Arc<EngineExecutionCache>,
         resender: Arc<dyn HistoryResender>,
+        dlq_writer: Arc<dyn TaskDLQWriter>,
     ) -> Arc<Self> {
         Arc::new(Self {
             env,
             shard,
             cache,
             resender,
+            dlq_writer,
         })
     }
 }
@@ -560,7 +569,7 @@ impl TimerStandbyDependencies for TimerStandbyDepsImpl {
         Duration::from_secs((self.env.config.delete_history_event_context_timeout)().max(0) as u64)
     }
     fn dlq_writer(&self) -> Arc<dyn TaskDLQWriter> {
-        Arc::new(SqlTaskDlqWriter)
+        self.dlq_writer.clone()
     }
     fn history_task_dlq_mode(&self) -> StringPropertyFnWithDomainFilter {
         let f = self.env.config.history_task_dlq_mode.clone();

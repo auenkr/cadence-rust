@@ -23,14 +23,13 @@ impl std::fmt::Debug for WorkerDynamicConfig {
 
 impl WorkerDynamicConfig {
     /// Load the configured file-based client; other providers fall back to defaults.
-    pub fn load(svc: &Config) -> Self {
+    pub fn load(svc: &Config) -> anyhow::Result<Self> {
         let this = Self::default();
-        if let DynamicConfigProvider::FileBased(file) = svc.dynamic_config_provider() {
+        if let DynamicConfigProvider::FileBased(file) = svc.dynamic_config_provider()? {
             let path = file.filepath.clone();
-            match DynamicConfigOverlay::from_file(&path) {
-                Ok(o) => *this.overlay.lock().unwrap_or_else(|e| e.into_inner()) = o,
-                Err(e) => eprintln!("failed to load dynamic config {path}: {e}"),
-            }
+            let config = DynamicConfigOverlay::from_file(&path)
+                .map_err(|e| anyhow::anyhow!("loading dynamic config {path:?}: {e}"))?;
+            *this.overlay.lock().unwrap_or_else(|e| e.into_inner()) = config;
             let poll = cadence_service_core::config::parse_go_duration(&file.poll_interval)
                 .ok()
                 .filter(|n| *n > 0)
@@ -47,7 +46,7 @@ impl WorkerDynamicConfig {
                 });
             }
         }
-        this
+        Ok(this)
     }
 
     /// Test helper: overlay from Go file-based YAML text.
