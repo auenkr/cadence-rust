@@ -5,6 +5,7 @@ use crate::cassandra::{
     CassandraDomainReplicationConfigUdt, CassandraDomainUdt,
 };
 use crate::domain_audit::{DomainAuditLog, DomainAuditLogPage};
+use crate::history_contract::PersistenceError;
 use crate::matching_blob::BlobEncoding;
 use crate::matching_cassandra_exec::{bound, BoundValues};
 use crate::matching_domain_metadata::{
@@ -19,6 +20,28 @@ use scylla::statement::{
 };
 use std::sync::Arc;
 use uuid::Uuid;
+
+fn queue_write_error(error: impl std::fmt::Display + std::any::Any) -> PersistenceError {
+    use crate::cassandra_errors::{classify, CassandraErrorKind};
+    let message = error.to_string();
+    match classify(&error) {
+        CassandraErrorKind::Timeout => PersistenceError::Timeout(message),
+        CassandraErrorKind::Throttled => PersistenceError::ServiceBusy(message),
+        CassandraErrorKind::DbUnavailable => PersistenceError::DbUnavailable(message),
+        CassandraErrorKind::Internal => PersistenceError::Internal(message),
+    }
+}
+
+fn queue_write_error_text(error: PersistenceError) -> String {
+    match error {
+        PersistenceError::Timeout(message)
+        | PersistenceError::ServiceBusy(message)
+        | PersistenceError::DbUnavailable(message)
+        | PersistenceError::ConditionFailed(message)
+        | PersistenceError::Internal(message) => message,
+        other => other.to_string(),
+    }
+}
 
 const INSERT_DOMAIN_AUDIT_LOG: &str =
     "INSERT INTO domain_audit_log (domain_id, event_id, state_before, state_before_encoding, \
@@ -87,12 +110,14 @@ impl CassandraDomainMetadataPersistence {
     /// behavior.
     pub fn enqueue_domain_replication_message(&self, payload: Vec<u8>) -> Result<i64, String> {
         self.enqueue_queue_message(DOMAIN_REPLICATION_QUEUE_TYPE, payload, false)
+            .map_err(queue_write_error_text)
     }
 
     /// Go `nosqlQueueStore.EnqueueMessageToDLQ`: ensure the DLQ metadata row,
     /// then insert at last DLQ message ID + 1 (ack levels are not consulted).
     pub fn enqueue_domain_replication_dlq_message(&self, payload: Vec<u8>) -> Result<i64, String> {
         self.enqueue_queue_message(DOMAIN_REPLICATION_DLQ_TYPE, payload, true)
+            .map_err(queue_write_error_text)
     }
 
     fn enqueue_queue_message(
@@ -100,22 +125,20 @@ impl CassandraDomainMetadataPersistence {
         queue_type: i32,
         payload: Vec<u8>,
         dlq: bool,
-    ) -> Result<i64, String> {
+    ) -> Result<i64, PersistenceError> {
         use std::collections::HashMap;
         let session = self.driver.session();
         let current_time = Utc::now();
         let ack_result = self
             .driver
             .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
-            .map_err(|error| error.to_string())?;
-        let ack_rows = ack_result
-            .into_rows_result()
-            .map_err(|error| error.to_string())?;
+            .map_err(queue_write_error)?;
+        let ack_rows = ack_result.into_rows_result().map_err(queue_write_error)?;
         let mut ack_rows = ack_rows
             .rows::<(HashMap<String, i64>, i64)>()
-            .map_err(|error| error.to_string())?;
+            .map_err(queue_write_error)?;
         let ack_levels = if let Some(row) = ack_rows.next() {
-            row.map_err(|error| error.to_string())?.0
+            row.map_err(queue_write_error)?.0
         } else {
             let empty = HashMap::<String, i64>::new();
             let result = self
@@ -124,38 +147,40 @@ impl CassandraDomainMetadataPersistence {
                     DOMAIN_QUEUE_METADATA_INSERT,
                     (queue_type, empty, 0_i64, current_time),
                 ))
-                .map_err(|error| error.to_string())?;
-            let rows = result
-                .into_rows_result()
-                .map_err(|error| error.to_string())?;
+                .map_err(queue_write_error)?;
+            let rows = result.into_rows_result().map_err(queue_write_error)?;
             let applied = rows
                 .maybe_first_row::<(bool,)>()
-                .map_err(|error| error.to_string())?
+                .map_err(queue_write_error)?
                 .map(|(value,)| value)
-                .ok_or_else(|| "Cassandra queue metadata LWT returned no result row".to_string())?;
+                .ok_or_else(|| {
+                    PersistenceError::Internal(
+                        "Cassandra queue metadata LWT returned no result row".into(),
+                    )
+                })?;
             let _ = applied; // another writer may have initialized the row; the read below is authoritative.
             let result = self
                 .driver
                 .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
-                .map_err(|error| error.to_string())?;
-            let rows = result
-                .into_rows_result()
-                .map_err(|error| error.to_string())?;
+                .map_err(queue_write_error)?;
+            let rows = result.into_rows_result().map_err(queue_write_error)?;
             rows.maybe_first_row::<(HashMap<String, i64>, i64)>()
-                .map_err(|error| error.to_string())?
+                .map_err(queue_write_error)?
                 .map(|(levels, _)| levels)
-                .ok_or_else(|| "Cassandra queue metadata row was not created".to_string())?
+                .ok_or_else(|| {
+                    PersistenceError::Internal(
+                        "Cassandra queue metadata row was not created".into(),
+                    )
+                })?
         };
         let last_result = self
             .driver
             .run(session.query_unpaged(DOMAIN_QUEUE_LAST_ID, (queue_type,)))
-            .map_err(|error| error.to_string())?;
-        let rows = last_result
-            .into_rows_result()
-            .map_err(|error| error.to_string())?;
+            .map_err(queue_write_error)?;
+        let rows = last_result.into_rows_result().map_err(queue_write_error)?;
         let last_id = rows
             .maybe_first_row::<(i64,)>()
-            .map_err(|error| error.to_string())?
+            .map_err(queue_write_error)?
             .map(|(id,)| id)
             .unwrap_or(-1);
         let id = if dlq {
@@ -171,21 +196,23 @@ impl CassandraDomainMetadataPersistence {
             .run(
                 session.query_unpaged(DOMAIN_QUEUE_INSERT, (queue_type, id, payload, current_time)),
             )
-            .map_err(|error| error.to_string())?;
-        let rows = result
-            .into_rows_result()
-            .map_err(|error| error.to_string())?;
+            .map_err(queue_write_error)?;
+        let rows = result.into_rows_result().map_err(queue_write_error)?;
         let applied = rows
             .maybe_first_row::<(bool,)>()
-            .map_err(|error| error.to_string())?
+            .map_err(queue_write_error)?
             .map(|(value,)| value)
-            .ok_or_else(|| "Cassandra queue insert LWT returned no result row".to_string())?;
+            .ok_or_else(|| {
+                PersistenceError::Internal(
+                    "Cassandra queue insert LWT returned no result row".into(),
+                )
+            })?;
         if applied {
             Ok(id)
         } else {
-            Err(format!(
+            Err(PersistenceError::ConditionFailed(format!(
                 "domain replication queue message ID {id} already exists"
-            ))
+            )))
         }
     }
 
@@ -891,6 +918,13 @@ impl DomainMetadataPersistence for CassandraDomainMetadataPersistence {
 
     fn enqueue_domain_replication_dlq_message(&self, payload: Vec<u8>) -> Result<i64, String> {
         CassandraDomainMetadataPersistence::enqueue_domain_replication_dlq_message(self, payload)
+    }
+
+    fn enqueue_domain_replication_dlq_message_typed(
+        &self,
+        payload: Vec<u8>,
+    ) -> Result<i64, PersistenceError> {
+        self.enqueue_queue_message(DOMAIN_REPLICATION_DLQ_TYPE, payload, true)
     }
 
     fn read_domain_replication_messages(

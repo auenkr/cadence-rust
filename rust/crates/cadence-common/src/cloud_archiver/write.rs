@@ -432,6 +432,13 @@ impl<'a> HistoryIterator<'a> {
 
     /// Go getNextHistoryBlob retries a failed Next with the same iterator state.
     pub fn next_blob_with_retry(&mut self) -> Result<Value, ArchiverError> {
+        self.next_blob_with_retry_wait(std::thread::sleep)
+    }
+
+    fn next_blob_with_retry_wait(
+        &mut self,
+        mut wait: impl FnMut(Duration),
+    ) -> Result<Value, ArchiverError> {
         use crate::backoff::{ExponentialRetryPolicy, Retrier};
 
         let mut result = self.next_blob();
@@ -444,7 +451,7 @@ impl<'a> HistoryIterator<'a> {
                     "archive aborted because context timed out".into(),
                 ));
             }
-            if !matches!(error, ArchiverError::Internal(_)) {
+            if !error.is_transient() {
                 return Err(error);
             }
 
@@ -454,20 +461,28 @@ impl<'a> HistoryIterator<'a> {
                 ExponentialRetryPolicy::new(Duration::from_millis(50))
                     .with_expiration_interval(Duration::from_secs(30)),
             );
+            let mut throttle = Retrier::new(
+                ExponentialRetryPolicy::new(Duration::from_secs(1))
+                    .with_maximum_interval(Duration::from_secs(10))
+                    .with_expiration_interval(Duration::ZERO),
+            );
             let mut previous = None;
             result = loop {
                 match self.next_blob() {
                     Ok(blob) => return Ok(blob),
                     Err(error) => {
                         let remaining = self.source.history_retry_remaining().unwrap_or_default();
-                        let next = retrier.next_backoff(&mut rand::thread_rng());
-                        if remaining.is_zero()
-                            || !matches!(error, ArchiverError::Internal(_))
-                            || next.is_none()
-                        {
+                        if remaining.is_zero() || !error.is_transient() {
                             break Err(previous.unwrap_or(error));
                         }
-                        std::thread::sleep(next.unwrap_or_default().min(remaining));
+                        let mut rng = rand::thread_rng();
+                        let Some(mut next) = retrier.next_backoff(&mut rng) else {
+                            break Err(previous.unwrap_or(error));
+                        };
+                        if matches!(error, ArchiverError::ServiceBusy(_)) {
+                            next = next.max(throttle.next_backoff(&mut rng).unwrap_or_default());
+                        }
+                        wait(next.min(remaining));
                         previous = Some(error);
                         if self
                             .source
@@ -679,7 +694,7 @@ fn s3_archive_history_inner(
     let (opts, scope, domain) = (scoped.opts, scoped.scope, scoped.domain);
     let fail = |e: ArchiverError| {
         // Go: persistence.IsTransientError (internal service error) || isRetryableError.
-        let retryable = matches!(e, ArchiverError::Internal(_));
+        let retryable = e.is_transient();
         Failure::new(e, retryable)
     };
     s3_soft_validate_uri(uri).map_err(|m| fail(ArchiverError::Other(m)))?;
@@ -899,7 +914,7 @@ fn gcs_archive_history_inner(
                 return Ok(());
             }
             // Go: transient (internal) read errors are returned, others are errUploadNonRetriable.
-            Err(e @ ArchiverError::Internal(_)) => return Err(Failure::new(e, true)),
+            Err(e) if e.is_transient() => return Err(Failure::new(e, true)),
             Err(_) => return Err(non_retriable()),
         };
         if blob_mutated(request, &blob) && !source.archive_incomplete_history() {
@@ -1112,6 +1127,46 @@ mod tests {
         assert_eq!(source.0.get(), 2);
         assert_eq!(blob["header"]["first_event_id"], 1);
         assert_eq!(blob["header"]["last_event_id"], 2);
+    }
+
+    #[test]
+    fn history_retry_throttles_only_service_busy_attempts() {
+        struct Flaky(std::cell::Cell<usize>);
+
+        impl HistoryBatchSource for Flaky {
+            fn read_all(
+                &self,
+                _: &ArchiveHistoryRequest,
+            ) -> Result<Option<Vec<Value>>, ArchiverError> {
+                let count = self.0.get();
+                self.0.set(count + 1);
+                match count {
+                    0 | 2 => Err(ArchiverError::Internal("database unavailable".into())),
+                    1 | 3 => Err(ArchiverError::ServiceBusy("persistence QPS reached".into())),
+                    _ => Ok(Some(batches())),
+                }
+            }
+
+            fn history_retry_remaining(&self) -> Option<Duration> {
+                Some(Duration::from_secs(10))
+            }
+        }
+
+        let request = hist_req();
+        let source = Flaky(std::cell::Cell::new(0));
+        let mut iterator = HistoryIterator::new(&request, &source, 1);
+        let mut delays = Vec::new();
+        let blob = iterator
+            .next_blob_with_retry_wait(|delay| delays.push(delay))
+            .unwrap();
+        assert_eq!(source.0.get(), 5);
+        assert_eq!(blob["header"]["first_event_id"], 1);
+        let [first_busy, ordinary_retry, second_busy] = delays.as_slice() else {
+            panic!("expected three delays, got {delays:?}");
+        };
+        assert!((Duration::from_millis(800)..=Duration::from_secs(1)).contains(first_busy));
+        assert!((Duration::from_millis(80)..=Duration::from_millis(100)).contains(ordinary_retry));
+        assert!((Duration::from_millis(1600)..=Duration::from_secs(2)).contains(second_busy));
     }
 
     fn vis_req() -> ArchiveVisibilityRequest {

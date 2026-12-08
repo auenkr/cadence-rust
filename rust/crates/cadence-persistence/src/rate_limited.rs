@@ -981,6 +981,14 @@ impl DomainMetadataPersistence for RateLimitedDomainMetadata {
         self.check()?;
         self.inner.enqueue_domain_replication_dlq_message(payload)
     }
+    fn enqueue_domain_replication_dlq_message_typed(
+        &self,
+        payload: Vec<u8>,
+    ) -> Result<i64, PersistenceError> {
+        self.check().map_err(PersistenceError::ServiceBusy)?;
+        self.inner
+            .enqueue_domain_replication_dlq_message_typed(payload)
+    }
     fn read_domain_replication_messages(
         &self,
         last_message_id: i64,

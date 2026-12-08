@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cadence_common::backoff::{ExponentialRetryPolicy, Retrier};
 use cadence_persistence::matching_task_store::{
@@ -11,8 +11,10 @@ use cadence_persistence::matching_task_store::{
 };
 use tokio::task::JoinSet;
 
+use super::persistence_metrics::Request;
 use super::tasklist::{decide_batch, BatchDecision, TaskInfo, TaskListInfo};
 use crate::metrics::{self, Sink};
+use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 
 pub const EXECUTOR_MAX_DEFERRED_TASKS: usize = 10_000;
 pub const TASK_LIST_BATCH_SIZE: usize = 32;
@@ -233,8 +235,8 @@ impl Scavenger {
                 }
                 if q.0.len() < TASK_LIST_BATCH_SIZE {
                     q.0.push_back(job);
-                    drop(q);
                     self.outstanding.fetch_add(1, Ordering::SeqCst);
+                    drop(q);
                     self.notify.notify_one();
                     return true;
                 }
@@ -294,7 +296,9 @@ impl Scavenger {
             let db = self.db.clone();
             let t = token.clone();
             let resp = self
-                .retry_forever(move || db.list_task_list(TASK_LIST_BATCH_SIZE, t.as_ref()))
+                .retry_forever("ListTaskList", None, move || {
+                    db.list_task_list(TASK_LIST_BATCH_SIZE, t.as_ref())
+                })
                 .await;
             let page = match resp {
                 Ok(p) => p,
@@ -358,16 +362,23 @@ impl Scavenger {
 
     /// Go `retryForever`: 250ms exponential backoff capped at 30s, no
     /// expiry, retrying only while the scavenger is alive.
-    async fn retry_forever<T, F>(&self, op: F) -> Result<T, MatchingTaskStoreError>
+    async fn retry_forever<T, F>(
+        &self,
+        operation: &'static str,
+        domain: Option<&str>,
+        op: F,
+    ) -> Result<T, MatchingTaskStoreError>
     where
         T: Send + 'static,
         F: Fn() -> Result<T, MatchingTaskStoreError> + Send + Sync + Clone + 'static,
     {
-        self.retry(op, |_| true).await
+        self.retry(operation, domain, op, |_| true).await
     }
 
     async fn retry<T, F>(
         &self,
+        operation: &'static str,
+        domain: Option<&str>,
         op: F,
         retryable: impl Fn(&MatchingTaskStoreError) -> bool,
     ) -> Result<T, MatchingTaskStoreError>
@@ -393,6 +404,13 @@ impl Scavenger {
                     message: "task list scavenger stopped".into(),
                 }));
             }
+            let request = Request {
+                operation,
+                domain,
+                is_retry: previous.is_some(),
+            };
+            request.started(&self.metrics);
+            let started = Instant::now();
             let f = op.clone();
             let result = tokio::task::spawn_blocking(f).await.unwrap_or_else(|e| {
                 Err(MatchingTaskStoreError::Backend {
@@ -400,6 +418,11 @@ impl Scavenger {
                     message: e.to_string(),
                 })
             });
+            request.finished(
+                &self.metrics,
+                started.elapsed(),
+                result.as_ref().err().map(Into::into),
+            );
             let error = match result {
                 Ok(value) => return Ok(value),
                 Err(error) => error,
@@ -447,9 +470,11 @@ impl Scavenger {
             // Go getTasks: the domain-name lookup is outside retryForever, so a
             // lookup error fails the handler immediately.
             let tasks = match lookup(&self.opts.domain_name, &key.domain_id) {
-                Ok(_) => {
-                    self.retry_forever(move || db.get_tasks(&key, -1, i64::MAX, batch as i64))
-                        .await
+                Ok(domain) => {
+                    self.retry_forever("GetTasks", Some(&domain), move || {
+                        db.get_tasks(&key, -1, i64::MAX, batch as i64)
+                    })
+                    .await
                 }
                 Err(e) => Err(e),
             };
@@ -490,8 +515,8 @@ impl Scavenger {
                     let db = self.db.clone();
                     let key = item.key.clone();
                     let r = match lookup(&self.opts.domain_name, &key.domain_id) {
-                        Ok(_) => {
-                            self.retry_forever(move || {
+                        Ok(domain) => {
+                            self.retry_forever("CompleteTasksLessThan", Some(&domain), move || {
                                 db.complete_tasks_less_than(&key, through_task_id, limit as i64)
                             })
                             .await
@@ -531,9 +556,14 @@ impl Scavenger {
         let key: TaskListKey = item.key.clone();
         let range = item.range_id;
         let r = match lookup(&self.opts.domain_name, &key.domain_id) {
-            Ok(_) => {
-                self.retry(move || db.delete_task_list(&key, range), throttled)
-                    .await
+            Ok(domain) => {
+                self.retry(
+                    "DeleteTaskList",
+                    Some(&domain),
+                    move || db.delete_task_list(&key, range),
+                    throttled,
+                )
+                .await
             }
             Err(e) => Err(e),
         };
@@ -554,7 +584,9 @@ impl Scavenger {
         let batch = (self.opts.get_orphan_tasks_page_size)();
         let db = self.db.clone();
         let tasks = match self
-            .retry_forever(move || db.get_orphan_tasks(batch as i64))
+            .retry_forever("GetOrphanTasks", None, move || {
+                db.get_orphan_tasks(batch as i64)
+            })
             .await
         {
             Ok(t) => t,
@@ -568,9 +600,11 @@ impl Scavenger {
         for t in tasks {
             let db = self.db.clone();
             let r = match lookup(&self.opts.domain_name, &t.key.domain_id) {
-                Ok(_) => {
-                    self.retry_forever(move || db.complete_task(&t.key, t.task_id))
-                        .await
+                Ok(domain) => {
+                    self.retry_forever("CompleteTask", Some(&domain), move || {
+                        db.complete_task(&t.key, t.task_id)
+                    })
+                    .await
                 }
                 Err(e) => Err(e),
             };
@@ -593,47 +627,53 @@ impl Scavenger {
 /// Go `TaskListScavengerActivity`: start the scavenger and heartbeat every
 /// 10s while it is alive. Stop and join its executor on cancellation.
 pub async fn activity(
-    ctx: crate::sdk::activity::ActivityContext,
+    ctx: ActivityContext,
     db: Arc<dyn MatchingTaskStore>,
     metrics: Sink,
     opts: Options,
     stop: tokio::sync::watch::Receiver<bool>,
-) -> crate::sdk::activity::ActivityOutput {
+) -> ActivityOutput {
     let scavenger = Scavenger::new(db, metrics, opts);
     eprintln!("Starting task list scavenger");
     let heartbeat = async {
         while scavenger.alive() {
             let _ = ctx.record_heartbeat(None).await;
-            if ctx.is_cancelled() {
-                return true;
+            if let Some(error) = activity_context_error(ctx.is_cancelled(), ctx.remaining_time()) {
+                return Err(error);
             }
             tokio::time::sleep(HEARTBEAT_INTERVAL).await;
         }
-        false
-    };
-    if run_scavenger(&scavenger, stop, heartbeat).await {
-        Err(crate::sdk::activity::ActivityFailure::Canceled)
-    } else {
         Ok(None)
+    };
+    run_scavenger(&scavenger, stop, heartbeat).await
+}
+
+fn activity_context_error(cancelled: bool, remaining: Option<Duration>) -> Option<ActivityFailure> {
+    if cancelled {
+        Some(ActivityFailure::Canceled)
+    } else if remaining.is_some_and(|remaining| remaining.is_zero()) {
+        Some(ActivityFailure::generic("context deadline exceeded"))
+    } else {
+        None
     }
 }
 
 async fn run_scavenger(
     scavenger: &Arc<Scavenger>,
     mut stop: tokio::sync::watch::Receiver<bool>,
-    heartbeat: impl std::future::Future<Output = bool>,
-) -> bool {
+    heartbeat: impl std::future::Future<Output = ActivityOutput>,
+) -> ActivityOutput {
     if *stop.borrow() {
-        return false;
+        return Ok(None);
     }
     let tasks = scavenger.start();
-    let canceled = tokio::select! {
+    let result = tokio::select! {
         biased;
-        _ = stop.wait_for(|stopped| *stopped) => false,
-        canceled = heartbeat => canceled,
+        _ = stop.wait_for(|stopped| *stopped) => Ok(None),
+        result = heartbeat => result,
     };
     scavenger.stop(tasks).await;
-    canceled
+    result
 }
 
 #[cfg(test)]
@@ -740,16 +780,17 @@ mod tests {
 
     #[tokio::test]
     async fn retry_returns_the_previous_error_when_stop_interrupts_an_attempt() {
+        let sink = Arc::new(cadence_service_core::matching_metrics::RecordingMetricSink::default());
         let s = Scavenger::new(
             Arc::new(CountingStore::default()),
-            metrics::noop(),
+            sink.clone(),
             Options::default(),
         );
         s.alive.store(true, Ordering::SeqCst);
         let scavenger = s.clone();
         let calls = Arc::new(AtomicI64::new(0));
         let result: R<()> = s
-            .retry_forever(move || {
+            .retry_forever("GetTasks", Some("fixture-domain"), move || {
                 if calls.fetch_add(1, Ordering::SeqCst) == 0 {
                     Err(MatchingTaskStoreError::ConditionFailed(
                         "original error".into(),
@@ -766,6 +807,40 @@ mod tests {
         assert!(
             matches!(result, Err(MatchingTaskStoreError::ConditionFailed(message)) if message == "original error")
         );
+        let events = sink.events();
+        let requests: Vec<_> = events
+            .iter()
+            .filter(|event| event.name == "persistence_requests_per_domain")
+            .map(|event| {
+                (
+                    event.tags["domain"].as_str(),
+                    event.tags["is_retry"].as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            requests,
+            [("fixture-domain", "false"), ("fixture-domain", "true")]
+        );
+        assert!(events
+            .iter()
+            .any(|event| event.name == "persistence_errors_condition_failed_per_domain"));
+        assert!(events
+            .iter()
+            .any(|event| event.name == "persistence_errors_timeout_per_domain"));
+    }
+
+    #[test]
+    fn task_list_activity_distinguishes_cancelled_and_expired_contexts() {
+        assert_eq!(
+            activity_context_error(true, None),
+            Some(ActivityFailure::Canceled)
+        );
+        assert_eq!(
+            activity_context_error(false, Some(Duration::ZERO)),
+            Some(ActivityFailure::generic("context deadline exceeded"))
+        );
+        assert_eq!(activity_context_error(false, None), None);
     }
 
     #[tokio::test]
@@ -777,7 +852,12 @@ mod tests {
         );
         s.alive.store(true, Ordering::SeqCst);
         let result: R<()> = s
-            .retry(|| Err(MatchingTaskStoreError::NotFound), throttled)
+            .retry(
+                "DeleteTaskList",
+                Some(""),
+                || Err(MatchingTaskStoreError::NotFound),
+                throttled,
+            )
             .await;
         assert!(matches!(result, Err(MatchingTaskStoreError::NotFound)));
     }
@@ -832,12 +912,13 @@ mod tests {
             .expect("shutdown must tell the scavenger to stop accepting jobs");
         assert!(!task.is_finished(), "shutdown returned during the delete");
         release.send(()).unwrap();
-        let canceled = tokio::time::timeout(Duration::from_secs(5), task)
+        let result = tokio::time::timeout(Duration::from_secs(5), task)
             .await
             .expect("stop must finish after the delete returns")
             .unwrap();
-        assert!(
-            !canceled,
+        assert_eq!(
+            result,
+            Ok(None),
             "daemon shutdown is not server activity cancellation"
         );
         assert_eq!(store.delete_calls.load(Ordering::SeqCst), 1);

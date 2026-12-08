@@ -1,7 +1,6 @@
 //! The domain fields failover and rebalance planning read (Go
 //! `types.DescribeDomainResponse` subset).
 
-use crate::sdk::converter::null_as_default;
 use std::collections::BTreeMap;
 
 use crate::failovermanager::shared::{
@@ -23,16 +22,18 @@ pub enum DomainStatus {
 }
 
 /// One scope:name cluster attribute, as used by the Go `types.ClusterAttribute`.
-#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
 pub struct ClusterAttribute {
     #[serde(skip_serializing_if = "String::is_empty")]
-    #[serde(deserialize_with = "null_as_default")]
     pub scope: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    #[serde(deserialize_with = "null_as_default")]
     pub name: String,
 }
+
+super::json::go_json_fields!(ClusterAttribute {
+    "scope" => scope: scalar,
+    "name" => name: scalar,
+});
 
 /// Domain state read by failover and rebalance planning.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

@@ -224,7 +224,7 @@ async fn upload_history(
         match backend {
             Backend::File(cfg) => {
                 filestore_archive_history(cfg, &uri, &req, &source).map_err(|e| match e {
-                    ArchiverError::Internal(_) => e,
+                    e if e.is_transient() => e,
                     e => non_retryable(ERR_UPLOAD_NON_RETRIABLE, e),
                 })
             }
@@ -398,8 +398,8 @@ fn map_read_err(e: HistoryReadError) -> ArchiverError {
     match e {
         HistoryReadError::EntityNotExists(m) => ArchiverError::EntityNotExists(m),
         HistoryReadError::InvalidRequest(m) => ArchiverError::BadRequest(m),
+        HistoryReadError::ServiceBusy(m) => ArchiverError::ServiceBusy(m),
         e @ (HistoryReadError::Internal(_)
-        | HistoryReadError::ServiceBusy(_)
         | HistoryReadError::Timeout(_)
         | HistoryReadError::DbUnavailable(_)) => ArchiverError::Internal(e.to_string()),
         e => ArchiverError::Other(e.to_string()),

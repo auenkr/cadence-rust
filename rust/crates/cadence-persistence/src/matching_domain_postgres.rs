@@ -1076,6 +1076,32 @@ impl crate::matching_domain_metadata::DomainMetadataPersistence for PostgresDoma
             .map_err(|error| error.to_string())
     }
 
+    fn enqueue_domain_replication_dlq_message_typed(
+        &self,
+        payload: Vec<u8>,
+    ) -> Result<i64, crate::history_contract::PersistenceError> {
+        use crate::history_contract::PersistenceError;
+
+        PostgresDomainMetadataStore::enqueue_domain_replication_dlq_message(self, payload).map_err(
+            |error| {
+                let message = error.to_string();
+                match error {
+                    MatchingDomainMetadataError::OperationTimedOut => {
+                        PersistenceError::Timeout(message)
+                    }
+                    MatchingDomainMetadataError::Postgres(error)
+                        if error
+                            .code()
+                            .is_some_and(|code| matches!(code.code(), "53300" | "53000")) =>
+                    {
+                        PersistenceError::ServiceBusy(message)
+                    }
+                    _ => PersistenceError::Internal(message),
+                }
+            },
+        )
+    }
+
     fn read_domain_replication_messages(
         &self,
         last_message_id: i64,

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use cadence_api::{enums::ReplicationTaskType, types::ReplicationTask};
 use cadence_common::backoff::{ExponentialRetryPolicy, Retrier};
 use cadence_persistence::domains::{FrontendDomainError, FrontendDomainManager};
+use cadence_persistence::history_contract::PersistenceError;
 use cadence_persistence::matching_domain_metadata::DomainMetadataPersistence;
 use cadence_persistence::semaphores::{SemaphoreError, SemaphorePersistence};
 use cadence_proto::admin::admin_api_client::AdminApiClient;
@@ -240,15 +241,21 @@ async fn process_batch(
         let dlq = throttle_retry(
             deps.max_retry,
             || async {
-                let domain_tag = [("domain", domain_name.as_str())];
+                let domain_tag = [("domain", if domain_name.is_empty() {
+                    "_unknown_"
+                } else {
+                    domain_name.as_str()
+                })];
                 let tags = if is_semaphore {
                     if task.semaphore_metadata_task_attributes.is_none() {
-                        return Err("Semaphore replication task does not set semaphore metadata task attribute".to_string());
+                        return Err(PersistenceError::Internal(
+                            "Semaphore replication task does not set semaphore metadata task attribute".into(),
+                        ));
                     }
                     &[][..]
                 } else {
                     require_domain_attributes(task.domain_task_attributes.as_ref())
-                        .map_err(str::to_string)?;
+                        .map_err(|error| PersistenceError::Internal(error.into()))?;
                     &domain_tag[..]
                 };
                 m::inc_counter(
@@ -257,10 +264,10 @@ async fn process_batch(
                     m::DOMAIN_REPLICATION_ENQUEUE_DLQ_COUNT,
                     tags,
                 );
-                persistence.enqueue_domain_replication_dlq_message(payload.clone())
+                persistence.enqueue_domain_replication_dlq_message_typed(payload.clone())
             },
             |_| true,
-            |_| false,
+            |error| matches!(error, PersistenceError::ServiceBusy(_)),
             None,
         )
         .await;
@@ -271,7 +278,7 @@ async fn process_batch(
                 m::REPLICATOR_DLQ_FAILURES,
                 &[],
             );
-            return Err(e);
+            return Err(e.to_string());
         }
     }
     Ok(Cursor {
@@ -405,6 +412,110 @@ mod tests {
             let d = wait_duration();
             assert!(d >= Duration::from_millis(800) && d < Duration::from_millis(1200));
         }
+    }
+
+    #[derive(Debug, Default)]
+    struct FaultingDlq {
+        failures: std::sync::Mutex<std::collections::VecDeque<PersistenceError>>,
+        payloads: std::sync::Mutex<Vec<Vec<u8>>>,
+    }
+
+    impl DomainMetadataPersistence for FaultingDlq {
+        fn metadata_version(&self) -> Result<i64, String> {
+            unreachable!("the DLQ fixture only writes the queue")
+        }
+
+        fn create_domain(
+            &self,
+            _: &cadence_persistence::matching_domain_metadata::MatchingDomainMetadata,
+            _: i64,
+        ) -> Result<(), String> {
+            unreachable!("the DLQ fixture only writes the queue")
+        }
+
+        fn update_domain(
+            &self,
+            _: &cadence_persistence::matching_domain_metadata::MatchingDomainMetadata,
+            _: i64,
+        ) -> Result<(), String> {
+            unreachable!("the DLQ fixture only writes the queue")
+        }
+
+        fn delete_domain(&self, _: &str) -> Result<(), String> {
+            unreachable!("the DLQ fixture only writes the queue")
+        }
+
+        fn enqueue_domain_replication_dlq_message_typed(
+            &self,
+            payload: Vec<u8>,
+        ) -> Result<i64, PersistenceError> {
+            if let Some(error) = self.failures.lock().unwrap().pop_front() {
+                return Err(error);
+            }
+            self.payloads.lock().unwrap().push(payload);
+            Ok(0)
+        }
+    }
+
+    #[tokio::test]
+    async fn replication_dlq_failure_prevents_cursor_advance_and_busy_redelivery_throttles() {
+        let persistence = Arc::new(FaultingDlq {
+            failures: std::sync::Mutex::new(std::collections::VecDeque::from([
+                PersistenceError::Internal("write failed".into()),
+                PersistenceError::ServiceBusy("busy one".into()),
+                PersistenceError::ServiceBusy("busy two".into()),
+            ])),
+            ..Default::default()
+        });
+        let metrics =
+            Arc::new(cadence_service_core::matching_metrics::RecordingMetricSink::default());
+        let mut deps = ProcessorDeps {
+            current_cluster: "destination".into(),
+            source_cluster: "source".into(),
+            remote_endpoint: String::new(),
+            owns: Arc::new(|_| true),
+            manager: Arc::new(cadence_persistence::domains::InMemoryDomainStore::new()),
+            persistence: persistence.clone(),
+            semaphores: Arc::new(cadence_persistence::SqlUnsupportedSemaphorePersistence),
+            max_retry: Duration::from_millis(100),
+            metrics: metrics.clone(),
+        };
+        // Missing domain operation is terminal for apply, but the task still
+        // has domain attributes and can be written to the DLQ.
+        let task = ReplicationTask {
+            domain_task_attributes: Some(Default::default()),
+            ..Default::default()
+        };
+        let (_stop, mut shutdown) = watch::channel(false);
+        let failed = process_batch(&deps, vec![task.clone()], 7, &mut shutdown).await;
+        assert!(failed.unwrap_err().contains("write failed"));
+        assert!(persistence.payloads.lock().unwrap().is_empty());
+
+        deps.max_retry = Duration::from_secs(10);
+        let start = Instant::now();
+        assert_eq!(
+            process_batch(&deps, vec![task.clone()], 7, &mut shutdown)
+                .await
+                .unwrap(),
+            Cursor {
+                last_processed_message_id: 7,
+                last_retrieved_message_id: 7,
+            }
+        );
+        assert!(start.elapsed() >= Duration::from_millis(2400));
+        assert_eq!(*persistence.payloads.lock().unwrap(), [encode_task(&task)]);
+        let events = metrics.events();
+        let enqueue = events
+            .iter()
+            .filter(|event| event.name == crate::metrics::DOMAIN_REPLICATION_ENQUEUE_DLQ_COUNT);
+        assert_eq!(enqueue.count(), 4);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event.name == crate::metrics::REPLICATOR_DLQ_FAILURES)
+                .count(),
+            1
+        );
     }
 
     #[tokio::test]

@@ -13,10 +13,9 @@ use serde::{Deserialize, Serialize};
 use crate::client::CadenceClient;
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 use crate::sdk::converter;
-use crate::sdk::converter::null_as_default;
 use crate::sdk::core::{
     ActivityError, ActivityOptions, RetryPolicy, WorkflowContext, WorkflowError, WorkflowResult,
-    DEFAULT_VERSION, REASON_GENERIC,
+    DEFAULT_VERSION, REASON_GENERIC, REASON_PANIC,
 };
 
 pub const FAILOVER_WORKFLOW_ID: &str = "cadence-failover-manager";
@@ -51,39 +50,37 @@ const VERSION_ACTIVE_ACTIVE_CLUSTER_ATTRIBUTE_FAILOVER: &str =
     "active-active-cluster-attribute-failover";
 
 /// Go `types.ClusterAttribute` (json `scope`/`name`, omitempty).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct ClusterAttribute {
     #[serde(skip_serializing_if = "String::is_empty")]
-    #[serde(deserialize_with = "null_as_default")]
     pub scope: String,
     #[serde(skip_serializing_if = "String::is_empty")]
-    #[serde(deserialize_with = "null_as_default")]
     pub name: String,
 }
+
+super::json::go_json_fields!(ClusterAttribute {
+    "scope" => scope: scalar,
+    "name" => name: scalar,
+});
 
 /// Go `ClusterAttributeRebalanceMap`.
 pub type ClusterAttributeRebalanceMap = BTreeMap<String, BTreeMap<String, String>>;
 
 /// Go `FailoverParams` (no JSON tags: exported field names).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct FailoverParams {
-    #[serde(rename = "TargetCluster", deserialize_with = "null_as_default")]
+    #[serde(rename = "TargetCluster")]
     pub target_cluster: String,
-    #[serde(rename = "SourceCluster", deserialize_with = "null_as_default")]
+    #[serde(rename = "SourceCluster")]
     pub source_cluster: String,
-    #[serde(rename = "BatchFailoverSize", deserialize_with = "null_as_default")]
+    #[serde(rename = "BatchFailoverSize")]
     pub batch_failover_size: i64,
-    #[serde(
-        rename = "BatchFailoverWaitTimeInSeconds",
-        deserialize_with = "null_as_default"
-    )]
+    #[serde(rename = "BatchFailoverWaitTimeInSeconds")]
     pub batch_failover_wait_time_in_seconds: i64,
     #[serde(rename = "Domains")]
     pub domains: Option<Vec<String>>,
     /// Go `time.Duration` (nanoseconds).
-    #[serde(rename = "DrillWaitTime", deserialize_with = "null_as_default")]
+    #[serde(rename = "DrillWaitTime")]
     pub drill_wait_time: i64,
     #[serde(rename = "GracefulFailoverTimeoutInSeconds")]
     pub graceful_failover_timeout_in_seconds: Option<i32>,
@@ -95,6 +92,18 @@ pub struct FailoverParams {
     #[serde(rename = "ClusterAttributes", skip_serializing_if = "Option::is_none")]
     pub cluster_attributes: Option<Vec<ClusterAttribute>>,
 }
+
+super::json::go_json_fields!(FailoverParams {
+    "TargetCluster" => target_cluster: scalar,
+    "SourceCluster" => source_cluster: scalar,
+    "BatchFailoverSize" => batch_failover_size: scalar,
+    "BatchFailoverWaitTimeInSeconds" => batch_failover_wait_time_in_seconds: scalar,
+    "Domains" => domains: optional_list,
+    "DrillWaitTime" => drill_wait_time: scalar,
+    "GracefulFailoverTimeoutInSeconds" => graceful_failover_timeout_in_seconds: pointer,
+    "ClusterAttributeRebalanceMap" => cluster_attribute_rebalance_map: map,
+    "ClusterAttributes" => cluster_attributes: optional_list,
+});
 
 /// Go `FailoverResult`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,12 +120,11 @@ pub struct FailoverResult {
 }
 
 /// Go `GetDomainsActivityParams`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct GetDomainsActivityParams {
-    #[serde(rename = "TargetCluster", deserialize_with = "null_as_default")]
+    #[serde(rename = "TargetCluster")]
     pub target_cluster: String,
-    #[serde(rename = "SourceCluster", deserialize_with = "null_as_default")]
+    #[serde(rename = "SourceCluster")]
     pub source_cluster: String,
     #[serde(rename = "Domains")]
     pub domains: Option<Vec<String>>,
@@ -124,19 +132,32 @@ pub struct GetDomainsActivityParams {
     pub cluster_attributes: Option<Vec<ClusterAttribute>>,
 }
 
+super::json::go_json_fields!(GetDomainsActivityParams {
+    "TargetCluster" => target_cluster: scalar,
+    "SourceCluster" => source_cluster: scalar,
+    "Domains" => domains: optional_list,
+    "ClusterAttributes" => cluster_attributes: optional_list,
+});
+
 /// Go `FailoverActivityParams`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct FailoverActivityParams {
     #[serde(rename = "Domains")]
     pub domains: Option<Vec<String>>,
-    #[serde(rename = "TargetCluster", deserialize_with = "null_as_default")]
+    #[serde(rename = "TargetCluster")]
     pub target_cluster: String,
     #[serde(rename = "GracefulFailoverTimeoutInSeconds")]
     pub graceful_failover_timeout_in_seconds: Option<i32>,
     #[serde(rename = "ClusterAttributes")]
     pub cluster_attributes: Option<Vec<ClusterAttribute>>,
 }
+
+super::json::go_json_fields!(FailoverActivityParams {
+    "Domains" => domains: optional_list,
+    "TargetCluster" => target_cluster: scalar,
+    "GracefulFailoverTimeoutInSeconds" => graceful_failover_timeout_in_seconds: pointer,
+    "ClusterAttributes" => cluster_attributes: optional_list,
+});
 
 /// Go `FailoverActivityResult`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,17 +198,18 @@ pub struct QueryResult {
 }
 
 /// Go `RebalanceParams`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct RebalanceParams {
-    #[serde(rename = "BatchFailoverSize", deserialize_with = "null_as_default")]
+    #[serde(rename = "BatchFailoverSize")]
     pub batch_failover_size: i64,
-    #[serde(
-        rename = "BatchFailoverWaitTimeInSeconds",
-        deserialize_with = "null_as_default"
-    )]
+    #[serde(rename = "BatchFailoverWaitTimeInSeconds")]
     pub batch_failover_wait_time_in_seconds: i64,
 }
+
+super::json::go_json_fields!(RebalanceParams {
+    "BatchFailoverSize" => batch_failover_size: scalar,
+    "BatchFailoverWaitTimeInSeconds" => batch_failover_wait_time_in_seconds: scalar,
+});
 
 /// Go `RebalanceResult`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,14 +222,18 @@ pub struct RebalanceResult {
 }
 
 /// Go `DomainRebalanceData`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct DomainRebalanceData {
     #[serde(rename = "DomainName")]
     pub domain_name: String,
     #[serde(rename = "PreferredCluster")]
     pub preferred_cluster: String,
 }
+
+super::json::go_json_fields!(DomainRebalanceData {
+    "DomainName" => domain_name: scalar,
+    "PreferredCluster" => preferred_cluster: scalar,
+});
 
 fn push_all(dst: &mut Option<Vec<String>>, src: &[String]) {
     if !src.is_empty() {
@@ -289,10 +315,9 @@ pub fn get_operator(memo: &BTreeMap<String, Vec<u8>>) -> String {
     }
 }
 
-fn decode_input<T: serde::de::DeserializeOwned>(raw: &[u8]) -> Result<Option<T>, WorkflowError> {
-    if raw.is_empty() {
-        return Ok(None);
-    }
+pub(super) fn decode_input<T: serde::de::DeserializeOwned>(
+    raw: &[u8],
+) -> Result<Option<T>, WorkflowError> {
     converter::decode::<Option<T>>(raw).map_err(|e| WorkflowError::generic(e.to_string()))
 }
 
@@ -425,23 +450,8 @@ pub async fn failover_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowRe
 /// Go returns the activity error itself from the workflow.
 pub(crate) fn activity_to_workflow_error(e: ActivityError) -> WorkflowError {
     match e {
-        ActivityError::Failed { reason, details } => WorkflowError::Failed { reason, details },
-        ActivityError::Canceled => WorkflowError::Canceled,
-        ActivityError::TimedOut(kind) => WorkflowError::Failed {
-            reason: format!("cadenceInternal:Timeout {}", timeout_type_name(kind)),
-            details: Vec::new(),
-        },
         ActivityError::Invalid(message) => generic_workflow_error(message),
-    }
-}
-
-pub(crate) fn timeout_type_name(kind: i32) -> String {
-    match kind {
-        1 => "START_TO_CLOSE".into(),
-        2 => "SCHEDULE_TO_START".into(),
-        3 => "SCHEDULE_TO_CLOSE".into(),
-        4 => "HEARTBEAT".into(),
-        _ => format!("TimeoutType({})", i64::from(kind) - 1),
+        other => other.into(),
     }
 }
 
@@ -538,8 +548,7 @@ async fn failover_domains_by_batch(
 
 /// Go `RebalanceWorkflow`.
 pub async fn rebalance_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowResult {
-    // Go dereferences params; a nil input panics there, here it decodes as zero.
-    let params = decode_input::<RebalanceParams>(&raw)?.unwrap_or_default();
+    let params = decode_input::<RebalanceParams>(&raw)?;
     ctx.observe_replay_activity(super::FAILOVER_ACTIVITY);
     let domain_data: Option<Vec<Option<DomainRebalanceData>>> = ctx
         .execute_activity_args(
@@ -559,6 +568,9 @@ pub async fn rebalance_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowR
 
     let mut result = RebalanceResult::default();
     while !per_cluster.is_empty() {
+        let params = params
+            .as_ref()
+            .ok_or_else(|| WorkflowError::DecisionTaskFailed(NIL_PARAMS_PANIC.to_owned()))?;
         // Go's map traversal can start with any cluster. Honor the recorded
         // choice on replay and use a stable order when scheduling new work.
         let recorded = ctx
@@ -690,6 +702,24 @@ pub(crate) fn fail(msg: impl AsRef<str>) -> ActivityFailure {
     }
 }
 
+const NIL_PARAMS_PANIC: &str = "runtime error: invalid memory address or nil pointer dereference";
+
+pub(super) fn decode_required_activity_params<T: serde::de::DeserializeOwned>(
+    raw: &[u8],
+) -> Result<T, ActivityFailure> {
+    converter::decode::<Option<T>>(raw)
+        .map_err(|e| fail(e.to_string()))?
+        .ok_or_else(|| {
+            let stack = std::backtrace::Backtrace::force_capture().to_string();
+            let mut details = converter::encode(NIL_PARAMS_PANIC).unwrap_or_default();
+            details.extend(converter::encode(&stack).unwrap_or_default());
+            ActivityFailure::Failed {
+                reason: REASON_PANIC.to_owned(),
+                details,
+            }
+        })
+}
+
 /// Go `getAllDomains`.
 pub(crate) async fn get_all_domains(
     fc: &FailoverContext,
@@ -736,11 +766,8 @@ pub async fn get_domains_activity(
     actx: ActivityContext,
     raw: Vec<u8>,
 ) -> ActivityOutput {
-    let params: Option<GetDomainsActivityParams> = if raw.is_empty() {
-        None
-    } else {
-        converter::decode(&raw).map_err(|e| fail(e.to_string()))?
-    };
+    let params: Option<GetDomainsActivityParams> =
+        converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
     let Some(params) = params else {
         return Err(fail(ERR_MSG_PARAMS_IS_NIL));
     };
@@ -783,8 +810,7 @@ pub async fn failover_activity(
     _actx: ActivityContext,
     raw: Vec<u8>,
 ) -> ActivityOutput {
-    let params: FailoverActivityParams =
-        converter::decode(&raw).map_err(|e| fail(e.to_string()))?;
+    let params: FailoverActivityParams = decode_required_activity_params(&raw)?;
     let attrs = params.cluster_attributes.clone().unwrap_or_default();
     let is_active_active = !attrs.is_empty();
     let mut result = FailoverActivityResult::default();
@@ -923,6 +949,51 @@ mod tests {
             d.data.insert("IsManagedByCadence".into(), " TRUE ".into());
         }
         d
+    }
+
+    #[test]
+    fn json_decodes_go_field_order_and_null_assignments() {
+        let params: FailoverParams = converter::decode(
+            br#"{
+                "TargetCluster":"first",
+                "targetcluster":"second",
+                "TARGETCLUSTER":null,
+                "BatchFailoverSize":4,
+                "batchfailoversize":null,
+                "Domains":["discarded"],
+                "domains":null,
+                "GracefulFailoverTimeoutInSeconds":10,
+                "gracefulfailovertimeoutinseconds":null,
+                "ClusterAttributes":[null,{"SCOPE":"region","Name":"us"}],
+                "ClusterAttributeRebalanceMap":{"region":{"US":"west"}},
+                "clusterattributerebalancemap":{"datacenter":{"A":"east"}}
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(params.target_cluster, "second");
+        assert_eq!(params.batch_failover_size, 4);
+        assert_eq!(params.domains, None);
+        assert_eq!(params.graceful_failover_timeout_in_seconds, None);
+        let attrs = params.cluster_attributes.unwrap();
+        assert_eq!(attrs[0], ClusterAttribute::default());
+        assert_eq!(attrs[1].scope, "region");
+        assert_eq!(attrs[1].name, "us");
+        let attributes = params.cluster_attribute_rebalance_map.unwrap();
+        assert_eq!(attributes["region"]["US"], "west");
+        assert_eq!(attributes["datacenter"]["A"], "east");
+    }
+
+    #[test]
+    fn null_activity_arguments_with_unguarded_pointers_report_go_panic() {
+        let Err(ActivityFailure::Failed { reason, details }) =
+            decode_required_activity_params::<FailoverActivityParams>(b"null")
+        else {
+            panic!("expected a nil-pointer activity failure");
+        };
+        assert_eq!(reason, REASON_PANIC);
+        let details = converter::decode_args(&details).unwrap();
+        assert_eq!(details[0], NIL_PARAMS_PANIC);
+        assert!(details[1].as_str().is_some());
     }
 
     #[test]

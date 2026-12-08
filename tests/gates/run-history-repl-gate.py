@@ -36,8 +36,9 @@ if args.task_dlq_failover and (args.database != 'cassandra' or args.rust_cluster
                               not os.environ.get('CADENCE_REPL_CASSANDRA_CONTAINER')):
     ap.error('Task DLQ failover requires the disposable Cassandra lane with Rust History on standby A')
 if args.worker_rebalance:
-    if args.database != 'mysql' or not args.rebalance_driver or (args.worker_rebalance == 'rust' and not args.rust_worker_binary):
-        ap.error('Worker rebalance requires MySQL, --rebalance-driver and --rust-worker-binary for the Rust arm')
+    if (args.database != 'mysql' or not os.environ.get('CADENCE_REPL_MYSQL_CONTAINER')
+            or not args.rebalance_driver or (args.worker_rebalance == 'rust' and not args.rust_worker_binary)):
+        ap.error('Worker rebalance requires the disposable MySQL lane, --rebalance-driver and --rust-worker-binary for the Rust arm')
     if args.rust_cluster or args.rust_history_binary:
         ap.error('Worker rebalance requires Go History on both clusters')
 elif not (args.rust_history_binary and args.rust_cluster):
@@ -393,6 +394,32 @@ def worker_rebalance_gate():
         record(f'{workflow_id}-started', rc == 0 and match is not None, output)
         return match[1] if rc == 0 and match else None
 
+    def mysql(query):
+        result = subprocess.run(
+            ['docker', 'exec', '-i', os.environ['CADENCE_REPL_MYSQL_CONTAINER'],
+             'mysql', '-uroot', '-pcadence', '--batch', '--skip-column-names', DB['B'][0]],
+            input=query, text=True, capture_output=True, timeout=40, check=True,
+        )
+        return result.stdout.strip()
+
+    def failover_activity_checkpoint(workflow_id, run_id):
+        rc, output = cli(ADDR['B'], '--domain', 'cadence-system', 'workflow', 'describe',
+                         '--wid', workflow_id, '--rid', run_id, timeout=8)
+        if rc != 0:
+            return False, output
+        description = json.loads(ANSI.sub('', output))
+        pending = next((activity for activity in description.get('PendingActivities') or []
+                        if activity.get('ActivityType', {}).get('name') == 'cadence-sys-failover-v2-activity'), {})
+        heartbeat = json.loads(pending.get('HeartbeatDetails') or '{}')
+        if heartbeat.get('NextIndex') != 1 or heartbeat.get('FailedDomains'):
+            return False, output
+        blocked = mysql("SELECT COUNT(*) FROM information_schema.processlist "
+                        "WHERE db = DATABASE() AND state = 'User sleep';")
+        if blocked != '1':
+            return False, f'blocked updates={blocked}; {output}'
+        (work / 'v2-activity-checkpoint.json').write_text(json.dumps(pending, indent=2))
+        return True, output
+
     def domain_state(name, phase, active, version, initial=None):
         left, err_a = observe('A', name, phase)
         right, err_b = observe('B', name, phase)
@@ -501,7 +528,8 @@ def worker_rebalance_gate():
     # These domains have no preferred cluster, so the legacy rebalance skips
     # them while the V2 workflow moves them explicitly in two batches.
     v2_domains = ['live-failover-v2-a', 'live-failover-v2-b']
-    for name in v2_domains:
+    checkpoint_domains = ['live-failover-heartbeat-a', 'live-failover-heartbeat-b']
+    for name in v2_domains + checkpoint_domains:
         rc, output = cli(ADDR['B'], '--domain', name, 'domain', 'register', '--rd', '1',
                          '--global_domain', 'true', '--active_cluster', cur['A'],
                          '--clusters', ','.join(cur.values()), '--domain_data', 'IsManagedByCadence=true')
@@ -540,7 +568,34 @@ def worker_rebalance_gate():
     record('go-v2-still-waiting-at-handoff', waiting, detail)
     if not waiting:
         return
-    kill(original)
+    # Go lists SQL domains by ID, so delay the second preference by that
+    # order. The failed update rolls back even if the client disconnects.
+    first, second = mysql(
+        "SELECT name FROM domains WHERE name IN ('live-failover-heartbeat-a', 'live-failover-heartbeat-b') ORDER BY id;"
+    ).splitlines()
+    checkpoint_id = 'worker-failover-v2-activity-handoff'
+    mysql(f"""DELIMITER //
+CREATE TRIGGER pause_second_failover BEFORE UPDATE ON domains FOR EACH ROW
+BEGIN
+  IF OLD.name = '{second}' THEN
+    DO SLEEP(20);
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'injected interrupted failover';
+  END IF;
+END//
+DELIMITER ;
+""")
+    try:
+        checkpoint_run = start_v2(checkpoint_id, {
+            'SourceClusters': [cur['A']], 'TargetCluster': cur['B'], 'Domains': checkpoint_domains,
+        })
+        if not checkpoint_run or not poll(
+            'go-v2-mid-activity-heartbeat',
+            lambda: failover_activity_checkpoint(checkpoint_id, checkpoint_run), 45, 0.25,
+        ):
+            return
+        kill(original)
+    finally:
+        mysql('DROP TRIGGER pause_second_failover;')
     stopped = procs[original].returncode == -signal.SIGKILL
     record('original-go-worker-b-sigkill', stopped, f'pid={procs[original].pid} exit={procs[original].returncode}')
     if not stopped or not inventory('handoff', fixed):
@@ -573,6 +628,25 @@ def worker_rebalance_gate():
         return resumed, str(events[-6:])
 
     if not poll('replacement-resumed-go-v2-run', v2_resumed, 120, 2):
+        return
+
+    def recovered_activity():
+        rc, _, history = show('B', checkpoint_id, checkpoint_run, 'cadence-system', 'v2-activity-resumed')
+        if rc != 0 or not isinstance(history, list) or not history:
+            return False, str(history)
+        close = history[-1].get('workflowExecutionCompletedEventAttributes')
+        if close is None:
+            return False, str(history[-3:])
+        result = json.loads(base64.b64decode(close['result']))
+        applied = [entry['DomainName'] for entry in result['SuccessDomains'] or []]
+        schedules = {event['eventId'] for event in history if event.get('activityTaskScheduledEventAttributes', {})
+                     .get('activityType', {}).get('name') == 'cadence-sys-failover-v2-activity'}
+        attempts = [event.get('activityTaskStartedEventAttributes', {}) for event in history]
+        retried = any(event.get('scheduledEventId') in schedules and event.get('attempt', 0) > 0
+                      for event in attempts)
+        return applied == [first, second] and not result['FailedDomains'] and retried, json.dumps(result)
+
+    if not poll('replacement-recovered-v2-activity-heartbeat', recovered_activity, 140, 2):
         return
     v2_history = json.loads((work / f'v2-after-B-{v2_id}.json').read_text())
     result_bytes = v2_history[-1]['workflowExecutionCompletedEventAttributes']['result']

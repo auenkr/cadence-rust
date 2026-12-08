@@ -219,7 +219,9 @@ fn map_archiver_error(e: ArchiverError) -> CadenceError {
         ArchiverError::EntityNotExists(m) => {
             cadence_api::errors::EntityNotExistsError::new(m).into()
         }
-        ArchiverError::Internal(m) | ArchiverError::Other(m) => InternalServiceError::new(m).into(),
+        ArchiverError::Internal(m) | ArchiverError::ServiceBusy(m) | ArchiverError::Other(m) => {
+            InternalServiceError::new(m).into()
+        }
     }
 }
 
