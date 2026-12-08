@@ -1,0 +1,62 @@
+# All-Rust MySQL echo benchmark, 2026-12-08
+
+Branch `t3/speed-20261208`, based on `c2fbae61c81f6936179751e16b02600dc54b5d3f`.
+All build, test, and benchmark commands run on standard GitHub Actions runners in the public repository.
+
+## Baseline scope
+
+Download a run with `scripts/ci/gh-run.sh summary <run-id> --keep`. Check
+`paired-benchmark/host.json` (`rust_services` and `service_images`) and
+`paired-benchmark/identities-*-rust.json` before comparing results.
+The candidate input for this task is `rust_services=frontend,matching,history,worker`.
+The driver uses TChannel, 1,024-byte echo payloads, and closed-loop concurrency 1/16/64.
+
+The [bc6756805 benchmark](benchmark-results-bc6756805-20261208.md) is confirmed
+all-Rust. On the EPYC 9V74 runner it measured c1/c16/c64 throughput of
+22.502/56.911/55.238 workflows/s versus Go 20.309/44.178/22.327. At c1, Rust
+p95/p99 were 144.041/278.071 ms versus Go 129.001/226.942 ms. Treat it as one
+runner sample.
+
+The three later runs cited in the upstream sync's variance note all used
+**Rust Frontend and Matching with Go History and Worker** in the candidate,
+according to their uploaded `host.json`. Their throughput deltas do not
+establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
+[48019082304](https://github.com/auenkr/cadence-rust/actions/runs/48019082304) ·
+[48019120674](https://github.com/auenkr/cadence-rust/actions/runs/48019120674) ·
+[48004834091](https://github.com/auenkr/cadence-rust/actions/runs/48004834091)
+
+## Changes and rationale
+
+- `d33cf3944` extends existing optional perf sampling to all four service
+  selections. `profile=matching` and `profile=worker` use the same
+  frame-pointer release build and measurement markers as History and Frontend.
+  The report records the selected services. Existing SQL general-log mode
+  remains available as `profile=2`. Default benchmarks leave profiling off.
+- `b077a8d7d` moves column values out of owned MySQL History result rows.
+  The [History profile](evidence/perf-history-profile-c64-20261124.md) identified
+  copies as a material CPU category, and the [long-history profile](evidence/perf-long-history-20261130.md)
+  attributed about 0.5% of total History CPU directly to MySQL result-decoding
+  copies. Each column is read once, so `take_opt` can transfer the value into
+  the same mysql-common conversion used by `get_opt` without cloning it.
+  SQL statements, ordering, retry rules, error mapping, and NULL-to-empty
+  blob conversion are unchanged. A same-job control measures this one change.
+- The [previous c1 hop trace](evidence/perf-c1-hop-trace-20261128.md) linked
+  the tail plateau to the 20-per-second transfer queue limiter shared with
+  Go. Faster processing can consume the burst sooner. The benchmark leaves
+  this limit and the Go-compatible MySQL pool defaults in place.
+
+## Dispatches
+
+| Run | Head | Inputs | Result |
+|---|---|---|---|
+| [Before, all-Rust](https://github.com/auenkr/cadence-rust/actions/runs/48121131310) | `d33cf3944` | Unprofiled two-arm, five repetitions | Pending |
+| [History CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121089376) | `d33cf3944` | One repetition, History perf | Pending |
+| [Matching CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121021362) | `d33cf3944` | One repetition, Matching perf | Pending |
+| [Three-arm change isolation](https://github.com/auenkr/cadence-rust/actions/runs/48121390060) | `b077a8d7d` | Three repetitions, Rust control `d33cf3944` | Pending |
+| [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48121305532) | `b077a8d7d` | fmt, uncached clippy and tests | Pending |
+| [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48121305324) | `b077a8d7d` | MySQL, Rust Worker, canary enabled | Pending |
+
+Profiling runs diagnose CPU use. The unprofiled runs provide throughput and
+latency evidence. A candidate speedup requires gains over Go at all three
+concurrencies on two independent runners and a comparison against the Rust
+control to establish the effect of the change.
