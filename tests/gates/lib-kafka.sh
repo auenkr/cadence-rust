@@ -28,8 +28,7 @@ kafka_sasl_tls() {
     printf 'subjectAltName=DNS:localhost\n' > san.ext
     openssl x509 -req -in broker.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out broker.pem -days 2 -extfile san.ext
     openssl pkcs12 -export -in broker.pem -inkey broker.key -certfile ca.pem -name broker -out keystore.p12 -passout pass:changeit
-    printf 'changeit' > creds
-    chmod 644 ca.pem keystore.p12 creds
+    chmod 644 ca.pem keystore.p12
   ) > "$ARTIFACTS/kafka-tls-setup.log" 2>&1 || return 1
   chmod 755 "$KAFKA_TLS_DIR"
   export CADENCE_KAFKA_TLS_DIR="$KAFKA_TLS_DIR"
@@ -37,8 +36,9 @@ kafka_sasl_tls() {
   KAFKA_EXTERNAL_PROTOCOL=SASL_SSL
   KAFKA_OPTIONS=(
     --volume "$KAFKA_TLS_DIR:/etc/kafka/secrets:ro"
-    --env KAFKA_SSL_KEYSTORE_FILENAME=keystore.p12 --env KAFKA_SSL_KEYSTORE_CREDENTIALS=creds
-    --env KAFKA_SSL_KEY_CREDENTIALS=creds --env KAFKA_SSL_KEYSTORE_TYPE=PKCS12
+    --env KAFKA_SSL_KEYSTORE_LOCATION=/etc/kafka/secrets/keystore.p12
+    --env KAFKA_SSL_KEYSTORE_PASSWORD=changeit --env KAFKA_SSL_KEY_PASSWORD=changeit
+    --env KAFKA_SSL_KEYSTORE_TYPE=PKCS12
     --env KAFKA_SASL_ENABLED_MECHANISMS=PLAIN
     --env KAFKA_LISTENER_NAME_EXTERNAL_SASL_ENABLED_MECHANISMS=PLAIN
     --env 'KAFKA_LISTENER_NAME_EXTERNAL_PLAIN_SASL_JAAS_CONFIG=org.apache.kafka.common.security.plain.PlainLoginModule required user_cadence="cadence-password";'

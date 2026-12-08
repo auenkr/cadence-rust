@@ -346,3 +346,5 @@ Reproduce the split gates with `docker-dropin-e2e.yml worker_impl=rust archival=
 ### Part 10 CI
 
 - The Worker package format, Clippy and tests succeeded for the hostname override at `1ae2d75a4132be1736fc8f38d0cee242595488fc`. [48075609317](https://github.com/auenkr/cadence-rust/actions/runs/48075609317)
+- The first authenticated lane for `02a0a0ff0` failed before either Worker started. The broker reported a null keystore location for the custom listener. The fixture now sets the standard Kafka keystore location and password properties. The Rust build for that run succeeded with SHA256 `d218e65455d1c98ed616254e13e855ea2d16bbe630fa6bef297706303c84ccbe`. [48076080575](https://github.com/auenkr/cadence-rust/actions/runs/48076080575)
+- CI rustfmt produced the scanner helper formatting patch for `acf0dbbfe`. [48077621864](https://github.com/auenkr/cadence-rust/actions/runs/48077621864)
