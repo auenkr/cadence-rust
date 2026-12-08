@@ -7,12 +7,15 @@ use crate::cassandra::{
 use crate::domain_audit::{DomainAuditLog, DomainAuditLogPage};
 use crate::history_contract::PersistenceError;
 use crate::matching_blob::BlobEncoding;
-use crate::matching_cassandra_exec::{bound, BoundValues};
+use crate::matching_cassandra_exec::{
+    bound, lwt_outcome, BoundValues, CqlExecutor, CqlStatement, ScyllaExecutor,
+};
 use crate::matching_domain_metadata::{
     DomainMetadataPersistence, GoDomainBlob, MatchingDomainMetadata,
 };
 use cadence_thrift::{protocol::Writer, value::write_struct, ToThrift};
 use chrono::{DateTime, Utc};
+use scylla::frame::types::{Consistency, SerialConsistency};
 use scylla::response::{PagingState, PagingStateResponse};
 use scylla::statement::{
     batch::{Batch, BatchType},
@@ -63,6 +66,12 @@ const DOMAIN_QUEUE_METADATA_UPDATE: &str = "UPDATE queue_metadata SET cluster_ac
 const DOMAIN_QUEUE_LAST_ID: &str =
     "SELECT message_id FROM queue WHERE queue_type=? ORDER BY message_id DESC LIMIT 1";
 const DOMAIN_QUEUE_INSERT: &str = "INSERT INTO queue (queue_type, message_id, message_payload, created_time) VALUES (?, ?, ?, ?) IF NOT EXISTS";
+const DOMAIN_QUEUE_DELETE_BEFORE: &str =
+    "DELETE FROM queue WHERE queue_type = ? and message_id < ?";
+const DOMAIN_QUEUE_WATERMARK: &str =
+    "SELECT domain_replication_watermark FROM queue WHERE queue_type = ? LIMIT 1";
+const DOMAIN_QUEUE_ADVANCE_WATERMARK: &str = "UPDATE queue SET domain_replication_watermark = ? WHERE queue_type = ? IF domain_replication_watermark = ?";
+const QUEUE_CAS_ATTEMPTS: usize = 8;
 const DOMAIN_QUEUE_READ: &str =
     "SELECT message_id, message_payload FROM queue WHERE queue_type=? AND message_id>? LIMIT ?";
 const DOMAIN_DLQ_READ: &str = "SELECT message_id, message_payload FROM queue WHERE queue_type=? AND message_id>? AND message_id<=? LIMIT ?";
@@ -79,6 +88,8 @@ pub struct CassandraDomainMetadataPersistence {
     driver: Arc<CassandraBlockingSession>,
     serialization_encoding: Arc<dyn Fn() -> String + Send + Sync>,
     metadata_reader: crate::matching_domain_metadata::CassandraDomainMetadataStore,
+    fence_queue: bool,
+    all_consistency_delete: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl std::fmt::Debug for CassandraDomainMetadataPersistence {
@@ -101,7 +112,19 @@ impl CassandraDomainMetadataPersistence {
             ),
             driver,
             serialization_encoding,
+            fence_queue: false,
+            all_consistency_delete: Arc::new(|| false),
         }
+    }
+
+    pub fn with_queue_settings(
+        mut self,
+        fence_queue: bool,
+        all_consistency_delete: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Self {
+        self.fence_queue = fence_queue;
+        self.all_consistency_delete = all_consistency_delete;
+        self
     }
 
     /// Append a ThriftRW domain task to Go's shared Cassandra queue schema.
@@ -109,6 +132,9 @@ impl CassandraDomainMetadataPersistence {
     /// surfaced as a condition failure, matching Go's current NoSQL queue
     /// behavior.
     pub fn enqueue_domain_replication_message(&self, payload: Vec<u8>) -> Result<i64, String> {
+        if self.fence_queue {
+            return self.enqueue_fenced(payload).map_err(queue_write_error_text);
+        }
         self.enqueue_queue_message(DOMAIN_REPLICATION_QUEUE_TYPE, payload, false)
             .map_err(queue_write_error_text)
     }
@@ -126,19 +152,60 @@ impl CassandraDomainMetadataPersistence {
         payload: Vec<u8>,
         dlq: bool,
     ) -> Result<i64, PersistenceError> {
+        let current_time = Utc::now();
+        let ack_levels = self.ensure_queue_ack_levels(queue_type, current_time)?;
+        let last_id = self.queue_last_message_id(queue_type)?;
+        let id = if dlq {
+            last_id + 1
+        } else {
+            crate::matching_domain_mysql::next_domain_replication_message_id(
+                last_id,
+                ack_levels.values().copied(),
+            )
+        };
+        let session = self.driver.session();
+        let result = self
+            .driver
+            .run(
+                session.query_unpaged(DOMAIN_QUEUE_INSERT, (queue_type, id, payload, current_time)),
+            )
+            .map_err(queue_write_error)?;
+        let rows = result.into_rows_result().map_err(queue_write_error)?;
+        let applied = rows
+            .maybe_first_row::<(bool,)>()
+            .map_err(queue_write_error)?
+            .map(|(value,)| value)
+            .ok_or_else(|| {
+                PersistenceError::Internal(
+                    "Cassandra queue insert LWT returned no result row".into(),
+                )
+            })?;
+        if applied {
+            Ok(id)
+        } else {
+            Err(PersistenceError::ConditionFailed(format!(
+                "domain replication queue message ID {id} already exists"
+            )))
+        }
+    }
+
+    fn ensure_queue_ack_levels(
+        &self,
+        queue_type: i32,
+        current_time: DateTime<Utc>,
+    ) -> Result<std::collections::HashMap<String, i64>, PersistenceError> {
         use std::collections::HashMap;
         let session = self.driver.session();
-        let current_time = Utc::now();
         let ack_result = self
             .driver
             .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
             .map_err(queue_write_error)?;
         let ack_rows = ack_result.into_rows_result().map_err(queue_write_error)?;
         let mut ack_rows = ack_rows
-            .rows::<(HashMap<String, i64>, i64)>()
+            .rows::<(Option<HashMap<String, i64>>, i64)>()
             .map_err(queue_write_error)?;
-        let ack_levels = if let Some(row) = ack_rows.next() {
-            row.map_err(queue_write_error)?.0
+        if let Some(row) = ack_rows.next() {
+            Ok(row.map_err(queue_write_error)?.0.unwrap_or_default())
         } else {
             let empty = HashMap::<String, i64>::new();
             let result = self
@@ -164,56 +231,120 @@ impl CassandraDomainMetadataPersistence {
                 .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
                 .map_err(queue_write_error)?;
             let rows = result.into_rows_result().map_err(queue_write_error)?;
-            rows.maybe_first_row::<(HashMap<String, i64>, i64)>()
+            rows.maybe_first_row::<(Option<HashMap<String, i64>>, i64)>()
                 .map_err(queue_write_error)?
-                .map(|(levels, _)| levels)
+                .map(|(levels, _)| levels.unwrap_or_default())
                 .ok_or_else(|| {
                     PersistenceError::Internal(
                         "Cassandra queue metadata row was not created".into(),
                     )
-                })?
-        };
+                })
+        }
+    }
+
+    fn queue_last_message_id(&self, queue_type: i32) -> Result<i64, PersistenceError> {
+        let session = self.driver.session();
         let last_result = self
             .driver
             .run(session.query_unpaged(DOMAIN_QUEUE_LAST_ID, (queue_type,)))
             .map_err(queue_write_error)?;
         let rows = last_result.into_rows_result().map_err(queue_write_error)?;
-        let last_id = rows
-            .maybe_first_row::<(i64,)>()
+        Ok(rows
+            .maybe_first_row::<(Option<i64>,)>()
             .map_err(queue_write_error)?
-            .map(|(id,)| id)
-            .unwrap_or(-1);
-        let id = if dlq {
-            last_id + 1
-        } else {
-            crate::matching_domain_mysql::next_domain_replication_message_id(
-                last_id,
-                ack_levels.values().copied(),
-            )
-        };
+            .and_then(|(id,)| id)
+            .unwrap_or(-1))
+    }
+
+    fn queue_watermark(&self) -> Result<Option<i64>, PersistenceError> {
+        let session = self.driver.session();
         let result = self
             .driver
-            .run(
-                session.query_unpaged(DOMAIN_QUEUE_INSERT, (queue_type, id, payload, current_time)),
-            )
+            .run(session.query_unpaged(DOMAIN_QUEUE_WATERMARK, (DOMAIN_REPLICATION_QUEUE_TYPE,)))
             .map_err(queue_write_error)?;
         let rows = result.into_rows_result().map_err(queue_write_error)?;
-        let applied = rows
-            .maybe_first_row::<(bool,)>()
+        Ok(rows
+            .maybe_first_row::<(Option<i64>,)>()
             .map_err(queue_write_error)?
-            .map(|(value,)| value)
-            .ok_or_else(|| {
-                PersistenceError::Internal(
-                    "Cassandra queue insert LWT returned no result row".into(),
-                )
-            })?;
-        if applied {
-            Ok(id)
-        } else {
-            Err(PersistenceError::ConditionFailed(format!(
-                "domain replication queue message ID {id} already exists"
-            )))
+            .and_then(|(watermark,)| watermark))
+    }
+
+    fn fenced_queue_candidate(
+        &self,
+        current_time: DateTime<Utc>,
+    ) -> Result<(Option<i64>, i64), PersistenceError> {
+        // Read the fence first. A writer or purger that changes it before the
+        // conditional batch commits invalidates this candidate even if its row
+        // has already been deleted.
+        let watermark = self.queue_watermark()?;
+        let levels = self.ensure_queue_ack_levels(DOMAIN_REPLICATION_QUEUE_TYPE, current_time)?;
+        let tail = self.queue_last_message_id(DOMAIN_REPLICATION_QUEUE_TYPE)?;
+        let id = levels
+            .into_values()
+            .chain(watermark)
+            .fold(tail, i64::max)
+            .checked_add(1)
+            .ok_or_else(|| PersistenceError::Internal("domain replication queue ID exhausted".into()))?;
+        Ok((watermark, id))
+    }
+
+    fn try_enqueue_fenced(
+        &self,
+        watermark: Option<i64>,
+        id: i64,
+        payload: &[u8],
+        current_time: DateTime<Utc>,
+    ) -> Result<bool, PersistenceError> {
+        // Cassandra commits the static watermark and the new clustering row in
+        // one Paxos transaction on the outbound queue partition.
+        let mut batch = Batch::new(BatchType::Logged);
+        batch.set_serial_consistency(Some(SerialConsistency::Serial));
+        batch.append_statement(Statement::new(DOMAIN_QUEUE_ADVANCE_WATERMARK));
+        batch.append_statement(Statement::new(DOMAIN_QUEUE_INSERT));
+        let session = self.driver.session();
+        let result = self.driver.run(session.batch(
+            &batch,
+            (
+                (id, DOMAIN_REPLICATION_QUEUE_TYPE, watermark),
+                (DOMAIN_REPLICATION_QUEUE_TYPE, id, payload, current_time),
+            ),
+        )).map_err(queue_write_error)?;
+        Ok(lwt_outcome(result).map_err(queue_write_error)?.applied)
+    }
+
+    fn enqueue_fenced(&self, payload: Vec<u8>) -> Result<i64, PersistenceError> {
+        let current_time = Utc::now();
+        for _ in 0..QUEUE_CAS_ATTEMPTS {
+            let (watermark, id) = self.fenced_queue_candidate(current_time)?;
+            if self.try_enqueue_fenced(watermark, id, &payload, current_time)? {
+                return Ok(id);
+            }
         }
+        Err(PersistenceError::ConditionFailed(
+            "domain replication queue watermark changed during enqueue".into(),
+        ))
+    }
+
+    fn fence_queue_before_purge(&self, boundary: i64) -> Result<(), PersistenceError> {
+        let session = self.driver.session();
+        let mut advance = Statement::new(DOMAIN_QUEUE_ADVANCE_WATERMARK);
+        advance.set_serial_consistency(Some(SerialConsistency::Serial));
+        for _ in 0..QUEUE_CAS_ATTEMPTS {
+            let watermark = self.queue_watermark()?;
+            if watermark.is_some_and(|watermark| watermark >= boundary) {
+                return Ok(());
+            }
+            let result = self.driver.run(session.query_unpaged(
+                advance.clone(),
+                (boundary, DOMAIN_REPLICATION_QUEUE_TYPE, watermark),
+            )).map_err(queue_write_error)?;
+            if lwt_outcome(result).map_err(queue_write_error)?.applied {
+                return Ok(());
+            }
+        }
+        Err(PersistenceError::ConditionFailed(
+            "domain replication queue watermark changed during purge".into(),
+        ))
     }
 
     /// Read ordered domain queue rows after the supplied cursor.
@@ -392,10 +523,11 @@ impl CassandraDomainMetadataPersistence {
             .into_rows_result()
             .map_err(|error| error.to_string())?;
         let current = rows
-            .maybe_first_row::<(HashMap<String, i64>, i64)>()
+            .maybe_first_row::<(Option<HashMap<String, i64>>, i64)>()
             .map_err(|error| error.to_string())?
             .ok_or_else(|| "Cassandra domain replication queue metadata is missing".to_string())?;
-        let (mut levels, version) = current;
+        let (levels, version) = current;
+        let mut levels = levels.unwrap_or_default();
         if levels
             .get(&cluster_name)
             .is_some_and(|old| *old >= message_id)
@@ -410,14 +542,7 @@ impl CassandraDomainMetadataPersistence {
                 (levels, version + 1, Utc::now(), queue_type, version),
             ))
             .map_err(|error| error.to_string())?;
-        let rows = result
-            .into_rows_result()
-            .map_err(|error| error.to_string())?;
-        let applied = rows
-            .maybe_first_row::<(bool,)>()
-            .map_err(|error| error.to_string())?
-            .map(|(value,)| value)
-            .ok_or_else(|| "Cassandra queue ack LWT returned no result row".to_string())?;
+        let applied = lwt_outcome(result).map_err(|error| error.to_string())?.applied;
         if applied {
             Ok(())
         } else {
@@ -451,9 +576,9 @@ impl CassandraDomainMetadataPersistence {
             .into_rows_result()
             .map_err(|error| error.to_string())?;
         Ok(rows
-            .maybe_first_row::<(HashMap<String, i64>, i64)>()
+            .maybe_first_row::<(Option<HashMap<String, i64>>, i64)>()
             .map_err(|error| error.to_string())?
-            .map(|(levels, _)| levels)
+            .and_then(|(levels, _)| levels)
             .unwrap_or_default())
     }
 
@@ -1009,6 +1134,35 @@ impl DomainMetadataPersistence for CassandraDomainMetadataPersistence {
             cluster_name,
             message_id,
         )
+    }
+
+    fn delete_domain_replication_messages_before(&self, message_id: i64) -> Result<(), String> {
+        if !self.fence_queue {
+            return Err("Cassandra domain replication purge requires fenced writers".into());
+        }
+        self.fence_queue_before_purge(message_id)
+            .map_err(queue_write_error_text)?;
+
+        let executor = ScyllaExecutor::new(self.driver.clone());
+        let values = || vec![bound(DOMAIN_REPLICATION_QUEUE_TYPE), bound(message_id)];
+        if !(self.all_consistency_delete)() {
+            return executor
+                .exec(&CqlStatement::new(DOMAIN_QUEUE_DELETE_BEFORE), values())
+                .map_err(|error| error.to_string());
+        }
+        let all = CqlStatement::with_consistency(DOMAIN_QUEUE_DELETE_BEFORE, Consistency::All);
+        match executor.exec(&all, values()) {
+            Err(error) if error.is_unavailable() => {
+                eprintln!("Cassandra domain replication queue ALL delete unavailable: {error}");
+                let fallback = CqlStatement::with_consistency(
+                    DOMAIN_QUEUE_DELETE_BEFORE,
+                    Consistency::LocalQuorum,
+                );
+                executor.exec(&fallback, values())
+            }
+            result => result,
+        }
+        .map_err(|error| error.to_string())
     }
 
     fn get_domain_replication_ack_levels(

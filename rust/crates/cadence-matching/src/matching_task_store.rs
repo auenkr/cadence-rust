@@ -288,6 +288,7 @@ pub fn open_configured_default_store(
             ),
         );
         let domain_all_consistency_delete = all_consistency_delete.clone();
+        let queue_all_consistency_delete = all_consistency_delete.clone();
         let task_store = Arc::new(
             cadence_persistence::matching_cassandra::CassandraMatchingTaskStore::with_all_consistency_delete(
                 driver.clone(),
@@ -346,6 +347,10 @@ pub fn open_configured_default_store(
                     driver,
                     serialization_encoding,
                     active_cluster_name,
+                )
+                .with_queue_settings(
+                    nosql.domain_replication_queue_fencing,
+                    queue_all_consistency_delete,
                 ),
             )),
         });

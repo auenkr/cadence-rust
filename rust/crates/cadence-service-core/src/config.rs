@@ -1179,6 +1179,10 @@ pub struct NosqlConfig {
     pub consistency: String,
     #[serde(default, rename = "serialConsistency")]
     pub serial_consistency: String,
+    /// Enables the Cassandra outbound queue write fence and Worker purge.
+    /// All writers to this keyspace must use the fence before enabling purge.
+    #[serde(default, rename = "domainReplicationQueueFencing")]
+    pub domain_replication_queue_fencing: bool,
     #[serde(default, rename = "connectAttributes")]
     pub connect_attributes: HashMap<String, String>,
     #[serde(default, rename = "hostSelectionPolicy")]

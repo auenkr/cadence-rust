@@ -1,13 +1,18 @@
-//! Go's outbound domain replication queue housekeeping for SQL backends.
-use std::{sync::Arc, time::Duration};
+//! Go's outbound domain replication queue housekeeping.
+use std::{sync::Arc, time::{Duration, Instant}};
 
 use cadence_persistence::matching_domain_metadata::DomainMetadataPersistence;
 use tokio::{sync::watch, task::JoinHandle, time};
+
+use crate::metrics::Sink;
+use crate::scanner::persistence_metrics::{ErrorClass, Request};
 
 const INTERVAL: Duration = Duration::from_secs(5 * 60);
 
 pub(crate) fn start(
     store: Arc<dyn DomainMetadataPersistence>,
+    metrics: Sink,
+    manual_latency_histogram: bool,
     mut stop: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
@@ -20,7 +25,12 @@ pub(crate) fn start(
                 _ = ticks.tick() => {}
             }
             let store = store.clone();
-            match tokio::task::spawn_blocking(move || purge_once(store.as_ref())).await {
+            let metrics = metrics.clone();
+            match tokio::task::spawn_blocking(move || {
+                purge_once(store.as_ref(), &metrics, manual_latency_histogram)
+            })
+            .await
+            {
                 Ok(Ok(())) => {}
                 Ok(Err(err)) => eprintln!("worker domain replication queue purge failed: {err}"),
                 Err(err) => eprintln!("worker domain replication queue purge task failed: {err}"),
@@ -29,12 +39,45 @@ pub(crate) fn start(
     })
 }
 
-fn purge_once(store: &dyn DomainMetadataPersistence) -> Result<(), String> {
-    let acks = store.get_domain_replication_ack_levels()?;
+fn purge_once(
+    store: &dyn DomainMetadataPersistence,
+    metrics: &Sink,
+    manual_latency_histogram: bool,
+) -> Result<(), String> {
+    let acks = metered(metrics, manual_latency_histogram, "GetAckLevel", || {
+        store.get_domain_replication_ack_levels()
+    })?;
     if let Some(minimum) = purge_boundary(acks.into_values()) {
-        store.delete_domain_replication_messages_before(minimum)?;
+        metered(metrics, manual_latency_histogram, "DeleteQueueMessages", || {
+            store.delete_domain_replication_messages_before(minimum)
+        })?;
     }
     Ok(())
+}
+
+fn metered<T>(
+    metrics: &Sink,
+    manual_latency_histogram: bool,
+    operation: &'static str,
+    call: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let request = Request {
+        operation,
+        domain: None,
+        is_retry: false,
+    };
+    request.started(metrics);
+    let start = Instant::now();
+    let result = call();
+    let error = result.as_ref().err().map(|error| {
+        if error == crate::persistence_ratelimit::LIMIT_EXCEEDED {
+            ErrorClass::Busy
+        } else {
+            ErrorClass::Internal
+        }
+    });
+    request.finished(metrics, start.elapsed(), error, manual_latency_histogram);
+    result
 }
 
 fn purge_boundary(acks: impl IntoIterator<Item = i64>) -> Option<i64> {
@@ -92,7 +135,7 @@ mod tests {
             store
                 .enqueue_domain_replication_dlq_message(vec![43])
                 .unwrap();
-            purge_once(store).unwrap();
+            purge_once(store, &crate::metrics::noop(), false).unwrap();
             assert_eq!(
                 store
                     .read_domain_replication_messages(-1, 10)
@@ -107,7 +150,7 @@ mod tests {
             store
                 .update_domain_replication_ack_level("slow".into(), 2)
                 .unwrap();
-            purge_once(store).unwrap();
+            purge_once(store, &crate::metrics::noop(), false).unwrap();
             let retained = store.read_domain_replication_messages(-1, 10).unwrap();
             assert!(retained.into_iter().map(|row| row.id).eq([2, 3]));
             assert_eq!(store.domain_replication_dlq_size().unwrap(), 1);
