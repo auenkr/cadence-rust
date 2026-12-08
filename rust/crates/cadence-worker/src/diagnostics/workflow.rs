@@ -19,6 +19,7 @@ use cadence_service_core::matching_metrics::{
     HistogramSpec, CADENCE_CLIENT_ERRORS, CADENCE_CLIENT_LATENCY, CADENCE_CLIENT_LATENCY_NS,
     CADENCE_CLIENT_REQUESTS,
 };
+use rdkafka::producer::Producer as _;
 use serde::{Deserialize, Serialize};
 
 use super::invariants as inv;
@@ -1296,19 +1297,22 @@ fn record_client_result(
 
 async fn emit_usage_logs_activity(
     dc: DiagnosticsContext,
-    _actx: ActivityContext,
+    actx: ActivityContext,
     raw: Vec<u8>,
 ) -> ActivityOutput {
     let info: UsageDataInput =
         converter::decode(&raw).map_err(|e| ActivityFailure::generic(e.to_string()))?;
-    let Some(kafka) = dc.kafka.as_ref() else {
+    let Some(kafka) = dc.kafka else {
         eprintln!(
             "messaging client is not provided, skipping emitting wf-diagnostics usage logs domain={}",
             info.domain
         );
         return Ok(None);
     };
-    let (producer, topic) = match new_producer(kafka) {
+    let startup_timeout = actx
+        .remaining_time()
+        .unwrap_or(activity_options().start_to_close);
+    let (producer, topic) = match new_producer(kafka, startup_timeout).await {
         Ok(p) => p,
         Err(_) => {
             eprintln!(
@@ -1360,18 +1364,27 @@ async fn emit_usage_logs_activity(
     Ok(None)
 }
 
-/// Go `messagingClient.NewProducer(WfDiagnosticsAppName)`.
-fn new_producer(
-    kafka: &KafkaConfig,
+/// Sarama's synchronous producer refreshes broker metadata before it is usable.
+async fn new_producer(
+    kafka: KafkaConfig,
+    timeout: Duration,
 ) -> Result<(rdkafka::producer::FutureProducer, String), String> {
     let (topic, brokers) = kafka.producer_target(WF_DIAGNOSTICS_APP_NAME)?;
     let mut cc = rdkafka::config::ClientConfig::new();
     cc.set("bootstrap.servers", brokers.join(","));
     crate::messaging::kafka::apply_auth(&mut cc, &kafka.tls, &kafka.sasl)?;
-    let p = cc
+    let producer: rdkafka::producer::FutureProducer = cc
         .create()
         .map_err(|e: rdkafka::error::KafkaError| e.to_string())?;
-    Ok((p, topic))
+    tokio::task::spawn_blocking(move || {
+        producer
+            .client()
+            .fetch_metadata(None, timeout)
+            .map_err(|error| error.to_string())?;
+        Ok((producer, topic))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 // ---------------------------------------------------------------- workflows
@@ -1772,6 +1785,22 @@ pub fn register_sdk(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn optional_usage_producer_requires_broker_metadata() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let config = serde_yaml::from_str(&format!(
+            "applications: {{workflow-diagnostics: {{topic: usage}}}}\n\
+             topics: {{usage: {{cluster: test}}}}\n\
+             clusters: {{test: {{brokers: ['{}']}}}}",
+            listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        // A listening socket can accept TCP without answering Kafka requests.
+        assert!(new_producer(config, Duration::from_millis(100))
+            .await
+            .is_err());
+    }
 
     fn ev(id: i64, secs: i64, a: A) -> pb::HistoryEvent {
         pb::HistoryEvent {
