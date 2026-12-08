@@ -686,6 +686,8 @@ mod tests {
         let raw = message(0, "thriftrw", versioned(&start.to_thrift()));
         let m = AsyncRequestMessage::decode(&raw).unwrap();
         assert_eq!(m.partition_key.as_deref(), Some("wid"));
+        assert!(m.domain_name.is_none());
+        assert!(m.request_id.is_none());
         assert_eq!(m.type_name(), "StartWorkflowExecutionAsyncRequest");
         assert_eq!(
             m.sorted_headers(),
@@ -694,6 +696,21 @@ mod tests {
         let decoded: StartWorkflowExecutionAsyncRequest =
             decode_payload(&m.payload, m.encoding.as_deref().unwrap()).unwrap();
         assert_eq!(decoded, start);
+    }
+
+    #[test]
+    fn decodes_identity_fields_from_updated_async_request_message() {
+        let raw = versioned(&Struct {
+            fields: vec![
+                (10, Value::Bytes(b"wid".to_vec())),
+                (20, Value::Bytes(b"domain".to_vec())),
+                (22, Value::Bytes(b"request".to_vec())),
+            ],
+        });
+        let message = AsyncRequestMessage::decode(&raw).unwrap();
+        assert_eq!(message.partition_key.as_deref(), Some("wid"));
+        assert_eq!(message.domain_name.as_deref(), Some("domain"));
+        assert_eq!(message.request_id.as_deref(), Some("request"));
     }
 
     #[test]

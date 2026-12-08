@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/uber/cadence/.gen/go/shared"
+	"github.com/uber/cadence/.gen/go/sqlblobs"
 	"github.com/uber/cadence/common/codec"
 	"github.com/uber/cadence/common/constants"
 )
@@ -55,7 +56,24 @@ func main() {
 	require(signal.Request.GetWorkflowType().GetName() == "Order", "wrong signal workflow type")
 	require(signal.Request.GetTaskList().GetName() == "orders", "wrong signal task list")
 	require(signal.Request.GetSignalName() == "refresh", "lost signal name")
+	for i, kind := range []sqlblobs.AsyncRequestType{
+		sqlblobs.AsyncRequestTypeStartWorkflowExecutionAsyncRequest,
+		sqlblobs.AsyncRequestTypeSignalWithStartWorkflowExecutionAsyncRequest,
+	} {
+		var envelope sqlblobs.AsyncRequestMessage
+		if err := encoder.Decode(read(fmt.Sprintf("history-%d.bin", i+1)), &envelope); err != nil {
+			panic(fmt.Errorf("Go rejected Rust History envelope: %w", err))
+		}
+		require(envelope.GetPartitionKey() == "wf-1", "wrong History envelope partition key")
+		require(envelope.GetType() == kind, "wrong History envelope type")
+		require(envelope.GetDomainName() == "demo", "wrong History envelope domain")
+		require(envelope.GetRequestID() == "request-1", "wrong History envelope request ID")
+		require(envelope.GetEncoding() == "thriftrw", "wrong History envelope inner encoding")
+		require(bytes.Equal(envelope.GetPayload(), []byte{0x59, 0}), "wrong History envelope payload")
+		require(bytes.Equal(envelope.GetHeader().GetFields()["k"], []byte("v")), "wrong History envelope header")
+	}
 	if err := json.NewEncoder(os.Stdout).Encode(map[string]bool{
+		"go_decodes_rust_history_envelope":         true,
 		"go_decodes_rust_async_start": true,
 		"go_decodes_rust_async_signal_with_start": true,
 		"go_rejects_unversioned_payload": true,

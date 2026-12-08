@@ -384,6 +384,10 @@ pub fn production_publisher(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cadence_proto::history::EnqueueAsyncWorkflowMessageRequest;
+    use cadence_service_core::matching_metrics::RecordingMetricSink;
+    use cadence_thrift::value::read_struct;
+    use cadence_thrift::Reader;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Domains(AsyncWorkflowConfiguration);
@@ -577,5 +581,130 @@ mod tests {
         .unwrap();
         let err = p.publish(msg(0)).await.unwrap_err();
         assert!(matches!(err, CadenceError::Internal(_)));
+    }
+
+    #[derive(Default)]
+    struct HistoryClient {
+        requests: Mutex<Vec<EnqueueAsyncWorkflowMessageRequest>>,
+        fail: bool,
+    }
+
+    #[tonic::async_trait]
+    impl HistoryQueueClient for HistoryClient {
+        async fn enqueue(&self, request: EnqueueAsyncWorkflowMessageRequest) -> Result<(), CadenceError> {
+            self.requests.lock().unwrap().push(request);
+            if self.fail {
+                return Err(cadence_api::errors::ServiceBusyError::new("shard moved").into());
+            }
+            Ok(())
+        }
+    }
+
+    fn history_queues() -> HashMap<String, AsyncWorkflowQueueProviderConfig> {
+        serde_yaml::from_str("fast: {type: history, config: {}}").unwrap()
+    }
+
+    #[tokio::test]
+    async fn history_queue_routes_both_async_apis_and_preserves_the_envelope() {
+        let client = Arc::new(HistoryClient::default());
+        for (kind, config) in [
+            (0, enabled("fast")),
+            (1, AsyncWorkflowConfiguration {
+                enabled: true,
+                queue_type: "history".into(),
+                queue_config: Some(DataBlob {
+                    data: b"{}".to_vec(),
+                    encoding_type: Some(cadence_api::enums::EncodingType::JSON),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        ] {
+            let p = production_publisher(
+                Arc::new(Domains(config)),
+                history_queues(),
+                Some(client.clone()),
+                16,
+                Arc::new(RecordingMetricSink::default()),
+            )
+            .unwrap();
+            p.publish(msg(kind)).await.unwrap();
+        }
+        let requests = client.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        for (request, request_type) in requests.iter().zip([1, 2]) {
+            assert_eq!(request.shard_id, crate::workflow_matching::workflow_id_to_history_shard("wf-1", 16));
+            assert_eq!(request.domain_name, "demo");
+            assert_eq!(request.workflow_id, "wf-1");
+            assert_eq!(request.request_id, "request-1");
+            assert_eq!(request.request_type, request_type);
+            let payload = request.payload.as_ref().unwrap();
+            assert_eq!(payload.encoding_type, 1);
+            assert_eq!(payload.data[0], 0x59);
+            let envelope = read_struct(&mut Reader::new(&payload.data[1..])).unwrap();
+            let value = |id| envelope.fields.iter().find(|(key, _)| *key == id).map(|(_, value)| value);
+            assert_eq!(value(10), Some(&Value::Bytes(b"wf-1".to_vec())));
+            assert_eq!(value(12), Some(&Value::I32(request_type - 1)));
+            assert_eq!(value(16), Some(&Value::Bytes(b"thriftrw".to_vec())));
+            assert_eq!(value(18), Some(&Value::Bytes(vec![0x59, 0])));
+            assert_eq!(value(20), Some(&Value::Bytes(b"demo".to_vec())));
+            assert_eq!(value(22), Some(&Value::Bytes(b"request-1".to_vec())));
+            assert_eq!(
+                value(14),
+                Some(&Value::Struct(Struct {
+                    fields: vec![(10, Value::Map(vec![(Value::Bytes(b"k".to_vec()), Value::Bytes(b"v".to_vec()))]))],
+                })),
+            );
+            if let Some(path) = std::env::var_os("FRONTEND_ASYNC_WIRE_EVIDENCE") {
+                let path = std::path::PathBuf::from(path);
+                std::fs::create_dir_all(&path).unwrap();
+                std::fs::write(path.join(format!("history-{request_type}.bin")), &payload.data).unwrap();
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn history_queue_requires_identity_and_propagates_history_errors() {
+        let client = Arc::new(HistoryClient {
+            fail: true,
+            ..Default::default()
+        });
+        let metrics = Arc::new(RecordingMetricSink::default());
+        let p = production_publisher(
+            Arc::new(Domains(enabled("fast"))),
+            history_queues(),
+            Some(client.clone()),
+            16,
+            metrics.clone(),
+        )
+        .unwrap();
+        let mut missing_domain = msg(0);
+        missing_domain.domain.clear();
+        let mut missing_request = msg(0);
+        missing_request.request_id.clear();
+        for (request, message) in [
+            (missing_domain, "Domain is required for async requests on a history-backed queue."),
+            (missing_request, "RequestID is required for async requests on a history-backed queue."),
+            (msg(42), "unsupported async request type AsyncRequestType(42)"),
+        ] {
+            let error = p.publish(request).await.unwrap_err();
+            assert!(matches!(error, CadenceError::BadRequest(ref error) if error.to_string() == message));
+        }
+        assert!(client.requests.lock().unwrap().is_empty());
+        let error = p.publish(msg(0)).await.unwrap_err();
+        assert!(matches!(error, CadenceError::ServiceBusy(ref error) if error.to_string() == "shard moved"));
+        assert_eq!(client.requests.lock().unwrap().len(), 1);
+        let events = metrics.events();
+        assert!(events.iter().all(|event| event.tags["topic"] == "history"));
+        assert_eq!(events.iter().filter(|event| event.name == "cadence_client_errors").count(), 4);
+    }
+
+    #[test]
+    fn history_producer_requires_client_and_positive_shard_count() {
+        let metrics = Arc::new(RecordingMetricSink::default());
+        assert!(HistoryProducer::new(None, 16, metrics.clone()).is_err());
+        let client = Arc::new(HistoryClient::default());
+        assert!(HistoryProducer::new(Some(client.clone()), 0, metrics.clone()).is_err());
+        assert!(HistoryProducer::new(Some(client), 16, metrics).is_ok());
     }
 }

@@ -254,6 +254,30 @@ mod tests {
     }
 
     #[test]
+    fn history_queue_is_registered_with_no_worker_consumer() {
+        let cfg = serde_yaml::from_str("q1: {type: history, config: {}}").unwrap();
+        let provider = Provider::new(&cfg).unwrap();
+        let history = provider.get_predefined_queue("q1").unwrap();
+        assert_eq!(history.id(), "history");
+        assert!(history.create_consumer().unwrap().is_none());
+
+        for (encoding_type, data, valid) in [
+            (EncodingType::JSON, &b"{}"[..], true),
+            (EncodingType::JSON, &b"{"[..], false),
+            (EncodingType::ThriftRW, &b"{}"[..], false),
+        ] {
+            let blob = DataBlob {
+                encoding_type: Some(encoding_type),
+                data: data.to_vec(),
+                ..Default::default()
+            };
+            assert_eq!(provider.get_queue("history", Some(&blob)).is_ok(), valid);
+        }
+        let invalid = serde_yaml::from_str("q1: {type: history, config: []}").unwrap();
+        assert!(Provider::new(&invalid).is_err());
+    }
+
+    #[test]
     fn inline_json_blob_matches_keys_case_insensitively() {
         let p = Provider::default();
         let blob = DataBlob {
