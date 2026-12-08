@@ -220,6 +220,7 @@ pub(super) fn matching_metadata<T>(request: &mut tonic::Request<T>) {
 
 /// `TransferDependencies` over the real matching client, visibility writer and domain cache.
 pub struct TransferDepsImpl {
+    dlq_writer: Arc<dyn TaskDLQWriter>,
     env: Arc<HistoryEnv>,
     domains: Arc<dyn DomainCache>,
     /// Go `persistence/wrappers/sampled` write limiters; present only when
@@ -275,7 +276,7 @@ impl VisibilitySampling {
 }
 
 impl TransferDepsImpl {
-    pub fn new(env: Arc<HistoryEnv>) -> Arc<Self> {
+    pub fn new(env: Arc<HistoryEnv>, dlq_writer: Arc<dyn TaskDLQWriter>) -> Arc<Self> {
         let domains = env.domain_cache.clone() as Arc<dyn DomainCache>;
         let sampling = (env.config.enable_visibility_sampling)().then(|| {
             VisibilitySampling::new(
@@ -287,6 +288,7 @@ impl TransferDepsImpl {
             env,
             domains,
             sampling,
+            dlq_writer,
         })
     }
 
@@ -376,7 +378,7 @@ impl TransferDependencies for TransferDepsImpl {
     }
 
     fn dlq_writer(&self) -> Arc<dyn TaskDLQWriter> {
-        self.env.persistence.task_dlq_writer.clone()
+        self.dlq_writer.clone()
     }
 
     fn history_task_dlq_mode(&self) -> StringPropertyFnWithDomainFilter {

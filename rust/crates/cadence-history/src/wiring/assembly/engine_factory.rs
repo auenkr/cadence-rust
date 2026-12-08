@@ -381,9 +381,7 @@ fn build_dlq_processor(
     task_shard.reinjector.bind(
         crate::wiring::assembly::shard_factory::ShardTaskReinjector::new(
             shard.clone(),
-            env.domain_cache.clone(),
-            env.persistence.executions.clone(),
-            env.cluster.metadata().current_cluster_name.clone(),
+            env.clone(),
         ),
     );
     let config = &env.config;

@@ -400,9 +400,7 @@ impl QueueExecProvider for HistoryQueueExecProvider {
         task_shard.reinjector.bind(
             crate::wiring::assembly::shard_factory::ShardTaskReinjector::new(
                 ctx.shard.clone(),
-                env.domain_cache.clone(),
-                env.persistence.executions.clone(),
-                env.cluster.metadata().current_cluster_name.clone(),
+                env.clone(),
             ),
         );
         let task_shard_dyn: Arc<dyn t::ShardContext> = task_shard;
@@ -469,7 +467,12 @@ impl QueueExecProvider for HistoryQueueExecProvider {
         let remote_clusters = queue_shard.remote_cluster_names();
 
         // Transfer executors.
-        let transfer_deps = TransferDepsImpl::new(env.clone());
+        let dlq_writer = Arc::new(
+            crate::wiring::persistence::task_dlq::ShardedTaskDlqWriter::new(
+                env.persistence.task_dlq_writer.clone(),
+            ),
+        );
+        let transfer_deps = TransferDepsImpl::new(env.clone(), dlq_writer.clone());
         let active_deps = TransferActiveDepsImpl::new(env.clone(), ctx.cache.clone());
         if let Some(r) = &registry {
             active_deps.bind(r);
@@ -499,6 +502,7 @@ impl QueueExecProvider for HistoryQueueExecProvider {
                         ctx.shard.clone(),
                         ctx.cache.clone(),
                         shared.resender.clone(),
+                        dlq_writer.clone(),
                     ),
                 ),
             );
@@ -516,7 +520,7 @@ impl QueueExecProvider for HistoryQueueExecProvider {
         };
         let timer_active = crate::task::timer_active_task_executor::new_timer_active_task_executor(
             timer_base(),
-            TimerActiveDepsImpl::new(env.clone(), ctx.cache.clone()),
+            TimerActiveDepsImpl::new(env.clone(), ctx.cache.clone(), transfer_deps.clone()),
         );
         let mut timer_standby = HashMap::new();
         for cluster in &remote_clusters {
@@ -530,6 +534,7 @@ impl QueueExecProvider for HistoryQueueExecProvider {
                         ctx.shard.clone(),
                         ctx.cache.clone(),
                         shared.resender.clone(),
+                        dlq_writer.clone(),
                     ),
                 ),
             );
@@ -554,6 +559,7 @@ impl QueueExecProvider for HistoryQueueExecProvider {
                     ctx.shard.clone(),
                     ctx.cache.clone(),
                     shared.resender.clone(),
+                    dlq_writer.clone(),
                 ),
             ),
             logger.clone(),
@@ -570,6 +576,7 @@ impl QueueExecProvider for HistoryQueueExecProvider {
                     ctx.shard.clone(),
                     ctx.cache.clone(),
                     shared.resender.clone(),
+                    dlq_writer.clone(),
                 ),
             ),
             logger.clone(),

@@ -291,24 +291,37 @@ impl TaskReinjector for ReinjectorSlot {
 /// `errHistoryTasksNotImplemented`; Cassandra performs the write.
 pub struct ShardTaskReinjector {
     shard: Arc<ShardContext>,
-    domain_cache: Arc<dyn task::DomainCache>,
-    executions: Arc<dyn GoExecutionStore>,
-    current_cluster: String,
+    env: Arc<HistoryEnv>,
 }
 
 impl ShardTaskReinjector {
-    pub fn new(
-        shard: Arc<ShardContext>,
-        domain_cache: Arc<dyn task::DomainCache>,
-        executions: Arc<dyn GoExecutionStore>,
-        current_cluster: String,
-    ) -> Arc<Self> {
-        Arc::new(Self {
-            shard,
-            domain_cache,
-            executions,
-            current_cluster,
-        })
+    pub fn new(shard: Arc<ShardContext>, env: Arc<HistoryEnv>) -> Arc<Self> {
+        Arc::new(Self { shard, env })
+    }
+
+    async fn timer_cluster(
+        &self,
+        timer: &pc::TimerTask,
+        domain: &task::DomainCacheEntry,
+    ) -> task::Result<String> {
+        if timer.version == task::EMPTY_VERSION
+            || (self.env.config.enable_timer_queue_v2)(self.shard.shard_id())
+        {
+            return Ok(self.env.cluster.metadata().current_cluster_name.clone());
+        }
+        if domain.replication_config.is_active_active() {
+            let lookup = task::ActiveClusterManager::get_active_cluster_info_by_workflow(
+                self.env.active_cluster_manager.as_ref(),
+                &timer.domain_id,
+                &timer.workflow_id,
+                &timer.run_id,
+            );
+            let info = tokio::time::timeout(std::time::Duration::from_secs(1), lookup)
+                .await
+                .map_err(|_| task::TaskError::ContextDeadlineExceeded)??;
+            return Ok(info.active_cluster_name);
+        }
+        Ok(domain.replication_config.active_cluster_name.clone())
     }
 }
 
@@ -489,7 +502,10 @@ impl TaskReinjector for ShardTaskReinjector {
         }
         for (d, _) in by_exec.keys() {
             if !domains.contains_key(d) {
-                domains.insert(d.clone(), self.domain_cache.get_domain_by_id(d)?);
+                domains.insert(
+                    d.clone(),
+                    task::DomainCache::get_domain_by_id(self.env.domain_cache.as_ref(), d)?,
+                );
             }
         }
 
@@ -527,17 +543,14 @@ impl TaskReinjector for ShardTaskReinjector {
             self.shard
                 .allocate_transfer_ids(&mut slots, &mut max_read_level)
                 .map_err(shard_err)?;
-            for (t, s) in tr.iter_mut().zip(&slots) {
-                t.task_id = s.0;
-                t.visibility_time_unix_nanos = s.1;
+            // DLQ reads set transfer visibility to epoch. Go only updates
+            // an unset (year-one) timestamp when allocating the replacement ID.
+            for (t, slot) in tr.iter_mut().zip(&slots) {
+                t.task_id = slot.0;
             }
             // Timer ids after transfer ids (Cadence indexer relies on the order).
             for t in tm.iter_mut() {
-                let cluster = if t.version != task::EMPTY_VERSION {
-                    entry.replication_config.active_cluster_name.clone()
-                } else {
-                    self.current_cluster.clone()
-                };
+                let cluster = self.timer_cluster(t, entry).await?;
                 let mut slot = [(0i64, t.visibility_timestamp_unix_nanos)];
                 self.shard
                     .allocate_timer_ids(&cluster, &mut slot)
@@ -597,6 +610,8 @@ impl TaskReinjector for ShardTaskReinjector {
             return Err(e);
         }
         let res = self
+            .env
+            .persistence
             .executions
             .create_history_tasks(pc::CreateHistoryTasksRequest {
                 shard_id: self.shard.shard_id(),

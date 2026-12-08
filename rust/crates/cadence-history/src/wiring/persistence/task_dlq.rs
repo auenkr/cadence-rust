@@ -10,6 +10,7 @@ use cadence_persistence::rate_limited::{PersistenceLimiter, PERSISTENCE_LIMIT_EX
 use cadence_persistence::sqlblobs::{self, Encoding};
 
 use crate::config_collection::Prop;
+use crate::shard_context::{DlqAckLevelKey, ShardedDlqAckLevelCache};
 use crate::task::deps::{
     HistoryTaskCategory, HistoryTaskKey, PersistenceTask, Result, TaskError, Time,
 };
@@ -26,6 +27,46 @@ use crate::wiring::persistence::queues::SqlHistoryTask;
 
 // Go's year-one zero time precedes every representable Unix nanosecond.
 const ZERO_TIME: Time = Time(i64::MIN);
+
+/// Cache successful ack initialization for the lifetime of the shard's queues.
+pub(crate) struct ShardedTaskDlqWriter {
+    writer: Arc<dyn TaskDLQWriter>,
+    ack_levels: ShardedDlqAckLevelCache,
+}
+
+impl ShardedTaskDlqWriter {
+    pub(crate) fn new(writer: Arc<dyn TaskDLQWriter>) -> Self {
+        Self {
+            writer,
+            ack_levels: ShardedDlqAckLevelCache::new(),
+        }
+    }
+}
+
+#[async_trait]
+impl TaskDLQWriter for ShardedTaskDlqWriter {
+    async fn create_history_dlq_task(&self, req: CreateHistoryDLQTaskRequest) -> Result<()> {
+        self.writer.create_history_dlq_task(req).await
+    }
+
+    async fn create_history_dlq_ack_level_if_not_exists(
+        &self,
+        req: CreateHistoryDLQAckLevelRequest,
+    ) -> Result<()> {
+        let key = DlqAckLevelKey {
+            domain_id: req.domain_id.clone(),
+            cluster_attribute_scope: req.cluster_attribute_scope.clone(),
+            cluster_attribute_name: req.cluster_attribute_name.clone(),
+            task_category_id: req.task_category.id(),
+        };
+        if self.ack_levels.contains(&key) {
+            return Ok(());
+        }
+        self.writer.create_history_dlq_ack_level_if_not_exists(req).await?;
+        self.ack_levels.record(key);
+        Ok(())
+    }
+}
 
 pub struct CassandraHistoryTaskDlqManager {
     store: CassandraHistoryTaskDlqStore,

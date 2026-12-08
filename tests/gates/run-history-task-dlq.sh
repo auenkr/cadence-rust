@@ -6,6 +6,8 @@ mkdir -p "$evidence"
 git rev-parse HEAD > "$evidence/head-sha.txt"
 git -C go rev-parse HEAD > "$evidence/go-head-sha.txt"
 test ! -e "${CARGO_TARGET_DIR:?fresh target directory required}"
+gofmt -w tests/history-task-dlq-oracle.go
+git diff --binary -- tests/history-task-dlq-oracle.go > "$evidence/go-format.patch"
 
 run() {
   local label=$1 status=0
