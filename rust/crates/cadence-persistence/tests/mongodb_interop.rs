@@ -59,9 +59,16 @@ fn mongodb_go_interop() {
     // A later write to another row type must not affect the latest result.
     rust.insert_config(&entry(5, 9)).unwrap();
     rust.close();
-    let latest = connect("cadence_rust_oracle").select_latest_config(4).unwrap();
+    let latest = connect("cadence_rust_oracle")
+        .select_latest_config(4)
+        .unwrap();
     assert_eq!(latest, entry(4, 3));
-    let data: String = latest.row.data.iter().map(|byte| format!("{byte:02x}")).collect();
+    let data: String = latest
+        .row
+        .data
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     let actual = json!({
         "empty": null,
         "simple": simple.version,

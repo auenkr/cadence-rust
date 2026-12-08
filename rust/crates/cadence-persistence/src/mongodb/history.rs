@@ -384,7 +384,6 @@ impl GoExecutionStore for MongoDb {
     ) -> Result<(), PersistenceError> {
         panic!("TODO")
     }
-
 }
 #[async_trait::async_trait]
 impl GoHistoryV2Store for MongoDb {
@@ -433,7 +432,6 @@ impl GoHistoryV2Store for MongoDb {
     ) -> Result<HistoryTreePage, PersistenceError> {
         panic!("TODO")
     }
-
 }
 
 impl HistoryNodeStore for MongoDb {
@@ -480,7 +478,6 @@ impl HistoryNodeStore for MongoDb {
     ) -> Result<Option<(Vec<u8>, String)>, HistoryReadError> {
         panic!("TODO")
     }
-
 }
 #[async_trait::async_trait]
 impl ShardStore for MongoDb {
@@ -500,7 +497,6 @@ impl ShardStore for MongoDb {
     ) -> Result<(), HistoryPersistenceError> {
         panic!("TODO")
     }
-
 }
 
 impl VisibilityStore for MongoDb {
@@ -519,5 +515,4 @@ impl VisibilityStore for MongoDb {
     ) -> Result<Option<VisibilityRow>, VisibilityError> {
         panic!("TODO")
     }
-
 }

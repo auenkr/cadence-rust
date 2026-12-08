@@ -842,12 +842,19 @@ persistence:
         assert_eq!(stores.history_mongodb.unwrap().plugin_name(), "mongodb");
         let domain = stores.domain_metadata_persistence.unwrap();
         assert_eq!(
-            domain.get_domain_audit_logs("domain", 0, 1, None).unwrap_err(),
+            domain
+                .get_domain_audit_logs("domain", 0, 1, None)
+                .unwrap_err(),
             "GetDomainAuditLogs operation failed. Error: SelectDomainAuditLogs not implemented"
         );
-        assert!(domain.get_domain_replication_ack_levels().unwrap().is_empty());
+        assert!(domain
+            .get_domain_replication_ack_levels()
+            .unwrap()
+            .is_empty());
         assert_eq!(
-            domain.update_domain_replication_ack_level("active".into(), 1).unwrap_err(),
+            domain
+                .update_domain_replication_ack_level("active".into(), 1)
+                .unwrap_err(),
             "queue metadata not found for queue type 1"
         );
     }

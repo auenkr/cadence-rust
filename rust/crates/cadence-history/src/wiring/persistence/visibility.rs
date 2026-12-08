@@ -152,7 +152,9 @@ impl VisibilityWriter for MongoVisibilityWriter {
     }
 
     fn upsert(&self) -> Result<(), PersistenceError> {
-        Err(PersistenceError::Internal(VISIBILITY_OPERATION_NOT_SUPPORTED.into()))
+        Err(PersistenceError::Internal(
+            VISIBILITY_OPERATION_NOT_SUPPORTED.into(),
+        ))
     }
 
     async fn upsert_row(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
@@ -162,7 +164,11 @@ impl VisibilityWriter for MongoVisibilityWriter {
         self.upsert()
     }
 
-    async fn delete_async(&self, _domain_id: String, _run_id: String) -> Result<(), PersistenceError> {
+    async fn delete_async(
+        &self,
+        _domain_id: String,
+        _run_id: String,
+    ) -> Result<(), PersistenceError> {
         panic!("TODO")
     }
 }

@@ -3,7 +3,8 @@ use crate::{
     domain_audit::{DomainAuditLog, DomainAuditLogPage},
     matching_domain_metadata::{
         DomainMetadataPersistence, DomainReplicationDlqMessage, DomainReplicationQueueMessage,
-        GoSqlDomainPersistence, MatchingDomainMetadata, MatchingDomainMetadataError, MatchingDomainPage,
+        GoSqlDomainPersistence, MatchingDomainMetadata, MatchingDomainMetadataError,
+        MatchingDomainPage,
     },
 };
 
@@ -46,7 +47,6 @@ impl GoSqlDomainPersistence for MongoDb {
     ) -> Result<MatchingDomainPage, MatchingDomainMetadataError> {
         panic!("TODO")
     }
-
 }
 
 /// The Go plugin accepts queue metadata operations without writing or reading a row.
@@ -58,7 +58,9 @@ fn update_ack_level(queue_type: i32) -> Result<(), String> {
     queue_metadata_stub();
     queue_metadata_stub();
     queue_metadata_stub();
-    Err(format!("queue metadata not found for queue type {queue_type}"))
+    Err(format!(
+        "queue metadata not found for queue type {queue_type}"
+    ))
 }
 
 impl DomainMetadataPersistence for MongoDb {
@@ -183,13 +185,19 @@ impl DomainMetadataPersistence for MongoDb {
         update_ack_level(-1)
     }
 
-
     fn supports_domain_audit_log(&self) -> bool {
         true
     }
 
-    fn create_domain_audit_log(&self, _log: &DomainAuditLog, _ttl_seconds: i32) -> Result<(), String> {
-        Err("CreateDomainAuditLog operation failed. Error: InsertDomainAuditLog not implemented".into())
+    fn create_domain_audit_log(
+        &self,
+        _log: &DomainAuditLog,
+        _ttl_seconds: i32,
+    ) -> Result<(), String> {
+        Err(
+            "CreateDomainAuditLog operation failed. Error: InsertDomainAuditLog not implemented"
+                .into(),
+        )
     }
 
     fn get_domain_audit_logs(
@@ -199,6 +207,9 @@ impl DomainMetadataPersistence for MongoDb {
         _page_size: usize,
         _page_token: Option<&[u8]>,
     ) -> Result<DomainAuditLogPage, String> {
-        Err("GetDomainAuditLogs operation failed. Error: SelectDomainAuditLogs not implemented".into())
+        Err(
+            "GetDomainAuditLogs operation failed. Error: SelectDomainAuditLogs not implemented"
+                .into(),
+        )
     }
 }

@@ -2,8 +2,13 @@ use cadence_common::go_string::GoString;
 
 use super::MongoDb;
 use crate::{
-    semaphore_tasks::{BucketState, SemaphoreTask, SemaphoreTaskBucket, SemaphoreTaskError, SemaphoreTaskStore},
-    semaphores::{AcquireError, GrantOutcome, SemaphoreBucketPage, SemaphoreError, SemaphoreMetadata, SemaphorePersistence},
+    semaphore_tasks::{
+        BucketState, SemaphoreTask, SemaphoreTaskBucket, SemaphoreTaskError, SemaphoreTaskStore,
+    },
+    semaphores::{
+        AcquireError, GrantOutcome, SemaphoreBucketPage, SemaphoreError, SemaphoreMetadata,
+        SemaphorePersistence,
+    },
     semaphores_native::{SemaphoreBucketPageBytes, SemaphorePersistenceBytes},
 };
 
@@ -19,7 +24,10 @@ impl SemaphorePersistence for MongoDb {
         _size: i32,
         _bucket_size: i32,
     ) -> Result<SemaphoreMetadata, SemaphoreError> {
-        Err(SemaphoreError::Internal(unimplemented("CreateSemaphore", "InsertSemaphoreMetadata")))
+        Err(SemaphoreError::Internal(unimplemented(
+            "CreateSemaphore",
+            "InsertSemaphoreMetadata",
+        )))
     }
 
     async fn get_semaphore_metadata(
@@ -27,7 +35,10 @@ impl SemaphorePersistence for MongoDb {
         _domain_id: &str,
         _name: &str,
     ) -> Result<SemaphoreMetadata, AcquireError> {
-        Err(AcquireError::TypedInternal(unimplemented("GetSemaphore", "SelectSemaphoreMetadata")))
+        Err(AcquireError::TypedInternal(unimplemented(
+            "GetSemaphore",
+            "SelectSemaphoreMetadata",
+        )))
     }
 
     async fn scan_semaphore_bucket(
@@ -38,7 +49,10 @@ impl SemaphorePersistence for MongoDb {
         _page_size: usize,
         _next_page_token: Option<&[u8]>,
     ) -> Result<SemaphoreBucketPage, AcquireError> {
-        Err(AcquireError::TypedInternal(unimplemented("ScanSemaphoreBucket", "SelectSemaphoreTokenRowsByBucket")))
+        Err(AcquireError::TypedInternal(unimplemented(
+            "ScanSemaphoreBucket",
+            "SelectSemaphoreTokenRowsByBucket",
+        )))
     }
 
     async fn get_semaphore_ownership_by_token(
@@ -48,7 +62,10 @@ impl SemaphorePersistence for MongoDb {
         _bucket: i32,
         _token_id: i32,
     ) -> Result<String, AcquireError> {
-        Err(AcquireError::TypedInternal(unimplemented("GetSemaphoreOwnershipByToken", "SelectSemaphoreOwnershipByToken")))
+        Err(AcquireError::TypedInternal(unimplemented(
+            "GetSemaphoreOwnershipByToken",
+            "SelectSemaphoreOwnershipByToken",
+        )))
     }
 
     async fn get_semaphore_ownership_by_owner(
@@ -58,7 +75,10 @@ impl SemaphorePersistence for MongoDb {
         _bucket: i32,
         _owner_id: &str,
     ) -> Result<i32, AcquireError> {
-        Err(AcquireError::TypedInternal(unimplemented("GetSemaphoreOwnershipByOwner", "SelectSemaphoreOwnershipByOwner")))
+        Err(AcquireError::TypedInternal(unimplemented(
+            "GetSemaphoreOwnershipByOwner",
+            "SelectSemaphoreOwnershipByOwner",
+        )))
     }
 
     async fn grant_semaphore_token(
@@ -69,7 +89,10 @@ impl SemaphorePersistence for MongoDb {
         _token_id: i32,
         _owner_id: &str,
     ) -> Result<GrantOutcome, AcquireError> {
-        Err(AcquireError::TypedInternal(unimplemented("GrantSemaphoreToken", "GrantSemaphoreToken")))
+        Err(AcquireError::TypedInternal(unimplemented(
+            "GrantSemaphoreToken",
+            "GrantSemaphoreToken",
+        )))
     }
 
     async fn release_semaphore_token(
@@ -80,9 +103,11 @@ impl SemaphorePersistence for MongoDb {
         _token_id: i32,
         _owner_id: &str,
     ) -> Result<bool, AcquireError> {
-        Err(AcquireError::TypedInternal(unimplemented("ReleaseSemaphoreToken", "ReleaseSemaphoreToken")))
+        Err(AcquireError::TypedInternal(unimplemented(
+            "ReleaseSemaphoreToken",
+            "ReleaseSemaphoreToken",
+        )))
     }
-
 }
 #[async_trait::async_trait]
 impl SemaphorePersistenceBytes for MongoDb {
@@ -93,7 +118,10 @@ impl SemaphorePersistenceBytes for MongoDb {
         _size: i32,
         _bucket_size: i32,
     ) -> Result<SemaphoreMetadata, SemaphoreError> {
-        Err(SemaphoreError::Internal(unimplemented("CreateSemaphore", "InsertSemaphoreMetadata")))
+        Err(SemaphoreError::Internal(unimplemented(
+            "CreateSemaphore",
+            "InsertSemaphoreMetadata",
+        )))
     }
 
     async fn get_semaphore_metadata(
@@ -101,7 +129,10 @@ impl SemaphorePersistenceBytes for MongoDb {
         _domain: &GoString,
         _name: &GoString,
     ) -> Result<SemaphoreMetadata, AcquireError> {
-        Err(AcquireError::TypedInternal(unimplemented("GetSemaphore", "SelectSemaphoreMetadata")))
+        Err(AcquireError::TypedInternal(unimplemented(
+            "GetSemaphore",
+            "SelectSemaphoreMetadata",
+        )))
     }
 
     async fn scan_semaphore_bucket(
@@ -112,7 +143,10 @@ impl SemaphorePersistenceBytes for MongoDb {
         _page_size: usize,
         _next_page_token: Option<&[u8]>,
     ) -> Result<SemaphoreBucketPageBytes, AcquireError> {
-        Err(AcquireError::TypedInternal(unimplemented("ScanSemaphoreBucket", "SelectSemaphoreTokenRowsByBucket")))
+        Err(AcquireError::TypedInternal(unimplemented(
+            "ScanSemaphoreBucket",
+            "SelectSemaphoreTokenRowsByBucket",
+        )))
     }
 
     async fn get_semaphore_ownership_by_token(
@@ -122,7 +156,10 @@ impl SemaphorePersistenceBytes for MongoDb {
         _bucket: i32,
         _token_id: i32,
     ) -> Result<GoString, AcquireError> {
-        Err(AcquireError::TypedInternal(unimplemented("GetSemaphoreOwnershipByToken", "SelectSemaphoreOwnershipByToken")))
+        Err(AcquireError::TypedInternal(unimplemented(
+            "GetSemaphoreOwnershipByToken",
+            "SelectSemaphoreOwnershipByToken",
+        )))
     }
 
     async fn get_semaphore_ownership_by_owner(
@@ -132,7 +169,10 @@ impl SemaphorePersistenceBytes for MongoDb {
         _bucket: i32,
         _owner_id: &GoString,
     ) -> Result<i32, AcquireError> {
-        Err(AcquireError::TypedInternal(unimplemented("GetSemaphoreOwnershipByOwner", "SelectSemaphoreOwnershipByOwner")))
+        Err(AcquireError::TypedInternal(unimplemented(
+            "GetSemaphoreOwnershipByOwner",
+            "SelectSemaphoreOwnershipByOwner",
+        )))
     }
 
     async fn grant_semaphore_token(
@@ -143,7 +183,10 @@ impl SemaphorePersistenceBytes for MongoDb {
         _token_id: i32,
         _owner_id: &GoString,
     ) -> Result<GrantOutcome, AcquireError> {
-        Err(AcquireError::TypedInternal(unimplemented("GrantSemaphoreToken", "GrantSemaphoreToken")))
+        Err(AcquireError::TypedInternal(unimplemented(
+            "GrantSemaphoreToken",
+            "GrantSemaphoreToken",
+        )))
     }
 
     async fn release_semaphore_token(
@@ -154,9 +197,11 @@ impl SemaphorePersistenceBytes for MongoDb {
         _token_id: i32,
         _owner_id: &GoString,
     ) -> Result<bool, AcquireError> {
-        Err(AcquireError::TypedInternal(unimplemented("ReleaseSemaphoreToken", "ReleaseSemaphoreToken")))
+        Err(AcquireError::TypedInternal(unimplemented(
+            "ReleaseSemaphoreToken",
+            "ReleaseSemaphoreToken",
+        )))
     }
-
 }
 #[async_trait::async_trait]
 impl SemaphoreTaskStore for MongoDb {
@@ -165,14 +210,20 @@ impl SemaphoreTaskStore for MongoDb {
         _bucket: &SemaphoreTaskBucket,
         _range_id: i64,
     ) -> Result<BucketState, SemaphoreTaskError> {
-        Err(SemaphoreTaskError::Internal(unimplemented("ClaimSemaphoreTaskBucket", "SelectSemaphoreTaskControlRow")))
+        Err(SemaphoreTaskError::Internal(unimplemented(
+            "ClaimSemaphoreTaskBucket",
+            "SelectSemaphoreTaskControlRow",
+        )))
     }
 
     async fn get_bucket_state(
         &self,
         _bucket: &SemaphoreTaskBucket,
     ) -> Result<BucketState, SemaphoreTaskError> {
-        Err(SemaphoreTaskError::Internal(unimplemented("GetSemaphoreTaskBucketState", "SelectSemaphoreTaskControlRow")))
+        Err(SemaphoreTaskError::Internal(unimplemented(
+            "GetSemaphoreTaskBucketState",
+            "SelectSemaphoreTaskControlRow",
+        )))
     }
 
     async fn update_bucket_state(
@@ -181,7 +232,10 @@ impl SemaphoreTaskStore for MongoDb {
         _range_id: i64,
         _ack_level: i64,
     ) -> Result<(), SemaphoreTaskError> {
-        Err(SemaphoreTaskError::Internal(unimplemented("UpdateSemaphoreTaskBucketState", "UpdateSemaphoreTaskControlRow")))
+        Err(SemaphoreTaskError::Internal(unimplemented(
+            "UpdateSemaphoreTaskBucketState",
+            "UpdateSemaphoreTaskControlRow",
+        )))
     }
 
     async fn create_tasks(
@@ -190,7 +244,10 @@ impl SemaphoreTaskStore for MongoDb {
         _range_id: i64,
         _tasks: &[SemaphoreTask],
     ) -> Result<(), SemaphoreTaskError> {
-        Err(SemaphoreTaskError::Internal(unimplemented("CreateSemaphoreTasks", "InsertSemaphoreTasks")))
+        Err(SemaphoreTaskError::Internal(unimplemented(
+            "CreateSemaphoreTasks",
+            "InsertSemaphoreTasks",
+        )))
     }
 
     async fn get_tasks(
@@ -200,7 +257,10 @@ impl SemaphoreTaskStore for MongoDb {
         _max_read_level: i64,
         _batch_size: i32,
     ) -> Result<Vec<SemaphoreTask>, SemaphoreTaskError> {
-        Err(SemaphoreTaskError::Internal(unimplemented("GetSemaphoreTasks", "SelectSemaphoreTasks")))
+        Err(SemaphoreTaskError::Internal(unimplemented(
+            "GetSemaphoreTasks",
+            "SelectSemaphoreTasks",
+        )))
     }
 
     async fn range_complete_tasks(
@@ -209,7 +269,10 @@ impl SemaphoreTaskStore for MongoDb {
         _read_level: i64,
         _ack_level: i64,
     ) -> Result<(), SemaphoreTaskError> {
-        Err(SemaphoreTaskError::Internal(unimplemented("RangeCompleteSemaphoreTasks", "RangeDeleteSemaphoreTasks")))
+        Err(SemaphoreTaskError::Internal(unimplemented(
+            "RangeCompleteSemaphoreTasks",
+            "RangeDeleteSemaphoreTasks",
+        )))
     }
 
     async fn get_tasks_count(
@@ -217,7 +280,9 @@ impl SemaphoreTaskStore for MongoDb {
         _bucket: &SemaphoreTaskBucket,
         _read_level: i64,
     ) -> Result<i64, SemaphoreTaskError> {
-        Err(SemaphoreTaskError::Internal(unimplemented("GetSemaphoreTasksCount", "GetSemaphoreTasksCount")))
+        Err(SemaphoreTaskError::Internal(unimplemented(
+            "GetSemaphoreTasksCount",
+            "GetSemaphoreTasksCount",
+        )))
     }
-
 }

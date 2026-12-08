@@ -7,16 +7,23 @@ use crate::matching_native_task_store::{
     self, AllocatedTaskBytes, MatchingTaskStoreBytes, TaskListKeyBytes, TaskListRecordBytes,
 };
 use crate::matching_task_store::{
-    AllocatedTask, BackendErrorKind, ListTaskListPage, MatchingTaskStore, OrphanTask, Result, StorageError,
-    TaskListKey, TaskListPageToken, TaskListRecord,
+    AllocatedTask, BackendErrorKind, ListTaskListPage, MatchingTaskStore, OrphanTask, Result,
+    StorageError, TaskListKey, TaskListPageToken, TaskListRecord,
 };
 
 impl MatchingTaskStore for MongoDb {
-    fn fetch_latest_config(&self, row_type: i32) -> std::result::Result<Option<ConfigStoreRow>, String> {
+    fn fetch_latest_config(
+        &self,
+        row_type: i32,
+    ) -> std::result::Result<Option<ConfigStoreRow>, String> {
         MongoDb::fetch_latest_config(self, row_type)
     }
 
-    fn insert_config(&self, row_type: i32, row: &ConfigStoreRow) -> std::result::Result<(), ConfigWriteError> {
+    fn insert_config(
+        &self,
+        row_type: i32,
+        row: &ConfigStoreRow,
+    ) -> std::result::Result<(), ConfigWriteError> {
         self.update_config(row_type, row)
     }
 
@@ -90,9 +97,11 @@ impl MatchingTaskStore for MongoDb {
         _page_size: usize,
         _token: Option<&TaskListPageToken>,
     ) -> Result<ListTaskListPage> {
-        Err(StorageError::Backend { kind: BackendErrorKind::Internal, message: "unsupported operation".into() })
+        Err(StorageError::Backend {
+            kind: BackendErrorKind::Internal,
+            message: "unsupported operation".into(),
+        })
     }
-
 
     fn get_orphan_tasks(&self, _limit: i64) -> Result<Vec<OrphanTask>> {
         Err(StorageError::Backend {
@@ -100,19 +109,28 @@ impl MatchingTaskStore for MongoDb {
             message: "Unimplemented call to GetOrphanTasks for NoSQL".into(),
         })
     }
-
 }
 
 impl MatchingTaskStoreBytes for MongoDb {
-    fn fetch_latest_config(&self, row_type: i32) -> std::result::Result<Option<ConfigStoreRow>, String> {
+    fn fetch_latest_config(
+        &self,
+        row_type: i32,
+    ) -> std::result::Result<Option<ConfigStoreRow>, String> {
         MongoDb::fetch_latest_config(self, row_type)
     }
 
-    fn insert_config(&self, row_type: i32, row: &ConfigStoreRow) -> std::result::Result<(), ConfigWriteError> {
+    fn insert_config(
+        &self,
+        row_type: i32,
+        row: &ConfigStoreRow,
+    ) -> std::result::Result<(), ConfigWriteError> {
         self.update_config(row_type, row)
     }
 
-    fn get_task_list(&self, _key: &TaskListKeyBytes) -> matching_native_task_store::Result<TaskListRecordBytes> {
+    fn get_task_list(
+        &self,
+        _key: &TaskListKeyBytes,
+    ) -> matching_native_task_store::Result<TaskListRecordBytes> {
         panic!("TODO")
     }
 
@@ -156,11 +174,19 @@ impl MatchingTaskStoreBytes for MongoDb {
         panic!("TODO")
     }
 
-    fn task_list_size(&self, _key: &TaskListKeyBytes, _ack_level: i64) -> matching_native_task_store::Result<i64> {
+    fn task_list_size(
+        &self,
+        _key: &TaskListKeyBytes,
+        _ack_level: i64,
+    ) -> matching_native_task_store::Result<i64> {
         panic!("TODO")
     }
 
-    fn complete_task(&self, _key: &TaskListKeyBytes, _task_id: i64) -> matching_native_task_store::Result<()> {
+    fn complete_task(
+        &self,
+        _key: &TaskListKeyBytes,
+        _task_id: i64,
+    ) -> matching_native_task_store::Result<()> {
         panic!("TODO")
     }
 
@@ -173,8 +199,11 @@ impl MatchingTaskStoreBytes for MongoDb {
         panic!("TODO")
     }
 
-    fn delete_task_list(&self, _key: &TaskListKeyBytes, _range: i64) -> matching_native_task_store::Result<()> {
+    fn delete_task_list(
+        &self,
+        _key: &TaskListKeyBytes,
+        _range: i64,
+    ) -> matching_native_task_store::Result<()> {
         panic!("TODO")
     }
-
 }

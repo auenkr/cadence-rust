@@ -83,7 +83,10 @@ impl NoSqlHistoryTaskDlqStore {
     ) -> std::result::Result<(), PersistenceError> {
         match self {
             Self::Cassandra(store) => store.insert_task(partition, row).await,
-            Self::Mongo => Err(mongo_dlq_error("CreateHistoryDLQTask", "InsertHistoryDLQTaskRow")),
+            Self::Mongo => Err(mongo_dlq_error(
+                "CreateHistoryDLQTask",
+                "InsertHistoryDLQTaskRow",
+            )),
         }
     }
 
@@ -96,8 +99,15 @@ impl NoSqlHistoryTaskDlqStore {
         token: &[u8],
     ) -> std::result::Result<(Vec<DlqTask>, Vec<u8>), PersistenceError> {
         match self {
-            Self::Cassandra(store) => store.read_tasks(partition, min, max, page_size, token).await,
-            Self::Mongo => Err(mongo_dlq_error("GetHistoryDLQTasks", "SelectHistoryDLQTaskRows")),
+            Self::Cassandra(store) => {
+                store
+                    .read_tasks(partition, min, max, page_size, token)
+                    .await
+            }
+            Self::Mongo => Err(mongo_dlq_error(
+                "GetHistoryDLQTasks",
+                "SelectHistoryDLQTaskRows",
+            )),
         }
     }
 
@@ -108,7 +118,10 @@ impl NoSqlHistoryTaskDlqStore {
     ) -> std::result::Result<(), PersistenceError> {
         match self {
             Self::Cassandra(store) => store.delete_tasks(partition, max).await,
-            Self::Mongo => Err(mongo_dlq_error("RangeDeleteHistoryDLQTasks", "RangeDeleteHistoryDLQTaskRows")),
+            Self::Mongo => Err(mongo_dlq_error(
+                "RangeDeleteHistoryDLQTasks",
+                "RangeDeleteHistoryDLQTaskRows",
+            )),
         }
     }
 
@@ -121,7 +134,10 @@ impl NoSqlHistoryTaskDlqStore {
     ) -> std::result::Result<Vec<DlqAck>, PersistenceError> {
         match self {
             Self::Cassandra(store) => store.read_acks(shard_id, domain_id, scope, name).await,
-            Self::Mongo => Err(mongo_dlq_error("GetHistoryDLQAckLevels", "SelectHistoryDLQAckLevelRows")),
+            Self::Mongo => Err(mongo_dlq_error(
+                "GetHistoryDLQAckLevels",
+                "SelectHistoryDLQAckLevelRows",
+            )),
         }
     }
 
@@ -137,13 +153,18 @@ impl NoSqlHistoryTaskDlqStore {
                 "CreateHistoryDLQAckLevelIfNotExists",
                 "InsertHistoryDLQAckLevelIfNotExistsRow",
             )),
-            Self::Mongo => Err(mongo_dlq_error("UpdateHistoryDLQAckLevel", "InsertOrUpdateHistoryDLQAckLevelRow")),
+            Self::Mongo => Err(mongo_dlq_error(
+                "UpdateHistoryDLQAckLevel",
+                "InsertOrUpdateHistoryDLQAckLevelRow",
+            )),
         }
     }
 }
 
 fn mongo_dlq_error(operation: &str, plugin_operation: &str) -> PersistenceError {
-    PersistenceError::Internal(format!("{operation} operation failed. Error: {plugin_operation} not implemented for MongoDB"))
+    PersistenceError::Internal(format!(
+        "{operation} operation failed. Error: {plugin_operation} not implemented for MongoDB"
+    ))
 }
 
 pub struct NoSqlHistoryTaskDlqManager {

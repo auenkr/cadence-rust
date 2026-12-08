@@ -345,7 +345,8 @@ impl HistoryEnv {
             Arc<dyn TaskDLQWriter>,
         ) = {
             let encoding = || {
-                dynamic_client.as_ref()
+                dynamic_client
+                    .as_ref()
                     .map(|client| {
                         Collection::new(client.clone())
                             .prop("history.serializationEncoding", "thriftrw".to_owned())
@@ -366,7 +367,10 @@ impl HistoryEnv {
                 ));
                 (manager.clone(), manager)
             } else {
-                (Arc::new(SqlHistoryTaskDLQManager), Arc::new(SqlTaskDlqWriter))
+                (
+                    Arc::new(SqlHistoryTaskDLQManager),
+                    Arc::new(SqlTaskDlqWriter),
+                )
             }
         };
         let persistence = HistoryPersistence {

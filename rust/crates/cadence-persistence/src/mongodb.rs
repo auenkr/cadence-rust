@@ -22,7 +22,8 @@ mod task;
 pub const PLUGIN_NAME: &str = "mongodb";
 pub const SCHEMA_VERSION: &str = "0.1";
 const CLUSTER_CONFIG: &str = "cluster_config";
-const VERSION_COLLISION: &str = "InsertConfig operation failed because of version collision operation condition failure";
+const VERSION_COLLISION: &str =
+    "InsertConfig operation failed because of version collision operation condition failure";
 
 #[derive(Debug, Error)]
 pub enum MongoConfigError {
@@ -179,15 +180,24 @@ impl MongoDb {
 
     pub fn insert_config(&self, entry: &MongoConfigEntry) -> Result<(), MongoConfigError> {
         let collection = self.database.collection(CLUSTER_CONFIG);
-        match outside_runtime(|| collection.insert_one(ClusterConfigDocument::from(entry)).run()) {
+        match outside_runtime(|| {
+            collection
+                .insert_one(ClusterConfigDocument::from(entry))
+                .run()
+        }) {
             Ok(_) => Ok(()),
             Err(error) if is_duplicate_key(&error) => Err(MongoConfigError::ConditionFailure),
             Err(error) => Err(error.into()),
         }
     }
 
-    pub fn select_latest_config(&self, row_type: i32) -> Result<MongoConfigEntry, MongoConfigError> {
-        let collection = self.database.collection::<ClusterConfigDocument>(CLUSTER_CONFIG);
+    pub fn select_latest_config(
+        &self,
+        row_type: i32,
+    ) -> Result<MongoConfigEntry, MongoConfigError> {
+        let collection = self
+            .database
+            .collection::<ClusterConfigDocument>(CLUSTER_CONFIG);
         let result = outside_runtime(|| {
             collection
                 .find_one(doc! { "rowtype": row_type })
@@ -206,7 +216,11 @@ impl MongoDb {
         }
     }
 
-    pub fn update_config(&self, row_type: i32, row: &ConfigStoreRow) -> Result<(), ConfigWriteError> {
+    pub fn update_config(
+        &self,
+        row_type: i32,
+        row: &ConfigStoreRow,
+    ) -> Result<(), ConfigWriteError> {
         let now = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now());
         let entry = MongoConfigEntry {
             row_type,
@@ -226,9 +240,7 @@ impl MongoDb {
     pub fn setup_test_database(&self, schema_base: Option<&Path>) -> anyhow::Result<()> {
         let schema = match schema_base {
             Some(base) => std::fs::read_to_string(base.join("cadence/schema.json"))?.into(),
-            None => std::borrow::Cow::Borrowed(include_str!(
-                "../schema/mongodb/schema.json"
-            )),
+            None => std::borrow::Cow::Borrowed(include_str!("../schema/mongodb/schema.json")),
         };
         let commands: Vec<Document> = serde_json::from_str(&schema)?;
         outside_runtime(|| -> Result<(), DriverError> {
@@ -299,9 +311,10 @@ mod tests {
 
     #[test]
     fn empty_blob_decodes_to_go_nil_data_blob() {
-        let document: ClusterConfigDocument =
-            bson::from_document(doc! { "version": 7_i64, "data": Bson::Null, "dataencoding": "json" })
-                .unwrap();
+        let document: ClusterConfigDocument = bson::from_document(
+            doc! { "version": 7_i64, "data": Bson::Null, "dataencoding": "json" },
+        )
+        .unwrap();
         assert_eq!(
             document.into_entry(2).row,
             ConfigStoreRow {
@@ -315,7 +328,10 @@ mod tests {
     #[test]
     fn database_is_required_but_connection_is_lazy() {
         let result = MongoDb::connect("127.0.0.1", 27017, "root", "cadence", "");
-        assert_eq!(result.unwrap_err().to_string(), "database name cannot be empty");
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "database name cannot be empty"
+        );
         let db = MongoDb::connect("127.0.0.1", 27017, "root", "cadence", "cadence").unwrap();
         assert_eq!(db.plugin_name(), "mongodb");
         db.close();
