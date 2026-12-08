@@ -243,7 +243,7 @@ The Worker package, workspace, and mixed gates use code head `0bf8b1a5af730eb2f0
 | Cassandra split drop-in, archival and canaries | [48034604856](https://github.com/auenkr/cadence-rust/actions/runs/48034604856) |
 | MySQL Worker-only SIGKILL recovery | [48034604655](https://github.com/auenkr/cadence-rust/actions/runs/48034604655) |
 | MySQL Worker-only domain deprecation | Success. Both arms passed six checks against the Go core, including deprecating an empty domain and reading back both archival settings. The built and launched Worker SHA256 is `2df3f75929d9066fd5826efbcc062010490342805923ba2e1565775d275612d6`. [48034791359](https://github.com/auenkr/cadence-rust/actions/runs/48034791359) |
-| MySQL Worker-only diagnostics | [48034810253](https://github.com/auenkr/cadence-rust/actions/runs/48034810253) |
+| MySQL Worker-only diagnostics, first attempt | The Go arm passed. The Rust arm exited during system-domain registration with a MySQL domain metadata version conflict, before the diagnostics workflow started. The image Worker SHA256 was `7fd761580fce4e196be7c83ecd1f1f95582cfdd9e9be983cca77b6f91f766e9f`. [48034810253](https://github.com/auenkr/cadence-rust/actions/runs/48034810253) |
 | All-Rust indexer visibility with Kafka mTLS | Success. All 488 gate checks passed. Built and launched Worker SHA256 `7ba37f9f1bb900acd6bd275733810cc20309e349acc41d3c6dba15a604e37cb8`. [48035496013](https://github.com/auenkr/cadence-rust/actions/runs/48035496013) |
 | All-Rust indexer visibility with Kafka SASL/PLAIN | Success. All 488 gate checks passed. Built and launched Worker SHA256 `383dc9d365cf5f36443bf1ecae3fca502d1a18d00dbb8464978ff1a63cc48147`. [48035507956](https://github.com/auenkr/cadence-rust/actions/runs/48035507956) |
 | Cassandra Worker-only scanner fixture, first attempt | Failed at `99cb0ea2f52adeb2497dc2f2bf9e7597c89cb392`. Both arms hit the Go Frontend domain cache before the new fixture domain propagated, before either Worker ran. The build SHA256 was `3396d52e6735c02a1f974fe4a9a6b5ec3d409be367bfe58b1ab47bea9682531e`. [48040047893](https://github.com/auenkr/cadence-rust/actions/runs/48040047893) |
@@ -262,4 +262,11 @@ Validation for the replicator change uses Rust source head `8ee11aa0fe4014a9ded6
 | MySQL split drop-in, archival and canaries | [48040645268](https://github.com/auenkr/cadence-rust/actions/runs/48040645268) |
 | Cassandra split drop-in, archival and canaries | [48040651805](https://github.com/auenkr/cadence-rust/actions/runs/48040651805) |
 
-Additional focused gates at `245c8d36a174c91847cb28eb7e613a7132d6a05a` use the same Rust sources and the updated Cassandra fixture. They compare a [two-cluster legacy handoff](https://github.com/auenkr/cadence-rust/actions/runs/48043472817), [Kafka async workflow recovery and DLQ](https://github.com/auenkr/cadence-rust/actions/runs/48043478198), and [S3 multipart redelivery](https://github.com/auenkr/cadence-rust/actions/runs/48043484801).
+Additional focused gates at `245c8d36a174c91847cb28eb7e613a7132d6a05a` use the same Rust sources.
+
+| Gate | Result |
+|---|---|
+| MySQL Worker-only two-cluster legacy handoff | Success. Go passed 42 checks and Rust passed 43. Both resumed the original SDK run on the destination and produced the same outcome. Built and launched Worker SHA256 `04412df149034f17b186dc0ea695e077503cdc06f8a0d254976e75064e4df1cc`. [48043472817](https://github.com/auenkr/cadence-rust/actions/runs/48043472817) |
+| PostgreSQL Worker-only Kafka async recovery and DLQ | Success. Both arms passed 12 checks on the same Go core topology. Worker SHA256 `6a0386b7c1c8bc458a88b7be0d696e9e6be998fff8b35cc831edbf2b6c8473c1`. [48043478198](https://github.com/auenkr/cadence-rust/actions/runs/48043478198) |
+| MySQL Worker-only S3 multipart redelivery | Success. All 11 checks passed, including resume from the Go Worker's persisted upload checkpoint and deletion of the source history. Built Worker SHA256 `887f1a8d6c79b93f0b9c0ad58cbae951154569c693aa118af9e45c6865fd6418`. [48043484801](https://github.com/auenkr/cadence-rust/actions/runs/48043484801) |
+| MySQL Worker-only diagnostics rerun | Dispatched at `d526b927d7c2a2f26b6246ca6628cb4899ffaa1d`. The harness waits for the Go or Rust Worker startup marker before registering the sample domain. [48045178013](https://github.com/auenkr/cadence-rust/actions/runs/48045178013) |
