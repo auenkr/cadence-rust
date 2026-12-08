@@ -5,9 +5,26 @@ use cadence_persistence::{
     history_contract::PersistenceError,
     matching_task_store::{BackendErrorKind, MatchingTaskStoreError},
 };
-use cadence_service_core::matching_metrics::HistogramSpec;
+use cadence_service_core::matching_metrics::{
+    record_persistence_empty_response, record_persistence_response_payload,
+    record_persistence_response_rows, HistogramSpec,
+};
 
 use crate::metrics::{self, Sink};
+
+pub(super) fn record_list_response(
+    sink: &Sink,
+    operation: &'static str,
+    rows: usize,
+    bytes: u64,
+) {
+    if rows == 0 {
+        record_persistence_empty_response(sink.as_ref(), operation);
+    } else {
+        record_persistence_response_rows(sink.as_ref(), operation, rows as u64);
+    }
+    record_persistence_response_payload(sink.as_ref(), operation, bytes);
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum ErrorClass {
@@ -197,6 +214,32 @@ impl Request<'_> {
                 "persistence_errors"
             };
             metrics::inc_counter(sink.as_ref(), self.operation, name, tags);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadence_service_core::matching_metrics::{MetricValue, RecordingMetricSink};
+    use std::sync::Arc;
+
+    #[test]
+    fn list_response_reports_payload_and_empty_or_nonempty_rows() {
+        let recorded = Arc::new(RecordingMetricSink::default());
+        let sink: Sink = recorded.clone();
+        record_list_response(&sink, "GetTasks", 0, 24);
+        record_list_response(&sink, "GetAllHistoryTreeBranches", 3, 500);
+        let events = recorded.events();
+        assert_eq!(events[0].name, "persistence_empty_response");
+        assert_eq!(events[1].name, "persistence_response_payload_size");
+        assert_eq!(events[1].value, MetricValue::Count(24));
+        assert_eq!(events[2].name, "persistence_response_row_size");
+        assert_eq!(events[2].value, MetricValue::Count(3));
+        assert_eq!(events[3].value, MetricValue::Count(500));
+        for event in events {
+            assert_eq!(event.tags.len(), 2);
+            assert_eq!(event.tags["task_category"], "none");
         }
     }
 }

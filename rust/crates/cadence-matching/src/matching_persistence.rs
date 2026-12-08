@@ -7,8 +7,8 @@ use crate::{
 use cadence_persistence::{
     matching_blob::TaskListData,
     matching_task_store::{
-        AllocatedTask, MatchingTaskStore, MatchingTaskStoreError, Result as TaskResult,
-        TaskListKey, TaskListRecord,
+        get_tasks_byte_size, AllocatedTask, MatchingTaskStore, MatchingTaskStoreError,
+        Result as TaskResult, TaskListKey, TaskListRecord,
     },
     semaphores::{
         AcquireError, GrantOutcome, SemaphoreBucketPage, SemaphoreError, SemaphoreMetadata,
@@ -43,36 +43,6 @@ pub fn limit_semaphore_store(
     limiter: Arc<MatchingPersistenceLimiter>,
 ) -> Arc<dyn SemaphorePersistence> {
     Arc::new(RateLimitedSemaphoreStore { store, limiter })
-}
-
-/// Go `GetTasksResponse.ByteSize` (amd64): slice header plus, per `TaskInfo`,
-/// `Sizeof` (128) and the string/map payload lengths.
-fn get_tasks_byte_size(tasks: &[cadence_persistence::matching_task_store::AllocatedTask]) -> u64 {
-    const RESPONSE_SIZE: u64 = 24;
-    const TASK_INFO_SIZE: u64 = 128;
-    // DomainID is not part of the Rust row; the Go value is a 36-byte UUID string.
-    const DOMAIN_ID_LEN: u64 = 36;
-    RESPONSE_SIZE
-        + tasks
-            .iter()
-            .map(|task| {
-                // Go accounts the TaskInfo RunID string payload, in bytes. Preserve a
-                // raw request string while it is in memory; persisted UUID bytes read
-                // back as the canonical 36-byte UUID string.
-                let run_id = task.data.raw_run_id.as_ref().map_or_else(
-                    || if task.data.run_id.is_some() { 36 } else { 0 },
-                    |raw| raw.len() as u64,
-                );
-                let partition = task.data.partition_config.as_ref().map_or(0, |map| {
-                    map.iter().map(|(k, v)| (k.len() + v.len()) as u64).sum()
-                });
-                TASK_INFO_SIZE
-                    + DOMAIN_ID_LEN
-                    + task.data.workflow_id.len() as u64
-                    + run_id
-                    + partition
-            })
-            .sum::<u64>()
 }
 
 struct RateLimitedTaskStore {

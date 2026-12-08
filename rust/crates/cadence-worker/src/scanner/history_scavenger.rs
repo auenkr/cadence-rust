@@ -205,6 +205,21 @@ where
             Ok(p) => p,
             Err(error) => break Err(history_error_text(error)),
         };
+        // Go ByteSize counts two slice headers and 72 bytes per branch
+        // (three string headers and time.Time on amd64) plus the payload.
+        let bytes = 48
+            + page.next_page_token.len() as u64
+            + page
+                .branches
+                .iter()
+                .map(|br| 72 + (br.tree_id.len() + br.branch_id.len() + br.info.len()) as u64)
+                .sum::<u64>();
+        super::persistence_metrics::record_list_response(
+            &deps.metrics,
+            request.operation,
+            page.branches.len(),
+            bytes,
+        );
         let mut batch_count = page.branches.len();
         let mut skips = 0;
         let mut errors_on_splitting = 0;

@@ -485,6 +485,12 @@ impl Scavenger {
                     break Status::Err;
                 }
             };
+            super::persistence_metrics::record_list_response(
+                &self.metrics,
+                "GetTasks",
+                tasks.len(),
+                cadence_persistence::matching_task_store::get_tasks_byte_size(&tasks),
+            );
             let infos: Vec<TaskInfo> = tasks
                 .iter()
                 .map(|t| TaskInfo {

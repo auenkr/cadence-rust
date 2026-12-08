@@ -777,6 +777,7 @@ async fn timeout_root_cause(
     client: &CadenceClient,
     domain: &str,
     issues: &[InvariantCheckResult],
+    deadline: std::time::Instant,
 ) -> Result<Vec<InvariantRootCauseResult>, String> {
     let mut result = Vec::new();
     for issue in issues {
@@ -786,7 +787,7 @@ async fn timeout_root_cause(
         let is_activity_poller = is_activity
             && (issue.reason == TimeoutType::ScheduleToStart.as_str() || is_schedule_to_close);
         if is_execution || is_activity_poller {
-            let mut status = check_tasklist(client, issue, domain).await?;
+            let mut status = check_tasklist(client, issue, domain, deadline).await?;
             if is_schedule_to_close && status.root_cause == root_cause::POLLERS_STATUS {
                 status.root_cause = root_cause::SCHEDULE_TO_CLOSE_TIMEOUT_POLLERS_STATUS.to_owned();
             }
@@ -803,6 +804,7 @@ async fn check_tasklist(
     client: &CadenceClient,
     issue: &InvariantCheckResult,
     domain: &str,
+    deadline: std::time::Instant,
 ) -> Result<InvariantRootCauseResult, String> {
     let metadata: TimeoutIssuesMetadata =
         serde_json::from_slice(&issue.metadata).map_err(|e| e.to_string())?;
@@ -820,9 +822,9 @@ async fn check_tasklist(
     } else {
         2
     };
-    let resp = client
-        .workflow_api()
-        .describe_task_list(pb::DescribeTaskListRequest {
+    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+    let request = crate::client::req_with_timeout(
+        pb::DescribeTaskListRequest {
             domain: domain.to_owned(),
             task_list: Some(pb::TaskList {
                 name: tl.name.clone(),
@@ -831,8 +833,13 @@ async fn check_tasklist(
             }),
             task_list_type: tl_type,
             ..Default::default()
-        })
+        },
+        remaining,
+    );
+    let mut api = client.workflow_api();
+    let resp = tokio::time::timeout(remaining, api.describe_task_list(request))
         .await
+        .map_err(|_| "context deadline exceeded".to_owned())?
         .map_err(|e| e.message().to_owned())?
         .into_inner();
     let backlog = resp
@@ -1230,13 +1237,16 @@ async fn identify_issues_activity(
 
 async fn root_cause_issues_activity(
     dc: DiagnosticsContext,
-    _actx: ActivityContext,
+    actx: ActivityContext,
     raw: Vec<u8>,
 ) -> ActivityOutput {
     let params: RootCauseIssuesParams =
         converter::decode(&raw).map_err(|e| ActivityFailure::generic(e.to_string()))?;
     let issues = params.issues.unwrap_or_default();
-    let mut result = timeout_root_cause(&dc.client, &params.domain, &issues)
+    let deadline = actx
+        .deadline()
+        .unwrap_or_else(|| std::time::Instant::now() + activity_options().start_to_close);
+    let mut result = timeout_root_cause(&dc.client, &params.domain, &issues, deadline)
         .await
         .map_err(ActivityFailure::generic)?;
     result.extend(failure_root_cause(&issues));
