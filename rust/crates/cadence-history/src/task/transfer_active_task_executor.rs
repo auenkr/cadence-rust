@@ -147,6 +147,8 @@ pub struct StartChildRetryPolicy {
 /// `types.StartChildWorkflowExecutionInitiatedEventAttributes`
 #[derive(Clone, Debug, Default)]
 pub struct StartChildAttributes {
+    pub decision_task_completed_event_id: i64,
+    pub control: Vec<u8>,
     pub domain: String,
     pub workflow_id: String,
     pub workflow_type: String,

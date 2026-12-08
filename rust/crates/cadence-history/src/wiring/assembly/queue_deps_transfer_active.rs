@@ -440,9 +440,11 @@ impl ActiveMutableState for EngineActiveMutableState {
     fn add_start_child_workflow_execution_failed_event(
         &self,
         initiated_id: i64,
-        _attributes: &StartChildAttributes,
+        attributes: &StartChildAttributes,
     ) -> TaskResult<()> {
-        self.state.add_start_child_failed(initiated_id).map_err(he)
+        self.state
+            .add_start_child_failed(initiated_id, attributes)
+            .map_err(he)
     }
     fn add_external_workflow_execution_cancel_requested(
         &self,
@@ -543,12 +545,15 @@ impl ActiveMutableState for EngineActiveMutableState {
     ) -> TaskResult<StartChildAttributes> {
         let a = self
             .state
-            .decode_child_initiated_event(initiated_id)
+            .child_initiated_event(initiated_id)
+            .await
             .map_err(he)?;
         let fields = |m: Option<std::collections::HashMap<String, Vec<u8>>>| {
             m.map(|m| m.into_iter().collect::<BytesMap>())
         };
         Ok(StartChildAttributes {
+            decision_task_completed_event_id: a.decision_task_completed_event_id,
+            control: a.control,
             domain: a.domain,
             workflow_id: a.workflow_id,
             workflow_type: a.workflow_type.map(|t| t.name).unwrap_or_default(),

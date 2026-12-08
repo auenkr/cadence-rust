@@ -16,6 +16,7 @@ use cadence_persistence::history_contract as pc;
 use cadence_thrift::FromThrift;
 
 use crate::engine::deps::{HResult, HistoryError, EMPTY_EVENT_ID};
+use crate::task::transfer_active_task_executor::StartChildAttributes;
 use crate::wiring::assembly::engine_state::{decode, EngineMutableState, Inner};
 
 fn invalid(what: &str, next_event_id: i64) -> HistoryError {
@@ -40,31 +41,51 @@ impl EngineMutableState {
         g.pc_signals.contains_key(&initiated_id)
     }
 
-    /// Decodes the `StartChildWorkflowExecutionInitiated` event persisted in the
-    /// child execution info (Go `GetChildExecutionInitiatedEvent`).
-    pub fn decode_child_initiated_event(
+    /// Go `GetChildExecutionInitiatedEvent`.
+    pub async fn child_initiated_event(
         &self,
         initiated_id: i64,
     ) -> HResult<StartChildWorkflowExecutionInitiatedEventAttributes> {
-        let blob = {
+        let (legacy_event, batch_id) = {
             let g = self.inner.lock().unwrap();
-            let c = g.pc_children.get(&initiated_id).ok_or_else(|| {
-                HistoryError::internal(format!(
-                    "unable to find child workflow with initiated id: {initiated_id}"
-                ))
-            })?;
-            pc::DataBlob {
-                encoding: if c.initiated_event_encoding.is_empty() {
+            let child = g
+                .pc_children
+                .get(&initiated_id)
+                .ok_or_else(|| HistoryError::internal("unable to get child workflow info"))?;
+            let blob = (!child.initiated_event.is_empty()).then(|| pc::DataBlob {
+                encoding: if child.initiated_event_encoding.is_empty() {
                     "thriftrw".to_string()
                 } else {
-                    c.initiated_event_encoding.clone()
+                    child.initiated_event_encoding.clone()
                 },
-                data: c.initiated_event.clone(),
-            }
+                data: child.initiated_event.clone(),
+            });
+            (blob, child.initiated_event_batch_id)
         };
-        let s = decode(&blob)?;
-        let event = HistoryEvent::from_thrift(&s)
-            .map_err(|e| HistoryError::internal(format!("decode child initiated event: {e}")))?;
+        let event = if let Some(blob) = legacy_event {
+            HistoryEvent::from_thrift(&decode(&blob)?)
+                .map_err(|e| HistoryError::internal(format!("decode child initiated event: {e}")))?
+        } else if let Some(event) = self.cached_event(initiated_id) {
+            event
+        } else {
+            let missing = || HistoryError::internal("unable to get child workflow initiated event");
+            let events = self
+                .read_events(batch_id, initiated_id + 1)
+                .await
+                .map_err(|error| {
+                    if error.is_entity_not_exists() {
+                        missing()
+                    } else {
+                        error
+                    }
+                })?;
+            let event = events
+                .into_iter()
+                .find(|event| event.event_id == initiated_id)
+                .ok_or_else(missing)?;
+            self.inner.lock().unwrap().write_event_to_cache(&event);
+            event
+        };
         event
             .start_child_workflow_execution_initiated_event_attributes
             .ok_or_else(|| HistoryError::internal("child initiated event has no attributes"))
@@ -115,8 +136,11 @@ impl EngineMutableState {
     }
 
     /// Go `AddStartChildWorkflowExecutionFailedEvent` (cause WorkflowAlreadyRunning).
-    pub fn add_start_child_failed(&self, initiated_id: i64) -> HResult<()> {
-        let initiated = self.decode_child_initiated_event(initiated_id)?;
+    pub fn add_start_child_failed(
+        &self,
+        initiated_id: i64,
+        initiated: &StartChildAttributes,
+    ) -> HResult<()> {
         let now_ns = self.now();
         let mut g = self.inner.lock().unwrap();
         match g.children.get(&initiated_id) {
@@ -133,7 +157,9 @@ impl EngineMutableState {
                 Some(StartChildWorkflowExecutionFailedEventAttributes {
                     domain: initiated.domain.clone(),
                     workflow_id: initiated.workflow_id.clone(),
-                    workflow_type: initiated.workflow_type.clone(),
+                    workflow_type: Some(WorkflowType {
+                        name: initiated.workflow_type.clone(),
+                    }),
                     cause: Some(ChildWorkflowExecutionFailedCause::WorkflowAlreadyRunning),
                     control: initiated.control.clone(),
                     initiated_event_id: initiated_id,
