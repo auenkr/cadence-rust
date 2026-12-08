@@ -940,12 +940,13 @@ jobs:
           --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048
     env:
       CARGO_BUILD_JOBS: 2
-      CARGO_TARGET_DIR: ${{ runner.temp }}/mongodb-target
-      MONGODB_EVIDENCE_DIR: ${{ runner.temp }}/mongodb-evidence
     steps:
       - uses: actions/checkout@v5
       - name: Initialize Go source and record provenance
         run: |
+          MONGODB_EVIDENCE_DIR="$RUNNER_TEMP/mongodb-evidence"
+          echo "MONGODB_EVIDENCE_DIR=$MONGODB_EVIDENCE_DIR" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/mongodb-target" >> "$GITHUB_ENV"
           mkdir -p "$MONGODB_EVIDENCE_DIR"
           git submodule update --init --recursive go
           git rev-parse HEAD > "$MONGODB_EVIDENCE_DIR/head-sha.txt"
