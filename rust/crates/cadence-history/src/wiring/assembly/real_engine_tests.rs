@@ -1099,7 +1099,10 @@ async fn loading_failed_over_decision_commits_the_replacement_before_returning()
     let state = std::sync::Arc::new(state);
 
     for _ in 0..2 {
-        context.start_transaction_at_version(&state, 2).await.unwrap();
+        context
+            .start_transaction_at_version(&state, 2)
+            .await
+            .unwrap();
         let persisted = h.execs.snapshot(WF, &run).unwrap().execution_info;
         assert_eq!(persisted.next_event_id, 6);
         assert_eq!(persisted.decision_schedule_id, 5);
