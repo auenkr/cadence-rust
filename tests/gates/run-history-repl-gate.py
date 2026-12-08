@@ -13,7 +13,7 @@ Databases: mysql | postgres | cassandra (disposable container, schemas created b
 The MySQL Worker rebalance mode keeps both Go cores and A's Go Worker running
 while replacing B's Go Worker at the first persisted rebalance timer.
 """
-import argparse, json, os, re, secrets, signal, socket, subprocess, sys, time
+import argparse, base64, json, os, re, secrets, signal, socket, subprocess, sys, time
 from pathlib import Path
 from datetime import datetime
 from urllib.request import urlopen
@@ -508,6 +508,7 @@ def worker_rebalance_gate():
         record(f'{name}-registered', rc == 0, output)
         if rc:
             return
+    time.sleep(2)  # Let the pinned one-second domain update cooldown expire.
     v2_id = 'worker-failover-v2-handoff'
     v2_run = start_v2(v2_id, {
         'SourceClusters': [cur['A']], 'TargetCluster': cur['B'],
@@ -572,6 +573,14 @@ def worker_rebalance_gate():
         return resumed, str(events[-6:])
 
     if not poll('replacement-resumed-go-v2-run', v2_resumed, 120, 2):
+        return
+    v2_history = json.loads((work / f'v2-after-B-{v2_id}.json').read_text())
+    result_bytes = v2_history[-1]['workflowExecutionCompletedEventAttributes']['result']
+    result = json.loads(base64.b64decode(result_bytes))
+    applied = sorted(item['DomainName'] for item in result['SuccessDomains'] or [])
+    successful = applied == v2_domains and not result['FailedDomains']
+    record('v2-applied-both-domains', successful, json.dumps(result))
+    if not successful:
         return
 
     def v2_domain_active(side, name):
