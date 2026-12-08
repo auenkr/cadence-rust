@@ -364,8 +364,8 @@ impl MetricSink for StatsdMetricSink {
                     }
                     Some(
                         HistogramSpec::GoResponseRowSize
-                            | HistogramSpec::GoResponsePayloadSize
-                            | HistogramSpec::GoMid8B16MB,
+                        | HistogramSpec::GoResponsePayloadSize
+                        | HistogramSpec::GoMid8B16MB,
                     ) => {
                         return;
                     }

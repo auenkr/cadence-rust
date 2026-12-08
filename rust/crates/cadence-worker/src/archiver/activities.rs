@@ -158,7 +158,11 @@ fn activity_metrics(
     non_retryable: bool,
 ) {
     let d = start.elapsed();
-    let domain = if domain.is_empty() { "_unknown_" } else { domain };
+    let domain = if domain.is_empty() {
+        "_unknown_"
+    } else {
+        domain
+    };
     let dom = [("domain", domain)];
     for domain in [domain, "all"] {
         crate::metrics::record_timer_tagged(

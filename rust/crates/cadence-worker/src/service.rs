@@ -831,7 +831,8 @@ fn start_scanner(
         );
         let db = stores.task_store();
         let mut opts = sc::tasklist_scavenger::Options::from_dynconfig(dynamic.clone());
-        opts.manual_latency_histogram = svc.persistence.enable_persistence_latency_histogram_metrics;
+        opts.manual_latency_histogram =
+            svc.persistence.enable_persistence_latency_histogram_metrics;
         opts.domain_name =
             sc::tasklist_scavenger::domain_name_lookup(stores.domain_metadata.clone());
         let metrics = metrics.clone();
