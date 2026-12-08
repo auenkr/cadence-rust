@@ -2,7 +2,7 @@
 
 The pinned Go checkout is `1942827eba428917911824b8b701d0ff9861fb73`. The relevant queue allocator, CQL, Worker purge and Frontend cursor code is identical to the code at `1a6c60a635692bcf024483204b2e339f09aef7be` used for the live failure probe. A delayed writer chooses ID 11 while the tail and ack are 10. Another writer commits IDs 11 and 12 and the consumer acknowledges 12. Go's exclusive range delete removes 11. The delayed writer's `IF NOT EXISTS` then accepts its previously chosen ID 11, and the consumer's strictly increasing cursor skips it. The no-purge control rejected the same write. [Probe and exact CQL](worker-cassandra-queue-purge-probe-20261207.md) · [GitHub Actions probe](https://github.com/auenkr/cadence-rust/actions/runs/47987669163)
 
-Rust Worker keeps the mixed-writer fallback by default. Each source keyspace can opt into the fence after its legacy writers and Go purgers are stopped and drained, the static-column migration has been applied, and every Rust outbound writer and purger has restarted with the permanent `domainReplicationQueueFencing` store setting. This includes Frontend domain and semaphore publishers. Go peers can consume from the guarded source, and their own databases remain on the Go schema. [Deployment and rollback](../rust/README.md)
+Rust Worker keeps the mixed-writer fallback by default. Each source keyspace can opt into the fence after its legacy writers and Go purgers are stopped and drained, the static-column migration has been applied, and every Rust outbound writer and purger has restarted with the startup `domainReplicationQueueFencing` store setting. This includes Frontend domain and semaphore publishers. Go peers can consume from the guarded source, and their own databases remain on the Go schema. [Deployment and rollback](../rust/README.md)
 
 ## How the fence closes the race
 
@@ -18,4 +18,8 @@ scripts/ci/gh-run.sh dispatch rust-ci.yml t3/cassandra-purge-20261209 clean_targ
 scripts/ci/gh-run.sh dispatch matching-cassandra-mixed-gate.yml t3/cassandra-purge-20261209 worker_cassandra_purge=true
 ```
 
-- Initial live gate [48186721522](https://github.com/auenkr/cadence-rust/actions/runs/48186721522) on `b5f77c7072ad1da2ed74fb4d7b53f8d997f77074` was dispatched before final formatting, startup schema validation and typed persistence metrics.
+- Initial live gate [48186721522](https://github.com/auenkr/cadence-rust/actions/runs/48186721522) on `b5f77c7072ad1da2ed74fb4d7b53f8d997f77074` was superseded and cancelled.
+
+
+- Fresh-target [workspace CI 48187218245](https://github.com/auenkr/cadence-rust/actions/runs/48187218245) passed on `d8e0eb71e5f19e029870b37ce45b6b9e7c4950a7`. Formatting, Clippy, workspace tests and the Worker SQL queue integration test passed.
+- [Live gate 48187224294](https://github.com/auenkr/cadence-rust/actions/runs/48187224294) failed on the same head. The Go control and mixed legacy-writer fallback passed. The fenced lane stopped before running the Rust regression because `cqlsh -e` rejected the comments prefixed to the migration statement. The runner built Rust Frontend SHA256 `08f04ee9e755886a4fcaefbc433b968a1ff73c5695608a95142c40a4b354ef93`, Rust Worker `011f1c908734b816ae485ce05773cf1e2aaab499e5bfa777f18521761815c7f3` and the adapter test `bba1264c3f3f0b1c78741068cc0861e4bbb120e6197893676fb5b1170a13528c`. The fallback launched the matching Worker binary.

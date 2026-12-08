@@ -212,7 +212,7 @@ jobs:
           with open(sys.argv[1]) as messages:
               binaries = [item["executable"] for item in map(json.loads, messages)
                           if item.get("reason") == "compiler-artifact" and item.get("executable")
-                          and item["target"]["name"] == "cadence_persistence"]
+                          and item["profile"]["test"] and item["target"]["name"] == "cadence_persistence"]
           binary, = binaries
           print(binary)
           PYTHON
@@ -225,8 +225,7 @@ jobs:
           sha256sum out/cadence-go-server out/cadence-cli | tee out/go-binaries.sha256
       - name: Run the Cassandra purge parity and compatibility lanes
         run: |
-          status=0
-          for arm in go fenced legacy-writer; do
+          for arm in fenced go legacy-writer; do
             arm_status=0
             tests/gates/run-history-repl-lane.sh cassandra "out/purge-$arm" \
               --worker-cassandra-purge "$arm" \
@@ -241,13 +240,10 @@ jobs:
               grep '^GATE' "out/purge-$arm.log"
             else
               tail -100 "out/purge-$arm.log"
-              status=1
+              exit "$arm_status"
             fi
           done
-          if [ "$status" = 0 ]; then
-            diff -u out/purge-go/run/purge-oracle.json out/purge-fenced/run/purge-oracle.json
-          fi
-          exit "$status"
+          diff -u out/purge-go/run/purge-oracle.json out/purge-fenced/run/purge-oracle.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -104,8 +104,10 @@ uses it with `domainReplicationQueueFencing: true` under the default store's
 `nosql` block. Restart those processes with the setting. Go History, Matching
 and standby consumers on separate keyspaces can still interoperate. A Go
 Worker on this keyspace runs the legacy purge automatically, so keep it
-stopped. To return to legacy writers, first stop every purger and then disable
-the fence on the Rust processes before restarting legacy writers.
+stopped. To return to legacy writers, stop and drain all writers and purgers.
+Clear the static value with `DELETE domain_replication_watermark FROM queue
+WHERE queue_type = 1;` so the legacy tail query sees only message rows.
+Remove the fence setting before restarting Rust processes and legacy writers.
 
 The guarded writer commits its message and updates the queue's static
 watermark in the same Cassandra conditional batch. The Worker fences writes
