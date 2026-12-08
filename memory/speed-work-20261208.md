@@ -224,6 +224,10 @@ three Rust SHA256s matched the final MySQL drop-in values above.
 | 16 | 42.714 / 63.548 | +48.77% | 379.618 / 253.939 | 507.616 / 328.810 | 560.454 / 361.384 |
 | 64 | 21.600 / 59.625 | +176.04% | 3399.355 / 1221.376 | 4152.578 / 1367.864 | 5244.763 / 1427.012 |
 
+The five individual Rust-over-Go throughput deltas ranged from
++8.05% to +14.21% at c1, +45.60% to +49.63% at c16, and +172.82% to
++180.12% at c64.
+
 At c64, median History CPU usage was 43.965/11.523 s (Go/Rust), and
 History throttling was 19.123/0.099 s. MySQL used 36.314/24.869 CPU-s,
 with 0.153/4.757 s of throttling. At c1 neither service was throttled.
