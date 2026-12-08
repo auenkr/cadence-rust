@@ -72,9 +72,16 @@ pub enum TaskKind {
         event_id: i64,
         attempt: i64,
     },
-    AcquireSemaphore { initiated_id: i64 },
-    ReleaseSemaphore { initiated_id: i64, semaphore_name: String },
-    SemaphoreAcquireTimeout { event_id: i64 },
+    AcquireSemaphore {
+        initiated_id: i64,
+    },
+    ReleaseSemaphore {
+        initiated_id: i64,
+        semaphore_name: String,
+    },
+    SemaphoreAcquireTimeout {
+        event_id: i64,
+    },
     UpsertWorkflowSearchAttributes,
     ResetWorkflow,
 }
@@ -209,7 +216,9 @@ impl<S: TaskGeneratorState> MutableStateTaskGenerator<'_, S> {
                 hold.version,
                 Some(hold.acquire_deadline_unix_nanos),
                 list,
-                TaskKind::SemaphoreAcquireTimeout { event_id: initiated_id },
+                TaskKind::SemaphoreAcquireTimeout {
+                    event_id: initiated_id,
+                },
             );
             self.state.add_timer_task(timeout);
         }
@@ -788,7 +797,12 @@ impl<D: TaskGeneratorDomains> TaskGeneratorState for TypedTaskGeneratorState<'_,
             .cloned()
     }
     fn semaphore_holds(&self) -> Vec<SemaphoreInfo> {
-        self.state.semaphore_state.pending.values().cloned().collect()
+        self.state
+            .semaphore_state
+            .pending
+            .values()
+            .cloned()
+            .collect()
     }
 
     fn has_request_cancel(&self, initiated_id: i64) -> bool {

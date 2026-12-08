@@ -56,24 +56,29 @@ impl SemaphoreExecution for Exec<'_> {
                 semaphore_name,
                 wait_timeout_seconds,
                 control,
-            } => self.g.push_event(EventType::SemaphoreAcquireInitiated, self.now_ns, |e| {
-                e.semaphore_acquire_initiated_event_attributes =
-                    Some(SemaphoreAcquireInitiatedEventAttributes {
-                        semaphore_name,
-                        wait_timeout_seconds: Some(wait_timeout_seconds),
-                        decision_task_completed_event_id: decision_completed_event_id,
-                        control,
-                    });
-            }),
+            } => self
+                .g
+                .push_event(EventType::SemaphoreAcquireInitiated, self.now_ns, |e| {
+                    e.semaphore_acquire_initiated_event_attributes =
+                        Some(SemaphoreAcquireInitiatedEventAttributes {
+                            semaphore_name,
+                            wait_timeout_seconds: Some(wait_timeout_seconds),
+                            decision_task_completed_event_id: decision_completed_event_id,
+                            control,
+                        });
+                }),
             SemaphoreEventAttributes::Acquired {
                 initiated_event_id,
                 token_id,
-            } => self.g.push_event(EventType::SemaphoreAcquired, self.now_ns, |e| {
-                e.semaphore_acquired_event_attributes = Some(SemaphoreAcquiredEventAttributes {
-                    initiated_event_id,
-                    token_id,
-                });
-            }),
+            } => self
+                .g
+                .push_event(EventType::SemaphoreAcquired, self.now_ns, |e| {
+                    e.semaphore_acquired_event_attributes =
+                        Some(SemaphoreAcquiredEventAttributes {
+                            initiated_event_id,
+                            token_id,
+                        });
+                }),
             _ => unreachable!("unexpected semaphore event for the active engine"),
         };
         SemaphoreEvent {
@@ -154,7 +159,9 @@ impl EngineMutableState {
         let now = self.now();
         let mut g = self.inner.lock().unwrap();
         if !g.exec.is_running()
-            || g.semaphores.get_semaphore_info(initiated_id).is_none_or(|hold| hold.token_id > 0)
+            || g.semaphores
+                .get_semaphore_info(initiated_id)
+                .is_none_or(|hold| hold.token_id > 0)
         {
             return Err(HistoryError::internal("invalid semaphore acquire failure"));
         }
@@ -177,10 +184,15 @@ impl EngineMutableState {
         let now = self.now();
         let mut g = self.inner.lock().unwrap();
         const OP: &str = "add-semaphore-released-event";
-        let exec = Exec { g: &mut g, now_ns: now };
+        let exec = Exec {
+            g: &mut g,
+            now_ns: now,
+        };
         exec.check_mutability(OP)?;
         let Some(hold) = g.semaphores.get_semaphore_info(initiated_id).cloned() else {
-            return Err(SemaphoreOpError::Caller(format!("{OP}: invalid history action")));
+            return Err(SemaphoreOpError::Caller(format!(
+                "{OP}: invalid history action"
+            )));
         };
         g.push_event(EventType::SemaphoreReleased, now, |e| {
             e.semaphore_released_event_attributes = Some(SemaphoreReleasedEventAttributes {
@@ -208,10 +220,7 @@ impl EngineMutableState {
 impl Inner {
     pub(super) fn delete_semaphore_hold(&mut self, initiated_id: i64) {
         let mut semaphores = std::mem::take(&mut self.semaphores);
-        let _ = semaphores.delete_semaphore_info(
-            &mut Exec { g: self, now_ns: 0 },
-            initiated_id,
-        );
+        let _ = semaphores.delete_semaphore_info(&mut Exec { g: self, now_ns: 0 }, initiated_id);
         self.semaphores = semaphores;
     }
 }

@@ -984,11 +984,14 @@ define_ptask!(
     {}
 );
 define_ptask!(AcquireSemaphoreTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE,
-    {initiated_id:i64,task_list:String});
+    { initiated_id: i64, task_list: String },
+    { fn get_original_task_list(&self) -> String { self.task_list.clone() } });
 define_ptask!(ReleaseSemaphoreTask, HistoryTaskCategory::Transfer, TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE,
-    {initiated_id:i64,task_list:String,semaphore_name:String});
+    { initiated_id: i64, task_list: String, semaphore_name: String },
+    { fn get_original_task_list(&self) -> String { self.task_list.clone() } });
 define_ptask!(SemaphoreAcquireTimeoutTask, HistoryTaskCategory::Timer, TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT,
-    {event_id:i64,task_list:String});
+    { event_id: i64, task_list: String },
+    { fn get_original_task_list(&self) -> String { self.task_list.clone() } });
 define_ptask!(ActivityRetryTimerTask, HistoryTaskCategory::Timer, TASK_TYPE_ACTIVITY_RETRY_TIMER,
     { event_id: i64, attempt: i64 });
 define_ptask!(WorkflowBackoffTimerTask, HistoryTaskCategory::Timer, TASK_TYPE_WORKFLOW_BACKOFF_TIMER,

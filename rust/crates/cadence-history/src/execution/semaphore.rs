@@ -48,9 +48,9 @@ impl SemaphoreInfo {
         else {
             return None;
         };
-        let deadline = event.timestamp_unix_nanos.saturating_add(
-            i64::from(*wait_timeout_seconds) * 1_000_000_000,
-        );
+        let deadline = event
+            .timestamp_unix_nanos
+            .saturating_add(i64::from(*wait_timeout_seconds) * 1_000_000_000);
         Some(Self {
             version: event.version,
             initiated_id: event.id,
@@ -162,8 +162,9 @@ impl SemaphoreState {
         execution: &S,
         event: &SemaphoreEvent,
     ) -> Result<SemaphoreInfo, S::Error> {
-        let info = SemaphoreInfo::from_initiation(execution.workflow_id(), execution.run_id(), event)
-            .ok_or_else(|| execution.internal_error("add-semaphore-acquire-initiated-event"))?;
+        let info =
+            SemaphoreInfo::from_initiation(execution.workflow_id(), execution.run_id(), event)
+                .ok_or_else(|| execution.internal_error("add-semaphore-acquire-initiated-event"))?;
         self.upsert_semaphore_info(info.clone());
         Ok(info)
     }

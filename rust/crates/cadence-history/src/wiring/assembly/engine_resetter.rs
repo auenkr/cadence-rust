@@ -217,28 +217,38 @@ impl ResetPreparation for TypedReset<'_> {
         self.state.execution_info.start_time_unix_nanos
     }
     fn clear_semaphore_tokens(&mut self) -> Result<(), ResetError> {
-        let holds: Vec<_> = self.state.semaphore_state.pending.values()
-            .filter(|hold| hold.token_id > 0).cloned().collect();
+        let holds: Vec<_> = self
+            .state
+            .semaphore_state
+            .pending
+            .values()
+            .filter(|hold| hold.token_id > 0)
+            .cloned()
+            .collect();
         for mut hold in holds {
-            let event = self.state.add_history_event(
-                self.env.now_nanos,
-                EventType::SemaphoreTokenLost,
-                |event| {
-                    event.semaphore_token_lost_event_attributes = Some(SemaphoreTokenLostEventAttributes {
-                        token_id: hold.token_id,
-                        initiated_event_id: hold.initiated_id,
-                        cause: Some(SemaphoreTokenLostCause::Reset),
-                    });
-                },
-            ).map_err(typed_err)?;
+            let event = self
+                .state
+                .add_history_event(self.env.now_nanos, EventType::SemaphoreTokenLost, |event| {
+                    event.semaphore_token_lost_event_attributes =
+                        Some(SemaphoreTokenLostEventAttributes {
+                            token_id: hold.token_id,
+                            initiated_event_id: hold.initiated_id,
+                            cause: Some(SemaphoreTokenLostCause::Reset),
+                        });
+                })
+                .map_err(typed_err)?;
             hold.version = event.version;
             hold.token_id = 0;
             hold.acquire_deadline_unix_nanos = 0;
-            self.state.semaphore_state.upsert_semaphore_info(hold.clone());
-            self.state.run_task_generator(0, |generator| {
-                generator.generate_semaphore_acquire_tasks(&hold);
-                Ok(())
-            }).map_err(typed_err)?;
+            self.state
+                .semaphore_state
+                .upsert_semaphore_info(hold.clone());
+            self.state
+                .run_task_generator(0, |generator| {
+                    generator.generate_semaphore_acquire_tasks(&hold);
+                    Ok(())
+                })
+                .map_err(typed_err)?;
         }
         Ok(())
     }

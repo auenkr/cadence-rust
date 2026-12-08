@@ -3,8 +3,8 @@ use super::{
     deps::*, history_task::get_or_create_domain_tagged_scope, interface::*,
     standby_task_util::HistoryResendInfo, task_util::*, transfer_task_executor_base::*,
 };
-use async_trait::async_trait;
 use crate::execution::semaphore::SemaphoreInfo;
+use async_trait::async_trait;
 use std::{sync::Arc, time::Duration};
 #[derive(Clone, Debug)]
 pub struct TransferActivityInfo {
@@ -238,7 +238,8 @@ impl TransferStandbyTaskExecutor {
                 {
                     return Ok(None);
                 }
-                w.history_resend_info().map(|info| Some(PostAction::Resend(info)))
+                w.history_resend_info()
+                    .map(|info| Some(PostAction::Resend(info)))
             }
             Action::Activity => {
                 let t = task.as_any().downcast_ref::<ActivityTask>().unwrap();
@@ -526,7 +527,13 @@ impl Executor for TransferStandbyTaskExecutor {
             } else if let Some(t) = info.as_any().downcast_ref::<CancelExecutionTask>() {
                 self.process_cancel_execution(t).await
             } else if let Some(t) = info.as_any().downcast_ref::<AcquireSemaphoreTask>() {
-                self.process_transfer(t, t.initiated_id, false, Action::AcquireSemaphore(t.initiated_id)).await
+                self.process_transfer(
+                    t,
+                    t.initiated_id,
+                    false,
+                    Action::AcquireSemaphore(t.initiated_id),
+                )
+                .await
             } else if info.as_any().is::<ReleaseSemaphoreTask>() {
                 Ok(())
             } else if let Some(t) = info.as_any().downcast_ref::<SignalExecutionTask>() {

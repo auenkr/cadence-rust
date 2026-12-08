@@ -7,9 +7,9 @@ use super::{
     timer_task_executor_base::TimerTaskExecutorBase,
     transfer_task_executor_base::{AddMatchingTaskRequest, TASK_DEFAULT_TIMEOUT},
 };
+use crate::execution::semaphore::SemaphoreInfo;
 use async_trait::async_trait;
 use cadence_api::enums::SemaphoreAcquireFailedCause;
-use crate::execution::semaphore::SemaphoreInfo;
 use std::{collections::HashSet, sync::Arc, time::Duration};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimerType {
@@ -57,8 +57,14 @@ pub trait TimerWorkflow: Send + Sync {
     fn semaphore_info(&self, _initiated_id: i64) -> Option<SemaphoreInfo> {
         None
     }
-    fn fail_semaphore_acquire(&self, _initiated_id: i64, _cause: SemaphoreAcquireFailedCause) -> Result<()> {
-        Err(TaskError::InternalService("semaphore transitions unavailable".into()))
+    fn fail_semaphore_acquire(
+        &self,
+        _initiated_id: i64,
+        _cause: SemaphoreAcquireFailedCause,
+    ) -> Result<()> {
+        Err(TaskError::InternalService(
+            "semaphore transitions unavailable".into(),
+        ))
     }
     fn running(&self) -> bool;
     fn domain_name(&self) -> String;
@@ -375,19 +381,23 @@ impl TimerActiveTaskExecutor {
             let Some(hold) = w.semaphore_info(task.event_id) else {
                 return Ok(());
             };
-            if hold.token_id > 0 || hold.acquire_deadline_unix_nanos == 0 || !verify_task_version(
-                &self.base.shard,
-                &self.base.logger,
-                task.get_domain_id(),
-                hold.version,
-                task.get_version(),
-                task,
-            )? {
+            if hold.token_id > 0
+                || hold.acquire_deadline_unix_nanos == 0
+                || !verify_task_version(
+                    &self.base.shard,
+                    &self.base.logger,
+                    task.get_domain_id(),
+                    hold.version,
+                    task.get_version(),
+                    task,
+                )?
+            {
                 return Ok(());
             }
             w.fail_semaphore_acquire(task.event_id, SemaphoreAcquireFailedCause::TimedOut)?;
             self.update_workflow_execution(w.as_ref(), true).await
-        }.await;
+        }
+        .await;
         w.release(result.clone().err());
         result
     }
