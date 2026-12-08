@@ -73,11 +73,11 @@ func main() {
 		require(bytes.Equal(envelope.GetHeader().GetFields()["k"], []byte("v")), "wrong History envelope header")
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(map[string]bool{
-		"go_decodes_rust_history_envelope":         true,
-		"go_decodes_rust_async_start": true,
+		"go_decodes_rust_history_envelope":        true,
+		"go_decodes_rust_async_start":             true,
 		"go_decodes_rust_async_signal_with_start": true,
-		"go_rejects_unversioned_payload": true,
-		"go_accepts_rust_encoding_metadata": true,
+		"go_rejects_unversioned_payload":          true,
+		"go_accepts_rust_encoding_metadata":       true,
 	}); err != nil {
 		panic(err)
 	}
