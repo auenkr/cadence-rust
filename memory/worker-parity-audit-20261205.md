@@ -200,40 +200,13 @@ The pinned registrations are in `failovermanager.rs:10`, `domaindeprecation.rs:8
 
 Earlier builds passed a [deprecation mixed gate on an empty domain](https://github.com/auenkr/cadence-rust/actions/runs/47781517608), [diagnostics against the Go core](https://github.com/auenkr/cadence-rust/actions/runs/47804755186), and [S3/GCS multipart recovery with source deletion](https://github.com/auenkr/cadence-rust/actions/runs/47804754903). Those are targeted results from the earlier pin. The Part 7 Docker dispatches do not rerun those focused fixtures.
 
-### Open parity work
+### Open parity work at the end of Part 7
 
 - Port the separate task-list persistence retry semantics, including error precedence, and reconcile context deadlines, cancellation reports, domain metric tags and malformed-history error text. Run real Cassandra scanner scan/fix workflows with the configured blobstore, including corruption and interrupted recovery.
 - Check shared worker runtime parity for startup domain verification, independent execution and poll limits, sticky replay, deadlines, tracing and metrics. Close failover JSON edge cases and compare V2 in-flight restart, activity heartbeat recovery and live destination rejection against Go. The legacy cluster-order handoff has its own prior gate.
 - Close remaining module-specific gaps in the linked audits, including deprecation activity context and failure recovery, diagnostics replay metrics, authenticated Kafka and forwarded metadata/error recovery, and archiver per-read persistence retry, deadline propagation and metric tags. Review the Cassandra outbound queue allocation/purge race before turning purge on for Cassandra.
 
-### Part 8 progress against Go `1a6c60a635692bcf024483204b2e339f09aef7be`
-
-| Item | Pinned Go comparison and regression coverage |
-|---|---|
-| Failover manager | V1/V2 parameter scalars decode explicit JSON null as Go zero values. Rebalance domain-data preferences keep valid siblings when an element or scalar is null. Tests cover null input reaching V2 validation and mixed preference records. Full case-folded field matching and V2 in-flight recovery remain open. |
-| Domain deprecation | `CheckActivePollersActivity` distinguishes client resolution and task-list RPC failures. Both retain generic retryable failures and their respective Go prefixes. Frontend RPC errors retain the error message for Go's `%v` formatting. The unavailable cluster's client-map diagnostic remains Rust-specific. Activity context and mixed recovery remain open. |
-| Diagnostics | Diagnostics workflow inputs use Go zero values for omitted and explicit null fields, with a starter input regression test. The Go workflow emits metrics directly through its injected metrics client. Its counter is not suppressed by the SDK replay logger. Sticky execution and timing parity remain open. |
-| Archiver and Kafka | The Worker derives the activity budget from the earlier of scheduled-attempt plus schedule-to-close and started plus start-to-close. Filestore, S3, and GCS now retry failed history iterator reads within that budget using Go's persistence retry window and retaining the blob cursor. Worker Kafka combines the configured CA files, uses client credentials only with a certificate and key, and rejects SASL without an explicit Go algorithm. Pinned Go's Worker domain replicator uses remote Admin RPCs, while the indexer uses Kafka. Shared cloud I/O cancellation, separate service-busy throttling for archival reads, Kafka server-name override, and authenticated live recovery remain open. |
-| Task-list scanner persistence retries | Go `scanner/tasklist/db.go` retries all ordinary operations while the scavenger is alive and retries deletion only on service-busy. The Rust scanner applies the separate jittered retry and busy throttle policies and preserves the preceding attempt's error when Go `ThrottleRetry.Do` would return it. Orphan deferral recognizes the persistence QPS error instead of every backend busy failure. Tests cover stop after a retry has begun and initial terminal deletion. Real Cassandra corruption and interrupted scanner recovery remain open. |
-| Shared SDK | Failover, deprecation and diagnostics use the pinned Go SDK's 1,000 execution slots per task type behind independent poll limits of 2, 10 and 10. Activity reports are suppressed after the computed deadline. Deprecation RPCs and diagnostics history pagination receive the remaining deadline budget. Heartbeats mark cancellation for the server's cancellation flag and the three SDK-classified Cadence errors. Generic activity, local activity and workflow failures use raw Go error bytes, with regression coverage for the deadline formula and raw bytes. Tracing, replay cache and exact SDK metrics, all activity context propagation, and live cancellation/restart verification remain open. |
-
-#### Part 8 verification
-
-GitHub Actions is testing code head `0bf8b1a5af730eb2f0e36ea4b2dadcf43b10c009`. The GitHub-hosted rustfmt patch came from [48034448954](https://github.com/auenkr/cadence-rust/actions/runs/48034448954). The drop-ins enable filestore archival and run the Go and Rust canaries. In the Worker-only runs, all three core services stay on Go.
-
-| Gate | Run |
-|---|---|
-| Worker package, clean target | [48034604977](https://github.com/auenkr/cadence-rust/actions/runs/48034604977) |
-| Workspace, clean target | [48034604739](https://github.com/auenkr/cadence-rust/actions/runs/48034604739) |
-| MySQL split drop-in, archival and canaries | [48034604830](https://github.com/auenkr/cadence-rust/actions/runs/48034604830) |
-| Cassandra split drop-in, archival and canaries | [48034604856](https://github.com/auenkr/cadence-rust/actions/runs/48034604856) |
-| MySQL Worker-only SIGKILL recovery | [48034604655](https://github.com/auenkr/cadence-rust/actions/runs/48034604655) |
-| MySQL Worker-only domain deprecation | [48034791359](https://github.com/auenkr/cadence-rust/actions/runs/48034791359) |
-| MySQL Worker-only diagnostics | [48034810253](https://github.com/auenkr/cadence-rust/actions/runs/48034810253) |
-
-The Cassandra split workflow skips the SQL task-list scavenger check. It does not start the concrete or current execution scanner/fixer pairs with corrupted records. There is no existing gate for the configured scanner blobstore and interrupted recovery. A targeted gate needs an isolated Cassandra schema, the scanner/fixer dynamic config for a disposable domain, a persisted workflow record whose history is missing, and checks of the original run's scan/fix report and blobstore keys after restarting the Worker. See the pinned `go/service/worker/scanner/README.md` for the scanner/fixer configuration and workflow invocation. The Cassandra queue purge is deliberately disabled.
-
-### Actions validation
+### Part 7 Actions validation
 
 All five runs tested code head `b1794c41d0956d1dc572001fdd87e4b5c8c9f534`. Later commits on this branch only update this audit. Dispatch with `scripts/ci/gh-run.sh dispatch rust-ci.yml t3/worker-parity-audit-7 clean_target=true`, adding `package=cadence-worker` for the focused run. For split drop-ins use `docker-dropin-e2e.yml` with `worker_impl=rust` and `db=mysql` or `db=cassandra`. Add `worker_only=true` to the MySQL inputs for the lane that keeps Go Frontend, Matching and History. The standard split lane runs Rust Frontend, Matching and Worker against Go History.
 
@@ -246,3 +219,34 @@ All five runs tested code head `b1794c41d0956d1dc572001fdd87e4b5c8c9f534`. Later
 | MySQL Rust Worker only, Go core kept fixed (`worker_only=true`) | Success. Both arms completed SDK workflows before, during and after the Worker SIGKILL outage. Both task-list scanners kept the same run ID and resumed at attempt 1. Rust built and both launched executables matched SHA256 `367757af126c3c5369b448e4f93b2ffc1ea945fa71260daa774780a7c0a17b3a`. [48020376688](https://github.com/auenkr/cadence-rust/actions/runs/48020376688) |
 
 The basic and advanced Rust canary manifests and the split drop-in image manifests agree across MySQL and Cassandra. The Worker SHA256 is `ed6d4dff94e64b4ac537743d79b3984eba152c611bdc320daab3ae604fb99c37`, the server SHA256 is `594b992bb14c13a9000ec720e17c32500b89aae9343593bc2ad4f35dee1424bb`, and the History SHA256 is `a91667c612a296b7e2b5194740a84e6df5595a099a6b1d7e7e610f9b4403befb`. Worker-only uses the workflow's separate thin-LTO build.
+
+## Part 8 progress against Go `1a6c60a635692bcf024483204b2e339f09aef7be`
+
+| Item | Pinned Go comparison and regression coverage |
+|---|---|
+| Failover manager | V1/V2 parameter scalars decode explicit JSON null as Go zero values. Rebalance domain-data preferences keep valid siblings when an element or scalar is null. Tests cover null input reaching V2 validation and mixed preference records. Full case-folded field matching and V2 in-flight recovery remain open. |
+| Domain deprecation | `CheckActivePollersActivity` distinguishes client resolution and task-list RPC failures. Both retain generic retryable failures and their respective Go prefixes. Frontend RPC errors retain the error message for Go's `%v` formatting. The unavailable cluster's client-map diagnostic remains Rust-specific. Activity context and mixed recovery remain open. |
+| Diagnostics | Diagnostics workflow inputs use Go zero values for omitted and explicit null fields, with a starter input regression test. The Go workflow emits metrics directly through its injected metrics client. Its counter is not suppressed by the SDK replay logger. Sticky execution and timing parity remain open. |
+| Archiver and Kafka | The Worker derives the activity budget from the earlier of scheduled-attempt plus schedule-to-close and started plus start-to-close. Filestore, S3, and GCS now retry failed history iterator reads within that budget using Go's persistence retry window and retaining the blob cursor. Worker Kafka combines the configured CA files, uses client credentials only with a certificate and key, and rejects SASL without an explicit Go algorithm. Pinned Go's Worker domain replicator uses remote Admin RPCs, while the indexer uses Kafka. Shared cloud I/O cancellation, separate service-busy throttling for archival reads, Kafka server-name override, and authenticated live recovery remain open. |
+| Task-list scanner persistence retries | Go `scanner/tasklist/db.go` retries all ordinary operations while the scavenger is alive and retries deletion only on service-busy. The Rust scanner applies the separate jittered retry and busy throttle policies and preserves the preceding attempt's error when Go `ThrottleRetry.Do` would return it. Orphan deferral recognizes the persistence QPS error instead of every backend busy failure. Tests cover stop after a retry has begun and initial terminal deletion. Real Cassandra corruption and interrupted scanner recovery remain open. |
+| Shared SDK | Failover, deprecation and diagnostics use the pinned Go SDK's 1,000 execution slots per task type behind independent poll limits of 2, 10 and 10. Activity reports are suppressed after the computed deadline. Deprecation RPCs and diagnostics history pagination receive the remaining deadline budget. Heartbeats mark cancellation for the server's cancellation flag and the three SDK-classified Cadence errors. Generic activity, local activity and workflow failures use raw Go error bytes, with regression coverage for the deadline formula and raw bytes. Tracing, replay cache and exact SDK metrics, all activity context propagation, and live cancellation/restart verification remain open. |
+
+### Part 8 verification
+
+The Worker package, workspace, and mixed gates use code head `0bf8b1a5af730eb2f0e36ea4b2dadcf43b10c009`. The authenticated Kafka gates use `296c5ef1b5bed2f1a4b887639e84837dac69079a`, which adds only the audit notes. The GitHub-hosted rustfmt patch came from [48034448954](https://github.com/auenkr/cadence-rust/actions/runs/48034448954). The drop-ins enable filestore archival and run the Go and Rust canaries. In the Worker-only runs, all three core services stay on Go.
+
+| Gate | Run |
+|---|---|
+| Worker package, clean target | Success. Workspace format, Clippy, package tests and SQL queue housekeeping passed. [48034604977](https://github.com/auenkr/cadence-rust/actions/runs/48034604977) |
+| Workspace, clean target | Success. Format and Clippy passed, followed by 4,032 tests passed and 36 ignored using `/home/runner/work/_temp/cargo-target-final`. The SQL queue, PostgreSQL wakeup, and live Matching metrics gates passed. [48034604739](https://github.com/auenkr/cadence-rust/actions/runs/48034604739) |
+| MySQL split drop-in, archival and canaries | [48034604830](https://github.com/auenkr/cadence-rust/actions/runs/48034604830) |
+| Cassandra split drop-in, archival and canaries | [48034604856](https://github.com/auenkr/cadence-rust/actions/runs/48034604856) |
+| MySQL Worker-only SIGKILL recovery | [48034604655](https://github.com/auenkr/cadence-rust/actions/runs/48034604655) |
+| MySQL Worker-only domain deprecation | Success. Both arms passed six checks against the Go core, including deprecating an empty domain and reading back both archival settings. The built and launched Worker SHA256 is `2df3f75929d9066fd5826efbcc062010490342805923ba2e1565775d275612d6`. [48034791359](https://github.com/auenkr/cadence-rust/actions/runs/48034791359) |
+| MySQL Worker-only diagnostics | [48034810253](https://github.com/auenkr/cadence-rust/actions/runs/48034810253) |
+| All-Rust indexer visibility with Kafka mTLS | [48035496013](https://github.com/auenkr/cadence-rust/actions/runs/48035496013) |
+| All-Rust indexer visibility with Kafka SASL/PLAIN | [48035507956](https://github.com/auenkr/cadence-rust/actions/runs/48035507956) |
+
+The Cassandra split workflow skips the SQL task-list scavenger check. It does not start the concrete or current execution scanner/fixer pairs with corrupted records. There is no existing gate for the configured scanner blobstore and interrupted recovery. A targeted gate needs an isolated Cassandra schema, the scanner/fixer dynamic config for a disposable domain, a shared writable `blobstore.filestore.outputDirectory`, a persisted workflow record whose history is missing, and checks of the original run's scan/fix report and blobstore keys after restarting the Worker. See the pinned `go/service/worker/scanner/README.md` for the scanner/fixer configuration and workflow invocation. The Cassandra queue purge is deliberately disabled.
+
+The domain replicator's Go reference is `domain_replication_processor.go::fetchDomainReplicationTasks`. Follow-up coverage needs a remote Admin peer and apply/DLQ fault injection. Rust `replicator/runner.rs::throttle_retry` still uses fixed waits and does not preserve the previous error like Go `ThrottleRetry.Do`. Rust also reconnects its Admin gRPC client each cycle. The authenticated Kafka visibility gates instead exercise the indexer's broker transport.
