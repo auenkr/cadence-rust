@@ -15,3 +15,5 @@ The pinned Go Frontend still publishes async starts and signal-with-start reques
 ## Validation
 
 Run `gh workflow run rust-ci.yml --ref t3/grpc-async-workflow-enqueue -f package=cadence-history -f clean_target=true`. The tests cover the real gRPC route and fields, admission and persistence validation ordering, unsupported storage, and the renewed-range retry and ownership-loss behavior.
+
+The [clean History run](https://github.com/auenkr/cadence-rust/actions/runs/47972519243) targets `d55fc8fcb4cf200216756381bd04c382a98c22b1`. Conclusion pending. The earlier run on `188f381d6` was superseded by the caller metadata and routing-error corrections.
