@@ -23,12 +23,14 @@ scripts/ci/gh-run.sh dispatch rust-ci.yml "$branch" clean_target=true
 | Lane | Source head | Result |
 | --- | --- | --- |
 | Pinot visibility | `730424134e9e56354c0d55fbfe05cece68846ccd` | Go visibility assertions passed. Rust startup hit a port conflict. [48182105318](https://github.com/auenkr/cadence-rust/actions/runs/48182105318) |
+| Pinot visibility with standalone Rust services | `ffd8572037f044632abbeea057840e588448607b` | Running. [48184595989](https://github.com/auenkr/cadence-rust/actions/runs/48184595989) |
 | S3 restart | `2159bc2be90b61eb4ed5c82d5b7a04cf09573b53` | Passed. [48180602626](https://github.com/auenkr/cadence-rust/actions/runs/48180602626) |
 | GCS restart | `50cd5bdba740f43e569f04326ea1abcb354b3d09` | Passed. [48179929307](https://github.com/auenkr/cadence-rust/actions/runs/48179929307) |
 | Filestore restart | `730424134e9e56354c0d55fbfe05cece68846ccd` | Passed. [48182105401](https://github.com/auenkr/cadence-rust/actions/runs/48182105401) |
 | Go system history replay | `03d41ce958667dd02e5b84b1606710cf48f0d7bd` | Passed scanner, Batcher V2, parent-close-policy and visibility archiver. [48179073171](https://github.com/auenkr/cadence-rust/actions/runs/48179073171) |
 | Go system history replay with local deletion marker | `ba7e030998e36fab5f1a1dac2643a9265d64acca` | Passed all five captured histories. [48180888008](https://github.com/auenkr/cadence-rust/actions/runs/48180888008) |
 | Fresh workspace formatting, Clippy and tests | `f65609386a1746c16abaff61f75fef738361dc09` | Passed on the last revision that changed Rust. [48181127564](https://github.com/auenkr/cadence-rust/actions/runs/48181127564) |
+| Fresh workspace CI on the split Pinot revision | `ffd8572037f044632abbeea057840e588448607b` | Running. [48184676843](https://github.com/auenkr/cadence-rust/actions/runs/48184676843) |
 
 Both cloud runs verified checkpoint resume on the replacement Worker, completion of the original visibility activity, and archived reads through pinned Go. S3 used Rust Worker SHA256 `fba26fdb6b1c71087498d0c1e25e4a8ca65cd126d0220e4b1c8e8e51354f4702` and Go server `51d915cb43cc8b656675100603089e81452472807b0bf0111f48cae2b1e47a69`. GCS used Rust Worker `f43a0ffa363c1a8e283841920962569e4f35b2b71efafca9e93cb9d8677a5a05` and Go server `8c92243580c431179d42c8e83537fe3e6e1b44733b32d16b30221aabaabe4979`. Each Rust hash was verified on both running processes.
 
@@ -39,6 +41,8 @@ The extended replay used Rust test executable SHA256 `1c2e1f242ab57e7be43eb7647b
 At `2159bc2be90b61eb4ed5c82d5b7a04cf09573b53`, Pinot's Go arm passed the equality queries for all three rows and panicked in Count on `CustomIntField >= 41`. The Rust server built as `bdd154659cc4d1d2ff3688c10410701bdaf36bb0a3546fc695cc155f2af89d9e` and the run stopped before launching it. [48180602837](https://github.com/auenkr/cadence-rust/actions/runs/48180602837)
 
 At `730424134e9e56354c0d55fbfe05cece68846ccd` the Go Pinot SDK probe completed, including supported List, Scan, Count and attribute queries. The running Go server SHA256 was `2a4d974098928a63564e8803bf5735a2a0478fb3a1987c523995041950cf011c`. Rust built with SHA256 `bdd154659cc4d1d2ff3688c10410701bdaf36bb0a3546fc695cc155f2af89d9e` and exited before readiness with `EADDRINUSE` while trying to serve HTTP on 8080. The retry requests an ephemeral HTTP port. The SDK continues to use the configured Frontend TChannel endpoint. [48182105318](https://github.com/auenkr/cadence-rust/actions/runs/48182105318)
+
+The split run superseded the port-only retry at `09d778baaafd4c0ccc53b70682dcbc57a7f44fcb` because `cadence-server` alone cannot launch the standalone History and Worker implementations. [48184205242](https://github.com/auenkr/cadence-rust/actions/runs/48184205242)
 
 The filestore Go baseline at that same head read an empty history between source deletion and file creation, then indexed the empty event list. It stopped before Rust startup. The Rust Worker build SHA256 was `807ec7b5b48f762804a52f5c463ad62b7de93d11380277ebc56aae40493c568d`. [48180602608](https://github.com/auenkr/cadence-rust/actions/runs/48180602608)
 
