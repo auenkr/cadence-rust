@@ -51,6 +51,8 @@ ap.add_argument('--worker-s3-multipart-checkpoint', action='store_true',
                 help='hold part 1 and require reuse of the Go History heartbeat for part 0')
 ap.add_argument('--worker-gcs-multipart-checkpoint', action='store_true',
                 help='replace Go Worker during a live multipart GCS upload with a persisted heartbeat')
+ap.add_argument('--worker-cloud-rust-restart', action='store_true',
+                help='kill and restart Rust Worker during a multipart cloud history upload')
 ap.add_argument('--worker-scheduler', choices=['go', 'rust'],
                 help='run the scheduler timer restart gate, with Go Frontend, Matching and History')
 ap.add_argument('--es-url', help='http://host:port of Elasticsearch; enables advanced visibility (needs --kafka-broker for the Go indexer)')
@@ -103,6 +105,8 @@ if args.history_visibility_fixture or args.history_preparing:
     if (not os.environ.get('CADENCE_CASSANDRA_DOCKER_CONTAINER')
             or os.environ.get('CADENCE_CASSANDRA_CONTACT_POINTS') != '127.0.0.1'):
         ap.error('run the focused probe with the disposable Cassandra lane')
+if args.worker_cloud_rust_restart and not (args.worker_s3_multipart_checkpoint or args.worker_gcs_multipart_checkpoint):
+    ap.error('--worker-cloud-rust-restart requires a multipart cloud checkpoint gate')
 if args.worker_s3_multipart_checkpoint and not args.worker_s3_redelivery:
     ap.error('--worker-s3-multipart-checkpoint requires --worker-s3-redelivery')
 if args.worker_s3_redelivery:
@@ -1114,7 +1118,8 @@ try:
         go_cmd = [args.go_server, '--config', work / 'config', '--zone', plugin, 'start']
         go_core = ['frontend', 'matching', 'history']
         core_name = 'go-frontend-matching-history'
-        service_names = [core_name, 'go-worker', 'rust-worker']
+        initial_worker_name = 'rust-worker-initial' if args.worker_cloud_rust_restart else 'go-worker'
+        service_names = [core_name, initial_worker_name, 'rust-worker']
         gcs = args.worker_gcs_multipart_checkpoint
         hold_port = ports['ARCHIVE_HOLD_PORT']
         service_env = None
@@ -1128,6 +1133,13 @@ try:
                 raise RuntimeError('Go core did not start')
             return procs[core_name]
 
+        worker_cmd = [args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
+                      'start', '--services', 'worker']
+
+        def start_rust_worker(name):
+            start(name, worker_cmd, env=service_env)
+            return procs[name]
+
         verify_redelivery(
             work=work, cli=cli_g, endpoint=args.gcs_endpoint if gcs else args.s3_endpoint,
             bucket=args.gcs_bucket if gcs else args.s3_bucket,
@@ -1135,10 +1147,9 @@ try:
             mysql=['docker', 'exec', os.environ['CADENCE_MYSQL_DOCKER_CONTAINER'], 'mysql',
                    '-uroot', f'-p{my_pass}', '-h127.0.0.1', '-N', '-B', '-e'],
             start_worker=lambda: start('go-worker', [*go_cmd, '--services', 'worker'], env=service_env),
-            stop_worker=lambda: kill('go-worker'),
-            start_rust=lambda: start('rust-worker', [
-                args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
-                'start', '--services', 'worker'], env=service_env),
+            stop_worker=lambda: kill(initial_worker_name),
+            start_rust=lambda: start_rust_worker('rust-worker'),
+            restart_worker=start_rust_worker if args.worker_cloud_rust_restart else None,
             procs=procs, record=record, multipart=gcs or args.worker_s3_multipart_checkpoint,
             gcs_seed=args.gcs_seed if gcs else None,
         )

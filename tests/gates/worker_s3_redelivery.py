@@ -31,7 +31,8 @@ def wait_for(probe, seconds, description):
 
 def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_core, mysql,
                       start_worker, stop_worker, start_rust, procs, record, multipart=False,
-                      gcs_seed=None):
+                      gcs_seed=None, restart_worker=None):
+    initial_impl = 'rust-initial' if restart_worker else 'go'
     backend_name = 'gcs' if gcs_seed else 's3'
     domain = f'worker-{backend_name}-redelivery'
     workflow = f'{domain}-source'
@@ -74,11 +75,11 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             body = self.read_body()
             key = self.history_object(urlsplit(self.path))
             if key:
-                phase = 'rust' if close_hold.is_set() else 'go'
+                phase = 'rust' if close_hold.is_set() else initial_impl
                 requests.append((phase, self.command, key))
                 hold = (self.command == 'POST' and key.startswith(f'{prefix}/') and key.endswith('_1.history')
                         if gcs_seed else self.command == 'PUT' and key.endswith(f'/{held_part}'))
-                if phase == 'go' and hold:
+                if phase == initial_impl and hold:
                     put_path.append(key)
                     held.set()
                     close_hold.wait()
@@ -224,7 +225,7 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
         part_field = 'CurrentPageNumber' if gcs_seed else 'BatchIdx'
         require(checkpoint[part_field] == 1 and iterator['FinishedIteration'] is False
                 and iterator['NextEventID'] == first_part['header']['last_event_id'] + 1,
-                f'database heartbeat does not point past Go part 0: {checkpoint}, {iterator}')
+                f'database heartbeat does not point past part 0: {checkpoint}, {iterator}')
         evidence = {'archive_run': archive_run, 'schedule_id': pending['scheduleID'],
                     'heartbeat_time': activity['LastHeartBeatUpdatedTime'],
                     'checkpoint': checkpoint, 'iterator': iterator}
@@ -247,9 +248,12 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             cadence(f'register-{backend_name}-domain', domain, 'domain', 'register', '--retention', '0',
                     '--history_archival_status', 'enabled', '--history_uri', uri,
                     '--visibility_archival_status', 'disabled')
-            start_worker()
-            go_worker = procs['go-worker']
-            running_hash('go-worker-running-sha256', go_worker)
+            if restart_worker:
+                initial_worker = restart_worker('rust-worker-initial')
+            else:
+                start_worker()
+                initial_worker = procs['go-worker']
+            running_hash(f'{initial_impl}-worker-running-sha256', initial_worker)
             # Allow registration to reach the Go History domain cache.
             time.sleep(12)
             started = cadence('start-source', domain, 'workflow', 'start', '--wid', workflow,
@@ -279,7 +283,7 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             branch_key = f'shard={shard} tree={tree} branch={branch}'
             cadence('terminate-source', domain, 'workflow', 'terminate', '--wid', workflow,
                     '--rid', run_id, '--reason', domain)
-            require(held.wait(timeout=160), f'Go Worker never reached {backend_name} history upload for part {held_part}')
+            require(held.wait(timeout=160), f'Initial Worker never reached {backend_name} history upload for part {held_part}')
             path = put_path[0]
             if not gcs_seed:
                 require(f'/history/{workflow}/{run_id}/' in path, f'held PUT belongs to another run: {path}')
@@ -315,12 +319,12 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
 
                     first_path = gcs_key(0)
                     require(path == gcs_key(1), f'held GCS upload belongs to another run: {path}')
-                    require(('go', 'POST', first_path) in requests, 'Go part 0 upload was not observed')
+                    require((initial_impl, 'POST', first_path) in requests, 'Initial part 0 upload was not observed')
                 else:
                     first_path = path.rsplit('/', 1)[0] + '/0'
                 first_part, first_events = archive_part('go-part-zero', first_path)
                 if not gcs_seed:
-                    require(first_part['header']['is_last'] is False, 'Go part 0 was marked final')
+                    require(first_part['header']['is_last'] is False, 'Initial part 0 was marked final')
                 persisted_heartbeat(archive_run, pending, first_part)
 
             metadata, nodes = source_branch_counts('source-branch-during-upload', shard, tree, branch)
@@ -328,11 +332,15 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
                     f'source branch must persist during blocked upload: {branch_key} rows={metadata}/{nodes}')
             record('source-branch-present-during-upload', True, f'{branch_key} rows={metadata}/{nodes}')
             stop_worker()
-            require(go_worker.returncode == -signal.SIGKILL, 'Go Worker was not killed')
+            require(initial_worker.returncode == -signal.SIGKILL, 'Initial Worker was not killed')
             close_hold.set()  # Discard the held request without forwarding it to storage.
             require(core.poll() is None, 'Go core exited during the swap')
-            start_rust()
-            rust_worker = procs['rust-worker']
+            if restart_worker:
+                rust_worker = restart_worker('rust-worker')
+                require(initial_worker.pid != rust_worker.pid, 'Worker PID did not change')
+            else:
+                start_rust()
+                rust_worker = procs['rust-worker']
             running_hash('rust-worker-running-sha256', rust_worker)
             rust_identity = f'{rust_worker.pid}@cadence-worker'
 
@@ -376,7 +384,7 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             if multipart:
                 kept_part, _ = archive_part('rust-part-zero', first_path)
                 last_part, last_events = archive_part('rust-part-one', path)
-                require(kept_part == first_part, 'Go part 0 bytes changed during Rust retry')
+                require(kept_part == first_part, 'Part 0 bytes changed during Rust retry')
                 require(last_part['header']['first_event_id'] == first_part['header']['last_event_id'] + 1
                         and (gcs_seed or last_part['header']['is_last'] is True),
                         'Rust wrote an invalid final part boundary')
@@ -412,11 +420,11 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
                 first_keys = {first_path, first_path.rsplit('/', 1)[1]} if gcs_seed else {first_path}
                 require(not any(phase == 'rust' and key in first_keys for phase, _, key in requests),
                         'Rust touched part 0, which indicates it replayed from the beginning')
-                record('rust-resumed-without-replaying-go-part-zero', True,
+                record('rust-resumed-without-replaying-part-zero', True,
                        f'{first_path} sha256={first_part["sha256"]}, final part={path}')
             running_hash('go-core-after-sha256', core)
-            record('go-core-stayed-running', core.poll() is None and go_worker.poll() == -signal.SIGKILL,
-                   f'core={core.pid} go_worker={go_worker.pid} rust_worker={rust_worker.pid}')
+            record('go-core-stayed-running', core.poll() is None and initial_worker.poll() == -signal.SIGKILL,
+                   f'core={core.pid} initial_worker={initial_worker.pid} rust_worker={rust_worker.pid}')
         finally:
             close_hold.set()
             proxy.shutdown()
