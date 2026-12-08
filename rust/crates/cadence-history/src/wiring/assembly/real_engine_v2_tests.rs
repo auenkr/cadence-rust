@@ -576,16 +576,17 @@ fn close_run(h: &Harness, run: &str, close_status: i32, cancel_request_id: &str)
 
 #[tokio::test]
 async fn child_on_stale_parent_branch_can_be_replaced_despite_reject_duplicate() {
+    use crate::config::Config;
     use crate::execution::child_workflow::deterministic_create_request_id;
+    use crate::wiring::resources::config_adapters::ConfigAdapter;
 
     for old_run_closed in [false, true] {
-        let h = Harness::build_with_config(
-            |_| {},
-            |config| {
-                config.enable_existing_child_workflow_run_handling = Arc::new(|_| true);
-                config.enable_child_workflow_stale_branch_replacement = Arc::new(|_| true);
-            },
-        );
+        let h = Harness::build(|engine| {
+            let mut config = Config::new_for_test();
+            config.enable_existing_child_workflow_run_handling = Arc::new(|_| true);
+            config.enable_child_workflow_stale_branch_replacement = Arc::new(|_| true);
+            engine.config = Arc::new(ConfigAdapter::new(Arc::new(config)));
+        });
         let policy = Some(WorkflowIDReusePolicy::RejectDuplicate);
         let parent = ParentExecutionInfo {
             domain_uuid: DOMAIN_ID.into(),
