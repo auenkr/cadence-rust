@@ -33,7 +33,6 @@ use crate::task::transfer_task_executor_base::{
     AddMatchingTaskRequest, TransferDependencies, VisibilityDomain, VisibilityRecord,
     WorkflowExecutionStatus,
 };
-use crate::wiring::persistence::domain_dlq::SqlTaskDlqWriter;
 use crate::wiring::persistence::engine_ndc::branch_request;
 use crate::wiring::persistence::visibility::VisibilityWriteRow;
 
@@ -221,6 +220,7 @@ pub(super) fn matching_metadata<T>(request: &mut tonic::Request<T>) {
 
 /// `TransferDependencies` over the real matching client, visibility writer and domain cache.
 pub struct TransferDepsImpl {
+    dlq_writer: Arc<dyn TaskDLQWriter>,
     env: Arc<HistoryEnv>,
     domains: Arc<dyn DomainCache>,
     /// Go `persistence/wrappers/sampled` write limiters; present only when
@@ -276,7 +276,7 @@ impl VisibilitySampling {
 }
 
 impl TransferDepsImpl {
-    pub fn new(env: Arc<HistoryEnv>) -> Arc<Self> {
+    pub fn new(env: Arc<HistoryEnv>, dlq_writer: Arc<dyn TaskDLQWriter>) -> Arc<Self> {
         let domains = env.domain_cache.clone() as Arc<dyn DomainCache>;
         let sampling = (env.config.enable_visibility_sampling)().then(|| {
             VisibilitySampling::new(
@@ -288,6 +288,7 @@ impl TransferDepsImpl {
             env,
             domains,
             sampling,
+            dlq_writer,
         })
     }
 
@@ -377,7 +378,7 @@ impl TransferDependencies for TransferDepsImpl {
     }
 
     fn dlq_writer(&self) -> Arc<dyn TaskDLQWriter> {
-        Arc::new(SqlTaskDlqWriter)
+        self.dlq_writer.clone()
     }
 
     fn history_task_dlq_mode(&self) -> StringPropertyFnWithDomainFilter {

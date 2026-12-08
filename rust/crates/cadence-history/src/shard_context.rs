@@ -1120,12 +1120,20 @@ impl ShardedDlqAckLevelCache {
         key: DlqAckLevelKey,
         write: impl FnOnce() -> Result<(), E>,
     ) -> Result<(), E> {
-        if self.created.lock().unwrap().contains(&key) {
+        if self.contains(&key) {
             return Ok(());
         }
         write()?;
-        self.created.lock().unwrap().insert(key);
+        self.record(key);
         Ok(())
+    }
+
+    pub(crate) fn contains(&self, key: &DlqAckLevelKey) -> bool {
+        self.created.lock().unwrap().contains(key)
+    }
+
+    pub(crate) fn record(&self, key: DlqAckLevelKey) {
+        self.created.lock().unwrap().insert(key);
     }
 }
 

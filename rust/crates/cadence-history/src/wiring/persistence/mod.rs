@@ -8,4 +8,5 @@ pub mod kafka_auth;
 pub mod queues;
 pub mod replication;
 pub mod shard_events;
+pub mod task_dlq;
 pub mod visibility;

@@ -409,8 +409,11 @@ pub struct TimerActiveDepsImpl {
 }
 
 impl TimerActiveDepsImpl {
-    pub fn new(env: Arc<HistoryEnv>, cache: Arc<EngineExecutionCache>) -> Arc<Self> {
-        let matching = TransferDepsImpl::new(env.clone());
+    pub fn new(
+        env: Arc<HistoryEnv>,
+        cache: Arc<EngineExecutionCache>,
+        matching: Arc<TransferDepsImpl>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             env,
             cache,
