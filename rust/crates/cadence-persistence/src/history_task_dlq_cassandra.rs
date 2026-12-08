@@ -296,7 +296,9 @@ fn paging_state(token: &[u8]) -> PagingState {
 
 fn next_page(response: PagingStateResponse) -> Vec<u8> {
     match response.into_paging_control_flow() {
-        ControlFlow::Continue(state) => state.as_bytes_slice().map_or_else(Vec::new, |bytes| bytes.to_vec()),
+        ControlFlow::Continue(state) => state
+            .as_bytes_slice()
+            .map_or_else(Vec::new, |bytes| bytes.to_vec()),
         ControlFlow::Break(()) => Vec::new(),
     }
 }

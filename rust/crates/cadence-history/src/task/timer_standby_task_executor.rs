@@ -375,18 +375,29 @@ impl Executor for TimerStandbyTaskExecutor {
         } else {
             TASK_DEFAULT_TIMEOUT
         };
+        // Keep the persisted task wrapper so DLQ writes retain fields such as task list.
         let operation = async {
             if let Some(t) = info.as_any().downcast_ref::<UserTimerTask>() {
-                self.execute_user_timer_timeout_task(t).await
+                self.process_timer(info.as_ref(), t.event_id, Action::User)
+                    .await
             } else if let Some(t) = info.as_any().downcast_ref::<ActivityTimeoutTask>() {
-                self.execute_activity_timeout_task(t).await
+                self.process_timer(info.as_ref(), t.event_id, Action::Activity)
+                    .await
             } else if let Some(t) = info.as_any().downcast_ref::<SemaphoreAcquireTimeoutTask>() {
-                self.process_timer(t, t.event_id, Action::SemaphoreAcquireTimeout(t.event_id))
+                self.process_timer(
+                    info.as_ref(),
+                    t.event_id,
+                    Action::SemaphoreAcquireTimeout(t.event_id),
+                )
                     .await
             } else if let Some(t) = info.as_any().downcast_ref::<DecisionTimeoutTask>() {
-                self.execute_decision_timeout_task(t).await
-            } else if let Some(t) = info.as_any().downcast_ref::<WorkflowTimeoutTask>() {
-                self.execute_workflow_timeout_task(t).await
+                if t.timeout_type == 1 {
+                    return Ok(());
+                }
+                self.process_timer(info.as_ref(), t.event_id, Action::Decision)
+                    .await
+            } else if info.as_any().is::<WorkflowTimeoutTask>() {
+                self.process_timer(info.as_ref(), 0, Action::Workflow).await
             } else if info.as_any().is::<ActivityRetryTimerTask>() {
                 self.base.logger.warn(
                     "Activity retry timer task on standby cluster will be dropped",
@@ -394,8 +405,8 @@ impl Executor for TimerStandbyTaskExecutor {
                 );
                 response.scope.inc_counter("TaskDiscarded");
                 Ok(())
-            } else if let Some(t) = info.as_any().downcast_ref::<WorkflowBackoffTimerTask>() {
-                self.execute_workflow_backoff_timer_task(t).await
+            } else if info.as_any().is::<WorkflowBackoffTimerTask>() {
+                self.process_timer(info.as_ref(), 0, Action::Backoff).await
             } else if let Some(t) = info.as_any().downcast_ref::<DeleteHistoryEventTask>() {
                 self.base.execute_delete_history_event_task(t).await
             } else {

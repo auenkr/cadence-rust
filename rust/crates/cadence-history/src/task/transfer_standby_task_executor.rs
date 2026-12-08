@@ -515,20 +515,24 @@ impl Executor for TransferStandbyTaskExecutor {
             is_active_task: false,
         };
         let info = task.get_info();
+        // Keep the persisted task wrapper so DLQ writes retain fields such as task list.
         let operation = async {
             if let Some(t) = info.as_any().downcast_ref::<ActivityTask>() {
-                self.process_activity_task(t).await
+                self.process_transfer(info.as_ref(), t.schedule_id, false, Action::Activity)
+                    .await
             } else if let Some(t) = info.as_any().downcast_ref::<DecisionTask>() {
-                self.process_decision_task(t).await
+                self.process_transfer(info.as_ref(), t.schedule_id, false, Action::Decision)
+                    .await
             } else if info.as_any().is::<CloseExecutionTask>()
                 || info.as_any().is::<RecordWorkflowClosedTask>()
             {
                 self.process_close_execution(info.as_ref()).await
             } else if let Some(t) = info.as_any().downcast_ref::<CancelExecutionTask>() {
-                self.process_cancel_execution(t).await
+                self.process_transfer(info.as_ref(), t.initiated_id, false, Action::Cancel)
+                    .await
             } else if let Some(t) = info.as_any().downcast_ref::<AcquireSemaphoreTask>() {
                 self.process_transfer(
-                    t,
+                    info.as_ref(),
                     t.initiated_id,
                     false,
                     Action::AcquireSemaphore(t.initiated_id),
@@ -537,16 +541,15 @@ impl Executor for TransferStandbyTaskExecutor {
             } else if info.as_any().is::<ReleaseSemaphoreTask>() {
                 Ok(())
             } else if let Some(t) = info.as_any().downcast_ref::<SignalExecutionTask>() {
-                self.process_signal_execution(t).await
+                self.process_transfer(info.as_ref(), t.initiated_id, false, Action::Signal)
+                    .await
             } else if let Some(t) = info.as_any().downcast_ref::<StartChildExecutionTask>() {
-                self.process_start_child_execution(t).await
-            } else if let Some(t) = info.as_any().downcast_ref::<RecordWorkflowStartedTask>() {
-                self.process_record_workflow_started(t).await
-            } else if let Some(t) = info
-                .as_any()
-                .downcast_ref::<UpsertWorkflowSearchAttributesTask>()
-            {
-                self.process_upsert_workflow_search_attributes(t).await
+                self.process_transfer(info.as_ref(), t.initiated_id, false, Action::Child)
+                    .await
+            } else if info.as_any().is::<RecordWorkflowStartedTask>() {
+                self.process_transfer(info.as_ref(), 0, false, Action::Start).await
+            } else if info.as_any().is::<UpsertWorkflowSearchAttributesTask>() {
+                self.process_transfer(info.as_ref(), 0, false, Action::Upsert).await
             } else if info.as_any().is::<RecordChildExecutionCompletedTask>()
                 || info.as_any().is::<ResetWorkflowTask>()
             {
