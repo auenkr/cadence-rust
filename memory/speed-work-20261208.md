@@ -17,6 +17,13 @@ all-Rust. On the EPYC 9V74 runner it measured c1/c16/c64 throughput of
 p95/p99 were 144.041/278.071 ms versus Go 129.001/226.942 ms. Treat it as one
 runner sample.
 
+The same run's `cgroup-extra-*-{go,rust}-c64.json` shows median History CPU
+usage of 36.254/10.678 s and cgroup throttling of 12.761/0.043 s (Go/Rust).
+MySQL used 25.909/17.244 CPU-s, with 0.022/0.954 s throttling. All four
+service containers had a one-CPU quota. Rust Worker used under 0.15 CPU-s
+per 1,000 workflows at every concurrency, so the initial profiles prioritize
+History and Matching.
+
 The three later runs cited in the upstream sync's variance note all used
 **Rust Frontend and Matching with Go History and Worker** in the candidate,
 according to their uploaded `host.json`. Their throughput deltas do not
