@@ -118,3 +118,16 @@ The Go gitlink still matches the advertised Go master at `1a6c60a635692bcf024483
 | [Fresh integrated workspace Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/47953447653) | `77b5af3ba` | Pending |
 
 Six local branches already reachable from `origin/master` were deleted. None had a checkout or an existing remote branch. The two older upstream sync and Go submodule worktrees have local gitlink changes and remain available.
+
+## Frontend export integration
+
+Rechecked upstream GitHub master at `1a6c60a635692bcf024483204b2e339f09aef7be`. `179603b72` integrates the Frontend workflow export port. `2077781b2` adds Frontend's outbound History `GetMutableState` mapping for gRPC, uses the existing workspace CRC32 dependency, and rejects an overflowing continuation event bound. The pinned Go access-control, rate-limit and metering wrappers confirm that export is a metered read operation in the user rate class. `52ccdc137` adds a mixed Go History and Rust Frontend probe for paginated export, CRC32, run identity and invalid-token handling.
+
+| Validation | Tested head | State at handoff |
+| --- | --- | --- |
+| [Fresh workspace Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/47951450831) | `42408fdf8` | Passed |
+| [Export source branch Frontend CI](https://github.com/auenkr/cadence-rust/actions/runs/47953786991) | `2a2ab61e4` | Queued |
+| [Integrated Frontend Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/47954471083) | `2077781b2` | Queued |
+| [Fresh MySQL mixed Frontend export probe](https://github.com/auenkr/cadence-rust/actions/runs/47954691499) | `52ccdc137` | Queued. Expected built and launched binary evidence in `binary.sha256` and `run/rust-binary.sha256`. |
+
+The workspace pass predates export and the waiter-store integration. The final workspace and database E2E matrix still needs one code SHA after the remaining ports. The benchmark is pending that matrix. The outbound Cassandra replication purge remains disabled.
