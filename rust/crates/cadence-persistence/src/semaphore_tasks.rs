@@ -905,13 +905,10 @@ mod tests {
         // Go concatenates literals; normalise to the joined text.
         let joined: String = go
             .lines()
-            .filter(|l| l.trim_start().starts_with('`'))
-            .map(|l| {
-                l.trim()
-                    .trim_end_matches('+')
-                    .trim()
-                    .trim_matches('`')
-                    .to_string()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .filter_map(|l| {
+                let (start, end) = (l.find('`')?, l.rfind('`')?);
+                (end > start).then(|| l[start + 1..end].to_string())
             })
             .collect::<Vec<_>>()
             .join("");

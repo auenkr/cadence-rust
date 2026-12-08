@@ -19,4 +19,4 @@ Branch `t3/matching-semaphore-persistence`, parent candidate `553a64252`. Go ref
 Not ported: `task_reader.go`, `task_writer.go`, `task_granter.go`, `task_gc.go`, `bucket_cache.go`/`semaphore_registry.go` lifecycle (reader/writer callbacks, GC, ack-level advance, deadline expiry), and constructing `CassandraSemaphoreTaskStore` in `cadence-matching/src/matching_task_store.rs` next to `CassandraSemaphorePersistence`. `semaphores.rs` still reports `NoSlot` on a full bucket instead of queueing a waiter. No fake acquire success was added. Cassandra outbound domain replication unchanged.
 
 ## Evidence
-Branch SHA and CI runs: see the section below (filled after dispatch).
+- Run [47947470599](https://github.com/auenkr/cadence-rust/actions/runs/47947470599) (`cadence-persistence`, head `486f39c15`): fmt and clippy passed; 514 tests passed, 2 failed: my `cql_matches_go_wire_text` (test helper skipped Go lines that start with an identifier; fixed in the next commit) and the pre-existing `history_execution_cassandra_write::...visibility_tasks_use_blob_only_rows_and_reject_other_transfer_types` (`targetDomainID` empty UUID, from parent `f60c7a5c3`, not touched here).
