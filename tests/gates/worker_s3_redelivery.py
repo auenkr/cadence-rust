@@ -106,7 +106,14 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
             try:
                 # S3 SigV4 requires the original Host and request path. GCS may
                 # send chunked uploads, which read_body decodes for forwarding.
-                conn.putrequest(self.command, self.path, skip_host=True, skip_accept_encoding=True)
+                backend_path = self.path
+                if gcs_seed and self.command == 'GET' and url.path.startswith(f'/{bucket}/'):
+                    # The Go GCS SDK defaults to XML media reads. The emulator's
+                    # public route cannot serve escaped slashes with ':' in
+                    # visibility keys, so disambiguate via its JSON media API.
+                    object_name = unquote(url.path.removeprefix(f'/{bucket}/'))
+                    backend_path = f'{gcs_objects}/{quote(object_name, safe="")}?alt=media'
+                conn.putrequest(self.command, backend_path, skip_host=True, skip_accept_encoding=True)
                 excluded = ('connection', 'expect')
                 if gcs_seed:
                     excluded += ('content-length', 'transfer-encoding')
