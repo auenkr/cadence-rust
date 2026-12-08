@@ -186,10 +186,13 @@ impl NoSqlHistoryTaskDlqManager {
         }
     }
 
-    pub(crate) fn mongodb(limiter: Arc<PersistenceLimiter>, encoding: Prop<String>) -> Self {
+    pub(crate) fn mongodb(
+        limiter: Option<Arc<PersistenceLimiter>>,
+        encoding: Prop<String>,
+    ) -> Self {
         Self {
             store: NoSqlHistoryTaskDlqStore::Mongo,
-            limiter: Some(limiter),
+            limiter,
             encoding,
         }
     }
