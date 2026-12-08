@@ -199,16 +199,18 @@ impl ConsumerManager {
                 let inner = q.create_consumer().map_err(|e| {
                     eprintln!("Failed to create consumer async-wf-queue-id={id}: {e}");
                 })?;
-                let c = DefaultConsumer::new(
-                    id.to_owned(),
-                    inner,
-                    self.frontend.clone(),
-                    self.metrics.clone(),
-                );
-                c.start().map_err(|e| {
-                    eprintln!("Failed to start consumer async-wf-queue-id={id}: {e}");
-                })?;
-                started.insert(id.to_owned(), c);
+                if let Some(inner) = inner {
+                    let c = DefaultConsumer::new(
+                        id.to_owned(),
+                        inner,
+                        self.frontend.clone(),
+                        self.metrics.clone(),
+                    );
+                    c.start().map_err(|e| {
+                        eprintln!("Failed to start consumer async-wf-queue-id={id}: {e}");
+                    })?;
+                    started.insert(id.to_owned(), c);
+                }
                 eprintln!("Created and started consumer async-wf-queue-id={id}");
                 Ok(())
             },

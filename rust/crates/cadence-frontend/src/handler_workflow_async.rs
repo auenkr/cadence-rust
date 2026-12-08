@@ -8,6 +8,7 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AsyncWorkflowMessage {
     pub domain: String,
+    pub request_id: String,
     pub partition_key: String,
     /// Go sqlblobs.AsyncRequestType: start=0, signal-with-start=1.
     pub request_type: i32,
@@ -21,7 +22,7 @@ pub fn encode_async_workflow_request(
     request: &Value,
     original_headers: &HashMap<String, String>,
 ) -> Result<AsyncWorkflowMessage, String> {
-    let (domain, partition_key, request_type, payload) = match operation {
+    let (domain, partition_key, request_id, request_type, payload) = match operation {
         "StartWorkflowExecutionAsync" => {
             let request: cadence_api::types::StartWorkflowExecutionAsyncRequest =
                 serde_json::from_value(request.clone()).map_err(|error| error.to_string())?;
@@ -30,6 +31,7 @@ pub fn encode_async_workflow_request(
             (
                 start.map_or_else(String::new, |value| value.domain.clone()),
                 start.map_or_else(String::new, |value| value.workflow_id.clone()),
+                start.map_or_else(String::new, |value| value.request_id.clone()),
                 0,
                 payload,
             )
@@ -42,6 +44,7 @@ pub fn encode_async_workflow_request(
             (
                 start.map_or_else(String::new, |value| value.domain.clone()),
                 start.map_or_else(String::new, |value| value.workflow_id.clone()),
+                start.map_or_else(String::new, |value| value.request_id.clone()),
                 1,
                 payload,
             )
@@ -54,6 +57,7 @@ pub fn encode_async_workflow_request(
         .collect();
     Ok(AsyncWorkflowMessage {
         domain,
+        request_id,
         partition_key,
         request_type,
         headers,
@@ -110,6 +114,7 @@ mod tests {
             "request": {
                 "domain": "shop",
                 "workflowId": "order-17",
+                "requestId": "request-start",
                 "workflowType": {"name": "Order"},
                 "taskList": {"name": "orders"},
                 "input": "AQI="
@@ -120,6 +125,7 @@ mod tests {
             encode_async_workflow_request("StartWorkflowExecutionAsync", &request, &headers)
                 .unwrap();
         assert_eq!(message.domain, "shop");
+        assert_eq!(message.request_id, "request-start");
         assert_eq!(message.partition_key, "order-17");
         assert_eq!(message.request_type, 0);
         assert_eq!(message.encoding, "thriftrw");
@@ -141,6 +147,7 @@ mod tests {
             "request": {
                 "domain": "shop",
                 "workflowId": "order-18",
+                "requestId": "request-signal",
                 "workflowType": {"name": "Order"},
                 "taskList": {"name": "orders"},
                 "signalName": "refresh"
@@ -153,6 +160,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(message.request_type, 1);
+        assert_eq!(message.domain, "shop");
+        assert_eq!(message.request_id, "request-signal");
         assert_eq!(message.partition_key, "order-18");
         assert_eq!(message.payload[0], 0x59);
         let decoded =

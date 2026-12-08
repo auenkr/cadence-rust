@@ -4,7 +4,7 @@
 //! Go publishes with a synchronous Sarama producer (`Return.Successes`): the
 //! RPC succeeds only after the broker acknowledged. The Kafka record is
 //! key = partition key, value = versioned (0x59) ThriftRW
-//! `sqlblobs.AsyncRequestMessage{partitionKey,type,header,encoding,payload}`;
+//! `sqlblobs.AsyncRequestMessage{partitionKey,type,header,encoding,payload,domainName,requestID}`;
 //! the original RPC headers travel inside that struct, not as Kafka headers.
 //! Partition selection reproduces Sarama's default hash partitioner
 //! (FNV-1a 32, sign fix, modulo partition count).
@@ -16,11 +16,10 @@
 //! yet because the Frontend has no metrics seam.
 
 use crate::async_publisher::{
-    AsyncMessageProducer, AsyncProducerFactory, ProducerFuture, ProducerMessage,
+    encode_async_request_message, AsyncMessageProducer, AsyncProducerFactory, ProducerFuture,
+    ProducerMessage,
 };
 use crate::async_queue::{AsyncWorkflowQueue, AsyncWorkflowQueueProviderFactory};
-use cadence_thrift::value::{write_struct, Struct, Value};
-use cadence_thrift::Writer;
 use chrono::Utc;
 use rskafka::client::partition::{Compression, PartitionClient, UnknownTopicHandling};
 use rskafka::client::{Client, ClientBuilder, Credentials, SaslConfig};
@@ -162,36 +161,6 @@ pub fn sarama_partition(key: &[u8], partitions: i32) -> i32 {
         return 0;
     }
     signed.wrapping_rem(partitions).abs()
-}
-
-/// Versioned ThriftRW `sqlblobs.AsyncRequestMessage` (Go codec prefix 0x59).
-pub fn encode_async_request_message(message: &ProducerMessage) -> Vec<u8> {
-    let mut header_fields: Vec<(Value, Value)> = message
-        .headers
-        .iter()
-        .map(|(k, v)| (Value::Bytes(k.as_bytes().to_vec()), Value::Bytes(v.clone())))
-        .collect();
-    header_fields.sort_by(|a, b| match (&a.0, &b.0) {
-        (Value::Bytes(x), Value::Bytes(y)) => x.cmp(y),
-        _ => std::cmp::Ordering::Equal,
-    });
-    let header = Struct {
-        fields: vec![(10, Value::Map(header_fields))],
-    };
-    let body = Struct {
-        fields: vec![
-            (10, Value::Bytes(message.partition_key.as_bytes().to_vec())),
-            (12, Value::I32(message.request_type)),
-            (14, Value::Struct(header)),
-            (16, Value::Bytes(message.encoding.as_bytes().to_vec())),
-            (18, Value::Bytes(message.payload.clone())),
-        ],
-    };
-    let mut writer = Writer::new();
-    write_struct(&mut writer, &body);
-    let mut out = vec![0x59];
-    out.extend(writer.into_bytes());
-    out
 }
 
 /// Kafka record for a queue message (Go `getProducerMessage`).
@@ -398,6 +367,7 @@ impl AsyncProducerFactory for KafkaTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cadence_thrift::value::Value;
 
     fn yaml(s: &str) -> serde_yaml::Value {
         serde_yaml::from_str(s).unwrap()
@@ -458,6 +428,8 @@ mod tests {
     fn record_has_key_and_versioned_thrift_value() {
         let msg = ProducerMessage {
             partition_key: "wf-1".into(),
+            domain_name: "demo".into(),
+            request_id: "req-1".into(),
             request_type: 1,
             headers: HashMap::from([("h".to_owned(), b"v".to_vec())]),
             encoding: "thriftrw".into(),
@@ -475,6 +447,8 @@ mod tests {
         assert_eq!(get(12), Some(&Value::I32(1)));
         assert_eq!(get(16), Some(&Value::Bytes(b"thriftrw".to_vec())));
         assert_eq!(get(18), Some(&Value::Bytes(vec![0x59, 0x00])));
+        assert_eq!(get(20), Some(&Value::Bytes(b"demo".to_vec())));
+        assert_eq!(get(22), Some(&Value::Bytes(b"req-1".to_vec())));
         match get(14) {
             Some(Value::Struct(h)) => match &h.fields[0].1 {
                 Value::Map(items) => assert_eq!(items.len(), 1),
@@ -506,6 +480,8 @@ mod tests {
         let res = p
             .publish(ProducerMessage {
                 partition_key: "k".into(),
+                domain_name: "demo".into(),
+                request_id: "req-1".into(),
                 request_type: 0,
                 headers: HashMap::new(),
                 encoding: "thriftrw".into(),
@@ -517,6 +493,8 @@ mod tests {
         assert!(p
             .publish(ProducerMessage {
                 partition_key: "k".into(),
+                domain_name: "demo".into(),
+                request_id: "req-1".into(),
                 request_type: 0,
                 headers: HashMap::new(),
                 encoding: "thriftrw".into(),

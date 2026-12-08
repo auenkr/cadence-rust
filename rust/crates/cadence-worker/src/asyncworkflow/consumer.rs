@@ -55,6 +55,8 @@ pub struct AsyncRequestMessage {
     pub header: Option<Vec<(String, Vec<u8>)>>,
     pub encoding: Option<String>,
     pub payload: Vec<u8>,
+    pub domain_name: Option<String>,
+    pub request_id: Option<String>,
 }
 
 impl AsyncRequestMessage {
@@ -90,6 +92,12 @@ impl AsyncRequestMessage {
                     out.encoding = Some(String::from_utf8_lossy(b).into_owned());
                 }
                 (18, Value::Bytes(p)) => out.payload = p.clone(),
+                (20, Value::Bytes(b)) => {
+                    out.domain_name = Some(String::from_utf8_lossy(b).into_owned());
+                }
+                (22, Value::Bytes(b)) => {
+                    out.request_id = Some(String::from_utf8_lossy(b).into_owned());
+                }
                 _ => {}
             }
         }

@@ -9,6 +9,7 @@ pub mod archive_readers;
 pub mod async_kafka;
 pub mod async_kafka_tls;
 pub mod async_publisher;
+mod async_history;
 pub mod async_queue;
 pub mod hop_trace;
 pub use cadence_service_core::cloud_store;

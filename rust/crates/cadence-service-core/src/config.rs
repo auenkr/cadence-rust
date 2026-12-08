@@ -271,6 +271,35 @@ pub struct AsyncWorkflowQueueProviderConfig {
     pub config: Option<serde_yaml::Value>,
 }
 
+/// The built-in History provider has no configuration fields in Go.
+pub const HISTORY_ASYNC_QUEUE_TYPE: &str = "history";
+
+pub fn validate_history_async_queue_yaml(config: Option<&serde_yaml::Value>) -> Result<(), String> {
+    match config {
+        None | Some(serde_yaml::Value::Null | serde_yaml::Value::Mapping(_)) => Ok(()),
+        _ => Err("bad config: expected an object".into()),
+    }
+}
+
+pub fn validate_history_async_queue_blob(
+    config: Option<&cadence_api::types::DataBlob>,
+) -> Result<(), String> {
+    use cadence_api::enums::EncodingType;
+
+    let encoding = config
+        .and_then(|blob| blob.encoding_type)
+        .unwrap_or(EncodingType::ThriftRW);
+    if encoding != EncodingType::JSON {
+        return Err(format!("bad config: unsupported encoding type {}", encoding.as_str()));
+    }
+    let data = config.map(|blob| blob.data.as_slice()).unwrap_or_default();
+    match serde_json::from_slice::<serde_json::Value>(data) {
+        Ok(serde_json::Value::Null | serde_json::Value::Object(_)) => Ok(()),
+        Ok(_) => Err("bad config: expected an object".into()),
+        Err(error) => Err(format!("bad config: {error}")),
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetricsConfig {
