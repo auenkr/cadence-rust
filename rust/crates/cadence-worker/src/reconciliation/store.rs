@@ -230,14 +230,13 @@ impl<E: Entity> BlobstoreIterator<E> {
     }
 
     pub fn next_entity(&mut self) -> Result<Option<ScanOutputEntity<E>>, String> {
-        if let Some(e) = self.pending_err.take() {
-            self.next_page = None;
-            return Err(e);
+        if let Some(e) = &self.pending_err {
+            return Err(e.clone());
         }
         let item = self.buffered.pop_front();
         self.advance();
         if item.is_none() {
-            return Err("iterator has no more entities".into());
+            return Err("iterator has reached end".into());
         }
         Ok(item)
     }
@@ -284,6 +283,21 @@ mod tests {
     use super::super::entity::{CurrentExecution, Execution};
     use super::super::invariant::CheckResultType;
     use super::*;
+
+    #[test]
+    fn blob_iterator_retains_the_terminal_fetch_error() {
+        let dir = std::env::temp_dir().join(format!("recon-{}", uuid::Uuid::new_v4()));
+        let client = Arc::new(FileClient::new(dir.to_str()).unwrap());
+        let mut iterator = BlobstoreIterator::<super::super::entity::ConcreteExecution>::new(
+            client,
+            Keys::default(),
+        );
+        assert!(!iterator.has_next());
+        let error = iterator.next_entity().unwrap_err();
+        assert_ne!(error, "iterator has reached end");
+        assert_eq!(iterator.next_entity().unwrap_err(), error);
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[tokio::test]
     async fn writer_iterator_roundtrip() {

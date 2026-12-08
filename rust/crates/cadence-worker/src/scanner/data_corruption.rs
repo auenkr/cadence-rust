@@ -161,7 +161,7 @@ pub async fn execution_fixer_activity(
     for index in heartbeat_index(ctx.info.heartbeat_details.as_deref())..fix_list.len() as i64 {
         let execution = &fix_list[index as usize];
         let shard_id = execution.shard_id;
-        let pr = Retryer::new(shard_id, c.exec.clone(), c.history.clone());
+        let pr = Retryer::new(shard_id, c.exec.clone(), c.history.clone()).with_activity(&ctx);
         let request = ExecutionRequest {
             domain_id: execution.domain_id.clone(),
             workflow_id: execution.workflow_id.clone(),

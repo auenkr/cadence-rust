@@ -237,7 +237,7 @@ async fn scan_shard_inner(
     hb: &ScanShardHeartbeatDetails,
     scope: &Scope,
 ) -> Result<ScanReport, ActivityFailure> {
-    let pr = Retryer::new(shard_id, c.exec.clone(), c.history.clone());
+    let pr = Retryer::new(shard_id, c.exec.clone(), c.history.clone()).with_activity(ctx);
     let blob = c
         .blobstore
         .clone()
@@ -528,7 +528,7 @@ async fn fix_shard_inner(
     hb: &FixShardHeartbeatDetails,
     scope: &Scope,
 ) -> Result<FixReport, ActivityFailure> {
-    let pr = Retryer::new(shard_id, c.exec.clone(), c.history.clone());
+    let pr = Retryer::new(shard_id, c.exec.clone(), c.history.clone()).with_activity(ctx);
     let blob = c
         .blobstore
         .clone()

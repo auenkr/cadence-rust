@@ -321,7 +321,7 @@ impl StaleWorkflow {
             shard_id: self.pr.shard_id(),
         };
         let resp =
-            match tokio::time::timeout(Duration::from_secs(5), self.pr.read_history_branch(req))
+            match tokio::time::timeout(Duration::from_secs(5), self.pr.without_activity().read_history_branch(req))
                 .await
             {
                 Ok(Ok(r)) => r,
@@ -421,7 +421,7 @@ impl StaleWorkflow {
             };
             let resp = match tokio::time::timeout(
                 Duration::from_secs(5),
-                self.pr.read_history_branch(req),
+                self.pr.without_activity().read_history_branch(req),
             )
             .await
             {

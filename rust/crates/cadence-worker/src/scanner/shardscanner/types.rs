@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::reconciliation::store::{Extension, Keys};
+use crate::sdk::converter::null_as_default;
 
 pub use super::super::executions::{
     CorruptedKeysEntry, CustomScannerConfig, FixerCorruptedKeysActivityParams,
@@ -27,12 +28,13 @@ pub type ShardStatusSummaryResult = BTreeMap<ShardStatus, i64>;
 pub type ShardCorruptKeysResult = BTreeMap<i32, Keys>;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ScanStats {
-    #[serde(rename = "EntitiesCount")]
+    #[serde(rename = "EntitiesCount", deserialize_with = "null_as_default")]
     pub entities_count: i64,
-    #[serde(rename = "CorruptedCount")]
+    #[serde(rename = "CorruptedCount", deserialize_with = "null_as_default")]
     pub corrupted_count: i64,
-    #[serde(rename = "CheckFailedCount")]
+    #[serde(rename = "CheckFailedCount", deserialize_with = "null_as_default")]
     pub check_failed_count: i64,
     #[serde(rename = "CorruptionByType")]
     pub corruption_by_type: Option<BTreeMap<String, i64>>,
@@ -42,26 +44,29 @@ pub type AggregateScanReportResult = ScanStats;
 pub type AggregateFixReportResult = FixStats;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FixStats {
-    #[serde(rename = "EntitiesCount")]
+    #[serde(rename = "EntitiesCount", deserialize_with = "null_as_default")]
     pub entities_count: i64,
-    #[serde(rename = "FixedCount")]
+    #[serde(rename = "FixedCount", deserialize_with = "null_as_default")]
     pub fixed_count: i64,
-    #[serde(rename = "SkippedCount")]
+    #[serde(rename = "SkippedCount", deserialize_with = "null_as_default")]
     pub skipped_count: i64,
-    #[serde(rename = "FailedCount")]
+    #[serde(rename = "FailedCount", deserialize_with = "null_as_default")]
     pub failed_count: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ControlFlowFailure {
-    #[serde(rename = "Info")]
+    #[serde(rename = "Info", deserialize_with = "null_as_default")]
     pub info: String,
-    #[serde(rename = "InfoDetails")]
+    #[serde(rename = "InfoDetails", deserialize_with = "null_as_default")]
     pub info_details: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ScanKeys {
     #[serde(rename = "Corrupt")]
     pub corrupt: Option<Keys>,
@@ -70,6 +75,7 @@ pub struct ScanKeys {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ScanResult {
     #[serde(rename = "ShardScanKeys")]
     pub shard_scan_keys: Option<ScanKeys>,
@@ -78,16 +84,18 @@ pub struct ScanResult {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ScanReport {
-    #[serde(rename = "ShardID")]
+    #[serde(rename = "ShardID", deserialize_with = "null_as_default")]
     pub shard_id: i32,
-    #[serde(rename = "Stats")]
+    #[serde(rename = "Stats", deserialize_with = "null_as_default")]
     pub stats: ScanStats,
-    #[serde(rename = "Result")]
+    #[serde(rename = "Result", deserialize_with = "null_as_default")]
     pub result: ScanResult,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FixKeys {
     #[serde(rename = "Skipped")]
     pub skipped: Option<Keys>,
@@ -98,6 +106,7 @@ pub struct FixKeys {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FixResult {
     #[serde(rename = "ShardFixKeys")]
     pub shard_fix_keys: Option<FixKeys>,
@@ -106,12 +115,13 @@ pub struct FixResult {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FixReport {
-    #[serde(rename = "ShardID")]
+    #[serde(rename = "ShardID", deserialize_with = "null_as_default")]
     pub shard_id: i32,
-    #[serde(rename = "Stats")]
+    #[serde(rename = "Stats", deserialize_with = "null_as_default")]
     pub stats: FixStats,
-    #[serde(rename = "Result")]
+    #[serde(rename = "Result", deserialize_with = "null_as_default")]
     pub result: FixResult,
 }
 
@@ -132,16 +142,18 @@ pub struct FixReportError {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ScanShardHeartbeatDetails {
-    #[serde(rename = "LastShardIndexHandled")]
+    #[serde(rename = "LastShardIndexHandled", deserialize_with = "null_as_default")]
     pub last_shard_index_handled: i64,
     #[serde(rename = "Reports")]
     pub reports: Option<Vec<ScanReport>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FixShardHeartbeatDetails {
-    #[serde(rename = "LastShardIndexHandled")]
+    #[serde(rename = "LastShardIndexHandled", deserialize_with = "null_as_default")]
     pub last_shard_index_handled: i64,
     #[serde(rename = "Reports")]
     pub reports: Option<Vec<FixReport>>,
@@ -150,9 +162,9 @@ pub struct FixShardHeartbeatDetails {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ShardSizeQueryRequest {
-    #[serde(rename = "StartIndex")]
+    #[serde(rename = "StartIndex", deserialize_with = "null_as_default")]
     pub start_index: i64,
-    #[serde(rename = "EndIndex")]
+    #[serde(rename = "EndIndex", deserialize_with = "null_as_default")]
     pub end_index: i64,
 }
 
@@ -181,51 +193,55 @@ pub struct ShardCorruptKeysQueryResult {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ShardSizeTuple {
-    #[serde(rename = "ShardID")]
+    #[serde(rename = "ShardID", deserialize_with = "null_as_default")]
     pub shard_id: i32,
-    #[serde(rename = "EntitiesCount")]
+    #[serde(rename = "EntitiesCount", deserialize_with = "null_as_default")]
     pub entities_count: i64,
 }
 
 pub type ShardSizeQueryResult = Vec<ShardSizeTuple>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ShardDistributionStats {
-    #[serde(rename = "Max")]
+    #[serde(rename = "Max", deserialize_with = "null_as_default")]
     pub max: i64,
-    #[serde(rename = "Median")]
+    #[serde(rename = "Median", deserialize_with = "null_as_default")]
     pub median: i64,
-    #[serde(rename = "Min")]
+    #[serde(rename = "Min", deserialize_with = "null_as_default")]
     pub min: i64,
-    #[serde(rename = "P90")]
+    #[serde(rename = "P90", deserialize_with = "null_as_default")]
     pub p90: i64,
-    #[serde(rename = "P75")]
+    #[serde(rename = "P75", deserialize_with = "null_as_default")]
     pub p75: i64,
-    #[serde(rename = "P25")]
+    #[serde(rename = "P25", deserialize_with = "null_as_default")]
     pub p25: i64,
-    #[serde(rename = "P10")]
+    #[serde(rename = "P10", deserialize_with = "null_as_default")]
     pub p10: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ScannerEmitMetricsActivityParams {
-    #[serde(rename = "ShardSuccessCount")]
+    #[serde(rename = "ShardSuccessCount", deserialize_with = "null_as_default")]
     pub shard_success_count: i64,
-    #[serde(rename = "ShardControlFlowFailureCount")]
+    #[serde(rename = "ShardControlFlowFailureCount", deserialize_with = "null_as_default")]
     pub shard_control_flow_failure_count: i64,
-    #[serde(rename = "AggregateReportResult")]
+    #[serde(rename = "AggregateReportResult", deserialize_with = "null_as_default")]
     pub aggregate_report_result: AggregateScanReportResult,
-    #[serde(rename = "ShardDistributionStats")]
+    #[serde(rename = "ShardDistributionStats", deserialize_with = "null_as_default")]
     pub shard_distribution_stats: ShardDistributionStats,
 }
 
 /// Go `FixShardActivityParams`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FixShardActivityParams {
     #[serde(rename = "CorruptedKeysEntries")]
     pub corrupted_keys_entries: Option<Vec<CorruptedKeysEntry>>,
-    #[serde(rename = "ResolvedFixerWorkflowConfig")]
+    #[serde(rename = "ResolvedFixerWorkflowConfig", deserialize_with = "null_as_default")]
     pub resolved_fixer_workflow_config: ResolvedFixerWorkflowConfig,
     #[serde(rename = "EnabledInvariants")]
     pub enabled_invariants: Option<CustomScannerConfig>,
@@ -278,6 +294,18 @@ impl FixResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_reports_apply_go_zero_values() {
+        let report: ScanReport = serde_json::from_str(
+            r#"{"ShardID":9,"Stats":{"EntitiesCount":null},"Result":{"ControlFlowFailure":{}}}"#,
+        )
+        .unwrap();
+        assert_eq!(report.shard_id, 9);
+        assert_eq!(report.stats, ScanStats::default());
+        assert!(report.result.control_flow_failure.is_some());
+        assert!(report.result.empty());
+    }
 
     #[test]
     fn scan_result_empty_accepts_go_zero_keys() {

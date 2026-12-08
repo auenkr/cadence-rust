@@ -13,6 +13,8 @@ use cadence_persistence::history_reader::{
     HistoryNodeStore, HistoryReadError, ReadHistoryBranchRequest, ReadHistoryBranchResponse,
 };
 
+use crate::sdk::activity::ActivityContext;
+
 use super::entity::{ConcreteExecution, CurrentExecution, Execution, Timer};
 
 /// Go `persistence.TaskTypeUserTimer`.
@@ -37,6 +39,7 @@ pub struct Retryer {
     shard_id: i32,
     exec: Arc<dyn GoExecutionStore>,
     history: Option<Arc<dyn HistoryNodeStore>>,
+    activity: Option<ActivityContext>,
 }
 
 fn is_transient(e: &PersistenceError) -> bool {
@@ -49,21 +52,41 @@ fn is_transient(e: &PersistenceError) -> bool {
     )
 }
 
-async fn retry<T, F, Fut>(op: F) -> Result<T, PersistenceError>
-where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Result<T, PersistenceError>>,
-{
-    retry_if(op, is_transient, |error| {
-        matches!(error, PersistenceError::ServiceBusy(_))
-    })
-    .await
+pub(crate) fn persistence_error_text(error: &PersistenceError) -> String {
+    match error {
+        PersistenceError::ConditionFailed(message)
+        | PersistenceError::CurrentWorkflowConditionFailed(message)
+        | PersistenceError::WorkflowAlreadyStarted { message, .. }
+        | PersistenceError::EntityNotExists(message)
+        | PersistenceError::AlreadyExists(message)
+        | PersistenceError::InvalidPersistenceRequest(message)
+        | PersistenceError::InternalDataInconsistency(message)
+        | PersistenceError::InvalidArgument(message)
+        | PersistenceError::Timeout(message)
+        | PersistenceError::DbUnavailable(message)
+        | PersistenceError::ServiceBusy(message)
+        | PersistenceError::Internal(message)
+        | PersistenceError::TransactionSizeLimit(message) => message.clone(),
+        PersistenceError::CallerDeadlineExpired => "context deadline exceeded".into(),
+        PersistenceError::DuplicateRequest { run_id, .. } => {
+            format!("Request has already been applied to runID: {run_id}")
+        }
+        other => other.to_string(),
+    }
+}
+
+async fn activity_done(activity: Option<&ActivityContext>) -> &'static str {
+    match activity {
+        Some(ctx) => ctx.done().await,
+        None => std::future::pending().await,
+    }
 }
 
 async fn retry_if<T, E, F, Fut>(
     mut op: F,
     is_transient: impl Fn(&E) -> bool,
     is_throttled: impl Fn(&E) -> bool,
+    cancelled: impl std::future::Future<Output = E>,
 ) -> Result<T, E>
 where
     F: FnMut() -> Fut,
@@ -81,8 +104,14 @@ where
             .with_expiration_interval(Duration::ZERO),
     );
     let mut previous_error = None;
+    tokio::pin!(cancelled);
     loop {
-        let error = match op().await {
+        let attempt = tokio::select! {
+            biased;
+            error = &mut cancelled => return Err(previous_error.unwrap_or(error)),
+            result = op() => result,
+        };
+        let error = match attempt {
             Ok(value) => return Ok(value),
             Err(error) => error,
         };
@@ -99,8 +128,12 @@ where
                 delay = delay.max(throttle_delay);
             }
         }
+        tokio::select! {
+            biased;
+            _ = &mut cancelled => return Err(previous_error.unwrap_or(error)),
+            () = tokio::time::sleep(delay) => {}
+        }
         previous_error = Some(error);
-        tokio::time::sleep(delay).await;
     }
 }
 
@@ -114,7 +147,39 @@ impl Retryer {
             shard_id,
             exec,
             history,
+            activity: None,
         }
+    }
+
+    pub fn with_activity(mut self, activity: &ActivityContext) -> Self {
+        self.activity = Some(activity.clone());
+        self
+    }
+
+    /// The stale-workflow history probes have their own five-second context.
+    pub fn without_activity(&self) -> Self {
+        Self {
+            activity: None,
+            ..self.clone()
+        }
+    }
+
+    pub fn context_error(&self) -> Option<&'static str> {
+        self.activity.as_ref().and_then(ActivityContext::context_error)
+    }
+
+    async fn retry<T, F, Fut>(&self, op: F) -> Result<T, PersistenceError>
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = Result<T, PersistenceError>>,
+    {
+        retry_if(
+            op,
+            is_transient,
+            |error| matches!(error, PersistenceError::ServiceBusy(_)),
+            async { PersistenceError::InvalidPersistenceRequest(activity_done(self.activity.as_ref()).await.into()) },
+        )
+        .await
     }
 
     pub fn shard_id(&self) -> i32 {
@@ -127,7 +192,7 @@ impl Retryer {
         workflow_id: &str,
         run_id: &str,
     ) -> Result<WorkflowSnapshot, PersistenceError> {
-        retry(|| {
+        self.retry(|| {
             self.exec.get_workflow_execution(
                 self.shard_id,
                 domain_id.into(),
@@ -144,7 +209,7 @@ impl Retryer {
         domain_id: &str,
         workflow_id: &str,
     ) -> Result<PCurrentExecution, PersistenceError> {
-        retry(|| {
+        self.retry(|| {
             self.exec
                 .get_current_execution(self.shard_id, domain_id.into(), workflow_id.into())
         })
@@ -157,7 +222,7 @@ impl Retryer {
         workflow_id: &str,
         run_id: &str,
     ) -> Result<bool, PersistenceError> {
-        retry(|| {
+        self.retry(|| {
             self.exec.is_workflow_execution_exists(
                 self.shard_id,
                 domain_id.into(),
@@ -174,7 +239,7 @@ impl Retryer {
         workflow_id: &str,
         run_id: &str,
     ) -> Result<(), PersistenceError> {
-        retry(|| {
+        self.retry(|| {
             self.exec.delete_workflow_execution(
                 self.shard_id,
                 domain_id.into(),
@@ -191,7 +256,7 @@ impl Retryer {
         workflow_id: &str,
         run_id: &str,
     ) -> Result<(), PersistenceError> {
-        retry(|| {
+        self.retry(|| {
             self.exec.delete_current_workflow_execution(
                 self.shard_id,
                 domain_id.into(),
@@ -207,7 +272,7 @@ impl Retryer {
         page_size: i32,
         token: Vec<u8>,
     ) -> Result<ExecutionPage, PersistenceError> {
-        retry(|| {
+        self.retry(|| {
             self.exec.list_concrete_executions(ExecutionListFilter {
                 shard_id: self.shard_id,
                 page_size,
@@ -223,7 +288,7 @@ impl Retryer {
         page_size: i32,
         token: Vec<u8>,
     ) -> Result<ExecutionPage, PersistenceError> {
-        retry(|| {
+        self.retry(|| {
             self.exec.list_current_executions(ExecutionListFilter {
                 shard_id: self.shard_id,
                 page_size,
@@ -242,7 +307,7 @@ impl Retryer {
         page_size: i32,
         token: Vec<u8>,
     ) -> Result<(Vec<TimerTask>, Vec<u8>), PersistenceError> {
-        retry(|| {
+        self.retry(|| {
             self.exec.select_timer_tasks_page(
                 self.shard_id,
                 min_ns,
@@ -259,7 +324,7 @@ impl Retryer {
         ts_ns: i64,
         task_id: i64,
     ) -> Result<(), PersistenceError> {
-        retry(|| self.exec.complete_timer_task(self.shard_id, ts_ns, task_id)).await
+        self.retry(|| self.exec.complete_timer_task(self.shard_id, ts_ns, task_id)).await
     }
 
     /// Go `ReadHistoryBranch` (history_node rows, with the request's page token).
@@ -271,13 +336,14 @@ impl Retryer {
             HistoryReadError::InvalidRequest("history node store not configured".into())
         })?;
         request.shard_id = self.shard_id;
-        read_history_with_retry(store, request).await
+        read_history_with_retry(store, request, self.activity.as_ref()).await
     }
 }
 
 async fn read_history_with_retry(
     store: &Arc<dyn HistoryNodeStore>,
     request: ReadHistoryBranchRequest,
+    activity: Option<&ActivityContext>,
 ) -> Result<ReadHistoryBranchResponse, HistoryReadError> {
     retry_if(
         || {
@@ -301,6 +367,7 @@ async fn read_history_with_retry(
             )
         },
         |error| matches!(error, HistoryReadError::ServiceBusy(_)),
+        async { HistoryReadError::InvalidRequest(activity_done(activity).await.into()) },
     )
     .await
 }
@@ -333,7 +400,7 @@ pub fn current_branch_token(snapshot: &WorkflowSnapshot) -> Result<Option<Vec<u8
         _ => Vec::new(),
     };
     if index < 0 || index as usize >= histories.len() {
-        return Err(format!("version histories index {index} out of range"));
+        return Err(format!("getting branch index: {index}, available branch count: {}", histories.len()));
     }
     match &histories[index as usize] {
         cadence_thrift::Value::Struct(h) => {
@@ -384,7 +451,7 @@ pub async fn concrete_execution(
     let e = r
         .get_workflow_execution(&req.domain_id, &req.workflow_id, &req.run_id)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| persistence_error_text(&e))?;
     concrete_from_snapshot(r.shard_id(), &e)
 }
 
@@ -396,7 +463,7 @@ pub async fn current_execution(
     let e = r
         .get_current_execution(&req.domain_id, &req.workflow_id)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| persistence_error_text(&e))?;
     Ok(CurrentExecution {
         current_run_id: e.run_id.clone(),
         execution: Execution {
@@ -421,7 +488,7 @@ pub async fn concrete_execution_page(
     let resp = r
         .list_concrete_executions(page_size, token.unwrap_or_default())
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| persistence_error_text(&e))?;
     let mut out = Vec::with_capacity(resp.executions.len());
     for e in &resp.executions {
         let c = concrete_from_snapshot(r.shard_id(), e)?;
@@ -443,7 +510,7 @@ pub async fn current_execution_page(
     let resp = r
         .list_current_executions(page_size, token.unwrap_or_default())
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| persistence_error_text(&e))?;
     let mut out = Vec::with_capacity(resp.executions.len());
     for e in &resp.executions {
         let c = current_from_listed_snapshot(r.shard_id(), e);
@@ -483,7 +550,7 @@ pub async fn user_timer_page(
     let (tasks, next) = r
         .get_timer_tasks(min_ns, max_ns, page_size, token.unwrap_or_default())
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| persistence_error_text(&e))?;
     Ok((
         scanned_user_timers(r.shard_id(), tasks)?,
         (!next.is_empty()).then_some(next),
@@ -577,6 +644,35 @@ mod tests {
         );
     }
 
+    #[test]
+    fn persistence_error_preserves_the_go_message() {
+        let error = PersistenceError::Internal("Not yet implemented".into());
+        assert_eq!(persistence_error_text(&error), "Not yet implemented");
+    }
+
+    #[tokio::test]
+    async fn cancellation_interrupts_retry_backoff_without_another_attempt() {
+        let (stop, cancelled) = tokio::sync::oneshot::channel();
+        let mut stop = Some(stop);
+        let mut attempts = 0;
+        let result = retry_if(
+            || {
+                attempts += 1;
+                stop.take().unwrap().send(()).unwrap();
+                std::future::ready(Err::<(), _>("busy"))
+            },
+            |_| true,
+            |_| true,
+            async {
+                cancelled.await.unwrap();
+                "context canceled"
+            },
+        )
+        .await;
+        assert_eq!(result, Err("busy"));
+        assert_eq!(attempts, 1);
+    }
+
     #[derive(Debug, Default)]
     struct ThrottledMissingHistory(AtomicUsize);
 
@@ -613,6 +709,7 @@ mod tests {
                 next_page_token: Vec::new(),
                 shard_id: 7,
             },
+            None,
         )
         .await;
         assert!(matches!(result, Err(HistoryReadError::ServiceBusy(_))));
