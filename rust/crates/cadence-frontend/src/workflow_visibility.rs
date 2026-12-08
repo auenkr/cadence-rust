@@ -92,7 +92,6 @@ pub struct EsBinding {
             + Send
             + Sync,
     >,
-    pub validate: Arc<dyn Fn() -> bool + Send + Sync>,
     /// Go `system.readVisibilityStoreName` (per domain name, default `es`).
     pub read_store: Arc<dyn Fn(&str) -> String + Send + Sync>,
 }
@@ -122,7 +121,7 @@ pub(crate) enum EsOp {
     Count,
 }
 
-fn map_query_error(e: crate::es_query::QueryError) -> CadenceError {
+pub(crate) fn map_query_error(e: crate::es_query::QueryError) -> CadenceError {
     match e {
         crate::es_query::QueryError::BadRequest(m) => bad_request(m),
         crate::es_query::QueryError::Internal(m) => internal(m),
@@ -173,7 +172,7 @@ impl ProductionBackend {
             return Err(not_supported());
         };
         let domain_id = str_field(request, "domainUUID").unwrap_or_default();
-        let raw_query = str_field(request, "query").unwrap_or_default();
+        let query = str_field(request, "query").unwrap_or_default();
         let page_size = request
             .get("pageSize")
             .and_then(serde_json::Value::as_i64)
@@ -181,8 +180,6 @@ impl ProductionBackend {
         let token = token_bytes(request)?;
         tokio::task::spawn_blocking(move || -> Result<serde_json::Value, CadenceError> {
             let attrs = (binding.attrs)();
-            let query = crate::es_query::validate_query(&raw_query, &attrs, (binding.validate)())
-                .map_err(map_query_error)?;
             match op {
                 EsOp::Count => {
                     let count = binding

@@ -119,6 +119,12 @@ func main() {
 		}
 		return
 	}
+	if os.Getenv("FE_MODE") == "scan-count" {
+		if !step("scan-count", scanCountMain(rpc, domain)) {
+			os.Exit(1)
+		}
+		return
+	}
 	if os.Getenv("FE_MODE") == "es" {
 		esMain(rpc, domain)
 		os.Exit(map[bool]int{true: 1, false: 0}[failures > 0])

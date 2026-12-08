@@ -159,45 +159,106 @@ pub fn format_rfc3339_us(us: i64) -> String {
     out
 }
 
-/// Parses the `Z`-suffixed RFC3339 forms produced by Go for UTC times.
+/// Parses the RFC3339 forms accepted by Go's `time.Time.UnmarshalJSON`.
 pub fn parse_rfc3339_us(text: &str) -> Option<i64> {
-    // Go `time.Time.UnmarshalJSON` accepts `Z` or a numeric `+hh:mm` offset.
-    let (text, offset_us) = if let Some(t) = text.strip_suffix('Z') {
-        (t, 0i64)
-    } else {
-        let pos = text.rfind(['+', '-'])?;
-        let (t, off) = text.split_at(pos);
-        let sign = if off.starts_with('-') { -1 } else { 1 };
-        let (oh, om) = off[1..].split_once(':')?;
-        if oh.len() != 2 || om.len() != 2 {
-            return None;
+    parse_token_time(text).ok()
+}
+
+fn parse_token_time(text: &str) -> Result<i64, String> {
+    const LAYOUT: &str = "2006-01-02T15:04:05Z07:00";
+    let cannot_parse = |rest: &str, element: &str| {
+        format!("parsing time {text:?} as {LAYOUT:?}: cannot parse {rest:?} as {element:?}")
+    };
+    let out_of_range = |field: &str| format!("parsing time {text:?}: {field} out of range");
+    let take_number = |rest: &mut &str, element: &str, min_digits: usize, max_digits: usize| {
+        let n = rest
+            .bytes()
+            .take(max_digits)
+            .take_while(u8::is_ascii_digit)
+            .count();
+        if n < min_digits {
+            return Err(cannot_parse(rest, element));
         }
-        let secs = oh.parse::<i64>().ok()? * 3600 + om.parse::<i64>().ok()? * 60;
-        (t, sign * secs * 1_000_000)
+        let (digits, tail) = rest.split_at(n);
+        *rest = tail;
+        digits.parse::<i64>().map_err(|_| cannot_parse(digits, element))
     };
-    let (date, time) = text.split_once('T')?;
-    let mut dp = date.splitn(3, '-');
-    let y: i64 = dp.next()?.parse().ok()?;
-    let m: i64 = dp.next()?.parse().ok()?;
-    let d: i64 = dp.next()?.parse().ok()?;
-    let (hms, frac) = match time.split_once('.') {
-        Some((a, b)) => (a, b),
-        None => (time, ""),
+    let take_separator = |rest: &mut &str, sep: &str| {
+        *rest = rest.strip_prefix(sep).ok_or_else(|| cannot_parse(rest, sep))?;
+        Ok::<_, String>(())
     };
-    let mut tp = hms.splitn(3, ':');
-    let hh: i64 = tp.next()?.parse().ok()?;
-    let mm: i64 = tp.next()?.parse().ok()?;
-    let ss: i64 = tp.next()?.parse().ok()?;
-    if !frac.chars().all(|c| c.is_ascii_digit()) || frac.len() > 9 {
-        return None;
+
+    let mut rest = text;
+    let year = take_number(&mut rest, "2006", 4, 4)?;
+    take_separator(&mut rest, "-")?;
+    let month = take_number(&mut rest, "01", 2, 2)?;
+    if !(1..=12).contains(&month) {
+        return Err(out_of_range("month"));
     }
-    let mut padded = format!("{frac:0<9}");
-    padded.truncate(6);
-    let micro: i64 = padded.parse().ok()?;
-    Some(
-        (days_from_civil(y, m, d) * 86_400 + hh * 3600 + mm * 60 + ss) * 1_000_000 + micro
-            - offset_us,
-    )
+    take_separator(&mut rest, "-")?;
+    let day = take_number(&mut rest, "02", 2, 2)?;
+    take_separator(&mut rest, "T")?;
+    let hour = take_number(&mut rest, "15", 1, 2)?;
+    if hour > 23 {
+        return Err(out_of_range("hour"));
+    }
+    take_separator(&mut rest, ":")?;
+    let minute = take_number(&mut rest, "04", 2, 2)?;
+    if minute > 59 {
+        return Err(out_of_range("minute"));
+    }
+    take_separator(&mut rest, ":")?;
+    let second = take_number(&mut rest, "05", 2, 2)?;
+    if second > 59 {
+        return Err(out_of_range("second"));
+    }
+
+    let mut micros = 0;
+    if let Some(fraction) = rest.strip_prefix(['.', ',']) {
+        let digits = fraction.bytes().take_while(u8::is_ascii_digit).count();
+        if digits != 0 {
+            let n = digits.min(6);
+            micros = fraction[..n].parse::<i64>().unwrap_or(0) * 10_i64.pow((6 - n) as u32);
+            rest = &fraction[digits..];
+        }
+    }
+    let mut offset = 0;
+    if let Some(tail) = rest.strip_prefix('Z') {
+        rest = tail;
+    } else {
+        let zone = cannot_parse(rest, "Z07:00");
+        let (sign, tail) = match rest.as_bytes().first() {
+            Some(b'+') => (1, &rest[1..]),
+            Some(b'-') => (-1, &rest[1..]),
+            _ => return Err(zone),
+        };
+        rest = tail;
+        let hours = take_number(&mut rest, "Z07:00", 2, 2).map_err(|_| zone.clone())?;
+        take_separator(&mut rest, ":").map_err(|_| zone.clone())?;
+        let minutes = take_number(&mut rest, "Z07:00", 2, 2).map_err(|_| zone)?;
+        if minutes > 60 {
+            return Err(out_of_range("time zone offset minute"));
+        }
+        if hours > 24 {
+            return Err(out_of_range("time zone offset hour"));
+        }
+        offset = sign * (hours * 3600 + minutes * 60);
+    }
+    if !rest.is_empty() {
+        return Err(format!("parsing time {text:?}: extra text: {rest:?}"));
+    }
+    let days = days_from_civil(year, month, 1);
+    let next_month = if month == 12 {
+        days_from_civil(year + 1, 1, 1)
+    } else {
+        days_from_civil(year, month + 1, 1)
+    };
+    if day == 0 || days + day > next_month {
+        return Err(out_of_range("day"));
+    }
+    Ok(((days + day - 1) * 86_400 + hour * 3600 + minute * 60 + second - offset)
+        * 1_000_000
+        + micros)
 }
 
 /// Go zero `time.Time` (0001-01-01T00:00:00Z) in microseconds.
@@ -212,30 +273,47 @@ pub fn serialize_page_token(token: &PageToken) -> Vec<u8> {
 }
 
 pub fn deserialize_page_token(data: &[u8]) -> Result<PageToken, VisibilityError> {
-    let value: serde_json::Value =
-        serde_json::from_slice(data).map_err(|e| VisibilityError::Internal(e.to_string()))?;
-    // Go `json.Unmarshal` into a struct: `null` and absent fields leave zero values.
-    let time = match value.get("Time") {
-        None | Some(serde_json::Value::Null) => GO_ZERO_TIME_US,
-        Some(v) => v
-            .as_str()
-            .and_then(parse_rfc3339_us)
-            .ok_or_else(|| VisibilityError::Internal("invalid visibility page token".into()))?,
+    use cadence_api::go_json;
+    use serde_json::Value;
+
+    let value: Value = serde_json::from_slice(data)
+        .map_err(|e| VisibilityError::Internal(go_json::syntax_error(data, &e, false)))?;
+    let mut token = PageToken {
+        time_us: GO_ZERO_TIME_US,
+        run_id: String::new(),
     };
-    if !value.is_object() && !value.is_null() {
-        return Err(VisibilityError::Internal(
-            "invalid visibility page token".into(),
-        ));
+    let fields = match value {
+        Value::Object(fields) => fields,
+        Value::Null => return Ok(token),
+        other => {
+            return Err(VisibilityError::Internal(format!(
+                "json: cannot unmarshal {} into Go value of type sql.visibilityPageToken",
+                go_json::kind(&other)
+            )));
+        }
+    };
+    for (field, value) in fields {
+        if value.is_null() {
+            continue;
+        }
+        if field.eq_ignore_ascii_case("Time") {
+            let text = value.as_str().ok_or_else(|| {
+                VisibilityError::Internal("Time.UnmarshalJSON: input is not a JSON string".into())
+            })?;
+            token.time_us = parse_token_time(text).map_err(VisibilityError::Internal)?;
+        } else if field.eq_ignore_ascii_case("RunID") {
+            token.run_id = match value {
+                Value::String(run_id) => run_id,
+                other => {
+                    return Err(VisibilityError::Internal(format!(
+                        "json: cannot unmarshal {} into Go struct field visibilityPageToken.RunID of type string",
+                        go_json::kind(&other)
+                    )));
+                }
+            };
+        }
     }
-    let run_id = value
-        .get("RunID")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    Ok(PageToken {
-        time_us: time,
-        run_id,
-    })
+    Ok(token)
 }
 
 /// Decodes the visibility memo blob (Go `DeserializeVisibilityMemo`).

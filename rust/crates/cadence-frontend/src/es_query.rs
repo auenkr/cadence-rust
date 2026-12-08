@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
+use cadence_api::go_json;
 
 /// Error classification mirroring the Go error types the callers map to.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,9 +58,12 @@ pub fn validate_query<V>(
     valid_attrs: &HashMap<String, V>,
     enable_validation: bool,
 ) -> Result<String, QueryError> {
-    let clause = clause.trim();
     if clause.is_empty() {
         return Ok(String::new());
+    }
+    let clause = clause.trim();
+    if clause.is_empty() {
+        return Err(bad("Invalid query."));
     }
     let mut parsed = parse_clause(clause).map_err(|_| {
         // Go's parser accepts `<where> UNION SELECT ...` as a Union statement,
@@ -438,26 +442,31 @@ impl PageToken {
             .into_iter::<Value>()
             .next()
             .ok_or_else(|| derr("EOF".into()))?
-            .map_err(|e| derr(e.to_string()))?;
+            .map_err(|e| derr(go_json::syntax_error(data, &e, true)))?;
         let mut token = PageToken::default();
         let obj = match first {
             Value::Null => return Ok(token),
             Value::Object(o) => o,
             other => {
                 return Err(derr(format!(
-                    "json: cannot unmarshal {other} into Go value of type elasticsearch.ElasticVisibilityPageToken"
+                    "json: cannot unmarshal {} into Go value of type elasticsearch.ElasticVisibilityPageToken",
+                    go_json::kind(&other)
                 )))
             }
         };
         for (k, v) in obj {
-            let bad_field = |name: &str| {
-                derr(format!("json: cannot unmarshal {v} into Go struct field ElasticVisibilityPageToken.{name}"))
+            let bad_field = |name: &str, ty: &str| {
+                let kind = match (&v, ty) {
+                    (Value::Number(n), "int") => format!("number {n}"),
+                    _ => go_json::kind(&v).into(),
+                };
+                derr(format!("json: cannot unmarshal {kind} into Go struct field ElasticVisibilityPageToken.{name} of type {ty}"))
             };
             if k.eq_ignore_ascii_case("From") {
                 match &v {
                     Value::Null => {}
                     Value::Number(n) if n.is_i64() => token.from = n.as_i64().unwrap_or(0),
-                    _ => return Err(bad_field("From")),
+                    _ => return Err(bad_field("From", "int")),
                 }
             } else if k.eq_ignore_ascii_case("SortValue") {
                 token.sort_value = v;
@@ -465,13 +474,13 @@ impl PageToken {
                 match &v {
                     Value::Null => {}
                     Value::String(x) => token.tie_breaker = x.clone(),
-                    _ => return Err(bad_field("TieBreaker")),
+                    _ => return Err(bad_field("TieBreaker", "string")),
                 }
             } else if k.eq_ignore_ascii_case("ScrollID") {
                 match &v {
                     Value::Null => {}
                     Value::String(x) => token.scroll_id = x.clone(),
-                    _ => return Err(bad_field("ScrollID")),
+                    _ => return Err(bad_field("ScrollID", "string")),
                 }
             }
         }
@@ -609,6 +618,10 @@ pub fn dsl_for_scan(query: &str, domain_id: &str, page_size: i64) -> Result<Stri
 
 /// `getESQueryDSLForCount`: only the query part.
 pub fn dsl_for_count(query: &str, domain_id: &str) -> Result<String, QueryError> {
+    // Go's count store always appends a nonempty query after WHERE.
+    if query.trim_start().to_ascii_lowercase().starts_with("order by") {
+        return Err(bad("Error when parse query: syntax error at position 32 near 'order'"));
+    }
     let mut dsl = sql_to_dsl_checked(query, 1)?;
     standard_processing(&mut dsl, domain_id)?;
     if let Some(m) = dsl.as_object_mut() {
@@ -737,6 +750,7 @@ mod tests {
             Err(bad("invalid order by attribute"))
         );
         assert_eq!(validate_query("", &a, true), Ok(String::new()));
+        assert_eq!(validate_query(" ", &a, true), Err(bad("Invalid query.")));
         // validation disabled accepts unknown keys
         assert!(validate_query("Nope = 'x'", &a, false).is_ok());
     }

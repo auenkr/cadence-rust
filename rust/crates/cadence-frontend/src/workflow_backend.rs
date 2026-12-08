@@ -1133,6 +1133,18 @@ impl crate::handler_workflow::SearchAttributeProvider for ProdSearchAttributes {
     }
 }
 
+impl crate::handler_workflow::VisibilityQueryValidator for ProdSearchAttributes {
+    fn validate_query(&self, query: &str) -> Result<String, CadenceError> {
+        use crate::handler_workflow::SearchAttributeProvider;
+        crate::es_query::validate_query(
+            query,
+            &self.valid_search_attributes(),
+            self.validation_enabled(),
+        )
+        .map_err(crate::workflow_visibility::map_query_error)
+    }
+}
+
 type SharedOverlay =
     std::sync::Arc<std::sync::Mutex<cadence_service_core::admin::DynamicConfigOverlay>>;
 
@@ -1512,7 +1524,6 @@ pub fn build_workflow_api(
                     10000,
                 )
             });
-            let validate_overlay = overlay.clone();
             let store_overlay = overlay.clone();
             backend = backend.with_es_visibility(crate::workflow_visibility::EsBinding {
                 es: std::sync::Arc::new(crate::es_visibility::EsVisibility::new(
@@ -1534,15 +1545,6 @@ pub fn build_workflow_api(
                             )
                         },
                     )
-                }),
-                validate: std::sync::Arc::new(move || {
-                    validate_overlay.lock().map_or(true, |o| {
-                        cadence_persistence::dynamic_config::boolean(
-                            o.property_values("frontend.enableQueryAttributeValidation"),
-                            None,
-                            true,
-                        )
-                    })
                 }),
             });
         }
@@ -1912,6 +1914,9 @@ pub fn build_workflow_api(
         ctx.state.num_history_shards,
         shared_metrics_sink.clone(),
     )?;
+    let search_attributes = std::sync::Arc::new(ProdSearchAttributes {
+        state: ctx.state.clone(),
+    });
     let handler = crate::handler_workflow::Handler::with_validator(forwarding_backend, validator)
         .with_async_publisher(async_publisher)
         .with_domain_lookup(lookup)
@@ -1952,9 +1957,8 @@ pub fn build_workflow_api(
             dynamic_overlay.clone(),
         )))
         .with_archived_history_reader(archived_history)
-        .with_search_attribute_provider(std::sync::Arc::new(ProdSearchAttributes {
-            state: ctx.state.clone(),
-        }))
+        .with_visibility_query_validator(search_attributes.clone())
+        .with_search_attribute_provider(search_attributes)
         .with_archived_visibility_reader(archived_visibility)
         .with_metrics_sink(shared_metrics_sink.clone())
         .with_rate_limit_policies(rate_limit)

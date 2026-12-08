@@ -6,6 +6,10 @@ on:
         description: Disable the cargo cache and build in a fresh target dir (required for final validation evidence)
         type: boolean
         default: false
+      scan_count_parity:
+        description: Compare Scan and Count in all-Go and Rust Frontend on PostgreSQL (optionally with Elasticsearch)
+        type: boolean
+        default: false
       worker_async_recovery:
         description: Run the PostgreSQL Go vs Rust Worker Kafka restart and DLQ gate
         type: boolean
@@ -156,6 +160,12 @@ jobs:
         run: |
           mkdir -p out
           echo "rust_ref=${{ inputs.rust_ref || github.ref_name }} head=$(git -C rustsrc rev-parse HEAD) gate_head=$(git rev-parse HEAD)" | tee out/commit.txt
+          if [[ "${{ inputs.scan_count_parity }}" == true ]]; then
+            test "${{ inputs.database }}" = postgres
+            test "${{ inputs.fresh }}" = true
+            test ! -e "$CARGO_TARGET_DIR"
+            git -C go rev-parse HEAD | tee out/go-head.txt
+          fi
           if [[ "${{ inputs.repl_task_dlq }}" == true ]]; then
             test ! -e "$CARGO_TARGET_DIR"
             git -C go rev-parse HEAD | tee out/go-head.txt
@@ -187,6 +197,9 @@ jobs:
           MATCHING_ARGS=()
           if [ "${{ inputs.go_matching }}" = true ]; then
             MATCHING_ARGS=(--go-matching)
+          fi
+          if [ "${{ inputs.scan_count_parity }}" = true ]; then
+            MATCHING_ARGS=(--go-matching --scan-count-parity)
           fi
           set +e
           if [ -n "${{ inputs.repl_rust_cluster }}" ]; then

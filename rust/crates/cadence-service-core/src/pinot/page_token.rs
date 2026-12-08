@@ -1,5 +1,6 @@
 //! Go `common/pinot/page_token.go`.
 
+use cadence_api::go_json;
 use serde_json::Value;
 
 use super::PinotError;
@@ -20,7 +21,7 @@ pub fn deserialize_page_token(data: &[u8]) -> Result<PinotVisibilityPageToken, P
     let mut stream = serde_json::Deserializer::from_slice(data).into_iter::<Value>();
     let value = match stream.next() {
         Some(Ok(v)) => v,
-        Some(Err(e)) => return Err(deser_err(e)),
+        Some(Err(e)) => return Err(deser_err(go_json::syntax_error(data, &e, true))),
         None => return Err(deser_err("EOF")),
     };
     let mut token = PinotVisibilityPageToken::default();
@@ -44,7 +45,7 @@ pub fn deserialize_page_token(data: &[u8]) -> Result<PinotVisibilityPageToken, P
                 Some(other) => {
                     return Err(deser_err(format!(
                         "json: cannot unmarshal {} into Go struct field PinotVisibilityPageToken.From of type int",
-                        json_kind(other)
+                        go_json::kind(other)
                     )))
                 }
             }
@@ -52,22 +53,11 @@ pub fn deserialize_page_token(data: &[u8]) -> Result<PinotVisibilityPageToken, P
         other => {
             return Err(deser_err(format!(
                 "json: cannot unmarshal {} into Go value of type pinot.PinotVisibilityPageToken",
-                json_kind(&other)
+                go_json::kind(&other)
             )))
         }
     }
     Ok(token)
-}
-
-fn json_kind(v: &Value) -> &'static str {
-    match v {
-        Value::Null => "null",
-        Value::Bool(_) => "bool",
-        Value::Number(_) => "number",
-        Value::String(_) => "string",
-        Value::Array(_) => "array",
-        Value::Object(_) => "object",
-    }
 }
 
 /// Go `SerializePageToken`.
