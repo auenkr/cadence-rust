@@ -75,9 +75,11 @@ if args.worker_rebalance:
     scheduler_enabled = 'worker.enableScheduler:\n- value: true\n  constraints: {}\n'
     assert dyn.count(scheduler_enabled) == 1
     dyn = dyn.replace(scheduler_enabled, 'worker.enableScheduler:\n- value: false\n  constraints: {}\n', 1)
-(work / 'dynamic-config.yaml').write_text(dyn)
 rust_dyn = dyn + '\nsystem.enableGRPCOutbound:\n  - value: true\n'
 if args.task_dlq_failover:
+    # The only Go History in this lane is the source. Its scheduled queue
+    # can execute a cached task even after the Cassandra row is deleted.
+    dyn += '\nhistory.timerProcessorCachedQueueReaderMode:\n  - value: disabled\n'
     # Override the pinned development settings without duplicating YAML keys.
     for key, seconds in (
         ('history.standbyClusterDelay', 5),
@@ -102,7 +104,10 @@ history.historyTaskDLQProcessorFailoverJitterMaxDelay:
   - value: 1s
 history.standbyTaskMissingEventsDiscardDelay:
   - value: 35s
+history.shardSyncMinInterval:
+  - value: 2s
 """
+(work / 'dynamic-config.yaml').write_text(dyn)
 (work / 'rust-dynamic-config.yaml').write_text(rust_dyn)
 
 def persistence(db, vis):
@@ -628,6 +633,7 @@ def task_dlq_failover_gate():
     record('standby-user-timer-queued', len(standby_user_timers) == 1, str(standby_user_timers))
     if len(standby_user_timers) != 1:
         return
+    standby_timer = standby_user_timers[0]
     exact_key = (f"shard_id = {shard} AND {timer_partition} "
                  f"AND visibility_ts = '{visibility}' AND task_id = {timer['task_id']}")
     cassandra_query('dlq-delete-source-timer', DB['B'][0], f'DELETE FROM executions WHERE {exact_key};')
@@ -656,17 +662,20 @@ def task_dlq_failover_gate():
     def standby_dlq():
         nonlocal persisted
         rows, acks = snapshot('standby')
-        if len(rows) == 1 and rows[0]['task_payload'] and len(acks) == 1 and acks[0]['ack_level_task_id'] == 0:
+        if (len(rows) == 1 and rows[0]['task_payload']
+                and rows[0]['task_id'] == standby_timer['task_id']
+                and rows[0]['visibility_ts'] == standby_timer['visibility_ts']
+                and rows[0]['version'] == standby_timer['timer']['version']
+                and len(acks) == 1 and acks[0]['ack_level_task_id'] == 0):
             persisted = rows[0]
             return True, str(persisted)
         return False, f'rows={rows} ack={acks}'
 
-    if not poll('rust-standby-persisted-user-timer-dlq-and-initial-ack', standby_dlq, 360, 5):
-        return
+    dlq_written = poll('rust-standby-persisted-user-timer-dlq-and-initial-ack', standby_dlq, 360, 5)
     rc, events, _ = show('B', wid, rid, capture='dlq-source-before-failover')
     source_pending = rc == 0 and bool(events) and all(kind != 'TimerFired' for _, kind, _ in events)
     record('go-source-timer-did-not-fire', source_pending, str(events))
-    if not source_pending or not fail_over_to_a():
+    if not (dlq_written and source_pending and fail_over_to_a()):
         return
 
     def reinjected():
