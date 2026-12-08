@@ -382,3 +382,12 @@ The Go pin is `1a6c60a635692bcf024483204b2e339f09aef7be`. All builds and formatt
 | Clean Worker package | Success on `d4b17b236efa9605bdeea00f6ec5a79aa483ca35`. Format and Clippy passed before 383 unit and four integration tests passed, with four ignored. The separate SQL queue test passed. [48081023249](https://github.com/auenkr/cadence-rust/actions/runs/48081023249) |
 | Clean workspace | Success on `d4b17b236efa9605bdeea00f6ec5a79aa483ca35`. Format and Clippy passed before 4,050 tests passed and 36 were ignored in `/home/runner/work/_temp/cargo-target-final`. The SQL queue, PostgreSQL contention and Matching metric tests also passed. [48081031172](https://github.com/auenkr/cadence-rust/actions/runs/48081031172) |
 | Authenticated Kafka and MySQL replication DLQ fault | Success on `20dced12c8c2236f595e56d14425caa1ce85520b`. Both PostgreSQL Kafka arms passed 15 checks. In MySQL, Go passed 12 checks and Rust passed 13 including executable identity. Both recovered the rejected task into the DLQ after the trigger was removed and applied the following domain under the original source UUID. Built and launched Worker SHA256 `1c2b4df377fd34ff5759eea56f1c1ee81bb6e7f68dc17fedfb4db2f53bbbd2e0`. Reproduce with `frontend-mixed-gate.yml worker_async_recovery=true worker_kafka_auth=true`. [48083709214](https://github.com/auenkr/cadence-rust/actions/runs/48083709214) |
+| MySQL split drop-in and canaries | Success on `d4b17b236efa9605bdeea00f6ec5a79aa483ca35`. SDK samples, container restart and all four canary jobs passed. The basic arms each completed 21 sanity workflows. Both advanced arms completed 23 history archival and 23 search-attribute workflows. The advanced Go arm had one archived-visibility and one sanity failure tolerated by the gate. [48081205502](https://github.com/auenkr/cadence-rust/actions/runs/48081205502) |
+
+Reproduce the split gates with `docker-dropin-e2e.yml worker_impl=rust` and `db=mysql` or `db=cassandra`. Both split images and the MySQL canaries reported these release binary SHA256 values.
+
+| Binary | SHA256 |
+|---|---|
+| Worker | `91a79f27ba09877a783f5da2112f24b779fd060d0c746c3187bab7c3d24fffbe` |
+| Server | `1c28597fd2306057c1aa565a283fe0c397c6de850b162c0ae2ed341221d02291` |
+| History | `91b35afa0409ed113964691e5dc16baee1e53cf6012129158e63ebb468a648fc` |
