@@ -276,7 +276,7 @@ pub const HISTORY_ASYNC_QUEUE_TYPE: &str = "history";
 
 pub fn validate_history_async_queue_yaml(config: Option<&serde_yaml::Value>) -> Result<(), String> {
     match config {
-        None | Some(serde_yaml::Value::Null | serde_yaml::Value::Mapping(_)) => Ok(()),
+        Some(serde_yaml::Value::Null | serde_yaml::Value::Mapping(_)) => Ok(()),
         _ => Err("bad config: expected an object".into()),
     }
 }

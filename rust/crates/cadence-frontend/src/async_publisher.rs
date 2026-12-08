@@ -266,7 +266,7 @@ impl AsyncWorkflowPublisher for QueueAsyncPublisher {
 
 /// Provider over the server's `asyncWorkflowQueues` map.
 pub struct ConfiguredQueueProvider {
-    queues: HashMap<String, Arc<dyn AsyncWorkflowQueue>>,
+    providers: HashMap<String, AsyncWorkflowQueueProviderConfig>,
     factory: Arc<dyn AsyncWorkflowQueueProviderFactory>,
 }
 
@@ -275,28 +275,26 @@ impl ConfiguredQueueProvider {
         providers: HashMap<String, AsyncWorkflowQueueProviderConfig>,
         factory: Arc<dyn AsyncWorkflowQueueProviderFactory>,
     ) -> anyhow::Result<Self> {
-        let mut queues = HashMap::with_capacity(providers.len());
-        for (name, config) in providers {
-            let queue: Arc<dyn AsyncWorkflowQueue> =
-                if config.queue_type == HISTORY_ASYNC_QUEUE_TYPE {
-                    validate_history_async_queue_yaml(config.config.as_ref())
-                        .map_err(anyhow::Error::msg)?;
-                    Arc::new(HistoryQueue)
-                } else {
-                    factory.create(&config.queue_type, config.config.as_ref())?
-                };
-            queues.insert(name, queue);
+        for config in providers
+            .values()
+            .filter(|config| config.queue_type == HISTORY_ASYNC_QUEUE_TYPE)
+        {
+            validate_history_async_queue_yaml(config.config.as_ref()).map_err(anyhow::Error::msg)?;
         }
-        Ok(Self { queues, factory })
+        Ok(Self { providers, factory })
     }
 }
 
 impl AsyncWorkflowQueueProvider for ConfiguredQueueProvider {
     fn get_predefined_queue(&self, name: &str) -> anyhow::Result<Arc<dyn AsyncWorkflowQueue>> {
-        self.queues
+        let config = self
+            .providers
             .get(name)
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("no predefined async queue named {name}"))
+            .ok_or_else(|| anyhow::anyhow!("no predefined async queue named {name}"))?;
+        if config.queue_type == HISTORY_ASYNC_QUEUE_TYPE {
+            return Ok(Arc::new(HistoryQueue));
+        }
+        self.factory.create(&config.queue_type, config.config.as_ref())
     }
 
     fn get_queue(
