@@ -1020,7 +1020,7 @@ def pinot_parity_gate():
     go_server = [args.go_server, '--config', work / 'config', '--zone', plugin,
                  'start', '--auto-setup', '--services', service_list]
     rust_server = [args.rust_binary, '--config', work / 'rust.yaml', '--root', work,
-                   'start', '--services', service_list, '--data-dir', work / 'rust-pinot-data',
+                   'start', '--services', service_list, '--port', '0', '--data-dir', work / 'rust-pinot-data',
                    '--history-grpc-port', ports['HISTORY_PORT_GRPC'],
                    '--matching-grpc-port', ports['MATCHING_PORT_GRPC'],
                    '--matching-tchannel-port', ports['MATCHING_PORT']]
