@@ -109,7 +109,7 @@ where
         let attempt = tokio::select! {
             biased;
             error = &mut cancelled => return Err(previous_error.unwrap_or(error)),
-            result = op() => result,
+            result = async { op().await } => result,
         };
         let error = match attempt {
             Ok(value) => return Ok(value),
@@ -165,7 +165,9 @@ impl Retryer {
     }
 
     pub fn context_error(&self) -> Option<&'static str> {
-        self.activity.as_ref().and_then(ActivityContext::context_error)
+        self.activity
+            .as_ref()
+            .and_then(ActivityContext::context_error)
     }
 
     async fn retry<T, F, Fut>(&self, op: F) -> Result<T, PersistenceError>
@@ -177,7 +179,11 @@ impl Retryer {
             op,
             is_transient,
             |error| matches!(error, PersistenceError::ServiceBusy(_)),
-            async { PersistenceError::InvalidPersistenceRequest(activity_done(self.activity.as_ref()).await.into()) },
+            async {
+                PersistenceError::InvalidPersistenceRequest(
+                    activity_done(self.activity.as_ref()).await.into(),
+                )
+            },
         )
         .await
     }
@@ -324,7 +330,8 @@ impl Retryer {
         ts_ns: i64,
         task_id: i64,
     ) -> Result<(), PersistenceError> {
-        self.retry(|| self.exec.complete_timer_task(self.shard_id, ts_ns, task_id)).await
+        self.retry(|| self.exec.complete_timer_task(self.shard_id, ts_ns, task_id))
+            .await
     }
 
     /// Go `ReadHistoryBranch` (history_node rows, with the request's page token).
@@ -400,7 +407,10 @@ pub fn current_branch_token(snapshot: &WorkflowSnapshot) -> Result<Option<Vec<u8
         _ => Vec::new(),
     };
     if index < 0 || index as usize >= histories.len() {
-        return Err(format!("getting branch index: {index}, available branch count: {}", histories.len()));
+        return Err(format!(
+            "getting branch index: {index}, available branch count: {}",
+            histories.len()
+        ));
     }
     match &histories[index as usize] {
         cadence_thrift::Value::Struct(h) => {

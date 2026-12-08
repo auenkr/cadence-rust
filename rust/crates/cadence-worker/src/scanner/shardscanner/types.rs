@@ -227,11 +227,17 @@ pub struct ShardDistributionStats {
 pub struct ScannerEmitMetricsActivityParams {
     #[serde(rename = "ShardSuccessCount", deserialize_with = "null_as_default")]
     pub shard_success_count: i64,
-    #[serde(rename = "ShardControlFlowFailureCount", deserialize_with = "null_as_default")]
+    #[serde(
+        rename = "ShardControlFlowFailureCount",
+        deserialize_with = "null_as_default"
+    )]
     pub shard_control_flow_failure_count: i64,
     #[serde(rename = "AggregateReportResult", deserialize_with = "null_as_default")]
     pub aggregate_report_result: AggregateScanReportResult,
-    #[serde(rename = "ShardDistributionStats", deserialize_with = "null_as_default")]
+    #[serde(
+        rename = "ShardDistributionStats",
+        deserialize_with = "null_as_default"
+    )]
     pub shard_distribution_stats: ShardDistributionStats,
 }
 
@@ -241,7 +247,10 @@ pub struct ScannerEmitMetricsActivityParams {
 pub struct FixShardActivityParams {
     #[serde(rename = "CorruptedKeysEntries")]
     pub corrupted_keys_entries: Option<Vec<CorruptedKeysEntry>>,
-    #[serde(rename = "ResolvedFixerWorkflowConfig", deserialize_with = "null_as_default")]
+    #[serde(
+        rename = "ResolvedFixerWorkflowConfig",
+        deserialize_with = "null_as_default"
+    )]
     pub resolved_fixer_workflow_config: ResolvedFixerWorkflowConfig,
     #[serde(rename = "EnabledInvariants")]
     pub enabled_invariants: Option<CustomScannerConfig>,

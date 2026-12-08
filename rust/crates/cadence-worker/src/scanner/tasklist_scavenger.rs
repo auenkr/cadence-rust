@@ -18,6 +18,8 @@ use crate::metrics::{self, Sink};
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 
 pub const EXECUTOR_MAX_DEFERRED_TASKS: usize = 10_000;
+/// Go uses the same size for the persistence page, executor pool and ready queue.
+/// The SDK's activity and decision execution limits are configured separately.
 pub const TASK_LIST_BATCH_SIZE: usize = 32;
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
 pub const SCOPE: &str = "tasklistscavenger";
@@ -982,6 +984,8 @@ mod tests {
             _ = tokio::task::yield_now() => {}
         }
         s.request_stop();
-        assert!(!tokio::time::timeout(Duration::from_secs(2), blocked).await.unwrap());
+        assert!(!tokio::time::timeout(Duration::from_secs(2), blocked)
+            .await
+            .unwrap());
     }
 }

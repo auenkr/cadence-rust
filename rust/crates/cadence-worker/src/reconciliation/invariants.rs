@@ -158,7 +158,8 @@ fn failed(name: &str, info: &str, details: impl Into<String>) -> CheckResult {
 const CONTEXT_ERROR: &str = "failed to check: context expired or cancelled";
 
 fn check_context(pr: &Retryer, name: &str) -> Option<CheckResult> {
-    pr.context_error().map(|error| failed(name, CONTEXT_ERROR, error))
+    pr.context_error()
+        .map(|error| failed(name, CONTEXT_ERROR, error))
 }
 
 fn fix_context(pr: &Retryer, name: &str) -> Option<FixResult> {
