@@ -433,7 +433,8 @@ impl DomainMetadataPersistence for LimitedDomains {
         payload: Vec<u8>,
     ) -> Result<i64, PersistenceError> {
         self.gate.busy_p()?;
-        self.inner.enqueue_domain_replication_dlq_message_typed(payload)
+        self.inner
+            .enqueue_domain_replication_dlq_message_typed(payload)
     }
 
     fn get_domain_typed(

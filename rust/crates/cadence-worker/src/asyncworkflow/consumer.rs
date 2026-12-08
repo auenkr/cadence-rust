@@ -257,11 +257,20 @@ fn with_headers<T>(
         }
         // YARPC addToMetadata omits empty values. gRPC ignores pseudo-headers
         // and uses its own values for transport metadata.
-        if value.is_empty() || key.starts_with(':') || matches!(
-            key.as_str(),
-            "content-type" | "user-agent" | "grpc-message-type" | "grpc-encoding"
-                | "grpc-message" | "grpc-status" | "grpc-timeout" | "te"
-        ) {
+        if value.is_empty()
+            || key.starts_with(':')
+            || matches!(
+                key.as_str(),
+                "content-type"
+                    | "user-agent"
+                    | "grpc-message-type"
+                    | "grpc-encoding"
+                    | "grpc-message"
+                    | "grpc-status"
+                    | "grpc-timeout"
+                    | "te"
+            )
+        {
             continue;
         }
         let invalid_key = |_| {
@@ -271,7 +280,8 @@ fn with_headers<T>(
         };
         if key.ends_with("-bin") {
             let name = MetadataKey::from_bytes(key.as_bytes()).map_err(invalid_key)?;
-            r.metadata_mut().insert_bin(name, MetadataValue::from_bytes(value));
+            r.metadata_mut()
+                .insert_bin(name, MetadataValue::from_bytes(value));
         } else {
             let name = MetadataKey::from_bytes(key.as_bytes()).map_err(invalid_key)?;
             if !value.iter().all(|byte| (b' '..=b'~').contains(byte)) {
@@ -641,7 +651,10 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(reserved.code(), tonic::Code::InvalidArgument);
-        assert_eq!(reserved.message(), "cannot use reserved header in application headers: rpc-caller");
+        assert_eq!(
+            reserved.message(),
+            "cannot use reserved header in application headers: rpc-caller"
+        );
 
         let invalid = with_headers(
             (),

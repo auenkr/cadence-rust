@@ -467,7 +467,8 @@ mod tests {
             ])),
             ..Default::default()
         });
-        let metrics = Arc::new(cadence_service_core::matching_metrics::RecordingMetricSink::default());
+        let metrics =
+            Arc::new(cadence_service_core::matching_metrics::RecordingMetricSink::default());
         let mut deps = ProcessorDeps {
             current_cluster: "destination".into(),
             source_cluster: "source".into(),
@@ -504,12 +505,15 @@ mod tests {
         assert!(start.elapsed() >= Duration::from_millis(2400));
         assert_eq!(*persistence.payloads.lock().unwrap(), [encode_task(&task)]);
         let events = metrics.events();
-        let enqueue = events.iter().filter(|event| {
-            event.name == crate::metrics::DOMAIN_REPLICATION_ENQUEUE_DLQ_COUNT
-        });
+        let enqueue = events
+            .iter()
+            .filter(|event| event.name == crate::metrics::DOMAIN_REPLICATION_ENQUEUE_DLQ_COUNT);
         assert_eq!(enqueue.count(), 4);
         assert_eq!(
-            events.iter().filter(|event| event.name == crate::metrics::REPLICATOR_DLQ_FAILURES).count(),
+            events
+                .iter()
+                .filter(|event| event.name == crate::metrics::REPLICATOR_DLQ_FAILURES)
+                .count(),
             1
         );
     }

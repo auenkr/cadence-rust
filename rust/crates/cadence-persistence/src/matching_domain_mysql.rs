@@ -1025,24 +1025,30 @@ impl crate::matching_domain_metadata::DomainMetadataPersistence for MySqlDomainM
     ) -> Result<i64, crate::history_contract::PersistenceError> {
         use crate::history_contract::PersistenceError;
 
-        MySqlDomainMetadataStore::enqueue_domain_replication_dlq_message(self, payload)
-            .map_err(|error| {
+        MySqlDomainMetadataStore::enqueue_domain_replication_dlq_message(self, payload).map_err(
+            |error| {
                 let message = error.to_string();
                 match error {
-                    MatchingDomainMetadataError::OperationTimedOut => PersistenceError::Timeout(message),
+                    MatchingDomainMetadataError::OperationTimedOut => {
+                        PersistenceError::Timeout(message)
+                    }
                     MatchingDomainMetadataError::MySqlAsync(mysql_async::Error::Server(server))
                         if matches!(server.code, 1040 | 1203 | 1637 | 3634) =>
                     {
                         PersistenceError::ServiceBusy(message)
                     }
                     MatchingDomainMetadataError::MySqlAsync(mysql_async::Error::Server(server))
-                        if matches!(server.code, 1159 | 1161 | 1205 | 1613 | 3024 | 3133 | 3699) =>
+                        if matches!(
+                            server.code,
+                            1159 | 1161 | 1205 | 1613 | 3024 | 3133 | 3699
+                        ) =>
                     {
                         PersistenceError::Timeout(message)
                     }
                     _ => PersistenceError::Internal(message),
                 }
-            })
+            },
+        )
     }
 
     fn read_domain_replication_messages(

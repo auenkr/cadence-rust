@@ -133,9 +133,7 @@ impl CassandraDomainMetadataPersistence {
             .driver
             .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
             .map_err(queue_write_error)?;
-        let ack_rows = ack_result
-            .into_rows_result()
-            .map_err(queue_write_error)?;
+        let ack_rows = ack_result.into_rows_result().map_err(queue_write_error)?;
         let mut ack_rows = ack_rows
             .rows::<(HashMap<String, i64>, i64)>()
             .map_err(queue_write_error)?;
@@ -150,34 +148,36 @@ impl CassandraDomainMetadataPersistence {
                     (queue_type, empty, 0_i64, current_time),
                 ))
                 .map_err(queue_write_error)?;
-            let rows = result
-                .into_rows_result()
-                .map_err(queue_write_error)?;
+            let rows = result.into_rows_result().map_err(queue_write_error)?;
             let applied = rows
                 .maybe_first_row::<(bool,)>()
                 .map_err(queue_write_error)?
                 .map(|(value,)| value)
-                .ok_or_else(|| PersistenceError::Internal("Cassandra queue metadata LWT returned no result row".into()))?;
+                .ok_or_else(|| {
+                    PersistenceError::Internal(
+                        "Cassandra queue metadata LWT returned no result row".into(),
+                    )
+                })?;
             let _ = applied; // another writer may have initialized the row; the read below is authoritative.
             let result = self
                 .driver
                 .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
                 .map_err(queue_write_error)?;
-            let rows = result
-                .into_rows_result()
-                .map_err(queue_write_error)?;
+            let rows = result.into_rows_result().map_err(queue_write_error)?;
             rows.maybe_first_row::<(HashMap<String, i64>, i64)>()
                 .map_err(queue_write_error)?
                 .map(|(levels, _)| levels)
-                .ok_or_else(|| PersistenceError::Internal("Cassandra queue metadata row was not created".into()))?
+                .ok_or_else(|| {
+                    PersistenceError::Internal(
+                        "Cassandra queue metadata row was not created".into(),
+                    )
+                })?
         };
         let last_result = self
             .driver
             .run(session.query_unpaged(DOMAIN_QUEUE_LAST_ID, (queue_type,)))
             .map_err(queue_write_error)?;
-        let rows = last_result
-            .into_rows_result()
-            .map_err(queue_write_error)?;
+        let rows = last_result.into_rows_result().map_err(queue_write_error)?;
         let last_id = rows
             .maybe_first_row::<(i64,)>()
             .map_err(queue_write_error)?
@@ -197,14 +197,16 @@ impl CassandraDomainMetadataPersistence {
                 session.query_unpaged(DOMAIN_QUEUE_INSERT, (queue_type, id, payload, current_time)),
             )
             .map_err(queue_write_error)?;
-        let rows = result
-            .into_rows_result()
-            .map_err(queue_write_error)?;
+        let rows = result.into_rows_result().map_err(queue_write_error)?;
         let applied = rows
             .maybe_first_row::<(bool,)>()
             .map_err(queue_write_error)?
             .map(|(value,)| value)
-            .ok_or_else(|| PersistenceError::Internal("Cassandra queue insert LWT returned no result row".into()))?;
+            .ok_or_else(|| {
+                PersistenceError::Internal(
+                    "Cassandra queue insert LWT returned no result row".into(),
+                )
+            })?;
         if applied {
             Ok(id)
         } else {
