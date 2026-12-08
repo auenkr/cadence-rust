@@ -76,14 +76,17 @@ def main(address, idl, work):
         response = call(workflows.GetWorkflowExecutionHistory, service_workflow_pb2.GetWorkflowExecutionHistoryRequest(
             domain=domain, workflow_execution=execution,
         ))
-        (work / f'{execution.workflow_id}.json').write_text(json.dumps(MessageToDict(response), indent=2))
+        (work / f'{execution.workflow_id}-{execution.run_id}.json').write_text(
+            json.dumps(MessageToDict(response), indent=2)
+        )
         assert not response.next_page_token, 'probe histories should fit in a single page'
         return response.history.events
 
-    def wait_event(execution, field):
+    def wait_event(execution, field, after=0):
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
-            events = [event for event in history(execution) if event.HasField(field)]
+            events = [event for event in history(execution)
+                      if event.event_id > after and event.HasField(field)]
             if events:
                 assert len(events) == 1, events
                 return events[0]
@@ -96,8 +99,8 @@ def main(address, idl, work):
         assert attrs.semaphore_name == name and attrs.control == role.encode(), attrs
         return event.event_id
 
-    def grant(execution, initiated):
-        event = wait_event(execution, 'semaphore_acquired_event_attributes')
+    def grant(execution, initiated, after=0):
+        event = wait_event(execution, 'semaphore_acquired_event_attributes', after)
         attrs = event.semaphore_acquired_event_attributes
         assert attrs.initiated_event_id == initiated and attrs.token_id > 0, attrs
         return attrs.token_id
@@ -169,6 +172,28 @@ def main(address, idl, work):
     finish(poll(missing))
     wait_event(missing, 'workflow_execution_completed_event_attributes')
     print(f'PASS missing semaphore on {missing.run_id}', flush=True)
+
+    call(semaphores.CreateSemaphore, service_semaphore_pb2.CreateSemaphoreRequest(
+        domain=domain, semaphore_name='reset-capacity-one', capacity=1, bucket_capacity=1,
+    ))
+    original = begin('reset', 'reset-capacity-one', 120)
+    original_id = initiation(original, 'reset', 'reset-capacity-one')
+    original_token = grant(original, original_id)
+    decide(poll(original))
+    finish_id = max(event.event_id for event in history(original)
+                    if event.HasField('decision_task_completed_event_attributes'))
+    reset = call(workflows.ResetWorkflowExecution, service_workflow_pb2.ResetWorkflowExecutionRequest(
+        domain=domain, workflow_execution=original, request_id=str(uuid4()),
+        reason='validate semaphore replay', decision_finish_event_id=finish_id,
+    ))
+    assert reset.run_id and reset.run_id != original.run_id, reset
+    run = common_pb2.WorkflowExecution(workflow_id=original.workflow_id, run_id=reset.run_id)
+    lost = wait_event(run, 'semaphore_token_lost_event_attributes')
+    attrs = lost.semaphore_token_lost_event_attributes
+    assert attrs.initiated_event_id == original_id and attrs.token_id == original_token, attrs
+    assert attrs.cause == workflow_pb2.SEMAPHORE_TOKEN_LOST_CAUSE_RESET, attrs
+    assert grant(run, original_id, after=lost.event_id) == original_token
+    print(f'PASS token loss and reacquisition after reset from {original.run_id} to {run.run_id}', flush=True)
 
 
 if __name__ == '__main__':

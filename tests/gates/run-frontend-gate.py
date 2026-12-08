@@ -911,7 +911,7 @@ try:
         run('history-semaphore-probe', [
             sys.executable, str(Path(__file__).with_name('history_semaphore_probe.py')),
             f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}', str(root / 'go/idls/proto'), str(work),
-        ], timeout=420)
+        ], timeout=600)
         record_services_alive('after-semaphore-probe')
         raise SystemExit(0)
     if args.worker_scheduler:
