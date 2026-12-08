@@ -3206,7 +3206,11 @@ fn replays_captured_go_system_workflows() {
             ctx,
             input,
             &DynWorkflowConfig(Default::default()),
-            Rc::new(|_| panic!("replay must consume the recorded deletion marker without executing its body")),
+            Rc::new(|_| {
+                panic!(
+                    "replay must consume the recorded deletion marker without executing its body"
+                )
+            }),
             crate::metrics::noop(),
         )
         .await
