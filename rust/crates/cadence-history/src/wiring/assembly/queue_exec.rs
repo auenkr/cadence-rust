@@ -464,6 +464,10 @@ impl TaskInfoAdapter {
             inner,
         })
     }
+    pub(crate) fn typed(&self) -> Option<&dyn t::PersistenceTask> {
+        self.typed.as_deref()
+    }
+
     pub fn inner(&self) -> &Arc<dyn q::PersistenceTask> {
         &self.inner
     }

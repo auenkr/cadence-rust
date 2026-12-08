@@ -33,7 +33,6 @@ use crate::task::transfer_task_executor_base::{
     AddMatchingTaskRequest, TransferDependencies, VisibilityDomain, VisibilityRecord,
     WorkflowExecutionStatus,
 };
-use crate::wiring::persistence::domain_dlq::SqlTaskDlqWriter;
 use crate::wiring::persistence::engine_ndc::branch_request;
 use crate::wiring::persistence::visibility::VisibilityWriteRow;
 
@@ -377,7 +376,7 @@ impl TransferDependencies for TransferDepsImpl {
     }
 
     fn dlq_writer(&self) -> Arc<dyn TaskDLQWriter> {
-        Arc::new(SqlTaskDlqWriter)
+        self.env.persistence.task_dlq_writer.clone()
     }
 
     fn history_task_dlq_mode(&self) -> StringPropertyFnWithDomainFilter {

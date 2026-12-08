@@ -76,6 +76,7 @@ pub struct ConfiguredMatchingStores {
 /// History persistence over a Cassandra default store (Go `nosql` factory outputs).
 #[derive(Clone)]
 pub struct HistoryCassandraStores {
+    pub task_dlq: cadence_persistence::history_task_dlq_cassandra::CassandraHistoryTaskDlqStore,
     pub executions: Arc<dyn cadence_persistence::history_contract::GoExecutionStore>,
     pub history_v2: Arc<dyn cadence_persistence::history_contract::GoHistoryV2Store>,
     pub semaphores: Arc<dyn cadence_persistence::SemaphorePersistence>,
@@ -313,6 +314,9 @@ pub fn open_configured_default_store(
                 cadence_persistence::history_shard_cassandra::CassandraShardStore::new(driver.clone()),
             )),
             history_cassandra: Some(HistoryCassandraStores {
+                task_dlq: cadence_persistence::history_task_dlq_cassandra::CassandraHistoryTaskDlqStore::new(
+                    driver.clone(),
+                ),
                 semaphores: Arc::new(
                     cadence_persistence::cassandra::CassandraSemaphorePersistence::from_blocking_session(&driver),
                 ),

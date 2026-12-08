@@ -321,13 +321,42 @@ fn kind_i32(k: task::TaskListKind) -> i32 {
 }
 
 /// Typed history task -> persistence contract rows (the inverse of the queue decode).
-enum PcTask {
+pub(crate) enum PcTask {
     Transfer(pc::TransferTask),
     Timer(pc::TimerTask),
 }
 
-fn to_pc_task(t: &dyn task::PersistenceTask) -> Result<PcTask, task::TaskError> {
+pub(crate) fn to_pc_task(t: &dyn task::PersistenceTask) -> Result<PcTask, task::TaskError> {
+    use crate::wiring::assembly::queue_exec::TaskInfoAdapter;
+    use crate::wiring::persistence::queues::SqlHistoryTask;
     use task as d;
+
+    if let Some(row) = t
+        .wrapper_any()
+        .downcast_ref::<TaskInfoAdapter>()
+        .and_then(|adapter| adapter.inner().as_any())
+        .and_then(|inner| inner.downcast_ref::<SqlHistoryTask>())
+    {
+        match t.get_task_category() {
+            d::HistoryTaskCategory::Transfer => {
+                if let Some(task) = row.transfer_task() {
+                    let mut task = task.clone();
+                    task.task_id = t.get_task_id();
+                    task.visibility_time_unix_nanos = t.get_visibility_timestamp().0;
+                    return Ok(PcTask::Transfer(task));
+                }
+            }
+            d::HistoryTaskCategory::Timer => {
+                if let Some(task) = row.timer_task() {
+                    let mut task = task.clone();
+                    task.task_id = t.get_task_id();
+                    task.visibility_timestamp_unix_nanos = t.get_visibility_timestamp().0;
+                    return Ok(PcTask::Timer(task));
+                }
+            }
+            _ => {}
+        }
+    }
     let any = t.as_any();
     let mut tr = pc::TransferTask {
         domain_id: t.get_domain_id().to_owned(),
@@ -386,6 +415,16 @@ fn to_pc_task(t: &dyn task::PersistenceTask) -> Result<PcTask, task::TaskError> 
         tr.target_run_id = x.target_run_id.clone();
     } else if let Some(x) = any.downcast_ref::<d::ApplyParentClosePolicyTask>() {
         tr.target_domain_ids = x.target_domain_ids.clone();
+    } else if let Some(x) = any.downcast_ref::<d::AcquireSemaphoreTask>() {
+        tr.schedule_id = x.initiated_id;
+        tr.task_list = x.task_list.clone();
+    } else if let Some(x) = any.downcast_ref::<d::ReleaseSemaphoreTask>() {
+        tr.schedule_id = x.initiated_id;
+        tr.task_list = x.task_list.clone();
+        tr.semaphore_name = x.semaphore_name.clone();
+    } else if let Some(x) = any.downcast_ref::<d::SemaphoreAcquireTimeoutTask>() {
+        tm.event_id = x.event_id;
+        tm.task_list = x.task_list.clone();
     } else if let Some(x) = any.downcast_ref::<d::DecisionTimeoutTask>() {
         tm.event_id = x.event_id;
         tm.schedule_attempt = x.schedule_attempt;
@@ -466,7 +505,18 @@ impl TaskReinjector for ShardTaskReinjector {
             let mut tm: Vec<pc::TimerTask> = Vec::new();
             for i in items {
                 match i {
-                    PcTask::Transfer(t) => tr.push(t),
+                    PcTask::Transfer(mut t) => {
+                        if t.target_domain_id.is_empty() {
+                            t.target_domain_id = t.domain_id.clone();
+                        }
+                        if t.target_workflow_id.is_empty() {
+                            t.target_workflow_id = "20000000-0000-f000-f000-000000000001".into();
+                        }
+                        if t.target_run_id.is_empty() {
+                            t.target_run_id = "30000000-0000-f000-f000-000000000002".into();
+                        }
+                        tr.push(t);
+                    }
                     PcTask::Timer(t) => tm.push(t),
                 }
             }
@@ -607,7 +657,7 @@ impl TaskShardContext {
     pub fn new(env: Arc<HistoryEnv>, shard: Arc<ShardContext>) -> Arc<Self> {
         let service = Arc::new(ShardService {
             scopes: env.domain_scope_cache.clone(),
-            dlq: Arc::new(crate::wiring::persistence::shard_events::SqlHistoryTaskDLQManager),
+            dlq: env.persistence.task_dlq_manager.clone(),
         });
         Arc::new(Self {
             active: env.active_cluster_manager.clone(),

@@ -47,6 +47,8 @@ use crate::wiring::resources::query_matching::{ChannelResolver, GrpcQueryMatchin
 /// SQL persistence bundle shared by all shards (MySQL / PostgreSQL).
 #[derive(Clone)]
 pub struct HistoryPersistence {
+    pub task_dlq_manager: Arc<dyn crate::taskdlq::processor::HistoryTaskDLQManager>,
+    pub task_dlq_writer: Arc<dyn crate::task::standby_task_util::TaskDLQWriter>,
     pub async_workflow_queue: Arc<cadence_persistence::async_workflow_queue::AsyncWorkflowQueueManager>,
     pub shard_rows: Arc<dyn RowShardStore>,
     /// `request.range_id` / `request.shard_id` are passed per call, so one
@@ -322,7 +324,36 @@ impl HistoryEnv {
         use cadence_persistence::async_workflow_queue::{
             AsyncWorkflowQueueManager, UnsupportedAsyncWorkflowQueueStore,
         };
+        use crate::task::standby_task_util::TaskDLQWriter;
+        use crate::taskdlq::processor::HistoryTaskDLQManager;
+        use crate::wiring::persistence::domain_dlq::SqlTaskDlqWriter;
+        use crate::wiring::persistence::shard_events::SqlHistoryTaskDLQManager;
+        use crate::wiring::persistence::task_dlq::CassandraHistoryTaskDlqManager;
+
+        let (task_dlq_manager, task_dlq_writer): (
+            Arc<dyn HistoryTaskDLQManager>,
+            Arc<dyn TaskDLQWriter>,
+        ) = match stores.history_cassandra.as_ref() {
+            Some(cassandra) => {
+                let encoding = dynamic_client
+                    .as_ref()
+                    .map(|client| {
+                        Collection::new(client.clone())
+                            .prop("history.serializationEncoding", "thriftrw".to_owned())
+                    })
+                    .unwrap_or_else(|| Arc::new(|| "thriftrw".to_owned()));
+                let manager = Arc::new(CassandraHistoryTaskDlqManager::new(
+                    cassandra.task_dlq.clone(),
+                    persistence_limiter.clone(),
+                    encoding,
+                ));
+                (manager.clone(), manager)
+            }
+            None => (Arc::new(SqlHistoryTaskDLQManager), Arc::new(SqlTaskDlqWriter)),
+        };
         let persistence = HistoryPersistence {
+            task_dlq_manager,
+            task_dlq_writer,
             async_workflow_queue: Arc::new(AsyncWorkflowQueueManager::new(
                 Arc::new(UnsupportedAsyncWorkflowQueueStore),
                 persistence_limiter.clone(),

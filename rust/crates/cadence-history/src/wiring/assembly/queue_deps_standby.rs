@@ -43,7 +43,6 @@ use crate::task::transfer_task_executor_base::{
     get_workflow_execution_timestamp, DecisionState, StartEvent, VisibilityRecord,
     WorkflowExecutionStatus,
 };
-use crate::wiring::persistence::domain_dlq::SqlTaskDlqWriter;
 
 fn he(e: HistoryError) -> TaskError {
     match e {
@@ -500,7 +499,7 @@ impl TransferStandbyDependencies for TransferStandbyDepsImpl {
             .map_err(|e| TaskError::InternalService(e.to_string()))
     }
     fn dlq_writer(&self) -> Arc<dyn TaskDLQWriter> {
-        Arc::new(SqlTaskDlqWriter)
+        self.env.persistence.task_dlq_writer.clone()
     }
     fn history_task_dlq_mode(&self) -> StringPropertyFnWithDomainFilter {
         let f = self.env.config.history_task_dlq_mode.clone();
@@ -564,7 +563,7 @@ impl TimerStandbyDependencies for TimerStandbyDepsImpl {
         Duration::from_secs((self.env.config.delete_history_event_context_timeout)().max(0) as u64)
     }
     fn dlq_writer(&self) -> Arc<dyn TaskDLQWriter> {
-        Arc::new(SqlTaskDlqWriter)
+        self.env.persistence.task_dlq_writer.clone()
     }
     fn history_task_dlq_mode(&self) -> StringPropertyFnWithDomainFilter {
         let f = self.env.config.history_task_dlq_mode.clone();
