@@ -116,9 +116,19 @@ def main(address, idl, work):
     call(domains.RegisterDomain, service_domain_pb2.RegisterDomainRequest(
         name=domain, workflow_execution_retention_period=Duration(seconds=86400),
     ))
-    call(semaphores.CreateSemaphore, service_semaphore_pb2.CreateSemaphoreRequest(
+    create = service_semaphore_pb2.CreateSemaphoreRequest(
         domain=domain, semaphore_name='capacity-one', capacity=1, bucket_capacity=1,
-    ))
+    )
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            call(semaphores.CreateSemaphore, create)
+            break
+        except grpc.RpcError as err:
+            if ('DefaultDomainCache encounter case where domain exists but cannot be loaded'
+                    not in err.details() or time.monotonic() >= deadline):
+                raise
+            time.sleep(1)
     holder = begin('holder', 'capacity-one', 120)
     holder_id = initiation(holder, 'holder', 'capacity-one')
     token_id = grant(holder, holder_id)
