@@ -6,5 +6,6 @@ Items the user has explicitly deferred. Do not work on them unless the user re-o
 |---|---|---|
 | Cloud SQL connector IAM/PSC dialer (`cloudsql-mysql` plugin) | 2026-12-08, user: "Leave it for now, add in defer list" | Rust `cadence-persistence/src/cloudsql_mysql.rs` ports only config + DSN; no IAM/PSC dialer like Go's `cloudsqlconn`. IAM-auth deployments will not connect. Revisit later. |
 | shard-distributor server | 2026-12-09, user: "If not do not port it" | Default deployments use membership-based ownership. Matching can still use its existing client with an external shard distributor when a namespace is configured and onboarding is enabled. Standalone server port deferred. |
-| MongoDB, DynamoDB persistence | earlier; RE-OPENED 2026-12-09 | User: "Fix these also" — port to Rust. Queued. |
+| MongoDB persistence | earlier; RE-OPENED 2026-12-09 | User: "Fix these also". Implementation and live validation in progress. |
+| DynamoDB persistence | earlier; RE-OPENED 2026-12-09 | Pinned Go has an unregistered stub and no DynamoDB storage operations. The [stub oracle](https://github.com/auenkr/cadence-rust/actions/runs/48186381719) confirmed rejection and left DynamoDB Local empty. A native Rust backend is in progress, with actual workflow storage and restart coverage required. |
 | Cassandra outbound queue purge | earlier; RE-OPENED 2026-12-09 | User: "Fix these also" — enable purge with Go-equal behaviour; handle Go delayed-writer race safely. Queued. |
