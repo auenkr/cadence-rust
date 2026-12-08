@@ -121,8 +121,7 @@ pub fn request_tags(operation: &str, request: &serde_json::Value) -> Vec<MetricT
         | "DescribeBatchOperation"
         | "ListBatchOperations"
         | "StopBatchOperation"
-        | "UpdateBatchOperation"
-        => add("wf-domain-name", domain()),
+        | "UpdateBatchOperation" => add("wf-domain-name", domain()),
         "DescribeTaskList" => {
             add("wf-domain-name", domain());
             let task_list = request.get("taskList").unwrap_or(&serde_json::Value::Null);

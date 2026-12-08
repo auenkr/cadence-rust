@@ -110,8 +110,9 @@ pub fn batch_operation_retry_policy() -> RetryPolicy {
         )
         .unwrap_or(300),
         maximum_attempts: 0,
-        non_retriable_error_reasons: vec![cadence_worker::batcher::NON_RETRIABLE_ERROR_REASON
-            .to_owned()],
+        non_retriable_error_reasons: vec![
+            cadence_worker::batcher::NON_RETRIABLE_ERROR_REASON.to_owned()
+        ],
         expiration_interval_in_seconds: INFINITE_SECONDS,
         jitter_coefficient: 0.0,
     }
@@ -243,7 +244,9 @@ pub fn validate_list_request(
     }
     match request.state {
         STATE_INVALID | STATE_RUNNING | STATE_COMPLETED | STATE_FAILED | STATE_STOPPED => Ok(()),
-        _ => Err(bad("State filter must be unset or a valid BatchOperationState.")),
+        _ => Err(bad(
+            "State filter must be unset or a valid BatchOperationState.",
+        )),
     }
 }
 
@@ -297,9 +300,9 @@ pub fn state_from_close_status(close_status: Option<WorkflowExecutionCloseStatus
         Some(WorkflowExecutionCloseStatus::Failed | WorkflowExecutionCloseStatus::TimedOut) => {
             STATE_FAILED
         }
-        Some(
-            WorkflowExecutionCloseStatus::Canceled | WorkflowExecutionCloseStatus::Terminated,
-        ) => STATE_STOPPED,
+        Some(WorkflowExecutionCloseStatus::Canceled | WorkflowExecutionCloseStatus::Terminated) => {
+            STATE_STOPPED
+        }
         #[allow(unreachable_patterns)]
         Some(_) => STATE_INVALID,
     }
@@ -385,17 +388,16 @@ async fn start(
     env.check_domain(&request.domain)?;
 
     let params = to_batch_params(&request);
-    let input = serde_json::to_vec(&params).map_err(|error| {
-        internal(format!("failed to serialize batch workflow input: {error}"))
-    })?;
+    let input = serde_json::to_vec(&params)
+        .map_err(|error| internal(format!("failed to serialize batch workflow input: {error}")))?;
     let memo = batch_operation_memo(&request.reason)
         .map_err(|error| internal(format!("failed to encode batch job memo: {error}")))?;
     let search_attributes = batch_operation_search_attributes(&request.domain, &request.identity)
         .map_err(|error| {
-            internal(format!(
-                "failed to encode batch job search attributes: {error}"
-            ))
-        })?;
+        internal(format!(
+            "failed to encode batch job search attributes: {error}"
+        ))
+    })?;
 
     let start = StartWorkflowExecutionRequest {
         domain: BATCHER_DOMAIN.to_owned(),
@@ -684,16 +686,16 @@ mod tests {
         assert_eq!(policy.maximum_interval_in_seconds, 300);
         assert!((policy.backoff_coefficient - 1.7).abs() < 1e-9);
         assert_eq!(policy.expiration_interval_in_seconds, INFINITE_SECONDS);
-        assert_eq!(policy.non_retriable_error_reasons, vec!["non-retriable-error"]);
+        assert_eq!(
+            policy.non_retriable_error_reasons,
+            vec!["non-retriable-error"]
+        );
     }
 
     #[test]
     fn memo_and_search_attributes_are_json_strings() {
         let memo = batch_operation_memo("a<b").unwrap();
-        assert_eq!(
-            memo.fields.unwrap()["Reason"],
-            b"\"a\\u003cb\"".to_vec()
-        );
+        assert_eq!(memo.fields.unwrap()["Reason"], b"\"a\\u003cb\"".to_vec());
         let attrs = batch_operation_search_attributes("d", "op").unwrap();
         let fields = attrs.indexed_fields.unwrap();
         assert_eq!(fields["CustomDomain"], b"\"d\"".to_vec());
@@ -850,7 +852,10 @@ mod tests {
         assert_eq!(state_from_close_status(Some(C::Canceled)), STATE_STOPPED);
         assert_eq!(state_from_close_status(Some(C::Terminated)), STATE_STOPPED);
         assert_eq!(state_query_clause(STATE_INVALID), "");
-        assert_eq!(state_query_clause(STATE_RUNNING), " and CloseTime = missing");
+        assert_eq!(
+            state_query_clause(STATE_RUNNING),
+            " and CloseTime = missing"
+        );
         assert_eq!(state_query_clause(STATE_COMPLETED), " and CloseStatus = 0");
         assert_eq!(
             state_query_clause(STATE_FAILED),
@@ -865,9 +870,13 @@ mod tests {
     #[tokio::test]
     async fn start_builds_batcher_workflow_request_and_is_idempotent() {
         let env = FakeEnv::new(vec![Ok(serde_json::json!({"runId": "r"}))]);
-        let reply = run(&env, "StartBatchOperation", to_value(&terminate_start()).unwrap())
-            .await
-            .unwrap();
+        let reply = run(
+            &env,
+            "StartBatchOperation",
+            to_value(&terminate_start()).unwrap(),
+        )
+        .await
+        .unwrap();
         assert_eq!(reply, serde_json::json!({"batchID": "b1"}));
         let calls = env.calls.lock().unwrap();
         assert_eq!(calls[0].0, "StartWorkflowExecution");
@@ -875,9 +884,15 @@ mod tests {
             serde_json::from_value(calls[0].1.clone()).unwrap();
         assert_eq!(sent.domain, "cadence-batcher");
         assert_eq!(sent.workflow_id, "cadence-sys-batch-operation:d:b1");
-        assert_eq!(sent.workflow_type.unwrap().name, "cadence-sys-batch-workflow-v2");
+        assert_eq!(
+            sent.workflow_type.unwrap().name,
+            "cadence-sys-batch-workflow-v2"
+        );
         assert_eq!(sent.task_list.unwrap().name, "cadence-sys-batcher-tasklist");
-        assert_eq!(sent.execution_start_to_close_timeout_seconds, Some(INFINITE_SECONDS));
+        assert_eq!(
+            sent.execution_start_to_close_timeout_seconds,
+            Some(INFINITE_SECONDS)
+        );
         assert_eq!(sent.task_start_to_close_timeout_seconds, Some(10));
         assert!(!sent.request_id.is_empty());
         assert!(sent.workflow_id_reuse_policy.is_none());
@@ -890,9 +905,13 @@ mod tests {
         let env = FakeEnv::new(vec![Err(CadenceError::WorkflowAlreadyStarted(
             WorkflowExecutionAlreadyStartedError::default(),
         ))]);
-        let reply = run(&env, "StartBatchOperation", to_value(&terminate_start()).unwrap())
-            .await
-            .unwrap();
+        let reply = run(
+            &env,
+            "StartBatchOperation",
+            to_value(&terminate_start()).unwrap(),
+        )
+        .await
+        .unwrap();
         assert_eq!(reply, serde_json::json!({"batchID": "b1"}));
     }
 
@@ -900,9 +919,13 @@ mod tests {
     async fn start_checks_domain_after_validation_and_before_dispatch() {
         let mut env = FakeEnv::new(vec![]);
         env.domain_error = true;
-        let error = run(&env, "StartBatchOperation", to_value(&terminate_start()).unwrap())
-            .await
-            .unwrap_err();
+        let error = run(
+            &env,
+            "StartBatchOperation",
+            to_value(&terminate_start()).unwrap(),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(error, CadenceError::EntityNotExists(_)));
         assert!(env.calls.lock().unwrap().is_empty());
         // Validation precedes the domain lookup.
@@ -996,8 +1019,8 @@ mod tests {
 
     #[tokio::test]
     async fn list_filters_foreign_and_continued_entries() {
-        let attrs = serde_json::to_value(batch_operation_search_attributes("d", "bob").unwrap())
-            .unwrap();
+        let attrs =
+            serde_json::to_value(batch_operation_search_attributes("d", "bob").unwrap()).unwrap();
         let env = FakeEnv::new(vec![Ok(serde_json::json!({
             "executions": [
                 {"execution": {"workflowId": "cadence-sys-batch-operation:d:one"},

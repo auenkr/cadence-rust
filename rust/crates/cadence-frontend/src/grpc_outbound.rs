@@ -779,14 +779,19 @@ fn get_mutable_state_response(v: h::GetMutableStateResponse) -> Result<Struct, t
     fields.sstr(70, &v.client_library_version);
     fields.sstr(80, &v.client_feature_version);
     fields.sstr(90, &v.client_impl);
-    fields.obool(100, v.workflow_state == shared::WorkflowState::Running as i32);
+    fields.obool(
+        100,
+        v.workflow_state == shared::WorkflowState::Running as i32,
+    );
     fields.oi32(
         110,
         convert::seconds(v.sticky_task_list_schedule_to_start_timeout)?,
     );
     fields.oi32(120, Some(v.event_store_version));
     fields.sbytes(130, &v.current_branch_token);
-    let workflow_state = (1..=7).contains(&v.workflow_state).then(|| v.workflow_state - 1);
+    let workflow_state = (1..=7)
+        .contains(&v.workflow_state)
+        .then(|| v.workflow_state - 1);
     fields.oi32(150, workflow_state);
     let close_state = if (1..=6).contains(&v.workflow_close_state) {
         v.workflow_close_state

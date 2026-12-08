@@ -46,3 +46,6 @@ Branch: `t3/frontend-batch-api`, base b2969dbb6.
 - Admin-permission requirement for replicate/refresh in the proto comment is
   NOT in pinned Go (all five are PermissionWrite); matched to Go.
 - ratelimited/versioncheck wrapper ordering relies on existing generic wrapper.
+
+## CI log
+- fdddf9ff1: rust-ci cadence-frontend 47956829652 failed `fmt` (rustfmt diffs in handler_batch.rs, grpc_outbound.rs, workflow_export.rs, metered.rs); formatting obtained from `format_all` run 47957633047 (patch applied to cadence-frontend files only). That run's workspace clippy failed in cadence-history (`Arc` unresolved in real_engine_v2_tests.rs) - unrelated to this branch.
