@@ -11,7 +11,7 @@ on:
         required: false
         default: "--matching-restart --matching-idle-check-seconds 3"
       semaphore_waiters:
-        description: Exercise the durable semaphore waiter store on the Go Cassandra schema
+        description: Exercise durable semaphore waiter expiry, grants, and Go History callbacks on Cassandra
         type: boolean
         default: false
 
@@ -72,7 +72,15 @@ jobs:
           # The inputs field is a shell word list by contract; preserve each arg.
           read -r -a GATE_ARGS <<< "$ARGS"
           tests/gates/run-cassandra-lane.sh out/gate "$BINARY" "${GATE_ARGS[@]}" > out/gate.log 2>&1
-          echo $? > out/gate.exit
+          status=$?
+          if [[ "$status" == 0 && "$CADENCE_TEST_SEMAPHORE_WAITERS" == true ]]; then
+            launched=$(find out/gate -name rust-matching-launched.sha256 -print -quit)
+            built=$(cut -d' ' -f1 out/binary.sha256)
+            if [[ -z "$launched" ]] || ! diff <(printf '%s\n%s\n' "$built" "$built") <(cut -d' ' -f1 "$launched"); then
+              status=1
+            fi
+          fi
+          echo "$status" > out/gate.exit
           cat out/gate.exit
           tail -80 out/gate.log | cut -c1-300
           exit "$(cat out/gate.exit)"
