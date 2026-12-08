@@ -49,7 +49,12 @@ pub fn new_visibility_task_executor(
     dependencies: Arc<dyn TransferActiveDependencies>,
 ) -> Arc<dyn Executor> {
     Arc::new(VisibilityTaskExecutor {
-        inner: TransferActiveTaskExecutor { base, dependencies },
+        inner: TransferActiveTaskExecutor {
+            base,
+            dependencies,
+            queue_metrics_scope: metrics::VISIBILITY_QUEUE_PROCESSOR_V2_SCOPE,
+            workflow_started_metrics_scope: metrics::VISIBILITY_TASK_RECORD_WORKFLOW_STARTED_SCOPE,
+        },
     })
 }
 

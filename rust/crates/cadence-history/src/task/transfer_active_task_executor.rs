@@ -475,13 +475,20 @@ pub trait TransferActiveDependencies: Send + Sync {
 pub struct TransferActiveTaskExecutor {
     pub base: TransferTaskExecutorBase,
     pub dependencies: Arc<dyn TransferActiveDependencies>,
+    pub(super) queue_metrics_scope: ScopeIdx,
+    pub(super) workflow_started_metrics_scope: ScopeIdx,
 }
 /// `NewTransferActiveTaskExecutor`
 pub fn new_transfer_active_task_executor(
     base: TransferTaskExecutorBase,
     dependencies: Arc<dyn TransferActiveDependencies>,
 ) -> Arc<dyn Executor> {
-    Arc::new(TransferActiveTaskExecutor { base, dependencies })
+    Arc::new(TransferActiveTaskExecutor {
+        base,
+        dependencies,
+        queue_metrics_scope: "TransferQueueProcessorScope",
+        workflow_started_metrics_scope: metrics::TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE,
+    })
 }
 
 fn tg(key: &'static str, value: &str) -> Tag {
@@ -527,7 +534,7 @@ impl TransferActiveTaskExecutor {
         self.base
             .shard
             .get_metrics_client()
-            .scope("TransferQueueProcessorScope", vec![])
+            .scope(self.queue_metrics_scope, vec![])
     }
     fn now(&self) -> Time {
         self.base.shard.get_time_source().now()
@@ -1486,7 +1493,7 @@ impl TransferActiveTaskExecutor {
     ) -> Result<()> {
         let workflow_started_scope = get_or_create_domain_tagged_scope(
             &self.base.shard,
-            metrics::TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE,
+            self.workflow_started_metrics_scope,
             task.get_domain_id(),
             &self.base.logger,
         );

@@ -668,6 +668,8 @@ fn harness_with(allow: bool, policy_worker: bool) -> H {
     let exec = TransferActiveTaskExecutor {
         base,
         dependencies: deps.clone(),
+        queue_metrics_scope: "TransferQueueProcessorScope",
+        workflow_started_metrics_scope: metrics::TRANSFER_ACTIVE_TASK_RECORD_WORKFLOW_STARTED_SCOPE,
     };
     H {
         ms,
