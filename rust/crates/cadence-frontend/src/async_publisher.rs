@@ -279,7 +279,8 @@ impl ConfiguredQueueProvider {
             .values()
             .filter(|config| config.queue_type == HISTORY_ASYNC_QUEUE_TYPE)
         {
-            validate_history_async_queue_yaml(config.config.as_ref()).map_err(anyhow::Error::msg)?;
+            validate_history_async_queue_yaml(config.config.as_ref())
+                .map_err(anyhow::Error::msg)?;
         }
         Ok(Self { providers, factory })
     }
@@ -294,7 +295,8 @@ impl AsyncWorkflowQueueProvider for ConfiguredQueueProvider {
         if config.queue_type == HISTORY_ASYNC_QUEUE_TYPE {
             return Ok(Arc::new(HistoryQueue));
         }
-        self.factory.create(&config.queue_type, config.config.as_ref())
+        self.factory
+            .create(&config.queue_type, config.config.as_ref())
     }
 
     fn get_queue(
