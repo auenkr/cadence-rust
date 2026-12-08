@@ -13,6 +13,7 @@ Expected values mirror Go (go/service/frontend/adminHandler.go):
 """
 import importlib, json, os, subprocess, sys, uuid
 from pathlib import Path
+from zlib import crc32
 
 addr, domain, idl, work = sys.argv[1], sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
 gen = work / 'admin-probe-gen'
@@ -113,6 +114,53 @@ try:
         svc.DescribeWorkflowExecutionRequest(domain=domain, workflow_execution=execution), **k), 'NOT_FOUND')
 except Exception as e:
     results.append({'name': 'delete-persisted-workflow', 'ok': False, 'detail': repr(e)})
+
+def check_workflow_export():
+    workflow_id = 'export-probe-' + str(uuid.uuid4())
+    rpc = {'metadata': md, 'timeout': 15}
+    started = workflow_stub.StartWorkflowExecution(workflow.StartWorkflowExecutionRequest(
+        domain=domain, workflow_id=workflow_id, request_id=str(uuid.uuid4()),
+        workflow_type=api.WorkflowType(name='WorkflowExportProbe'),
+        task_list=tasklist.TaskList(name='workflow-export-probe'),
+        execution_start_to_close_timeout=Duration(seconds=600),
+        task_start_to_close_timeout=Duration(seconds=10),
+    ), **rpc)
+    execution = exe(workflow_id=workflow_id, run_id=started.run_id)
+    workflow_stub.TerminateWorkflowExecution(workflow.TerminateWorkflowExecutionRequest(
+        domain=domain, workflow_execution=execution, reason='close the export fixture',
+    ), **rpc)
+
+    request = workflow.ExportWorkflowExecutionRequest
+    export = workflow_stub.ExportWorkflowExecution
+    full = export(request(domain=domain, workflow_execution=execution), **rpc)
+    if full.execution != execution or full.version != 1 or full.next_page_token:
+        raise ValueError('unexpected execution, version or continuation in full export')
+    if len(full.history_batches) < 2:
+        raise ValueError(f'expected separate start and termination batches, got {len(full.history_batches)}')
+
+    token = b''
+    for index, batch in enumerate(full.history_batches, 1):
+        if not batch.data or batch.checksum != crc32(batch.data).to_bytes(4, 'little'):
+            raise ValueError(f'bad checksum or empty data for batch {index}')
+        page = export(request(domain=domain, workflow_execution=execution, page_size=1,
+                              next_page_token=token), **rpc)
+        if page.execution != execution or page.version != 1 or list(page.history_batches) != [batch]:
+            raise ValueError(f'page {index} differs from the corresponding full export batch')
+        next_token = page.next_page_token
+        if bool(next_token) != (index < len(full.history_batches)) or (token and token == next_token):
+            raise ValueError(f'invalid continuation after page {index}')
+        token = next_token
+    results.append({'name': 'export-closed-workflow-pages', 'ok': True,
+                    'detail': f'run={execution.run_id} checksummed batches={len(full.history_batches)}'})
+    check('export-invalid-next-page-token', lambda **k: export(request(
+        domain=domain, workflow_execution=execution, next_page_token=b'not-json',
+    ), **k), 'INVALID_ARGUMENT', 'Invalid NextPageToken.')
+
+
+try:
+    check_workflow_export()
+except Exception as e:
+    results.append({'name': 'export-closed-workflow-pages', 'ok': False, 'detail': repr(e)})
 
 # Corrupt mutable state: remove a middle history_node batch row directly in the database
 # (Go's "eventID is not continuous" corruption), then MaintainCorruptWorkflow must delete the
