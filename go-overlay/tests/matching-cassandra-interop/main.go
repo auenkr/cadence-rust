@@ -68,8 +68,15 @@ func connect() *gocql.Session {
 }
 
 func main() {
-	if len(os.Args) < 2 || (os.Args[1] != "seed" && os.Args[1] != "verify" && os.Args[1] != "observe-task" && os.Args[1] != "wait-empty" && os.Args[1] != "verify-semaphore" && os.Args[1] != "release-semaphore" && os.Args[1] != "verify-semaphore-free" && os.Args[1] != "seed-semaphore") {
-		log.Fatal("usage: go run ./tests/matching-cassandra-interop {seed|verify|observe-task|wait-empty|verify-semaphore|release-semaphore|verify-semaphore-free|seed-semaphore}")
+	if len(os.Args) < 2 || (os.Args[1] != "seed" && os.Args[1] != "verify" && os.Args[1] != "observe-task" && os.Args[1] != "wait-empty" && os.Args[1] != "verify-semaphore" && os.Args[1] != "release-semaphore" && os.Args[1] != "verify-semaphore-free" && os.Args[1] != "seed-semaphore" && os.Args[1] != "wait-semaphore-empty") {
+		log.Fatal("usage: go run ./tests/matching-cassandra-interop {seed|verify|observe-task|wait-empty|verify-semaphore|release-semaphore|verify-semaphore-free|seed-semaphore|wait-semaphore-empty}")
+	}
+	if os.Args[1] == "wait-semaphore-empty" {
+		if len(os.Args) != 4 {
+			log.Fatal("semaphore waiter observer expects domain-id semaphore-name")
+		}
+		waitSemaphoreEmpty(os.Args[2], os.Args[3])
+		return
 	}
 	if os.Args[1] == "seed-semaphore" {
 		if len(os.Args) != 4 {
@@ -112,6 +119,31 @@ func main() {
 		seed(session, parsedDomainID, domainID, name)
 	} else {
 		verify(session, parsedDomainID, name)
+	}
+}
+
+func waitSemaphoreEmpty(domainID, name string) {
+	session := connect()
+	defer session.Close()
+	domain, err := gocql.ParseUUID(domainID)
+	if err != nil {
+		log.Fatal(err)
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		var count int64
+		err = session.Query(
+			"SELECT count(*) FROM semaphore_tasks WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ?",
+			domain, name, 0, 0,
+		).Scan(&count)
+		if err == nil && count == 0 {
+			fmt.Println("{\"remaining_waiters\":0}")
+			return
+		}
+		if time.Now().After(deadline) {
+			log.Fatalf("expired semaphore waiters were not retired: count=%d err=%v", count, err)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 

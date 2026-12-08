@@ -198,7 +198,7 @@ async fn read_pump(
     loop {
         tokio::select! {
             biased;
-            _ = stopped.wait_for(|stop| *stop) => break,
+            _ = stopped_signal(&mut stopped) => break,
             _ = sleep_until(next_save) => {
                 if !persist_ack(db, state).await {
                     break;
@@ -211,7 +211,7 @@ async fn read_pump(
             _ = state.read.notified() => {
                 let read = read_waiters(db, state, (config.max_read_level)(), &sender);
                 match tokio::select! {
-                    _ = stopped.wait_for(|stop| *stop) => break,
+                    _ = stopped_signal(&mut stopped) => break,
                     result = read => result,
                 } {
                     Ok(true) => state.read.notify_one(),
@@ -223,7 +223,7 @@ async fn read_pump(
                     Err(error) => {
                         tracing::error!(%error, "Semaphore task reader failed to read tasks");
                         tokio::select! {
-                            _ = stopped.wait_for(|stop| *stop) => break,
+                            _ = stopped_signal(&mut stopped) => break,
                             _ = sleep(READ_RETRY_DELAY) => state.read.notify_one(),
                         }
                     }
@@ -232,6 +232,10 @@ async fn read_pump(
         }
     }
     shutdown.send_replace(true);
+}
+
+async fn stopped_signal(stopped: &mut watch::Receiver<bool>) {
+    let _ = stopped.wait_for(|stop| *stop).await;
 }
 
 async fn read_waiters(

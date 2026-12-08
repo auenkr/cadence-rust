@@ -1009,6 +1009,7 @@ async fn run_with_lifecycle(
                 .get(&cfg.persistence.default_store)
                 .cloned();
             let mut native_semaphore_store = None;
+            let mut semaphore_waiter_store = None;
             if let Some(limiter) = matching_persistence_limiter.as_ref() {
                 // Go constructs semaphore persistence from the configured
                 // default datastore and shares that datastore's limiter with
@@ -1026,6 +1027,7 @@ async fn run_with_lifecycle(
                         stores.native,
                         limiter.clone(),
                     ));
+                semaphore_waiter_store = stores.waiters;
             }
             state.matching_http_isolated = wanted.contains(&service::ServiceName::Matching)
                 && cfg
@@ -2097,6 +2099,7 @@ async fn run_with_lifecycle(
                             crate::matching_launch_native::ConfiguredNativeAssembly {
                                 task_store: stores.native_task_store.clone(),
                                 semaphore_store: native_semaphore_store.clone().ok_or_else(|| anyhow::anyhow!("configured Matching requires its native semaphore store"))?,
+                                semaphore_waiter_store: semaphore_waiter_store.clone(),
                                 history,
                                 cache,
                                 membership,

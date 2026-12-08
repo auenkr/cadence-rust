@@ -19,7 +19,7 @@ use crate::{
     matching_quota::MatchingRpcQuota,
     matching_registry_native::NativeQueueRegistry,
     matching_runtime::{DrainDuration, MatchingRuntime},
-    matching_semaphore_manager_native::Registry,
+    matching_semaphore_manager_native::{Registry, WaiterDuration, WaiterQueueSettings},
     matching_semaphore_service_native::{ContextTimeoutMetric, NativeSemaphoreService},
     matching_shard_routing::MatchingShardRouter,
 };
@@ -30,6 +30,8 @@ pub struct ConfiguredNativeAssembly {
     pub task_store:
         Arc<dyn cadence_persistence::matching_native_task_store::MatchingTaskStoreBytes>,
     pub semaphore_store: Arc<dyn SemaphorePersistenceBytes>,
+    pub semaphore_waiter_store:
+        Option<Arc<dyn cadence_persistence::semaphore_tasks::SemaphoreTaskStore>>,
     pub history: crate::matching_history::MatchingHistoryClient,
     pub cache: Arc<MatchingDomainCache>,
     pub membership: Membership,
@@ -47,6 +49,12 @@ pub async fn assemble_configured(
     state: AppState,
     deps: ConfiguredNativeAssembly,
 ) -> anyhow::Result<MatchingRuntime> {
+    let waiters = deps.semaphore_waiter_store.map(|store| WaiterQueueSettings {
+        store,
+        history: deps.history.clone(),
+        ack_interval: waiter_duration(&state, "matching.semaphoreUpdateAckInterval", 60),
+        history_timeout: waiter_duration(&state, "matching.recordSemaphoreAcquiredTimeout", 5),
+    });
     let registry = crate::matching_runtime_native::native_queue_registry(
         deps.task_store,
         deps.history,
@@ -70,6 +78,7 @@ pub async fn assemble_configured(
         deps.cache,
         registry,
         deps.semaphore_store,
+        waiters,
         deps.membership,
         None,
         deps.quota,
@@ -81,6 +90,21 @@ pub async fn assemble_configured(
         Some(slot),
     )
     .await
+}
+
+fn waiter_duration(state: &AppState, key: &'static str, default_secs: i64) -> WaiterDuration {
+    let overlay = state.admin.dynamic_config.clone();
+    Arc::new(move |domain| {
+        let overlay = overlay.lock().expect("admin lock");
+        let default_nanos = default_secs * 1_000_000_000;
+        let nanos = cadence_persistence::dynamic_config::duration(
+            overlay.property_values(key),
+            domain.as_utf8().ok(),
+            default_nanos,
+        );
+        let nanos = if nanos > 0 { nanos } else { default_nanos };
+        std::time::Duration::from_nanos(nanos as u64)
+    })
 }
 
 fn semaphore_timeout_metric(
@@ -110,6 +134,7 @@ pub async fn assemble(
     cache: Arc<MatchingDomainCache>,
     registry: NativeQueueRegistry,
     semaphore_store: Arc<dyn SemaphorePersistenceBytes>,
+    semaphore_waiters: Option<WaiterQueueSettings>,
     membership: Membership,
     shard_router: Option<Arc<MatchingShardRouter>>,
     quota: Arc<MatchingRpcQuota>,
@@ -153,7 +178,7 @@ pub async fn assemble(
         )
     });
     let semaphore = NativeSemaphoreService::new(
-        Registry::new(semaphore_store),
+        Registry::new(semaphore_store).with_waiter_queue(semaphore_waiters),
         membership.clone(),
         domain_name,
         config,
@@ -238,6 +263,7 @@ mod tests {
         let mut runtime = assemble_configured(state, ConfiguredNativeAssembly {
             task_store: store,
             semaphore_store: Arc::new(cadence_persistence::semaphores_native::InMemorySemaphorePersistenceBytes::default()),
+            semaphore_waiter_store: None,
             history: crate::matching_history::MatchingHistoryClient::new(
                 tonic::transport::Endpoint::from_static("http://127.0.0.1:1").connect_lazy(), Duration::from_secs(1), 32 * 1024 * 1024,
             ),
@@ -420,6 +446,7 @@ mod tests {
                 ConfiguredNativeAssembly {
                     task_store,
                     semaphore_store: store.clone(),
+                    semaphore_waiter_store: None,
                     history: crate::matching_history::MatchingHistoryClient::new(
                         tonic::transport::Endpoint::from_static("http://127.0.0.1:1")
                             .connect_lazy(),

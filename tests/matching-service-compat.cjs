@@ -889,6 +889,7 @@ async function run() {
       const semaphoreClients = [directMatchingClient(`127.0.0.1:${rustGrpcPort}`), directMatchingClient(`127.0.0.1:${process.env.CADENCE_RUST_MATCHING_SECONDARY_GRPC_PORT}`)];
       semaphoreAcquire = (owner, clientIndex = 0) => acquireSemaphore(semaphoreClients[clientIndex], {
         domainId, semaphoreName, bucket: 0, ownerId: owner,
+        acquireDeadline: { seconds: Math.floor(Date.now() / 1000) - 1 },
       }).catch(error => {
         if ((error.code === grpc.status.ABORTED || error.code === grpc.status.UNAVAILABLE)
             && clientIndex + 1 < semaphoreClients.length) return semaphoreAcquire(owner, clientIndex + 1);
@@ -900,9 +901,11 @@ async function run() {
       const grants = await Promise.all(owners.map(owner => semaphoreAcquire(owner)));
       const acquired = grants.map((grant, index) => ({ grant, owner: owners[index] }))
         .filter(({ grant }) => grant.outcome === 'SEMAPHORE_ACQUIRE_OUTCOME_ACQUIRED');
-      const unavailable = grants.filter(grant => grant.outcome === 'SEMAPHORE_ACQUIRE_OUTCOME_NO_SLOT');
+      const queued = grants.filter(grant => grant.outcome === 'SEMAPHORE_ACQUIRE_OUTCOME_QUEUED');
       assert.equal(acquired.length, 1, `Cassandra semaphore capacity one must grant exactly one concurrent owner; grants=${JSON.stringify(grants)}`);
-      assert.equal(unavailable.length, 1, 'Cassandra semaphore capacity one must reject the competing owner');
+      assert.equal(queued.length, 1, 'Cassandra semaphore capacity one must queue the competing owner');
+      const retired = cassandraCommand(['wait-semaphore-empty', domainId, semaphoreName], 'semaphore-expired-waiter');
+      assert.equal(retired.remaining_waiters, 0, 'Matching did not retire the expired waiter');
       const expectedToken = Number(acquired[0].grant.tokenId);
       const stored = cassandraCommand(['verify-semaphore', domainId, semaphoreName, acquired[0].owner, String(expectedToken)], 'semaphore-before-recovery');
       assert.equal(stored.owner_id, acquired[0].owner, 'Go gocql must observe the exact Rust semaphore owner row');
@@ -927,7 +930,7 @@ async function run() {
         semaphoreName, bucket: 0, ringKey: semaphoreRingKey,
         bucketOwner: primarySemaphoreOwner, bucketOwnerIndex: semaphoreOwnerIndex,
         createdThroughGoFrontend: true, ownerId: semaphoreOwner, tokenId: stored.token_id,
-        concurrentGrants: acquired.length, noSlotResponses: unavailable.length,
+        concurrentGrants: acquired.length, queuedResponses: queued.length,
         persistedHoldBeforeCrash: { ownerId: stored.owner_id, tokenId: stored.token_id },
         initialTokenRowsSeeded: false,
       };

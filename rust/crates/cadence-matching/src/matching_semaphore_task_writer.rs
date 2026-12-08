@@ -1,8 +1,8 @@
 //! Port of Go `service/matching/semaphore/task_writer.go`.
 //!
 //! One writer task per bucket assigns task ids from fixed-size `range_id` blocks and writes
-//! batches to `semaphore_tasks`. Acquire admission stays disabled until the consumer/callback
-//! and startup wiring consume this module.
+//! batches to `semaphore_tasks`.
+use cadence_common::ExponentialRetryPolicy;
 use cadence_persistence::semaphore_tasks::{SemaphoreTask, SemaphoreTaskDb, SemaphoreTaskError};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -108,15 +108,20 @@ impl Inner {
         &self,
     ) -> Result<cadence_persistence::semaphore_tasks::BucketState, SemaphoreTaskError> {
         let started = tokio::time::Instant::now();
-        let mut delay = self.retry.initial;
+        let policy = ExponentialRetryPolicy::new(self.retry.initial)
+            .with_maximum_interval(self.retry.max_interval)
+            .with_expiration_interval(self.retry.expiration);
+        let mut attempt = 0;
         loop {
             match self.db.claim().await {
                 Err(SemaphoreTaskError::Internal(m)) => {
-                    if started.elapsed() + delay > self.retry.expiration {
+                    let delay =
+                        policy.compute_next_delay(&mut rand::thread_rng(), started.elapsed(), attempt);
+                    let Some(delay) = delay else {
                         return Err(SemaphoreTaskError::Internal(m));
-                    }
+                    };
+                    attempt += 1;
                     tokio::time::sleep(delay).await;
-                    delay = (delay * 2).min(self.retry.max_interval);
                 }
                 other => return other,
             }

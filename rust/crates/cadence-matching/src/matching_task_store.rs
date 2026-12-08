@@ -167,6 +167,7 @@ fn cassandra_config(
 pub struct ConfiguredSemaphoreStores {
     pub legacy: Arc<dyn cadence_persistence::SemaphorePersistence>,
     pub native: Arc<dyn cadence_persistence::semaphores_native::SemaphorePersistenceBytes>,
+    pub waiters: Option<Arc<dyn cadence_persistence::semaphore_tasks::SemaphoreTaskStore>>,
 }
 
 pub async fn open_configured_semaphore_store(
@@ -190,11 +191,16 @@ pub async fn open_configured_semaphore_stores(
         }
         let config = cassandra_config(nosql)?;
         let session = Arc::new(config.connect().await?);
-        let store =
-            Arc::new(cadence_persistence::cassandra::CassandraSemaphorePersistence::new(session));
+        let store = Arc::new(
+            cadence_persistence::cassandra::CassandraSemaphorePersistence::new(session.clone()),
+        );
+        let waiters = cadence_persistence::semaphore_tasks::SemaphoreTaskManager::new(
+            cadence_persistence::semaphore_tasks::CassandraSemaphoreTaskStore::new(session),
+        );
         return Ok(ConfiguredSemaphoreStores {
             legacy: store.clone(),
             native: store,
+            waiters: Some(Arc::new(waiters)),
         });
     }
     if datastore.sql.is_some() {
@@ -202,6 +208,7 @@ pub async fn open_configured_semaphore_stores(
         return Ok(ConfiguredSemaphoreStores {
             legacy: store.clone(),
             native: store,
+            waiters: None,
         });
     }
     anyhow::bail!("Matching defaultStore {name:?} has neither SQL nor NoSQL configuration")

@@ -170,19 +170,32 @@ impl NativeSemaphoreService {
         if !enabled {
             return Err(status(ManagerError::Disabled));
         }
-        let manager = self.manager(id, Some(idle_ttl)).await?;
+        let manager = self.manager(id, Some((domain, idle_ttl))).await?;
         let context = SemaphoreCallContext {
             deadline,
             cancelled,
             dropped: Some(dropped),
         };
+        let acquire_deadline = r
+            .acquire_deadline
+            .as_ref()
+            .map(|deadline| {
+                let extra_seconds = deadline.nanos.div_euclid(1_000_000_000);
+                let seconds = deadline.seconds.saturating_add(i64::from(extra_seconds));
+                let nanos = deadline.nanos.rem_euclid(1_000_000_000) as u32;
+                chrono::DateTime::from_timestamp(seconds, nanos).ok_or_else(|| {
+                    Status::invalid_argument("semaphore acquire deadline is out of range")
+                })
+            })
+            .transpose()?;
         let result = manager
-            .acquire_with_context(&r.owner_id, &context)
+            .acquire_or_queue(&r.owner_id, owner, acquire_deadline, &context)
             .await
             .map_err(status)?;
         let outcome = match result.outcome {
             cadence_api::enums::SemaphoreAcquireOutcome::Acquired => 1,
             cadence_api::enums::SemaphoreAcquireOutcome::NoSlot => 2,
+            cadence_api::enums::SemaphoreAcquireOutcome::Queued => 3,
             _ => 0,
         };
         Ok(Response::new(n::matching::AcquireSemaphoreResponse {
@@ -194,7 +207,7 @@ impl NativeSemaphoreService {
     async fn manager(
         &self,
         id: IdentifierBytes,
-        idle_ttl: Option<i64>,
+        domain_config: Option<(GoString, i64)>,
     ) -> Result<Arc<Manager>, Status> {
         // Go gives only Manager.Start its independent background timeout. Domain
         // lookup and ring ownership checks happen before that clock starts.
@@ -205,18 +218,19 @@ impl NativeSemaphoreService {
                 .map_err(status)?;
             Ok(manager)
         } else {
-            let idle_ttl = match idle_ttl {
-                Some(idle_ttl) => idle_ttl,
+            let (domain, idle_ttl) = match domain_config {
+                Some(config) => config,
                 None => {
                     let domain = (self.domain_name)(&id.domain_id)?;
-                    (self.config)(&domain).1
+                    let idle_ttl = (self.config)(&domain).1;
+                    (domain, idle_ttl)
                 }
             };
             self.check_ownership(&id)?;
             tokio::time::timeout(
                 Duration::from_secs(30),
                 self.registry
-                    .get_or_create_with_idle_ttl(id.clone(), idle_ttl),
+                    .get_or_create_for_domain(id.clone(), domain, idle_ttl),
             )
             .await
             .map_err(|_| startup_timeout_status(&id))?
@@ -324,6 +338,7 @@ fn status(error: ManagerError) -> Status {
         ),
         ManagerError::Deadline => Status::deadline_exceeded("semaphore acquire deadline exceeded"),
         ManagerError::NotReady => busy("semaphore manager is not ready".into(), String::new()),
+        ManagerError::StaleCache => Status::internal("semaphore bucket cache is stale"),
         ManagerError::ServiceBusy(message) => busy(message, String::new()),
         ManagerError::ServiceBusyReason { message, reason } => busy(message, reason),
         ManagerError::Internal(message) | ManagerError::TypedInternal(message) => {

@@ -13,13 +13,21 @@
 //! that routes buckets to hosts is a self-check.
 
 use crate::matching_semaphore_native::{IdentifierBytes, IdentifierError};
+use crate::{
+    matching_history::MatchingHistoryClient,
+    matching_semaphore_task_writer::{SemaphoreTaskWriter, WriterError},
+    matching_semaphore_waiter_executor::MatchingWaiterExecutor,
+    matching_semaphore_waiter_reader::{WaiterReader, WaiterReaderConfig},
+};
 use cadence_api::enums::SemaphoreAcquireOutcome;
 use cadence_common::go_string::GoString;
 use cadence_common::liveness::Liveness;
 use cadence_persistence::{
+    semaphore_tasks::{SemaphoreTask, SemaphoreTaskBucket, SemaphoreTaskDb, SemaphoreTaskError, SemaphoreTaskStore},
     semaphores_native::{SemaphoreCallContext, SemaphorePersistenceBytes, SemaphoreRowBytes},
     AcquireError, GrantOutcome,
 };
+use chrono::{DateTime, Utc};
 pub type Identifier = IdentifierBytes;
 use std::{
     collections::HashMap,
@@ -67,6 +75,8 @@ pub enum ManagerError {
     Disabled,
     /// `ErrNotReady`: the manager is loading, stopped, or unloaded.
     NotReady,
+    /// The conditional grant revealed an out-of-date token cache.
+    StaleCache,
     /// `context.DeadlineExceeded`: the caller's deadline passed while waiting
     /// for startup or before the next grant attempt.
     Deadline,
@@ -131,6 +141,21 @@ struct Index {
 /// Go `onStopFn`: called once from `stop` with the manager being stopped.
 type OnStop = Box<dyn Fn(&Manager) + Send + Sync>;
 
+pub type WaiterDuration = Arc<dyn Fn(&GoString) -> Duration + Send + Sync>;
+
+#[derive(Clone)]
+pub struct WaiterQueueSettings {
+    pub store: Arc<dyn SemaphoreTaskStore>,
+    pub history: MatchingHistoryClient,
+    pub ack_interval: WaiterDuration,
+    pub history_timeout: WaiterDuration,
+}
+
+struct BucketWaiters {
+    writer: Arc<SemaphoreTaskWriter>,
+    reader: WaiterReader,
+}
+
 /// Stops a manager whose startup load was dropped before it returned, so the
 /// bucket is not left in `Starting` with nothing to finish the load.
 struct LoadInFlight<'a> {
@@ -174,9 +199,12 @@ pub struct Manager {
     store: Arc<dyn SemaphorePersistenceBytes>,
     liveness: Liveness,
     bucket_lock: tokio::sync::Mutex<()>,
+    pub(super) grant_ready: tokio::sync::Notify,
     index: Mutex<Index>,
     /// Go `startupDoneCh`: set once the startup load ended (or the manager stopped).
     startup_done: tokio::sync::watch::Sender<bool>,
+    waiter_settings: Option<(WaiterQueueSettings, GoString)>,
+    waiters: Mutex<Option<Arc<BucketWaiters>>>,
     /// Go `onStopFn`: unregisters this manager. Required, as in Go.
     on_stop: OnStop,
 }
@@ -188,6 +216,7 @@ impl Manager {
         id: Identifier,
         store: Arc<dyn SemaphorePersistenceBytes>,
         idle_ttl_nanos: i64,
+        waiter_settings: Option<(WaiterQueueSettings, GoString)>,
         on_stop: OnStop,
     ) -> Result<Self, ManagerError> {
         validate_identifier(&id)?;
@@ -202,8 +231,11 @@ impl Manager {
             store,
             liveness: Liveness::new(now_nanos(), idle_ttl_nanos),
             bucket_lock: tokio::sync::Mutex::new(()),
+            grant_ready: tokio::sync::Notify::new(),
             index: Mutex::new(Index::default()),
             startup_done: tokio::sync::watch::channel(false).0,
+            waiter_settings,
+            waiters: Mutex::new(None),
             on_stop,
         })
     }
@@ -215,7 +247,7 @@ impl Manager {
     /// Go `Manager.Start`: only the caller that finds the manager unstarted
     /// runs the scan; an already starting/running manager is a no-op. A
     /// stopped manager is not ready.
-    pub async fn start(&self) -> Result<(), ManagerError> {
+    pub async fn start(self: &Arc<Self>) -> Result<(), ManagerError> {
         {
             let mut index = self.index.lock().expect("semaphore manager lock");
             match index.state {
@@ -263,7 +295,7 @@ impl Manager {
         }
     }
 
-    async fn load(&self) -> Result<(), ManagerError> {
+    async fn load(self: &Arc<Self>) -> Result<(), ManagerError> {
         let metadata = self
             .store
             .get_semaphore_metadata(&self.id.domain_id, &self.id.semaphore_name)
@@ -275,6 +307,62 @@ impl Manager {
             .await
             .map_err(|error| ManagerError::Load(self.id.to_log_string(), Box::new(error.into())))?;
         self.install_bucket_rows(token_range, rows)?;
+        let claimed = match &self.waiter_settings {
+            Some((settings, _)) => {
+                let bucket = SemaphoreTaskBucket {
+                    domain_id: queue_string(&self.id.domain_id)?,
+                    semaphore_name: queue_string(&self.id.semaphore_name)?,
+                    bucket: self.id.bucket,
+                };
+                let db = Arc::new(SemaphoreTaskDb::new(bucket, settings.store.clone()));
+                let writer = Arc::new(SemaphoreTaskWriter::new(db.clone()));
+                let claimed = writer.claim().await.map_err(waiter_error)?;
+                Some((db, writer, claimed.ack_level))
+            }
+            None => None,
+        };
+        let mut index = self.index.lock().expect("semaphore manager lock");
+        if index.state == State::Stopped {
+            return Err(ManagerError::NotReady);
+        }
+        if let (Some((db, writer, initial_ack)), Some((settings, domain))) =
+            (claimed, &self.waiter_settings)
+        {
+            let weak = Arc::downgrade(self);
+            let executor = Arc::new(MatchingWaiterExecutor::new(
+                weak.clone(),
+                settings.history.clone(),
+                domain_duration(settings.history_timeout.clone(), domain.clone()),
+            ));
+            let max_read_level = {
+                let writer = writer.clone();
+                Arc::new(move || writer.max_read_level())
+            };
+            writer.start();
+            let reader = WaiterReader::start(
+                db,
+                executor,
+                WaiterReaderConfig {
+                    initial_ack,
+                    max_read_level,
+                    ack_interval: domain_duration(settings.ack_interval.clone(), domain.clone()),
+                },
+            );
+            let mut writer_fatal = writer.fatal_signal();
+            let mut reader_stopped = reader.stopped();
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = writer_fatal.wait_for(|fatal| *fatal) => {}
+                    _ = reader_stopped.wait_for(|stopped| *stopped) => {}
+                }
+                if let Some(manager) = weak.upgrade() {
+                    manager.stop();
+                }
+            });
+            *self.waiters.lock().expect("semaphore waiter lock") =
+                Some(Arc::new(BucketWaiters { writer, reader }));
+        }
+        index.state = State::Running;
         self.liveness.mark_alive(now_nanos());
         Ok(())
     }
@@ -318,7 +406,6 @@ impl Manager {
         index.held = held;
         index.token_range = Some(token_range);
         index.last_reload = Some(Instant::now());
-        index.state = State::Running;
         Ok(())
     }
 
@@ -340,6 +427,7 @@ impl Manager {
             rows = self.scan_bucket() => rows?,
         };
         self.install_bucket_rows(token_range, rows)?;
+        self.grant_ready.notify_one();
         Ok(true)
     }
 
@@ -355,6 +443,10 @@ impl Manager {
         if !first_stop {
             return;
         }
+        if let Some(waiters) = self.waiters.lock().expect("semaphore waiter lock").take() {
+            waiters.reader.signal_stop();
+            waiters.writer.stop();
+        }
         // Unregistered before startup is released, so nothing is handed a manager
         // that can no longer serve. The index lock is not held across the callback.
         (self.on_stop)(self);
@@ -367,6 +459,10 @@ impl Manager {
 
     fn is_alive(&self, now_nanos: i64) -> bool {
         self.liveness.is_alive(now_nanos)
+    }
+
+    pub(super) fn mark_waiter_activity(&self) {
+        self.liveness.mark_alive(now_nanos());
     }
 
     /// Go `Manager.Acquire`: mark alive, require startup, then grant. `deadline`
@@ -391,6 +487,70 @@ impl Manager {
         owner_id: &GoString,
         context: &SemaphoreCallContext,
     ) -> Result<AcquireResult, ManagerError> {
+        match self.try_acquire_token(owner_id, context).await {
+            Err(ManagerError::StaleCache) => Ok(AcquireResult {
+                outcome: SemaphoreAcquireOutcome::NoSlot,
+                token_id: 0,
+            }),
+            result => result,
+        }
+    }
+
+    pub(super) async fn acquire_or_queue(
+        &self,
+        owner_id: &GoString,
+        owner: cadence_common::semaphore_bytes::OwnerBytes,
+        deadline: Option<DateTime<Utc>>,
+        context: &SemaphoreCallContext,
+    ) -> Result<AcquireResult, ManagerError> {
+        self.mark_waiter_activity();
+        self.await_startup(context).await?;
+        let waiters = self.waiters.lock().expect("semaphore waiter lock").clone();
+        let Some(waiters) = waiters else {
+            return self.acquire_with_context(owner_id, context).await;
+        };
+        if waiters.reader.has_waiting_tasks() {
+            if let Some(token_id) = self.confirm_cached_token(owner_id, context).await? {
+                return Ok(AcquireResult {
+                    outcome: SemaphoreAcquireOutcome::Acquired,
+                    token_id,
+                });
+            }
+        } else {
+            let result = self.acquire_with_context(owner_id, context).await?;
+            if result.outcome == SemaphoreAcquireOutcome::Acquired {
+                return Ok(result);
+            }
+        }
+        let task = SemaphoreTask {
+            task_id: 0,
+            workflow_id: queue_string(&owner.workflow_id)?,
+            run_id: queue_string(&owner.run_id)?,
+            hold_id: owner.hold_id,
+            acquire_deadline: deadline,
+            created_time: None,
+        };
+        waiters
+            .writer
+            .append_task_until(&task, context.wait())
+            .await
+            .map_err(|error| match error {
+                WriterError::NotReady => ManagerError::NotReady,
+                WriterError::Cancelled => ManagerError::Deadline,
+                WriterError::Persistence(error) => waiter_error(error.as_ref()),
+            })?;
+        waiters.reader.signal();
+        Ok(AcquireResult {
+            outcome: SemaphoreAcquireOutcome::Queued,
+            token_id: 0,
+        })
+    }
+
+    pub(super) async fn try_acquire_token(
+        &self,
+        owner_id: &GoString,
+        context: &SemaphoreCallContext,
+    ) -> Result<AcquireResult, ManagerError> {
         if owner_id.is_empty() {
             return Err(ManagerError::BadRequest("ownerID is required".into()));
         }
@@ -398,16 +558,44 @@ impl Manager {
         // arrives during a slow scan is not counted idle once it finishes.
         self.liveness.mark_alive(now_nanos());
         self.await_startup(context).await?;
-        if let Some(token_id) = self.cached_token(owner_id) {
-            if self.read_token_holder(token_id, context).await?.as_ref() == Some(owner_id) {
-                return Ok(AcquireResult {
-                    outcome: SemaphoreAcquireOutcome::Acquired,
-                    token_id,
-                });
-            }
+        if let Some(token_id) = self.confirm_cached_token(owner_id, context).await? {
+            return Ok(AcquireResult {
+                outcome: SemaphoreAcquireOutcome::Acquired,
+                token_id,
+            });
         }
         let _bucket = self.lock_bucket(context).await?;
         self.grant_locked(owner_id, context).await
+    }
+
+    async fn confirm_cached_token(
+        &self,
+        owner_id: &GoString,
+        context: &SemaphoreCallContext,
+    ) -> Result<Option<i32>, ManagerError> {
+        let Some(token_id) = self.cached_token(owner_id) else {
+            return Ok(None);
+        };
+        let holder = self.read_token_holder(token_id, context).await?;
+        Ok((holder.as_ref() == Some(owner_id)).then_some(token_id))
+    }
+
+    pub(super) async fn find_waiter_token(
+        &self,
+        owner_id: &GoString,
+        context: &SemaphoreCallContext,
+    ) -> Result<i32, ManagerError> {
+        self.await_startup(context).await?;
+        if let Some(token_id) = self.cached_token(owner_id) {
+            if self.read_token_holder(token_id, context).await?.as_ref() == Some(owner_id) {
+                return Ok(token_id);
+            }
+        }
+        let Some(token_id) = self.read_owner_row(owner_id).await? else {
+            return Ok(0);
+        };
+        self.check_token_range(token_id)?;
+        Ok(token_id)
     }
 
     async fn await_startup(&self, context: &SemaphoreCallContext) -> Result<(), ManagerError> {
@@ -546,7 +734,10 @@ impl Manager {
         match result {
             Ok(false) => remove_from_free_set(&mut index, token_id),
             // The write may have succeeded. The next grant verifies the row conditionally.
-            Ok(true) | Err(_) => add_to_free_set(&mut index, token_id),
+            Ok(true) | Err(_) => {
+                add_to_free_set(&mut index, token_id);
+                self.grant_ready.notify_one();
+            }
         }
         result.map_err(ManagerError::from)
     }
@@ -615,7 +806,7 @@ impl Manager {
                     if may_reload && self.reload_bucket(context).await? {
                         continue;
                     }
-                    break;
+                    return Err(ManagerError::StaleCache);
                 }
                 GrantOutcome::Unknown => {
                     // Like Go's default branch: an outcome we cannot read says
@@ -699,7 +890,10 @@ impl Manager {
         }
         index.held.remove(owner_id);
         match holder {
-            Some(holder) if holder.is_empty() => add_to_free_set(&mut index, token_id),
+            Some(holder) if holder.is_empty() => {
+                add_to_free_set(&mut index, token_id);
+                self.grant_ready.notify_one();
+            }
             Some(holder) => {
                 index.held.insert(holder.clone(), token_id);
                 remove_from_free_set(&mut index, token_id);
@@ -775,6 +969,7 @@ pub struct Registry {
     managers: Arc<Mutex<HashMap<Identifier, Arc<Manager>>>>,
     store: Arc<dyn SemaphorePersistenceBytes>,
     idle_ttl_nanos: i64,
+    waiter_settings: Option<WaiterQueueSettings>,
 }
 
 impl Registry {
@@ -783,7 +978,13 @@ impl Registry {
             managers: Arc::new(Mutex::new(HashMap::new())),
             store,
             idle_ttl_nanos: DEFAULT_IDLE_TTL_NANOS,
+            waiter_settings: None,
         }
+    }
+
+    pub fn with_waiter_queue(mut self, settings: Option<WaiterQueueSettings>) -> Self {
+        self.waiter_settings = settings;
+        self
     }
 
     /// Kept as given, not clamped: a non-positive TTL fails the manager's creation, as Go's does.
@@ -805,6 +1006,16 @@ impl Registry {
     pub async fn get_or_create_with_idle_ttl(
         &self,
         id: Identifier,
+        idle_ttl_nanos: i64,
+    ) -> Result<Arc<Manager>, ManagerError> {
+        self.get_or_create_for_domain(id, GoString::default(), idle_ttl_nanos)
+            .await
+    }
+
+    pub async fn get_or_create_for_domain(
+        &self,
+        id: Identifier,
+        domain: GoString,
         idle_ttl_nanos: i64,
     ) -> Result<Arc<Manager>, ManagerError> {
         if let Some(existing) = self.by_identifier(&id) {
@@ -833,6 +1044,7 @@ impl Registry {
                         id.clone(),
                         self.store.clone(),
                         idle_ttl_nanos,
+                        self.waiter_settings.clone().map(|settings| (settings, domain)),
                         on_stop,
                     )?);
                     managers.insert(id, manager.clone());
@@ -875,6 +1087,26 @@ impl Registry {
                 manager.stop();
             }
         }
+    }
+}
+
+fn queue_string(value: &GoString) -> Result<String, ManagerError> {
+    value.as_utf8().map(str::to_owned).map_err(|_| {
+        ManagerError::BadRequest("semaphore waiters require valid UTF-8 identifiers".into())
+    })
+}
+
+fn domain_duration(
+    provider: WaiterDuration,
+    domain: GoString,
+) -> Arc<dyn Fn() -> Duration + Send + Sync> {
+    Arc::new(move || provider(&domain))
+}
+
+fn waiter_error(error: impl std::borrow::Borrow<SemaphoreTaskError>) -> ManagerError {
+    match error.borrow() {
+        SemaphoreTaskError::ConditionFailed(_) => ManagerError::NotReady,
+        error => ManagerError::Internal(error.to_string()),
     }
 }
 

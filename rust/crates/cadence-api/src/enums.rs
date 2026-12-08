@@ -335,6 +335,7 @@ cadence_enum!(SemaphoreAcquireOutcome {
     Invalid = 0 => "INVALID",
     Acquired = 1 => "ACQUIRED",
     NoSlot = 2 => "NO_SLOT",
+    Queued = 3 => "QUEUED",
 });
 
 cadence_enum!(IsolationGroupState {

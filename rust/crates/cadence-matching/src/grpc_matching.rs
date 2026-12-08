@@ -3410,6 +3410,7 @@ impl m::matching_api_server::MatchingApi for Matching {
                     let outcome = match result.outcome {
                         SemaphoreAcquireOutcome::Acquired => 1,
                         SemaphoreAcquireOutcome::NoSlot => 2,
+                        SemaphoreAcquireOutcome::Queued => 3,
                         SemaphoreAcquireOutcome::Invalid => 0,
                         _ => 0,
                     };

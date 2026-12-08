@@ -515,6 +515,7 @@ dependencies = [
  "cadence-proto",
  "cadence-service-core",
  "cadence-thrift",
+ "chrono",
  "clap",
  "crc32c",
  "crc32fast",
