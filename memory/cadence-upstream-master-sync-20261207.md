@@ -74,3 +74,26 @@ Go master still resolves to `1a6c60a635692bcf024483204b2e339f09aef7be`. The corr
 | [Mixed PostgreSQL Worker Kafka restart](https://github.com/auenkr/cadence-rust/actions/runs/47946546693) | `d766d4242` | Pending |
 
 These runs do not establish full upstream parity. Record conclusions and executable hashes when artifacts are available. Run the paired benchmark after the integrated validation. Cassandra outbound domain replication purge remains disabled.
+
+## Integrated changes and validation
+
+The Go gitlink and GitHub master matched at `1a6c60a635692bcf024483204b2e339f09aef7be`. The startup child run ID correction remains `e22798f92`.
+
+- [Matching shard-distributor mixed gate](https://github.com/auenkr/cadence-rust/actions/runs/47945501988) passed at `6ef888c706884e469612f589f4a4ed21bfe2f52a`. The Rust Matching SHA256 was `5ce69963938abd4548a531e48c06057951a585f178ff26834b2ff6d4357bedae`.
+- [Mixed MySQL Frontend and Matching with Kafka](https://github.com/auenkr/cadence-rust/actions/runs/47946546650) passed at `d766d424236958105a555cf9865173e1f881e903`. Built and launched server SHA256s matched at `5ff834a69f451f9b6be2b2c5c5dc8e1c289247540b8910bb41467420b02f4358`.
+- [Mixed PostgreSQL Worker Kafka restart](https://github.com/auenkr/cadence-rust/actions/runs/47946546693) passed at that same head with matching built and launched Rust Worker SHA256s of `f9d4522ae34891b95c8894a6cc22883bab6b2e4d65b67a706533dacff997aba7`.
+- [All-Rust SQLite](https://github.com/auenkr/cadence-rust/actions/runs/47946546671) also passed on that head. Server, History and Worker SHA256s were `d708fb03424402cc55593ebde36a39472e58dba6ebc01298d3f67dc24e40c105`, `c827709f26149b46021169e8f0e2ed75f2229bcfd105b39f1f3a106711d70a62` and `6d9264eedb003979cd407023bb710526ef01bdfb56cd4d27997725a727a91377`.
+- Fresh [workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/47946301220) at `d766d4242` and [persistence CI](https://github.com/auenkr/cadence-rust/actions/runs/47946976245) at `553a64252` passed Clippy and failed the visibility row test. The fixture passed empty target UUIDs to the transfer serializer, but the Go visibility blob omits the target fields. Commit `dfb1fad29` uses the Go field shape in the fixture. `553a64252` independently keeps unknown Cassandra conditional write failures distinct from an explicit shard ownership change.
+- `e7a473dcc` and `66f44f53b` port History task DLQ pass batching, the acknowledgment-row metric, and the per-host share of the cluster persistence budget (#8750, #8754, #8751). The queue uses cancellable pacing and four bounded retries for a typed ServiceBusy response. [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/47948737633) covers the budget regression. Production History task DLQ persistence remains incomplete and separate from the outbound Worker replication purge.
+- `c9e571cdf`, `d1e942fc2` and `4ef8fadb7` check the closing cluster before child adoption, port the default-off Go UUID v5 request ID flag for start and replay, and requeue the completion of the matching closed child under the default-off existing-run handling flag. Tests cover the UUID vector and the parent run/event guard. Stale-branch replacement and live active-active child adoption still need validation.
+- `646286dd2` integrates the [focused green History visibility processor](https://github.com/auenkr/cadence-rust/actions/runs/47947720000) from `f2b0083ed`. The pinned Go processor and storage support do not automatically generate category 4 tasks either. Ordinary starts, upserts and closes still use transfer tasks. A live Cassandra category 4 reader/executor test, notification on new category 4 writes, and scope parity are open. See [the visibility queue record](history-visibility-queue-20261208.md).
+
+| Validation | Tested head | Status at dispatch |
+| --- | --- | --- |
+| [Fresh workspace with corrected visibility fixture](https://github.com/auenkr/cadence-rust/actions/runs/47949535285) | `dfb1fad295397b6e95774b332cb2e3d2399ba708` | Pending |
+| [MySQL drop-in with Rust Worker and both canaries](https://github.com/auenkr/cadence-rust/actions/runs/47949650059) | `dfb1fad295397b6e95774b332cb2e3d2399ba708` | Pending |
+| [PostgreSQL drop-in with Rust Worker and both canaries](https://github.com/auenkr/cadence-rust/actions/runs/47949649951) | `dfb1fad295397b6e95774b332cb2e3d2399ba708` | Pending |
+| [Cassandra drop-in with Rust Worker and both canaries](https://github.com/auenkr/cadence-rust/actions/runs/47949650251) | `dfb1fad295397b6e95774b332cb2e3d2399ba708` | Pending |
+| [Fresh workspace with completion requeue](https://github.com/auenkr/cadence-rust/actions/runs/47950200222) | `4ef8fadb7` | Pending |
+
+Unfinished upstream features include the Frontend Batch Operations and export APIs, History async-workflow admission and consumers, workflow import/preparing semantics, and semaphore waiter dispatch, grants, timeout and replay. Record the new CI conclusions and hashes before claiming integrated validation. The paired benchmark follows the validated integrated candidate. Cassandra outbound purge is still disabled. No remote branches are eligible for cleanup against `origin/master`; the visibility integration is on the sync branch and the separate earlier sync worktree still has a staged gitlink.
