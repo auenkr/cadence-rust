@@ -1475,7 +1475,7 @@ try:
     try:
         pr = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / 'admin_probe.py'), f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}', dom_t,
                              str(Path(__file__).resolve().parents[2] / 'go' / 'idls' / 'proto'), str(work)], capture_output=True, text=True, timeout=240,
-                            env={**os.environ, 'ADMIN_PROBE_DB': plugin})
+                            env={**os.environ, 'ADMIN_PROBE_DB': plugin, 'ADMIN_PROBE_BATCH': '1' if args.es_url else '0'})
         (work / 'admin-probe.log').write_text(pr.stdout + pr.stderr)
         for line in pr.stdout.splitlines():
             try:
