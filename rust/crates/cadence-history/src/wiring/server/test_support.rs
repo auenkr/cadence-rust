@@ -37,6 +37,7 @@ impl Handler for MockHandler {
         request: Option<&crate::engine::types::EnqueueAsyncWorkflowMessageRequest>,
     ) -> HResult<i64> {
         let request = request.unwrap();
+        assert_eq!(cadence_persistence::caller_type::current(), "internal");
         assert_eq!(request.shard_id, 5);
         assert_eq!(request.domain_name, "domain");
         assert_eq!(request.workflow_id, "workflow");

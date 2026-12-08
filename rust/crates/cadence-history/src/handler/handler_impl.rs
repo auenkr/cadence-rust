@@ -295,7 +295,19 @@ impl Handler for HandlerImpl {
         let entry = self
             .registry
             .engine_entry_for_shard(request.shard_id as u32)
-            .await?;
+            .await
+            .map_err(|error| match error {
+                HistoryError::Cadence(mut error) => {
+                    if let cadence_api::CadenceError::ShardOwnershipLost(lost) = error.as_mut() {
+                        lost.message = format!(
+                            "Shard is not owned by host: {}",
+                            env.membership.who_am_i()
+                        );
+                    }
+                    HistoryError::Cadence(error)
+                }
+                other => other,
+            })?;
         crate::engine::enqueue_async_workflow_message::enqueue_async_workflow_message(
             &entry.shard,
             self.registry.shard_id_for_workflow(&request.workflow_id) as i32,

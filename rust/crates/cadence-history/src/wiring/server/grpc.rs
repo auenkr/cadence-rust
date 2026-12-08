@@ -98,11 +98,19 @@ impl HistoryApi for GrpcHistory {
         &self,
         request: Request<pb::EnqueueAsyncWorkflowMessageRequest>,
     ) -> Result<Response<pb::EnqueueAsyncWorkflowMessageResponse>, Status> {
+        use cadence_persistence::caller_type;
+        let caller_type = request
+            .metadata()
+            .get(caller_type::CALLER_TYPE_HEADER)
+            .and_then(|header| header.to_str().ok())
+            .map(str::to_owned);
         let request = enqueue_async_workflow_message_in(request.into_inner());
-        self.state
-            .handler
-            .enqueue_async_workflow_message(Some(&request))
-            .await
+        let result = caller_type::scope_from_header(
+            caller_type.as_deref(),
+            self.state.handler.enqueue_async_workflow_message(Some(&request)),
+        )
+        .await;
+        result
             .map(|message_id| Response::new(pb::EnqueueAsyncWorkflowMessageResponse { message_id }))
             .map_err(|error| match error {
                 // Go proto.FromError falls back to UNKNOWN for untyped errors.
@@ -662,5 +670,29 @@ pub async fn serve(
     };
     if let Err(e) = result {
         tracing::error!("history gRPC server stopped: {e}");
+    }
+}
+
+#[cfg(test)]
+mod enqueue_tests {
+    use super::*;
+
+    #[test]
+    fn unrecognized_wire_enums_map_to_missing_values() {
+        for value in [0, -1, 3, 99] {
+            let request = enqueue_async_workflow_message_in(
+                pb::EnqueueAsyncWorkflowMessageRequest {
+                    request_type: value,
+                    payload: Some(cadence_proto::api::DataBlob {
+                        encoding_type: value,
+                        data: vec![1],
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            );
+            assert!(request.request_type.is_none());
+            assert!(request.payload.unwrap().encoding_type.is_none());
+        }
     }
 }

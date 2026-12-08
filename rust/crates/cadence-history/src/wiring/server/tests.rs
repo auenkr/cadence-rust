@@ -255,19 +255,23 @@ async fn enqueue_async_workflow_message_uses_go_grpc_route_and_wire_fields() {
     let mut client = HistoryApiClient::connect(format!("http://{}", srv.grpc_addr))
         .await
         .unwrap();
+    let mut request = tonic::Request::new(pb::EnqueueAsyncWorkflowMessageRequest {
+        shard_id: 5,
+        domain_name: "domain".into(),
+        workflow_id: "workflow".into(),
+        request_id: "request".into(),
+        request_type: 2,
+        payload: Some(cadence_proto::api::DataBlob {
+            encoding_type: 1,
+            data: vec![0xff, 0x12],
+            checksum: vec![0x99],
+        }),
+    });
+    request
+        .metadata_mut()
+        .insert("cadence-caller-type", "internal".parse().unwrap());
     let response = client
-        .enqueue_async_workflow_message(pb::EnqueueAsyncWorkflowMessageRequest {
-            shard_id: 5,
-            domain_name: "domain".into(),
-            workflow_id: "workflow".into(),
-            request_id: "request".into(),
-            request_type: 2,
-            payload: Some(cadence_proto::api::DataBlob {
-                encoding_type: 1,
-                data: vec![0xff, 0x12],
-                checksum: vec![0x99],
-            }),
-        })
+        .enqueue_async_workflow_message(request)
         .await
         .unwrap()
         .into_inner();
