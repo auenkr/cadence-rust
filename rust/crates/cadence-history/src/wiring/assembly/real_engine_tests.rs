@@ -1227,6 +1227,74 @@ async fn reload_after_cache_clear_preserves_decision_state() {
 }
 
 #[tokio::test]
+async fn queued_semaphore_grant_updates_the_hold_once_after_cache_reload() {
+    let h = Harness::build_with_config(
+        |_| {},
+        |config| config.enable_distributed_semaphore = std::sync::Arc::new(|_| true),
+    );
+    h.core
+        .semaphore_metadata
+        .create_semaphore(DOMAIN_ID, "permits", 10, 5)
+        .await
+        .unwrap();
+    let run = run_first_decision(
+        &h,
+        Decision {
+            decision_type: Some(DecisionType::AcquireSemaphore),
+            acquire_semaphore_decision_attributes: Some(AcquireSemaphoreDecisionAttributes {
+                semaphore_name: "permits".into(),
+                wait_timeout_seconds: Some(60),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    )
+    .await;
+    let pending = h.execs.snapshot(WF, &run).unwrap();
+    assert_eq!(pending.semaphore_infos.len(), 1);
+    let hold = &pending.semaphore_infos[0];
+    assert_eq!(hold.token_id, 0);
+    h.cache.clear_all_for_test();
+    let mut callback = RecordSemaphoreAcquiredRequest {
+        domain_uuid: DOMAIN_ID.into(),
+        workflow_execution: exec(&run),
+        initiated_id: hold.initiated_id,
+        token_id: 3,
+        semaphore_name: "another-semaphore".into(),
+    };
+    assert_eq!(
+        h.engine
+            .record_semaphore_acquired(&callback)
+            .await
+            .unwrap_err()
+            .to_string(),
+        "Pending semaphore hold is for a different semaphore."
+    );
+    callback.semaphore_name = "permits".into();
+    h.engine.record_semaphore_acquired(&callback).await.unwrap();
+    let granted = h.execs.snapshot(WF, &run).unwrap();
+    assert_eq!(granted.semaphore_infos[0].token_id, 3);
+    assert_eq!(
+        granted.execution_info.next_event_id,
+        pending.execution_info.next_event_id + 2,
+        "the grant records an event and schedules a decision"
+    );
+    h.cache.clear_all_for_test();
+    h.engine.record_semaphore_acquired(&callback).await.unwrap();
+    callback.token_id = 4;
+    assert!(matches!(
+        h.engine.record_semaphore_acquired(&callback).await,
+        Err(HistoryError::EventAlreadyStarted(_))
+    ));
+    let after_retries = h.execs.snapshot(WF, &run).unwrap();
+    assert_eq!(after_retries.semaphore_infos[0].token_id, 3);
+    assert_eq!(
+        after_retries.execution_info.next_event_id,
+        granted.execution_info.next_event_id
+    );
+}
+
+#[tokio::test]
 async fn record_child_execution_completed_unknown_child_entity_not_exists() {
     let h = Harness::new();
     let run = start(&h).await;

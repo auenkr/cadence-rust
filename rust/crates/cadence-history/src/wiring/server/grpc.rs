@@ -324,6 +324,18 @@ impl HistoryApi for GrpcHistory {
         .await
         .map(Response::new)
     }
+    async fn record_semaphore_acquired(
+        &self,
+        request: Request<pb::RecordSemaphoreAcquiredRequest>,
+    ) -> Result<Response<pb::RecordSemaphoreAcquiredResponse>, Status> {
+        detached(deadline_of(&request), {
+            let state = self.state.clone();
+            let request = request.into_inner();
+            async move { super::grpc_g2::record_semaphore_acquired(&state, request).await }
+        })
+        .await
+        .map(Response::new)
+    }
     async fn remove_signal_mutable_state(
         &self,
         request: Request<pb::RemoveSignalMutableStateRequest>,

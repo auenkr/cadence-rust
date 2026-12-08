@@ -131,6 +131,14 @@ wire! { pub struct RecordActivityTaskStartedResponse {
     #[serde(rename = "workflowType")] pub workflow_type: Option<WorkflowType>,
     #[serde(rename = "workflowDomain")] pub workflow_domain: String,
 } }
+wire! { pub struct RecordSemaphoreAcquiredRequest {
+    #[serde(rename = "domainUUID")] pub domain_uuid: String,
+    #[serde(rename = "workflowExecution")] pub workflow_execution: Option<WorkflowExecution>,
+    #[serde(rename = "initiatedId")] pub initiated_id: i64,
+    #[serde(rename = "tokenId")] pub token_id: i32,
+    #[serde(rename = "semaphoreName")] pub semaphore_name: String,
+} }
+
 wire! { pub struct RecordChildExecutionCompletedRequest {
     #[serde(rename = "domainUUID")] pub domain_uuid: String,
     #[serde(rename = "workflowExecution")] pub workflow_execution: Option<WorkflowExecution>,

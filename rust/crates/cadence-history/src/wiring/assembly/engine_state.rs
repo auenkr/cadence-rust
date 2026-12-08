@@ -627,6 +627,20 @@ impl EngineMutableState {
 
 #[async_trait]
 impl MutableState for EngineMutableState {
+    fn get_semaphore_info(
+        &self,
+        initiated_id: i64,
+    ) -> Option<crate::execution::semaphore::SemaphoreInfo> {
+        self.inner
+            .lock()
+            .unwrap()
+            .semaphores
+            .get_semaphore_info(initiated_id)
+            .cloned()
+    }
+    fn add_semaphore_acquired_event(&self, initiated_id: i64, token_id: i32) -> HResult<()> {
+        self.record_semaphore_grant(initiated_id, token_id)
+    }
     fn add_workflow_execution_started_event(
         &self,
         execution: &WorkflowExecution,

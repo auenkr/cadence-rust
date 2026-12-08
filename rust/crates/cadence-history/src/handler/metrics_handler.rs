@@ -286,6 +286,16 @@ impl Handler for MetricsHandler {
         )
         .await
     }
+    async fn record_semaphore_acquired(
+        &self,
+        request: Option<&crate::engine::types::RecordSemaphoreAcquiredRequest>,
+    ) -> HResult<()> {
+        self.profile(
+            "record_semaphore_acquired",
+            self.wrapped.record_semaphore_acquired(request),
+        )
+        .await
+    }
     async fn record_decision_task_started(
         &self,
         request: Option<&crate::engine::types::RecordDecisionTaskStartedRequest>,

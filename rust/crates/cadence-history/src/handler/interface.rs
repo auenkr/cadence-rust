@@ -87,6 +87,14 @@ pub trait Handler: Send + Sync {
         &self,
         request: Option<&crate::engine::types::RecordChildExecutionCompletedRequest>,
     ) -> HResult<()>;
+    async fn record_semaphore_acquired(
+        &self,
+        _request: Option<&crate::engine::types::RecordSemaphoreAcquiredRequest>,
+    ) -> HResult<()> {
+        Err(crate::engine::deps::HistoryError::internal(
+            "RecordSemaphoreAcquired is unavailable",
+        ))
+    }
     async fn record_decision_task_started(
         &self,
         request: Option<&crate::engine::types::RecordDecisionTaskStartedRequest>,

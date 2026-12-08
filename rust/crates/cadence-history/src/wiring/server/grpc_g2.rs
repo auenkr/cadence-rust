@@ -518,6 +518,26 @@ pub async fn record_child_execution_completed(
     Ok(pb::RecordChildExecutionCompletedResponse {})
 }
 
+pub async fn record_semaphore_acquired(
+    state: &ServerState,
+    request: pb::RecordSemaphoreAcquiredRequest,
+) -> Result<pb::RecordSemaphoreAcquiredResponse, Status> {
+    gate(state)?;
+    let request = et::RecordSemaphoreAcquiredRequest {
+        domain_uuid: request.domain_id,
+        workflow_execution: exec_in(request.workflow_execution),
+        initiated_id: request.initiated_id,
+        token_id: request.token_id,
+        semaphore_name: request.semaphore_name,
+    };
+    state
+        .handler
+        .record_semaphore_acquired(Some(&request))
+        .await
+        .map_err(err)?;
+    Ok(pb::RecordSemaphoreAcquiredResponse {})
+}
+
 pub async fn remove_signal_mutable_state(
     state: &ServerState,
     req: pb::RemoveSignalMutableStateRequest,

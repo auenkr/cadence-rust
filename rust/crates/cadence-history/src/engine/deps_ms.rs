@@ -19,6 +19,17 @@ pub trait MutableState: Send + Sync {
     fn has_in_flight_decision(&self) -> bool;
     fn get_query_registry(&self) -> std::sync::Arc<dyn super::runtime::QueryRegistry>;
     fn get_child_execution_info(&self, initiated_id: i64) -> Option<ChildExecutionInfo>;
+    fn get_semaphore_info(
+        &self,
+        _initiated_id: i64,
+    ) -> Option<crate::execution::semaphore::SemaphoreInfo> {
+        None
+    }
+    fn add_semaphore_acquired_event(&self, _initiated_id: i64, _token_id: i32) -> HResult<()> {
+        Err(super::deps::HistoryError::internal(
+            "semaphore hold state is unavailable",
+        ))
+    }
     fn add_child_workflow_execution_completed_event(
         &self,
         initiated_id: i64,

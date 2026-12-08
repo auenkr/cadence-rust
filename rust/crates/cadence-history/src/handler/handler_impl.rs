@@ -656,6 +656,26 @@ impl Handler for HandlerImpl {
             .await
     }
 
+    async fn record_semaphore_acquired(
+        &self,
+        request: Option<&RecordSemaphoreAcquiredRequest>,
+    ) -> HResult<()> {
+        let request = nil(request)?;
+        self.check_shutdown()?;
+        self.check_domain_and_rate(&request.domain_uuid)?;
+        let execution = request
+            .workflow_execution
+            .as_ref()
+            .ok_or_else(|| HistoryError::from(constants::err_workflow_execution_not_set()))?;
+        if request.token_id <= 0 {
+            return Err(HistoryError::bad_request("Semaphore token id not set on request."));
+        }
+        self.engine(&execution.workflow_id)
+            .await?
+            .record_semaphore_acquired(request)
+            .await
+    }
+
     async fn record_decision_task_started(
         &self,
         request: Option<&RecordDecisionTaskStartedRequest>,

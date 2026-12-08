@@ -1,15 +1,17 @@
 //! group: assembly/engine_semaphore
 //!
 //! Engine-level semaphore hold transitions (Go `mutable_state_builder_methods_semaphore.go`):
-//! `AddSemaphoreAcquireInitiatedEvent` + `ReplicateSemaphoreAcquireInitiatedEvent`, running the
-//! library [`SemaphoreState`] over the engine `Inner` so the hold is flushed through
+//! Acquire initiation and grant recording run the semaphore state transitions
+//! over the engine `Inner` so the hold is flushed through
 //! `upsert_semaphore_infos` / `delete_semaphore_infos`.
 
 use cadence_api::enums::EventType;
-use cadence_api::tasks::SemaphoreAcquireInitiatedEventAttributes;
+use cadence_api::tasks::{
+    SemaphoreAcquireInitiatedEventAttributes, SemaphoreAcquiredEventAttributes,
+};
 use cadence_persistence::history_contract as pc;
 
-use crate::engine::deps::WORKFLOW_STATE_COMPLETED;
+use crate::engine::deps::{HResult, HistoryError, WORKFLOW_STATE_COMPLETED};
 use crate::execution::semaphore::{
     SemaphoreEvent, SemaphoreEventAttributes, SemaphoreExecution, SemaphoreInfo,
 };
@@ -47,18 +49,13 @@ impl SemaphoreExecution for Exec<'_> {
         &self.g.exec.run_id
     }
     fn add_semaphore_event(&mut self, attributes: SemaphoreEventAttributes) -> SemaphoreEvent {
-        let SemaphoreEventAttributes::AcquireInitiated {
-            decision_completed_event_id,
-            semaphore_name,
-            wait_timeout_seconds,
-            control,
-        } = attributes.clone()
-        else {
-            unreachable!("engine only adds SemaphoreAcquireInitiated events");
-        };
-        let ev = self
-            .g
-            .push_event(EventType::SemaphoreAcquireInitiated, self.now_ns, |e| {
+        let ev = match attributes.clone() {
+            SemaphoreEventAttributes::AcquireInitiated {
+                decision_completed_event_id,
+                semaphore_name,
+                wait_timeout_seconds,
+                control,
+            } => self.g.push_event(EventType::SemaphoreAcquireInitiated, self.now_ns, |e| {
                 e.semaphore_acquire_initiated_event_attributes =
                     Some(SemaphoreAcquireInitiatedEventAttributes {
                         semaphore_name,
@@ -66,7 +63,18 @@ impl SemaphoreExecution for Exec<'_> {
                         decision_task_completed_event_id: decision_completed_event_id,
                         control,
                     });
-            });
+            }),
+            SemaphoreEventAttributes::Acquired {
+                initiated_event_id,
+                token_id,
+            } => self.g.push_event(EventType::SemaphoreAcquired, self.now_ns, |e| {
+                e.semaphore_acquired_event_attributes = Some(SemaphoreAcquiredEventAttributes {
+                    initiated_event_id,
+                    token_id,
+                });
+            }),
+            _ => unreachable!("unexpected semaphore event for the active engine"),
+        };
         SemaphoreEvent {
             id: ev.event_id,
             version: ev.version,
@@ -93,6 +101,22 @@ impl SemaphoreExecution for Exec<'_> {
 }
 
 impl EngineMutableState {
+    pub(super) fn record_semaphore_grant(&self, initiated_id: i64, token_id: i32) -> HResult<()> {
+        let now_ns = self.now();
+        let mut g = self.inner.lock().unwrap();
+        let mut semaphores = std::mem::take(&mut g.semaphores);
+        let result = semaphores.add_semaphore_acquired_event(
+            &mut Exec { g: &mut g, now_ns },
+            initiated_id,
+            token_id,
+        );
+        g.semaphores = semaphores;
+        result.map(|_| ()).map_err(|error| match error {
+            SemaphoreOpError::Caller(message) => HistoryError::bad_request(message),
+            SemaphoreOpError::Internal(message) => HistoryError::internal(message),
+        })
+    }
+
     /// Go `AddSemaphoreAcquireInitiatedEvent`.
     pub fn add_semaphore_acquire_initiated(
         &self,

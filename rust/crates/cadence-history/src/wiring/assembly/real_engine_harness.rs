@@ -116,6 +116,15 @@ fn apply_mutation(snap: &mut pc::WorkflowSnapshot, m: &pc::WorkflowMutation) {
         &m.upsert_signal_infos,
         &m.delete_signal_infos,
     );
+    snap.semaphore_infos.retain(|hold| {
+        !m.delete_semaphore_infos.contains(&hold.initiated_id)
+            && !m
+                .upsert_semaphore_infos
+                .iter()
+                .any(|update| update.initiated_id == hold.initiated_id)
+    });
+    snap.semaphore_infos
+        .extend(m.upsert_semaphore_infos.iter().cloned());
     snap.signal_requested_ids
         .retain(|x| !m.delete_signal_requested_ids.contains(x));
     for id in &m.upsert_signal_requested_ids {
