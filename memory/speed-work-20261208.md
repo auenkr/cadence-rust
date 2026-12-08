@@ -69,7 +69,7 @@ establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
 | [Matching CPU](https://github.com/auenkr/cadence-rust/actions/runs/48121021362) | `d33cf3944c26e4f5186fd75ea8e5d916231f465a` | One repetition, Matching perf | Success, artifact verification passed |
 | [Three-arm change isolation](https://github.com/auenkr/cadence-rust/actions/runs/48121390060) | `b077a8d7d` | Three repetitions, Rust control `d33cf3944` | Pending |
 | [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48121305532) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
-| [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48121305324) | `b077a8d7d` | MySQL, Rust Worker, canary enabled | Pending |
+| [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48121305324) | `b077a8d7dc1714df0c41311395ceebe5247b304f` | MySQL, Rust Worker, canary enabled | Success, including both canary suites |
 | [Three-arm blob copy isolation](https://github.com/auenkr/cadence-rust/actions/runs/48122543508) | `35186666c` | Three repetitions, Rust control `b077a8d7d` | Pending |
 | [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48122542012) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
 | [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48122542239) | `35186666c` | MySQL, Rust Worker, canary enabled | Pending |
@@ -147,3 +147,14 @@ all five pairs at each concurrency. Go History throttled for a median
 | Rust Frontend/Matching | `1c28597fd2306057c1aa565a283fe0c397c6de850b162c0ae2ed341221d02291` |
 | Rust History | `91b35afa0409ed113964691e5dc16baee1e53cf6012129158e63ebb468a648fc` |
 | Rust Worker | `90a5b336a1a6cfb3ceb838385442cb7b73c8031ca6156700cb962599bd70f540` |
+
+## MySQL drop-in
+
+For the first patch, the drop-in, standard Rust canary and advanced Rust
+canary recorded the same binary SHA256s in run 48121305324:
+
+| Runtime | SHA256 |
+|---|---|
+| Rust Frontend/Matching | `d7fd4ab6f5afdca005e9d8c2e7f0413abcc25d8c3f87f2456a28ffbc723e162e` |
+| Rust History | `43fdafea0109da6b45625019179a4155ce8ba2e151a536ffbb98cec9d56463de` |
+| Rust Worker | `63308e4d06bc9a6785f30305c8e29d0b58c3a8894121b99602f8062cb54eb4d3` |
