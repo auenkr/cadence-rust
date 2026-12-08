@@ -3,9 +3,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use cadence_persistence::history_contract::{GoHistoryV2Store, HistoryBranchRequest};
+use cadence_persistence::history_contract::{GoHistoryV2Store, HistoryBranchRequest, PersistenceError};
 use tokio::sync::{mpsc, Mutex};
 
+use super::persistence_metrics::Request;
 use crate::metrics::{self, Sink};
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 
@@ -182,13 +183,21 @@ where
     }
     drop(resp_tx);
     let result = loop {
-        let page = match deps
+        let request = Request {
+            operation: "GetAllHistoryTreeBranches",
+            domain: None,
+            is_retry: false,
+        };
+        request.started(&deps.metrics);
+        let started = Instant::now();
+        let result = deps
             .db
             .get_all_history_tree_branches(0, PAGE_SIZE as i32, hbd.next_page_token.clone())
-            .await
-        {
+            .await;
+        request.finished(&deps.metrics, started.elapsed(), result.as_ref().err().map(Into::into));
+        let page = match result {
             Ok(p) => p,
-            Err(e) => break Err(format!("{e:?}")),
+            Err(error) => break Err(history_error_text(error)),
         };
         let mut batch_count = page.branches.len();
         let mut skips = 0;
@@ -297,7 +306,7 @@ async fn process_task(deps: &Deps, limiter: &Limiter, task: &Task) -> Result<(),
         Err(DescribeError::EntityNotExists) => {
             // Go: domain-name lookup errors other than EntityNotExists fail the task.
             // Go passes the domain name only as a persistence rate-limit tag.
-            let _domain_name = match (deps.domain_name)(&task.domain_id) {
+            let domain_name = match (deps.domain_name)(&task.domain_id) {
                 Ok(n) => n,
                 Err(e) if is_entity_not_exists(&e) => String::new(),
                 Err(e) => {
@@ -314,7 +323,16 @@ async fn process_task(deps: &Deps, limiter: &Limiter, task: &Task) -> Result<(),
                 branch_id: task.branch_id.clone(),
                 ..Default::default()
             };
-            match deps.db.delete_history_branch(req).await {
+            let request = Request {
+                operation: "DeleteHistoryBranch",
+                domain: Some(&domain_name),
+                is_retry: false,
+            };
+            request.started(&deps.metrics);
+            let started = Instant::now();
+            let result = deps.db.delete_history_branch(req).await;
+            request.finished(&deps.metrics, started.elapsed(), result.as_ref().err().map(Into::into));
+            match result {
                 Ok(()) => {
                     eprintln!(
                         "deleted history garbage domain={} wf={} run={} tree={} branch={}",
@@ -323,7 +341,7 @@ async fn process_task(deps: &Deps, limiter: &Limiter, task: &Task) -> Result<(),
                     Ok(())
                 }
                 Err(e) => {
-                    let e = format!("{e:?}");
+                    let e = history_error_text(e);
                     log(&e, "encounter error when deleting garbage history branch");
                     Err(e)
                 }
@@ -333,6 +351,23 @@ async fn process_task(deps: &Deps, limiter: &Limiter, task: &Task) -> Result<(),
             log(&e, "encounter error when describing the mutable state");
             Err(e)
         }
+    }
+}
+
+// Go persistence errors used by the history manager expose the message alone.
+fn history_error_text(error: PersistenceError) -> String {
+    match error {
+        PersistenceError::ConditionFailed(message)
+        | PersistenceError::EntityNotExists(message)
+        | PersistenceError::InvalidPersistenceRequest(message)
+        | PersistenceError::InternalDataInconsistency(message)
+        | PersistenceError::InvalidArgument(message)
+        | PersistenceError::Timeout(message)
+        | PersistenceError::DbUnavailable(message)
+        | PersistenceError::ServiceBusy(message)
+        | PersistenceError::Internal(message) => message,
+        PersistenceError::CallerDeadlineExpired => "context deadline exceeded".into(),
+        other => other.to_string(),
     }
 }
 
@@ -428,7 +463,14 @@ mod tests {
             split_history_garbage_cleanup_info("d:wf:with:colons:r").unwrap(),
             ("d".into(), "wf:with:colons".into(), "r".into())
         );
-        assert!(split_history_garbage_cleanup_info("d:r").is_err());
+        assert_eq!(
+            split_history_garbage_cleanup_info("d:r").unwrap_err(),
+            "not able to split info for  d:r"
+        );
+        assert_eq!(
+            history_error_text(PersistenceError::InternalDataInconsistency("malformed history".into())),
+            "malformed history"
+        );
     }
 
     #[test]

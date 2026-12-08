@@ -4,6 +4,7 @@ pub mod data_corruption;
 pub mod executions;
 pub mod history_scavenger;
 pub mod pagination;
+mod persistence_metrics;
 pub mod shard_batches;
 pub mod shards;
 pub mod shardscanner;
