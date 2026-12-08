@@ -112,7 +112,7 @@ function acquireSemaphore(client, request) {
     { deadline: Date.now() + 20000 }, (error, response) => error ? reject(error) : resolve(response)));
 }
 const semaphoreProbeIdentity = 'semaphore-workflow-probe';
-async function startSemaphoreWorkflow(startRequest, semaphoreName, workflowId) {
+async function startSemaphoreWorkflow(startRequest, semaphoreName, workflowId, waitTimeoutSeconds = 120) {
   const identity = semaphoreProbeIdentity;
   const { domain } = startRequest;
   const taskList = { name: workflowId };
@@ -134,7 +134,9 @@ async function startSemaphoreWorkflow(startRequest, semaphoreName, workflowId) {
   const initial = await poll();
   await call('WorkerAPI', 'RespondDecisionTaskCompleted', {
     taskToken: initial.taskToken, identity,
-    decisions: [{ acquireSemaphoreDecisionAttributes: { semaphoreName, waitTimeout: { seconds: '120' } } }],
+    decisions: [{ acquireSemaphoreDecisionAttributes: {
+      semaphoreName, waitTimeout: { seconds: String(waitTimeoutSeconds) },
+    } }],
   });
   return { workflowExecution, poll, history };
 }
@@ -158,6 +160,35 @@ async function verifyQueuedWorkflowGrant(domain, domainId, id, startRequest) {
   const holder = await startSemaphoreWorkflow(startRequest, semaphoreName, `semaphore-holder-${id}`);
   const holderDecision = await holder.poll();
   const holderGrant = workflowSemaphoreGrant(await holder.history(), semaphoreName, 'holder');
+  const expired = await startSemaphoreWorkflow(startRequest, semaphoreName, `semaphore-deadline-${id}`, 35);
+  const deadlinePending = cassandraCommand([
+    'wait-semaphore-waiters', domainId, semaphoreName, '1',
+  ], 'workflow-semaphore-deadline-queued');
+  assert.equal(deadlinePending.remaining_waiters, 1);
+  const deadline = Date.now() + 60000;
+  let expiredHistory = await expired.history();
+  while (!expiredHistory.some(event => event.semaphoreAcquireFailedEventAttributes) && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    expiredHistory = await expired.history();
+  }
+  const expiryInitiations = expiredHistory.filter(event =>
+    event.semaphoreAcquireInitiatedEventAttributes?.semaphoreName === semaphoreName);
+  const failures = expiredHistory.filter(event => event.semaphoreAcquireFailedEventAttributes);
+  assert.equal(expiryInitiations.length, 1);
+  assert.equal(failures.length, 1);
+  const timeout = failures[0].semaphoreAcquireFailedEventAttributes;
+  assert.equal(timeout.initiatedEventId, expiryInitiations[0].eventId);
+  assert.equal(timeout.cause, 'SEMAPHORE_ACQUIRE_FAILED_CAUSE_TIMED_OUT');
+  assert(!expiredHistory.some(event => event.semaphoreAcquiredEventAttributes), 'expired workflow was granted a token');
+  const deadlineDrained = cassandraCommand([
+    'wait-semaphore-waiters', domainId, semaphoreName, '0',
+  ], 'workflow-semaphore-deadline-drained');
+  assert.equal(deadlineDrained.remaining_waiters, 0);
+  const expiredDecision = await expired.poll();
+  await call('WorkerAPI', 'RespondDecisionTaskCompleted', {
+    taskToken: expiredDecision.taskToken, identity,
+    decisions: [{ completeWorkflowExecutionDecisionAttributes: { result: payload('timed out') } }],
+  });
   const waiter = await startSemaphoreWorkflow(startRequest, semaphoreName, `semaphore-waiter-${id}`);
   const pending = cassandraCommand(['wait-semaphore-waiters', domainId, semaphoreName, '1'], 'workflow-semaphore-queued');
   assert.equal(pending.remaining_waiters, 1);
@@ -186,6 +217,7 @@ async function verifyQueuedWorkflowGrant(domain, domainId, id, startRequest) {
   });
   return {
     semaphoreName, holder: { ...holder.workflowExecution, ...holderGrant },
+    expired: { ...expired.workflowExecution, timeout, pending: deadlinePending, drained: deadlineDrained },
     waiter: { ...waiter.workflowExecution, ...waiterGrant }, pending, persisted, drained,
   };
 }
@@ -1013,6 +1045,11 @@ async function run() {
         initialTokenRowsSeeded: false,
       };
       if (process.env.CADENCE_TEST_SEMAPHORE_WAITERS === 'true') {
+        for (const instance of [rust, secondaryRust]) {
+          const result = spawnSync('sha256sum', [`/proc/${instance.pid}/exe`], { encoding: 'utf8' });
+          assert.equal(result.status, 0, result.stderr || String(result.error));
+          fs.appendFileSync(path.join(path.resolve(process.argv[5]), 'rust-matching-launched.sha256'), result.stdout);
+        }
         semaphoreEvidence.workflowGrant = await verifyQueuedWorkflowGrant(domain, domainId, id, startRequest);
       }
     }

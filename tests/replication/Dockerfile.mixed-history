@@ -1,0 +1,6 @@
+FROM cadence-rust:ci AS rust
+FROM cadence-go:ci
+
+COPY --from=rust /usr/local/bin/cadence-history /usr/local/bin/cadence-history
+COPY --chown=cadence:cadence --chmod=0755 tests/replication/start-mixed-history.sh /start-mixed-history.sh
+CMD ["/start-mixed-history.sh"]
