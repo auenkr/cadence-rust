@@ -92,6 +92,10 @@ def verify_filestore(*, work, cli, start, stop, procs, record, go_worker, rust_w
     expected = read_normalized('go', go_root, go_runs)
     (work / 'go-output.json').write_text(json.dumps(expected, indent=2))
     stop('go-worker', signal.SIGTERM)
+    # The Go baseline leaves its long-lived archiver waiting for signals.
+    # Finish that run so the Rust restart arm starts its own archival history.
+    cadence('close-go-archiver-baseline', 'cadence-system', 'workflow', 'terminate',
+            '--wid', 'cadence-archival-0', '--reason', 'start independent Rust restart arm')
 
     root = work / 'rust-archive'
     history_blocked = work / 'history-write-blocked'
@@ -104,8 +108,14 @@ def verify_filestore(*, work, cli, start, stop, procs, record, go_worker, rust_w
     })
     initial_sha = digest('rust-worker-initial')
     rust_root, rust_runs = seed('rust')
-    wait_for(lambda: history_blocked.is_dir() and visibility_blocked.is_dir(), 100,
-             'initial Rust Worker to hold both archive file writes')
+    try:
+        wait_for(lambda: history_blocked.is_dir() and visibility_blocked.is_dir(), 100,
+                 'initial Rust Worker to hold both archive file writes')
+    except RuntimeError:
+        cadence('filestore-barrier-debug', 'cadence-system', 'workflow', 'show',
+                '--wid', 'cadence-archival-0', '--output_filename', work / 'filestore-barrier-debug.json',
+                required=False)
+        raise
     for kind in ('history', 'visibility'):
         require(not any(p.is_file() for p in (rust_root / kind).rglob('*')), f'{kind} was written before SIGKILL')
     inflight = cadence('rust-archiver-inflight', 'cadence-system', 'workflow', 'describe',

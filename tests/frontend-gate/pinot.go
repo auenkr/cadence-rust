@@ -91,7 +91,7 @@ func pinotMain(rpc workflowserviceclient.Interface, domain string) error {
 			for i, row := range observed.Rows {
 				ordinal := q.first + i
 				if row.ID != fmt.Sprintf("%s-%d", scanMarker, ordinal) ||
-					row.Type != "ScheduledWorkflow" || row.Status != shared.WorkflowExecutionCloseStatusCompleted ||
+					row.Type != "main.ScheduledWorkflow" || row.Status != shared.WorkflowExecutionCloseStatusCompleted ||
 					string(row.Keyword) != fmt.Sprintf("%q", scanMarker) || string(row.Int) != fmt.Sprint(40+ordinal) {
 					return fmt.Errorf("%s %s unexpected row: %+v", method, q.name, row)
 				}

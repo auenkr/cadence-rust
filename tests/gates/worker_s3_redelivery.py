@@ -13,6 +13,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 from uuid import UUID
+from xml.etree import ElementTree
 
 
 def require(condition, detail):
@@ -205,6 +206,19 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
         return command(label, [*signed_curl, '--head', '--output', '/dev/null',
                                '--write-out', '%{http_code}', endpoint + path])
 
+    def visibility_object_exists(label, path):
+        if gcs_seed:
+            status = object_status(label, path)
+            require(status in ('200', '404'), f'unexpected GCS metadata HTTP status: {status}')
+            return status == '200'
+        # List exact keys rather than signing a HEAD URL with the timestamp
+        # and suffix delimiters used by the S3 visibility index.
+        key = path.removeprefix(f'/{bucket}/')
+        xml = command(label, [*signed_curl, '--fail-with-body', '--get',
+                              '--data-urlencode', 'list-type=2',
+                              '--data-urlencode', f'prefix={key}', f'{endpoint}/{bucket}'])
+        return any(node.text == key for node in ElementTree.fromstring(xml).findall('.//{*}Key'))
+
     def archive_part(label, path):
         if gcs_seed:
             status, raw = gcs_request(f'{gcs_objects}/{quote(path, safe="")}?alt=media')
@@ -367,7 +381,7 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
                         '--wid', visibility_workflow, '--rid', vis_run, '--reason', visibility_domain)
                 require(visibility_held.wait(timeout=30), 'Rust Worker never reached the visibility upload')
                 visibility_path = visibility_paths[0]
-                require(object_status('visibility-head-before-restart', visibility_path) == '404',
+                require(not visibility_object_exists('visibility-object-before-restart', visibility_path),
                         'visibility object existed before the held write')
                 before = json.loads(cadence('visibility-inflight-describe', 'cadence-system', 'workflow',
                                             'describe', '--wid', archiver, '--rid', archive_run, '--print_raw'))
@@ -478,7 +492,7 @@ def verify_redelivery(*, work, cli, endpoint, bucket, reader, hold_port, start_c
                         and vis_started.get('identity') == rust_identity
                         and vis_completed.get('identity') == rust_identity,
                         f'visibility was not redelivered to Rust: {vis_started}, {vis_completed}')
-                require(object_status('visibility-head-after-restart', visibility_path) == '200',
+                require(visibility_object_exists('visibility-object-after-restart', visibility_path),
                         'restarted Rust Worker did not write the held visibility key')
                 if gcs_seed:
                     timestamp = re.search(r'_(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)_', visibility_path)
