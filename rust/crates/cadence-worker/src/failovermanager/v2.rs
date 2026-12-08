@@ -564,6 +564,7 @@ pub async fn failover_activity_v2(
             .failover_domain(tonic::Request::new(req))
             .await
         {
+            Err(_) if actx.is_cancelled() => return Err(ActivityFailure::Canceled),
             Err(e) => progress.failed_domains.push(DomainFailoverFailure {
                 domain_name: p.domain_name.clone(),
                 error: e.message().to_owned(),
