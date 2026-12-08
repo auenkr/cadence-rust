@@ -351,7 +351,7 @@ pub fn open_configured_default_store(
                 .with_queue_settings(
                     nosql.domain_replication_queue_fencing,
                     queue_all_consistency_delete,
-                ),
+                )?,
             )),
         });
     }

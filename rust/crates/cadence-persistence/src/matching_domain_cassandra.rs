@@ -8,7 +8,7 @@ use crate::domain_audit::{DomainAuditLog, DomainAuditLogPage};
 use crate::history_contract::PersistenceError;
 use crate::matching_blob::BlobEncoding;
 use crate::matching_cassandra_exec::{
-    bound, lwt_outcome, BoundValues, CqlExecutor, CqlStatement, ScyllaExecutor,
+    bound, lwt_outcome, BoundValues, CqlExecutor, CqlStatement, ExecFailure, ScyllaExecutor,
 };
 use crate::matching_domain_metadata::{
     DomainMetadataPersistence, GoDomainBlob, MatchingDomainMetadata,
@@ -32,6 +32,13 @@ fn queue_write_error(error: impl std::fmt::Display + std::any::Any) -> Persisten
         CassandraErrorKind::Throttled => PersistenceError::ServiceBusy(message),
         CassandraErrorKind::DbUnavailable => PersistenceError::DbUnavailable(message),
         CassandraErrorKind::Internal => PersistenceError::Internal(message),
+    }
+}
+
+fn queue_execution_error(error: ExecFailure) -> PersistenceError {
+    match error {
+        ExecFailure::Execution(error) => queue_write_error(*error),
+        ExecFailure::Other(message) => PersistenceError::Internal(message),
     }
 }
 
@@ -121,10 +128,15 @@ impl CassandraDomainMetadataPersistence {
         mut self,
         fence_queue: bool,
         all_consistency_delete: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Self {
+    ) -> anyhow::Result<Self> {
+        if fence_queue {
+            self.driver
+                .run(self.driver.session().prepare(DOMAIN_QUEUE_WATERMARK))
+                .map_err(|error| anyhow::anyhow!("preparing Cassandra domain replication fence: {error}"))?;
+        }
         self.fence_queue = fence_queue;
         self.all_consistency_delete = all_consistency_delete;
-        self
+        Ok(self)
     }
 
     /// Append a ThriftRW domain task to Go's shared Cassandra queue schema.
@@ -564,30 +576,32 @@ impl CassandraDomainMetadataPersistence {
         &self,
     ) -> Result<std::collections::HashMap<String, i64>, String> {
         self.get_queue_ack_levels(DOMAIN_REPLICATION_QUEUE_TYPE)
+            .map_err(queue_write_error_text)
     }
 
     pub fn get_domain_replication_dlq_ack_levels(
         &self,
     ) -> Result<std::collections::HashMap<String, i64>, String> {
         self.get_queue_ack_levels(DOMAIN_REPLICATION_DLQ_TYPE)
+            .map_err(queue_write_error_text)
     }
 
     fn get_queue_ack_levels(
         &self,
         queue_type: i32,
-    ) -> Result<std::collections::HashMap<String, i64>, String> {
+    ) -> Result<std::collections::HashMap<String, i64>, PersistenceError> {
         use std::collections::HashMap;
         let session = self.driver.session();
         let result = self
             .driver
             .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
-            .map_err(|error| error.to_string())?;
+            .map_err(queue_write_error)?;
         let rows = result
             .into_rows_result()
-            .map_err(|error| error.to_string())?;
+            .map_err(queue_write_error)?;
         Ok(rows
             .maybe_first_row::<(Option<HashMap<String, i64>>, i64)>()
-            .map_err(|error| error.to_string())?
+            .map_err(queue_write_error)?
             .and_then(|(levels, _)| levels)
             .unwrap_or_default())
     }
@@ -1147,18 +1161,27 @@ impl DomainMetadataPersistence for CassandraDomainMetadataPersistence {
     }
 
     fn delete_domain_replication_messages_before(&self, message_id: i64) -> Result<(), String> {
+        self.delete_domain_replication_messages_before_typed(message_id)
+            .map_err(queue_write_error_text)
+    }
+
+    fn delete_domain_replication_messages_before_typed(
+        &self,
+        message_id: i64,
+    ) -> Result<(), PersistenceError> {
         if !self.fence_queue {
-            return Err("Cassandra domain replication purge requires fenced writers".into());
+            return Err(PersistenceError::Internal(
+                "Cassandra domain replication purge requires fenced writers".into(),
+            ));
         }
-        self.fence_queue_before_purge(message_id)
-            .map_err(queue_write_error_text)?;
+        self.fence_queue_before_purge(message_id)?;
 
         let executor = ScyllaExecutor::new(self.driver.clone());
         let values = || vec![bound(DOMAIN_REPLICATION_QUEUE_TYPE), bound(message_id)];
         if !(self.all_consistency_delete)() {
             return executor
                 .exec(&CqlStatement::new(DOMAIN_QUEUE_DELETE_BEFORE), values())
-                .map_err(|error| error.to_string());
+                .map_err(queue_execution_error);
         }
         let all = CqlStatement::with_consistency(DOMAIN_QUEUE_DELETE_BEFORE, Consistency::All);
         match executor.exec(&all, values()) {
@@ -1172,13 +1195,19 @@ impl DomainMetadataPersistence for CassandraDomainMetadataPersistence {
             }
             result => result,
         }
-        .map_err(|error| error.to_string())
+        .map_err(queue_execution_error)
     }
 
     fn get_domain_replication_ack_levels(
         &self,
     ) -> Result<std::collections::HashMap<String, i64>, String> {
         CassandraDomainMetadataPersistence::get_domain_replication_ack_levels(self)
+    }
+
+    fn get_domain_replication_ack_levels_typed(
+        &self,
+    ) -> Result<std::collections::HashMap<String, i64>, PersistenceError> {
+        self.get_queue_ack_levels(DOMAIN_REPLICATION_QUEUE_TYPE)
     }
 
     fn update_domain_replication_ack_level(
@@ -1237,44 +1266,86 @@ mod tests {
                 "cluster1",
             )
             .with_queue_settings(fence, Arc::new(|| true))
+            .unwrap()
         };
         let delayed = writer(true);
         let active = writer(true);
         let legacy = writer(false);
         let now = Utc::now();
-        assert_eq!(active.enqueue_domain_replication_message(vec![10]).unwrap(), 0);
+        assert_eq!(
+            active.enqueue_domain_replication_message(vec![10]).unwrap(),
+            0
+        );
         let (watermark, stale_id) = delayed.fenced_queue_candidate(now).unwrap();
         assert_eq!((watermark, stale_id), (Some(0), 1));
 
         for id in 1..=2 {
-            assert_eq!(active.enqueue_domain_replication_message(vec![11]).unwrap(), id);
+            assert_eq!(
+                active.enqueue_domain_replication_message(vec![11]).unwrap(),
+                id
+            );
         }
-        assert_eq!(active.enqueue_domain_replication_dlq_message(vec![13]).unwrap(), 0);
-        active.update_domain_replication_ack_level("standby".into(), 2).unwrap();
+        assert_eq!(
+            active
+                .enqueue_domain_replication_dlq_message(vec![13])
+                .unwrap(),
+            0
+        );
+        active
+            .update_domain_replication_ack_level("standby".into(), 2)
+            .unwrap();
         assert!(legacy.delete_domain_replication_messages_before(2).is_err());
-        assert_eq!(active.read_domain_replication_messages(-1, 10).unwrap().len(), 3);
+        assert_eq!(
+            active
+                .read_domain_replication_messages(-1, 10)
+                .unwrap()
+                .len(),
+            3
+        );
         active.delete_domain_replication_messages_before(2).unwrap();
 
         let rows = active.read_domain_replication_messages(-1, 10).unwrap();
         assert!(rows.into_iter().map(|row| row.id).eq([2]));
         assert_eq!(active.domain_replication_dlq_size().unwrap(), 1);
-        assert!(!delayed.try_enqueue_fenced(watermark, stale_id, &[12], now).unwrap());
-        assert_eq!(delayed.enqueue_domain_replication_message(vec![12]).unwrap(), 3);
+        assert!(!delayed
+            .try_enqueue_fenced(watermark, stale_id, &[12], now)
+            .unwrap());
+        assert_eq!(
+            delayed
+                .enqueue_domain_replication_message(vec![12])
+                .unwrap(),
+            3
+        );
         let rows = active.read_domain_replication_messages(2, 10).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, 3);
         assert_eq!(rows[0].payload, [12]);
-        assert_eq!(active.get_domain_replication_ack_levels().unwrap()["standby"], 2);
+        assert_eq!(
+            active.get_domain_replication_ack_levels().unwrap()["standby"],
+            2
+        );
 
         // An ack above the current tail can remove every message. The static
         // watermark remains, and the next insert still advances past the ack.
         let (watermark, stale_id) = delayed.fenced_queue_candidate(now).unwrap();
-        active.update_domain_replication_ack_level("standby".into(), 9).unwrap();
+        active
+            .update_domain_replication_ack_level("standby".into(), 9)
+            .unwrap();
         active.delete_domain_replication_messages_before(9).unwrap();
         assert_eq!(active.queue_watermark().unwrap(), Some(9));
-        assert!(active.read_domain_replication_messages(-1, 10).unwrap().is_empty());
-        assert!(!delayed.try_enqueue_fenced(watermark, stale_id, &[14], now).unwrap());
-        assert_eq!(delayed.enqueue_domain_replication_message(vec![14]).unwrap(), 10);
+        assert!(active
+            .read_domain_replication_messages(-1, 10)
+            .unwrap()
+            .is_empty());
+        assert!(!delayed
+            .try_enqueue_fenced(watermark, stale_id, &[14], now)
+            .unwrap());
+        assert_eq!(
+            delayed
+                .enqueue_domain_replication_message(vec![14])
+                .unwrap(),
+            10
+        );
         println!("delayed writes rejected after purge, retried IDs 3 and 10 visible");
     }
 

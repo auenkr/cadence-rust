@@ -428,6 +428,21 @@ impl DomainMetadataPersistence for LimitedDomains {
         update_domain_replication_dlq_ack_level(cluster_name: String, message_id: i64) -> ();
         get_domain_audit_logs(domain_id: &str, operation_type: i32, page_size: usize, page_token: Option<&[u8]>) -> cadence_persistence::domain_audit::DomainAuditLogPage;
     }
+    fn delete_domain_replication_messages_before_typed(
+        &self,
+        message_id: i64,
+    ) -> Result<(), PersistenceError> {
+        self.gate.busy_p()?;
+        self.inner.delete_domain_replication_messages_before_typed(message_id)
+    }
+
+    fn get_domain_replication_ack_levels_typed(
+        &self,
+    ) -> Result<std::collections::HashMap<String, i64>, PersistenceError> {
+        self.gate.busy_p()?;
+        self.inner.get_domain_replication_ack_levels_typed()
+    }
+
     fn enqueue_domain_replication_dlq_message_typed(
         &self,
         payload: Vec<u8>,
