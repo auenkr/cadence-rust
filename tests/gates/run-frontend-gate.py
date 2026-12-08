@@ -1085,7 +1085,9 @@ try:
             if arm == 'go':
                 ready = wait_go_services(process, ['worker'], f'{phase}-go-worker-ready')
             else:
-                ready = wait_port(ports['WORKER_PORT'], 120, process)
+                ready = wait_service_markers(process, {'worker started\n'}, f'{phase}-rust-worker-ready')
+                if not ready:
+                    raise RuntimeError(f'{phase} Worker did not start')
                 runtime = subprocess.check_output(
                     ['sha256sum', f'/proc/{procs[process].pid}/exe'], text=True)
                 (work / f'{phase}-rust-runtime.sha256').write_text(runtime)

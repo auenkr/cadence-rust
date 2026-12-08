@@ -69,6 +69,8 @@ def verify_scanner(*, work, cli, cassandra, start_worker, stop_worker, record):
             raise RuntimeError(f"missing {suffix} blob for {SOURCE}")
 
     cadence("register-fixture-domain", DOMAIN, "domain", "register", "--rd", "1")
+    # Go Frontend and History refresh the domain cache every ten seconds.
+    time.sleep(12)
     source_run = start_workflow(SOURCE, DOMAIN, "scanner-fixture", "never-polled")
     rows = (f"SELECT JSON shard_id, run_id FROM executions WHERE workflow_id = '{SOURCE}' "
             "ALLOW FILTERING")
@@ -86,6 +88,8 @@ def verify_scanner(*, work, cli, cassandra, start_worker, stop_worker, record):
     record("isolated-missing-history-fixture", True, source_run)
 
     start_worker("scan")
+    # The first Worker start also registers cadence-system when it is missing.
+    time.sleep(12)
     scan_run = start_workflow(SCANNER, "cadence-system", "cadence-sys-executions-scanner-workflow",
                               "cadence-sys-executions-scanner-tasklist-0",
                               {"Shards": {"List": [concrete[0]["shard_id"]]}})
