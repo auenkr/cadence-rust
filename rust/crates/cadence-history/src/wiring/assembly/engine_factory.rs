@@ -234,7 +234,7 @@ pub fn build_engine(
     replication: ReplicationParts,
 ) -> Arc<HistoryEngine> {
     let start_host = super::engine_start::EngineStartHost::new(core.clone(), env.config.clone());
-    let dlq_processor = build_dlq_processor(env, shard);
+    let dlq_processor = build_dlq_processor(env, &core);
     let failover_host = super::engine_start::EngineFailoverHost::new(
         shard.clone(),
         env.domain_cache.clone(),
@@ -374,13 +374,15 @@ fn reapply_signal_events(
 /// The shard's task reinjector is bound to `ShardTaskReinjector`, as for the queue processors.
 fn build_dlq_processor(
     env: &Arc<HistoryEnv>,
-    shard: &Arc<ShardContext>,
+    core: &Arc<EngineCore>,
 ) -> Arc<dyn crate::taskdlq::Processor> {
-    let task_shard =
-        crate::wiring::assembly::shard_factory::TaskShardContext::new(env.clone(), shard.clone());
+    let task_shard = crate::wiring::assembly::shard_factory::TaskShardContext::new(
+        env.clone(),
+        core.shard.clone(),
+    );
     task_shard.reinjector.bind(
         crate::wiring::assembly::shard_factory::ShardTaskReinjector::new(
-            shard.clone(),
+            core.clone(),
             env.clone(),
         ),
     );

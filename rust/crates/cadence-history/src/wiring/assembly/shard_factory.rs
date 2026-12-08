@@ -21,6 +21,7 @@ use cadence_persistence::sqlblobs;
 
 use crate::task::deps as task;
 use crate::taskdlq::interface::TaskReinjector;
+use super::engine_cache::EngineCore;
 use crate::wiring::assembly::env::HistoryEnv;
 use crate::wiring::resources::domain_cache::HistoryDomainCache;
 
@@ -290,13 +291,13 @@ impl TaskReinjector for ReinjectorSlot {
 /// `ExecutionManager.CreateHistoryTasks`. SQL stores return Go's
 /// `errHistoryTasksNotImplemented`; Cassandra performs the write.
 pub struct ShardTaskReinjector {
-    shard: Arc<ShardContext>,
+    core: Arc<EngineCore>,
     env: Arc<HistoryEnv>,
 }
 
 impl ShardTaskReinjector {
-    pub fn new(shard: Arc<ShardContext>, env: Arc<HistoryEnv>) -> Arc<Self> {
-        Arc::new(Self { shard, env })
+    pub fn new(core: Arc<EngineCore>, env: Arc<HistoryEnv>) -> Arc<Self> {
+        Arc::new(Self { core, env })
     }
 
     async fn timer_cluster(
@@ -305,7 +306,7 @@ impl ShardTaskReinjector {
         domain: &task::DomainCacheEntry,
     ) -> task::Result<String> {
         if timer.version == task::EMPTY_VERSION
-            || (self.env.config.enable_timer_queue_v2)(self.shard.shard_id())
+            || (self.env.config.enable_timer_queue_v2)(self.core.shard.shard_id())
         {
             return Ok(self.env.cluster.metadata().current_cluster_name.clone());
         }
@@ -479,6 +480,7 @@ impl TaskReinjector for ShardTaskReinjector {
         _ctx: &CancellationToken,
         tasks: Vec<Arc<dyn task::PersistenceTask>>,
     ) -> Result<(), task::TaskError> {
+        let shard = &self.core.shard;
         let closed = |s: &ShardContext| match s.closed_error() {
             Some(ShardContextError::ShardClosed { closed_at_nanos }) => {
                 Some(task::TaskError::ShardClosed {
@@ -487,7 +489,7 @@ impl TaskReinjector for ShardTaskReinjector {
             }
             _ => None,
         };
-        if let Some(e) = closed(&self.shard) {
+        if let Some(e) = closed(shard) {
             return Err(e);
         }
         // Group by (domain, workflow); Go iterates a map, order is not significant.
@@ -510,7 +512,7 @@ impl TaskReinjector for ShardTaskReinjector {
         }
 
         // Go takes the shard lock from id allocation through the write.
-        let _gate = self.shard.lock_task_writes().await;
+        let _gate = shard.lock_task_writes().await;
         let shard_err = |e: ShardContextError| task::TaskError::InternalService(e.to_string());
         let mut max_read_level = 0i64;
         let mut transfer = Vec::new();
@@ -540,7 +542,7 @@ impl TaskReinjector for ShardTaskReinjector {
                 .iter()
                 .map(|t| (0, t.visibility_time_unix_nanos))
                 .collect();
-            self.shard
+            shard
                 .allocate_transfer_ids(&mut slots, &mut max_read_level)
                 .map_err(shard_err)?;
             // DLQ reads set transfer visibility to epoch. Go only updates
@@ -552,7 +554,7 @@ impl TaskReinjector for ShardTaskReinjector {
             for t in tm.iter_mut() {
                 let cluster = self.timer_cluster(t, entry).await?;
                 let mut slot = [(0i64, t.visibility_timestamp_unix_nanos)];
-                self.shard
+                shard
                     .allocate_timer_ids(&cluster, &mut slot)
                     .map_err(shard_err)?;
                 t.task_id = slot[0].0;
@@ -606,38 +608,49 @@ impl TaskReinjector for ShardTaskReinjector {
             );
         }
 
-        if let Some(e) = closed(&self.shard) {
+        if let Some(e) = closed(shard) {
             return Err(e);
         }
+        // Go's notifyingExecutionManager calls onCreateHistoryTasks before
+        // returning to the shard, while the task write lock is still held.
+        let mut guard = self.core.write_cancel_guard(&transfer, &timer);
         let res = self
-            .env
-            .persistence
+            .core
             .executions
             .create_history_tasks(pc::CreateHistoryTasksRequest {
-                shard_id: self.shard.shard_id(),
-                range_id: self.shard.range_id(),
-                current_timestamp_unix_nanos: self.shard.now(),
+                shard_id: shard.shard_id(),
+                range_id: shard.range_id(),
+                current_timestamp_unix_nanos: shard.now(),
                 tasks_by_category,
             })
             .await;
+        guard.disarm();
         match res {
             Ok(()) => {
-                self.shard.update_max_read_level(max_read_level);
+                shard.update_max_read_level(max_read_level);
+                self.core.notify_tasks(&transfer, &timer);
                 Ok(())
             }
-            Err(pc::PersistenceError::ShardOwnershipLost { .. }) => {
-                tracing::warn!("Closing shard: ReinjectHistoryTasks failed due to stolen shard.");
-                self.shard.close_shard(None);
-                Err(task::TaskError::ShardOwnershipLost(
-                    "ReinjectHistoryTasks: shard ownership lost".into(),
-                ))
-            }
-            Err(pc::PersistenceError::ServiceBusy(message)) => {
-                Err(task::TaskError::ServiceBusy(message))
-            }
             Err(e) => {
-                tracing::error!(error = %e, "Failed to re-inject history DLQ tasks into the executions table.");
-                Err(task::TaskError::InternalService(e.to_string()))
+                self.core.notify_tasks_after_failed_write(&e, &transfer, &timer);
+                match e {
+                    pc::PersistenceError::ShardOwnershipLost { .. } => {
+                        tracing::warn!(
+                            "Closing shard: ReinjectHistoryTasks failed due to stolen shard."
+                        );
+                        shard.close_shard(None);
+                        Err(task::TaskError::ShardOwnershipLost(
+                            "ReinjectHistoryTasks: shard ownership lost".into(),
+                        ))
+                    }
+                    pc::PersistenceError::ServiceBusy(message) => {
+                        Err(task::TaskError::ServiceBusy(message))
+                    }
+                    other => {
+                        tracing::error!(error = %other, "Failed to re-inject history DLQ tasks into the executions table.");
+                        Err(task::TaskError::InternalService(other.to_string()))
+                    }
+                }
             }
         }
     }
