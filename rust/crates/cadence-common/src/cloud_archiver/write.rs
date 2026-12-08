@@ -440,7 +440,9 @@ impl<'a> HistoryIterator<'a> {
                 return Err(error);
             };
             if remaining.is_zero() {
-                return Err(ArchiverError::Other("archive aborted because context timed out".into()));
+                return Err(ArchiverError::Other(
+                    "archive aborted because context timed out".into(),
+                ));
             }
             if !matches!(error, ArchiverError::Internal(_)) {
                 return Err(error);
@@ -467,7 +469,11 @@ impl<'a> HistoryIterator<'a> {
                         }
                         std::thread::sleep(next.unwrap_or_default().min(remaining));
                         previous = Some(error);
-                        if self.source.history_retry_remaining().is_some_and(|left| left.is_zero()) {
+                        if self
+                            .source
+                            .history_retry_remaining()
+                            .is_some_and(|left| left.is_zero())
+                        {
                             break Err(previous.expect("last persistence error"));
                         }
                     }

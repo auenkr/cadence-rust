@@ -96,13 +96,19 @@ fn custom(reason: &str, message: Option<String>) -> ActivityFailure {
     }
 }
 
-async fn describe<B: Backend>(b: &B, name: &str, deadline: Option<Instant>) -> Result<DomainInfo, ActivityFailure> {
-    b.describe_domain(name, deadline).await.map_err(|e| match e {
-        DescribeError::NotFound => custom(ERR_DOMAIN_DOES_NOT_EXIST_NON_RETRYABLE, None),
-        DescribeError::Other(m) => {
-            ActivityFailure::generic(format!("failed to describe domain: {m}"))
-        }
-    })
+async fn describe<B: Backend>(
+    b: &B,
+    name: &str,
+    deadline: Option<Instant>,
+) -> Result<DomainInfo, ActivityFailure> {
+    b.describe_domain(name, deadline)
+        .await
+        .map_err(|e| match e {
+            DescribeError::NotFound => custom(ERR_DOMAIN_DOES_NOT_EXIST_NON_RETRYABLE, None),
+            DescribeError::Other(m) => {
+                ActivityFailure::generic(format!("failed to describe domain: {m}"))
+            }
+        })
 }
 
 pub async fn check_active_pollers<B: Backend>(
@@ -244,16 +250,23 @@ impl GrpcBackend {
 }
 
 impl Backend for GrpcBackend {
-    async fn describe_domain(&self, name: &str, deadline: Option<Instant>) -> Result<DomainInfo, DescribeError> {
+    async fn describe_domain(
+        &self,
+        name: &str,
+        deadline: Option<Instant>,
+    ) -> Result<DomainInfo, DescribeError> {
         use pb::domain_api_client::DomainApiClient;
         let mut api =
             DomainApiClient::with_interceptor(self.local.clone(), FrontendMetadata::ClientBean);
         let resp = api
-            .describe_domain(frontend_request(pb::DescribeDomainRequest {
-                describe_by: Some(pb::describe_domain_request::DescribeBy::Name(
-                    name.to_owned(),
-                )),
-            }, deadline))
+            .describe_domain(frontend_request(
+                pb::DescribeDomainRequest {
+                    describe_by: Some(pb::describe_domain_request::DescribeBy::Name(
+                        name.to_owned(),
+                    )),
+                },
+                deadline,
+            ))
             .await
             .map_err(|s| {
                 if s.code() == tonic::Code::NotFound
@@ -290,9 +303,12 @@ impl Backend for GrpcBackend {
             })?
         };
         let resp = WorkflowApiClient::with_interceptor(channel, FrontendMetadata::ClientBean)
-            .get_task_lists_by_domain(frontend_request(pb::GetTaskListsByDomainRequest {
-                domain: domain.to_owned(),
-            }, deadline))
+            .get_task_lists_by_domain(frontend_request(
+                pb::GetTaskListsByDomainRequest {
+                    domain: domain.to_owned(),
+                },
+                deadline,
+            ))
             .await
             .map_err(|s| TaskListsError::Fetch(s.message().to_owned()))?
             .into_inner();
@@ -307,25 +323,33 @@ impl Backend for GrpcBackend {
         })
     }
 
-    async fn disable_archival(&self, domain: &str, token: &str, deadline: Option<Instant>) -> Result<(bool, bool), String> {
+    async fn disable_archival(
+        &self,
+        domain: &str,
+        token: &str,
+        deadline: Option<Instant>,
+    ) -> Result<(bool, bool), String> {
         use pb::domain_api_client::DomainApiClient;
         let disabled = pb::ArchivalStatus::Disabled as i32;
         let mut api =
             DomainApiClient::with_interceptor(self.local.clone(), FrontendMetadata::ClientBean);
         let resp = api
-            .update_domain(frontend_request(pb::UpdateDomainRequest {
-                security_token: token.to_owned(),
-                name: domain.to_owned(),
-                history_archival_status: disabled,
-                visibility_archival_status: disabled,
-                update_mask: Some(prost_types::FieldMask {
-                    paths: vec![
-                        "history_archival_status".to_owned(),
-                        "visibility_archival_status".to_owned(),
-                    ],
-                }),
-                ..Default::default()
-            }, deadline))
+            .update_domain(frontend_request(
+                pb::UpdateDomainRequest {
+                    security_token: token.to_owned(),
+                    name: domain.to_owned(),
+                    history_archival_status: disabled,
+                    visibility_archival_status: disabled,
+                    update_mask: Some(prost_types::FieldMask {
+                        paths: vec![
+                            "history_archival_status".to_owned(),
+                            "visibility_archival_status".to_owned(),
+                        ],
+                    }),
+                    ..Default::default()
+                },
+                deadline,
+            ))
             .await
             .map_err(|s| s.message().to_owned())?
             .into_inner();
@@ -336,13 +360,21 @@ impl Backend for GrpcBackend {
         ))
     }
 
-    async fn deprecate_domain(&self, domain: &str, token: &str, deadline: Option<Instant>) -> Result<(), String> {
+    async fn deprecate_domain(
+        &self,
+        domain: &str,
+        token: &str,
+        deadline: Option<Instant>,
+    ) -> Result<(), String> {
         use pb::domain_api_client::DomainApiClient;
         DomainApiClient::with_interceptor(self.local.clone(), FrontendMetadata::ClientBean)
-            .deprecate_domain(frontend_request(pb::DeprecateDomainRequest {
-                security_token: token.to_owned(),
-                name: domain.to_owned(),
-            }, deadline))
+            .deprecate_domain(frontend_request(
+                pb::DeprecateDomainRequest {
+                    security_token: token.to_owned(),
+                    name: domain.to_owned(),
+                },
+                deadline,
+            ))
             .await
             .map(|_| ())
             .map_err(|s| s.message().to_owned())
@@ -351,10 +383,13 @@ impl Backend for GrpcBackend {
     async fn count_open(&self, domain: &str, deadline: Option<Instant>) -> Result<i64, String> {
         use pb::visibility_api_client::VisibilityApiClient;
         VisibilityApiClient::with_interceptor(self.local.clone(), FrontendMetadata::ClientBean)
-            .count_workflow_executions(frontend_request(pb::CountWorkflowExecutionsRequest {
-                domain: domain.to_owned(),
-                query: "CloseTime = missing".to_owned(),
-            }, deadline))
+            .count_workflow_executions(frontend_request(
+                pb::CountWorkflowExecutionsRequest {
+                    domain: domain.to_owned(),
+                    query: "CloseTime = missing".to_owned(),
+                },
+                deadline,
+            ))
             .await
             .map(|r| r.into_inner().count)
             .map_err(|s| s.message().to_owned())
@@ -378,7 +413,11 @@ mod tests {
     }
 
     impl Backend for Fake {
-        async fn describe_domain(&self, _: &str, _: Option<Instant>) -> Result<DomainInfo, DescribeError> {
+        async fn describe_domain(
+            &self,
+            _: &str,
+            _: Option<Instant>,
+        ) -> Result<DomainInfo, DescribeError> {
             if self.missing {
                 Err(DescribeError::NotFound)
             } else {
@@ -401,11 +440,21 @@ mod tests {
                 .map(|(_, l)| l.clone())
                 .unwrap_or_default())
         }
-        async fn disable_archival(&self, _: &str, _: &str, _: Option<Instant>) -> Result<(bool, bool), String> {
+        async fn disable_archival(
+            &self,
+            _: &str,
+            _: &str,
+            _: Option<Instant>,
+        ) -> Result<(bool, bool), String> {
             *self.updates.lock().unwrap() += 1;
             Ok(self.update_result)
         }
-        async fn deprecate_domain(&self, _: &str, _: &str, _: Option<Instant>) -> Result<(), String> {
+        async fn deprecate_domain(
+            &self,
+            _: &str,
+            _: &str,
+            _: Option<Instant>,
+        ) -> Result<(), String> {
             Ok(())
         }
         async fn count_open(&self, _: &str, _: Option<Instant>) -> Result<i64, String> {

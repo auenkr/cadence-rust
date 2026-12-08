@@ -311,7 +311,10 @@ impl WorkerService {
                         crate::diagnostics::verify_domain(&client).await?;
                         tasks.extend(spawn_worker_pool(
                             client.clone(),
-                            (crate::workercommon::SYSTEM_DOMAIN, crate::diagnostics::TASK_LIST),
+                            (
+                                crate::workercommon::SYSTEM_DOMAIN,
+                                crate::diagnostics::TASK_LIST,
+                            ),
                             workflows,
                             activities,
                             &identity,
@@ -334,7 +337,10 @@ impl WorkerService {
                         crate::failovermanager::register_sdk(&mut workflows, &mut activities, fc);
                         tasks.extend(spawn_worker_pool(
                             client.clone(),
-                            (crate::workercommon::SYSTEM_DOMAIN, crate::failovermanager::TASK_LIST),
+                            (
+                                crate::workercommon::SYSTEM_DOMAIN,
+                                crate::failovermanager::TASK_LIST,
+                            ),
                             workflows,
                             activities,
                             &identity,

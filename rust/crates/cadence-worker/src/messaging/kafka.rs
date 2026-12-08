@@ -90,9 +90,11 @@ pub fn apply_auth(cc: &mut ClientConfig, tls: &KafkaTls, sasl: &KafkaSasl) -> Re
     cc.set("security.protocol", protocol);
     if tls.enabled {
         let mut ca_pem = String::new();
-        for file in tls.ca_files.iter().chain(
-            std::iter::once(&tls.ca_file).filter(|file| !file.is_empty()),
-        ) {
+        for file in tls
+            .ca_files
+            .iter()
+            .chain(std::iter::once(&tls.ca_file).filter(|file| !file.is_empty()))
+        {
             ca_pem.push_str(
                 &std::fs::read_to_string(file)
                     .map_err(|error| format!("reading Kafka CA file {file}: {error}"))?,

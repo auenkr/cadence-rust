@@ -50,10 +50,7 @@ pub struct ActivityInfo {
 }
 
 /// Go SDK WithActivityTask takes the earlier deadline for this attempt.
-fn activity_remaining(
-    task: &pb::PollForActivityTaskResponse,
-    now: SystemTime,
-) -> Option<Duration> {
+fn activity_remaining(task: &pb::PollForActivityTaskResponse, now: SystemTime) -> Option<Duration> {
     fn end(time: &prost_types::Timestamp, timeout: &prost_types::Duration) -> i128 {
         (i128::from(time.seconds) + i128::from(timeout.seconds)) * 1_000_000_000
             + i128::from(time.nanos)
@@ -118,7 +115,8 @@ impl ActivityContext {
     }
 
     pub(crate) fn remaining_time(&self) -> Option<Duration> {
-        self.deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()))
+        self.deadline
+            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -413,7 +411,6 @@ impl ActivityWorker {
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {

@@ -740,14 +740,20 @@ mod tests {
 
     #[tokio::test]
     async fn retry_returns_the_previous_error_when_stop_interrupts_an_attempt() {
-        let s = Scavenger::new(Arc::new(CountingStore::default()), metrics::noop(), Options::default());
+        let s = Scavenger::new(
+            Arc::new(CountingStore::default()),
+            metrics::noop(),
+            Options::default(),
+        );
         s.alive.store(true, Ordering::SeqCst);
         let scavenger = s.clone();
         let calls = Arc::new(AtomicI64::new(0));
         let result: R<()> = s
             .retry_forever(move || {
                 if calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                    Err(MatchingTaskStoreError::ConditionFailed("original error".into()))
+                    Err(MatchingTaskStoreError::ConditionFailed(
+                        "original error".into(),
+                    ))
                 } else {
                     scavenger.request_stop();
                     Err(MatchingTaskStoreError::Backend {
@@ -757,12 +763,18 @@ mod tests {
                 }
             })
             .await;
-        assert!(matches!(result, Err(MatchingTaskStoreError::ConditionFailed(message)) if message == "original error"));
+        assert!(
+            matches!(result, Err(MatchingTaskStoreError::ConditionFailed(message)) if message == "original error")
+        );
     }
 
     #[tokio::test]
     async fn delete_does_not_retry_an_initial_nonbusy_error() {
-        let s = Scavenger::new(Arc::new(CountingStore::default()), metrics::noop(), Options::default());
+        let s = Scavenger::new(
+            Arc::new(CountingStore::default()),
+            metrics::noop(),
+            Options::default(),
+        );
         s.alive.store(true, Ordering::SeqCst);
         let result: R<()> = s
             .retry(|| Err(MatchingTaskStoreError::NotFound), throttled)

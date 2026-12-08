@@ -1176,7 +1176,9 @@ async fn identify_issues_activity(
     let mut client = dc.client.clone();
     let tags = [("cadence_role", "frontend_client")];
     let timeout = Duration::from_secs(60);
-    let activity_limit = actx.remaining_time().map_or(timeout, |left| left.min(timeout));
+    let activity_limit = actx
+        .remaining_time()
+        .map_or(timeout, |left| left.min(timeout));
     let history_deadline = std::time::Instant::now() + activity_limit;
     let fetch = async {
         let mut events = Vec::new();
