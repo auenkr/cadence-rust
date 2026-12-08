@@ -14,12 +14,11 @@ import (
 	"github.com/uber/cadence/service/worker/archiver"
 	"github.com/uber/cadence/service/worker/batcher"
 	"github.com/uber/cadence/service/worker/parentclosepolicy"
-	"github.com/uber/cadence/service/worker/scanner"
+	_ "github.com/uber/cadence/service/worker/scanner"
 	"go.uber.org/cadence/.gen/go/cadence/workflowserviceclient"
 	"go.uber.org/cadence/activity"
 	"go.uber.org/cadence/client"
 	"go.uber.org/cadence/worker"
-	"go.uber.org/cadence/workflow"
 )
 
 func captureSystemWorkflows(ctx context.Context, rpc workflowserviceclient.Interface, historyRPC apiv1.WorkflowAPIYARPCClient) error {
@@ -27,18 +26,15 @@ func captureSystemWorkflows(ctx context.Context, rpc workflowserviceclient.Inter
 	const scannerName = "cadence-sys-tl-scanner-workflow"
 	const parentName = "cadence-sys-parent-close-policy-workflow"
 	w := worker.New(rpc, domain, captureList, worker.Options{DisableStickyExecution: true})
-	w.RegisterWorkflowWithOptions(scanner.TaskListScannerWorkflow, workflow.RegisterOptions{Name: scannerName})
-	w.RegisterWorkflowWithOptions(batcher.BatchWorkflowV2, workflow.RegisterOptions{Name: batcher.BatchWFV2TypeName})
-	w.RegisterWorkflowWithOptions(parentclosepolicy.ProcessorWorkflow, workflow.RegisterOptions{Name: parentName})
-	// These controlled handlers keep external state out of replay. The actual
-	// Go workflows still make every decision and persist it via Go Frontend.
+	// The system packages register their production workflows at init. Override
+	// only their activities on this task list to keep external state out of replay.
 	w.RegisterActivityWithOptions(func() error { return nil },
-		activity.RegisterOptions{Name: "cadence-sys-tl-scanner-scvg-activity"})
+		activity.RegisterOptions{Name: "cadence-sys-tl-scanner-scvg-activity", DisableAlreadyRegisteredCheck: true})
 	w.RegisterActivityWithOptions(func(batcher.BatchParams) (batcher.HeartBeatDetails, error) {
 		return batcher.HeartBeatDetails{}, nil
-	}, activity.RegisterOptions{Name: "cadence-sys-batch-activity-v2"})
+	}, activity.RegisterOptions{Name: "cadence-sys-batch-activity-v2", DisableAlreadyRegisteredCheck: true})
 	w.RegisterActivityWithOptions(func(parentclosepolicy.Request) error { return nil },
-		activity.RegisterOptions{Name: "cadence-sys-parent-close-policy-activity"})
+		activity.RegisterOptions{Name: "cadence-sys-parent-close-policy-activity", DisableAlreadyRegisteredCheck: true})
 	if err := w.Start(); err != nil {
 		return err
 	}
