@@ -2,14 +2,22 @@
 //! (Go `visibilityManagerImpl` over `sqlVisibilityStore`).
 #![allow(clippy::result_large_err)]
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use cadence_api::enums::{WorkflowExecutionCloseStatus, WorkflowExecutionStatus};
 use cadence_api::errors::CadenceError;
 use cadence_api::service_types as st;
 use cadence_api::types as ty;
+use cadence_persistence::rate_limited::{PersistenceLimiter, PERSISTENCE_LIMIT_EXCEEDED};
 use cadence_persistence::visibility_reader::{
     decode_memo, list_page, VisibilityError, VisibilityFilter, VisibilityRow, VisibilityStore,
+};
+
+use cadence_service_core::matching_metrics::{
+    persistence_host_name, record_persistence_host_latency, record_persistence_manual_latency,
+    HistogramSpec, MetricEvent, MetricKind, MetricSink, MetricValue,
 };
 
 use crate::workflow_backend::{bad_request, internal, to_json, ProductionBackend};
@@ -87,6 +95,8 @@ fn time_us(value: &serde_json::Value, key: &str) -> i64 {
 /// Advanced-visibility (Elasticsearch/OpenSearch) read binding.
 #[derive(Clone)]
 pub struct EsBinding {
+    pub store_name: &'static str,
+    pub limiter: Option<Arc<PersistenceLimiter>>,
     pub es: Arc<crate::es_visibility::EsVisibility>,
     pub attrs: Arc<
         dyn Fn() -> std::collections::HashMap<String, cadence_api::enums::IndexedValueType>
@@ -95,6 +105,13 @@ pub struct EsBinding {
     >,
     /// Go `system.readVisibilityStoreName` (per domain name, default `es`).
     pub read_store: Arc<dyn Fn(&str) -> String + Send + Sync>,
+}
+
+pub(crate) fn admit_advanced_query(limiter: Option<&PersistenceLimiter>) -> Result<(), CadenceError> {
+    if limiter.is_some_and(|limiter| !limiter.allow()) {
+        return Err(map_error(VisibilityError::ServiceBusy(PERSISTENCE_LIMIT_EXCEEDED.into())));
+    }
+    Ok(())
 }
 
 /// Go `chooseVisibilityManagerForRead`: the first comma-separated store wins;
@@ -120,6 +137,105 @@ pub(crate) enum EsOp {
     List,
     Scan,
     Count,
+}
+
+impl EsOp {
+    fn name(self) -> &'static str {
+        match self {
+            Self::List => "ListWorkflowExecutions",
+            Self::Scan => "ScanWorkflowExecutions",
+            Self::Count => "CountWorkflowExecutions",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum QueryStore {
+    Db,
+    Elasticsearch,
+    Pinot,
+}
+
+struct QueryMetrics<'a> {
+    sink: &'a dyn MetricSink,
+    tags: BTreeMap<String, String>,
+    requests: &'static str,
+    latency: &'static str,
+    histogram: &'static str,
+    histogram_spec: HistogramSpec,
+    bad_request: &'static str,
+    busy: &'static str,
+    errors: &'static str,
+    store: QueryStore,
+}
+
+impl<'a> QueryMetrics<'a> {
+    fn new(sink: &'a dyn MetricSink, op: EsOp, domain: &str, store: QueryStore) -> Self {
+        let mut tags = BTreeMap::from([("operation".into(), op.name().into())]);
+        let (requests, latency, histogram, histogram_spec, bad_request, busy, errors) = match store {
+            QueryStore::Db => {
+                tags.insert("is_retry".into(), "false".into());
+                tags.insert("task_category".into(), "none".into());
+                (
+                    "persistence_requests", "persistence_latency", "persistence_latency_ns",
+                    HistogramSpec::GoDefault1ms100s, "persistence_errors_bad_request",
+                    "persistence_errors_busy", "persistence_errors",
+                )
+            }
+            QueryStore::Elasticsearch => (
+                "elasticsearch_requests_per_domain", "elasticsearch_latency_per_domain",
+                "elasticsearch_latency_per_domain_ns", HistogramSpec::GoMid1ms24h,
+                "elasticsearch_errors_bad_request_per_domain", "elasticsearch_errors_busy_per_domain",
+                "elasticsearch_errors_per_domain",
+            ),
+            QueryStore::Pinot => (
+                "pinot_requests_per_domain", "pinot_latency_per_domain",
+                "pinot_latency_per_domain_ns", HistogramSpec::GoDefault1ms100s,
+                "pinot_errors_bad_request_per_domain", "pinot_errors_busy_per_domain",
+                "pinot_errors_per_domain",
+            ),
+        };
+        if !matches!(store, QueryStore::Db) {
+            tags.insert("domain".into(), domain.into());
+        }
+        Self { sink, tags, requests, latency, histogram, histogram_spec, bad_request, busy, errors, store }
+    }
+
+    fn record(&self, name: &'static str, kind: MetricKind, value: MetricValue, histogram: Option<HistogramSpec>) {
+        self.sink.record(MetricEvent { name, kind, value, histogram, tags: self.tags.clone() });
+    }
+
+    fn counter(&self, name: &'static str) {
+        self.record(name, MetricKind::Counter, MetricValue::Count(1), None);
+    }
+
+    fn finish(&self, op: EsOp, elapsed: Duration, error: Option<&CadenceError>, manual: bool) {
+        self.record(self.latency, MetricKind::Timer, MetricValue::Duration(elapsed), None);
+        self.record(self.histogram, MetricKind::Histogram, MetricValue::Duration(elapsed), Some(self.histogram_spec));
+        if matches!(self.store, QueryStore::Db) {
+            let host = persistence_host_name();
+            if !host.is_empty() {
+                record_persistence_host_latency(self.sink, host, elapsed);
+            }
+            if manual {
+                record_persistence_manual_latency(self.sink, op.name(), elapsed);
+            }
+        }
+        match error {
+            Some(CadenceError::BadRequest(_)) => {
+                self.counter(self.bad_request);
+                if !matches!(self.store, QueryStore::Db) {
+                    self.counter(self.errors);
+                }
+            }
+            Some(CadenceError::ServiceBusy(_)) => {
+                self.counter(self.busy);
+                self.counter(self.errors);
+            }
+            Some(_) => self.counter(self.errors),
+            None => {}
+        }
+    }
 }
 
 pub(crate) fn map_query_error(e: crate::es_query::QueryError) -> CadenceError {
@@ -166,12 +282,81 @@ impl ProductionBackend {
         request: &serde_json::Value,
         op: EsOp,
     ) -> Result<serde_json::Value, CadenceError> {
-        if let Some(pinot) = self.pinot_for_read(request) {
-            return pinot.query_op(request, matches!(op, EsOp::Count)).await;
-        }
-        let Some(binding) = self.es_for_read(request) else {
-            return Err(not_supported());
+        let domain = str_field(request, "domain").unwrap_or_default();
+        let config = if let Some(es) = &self.es {
+            (es.read_store)(&domain)
+        } else if let Some(pinot) = &self.pinot {
+            (pinot.read_store)(&domain)
+        } else {
+            "db".into()
         };
+        let mut stores = config.split(',').map(|name| name.trim().to_ascii_lowercase());
+        let primary = self.query_store(&stores.next().unwrap_or_default()).unwrap_or(QueryStore::Db);
+        if let Some(shadow) = stores.next().and_then(|name| self.query_store(&name)) {
+            let backend = self.clone();
+            let request = request.clone();
+            tokio::spawn(async move {
+                let result = tokio::time::timeout(
+                    std::time::Duration::from_secs(30),
+                    backend.query_store_op(&request, op, shadow),
+                )
+                .await;
+                match result {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(error)) => tracing::error!(%error, "Visibility shadow query failed"),
+                    Err(error) => tracing::error!(%error, "Visibility shadow query timed out"),
+                }
+            });
+        }
+        self.query_store_op(request, op, primary).await
+    }
+
+    fn query_store(&self, name: &str) -> Option<QueryStore> {
+        match name {
+            "db" if self.visibility.is_some() => Some(QueryStore::Db),
+            "pinot" if self.pinot.is_some() => Some(QueryStore::Pinot),
+            name if self.es.as_ref().is_some_and(|es| es.store_name == name) => {
+                Some(QueryStore::Elasticsearch)
+            }
+            _ => None,
+        }
+    }
+
+    async fn query_store_op(
+        &self,
+        request: &serde_json::Value,
+        op: EsOp,
+        store: QueryStore,
+    ) -> Result<serde_json::Value, CadenceError> {
+        let domain = request.get("domain").and_then(serde_json::Value::as_str).unwrap_or_default();
+        let metrics = self.visibility_query_metrics.as_deref()
+            .map(|sink| QueryMetrics::new(sink, op, domain, store));
+        if let Some(metrics) = &metrics {
+            metrics.counter(metrics.requests);
+        }
+        let begin = Instant::now();
+        let result = match store {
+            QueryStore::Db => self
+                .visibility_store()
+                .and_then(|store| store.admit_query().map_err(map_error))
+                .and_then(|()| Err(not_supported())),
+            QueryStore::Pinot => self.pinot.as_ref().expect("selected Pinot store")
+                .query_op(request, matches!(op, EsOp::Count)).await,
+            QueryStore::Elasticsearch => self.query_elasticsearch(request, op).await,
+        };
+        if let Some(metrics) = metrics {
+            metrics.finish(op, begin.elapsed(), result.as_ref().err(), self.visibility_manual_latency);
+        }
+        result
+    }
+
+    async fn query_elasticsearch(
+        &self,
+        request: &serde_json::Value,
+        op: EsOp,
+    ) -> Result<serde_json::Value, CadenceError> {
+        let binding = self.es.clone().expect("selected Elasticsearch store");
+        admit_advanced_query(binding.limiter.as_deref())?;
         let domain_id = str_field(request, "domainUUID").unwrap_or_default();
         let query = str_field(request, "query").unwrap_or_default();
         let page_size = request
@@ -219,6 +404,7 @@ impl ProductionBackend {
         let Some(binding) = self.es_for_read(request) else {
             return Err(not_supported());
         };
+        admit_advanced_query(binding.limiter.as_deref())?;
         let domain_id = str_field(request, "domainUUID").unwrap_or_default();
         let page_size = request
             .get("pageSize")
@@ -471,6 +657,30 @@ mod timestamp_handler_tests {
     use super::*;
     use cadence_service_core::workflow_api::{ApiFuture, CallerContext, WorkflowApi};
     use cadence_thrift::{FromThrift, ToThrift};
+
+    #[test]
+    fn store_query_metrics_match_go_error_counters_and_scope() {
+        use cadence_service_core::matching_metrics::RecordingMetricSink;
+        let sink = RecordingMetricSink::default();
+        let error = not_supported();
+        let db = QueryMetrics::new(&sink, EsOp::Count, "domain", QueryStore::Db);
+        db.counter(db.requests);
+        db.finish(EsOp::Count, Duration::ZERO, Some(&error), false);
+        let es = QueryMetrics::new(&sink, EsOp::Scan, "domain", QueryStore::Elasticsearch);
+        es.counter(es.requests);
+        es.finish(EsOp::Scan, Duration::ZERO, Some(&error), false);
+
+        let events = sink.events();
+        let has = |name: &str| events.iter().any(|event| event.name == name);
+        assert!(has("persistence_errors_bad_request"));
+        assert!(!has("persistence_errors"));
+        assert!(has("elasticsearch_errors_bad_request_per_domain"));
+        assert!(has("elasticsearch_errors_per_domain"));
+        let histogram = events.iter().find(|event| event.name == "elasticsearch_latency_per_domain_ns").unwrap();
+        assert_eq!(histogram.tags["operation"], "ScanWorkflowExecutions");
+        assert_eq!(histogram.tags["domain"], "domain");
+        assert_eq!(histogram.histogram, Some(HistogramSpec::GoMid1ms24h));
+    }
 
     #[derive(Debug)]
     struct Rows;

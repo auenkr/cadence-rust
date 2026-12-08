@@ -53,6 +53,9 @@ pub struct ProductionBackend {
     pub(crate) es: Option<crate::workflow_visibility::EsBinding>,
     pub(crate) pinot: Option<crate::pinot_visibility::PinotBinding>,
     pub(crate) list_sampler: Option<std::sync::Arc<crate::workflow_visibility::ListSampler>>,
+    pub(crate) visibility_query_metrics:
+        Option<std::sync::Arc<dyn cadence_service_core::matching_metrics::MetricSink>>,
+    pub(crate) visibility_manual_latency: bool,
     header_rules: std::sync::Arc<Vec<cadence_service_core::header_forwarding::HeaderRule>>,
     pub(crate) history_page_size:
         Option<std::sync::Arc<dyn crate::handler_workflow::HistoryPageSizePolicy>>,
@@ -235,6 +238,8 @@ impl ProductionBackend {
             es: None,
             pinot: None,
             list_sampler: None,
+            visibility_query_metrics: None,
+            visibility_manual_latency: false,
             domains: None,
             header_rules: Default::default(),
             matching_lb: None,
@@ -1472,11 +1477,37 @@ pub fn build_workflow_api(
             ),
         ));
     }
+    let advanced_visibility_limiter = || {
+        let rate = ctx.state.admin.dynamic_config.clone();
+        let bypass = rate.clone();
+        cadence_persistence::rate_limited::PersistenceLimiter::build_with_bypass(
+            std::sync::Arc::new(move || {
+                rate.lock().map_or(2000, |overlay| {
+                    cadence_persistence::dynamic_config::integer(
+                        overlay.property_values("frontend.persistenceMaxQPS"),
+                        None,
+                        2000,
+                    )
+                })
+            }),
+            std::sync::Arc::new(|| 0),
+            std::sync::Arc::new(|| Err(())),
+            Some(std::sync::Arc::new(move || {
+                bypass.lock().map_or_else(
+                    |_| Vec::new(),
+                    |overlay| cadence_persistence::dynamic_config::string_list_lenient(
+                        overlay.property_values("system.rateLimiterBypassCallerTypes"),
+                    ),
+                )
+            })),
+        )
+    };
     if let Some(cfg) = ctx.config.persistence.pinot_visibility() {
         let state = ctx.state.clone();
         let cols_overlay = ctx.state.admin.dynamic_config.clone();
         let store_overlay = ctx.state.admin.dynamic_config.clone();
         backend = backend.with_pinot_visibility(crate::pinot_visibility::PinotBinding {
+            limiter: advanced_visibility_limiter(),
             client: cadence_service_core::pinot::client::PinotClient::from_config(
                 &cfg.broker,
                 &cfg.table,
@@ -1526,6 +1557,12 @@ pub fn build_workflow_api(
             });
             let store_overlay = overlay.clone();
             backend = backend.with_es_visibility(crate::workflow_visibility::EsBinding {
+                limiter: advanced_visibility_limiter(),
+                store_name: if ctx.config.persistence.advanced_visibility_store == "os-visibility" {
+                    "os"
+                } else {
+                    "es"
+                },
                 es: std::sync::Arc::new(crate::es_visibility::EsVisibility::new(
                     std::sync::Arc::new(client),
                     index,
@@ -1851,7 +1888,14 @@ pub fn build_workflow_api(
             std::sync::Arc::new(move || domains.global_isolation_groups()),
         )
     };
-    let backend = backend.with_current_cluster(metadata.current_cluster_name.clone());
+    let shared_metrics_sink = frontend_metrics_sink(&ctx.config);
+    let mut backend = backend.with_current_cluster(metadata.current_cluster_name.clone());
+    backend.visibility_query_metrics = Some(
+        cadence_service_core::matching_metrics::with_go_metric_tags_and_rollups(
+            shared_metrics_sink.clone(),
+        ),
+    );
+    backend.visibility_manual_latency = ctx.config.persistence.enable_persistence_latency_histogram_metrics;
     let matching_backend = backend.clone();
     let async_history_client = std::sync::Arc::new(backend.clone());
     let forwarding_backend = crate::wrappers::redirection_runtime::ForwardingBackend::new(
@@ -1859,7 +1903,6 @@ pub fn build_workflow_api(
         metadata.current_cluster_name.clone(),
         remotes.clone(),
     );
-    let shared_metrics_sink = frontend_metrics_sink(&ctx.config);
     let bad_binary_admission = {
         let manager = ctx.state.domain_manager.clone();
         crate::production_hooks::BadBinaryAdmission::new(

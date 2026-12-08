@@ -132,6 +132,8 @@ func scanCountMain(rpc workflowserviceclient.Interface, domain string) error {
 		{"custom-between", "CustomIntField between 41 and 42"},
 		{"no-matches", "CustomKeywordField = 'missing-marker'"},
 		{"invalid-syntax", "CustomKeywordField = "},
+		{"invalid-time", "StartTime > 'bad'"},
+		{"invalid-status", "CloseStatus = 'bad'"},
 		{"unknown-attribute", "NoSuchAttr = 'x'"},
 	}
 	for _, q := range queries {

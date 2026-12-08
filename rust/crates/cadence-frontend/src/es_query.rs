@@ -790,6 +790,22 @@ mod tests {
     }
 
     #[test]
+    fn scan_and_count_keep_go_custom_between_field() {
+        let q = validate_query("CustomKeywordField between 'a' and 'z'", &attrs(), true).unwrap();
+        for dsl in [dsl_for_scan(&q, "d", 3), dsl_for_count(&q, "d")] {
+            assert!(dsl.unwrap().contains("\"`Attr.CustomKeywordField`\""));
+        }
+    }
+
+    #[test]
+    fn scan_and_count_forward_rfc3339_conversion_error() {
+        let query = "StartTime > 'bad'";
+        let expected = bad(r#"Error when parse query: parsing time "bad" as "2006-01-02T15:04:05Z07:00": cannot parse "bad" as "2006""#);
+        assert_eq!(dsl_for_scan(query, "d", 3), Err(expected.clone()));
+        assert_eq!(dsl_for_count(query, "d"), Err(expected));
+    }
+
+    #[test]
     fn dsl_close_status_and_missing() {
         let s = dsl_for_count("CloseStatus > 'FAILED' and CloseTime = missing", "d").unwrap();
         assert!(s.contains("\"CloseStatus\":{\"gt\":\"1\"}"), "{s}");

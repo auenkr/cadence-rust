@@ -71,6 +71,11 @@ pub struct VisibilityFilter {
 
 /// Row source for one physical visibility store.
 pub trait VisibilityStore: Send + Sync + std::fmt::Debug {
+    /// Admission to the visibility manager before a query-based operation.
+    fn admit_query(&self) -> Result<(), VisibilityError> {
+        Ok(())
+    }
+
     fn admin_delete(&self, _domain_id: &str, _run_id: &str) -> Result<(), VisibilityError> {
         Err(VisibilityError::Internal(
             "Visibility deletion is not supported".into(),

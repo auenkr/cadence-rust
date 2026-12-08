@@ -439,6 +439,13 @@ impl MetricSink for PrometheusMetricSink {
                     go_low_1ms100s_bucket_bounds_seconds(),
                     Some(go_low_1ms100s_bucket_bounds_nanos()),
                 )),
+                Some(HistogramSpec::GoMid1ms24h) => {
+                    let bounds = crate::matching_metrics::go_mid_1ms24h_bounds_nanos();
+                    Aggregate::Histogram(HistogramAggregate::new(
+                        bounds.iter().map(|n| *n as f64 / 1_000_000_000.0).collect(),
+                        Some(bounds),
+                    ))
+                }
                 Some(HistogramSpec::GoMid1To16k) => Aggregate::Histogram(HistogramAggregate::new(
                     go_mid_1_to_16k_bucket_bounds(),
                     None,
