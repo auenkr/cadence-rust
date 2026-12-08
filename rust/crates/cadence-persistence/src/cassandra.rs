@@ -16,7 +16,9 @@ use scylla::{
     client::execution_profile::ExecutionProfile,
     client::{session::Session, session_builder::SessionBuilder},
     frame::types::{Consistency, SerialConsistency},
+    response::query_result::QueryResult,
     statement::batch::{Batch, BatchType},
+    value::{CqlValue, Row},
     DeserializeValue, SerializeValue,
 };
 use std::{
@@ -47,6 +49,22 @@ const GRANT_TOKEN: &str = "UPDATE semaphore_tokens SET holder = ?, updated_time 
 const INSERT_OWNER: &str = "INSERT INTO semaphore_tokens (domain_id, semaphore_name, bucket, type, token_id, owner_id, holder, held_token, updated_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) IF NOT EXISTS";
 const RELEASE_TOKEN: &str = "UPDATE semaphore_tokens SET holder = ?, updated_time = ? WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ? AND token_id = ? AND owner_id = ? IF holder = ?";
 const DELETE_OWNER: &str = "DELETE FROM semaphore_tokens WHERE domain_id = ? AND semaphore_name = ? AND bucket = ? AND type = ? AND token_id = ? AND owner_id = ?";
+
+fn semaphore_metadata_insert_applied(result: QueryResult) -> Result<bool, SemaphoreError> {
+    // Cassandra appends the existing row columns only when the insert conflicts.
+    let rows = result
+        .into_rows_result()
+        .map_err(|error| SemaphoreError::Internal(error.to_string()))?;
+    let row = rows
+        .maybe_first_row::<Row>()
+        .map_err(|error| SemaphoreError::Internal(error.to_string()))?;
+    match row.as_ref().and_then(|row| row.columns.first()) {
+        Some(Some(CqlValue::Boolean(applied))) => Ok(*applied),
+        _ => Err(SemaphoreError::Internal(
+            "missing [applied] in semaphore metadata insert result".into(),
+        )),
+    }
+}
 
 /// Current Go Cassandra `task` UDT from schema.cql. Field names are part of
 /// the wire/storage contract and deliberately match the Go UDT exactly.
@@ -358,24 +376,7 @@ impl SemaphorePersistence for CassandraSemaphorePersistence {
             )
             .await
             .map_err(|error| SemaphoreError::Internal(error.to_string()))?;
-        // Cassandra returns `[applied]` plus the previous metadata on a
-        // conditional conflict. Both shapes use the same typed columns.
-        let rows = result
-            .into_rows_result()
-            .map_err(|error| SemaphoreError::Internal(error.to_string()))?;
-        let applied = rows
-            .maybe_first_row::<(
-                bool,
-                Option<Uuid>,
-                Option<String>,
-                Option<i32>,
-                Option<i32>,
-                Option<DateTime<Utc>>,
-            )>()
-            .map_err(|error| SemaphoreError::Internal(error.to_string()))?
-            .map(|(applied, ..)| applied)
-            .unwrap_or(false);
-        if !applied {
+        if !semaphore_metadata_insert_applied(result)? {
             return Err(SemaphoreError::Exists(format!(
                 "semaphore {name:?} already exists"
             )));

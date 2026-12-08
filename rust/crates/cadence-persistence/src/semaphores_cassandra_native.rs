@@ -4,7 +4,7 @@
 //! validates `text` as UTF-8; values returned by it are therefore copied from
 //! the driver's validated text bytes without normalization.
 
-use super::CassandraSemaphorePersistence;
+use super::{semaphore_metadata_insert_applied, CassandraSemaphorePersistence};
 use crate::{
     semaphores::{
         AcquireError, GrantOutcome, SemaphoreError, SemaphoreMetadata, DEFAULT_BUCKET_SIZE,
@@ -192,39 +192,7 @@ impl SemaphorePersistenceBytes for CassandraSemaphorePersistence {
             .query_unpaged(META_INSERT, (did, raw(name), size, bs, now))
             .await
             .map_err(|e| SemaphoreError::Internal(e.to_string()))?;
-        let rows = res
-            .into_rows_result()
-            .map_err(|e| SemaphoreError::Internal(e.to_string()))?;
-        // Cassandra's successful INSERT IF NOT EXISTS response contains only
-        // `[applied]`. On a conflict it appends the existing row columns. Do
-        // not decode the success shape as though nullable existing-row columns
-        // were always present: Scylla checks tuple arity against result
-        // metadata before decoding values.
-        let applied = match rows.column_specs().len() {
-            1 => rows
-                .maybe_first_row::<(bool,)>()
-                .map_err(|e| SemaphoreError::Internal(e.to_string()))?
-                .map(|r| r.0)
-                .unwrap_or(false),
-            6 => rows
-                .maybe_first_row::<(
-                    bool,
-                    Option<Uuid>,
-                    Option<String>,
-                    Option<i32>,
-                    Option<i32>,
-                    Option<DateTime<Utc>>,
-                )>()
-                .map_err(|e| SemaphoreError::Internal(e.to_string()))?
-                .map(|r| r.0)
-                .unwrap_or(false),
-            columns => {
-                return Err(SemaphoreError::Internal(format!(
-                    "unexpected semaphore metadata LWT result shape: {columns} columns"
-                )))
-            }
-        };
-        if !applied {
+        if !semaphore_metadata_insert_applied(res)? {
             return Err(SemaphoreError::Exists(format!(
                 "semaphore {} already exists",
                 name.go_quoted_string()
