@@ -789,7 +789,7 @@ fn get_mutable_state_response(v: h::GetMutableStateResponse) -> Result<Struct, t
     );
     fields.oi32(120, Some(v.event_store_version));
     fields.sbytes(130, &v.current_branch_token);
-    let workflow_state = (1..=7)
+    let workflow_state = (1..=shared::WorkflowState::Preparing as i32)
         .contains(&v.workflow_state)
         .then(|| v.workflow_state - 1);
     fields.oi32(150, workflow_state);
@@ -857,7 +857,7 @@ fn poll_mutable_state_response(v: h::PollMutableStateResponse) -> Result<Struct,
     }
     fields.oi32(
         140,
-        (1..=6)
+        (1..=shared::WorkflowState::Preparing as i32)
             .contains(&v.workflow_state)
             .then(|| v.workflow_state - 1),
     );
