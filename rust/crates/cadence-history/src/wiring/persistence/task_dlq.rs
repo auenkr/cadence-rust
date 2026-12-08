@@ -299,4 +299,142 @@ mod tests {
         assert_eq!(task.get_task_key(), key);
         assert_eq!(task.as_any().downcast_ref::<UserTimerTask>().unwrap().event_id, 9);
     }
+
+    #[tokio::test]
+    #[ignore = "Requires the pinned Go Cassandra schema and Go oracle seed"]
+    async fn cassandra_go_round_trip() {
+        use cadence_persistence::cassandra::{CassandraBlockingSession, CassandraSessionConfig};
+        use crate::task::deps::TaskData;
+
+        let connect = || {
+            let cfg = CassandraSessionConfig::from_parts(["127.0.0.1".into()], 9042, "", "", "cadence").unwrap();
+            let driver = Arc::new(CassandraBlockingSession::connect(&cfg).unwrap());
+            CassandraHistoryTaskDlqManager::new(
+                CassandraHistoryTaskDlqStore::new(driver),
+                None,
+                Arc::new(|| "thriftrw_snappy".into()),
+            )
+        };
+        let manager = connect();
+        let domain_id = workflow().domain_id;
+        let ack_request = HistoryDLQGetAckLevelsRequest {
+            shard_id: 1,
+            ..Default::default()
+        };
+        let acks = manager.get_history_dlq_ack_levels(ack_request.clone()).await.unwrap();
+        assert_eq!(acks.len(), 1);
+        assert_eq!(acks[0].ack_level_visibility_ts, ZERO_TIME);
+        assert_eq!(acks[0].ack_level_task_id, 0);
+        let create_request = |category, scope: &str, name: &str| CreateHistoryDLQAckLevelRequest {
+            shard_id: 1,
+            domain_id: domain_id.clone(),
+            cluster_attribute_scope: scope.into(),
+            cluster_attribute_name: name.into(),
+            task_category: category,
+        };
+        let write_request = |task: Arc<dyn PersistenceTask>, scope: &str, name: &str| CreateHistoryDLQTaskRequest {
+            shard_id: 1,
+            domain_id: domain_id.clone(),
+            domain_name: "test".into(),
+            cluster_attribute_scope: scope.into(),
+            cluster_attribute_name: name.into(),
+            task,
+        };
+        let transfer = Arc::new(CloseExecutionTask {
+            workflow_identifier: workflow(),
+            task_data: TaskData { task_id: 41, version: 8, visibility_timestamp: Time(1_700_000_000_000_000_000) },
+        });
+        manager.create_history_dlq_task(write_request(transfer, "", "")).await.unwrap();
+        let timer = Arc::new(UserTimerTask {
+            workflow_identifier: workflow(),
+            event_id: 9,
+            task_data: TaskData { task_id: 18, version: 8, visibility_timestamp: Time(1_700_000_000_001_888_000) },
+        });
+        manager.create_history_dlq_task(write_request(timer, "region", "west")).await.unwrap();
+        manager.create_history_dlq_ack_level_if_not_exists(
+            create_request(HistoryTaskCategory::Timer, "region", "west"),
+        ).await.unwrap();
+
+        let read_transfer = HistoryDLQGetTasksRequest {
+            shard_id: 1,
+            domain_id: domain_id.clone(),
+            cluster_attribute_scope: String::new(),
+            cluster_attribute_name: String::new(),
+            task_category: HistoryTaskCategory::Transfer,
+            inclusive_min_task_key: HistoryTaskKey::new(ZERO_TIME, 1),
+            exclusive_max_task_key: HistoryTaskKey::new_immediate_task_key(42),
+            page_size: 1,
+            next_page_token: Vec::new(),
+        };
+        let first = manager.get_history_dlq_tasks(read_transfer.clone()).await.unwrap();
+        assert_eq!(first.tasks.len(), 1);
+        assert_eq!(first.tasks[0].get_task_id(), 40);
+        assert_eq!(first.tasks[0].get_visibility_timestamp(), Time(0));
+        assert!(first.tasks[0].as_any().is::<CloseExecutionTask>());
+        assert!(first.page_size_bytes > 0);
+        assert!(!first.next_page_token.is_empty());
+        let second = manager.get_history_dlq_tasks(HistoryDLQGetTasksRequest {
+            next_page_token: first.next_page_token,
+            ..read_transfer.clone()
+        }).await.unwrap();
+        assert_eq!(second.tasks.len(), 1);
+        assert_eq!(second.tasks[0].get_task_id(), 41);
+
+        let ack = first.tasks[0].get_task_key();
+        manager.update_history_dlq_ack_level(HistoryDLQUpdateAckLevelRequest {
+            shard_id: 1,
+            domain_id: domain_id.clone(),
+            cluster_attribute_scope: String::new(),
+            cluster_attribute_name: String::new(),
+            task_category: HistoryTaskCategory::Transfer,
+            updated_inclusive_read_level: ack,
+        }).await.unwrap();
+        manager.create_history_dlq_ack_level_if_not_exists(
+            create_request(HistoryTaskCategory::Transfer, "", ""),
+        ).await.unwrap();
+        manager.delete_history_dlq_tasks(HistoryDLQDeleteTasksRequest {
+            shard_id: 1,
+            domain_id: domain_id.clone(),
+            cluster_attribute_scope: String::new(),
+            cluster_attribute_name: String::new(),
+            task_category: HistoryTaskCategory::Transfer,
+            exclusive_max_task_key: ack.next(),
+        }).await.unwrap();
+        drop(manager);
+
+        let manager = connect();
+        let acks = manager.get_history_dlq_ack_levels(HistoryDLQGetAckLevelsRequest {
+            domain_id: domain_id.clone(),
+            ..ack_request.clone()
+        }).await.unwrap();
+        assert_eq!(acks.len(), 2);
+        let transfer = acks.iter().find(|ack| ack.task_category == HistoryTaskCategory::Transfer).unwrap();
+        assert_eq!(transfer.ack_level_task_id, 40);
+        assert_eq!(transfer.ack_level_visibility_ts, Time(0));
+        let surviving = manager.get_history_dlq_tasks(read_transfer).await.unwrap();
+        assert_eq!(surviving.tasks.len(), 1);
+        assert_eq!(surviving.tasks[0].get_task_id(), 41);
+
+        let timer_acks = manager.get_history_dlq_ack_levels(HistoryDLQGetAckLevelsRequest {
+            domain_id: domain_id.clone(),
+            cluster_attribute_scope: "region".into(),
+            cluster_attribute_name: "west".into(),
+            ..ack_request
+        }).await.unwrap();
+        assert_eq!(timer_acks.len(), 1);
+        assert_eq!(timer_acks[0].task_category, HistoryTaskCategory::Timer);
+        let timer = manager.get_history_dlq_tasks(HistoryDLQGetTasksRequest {
+            shard_id: 1,
+            domain_id,
+            cluster_attribute_scope: "region".into(),
+            cluster_attribute_name: "west".into(),
+            task_category: HistoryTaskCategory::Timer,
+            inclusive_min_task_key: HistoryTaskKey::new(timer_acks[0].ack_level_visibility_ts, 1),
+            exclusive_max_task_key: HistoryTaskKey::maximum(),
+            page_size: 100,
+            next_page_token: Vec::new(),
+        }).await.unwrap();
+        assert_eq!(timer.tasks.len(), 1);
+        assert_eq!(timer.tasks[0].get_task_key(), HistoryTaskKey::new(Time(1_700_000_000_001_000_000), 18));
+    }
 }

@@ -40,6 +40,10 @@ on:
         description: Crash and recover each Rust service with in-flight SDK workflows (Go Worker only)
         type: boolean
         default: false
+      history_task_dlq:
+        description: Compare Go and Rust per-domain task DLQ rows on the pinned Cassandra schema
+        type: boolean
+        default: false
       history_semaphore:
         description: Run the focused Cassandra semaphore probe with Go peers (set database=cassandra and two_history=false)
         type: choice
@@ -65,12 +69,12 @@ on:
         default: grpc
 
 concurrency:
-  group: history-mixed-${{ github.ref }}-${{ inputs.database }}-${{ inputs.outbound }}-${{ inputs.two_history }}-${{ inputs.s3_archival }}-${{ inputs.gcs }}-${{ inputs.queue_v2 }}-${{ inputs.all_rust_recovery }}-${{ inputs.history_semaphore }}-${{ github.sha }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
+  group: history-mixed-${{ github.ref }}-${{ inputs.database }}-${{ inputs.outbound }}-${{ inputs.two_history }}-${{ inputs.s3_archival }}-${{ inputs.gcs }}-${{ inputs.queue_v2 }}-${{ inputs.all_rust_recovery }}-${{ inputs.history_semaphore }}-${{ inputs.history_task_dlq }}-${{ github.sha }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
   cancel-in-progress: true
 
 jobs:
   gate:
-    if: ${{ !inputs.worker_parent_close && !inputs.worker_parent_close_transfer && !inputs.worker_domain_deprecation && inputs.history_semaphore == 'off' }}
+    if: ${{ !inputs.worker_parent_close && !inputs.worker_parent_close_transfer && !inputs.worker_domain_deprecation && !inputs.history_task_dlq && inputs.history_semaphore == 'off' }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -246,6 +250,35 @@ jobs:
             out/
             !out/cadence-go-server
             !out/**/semaphore-probe-gen/**
+          retention-days: 3
+
+  history-task-dlq:
+    if: github.repository == 'auenkr/cadence-rust' && inputs.history_task_dlq == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Run the pinned Cassandra DLQ contract gate
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/history-task-dlq-target
+        run: bash tests/gates/run-history-task-dlq.sh "${{ runner.temp }}/history-task-dlq"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: history-task-dlq
+          path: ${{ runner.temp }}/history-task-dlq
           retention-days: 3
 
   worker-parent-close:
