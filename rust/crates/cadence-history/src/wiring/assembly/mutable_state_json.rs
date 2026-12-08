@@ -26,6 +26,9 @@ fn time(nanos: i64) -> String {
     if nanos == 0 {
         return "0001-01-01T00:00:00Z".into();
     }
+    unix_time(nanos)
+}
+fn unix_time(nanos: i64) -> String {
     let value = chrono::DateTime::from_timestamp(
         nanos.div_euclid(1_000_000_000),
         nanos.rem_euclid(1_000_000_000) as u32,
@@ -165,6 +168,9 @@ struct WorkflowExecutionInfo {
     ExpirationSeconds: i64,
     CronSchedule: String,
     ActiveClusterSelectionPolicy: Option<ApiJson>,
+    ImportSourceExecution: Option<ApiJson>,
+    ImportTimestamp: String,
+    ImportInProgress: bool,
 }
 
 #[derive(Default, Serialize)]
@@ -417,6 +423,16 @@ fn workflow_execution_info(g: &Inner) -> HResult<WorkflowExecutionInfo> {
             p.active_cluster_selection_policy.as_ref(),
             "ActiveClusterSelectionPolicy",
         )?,
+        ImportSourceExecution: p
+            .import_source_execution
+            .as_ref()
+            .map(|execution| api(execution, "WorkflowExecution"))
+            .transpose()?,
+        ImportTimestamp: p
+            .import_timestamp_unix_nanos
+            .map(unix_time)
+            .unwrap_or_else(|| time(0)),
+        ImportInProgress: p.import_in_progress,
     })
 }
 
@@ -793,7 +809,7 @@ mod tests {
         let state =
             EngineMutableState::from_snapshot(snapshot, Default::default(), 0, Arc::new(|| 0))
                 .unwrap();
-        let expected = r#"{"ActivityInfos":{},"TimerInfos":{},"ChildExecutionInfos":{},"RequestCancelInfos":{},"SignalInfos":{},"SemaphoreInfos":{},"SignalRequestedIDs":{},"ExecutionInfo":{"DomainID":"domain","WorkflowID":"workflow","RunID":"run","FirstExecutionRunID":"","ParentDomainID":"","ParentWorkflowID":"","ParentRunID":"","InitiatedID":0,"CompletionEventBatchID":0,"CompletionEvent":null,"TaskList":"","TaskListKind":"NORMAL","WorkflowTypeName":"","WorkflowTimeout":12,"DecisionStartToCloseTimeout":0,"ExecutionContext":"AQL/","State":0,"CloseStatus":0,"LastFirstEventID":0,"LastEventTaskID":0,"NextEventID":0,"LastProcessedEvent":0,"StartTimestamp":"1970-01-01T00:00:01.23456789Z","LastUpdatedTimestamp":"0001-01-01T00:00:00Z","CreateRequestID":"","SignalCount":0,"DecisionVersion":0,"DecisionScheduleID":0,"DecisionStartedID":0,"DecisionRequestID":"","DecisionTimeout":3,"DecisionAttempt":0,"DecisionStartedTimestamp":0,"DecisionScheduledTimestamp":0,"DecisionOriginalScheduledTimestamp":0,"CancelRequested":false,"CancelRequestID":"","StickyTaskList":"","StickyScheduleToStartTimeout":0,"ClientLibraryVersion":"","ClientFeatureVersion":"","ClientImpl":"","AutoResetPoints":null,"Memo":{"empty":""},"SearchAttributes":null,"PartitionConfig":null,"ExecutionStatus":"PENDING","ScheduledExecutionTimestamp":0,"Attempt":0,"HasRetryPolicy":false,"InitialInterval":0,"BackoffCoefficient":0,"JitterCoefficient":0,"MaximumInterval":0,"ExpirationTime":"0001-01-01T00:00:00Z","MaximumAttempts":0,"NonRetriableErrors":null,"BranchToken":null,"IsCron":false,"CronOverlapPolicy":0,"ExpirationSeconds":0,"CronSchedule":"","ActiveClusterSelectionPolicy":null},"ExecutionStats":{"HistorySize":0},"BufferedEvents":[],"VersionHistories":null,"ReplicationState":null,"Checksum":{"Version":0,"Flavor":0,"Value":null}}"#;
+        let expected = r#"{"ActivityInfos":{},"TimerInfos":{},"ChildExecutionInfos":{},"RequestCancelInfos":{},"SignalInfos":{},"SemaphoreInfos":{},"SignalRequestedIDs":{},"ExecutionInfo":{"DomainID":"domain","WorkflowID":"workflow","RunID":"run","FirstExecutionRunID":"","ParentDomainID":"","ParentWorkflowID":"","ParentRunID":"","InitiatedID":0,"CompletionEventBatchID":0,"CompletionEvent":null,"TaskList":"","TaskListKind":"NORMAL","WorkflowTypeName":"","WorkflowTimeout":12,"DecisionStartToCloseTimeout":0,"ExecutionContext":"AQL/","State":0,"CloseStatus":0,"LastFirstEventID":0,"LastEventTaskID":0,"NextEventID":0,"LastProcessedEvent":0,"StartTimestamp":"1970-01-01T00:00:01.23456789Z","LastUpdatedTimestamp":"0001-01-01T00:00:00Z","CreateRequestID":"","SignalCount":0,"DecisionVersion":0,"DecisionScheduleID":0,"DecisionStartedID":0,"DecisionRequestID":"","DecisionTimeout":3,"DecisionAttempt":0,"DecisionStartedTimestamp":0,"DecisionScheduledTimestamp":0,"DecisionOriginalScheduledTimestamp":0,"CancelRequested":false,"CancelRequestID":"","StickyTaskList":"","StickyScheduleToStartTimeout":0,"ClientLibraryVersion":"","ClientFeatureVersion":"","ClientImpl":"","AutoResetPoints":null,"Memo":{"empty":""},"SearchAttributes":null,"PartitionConfig":null,"ExecutionStatus":"PENDING","ScheduledExecutionTimestamp":0,"Attempt":0,"HasRetryPolicy":false,"InitialInterval":0,"BackoffCoefficient":0,"JitterCoefficient":0,"MaximumInterval":0,"ExpirationTime":"0001-01-01T00:00:00Z","MaximumAttempts":0,"NonRetriableErrors":null,"BranchToken":null,"IsCron":false,"CronOverlapPolicy":0,"ExpirationSeconds":0,"CronSchedule":"","ActiveClusterSelectionPolicy":null,"ImportSourceExecution":null,"ImportTimestamp":"0001-01-01T00:00:00Z","ImportInProgress":false},"ExecutionStats":{"HistorySize":0},"BufferedEvents":[],"VersionHistories":null,"ReplicationState":null,"Checksum":{"Version":0,"Flavor":0,"Value":null}}"#;
         assert_eq!(state.persistence_json().unwrap(), expected);
     }
 

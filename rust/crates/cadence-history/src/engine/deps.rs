@@ -199,6 +199,7 @@ pub const WORKFLOW_STATE_COMPLETED: i32 = 2;
 pub const WORKFLOW_STATE_ZOMBIE: i32 = 3;
 pub const WORKFLOW_STATE_VOID: i32 = 4;
 pub const WORKFLOW_STATE_CORRUPTED: i32 = 5;
+pub use cadence_persistence::history_contract::WORKFLOW_STATE_PREPARING;
 
 pub const WORKFLOW_CLOSE_STATUS_NONE: i32 = 0;
 pub const WORKFLOW_CLOSE_STATUS_COMPLETED: i32 = 1;
@@ -285,6 +286,7 @@ pub struct WorkflowExecutionInfo {
     pub last_updated_timestamp: i64,
     pub parent_domain_id: String,
     pub initiated_id: i64,
+    pub import_in_progress: bool,
 }
 impl WorkflowExecutionInfo {
     /// `IsRunning`

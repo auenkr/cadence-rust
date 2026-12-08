@@ -471,6 +471,7 @@ impl EngineMutableState {
             last_updated_timestamp: i.last_updated_time_unix_nanos,
             parent_domain_id: i.parent_domain_id.clone(),
             initiated_id: i.initiated_id,
+            import_in_progress: i.import_in_progress,
         };
         let mut activities = BTreeMap::new();
         let mut pc_acts = BTreeMap::new();

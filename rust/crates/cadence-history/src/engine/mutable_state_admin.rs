@@ -38,6 +38,9 @@ impl HistoryEngine {
             .await?;
         let result = async {
             let state = context.load_workflow_execution().await?;
+            if state.get_execution_info().import_in_progress {
+                return Ok(());
+            }
             self.task_refresher
                 .refresh_tasks(state.get_execution_info().start_timestamp, state)
                 .await?;

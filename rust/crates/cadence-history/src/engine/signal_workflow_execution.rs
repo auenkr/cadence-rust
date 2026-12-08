@@ -1,5 +1,10 @@
 //! Port of engineimpl/signal_workflow_execution.go.
-use super::{deps::*, runtime::*, types::*, workflow_mutations::already_completed};
+use super::{
+    deps::*,
+    runtime::*,
+    types::*,
+    workflow_mutations::{already_completed, import_in_progress},
+};
 use cadence_api::errors::LimitExceededError;
 impl HistoryEngine {
     pub async fn signal_workflow_execution(
@@ -36,6 +41,10 @@ impl HistoryEngine {
                                 ..Default::default()
                             });
                         }
+                        let info = state.get_execution_info();
+                        if info.state == WORKFLOW_STATE_PREPARING {
+                            return Err(import_in_progress());
+                        }
                         if !state.is_workflow_execution_running() {
                             return Err(already_completed());
                         }
@@ -44,7 +53,6 @@ impl HistoryEngine {
                                 "Workflow execution corrupted.",
                             ));
                         }
-                        let info = state.get_execution_info();
                         let create_decision = state.has_processed_or_pending_decision();
                         let max = self.config.maximum_signals_per_execution(&domain.info.name);
                         if max > 0 && info.signal_count >= max {

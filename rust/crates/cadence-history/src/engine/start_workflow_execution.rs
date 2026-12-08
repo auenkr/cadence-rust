@@ -374,7 +374,7 @@ pub fn apply_workflow_id_reuse_policy_helper(
     policy: WorkflowIDReusePolicy,
 ) -> HResult<()> {
     match prev_state {
-        WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING => {
+        WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING | WORKFLOW_STATE_PREPARING => {
             return Err(workflow_already_started_error(
                 "Workflow execution is already running. WorkflowId: {}, RunId: {}.",
                 prev_start_request_id,

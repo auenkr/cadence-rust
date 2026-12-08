@@ -1,5 +1,5 @@
 //! Port of engineimpl/query_workflow.go.
-use super::{deps::*, runtime::*, types::*};
+use super::{deps::*, runtime::*, types::*, workflow_mutations::import_in_progress};
 use cadence_api::{
     enums::{
         QueryConsistencyLevel, QueryRejectCondition, QueryResultType, WorkflowExecutionCloseStatus,
@@ -25,6 +25,9 @@ impl HistoryEngine {
         let mut response = self
             .load_mutable_state(&request.domain_uuid, &execution)
             .await?;
+        if response.workflow_state == Some(WORKFLOW_STATE_PREPARING) {
+            return Err(import_in_progress());
+        }
         if !response.is_workflow_running {
             let status = response.workflow_close_state.unwrap_or_default();
             let reject = req.query_reject_condition == Some(QueryRejectCondition::NotOpen)
@@ -72,12 +75,15 @@ impl HistoryEngine {
             .await?;
         let result = async {
             let state = context.load_workflow_execution().await?;
+            let info = state.get_execution_info();
+            if info.import_in_progress {
+                return Err(import_in_progress());
+            }
             if self.check_for_history_corruptions(&*state).await? {
                 return Err(HistoryError::entity_not_exists(
                     "Workflow execution corrupted.",
                 ));
             }
-            let info = state.get_execution_info();
             let running = state.is_workflow_execution_running();
             let last_updated = info.last_updated_timestamp;
             let closed = (!running && last_updated != 0)

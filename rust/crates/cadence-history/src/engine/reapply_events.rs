@@ -49,6 +49,9 @@ impl HistoryEngine {
             let domain_id = domain_id_c.clone();
             let workflow_id_owned = workflow_id_owned.clone();
             Box::pin(async move {
+                if mutable_state.get_execution_info().state == WORKFLOW_STATE_PREPARING {
+                    return Ok(UpdateAction { noop: true, ..Default::default() });
+                }
                 // Filter out reapply event from the same cluster
                 let mut to_reapply: Vec<HistoryEvent> = Vec::with_capacity(reapply_events.len());
                 let last_write_version = mutable_state.get_last_write_version()?;
