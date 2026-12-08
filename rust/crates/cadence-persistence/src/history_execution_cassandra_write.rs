@@ -714,7 +714,7 @@ pub(crate) fn push_create_execution(
     snapshot: &WorkflowSnapshot,
     now: DateTime<Utc>,
 ) -> Result<(), E> {
-    validate_workflow_state_close(w.info.state, w.info.close_status, true)?;
+    validate_workflow_state_close(w.info, true)?;
     let fields = exec_fields(w.info)?;
     let cks = checksum_fields(w.checksum);
     let text = format!(
@@ -814,7 +814,7 @@ fn push_update_execution(
     condition: i64,
     now: DateTime<Utc>,
 ) -> Result<(), E> {
-    validate_workflow_state_close(w.info.state, w.info.close_status, false)?;
+    validate_workflow_state_close(w.info, false)?;
     let fields = exec_fields(w.info)?;
     let cks = checksum_fields(w.checksum);
     let text = format!(
