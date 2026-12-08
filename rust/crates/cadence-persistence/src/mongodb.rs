@@ -289,7 +289,8 @@ mod tests {
                 encoding: "thriftrw".into(),
             },
         };
-        let mut document = bson::serialize_to_document(&ClusterConfigDocument::from(&entry)).unwrap();
+        let mut document =
+            bson::serialize_to_document(&ClusterConfigDocument::from(&entry)).unwrap();
         assert_eq!(
             document,
             doc! {
