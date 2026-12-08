@@ -98,8 +98,14 @@ impl From<ActivityError> for WorkflowError {
         match e {
             ActivityError::Failed { reason, details } => WorkflowError::Failed { reason, details },
             ActivityError::Canceled => WorkflowError::Canceled,
-            ActivityError::TimedOut { timeout_type, details } => WorkflowError::Failed {
-                reason: format!("cadenceInternal:Timeout {}", timeout_type_name(timeout_type)),
+            ActivityError::TimedOut {
+                timeout_type,
+                details,
+            } => WorkflowError::Failed {
+                reason: format!(
+                    "cadenceInternal:Timeout {}",
+                    timeout_type_name(timeout_type)
+                ),
                 details,
             },
             other => WorkflowError::generic(other.to_string()),

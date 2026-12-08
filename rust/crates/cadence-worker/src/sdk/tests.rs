@@ -2204,7 +2204,11 @@ async fn replay_preserves_activity_timeout_details_and_previous_start_to_close_f
     let details = br#"{"NextIndex":1,"FailedDomains":null}"#;
     for (timeout_type, reason, expected) in [
         (4, "cadenceInternal:Timeout HEARTBEAT", details.as_slice()),
-        (1, "previous frontend failure", b"previous details".as_slice()),
+        (
+            1,
+            "previous frontend failure",
+            b"previous details".as_slice(),
+        ),
     ] {
         let events = vec![
             ev(1, started_with(fm::TASK_LIST, params.to_vec())),
@@ -2226,7 +2230,9 @@ async fn replay_preserves_activity_timeout_details_and_previous_start_to_close_f
                 A::ActivityTaskTimedOutEventAttributes(pb::ActivityTaskTimedOutEventAttributes {
                     scheduled_event_id: 5,
                     timeout_type,
-                    details: Some(pb::Payload { data: details.to_vec() }),
+                    details: Some(pb::Payload {
+                        data: details.to_vec(),
+                    }),
                     last_failure: Some(pb::Failure {
                         reason: "previous frontend failure".into(),
                         details: b"previous details".to_vec(),
@@ -2243,7 +2249,9 @@ async fn replay_preserves_activity_timeout_details_and_previous_start_to_close_f
             input(fm::FAILOVER_V2_WORKFLOW_TYPE, events),
         )
         .unwrap();
-        let Some(DA::FailWorkflowExecutionDecisionAttributes(failed)) = &output.decisions[0].attributes else {
+        let Some(DA::FailWorkflowExecutionDecisionAttributes(failed)) =
+            &output.decisions[0].attributes
+        else {
             panic!("expected failure decision, got {:?}", output.decisions);
         };
         let failure = failed.failure.as_ref().unwrap();

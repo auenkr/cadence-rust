@@ -669,7 +669,10 @@ mod tests {
             "custom failure"
         );
         assert_eq!(
-            batch_error_message(ActivityError::TimedOut { timeout_type: 2, details: Vec::new() }),
+            batch_error_message(ActivityError::TimedOut {
+                timeout_type: 2,
+                details: Vec::new()
+            }),
             "TimeoutType: SCHEDULE_TO_START"
         );
         assert_eq!(

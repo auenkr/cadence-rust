@@ -341,7 +341,11 @@ fn apply_reply_event(core: &mut Core, e: &pb::HistoryEvent) -> Result<(), Replay
                 }
                 _ => ActivityError::TimedOut {
                     timeout_type: a.timeout_type,
-                    details: a.details.as_ref().map(|payload| payload.data.clone()).unwrap_or_default(),
+                    details: a
+                        .details
+                        .as_ref()
+                        .map(|payload| payload.data.clone())
+                        .unwrap_or_default(),
                 },
             };
             resolve_activity(core, a.scheduled_event_id, Err(error));
