@@ -111,6 +111,7 @@ pub mod matching_semaphore_manager_native;
 pub mod matching_semaphore_native;
 #[allow(clippy::result_large_err)]
 pub mod matching_semaphore_service_native;
+pub mod matching_semaphore_task_writer;
 #[allow(clippy::result_large_err)]
 pub mod matching_service_native;
 #[allow(clippy::result_large_err)]
