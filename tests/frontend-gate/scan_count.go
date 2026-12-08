@@ -80,10 +80,36 @@ func visibilityError(err error) visibilityObservation {
 	}
 }
 
+func waitForSQLVisibility(ctx context.Context, rpc workflowserviceclient.Interface, domain string) error {
+	// Go's domain cache can still be refreshing immediately after registration.
+	// Count reaches that cache and then returns the basic store's unsupported error.
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		_, err := rpc.CountWorkflowExecutions(ctx, &shared.CountWorkflowExecutionsRequest{Domain: &domain})
+		var bad *shared.BadRequestError
+		if errors.As(err, &bad) && bad.Message == "Operation is not supported" {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("SQL visibility did not reach the unsupported query path: %v (%w)", err, ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
 func scanCountMain(rpc workflowserviceclient.Interface, domain string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	advanced := os.Getenv("FE_SCAN_COUNT_ES") == "true"
+	if !advanced {
+		if err := waitForSQLVisibility(ctx, rpc, domain); err != nil {
+			return err
+		}
+	}
 	if advanced && os.Getenv("FE_SCAN_COUNT_SEED") == "true" {
 		if err := seedScanCount(ctx, rpc, domain); err != nil {
 			return err
