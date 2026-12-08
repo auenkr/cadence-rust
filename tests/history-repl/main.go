@@ -25,6 +25,13 @@ import (
 
 func EchoActivity(_ context.Context, in string) (string, error) { return in, nil }
 
+func DLQTimerWorkflow(ctx workflow.Context) (string, error) {
+	if err := workflow.NewTimer(ctx, 2*time.Minute).Get(ctx, nil); err != nil {
+		return "", err
+	}
+	return "dlq-timer-fired", nil
+}
+
 func ReplChild(ctx workflow.Context, in string) (string, error) {
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{ScheduleToStartTimeout: time.Minute, StartToCloseTimeout: time.Minute})
 	var out string
@@ -101,13 +108,14 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
-	if cmd != "continue-parked" {
+	if cmd != "continue-parked" && cmd != "dlq-start" && cmd != "dlq-await" {
 		w := worker.New(rpc, domain, tl, worker.Options{
 			DisableStickyExecution: true,
 			Identity:               os.Getenv("REPL_POLLER_IDENTITY"),
 		})
 		w.RegisterWorkflow(ReplWorkflow)
 		w.RegisterWorkflow(ReplChild)
+		w.RegisterWorkflow(DLQTimerWorkflow)
 		w.RegisterActivity(EchoActivity)
 		if !step("worker-start", w.Start()) {
 			os.Exit(2)
@@ -167,6 +175,18 @@ func main() {
 		step(name+"-completed", run.Get(ctx, &out))
 	}
 	switch cmd {
+	case "dlq-start":
+		run, err := c.ExecuteWorkflow(ctx, opts("repl-dlq-"+uuid.NewString()), DLQTimerWorkflow)
+		if step("dlq-workflow-start", err) {
+			fmt.Printf("WF DLQ %s %s\n", run.GetID(), run.GetRunID())
+		}
+	case "dlq-await":
+		var out string
+		err := c.GetWorkflow(ctx, os.Getenv("REPL_WID_B"), os.Getenv("REPL_RID_B")).Get(ctx, &out)
+		if err == nil && out != "dlq-timer-fired" {
+			err = fmt.Errorf("unexpected DLQ timer result %q", out)
+		}
+		step("dlq-workflow-completed", err)
 	case "phase1":
 		runFull("A", false)
 		runFull("B", true)
