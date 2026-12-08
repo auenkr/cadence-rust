@@ -7,6 +7,14 @@ pub trait Handler: Send + Sync {
     fn stop(&self);
     async fn prepare_to_stop(&self, remaining: std::time::Duration) -> std::time::Duration;
     async fn health(&self) -> HResult<crate::engine::types::HealthStatus>;
+    async fn enqueue_async_workflow_message(
+        &self,
+        _request: Option<&cadence_proto::history::EnqueueAsyncWorkflowMessageRequest>,
+    ) -> HResult<i64> {
+        Err(crate::engine::deps::HistoryError::internal(
+            "EnqueueAsyncWorkflowMessage is unavailable",
+        ))
+    }
     async fn close_shard(
         &self,
         request: Option<&cadence_api::admin::CloseShardRequest>,

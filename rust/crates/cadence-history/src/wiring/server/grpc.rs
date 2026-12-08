@@ -65,6 +65,28 @@ fn task_type(v: i32) -> Option<i32> {
 
 #[tonic::async_trait]
 impl HistoryApi for GrpcHistory {
+    async fn enqueue_async_workflow_message(
+        &self,
+        request: Request<pb::EnqueueAsyncWorkflowMessageRequest>,
+    ) -> Result<Response<pb::EnqueueAsyncWorkflowMessageResponse>, Status> {
+        detached(deadline_of(&request), {
+            let handler = self.state.handler.clone();
+            let request = request.into_inner();
+            async move {
+                let message_id = handler
+                    .enqueue_async_workflow_message(Some(&request))
+                    .await
+                    .map_err(|err| match err {
+                        crate::engine::deps::HistoryError::Other(message) => Status::unknown(message),
+                        other => errors::grpc_status(&other),
+                    })?;
+                Ok(pb::EnqueueAsyncWorkflowMessageResponse { message_id })
+            }
+        })
+        .await
+        .map(Response::new)
+    }
+
     async fn start_workflow_execution(
         &self,
         request: Request<pb::StartWorkflowExecutionRequest>,

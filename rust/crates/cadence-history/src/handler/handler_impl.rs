@@ -248,6 +248,33 @@ impl HandlerImpl {
 
 #[async_trait]
 impl Handler for HandlerImpl {
+    async fn enqueue_async_workflow_message(
+        &self,
+        request: Option<&cadence_proto::history::EnqueueAsyncWorkflowMessageRequest>,
+    ) -> HResult<i64> {
+        self.check_shutdown()?;
+        let request = request.ok_or_else(|| HistoryError::bad_request("Request is nil."))?;
+        let env = self.registry.env();
+        if request.shard_id < 0 || i64::from(request.shard_id) >= env.config.number_of_shards {
+            // The bounds error is a generated Thrift type. The Go proto mapper
+            // treats it as an unknown error and uses the Thrift Error() text.
+            return Err(HistoryError::Other(
+                "BadRequestError{Message: shard ID is out of boundary}".into(),
+            ));
+        }
+        let entry = self
+            .registry
+            .profiled_entry_for_shard(request.shard_id as u32)
+            .await?;
+        crate::engine::async_workflow_queue::enqueue(
+            &entry.shard,
+            self.registry.shard_id_for_workflow(&request.workflow_id),
+            &entry.engine.current_cluster_name,
+            request,
+        )
+        .await
+    }
+
     fn start(&self) {
         // Go `handler.Start`: the failover coordinator runs only with graceful failover.
         let env = self.registry.env();

@@ -9,6 +9,10 @@
 //! the persistence ExecutionManager port. Times are unix nanoseconds (`i64`),
 //! the Rust equivalent of Go `time.Time` for these code paths.
 
+use crate::engine::deps::{HResult, HistoryError};
+use cadence_persistence::async_workflow_queue::{
+    self, AsyncWorkflowQueueStore, EnqueueError, EnqueueRequest,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -240,6 +244,7 @@ pub struct ShardContext {
     closed: AtomicBool,
     /// Serialises task-id allocation -> DB write -> max-read-level update (Go holds the shard lock across all three).
     task_write_gate: Arc<tokio::sync::Mutex<()>>,
+    async_enqueue_gate: tokio::sync::Mutex<()>,
     inner: Mutex<Inner>,
     previous_shard_owner_was_different: bool,
 }
@@ -295,6 +300,7 @@ impl ShardContext {
             closed_at: Mutex::new(None),
             closed: AtomicBool::new(false),
             task_write_gate: Arc::new(tokio::sync::Mutex::new(())),
+            async_enqueue_gate: tokio::sync::Mutex::new(()),
             inner: Mutex::new(Inner {
                 shard_info: updated,
                 task_sequence_number: 0,
@@ -372,6 +378,62 @@ impl ShardContext {
     pub fn generate_task_id(&self) -> Result<i64, ShardContextError> {
         let mut g = self.inner.lock().unwrap();
         self.generate_task_id_locked(&mut g)
+    }
+
+    /// Keep enqueue writes in allocation order while allowing ordinary history
+    /// task writes to renew the range during a queue write.
+    pub(crate) async fn enqueue_async_workflow_message(
+        self: &Arc<Self>,
+        store: &dyn AsyncWorkflowQueueStore,
+        mut request: EnqueueRequest<'_>,
+    ) -> HResult<i64> {
+        if let Some(error) = self.closed_error() {
+            return Err(HistoryError::Other(error.to_string()));
+        }
+        let _enqueue = self.async_enqueue_gate.lock().await;
+        let ownership_lost = |message| HistoryError::PersistenceShardOwnershipLost {
+            message,
+            shard_id: Some(self.shard_id),
+        };
+        loop {
+            let shard = self.clone();
+            let (message_id, range_id) =
+                tokio::task::spawn_blocking(move || shard.allocate_async_message_id())
+                    .await
+                    .map_err(|err| HistoryError::internal(err.to_string()))?
+                    .map_err(|err| match err {
+                        ShardContextError::ShardOwnershipLost(message) => ownership_lost(message),
+                        other => HistoryError::Other(other.to_string()),
+                    })?;
+            request.message_id = message_id;
+            request.range_id = range_id;
+            match async_workflow_queue::enqueue(store, &request).await {
+                Ok(()) => return Ok(message_id),
+                Err(EnqueueError::BadRequest(message)) => {
+                    return Err(HistoryError::bad_request(message));
+                }
+                Err(err @ EnqueueError::Unsupported) => {
+                    return Err(HistoryError::Other(err.to_string()));
+                }
+                Err(EnqueueError::ShardOwnershipLost(message)) => {
+                    let mut inner = self.inner.lock().unwrap();
+                    if self.closed_error().is_none() && inner.shard_info.range_id != range_id {
+                        continue;
+                    }
+                    self.close_shard(Some(&mut inner.shard_info));
+                    return Err(ownership_lost(message));
+                }
+            }
+        }
+    }
+
+    fn allocate_async_message_id(&self) -> Result<(i64, i64), ShardContextError> {
+        let mut inner = self.inner.lock().unwrap();
+        let message_id = self.generate_task_id_locked(&mut inner)?;
+        if let Some(error) = self.closed_error() {
+            return Err(error);
+        }
+        Ok((message_id, inner.shard_info.range_id))
     }
 
     pub fn generate_task_ids(&self, number: usize) -> Result<Vec<i64>, ShardContextError> {

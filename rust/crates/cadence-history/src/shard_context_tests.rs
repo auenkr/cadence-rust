@@ -79,6 +79,118 @@ fn fixture() -> Fixture {
     .unwrap()
 }
 
+#[tokio::test]
+async fn async_workflow_enqueue_validates_before_allocating_for_the_store() {
+    use crate::engine::async_workflow_queue::enqueue;
+    use cadence_proto::{
+        api::{DataBlob, EncodingType},
+        history::{AsyncWorkflowRequestType, EnqueueAsyncWorkflowMessageRequest},
+    };
+
+    let f = fixture();
+    let mut request = EnqueueAsyncWorkflowMessageRequest {
+        shard_id: 3,
+        workflow_id: "workflow".into(),
+        ..Default::default()
+    };
+    let error = enqueue(&f.ctx, 2, "a", &request).await.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "workflow \"workflow\" belongs to shard 2, not shard 3"
+    );
+    let error = enqueue(&f.ctx, 3, "a", &request).await.unwrap_err();
+    assert_eq!(error.to_string(), "payload is required");
+    request.payload = Some(DataBlob {
+        encoding_type: EncodingType::Json as i32,
+        data: vec![0xff],
+        ..Default::default()
+    });
+    let error = enqueue(&f.ctx, 3, "a", &request).await.unwrap_err();
+    assert_eq!(error.to_string(), "payload encoding must be ThriftRW");
+    request.payload.as_mut().unwrap().encoding_type = EncodingType::Thriftrw as i32;
+    request.request_type = 99;
+    let error = enqueue(&f.ctx, 3, "a", &request).await.unwrap_err();
+    assert_eq!(error.to_string(), "request type is required");
+    assert_eq!(f.ctx.generate_task_id().unwrap(), 80);
+
+    request.request_type = AsyncWorkflowRequestType::StartWorkflowExecution as i32;
+    let error = enqueue(&f.ctx, 3, "a", &request).await.unwrap_err();
+    assert_eq!(error.to_string(), "DomainName must not be empty");
+    request.domain_name = "domain".into();
+    let error = enqueue(&f.ctx, 3, "a", &request).await.unwrap_err();
+    assert_eq!(error.to_string(), "RequestID must not be empty");
+    request.request_id = "request".into();
+    request.request_type = AsyncWorkflowRequestType::SignalWithStartWorkflowExecution as i32;
+    let error = enqueue(&f.ctx, 3, "a", &request).await.unwrap_err();
+    assert_eq!(error.to_string(), "async workflow queue persistence is not implemented");
+    assert_eq!(f.ctx.generate_task_id().unwrap(), 84);
+    assert!(!f.ctx.is_closed());
+}
+
+#[tokio::test]
+async fn async_workflow_enqueue_retries_own_range_renewal_then_closes_on_foreign_range() {
+    use cadence_persistence::async_workflow_queue::{
+        AsyncWorkflowQueueStore, AsyncWorkflowRequestType, EnqueueError, EnqueueRequest,
+    };
+
+    struct RejectingStore {
+        shard: Arc<ShardContext>,
+        writes: Mutex<Vec<(i64, i64)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl AsyncWorkflowQueueStore for RejectingStore {
+        async fn enqueue(
+            &self,
+            request: &EnqueueRequest<'_>,
+            _: std::time::SystemTime,
+        ) -> Result<(), EnqueueError> {
+            let mut writes = self.writes.lock().unwrap();
+            writes.push((request.message_id, request.range_id));
+            if writes.len() == 1 {
+                // The store runs outside the shard lock. Exhaust the current
+                // range as ordinary task writes can do while enqueue is pending.
+                assert_eq!(self.shard.generate_task_ids(16).unwrap()[15], 96);
+            }
+            Err(EnqueueError::ShardOwnershipLost("write fenced".into()))
+        }
+    }
+
+    let f = fixture();
+    let store = RejectingStore {
+        shard: f.ctx.clone(),
+        writes: Mutex::new(Vec::new()),
+    };
+    let error = f
+        .ctx
+        .enqueue_async_workflow_message(
+            &store,
+            EnqueueRequest {
+                shard_id: 3,
+                source_cluster: "a",
+                message_id: 0,
+                range_id: 0,
+                domain_name: "domain",
+                workflow_id: "workflow",
+                request_id: "request",
+                request_type: AsyncWorkflowRequestType::StartWorkflow,
+                payload: &[0xff],
+                payload_encoding: "thriftrw",
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        crate::engine::deps::HistoryError::PersistenceShardOwnershipLost {
+            shard_id: Some(3),
+            ..
+        }
+    ));
+    assert_eq!(*store.writes.lock().unwrap(), vec![(80, 5), (97, 6)]);
+    assert!(f.ctx.is_closed());
+}
+
 fn wait_closed(f: &Fixture, n: usize) {
     for _ in 0..100 {
         if f.closed.load(Ordering::SeqCst) >= n {

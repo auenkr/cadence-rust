@@ -92,6 +92,17 @@ impl MetricsHandler {
 
 #[async_trait]
 impl Handler for MetricsHandler {
+    async fn enqueue_async_workflow_message(
+        &self,
+        request: Option<&cadence_proto::history::EnqueueAsyncWorkflowMessageRequest>,
+    ) -> HResult<i64> {
+        self.profile(
+            "enqueue_async_workflow_message",
+            self.wrapped.enqueue_async_workflow_message(request),
+        )
+        .await
+    }
+
     fn start(&self) {
         self.wrapped.start();
     }

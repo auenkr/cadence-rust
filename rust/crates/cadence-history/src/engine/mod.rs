@@ -1,5 +1,6 @@
 //! Port of go/service/history/engine (in progress).
 pub mod activity_responses;
+pub(crate) mod async_workflow_queue;
 pub mod common_util;
 pub mod decision_replication;
 pub mod deps;

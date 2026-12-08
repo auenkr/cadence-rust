@@ -204,6 +204,10 @@ impl ShardRegistry {
         &self,
         shard_id: u32,
     ) -> Result<Arc<HistoryEngine>, HistoryError> {
+        Ok(self.profiled_entry_for_shard(shard_id).await?.engine.clone())
+    }
+
+    pub(crate) async fn profiled_entry_for_shard(&self, shard_id: u32) -> HResult<Arc<ShardEntry>> {
         // Go `GetEngineForShard`: latency timer + exponential histogram.
         let start = std::time::Instant::now();
         let res = self.entry_for_shard(shard_id).await;
@@ -216,7 +220,7 @@ impl ShardRegistry {
             self.metrics_scope
                 .inc_counter("GetEngineForShardErrorCounter");
         }
-        Ok(res?.engine.clone())
+        res
     }
 
     /// Go `handlerImpl.convertError` (ShardOwnershipLost branch).
