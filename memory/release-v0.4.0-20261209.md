@@ -30,3 +30,5 @@ Rust SHA256 (fresh build): cadence-server 6c65f6320f1f9c6773466a22ae6022fa238ec6
 
 ## Publish
 Docker Hub publish tag v0.4.0: https://github.com/auenkr/cadence-rust/actions/runs/48174001465
+
+Release: https://github.com/auenkr/cadence-rust/releases/tag/v0.4.0 (published; images pushed, publish run success).
