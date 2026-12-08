@@ -139,6 +139,12 @@ impl TimerStandbyTaskExecutor {
             }
         };
         w.release(None);
+        tracing::debug!(
+            workflow_id = task.get_workflow_id(),
+            task_id = task.get_task_id(),
+            needs_resend = info.is_some(),
+            "Standby timer checked mutable state"
+        );
         let Some(info) = info else {
             return Ok(());
         };
@@ -151,6 +157,13 @@ impl TimerStandbyTaskExecutor {
                 ));
             }
         };
+        tracing::debug!(
+            workflow_id = task.get_workflow_id(),
+            task_id = task.get_task_id(),
+            remote_time_nanos = now.0,
+            visibility_nanos = task.get_visibility_timestamp().0,
+            "Standby timer checked remote shard time"
+        );
         if now.before(
             task.get_visibility_timestamp()
                 .add(self.dependencies.resend_delay()),

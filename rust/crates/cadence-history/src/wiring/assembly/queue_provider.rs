@@ -399,7 +399,7 @@ impl QueueExecProvider for HistoryQueueExecProvider {
         let task_shard = TaskShardContext::new(env.clone(), ctx.shard.clone());
         task_shard.reinjector.bind(
             crate::wiring::assembly::shard_factory::ShardTaskReinjector::new(
-                ctx.shard.clone(),
+                ctx.core.clone(),
                 env.clone(),
             ),
         );

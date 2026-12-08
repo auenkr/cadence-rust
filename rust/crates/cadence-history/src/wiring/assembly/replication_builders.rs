@@ -580,6 +580,7 @@ impl ReplicationFactory for ReplicationFactoryImpl {
                 &ctx.core,
                 ctx.cache.clone(),
                 env.cluster.clone(),
+                env.config.standby_cluster_delay.clone(),
             )),
             dlq_daemon,
             metrics_emitter,
