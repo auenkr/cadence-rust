@@ -500,7 +500,10 @@ mod tests {
             heartbeat_timeout: Duration::ZERO,
             deadline: Some(Instant::now() + Duration::from_secs(1)),
         };
-        assert!(ctx.frontend_request(()).metadata().contains_key("grpc-timeout"));
+        assert!(ctx
+            .frontend_request(())
+            .metadata()
+            .contains_key("grpc-timeout"));
         let pending = ctx.frontend_call(std::future::pending::<Result<(), tonic::Status>>());
         let cancel = async {
             tokio::task::yield_now().await;

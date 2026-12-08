@@ -731,10 +731,12 @@ pub(crate) async fn get_all_domains(
     loop {
         let mut client = fc.frontend.domain_api();
         let resp = actx
-            .frontend_call(client.list_domains(actx.frontend_request(pb::ListDomainsRequest {
-                page_size: 200,
-                next_page_token: token,
-            })))
+            .frontend_call(
+                client.list_domains(actx.frontend_request(pb::ListDomainsRequest {
+                    page_size: 200,
+                    next_page_token: token,
+                })),
+            )
             .await
             .map_err(|e| fail(e.message()))?
             .into_inner();
@@ -813,7 +815,9 @@ pub async fn failover_activity(
     let is_active_active = !attrs.is_empty();
     let mut result = FailoverActivityResult::default();
     for domain in params.domains.clone().unwrap_or_default() {
-        if let Err(e) = validate_task_list_poller_info(&fc, &actx, &params.target_cluster, &domain).await {
+        if let Err(e) =
+            validate_task_list_poller_info(&fc, &actx, &params.target_cluster, &domain).await
+        {
             eprintln!("Failed to validate task list poller info: {e}");
             result
                 .failed_domains
@@ -840,7 +844,10 @@ pub async fn failover_activity(
         }
         req.update_mask = Some(prost_types::FieldMask { paths });
         let mut client = fc.frontend.domain_api();
-        match actx.frontend_call(client.update_domain(actx.frontend_request(req))).await {
+        match actx
+            .frontend_call(client.update_domain(actx.frontend_request(req)))
+            .await
+        {
             Err(_) => result
                 .failed_domains
                 .get_or_insert_with(Vec::new)

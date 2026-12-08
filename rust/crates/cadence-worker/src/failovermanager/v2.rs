@@ -405,9 +405,14 @@ fn encode_output<T: Serialize>(v: &T) -> ActivityOutput {
 }
 
 /// Go `warnIfMissingPollers`.
-async fn warn_if_missing_pollers(fc: &FailoverContext, actx: &ActivityContext, prefs: &DomainFailoverPreferences) {
+async fn warn_if_missing_pollers(
+    fc: &FailoverContext,
+    actx: &ActivityContext,
+    prefs: &DomainFailoverPreferences,
+) {
     for cluster in clusters_touched_by_preferences(prefs) {
-        if let Err(e) = validate_task_list_poller_info(fc, actx, &cluster, &prefs.domain_name).await {
+        if let Err(e) = validate_task_list_poller_info(fc, actx, &cluster, &prefs.domain_name).await
+        {
             eprintln!(
                 "domain has no active pollers in destination cluster; proceeding anyway domain={} targetCluster={cluster} error={e}",
                 prefs.domain_name
@@ -564,7 +569,10 @@ pub async fn failover_activity_v2(
             });
         }
         let mut client = fc.frontend.domain_api();
-        match actx.frontend_call(client.failover_domain(actx.frontend_request(req))).await {
+        match actx
+            .frontend_call(client.failover_domain(actx.frontend_request(req)))
+            .await
+        {
             Err(error) => {
                 if let Some(error) = actx.context_error() {
                     return Err(fail(error));

@@ -822,20 +822,19 @@ async fn check_tasklist(
     } else {
         2
     };
-    let request = actx.frontend_request(
-        pb::DescribeTaskListRequest {
-            domain: domain.to_owned(),
-            task_list: Some(pb::TaskList {
-                name: tl.name.clone(),
-                kind,
-                ..Default::default()
-            }),
-            task_list_type: tl_type,
+    let request = actx.frontend_request(pb::DescribeTaskListRequest {
+        domain: domain.to_owned(),
+        task_list: Some(pb::TaskList {
+            name: tl.name.clone(),
+            kind,
             ..Default::default()
-        },
-    );
+        }),
+        task_list_type: tl_type,
+        ..Default::default()
+    });
     let mut api = client.workflow_api();
-    let resp = actx.frontend_call(api.describe_task_list(request))
+    let resp = actx
+        .frontend_call(api.describe_task_list(request))
         .await
         .map_err(|e| e.message().to_owned())?
         .into_inner();

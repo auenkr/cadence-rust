@@ -224,9 +224,9 @@ mod tests {
             domain: "<a>&\u{2028}\u{2029}".into(),
             ..Default::default()
         });
-        assert!(String::from_utf8(payload).unwrap().contains(
-            r#""domain":"\u003ca\u003e\u0026\u2028\u2029""#
-        ));
+        assert!(String::from_utf8(payload)
+            .unwrap()
+            .contains(r#""domain":"\u003ca\u003e\u0026\u2028\u2029""#));
     }
 
     #[test]

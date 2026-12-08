@@ -1701,9 +1701,15 @@ mod tests {
                 _ => Err(tonic::Status::invalid_argument("invalid domain")),
             }
         });
-        let server = tokio::spawn(Server::builder().add_service(api).serve_with_incoming(incoming));
+        let server = tokio::spawn(
+            Server::builder()
+                .add_service(api)
+                .serve_with_incoming(incoming),
+        );
         let client = crate::client::CadenceClient::connect_lazy(endpoint).unwrap();
-        let error = verify_system_sdk_worker(&client, "diagnostics").await.unwrap_err();
+        let error = verify_system_sdk_worker(&client, "diagnostics")
+            .await
+            .unwrap_err();
         assert!(error.root_cause().to_string().contains("invalid domain"));
         assert_eq!(calls.load(Ordering::Relaxed), 2);
         server.abort();

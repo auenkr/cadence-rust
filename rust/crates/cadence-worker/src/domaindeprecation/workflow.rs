@@ -187,8 +187,8 @@ async fn run_step(
 
 /// Go `DomainDeprecationWorkflow`.
 pub async fn domain_deprecation_workflow(ctx: WorkflowContext, input: Vec<u8>) -> WorkflowResult {
-    let params: DomainDeprecationParams =
-        converter::decode(&input).map_err(|e| WorkflowError::generic(e.to_string()))?;
+    let params = super::entities::decode_params(&input)
+        .map_err(|e| WorkflowError::generic(e.to_string()))?;
     if requires_active_poller_check(params.force) {
         run_step(&ctx, CHECK_ACTIVE_POLLERS_ACTIVITY, &params).await?;
     }

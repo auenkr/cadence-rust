@@ -84,14 +84,14 @@ fn custom(reason: &str) -> ActivityFailure {
 }
 
 /// Go `persistence.IsTransientError`.
-fn is_transient(e: &PersistenceError) -> bool {
-    matches!(
-        e,
-        PersistenceError::Internal(_)
-            | PersistenceError::ServiceBusy(_)
-            | PersistenceError::Timeout(_)
-            | PersistenceError::DbUnavailable(_)
-    )
+fn delete_error_reason(error: PersistenceError) -> String {
+    match error {
+        PersistenceError::Internal(message)
+        | PersistenceError::ServiceBusy(message)
+        | PersistenceError::Timeout(message)
+        | PersistenceError::DbUnavailable(message) => message,
+        _ => ERR_DELETE_NON_RETRIABLE.to_owned(),
+    }
 }
 
 fn decode_input(input: &[u8]) -> Result<ArchiveRequest, ActivityFailure> {
@@ -304,10 +304,7 @@ async fn delete_history(c: &BootstrapContainer, request: &ArchiveRequest) -> Res
         Ok(()) => Ok(()),
         Err(e) => {
             eprintln!("archiver: failed to delete history events: {e}");
-            if !is_transient(&e) {
-                return Err(ERR_DELETE_NON_RETRIABLE.to_owned());
-            }
-            Err(e.to_string())
+            Err(delete_error_reason(e))
         }
     }
 }
@@ -494,6 +491,20 @@ impl HistoryBatchSource for NodeBatchSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delete_history_uses_go_custom_error_reasons() {
+        let message = "delete interrupted";
+        for error in [
+            PersistenceError::Internal(message.to_owned()),
+            PersistenceError::ServiceBusy(message.to_owned()),
+            PersistenceError::Timeout(message.to_owned()),
+            PersistenceError::DbUnavailable(message.to_owned()),
+        ] {
+            assert_eq!(delete_error_reason(error), message);
+        }
+        assert_eq!(delete_error_reason(PersistenceError::InvalidArgument(message.to_owned())), ERR_DELETE_NON_RETRIABLE);
+    }
 
     #[test]
     fn cloud_archive_metrics_report_domain_and_aggregate_with_go_buckets() {
