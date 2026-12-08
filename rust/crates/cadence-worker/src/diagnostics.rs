@@ -1,6 +1,9 @@
 //! Diagnostics workflow wire names and invariant analyzer boundary.
 pub mod invariants;
 pub mod workflow;
+
+use crate::sdk::converter::null_as_default;
+
 pub const TASK_LIST: &str = "diagnostics-wf-tasklist";
 /// Go configures ten pollers each for decision and activity tasks.
 pub(crate) const POLLERS_PER_TASK_TYPE: usize = 10;
@@ -79,24 +82,27 @@ pub mod root_cause {
 
 /// `DiagnosticsStarterWorkflowInput` (Go field names on the wire).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(default, rename_all = "PascalCase")]
 pub struct DiagnosticsStarterWorkflowInput {
+    #[serde(deserialize_with = "null_as_default")]
     pub domain: String,
+    #[serde(deserialize_with = "null_as_default")]
     pub identity: String,
-    #[serde(rename = "WorkflowID")]
+    #[serde(rename = "WorkflowID", deserialize_with = "null_as_default")]
     pub workflow_id: String,
-    #[serde(rename = "RunID")]
+    #[serde(rename = "RunID", deserialize_with = "null_as_default")]
     pub run_id: String,
 }
 
 /// `DiagnosticsWorkflowInput`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(default, rename_all = "PascalCase")]
 pub struct DiagnosticsWorkflowInput {
+    #[serde(deserialize_with = "null_as_default")]
     pub domain: String,
-    #[serde(rename = "WorkflowID")]
+    #[serde(rename = "WorkflowID", deserialize_with = "null_as_default")]
     pub workflow_id: String,
-    #[serde(rename = "RunID")]
+    #[serde(rename = "RunID", deserialize_with = "null_as_default")]
     pub run_id: String,
 }
 
@@ -171,6 +177,16 @@ pub fn usage_payload(d: &WfDiagnosticsUsageData) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostics_inputs_use_go_zero_values() {
+        let input: DiagnosticsStarterWorkflowInput =
+            serde_json::from_str(r#"{"Domain":"d","WorkflowID":null}"#).unwrap();
+        assert_eq!(input.domain, "d");
+        assert_eq!(input.workflow_id, "");
+        assert_eq!(input.run_id, "");
+        assert_eq!(input.identity, "");
+    }
 
     #[test]
     fn issue_type_matches_go_ordering() {

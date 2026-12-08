@@ -4,6 +4,7 @@
 //! functions. The Go activity body that calls `FailoverDomain` and the
 //! poller warnings need the frontend client and are not ported yet.
 
+use crate::sdk::converter::null_as_default;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -41,9 +42,11 @@ where
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClusterAttributePreference {
+    #[serde(deserialize_with = "null_as_default")]
     pub scope: String,
+    #[serde(deserialize_with = "null_as_default")]
     pub name: String,
-    #[serde(rename = "preferredCluster")]
+    #[serde(rename = "preferredCluster", deserialize_with = "null_as_default")]
     pub preferred_cluster: String,
 }
 
@@ -52,9 +55,9 @@ pub struct ClusterAttributePreference {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DomainFailoverPreferences {
-    #[serde(rename = "DomainName")]
+    #[serde(rename = "DomainName", deserialize_with = "null_as_default")]
     pub domain_name: String,
-    #[serde(rename = "TargetCluster")]
+    #[serde(rename = "TargetCluster", deserialize_with = "null_as_default")]
     pub target_cluster: String,
     #[serde(
         rename = "ClusterAttributeUpdates",
@@ -63,7 +66,7 @@ pub struct DomainFailoverPreferences {
     )]
     pub cluster_attribute_updates: Vec<ClusterAttributePreference>,
     /// `> 0` requests graceful failover with this timeout; `0` requests force failover.
-    #[serde(rename = "FailoverTimeoutSeconds")]
+    #[serde(rename = "FailoverTimeoutSeconds", deserialize_with = "null_as_default")]
     pub failover_timeout_seconds: i32,
 }
 
@@ -77,7 +80,7 @@ pub struct FailoverActivityV2Params {
         serialize_with = "empty_as_null"
     )]
     pub domain_preferences: Vec<DomainFailoverPreferences>,
-    #[serde(rename = "SkipDestinationClusterCheck")]
+    #[serde(rename = "SkipDestinationClusterCheck", deserialize_with = "null_as_default")]
     pub skip_destination_cluster_check: bool,
 }
 

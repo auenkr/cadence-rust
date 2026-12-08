@@ -4,6 +4,7 @@
 //! Go ranges over the domain's attribute-scope maps (random order); the Rust
 //! `DomainView` keeps them in a `BTreeMap`, so they are visited sorted.
 
+use crate::sdk::converter::null_as_default;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
@@ -59,11 +60,13 @@ pub struct FailoverV2Result {
 pub struct GetDomainsForFailoverV2Params {
     #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub source_clusters: Vec<String>,
+    #[serde(deserialize_with = "null_as_default")]
     pub target_cluster: String,
     #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub domains: Vec<String>,
     #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub cluster_attributes: Vec<super::domain::ClusterAttribute>,
+    #[serde(deserialize_with = "null_as_default")]
     pub skip_destination_cluster_check: bool,
 }
 
@@ -81,7 +84,9 @@ pub struct GetDomainsForFailoverV2Result {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "PascalCase")]
 pub struct RebalanceV2Params {
+    #[serde(deserialize_with = "null_as_default")]
     pub batch_size: i64,
+    #[serde(deserialize_with = "null_as_default")]
     pub wait_between_batch_seconds: i64,
 }
 

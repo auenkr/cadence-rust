@@ -4,6 +4,7 @@
 //! the SDK and frontend clients and are not ported yet. The parameter defaults
 //! and validation, and the per-domain preference planner, are ported here.
 
+use crate::sdk::converter::null_as_default;
 use crate::failovermanager::domain::{ClusterAttribute, DomainView};
 use crate::failovermanager::shared::{
     empty_as_null, null_as_empty, ClusterAttributePreference, DomainFailoverPreferences,
@@ -26,13 +27,17 @@ pub const ERR_SAME_CLUSTER: &str = "targetCluster is also listed as a sourceClus
 pub struct FailoverV2Params {
     #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub source_clusters: Vec<String>,
+    #[serde(deserialize_with = "null_as_default")]
     pub target_cluster: String,
+    #[serde(deserialize_with = "null_as_default")]
     pub batch_size: i64,
+    #[serde(deserialize_with = "null_as_default")]
     pub wait_between_batch_seconds: i64,
     #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub domains: Vec<String>,
     #[serde(deserialize_with = "null_as_empty", serialize_with = "empty_as_null")]
     pub cluster_attributes: Vec<ClusterAttribute>,
+    #[serde(deserialize_with = "null_as_default")]
     pub skip_destination_cluster_check: bool,
 }
 
@@ -165,6 +170,17 @@ mod tests {
             )])),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn null_parameters_reach_go_workflow_validation() {
+        let mut params: FailoverV2Params = serde_json::from_str(
+            r#"{"SourceClusters":["source"],"TargetCluster":null,"BatchSize":null,"SkipDestinationClusterCheck":null}"#,
+        )
+        .unwrap();
+        assert_eq!(params.validate(), Err(ERR_TARGET_CLUSTER_EMPTY));
+        assert_eq!(params.batch_size, DEFAULT_BATCH_SIZE_V2);
+        assert!(!params.skip_destination_cluster_check);
     }
 
     #[test]

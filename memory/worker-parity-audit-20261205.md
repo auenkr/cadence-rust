@@ -206,6 +206,14 @@ Earlier builds passed a [deprecation mixed gate on an empty domain](https://gith
 - Check shared worker runtime parity for startup domain verification, independent execution and poll limits, sticky replay, deadlines, tracing and metrics. Close failover JSON edge cases and compare V2 in-flight restart, activity heartbeat recovery and live destination rejection against Go. The legacy cluster-order handoff has its own prior gate.
 - Close remaining module-specific gaps in the linked audits, including deprecation activity context and failure recovery, diagnostics replay metrics, authenticated Kafka and forwarded metadata/error recovery, and archiver per-read persistence retry, deadline propagation and metric tags. Review the Cassandra outbound queue allocation/purge race before turning purge on for Cassandra.
 
+### Part 8 progress against Go `1a6c60a635692bcf024483204b2e339f09aef7be`
+
+| Item | Pinned Go comparison and regression coverage |
+|---|---|
+| Failover manager | V1/V2 parameter scalars decode explicit JSON null as Go zero values. Rebalance domain-data preferences keep valid siblings when an element or scalar is null. Tests cover null input reaching V2 validation and mixed preference records. Full case-folded field matching and V2 in-flight recovery remain open. |
+| Domain deprecation | `CheckActivePollersActivity` distinguishes client resolution and task-list RPC failures. Both retain generic retryable failures and their respective Go prefixes. Frontend RPC errors retain the error message for Go's `%v` formatting. The unavailable cluster's client-map diagnostic remains Rust-specific. Activity context and mixed recovery remain open. |
+| Diagnostics | Diagnostics workflow inputs use Go zero values for omitted and explicit null fields, with a starter input regression test. The Go workflow emits metrics directly through its injected metrics client. Its counter is not suppressed by the SDK replay logger. Sticky execution and timing parity remain open. |
+
 ### Actions validation
 
 All five runs tested code head `b1794c41d0956d1dc572001fdd87e4b5c8c9f534`. Later commits on this branch only update this audit. Dispatch with `scripts/ci/gh-run.sh dispatch rust-ci.yml t3/worker-parity-audit-7 clean_target=true`, adding `package=cadence-worker` for the focused run. For split drop-ins use `docker-dropin-e2e.yml` with `worker_impl=rust` and `db=mysql` or `db=cassandra`. Add `worker_only=true` to the MySQL inputs for the lane that keeps Go Frontend, Matching and History. The standard split lane runs Rust Frontend, Matching and Worker against Go History.

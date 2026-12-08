@@ -46,6 +46,11 @@ pub struct TaskLists {
     pub activity: Vec<(String, usize)>,
 }
 
+pub enum TaskListsError {
+    Resolve(String),
+    Fetch(String),
+}
+
 pub trait Backend: Send + Sync + 'static {
     fn describe_domain(
         &self,
@@ -55,7 +60,7 @@ pub trait Backend: Send + Sync + 'static {
         &self,
         cluster: &str,
         domain: &str,
-    ) -> impl std::future::Future<Output = Result<TaskLists, String>> + Send;
+    ) -> impl std::future::Future<Output = Result<TaskLists, TaskListsError>> + Send;
     /// Disables history and visibility archival; returns the resulting
     /// (history_disabled, visibility_disabled).
     fn disable_archival(
@@ -105,11 +110,14 @@ pub async fn check_active_pollers<B: Backend>(
         let lists = b
             .task_lists_by_domain(cluster, &params.domain_name)
             .await
-            .map_err(|e| {
-                ActivityFailure::generic(format!(
+            .map_err(|e| match e {
+                TaskListsError::Resolve(e) => ActivityFailure::generic(format!(
+                    "failed to get frontend client for cluster {cluster}: {e}"
+                )),
+                TaskListsError::Fetch(e) => ActivityFailure::generic(format!(
                     "failed to get task lists for domain {} in cluster {cluster}: {e}",
                     params.domain_name
-                ))
+                )),
             })?;
         for (name, pollers) in lists.decision.iter().chain(lists.activity.iter()) {
             if name != SCHEDULER_TASK_LIST && *pollers > 0 {
@@ -242,7 +250,7 @@ impl Backend for GrpcBackend {
                 {
                     DescribeError::NotFound
                 } else {
-                    DescribeError::Other(s.to_string())
+                    DescribeError::Other(s.message().to_owned())
                 }
             })?;
         let d = resp.into_inner().domain.unwrap_or_default();
@@ -255,20 +263,22 @@ impl Backend for GrpcBackend {
         })
     }
 
-    async fn task_lists_by_domain(&self, cluster: &str, domain: &str) -> Result<TaskLists, String> {
+    async fn task_lists_by_domain(&self, cluster: &str, domain: &str) -> Result<TaskLists, TaskListsError> {
         use pb::workflow_api_client::WorkflowApiClient;
         let channel = if cluster == self.current_cluster {
             self.local.clone()
         } else {
             (self.remote)(cluster)
-                .ok_or_else(|| format!("failed to get frontend client for cluster {cluster}"))?
+                .ok_or_else(|| {
+                TaskListsError::Resolve(format!("unknown cluster name: {cluster}"))
+            })?
         };
         let resp = WorkflowApiClient::with_interceptor(channel, FrontendMetadata::ClientBean)
             .get_task_lists_by_domain(frontend_request(pb::GetTaskListsByDomainRequest {
                 domain: domain.to_owned(),
             }))
             .await
-            .map_err(|s| s.to_string())?
+            .map_err(|s| TaskListsError::Fetch(s.message().to_owned()))?
             .into_inner();
         let conv = |m: std::collections::HashMap<String, pb::DescribeTaskListResponse>| {
             let mut v: Vec<_> = m.into_iter().map(|(k, t)| (k, t.pollers.len())).collect();
@@ -301,7 +311,7 @@ impl Backend for GrpcBackend {
                 ..Default::default()
             }))
             .await
-            .map_err(|s| s.to_string())?
+            .map_err(|s| s.message().to_owned())?
             .into_inner();
         let d = resp.domain.unwrap_or_default();
         Ok((
@@ -319,7 +329,7 @@ impl Backend for GrpcBackend {
             }))
             .await
             .map(|_| ())
-            .map_err(|s| s.to_string())
+            .map_err(|s| s.message().to_owned())
     }
 
     async fn count_open(&self, domain: &str) -> Result<i64, String> {
@@ -331,7 +341,7 @@ impl Backend for GrpcBackend {
             }))
             .await
             .map(|r| r.into_inner().count)
-            .map_err(|s| s.to_string())
+            .map_err(|s| s.message().to_owned())
     }
 }
 
@@ -345,6 +355,7 @@ mod tests {
         missing: bool,
         info: DomainInfo,
         lists: Vec<(String, TaskLists)>,
+        task_lists_error: Option<fn(String) -> TaskListsError>,
         update_result: (bool, bool),
         open: i64,
         updates: Mutex<u32>,
@@ -358,7 +369,10 @@ mod tests {
                 Ok(self.info.clone())
             }
         }
-        async fn task_lists_by_domain(&self, c: &str, _: &str) -> Result<TaskLists, String> {
+        async fn task_lists_by_domain(&self, c: &str, _: &str) -> Result<TaskLists, TaskListsError> {
+            if let Some(error) = self.task_lists_error {
+                return Err(error("unavailable".to_owned()));
+            }
             Ok(self
                 .lists
                 .iter()
@@ -425,6 +439,24 @@ mod tests {
         );
         f.lists[0].1.decision.remove(1);
         assert!(block(check_active_pollers(&f, &params())).is_ok());
+    }
+
+    #[test]
+    fn lookup_and_rpc_failures_have_distinct_go_prefixes() {
+        let mut f = Fake::default();
+        f.info.clusters = vec!["remote".into()];
+        f.task_lists_error = Some(TaskListsError::Resolve);
+        assert_eq!(
+            block(check_active_pollers(&f, &params())).unwrap_err(),
+            ActivityFailure::generic("failed to get frontend client for cluster remote: unavailable")
+        );
+        f.task_lists_error = Some(TaskListsError::Fetch);
+        assert_eq!(
+            block(check_active_pollers(&f, &params())).unwrap_err(),
+            ActivityFailure::generic(
+                "failed to get task lists for domain d in cluster remote: unavailable"
+            )
+        );
     }
 
     #[test]

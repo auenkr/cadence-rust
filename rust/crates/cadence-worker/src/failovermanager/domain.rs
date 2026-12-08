@@ -1,6 +1,7 @@
 //! The domain fields failover and rebalance planning read (Go
 //! `types.DescribeDomainResponse` subset).
 
+use crate::sdk::converter::null_as_default;
 use std::collections::BTreeMap;
 
 use crate::failovermanager::shared::{
@@ -26,8 +27,10 @@ pub enum DomainStatus {
 #[serde(default)]
 pub struct ClusterAttribute {
     #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(deserialize_with = "null_as_default")]
     pub scope: String,
     #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(deserialize_with = "null_as_default")]
     pub name: String,
 }
 
