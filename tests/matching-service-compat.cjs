@@ -153,11 +153,11 @@ function workflowSemaphoreGrant(events, semaphoreName, role) {
 function semaphoreWorkflowOwner({ workflowId, runId }, { initiatedEventId }) {
   return `${Buffer.byteLength(workflowId)}:${workflowId}:${runId}:${initiatedEventId}`;
 }
-async function verifyQueuedWorkflowGrant(domain, domainId, id, startRequest) {
-  const semaphoreName = `workflow-grant-${id}`;
+async function verifyWorkflowWaiterDeadline(domain, domainId, id, startRequest) {
+  const semaphoreName = `workflow-deadline-${id}`;
   await call('SemaphoreAPI', 'CreateSemaphore', { domain, semaphoreName, capacity: 1, bucketCapacity: 1 });
   const identity = semaphoreProbeIdentity;
-  const holder = await startSemaphoreWorkflow(startRequest, semaphoreName, `semaphore-holder-${id}`);
+  const holder = await startSemaphoreWorkflow(startRequest, semaphoreName, `semaphore-deadline-holder-${id}`);
   const holderDecision = await holder.poll();
   const holderGrant = workflowSemaphoreGrant(await holder.history(), semaphoreName, 'holder');
   const expired = await startSemaphoreWorkflow(startRequest, semaphoreName, `semaphore-deadline-${id}`, 35);
@@ -189,6 +189,25 @@ async function verifyQueuedWorkflowGrant(domain, domainId, id, startRequest) {
     taskToken: expiredDecision.taskToken, identity,
     decisions: [{ completeWorkflowExecutionDecisionAttributes: { result: payload('timed out') } }],
   });
+  await call('WorkerAPI', 'RespondDecisionTaskCompleted', {
+    taskToken: holderDecision.taskToken, identity,
+    decisions: [
+      { releaseSemaphoreDecisionAttributes: { initiatedEventId: holderGrant.initiatedEventId } },
+      { completeWorkflowExecutionDecisionAttributes: { result: payload('released') } },
+    ],
+  });
+  return { semaphoreName, ...expired.workflowExecution, timeout, pending: deadlinePending, drained: deadlineDrained };
+}
+async function verifyQueuedWorkflowGrant(domain, domainId, id, startRequest) {
+  // Go and Rust GC rate-limit per bucket. Give the grant and expiry cases
+  // independent buckets so neither assertion relies on a second GC signal.
+  const expired = await verifyWorkflowWaiterDeadline(domain, domainId, id, startRequest);
+  const semaphoreName = `workflow-grant-${id}`;
+  await call('SemaphoreAPI', 'CreateSemaphore', { domain, semaphoreName, capacity: 1, bucketCapacity: 1 });
+  const identity = semaphoreProbeIdentity;
+  const holder = await startSemaphoreWorkflow(startRequest, semaphoreName, `semaphore-holder-${id}`);
+  const holderDecision = await holder.poll();
+  const holderGrant = workflowSemaphoreGrant(await holder.history(), semaphoreName, 'holder');
   const waiter = await startSemaphoreWorkflow(startRequest, semaphoreName, `semaphore-waiter-${id}`);
   const pending = cassandraCommand(['wait-semaphore-waiters', domainId, semaphoreName, '1'], 'workflow-semaphore-queued');
   assert.equal(pending.remaining_waiters, 1);
@@ -217,7 +236,7 @@ async function verifyQueuedWorkflowGrant(domain, domainId, id, startRequest) {
   });
   return {
     semaphoreName, holder: { ...holder.workflowExecution, ...holderGrant },
-    expired: { ...expired.workflowExecution, timeout, pending: deadlinePending, drained: deadlineDrained },
+    expired,
     waiter: { ...waiter.workflowExecution, ...waiterGrant }, pending, persisted, drained,
   };
 }
