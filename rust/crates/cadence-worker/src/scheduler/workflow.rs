@@ -212,7 +212,13 @@ pub async fn scheduler_workflow(
             input.state.next_run_time = compute_next_run_time(&sched, next, &input.spec);
         }
     }
-    reconcile_backfill_totals(&env, &sched, &input.spec, &mut input.state.pending_backfills).await?;
+    reconcile_backfill_totals(
+        &env,
+        &sched,
+        &input.spec,
+        &mut input.state.pending_backfills,
+    )
+    .await?;
 
     let mut budget = MAX_ACTIVITIES_PER_EXECUTION;
     // Go `watcherFuture`/`watcherCancel`: both are set or both are nil.
@@ -1166,17 +1172,24 @@ async fn reconcile_backfill_totals(
             continue;
         }
         if let Schedule::FractionalStart { base, .. } = sched {
-            let start = if bf.runs_completed > 0 { spec.start_time } else { bf.start_time };
+            let start = if bf.runs_completed > 0 {
+                spec.start_time
+            } else {
+                bf.start_time
+            };
             let limit = MAX_BACKFILL_RUNS_TOTAL_COUNT as i32;
             if bf.runs_total == limit
                 && bf.runs_completed < limit
                 && repeats_before_start(base, spec, start, bf.end_time)
             {
-                recounts.push((i, env.ctx.execute_activity_args(
-                    RECOUNT_BACKFILL_ACTIVITY,
-                    &options,
-                    &[serde_json::json!(spec), serde_json::json!(bf)],
-                )));
+                recounts.push((
+                    i,
+                    env.ctx.execute_activity_args(
+                        RECOUNT_BACKFILL_ACTIVITY,
+                        &options,
+                        &[serde_json::json!(spec), serde_json::json!(bf)],
+                    ),
+                ));
                 continue;
             }
         } else if repeats_before_start(sched, spec, bf.start_time, bf.end_time) {
@@ -1191,9 +1204,12 @@ async fn reconcile_backfill_totals(
                 pending[i].runs_total_with_fractional_start = true;
             }
             Err(_) if env.ctx.cancel_requested() => return Err(WorkflowError::Canceled),
-            Err(error) => env.log(|| format!(
-                "could not refresh backfill total backfillId={}: {error:?}", pending[i].backfill_id
-            )),
+            Err(error) => env.log(|| {
+                format!(
+                    "could not refresh backfill total backfillId={}: {error:?}",
+                    pending[i].backfill_id
+                )
+            }),
         }
     }
     Ok(())
@@ -1297,9 +1313,20 @@ mod tests {
             ..Default::default()
         };
         let base = parse_standard(&spec.cron_expression).unwrap();
-        assert!(repeats_before_start(&base, &spec, backfill.start_time, backfill.end_time));
-        let sched = Schedule::FractionalStart { base: Box::new(base), start: spec.start_time };
-        assert_eq!(compute_next_run_time(&sched, minute, &spec), backfill.end_time);
+        assert!(repeats_before_start(
+            &base,
+            &spec,
+            backfill.start_time,
+            backfill.end_time
+        ));
+        let sched = Schedule::FractionalStart {
+            base: Box::new(base),
+            start: spec.start_time,
+        };
+        assert_eq!(
+            compute_next_run_time(&sched, minute, &spec),
+            backfill.end_time
+        );
         assert_eq!(backfill_total(&sched, &spec, &backfill, 0, || false), 1);
     }
 
@@ -1343,7 +1370,10 @@ mod tests {
                     },
                 ),
             ),
-            event(2, H::DecisionTaskScheduledEventAttributes(Default::default())),
+            event(
+                2,
+                H::DecisionTaskScheduledEventAttributes(Default::default()),
+            ),
             event(3, H::DecisionTaskStartedEventAttributes(Default::default())),
         ]
     }

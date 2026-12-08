@@ -214,7 +214,11 @@ impl ActivityWorker {
                 activity_type: name.clone(),
                 workflow_id: execution.workflow_id,
                 run_id: execution.run_id,
-                workflow_type: task.workflow_type.as_ref().map(|t| t.name.clone()).unwrap_or_default(),
+                workflow_type: task
+                    .workflow_type
+                    .as_ref()
+                    .map(|t| t.name.clone())
+                    .unwrap_or_default(),
                 workflow_domain: task.workflow_domain.clone(),
                 attempt: task.attempt,
                 heartbeat_details: task.heartbeat_details.clone().map(|p| p.data),
@@ -339,7 +343,10 @@ impl ActivityWorker {
                 // Go SDK logs poll failures; log each distinct error once.
                 let msg = format!("{err:#}");
                 if msg != last_err {
-                    eprintln!("activity poll error on {}/{}: {msg}", self.options.domain, self.options.task_list);
+                    eprintln!(
+                        "activity poll error on {}/{}: {msg}",
+                        self.options.domain, self.options.task_list
+                    );
                     last_err = msg;
                 }
                 tokio::time::sleep(Duration::from_secs(1)).await;

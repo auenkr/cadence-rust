@@ -1,5 +1,7 @@
 use crate::{
-    matching_history::{missing_execution, start_error_kind, MatchingHistoryClient, StartErrorKind},
+    matching_history::{
+        missing_execution, start_error_kind, MatchingHistoryClient, StartErrorKind,
+    },
     matching_semaphore_manager_native::{Manager, ManagerError},
     matching_semaphore_waiter_reader::WaiterExecutor,
 };
@@ -82,10 +84,16 @@ impl MatchingWaiterExecutor {
                 return Some(());
             }
             if started.elapsed() >= RELEASE_TIMEOUT {
-                tracing::error!(?result, "Semaphore grant loop gave up releasing a refused grant");
+                tracing::error!(
+                    ?result,
+                    "Semaphore grant loop gave up releasing a refused grant"
+                );
                 return Some(());
             }
-            tracing::error!(?result, "Semaphore grant loop failed to release a refused grant");
+            tracing::error!(
+                ?result,
+                "Semaphore grant loop failed to release a refused grant"
+            );
             backoff(shutdown, &mut retries).await?;
         }
     }
@@ -153,7 +161,10 @@ impl WaiterExecutor for MatchingWaiterExecutor {
                 if let Ok(Ok(token)) = result {
                     return Some(token);
                 }
-                tracing::error!(?result, "Semaphore grant loop failed to look up an expired task");
+                tracing::error!(
+                    ?result,
+                    "Semaphore grant loop failed to look up an expired task"
+                );
                 backoff(&mut shutdown, &mut retries).await?;
                 continue;
             }
@@ -218,10 +229,17 @@ impl WaiterExecutor for MatchingWaiterExecutor {
             };
             match start_error_kind(&error) {
                 StartErrorKind::Discard => {
-                    return self.release(&manager, &owner(task), &mut shutdown).await.is_some();
+                    return self
+                        .release(&manager, &owner(task), &mut shutdown)
+                        .await
+                        .is_some();
                 }
                 StartErrorKind::InactiveDomain => {
-                    if self.release(&manager, &owner(task), &mut shutdown).await.is_none() {
+                    if self
+                        .release(&manager, &owner(task), &mut shutdown)
+                        .await
+                        .is_none()
+                    {
                         return false;
                     }
                     return self.refresh(&manager, task, &mut shutdown).await.is_some();
@@ -261,12 +279,16 @@ fn store_context(shutdown: &watch::Receiver<bool>) -> SemaphoreCallContext {
 
 fn time_until_expiry(task: &SemaphoreTask) -> Option<Duration> {
     let deadline = task.acquire_deadline?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     let now_nanos = i128::try_from(now.as_nanos()).unwrap_or(i128::MAX);
     let deadline_nanos = i128::from(deadline.timestamp()) * 1_000_000_000
         + i128::from(deadline.timestamp_subsec_nanos());
     let remaining = deadline_nanos.saturating_sub(now_nanos).max(0);
-    Some(Duration::from_nanos(u64::try_from(remaining).unwrap_or(u64::MAX)))
+    Some(Duration::from_nanos(
+        u64::try_from(remaining).unwrap_or(u64::MAX),
+    ))
 }
 
 fn retries(maximum: Duration) -> Retrier {

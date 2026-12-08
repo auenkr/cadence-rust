@@ -12,8 +12,8 @@ pub use super::super::executions::{
     FixerCorruptedKeysActivityResult, FixerWorkflowConfigOverrides, FixerWorkflowParams,
     GenericScannerConfig, ResolvedFixerWorkflowConfig, ResolvedScannerWorkflowConfig,
     ScanShardActivityParams, ScannerConfigActivityParams, ScannerWorkflowConfigOverrides,
-    ScannerWorkflowParams, ShardQueryPaginationToken, ERR_MISSING_HOOKS, ERR_SCAN_WORKFLOW_NOT_CLOSED,
-    ERR_SERIALIZATION,
+    ScannerWorkflowParams, ShardQueryPaginationToken, ERR_MISSING_HOOKS,
+    ERR_SCAN_WORKFLOW_NOT_CLOSED, ERR_SERIALIZATION,
 };
 
 pub type ShardStatus = String;
@@ -240,7 +240,11 @@ fn keys_non_zero(k: &Option<Keys>) -> bool {
 impl ScanResult {
     /// Go `(*ScanResult).Empty`.
     pub fn empty(&self) -> bool {
-        if self.control_flow_failure.as_ref().is_some_and(|c| *c != ControlFlowFailure::default()) {
+        if self
+            .control_flow_failure
+            .as_ref()
+            .is_some_and(|c| *c != ControlFlowFailure::default())
+        {
             return false;
         }
         if let Some(k) = &self.shard_scan_keys {
@@ -255,7 +259,11 @@ impl ScanResult {
 impl FixResult {
     /// Go `(*FixResult).Empty`.
     pub fn empty(&self) -> bool {
-        if self.control_flow_failure.as_ref().is_some_and(|c| *c != ControlFlowFailure::default()) {
+        if self
+            .control_flow_failure
+            .as_ref()
+            .is_some_and(|c| *c != ControlFlowFailure::default())
+        {
             return false;
         }
         if let Some(k) = &self.shard_fix_keys {

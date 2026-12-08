@@ -45,7 +45,11 @@ impl WorkerMembership {
     #[allow(clippy::result_unit_err)]
     pub fn member_count(&self) -> Result<usize, ()> {
         let snapshot = self.provider.snapshot();
-        Ok(snapshot.members.iter().filter(|m| m.matching_host(WORKER_SERVICE).is_some()).count())
+        Ok(snapshot
+            .members
+            .iter()
+            .filter(|m| m.matching_host(WORKER_SERVICE).is_some())
+            .count())
     }
 
     /// Go `Resolver.Subscribe`: fires on every ring membership change.
@@ -73,7 +77,9 @@ fn bind_ip(
 
 /// Join Ringpop before starting the worker modules; keep the listener alive
 /// during bootstrap and release it after the provider has stopped.
-pub async fn start(svc: &cadence_service_core::config::Config) -> anyhow::Result<Arc<WorkerMembership>> {
+pub async fn start(
+    svc: &cadence_service_core::config::Config,
+) -> anyhow::Result<Arc<WorkerMembership>> {
     let rpc = svc.services.get("worker").map(|s| &s.rpc);
     let ip = bind_ip(rpc)?;
     let port = rpc.map(|r| r.port).filter(|p| *p > 0).unwrap_or(7939);
@@ -88,7 +94,8 @@ pub async fn start(svc: &cadence_service_core::config::Config) -> anyhow::Result
     .map_err(|e| anyhow::anyhow!("{}", e.0))?;
     let handler = provider.handler();
     let listener = tokio::spawn(async move {
-        if let Err(e) = cadence_matching::tchannel::serve_ringpop_listener(listener, handler).await {
+        if let Err(e) = cadence_matching::tchannel::serve_ringpop_listener(listener, handler).await
+        {
             eprintln!("worker ringpop listener stopped: {e}");
         }
     });
@@ -119,11 +126,13 @@ impl WorkerMembership {
     pub fn history_resolver(
         &self,
         num_history_shards: i32,
-    ) -> anyhow::Result<Arc<cadence_matching::matching_history_peer_resolver::MatchingHistoryPeerResolver>> {
+    ) -> anyhow::Result<
+        Arc<cadence_matching::matching_history_peer_resolver::MatchingHistoryPeerResolver>,
+    > {
         let membership = Arc::new(
-            cadence_matching::matching_history_membership::RingpopHistoryMembership::new(
-                Arc::new(self.provider.node().clone()),
-            ),
+            cadence_matching::matching_history_membership::RingpopHistoryMembership::new(Arc::new(
+                self.provider.node().clone(),
+            )),
         );
         Ok(Arc::new(
             cadence_matching::matching_history_peer_resolver::MatchingHistoryPeerResolver::new(

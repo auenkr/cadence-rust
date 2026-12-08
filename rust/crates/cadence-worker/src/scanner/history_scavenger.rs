@@ -39,7 +39,9 @@ mod b64 {
         let o: Option<String> = Option::deserialize(d)?;
         match o {
             None => Ok(Vec::new()),
-            Some(s) => base64::engine::general_purpose::STANDARD.decode(s).map_err(serde::de::Error::custom),
+            Some(s) => base64::engine::general_purpose::STANDARD
+                .decode(s)
+                .map_err(serde::de::Error::custom),
         }
     }
 }
@@ -58,7 +60,11 @@ pub fn split_history_garbage_cleanup_info(info: &str) -> Result<(String, String,
     let domain_id = ss[0];
     let run_id = ss[ss.len() - 1];
     let workflow_end = info.len() - run_id.len() - 1;
-    Ok((domain_id.to_string(), info[domain_id.len() + 1..workflow_end].to_string(), run_id.to_string()))
+    Ok((
+        domain_id.to_string(),
+        info[domain_id.len() + 1..workflow_end].to_string(),
+        run_id.to_string(),
+    ))
 }
 
 /// Outcome of Go `DescribeMutableState`.
@@ -69,7 +75,12 @@ pub enum DescribeError {
 }
 
 pub type DescribeFn = Arc<
-    dyn Fn(String, String, String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), DescribeError>> + Send>>
+    dyn Fn(
+            String,
+            String,
+            String,
+        )
+            -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), DescribeError>> + Send>>
         + Send
         + Sync,
 >;
@@ -84,11 +95,18 @@ pub struct Limiter {
 impl Limiter {
     pub fn new(rps: i64) -> Self {
         let r = rps.max(0) as f64;
-        Self { rps: r, burst: r, state: Mutex::new((r, Instant::now())) }
+        Self {
+            rps: r,
+            burst: r,
+            state: Mutex::new((r, Instant::now())),
+        }
     }
     pub async fn wait(&self) -> Result<(), String> {
         if self.burst < 1.0 {
-            return Err(format!("rate: Wait(n=1) exceeds limiter's burst {}", self.burst));
+            return Err(format!(
+                "rate: Wait(n=1) exceeds limiter's burst {}",
+                self.burst
+            ));
         }
         loop {
             let delay = {
@@ -164,7 +182,11 @@ where
     }
     drop(resp_tx);
     let result = loop {
-        let page = match deps.db.get_all_history_tree_branches(0, PAGE_SIZE as i32, hbd.next_page_token.clone()).await {
+        let page = match deps
+            .db
+            .get_all_history_tree_branches(0, PAGE_SIZE as i32, hbd.next_page_token.clone())
+            .await
+        {
             Ok(p) => p,
             Err(e) => break Err(format!("{e:?}")),
         };
@@ -172,7 +194,8 @@ where
         let mut skips = 0;
         let mut errors_on_splitting = 0;
         for br in &page.branches {
-            let threshold = SystemTime::now() - history_cleanup_threshold((deps.max_retention_days)());
+            let threshold =
+                SystemTime::now() - history_cleanup_threshold((deps.max_retention_days)());
             let fork = UNIX_EPOCH + Duration::from_nanos(br.fork_time_unix_nanos.max(0) as u64);
             if threshold < fork {
                 batch_count -= 1;
@@ -180,7 +203,9 @@ where
                 metrics::inc_counter(&*deps.metrics, SCOPE, "scavenger_skips", &[]);
                 continue;
             }
-            let (domain_id, workflow_id, run_id) = match split_history_garbage_cleanup_info(&br.info) {
+            let (domain_id, workflow_id, run_id) = match split_history_garbage_cleanup_info(
+                &br.info,
+            ) {
                 Ok(v) => v,
                 Err(_) => {
                     batch_count -= 1;
@@ -193,7 +218,13 @@ where
                     continue;
                 }
             };
-            let t = Task { domain_id, workflow_id, run_id, tree_id: br.tree_id.clone(), branch_id: br.branch_id.clone() };
+            let t = Task {
+                domain_id,
+                workflow_id,
+                run_id,
+                tree_id: br.tree_id.clone(),
+                branch_id: br.branch_id.clone(),
+            };
             if task_tx.send(t).await.is_err() {
                 break;
             }
@@ -255,7 +286,13 @@ async fn process_task(deps: &Deps, limiter: &Limiter, task: &Task) -> Result<(),
         log(&e, "encounter error when wait for rate limiter");
         return Err(e);
     }
-    match (deps.describe)(task.domain_id.clone(), task.workflow_id.clone(), task.run_id.clone()).await {
+    match (deps.describe)(
+        task.domain_id.clone(),
+        task.workflow_id.clone(),
+        task.run_id.clone(),
+    )
+    .await
+    {
         Ok(()) => Ok(()),
         Err(DescribeError::EntityNotExists) => {
             // Go: domain-name lookup errors other than EntityNotExists fail the task.
@@ -264,7 +301,10 @@ async fn process_task(deps: &Deps, limiter: &Limiter, task: &Task) -> Result<(),
                 Ok(n) => n,
                 Err(e) if is_entity_not_exists(&e) => String::new(),
                 Err(e) => {
-                    log(&e, "Unexpected: Encountered error while fetching domain name");
+                    log(
+                        &e,
+                        "Unexpected: Encountered error while fetching domain name",
+                    );
                     return Err(e);
                 }
             };
@@ -309,18 +349,32 @@ pub fn grpc_describe(
     Arc::new(move |domain_id, workflow_id, run_id| {
         let resolver = resolver.clone();
         Box::pin(async move {
-            let peer = resolver.workflow(&workflow_id).map_err(|s| DescribeError::Other(s.to_string()))?;
+            let peer = resolver
+                .workflow(&workflow_id)
+                .map_err(|s| DescribeError::Other(s.to_string()))?;
             let channel = cadence_service_core::grpc_tls::endpoint_channel(&peer, None)
                 .map_err(|e| DescribeError::Other(e.to_string()))?;
             let mut client = h::history_api_client::HistoryApiClient::new(channel);
             let mut req = tonic::Request::new(h::DescribeMutableStateRequest {
                 domain_id,
-                workflow_execution: Some(p::WorkflowExecution { workflow_id, run_id }),
+                workflow_execution: Some(p::WorkflowExecution {
+                    workflow_id,
+                    run_id,
+                }),
             });
             let md = req.metadata_mut();
-            md.insert("rpc-service", tonic::metadata::MetadataValue::from_static("cadence-history"));
-            md.insert("rpc-caller", tonic::metadata::MetadataValue::from_static("cadence-worker"));
-            md.insert("rpc-encoding", tonic::metadata::MetadataValue::from_static("proto"));
+            md.insert(
+                "rpc-service",
+                tonic::metadata::MetadataValue::from_static("cadence-history"),
+            );
+            md.insert(
+                "rpc-caller",
+                tonic::metadata::MetadataValue::from_static("cadence-worker"),
+            );
+            md.insert(
+                "rpc-encoding",
+                tonic::metadata::MetadataValue::from_static("proto"),
+            );
             req.set_timeout(Duration::from_secs(30));
             match client.describe_mutable_state(req).await {
                 Ok(_) => Ok(()),
@@ -334,17 +388,26 @@ pub fn grpc_describe(
 /// Go `HistoryScavengerActivity`.
 pub async fn activity(ctx: ActivityContext, deps: Arc<Deps>, rps: i64) -> ActivityOutput {
     let mut hbd = ScavengerHeartbeatDetails::default();
-    if let Some(d) = ctx.info.heartbeat_details.as_ref().filter(|d| !d.is_empty()) {
+    if let Some(d) = ctx
+        .info
+        .heartbeat_details
+        .as_ref()
+        .filter(|d| !d.is_empty())
+    {
         match crate::sdk::converter::decode::<ScavengerHeartbeatDetails>(d) {
             Ok(v) => hbd = v,
-            Err(e) => eprintln!("Failed to recover from last heartbeat, start over from beginning: {e}"),
+            Err(e) => {
+                eprintln!("Failed to recover from last heartbeat, start over from beginning: {e}")
+            }
         }
     }
     let hctx = ctx.clone();
     let hb = move |d: ScavengerHeartbeatDetails| {
         let c = hctx.clone();
         async move {
-            let _ = c.record_heartbeat(crate::sdk::converter::encode(&d).ok()).await;
+            let _ = c
+                .record_heartbeat(crate::sdk::converter::encode(&d).ok())
+                .await;
         }
     };
     let cctx = ctx.clone();
@@ -370,14 +433,24 @@ mod tests {
 
     #[test]
     fn threshold_is_twice_retention() {
-        assert_eq!(history_cleanup_threshold(30), Duration::from_secs(60 * 86400));
+        assert_eq!(
+            history_cleanup_threshold(30),
+            Duration::from_secs(60 * 86400)
+        );
     }
 
     #[test]
     fn heartbeat_json_matches_go() {
-        let d = ScavengerHeartbeatDetails { next_page_token: vec![1, 2], current_page: 3, ..Default::default() };
+        let d = ScavengerHeartbeatDetails {
+            next_page_token: vec![1, 2],
+            current_page: 3,
+            ..Default::default()
+        };
         let s = serde_json::to_string(&d).unwrap();
-        assert_eq!(s, r#"{"NextPageToken":"AQI=","CurrentPage":3,"SkipCount":0,"ErrorCount":0,"SuccCount":0}"#);
+        assert_eq!(
+            s,
+            r#"{"NextPageToken":"AQI=","CurrentPage":3,"SkipCount":0,"ErrorCount":0,"SuccCount":0}"#
+        );
         let back: ScavengerHeartbeatDetails = serde_json::from_str(&s).unwrap();
         assert_eq!(back, d);
     }

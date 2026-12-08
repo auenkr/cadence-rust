@@ -941,7 +941,8 @@ async fn create_semaphore_metadata(
                 SemaphoreError::Throttled(message)
             }
         })?;
-    if stored.size == request.capacity && stored.bucket_size == bucket_budget(request.bucket_capacity)
+    if stored.size == request.capacity
+        && stored.bucket_size == bucket_budget(request.bucket_capacity)
     {
         return Ok(stored);
     }
@@ -1034,15 +1035,21 @@ mod semaphore_tests {
             capacity: Some(8),
             bucket_capacity: Some(4),
         };
-        apply_semaphore_metadata_task(&store, Some(&task)).await.unwrap();
-        apply_semaphore_metadata_task(&store, Some(&task)).await.unwrap();
+        apply_semaphore_metadata_task(&store, Some(&task))
+            .await
+            .unwrap();
+        apply_semaphore_metadata_task(&store, Some(&task))
+            .await
+            .unwrap();
 
         task.bucket_capacity = Some(2);
         assert!(matches!(
             apply_semaphore_metadata_task(&store, Some(&task)).await,
             Err(SemaphoreError::Invalid(message)) if message == "semaphore exists with different settings"
         ));
-        let stored = store.get_semaphore_metadata("remote-domain-id", "permits").unwrap();
+        let stored = store
+            .get_semaphore_metadata("remote-domain-id", "permits")
+            .unwrap();
         assert_eq!(stored.bucket_size, 4);
     }
 }

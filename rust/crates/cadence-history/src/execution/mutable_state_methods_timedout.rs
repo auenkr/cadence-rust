@@ -5,9 +5,7 @@ use cadence_api::service_types::HistoryEvent;
 use cadence_api::tasks::WorkflowExecutionTimedOutEventAttributes;
 
 use super::mutable_state_builder::TypedMutableState;
-use super::mutable_state_methods_common::{
-    Result, CLOSE_STATUS_TIMED_OUT,
-};
+use super::mutable_state_methods_common::{Result, CLOSE_STATUS_TIMED_OUT};
 
 impl TypedMutableState {
     /// Go `AddTimeoutWorkflowEvent`.

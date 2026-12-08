@@ -837,8 +837,14 @@ mod typed_replay_tests {
             ),
             ..Default::default()
         };
-        StateBuilder::apply_events_typed(&mut state, "parent-id", "request", &execution, &[initiated])
-            .unwrap();
+        StateBuilder::apply_events_typed(
+            &mut state,
+            "parent-id",
+            "request",
+            &execution,
+            &[initiated],
+        )
+        .unwrap();
         assert_eq!(
             state.pending_child_execution_info_ids[&5].domain_id,
             "child-domain-id"
@@ -848,7 +854,9 @@ mod typed_replay_tests {
     #[test]
     fn typed_child_replay_uses_go_request_id_when_enabled() {
         let mut state = state();
-        state.task_gen_env.enable_deterministic_child_workflow_request_id = true;
+        state
+            .task_gen_env
+            .enable_deterministic_child_workflow_request_id = true;
         state.execution_info.domain_id = "domain".into();
         let run_id = "1d00698f-08e1-4d36-a3e2-3bf109f5d2d6";
         let execution = WorkflowExecution::new("parent", run_id);

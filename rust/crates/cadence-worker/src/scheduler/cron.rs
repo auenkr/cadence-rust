@@ -139,7 +139,10 @@ pub enum Schedule {
     Spec(SpecSchedule),
     /// `ConstantDelaySchedule` delay in nanoseconds.
     Every(i64),
-    FractionalStart { base: Box<Schedule>, start: GoTime },
+    FractionalStart {
+        base: Box<Schedule>,
+        start: GoTime,
+    },
 }
 
 impl Schedule {

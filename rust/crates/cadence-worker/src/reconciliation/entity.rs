@@ -25,7 +25,9 @@ pub(crate) mod b64 {
         let o: Option<String> = Option::deserialize(d)?;
         match o {
             None => Ok(Vec::new()),
-            Some(s) => base64::engine::general_purpose::STANDARD.decode(s).map_err(serde::de::Error::custom),
+            Some(s) => base64::engine::general_purpose::STANDARD
+                .decode(s)
+                .map_err(serde::de::Error::custom),
         }
     }
 }
@@ -97,7 +99,8 @@ impl Default for Timer {
             workflow_id: String::new(),
             domain_id: String::new(),
             run_id: String::new(),
-            visibility_timestamp: chrono::DateTime::<chrono::Utc>::from_timestamp(-62135596800, 0).unwrap_or_default(),
+            visibility_timestamp: chrono::DateTime::<chrono::Utc>::from_timestamp(-62135596800, 0)
+                .unwrap_or_default(),
             task_id: 0,
             task_type: 0,
             timeout_type: 0,
@@ -242,7 +245,13 @@ mod tests {
             branch_token: vec![1, 2],
             tree_id: "t".into(),
             branch_id: "b".into(),
-            execution: Execution { shard_id: 3, domain_id: "d".into(), workflow_id: "w".into(), run_id: "r".into(), state: 1 },
+            execution: Execution {
+                shard_id: 3,
+                domain_id: "d".into(),
+                workflow_id: "w".into(),
+                run_id: "r".into(),
+                state: 1,
+            },
         };
         let v = serde_json::to_value(&c).unwrap();
         assert_eq!(v["BranchToken"], "AQI=");
@@ -265,6 +274,8 @@ mod tests {
             current_run_id: "r".into(),
         };
         execution.validate().unwrap();
-        assert!(super::super::invariants::execution_open(&execution.into_any()));
+        assert!(super::super::invariants::execution_open(
+            &execution.into_any()
+        ));
     }
 }

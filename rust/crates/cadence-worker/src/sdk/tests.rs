@@ -1976,10 +1976,16 @@ fn archival_replay_pumps_signal_that_arrived_before_the_timer() {
     };
     assert_eq!(next.input.as_ref().unwrap().data, b"null\n");
     assert_eq!(
-        next.execution_start_to_close_timeout.as_ref().unwrap().seconds,
+        next.execution_start_to_close_timeout
+            .as_ref()
+            .unwrap()
+            .seconds,
         2_592_000
     );
-    assert_eq!(next.task_start_to_close_timeout.as_ref().unwrap().seconds, 60);
+    assert_eq!(
+        next.task_start_to_close_timeout.as_ref().unwrap().seconds,
+        60
+    );
 }
 
 /// Ready cases are taken in the order they were added (Go first pass).
@@ -2396,9 +2402,11 @@ async fn rebalance_v1_resumes_synthetic_history_with_later_sorted_cluster_first(
         ev(14, dt_started()),
     ];
     let registry = failover_registry();
-    let out =
-        process_decision_task(&registry, input(fm::REBALANCE_WORKFLOW_TYPE, events.clone()))
-            .unwrap();
+    let out = process_decision_task(
+        &registry,
+        input(fm::REBALANCE_WORKFLOW_TYPE, events.clone()),
+    )
+    .unwrap();
     let next = scheduled_activity(&out.decisions);
     let actual: serde_json::Value = converter::decode(&next.input.as_ref().unwrap().data).unwrap();
     assert_eq!(actual["Domains"], serde_json::json!(["a1", "a2"]));
@@ -2411,8 +2419,7 @@ async fn rebalance_v1_resumes_synthetic_history_with_later_sorted_cluster_first(
         ev(18, dt_sched()),
         ev(19, dt_started()),
     ]);
-    let out =
-        process_decision_task(&registry, input(fm::REBALANCE_WORKFLOW_TYPE, events)).unwrap();
+    let out = process_decision_task(&registry, input(fm::REBALANCE_WORKFLOW_TYPE, events)).unwrap();
     let Some(DA::CompleteWorkflowExecutionDecisionAttributes(completed)) =
         &out.decisions[0].attributes
     else {
@@ -2435,7 +2442,9 @@ async fn rebalance_v1_replays_captured_go_history() {
         std::env::var_os("REBALANCE_CAPTURE_OUT").expect("set REBALANCE_CAPTURE_OUT"),
     );
     let execution = pb::WorkflowExecution::decode(
-        std::fs::read(dir.join("go-execution.pb")).unwrap().as_slice(),
+        std::fs::read(dir.join("go-execution.pb"))
+            .unwrap()
+            .as_slice(),
     )
     .unwrap();
     let history =

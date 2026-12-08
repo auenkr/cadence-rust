@@ -620,7 +620,8 @@ pub fn process_decision_task(
             });
             c.replay_child_starts.clear();
             for e in &events[decision_start..decision_end] {
-                if let Some(A::StartChildWorkflowExecutionInitiatedEventAttributes(child)) = attrs(e)
+                if let Some(A::StartChildWorkflowExecutionInitiatedEventAttributes(child)) =
+                    attrs(e)
                 {
                     if let Some(workflow_type) = &child.workflow_type {
                         c.replay_child_starts

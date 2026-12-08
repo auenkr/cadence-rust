@@ -36,7 +36,9 @@ impl DomainEntry {
     /// Go `DomainCacheEntry.IsSampledForLongerRetention`.
     pub fn is_sampled_for_longer_retention(&self, workflow_id: &str) -> bool {
         if let Some(v) = self.data.get(SAMPLE_RATE_KEY) {
-            let Ok(rate) = v.parse::<f64>() else { return false };
+            let Ok(rate) = v.parse::<f64>() else {
+                return false;
+            };
             let r = (fnv32a(workflow_id.as_bytes()) % 1000) as f64 / 1000.0;
             if r < rate {
                 return true;
@@ -90,7 +92,10 @@ struct MissingDomain {
 
 impl NegativeDomainCache {
     pub fn new(inner: Arc<dyn DomainCache>) -> Self {
-        Self { inner, missing: Mutex::default() }
+        Self {
+            inner,
+            missing: Mutex::default(),
+        }
     }
 }
 
@@ -120,11 +125,14 @@ impl DomainCache for NegativeDomainCache {
                     .clone();
                 missing.remove(&oldest);
             }
-            missing.insert(id.to_string(), MissingDomain {
-                error: error.clone(),
-                expires: now + NEGATIVE_TTL,
-                last_used: now,
-            });
+            missing.insert(
+                id.to_string(),
+                MissingDomain {
+                    error: error.clone(),
+                    expires: now + NEGATIVE_TTL,
+                    last_used: now,
+                },
+            );
         }
         result
     }
@@ -141,7 +149,10 @@ const REFRESH: Duration = Duration::from_secs(10);
 
 impl PersistenceDomainCache {
     pub fn new(md: Arc<dyn DomainMetadataPersistence>) -> Self {
-        Self { md, entries: Mutex::default() }
+        Self {
+            md,
+            entries: Mutex::default(),
+        }
     }
 }
 
@@ -160,7 +171,10 @@ impl DomainCache for PersistenceDomainCache {
             retention_days: d.configuration.workflow_execution_retention_period_in_days,
             data: d.info.data.clone().unwrap_or_default(),
         };
-        self.entries.lock().unwrap().insert(id.to_string(), (Instant::now(), e.clone()));
+        self.entries
+            .lock()
+            .unwrap()
+            .insert(id.to_string(), (Instant::now(), e.clone()));
         Ok(e)
     }
 }
@@ -190,11 +204,23 @@ mod tests {
         let store = Arc::new(MissingDomains::default());
         let cache = NegativeDomainCache::new(store.clone());
         for _ in 0..2 {
-            assert!(matches!(cache.get_domain("missing"), Err(DomainReadError::NotFound(_))));
-            assert!(matches!(cache.get_domain("unavailable"), Err(DomainReadError::Other(_))));
+            assert!(matches!(
+                cache.get_domain("missing"),
+                Err(DomainReadError::NotFound(_))
+            ));
+            assert!(matches!(
+                cache.get_domain("unavailable"),
+                Err(DomainReadError::Other(_))
+            ));
         }
         assert_eq!(store.reads.load(Ordering::SeqCst), 3);
-        cache.missing.lock().unwrap().get_mut("missing").unwrap().expires = Instant::now();
+        cache
+            .missing
+            .lock()
+            .unwrap()
+            .get_mut("missing")
+            .unwrap()
+            .expires = Instant::now();
         assert!(cache.get_domain_by_id("missing").is_err());
         assert_eq!(store.reads.load(Ordering::SeqCst), 4);
     }
@@ -207,7 +233,10 @@ mod tests {
 
     #[test]
     fn sampled_retention() {
-        let mut e = DomainEntry { retention_days: 3, ..Default::default() };
+        let mut e = DomainEntry {
+            retention_days: 3,
+            ..Default::default()
+        };
         assert_eq!(e.get_retention_days("wf"), 3);
         e.data.insert(SAMPLE_RATE_KEY.into(), "1.0".into());
         e.data.insert(SAMPLE_RETENTION_KEY.into(), "30".into());

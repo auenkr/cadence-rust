@@ -49,12 +49,14 @@ pub async fn assemble_configured(
     state: AppState,
     deps: ConfiguredNativeAssembly,
 ) -> anyhow::Result<MatchingRuntime> {
-    let waiters = deps.semaphore_waiter_store.map(|store| WaiterQueueSettings {
-        store,
-        history: deps.history.clone(),
-        ack_interval: waiter_duration(&state, "matching.semaphoreUpdateAckInterval", 60),
-        history_timeout: waiter_duration(&state, "matching.recordSemaphoreAcquiredTimeout", 5),
-    });
+    let waiters = deps
+        .semaphore_waiter_store
+        .map(|store| WaiterQueueSettings {
+            store,
+            history: deps.history.clone(),
+            ack_interval: waiter_duration(&state, "matching.semaphoreUpdateAckInterval", 60),
+            history_timeout: waiter_duration(&state, "matching.recordSemaphoreAcquiredTimeout", 5),
+        });
     let registry = crate::matching_runtime_native::native_queue_registry(
         deps.task_store,
         deps.history,

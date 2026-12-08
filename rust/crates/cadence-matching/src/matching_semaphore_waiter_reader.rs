@@ -160,7 +160,10 @@ struct WaiterGc {
 impl WaiterGc {
     async fn run(&mut self, db: &SemaphoreTaskDb, ack: i64, force: bool) {
         if ack <= self.ack
-            || (!force && self.last_attempt.is_some_and(|last| last.elapsed() <= GC_INTERVAL))
+            || (!force
+                && self
+                    .last_attempt
+                    .is_some_and(|last| last.elapsed() <= GC_INTERVAL))
         {
             return;
         }

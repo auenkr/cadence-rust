@@ -90,7 +90,10 @@ fn create_worker(sc: &SchedulerContext, domain: &str, identity: &str) -> WorkerH
     acts.register(WATCH_WORKFLOW_ACTIVITY, move |ctx, input| {
         activity::watch_workflow_activity(asc.clone(), ctx, input)
     });
-    acts.register(RECOUNT_BACKFILL_ACTIVITY, activity::recount_backfill_activity);
+    acts.register(
+        RECOUNT_BACKFILL_ACTIVITY,
+        activity::recount_backfill_activity,
+    );
     let (stop, rx) = tokio::sync::watch::channel(false);
     let tasks = crate::service::spawn_worker(
         sc.frontend.clone(),

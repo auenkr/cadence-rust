@@ -178,9 +178,18 @@ pub const KEYS: &[(&str, KeyKind)] = &[
     ("history.archiveInlineVisibilityGlobalRPS", KeyKind::Int),
     ("history.historyMaxAutoResetPoints", KeyKind::Int),
     ("history.parentClosePolicyThreshold", KeyKind::Int),
-    ("history.enableDeterministicChildWorkflowRequestID", KeyKind::Bool),
-    ("history.enableExistingChildWorkflowRunHandling", KeyKind::Bool),
-    ("history.enableChildWorkflowStaleBranchReplacement", KeyKind::Bool),
+    (
+        "history.enableDeterministicChildWorkflowRequestID",
+        KeyKind::Bool,
+    ),
+    (
+        "history.enableExistingChildWorkflowRunHandling",
+        KeyKind::Bool,
+    ),
+    (
+        "history.enableChildWorkflowStaleBranchReplacement",
+        KeyKind::Bool,
+    ),
     ("history.parentClosePolicyBatchSize", KeyKind::Int),
     ("history.numParentClosePolicySystemWorkflows", KeyKind::Int),
     ("history.throttledLogRPS", KeyKind::Int),
@@ -261,10 +270,7 @@ pub const KEYS: &[(&str, KeyKind)] = &[
     ),
     ("system.deleteHistoryEventContextTimeout", KeyKind::Int),
     ("history.queueMaxVirtualQueueCount", KeyKind::Int),
-    (
-        "history.historyTaskDLQProcessorGlobalMaxQPS",
-        KeyKind::Int,
-    ),
+    ("history.historyTaskDLQProcessorGlobalMaxQPS", KeyKind::Int),
     ("history.taskListNiceValue", KeyKind::Int),
     (
         "system.operationalConfigStoreUpdateRetryAttempts",
@@ -780,10 +786,7 @@ pub const KEYS: &[(&str, KeyKind)] = &[
         "history.semaphoreAcquireDefaultWaitTimeout",
         KeyKind::Duration,
     ),
-    (
-        "history.semaphoreAcquireMaxWaitTimeout",
-        KeyKind::Duration,
-    ),
+    ("history.semaphoreAcquireMaxWaitTimeout", KeyKind::Duration),
     (
         "history.normalDecisionScheduleToStartTimeout",
         KeyKind::Duration,

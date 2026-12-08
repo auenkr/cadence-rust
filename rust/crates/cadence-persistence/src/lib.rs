@@ -25,12 +25,12 @@ pub mod history_execution_cassandra_tasks;
 pub mod history_execution_cassandra_write;
 pub mod history_reader;
 pub mod history_shard_cassandra;
-pub mod history_task_dlq_cassandra;
 pub mod history_shard_sql;
 pub mod history_sql;
 pub mod history_sql_queries;
 pub mod history_state_maps_sql;
 pub mod history_state_non_maps_sql;
+pub mod history_task_dlq_cassandra;
 pub mod history_v2_cassandra;
 pub mod history_visibility_cassandra;
 pub mod isolation_group_store;
@@ -85,8 +85,8 @@ pub mod matching_retry;
 pub mod history_sql_backend;
 pub mod history_sql_sqlite;
 pub mod history_sqlite_stores;
-pub mod sql_history_store;
 pub mod history_tree_token;
+pub mod sql_history_store;
 
 pub mod history_task_sql;
 

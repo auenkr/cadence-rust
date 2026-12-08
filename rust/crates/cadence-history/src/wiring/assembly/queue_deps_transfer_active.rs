@@ -1058,19 +1058,18 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
             Ok(run) => run,
             Err(PersistenceError::EntityNotExists(_)) => return Ok(closed_run_start_version),
             Err(error) => {
-                return Err(he(crate::wiring::persistence::engine_ndc::to_history_error(
-                    error,
-                )))
+                return Err(he(
+                    crate::wiring::persistence::engine_ndc::to_history_error(error),
+                ))
             }
         };
         let closed_run_policy = closed_run_policy.map(|policy| api::ActiveClusterSelectionPolicy {
-            cluster_attribute: policy
-                .cluster_attribute
-                .as_ref()
-                .map(|attribute| api::ClusterAttribute {
+            cluster_attribute: policy.cluster_attribute.as_ref().map(|attribute| {
+                api::ClusterAttribute {
                     scope: attribute.scope.clone(),
                     name: attribute.name.clone(),
-                }),
+                }
+            }),
         });
         let first_run_policy = first_run
             .execution_info
@@ -1090,15 +1089,18 @@ impl TransferActiveDependencies for TransferActiveDepsImpl {
             return Ok(closed_run_start_version);
         };
         let value = super::engine_state::decode(history).map_err(he)?;
-        let histories = crate::wiring::server::thrift_types_g2::version_histories_from_thrift(&value)
-            .map_err(|error| TaskError::InternalService(error.to_string()))?;
+        let histories =
+            crate::wiring::server::thrift_types_g2::version_histories_from_thrift(&value)
+                .map_err(|error| TaskError::InternalService(error.to_string()))?;
         histories
             .histories
             .get(histories.current_version_history_index as usize)
             .and_then(|history| history.items.first())
             .map(|item| item.version)
             .ok_or_else(|| {
-                TaskError::InternalService("first child run has no current version history item".into())
+                TaskError::InternalService(
+                    "first child run has no current version history item".into(),
+                )
             })
     }
 

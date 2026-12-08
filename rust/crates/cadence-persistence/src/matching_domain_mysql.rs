@@ -617,7 +617,9 @@ impl MySqlDomainMetadataStore {
                         .await?;
                     let has_current = current.is_some();
                     let mut levels: std::collections::HashMap<String, i64> = current
-                        .map(|data| crate::matching_domain_metadata::decode_sql_queue_ack_levels(&data))
+                        .map(|data| {
+                            crate::matching_domain_metadata::decode_sql_queue_ack_levels(&data)
+                        })
                         .transpose()
                         .map_err(|error| {
                             mysql_async::Error::Other(Box::new(std::io::Error::other(error)))
@@ -702,12 +704,14 @@ impl MySqlDomainMetadataStore {
                             (queue_type,),
                         )
                         .await?;
-                    data.map(|data| crate::matching_domain_metadata::decode_sql_queue_ack_levels(&data))
-                        .transpose()
-                        .map(|levels| levels.unwrap_or_default())
-                        .map_err(|error| {
-                            mysql_async::Error::Other(Box::new(std::io::Error::other(error)))
-                        })
+                    data.map(|data| {
+                        crate::matching_domain_metadata::decode_sql_queue_ack_levels(&data)
+                    })
+                    .transpose()
+                    .map(|levels| levels.unwrap_or_default())
+                    .map_err(|error| {
+                        mysql_async::Error::Other(Box::new(std::io::Error::other(error)))
+                    })
                 })
             })
             .map_err(query_error)

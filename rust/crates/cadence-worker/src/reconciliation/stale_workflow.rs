@@ -9,8 +9,11 @@ use chrono::{DateTime, TimeZone, Utc};
 
 use super::domain_cache::DomainCache;
 use super::entity::{AnyEntity, WORKFLOW_STATE_CREATED, WORKFLOW_STATE_RUNNING};
-use super::fetcher::{current_branch_token, completion_event_timestamp, events, Retryer};
-use super::invariant::{BoxFut, CheckResult, CheckResultType as C, FixResult, FixResultType as F, Invariant, STALE_WORKFLOW};
+use super::fetcher::{completion_event_timestamp, current_branch_token, events, Retryer};
+use super::invariant::{
+    BoxFut, CheckResult, CheckResultType as C, FixResult, FixResultType as F, Invariant,
+    STALE_WORKFLOW,
+};
 use super::invariants::{delete_execution, err_str, END_EVENT_ID, FIRST_EVENT_ID};
 
 /// Go `persistence.WorkflowStateCompleted` / `WorkflowStateZombie`.
@@ -53,7 +56,11 @@ fn date_only(n: i128) -> String {
 fn go_time(n: i128) -> String {
     let t = to_dt(n);
     let sub = t.timestamp_subsec_nanos();
-    let frac = if sub == 0 { String::new() } else { format!(".{sub:09}").trim_end_matches('0').to_string() };
+    let frac = if sub == 0 {
+        String::new()
+    } else {
+        format!(".{sub:09}").trim_end_matches('0').to_string()
+    };
     format!("{}{} +0000 UTC", t.format("%Y-%m-%d %H:%M:%S"), frac)
 }
 
@@ -69,14 +76,25 @@ fn failed(info: &str, details: impl Into<String>) -> CheckResult {
 
 impl StaleWorkflow {
     async fn check_inner(&self, e: &AnyEntity) -> (bool, CheckResult) {
-        let AnyEntity::Concrete(ce) = e else { return (false, failed("expected concrete execution", "")) };
+        let AnyEntity::Concrete(ce) = e else {
+            return (false, failed("expected concrete execution", ""));
+        };
         let x = &ce.execution;
         if x.workflow_id.is_empty() || x.run_id.is_empty() || x.domain_id.is_empty() {
             return (false, failed("missing critical data", ""));
         }
-        let wf = match self.pr.get_workflow_execution(&x.domain_id, &x.workflow_id, &x.run_id).await {
+        let wf = match self
+            .pr
+            .get_workflow_execution(&x.domain_id, &x.workflow_id, &x.run_id)
+            .await
+        {
             Ok(w) => w,
-            Err(err) => return (false, failed("failed to get concrete execution record", err_str(&err))),
+            Err(err) => {
+                return (
+                    false,
+                    failed("failed to get concrete execution record", err_str(&err)),
+                )
+            }
         };
         let (past, result) = self.check_age(&wf).await;
         if past && result.check_result_type == C::Corrupted {
@@ -93,14 +111,20 @@ impl StaleWorkflow {
             Err(err) => {
                 return (
                     false,
-                    failed("unable to get domain retention", format!("domain: {}, name: , err: {}", info.domain_id, err)),
+                    failed(
+                        "unable to get domain retention",
+                        format!("domain: {}, name: , err: {}", info.domain_id, err),
+                    ),
                 )
             }
         };
         if retention <= 0 {
             return (
                 false,
-                failed("non-positive retention days in domain", format!("domain: {}, name: {}", info.domain_id, domain_name)),
+                failed(
+                    "non-positive retention days in domain",
+                    format!("domain: {}, name: {}", info.domain_id, domain_name),
+                ),
             );
         }
         if retention > MAX_RETENTION_DAYS {
@@ -134,9 +158,12 @@ impl StaleWorkflow {
             }
             (stale, r)
         } else if info.state == WORKFLOW_STATE_ZOMBIE {
-            let (stale, expected, mut r) = self.check_running_age(wf, max_lifespan, &domain_name).await;
+            let (stale, expected, mut r) =
+                self.check_running_age(wf, max_lifespan, &domain_name).await;
             r.info = r.info.replacen("running workflow", "zombie workflow", 1);
-            r.info_details = r.info_details.replacen("running workflow", "zombie workflow", 1);
+            r.info_details = r
+                .info_details
+                .replacen("running workflow", "zombie workflow", 1);
             if stale {
                 log_stale("zombie", expected);
             }
@@ -148,18 +175,33 @@ impl StaleWorkflow {
             }
             (stale, r)
         } else {
-            (false, failed("unhandled workflow state", format!("info.State value: {}", info.state)))
+            (
+                false,
+                failed(
+                    "unhandled workflow state",
+                    format!("info.State value: {}", info.state),
+                ),
+            )
         }
     }
 
-    async fn check_running_age(&self, wf: &WorkflowSnapshot, max_lifespan: i128, domain_name: &str) -> (bool, i128, CheckResult) {
+    async fn check_running_age(
+        &self,
+        wf: &WorkflowSnapshot,
+        max_lifespan: i128,
+        domain_name: &str,
+    ) -> (bool, i128, CheckResult) {
         let first = match self.first_event(wf, domain_name).await {
             Ok(f) => f,
             Err(r) => return (false, 0, r),
         };
         let started_at = start_nanos(wf);
-        let timeout = (wf.execution_info.workflow_timeout_nanos as i128 / 1_000_000_000) * 1_000_000_000;
-        let backoff = first.first_decision_task_backoff_seconds.unwrap_or_default() as i128 * 1_000_000_000;
+        let timeout =
+            (wf.execution_info.workflow_timeout_nanos as i128 / 1_000_000_000) * 1_000_000_000;
+        let backoff = first
+            .first_decision_task_backoff_seconds
+            .unwrap_or_default() as i128
+            * 1_000_000_000;
         let times_out_at = started_at + timeout + backoff;
         let cleans_up_at = times_out_at + max_lifespan;
         if let Err(r) = check_time_in_sane_range(times_out_at, "workflow timeout") {
@@ -187,15 +229,26 @@ impl StaleWorkflow {
         (
             false,
             cleans_up_at,
-            CheckResult::new(C::Healthy, STALE_WORKFLOW, "running workflow is within expiration window", ""),
+            CheckResult::new(
+                C::Healthy,
+                STALE_WORKFLOW,
+                "running workflow is within expiration window",
+                "",
+            ),
         )
     }
 
-    async fn check_closed_age(&self, wf: &WorkflowSnapshot, max_lifespan: i128, domain_name: &str) -> (bool, i128, CheckResult) {
+    async fn check_closed_age(
+        &self,
+        wf: &WorkflowSnapshot,
+        max_lifespan: i128,
+        domain_name: &str,
+    ) -> (bool, i128, CheckResult) {
         let closed = match self.close_event_time(wf, domain_name).await {
             Ok(c) => c,
             Err(result) => {
-                let (stale, expected, rr) = self.check_running_age(wf, max_lifespan, domain_name).await;
+                let (stale, expected, rr) =
+                    self.check_running_age(wf, max_lifespan, domain_name).await;
                 let from = "running workflow";
                 let to = "completed workflow (err, treating as running)";
                 return (
@@ -204,8 +257,16 @@ impl StaleWorkflow {
                     CheckResult::new(
                         rr.check_result_type,
                         &rr.invariant_name,
-                        format!("{}. closed info: {}", rr.info.replacen(from, to, 1), result.info),
-                        format!("{}. closed info details: {}", rr.info_details.replacen(from, to, 1), result.info_details),
+                        format!(
+                            "{}. closed info: {}",
+                            rr.info.replacen(from, to, 1),
+                            result.info
+                        ),
+                        format!(
+                            "{}. closed info details: {}",
+                            rr.info_details.replacen(from, to, 1),
+                            result.info_details
+                        ),
                     ),
                 );
             }
@@ -245,7 +306,11 @@ impl StaleWorkflow {
         )
     }
 
-    async fn first_event(&self, wf: &WorkflowSnapshot, _domain_name: &str) -> Result<WorkflowExecutionStartedEventAttributes, CheckResult> {
+    async fn first_event(
+        &self,
+        wf: &WorkflowSnapshot,
+        _domain_name: &str,
+    ) -> Result<WorkflowExecutionStartedEventAttributes, CheckResult> {
         let branch_token = get_branch_token(wf)?;
         let req = ReadHistoryBranchRequest {
             branch_token: branch_token.clone(),
@@ -255,39 +320,72 @@ impl StaleWorkflow {
             next_page_token: Vec::new(),
             shard_id: self.pr.shard_id(),
         };
-        let resp = match tokio::time::timeout(Duration::from_secs(5), self.pr.read_history_branch(req)).await {
-            Ok(Ok(r)) => r,
-            Ok(Err(err)) => return Err(read_err(self.pr.shard_id(), &branch_token, err.to_string())),
-            Err(_) => return Err(read_err(self.pr.shard_id(), &branch_token, "context deadline exceeded".into())),
-        };
+        let resp =
+            match tokio::time::timeout(Duration::from_secs(5), self.pr.read_history_branch(req))
+                .await
+            {
+                Ok(Ok(r)) => r,
+                Ok(Err(err)) => {
+                    return Err(read_err(self.pr.shard_id(), &branch_token, err.to_string()))
+                }
+                Err(_) => {
+                    return Err(read_err(
+                        self.pr.shard_id(),
+                        &branch_token,
+                        "context deadline exceeded".into(),
+                    ))
+                }
+            };
         let evs = events(&resp);
         let Some(first) = evs.first() else {
-            return Err(failed("incomplete history, missing first event?", format!("got: {evs:?}")));
+            return Err(failed(
+                "incomplete history, missing first event?",
+                format!("got: {evs:?}"),
+            ));
         };
         match &first.workflow_execution_started_event_attributes {
             Some(a) => Ok(a.clone()),
-            None => Err(failed("missing start event attributes", format!("got: {first:?}"))),
+            None => Err(failed(
+                "missing start event attributes",
+                format!("got: {first:?}"),
+            )),
         }
     }
 
-    async fn close_event_time(&self, wf: &WorkflowSnapshot, _domain_name: &str) -> Result<i128, CheckResult> {
+    async fn close_event_time(
+        &self,
+        wf: &WorkflowSnapshot,
+        _domain_name: &str,
+    ) -> Result<i128, CheckResult> {
         let branch_token = get_branch_token(wf)?;
         let last = match self.get_last_event(&branch_token).await {
             Ok(l) => l,
             Err(err) => return Err(failed("failed to get last event", err)),
         };
-        let Some(last) = last else { return Err(failed("empty last event, should be impossible", "")) };
+        let Some(last) = last else {
+            return Err(failed("empty last event, should be impossible", ""));
+        };
         let any = last.workflow_execution_canceled_event_attributes.is_some()
             || last.workflow_execution_completed_event_attributes.is_some()
-            || last.workflow_execution_continued_as_new_event_attributes.is_some()
+            || last
+                .workflow_execution_continued_as_new_event_attributes
+                .is_some()
             || last.workflow_execution_failed_event_attributes.is_some()
-            || last.workflow_execution_terminated_event_attributes.is_some()
+            || last
+                .workflow_execution_terminated_event_attributes
+                .is_some()
             || last.workflow_execution_timed_out_event_attributes.is_some();
         if !any {
-            return Err(failed("last event is not a completion-type", format!("missing data? got: {last:?}")));
+            return Err(failed(
+                "last event is not a completion-type",
+                format!("missing data? got: {last:?}"),
+            ));
         }
         let Some(ts) = last.timestamp else {
-            return Err(failed("last event has a nil timestamp", format!("bad data? got: {last:?}")));
+            return Err(failed(
+                "last event has a nil timestamp",
+                format!("bad data? got: {last:?}"),
+            ));
         };
         if let Some(cts) = completion_event_timestamp(wf) {
             if ts != cts {
@@ -321,7 +419,12 @@ impl StaleWorkflow {
                 next_page_token: token.clone(),
                 shard_id: self.pr.shard_id(),
             };
-            let resp = match tokio::time::timeout(Duration::from_secs(5), self.pr.read_history_branch(req)).await {
+            let resp = match tokio::time::timeout(
+                Duration::from_secs(5),
+                self.pr.read_history_branch(req),
+            )
+            .await
+            {
                 Ok(r) => r.map_err(|err| err.to_string())?,
                 Err(_) => return Err("context deadline exceeded".into()),
             };
@@ -344,7 +447,10 @@ impl StaleWorkflow {
 fn read_err(shard: i32, token: &[u8], err: String) -> CheckResult {
     failed(
         "could not read first event history",
-        format!("read branch error for shard: {shard}, token: {}, err: {err}", String::from_utf8_lossy(token)),
+        format!(
+            "read branch error for shard: {shard}, token: {}, err: {err}",
+            String::from_utf8_lossy(token)
+        ),
     )
 }
 
@@ -360,7 +466,10 @@ fn start_nanos(wf: &WorkflowSnapshot) -> i128 {
 fn get_branch_token(wf: &WorkflowSnapshot) -> Result<Vec<u8>, CheckResult> {
     match current_branch_token(wf) {
         Ok(None) => Err(failed("no version histories", "")),
-        Err(err) => Err(failed("unable to get current version history", format!("err: {err}"))),
+        Err(err) => Err(failed(
+            "unable to get current version history",
+            format!("err: {err}"),
+        )),
         Ok(Some(t)) if t.is_empty() => Err(failed("no current branch token", "")),
         Ok(Some(t)) => Ok(t),
     }
@@ -369,7 +478,10 @@ fn get_branch_token(wf: &WorkflowSnapshot) -> Result<Vec<u8>, CheckResult> {
 /// Go `checkTimeInSaneRange`.
 fn check_time_in_sane_range(t: i128, kind: &str) -> Result<(), CheckResult> {
     if t == GO_ZERO_TIME_NANOS {
-        return Err(failed("calculated time is zero, failing", format!("kind: {kind}")));
+        return Err(failed(
+            "calculated time is zero, failing",
+            format!("kind: {kind}"),
+        ));
     }
     let (old, fut) = (impossibly_old(), impossibly_future());
     if t < old || t > fut {
@@ -395,7 +507,12 @@ impl Invariant for StaleWorkflow {
         Box::pin(async move {
             let (delete, cr) = self.check_inner(e).await;
             if cr.check_result_type == C::Healthy {
-                return FixResult::new(F::Skipped, STALE_WORKFLOW, format!("no need to fix: {}", cr.info), cr.info_details);
+                return FixResult::new(
+                    F::Skipped,
+                    STALE_WORKFLOW,
+                    format!("no need to fix: {}", cr.info),
+                    cr.info_details,
+                );
             }
             if cr.check_result_type != C::Corrupted {
                 return FixResult::new(

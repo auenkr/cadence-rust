@@ -12,7 +12,8 @@ use serde::Serialize;
 use crate::scanner as sc;
 use crate::sdk::converter;
 use crate::sdk::core::{
-    ActivityOptions, RetryPolicy, WorkflowContext, WorkflowError, WorkflowResult, DEFAULT_VERSION, REASON_GENERIC,
+    ActivityOptions, RetryPolicy, WorkflowContext, WorkflowError, WorkflowResult, DEFAULT_VERSION,
+    REASON_GENERIC,
 };
 use crate::sdk::registry::Registry;
 
@@ -32,11 +33,18 @@ const FIX_SHARD_REPORT_CHAN: &str = "fixShardReportChan";
 
 /// Go `errors.New(msg)` returned from a workflow: generic reason, raw bytes.
 fn go_err(msg: impl Into<String>) -> WorkflowError {
-    WorkflowError::Failed { reason: REASON_GENERIC.to_owned(), details: msg.into().into_bytes() }
+    WorkflowError::Failed {
+        reason: REASON_GENERIC.to_owned(),
+        details: msg.into().into_bytes(),
+    }
 }
 
 fn non_retriable() -> Vec<String> {
-    vec![ERR_SCAN_WORKFLOW_NOT_CLOSED.into(), ERR_SERIALIZATION.into(), ERR_MISSING_HOOKS.into()]
+    vec![
+        ERR_SCAN_WORKFLOW_NOT_CLOSED.into(),
+        ERR_SERIALIZATION.into(),
+        ERR_MISSING_HOOKS.into(),
+    ]
 }
 
 /// Go `getShortActivityContext`.
@@ -73,7 +81,12 @@ pub fn long_activity_options() -> ActivityOptions {
 }
 
 /// Go `getBatchIndices` (a batch size of 0 never cuts, giving one batch).
-pub fn get_batch_indices(batch_size: i32, concurrency: i32, slice_length: usize, worker_idx: i32) -> Vec<Vec<usize>> {
+pub fn get_batch_indices(
+    batch_size: i32,
+    concurrency: i32,
+    slice_length: usize,
+    worker_idx: i32,
+) -> Vec<Vec<usize>> {
     let mut batches = Vec::new();
     let mut curr = Vec::new();
     for i in 0..slice_length {
@@ -125,51 +138,95 @@ where
 /// Go `getScanHandlers`.
 fn set_scan_handlers(ctx: &WorkflowContext, agg: &Rc<RefCell<ShardScanResultAggregator>>) {
     let a = agg.clone();
-    set_handler(ctx, SHARD_REPORT_QUERY, move |id: i32| a.borrow().get_report(id));
+    set_handler(ctx, SHARD_REPORT_QUERY, move |id: i32| {
+        a.borrow().get_report(id)
+    });
     let a = agg.clone();
-    set_handler(ctx, SHARD_STATUS_QUERY, move |r: PaginatedShardQueryRequest| a.borrow().get_status_result(r));
+    set_handler(
+        ctx,
+        SHARD_STATUS_QUERY,
+        move |r: PaginatedShardQueryRequest| a.borrow().get_status_result(r),
+    );
     let a = agg.clone();
-    set_handler0(ctx, SHARD_STATUS_SUMMARY_QUERY, move || Ok(a.borrow().get_status_summary()));
+    set_handler0(ctx, SHARD_STATUS_SUMMARY_QUERY, move || {
+        Ok(a.borrow().get_status_summary())
+    });
     let a = agg.clone();
-    set_handler0(ctx, AGGREGATE_REPORT_QUERY, move || Ok(a.borrow().get_aggregate_report()));
+    set_handler0(ctx, AGGREGATE_REPORT_QUERY, move || {
+        Ok(a.borrow().get_aggregate_report())
+    });
     let a = agg.clone();
-    set_handler(ctx, SHARD_CORRUPT_KEYS_QUERY, move |r: PaginatedShardQueryRequest| a.borrow().get_corruption_keys(r));
+    set_handler(
+        ctx,
+        SHARD_CORRUPT_KEYS_QUERY,
+        move |r: PaginatedShardQueryRequest| a.borrow().get_corruption_keys(r),
+    );
     let a = agg.clone();
-    set_handler(ctx, SHARD_SIZE_QUERY, move |r: ShardSizeQueryRequest| a.borrow().get_shard_size_query_result(r));
+    set_handler(ctx, SHARD_SIZE_QUERY, move |r: ShardSizeQueryRequest| {
+        a.borrow().get_shard_size_query_result(r)
+    });
     let a = agg.clone();
-    set_handler0(ctx, ALL_RESULTS_QUERY, move || a.borrow().get_all_scan_results());
+    set_handler0(ctx, ALL_RESULTS_QUERY, move || {
+        a.borrow().get_all_scan_results()
+    });
 }
 
 /// Go `setHandlers` (fixer). The aggregator is always set before the
 /// handlers are registered, so Go's `errQueryNotReady` branch is unreachable.
 fn set_fix_handlers(ctx: &WorkflowContext, agg: &Rc<RefCell<ShardFixResultAggregator>>) {
     let a = agg.clone();
-    set_handler(ctx, SHARD_REPORT_QUERY, move |id: i32| a.borrow().get_report(id));
+    set_handler(ctx, SHARD_REPORT_QUERY, move |id: i32| {
+        a.borrow().get_report(id)
+    });
     let a = agg.clone();
-    set_handler(ctx, SHARD_STATUS_QUERY, move |r: PaginatedShardQueryRequest| a.borrow().get_status_result(r));
+    set_handler(
+        ctx,
+        SHARD_STATUS_QUERY,
+        move |r: PaginatedShardQueryRequest| a.borrow().get_status_result(r),
+    );
     let a = agg.clone();
-    set_handler0(ctx, SHARD_STATUS_SUMMARY_QUERY, move || Ok(a.borrow().get_status_summary()));
+    set_handler0(ctx, SHARD_STATUS_SUMMARY_QUERY, move || {
+        Ok(a.borrow().get_status_summary())
+    });
     let a = agg.clone();
-    set_handler0(ctx, AGGREGATE_REPORT_QUERY, move || Ok(a.borrow().get_aggregation()));
+    set_handler0(ctx, AGGREGATE_REPORT_QUERY, move || {
+        Ok(a.borrow().get_aggregation())
+    });
     let a = agg.clone();
-    set_handler0(ctx, ALL_RESULTS_QUERY, move || a.borrow().get_all_fix_results());
+    set_handler0(ctx, ALL_RESULTS_QUERY, move || {
+        a.borrow().get_all_fix_results()
+    });
 }
 
 /// Go `NewScannerWorkflow` + `ScannerWorkflow.Start`.
-pub async fn scanner_workflow(ctx: WorkflowContext, name: &str, params: ScannerWorkflowParams) -> WorkflowResult {
+pub async fn scanner_workflow(
+    ctx: WorkflowContext,
+    name: &str,
+    params: ScannerWorkflowParams,
+) -> WorkflowResult {
     if name.is_empty() {
         return Err(go_err("workflow name is not provided"));
     }
-    params.shards.validate().map_err(|e| go_err(e.go_message()))?;
-    let (shards, min, max) = params.shards.flatten().map_err(|e| go_err(e.go_message()))?;
-    let agg = Rc::new(RefCell::new(ShardScanResultAggregator::new(&shards, min, max)));
+    params
+        .shards
+        .validate()
+        .map_err(|e| go_err(e.go_message()))?;
+    let (shards, min, max) = params
+        .shards
+        .flatten()
+        .map_err(|e| go_err(e.go_message()))?;
+    let agg = Rc::new(RefCell::new(ShardScanResultAggregator::new(
+        &shards, min, max,
+    )));
     set_scan_handlers(&ctx, &agg);
 
     let resolved: ResolvedScannerWorkflowConfig = ctx
         .execute_activity(
             sc::SHARD_SCANNER_CONFIG_ACTIVITY,
             &short_activity_options(),
-            &ScannerConfigActivityParams { overwrites: params.scanner_workflow_config_overwrites.clone() },
+            &ScannerConfigActivityParams {
+                overwrites: params.scanner_workflow_config_overwrites.clone(),
+            },
         )
         .get()
         .await?;
@@ -199,12 +256,19 @@ pub async fn scanner_workflow(ctx: WorkflowContext, name: &str, params: ScannerW
                     .await;
                 match r {
                     Err(e) => {
-                        let msg = ScanReportError { reports: None, error_str: Some(go_error_string(&e)) };
+                        let msg = ScanReportError {
+                            reports: None,
+                            error_str: Some(go_error_string(&e)),
+                        };
                         ctx.signal_channel(SCAN_SHARD_REPORT_CHAN).send(&msg);
                         return;
                     }
                     Ok(reports) => {
-                        ctx.signal_channel(SCAN_SHARD_REPORT_CHAN).send(&ScanReportError { reports, error_str: None });
+                        ctx.signal_channel(SCAN_SHARD_REPORT_CHAN)
+                            .send(&ScanReportError {
+                                reports,
+                                error_str: None,
+                            });
                     }
                 }
             }
@@ -214,7 +278,11 @@ pub async fn scanner_workflow(ctx: WorkflowContext, name: &str, params: ScannerW
     let main = async {
         let mut i = 0;
         while i < shards.len() {
-            let report: ScanReportError = ctx.signal_channel(SCAN_SHARD_REPORT_CHAN).receive::<ScanReportError>().await.expect("decode channel value");
+            let report: ScanReportError = ctx
+                .signal_channel(SCAN_SHARD_REPORT_CHAN)
+                .receive::<ScanReportError>()
+                .await
+                .expect("decode channel value");
             if let Some(e) = report.error_str {
                 return Err(go_err(e));
             }
@@ -229,14 +297,24 @@ pub async fn scanner_workflow(ctx: WorkflowContext, name: &str, params: ScannerW
 
     let (summary, aggregate, stats) = {
         let a = agg.borrow();
-        (a.get_status_summary(), a.get_aggregate_report(), a.get_shard_distribution_stats())
+        (
+            a.get_status_summary(),
+            a.get_aggregate_report(),
+            a.get_shard_distribution_stats(),
+        )
     };
     ctx.execute_activity(
         sc::SHARD_SCANNER_EMIT_METRICS_ACTIVITY,
         &short_activity_options(),
         &ScannerEmitMetricsActivityParams {
-            shard_success_count: summary.get(SHARD_STATUS_SUCCESS).copied().unwrap_or_default(),
-            shard_control_flow_failure_count: summary.get(SHARD_STATUS_CONTROL_FLOW_FAILURE).copied().unwrap_or_default(),
+            shard_success_count: summary
+                .get(SHARD_STATUS_SUCCESS)
+                .copied()
+                .unwrap_or_default(),
+            shard_control_flow_failure_count: summary
+                .get(SHARD_STATUS_CONTROL_FLOW_FAILURE)
+                .copied()
+                .unwrap_or_default(),
             aggregate_report_result: aggregate,
             shard_distribution_stats: stats,
         },
@@ -259,7 +337,11 @@ async fn get_corrupted_keys(
     while keys.should_fetch() {
         req.starting_shard_id = keys.starting_shard_id();
         let res: FixerCorruptedKeysActivityResult = ctx
-            .execute_activity(sc::SHARD_CORRUPTED_KEYS_ACTIVITY, &short_activity_options(), &req)
+            .execute_activity(
+                sc::SHARD_CORRUPTED_KEYS_ACTIVITY,
+                &short_activity_options(),
+                &req,
+            )
             .get()
             .await?;
         keys.add_page(res);
@@ -268,22 +350,39 @@ async fn get_corrupted_keys(
 }
 
 /// Go `NewFixerWorkflow` + `FixerWorkflow.Start`.
-pub async fn fixer_workflow(ctx: WorkflowContext, name: &str, params: FixerWorkflowParams) -> WorkflowResult {
+pub async fn fixer_workflow(
+    ctx: WorkflowContext,
+    name: &str,
+    params: FixerWorkflowParams,
+) -> WorkflowResult {
     if name.is_empty() {
         return Err(go_err("workflow name is not provided"));
     }
     let keys = get_corrupted_keys(&ctx, &params).await?;
-    let entries = keys.corrupted_keys.ok_or_else(|| go_err("corrupted keys not found"))?;
+    let entries = keys
+        .corrupted_keys
+        .ok_or_else(|| go_err("corrupted keys not found"))?;
     // Go dereferences MinShard/MaxShard; both are set whenever keys are.
-    let (min, max) = (keys.min_shard.unwrap_or_default(), keys.max_shard.unwrap_or_default());
-    let agg = Rc::new(RefCell::new(ShardFixResultAggregator::new(&entries, min, max)));
+    let (min, max) = (
+        keys.min_shard.unwrap_or_default(),
+        keys.max_shard.unwrap_or_default(),
+    );
+    let agg = Rc::new(RefCell::new(ShardFixResultAggregator::new(
+        &entries, min, max,
+    )));
     set_fix_handlers(&ctx, &agg);
 
-    let resolved = crate::scanner::executions::resolve_fixer_config(params.fixer_workflow_config_overwrites.clone());
+    let resolved = crate::scanner::executions::resolve_fixer_config(
+        params.fixer_workflow_config_overwrites.clone(),
+    );
     let mut enabled: Option<CustomScannerConfig> = None;
     if ctx.get_version("dynamic fixer config", DEFAULT_VERSION, 1)? == 1 {
         let out: FixShardConfigResults = ctx
-            .execute_activity(sc::SHARD_FIXER_CONFIG_ACTIVITY, &short_activity_options(), &FixShardConfigParams {})
+            .execute_activity(
+                sc::SHARD_FIXER_CONFIG_ACTIVITY,
+                &short_activity_options(),
+                &FixShardConfigParams {},
+            )
             .get()
             .await?;
         enabled = out.enabled_invariants;
@@ -294,7 +393,12 @@ pub async fn fixer_workflow(ctx: WorkflowContext, name: &str, params: FixerWorkf
         let (ctx2, entries, enabled) = (ctx.clone(), entries.clone(), enabled.clone());
         ctx.go(async move {
             let ctx = ctx2;
-            for batch in batches_of(resolved.activity_batch_size, resolved.concurrency, &entries, idx) {
+            for batch in batches_of(
+                resolved.activity_batch_size,
+                resolved.concurrency,
+                &entries,
+                idx,
+            ) {
                 let r = ctx
                     .execute_activity(
                         sc::SHARD_FIX_ACTIVITY,
@@ -309,12 +413,19 @@ pub async fn fixer_workflow(ctx: WorkflowContext, name: &str, params: FixerWorkf
                     .await;
                 match r {
                     Err(e) => {
-                        let msg = FixReportError { reports: None, error_str: Some(go_error_string(&e)) };
+                        let msg = FixReportError {
+                            reports: None,
+                            error_str: Some(go_error_string(&e)),
+                        };
                         ctx.signal_channel(FIX_SHARD_REPORT_CHAN).send(&msg);
                         return;
                     }
                     Ok(reports) => {
-                        ctx.signal_channel(FIX_SHARD_REPORT_CHAN).send(&FixReportError { reports, error_str: None });
+                        ctx.signal_channel(FIX_SHARD_REPORT_CHAN)
+                            .send(&FixReportError {
+                                reports,
+                                error_str: None,
+                            });
                     }
                 }
             }
@@ -324,7 +435,11 @@ pub async fn fixer_workflow(ctx: WorkflowContext, name: &str, params: FixerWorkf
     let main = async {
         let mut i = 0;
         while i < entries.len() {
-            let report: FixReportError = ctx.signal_channel(FIX_SHARD_REPORT_CHAN).receive::<FixReportError>().await.expect("decode channel value");
+            let report: FixReportError = ctx
+                .signal_channel(FIX_SHARD_REPORT_CHAN)
+                .receive::<FixReportError>()
+                .await
+                .expect("decode channel value");
             if let Some(e) = report.error_str {
                 return Err(go_err(e));
             }

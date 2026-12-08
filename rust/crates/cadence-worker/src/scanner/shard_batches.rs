@@ -50,7 +50,12 @@ pub fn batch_values<T: Clone>(
     batch_indices(batch_size, concurrency, values.len(), worker_index).map(|batches| {
         batches
             .into_iter()
-            .map(|batch| batch.into_iter().map(|index| values[index].clone()).collect())
+            .map(|batch| {
+                batch
+                    .into_iter()
+                    .map(|index| values[index].clone())
+                    .collect()
+            })
             .collect()
     })
 }

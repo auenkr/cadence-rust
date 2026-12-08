@@ -48,8 +48,8 @@ mod tests {
 
         // Manually drive all slots to each blocking point so the assertions
         // do not depend on scheduler timing or an RPC deadline.
-        for completed in (0..SCANNER_TASK_SLOTS_PER_TASK_TYPE)
-            .step_by(SCANNER_POLLERS_PER_TASK_TYPE)
+        for completed in
+            (0..SCANNER_TASK_SLOTS_PER_TASK_TYPE).step_by(SCANNER_POLLERS_PER_TASK_TYPE)
         {
             for slot in &mut slots {
                 assert!(slot.as_mut().poll(&mut cx).is_pending());

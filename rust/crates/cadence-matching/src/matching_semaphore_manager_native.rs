@@ -23,7 +23,9 @@ use cadence_api::enums::SemaphoreAcquireOutcome;
 use cadence_common::go_string::GoString;
 use cadence_common::liveness::Liveness;
 use cadence_persistence::{
-    semaphore_tasks::{SemaphoreTask, SemaphoreTaskBucket, SemaphoreTaskDb, SemaphoreTaskError, SemaphoreTaskStore},
+    semaphore_tasks::{
+        SemaphoreTask, SemaphoreTaskBucket, SemaphoreTaskDb, SemaphoreTaskError, SemaphoreTaskStore,
+    },
     semaphores_native::{SemaphoreCallContext, SemaphorePersistenceBytes, SemaphoreRowBytes},
     AcquireError, GrantOutcome,
 };
@@ -729,7 +731,11 @@ impl Manager {
         }
     }
 
-    async fn release_token(&self, owner_id: &GoString, token_id: i32) -> Result<bool, ManagerError> {
+    async fn release_token(
+        &self,
+        owner_id: &GoString,
+        token_id: i32,
+    ) -> Result<bool, ManagerError> {
         self.check_token_range(token_id)?;
         let result = self
             .store
@@ -1056,7 +1062,9 @@ impl Registry {
                         id.clone(),
                         self.store.clone(),
                         idle_ttl_nanos,
-                        self.waiter_settings.clone().map(|settings| (settings, domain)),
+                        self.waiter_settings
+                            .clone()
+                            .map(|settings| (settings, domain)),
                         on_stop,
                     )?);
                     managers.insert(id, manager.clone());
@@ -1614,11 +1622,19 @@ pub(crate) mod tests {
         let manager = registry.get_or_create(id).await.unwrap();
         assert_eq!(manager.free_count(), 1);
         assert_eq!(
-            manager.acquire(&bytes(b"1:w:r:1"), None).await.unwrap().token_id,
+            manager
+                .acquire(&bytes(b"1:w:r:1"), None)
+                .await
+                .unwrap()
+                .token_id,
             5
         );
         assert_eq!(
-            manager.acquire(&bytes(b"1:w:r:2"), None).await.unwrap().outcome,
+            manager
+                .acquire(&bytes(b"1:w:r:2"), None)
+                .await
+                .unwrap()
+                .outcome,
             SemaphoreAcquireOutcome::NoSlot
         );
         let invalid = Identifier::new(domain, name, 3).unwrap();

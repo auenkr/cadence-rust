@@ -82,7 +82,10 @@ impl ShardStore for SqliteShardStore {
                 &[Column::I64],
             )?;
             let Some(found) = found.first() else {
-                outcome = Err(E::Internal(format!("shard {} does not exist", row.shard_id)));
+                outcome = Err(E::Internal(format!(
+                    "shard {} does not exist",
+                    row.shard_id
+                )));
                 return Err(PersistenceError::Internal("rollback".into()));
             };
             let found = found[0].integer()?;
@@ -244,7 +247,12 @@ impl HistoryNodeStore for SqliteReadStore {
             .map_err(read_error)?;
         rows.into_iter()
             .next()
-            .map(|row| Ok((row[0].bytes().map_err(read_error)?, row[1].text().map_err(read_error)?)))
+            .map(|row| {
+                Ok((
+                    row[0].bytes().map_err(read_error)?,
+                    row[1].text().map_err(read_error)?,
+                ))
+            })
             .transpose()
     }
 }
@@ -278,7 +286,9 @@ impl SqliteReadStore {
                     SqlParam::Int32(i) => Value::I32(*i),
                     SqlParam::TimeUs(us) => Value::Timestamp(
                         chrono::DateTime::from_timestamp_micros(*us)
-                            .ok_or_else(|| VisibilityError::Internal("timestamp out of range".into()))?
+                            .ok_or_else(|| {
+                                VisibilityError::Internal("timestamp out of range".into())
+                            })?
                             .naive_utc(),
                     ),
                 })
@@ -341,9 +351,16 @@ impl VisibilityStore for SqliteReadStore {
         self.visibility_query(&sql, &params, is_closed_query(filter))
     }
 
-    fn get_closed(&self, domain_id: &str, run_id: &str) -> Result<Option<VisibilityRow>, VisibilityError> {
+    fn get_closed(
+        &self,
+        domain_id: &str,
+        run_id: &str,
+    ) -> Result<Option<VisibilityRow>, VisibilityError> {
         let (sql, params) = build_get_closed_query(domain_id, run_id, SqlDialect::Sqlite);
-        Ok(self.visibility_query(&sql, &params, true)?.into_iter().next())
+        Ok(self
+            .visibility_query(&sql, &params, true)?
+            .into_iter()
+            .next())
     }
 }
 
@@ -356,32 +373,53 @@ mod tests {
 
     fn backend() -> SqlBackend {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        conn.execute_batch(include_str!("../../../../go/schema/sqlite/cadence/schema.sql"))
-            .unwrap();
+        conn.execute_batch(include_str!(
+            "../../../../go/schema/sqlite/cadence/schema.sql"
+        ))
+        .unwrap();
         SqlBackend::sqlite(Arc::new(SqlitePool::from_connection(conn)))
     }
 
     #[tokio::test]
     async fn shard_conformance_on_go_sqlite_schema() {
         let store = SqliteShardStore::new(backend());
-        let row = ShardRow { shard_id: 1, range_id: 1, data: vec![1, 2], data_encoding: "thriftrw".into() };
+        let row = ShardRow {
+            shard_id: 1,
+            range_id: 1,
+            data: vec![1, 2],
+            data_encoding: "thriftrw".into(),
+        };
         store.create_shard(row.clone()).await.unwrap();
         assert!(store.create_shard(row.clone()).await.is_err());
         assert_eq!(store.get_shard(1).await.unwrap().range_id, 1);
-        let next = ShardRow { range_id: 2, ..row.clone() };
+        let next = ShardRow {
+            range_id: 2,
+            ..row.clone()
+        };
         store.update_shard(next.clone(), 1).await.unwrap();
         assert!(matches!(
             store.update_shard(next, 1).await,
-            Err(E::ShardOwnershipLost { current_range_id: 2, .. })
+            Err(E::ShardOwnershipLost {
+                current_range_id: 2,
+                ..
+            })
         ));
-        assert!(matches!(store.get_shard(9).await, Err(E::EntityNotExists(_))));
+        assert!(matches!(
+            store.get_shard(9).await,
+            Err(E::EntityNotExists(_))
+        ));
     }
 
     const DOMAIN: &str = "3ec5a1a6-6b0e-4a43-9f4b-0f5f1b6f7a10";
     const RUN: &str = "5a1c9e0e-2d8e-4d0f-9b51-3c6a2b9a1e11";
 
     fn execution_store(backend: SqlBackend) -> crate::sql_workflow_store::SqlWorkflowStore {
-        crate::sql_workflow_store::SqlWorkflowStore::new(backend, crate::sqlblobs::Encoding::ThriftRW, 1, 1)
+        crate::sql_workflow_store::SqlWorkflowStore::new(
+            backend,
+            crate::sqlblobs::Encoding::ThriftRW,
+            1,
+            1,
+        )
     }
 
     fn snapshot(run: &str) -> WorkflowSnapshot {
@@ -415,14 +453,21 @@ mod tests {
         }
     }
 
-    fn update_request(range_id: i64, condition: i64, next_event_id: i64) -> UpdateWorkflowExecutionRequest {
+    fn update_request(
+        range_id: i64,
+        condition: i64,
+        next_event_id: i64,
+    ) -> UpdateWorkflowExecutionRequest {
         let snap = snapshot(RUN);
         UpdateWorkflowExecutionRequest {
             shard_id: 1,
             range_id,
             mode: UpdateWorkflowMode::UpdateCurrent,
             update_workflow_mutation: WorkflowMutation {
-                execution_info: WorkflowExecutionInfo { next_event_id, ..snap.execution_info },
+                execution_info: WorkflowExecutionInfo {
+                    next_event_id,
+                    ..snap.execution_info
+                },
                 start_version: snap.start_version,
                 last_write_version: snap.last_write_version,
                 condition,
@@ -440,7 +485,12 @@ mod tests {
     async fn execution_conformance_on_go_sqlite_schema() {
         let backend = backend();
         SqliteShardStore::new(backend.clone())
-            .create_shard(ShardRow { shard_id: 1, range_id: 1, data: vec![], data_encoding: "thriftrw".into() })
+            .create_shard(ShardRow {
+                shard_id: 1,
+                range_id: 1,
+                data: vec![],
+                data_encoding: "thriftrw".into(),
+            })
             .await
             .unwrap();
         let store = execution_store(backend);
@@ -463,9 +513,19 @@ mod tests {
         let got = store.get(1, DOMAIN, "sqlite-wf", RUN).unwrap();
         assert_eq!(got.execution_info.next_event_id, 3);
         // TestUpdateWorkflow: wrong condition fails, right condition succeeds.
-        assert!(matches!(store.update(&update_request(1, 99, 5)), Err(PersistenceError::ConditionFailed(_))));
+        assert!(matches!(
+            store.update(&update_request(1, 99, 5)),
+            Err(PersistenceError::ConditionFailed(_))
+        ));
         store.update(&update_request(1, 3, 5)).unwrap();
-        assert_eq!(store.get(1, DOMAIN, "sqlite-wf", RUN).unwrap().execution_info.next_event_id, 5);
+        assert_eq!(
+            store
+                .get(1, DOMAIN, "sqlite-wf", RUN)
+                .unwrap()
+                .execution_info
+                .next_event_id,
+            5
+        );
         // Range id mismatch on update.
         assert!(matches!(
             store.update(&update_request(2, 5, 6)),
@@ -477,4 +537,3 @@ mod tests {
         ));
     }
 }
-

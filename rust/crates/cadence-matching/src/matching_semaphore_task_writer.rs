@@ -115,8 +115,11 @@ impl Inner {
         loop {
             match self.db.claim().await {
                 Err(SemaphoreTaskError::Internal(m)) => {
-                    let delay =
-                        policy.compute_next_delay(&mut rand::thread_rng(), started.elapsed(), attempt);
+                    let delay = policy.compute_next_delay(
+                        &mut rand::thread_rng(),
+                        started.elapsed(),
+                        attempt,
+                    );
                     let Some(delay) = delay else {
                         return Err(SemaphoreTaskError::Internal(m));
                     };
@@ -673,7 +676,10 @@ mod tests {
             h.await.unwrap().unwrap();
         }
         let s = fake.st.lock().unwrap();
-        assert!(s.created.iter().all(|b| b.len() <= MAX_TASK_WRITE_BATCH_SIZE));
+        assert!(s
+            .created
+            .iter()
+            .all(|b| b.len() <= MAX_TASK_WRITE_BATCH_SIZE));
         assert_eq!(s.created.iter().map(|b| b.len()).sum::<usize>(), 250);
         assert_eq!(w.max_read_level(), 250);
     }

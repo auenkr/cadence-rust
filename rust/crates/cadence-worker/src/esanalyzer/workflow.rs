@@ -124,7 +124,10 @@ impl Analyzer {
     }
 
     /// Go `pinotClient.SearchAggr`.
-    async fn pinot_search_aggr(&self, query: String) -> Result<Vec<Vec<serde_json::Value>>, String> {
+    async fn pinot_search_aggr(
+        &self,
+        query: String,
+    ) -> Result<Vec<Vec<serde_json::Value>>, String> {
         let client = self.pinot.clone().ok_or("pinot client not configured")?;
         tokio::task::spawn_blocking(move || client.search_aggr(&query))
             .await
@@ -144,7 +147,9 @@ impl Analyzer {
         for row in &rows {
             let wt = row.first().and_then(|v| v.as_str()).unwrap_or_default();
             let Some(c) = row.get(1).and_then(|v| v.as_f64()) else {
-                return Err(format!("error parsing workflow count for workflow type {wt}"));
+                return Err(format!(
+                    "error parsing workflow count for workflow type {wt}"
+                ));
             };
             counts.push((wt.to_owned(), c as i64));
         }
@@ -171,7 +176,9 @@ impl Analyzer {
         for row in &rows {
             let v = row.first().and_then(|v| v.as_str()).unwrap_or_default();
             let Some(c) = row.get(1).and_then(|v| v.as_f64()) else {
-                return Err(format!("error parsing workflow count for cadence version {v}"));
+                return Err(format!(
+                    "error parsing workflow count for cadence version {v}"
+                ));
             };
             out.push((v.to_owned(), c as i64));
         }
@@ -188,9 +195,15 @@ impl Analyzer {
         }
         let mut all = Vec::new();
         for row in &rows {
-            let wt = row.first().and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+            let wt = row
+                .first()
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_owned();
             if row.get(1).and_then(|v| v.as_f64()).is_none() {
-                return Err(format!("error parsing workflow count for workflow type {wt}"));
+                return Err(format!(
+                    "error parsing workflow count for workflow type {wt}"
+                ));
             }
             let versions = self
                 .query_workflow_versions_with_type(domain, &wt)

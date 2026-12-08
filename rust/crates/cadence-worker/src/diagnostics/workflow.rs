@@ -198,7 +198,11 @@ fn serialize_last_ongoing_event<S: serde::Serializer>(
             .get_mut("decisionTaskScheduledEventAttributes")
             .and_then(serde_json::Value::as_object_mut)
         {
-            if attributes.get("attempt").and_then(serde_json::Value::as_i64) == Some(0) {
+            if attributes
+                .get("attempt")
+                .and_then(serde_json::Value::as_i64)
+                == Some(0)
+            {
                 attributes.remove("attempt");
             }
         }

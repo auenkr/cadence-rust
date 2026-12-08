@@ -85,7 +85,9 @@ impl Executor for VisibilityTaskExecutor {
                 .as_any()
                 .downcast_ref::<UpsertWorkflowSearchAttributesTask>()
             {
-                self.inner.process_upsert_workflow_search_attributes(t).await
+                self.inner
+                    .process_upsert_workflow_search_attributes(t)
+                    .await
             } else if let Some(t) = info.as_any().downcast_ref::<RecordWorkflowClosedTask>() {
                 self.inner.process_record_workflow_closed(t).await
             } else {
@@ -108,7 +110,9 @@ mod tests {
     #[test]
     fn visibility_scope_per_task_type() {
         assert_eq!(
-            get_visibility_task_metrics_scope(ptask_type::TRANSFER_TASK_TYPE_RECORD_WORKFLOW_STARTED),
+            get_visibility_task_metrics_scope(
+                ptask_type::TRANSFER_TASK_TYPE_RECORD_WORKFLOW_STARTED
+            ),
             metrics::VISIBILITY_TASK_RECORD_WORKFLOW_STARTED_SCOPE
         );
         assert_eq!(
@@ -118,7 +122,9 @@ mod tests {
             metrics::VISIBILITY_TASK_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_SCOPE
         );
         assert_eq!(
-            get_visibility_task_metrics_scope(ptask_type::TRANSFER_TASK_TYPE_RECORD_WORKFLOW_CLOSED),
+            get_visibility_task_metrics_scope(
+                ptask_type::TRANSFER_TASK_TYPE_RECORD_WORKFLOW_CLOSED
+            ),
             metrics::VISIBILITY_TASK_RECORD_WORKFLOW_CLOSED_SCOPE
         );
         assert_eq!(
@@ -129,6 +135,9 @@ mod tests {
 
     #[test]
     fn unknown_task_error_message_matches_go() {
-        assert_eq!(err_unknown_visibility_task().to_string(), "unknown visibility task");
+        assert_eq!(
+            err_unknown_visibility_task().to_string(),
+            "unknown visibility task"
+        );
     }
 }

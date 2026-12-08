@@ -10,10 +10,10 @@ use std::collections::BTreeMap;
 use cadence_api::service_types::HistoryEvent;
 use cadence_api::types::VersionHistoryItem;
 use cadence_persistence::history_contract as pc;
-use cadence_thrift::ToThrift;
 use cadence_persistence::sqlblobs::{
     activity_info_to_struct, child_execution_info_to_struct, timer_info_to_struct, Encoding,
 };
+use cadence_thrift::ToThrift;
 
 use crate::engine::deps::{HResult, HistoryError, WORKFLOW_STATE_COMPLETED};
 use crate::wiring::assembly::engine_state::EngineMutableState;
@@ -669,7 +669,9 @@ mod tests {
                     }),
                 });
         }
-        let closed = s.close_transaction(1_700_000_000_000_000_000, true).unwrap();
+        let closed = s
+            .close_transaction(1_700_000_000_000_000_000, true)
+            .unwrap();
         let _ = closed;
         let g = s.inner.lock().unwrap();
         let b = g.pc_exec.active_cluster_selection_policy.clone().unwrap();

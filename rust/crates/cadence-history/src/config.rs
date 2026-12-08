@@ -718,18 +718,12 @@ impl Config {
                 .prop_domain::<String>("history.defaultEventEncoding", "thriftrw"),
             enable_parent_close_policy: dc
                 .prop_domain::<bool>("history.enableParentClosePolicy", true),
-            enable_deterministic_child_workflow_request_id: dc.prop_domain::<bool>(
-                "history.enableDeterministicChildWorkflowRequestID",
-                false,
-            ),
-            enable_existing_child_workflow_run_handling: dc.prop_domain::<bool>(
-                "history.enableExistingChildWorkflowRunHandling",
-                false,
-            ),
-            enable_child_workflow_stale_branch_replacement: dc.prop_domain::<bool>(
-                "history.enableChildWorkflowStaleBranchReplacement",
-                false,
-            ),
+            enable_deterministic_child_workflow_request_id: dc
+                .prop_domain::<bool>("history.enableDeterministicChildWorkflowRequestID", false),
+            enable_existing_child_workflow_run_handling: dc
+                .prop_domain::<bool>("history.enableExistingChildWorkflowRunHandling", false),
+            enable_child_workflow_stale_branch_replacement: dc
+                .prop_domain::<bool>("history.enableChildWorkflowStaleBranchReplacement", false),
             num_parent_close_policy_system_workflows: dc
                 .prop::<i64>("history.numParentClosePolicySystemWorkflows", 10i64),
             enable_parent_close_policy_worker: dc

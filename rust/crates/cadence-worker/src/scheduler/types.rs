@@ -151,7 +151,9 @@ impl GoTime {
         let secs = dt.timestamp();
         let nanos = dt.timestamp_subsec_nanos();
         if nanos >= 1_000_000_000 {
-            return Err(format!("parsing time {s:?} as RFC 3339: second out of range"));
+            return Err(format!(
+                "parsing time {s:?} as RFC 3339: second out of range"
+            ));
         }
         let offset = dt.offset().local_minus_utc();
         // Go's RFC3339 parser uses UTC for Z, and Local for a numeric

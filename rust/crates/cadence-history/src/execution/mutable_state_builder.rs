@@ -438,7 +438,8 @@ impl TypedMutableState {
         // Go: stateInDB (not the in-transaction state) is the bloom filter.
         matches!(
             self.state_in_db,
-            WORKFLOW_STATE_CREATED | WORKFLOW_STATE_RUNNING
+            WORKFLOW_STATE_CREATED
+                | WORKFLOW_STATE_RUNNING
                 | cadence_persistence::history_contract::WORKFLOW_STATE_PREPARING
         )
     }

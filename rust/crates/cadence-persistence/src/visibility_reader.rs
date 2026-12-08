@@ -359,13 +359,13 @@ mod tests {
         );
         let t = deserialize_page_token(br#"{"RunID":"x"}"#).unwrap();
         assert_eq!((t.time_us, t.run_id.as_str()), (GO_ZERO_TIME_US, "x"));
-        assert_eq!(deserialize_page_token(b"null").unwrap().time_us, GO_ZERO_TIME_US);
+        assert_eq!(
+            deserialize_page_token(b"null").unwrap().time_us,
+            GO_ZERO_TIME_US
+        );
         assert!(deserialize_page_token(b"5").is_err());
         assert!(deserialize_page_token(br#"{"Time":"bad"}"#).is_err());
-        assert_eq!(
-            format_rfc3339_us(GO_ZERO_TIME_US),
-            "0001-01-01T00:00:00Z"
-        );
+        assert_eq!(format_rfc3339_us(GO_ZERO_TIME_US), "0001-01-01T00:00:00Z");
     }
 
     #[test]

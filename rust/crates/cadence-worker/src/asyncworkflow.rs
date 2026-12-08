@@ -87,8 +87,10 @@ impl ConsumerManager {
     }
 
     fn enabled(&self) -> bool {
-        self.dynamic
-            .bool("worker.enableAsyncWorkflowConsumption", self.enabled_default)
+        self.dynamic.bool(
+            "worker.enableAsyncWorkflowConsumption",
+            self.enabled_default,
+        )
     }
 
     /// Go `Start` + `run` + `Stop`: initial refresh when enabled, then every

@@ -195,7 +195,10 @@ fn timer_queue_state() {
 fn visibility_queue_state_defaults_to_zero_and_round_trips() {
     let f = fixture();
     assert_eq!(HistoryTaskCategory::Visibility.id(), 4);
-    let initial = f.ctx.get_queue_state(HistoryTaskCategory::Visibility).unwrap();
+    let initial = f
+        .ctx
+        .get_queue_state(HistoryTaskCategory::Visibility)
+        .unwrap();
     assert_eq!(initial.exclusive_max_read_level.task_id, 0);
     assert!(initial.virtual_queue_states.is_empty());
     let transfer_ack = f
@@ -213,7 +216,9 @@ fn visibility_queue_state_defaults_to_zero_and_round_trips() {
         .update_queue_state(HistoryTaskCategory::Visibility, update.clone())
         .unwrap();
     assert_eq!(
-        f.ctx.get_queue_state(HistoryTaskCategory::Visibility).unwrap(),
+        f.ctx
+            .get_queue_state(HistoryTaskCategory::Visibility)
+            .unwrap(),
         update
     );
     assert_eq!(
@@ -954,7 +959,10 @@ mod async_workflow_enqueue {
         };
         for (expected_shard, message) in [
             (2, "request shard 1 does not match shard 3"),
-            (2, r#"workflow "workflow\a" belongs to shard 2, not shard 3"#),
+            (
+                2,
+                r#"workflow "workflow\a" belongs to shard 2, not shard 3"#,
+            ),
         ] {
             let error = enqueue_async_workflow_message(&f.ctx, expected_shard, &r, &manager)
                 .await
@@ -1055,10 +1063,12 @@ mod async_workflow_enqueue {
             } else {
                 assert!(matches!(
                     result,
-                    Err(crate::engine::deps::HistoryError::PersistenceShardOwnershipLost {
-                        shard_id: Some(3),
-                        ..
-                    })
+                    Err(
+                        crate::engine::deps::HistoryError::PersistenceShardOwnershipLost {
+                            shard_id: Some(3),
+                            ..
+                        }
+                    )
                 ));
                 assert_eq!(*calls, [(80, 5)]);
                 assert!(f.ctx.is_closed());

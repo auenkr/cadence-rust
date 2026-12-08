@@ -44,7 +44,10 @@ impl SqlitePool {
     ) -> Result<Self, String> {
         let flags = match mode {
             "rw" => rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
-            "rwc" => rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_CREATE,
+            "rwc" => {
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
+                    | rusqlite::OpenFlags::SQLITE_OPEN_CREATE
+            }
             "ro" => rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
             other => return Err(format!("unsupported SQLite URI mode {other:?}")),
         };
@@ -62,12 +65,20 @@ impl SqlitePool {
         };
         let connection = Connection::open_with_flags(
             uri,
-            flags | rusqlite::OpenFlags::SQLITE_OPEN_URI | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            flags
+                | rusqlite::OpenFlags::SQLITE_OPEN_URI
+                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(|e| e.to_string())?;
-        connection.busy_timeout(busy_timeout).map_err(|e| e.to_string())?;
+        connection
+            .busy_timeout(busy_timeout)
+            .map_err(|e| e.to_string())?;
         let _: String = connection
-            .query_row(&format!("PRAGMA journal_mode = {journal_mode}"), [], |row| row.get(0))
+            .query_row(
+                &format!("PRAGMA journal_mode = {journal_mode}"),
+                [],
+                |row| row.get(0),
+            )
             .map_err(|e| e.to_string())?;
         Ok(Self::from_connection(connection))
     }
@@ -84,7 +95,9 @@ impl SqlitePool {
         run: impl FnOnce(&mut dyn SqlTx) -> Result<T, PersistenceError>,
     ) -> Result<T, PersistenceError> {
         let connection = self.connection.lock().unwrap_or_else(|e| e.into_inner());
-        let mut tx = SqliteTx { connection: &connection };
+        let mut tx = SqliteTx {
+            connection: &connection,
+        };
         run(&mut tx)
     }
 
@@ -115,7 +128,8 @@ impl SqlitePool {
 pub fn sqlite_error(error: rusqlite::Error) -> PersistenceError {
     if let rusqlite::Error::SqliteFailure(failure, _) = &error {
         match failure.extended_code {
-            rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE | rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY => {
+            rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
+            | rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY => {
                 return PersistenceError::ConditionFailed(error.to_string());
             }
             _ => {}
@@ -176,10 +190,14 @@ pub fn parse_datetime(text: &str) -> Result<chrono::NaiveDateTime, PersistenceEr
         .map(|v| v.naive_utc())
         .or_else(|_| chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S%.f"))
         .map_err(|e| internal(format!("invalid DATETIME {text}: {e}")))?;
-    if parsed.and_utc().timestamp() == GO_ZERO_SECONDS && parsed.and_utc().timestamp_subsec_nanos() == 0 {
-        return Ok(chrono::DateTime::from_timestamp(MIN_MYSQL_DATETIME_SECONDS, 0)
-            .expect("mysql min time")
-            .naive_utc());
+    if parsed.and_utc().timestamp() == GO_ZERO_SECONDS
+        && parsed.and_utc().timestamp_subsec_nanos() == 0
+    {
+        return Ok(
+            chrono::DateTime::from_timestamp(MIN_MYSQL_DATETIME_SECONDS, 0)
+                .expect("mysql min time")
+                .naive_utc(),
+        );
     }
     Ok(parsed)
 }
@@ -246,7 +264,11 @@ impl SqlTx for SqliteTx<'_> {
         while let Some(row) = rows.next().map_err(sqlite_error)? {
             let mut values = Vec::with_capacity(columns.len());
             for (i, column) in columns.iter().enumerate() {
-                values.push(read_column(row.get_ref(i).map_err(sqlite_error)?, *column, i)?);
+                values.push(read_column(
+                    row.get_ref(i).map_err(sqlite_error)?,
+                    *column,
+                    i,
+                )?);
             }
             out.push(values);
         }
@@ -268,8 +290,10 @@ mod tests {
             sqlite_sql("SELECT range_id FROM shards WHERE shard_id=? LOCK IN SHARE MODE"),
             "SELECT range_id FROM shards WHERE shard_id=?"
         );
-        assert!(sqlite_sql("INSERT IGNORE INTO signals_requested_sets (a) VALUES (?)")
-            .starts_with("INSERT OR IGNORE INTO signals_requested_sets"));
+        assert!(
+            sqlite_sql("INSERT IGNORE INTO signals_requested_sets (a) VALUES (?)")
+                .starts_with("INSERT OR IGNORE INTO signals_requested_sets")
+        );
         assert_eq!(
             sqlite_sql("DELETE FROM transfer_tasks WHERE shard_id=? AND task_id>=? AND task_id<? ORDER BY task_id LIMIT ?"),
             "DELETE FROM transfer_tasks WHERE rowid IN (SELECT rowid FROM transfer_tasks WHERE shard_id=? AND task_id>=? AND task_id<? ORDER BY task_id LIMIT ?)"
@@ -282,34 +306,51 @@ mod tests {
 
     #[test]
     fn datetime_round_trips_and_maps_zero_time() {
-        let t = chrono::DateTime::from_timestamp(1_700_000_000, 123).unwrap().naive_utc();
+        let t = chrono::DateTime::from_timestamp(1_700_000_000, 123)
+            .unwrap()
+            .naive_utc();
         let text = format_datetime(&t);
         assert_eq!(text, "2023-11-14T22:13:20.000000123Z");
         assert_eq!(parse_datetime(&text).unwrap(), t);
-        let min = chrono::DateTime::from_timestamp(MIN_MYSQL_DATETIME_SECONDS, 0).unwrap().naive_utc();
+        let min = chrono::DateTime::from_timestamp(MIN_MYSQL_DATETIME_SECONDS, 0)
+            .unwrap()
+            .naive_utc();
         assert_eq!(format_datetime(&min), "0001-01-01T00:00:00.000000000Z");
-        assert_eq!(parse_datetime("0001-01-01T00:00:00.000000000Z").unwrap(), min);
+        assert_eq!(
+            parse_datetime("0001-01-01T00:00:00.000000000Z").unwrap(),
+            min
+        );
     }
 
     #[test]
     fn transaction_and_autocommit_round_trip() {
         let pool = SqlitePool::from_connection(Connection::open_in_memory().unwrap());
         pool.autocommit(|tx| {
-            tx.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, b BLOB, ts DATETIME)", &[])
+            tx.execute(
+                "CREATE TABLE t (id INTEGER PRIMARY KEY, b BLOB, ts DATETIME)",
+                &[],
+            )
         })
         .unwrap();
         let ts = chrono::DateTime::from_timestamp(5, 0).unwrap().naive_utc();
         pool.transaction(|tx| {
             tx.execute(
                 "INSERT INTO t (id, b, ts) VALUES (?, ?, ?)",
-                &[Value::I64(1), Value::Bytes(vec![1, 2]), Value::Timestamp(ts)],
+                &[
+                    Value::I64(1),
+                    Value::Bytes(vec![1, 2]),
+                    Value::Timestamp(ts),
+                ],
             )
         })
         .unwrap();
         let err = pool
             .autocommit(|tx| tx.execute("INSERT INTO t (id) VALUES (?)", &[Value::I64(1)]))
             .unwrap_err();
-        assert!(matches!(err, PersistenceError::ConditionFailed(_)), "{err:?}");
+        assert!(
+            matches!(err, PersistenceError::ConditionFailed(_)),
+            "{err:?}"
+        );
         let rows = pool
             .autocommit(|tx| {
                 tx.query(

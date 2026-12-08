@@ -53,7 +53,11 @@ impl VisibilityInfo {
 
 fn field<'a>(m: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
     m.get(name)
-        .or_else(|| m.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v))
+        .or_else(|| {
+            m.iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v)
+        })
         .filter(|v| !v.is_null())
 }
 
@@ -130,7 +134,12 @@ pub fn convert_search_result_to_visibility_record(
         match go_json::numbers_to_f64(parsed) {
             Value::Object(m) => attrs = m,
             Value::Null => {}
-            _ => return Err("unable to Unmarshal searchAttribute map: json: cannot unmarshal into map".into()),
+            _ => {
+                return Err(
+                    "unable to Unmarshal searchAttribute map: json: cannot unmarshal into map"
+                        .into(),
+                )
+            }
         }
         if let Some(m) = attrs.get(MEMO).filter(|v| !v.is_null()) {
             memo = Some(convert_memo(m).map_err(|e| format!("unable to convert memo: {e}"))?);
@@ -190,16 +199,25 @@ fn go_type(v: &Value) -> &'static str {
 fn convert_memo(raw: &Value) -> Result<DataBlob, String> {
     use base64::Engine;
     let Value::String(s) = raw else {
-        return Err(format!("memoRaw is not a String: {}", go_type(raw).replace("json.Number", "float64")));
+        return Err(format!(
+            "memoRaw is not a String: {}",
+            go_type(raw).replace("json.Number", "float64")
+        ));
     };
-    let v: Value = serde_json::from_str(s).map_err(|e| format!("unable to unmarshal memoRawStr: {e}"))?;
+    let v: Value =
+        serde_json::from_str(s).map_err(|e| format!("unable to unmarshal memoRawStr: {e}"))?;
     let mut db = DataBlob::default();
     if let Value::Object(m) = v {
         if let Some(e) = field(&m, "Encoding") {
-            db.encoding = e.as_str().ok_or("unable to unmarshal memoRawStr: Encoding is not a string")?.to_string();
+            db.encoding = e
+                .as_str()
+                .ok_or("unable to unmarshal memoRawStr: Encoding is not a string")?
+                .to_string();
         }
         if let Some(d) = field(&m, "Data") {
-            let d = d.as_str().ok_or("unable to unmarshal memoRawStr: Data is not a string")?;
+            let d = d
+                .as_str()
+                .ok_or("unable to unmarshal memoRawStr: Data is not a string")?;
             db.data = base64::engine::general_purpose::STANDARD
                 .decode(d)
                 .map_err(|e| format!("unable to unmarshal memoRawStr: {e}"))?;
@@ -214,20 +232,47 @@ mod tests {
     use serde_json::json;
 
     fn cols() -> Vec<String> {
-        ["WorkflowID", "RunID", "WorkflowType", "DomainID", "StartTime", "ExecutionTime", "CloseTime", "CloseStatus", "HistoryLength", "TaskList", "IsCron", "NumClusters", "UpdateTime", "Attr"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect()
+        [
+            "WorkflowID",
+            "RunID",
+            "WorkflowType",
+            "DomainID",
+            "StartTime",
+            "ExecutionTime",
+            "CloseTime",
+            "CloseStatus",
+            "HistoryLength",
+            "TaskList",
+            "IsCron",
+            "NumClusters",
+            "UpdateTime",
+            "Attr",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
     }
 
     // Go response_utility_test.go TestConvertSearchResultToVisibilityRecord
     #[test]
     fn convert_closed_record() {
         let hit = vec![
-            json!("wfid"), json!("rid"), json!("wftype"), json!("domainid"),
-            json!(10), json!(11), json!(12), json!(1), json!(5), json!("tsklst"),
-            json!(true), json!(1), json!(13),
-            json!(r#"{"CustomStringField":"customA","CustomIntField":1,"Memo":"{\"Encoding\":\"thriftrw\",\"Data\":\"WQ==\"}"}"#),
+            json!("wfid"),
+            json!("rid"),
+            json!("wftype"),
+            json!("domainid"),
+            json!(10),
+            json!(11),
+            json!(12),
+            json!(1),
+            json!(5),
+            json!("tsklst"),
+            json!(true),
+            json!(1),
+            json!(13),
+            json!(
+                r#"{"CustomStringField":"customA","CustomIntField":1,"Memo":"{\"Encoding\":\"thriftrw\",\"Data\":\"WQ==\"}"}"#
+            ),
         ];
         let r = convert_search_result_to_visibility_record(&hit, &cols()).unwrap();
         assert_eq!(r.workflow_id, "wfid");
@@ -238,19 +283,42 @@ mod tests {
         assert_eq!(r.status, Some(1));
         assert_eq!(r.history_length, 5);
         assert!(r.is_cron);
-        assert_eq!(r.memo, Some(DataBlob { encoding: "thriftrw".into(), data: b"Y".to_vec() }));
+        assert_eq!(
+            r.memo,
+            Some(DataBlob {
+                encoding: "thriftrw".into(),
+                data: b"Y".to_vec()
+            })
+        );
         assert!(!r.search_attributes.contains_key("Memo"));
         let mut f = r.indexed_fields();
         f.sort();
-        assert_eq!(f, vec![("CustomIntField".into(), b"1".to_vec()), ("CustomStringField".into(), b"\"customA\"".to_vec())]);
+        assert_eq!(
+            f,
+            vec![
+                ("CustomIntField".into(), b"1".to_vec()),
+                ("CustomStringField".into(), b"\"customA\"".to_vec())
+            ]
+        );
     }
 
     #[test]
     fn convert_open_record_and_errors() {
         let mut hit = vec![
-            json!("wfid"), json!("rid"), json!("wftype"), json!("domainid"),
-            json!(10), json!(11), json!(-1), json!(-1), json!(-1), json!("tsklst"),
-            json!(false), json!(1), json!(-1), Value::Null,
+            json!("wfid"),
+            json!("rid"),
+            json!("wftype"),
+            json!("domainid"),
+            json!(10),
+            json!(11),
+            json!(-1),
+            json!(-1),
+            json!(-1),
+            json!("tsklst"),
+            json!(false),
+            json!(1),
+            json!(-1),
+            Value::Null,
         ];
         let r = convert_search_result_to_visibility_record(&hit, &cols()).unwrap();
         assert_eq!(r.close_time_ns, 0);
@@ -258,8 +326,12 @@ mod tests {
         assert_eq!(r.update_time_ns, 0);
         assert!(r.memo.is_none());
         hit.pop();
-        assert!(convert_search_result_to_visibility_record(&hit, &cols()).unwrap_err().starts_with("length of hit (13)"));
+        assert!(convert_search_result_to_visibility_record(&hit, &cols())
+            .unwrap_err()
+            .starts_with("length of hit (13)"));
         hit.push(json!(1));
-        assert!(convert_search_result_to_visibility_record(&hit, &cols()).unwrap_err().starts_with("assertion error."));
+        assert!(convert_search_result_to_visibility_record(&hit, &cols())
+            .unwrap_err()
+            .starts_with("assertion error."));
     }
 }

@@ -3,7 +3,9 @@
 
 use std::time::Duration;
 
-use crate::sdk::core::{ActivityOptions, RetryPolicy, WorkflowContext, WorkflowError, WorkflowResult};
+use crate::sdk::core::{
+    ActivityOptions, RetryPolicy, WorkflowContext, WorkflowError, WorkflowResult,
+};
 use crate::sdk::registry::Registry;
 
 const INFINITE_SECONDS: u64 = 20 * 365 * 24 * 60 * 60;

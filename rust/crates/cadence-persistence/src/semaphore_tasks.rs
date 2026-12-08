@@ -432,7 +432,10 @@ impl CassandraSemaphoreTaskStore {
             .map_err(internal)?
             .maybe_first_row::<(i64, i64)>()
             .map_err(internal)?
-            .map(|(range_id, ack_level)| BucketState { range_id, ack_level }))
+            .map(|(range_id, ack_level)| BucketState {
+                range_id,
+                ack_level,
+            }))
     }
 
     async fn update_control(
@@ -942,7 +945,9 @@ mod tests {
             ..task.clone()
         };
         assert!(matches!(
-            writer.create_tasks(&bucket, lease.range_id, &[rejected]).await,
+            writer
+                .create_tasks(&bucket, lease.range_id, &[rejected])
+                .await,
             Err(SemaphoreTaskError::ConditionFailed(_))
         ));
         let tasks = replacement.get_tasks(&bucket, 0, 2, 2).await.unwrap();
@@ -959,10 +964,17 @@ mod tests {
             .update_bucket_state(&bucket, new_lease.range_id, 1)
             .await
             .unwrap();
-        replacement.range_complete_tasks(&bucket, 0, 1).await.unwrap();
+        replacement
+            .range_complete_tasks(&bucket, 0, 1)
+            .await
+            .unwrap();
         assert_eq!(replacement.get_tasks_count(&bucket, 0).await.unwrap(), 0);
         assert_eq!(
-            replacement.get_bucket_state(&bucket).await.unwrap().ack_level,
+            replacement
+                .get_bucket_state(&bucket)
+                .await
+                .unwrap()
+                .ack_level,
             1
         );
     }
@@ -994,10 +1006,7 @@ mod tests {
             Q_COUNT_TASKS,
             Q_RANGE_DELETE,
         ] {
-            assert!(
-                joined.contains(q),
-                "Rust CQL not found in Go source: {q}"
-            );
+            assert!(joined.contains(q), "Rust CQL not found in Go source: {q}");
         }
         assert!(Q_CREATE_TASK.contains(task_type_literal()));
         assert!(go.contains("workflow_id: ?, ` +"));
@@ -1141,7 +1150,13 @@ mod tests {
         let log = store.store.0.lock().unwrap().clone();
         assert_eq!(
             log,
-            vec!["claim 0", "claim 1", "update 2 7", "create 2 1", "complete 0 7"]
+            vec![
+                "claim 0",
+                "claim 1",
+                "update 2 7",
+                "create 2 1",
+                "complete 0 7"
+            ]
         );
     }
 

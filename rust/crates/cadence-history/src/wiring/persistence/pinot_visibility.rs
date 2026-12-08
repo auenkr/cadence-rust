@@ -5,7 +5,9 @@
 use std::sync::Arc;
 
 use cadence_persistence::history_contract::PersistenceError;
-use cadence_service_core::pinot::message::{create_delete_visibility_message, create_visibility_message, VisibilityMessage};
+use cadence_service_core::pinot::message::{
+    create_delete_visibility_message, create_visibility_message, VisibilityMessage,
+};
 use cadence_service_core::pinot::store::PinotVisibilityStore;
 
 use super::es_visibility::MessageProducer;
@@ -60,7 +62,11 @@ impl PinotVisibilityWriter {
             history_length,
             update_time_ms: unix_milli(row.update_time),
             shard_id: row.shard_id,
-            search_attributes: row.search_attributes.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            search_attributes: row
+                .search_attributes
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
             is_deleted: false,
             memo: Some((row.encoding.as_str(), row.memo.as_slice())),
         }
@@ -70,7 +76,11 @@ impl PinotVisibilityWriter {
         self.producer.publish(key, payload).await
     }
 
-    async fn publish_row(&self, row: &VisibilityWriteRow, closed: bool) -> Result<(), PersistenceError> {
+    async fn publish_row(
+        &self,
+        row: &VisibilityWriteRow,
+        closed: bool,
+    ) -> Result<(), PersistenceError> {
         let payload = create_visibility_message(&Self::message(row, closed)).map_err(internal)?;
         self.publish(&row.workflow_id, payload).await
     }
@@ -90,10 +100,17 @@ impl VisibilityWriter for PinotVisibilityWriter {
     fn upsert(&self) -> Result<(), PersistenceError> {
         Ok(())
     }
-    async fn delete_async(&self, domain_id: String, run_id: String) -> Result<(), PersistenceError> {
+    async fn delete_async(
+        &self,
+        domain_id: String,
+        run_id: String,
+    ) -> Result<(), PersistenceError> {
         self.delete_row(domain_id, String::new(), run_id, 0).await
     }
-    async fn record_uninitialized_row(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+    async fn record_uninitialized_row(
+        &self,
+        row: VisibilityWriteRow,
+    ) -> Result<(), PersistenceError> {
         // Go RecordWorkflowExecutionUninitialized: only IDs, type, update time and shard.
         let msg = VisibilityMessage {
             domain_id: &row.domain_id,
@@ -115,7 +132,13 @@ impl VisibilityWriter for PinotVisibilityWriter {
     async fn upsert_row(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
         self.publish_row(&row, false).await
     }
-    async fn delete_row(&self, domain_id: String, workflow_id: String, run_id: String, _task_id: i64) -> Result<(), PersistenceError> {
+    async fn delete_row(
+        &self,
+        domain_id: String,
+        workflow_id: String,
+        run_id: String,
+        _task_id: i64,
+    ) -> Result<(), PersistenceError> {
         if workflow_id.is_empty() {
             // Go DeleteUninitializedWorkflowExecution: count
             // "StartTime = missing and DomainID = .. and RunID = .." and
@@ -132,7 +155,8 @@ impl VisibilityWriter for PinotVisibilityWriter {
                 return Ok(());
             }
         }
-        let payload = create_delete_visibility_message(&domain_id, &workflow_id, &run_id, true, now_ms());
+        let payload =
+            create_delete_visibility_message(&domain_id, &workflow_id, &run_id, true, now_ms());
         self.publish(&workflow_id, payload).await
     }
 }

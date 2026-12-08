@@ -8,7 +8,8 @@ use crate::reconciliation::domain_cache::DomainCache;
 use crate::reconciliation::fetcher::Retryer;
 use crate::reconciliation::invariant::{Collection, Invariant, Manager};
 use crate::reconciliation::invariants::{
-    ConcreteExecutionExists, HistoryExists, InactiveDomainExists, OpenCurrentExecution, TimerInvalid,
+    ConcreteExecutionExists, HistoryExists, InactiveDomainExists, OpenCurrentExecution,
+    TimerInvalid,
 };
 use crate::reconciliation::stale_workflow::StaleWorkflow;
 use crate::scanner as sc;
@@ -52,7 +53,9 @@ pub fn parse_bool(v: &str) -> Result<bool, ()> {
 pub fn parse_collections(params: Option<&CustomScannerConfig>) -> Vec<Collection> {
     let mut out = Vec::new();
     for (k, v) in params.into_iter().flatten() {
-        let Ok(c) = Collection::parse(k) else { continue };
+        let Ok(c) = Collection::parse(k) else {
+            continue;
+        };
         if parse_bool(v) == Ok(true) {
             out.push(c);
         }
@@ -146,16 +149,31 @@ impl ScanType {
     }
 
     /// Go `ScanType.ToInvariants` applied to the retryer and domain cache.
-    fn invariants(self, collections: &[Collection], pr: &Retryer, dc: &Arc<dyn DomainCache>) -> Vec<Arc<dyn Invariant>> {
+    fn invariants(
+        self,
+        collections: &[Collection],
+        pr: &Retryer,
+        dc: &Arc<dyn DomainCache>,
+    ) -> Vec<Arc<dyn Invariant>> {
         let mut ivs: Vec<Arc<dyn Invariant>> = Vec::new();
         for c in collections {
             let (pr, dc) = (pr.clone(), dc.clone());
             match (self, c) {
-                (ScanType::Concrete, Collection::Domain) => ivs.push(Arc::new(InactiveDomainExists { pr, dc })),
-                (ScanType::Concrete, Collection::History) => ivs.push(Arc::new(HistoryExists { pr, dc })),
-                (ScanType::Concrete, Collection::Stale) => ivs.push(Arc::new(StaleWorkflow { pr, dc })),
-                (ScanType::Concrete, Collection::MutableState) => ivs.push(Arc::new(OpenCurrentExecution { pr, dc })),
-                (ScanType::Current, Collection::MutableState) => ivs.push(Arc::new(ConcreteExecutionExists { pr, dc })),
+                (ScanType::Concrete, Collection::Domain) => {
+                    ivs.push(Arc::new(InactiveDomainExists { pr, dc }))
+                }
+                (ScanType::Concrete, Collection::History) => {
+                    ivs.push(Arc::new(HistoryExists { pr, dc }))
+                }
+                (ScanType::Concrete, Collection::Stale) => {
+                    ivs.push(Arc::new(StaleWorkflow { pr, dc }))
+                }
+                (ScanType::Concrete, Collection::MutableState) => {
+                    ivs.push(Arc::new(OpenCurrentExecution { pr, dc }))
+                }
+                (ScanType::Current, Collection::MutableState) => {
+                    ivs.push(Arc::new(ConcreteExecutionExists { pr, dc }))
+                }
                 _ => {}
             }
         }
@@ -163,18 +181,34 @@ impl ScanType {
     }
 
     /// Go `ScannerHooks.Manager`.
-    pub fn scanner_manager(self, pr: &Retryer, scanner_config: Option<&CustomScannerConfig>, dc: &Arc<dyn DomainCache>) -> Manager {
+    pub fn scanner_manager(
+        self,
+        pr: &Retryer,
+        scanner_config: Option<&CustomScannerConfig>,
+        dc: &Arc<dyn DomainCache>,
+    ) -> Manager {
         match self {
-            ScanType::Timers => Manager::new(vec![Arc::new(TimerInvalid { pr: pr.clone(), dc: dc.clone() })]),
+            ScanType::Timers => Manager::new(vec![Arc::new(TimerInvalid {
+                pr: pr.clone(),
+                dc: dc.clone(),
+            })]),
             _ => Manager::new(self.invariants(&parse_collections(scanner_config), pr, dc)),
         }
     }
 
     /// Go `FixerHooks.InvariantManager` (current executions reuse the
     /// concrete fixer manager). An invalid collection name panics as in Go.
-    pub fn fixer_manager(self, pr: &Retryer, params: &FixShardActivityParams, dc: &Arc<dyn DomainCache>) -> Manager {
+    pub fn fixer_manager(
+        self,
+        pr: &Retryer,
+        params: &FixShardActivityParams,
+        dc: &Arc<dyn DomainCache>,
+    ) -> Manager {
         if self == ScanType::Timers {
-            return Manager::new(vec![Arc::new(TimerInvalid { pr: pr.clone(), dc: dc.clone() })]);
+            return Manager::new(vec![Arc::new(TimerInvalid {
+                pr: pr.clone(),
+                dc: dc.clone(),
+            })]);
         }
         let mut collections = Vec::new();
         for (k, v) in params.enabled_invariants.iter().flatten() {
@@ -198,17 +232,43 @@ impl ScanType {
         };
         match self {
             ScanType::Concrete => {
-                set("worker.executionsScannerInvariantCollectionHistory", true, Collection::History);
-                set("worker.executionsScannerInvariantCollectionMutableState", true, Collection::MutableState);
-                set("worker.executionsScannerInvariantCollectionStale", false, Collection::Stale);
+                set(
+                    "worker.executionsScannerInvariantCollectionHistory",
+                    true,
+                    Collection::History,
+                );
+                set(
+                    "worker.executionsScannerInvariantCollectionMutableState",
+                    true,
+                    Collection::MutableState,
+                );
+                set(
+                    "worker.executionsScannerInvariantCollectionStale",
+                    false,
+                    Collection::Stale,
+                );
             }
             ScanType::Current => {
-                set("worker.currentExecutionsScannerInvariantCollectionHistory", true, Collection::History);
-                set("worker.currentExecutionsInvariantCollectionMutableState", true, Collection::MutableState);
+                set(
+                    "worker.currentExecutionsScannerInvariantCollectionHistory",
+                    true,
+                    Collection::History,
+                );
+                set(
+                    "worker.currentExecutionsInvariantCollectionMutableState",
+                    true,
+                    Collection::MutableState,
+                );
             }
             ScanType::Timers => {
-                res.insert(PERIOD_START_KEY.into(), d.int("worker.timersScannerPeriodStart", 24).to_string());
-                res.insert(PERIOD_END_KEY.into(), d.int("worker.timersScannerPeriodEnd", 3).to_string());
+                res.insert(
+                    PERIOD_START_KEY.into(),
+                    d.int("worker.timersScannerPeriodStart", 24).to_string(),
+                );
+                res.insert(
+                    PERIOD_END_KEY.into(),
+                    d.int("worker.timersScannerPeriodEnd", 3).to_string(),
+                );
             }
         }
         res
@@ -220,9 +280,21 @@ impl ScanType {
         match self {
             ScanType::Concrete => {
                 for (key, default, c) in [
-                    ("worker.executionsFixerInvariantCollectionHistory", true, Collection::History),
-                    ("worker.executionsFixerInvariantCollectionMutableState", true, Collection::MutableState),
-                    ("worker.executionsFixerInvariantCollectionStale", false, Collection::Stale),
+                    (
+                        "worker.executionsFixerInvariantCollectionHistory",
+                        true,
+                        Collection::History,
+                    ),
+                    (
+                        "worker.executionsFixerInvariantCollectionMutableState",
+                        true,
+                        Collection::MutableState,
+                    ),
+                    (
+                        "worker.executionsFixerInvariantCollectionStale",
+                        false,
+                        Collection::Stale,
+                    ),
                 ] {
                     res.insert(c.name(), d.bool(key, default).to_string());
                 }
@@ -237,8 +309,16 @@ impl ScanType {
 
     /// Go timers `Iterator` window: `[now+start h, now+start h+end h)`.
     /// Returns None where Go returns a nil iterator (Atoi failure).
-    pub fn timer_window(scanner_config: Option<&CustomScannerConfig>, now_ns: i64) -> Option<(i64, i64)> {
-        let get = |k: &str| scanner_config.and_then(|c| c.get(k)).map(String::as_str).unwrap_or("");
+    pub fn timer_window(
+        scanner_config: Option<&CustomScannerConfig>,
+        now_ns: i64,
+    ) -> Option<(i64, i64)> {
+        let get = |k: &str| {
+            scanner_config
+                .and_then(|c| c.get(k))
+                .map(String::as_str)
+                .unwrap_or("")
+        };
         let start = atoi(get(PERIOD_START_KEY))?;
         let end = atoi(get(PERIOD_END_KEY))?;
         const HOUR: i64 = 3_600_000_000_000;
@@ -269,6 +349,9 @@ mod tests {
         assert_eq!(ScanType::timer_window(Some(&c), 0), None);
         c.insert(PERIOD_END_KEY.into(), "3".into());
         let h = 3_600_000_000_000i64;
-        assert_eq!(ScanType::timer_window(Some(&c), 5), Some((5 + 24 * h, 5 + 27 * h)));
+        assert_eq!(
+            ScanType::timer_window(Some(&c), 5),
+            Some((5 + 24 * h, 5 + 27 * h))
+        );
     }
 }

@@ -6,9 +6,9 @@ pub mod deps;
 pub mod deps_ms;
 pub mod describe_workflow_execution;
 pub mod dlq_operations;
-pub(crate) mod enqueue_async_workflow_message;
 #[cfg(test)]
 mod engine_tests;
+pub(crate) mod enqueue_async_workflow_message;
 pub mod interface;
 pub mod lifecycle;
 pub mod mutable_state_admin;

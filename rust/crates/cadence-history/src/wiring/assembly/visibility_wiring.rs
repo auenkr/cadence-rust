@@ -9,7 +9,9 @@ use cadence_service_core::pinot::client::PinotClient;
 use cadence_service_core::pinot::store::PinotVisibilityStore;
 use cadence_service_core::pinot::validator::VisibilityQueryValidator;
 
-use crate::wiring::persistence::es_visibility::{EsVisibilityWriter, HybridVisibilityWriter, KafkaProducer};
+use crate::wiring::persistence::es_visibility::{
+    EsVisibilityWriter, HybridVisibilityWriter, KafkaProducer,
+};
 use crate::wiring::persistence::pinot_visibility::PinotVisibilityWriter;
 use crate::wiring::persistence::visibility::VisibilityWriter;
 
@@ -32,7 +34,9 @@ pub async fn build_visibility_writer(
         "es-visibility" => vec!["es"],
         "os-visibility" => vec!["os"],
         "pinot-visibility" => {
-            let cfg = pinot.ok_or_else(|| anyhow::anyhow!("pinot-visibility store requires a pinot datastore config"))?;
+            let cfg = pinot.ok_or_else(|| {
+                anyhow::anyhow!("pinot-visibility store requires a pinot datastore config")
+            })?;
             if cfg.migration.enabled {
                 vec!["pinot", "es"]
             } else {
@@ -42,7 +46,11 @@ pub async fn build_visibility_writer(
         other => anyhow::bail!("unsupported advanced visibility store {other:?} for Rust History"),
     };
     for mode in modes {
-        let app = if mode == "pinot" { cadence_service_core::pinot::PINOT_VISIBILITY_APP_NAME } else { VISIBILITY_APP_NAME };
+        let app = if mode == "pinot" {
+            cadence_service_core::pinot::PINOT_VISIBILITY_APP_NAME
+        } else {
+            VISIBILITY_APP_NAME
+        };
         let (topic, brokers) = kafka.producer_target(app).map_err(|e| anyhow::anyhow!(e))?;
         let tls = crate::wiring::persistence::kafka_auth::client_config(&kafka.tls)?;
         let sasl = crate::wiring::persistence::kafka_auth::sasl_config(&kafka.sasl)?;
@@ -53,7 +61,10 @@ pub async fn build_visibility_writer(
             let reader = pinot.map(|c| {
                 PinotVisibilityStore::new(
                     PinotClient::from_config(&c.broker, &c.table, &c.service_name),
-                    VisibilityQueryValidator::new(cadence_api::search_attributes::default_indexed_keys(), None),
+                    VisibilityQueryValidator::new(
+                        cadence_api::search_attributes::default_indexed_keys(),
+                        None,
+                    ),
                 )
             });
             Arc::new(PinotVisibilityWriter::new(producer, reader))

@@ -7,7 +7,8 @@ use std::collections::VecDeque;
 use crate::reconciliation::fetcher::Page;
 use crate::reconciliation::invariant::BoxFut;
 
-pub type FetchFn<E> = Box<dyn FnMut(Option<Vec<u8>>) -> BoxFut<'static, Result<Page<E>, String>> + Send>;
+pub type FetchFn<E> =
+    Box<dyn FnMut(Option<Vec<u8>>) -> BoxFut<'static, Result<Page<E>, String>> + Send>;
 
 pub struct PageIterator<E> {
     fetch: FetchFn<E>,
@@ -20,7 +21,13 @@ pub struct PageIterator<E> {
 impl<E: Send> PageIterator<E> {
     /// Go `NewIterator(ctx, nil, fetchFn)`.
     pub async fn new(fetch: FetchFn<E>) -> Self {
-        let mut it = Self { fetch, entities: VecDeque::new(), next_token: None, next: None, next_error: None };
+        let mut it = Self {
+            fetch,
+            entities: VecDeque::new(),
+            next_token: None,
+            next: None,
+            next_error: None,
+        };
         it.advance(true).await;
         it
     }

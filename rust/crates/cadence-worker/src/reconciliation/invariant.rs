@@ -123,8 +123,18 @@ impl Default for CheckResult {
 }
 
 impl CheckResult {
-    pub fn new(t: CheckResultType, name: &str, info: impl Into<String>, details: impl Into<String>) -> Self {
-        Self { check_result_type: t, invariant_name: name.into(), info: info.into(), info_details: details.into() }
+    pub fn new(
+        t: CheckResultType,
+        name: &str,
+        info: impl Into<String>,
+        details: impl Into<String>,
+    ) -> Self {
+        Self {
+            check_result_type: t,
+            invariant_name: name.into(),
+            info: info.into(),
+            info_details: details.into(),
+        }
     }
 }
 
@@ -143,7 +153,12 @@ pub struct FixResult {
 }
 
 impl FixResult {
-    pub fn new(t: FixResultType, name: &str, info: impl Into<String>, details: impl Into<String>) -> Self {
+    pub fn new(
+        t: FixResultType,
+        name: &str,
+        info: impl Into<String>,
+        details: impl Into<String>,
+    ) -> Self {
         Self {
             fix_result_type: t,
             invariant_name: name.into(),
@@ -218,7 +233,8 @@ impl Manager {
         };
         for iv in &self.invariants {
             let r = iv.check(execution).await;
-            let (t, updated) = next_check_result_type(result.check_result_type, r.check_result_type);
+            let (t, updated) =
+                next_check_result_type(result.check_result_type, r.check_result_type);
             result.check_result_type = t;
             if updated {
                 result.determining_invariant_type = Some(r.invariant_name.clone());
@@ -255,7 +271,10 @@ fn next_fix_result_type(current: FixResultType, event: FixResultType) -> (FixRes
     }
 }
 
-fn next_check_result_type(current: CheckResultType, event: CheckResultType) -> (CheckResultType, bool) {
+fn next_check_result_type(
+    current: CheckResultType,
+    event: CheckResultType,
+) -> (CheckResultType, bool) {
     match current {
         CheckResultType::Healthy => (event, event != CheckResultType::Healthy),
         CheckResultType::Corrupted if event == CheckResultType::Failed => (event, true),
@@ -300,7 +319,13 @@ mod tests {
         assert_eq!(f.fix_result_type, F::Failed);
         assert_eq!(f.determining_invariant_name.as_deref(), Some("d"));
         let empty = Manager::new(vec![]).run_checks(&e).await;
-        assert_eq!(serde_json::to_string(&empty).unwrap(), r#"{"CheckResultType":"healthy","DeterminingInvariantType":null,"CheckResults":null}"#);
-        assert_eq!(Collection::parse("collectionHISTORY").unwrap(), Collection::History);
+        assert_eq!(
+            serde_json::to_string(&empty).unwrap(),
+            r#"{"CheckResultType":"healthy","DeterminingInvariantType":null,"CheckResults":null}"#
+        );
+        assert_eq!(
+            Collection::parse("collectionHISTORY").unwrap(),
+            Collection::History
+        );
     }
 }

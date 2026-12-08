@@ -5,10 +5,12 @@ use std::time::Duration;
 
 use cadence_api::service_types::HistoryEvent;
 use cadence_persistence::history_contract::{
-    CurrentExecution as PCurrentExecution, ExecutionListFilter, ExecutionPage, GoExecutionStore, PersistenceError,
-    TimerTask, WorkflowSnapshot,
+    CurrentExecution as PCurrentExecution, ExecutionListFilter, ExecutionPage, GoExecutionStore,
+    PersistenceError, TimerTask, WorkflowSnapshot,
 };
-use cadence_persistence::history_reader::{HistoryNodeStore, HistoryReadError, ReadHistoryBranchRequest, ReadHistoryBranchResponse};
+use cadence_persistence::history_reader::{
+    HistoryNodeStore, HistoryReadError, ReadHistoryBranchRequest, ReadHistoryBranchResponse,
+};
 
 use super::entity::{ConcreteExecution, CurrentExecution, Execution, Timer};
 
@@ -73,35 +75,108 @@ where
 }
 
 impl Retryer {
-    pub fn new(shard_id: i32, exec: Arc<dyn GoExecutionStore>, history: Option<Arc<dyn HistoryNodeStore>>) -> Self {
-        Self { shard_id, exec, history }
+    pub fn new(
+        shard_id: i32,
+        exec: Arc<dyn GoExecutionStore>,
+        history: Option<Arc<dyn HistoryNodeStore>>,
+    ) -> Self {
+        Self {
+            shard_id,
+            exec,
+            history,
+        }
     }
 
     pub fn shard_id(&self) -> i32 {
         self.shard_id
     }
 
-    pub async fn get_workflow_execution(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> Result<WorkflowSnapshot, PersistenceError> {
-        retry(|| self.exec.get_workflow_execution(self.shard_id, domain_id.into(), workflow_id.into(), run_id.into(), 0)).await
+    pub async fn get_workflow_execution(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> Result<WorkflowSnapshot, PersistenceError> {
+        retry(|| {
+            self.exec.get_workflow_execution(
+                self.shard_id,
+                domain_id.into(),
+                workflow_id.into(),
+                run_id.into(),
+                0,
+            )
+        })
+        .await
     }
 
-    pub async fn get_current_execution(&self, domain_id: &str, workflow_id: &str) -> Result<PCurrentExecution, PersistenceError> {
-        retry(|| self.exec.get_current_execution(self.shard_id, domain_id.into(), workflow_id.into())).await
+    pub async fn get_current_execution(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+    ) -> Result<PCurrentExecution, PersistenceError> {
+        retry(|| {
+            self.exec
+                .get_current_execution(self.shard_id, domain_id.into(), workflow_id.into())
+        })
+        .await
     }
 
-    pub async fn is_workflow_execution_exists(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> Result<bool, PersistenceError> {
-        retry(|| self.exec.is_workflow_execution_exists(self.shard_id, domain_id.into(), workflow_id.into(), run_id.into())).await
+    pub async fn is_workflow_execution_exists(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> Result<bool, PersistenceError> {
+        retry(|| {
+            self.exec.is_workflow_execution_exists(
+                self.shard_id,
+                domain_id.into(),
+                workflow_id.into(),
+                run_id.into(),
+            )
+        })
+        .await
     }
 
-    pub async fn delete_workflow_execution(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> Result<(), PersistenceError> {
-        retry(|| self.exec.delete_workflow_execution(self.shard_id, domain_id.into(), workflow_id.into(), run_id.into())).await
+    pub async fn delete_workflow_execution(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> Result<(), PersistenceError> {
+        retry(|| {
+            self.exec.delete_workflow_execution(
+                self.shard_id,
+                domain_id.into(),
+                workflow_id.into(),
+                run_id.into(),
+            )
+        })
+        .await
     }
 
-    pub async fn delete_current_workflow_execution(&self, domain_id: &str, workflow_id: &str, run_id: &str) -> Result<(), PersistenceError> {
-        retry(|| self.exec.delete_current_workflow_execution(self.shard_id, domain_id.into(), workflow_id.into(), run_id.into())).await
+    pub async fn delete_current_workflow_execution(
+        &self,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> Result<(), PersistenceError> {
+        retry(|| {
+            self.exec.delete_current_workflow_execution(
+                self.shard_id,
+                domain_id.into(),
+                workflow_id.into(),
+                run_id.into(),
+            )
+        })
+        .await
     }
 
-    pub async fn list_concrete_executions(&self, page_size: i32, token: Vec<u8>) -> Result<ExecutionPage, PersistenceError> {
+    pub async fn list_concrete_executions(
+        &self,
+        page_size: i32,
+        token: Vec<u8>,
+    ) -> Result<ExecutionPage, PersistenceError> {
         retry(|| {
             self.exec.list_concrete_executions(ExecutionListFilter {
                 shard_id: self.shard_id,
@@ -113,7 +188,11 @@ impl Retryer {
         .await
     }
 
-    pub async fn list_current_executions(&self, page_size: i32, token: Vec<u8>) -> Result<ExecutionPage, PersistenceError> {
+    pub async fn list_current_executions(
+        &self,
+        page_size: i32,
+        token: Vec<u8>,
+    ) -> Result<ExecutionPage, PersistenceError> {
         retry(|| {
             self.exec.list_current_executions(ExecutionListFilter {
                 shard_id: self.shard_id,
@@ -126,17 +205,41 @@ impl Retryer {
     }
 
     /// Go `GetHistoryTasks` (timer category) with the store's page token.
-    pub async fn get_timer_tasks(&self, min_ns: i64, max_ns: i64, page_size: i32, token: Vec<u8>) -> Result<(Vec<TimerTask>, Vec<u8>), PersistenceError> {
-        retry(|| self.exec.select_timer_tasks_page(self.shard_id, min_ns, max_ns, page_size, token.clone())).await
+    pub async fn get_timer_tasks(
+        &self,
+        min_ns: i64,
+        max_ns: i64,
+        page_size: i32,
+        token: Vec<u8>,
+    ) -> Result<(Vec<TimerTask>, Vec<u8>), PersistenceError> {
+        retry(|| {
+            self.exec.select_timer_tasks_page(
+                self.shard_id,
+                min_ns,
+                max_ns,
+                page_size,
+                token.clone(),
+            )
+        })
+        .await
     }
 
-    pub async fn complete_timer_task(&self, ts_ns: i64, task_id: i64) -> Result<(), PersistenceError> {
+    pub async fn complete_timer_task(
+        &self,
+        ts_ns: i64,
+        task_id: i64,
+    ) -> Result<(), PersistenceError> {
         retry(|| self.exec.complete_timer_task(self.shard_id, ts_ns, task_id)).await
     }
 
     /// Go `ReadHistoryBranch` (history_node rows, with the request's page token).
-    pub async fn read_history_branch(&self, mut request: ReadHistoryBranchRequest) -> Result<ReadHistoryBranchResponse, HistoryReadError> {
-        let store = self.history.as_ref().ok_or_else(|| HistoryReadError::InvalidRequest("history node store not configured".into()))?;
+    pub async fn read_history_branch(
+        &self,
+        mut request: ReadHistoryBranchRequest,
+    ) -> Result<ReadHistoryBranchResponse, HistoryReadError> {
+        let store = self.history.as_ref().ok_or_else(|| {
+            HistoryReadError::InvalidRequest("history node store not configured".into())
+        })?;
         request.shard_id = self.shard_id;
         read_history_with_retry(store, request).await
     }
@@ -151,12 +254,22 @@ async fn read_history_with_retry(
             let store = store.clone();
             let request = request.clone();
             async move {
-                tokio::task::spawn_blocking(move || cadence_persistence::history_reader::read_history_branch(&*store, &request))
-                    .await
-                    .map_err(|e| HistoryReadError::Internal(e.to_string()))?
+                tokio::task::spawn_blocking(move || {
+                    cadence_persistence::history_reader::read_history_branch(&*store, &request)
+                })
+                .await
+                .map_err(|e| HistoryReadError::Internal(e.to_string()))?
             }
         },
-        |error| matches!(error, HistoryReadError::Internal(_) | HistoryReadError::ServiceBusy(_) | HistoryReadError::Timeout(_) | HistoryReadError::DbUnavailable(_)),
+        |error| {
+            matches!(
+                error,
+                HistoryReadError::Internal(_)
+                    | HistoryReadError::ServiceBusy(_)
+                    | HistoryReadError::Timeout(_)
+                    | HistoryReadError::DbUnavailable(_)
+            )
+        },
     )
     .await
 }
@@ -170,13 +283,20 @@ pub fn events(resp: &ReadHistoryBranchResponse) -> Vec<HistoryEvent> {
 /// the snapshot has no version histories (Go `getBranchToken`).
 pub fn current_branch_token(snapshot: &WorkflowSnapshot) -> Result<Option<Vec<u8>>, String> {
     // Go persistence.NewDataBlob normalizes absent and zero-length blobs to nil.
-    let Some(blob) = snapshot.version_histories.as_ref().filter(|blob| !blob.data.is_empty()) else {
+    let Some(blob) = snapshot
+        .version_histories
+        .as_ref()
+        .filter(|blob| !blob.data.is_empty())
+    else {
         return Ok(None);
     };
     let s = cadence_persistence::sqlblobs::Encoding::parse(&blob.encoding)
         .and_then(|e| e.decode(&blob.data))
         .map_err(|e| e.to_string())?;
-    let index = s.opt_i32(10).map_err(|e| e.to_string())?.unwrap_or_default();
+    let index = s
+        .opt_i32(10)
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
     let histories = match s.get(20) {
         Some(cadence_thrift::Value::List(v)) => v.clone(),
         _ => Vec::new(),
@@ -185,7 +305,9 @@ pub fn current_branch_token(snapshot: &WorkflowSnapshot) -> Result<Option<Vec<u8
         return Err(format!("version histories index {index} out of range"));
     }
     match &histories[index as usize] {
-        cadence_thrift::Value::Struct(h) => Ok(Some(h.bytes_or_empty(10).map_err(|e| e.to_string())?)),
+        cadence_thrift::Value::Struct(h) => {
+            Ok(Some(h.bytes_or_empty(10).map_err(|e| e.to_string())?))
+        }
         _ => Err("version history is not a struct".into()),
     }
 }
@@ -193,11 +315,16 @@ pub fn current_branch_token(snapshot: &WorkflowSnapshot) -> Result<Option<Vec<u8
 /// Timestamp of the stored completion event (shared.HistoryEvent field 20).
 pub fn completion_event_timestamp(snapshot: &WorkflowSnapshot) -> Option<i64> {
     let blob = snapshot.execution_info.completion_event.as_ref()?;
-    let s = cadence_persistence::sqlblobs::Encoding::parse(&blob.encoding).and_then(|e| e.decode(&blob.data)).ok()?;
+    let s = cadence_persistence::sqlblobs::Encoding::parse(&blob.encoding)
+        .and_then(|e| e.decode(&blob.data))
+        .ok()?;
     s.opt_i64(20).ok().flatten()
 }
 
-fn concrete_from_snapshot(shard_id: i32, e: &WorkflowSnapshot) -> Result<ConcreteExecution, String> {
+fn concrete_from_snapshot(
+    shard_id: i32,
+    e: &WorkflowSnapshot,
+) -> Result<ConcreteExecution, String> {
     let bt = match current_branch_token(e)? {
         Some(t) => t,
         None => e.execution_info.branch_token.clone(),
@@ -219,14 +346,26 @@ fn concrete_from_snapshot(shard_id: i32, e: &WorkflowSnapshot) -> Result<Concret
 }
 
 /// Go `fetcher.ConcreteExecution`.
-pub async fn concrete_execution(r: &Retryer, req: &ExecutionRequest) -> Result<ConcreteExecution, String> {
-    let e = r.get_workflow_execution(&req.domain_id, &req.workflow_id, &req.run_id).await.map_err(|e| e.to_string())?;
+pub async fn concrete_execution(
+    r: &Retryer,
+    req: &ExecutionRequest,
+) -> Result<ConcreteExecution, String> {
+    let e = r
+        .get_workflow_execution(&req.domain_id, &req.workflow_id, &req.run_id)
+        .await
+        .map_err(|e| e.to_string())?;
     concrete_from_snapshot(r.shard_id(), &e)
 }
 
 /// Go `fetcher.CurrentExecution`.
-pub async fn current_execution(r: &Retryer, req: &ExecutionRequest) -> Result<CurrentExecution, String> {
-    let e = r.get_current_execution(&req.domain_id, &req.workflow_id).await.map_err(|e| e.to_string())?;
+pub async fn current_execution(
+    r: &Retryer,
+    req: &ExecutionRequest,
+) -> Result<CurrentExecution, String> {
+    let e = r
+        .get_current_execution(&req.domain_id, &req.workflow_id)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(CurrentExecution {
         current_run_id: e.run_id.clone(),
         execution: Execution {
@@ -243,27 +382,47 @@ pub async fn current_execution(r: &Retryer, req: &ExecutionRequest) -> Result<Cu
 pub type Page<E> = (Vec<E>, Option<Vec<u8>>);
 
 /// Go `getConcreteExecutions` page fetch.
-pub async fn concrete_execution_page(r: &Retryer, page_size: i32, token: Option<Vec<u8>>) -> Result<Page<ConcreteExecution>, String> {
-    let resp = r.list_concrete_executions(page_size, token.unwrap_or_default()).await.map_err(|e| e.to_string())?;
+pub async fn concrete_execution_page(
+    r: &Retryer,
+    page_size: i32,
+    token: Option<Vec<u8>>,
+) -> Result<Page<ConcreteExecution>, String> {
+    let resp = r
+        .list_concrete_executions(page_size, token.unwrap_or_default())
+        .await
+        .map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(resp.executions.len());
     for e in &resp.executions {
         let c = concrete_from_snapshot(r.shard_id(), e)?;
         super::entity::Entity::validate(&c)?;
         out.push(c);
     }
-    Ok((out, (!resp.next_page_token.is_empty()).then_some(resp.next_page_token)))
+    Ok((
+        out,
+        (!resp.next_page_token.is_empty()).then_some(resp.next_page_token),
+    ))
 }
 
 /// Go `getCurrentExecution` page fetch.
-pub async fn current_execution_page(r: &Retryer, page_size: i32, token: Option<Vec<u8>>) -> Result<Page<CurrentExecution>, String> {
-    let resp = r.list_current_executions(page_size, token.unwrap_or_default()).await.map_err(|e| e.to_string())?;
+pub async fn current_execution_page(
+    r: &Retryer,
+    page_size: i32,
+    token: Option<Vec<u8>>,
+) -> Result<Page<CurrentExecution>, String> {
+    let resp = r
+        .list_current_executions(page_size, token.unwrap_or_default())
+        .await
+        .map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(resp.executions.len());
     for e in &resp.executions {
         let c = current_from_listed_snapshot(r.shard_id(), e);
         super::entity::Entity::validate(&c)?;
         out.push(c);
     }
-    Ok((out, (!resp.next_page_token.is_empty()).then_some(resp.next_page_token)))
+    Ok((
+        out,
+        (!resp.next_page_token.is_empty()).then_some(resp.next_page_token),
+    ))
 }
 
 fn current_from_listed_snapshot(shard_id: i32, snapshot: &WorkflowSnapshot) -> CurrentExecution {
@@ -290,8 +449,14 @@ pub async fn user_timer_page(
     page_size: i32,
     token: Option<Vec<u8>>,
 ) -> Result<Page<Timer>, String> {
-    let (tasks, next) = r.get_timer_tasks(min_ns, max_ns, page_size, token.unwrap_or_default()).await.map_err(|e| e.to_string())?;
-    Ok((scanned_user_timers(r.shard_id(), tasks)?, (!next.is_empty()).then_some(next)))
+    let (tasks, next) = r
+        .get_timer_tasks(min_ns, max_ns, page_size, token.unwrap_or_default())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok((
+        scanned_user_timers(r.shard_id(), tasks)?,
+        (!next.is_empty()).then_some(next),
+    ))
 }
 
 fn scanned_user_timers(shard_id: i32, tasks: Vec<TimerTask>) -> Result<Vec<Timer>, String> {
@@ -306,7 +471,9 @@ fn scanned_user_timers(shard_id: i32, tasks: Vec<TimerTask>) -> Result<Vec<Timer
             workflow_id: t.workflow_id,
             run_id: t.run_id,
             task_type: t.task_type,
-            visibility_timestamp: chrono::DateTime::from_timestamp_nanos(t.visibility_timestamp_unix_nanos),
+            visibility_timestamp: chrono::DateTime::from_timestamp_nanos(
+                t.visibility_timestamp_unix_nanos,
+            ),
             task_id: t.task_id,
             ..Default::default()
         };
@@ -336,7 +503,10 @@ mod tests {
         let mut snapshot = WorkflowSnapshot::default();
         snapshot.execution_info.run_id = "target-run".into();
         let entity = current_from_listed_snapshot(7, &snapshot);
-        assert_eq!(entity.execution.run_id, "30000000-0000-f000-f000-000000000001");
+        assert_eq!(
+            entity.execution.run_id,
+            "30000000-0000-f000-f000-000000000001"
+        );
         assert_eq!(entity.current_run_id, "target-run");
     }
 
@@ -370,7 +540,10 @@ mod tests {
         let timers = scanned_user_timers(7, tasks).unwrap();
         assert_eq!(timers.len(), 1);
         assert_eq!(timers[0].task_id, 21);
-        assert_eq!(timers[0].visibility_timestamp.timestamp_nanos_opt(), Some(100));
+        assert_eq!(
+            timers[0].visibility_timestamp.timestamp_nanos_opt(),
+            Some(100)
+        );
     }
 
     #[derive(Debug, Default)]
@@ -398,14 +571,18 @@ mod tests {
     async fn history_reads_retry_throttling_and_stop_at_missing_history() {
         let history = Arc::new(ThrottledMissingHistory::default());
         let store: Arc<dyn HistoryNodeStore> = history.clone();
-        let result = read_history_with_retry(&store, ReadHistoryBranchRequest {
-            branch_token: branch_token(),
-            min_event_id: 1,
-            max_event_id: 2,
-            page_size: 1,
-            next_page_token: Vec::new(),
-            shard_id: 7,
-        }).await;
+        let result = read_history_with_retry(
+            &store,
+            ReadHistoryBranchRequest {
+                branch_token: branch_token(),
+                min_event_id: 1,
+                max_event_id: 2,
+                page_size: 1,
+                next_page_token: Vec::new(),
+                shard_id: 7,
+            },
+        )
+        .await;
         assert!(matches!(result, Err(HistoryReadError::EntityNotExists(_))));
         assert_eq!(history.0.load(Ordering::Relaxed), 2);
     }

@@ -51,7 +51,11 @@ pub struct DynamicLimiter {
 }
 
 fn limit_and_burst(rps: f64) -> (f64, i64) {
-    let burst = if rps == 0.0 { 0 } else { (rps.ceil() as i64).max(MIN_BURST) };
+    let burst = if rps == 0.0 {
+        0
+    } else {
+        (rps.ceil() as i64).max(MIN_BURST)
+    };
     (rps, burst)
 }
 
@@ -59,7 +63,11 @@ impl DynamicLimiter {
     pub fn new(rps: RpsFn, clock: Clock) -> Self {
         let (limit, burst) = limit_and_burst(rps());
         let now = clock();
-        Self { rps, clock, state: Mutex::new((RateLimiter::new(limit, burst), now)) }
+        Self {
+            rps,
+            clock,
+            state: Mutex::new((RateLimiter::new(limit, burst), now)),
+        }
     }
 
     /// Go `DynamicRateLimiter.Allow`.
@@ -94,10 +102,18 @@ impl Gate {
         self.0.as_ref().is_none_or(|l| l.allow())
     }
     fn busy_s(&self) -> Result<(), String> {
-        if self.ok() { Ok(()) } else { Err(LIMIT_EXCEEDED.into()) }
+        if self.ok() {
+            Ok(())
+        } else {
+            Err(LIMIT_EXCEEDED.into())
+        }
     }
     fn busy_p(&self) -> Result<(), PersistenceError> {
-        if self.ok() { Ok(()) } else { Err(PersistenceError::ServiceBusy(LIMIT_EXCEEDED.into())) }
+        if self.ok() {
+            Ok(())
+        } else {
+            Err(PersistenceError::ServiceBusy(LIMIT_EXCEEDED.into()))
+        }
     }
     fn busy_t(&self) -> Result<(), MatchingTaskStoreError> {
         if self.ok() {
@@ -110,12 +126,19 @@ impl Gate {
         }
     }
     fn busy_h(&self) -> Result<(), HistoryReadError> {
-        if self.ok() { Ok(()) } else { Err(HistoryReadError::ServiceBusy(LIMIT_EXCEEDED.into())) }
+        if self.ok() {
+            Ok(())
+        } else {
+            Err(HistoryReadError::ServiceBusy(LIMIT_EXCEEDED.into()))
+        }
     }
 }
 
 // ---- ExecutionManager ----
-pub struct LimitedExecutions { pub inner: Arc<dyn GoExecutionStore>, pub gate: Gate }
+pub struct LimitedExecutions {
+    pub inner: Arc<dyn GoExecutionStore>,
+    pub gate: Gate,
+}
 
 macro_rules! px {
     ($tr:ident for $ty:ident { $($name:ident($($a:ident: $t:ty),*) -> $r:ty;)* }) => {
@@ -178,7 +201,10 @@ px! {
 }
 
 // ---- HistoryManager (v2) ----
-pub struct LimitedHistory { pub inner: Arc<dyn GoHistoryV2Store>, pub gate: Gate }
+pub struct LimitedHistory {
+    pub inner: Arc<dyn GoHistoryV2Store>,
+    pub gate: Gate,
+}
 
 px! {
     GoHistoryV2Store for LimitedHistory {
@@ -193,7 +219,10 @@ px! {
 
 // ---- history node reads ----
 #[derive(Debug)]
-pub struct LimitedNodes { pub inner: Arc<dyn HistoryNodeStore>, pub gate: Gate }
+pub struct LimitedNodes {
+    pub inner: Arc<dyn HistoryNodeStore>,
+    pub gate: Gate,
+}
 
 impl std::fmt::Debug for Gate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -202,40 +231,80 @@ impl std::fmt::Debug for Gate {
 }
 
 impl HistoryNodeStore for LimitedNodes {
-    fn select_page(&self, shard_id: i32, tree_id: [u8; 16], branch_id: [u8; 16], min_node: i64, max_node: i64, limit: i64, token: Option<&[u8]>)
-        -> Result<(Vec<HistoryNodeRow>, Option<Vec<u8>>), HistoryReadError> {
+    fn select_page(
+        &self,
+        shard_id: i32,
+        tree_id: [u8; 16],
+        branch_id: [u8; 16],
+        min_node: i64,
+        max_node: i64,
+        limit: i64,
+        token: Option<&[u8]>,
+    ) -> Result<(Vec<HistoryNodeRow>, Option<Vec<u8>>), HistoryReadError> {
         self.gate.busy_h()?;
-        self.inner.select_page(shard_id, tree_id, branch_id, min_node, max_node, limit, token)
+        self.inner.select_page(
+            shard_id, tree_id, branch_id, min_node, max_node, limit, token,
+        )
     }
-    fn select_nodes(&self, shard_id: i32, tree_id: [u8; 16], branch_id: [u8; 16], min_node: i64, max_node: i64, limit: i64)
-        -> Result<Vec<HistoryNodeRow>, HistoryReadError> {
+    fn select_nodes(
+        &self,
+        shard_id: i32,
+        tree_id: [u8; 16],
+        branch_id: [u8; 16],
+        min_node: i64,
+        max_node: i64,
+        limit: i64,
+    ) -> Result<Vec<HistoryNodeRow>, HistoryReadError> {
         self.gate.busy_h()?;
-        self.inner.select_nodes(shard_id, tree_id, branch_id, min_node, max_node, limit)
+        self.inner
+            .select_nodes(shard_id, tree_id, branch_id, min_node, max_node, limit)
     }
-    fn select_current_execution(&self, shard_id: i32, domain_id: [u8; 16], workflow_id: &str)
-        -> Result<Option<CurrentExecutionRow>, HistoryReadError> {
+    fn select_current_execution(
+        &self,
+        shard_id: i32,
+        domain_id: [u8; 16],
+        workflow_id: &str,
+    ) -> Result<Option<CurrentExecutionRow>, HistoryReadError> {
         self.gate.busy_h()?;
-        self.inner.select_current_execution(shard_id, domain_id, workflow_id)
+        self.inner
+            .select_current_execution(shard_id, domain_id, workflow_id)
     }
-    fn select_active_cluster_policy(&self, shard_id: i32, domain_id: [u8; 16], workflow_id: &str, run_id: [u8; 16])
-        -> Result<Option<(Vec<u8>, String)>, HistoryReadError> {
+    fn select_active_cluster_policy(
+        &self,
+        shard_id: i32,
+        domain_id: [u8; 16],
+        workflow_id: &str,
+        run_id: [u8; 16],
+    ) -> Result<Option<(Vec<u8>, String)>, HistoryReadError> {
         self.gate.busy_h()?;
-        self.inner.select_active_cluster_policy(shard_id, domain_id, workflow_id, run_id)
+        self.inner
+            .select_active_cluster_policy(shard_id, domain_id, workflow_id, run_id)
     }
 }
 
 // ---- TaskManager (+ ConfigStore) ----
-pub struct LimitedTasks { pub inner: Arc<dyn MatchingTaskStore>, pub gate: Gate }
+pub struct LimitedTasks {
+    pub inner: Arc<dyn MatchingTaskStore>,
+    pub gate: Gate,
+}
 
 impl MatchingTaskStore for LimitedTasks {
-    fn fetch_latest_config(&self, row_type: i32) -> Result<Option<cadence_persistence::config_store::ConfigStoreRow>, String> {
+    fn fetch_latest_config(
+        &self,
+        row_type: i32,
+    ) -> Result<Option<cadence_persistence::config_store::ConfigStoreRow>, String> {
         self.gate.busy_s()?;
         self.inner.fetch_latest_config(row_type)
     }
-    fn insert_config(&self, row_type: i32, row: &cadence_persistence::config_store::ConfigStoreRow)
-        -> Result<(), cadence_persistence::config_store::ConfigWriteError> {
+    fn insert_config(
+        &self,
+        row_type: i32,
+        row: &cadence_persistence::config_store::ConfigStoreRow,
+    ) -> Result<(), cadence_persistence::config_store::ConfigWriteError> {
         if let Err(e) = self.gate.busy_s() {
-            return Err(cadence_persistence::config_store::ConfigWriteError::Other(e));
+            return Err(cadence_persistence::config_store::ConfigWriteError::Other(
+                e,
+            ));
         }
         self.inner.insert_config(row_type, row)
     }
@@ -243,21 +312,47 @@ impl MatchingTaskStore for LimitedTasks {
         self.gate.busy_t()?;
         self.inner.get_task_list(key)
     }
-    fn lease(&self, key: &TaskListKey, kind: i16, previous_range: i64, now_nanos: i64) -> TResult<TaskListRecord> {
+    fn lease(
+        &self,
+        key: &TaskListKey,
+        kind: i16,
+        previous_range: i64,
+        now_nanos: i64,
+    ) -> TResult<TaskListRecord> {
         self.gate.busy_t()?;
         self.inner.lease(key, kind, previous_range, now_nanos)
     }
-    fn update_task_list(&self, key: &TaskListKey, range: i64, data: cadence_persistence::matching_blob::TaskListData, now_nanos: i64) -> TResult<()> {
+    fn update_task_list(
+        &self,
+        key: &TaskListKey,
+        range: i64,
+        data: cadence_persistence::matching_blob::TaskListData,
+        now_nanos: i64,
+    ) -> TResult<()> {
         self.gate.busy_t()?;
         self.inner.update_task_list(key, range, data, now_nanos)
     }
-    fn create_tasks_with_domains(&self, key: &TaskListKey, range: i64, now_nanos: i64, tasks: &[(uuid::Uuid, &AllocatedTask)]) -> TResult<()> {
+    fn create_tasks_with_domains(
+        &self,
+        key: &TaskListKey,
+        range: i64,
+        now_nanos: i64,
+        tasks: &[(uuid::Uuid, &AllocatedTask)],
+    ) -> TResult<()> {
         self.gate.busy_t()?;
-        self.inner.create_tasks_with_domains(key, range, now_nanos, tasks)
+        self.inner
+            .create_tasks_with_domains(key, range, now_nanos, tasks)
     }
-    fn get_tasks(&self, key: &TaskListKey, read_level: i64, max_read_level: i64, batch_size: i64) -> TResult<Vec<AllocatedTask>> {
+    fn get_tasks(
+        &self,
+        key: &TaskListKey,
+        read_level: i64,
+        max_read_level: i64,
+        batch_size: i64,
+    ) -> TResult<Vec<AllocatedTask>> {
         self.gate.busy_t()?;
-        self.inner.get_tasks(key, read_level, max_read_level, batch_size)
+        self.inner
+            .get_tasks(key, read_level, max_read_level, batch_size)
     }
     fn task_list_size(&self, key: &TaskListKey, ack_level: i64) -> TResult<i64> {
         self.gate.busy_t()?;
@@ -267,15 +362,25 @@ impl MatchingTaskStore for LimitedTasks {
         self.gate.busy_t()?;
         self.inner.complete_task(key, task_id)
     }
-    fn complete_tasks_less_than(&self, key: &TaskListKey, inclusive_task_id: i64, limit: i64) -> TResult<usize> {
+    fn complete_tasks_less_than(
+        &self,
+        key: &TaskListKey,
+        inclusive_task_id: i64,
+        limit: i64,
+    ) -> TResult<usize> {
         self.gate.busy_t()?;
-        self.inner.complete_tasks_less_than(key, inclusive_task_id, limit)
+        self.inner
+            .complete_tasks_less_than(key, inclusive_task_id, limit)
     }
     fn delete_task_list(&self, key: &TaskListKey, range: i64) -> TResult<()> {
         self.gate.busy_t()?;
         self.inner.delete_task_list(key, range)
     }
-    fn list_task_list(&self, page_size: usize, token: Option<&TaskListPageToken>) -> TResult<ListTaskListPage> {
+    fn list_task_list(
+        &self,
+        page_size: usize,
+        token: Option<&TaskListPageToken>,
+    ) -> TResult<ListTaskListPage> {
         self.gate.busy_t()?;
         self.inner.list_task_list(page_size, token)
     }
@@ -287,7 +392,10 @@ impl MatchingTaskStore for LimitedTasks {
 
 // ---- DomainManager (+ domain replication queue) ----
 #[derive(Debug)]
-pub struct LimitedDomains { pub inner: Arc<dyn DomainMetadataPersistence>, pub gate: Gate }
+pub struct LimitedDomains {
+    pub inner: Arc<dyn DomainMetadataPersistence>,
+    pub gate: Gate,
+}
 
 macro_rules! ds {
     ($($name:ident($($a:ident: $t:ty),*) -> $r:ty;)*) => {$(
@@ -320,14 +428,22 @@ impl DomainMetadataPersistence for LimitedDomains {
         update_domain_replication_dlq_ack_level(cluster_name: String, message_id: i64) -> ();
         get_domain_audit_logs(domain_id: &str, operation_type: i32, page_size: usize, page_token: Option<&[u8]>) -> cadence_persistence::domain_audit::DomainAuditLogPage;
     }
-    fn get_domain_typed(&self, name: Option<&str>, id: Option<&str>) -> Result<MatchingDomainMetadata, DomainReadError> {
+    fn get_domain_typed(
+        &self,
+        name: Option<&str>,
+        id: Option<&str>,
+    ) -> Result<MatchingDomainMetadata, DomainReadError> {
         self.gate.busy_s().map_err(DomainReadError::Other)?;
         self.inner.get_domain_typed(name, id)
     }
     fn supports_domain_audit_log(&self) -> bool {
         self.inner.supports_domain_audit_log()
     }
-    fn create_domain_audit_log(&self, log: &cadence_persistence::domain_audit::DomainAuditLog, ttl_seconds: i32) -> Result<(), String> {
+    fn create_domain_audit_log(
+        &self,
+        log: &cadence_persistence::domain_audit::DomainAuditLog,
+        ttl_seconds: i32,
+    ) -> Result<(), String> {
         self.gate.busy_s()?;
         self.inner.create_domain_audit_log(log, ttl_seconds)
     }

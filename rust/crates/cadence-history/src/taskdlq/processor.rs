@@ -434,7 +434,8 @@ impl ProcessorImpl {
                 let k = resp.tasks[resp.tasks.len() - 1].get_task_key();
                 if let Err(e) = self
                     .with_budget(ctx, || {
-                        self.reinjector.reinject_history_tasks(ctx, resp.tasks.clone())
+                        self.reinjector
+                            .reinject_history_tasks(ctx, resp.tasks.clone())
                     })
                     .await
                 {
@@ -473,14 +474,15 @@ impl ProcessorImpl {
     ) -> Result<()> {
         if let Err(e) = self
             .with_budget(ctx, || {
-                self.mgr.update_history_dlq_ack_level(HistoryDLQUpdateAckLevelRequest {
-                    shard_id: al.shard_id,
-                    domain_id: al.domain_id.clone(),
-                    cluster_attribute_scope: al.cluster_attribute_scope.clone(),
-                    cluster_attribute_name: al.cluster_attribute_name.clone(),
-                    task_category: al.task_category,
-                    updated_inclusive_read_level: new_key,
-                })
+                self.mgr
+                    .update_history_dlq_ack_level(HistoryDLQUpdateAckLevelRequest {
+                        shard_id: al.shard_id,
+                        domain_id: al.domain_id.clone(),
+                        cluster_attribute_scope: al.cluster_attribute_scope.clone(),
+                        cluster_attribute_name: al.cluster_attribute_name.clone(),
+                        task_category: al.task_category,
+                        updated_inclusive_read_level: new_key,
+                    })
             })
             .await
         {
@@ -488,14 +490,15 @@ impl ProcessorImpl {
         }
         if let Err(e) = self
             .with_budget(ctx, || {
-                self.mgr.delete_history_dlq_tasks(HistoryDLQDeleteTasksRequest {
-                    shard_id: al.shard_id,
-                    domain_id: al.domain_id.clone(),
-                    cluster_attribute_scope: al.cluster_attribute_scope.clone(),
-                    cluster_attribute_name: al.cluster_attribute_name.clone(),
-                    task_category: al.task_category,
-                    exclusive_max_task_key: new_key.next(),
-                })
+                self.mgr
+                    .delete_history_dlq_tasks(HistoryDLQDeleteTasksRequest {
+                        shard_id: al.shard_id,
+                        domain_id: al.domain_id.clone(),
+                        cluster_attribute_scope: al.cluster_attribute_scope.clone(),
+                        cluster_attribute_name: al.cluster_attribute_name.clone(),
+                        task_category: al.task_category,
+                        exclusive_max_task_key: new_key.next(),
+                    })
             })
             .await
         {
@@ -609,17 +612,22 @@ impl ProcessorImpl {
         self.process_ack_levels(ctx, ack_levels).await
     }
 
-    async fn get_shard_ack_levels(&self, ctx: &CancellationToken) -> Result<Vec<HistoryDLQAckLevel>> {
+    async fn get_shard_ack_levels(
+        &self,
+        ctx: &CancellationToken,
+    ) -> Result<Vec<HistoryDLQAckLevel>> {
         self.with_budget(ctx, || {
-            self.mgr.get_history_dlq_ack_levels(HistoryDLQGetAckLevelsRequest {
-                shard_id: self.shard_id,
-                ..Default::default()
-            })
+            self.mgr
+                .get_history_dlq_ack_levels(HistoryDLQGetAckLevelsRequest {
+                    shard_id: self.shard_id,
+                    ..Default::default()
+                })
         })
         .await
         .map_err(|e| {
             TaskError::Other(format!(
-                "get DLQ ack levels for shard {}: {:?}", self.shard_id, e
+                "get DLQ ack levels for shard {}: {:?}",
+                self.shard_id, e
             ))
         })
     }
@@ -832,7 +840,10 @@ mod tests {
             })
         }
 
-        async fn update_history_dlq_ack_level(&self, _: HistoryDLQUpdateAckLevelRequest) -> Result<()> {
+        async fn update_history_dlq_ack_level(
+            &self,
+            _: HistoryDLQUpdateAckLevelRequest,
+        ) -> Result<()> {
             unreachable!("no tasks returned")
         }
 

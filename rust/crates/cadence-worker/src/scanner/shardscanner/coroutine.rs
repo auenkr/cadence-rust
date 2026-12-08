@@ -8,7 +8,8 @@ pub fn go_error_string(e: &ActivityError) -> String {
     match e {
         ActivityError::Failed { reason, details } if reason == REASON_GENERIC => {
             // Go sends raw message bytes; accept a JSON-encoded string too.
-            converter::decode::<String>(details).unwrap_or_else(|_| String::from_utf8_lossy(details).into_owned())
+            converter::decode::<String>(details)
+                .unwrap_or_else(|_| String::from_utf8_lossy(details).into_owned())
         }
         ActivityError::Failed { reason, .. } => reason.clone(),
         ActivityError::Canceled => "CanceledError".to_owned(),

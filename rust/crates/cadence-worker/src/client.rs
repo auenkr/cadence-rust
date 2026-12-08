@@ -38,7 +38,10 @@ pub enum FrontendMetadata {
 }
 
 impl Interceptor for FrontendMetadata {
-    fn call(&mut self, mut request: tonic::Request<()>) -> Result<tonic::Request<()>, tonic::Status> {
+    fn call(
+        &mut self,
+        mut request: tonic::Request<()>,
+    ) -> Result<tonic::Request<()>, tonic::Status> {
         let (caller, caller_type) = match self {
             Self::Sdk => ("cadence-worker", "sdk"),
             Self::ClientBean => ("cadence-xdc-client", "internal"),
@@ -57,7 +60,10 @@ impl Interceptor for FrontendMetadata {
         // The client bean forwards application headers from queued async calls.
         // Go's caller middleware sets a type only if the caller did not send one.
         if !metadata.contains_key("cadence-caller-type") {
-            metadata.insert("cadence-caller-type", MetadataValue::from_static(caller_type));
+            metadata.insert(
+                "cadence-caller-type",
+                MetadataValue::from_static(caller_type),
+            );
         }
         if matches!(self, Self::Sdk) {
             // System workers use the pinned Go SDK's default wire capabilities.
@@ -76,7 +82,9 @@ impl Interceptor for FrontendMetadata {
     }
 }
 
-pub(crate) fn endpoint_with_user_agent(endpoint: &str) -> Result<Endpoint, tonic::transport::Error> {
+pub(crate) fn endpoint_with_user_agent(
+    endpoint: &str,
+) -> Result<Endpoint, tonic::transport::Error> {
     Endpoint::from_shared(endpoint.to_owned())?.user_agent(YARPC_USER_AGENT)
 }
 
@@ -129,7 +137,10 @@ impl CadenceClient {
         Self {
             inner: WorkerApiClient::with_interceptor(channel.clone(), FrontendMetadata::Sdk),
             domain: DomainApiClient::with_interceptor(channel.clone(), FrontendMetadata::Sdk),
-            visibility: VisibilityApiClient::with_interceptor(channel.clone(), FrontendMetadata::Sdk),
+            visibility: VisibilityApiClient::with_interceptor(
+                channel.clone(),
+                FrontendMetadata::Sdk,
+            ),
             frontend: WorkflowApiClient::with_interceptor(channel.clone(), FrontendMetadata::Sdk),
             client_bean_workflow: WorkflowApiClient::with_interceptor(
                 channel,
@@ -177,10 +188,7 @@ impl CadenceClient {
         &mut self,
         request: cadence_proto::api::StartWorkflowExecutionRequest,
     ) -> Result<cadence_proto::api::StartWorkflowExecutionResponse, tonic::Status> {
-        let response = self
-            .frontend
-            .start_workflow_execution(req(request))
-            .await?;
+        let response = self.frontend.start_workflow_execution(req(request)).await?;
         Ok(response.into_inner())
     }
 
@@ -242,13 +250,11 @@ impl CadenceClient {
     ) -> Result<RespondActivityTaskCompletedResponse, tonic::Status> {
         let response = self
             .inner
-            .respond_activity_task_completed(req(
-                RespondActivityTaskCompletedRequest {
-                    task_token,
-                    result,
-                    identity: identity.into(),
-                },
-            ))
+            .respond_activity_task_completed(req(RespondActivityTaskCompletedRequest {
+                task_token,
+                result,
+                identity: identity.into(),
+            }))
             .await?;
         Ok(response.into_inner())
     }
@@ -284,13 +290,11 @@ impl CadenceClient {
     ) -> Result<RecordActivityTaskHeartbeatResponse, tonic::Status> {
         let response = self
             .inner
-            .record_activity_task_heartbeat(req(
-                RecordActivityTaskHeartbeatRequest {
-                    task_token,
-                    details,
-                    identity: identity.into(),
-                },
-            ))
+            .record_activity_task_heartbeat(req(RecordActivityTaskHeartbeatRequest {
+                task_token,
+                details,
+                identity: identity.into(),
+            }))
             .await?;
         Ok(response.into_inner())
     }
@@ -307,19 +311,17 @@ impl CadenceClient {
     ) -> Result<RespondDecisionTaskCompletedResponse, tonic::Status> {
         let response = self
             .inner
-            .respond_decision_task_completed(req(
-                RespondDecisionTaskCompletedRequest {
-                    task_token,
-                    decisions,
-                    execution_context: Vec::new(),
-                    identity: identity.into(),
-                    sticky_attributes: None,
-                    return_new_decision_task: false,
-                    force_create_new_decision_task: false,
-                    binary_checksum: binary_checksum.into(),
-                    query_results: std::collections::HashMap::new(),
-                },
-            ))
+            .respond_decision_task_completed(req(RespondDecisionTaskCompletedRequest {
+                task_token,
+                decisions,
+                execution_context: Vec::new(),
+                identity: identity.into(),
+                sticky_attributes: None,
+                return_new_decision_task: false,
+                force_create_new_decision_task: false,
+                binary_checksum: binary_checksum.into(),
+                query_results: std::collections::HashMap::new(),
+            }))
             .await?;
         Ok(response.into_inner())
     }

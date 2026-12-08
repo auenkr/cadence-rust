@@ -438,17 +438,25 @@ pub async fn watch_workflow_activity(
     }
 }
 
-pub(crate) async fn recount_backfill_activity(ctx: ActivityContext, input: Vec<u8>) -> ActivityOutput {
+pub(crate) async fn recount_backfill_activity(
+    ctx: ActivityContext,
+    input: Vec<u8>,
+) -> ActivityOutput {
     let args = converter::decode_args(&input)
         .map_err(|error| ActivityFailure::generic(error.to_string()))?;
     let (spec, backfill): (ScheduleSpec, BackfillRequest) =
         serde_json::from_value(serde_json::Value::Array(args))
             .map_err(|error| ActivityFailure::generic(error.to_string()))?;
-    let base = super::cron::parse_standard(&spec.cron_expression).map_err(ActivityFailure::generic)?;
-    let sched = super::cron::Schedule::FractionalStart { base: Box::new(base), start: spec.start_time };
-    let total = super::workflow::backfill_total(&sched, &spec, &backfill, backfill.runs_completed, || {
-        ctx.is_cancelled()
-    });
+    let base =
+        super::cron::parse_standard(&spec.cron_expression).map_err(ActivityFailure::generic)?;
+    let sched = super::cron::Schedule::FractionalStart {
+        base: Box::new(base),
+        start: spec.start_time,
+    };
+    let total =
+        super::workflow::backfill_total(&sched, &spec, &backfill, backfill.runs_completed, || {
+            ctx.is_cancelled()
+        });
     if ctx.is_cancelled() {
         return Err(ActivityFailure::Canceled);
     }

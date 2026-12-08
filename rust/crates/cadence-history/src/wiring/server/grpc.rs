@@ -107,7 +107,9 @@ impl HistoryApi for GrpcHistory {
         let request = enqueue_async_workflow_message_in(request.into_inner());
         let result = caller_type::scope_from_header(
             caller_type.as_deref(),
-            self.state.handler.enqueue_async_workflow_message(Some(&request)),
+            self.state
+                .handler
+                .enqueue_async_workflow_message(Some(&request)),
         )
         .await;
         result
@@ -441,7 +443,9 @@ impl HistoryApi for GrpcHistory {
             )
             .await
             .map_err(|e| super::errors::grpc_status(&e))?;
-        Ok(Response::new(pb::ReplicateWorkflowPreparingEndedResponse {}))
+        Ok(Response::new(
+            pb::ReplicateWorkflowPreparingEndedResponse {},
+        ))
     }
     async fn sync_shard_status(
         &self,
@@ -697,8 +701,8 @@ mod enqueue_tests {
     #[test]
     fn unrecognized_wire_enums_map_to_missing_values() {
         for value in [0, -1, 3, 99] {
-            let request = enqueue_async_workflow_message_in(
-                pb::EnqueueAsyncWorkflowMessageRequest {
+            let request =
+                enqueue_async_workflow_message_in(pb::EnqueueAsyncWorkflowMessageRequest {
                     request_type: value,
                     payload: Some(cadence_proto::api::DataBlob {
                         encoding_type: value,
@@ -706,8 +710,7 @@ mod enqueue_tests {
                         ..Default::default()
                     }),
                     ..Default::default()
-                },
-            );
+                });
             assert!(request.request_type.is_none());
             assert!(request.payload.unwrap().encoding_type.is_none());
         }

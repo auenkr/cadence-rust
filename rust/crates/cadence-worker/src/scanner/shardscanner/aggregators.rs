@@ -42,13 +42,19 @@ impl ShardFixResultAggregator {
         self.aggregation.clone()
     }
 
-    pub fn get_status_result(&self, req: PaginatedShardQueryRequest) -> Result<ShardStatusQueryResult, String> {
+    pub fn get_status_result(
+        &self,
+        req: PaginatedShardQueryRequest,
+    ) -> Result<ShardStatusQueryResult, String> {
         get_status_result(self.min_shard, self.max_shard, req, &self.status)
     }
 
     pub fn add_report(&mut self, report: FixReport) {
         self.reports.insert(report.shard_id, report.clone());
-        *self.status_summary.entry(SHARD_STATUS_RUNNING.into()).or_default() -= 1;
+        *self
+            .status_summary
+            .entry(SHARD_STATUS_RUNNING.into())
+            .or_default() -= 1;
         let st = if report.result.control_flow_failure.is_some() {
             SHARD_STATUS_CONTROL_FLOW_FAILURE
         } else {
@@ -67,16 +73,22 @@ impl ShardFixResultAggregator {
 
     pub fn get_report(&self, shard_id: i32) -> Result<FixReport, String> {
         if !self.status.contains_key(&shard_id) {
-            return Err(format!("shard {shard_id} is not included in shards which will be processed"));
+            return Err(format!(
+                "shard {shard_id} is not included in shards which will be processed"
+            ));
         }
-        self.reports
-            .get(&shard_id)
-            .cloned()
-            .ok_or_else(|| format!("shard {shard_id} has not finished yet, check back later for report"))
+        self.reports.get(&shard_id).cloned().ok_or_else(|| {
+            format!("shard {shard_id} has not finished yet, check back later for report")
+        })
     }
 
     pub fn get_all_fix_results(&self) -> Result<BTreeMap<i32, FixResult>, String> {
-        Ok(self.reports.iter().filter(|(_, v)| !v.result.empty()).map(|(k, v)| (*k, v.result.clone())).collect())
+        Ok(self
+            .reports
+            .iter()
+            .filter(|(_, v)| !v.result.empty())
+            .map(|(k, v)| (*k, v.result.clone()))
+            .collect())
     }
 }
 
@@ -107,7 +119,10 @@ impl ShardScanResultAggregator {
             reports: HashMap::new(),
             status,
             status_summary,
-            aggregation: ScanStats { corruption_by_type: Some(BTreeMap::new()), ..Default::default() },
+            aggregation: ScanStats {
+                corruption_by_type: Some(BTreeMap::new()),
+                ..Default::default()
+            },
             shard_sizes: Vec::new(),
             corruption_keys: BTreeMap::new(),
         }
@@ -121,7 +136,10 @@ impl ShardScanResultAggregator {
         self.aggregation.clone()
     }
 
-    pub fn get_shard_size_query_result(&self, req: ShardSizeQueryRequest) -> Result<ShardSizeQueryResult, String> {
+    pub fn get_shard_size_query_result(
+        &self,
+        req: ShardSizeQueryRequest,
+    ) -> Result<ShardSizeQueryResult, String> {
         let len = self.shard_sizes.len() as i64;
         if req.start_index < 0 || req.start_index >= req.end_index || req.end_index > len {
             return Err(format!(
@@ -129,17 +147,28 @@ impl ShardScanResultAggregator {
             ));
         }
         if req.end_index - req.start_index > MAX_SHARD_QUERY_RESULT as i64 {
-            return Err(format!("too many shards requested, the limit is {MAX_SHARD_QUERY_RESULT}"));
+            return Err(format!(
+                "too many shards requested, the limit is {MAX_SHARD_QUERY_RESULT}"
+            ));
         }
         Ok(self.shard_sizes[req.start_index as usize..req.end_index as usize].to_vec())
     }
 
-    pub fn get_corruption_keys(&self, req: PaginatedShardQueryRequest) -> Result<ShardCorruptKeysQueryResult, String> {
+    pub fn get_corruption_keys(
+        &self,
+        req: PaginatedShardQueryRequest,
+    ) -> Result<ShardCorruptKeysQueryResult, String> {
         let (result, token) = paginate(self.min_shard, self.max_shard, req, &self.corruption_keys)?;
-        Ok(ShardCorruptKeysQueryResult { result, shard_query_pagination_token: token })
+        Ok(ShardCorruptKeysQueryResult {
+            result,
+            shard_query_pagination_token: token,
+        })
     }
 
-    pub fn get_status_result(&self, req: PaginatedShardQueryRequest) -> Result<ShardStatusQueryResult, String> {
+    pub fn get_status_result(
+        &self,
+        req: PaginatedShardQueryRequest,
+    ) -> Result<ShardStatusQueryResult, String> {
         get_status_result(self.min_shard, self.max_shard, req, &self.status)
     }
 
@@ -148,7 +177,10 @@ impl ShardScanResultAggregator {
             self.insert_report_into_sizes(&report);
         }
         self.reports.insert(report.shard_id, report.clone());
-        *self.status_summary.entry(SHARD_STATUS_RUNNING.into()).or_default() -= 1;
+        *self
+            .status_summary
+            .entry(SHARD_STATUS_RUNNING.into())
+            .or_default() -= 1;
         let st = if report.result.control_flow_failure.is_some() {
             SHARD_STATUS_CONTROL_FLOW_FAILURE
         } else {
@@ -172,7 +204,10 @@ impl ShardScanResultAggregator {
     }
 
     fn insert_report_into_sizes(&mut self, report: &ScanReport) {
-        let tuple = ShardSizeTuple { shard_id: report.shard_id, entities_count: report.stats.entities_count };
+        let tuple = ShardSizeTuple {
+            shard_id: report.shard_id,
+            entities_count: report.stats.entities_count,
+        };
         let mut i = 0;
         while i < self.shard_sizes.len() {
             if self.shard_sizes[i].entities_count < tuple.entities_count {
@@ -208,16 +243,22 @@ impl ShardScanResultAggregator {
 
     pub fn get_report(&self, shard_id: i32) -> Result<ScanReport, String> {
         if !self.status.contains_key(&shard_id) {
-            return Err(format!("shard {shard_id} is not included in shards which will be processed"));
+            return Err(format!(
+                "shard {shard_id} is not included in shards which will be processed"
+            ));
         }
-        self.reports
-            .get(&shard_id)
-            .cloned()
-            .ok_or_else(|| format!("shard {shard_id} has not finished yet, check back later for report"))
+        self.reports.get(&shard_id).cloned().ok_or_else(|| {
+            format!("shard {shard_id} has not finished yet, check back later for report")
+        })
     }
 
     pub fn get_all_scan_results(&self) -> Result<BTreeMap<i32, ScanResult>, String> {
-        Ok(self.reports.iter().filter(|(_, v)| !v.result.empty()).map(|(k, v)| (*k, v.result.clone())).collect())
+        Ok(self
+            .reports
+            .iter()
+            .filter(|(_, v)| !v.result.empty())
+            .map(|(k, v)| (*k, v.result.clone()))
+            .collect())
     }
 }
 
@@ -252,7 +293,10 @@ fn get_status_result(
     status: &ShardStatusResult,
 ) -> Result<ShardStatusQueryResult, String> {
     let (result, token) = paginate(min, max, req, status)?;
-    Ok(ShardStatusQueryResult { result, shard_query_pagination_token: token })
+    Ok(ShardStatusQueryResult {
+        result,
+        shard_query_pagination_token: token,
+    })
 }
 
 #[cfg(test)]
@@ -262,22 +306,39 @@ mod tests {
     fn report(shard: i32, n: i64) -> ScanReport {
         ScanReport {
             shard_id: shard,
-            stats: ScanStats { entities_count: n, ..Default::default() },
-            result: ScanResult { shard_scan_keys: Some(ScanKeys::default()), control_flow_failure: None },
+            stats: ScanStats {
+                entities_count: n,
+                ..Default::default()
+            },
+            result: ScanResult {
+                shard_scan_keys: Some(ScanKeys::default()),
+                control_flow_failure: None,
+            },
         }
     }
 
     #[test]
     fn scan_aggregator_sizes_and_status() {
         let mut a = ShardScanResultAggregator::new(&[1, 2, 3, 5], 1, 5);
-        assert_eq!(a.get_shard_distribution_stats(), ShardDistributionStats::default());
+        assert_eq!(
+            a.get_shard_distribution_stats(),
+            ShardDistributionStats::default()
+        );
         a.add_report(report(1, 10));
         a.add_report(report(2, 30));
         a.add_report(report(3, 20));
         let req = serde_json::from_str(r#"{"EndIndex":3}"#).unwrap();
         let sizes = a.get_shard_size_query_result(req).unwrap();
-        assert_eq!(sizes.iter().map(|t| t.shard_id).collect::<Vec<_>>(), vec![2, 3, 1]);
-        let st = a.get_status_result(PaginatedShardQueryRequest { starting_shard_id: None, limit_shards: Some(2) }).unwrap();
+        assert_eq!(
+            sizes.iter().map(|t| t.shard_id).collect::<Vec<_>>(),
+            vec![2, 3, 1]
+        );
+        let st = a
+            .get_status_result(PaginatedShardQueryRequest {
+                starting_shard_id: None,
+                limit_shards: Some(2),
+            })
+            .unwrap();
         assert_eq!(st.result.len(), 2);
         assert_eq!(st.shard_query_pagination_token.next_shard_id, Some(3));
         assert_eq!(a.get_status_summary()[SHARD_STATUS_RUNNING], 1);

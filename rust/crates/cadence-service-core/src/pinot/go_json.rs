@@ -106,7 +106,9 @@ pub fn numbers_to_f64(v: Value) -> Value {
             serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number)
         }
         Value::Array(a) => Value::Array(a.into_iter().map(numbers_to_f64).collect()),
-        Value::Object(m) => Value::Object(m.into_iter().map(|(k, v)| (k, numbers_to_f64(v))).collect()),
+        Value::Object(m) => {
+            Value::Object(m.into_iter().map(|(k, v)| (k, numbers_to_f64(v))).collect())
+        }
         o => o,
     }
 }
@@ -118,8 +120,14 @@ mod tests {
 
     #[test]
     fn marshal_matches_go() {
-        assert_eq!(marshal(&json!({"b": 1, "a": "<x>&"})), r#"{"a":"\u003cx\u003e\u0026","b":1}"#);
-        assert_eq!(marshal(&numbers_to_f64(json!([5, 1.5, 1234567890123456789u64]))), "[5,1.5,1234567890123456800]");
+        assert_eq!(
+            marshal(&json!({"b": 1, "a": "<x>&"})),
+            r#"{"a":"\u003cx\u003e\u0026","b":1}"#
+        );
+        assert_eq!(
+            marshal(&numbers_to_f64(json!([5, 1.5, 1234567890123456789u64]))),
+            "[5,1.5,1234567890123456800]"
+        );
         assert_eq!(format_float(1e21), "1e+21");
         assert_eq!(format_float(1.5e-7), "1.5e-07");
         assert_eq!(format_float(0.000001), "0.000001");

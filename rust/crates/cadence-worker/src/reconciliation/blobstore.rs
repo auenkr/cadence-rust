@@ -43,7 +43,9 @@ impl FileClient {
                 let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o766));
             }
         }
-        Ok(Self { output_directory: dir.to_string() })
+        Ok(Self {
+            output_directory: dir.to_string(),
+        })
     }
 
     /// Reads the Go `blobstore.filestore.outputDirectory` config value.
@@ -88,8 +90,12 @@ impl Client for FileClient {
     fn get(&self, key: &str) -> Result<Blob, String> {
         let body = std::fs::read(self.body_path(key)).map_err(|e| e.to_string())?;
         let tags_data = std::fs::read(self.tags_path(key)).map_err(|e| e.to_string())?;
-        let tags: Option<HashMap<String, String>> = serde_json::from_slice(&tags_data).map_err(|e| e.to_string())?;
-        Ok(Blob { tags: tags.unwrap_or_default(), body })
+        let tags: Option<HashMap<String, String>> =
+            serde_json::from_slice(&tags_data).map_err(|e| e.to_string())?;
+        Ok(Blob {
+            tags: tags.unwrap_or_default(),
+            body,
+        })
     }
 
     fn exists(&self, key: &str) -> Result<bool, String> {
@@ -114,7 +120,10 @@ mod tests {
     fn filestore_roundtrip() {
         let dir = std::env::temp_dir().join(format!("blobstore-{}", uuid::Uuid::new_v4()));
         let c = FileClient::new(Some(dir.to_str().unwrap())).unwrap();
-        let blob = Blob { tags: HashMap::from([("k".into(), "v".into())]), body: b"x".to_vec() };
+        let blob = Blob {
+            tags: HashMap::from([("k".into(), "v".into())]),
+            body: b"x".to_vec(),
+        };
         c.put("a", &blob).unwrap();
         assert!(c.exists("a").unwrap());
         assert_eq!(c.get("a").unwrap(), blob);
