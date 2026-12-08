@@ -7063,6 +7063,17 @@ mod tests {
     }
 
     #[test]
+    fn workflow_execution_info_round_trips_preparing_status() {
+        let info = WorkflowExecutionInfo {
+            execution_status: Some(WorkflowExecutionStatus::Preparing),
+            ..Default::default()
+        };
+        let wire = info.to_thrift();
+        assert_eq!(wire.get(190), Some(&Value::I32(8)));
+        assert_eq!(WorkflowExecutionInfo::from_thrift(&wire).unwrap(), info);
+    }
+
+    #[test]
     fn admin_deletion_responses_encode_false_flags() {
         for response in [
             cadence_api::admin::DeleteWorkflowResponse::default().to_thrift(),

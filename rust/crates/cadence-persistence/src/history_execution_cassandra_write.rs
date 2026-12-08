@@ -16,6 +16,7 @@ use crate::history_execution_cassandra::{
 };
 use crate::matching_cassandra_exec::{bound, BoundValues};
 use crate::sqlblobs::{self, Encoding};
+use cadence_api::types::WorkflowExecution;
 use chrono::{DateTime, Utc};
 use scylla::cluster::metadata::{CollectionType, ColumnType};
 use scylla::serialize::value::SerializeValue;
@@ -237,6 +238,13 @@ fn exec_key(shard: i32, domain: Uuid, workflow: &str, run: Uuid) -> BoundValues 
 // ---------------------------------------------------------------- execution UDT
 
 fn exec_fields(info: &WorkflowExecutionInfo) -> Result<Fields, E> {
+    let source = info.import_source_execution.as_ref();
+    let import_run = source
+        .map(|source| parse_uuid(&source.run_id).map(CqlValue::Uuid))
+        .transpose()?;
+    let import_timestamp = info
+        .import_timestamp_unix_nanos
+        .map(|nanos| CqlValue::Timestamp(CqlTimestamp(nanos.div_euclid(1_000_000))));
     Ok(vec![
         ("domain_id", uu(&info.domain_id)?),
         ("workflow_id", s(&info.workflow_id)),
@@ -360,6 +368,13 @@ fn exec_fields(info: &WorkflowExecutionInfo) -> Result<Fields, E> {
             "active_cluster_selection_policy_encoding",
             s(&blob_enc(&info.active_cluster_selection_policy)),
         ),
+        (
+            "import_source_workflow_id",
+            source.and_then(|source| s(&source.workflow_id)),
+        ),
+        ("import_source_run_id", import_run),
+        ("import_timestamp", import_timestamp),
+        ("import_in_progress", bo(info.import_in_progress)),
     ])
 }
 
@@ -699,6 +714,7 @@ pub(crate) fn push_create_execution(
     snapshot: &WorkflowSnapshot,
     now: DateTime<Utc>,
 ) -> Result<(), E> {
+    validate_workflow_state_close(w.info.state, w.info.close_status, true)?;
     let fields = exec_fields(w.info)?;
     let cks = checksum_fields(w.checksum);
     let text = format!(
@@ -798,6 +814,7 @@ fn push_update_execution(
     condition: i64,
     now: DateTime<Utc>,
 ) -> Result<(), E> {
+    validate_workflow_state_close(w.info.state, w.info.close_status, false)?;
     let fields = exec_fields(w.info)?;
     let cks = checksum_fields(w.checksum);
     let text = format!(
@@ -1835,6 +1852,17 @@ pub(crate) fn parse_execution_info(udt: &HashMap<&str, &CqlValue>) -> WorkflowEx
         }
     };
     let empty_uuid = |n: &str| get_str(g(n));
+    let import_source_execution = match g("import_source_run_id") {
+        Some(CqlValue::Uuid(run_id)) if !run_id.is_nil() => Some(WorkflowExecution::new(
+            get_str(g("import_source_workflow_id")),
+            run_id.to_string(),
+        )),
+        _ => None,
+    };
+    let import_timestamp_unix_nanos = match g("import_timestamp") {
+        Some(CqlValue::Timestamp(timestamp)) => timestamp.0.checked_mul(1_000_000),
+        _ => None,
+    };
     WorkflowExecutionInfo {
         domain_id: get_str(g("domain_id")),
         workflow_id: get_str(g("workflow_id")),
@@ -1904,6 +1932,9 @@ pub(crate) fn parse_execution_info(udt: &HashMap<&str, &CqlValue>) -> WorkflowEx
             "active_cluster_selection_policy",
             "active_cluster_selection_policy_encoding",
         ),
+        import_source_execution,
+        import_timestamp_unix_nanos,
+        import_in_progress: get_bool(g("import_in_progress")),
         history_size: get_i64(g("history_size")).unwrap_or_default(),
         is_cron: !get_str(g("cron_schedule")).is_empty(),
     }
@@ -2633,6 +2664,72 @@ pub(crate) fn get_workflow_execution(
 #[cfg(test)]
 mod semaphore_and_history_task_tests {
     use super::*;
+
+    #[test]
+    fn import_metadata_round_trips_through_v056_execution_udt() {
+        let schema = include_str!("../../../../go/schema/cassandra/cadence/schema.cql");
+        let (_, workflow_execution) = schema.split_once("CREATE TYPE workflow_execution (").unwrap();
+        let (workflow_execution, _) = workflow_execution.split_once(");").unwrap();
+        let migration = include_str!(
+            "../../../../go/schema/cassandra/cadence/versioned/v0.56/workflow_execution.cql"
+        );
+        let columns = [
+            ("import_source_workflow_id", "text"),
+            ("import_source_run_id", "uuid"),
+            ("import_timestamp", "timestamp"),
+            ("import_in_progress", "boolean"),
+        ];
+        for (name, cql_type) in columns {
+            assert!(workflow_execution.lines().any(|line| {
+                let mut words = line.split_whitespace();
+                words.next() == Some(name)
+                    && words.next().map(|word| word.trim_end_matches(',')) == Some(cql_type)
+            }));
+            assert!(migration.contains(&format!(
+                "ALTER TYPE workflow_execution ADD {name} {cql_type};"
+            )));
+        }
+
+        for udt in [
+            HashMap::new(),
+            HashMap::from([("import_source_run_id", &CqlValue::Uuid(Uuid::nil()))]),
+        ] {
+            let info = parse_execution_info(&udt);
+            assert_eq!(info.import_source_execution, None);
+            assert_eq!(info.import_timestamp_unix_nanos, None);
+            assert!(!info.import_in_progress);
+        }
+        let absent = exec_fields(&WorkflowExecutionInfo::default()).unwrap();
+        for (name, _) in &columns[..3] {
+            assert!(absent.contains(&(*name, None)));
+        }
+        assert!(absent.contains(&("import_in_progress", Some(CqlValue::Boolean(false)))));
+
+        let info = WorkflowExecutionInfo {
+            import_source_execution: Some(WorkflowExecution::new(
+                "source",
+                "00000000-0000-0000-0000-000000000003",
+            )),
+            import_timestamp_unix_nanos: Some(1_700_000_000_123_456_789),
+            import_in_progress: true,
+            ..Default::default()
+        };
+        let fields = exec_fields(&info).unwrap();
+        let udt = fields
+            .iter()
+            .filter_map(|(name, value)| value.as_ref().map(|value| (*name, value)))
+            .collect();
+        let decoded = parse_execution_info(&udt);
+        assert_eq!(
+            decoded.import_source_execution,
+            info.import_source_execution
+        );
+        assert_eq!(
+            decoded.import_timestamp_unix_nanos,
+            Some(1_700_000_000_123_000_000)
+        );
+        assert!(decoded.import_in_progress);
+    }
 
     fn rec(id: i64, name: &str) -> SemaphoreInfoRecord {
         SemaphoreInfoRecord {

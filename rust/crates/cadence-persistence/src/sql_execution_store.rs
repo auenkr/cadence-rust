@@ -129,6 +129,9 @@ pub fn execution_info_to_sql(
             .active_cluster_selection_policy
             .as_ref()
             .map_or_else(String::new, |v| v.encoding.clone()),
+        import_source_execution: info.import_source_execution.clone(),
+        import_timestamp_unix_nanos: info.import_timestamp_unix_nanos,
+        import_in_progress: info.import_in_progress,
     })
 }
 
@@ -238,6 +241,9 @@ pub fn execution_info_from_sql(
                 sql.active_cluster_selection_policy,
                 sql.active_cluster_selection_policy_encoding,
             ),
+            import_source_execution: sql.import_source_execution,
+            import_timestamp_unix_nanos: sql.import_timestamp_unix_nanos,
+            import_in_progress: sql.import_in_progress,
             history_size: sql.history_size,
             is_cron,
         },
@@ -1154,6 +1160,68 @@ mod tests {
         assert_eq!(histories, snapshot.version_histories);
         assert_eq!(checksum, snapshot.checksum);
     }
+    #[test]
+    fn import_metadata_round_trips_with_go_sqlblob_field_ids() {
+        use cadence_thrift::{Struct, Value};
+
+        let mut execution_info = info("00000000-0000-0000-0000-000000000002");
+        execution_info.domain_id = "00000000-0000-0000-0000-000000000001".into();
+        let mut snapshot = WorkflowSnapshot {
+            execution_info,
+            ..Default::default()
+        };
+        let encoding = crate::sqlblobs::Encoding::ThriftRW;
+        let old_row = snapshot_to_execution_row(&snapshot, 5, encoding).unwrap();
+        let old_wire = encoding.decode(&old_row.data).unwrap();
+        for id in [140, 142, 144] {
+            assert_eq!(old_wire.get(id), None);
+        }
+        let (old, ..) = decode_execution_info(&old_row).unwrap();
+        assert_eq!(old.import_source_execution, None);
+        assert_eq!(old.import_timestamp_unix_nanos, None);
+        assert!(!old.import_in_progress);
+
+        let source = cadence_api::types::WorkflowExecution::new(
+            "source",
+            "00000000-0000-0000-0000-000000000003",
+        );
+        snapshot.execution_info.import_source_execution = Some(source.clone());
+        snapshot.execution_info.import_timestamp_unix_nanos = Some(1_700_000_000_123_456_789);
+        snapshot.execution_info.import_in_progress = true;
+        let row = snapshot_to_execution_row(&snapshot, 5, encoding).unwrap();
+        let wire = encoding.decode(&row.data).unwrap();
+        assert_eq!(
+            wire.get(140),
+            Some(&Value::Struct(Struct {
+                fields: vec![
+                    (10, Value::Bytes(b"source".to_vec())),
+                    (20, Value::Bytes(source.run_id.as_bytes().to_vec())),
+                ],
+            }))
+        );
+        assert_eq!(wire.get(142), Some(&Value::I64(1_700_000_000_123_456_789)));
+        assert_eq!(wire.get(144), Some(&Value::Bool(true)));
+        let (decoded, ..) = decode_execution_info(&row).unwrap();
+        assert_eq!(decoded.import_source_execution, Some(source));
+        assert_eq!(
+            decoded.import_timestamp_unix_nanos,
+            snapshot.execution_info.import_timestamp_unix_nanos
+        );
+        assert!(decoded.import_in_progress);
+
+        snapshot.execution_info.import_timestamp_unix_nanos = Some(0);
+        snapshot.execution_info.import_in_progress = false;
+        let finished = snapshot_to_execution_row(&snapshot, 5, encoding).unwrap();
+        assert_eq!(encoding.decode(&finished.data).unwrap().get(144), None);
+        let (decoded, ..) = decode_execution_info(&finished).unwrap();
+        assert_eq!(
+            decoded.import_source_execution,
+            snapshot.execution_info.import_source_execution
+        );
+        assert_eq!(decoded.import_timestamp_unix_nanos, Some(0));
+        assert!(!decoded.import_in_progress);
+    }
+
     fn current() -> CurrentExecution {
         CurrentExecution {
             run_id: "old".into(),
