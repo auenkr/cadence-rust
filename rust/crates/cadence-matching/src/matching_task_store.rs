@@ -78,6 +78,7 @@ pub struct ConfiguredMatchingStores {
 pub struct HistoryCassandraStores {
     pub executions: Arc<dyn cadence_persistence::history_contract::GoExecutionStore>,
     pub history_v2: Arc<dyn cadence_persistence::history_contract::GoHistoryV2Store>,
+    pub semaphores: Arc<dyn cadence_persistence::SemaphorePersistence>,
     /// Visibility keyspace writer (separate visibility store when configured).
     pub visibility: cadence_persistence::history_visibility_cassandra::CassandraVisibilityStore,
 }
@@ -305,6 +306,9 @@ pub fn open_configured_default_store(
                 cadence_persistence::history_shard_cassandra::CassandraShardStore::new(driver.clone()),
             )),
             history_cassandra: Some(HistoryCassandraStores {
+                semaphores: Arc::new(
+                    cadence_persistence::cassandra::CassandraSemaphorePersistence::from_blocking_session(&driver),
+                ),
                 executions: Arc::new(
                     cadence_persistence::history_execution_cassandra::CassandraExecutionStore::new(driver.clone())
                         .with_shard_id(0)

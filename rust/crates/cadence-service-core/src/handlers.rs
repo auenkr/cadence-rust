@@ -270,27 +270,52 @@ impl AppState {
         self.background_shutdown.send_replace(true);
     }
 
-    pub fn semaphore_store_for_domain(
+    pub(crate) async fn create_domain_semaphore(
         &self,
-        domain: &str,
-    ) -> Result<(Arc<dyn cadence_persistence::SemaphorePersistence>, String), EntityNotExistsError>
-    {
+        request: &cadence_api::types::CreateSemaphoreRequest,
+    ) -> Result<SemaphoreMetadata, SemaphoreError> {
+        let domain = &request.domain;
         let metadata =
             self.domain_manager
                 .describe(&cadence_api::service_types::DescribeDomainRequest {
-                    name: Some(domain.to_string()),
+                    name: Some(domain.clone()),
                     uuid: None,
                 })?;
+        if metadata.is_global_domain && !self.cluster_metadata.is_primary_cluster() {
+            return Err(SemaphoreError::Invalid(
+                "Cluster is not primary cluster, cannot create a semaphore for a global domain."
+                    .into(),
+            ));
+        }
         let domain_id = metadata
             .domain_info
             .map(|info| info.uuid)
             .unwrap_or_default();
-        if let Some(store) = &self.semaphore_persistence {
-            // Preserve the frontend metadata lookup before calling persistence.
-            self.execution_store(domain)?;
-            return Ok((store.clone(), domain_id));
+        let embedded = self.execution_store(domain)?;
+        let store = self.semaphore_persistence.as_deref().unwrap_or(&embedded);
+        let semaphore = create_semaphore_metadata(store, &domain_id, request).await?;
+        if metadata.is_global_domain {
+            use cadence_api::enums::ReplicationTaskType;
+            use cadence_api::types::{ReplicationTask, SemaphoreMetadataTaskAttributes};
+            let task = ReplicationTask {
+                task_type: Some(ReplicationTaskType::SemaphoreMetadata),
+                semaphore_metadata_task_attributes: Some(SemaphoreMetadataTaskAttributes {
+                    domain_id: Some(domain_id),
+                    semaphore_name: Some(request.semaphore_name.clone()),
+                    capacity: Some(semaphore.size),
+                    bucket_capacity: Some(semaphore.bucket_size),
+                }),
+                ..Default::default()
+            };
+            let queue = self.domain_metadata_persistence.as_ref().ok_or_else(|| {
+                SemaphoreError::Internal("domain replication queue not enabled for cluster".into())
+            })?;
+            let payload = cadence_persistence::domains::encode_replication_task(&task);
+            queue
+                .enqueue_domain_replication_message(payload)
+                .map_err(SemaphoreError::Internal)?;
         }
-        Ok((Arc::new(self.execution_store(domain)?), domain_id))
+        Ok(semaphore)
     }
 
     pub fn domain_policy(&self, domain: &str) -> cadence_persistence::domain_update::DomainPolicy {
@@ -873,7 +898,7 @@ async fn list_domains(
 
 /// Resolve a repeated create against the stored settings after a conditional
 /// insert finds an existing row. An omitted bucket size uses the store default.
-pub(crate) async fn create_semaphore_metadata(
+async fn create_semaphore_metadata(
     store: &dyn SemaphorePersistence,
     domain_id: &str,
     request: &cadence_api::types::CreateSemaphoreRequest,
@@ -906,10 +931,53 @@ pub(crate) async fn create_semaphore_metadata(
     Err(error)
 }
 
+/// Apply metadata carried by the domain queue or its DLQ. The semaphore may
+/// arrive before its domain, so resolve neither domain name nor cache state.
+pub async fn apply_semaphore_metadata_task(
+    store: &dyn SemaphorePersistence,
+    task: Option<&cadence_api::types::SemaphoreMetadataTaskAttributes>,
+) -> Result<(), SemaphoreError> {
+    let invalid = |message: &str| SemaphoreError::Invalid(message.to_owned());
+    let task = task.ok_or_else(|| invalid("empty semaphore metadata replication task"))?;
+    let domain_id = task.domain_id.as_deref().unwrap_or_default();
+    let name = task.semaphore_name.as_deref().unwrap_or_default();
+    let capacity = task.capacity.unwrap_or_default();
+    let bucket_capacity = task.bucket_capacity.unwrap_or_default();
+    if domain_id.is_empty() {
+        return Err(invalid("invalid semaphore domain ID attribute"));
+    }
+    if name.is_empty() {
+        return Err(invalid("invalid semaphore name attribute"));
+    }
+    if capacity <= 0 {
+        return Err(invalid("invalid semaphore capacity attribute"));
+    }
+    if !(1..=cadence_persistence::semaphores::MAX_BUCKET_SIZE).contains(&bucket_capacity) {
+        return Err(invalid("invalid semaphore bucket capacity attribute"));
+    }
+    let request = cadence_api::types::CreateSemaphoreRequest {
+        domain: String::new(),
+        semaphore_name: name.to_owned(),
+        capacity,
+        bucket_capacity,
+    };
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        create_semaphore_metadata(store, domain_id, &request),
+    )
+    .await
+    .map_err(|error| SemaphoreError::Internal(error.to_string()))?;
+    match result {
+        Ok(_) => Ok(()),
+        Err(SemaphoreError::Exists(_)) => Err(invalid("semaphore exists with different settings")),
+        Err(error) => Err(error),
+    }
+}
+
 #[cfg(test)]
 mod semaphore_tests {
     use super::*;
-    use cadence_api::types::CreateSemaphoreRequest;
+    use cadence_api::types::{CreateSemaphoreRequest, SemaphoreMetadataTaskAttributes};
     use cadence_persistence::semaphores::DEFAULT_BUCKET_SIZE;
 
     #[tokio::test]
@@ -939,6 +1007,27 @@ mod semaphore_tests {
             Err(SemaphoreError::Exists(_))
         ));
     }
+
+    #[tokio::test]
+    async fn replication_accepts_redelivery_without_domain_cache_and_rejects_mismatches() {
+        let store = InMemoryExecutionStore::new();
+        let mut task = SemaphoreMetadataTaskAttributes {
+            domain_id: Some("remote-domain-id".into()),
+            semaphore_name: Some("permits".into()),
+            capacity: Some(8),
+            bucket_capacity: Some(4),
+        };
+        apply_semaphore_metadata_task(&store, Some(&task)).await.unwrap();
+        apply_semaphore_metadata_task(&store, Some(&task)).await.unwrap();
+
+        task.bucket_capacity = Some(2);
+        assert!(matches!(
+            apply_semaphore_metadata_task(&store, Some(&task)).await,
+            Err(SemaphoreError::Invalid(message)) if message == "semaphore exists with different settings"
+        ));
+        let stored = store.get_semaphore_metadata("remote-domain-id", "permits").unwrap();
+        assert_eq!(stored.bucket_size, 4);
+    }
 }
 
 /// Create a semaphore, mirroring Go frontend `CreateSemaphore`.
@@ -967,11 +1056,7 @@ async fn create_semaphore(
             ),
         );
     }
-    let (semaphores, domain_id) = match state.semaphore_store_for_domain(&req.domain) {
-        Ok(store) => store,
-        Err(error) => return entity_not_exists(error),
-    };
-    match create_semaphore_metadata(semaphores.as_ref(), &domain_id, &req).await {
+    match state.create_domain_semaphore(&req).await {
         Ok(meta) => (
             StatusCode::OK,
             Json(cadence_api::types::CreateSemaphoreResponse {

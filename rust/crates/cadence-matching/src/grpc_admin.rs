@@ -1112,6 +1112,7 @@ impl a::admin_api_server::AdminApi for Admin {
                         ..Default::default()
                     },
                 )
+                .await
                 .map_err(Status::internal)?;
                 return Ok(Response::new(a::MergeDlqMessagesResponse {
                     next_page_token: response.next_page_token,

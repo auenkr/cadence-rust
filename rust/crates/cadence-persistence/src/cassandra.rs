@@ -244,6 +244,10 @@ impl fmt::Debug for CassandraSemaphorePersistence {
 }
 
 impl CassandraSemaphorePersistence {
+    pub fn from_blocking_session(driver: &CassandraBlockingSession) -> Self {
+        Self::new(driver.session())
+    }
+
     pub fn new(session: Arc<CqlSession>) -> Self {
         Self { session }
     }

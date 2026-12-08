@@ -202,7 +202,7 @@ impl WorkerService {
                         tasks.extend(
                             crate::replicator::runner::start(
                                 svc,
-                                domain_stores.domain_metadata.clone(),
+                                &domain_stores,
                                 membership.clone(),
                                 dynamic.duration(
                                     "worker.replicationTaskMaxRetryDuration",

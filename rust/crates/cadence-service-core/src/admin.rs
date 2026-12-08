@@ -1905,7 +1905,7 @@ pub async fn merge_dlq_messages(
             "History Admin client is not configured.".into(),
         );
     }
-    match merge_domain_dlq_messages(&state, req) {
+    match merge_domain_dlq_messages(&state, req).await {
         Ok(response) => ok_json(response),
         Err(error) => crate::handlers::error_response(
             "InternalServiceError",
@@ -1915,7 +1915,7 @@ pub async fn merge_dlq_messages(
     }
 }
 
-pub fn merge_domain_dlq_messages(
+pub async fn merge_domain_dlq_messages(
     state: &AppState,
     req: cadence_api::admin::MergeDLQMessagesRequest,
 ) -> Result<cadence_api::admin::MergeDLQMessagesResponse, String> {
@@ -1943,7 +1943,17 @@ pub fn merge_domain_dlq_messages(
         let thrift = decode_thriftrw_payload(&row.payload)?;
         let task = cadence_api::types::ReplicationTask::from_thrift(&thrift)
             .map_err(|error| error.to_string())?;
-        // Go only checks GetDomainTaskAttributes() == nil.
+        if task.task_type == Some(cadence_api::enums::ReplicationTaskType::SemaphoreMetadata) {
+            let store = state.semaphore_persistence.as_deref().unwrap_or(&state.executions);
+            crate::handlers::apply_semaphore_metadata_task(
+                store,
+                task.semaphore_metadata_task_attributes.as_ref(),
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+            last_processed = row.id;
+            continue;
+        }
         let attributes = task.domain_task_attributes.as_ref().ok_or_else(|| {
             "Encounter non domain replication task in domain replication queue.".to_string()
         })?;
