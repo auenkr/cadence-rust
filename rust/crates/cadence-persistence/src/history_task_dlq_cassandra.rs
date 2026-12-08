@@ -116,9 +116,19 @@ impl CassandraHistoryTaskDlqStore {
         self.write(
             INSERT_TASK,
             (
-                p.shard_id, p.domain_id, p.scope, p.name, p.category,
-                row.task.key.timestamp(), row.task.key.task_id, row.workflow_id, row.run_id,
-                row.version, row.task.payload.data, row.task.payload.encoding, now(),
+                p.shard_id,
+                p.domain_id,
+                p.scope,
+                p.name,
+                p.category,
+                row.task.key.timestamp(),
+                row.task.key.task_id,
+                row.workflow_id,
+                row.run_id,
+                row.version,
+                row.task.payload.data,
+                row.task.payload.encoding,
+                now(),
             ),
         )
         .await
@@ -136,17 +146,32 @@ impl CassandraHistoryTaskDlqStore {
         if page_size > 0 {
             statement.set_page_size(page_size);
         }
-        let (result, response) = self.driver.session().query_single_page(
-            statement,
-            (
-                p.shard_id, p.domain_id, p.scope, p.name, p.category,
-                min.timestamp(), min.task_id, max.timestamp(), max.task_id,
-            ),
-            paging_state(token),
-        ).await.map_err(internal)?;
+        let (result, response) = self
+            .driver
+            .session()
+            .query_single_page(
+                statement,
+                (
+                    p.shard_id,
+                    p.domain_id,
+                    p.scope,
+                    p.name,
+                    p.category,
+                    min.timestamp(),
+                    min.task_id,
+                    max.timestamp(),
+                    max.task_id,
+                ),
+                paging_state(token),
+            )
+            .await
+            .map_err(internal)?;
         let rows = result.into_rows_result().map_err(internal)?;
         let mut tasks = Vec::new();
-        for row in rows.rows::<(CqlValue, i64, Vec<u8>, String)>().map_err(internal)? {
+        for row in rows
+            .rows::<(CqlValue, i64, Vec<u8>, String)>()
+            .map_err(internal)?
+        {
             let (timestamp, task_id, data, encoding) = row.map_err(internal)?;
             tasks.push(DlqTask {
                 key: DlqKey::from_timestamp(timestamp, task_id)?,
@@ -159,7 +184,15 @@ impl CassandraHistoryTaskDlqStore {
     pub async fn delete_tasks(&self, p: DlqPartition<'_>, max: DlqKey) -> Result<()> {
         self.write(
             DELETE_TASKS,
-            (p.shard_id, p.domain_id, p.scope, p.name, p.category, max.timestamp(), max.task_id),
+            (
+                p.shard_id,
+                p.domain_id,
+                p.scope,
+                p.name,
+                p.category,
+                max.timestamp(),
+                max.task_id,
+            ),
         )
         .await
     }
@@ -191,8 +224,12 @@ impl CassandraHistoryTaskDlqStore {
                 .await
                 .map_err(internal)?;
             let rows = result.into_rows_result().map_err(internal)?;
-            for row in rows.rows::<(String, String, String, i32, CqlValue, i64)>().map_err(internal)? {
-                let (domain_id, scope, name, category, timestamp, task_id) = row.map_err(internal)?;
+            for row in rows
+                .rows::<(String, String, String, i32, CqlValue, i64)>()
+                .map_err(internal)?
+            {
+                let (domain_id, scope, name, category, timestamp, task_id) =
+                    row.map_err(internal)?;
                 acks.push(DlqAck {
                     domain_id,
                     scope,
@@ -221,13 +258,26 @@ impl CassandraHistoryTaskDlqStore {
         };
         self.write(
             &query,
-            (p.shard_id, p.domain_id, p.scope, p.name, p.category, key.timestamp(), key.task_id, now()),
+            (
+                p.shard_id,
+                p.domain_id,
+                p.scope,
+                p.name,
+                p.category,
+                key.timestamp(),
+                key.task_id,
+                now(),
+            ),
         )
         .await
     }
 
     async fn write(&self, query: &str, values: impl SerializeRow) -> Result<()> {
-        self.driver.session().query_unpaged(query, values).await.map_err(internal)?;
+        self.driver
+            .session()
+            .query_unpaged(query, values)
+            .await
+            .map_err(internal)?;
         Ok(())
     }
 }
@@ -246,7 +296,7 @@ fn paging_state(token: &[u8]) -> PagingState {
 
 fn next_page(response: PagingStateResponse) -> Vec<u8> {
     match response.into_paging_control_flow() {
-        ControlFlow::Continue(state) => state.as_bytes_slice().unwrap_or_default().to_vec(),
+        ControlFlow::Continue(state) => state.as_bytes_slice().map_or_else(Vec::new, |bytes| bytes.to_vec()),
         ControlFlow::Break(()) => Vec::new(),
     }
 }

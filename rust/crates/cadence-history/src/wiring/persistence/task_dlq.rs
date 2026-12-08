@@ -10,7 +10,9 @@ use cadence_persistence::rate_limited::{PersistenceLimiter, PERSISTENCE_LIMIT_EX
 use cadence_persistence::sqlblobs::{self, Encoding};
 
 use crate::config_collection::Prop;
-use crate::task::deps::{HistoryTaskCategory, HistoryTaskKey, PersistenceTask, Result, TaskError, Time};
+use crate::task::deps::{
+    HistoryTaskCategory, HistoryTaskKey, PersistenceTask, Result, TaskError, Time,
+};
 use crate::task::deps_exec::{CreateHistoryDLQAckLevelRequest, CreateHistoryDLQTaskRequest};
 use crate::task::standby_task_util::TaskDLQWriter;
 use crate::taskdlq::processor::{
@@ -37,11 +39,19 @@ impl CassandraHistoryTaskDlqManager {
         limiter: Option<Arc<PersistenceLimiter>>,
         encoding: Prop<String>,
     ) -> Self {
-        Self { store, limiter, encoding }
+        Self {
+            store,
+            limiter,
+            encoding,
+        }
     }
 
     fn allow(&self) -> Result<()> {
-        if self.limiter.as_ref().is_some_and(|limiter| !limiter.allow()) {
+        if self
+            .limiter
+            .as_ref()
+            .is_some_and(|limiter| !limiter.allow())
+        {
             return Err(TaskError::ServiceBusy(PERSISTENCE_LIMIT_EXCEEDED.into()));
         }
         Ok(())
@@ -83,7 +93,9 @@ fn partition<'a>(
             name,
             category: category.id(),
         }),
-        _ => Err(internal(format!("unsupported History task DLQ category {category:?}"))),
+        _ => Err(internal(format!(
+            "unsupported History task DLQ category {category:?}"
+        ))),
     }
 }
 
@@ -93,12 +105,24 @@ fn encode_task(task: &dyn PersistenceTask, encoding: Encoding) -> Result<DataBlo
     let value = match to_pc_task(task)? {
         PcTask::Transfer(mut task) => {
             // The pinned Go task serializer has no parent-close-policy task variant.
-            if !matches!(task.task_type, 0..=10 | TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE | TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE) {
-                return Err(internal(format!("unknown transfer task type {}", task.task_type)));
+            if !matches!(
+                task.task_type,
+                0..=10
+                    | TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE
+                    | TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE
+            ) {
+                return Err(internal(format!(
+                    "unknown transfer task type {}",
+                    task.task_type
+                )));
             }
             let has_target_domain = matches!(task.task_type, 0 | 1 | 3 | 4 | 5 | 10);
             let has_target_run = matches!(task.task_type, 3 | 5 | 10)
-                && !matches!(task.target_run_id.as_str(), "" | "30000000-0000-f000-f000-000000000002" | "30000000-2000-f000-f000-000000000000");
+                && !matches!(
+                    task.target_run_id.as_str(),
+                    "" | "30000000-0000-f000-f000-000000000002"
+                        | "30000000-2000-f000-f000-000000000000"
+                );
             if !has_target_domain {
                 task.target_domain_id.clone_from(&task.domain_id);
             }
@@ -125,13 +149,26 @@ fn encode_task(task: &dyn PersistenceTask, encoding: Encoding) -> Result<DataBlo
         }
         PcTask::Timer(mut task) => {
             if !matches!(task.task_type, 0..=TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT) {
-                return Err(internal(format!("unknown timer task type {}", task.task_type)));
+                return Err(internal(format!(
+                    "unknown timer task type {}",
+                    task.task_type
+                )));
             }
-            if matches!(task.task_type, TASK_TYPE_WORKFLOW_TIMEOUT | TASK_TYPE_DELETE_HISTORY_EVENT | TASK_TYPE_WORKFLOW_BACKOFF_TIMER) {
+            if matches!(
+                task.task_type,
+                TASK_TYPE_WORKFLOW_TIMEOUT
+                    | TASK_TYPE_DELETE_HISTORY_EVENT
+                    | TASK_TYPE_WORKFLOW_BACKOFF_TIMER
+            ) {
                 task.event_id = crate::task::deps::EMPTY_EVENT_ID;
             }
             let mut value = sqlblobs::timer_task_to_struct(&task).map_err(internal)?;
-            if !matches!(task.task_type, TASK_TYPE_DECISION_TIMEOUT | TASK_TYPE_ACTIVITY_TIMEOUT | TASK_TYPE_WORKFLOW_BACKOFF_TIMER) {
+            if !matches!(
+                task.task_type,
+                TASK_TYPE_DECISION_TIMEOUT
+                    | TASK_TYPE_ACTIVITY_TIMEOUT
+                    | TASK_TYPE_WORKFLOW_BACKOFF_TIMER
+            ) {
                 value.fields.retain(|(field, _)| *field != 18);
             }
             value
@@ -147,7 +184,10 @@ fn decode_task(category: HistoryTaskCategory, task: DlqTask) -> Result<Arc<dyn P
     let value = Encoding::parse(&task.payload.encoding)
         .and_then(|encoding| encoding.decode(&task.payload.data))
         .map_err(internal)?;
-    let scheduled_nanos = task.key.scheduled_nanos.ok_or_else(|| internal("missing History task DLQ task timestamp"))?;
+    let scheduled_nanos = task
+        .key
+        .scheduled_nanos
+        .ok_or_else(|| internal("missing History task DLQ task timestamp"))?;
     let task = match category {
         HistoryTaskCategory::Transfer => {
             let mut transfer = sqlblobs::transfer_task_from_struct(&value).map_err(internal)?;
@@ -161,11 +201,18 @@ fn decode_task(category: HistoryTaskCategory, task: DlqTask) -> Result<Arc<dyn P
             timer.visibility_timestamp_unix_nanos = scheduled_nanos;
             SqlHistoryTask::from_timer(timer)
         }
-        _ => return Err(internal(format!("unsupported History task DLQ category {category:?}"))),
+        _ => {
+            return Err(internal(format!(
+                "unsupported History task DLQ category {category:?}"
+            )))
+        }
     };
     let adapter = TaskInfoAdapter::new(Arc::new(task));
     if adapter.typed().is_none() {
-        return Err(internal(format!("unknown {category:?} DLQ task type {}", adapter.get_task_type())));
+        return Err(internal(format!(
+            "unknown {category:?} DLQ task type {}",
+            adapter.get_task_type()
+        )));
     }
     Ok(adapter)
 }
@@ -176,79 +223,159 @@ impl TaskDLQWriter for CassandraHistoryTaskDlqManager {
         self.allow()?;
         let task = req.task.as_ref();
         let category = task.get_task_category();
-        let partition = partition(req.shard_id, &req.domain_id, &req.cluster_attribute_scope, &req.cluster_attribute_name, category)?;
+        let partition = partition(
+            req.shard_id,
+            &req.domain_id,
+            &req.cluster_attribute_scope,
+            &req.cluster_attribute_name,
+            category,
+        )?;
         let key = if category.is_immediate() {
             HistoryTaskKey::new_immediate_task_key(task.get_task_id())
         } else {
             task.get_task_key()
         };
         let encoding = Encoding::parse(&(self.encoding)()).map_err(internal)?;
-        self.store.insert_task(partition, DlqTaskWrite {
-            task: DlqTask {
-                key: key.into(),
-                payload: encode_task(task, encoding)?,
-            },
-            workflow_id: task.get_workflow_id(),
-            run_id: task.get_run_id(),
-            version: task.get_version(),
-        }).await.map_err(store_error)
+        self.store
+            .insert_task(
+                partition,
+                DlqTaskWrite {
+                    task: DlqTask {
+                        key: key.into(),
+                        payload: encode_task(task, encoding)?,
+                    },
+                    workflow_id: task.get_workflow_id(),
+                    run_id: task.get_run_id(),
+                    version: task.get_version(),
+                },
+            )
+            .await
+            .map_err(store_error)
     }
 
-    async fn create_history_dlq_ack_level_if_not_exists(&self, req: CreateHistoryDLQAckLevelRequest) -> Result<()> {
+    async fn create_history_dlq_ack_level_if_not_exists(
+        &self,
+        req: CreateHistoryDLQAckLevelRequest,
+    ) -> Result<()> {
         self.allow()?;
-        let partition = partition(req.shard_id, &req.domain_id, &req.cluster_attribute_scope, &req.cluster_attribute_name, req.task_category)?;
-        self.store.write_ack(partition, DlqKey::MINIMUM, true).await.map_err(store_error)
+        let partition = partition(
+            req.shard_id,
+            &req.domain_id,
+            &req.cluster_attribute_scope,
+            &req.cluster_attribute_name,
+            req.task_category,
+        )?;
+        self.store
+            .write_ack(partition, DlqKey::MINIMUM, true)
+            .await
+            .map_err(store_error)
     }
 }
 
 #[async_trait]
 impl HistoryTaskDLQManager for CassandraHistoryTaskDlqManager {
-    async fn get_history_dlq_ack_levels(&self, req: HistoryDLQGetAckLevelsRequest) -> Result<Vec<HistoryDLQAckLevel>> {
+    async fn get_history_dlq_ack_levels(
+        &self,
+        req: HistoryDLQGetAckLevelsRequest,
+    ) -> Result<Vec<HistoryDLQAckLevel>> {
         self.allow()?;
-        let rows = self.store.read_acks(req.shard_id, &req.domain_id, &req.cluster_attribute_scope, &req.cluster_attribute_name).await.map_err(store_error)?;
-        Ok(rows.into_iter().filter_map(|row| {
-            let task_category = match row.category {
-                1 => HistoryTaskCategory::Transfer,
-                2 => HistoryTaskCategory::Timer,
-                _ => return None,
-            };
-            Some(HistoryDLQAckLevel {
-                shard_id: req.shard_id,
-                domain_id: row.domain_id,
-                cluster_attribute_scope: row.scope,
-                cluster_attribute_name: row.name,
-                task_category,
-                ack_level_visibility_ts: row.key.scheduled_nanos.map_or(ZERO_TIME, Time),
-                ack_level_task_id: row.key.task_id,
+        let rows = self
+            .store
+            .read_acks(
+                req.shard_id,
+                &req.domain_id,
+                &req.cluster_attribute_scope,
+                &req.cluster_attribute_name,
+            )
+            .await
+            .map_err(store_error)?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                let task_category = match row.category {
+                    1 => HistoryTaskCategory::Transfer,
+                    2 => HistoryTaskCategory::Timer,
+                    _ => return None,
+                };
+                Some(HistoryDLQAckLevel {
+                    shard_id: req.shard_id,
+                    domain_id: row.domain_id,
+                    cluster_attribute_scope: row.scope,
+                    cluster_attribute_name: row.name,
+                    task_category,
+                    ack_level_visibility_ts: row.key.scheduled_nanos.map_or(ZERO_TIME, Time),
+                    ack_level_task_id: row.key.task_id,
+                })
             })
-        }).collect())
+            .collect())
     }
 
-    async fn get_history_dlq_tasks(&self, req: HistoryDLQGetTasksRequest) -> Result<HistoryDLQGetTasksResponse> {
+    async fn get_history_dlq_tasks(
+        &self,
+        req: HistoryDLQGetTasksRequest,
+    ) -> Result<HistoryDLQGetTasksResponse> {
         self.allow()?;
-        let partition = partition(req.shard_id, &req.domain_id, &req.cluster_attribute_scope, &req.cluster_attribute_name, req.task_category)?;
-        let (rows, next_page_token) = self.store.read_tasks(
-            partition,
-            req.inclusive_min_task_key.into(),
-            req.exclusive_max_task_key.into(),
-            req.page_size,
-            &req.next_page_token,
-        ).await.map_err(store_error)?;
+        let partition = partition(
+            req.shard_id,
+            &req.domain_id,
+            &req.cluster_attribute_scope,
+            &req.cluster_attribute_name,
+            req.task_category,
+        )?;
+        let (rows, next_page_token) = self
+            .store
+            .read_tasks(
+                partition,
+                req.inclusive_min_task_key.into(),
+                req.exclusive_max_task_key.into(),
+                req.page_size,
+                &req.next_page_token,
+            )
+            .await
+            .map_err(store_error)?;
         let page_size_bytes = rows.iter().map(|row| row.payload.data.len() as i64).sum();
-        let tasks = rows.into_iter().map(|row| decode_task(req.task_category, row)).collect::<Result<Vec<_>>>()?;
-        Ok(HistoryDLQGetTasksResponse { tasks, page_size_bytes, next_page_token })
+        let tasks = rows
+            .into_iter()
+            .map(|row| decode_task(req.task_category, row))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(HistoryDLQGetTasksResponse {
+            tasks,
+            page_size_bytes,
+            next_page_token,
+        })
     }
 
-    async fn update_history_dlq_ack_level(&self, req: HistoryDLQUpdateAckLevelRequest) -> Result<()> {
+    async fn update_history_dlq_ack_level(
+        &self,
+        req: HistoryDLQUpdateAckLevelRequest,
+    ) -> Result<()> {
         self.allow()?;
-        let partition = partition(req.shard_id, &req.domain_id, &req.cluster_attribute_scope, &req.cluster_attribute_name, req.task_category)?;
-        self.store.write_ack(partition, req.updated_inclusive_read_level.into(), false).await.map_err(store_error)
+        let partition = partition(
+            req.shard_id,
+            &req.domain_id,
+            &req.cluster_attribute_scope,
+            &req.cluster_attribute_name,
+            req.task_category,
+        )?;
+        self.store
+            .write_ack(partition, req.updated_inclusive_read_level.into(), false)
+            .await
+            .map_err(store_error)
     }
 
     async fn delete_history_dlq_tasks(&self, req: HistoryDLQDeleteTasksRequest) -> Result<()> {
         self.allow()?;
-        let partition = partition(req.shard_id, &req.domain_id, &req.cluster_attribute_scope, &req.cluster_attribute_name, req.task_category)?;
-        self.store.delete_tasks(partition, req.exclusive_max_task_key.into()).await.map_err(store_error)
+        let partition = partition(
+            req.shard_id,
+            &req.domain_id,
+            &req.cluster_attribute_scope,
+            &req.cluster_attribute_name,
+            req.task_category,
+        )?;
+        self.store
+            .delete_tasks(partition, req.exclusive_max_task_key.into())
+            .await
+            .map_err(store_error)
     }
 }
 
@@ -275,10 +402,14 @@ mod tests {
         let value = Encoding::ThriftRW.decode(&payload.data).unwrap();
         assert!(value.get(18).is_none());
         assert!(value.get(22).is_none());
-        let task = decode_task(HistoryTaskCategory::Transfer, DlqTask {
-            key: HistoryTaskKey::new_immediate_task_key(42).into(),
-            payload,
-        }).unwrap();
+        let task = decode_task(
+            HistoryTaskCategory::Transfer,
+            DlqTask {
+                key: HistoryTaskKey::new_immediate_task_key(42).into(),
+                payload,
+            },
+        )
+        .unwrap();
         assert_eq!(task.get_task_id(), 42);
         assert_eq!(task.get_visibility_timestamp(), Time(0));
         assert!(task.as_any().is::<CloseExecutionTask>());
@@ -292,12 +423,22 @@ mod tests {
             ..Default::default()
         };
         let key = HistoryTaskKey::new(Time(1_700_000_000_001_000_000), 18);
-        let task = decode_task(HistoryTaskCategory::Timer, DlqTask {
-            key: key.into(),
-            payload: encode_task(&task, Encoding::ThriftRWSnappy).unwrap(),
-        }).unwrap();
+        let task = decode_task(
+            HistoryTaskCategory::Timer,
+            DlqTask {
+                key: key.into(),
+                payload: encode_task(&task, Encoding::ThriftRWSnappy).unwrap(),
+            },
+        )
+        .unwrap();
         assert_eq!(task.get_task_key(), key);
-        assert_eq!(task.as_any().downcast_ref::<UserTimerTask>().unwrap().event_id, 9);
+        assert_eq!(
+            task.as_any()
+                .downcast_ref::<UserTimerTask>()
+                .unwrap()
+                .event_id,
+            9
+        );
     }
 
     #[tokio::test]
