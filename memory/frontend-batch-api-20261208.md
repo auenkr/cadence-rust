@@ -49,3 +49,7 @@ Branch: `t3/frontend-batch-api`, base b2969dbb6.
 
 ## CI log
 - fdddf9ff1: rust-ci cadence-frontend 47956829652 failed `fmt` (rustfmt diffs in handler_batch.rs, grpc_outbound.rs, workflow_export.rs, metered.rs); formatting obtained from `format_all` run 47957633047 (patch applied to cadence-frontend files only). That run's workspace clippy failed in cadence-history (`Arc` unresolved in real_engine_v2_tests.rs) - unrelated to this branch.
+- 4101b6284: cadence-frontend run 47958574354 failed clippy (await_holding_lock in a unit test); fixed in 6fe3a99a5.
+- 6fe3a99a5: cadence-frontend run 47959548102 SUCCESS (fmt, clippy, tests) https://github.com/auenkr/cadence-rust/actions/runs/47959548102
+- 4101b6284: cadence-matching run 47958578999 SUCCESS (matching code unchanged after that SHA) https://github.com/auenkr/cadence-rust/actions/runs/47958578999
+- Not run: cadence-api / cadence-worker packages individually (only compiled as dependencies); no mixed-cluster batcher e2e.
