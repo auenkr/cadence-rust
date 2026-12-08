@@ -132,7 +132,9 @@ impl CassandraDomainMetadataPersistence {
         if fence_queue {
             self.driver
                 .run(self.driver.session().prepare(DOMAIN_QUEUE_WATERMARK))
-                .map_err(|error| anyhow::anyhow!("preparing Cassandra domain replication fence: {error}"))?;
+                .map_err(|error| {
+                    anyhow::anyhow!("preparing Cassandra domain replication fence: {error}")
+                })?;
         }
         self.fence_queue = fence_queue;
         self.all_consistency_delete = all_consistency_delete;
@@ -596,9 +598,7 @@ impl CassandraDomainMetadataPersistence {
             .driver
             .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
             .map_err(queue_write_error)?;
-        let rows = result
-            .into_rows_result()
-            .map_err(queue_write_error)?;
+        let rows = result.into_rows_result().map_err(queue_write_error)?;
         Ok(rows
             .maybe_first_row::<(Option<HashMap<String, i64>>, i64)>()
             .map_err(queue_write_error)?

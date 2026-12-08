@@ -433,7 +433,8 @@ impl DomainMetadataPersistence for LimitedDomains {
         message_id: i64,
     ) -> Result<(), PersistenceError> {
         self.gate.busy_p()?;
-        self.inner.delete_domain_replication_messages_before_typed(message_id)
+        self.inner
+            .delete_domain_replication_messages_before_typed(message_id)
     }
 
     fn get_domain_replication_ack_levels_typed(

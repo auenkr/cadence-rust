@@ -304,7 +304,8 @@ pub trait DomainMetadataPersistence: std::fmt::Debug + Send + Sync {
 
     fn get_domain_replication_ack_levels_typed(
         &self,
-    ) -> Result<std::collections::HashMap<String, i64>, crate::history_contract::PersistenceError> {
+    ) -> Result<std::collections::HashMap<String, i64>, crate::history_contract::PersistenceError>
+    {
         self.get_domain_replication_ack_levels()
             .map_err(crate::history_contract::PersistenceError::Internal)
     }
