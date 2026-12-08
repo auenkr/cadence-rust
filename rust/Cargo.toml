@@ -22,6 +22,7 @@ repository = "https://github.com/auenkr/cadence-rust"
 [patch.crates-io]
 mysql = { path = "vendor/mysql-26.0.1" }
 mysql_async = { path = "vendor/mysql_async-0.37.1" }
+rdkafka-sys = { path = "vendor/rdkafka-sys-4.11.1" }
 scylla = { path = "vendor/scylla-1.9.0" }
 
 [profile.dev]

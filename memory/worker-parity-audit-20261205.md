@@ -331,3 +331,9 @@ Reproduce the split gates with `docker-dropin-e2e.yml worker_impl=rust archival=
 | Worker | `3babae16e3e8f44847e07a75e286fe1d6ae9bf6b9a9ed21313faffaae704ddfd` |
 | Server | `3a74f27b88c5b2be47c53b5fb5188bad309c85b0b3ce21f8337cefe01d29a531` |
 | History | `495231af3946f7d0c156d0bfc678965ef3da327349666d951373cf64a4d28faf` |
+
+## Part 10 against Go `1a6c60a635692bcf024483204b2e339f09aef7be`
+
+| Go | Rust | Status |
+|---|---|---|
+| `config.TLS.ToTLSConfig` and Kafka `clientImpl.initAuth` | `messaging/kafka.rs::apply_auth`, vendored `librdkafka/src/rdkafka_ssl.c` | The Worker passes the configured name to librdkafka for both SNI and certificate verification on every connection, including after broker discovery. Broker socket addresses and the verification flag keep their original values. The unit test checks the effective native client options. Live TLS and broker recovery validation is pending. |

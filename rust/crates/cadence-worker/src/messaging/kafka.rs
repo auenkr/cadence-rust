@@ -89,6 +89,9 @@ pub fn apply_auth(cc: &mut ClientConfig, tls: &KafkaTls, sasl: &KafkaSasl) -> Re
     };
     cc.set("security.protocol", protocol);
     if tls.enabled {
+        if !tls.server_name.is_empty() {
+            cc.set("ssl.server.name", &tls.server_name);
+        }
         let mut ca_pem = String::new();
         for file in tls
             .ca_files
@@ -423,6 +426,30 @@ mod tests {
         result.unwrap();
         assert_eq!(config.get("ssl.ca.pem"), Some("first CA\nsecond CA\n"));
         assert_eq!(config.get("ssl.certificate.location"), None);
+    }
+
+    #[test]
+    fn kafka_tls_override_preserves_certificate_verification() {
+        let mut config = ClientConfig::new();
+        let tls = KafkaTls {
+            enabled: true,
+            enable_host_verification: true,
+            server_name: "kafka.example.com".into(),
+            ..Default::default()
+        };
+        config.set("bootstrap.servers", "127.0.0.1:9092");
+        apply_auth(&mut config, &tls, &KafkaSasl::default()).unwrap();
+        let native = config.create_native_config().unwrap();
+        assert_eq!(native.get("ssl.server.name").unwrap(), "kafka.example.com");
+        assert_eq!(native.get("bootstrap.servers").unwrap(), "127.0.0.1:9092");
+        assert_eq!(
+            native.get("ssl.endpoint.identification.algorithm").unwrap(),
+            "https"
+        );
+        assert_eq!(
+            native.get("enable.ssl.certificate.verification").unwrap(),
+            "true"
+        );
     }
 
     #[test]
