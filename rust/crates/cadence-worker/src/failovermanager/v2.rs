@@ -564,11 +564,19 @@ pub async fn failover_activity_v2(
             .failover_domain(tonic::Request::new(req))
             .await
         {
-            Err(_) if actx.is_cancelled() => return Err(ActivityFailure::Canceled),
-            Err(e) => progress.failed_domains.push(DomainFailoverFailure {
-                domain_name: p.domain_name.clone(),
-                error: e.message().to_owned(),
-            }),
+            Err(error) => {
+                // Learn about cancellation without advancing the retry cursor.
+                let heartbeat = actx.record_heartbeat(converter::encode(&progress).ok()).await;
+                if actx.is_cancelled()
+                    || heartbeat.is_err_and(|status| status.code() == tonic::Code::NotFound)
+                {
+                    return Err(ActivityFailure::Canceled);
+                }
+                progress.failed_domains.push(DomainFailoverFailure {
+                    domain_name: p.domain_name.clone(),
+                    error: error.message().to_owned(),
+                });
+            }
             Ok(_) => success_domains.push(DomainFailoverSuccess {
                 domain_name: p.domain_name.clone(),
             }),
