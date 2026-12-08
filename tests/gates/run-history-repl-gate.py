@@ -535,6 +535,10 @@ def worker_rebalance_gate():
     record('destination-poller-rpc-counter-present', all(baseline.values()), str(baseline))
     if not all(baseline.values()) or not rebalance('checkpoint', original):
         return
+    waiting, detail = v2_waiting_between_batches()
+    record('go-v2-still-waiting-at-handoff', waiting, detail)
+    if not waiting:
+        return
     kill(original)
     stopped = procs[original].returncode == -signal.SIGKILL
     record('original-go-worker-b-sigkill', stopped, f'pid={procs[original].pid} exit={procs[original].returncode}')
@@ -569,13 +573,17 @@ def worker_rebalance_gate():
 
     if not poll('replacement-resumed-go-v2-run', v2_resumed, 120, 2):
         return
+
+    def v2_domain_active(side, name):
+        report, error = observe(side, name, 'v2-finished')
+        domain = report.get('domain', {})
+        active = domain.get('replicationConfiguration', {}).get('activeClusterName')
+        return active == cur['B'] and domain.get('failoverVersion') == 1, f'{domain} {error}'
+
     for name in v2_domains:
         for side in 'AB':
-            report, error = observe(side, name, 'v2-finished')
-            domain = report.get('domain', {})
-            active = domain.get('replicationConfiguration', {}).get('activeClusterName')
-            record(f'{name}-active-on-{side}', active == cur['B'] and domain.get('failoverVersion') == 1,
-                   f'{domain} {error}')
+            if not poll(f'{name}-active-on-{side}', lambda: v2_domain_active(side, name)):
+                return
 
     selected = (work / 'post-handoff-domain.txt').read_text().strip()
     if selected not in parked:
