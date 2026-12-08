@@ -7,6 +7,8 @@ license.workspace = true
 [dependencies]
 anyhow = "1"
 async-trait = "0.1"
+aws-config = "1.14.0"
+aws-sdk-dynamodb = "1.142.0"
 scylla = { version = "=1.9.0", features = ["chrono-04", "rustls-023"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rustls-pemfile = "2"
