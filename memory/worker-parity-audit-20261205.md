@@ -259,8 +259,10 @@ Validation for the replicator change uses Rust source head `8ee11aa0fe4014a9ded6
 |---|---|
 | Clean Worker package | Success. Format, Clippy, 371 tests including the replicator regression, and separate SQL queue housekeeping passed. Four tests were ignored. [48040441474](https://github.com/auenkr/cadence-rust/actions/runs/48040441474) |
 | Clean workspace | Success. Format and Clippy passed before 4,033 tests passed and 36 were ignored in `/home/runner/work/_temp/cargo-target-final`. SQL queue housekeeping, PostgreSQL wakeup and live Matching metrics also passed. [48040448115](https://github.com/auenkr/cadence-rust/actions/runs/48040448115) |
-| MySQL split drop-in, archival and canaries | [48040645268](https://github.com/auenkr/cadence-rust/actions/runs/48040645268) |
-| Cassandra split drop-in, archival and canaries | [48040651805](https://github.com/auenkr/cadence-rust/actions/runs/48040651805) |
+| MySQL split drop-in, archival and canaries | Success on attempt 1. SDK samples, restart, and all four Go/Rust canaries passed. [48040645268](https://github.com/auenkr/cadence-rust/actions/runs/48040645268) |
+| Cassandra split drop-in, archival and canaries | Success on attempt 1. SDK samples, restart, and all four Go/Rust canaries passed. [48040651805](https://github.com/auenkr/cadence-rust/actions/runs/48040651805) |
+
+Both split images record Worker SHA256 `fe0ff75854274e6d61d029dd3b58da7cb78dab02664161bed4739b1d50e8341c`, server SHA256 `1bd8e2d5df0ec0e2fdd9ca9403c8d3ec58fb91b726582fa023178407ecdbbd4b`, and History SHA256 `bf93ebc022aa2903269dbf3aa5f0527a3287ebd9fe56b137d9a17cb74f155254`.
 
 Additional focused gates at `245c8d36a174c91847cb28eb7e613a7132d6a05a` use the same Rust sources.
 
