@@ -85,7 +85,7 @@ fn err_batch_id_not_set() -> CadenceError {
 }
 
 fn err_query_not_set() -> CadenceError {
-    bad("Query is not set on request.")
+    bad("WorkflowQuery is not set on request.")
 }
 
 /// Go `batchOperationWorkflowID`.
@@ -724,7 +724,7 @@ mod tests {
         r.query.clear();
         assert_eq!(
             message(validate_start_request(Some(&r)).unwrap_err()),
-            "Query is not set on request."
+            "WorkflowQuery is not set on request."
         );
         let mut r = terminate_start();
         r.operation = None;

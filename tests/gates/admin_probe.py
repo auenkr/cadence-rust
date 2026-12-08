@@ -187,6 +187,10 @@ def check_batch_operations():
     signal_name = 'batch-probe-' + fixture
     signal_input = b'"batch-probe"'
 
+    check('batch-start-no-query', lambda **k: batches.StartBatchOperation(
+        service_batch.StartBatchOperationRequest(domain=domain, batch_id=fixture), **k,
+    ), 'INVALID_ARGUMENT', 'WorkflowQuery is not set on request.')
+
     def until(label, read, matches):
         deadline = time.monotonic() + 60
         while True:
