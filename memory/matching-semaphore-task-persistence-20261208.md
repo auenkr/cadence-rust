@@ -20,3 +20,5 @@ Not ported: `task_reader.go`, `task_writer.go`, `task_granter.go`, `task_gc.go`,
 
 ## Evidence
 - Run [47947470599](https://github.com/auenkr/cadence-rust/actions/runs/47947470599) (`cadence-persistence`, head `486f39c15`): fmt and clippy passed; 514 tests passed, 2 failed: my `cql_matches_go_wire_text` (test helper skipped Go lines that start with an identifier; fixed in the next commit) and the pre-existing `history_execution_cassandra_write::...visibility_tasks_use_blob_only_rows_and_reject_other_transfer_types` (`targetDomainID` empty UUID, from parent `f60c7a5c3`, not touched here).
+- Run [47949699368](https://github.com/auenkr/cadence-rust/actions/runs/47949699368) (`cadence-persistence`, head `d423bb9a7`): fmt and clippy passed; 515 passed, 1 failed (only the pre-existing visibility-task `targetDomainID` test above, which belongs to the parent candidate and needs a separate fix). All `semaphore_tasks::tests` pass.
+- Not yet covered: a Cassandra integration run of `CassandraSemaphoreTaskStore` (LWT result shapes, UDT read) and the UDT/`Row` decoding against a live cluster.
