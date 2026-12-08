@@ -14,6 +14,7 @@ pub mod domain_audit;
 pub mod domain_replication;
 pub mod domain_update;
 pub mod domains;
+pub mod dynamodb;
 pub mod dynamic_config;
 pub mod dynamic_config_keys;
 pub mod executions;
