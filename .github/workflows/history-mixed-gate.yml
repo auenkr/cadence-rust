@@ -40,6 +40,11 @@ on:
         description: Crash and recover each Rust service with in-flight SDK workflows (Go Worker only)
         type: boolean
         default: false
+      history_semaphore:
+        description: Run the focused Cassandra semaphore probe with Go peers (set database=cassandra and two_history=false)
+        type: choice
+        options: ['off', go, rust]
+        default: 'off'
       s3_archival:
         description: Run only the Rust History S3 archival end-to-end phase (MinIO container, mysql lane)
         type: boolean
@@ -60,12 +65,12 @@ on:
         default: grpc
 
 concurrency:
-  group: history-mixed-${{ github.ref }}-${{ inputs.database }}-${{ inputs.outbound }}-${{ inputs.two_history }}-${{ inputs.s3_archival }}-${{ inputs.gcs }}-${{ inputs.queue_v2 }}-${{ inputs.all_rust_recovery }}-${{ github.sha }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
+  group: history-mixed-${{ github.ref }}-${{ inputs.database }}-${{ inputs.outbound }}-${{ inputs.two_history }}-${{ inputs.s3_archival }}-${{ inputs.gcs }}-${{ inputs.queue_v2 }}-${{ inputs.all_rust_recovery }}-${{ inputs.history_semaphore }}-${{ github.sha }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
   cancel-in-progress: true
 
 jobs:
   gate:
-    if: ${{ !inputs.worker_parent_close && !inputs.worker_parent_close_transfer && !inputs.worker_domain_deprecation }}
+    if: ${{ !inputs.worker_parent_close && !inputs.worker_parent_close_transfer && !inputs.worker_domain_deprecation && inputs.history_semaphore == 'off' }}
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
@@ -165,6 +170,81 @@ jobs:
             !out/cadence-go-server
             !out/cadence-cli
             !out/frontend-gate-driver
+
+  history-semaphore:
+    if: ${{ inputs.history_semaphore != 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/cadence-history-semaphore-target
+      CARGO_BUILD_JOBS: 2
+      HISTORY_SEMAPHORE: ${{ inputs.history_semaphore }}
+      HISTORY_OUTBOUND: ${{ inputs.outbound }}
+    steps:
+      - name: Validate dispatch inputs
+        env:
+          DATABASE: ${{ inputs.database }}
+          INCOMPATIBLE: ${{ inputs.two_history || inputs.s3_archival || inputs.gcs || inputs.all_rust_recovery || inputs.worker_parent_close || inputs.worker_parent_close_transfer || inputs.worker_domain_deprecation }}
+        run: |
+          if [[ "$DATABASE" != cassandra || "$INCOMPATIBLE" == true ]]; then
+            echo "The semaphore probe needs Cassandra, one History host and no other focused gate." >&2
+            exit 2
+          fi
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+      - uses: dtolnay/rust-toolchain@stable
+        if: ${{ inputs.history_semaphore == 'rust' }}
+      - name: Build the pinned Go server
+        run: |
+          mkdir -p out
+          git rev-parse HEAD > out/head-sha.txt
+          git -C go rev-parse HEAD > out/go-head-sha.txt
+          cd go
+          go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server
+      - name: Build standalone Rust History in a fresh target
+        if: ${{ inputs.history_semaphore == 'rust' }}
+        run: |
+          cargo build --locked --manifest-path rust/Cargo.toml -p cadence-history > out/cargo-build.log 2>&1 || {
+            tail -80 out/cargo-build.log
+            exit 1
+          }
+          sha256sum "$CARGO_TARGET_DIR/debug/cadence-history" | tee out/rust-binaries.sha256
+      - name: Run the Cassandra workflow semaphore probe
+        run: |
+          python3 -m pip install --user grpcio grpcio-tools
+          args=()
+          if [[ "$HISTORY_SEMAPHORE" == rust ]]; then
+            args+=(--rust-history-binary "$CARGO_TARGET_DIR/debug/cadence-history")
+          fi
+          status=0
+          tests/gates/run-frontend-cassandra-lane.sh out/gate \
+            --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
+            --history-semaphore "$HISTORY_SEMAPHORE" --rust-outbound "$HISTORY_OUTBOUND" \
+            "${args[@]}" > out/gate.log 2>&1 || status=$?
+          tail -100 out/gate.log
+          if [[ "$status" == 0 ]]; then
+            grep -Fx 'GATE ok   history-semaphore-probe ' out/gate.log &&
+              grep -Fx 'GATE SUMMARY failed: []' out/gate.log || status=1
+          fi
+          if [[ "$status" == 0 && "$HISTORY_SEMAPHORE" == rust ]]; then
+            diff -u out/rust-binaries.sha256 out/gate/run/rust-history-binary.sha256 || status=1
+          fi
+          echo "$status" > out/gate.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: history-semaphore-${{ inputs.history_semaphore }}
+          path: |
+            out/
+            !out/cadence-go-server
+            !out/**/semaphore-probe-gen/**
+          retention-days: 3
 
   worker-parent-close:
     name: ${{ inputs.worker_domain_deprecation && 'Worker domain deprecation' || inputs.worker_parent_close_transfer && 'Worker parent close after History transfer' || 'Worker parent close' }}
