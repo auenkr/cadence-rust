@@ -282,6 +282,10 @@ jobs:
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
           (cd tests/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
+      - name: Build pinned Go replication payload oracle
+        if: ${{ inputs.worker_kafka_auth && !inputs.worker_scheduler }}
+        working-directory: go
+        run: go build -p 2 -o "$GITHUB_WORKSPACE/out/worker-replication-payload" ../tests/gates/worker_replication_payload.go
       - name: Compare Worker-only restarts
         env:
           CADENCE_GATE_KAFKA: ${{ inputs.worker_scheduler && 'false' || 'true' }}
@@ -319,6 +323,7 @@ jobs:
               arm_status=0
               tests/gates/run-history-repl-lane.sh mysql "out/replication-$arm" \
                 --worker-domain-replication "$arm" \
+                --replication-payload-oracle "$GITHUB_WORKSPACE/out/worker-replication-payload" \
                 --rust-worker-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
                 --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
                 --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \

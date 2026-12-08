@@ -26,6 +26,7 @@ ap.add_argument('--rust-cluster', choices=['A', 'B'])
 ap.add_argument('--task-dlq-failover', action='store_true')
 ap.add_argument('--worker-rebalance', choices=['go', 'rust'])
 ap.add_argument('--worker-domain-replication', choices=['go', 'rust'])
+ap.add_argument('--replication-payload-oracle', type=Path)
 ap.add_argument('--rebalance-driver', type=Path)
 ap.add_argument('--rust-worker-binary', type=Path)
 ap.add_argument('--go-server', type=Path, required=True)
@@ -40,7 +41,8 @@ if not args.worker_domain_replication and not args.driver:
     ap.error('--driver is required for workflow replication and rebalance')
 if args.worker_domain_replication:
     if (args.database != 'mysql' or not os.environ.get('CADENCE_REPL_MYSQL_CONTAINER')
-            or args.worker_rebalance or args.rust_cluster or args.rust_history_binary
+            or not args.replication_payload_oracle or args.worker_rebalance
+            or args.rust_cluster or args.rust_history_binary
             or (args.worker_domain_replication == 'rust' and not args.rust_worker_binary)):
         ap.error('Worker domain replication requires the disposable MySQL lane and two Go cores')
 elif args.worker_rebalance:
@@ -840,15 +842,21 @@ END//
 
     expected_id = mysql('B', f"SELECT HEX(id) FROM domains WHERE name = '{good_domain}';")
 
+    evidence_path = work / 'domain-replication-dlq.json'
+
     def recovered():
         actual_id = mysql('A', f"SELECT HEX(id) FROM domains WHERE name = '{good_domain}';")
         dlq_payload = mysql('A', 'SELECT HEX(message_payload) FROM queue WHERE queue_type=-1;')
         evidence = {'expectedDomainId': expected_id, 'replicatedDomainId': actual_id,
                     'sourcePayload': source_payload, 'dlqPayload': dlq_payload}
-        (work / 'domain-replication-dlq.json').write_text(json.dumps(evidence, indent=2))
-        return bool(expected_id and expected_id == actual_id and dlq_payload == source_payload), str(evidence)
+        evidence_path.write_text(json.dumps(evidence, indent=2))
+        return bool(expected_id and expected_id == actual_id and dlq_payload), str(evidence)
 
-    poll('dlq-recovered-original-payload-and-replicated-following-task', recovered, 120, 1)
+    if poll('dlq-recovered-and-replicated-following-task', recovered, 120, 1):
+        # Admin RPC round-tripping normalizes empty fields before the Go Worker writes its DLQ.
+        result = subprocess.run([args.replication_payload_oracle], input=evidence_path.read_text(),
+                                text=True, capture_output=True, timeout=15)
+        record('dlq-matches-source-task-after-admin-rpc', result.returncode == 0, result.stderr)
     for name, process in procs.items():
         record(f'{name}-alive-at-end', process.poll() is None, f'pid={process.pid} exit={process.poll()}')
 
