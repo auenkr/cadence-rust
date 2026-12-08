@@ -152,24 +152,46 @@ jobs:
           path: data/heap-profiles/
           retention-days: 3
   fmt:
-    # Fast fail: the enforced rustfmt checks finish in ~30s on their own runner; on failure the whole
-    # run is cancelled so `gh run watch` returns before clippy/test (previously ~4-7 min).
-    if: inputs.heap_profile_run_id == '' && inputs.format_all != true && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true && inputs.worker_live_rebalance != true && inputs.worker_two_cluster_rebalance != true && inputs.worker_s3_checkpoint != true && inputs.worker_gcs_checkpoint != true
+    if: inputs.heap_profile_run_id == '' && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true && inputs.worker_live_rebalance != true && inputs.worker_two_cluster_rebalance != true && inputs.worker_s3_checkpoint != true && inputs.worker_gcs_checkpoint != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      actions: write
-      contents: read
+    defaults:
+      run:
+        working-directory: rust
     steps:
       - uses: actions/checkout@v5
-      - name: Enforced rustfmt checks
-        working-directory: rust
-        run: bash ../scripts/ci/rust-fmt-check.sh all
-      - name: Cancel run on formatting failure
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel ${{ github.run_id }} -R ${{ github.repository }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Check workspace formatting
+        if: inputs.format_all != true
+        run: |
+          result=0
+          cargo fmt --all -- --check > format.log 2>&1 || result=$?
+          echo "$result" > workspace-format.exit
+          cat format.log
+          exit "$result"
+      - name: Upload workspace format check logs
+        if: always() && inputs.format_all != true
+        uses: actions/upload-artifact@v5
+        with:
+          name: workspace-format
+          retention-days: 3
+          path: |
+            rust/format.log
+            rust/workspace-format.exit
+      - name: Format whole workspace
+        if: inputs.format_all == true
+        run: |
+          cargo fmt --all
+          git -C "$GITHUB_WORKSPACE" diff --binary -- rust > "$RUNNER_TEMP/format-all.patch"
+      - name: Upload workspace formatting patch
+        if: inputs.format_all == true
+        uses: actions/upload-artifact@v5
+        with:
+          name: format-all-patch
+          retention-days: 3
+          path: ${{ runner.temp }}/format-all.patch
   lock-regen:
     if: inputs.regen_lock == true
     runs-on: ubuntu-latest
@@ -190,7 +212,8 @@ jobs:
           path: rust/Cargo.lock
           retention-days: 3
   clippy-test:
-    if: inputs.heap_profile_run_id == '' && inputs.regen_lock != true && inputs.worker_go_rebalance_replay != true && inputs.worker_live_rebalance != true && inputs.worker_two_cluster_rebalance != true && inputs.worker_s3_checkpoint != true && inputs.worker_gcs_checkpoint != true
+    needs: fmt
+    if: inputs.format_all != true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
@@ -438,19 +461,6 @@ jobs:
       - name: Verify Cargo.lock is up to date
         working-directory: rust
         run: cargo metadata --locked --format-version 1 > /dev/null
-      - name: Format whole workspace
-        if: inputs.format_all == true
-        working-directory: rust
-        run: |
-          cargo fmt --all
-          git -C "$GITHUB_WORKSPACE" diff --binary -- rust > "$RUNNER_TEMP/format-all.patch"
-      - name: Upload workspace formatting patch
-        if: always() && inputs.format_all == true
-        uses: actions/upload-artifact@v5
-        with:
-          name: format-all-patch
-          retention-days: 3
-          path: ${{ runner.temp }}/format-all.patch
       - name: Format Frontend skeleton files
         if: inputs.format_frontend_files == true
         working-directory: rust
@@ -712,47 +722,6 @@ jobs:
           workspaces: rust
           # Only master saves the cache (10GB repo quota); branches restore master's cache.
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - name: Format check
-        working-directory: rust
-        run: |
-          set +e
-          cargo fmt --all -- --check > format.log 2>&1
-          echo "$?" > workspace-format.exit
-          exit 0
-        continue-on-error: true
-      - name: Check TLS-touched Rust files formatting
-        working-directory: rust
-        run: |
-          set +e
-          rustfmt --edition 2021 --config skip_children=true --check \
-            crates/cadence-matching/src/grpc_matching.rs \
-            crates/cadence-matching/src/launcher.rs \
-            crates/cadence-matching/src/matching_rpc_tests.rs \
-            crates/cadence-matching/src/matching_writer.rs \
-            crates/cadence-service-core/src/grpc_tls.rs \
-            > tls-format.log 2>&1
-          result=$?
-          echo "$result" > tls-format.exit
-          cat tls-format.log
-          exit 0
-      - name: Check query-touched Rust files formatting
-        working-directory: rust
-        run: |
-          set +e
-          rustfmt --edition 2021 --config skip_children=true --check \
-            crates/cadence-matching/src/matching_query.rs \
-            crates/cadence-matching/src/matching_registry.rs \
-            crates/cadence-matching/src/grpc_matching.rs \
-            crates/cadence-matching/src/matching_rpc_tests.rs \
-            crates/cadence-matching/src/matching_writer.rs \
-            > query-format.log 2>&1
-          result=$?
-          echo "$result" > query-format.exit
-          cat query-format.log
-          exit 0
-      - name: Check changed Matching runtime formatting
-        working-directory: rust
-        run: bash ../scripts/ci/rust-fmt-check.sh matching-runtime
       - name: Test batched heap profile analysis
         if: inputs.heap_profile_checks == true
         run: python3 tests/gates/test-system-heap-symbolize.py
@@ -773,9 +742,6 @@ jobs:
           result=${PIPESTATUS[0]}
           echo "$result" > clippy.exit
           exit "$result"
-      - name: Formatting
-        working-directory: rust
-        run: bash ../scripts/ci/rust-fmt-check.sh frontend
       - name: Test
         working-directory: rust
         run: |
@@ -945,18 +911,11 @@ jobs:
           retention-days: 3
           path: |
             rust/clippy.log
-            rust/fmt.log
-            rust/matching-runtime-format.log
             rust/test.log
             rust/worker-sql-queue-test.log
             rust/*.exit
             rust/commit.txt
             rust/target-dir.txt
-            rust/format.log
-            rust/tls-format.log
-            rust/tls-format.exit
-            rust/query-format.log
-            rust/query-format.exit
             rust/Cargo.lock
             ${{ runner.temp }}/cadence-matching-owner-order.json
   worker-go-rebalance-replay:
