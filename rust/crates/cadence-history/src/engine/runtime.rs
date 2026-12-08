@@ -155,6 +155,9 @@ pub trait EngineConfig: Send + Sync {
     fn long_poll_expiration_interval(&self, domain: &str) -> std::time::Duration;
     fn maximum_signals_per_execution(&self, domain: &str) -> i32;
     fn enable_history_corruption_check(&self, domain: &str) -> bool;
+    fn enable_existing_child_workflow_run_handling(&self, _domain: &str) -> bool {
+        false
+    }
 }
 pub trait ShardClock: Send + Sync {
     fn set_current_time(&self, cluster: &str, timestamp: i64);

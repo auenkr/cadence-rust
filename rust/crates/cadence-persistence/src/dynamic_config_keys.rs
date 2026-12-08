@@ -179,6 +179,7 @@ pub const KEYS: &[(&str, KeyKind)] = &[
     ("history.historyMaxAutoResetPoints", KeyKind::Int),
     ("history.parentClosePolicyThreshold", KeyKind::Int),
     ("history.enableDeterministicChildWorkflowRequestID", KeyKind::Bool),
+    ("history.enableExistingChildWorkflowRunHandling", KeyKind::Bool),
     ("history.parentClosePolicyBatchSize", KeyKind::Int),
     ("history.numParentClosePolicySystemWorkflows", KeyKind::Int),
     ("history.throttledLogRPS", KeyKind::Int),

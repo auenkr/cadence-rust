@@ -491,7 +491,7 @@ impl HistoryEngine {
         let workflow_id = request.workflow_id.clone();
         let domain_id = domain_entry.info.id.clone();
         let domain = domain_entry.info.name.clone();
-        let is_child_start = start_request.parent_execution_info.is_some();
+        let parent = start_request.parent_execution_info.clone();
 
         let workflow_execution = WorkflowExecution {
             workflow_id: workflow_id.clone(),
@@ -608,9 +608,14 @@ impl HistoryEngine {
         let created = match created {
             Err(e) => {
                 if let Some(outcome) = duplicate_outcome(&e, is_signal_with_start) {
-                    if let (true, Ok(response)) = (is_child_start, &outcome) {
-                        self.validate_duplicate_child_run(domain_entry, &request, &response.run_id)
-                            .await?;
+                    if let (Some(parent), Ok(response)) = (&parent, &outcome) {
+                        self.validate_duplicate_child_run(
+                            domain_entry,
+                            &request,
+                            parent,
+                            &response.run_id,
+                        )
+                        .await?;
                     }
                     return outcome;
                 }
@@ -624,9 +629,11 @@ impl HistoryEngine {
                 let t = *t;
                 let original = HistoryError::PersistenceAlreadyStarted(Box::new(t.clone()));
                 if t.start_request_id == request.request_id {
-                    if is_child_start {
+                    if let Some(parent) = &parent {
                         self.validate_child_chain_end(
+                            domain_entry,
                             &request,
+                            parent,
                             &ChildRunInfo {
                                 run_id: t.run_id.clone(),
                                 first_run_id: String::new(),
@@ -634,7 +641,8 @@ impl HistoryEngine {
                                 close_status: t.close_status,
                                 last_write_version: t.last_write_version,
                             },
-                        )?;
+                        )
+                        .await?;
                     }
                     return Ok(StartWorkflowExecutionResponse { run_id: t.run_id });
                 }
@@ -726,10 +734,11 @@ impl HistoryEngine {
                     .await;
                 if let Err(e) = &second {
                     if let Some(outcome) = duplicate_outcome(e, is_signal_with_start) {
-                        if let (true, Ok(response)) = (is_child_start, &outcome) {
+                        if let (Some(parent), Ok(response)) = (&parent, &outcome) {
                             self.validate_duplicate_child_run(
                                 domain_entry,
                                 &request,
+                                parent,
                                 &response.run_id,
                             )
                             .await?;
@@ -779,9 +788,11 @@ impl HistoryEngine {
         result
     }
 
-    fn validate_child_chain_end(
+    async fn validate_child_chain_end(
         &self,
+        domain: &DomainCacheEntry,
         request: &StartWorkflowExecutionRequest,
+        parent: &ParentExecutionInfo,
         run: &ChildRunInfo,
     ) -> HResult<()> {
         let reason = match run.state {
@@ -797,6 +808,13 @@ impl HistoryEngine {
                     .cluster_name_for_failover_version(run.last_write_version)?;
                 if closing_cluster == self.current_cluster_name {
                     return Ok(());
+                }
+                if run.close_status != WORKFLOW_CLOSE_STATUS_CONTINUED_AS_NEW
+                    && self.config.enable_existing_child_workflow_run_handling(&domain.info.name)
+                {
+                    return self
+                        .request_child_completion(&domain.info.id, request, parent, &run.run_id)
+                        .await;
                 }
                 "Workflow execution already finished in another cluster."
             }
@@ -814,10 +832,48 @@ impl HistoryEngine {
         ))
     }
 
+    async fn request_child_completion(
+        &self,
+        domain_id: &str,
+        request: &StartWorkflowExecutionRequest,
+        parent: &ParentExecutionInfo,
+        run_id: &str,
+    ) -> HResult<()> {
+        self.get_active_domain_by_workflow(domain_id, &request.workflow_id, run_id)
+            .await?;
+        let execution = WorkflowExecution::new(request.workflow_id.clone(), run_id.to_owned());
+        let (context, release) = self
+            .execution_cache
+            .get_or_create_workflow_execution(domain_id, &execution)
+            .await?;
+        let result = async {
+            let state = context.load_workflow_execution().await?;
+            let info = state.get_execution_info();
+            if parent.execution.as_ref().is_none_or(|execution| {
+                execution.run_id != info.parent_run_id || parent.initiated_id != info.initiated_id
+            }) {
+                return Err(workflow_already_started_error(
+                    "Workflow execution already finished in another cluster.",
+                    &request.request_id,
+                    &request.workflow_id,
+                    run_id,
+                ));
+            }
+            state.add_record_child_execution_completed_task(state.get_last_write_version()?)?;
+            context
+                .update_workflow_execution_tasks(self.time_source.now())
+                .await
+        }
+        .await;
+        release(result.as_ref().err());
+        result
+    }
+
     async fn validate_duplicate_child_run(
         &self,
         domain: &DomainCacheEntry,
         request: &StartWorkflowExecutionRequest,
+        parent: &ParentExecutionInfo,
         run_id: &str,
     ) -> HResult<()> {
         let domain_id = &domain.info.id;
@@ -834,12 +890,17 @@ impl HistoryEngine {
             result => result?,
         };
         if duplicate.close_status != WORKFLOW_CLOSE_STATUS_CONTINUED_AS_NEW {
-            return self.validate_child_chain_end(request, &duplicate);
+            return self
+                .validate_child_chain_end(domain, request, parent, &duplicate)
+                .await;
         }
 
-        let chain_end_unknown = || {
-            already_started(
+        let chain_end_unknown = |current_run_id| {
+            workflow_already_started_error(
                 "Workflow execution started by this request already finished, and the cluster that closed it can not be determined, so it can not be adopted.",
+                &request.request_id,
+                workflow_id,
+                current_run_id,
             )
         };
         let current_run_id = match self
@@ -847,23 +908,27 @@ impl HistoryEngine {
             .get_current_execution(domain_id, workflow_id, &domain.info.name)
             .await
         {
-            Err(err) if err.is_entity_not_exists() => return Err(chain_end_unknown()),
+            Err(err) if err.is_entity_not_exists() => return Err(chain_end_unknown(run_id)),
             result => result?,
         };
         let current = match self
             .load_child_run_info(domain_id, workflow_id, &current_run_id)
             .await
         {
-            Err(err) if err.is_entity_not_exists() => return Err(chain_end_unknown()),
+            Err(err) if err.is_entity_not_exists() => return Err(chain_end_unknown(&current_run_id)),
             result => result?,
         };
         if !duplicate.first_run_id.is_empty() && current.first_run_id == duplicate.first_run_id {
-            return self.validate_child_chain_end(request, &current);
+            return self
+                .validate_child_chain_end(domain, request, parent, &current)
+                .await;
         }
         if !domain.is_active_active() && duplicate.last_write_version == current.last_write_version {
-            return self.validate_child_chain_end(request, &duplicate);
+            return self
+                .validate_child_chain_end(domain, request, parent, &duplicate)
+                .await;
         }
-        Err(chain_end_unknown())
+        Err(chain_end_unknown(&current_run_id))
     }
 
     /// `handleCreateWorkflowExecutionFailureCleanup`
@@ -1433,8 +1498,8 @@ mod child_adoption_tests {
     use super::*;
     use crate::engine::test_support::{nop_engine, FixedClusterMetadata};
 
-    #[test]
-    fn a_duplicate_child_closed_in_another_cluster_cannot_be_adopted() {
+    #[tokio::test]
+    async fn a_duplicate_child_closed_in_another_cluster_cannot_be_adopted() {
         let mut engine = nop_engine();
         engine.cluster_metadata = Arc::new(FixedClusterMetadata("original".into()));
         engine.current_cluster_name = "destination".into();
@@ -1449,7 +1514,12 @@ mod child_adoption_tests {
             close_status: WORKFLOW_CLOSE_STATUS_COMPLETED,
             last_write_version: 1,
         };
-        let err = engine.validate_child_chain_end(&request, &run).unwrap_err();
+        let domain = DomainCacheEntry::default();
+        let parent = ParentExecutionInfo::default();
+        let err = engine
+            .validate_child_chain_end(&domain, &request, &parent, &run)
+            .await
+            .unwrap_err();
         let HistoryError::Cadence(error) = err else {
             panic!("expected a Cadence error, got {err}");
         };
@@ -1459,6 +1529,66 @@ mod child_adoption_tests {
                 if error.run_id == "child-run" && error.start_request_id == "child-start"
         ));
         engine.current_cluster_name = "original".into();
-        engine.validate_child_chain_end(&request, &run).unwrap();
+        engine
+            .validate_child_chain_end(&domain, &request, &parent, &run)
+            .await
+            .unwrap();
     }
+
+    #[tokio::test]
+    async fn requeue_completion_requires_the_persisted_parent_and_initiated_event() {
+        use crate::engine::test_support::{
+            FakeCache, FakeCtx, FakeDomainCache, FakeMs, FixedActiveCluster, FixedTime,
+        };
+
+        let mut engine = nop_engine();
+        engine.cluster_metadata = Arc::new(FixedClusterMetadata("destination".into()));
+        engine.active_cluster_manager = Arc::new(FixedActiveCluster("destination".into()));
+        let domain = DomainCacheEntry::default();
+        engine.domain_cache = Arc::new(FakeDomainCache {
+            by_id: [(domain.info.id.clone(), Arc::new(domain.clone()))].into(),
+            ..Default::default()
+        });
+        engine.time_source = Arc::new(FixedTime(77));
+        let state = Arc::new(FakeMs {
+            last_write_version: 10,
+            ..FakeMs::with_info(WorkflowExecutionInfo {
+                parent_run_id: "parent-run".into(),
+                initiated_id: 9,
+                ..Default::default()
+            })
+        });
+        let context = Arc::new(FakeCtx::new(state.clone()));
+        let cache = Arc::new(FakeCache::new(context.clone()));
+        engine.execution_cache = cache.clone();
+        let request = StartWorkflowExecutionRequest {
+            workflow_id: "child".into(),
+            request_id: "child-start".into(),
+            ..Default::default()
+        };
+        let mut parent = ParentExecutionInfo {
+            execution: Some(WorkflowExecution::new("parent", "parent-run")),
+            initiated_id: 8,
+            ..Default::default()
+        };
+        assert!(matches!(
+            engine
+                .request_child_completion(&domain.info.id, &request, &parent, "child-run")
+                .await,
+            Err(HistoryError::Cadence(error))
+                if matches!(*error, CadenceError::WorkflowAlreadyStarted(_))
+        ));
+        assert!(state.calls().is_empty());
+        assert!(context.calls().is_empty());
+
+        parent.initiated_id = 9;
+        engine
+            .request_child_completion(&domain.info.id, &request, &parent, "child-run")
+            .await
+            .unwrap();
+        assert_eq!(state.calls(), ["add_record_child_execution_completed_task:10"]);
+        assert_eq!(context.calls(), ["update_workflow_execution_tasks:77"]);
+        assert_eq!(*cache.releases.lock().unwrap(), [true, false]);
+    }
+
 }

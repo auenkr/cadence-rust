@@ -646,6 +646,18 @@ impl MutableState for EngineMutableState {
     fn as_any_arc(self: Arc<Self>) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
         Some(self)
     }
+    fn add_record_child_execution_completed_task(&self, version: i64) -> HResult<()> {
+        use crate::task::deps::ptask_type::TRANSFER_TASK_TYPE_RECORD_CHILD_EXECUTION_COMPLETED;
+        let mut g = self.inner.lock().unwrap();
+        let mut task = g.transfer_base(TRANSFER_TASK_TYPE_RECORD_CHILD_EXECUTION_COMPLETED, version);
+        task.target_domain_id = g.exec.parent_domain_id.clone();
+        task.target_workflow_id = g.exec.parent_workflow_id.clone();
+        task.target_run_id = g.exec.parent_run_id.clone();
+        task.task_list = g.exec.task_list.clone();
+        g.transfer_tasks.push(task);
+        g.dirty = true;
+        Ok(())
+    }
     fn get_last_write_version(&self) -> HResult<i64> {
         Ok(self.inner.lock().unwrap().pc_exec.last_write_version)
     }

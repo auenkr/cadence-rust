@@ -129,6 +129,7 @@ pub trait MutableState: Send + Sync {
         request: &HistoryRequestCancelWorkflowExecutionRequest,
     ) -> HResult<()>;
     fn get_last_write_version(&self) -> HResult<i64>;
+    fn add_record_child_execution_completed_task(&self, version: i64) -> HResult<()>;
     fn is_resource_duplicated(&self, dedup_resource_id: &str) -> bool;
     /// Go `UpdateDuplicatedResource`.
     fn update_duplicated_resource(&self, dedup_resource_id: &str);

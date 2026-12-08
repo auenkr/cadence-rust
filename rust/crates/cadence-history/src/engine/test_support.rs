@@ -336,6 +336,10 @@ impl MutableState for FakeMs {
         self.rec(format!("cancel_requested:{cause}"));
         Ok(())
     }
+    fn add_record_child_execution_completed_task(&self, version: i64) -> HResult<()> {
+        self.rec(format!("add_record_child_execution_completed_task:{version}"));
+        Ok(())
+    }
     fn get_last_write_version(&self) -> HResult<i64> {
         Ok(self.last_write_version)
     }
