@@ -23,11 +23,13 @@
 #![allow(clippy::result_large_err)]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use cadence_api::service_types::HistoryEvent;
 use cadence_api::types::WorkflowExecution;
 
+use crate::config_collection::Prop;
 use crate::engine::deps::{ClusterMetadata, ExecutionCache, HResult, HistoryError};
 use crate::engine::runtime::{Replicator, ResetWorkflow, WorkflowResetter};
 use crate::engine::types as et;
@@ -63,10 +65,6 @@ use crate::wiring::persistence::engine_ndc::{
 use crate::wiring::persistence::engine_ndc::{
     SqlBranchManagerEnv, SqlHistoryManager, SqlHistoryPager, SqlWorkflowResetterEnv,
 };
-
-/// Go `config.StandbyClusterDelay` default (5 minutes) in nanoseconds.
-// TODO(ndc-config): read the dynamic config `StandbyClusterDelay`.
-const DEFAULT_STANDBY_CLUSTER_DELAY_NANOS: i64 = 5 * 60 * 1_000_000_000;
 
 // ---------------------------------------------------------------- cluster metadata
 
@@ -485,6 +483,7 @@ pub struct EngineNdcEnv {
     branch_env: SqlBranchManagerEnv,
     resetter_env: SqlWorkflowResetterEnv,
     clock: Arc<dyn crate::engine::deps::TimeSource>,
+    standby_cluster_delay: Prop<Duration>,
 }
 
 impl EngineNdcEnv {
@@ -492,6 +491,7 @@ impl EngineNdcEnv {
         core: &EngineCore,
         engine_cache: Arc<EngineExecutionCache>,
         cluster: Arc<dyn ClusterMetadata>,
+        standby_cluster_delay: Prop<Duration>,
     ) -> Self {
         let history = SqlHistoryManager::new(core.history_v2.clone(), core.shard.shard_id())
             .with_transaction_size_limit(core.transaction_size_limit.clone());
@@ -527,6 +527,7 @@ impl EngineNdcEnv {
                 domains: core.domains.clone(),
             },
             clock: core.clock.clone(),
+            standby_cluster_delay,
         }
     }
 }
@@ -572,7 +573,7 @@ impl HistoryReplicatorEnv for EngineNdcEnv {
         )))
     }
     fn standby_cluster_delay_nanos(&self) -> i64 {
-        DEFAULT_STANDBY_CLUSTER_DELAY_NANOS
+        (self.standby_cluster_delay)().as_nanos() as i64
     }
     fn set_current_time(&self, cluster: &str, nanos: i64) {
         self.shard.set_current_time(cluster, nanos);
@@ -657,9 +658,15 @@ impl NdcReplicator {
         core: &EngineCore,
         engine_cache: Arc<EngineExecutionCache>,
         cluster: Arc<dyn ClusterMetadata>,
+        standby_cluster_delay: Prop<Duration>,
     ) -> Self {
         Self {
-            env: Arc::new(EngineNdcEnv::new(core, engine_cache, cluster)),
+            env: Arc::new(EngineNdcEnv::new(
+                core,
+                engine_cache,
+                cluster,
+                standby_cluster_delay,
+            )),
         }
     }
 }
@@ -710,5 +717,30 @@ mod empty_version_histories_tests {
         assert_eq!(h.histories.len(), 1);
         assert!(h.histories[0].items.is_empty());
         assert!(h.histories[0].branch_token.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod standby_clock_tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::*;
+    use crate::wiring::assembly::real_engine_harness::Harness;
+
+    #[test]
+    fn ndc_reads_the_current_standby_cluster_delay() {
+        let harness = Harness::new();
+        let delay_seconds = Arc::new(AtomicU64::new(30));
+        let delay = delay_seconds.clone();
+        let env = EngineNdcEnv::new(
+            &harness.core,
+            harness.cache.clone(),
+            harness.core.cluster_metadata.clone(),
+            Arc::new(move || Duration::from_secs(delay.load(Ordering::Relaxed))),
+        );
+
+        assert_eq!(env.standby_cluster_delay_nanos(), 30_000_000_000);
+        delay_seconds.store(5, Ordering::Relaxed);
+        assert_eq!(env.standby_cluster_delay_nanos(), 5_000_000_000);
     }
 }
