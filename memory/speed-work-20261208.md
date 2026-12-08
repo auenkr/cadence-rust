@@ -74,6 +74,7 @@ establish an all-Rust baseline or reproduce the all-Rust 9V74 result.
 | [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48122542012) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | fmt, uncached clippy and tests | Success. 4,067 passed, 36 ignored. |
 | [Docker drop-in](https://github.com/auenkr/cadence-rust/actions/runs/48122542239) | `35186666c22b27b3d56ae49b61aec9aad658a5b7` | MySQL, Rust Worker, canary enabled | Success, including both canary suites |
 | [Final paired benchmark 1](https://github.com/auenkr/cadence-rust/actions/runs/48130593260) | `2bcc47f27` | Five repetitions, c1/16/64, all-Rust, unprofiled | Pending |
+| [Final paired benchmark 2](https://github.com/auenkr/cadence-rust/actions/runs/48140014351) | `e16e3c7c2` | Same inputs, separate runner, same Rust source tree | Pending |
 
 Profiling runs diagnose CPU use. The unprofiled runs provide throughput and
 latency evidence. A candidate speedup requires gains over Go at all three
@@ -160,7 +161,8 @@ canary recorded the same binary SHA256s in run 48121305324:
 | Rust Worker | `63308e4d06bc9a6785f30305c8e29d0b58c3a8894121b99602f8062cb54eb4d3` |
 
 The latest code passed the MySQL drop-in and all four Go/Rust canary
-jobs in run 48122542239. Drop-in Rust binary SHA256s:
+jobs in run 48122542239. The drop-in and both Rust canaries recorded
+identical Rust binary SHA256 lists:
 
 | Runtime | SHA256 |
 |---|---|
