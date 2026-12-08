@@ -128,22 +128,6 @@ impl ExportContinuationToken {
     }
 }
 
-/// Go `crc32.ChecksumIEEE` (reflected polynomial 0xEDB88320).
-pub(crate) fn crc32_ieee(data: &[u8]) -> u32 {
-    let mut crc = !0u32;
-    for byte in data {
-        crc ^= u32::from(*byte);
-        for _ in 0..8 {
-            crc = if crc & 1 == 1 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    !crc
-}
-
 /// Go `DeserializeBatchEvents`: empty data has no events.
 fn deserialize_batch(blob: &DataBlob) -> Result<Vec<HistoryEvent>, CadenceError> {
     if blob.data.is_empty() {
@@ -395,6 +379,10 @@ pub(crate) async fn export_workflow_execution(
         }
         token
     };
+    let last_event_id = token
+        .max_event_id
+        .checked_sub(1)
+        .ok_or_else(|| bad_request(ERR_NEXT_PAGE_TOKEN_INVALID))?;
 
     let (blobs, next_persistence_token) = source
         .read_raw_history(RawRead {
@@ -410,11 +398,10 @@ pub(crate) async fn export_workflow_execution(
 
     // Check if the last batch of the page has the last event requested for the
     // export. If it has it, complete the export.
-    let found = find_export_last_event_in_page(&blobs, token.max_event_id - 1)?;
+    let found = find_export_last_event_in_page(&blobs, last_event_id)?;
     if no_more_batches_left && !found {
         return Err(bad_request(format!(
-            "LastEventID {} not found in the history",
-            token.max_event_id - 1
+            "LastEventID {last_event_id} not found in the history"
         )));
     }
     let last_page = no_more_batches_left || found;
@@ -422,7 +409,7 @@ pub(crate) async fn export_workflow_execution(
     let history_batches = blobs
         .into_iter()
         .map(|blob| DataBlob {
-            checksum: crc32_ieee(&blob.data).to_le_bytes().to_vec(),
+            checksum: crc32fast::hash(&blob.data).to_le_bytes().to_vec(),
             encoding_type: blob.encoding_type,
             data: blob.data,
         })
@@ -593,13 +580,6 @@ mod tests {
         export_workflow_execution(fake, request, "domain-id", "active", 4).await
     }
 
-    #[test]
-    fn checksum_is_crc32_ieee_little_endian() {
-        // The standard CRC-32/IEEE check value.
-        assert_eq!(crc32_ieee(b"123456789"), 0xCBF4_3926);
-        assert_eq!(crc32_ieee(b""), 0);
-    }
-
     #[tokio::test]
     async fn closed_workflow_exports_every_batch_with_raw_bytes_and_checksums() {
         let fake = Fake::new(state(false, 8, 0));
@@ -616,7 +596,7 @@ mod tests {
             assert_eq!(exported.encoding_type, Some(EncodingType::ThriftRW));
             assert_eq!(
                 exported.checksum,
-                crc32_ieee(&original.data).to_le_bytes().to_vec()
+                crc32fast::hash(&original.data).to_le_bytes().to_vec()
             );
         }
     }

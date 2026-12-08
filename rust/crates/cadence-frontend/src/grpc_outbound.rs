@@ -86,6 +86,7 @@ pub fn supported(service: &str, method: &str) -> bool {
                 | "RespondActivityTaskFailed"
                 | "RespondActivityTaskCanceled"
                 | "RespondDecisionTaskFailed"
+                | "GetMutableState"
                 | "PollMutableState"
                 | "RespondDecisionTaskCompleted"
                 | "DescribeWorkflowExecution"
@@ -463,6 +464,13 @@ impl GrpcOutbound {
                     .map_err(st_err)?;
                 Ok(Struct::default())
             }
+            "GetMutableState" => {
+                let reply = client
+                    .get_mutable_state(r!(get_mutable_state_request(env, domain_id)?))
+                    .await
+                    .map_err(st_err)?;
+                get_mutable_state_response(reply.into_inner()).map_err(st_err)
+            }
             "PollMutableState" => {
                 let reply = client
                     .poll_mutable_state(r!(poll_mutable_state_request(env, domain_id)?))
@@ -731,6 +739,71 @@ fn envelope_value<T: FromThrift>(env: &Struct, id: i16) -> Result<Option<T>, Cad
     env.opt_struct(id).map_err(|e| thrift_err("envelope", e))
 }
 
+fn get_mutable_state_request(
+    env: &Struct,
+    domain_id: String,
+) -> Result<h::GetMutableStateRequest, CadenceError> {
+    let poll = poll_mutable_state_request(env, domain_id)?;
+    Ok(h::GetMutableStateRequest {
+        domain_id: poll.domain_id,
+        workflow_execution: poll.workflow_execution,
+        expected_next_event_id: poll.expected_next_event_id,
+        current_branch_token: poll.current_branch_token,
+        version_history_item: envelope_value::<ty::VersionHistoryItem>(env, 50)?.map(|item| {
+            cadence_proto::admin::VersionHistoryItem {
+                event_id: item.event_id,
+                version: item.version,
+            }
+        }),
+    })
+}
+
+fn get_mutable_state_response(v: h::GetMutableStateResponse) -> Result<Struct, tonic::Status> {
+    let mut fields = Fields::new();
+    fields.ostruct(10, v.workflow_execution.map(convert::execution).as_ref());
+    fields.ostruct(20, v.workflow_type.map(cv::wf_type_in).as_ref());
+    fields.oi64(30, Some(v.next_event_id));
+    fields.oi64(35, v.previous_started_event_id);
+    fields.oi64(40, Some(v.last_first_event_id));
+    fields.ostruct(
+        50,
+        v.task_list.map(convert::task_list).transpose()?.as_ref(),
+    );
+    fields.ostruct(
+        60,
+        v.sticky_task_list
+            .map(convert::task_list)
+            .transpose()?
+            .as_ref(),
+    );
+    fields.sstr(70, &v.client_library_version);
+    fields.sstr(80, &v.client_feature_version);
+    fields.sstr(90, &v.client_impl);
+    fields.obool(100, v.workflow_state == shared::WorkflowState::Running as i32);
+    fields.oi32(
+        110,
+        convert::seconds(v.sticky_task_list_schedule_to_start_timeout)?,
+    );
+    fields.oi32(120, Some(v.event_store_version));
+    fields.sbytes(130, &v.current_branch_token);
+    let workflow_state = (1..=7).contains(&v.workflow_state).then(|| v.workflow_state - 1);
+    fields.oi32(150, workflow_state);
+    let close_state = if (1..=6).contains(&v.workflow_close_state) {
+        v.workflow_close_state
+    } else {
+        0
+    };
+    fields.oi32(160, Some(close_state));
+    if let Some(histories) = v.version_histories {
+        fields
+            .fields
+            .push((170, Value::Struct(thrift_version_histories(histories))));
+    }
+    fields.obool(180, v.is_sticky_task_list_enabled);
+    fields.oi64(190, Some(v.history_size));
+    Ok(fields.finish())
+}
+
 fn poll_mutable_state_request(
     env: &Struct,
     domain_id: String,
@@ -773,25 +846,9 @@ fn poll_mutable_state_response(v: h::PollMutableStateResponse) -> Result<Struct,
     );
     fields.sbytes(110, &v.current_branch_token);
     if let Some(histories) = v.version_histories {
-        let mut thrift = Fields::new();
-        thrift.oi32(10, Some(histories.current_version_history_index));
-        let histories: Vec<_> = histories
-            .histories
-            .into_iter()
-            .map(|h| ty::VersionHistory {
-                branch_token: h.branch_token,
-                items: h
-                    .items
-                    .into_iter()
-                    .map(|item| ty::VersionHistoryItem {
-                        event_id: item.event_id,
-                        version: item.version,
-                    })
-                    .collect(),
-            })
-            .collect();
-        thrift.olist(20, &histories);
-        fields.fields.push((130, Value::Struct(thrift.finish())));
+        fields
+            .fields
+            .push((130, Value::Struct(thrift_version_histories(histories))));
     }
     fields.oi32(
         140,
@@ -808,6 +865,28 @@ fn poll_mutable_state_response(v: h::PollMutableStateResponse) -> Result<Struct,
         }),
     );
     Ok(fields.finish())
+}
+
+fn thrift_version_histories(histories: shared::VersionHistories) -> Struct {
+    let mut thrift = Fields::new();
+    thrift.oi32(10, Some(histories.current_version_history_index));
+    let histories: Vec<_> = histories
+        .histories
+        .into_iter()
+        .map(|h| ty::VersionHistory {
+            branch_token: h.branch_token,
+            items: h
+                .items
+                .into_iter()
+                .map(|item| ty::VersionHistoryItem {
+                    event_id: item.event_id,
+                    version: item.version,
+                })
+                .collect(),
+        })
+        .collect();
+    thrift.olist(20, &histories);
+    thrift.finish()
 }
 
 fn decision_completed_request(
@@ -1243,7 +1322,8 @@ mod tests {
         assert!(supported("cadence-history", "SignalWorkflowExecution"));
         assert!(supported("cadence-matching", "DescribeTaskList"));
         assert!(supported("cadence-history", "PollMutableState"));
-        assert!(!supported("cadence-history", "GetMutableState"));
+        assert!(supported("cadence-history", "GetMutableState"));
+        assert!(!supported("cadence-history", "DescribeMutableState"));
         assert!(supported("cadence-matching", "PollForDecisionTask"));
     }
 

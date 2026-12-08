@@ -438,6 +438,7 @@ dependencies = [
  "cadence-service-core",
  "cadence-thrift",
  "chrono",
+ "crc32fast",
  "jmespath",
  "jsonwebtoken",
  "reqwest",
