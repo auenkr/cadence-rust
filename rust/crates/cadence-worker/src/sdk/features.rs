@@ -22,7 +22,7 @@ use super::core::*;
 
 pub const LOCAL_ACTIVITY_MARKER: &str = "LocalActivity";
 /// Go `errReasonCanceled`.
-const REASON_CANCELED: &str = "cadenceInternal:Canceled";
+pub(super) const REASON_CANCELED: &str = "cadenceInternal:Canceled";
 /// Reserved search attribute written by `GetVersion`.
 pub const CADENCE_CHANGE_VERSION: &str = "CadenceChangeVersion";
 /// Go `defaultDecisionTaskTimeoutInSecs`.
@@ -98,6 +98,10 @@ impl From<ActivityError> for WorkflowError {
         match e {
             ActivityError::Failed { reason, details } => WorkflowError::Failed { reason, details },
             ActivityError::Canceled => WorkflowError::Canceled,
+            ActivityError::TimedOut { timeout_type, details } => WorkflowError::Failed {
+                reason: format!("cadenceInternal:Timeout {}", timeout_type_name(timeout_type)),
+                details,
+            },
             other => WorkflowError::generic(other.to_string()),
         }
     }

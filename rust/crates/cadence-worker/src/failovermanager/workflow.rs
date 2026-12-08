@@ -450,23 +450,8 @@ pub async fn failover_workflow(ctx: WorkflowContext, raw: Vec<u8>) -> WorkflowRe
 /// Go returns the activity error itself from the workflow.
 pub(crate) fn activity_to_workflow_error(e: ActivityError) -> WorkflowError {
     match e {
-        ActivityError::Failed { reason, details } => WorkflowError::Failed { reason, details },
-        ActivityError::Canceled => WorkflowError::Canceled,
-        ActivityError::TimedOut(kind) => WorkflowError::Failed {
-            reason: format!("cadenceInternal:Timeout {}", timeout_type_name(kind)),
-            details: Vec::new(),
-        },
         ActivityError::Invalid(message) => generic_workflow_error(message),
-    }
-}
-
-pub(crate) fn timeout_type_name(kind: i32) -> String {
-    match kind {
-        1 => "START_TO_CLOSE".into(),
-        2 => "SCHEDULE_TO_START".into(),
-        3 => "SCHEDULE_TO_CLOSE".into(),
-        4 => "HEARTBEAT".into(),
-        _ => format!("TimeoutType({})", i64::from(kind) - 1),
+        other => other.into(),
     }
 }
 

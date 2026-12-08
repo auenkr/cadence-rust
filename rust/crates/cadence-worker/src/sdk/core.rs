@@ -62,8 +62,12 @@ pub enum ActivityError {
         reason: String,
         details: Vec<u8>,
     },
-    /// Cadence `TimeoutType` enum value.
-    TimedOut(i32),
+    TimedOut {
+        /// Cadence API v1 `TimeoutType` value.
+        timeout_type: i32,
+        /// The server's encoded timeout details, including the last heartbeat.
+        details: Vec<u8>,
+    },
     Canceled,
     /// Bad options or encoding problems detected before scheduling.
     Invalid(String),
@@ -73,10 +77,22 @@ impl std::fmt::Display for ActivityError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Failed { reason, .. } => write!(f, "activity failed: {reason}"),
-            Self::TimedOut(t) => write!(f, "activity timed out (type {t})"),
+            Self::TimedOut { timeout_type, .. } => {
+                write!(f, "TimeoutType: {}", timeout_type_name(*timeout_type))
+            }
             Self::Canceled => write!(f, "activity canceled"),
             Self::Invalid(m) => write!(f, "invalid activity: {m}"),
         }
+    }
+}
+
+pub(crate) fn timeout_type_name(kind: i32) -> String {
+    match kind {
+        1 => "START_TO_CLOSE".into(),
+        2 => "SCHEDULE_TO_START".into(),
+        3 => "SCHEDULE_TO_CLOSE".into(),
+        4 => "HEARTBEAT".into(),
+        _ => format!("TimeoutType({})", i64::from(kind) - 1),
     }
 }
 

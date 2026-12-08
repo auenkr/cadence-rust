@@ -27,7 +27,7 @@ use super::shared::{
 use super::workflow::{
     activity_to_workflow_error, decode_input, decode_required_activity_params, fail,
     generic_workflow_error, get_all_domains, get_domains_activity_options, get_operator,
-    timeout_type_name, validate_task_list_poller_info, FailoverContext, QueryResult,
+    validate_task_list_poller_info, FailoverContext, QueryResult,
     ERR_MSG_V2_NOT_DESTINATION_CLUSTER, PAUSE_SIGNAL, QUERY_TYPE, RESUME_SIGNAL,
     WORKFLOW_COMPLETED, WORKFLOW_INITIALIZED, WORKFLOW_PAUSED, WORKFLOW_RUNNING,
 };
@@ -245,7 +245,7 @@ fn batch_error_message(error: ActivityError) -> String {
             converter::decode(&details).unwrap_or_default()
         }
         ActivityError::Failed { reason, .. } => reason,
-        ActivityError::TimedOut(kind) => format!("TimeoutType: {}", timeout_type_name(kind)),
+        e @ ActivityError::TimedOut { .. } => e.to_string(),
         ActivityError::Canceled => "CanceledError".into(),
         ActivityError::Invalid(message) => message,
     }
@@ -669,7 +669,7 @@ mod tests {
             "custom failure"
         );
         assert_eq!(
-            batch_error_message(ActivityError::TimedOut(2)),
+            batch_error_message(ActivityError::TimedOut { timeout_type: 2, details: Vec::new() }),
             "TimeoutType: SCHEDULE_TO_START"
         );
         assert_eq!(

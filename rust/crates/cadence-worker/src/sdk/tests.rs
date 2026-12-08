@@ -2198,6 +2198,61 @@ async fn failover_v2_schedules_get_domains_activity() {
 }
 
 #[tokio::test]
+async fn replay_preserves_activity_timeout_details_and_previous_start_to_close_failure() {
+    use crate::failovermanager as fm;
+    let params = br#"{"SourceClusters":["c1"],"TargetCluster":"c2"}"#;
+    let details = br#"{"NextIndex":1,"FailedDomains":null}"#;
+    for (timeout_type, reason, expected) in [
+        (4, "cadenceInternal:Timeout HEARTBEAT", details.as_slice()),
+        (1, "previous frontend failure", b"previous details".as_slice()),
+    ] {
+        let events = vec![
+            ev(1, started_with(fm::TASK_LIST, params.to_vec())),
+            ev(2, dt_sched()),
+            ev(3, dt_started()),
+            ev(4, dt_completed()),
+            ev(
+                5,
+                A::ActivityTaskScheduledEventAttributes(pb::ActivityTaskScheduledEventAttributes {
+                    activity_id: "0".into(),
+                    activity_type: Some(pb::ActivityType {
+                        name: fm::GET_DOMAINS_FOR_FAILOVER_V2_ACTIVITY.into(),
+                    }),
+                    ..Default::default()
+                }),
+            ),
+            ev(
+                6,
+                A::ActivityTaskTimedOutEventAttributes(pb::ActivityTaskTimedOutEventAttributes {
+                    scheduled_event_id: 5,
+                    timeout_type,
+                    details: Some(pb::Payload { data: details.to_vec() }),
+                    last_failure: Some(pb::Failure {
+                        reason: "previous frontend failure".into(),
+                        details: b"previous details".to_vec(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+            ),
+            ev(7, dt_sched()),
+            ev(8, dt_started()),
+        ];
+        let output = process_decision_task(
+            &failover_registry(),
+            input(fm::FAILOVER_V2_WORKFLOW_TYPE, events),
+        )
+        .unwrap();
+        let Some(DA::FailWorkflowExecutionDecisionAttributes(failed)) = &output.decisions[0].attributes else {
+            panic!("expected failure decision, got {:?}", output.decisions);
+        };
+        let failure = failed.failure.as_ref().unwrap();
+        assert_eq!(failure.reason, reason);
+        assert_eq!(failure.details, expected);
+    }
+}
+
+#[tokio::test]
 async fn failover_v2_rejects_invalid_params() {
     use crate::failovermanager as fm;
     let params = br#"{"SourceClusters":["c2"],"TargetCluster":"c2"}"#.to_vec();

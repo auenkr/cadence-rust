@@ -327,11 +327,25 @@ fn apply_reply_event(core: &mut Core, e: &pb::HistoryEvent) -> Result<(), Replay
                 }),
             )
         }
-        A::ActivityTaskTimedOutEventAttributes(a) => resolve_activity(
-            core,
-            a.scheduled_event_id,
-            Err(ActivityError::TimedOut(a.timeout_type)),
-        ),
+        A::ActivityTaskTimedOutEventAttributes(a) => {
+            let error = match &a.last_failure {
+                Some(failure) if a.timeout_type == 1 && !failure.reason.is_empty() => {
+                    if failure.reason == super::features::REASON_CANCELED {
+                        ActivityError::Canceled
+                    } else {
+                        ActivityError::Failed {
+                            reason: failure.reason.clone(),
+                            details: failure.details.clone(),
+                        }
+                    }
+                }
+                _ => ActivityError::TimedOut {
+                    timeout_type: a.timeout_type,
+                    details: a.details.as_ref().map(|payload| payload.data.clone()).unwrap_or_default(),
+                },
+            };
+            resolve_activity(core, a.scheduled_event_id, Err(error));
+        }
         A::ActivityTaskCanceledEventAttributes(a) => {
             if let Some(id) = core
                 .activity_by_scheduled

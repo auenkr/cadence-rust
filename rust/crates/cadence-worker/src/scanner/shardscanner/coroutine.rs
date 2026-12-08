@@ -13,16 +13,7 @@ pub fn go_error_string(e: &ActivityError) -> String {
         }
         ActivityError::Failed { reason, .. } => reason.clone(),
         ActivityError::Canceled => "CanceledError".to_owned(),
-        ActivityError::TimedOut(t) => {
-            let name = match t {
-                1 => "START_TO_CLOSE",
-                2 => "SCHEDULE_TO_START",
-                3 => "SCHEDULE_TO_CLOSE",
-                4 => "HEARTBEAT",
-                _ => "INVALID",
-            };
-            format!("TimeoutType: {name}")
-        }
+        ActivityError::TimedOut { .. } => e.to_string(),
         ActivityError::Invalid(m) => m.clone(),
     }
 }
