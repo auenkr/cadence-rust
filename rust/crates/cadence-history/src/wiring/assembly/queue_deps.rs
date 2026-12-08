@@ -199,7 +199,7 @@ fn partition_config_from_proto(
     )
 }
 
-fn matching_metadata<T>(request: &mut tonic::Request<T>) {
+pub(super) fn matching_metadata<T>(request: &mut tonic::Request<T>) {
     let metadata = request.metadata_mut();
     metadata.insert(
         "rpc-service",

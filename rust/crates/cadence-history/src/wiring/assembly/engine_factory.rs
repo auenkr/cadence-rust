@@ -127,7 +127,6 @@ pub fn build_core(
             })
         },
         engine_slot: Arc::new(std::sync::OnceLock::new()),
-        semaphore_metadata: env.semaphore_metadata.clone(),
         cluster_metadata: env.cluster.clone() as Arc<dyn crate::engine::deps::ClusterMetadata>,
         enable_replication_task_generation: env.config.enable_replication_task_generation.clone(),
         strong_idempotency_sanity_check: env.config.enable_strong_idempotency_sanity_check.clone(),

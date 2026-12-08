@@ -7,6 +7,11 @@
 use cadence_persistence::history_contract as pc;
 
 use crate::execution::mutable_state_task_generator::next_decision_timeout;
+use crate::execution::semaphore::SemaphoreInfo;
+use crate::task::deps::ptask_type::{
+    TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT, TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE,
+    TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE,
+};
 use crate::wiring::assembly::engine_state::{Inner, StateParams};
 
 const TRANSFER_DECISION_TASK: i32 = 0;
@@ -204,6 +209,33 @@ impl Inner {
         self.dirty = true;
     }
 
+    pub(super) fn gen_semaphore_acquire_tasks(&mut self, hold: &SemaphoreInfo) {
+        let mut task = self.transfer_base(TRANSFER_TASK_TYPE_ACQUIRE_SEMAPHORE, hold.version);
+        task.schedule_id = hold.initiated_id;
+        task.task_list = self.exec.task_list.clone();
+        self.transfer_tasks.push(task);
+        if hold.acquire_deadline_unix_nanos != 0 {
+            let mut timer = self.timer_base(
+                TASK_TYPE_SEMAPHORE_ACQUIRE_TIMEOUT,
+                hold.version,
+                hold.acquire_deadline_unix_nanos,
+            );
+            timer.event_id = hold.initiated_id;
+            timer.task_list = self.exec.task_list.clone();
+            self.timer_tasks.push(timer);
+        }
+        self.dirty = true;
+    }
+
+    pub(super) fn gen_semaphore_release_task(&mut self, hold: &SemaphoreInfo) {
+        let mut task = self.transfer_base(TRANSFER_TASK_TYPE_RELEASE_SEMAPHORE, hold.version);
+        task.schedule_id = hold.initiated_id;
+        task.semaphore_name = hold.semaphore_name.clone();
+        task.task_list = self.exec.task_list.clone();
+        self.transfer_tasks.push(task);
+        self.dirty = true;
+    }
+
     /// Go `GenerateWorkflowCloseTasks`.
     pub(super) fn gen_workflow_close_tasks(
         &mut self,
@@ -216,6 +248,11 @@ impl Inner {
         t.visibility_time_unix_nanos = close_nanos;
         t.record_visibility = false;
         self.transfer_tasks.push(t);
+
+        let holds: Vec<_> = self.semaphores.pending.values().cloned().collect();
+        for hold in &holds {
+            self.gen_semaphore_release_task(hold);
+        }
 
         let retention_nanos = params.retention_days as i64 * 24 * 3600 * NANOS_PER_SECOND;
         let mut delete_at = close_nanos.saturating_add(retention_nanos);

@@ -78,54 +78,6 @@ pub struct EngineOps<'a> {
     pub identity: String,
     /// Go `workflowSizeChecker.completedID`: the DecisionTaskCompleted event id.
     pub completed_id: i64,
-    /// Go `semaphoreMetadataManager.GetSemaphore` results, resolved asynchronously before the
-    /// synchronous decision handler runs (see [`resolve_semaphore_lookups`]).
-    pub semaphore_lookups: std::collections::HashMap<String, SemaphoreLookup>,
-}
-
-/// Result of a `GetSemaphore` metadata lookup.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SemaphoreLookup {
-    Found,
-    /// `EntityNotExistsError`.
-    NotFound(String),
-    /// Any other persistence error (e.g. Go's "not supported on SQL").
-    Failed(String),
-}
-
-/// Looks up the metadata of every semaphore named by an `AcquireSemaphore` decision
-/// (Go calls `GetSemaphore` when it reaches that decision; the lookup is read-only, so
-/// resolving it up front is equivalent).
-pub async fn resolve_semaphore_lookups(
-    store: &dyn cadence_persistence::SemaphorePersistence,
-    domain_id: &str,
-    decisions: &[Decision],
-) -> std::collections::HashMap<String, SemaphoreLookup> {
-    let mut out = std::collections::HashMap::new();
-    for d in decisions {
-        if d.decision_type != Some(DecisionType::AcquireSemaphore) {
-            continue;
-        }
-        let Some(name) = d
-            .acquire_semaphore_decision_attributes
-            .as_ref()
-            .map(|a| a.semaphore_name.clone())
-        else {
-            continue;
-        };
-        if out.contains_key(&name) {
-            continue;
-        }
-        let r = match store.get_semaphore_metadata(domain_id, &name).await {
-            Ok(_) => SemaphoreLookup::Found,
-            Err(cadence_persistence::semaphores::AcquireError::NotFound(e)) => {
-                SemaphoreLookup::NotFound(e.to_string())
-            }
-            Err(e) => SemaphoreLookup::Failed(e.to_string()),
-        };
-        out.insert(name, r);
-    }
-    out
 }
 
 impl EngineOps<'_> {
@@ -758,10 +710,6 @@ impl Operations for EngineOps<'_> {
             .map_err(|e| internal(format!("{e:?}")))
     }
 
-    fn max_semaphore_name_length(&self) -> usize {
-        (self.config.semaphore_name_max_length)(&self.domain_name).max(0) as usize
-    }
-
     fn record_marker(&mut self, completed_id: i64, decision: &Decision) -> Result<()> {
         let a = decision
             .record_marker_decision_attributes
@@ -1060,26 +1008,31 @@ impl Operations for EngineOps<'_> {
         (self.config.enable_distributed_semaphore)(&self.domain_name)
     }
 
-    fn semaphore_exists(&mut self, name: &str) -> Result<()> {
-        match self.semaphore_lookups.get(name) {
-            Some(SemaphoreLookup::Found) => Ok(()),
-            Some(SemaphoreLookup::NotFound(m)) => Err(OperationError {
-                kind: ErrorKind::NotFound,
-                message: m.clone(),
-            }),
-            Some(SemaphoreLookup::Failed(m)) => Err(internal(m.clone())),
-            None => Err(internal(format!(
-                "semaphore {name:?} metadata was not resolved"
-            ))),
-        }
+    fn semaphore_wait_timeout_seconds(&self, supplied: Option<i32>) -> i32 {
+        let configured_default =
+            (self.config.semaphore_acquire_default_wait_timeout)(&self.domain_name);
+        let configured_max =
+            (self.config.semaphore_acquire_max_wait_timeout)(&self.domain_name);
+        let timeout = match supplied {
+            Some(seconds) if seconds > 0 => seconds,
+            _ if configured_default.as_secs() > 0 => secs(configured_default),
+            _ => 300,
+        };
+        let max = if configured_max.as_secs() > 0 {
+            secs(configured_max)
+        } else {
+            86_400
+        };
+        timeout.min(max)
     }
 
-    fn semaphore_wait_timeout_seconds(&self, supplied: Option<i32>) -> i32 {
-        supplied.unwrap_or_else(|| {
-            secs((self.config.semaphore_acquire_default_wait_timeout)(
-                &self.domain_name,
-            ))
-        })
+    fn release_semaphore(&mut self, completed_id: i64, initiated_id: i64) -> Result<()> {
+        use super::engine_semaphore::SemaphoreOpError;
+        match self.state.release_semaphore(completed_id, initiated_id) {
+            Ok(()) => Ok(()),
+            Err(SemaphoreOpError::Caller(m)) => Err(bad(m)),
+            Err(SemaphoreOpError::Internal(m)) => Err(internal(m)),
+        }
     }
 
     fn initiate_semaphore(
@@ -1318,7 +1271,6 @@ mod tests {
             domain_name: "test-domain".into(),
             identity: "id".into(),
             completed_id: 4,
-            semaphore_lookups: Default::default(),
         };
         TaskHandler::new(ops, "id".into(), 4)
     }
@@ -1346,7 +1298,6 @@ mod tests {
             domain_name: "test-domain".into(),
             identity: "id".into(),
             completed_id: 4,
-            semaphore_lookups: Default::default(),
         };
         let mut h = TaskHandler::new(ops, "id".into(), 4);
         let mut d = vec![];
@@ -1523,7 +1474,6 @@ mod tests {
             domain_name: "test-domain".into(),
             identity: "id".into(),
             completed_id: 4,
-            semaphore_lookups: Default::default(),
         };
         let mut h = TaskHandler::new(ops, "id".into(), 4);
         let mut d = schedule_activity_decision(false);

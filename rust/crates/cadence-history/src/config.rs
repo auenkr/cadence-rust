@@ -225,6 +225,7 @@ pub struct Config {
     pub decision_heartbeat_timeout: PropDomain<Duration>,
     pub enable_distributed_semaphore: PropDomain<bool>,
     pub semaphore_acquire_default_wait_timeout: PropDomain<Duration>,
+    pub semaphore_acquire_max_wait_timeout: PropDomain<Duration>,
     pub decision_retry_critical_attempts: Prop<i64>,
     pub decision_retry_max_attempts: PropDomain<i64>,
     pub enforce_decision_task_attempts: PropDomain<bool>,
@@ -794,6 +795,10 @@ impl Config {
             semaphore_acquire_default_wait_timeout: dc.prop_domain::<Duration>(
                 "history.semaphoreAcquireDefaultWaitTimeout",
                 Duration::from_nanos(60_000_000_000 * 5),
+            ),
+            semaphore_acquire_max_wait_timeout: dc.prop_domain::<Duration>(
+                "history.semaphoreAcquireMaxWaitTimeout",
+                Duration::from_secs(86_400),
             ),
             decision_retry_critical_attempts: dc
                 .prop::<i64>("history.decisionRetryCriticalAttempts", 10i64),
