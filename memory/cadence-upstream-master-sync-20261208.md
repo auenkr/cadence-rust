@@ -22,12 +22,11 @@ Use `scripts/ci/gh-run.sh dispatch rust-ci.yml t3/upstream-sync-20261208 package
 | [Worker](https://github.com/auenkr/cadence-rust/actions/runs/48117429437) | `dc25005674f144147f0c4c9ae04237b880523161` | Success |
 | [Service Core](https://github.com/auenkr/cadence-rust/actions/runs/48117437536) | `dc25005674f144147f0c4c9ae04237b880523161` | Success |
 | [Fresh workspace](https://github.com/auenkr/cadence-rust/actions/runs/48118790011) | `dc25005674f144147f0c4c9ae04237b880523161` | Success |
-| [MySQL drop-in and both canaries](https://github.com/auenkr/cadence-rust/actions/runs/48121784463) | `dc25005674f144147f0c4c9ae04237b880523161` | Image swap and both Go canaries passed. Rust canaries running. |
+| [MySQL drop-in and both canaries](https://github.com/auenkr/cadence-rust/actions/runs/48121784463) | `dc25005674f144147f0c4c9ae04237b880523161` | Success on attempt 1. All five jobs passed. |
 
 The Frontend run's `frontend-async-wire-evidence` artifact records `go-decode.exit=0` and `go_decodes_rust_history_envelope=true`. The oracle decodes both History envelopes with the pinned Go codec. The Go formatter patch from that artifact contains spacing only.
 
 The fresh workspace artifact reports exit 0 for formatting, Clippy, workspace tests, the Worker SQL queue check and the Go wire oracle. Clippy ran before tests in the uncached `cargo-target-final` directory. The live comparison built the Matching metrics oracle with SHA256 `7505edc333d52c526e475513c50aa21196864b8f96d38734b0979cce79778ef2`.
-
 
 The drop-in image passed the SDK sample suite and container restart. Its `docker-dropin-e2e-out/rust-binary.sha256` manifest records:
 
@@ -36,3 +35,5 @@ The drop-in image passed the SDK sample suite and container restart. Its `docker
 | `cadence-server` | `6c65f6320f1f9c6773466a22ae6022fa238ec6498ccb4924595bdc264b5262cc` |
 | `cadence-history` | `fd5f77495ed82cbba99522e10a4c4f81b259494e663d313da5a039ccb0b256ea` |
 | `cadence-worker` | `ff8b8fcaee64020c0b513d0251091f2ba95e4c5ef5f4021765279b276906ad6c` |
+
+Both Rust canary jobs reported the same three hashes. The basic Rust canary finished 21 sanity workflows with zero unsuccessful executions. The advanced Rust canary passed the existing thresholds with 21 visibility archival completions and one tolerated failure, and 19 sanity completions and one tolerated failure. The final upstream check returned `1942827eba428917911824b8b701d0ff9861fb73`, matching the gitlink.
