@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use cadence_api::service_types::HistoryEvent;
+use cadence_common::{ExponentialRetryPolicy, Retrier};
 use cadence_persistence::history_contract::{
     CurrentExecution as PCurrentExecution, ExecutionListFilter, ExecutionPage, GoExecutionStore,
     PersistenceError, TimerTask, WorkflowSnapshot,
@@ -53,24 +54,53 @@ where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, PersistenceError>>,
 {
-    retry_if(op, is_transient).await
+    retry_if(op, is_transient, |error| {
+        matches!(error, PersistenceError::ServiceBusy(_))
+    })
+    .await
 }
 
-async fn retry_if<T, E, F, Fut>(mut op: F, is_transient: impl Fn(&E) -> bool) -> Result<T, E>
+async fn retry_if<T, E, F, Fut>(
+    mut op: F,
+    is_transient: impl Fn(&E) -> bool,
+    is_throttled: impl Fn(&E) -> bool,
+) -> Result<T, E>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, E>>,
 {
     let start = tokio::time::Instant::now();
-    let mut delay = Duration::from_millis(50);
+    let mut retry = Retrier::new(
+        ExponentialRetryPolicy::new(Duration::from_millis(50))
+            .with_maximum_interval(Duration::from_secs(10))
+            .with_expiration_interval(Duration::from_secs(30)),
+    );
+    let mut throttle = Retrier::new(
+        ExponentialRetryPolicy::new(Duration::from_secs(1))
+            .with_maximum_interval(Duration::from_secs(10))
+            .with_expiration_interval(Duration::ZERO),
+    );
+    let mut previous_error = None;
     loop {
-        match op().await {
-            Err(e) if is_transient(&e) && start.elapsed() + delay < Duration::from_secs(30) => {
-                tokio::time::sleep(delay).await;
-                delay = (delay * 2).min(Duration::from_secs(10));
-            }
-            r => return r,
+        let error = match op().await {
+            Ok(value) => return Ok(value),
+            Err(error) => error,
+        };
+        if !is_transient(&error) {
+            return Err(previous_error.unwrap_or(error));
         }
+        let elapsed = start.elapsed();
+        let Some(mut delay) = retry.next_backoff_at(&mut rand::thread_rng(), elapsed) else {
+            return Err(previous_error.unwrap_or(error));
+        };
+        if is_throttled(&error) {
+            if let Some(throttle_delay) = throttle.next_backoff_at(&mut rand::thread_rng(), elapsed)
+            {
+                delay = delay.max(throttle_delay);
+            }
+        }
+        previous_error = Some(error);
+        tokio::time::sleep(delay).await;
     }
 }
 
@@ -270,6 +300,7 @@ async fn read_history_with_retry(
                     | HistoryReadError::DbUnavailable(_)
             )
         },
+        |error| matches!(error, HistoryReadError::ServiceBusy(_)),
     )
     .await
 }
@@ -568,7 +599,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn history_reads_retry_throttling_and_stop_at_missing_history() {
+    async fn history_reads_throttle_and_return_the_previous_error() {
+        let start = tokio::time::Instant::now();
         let history = Arc::new(ThrottledMissingHistory::default());
         let store: Arc<dyn HistoryNodeStore> = history.clone();
         let result = read_history_with_retry(
@@ -583,7 +615,8 @@ mod tests {
             },
         )
         .await;
-        assert!(matches!(result, Err(HistoryReadError::EntityNotExists(_))));
+        assert!(matches!(result, Err(HistoryReadError::ServiceBusy(_))));
+        assert!(start.elapsed() >= Duration::from_millis(800));
         assert_eq!(history.0.load(Ordering::Relaxed), 2);
     }
 }
