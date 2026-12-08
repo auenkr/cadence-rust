@@ -144,3 +144,18 @@ The workspace pass predates export and the waiter-store integration. The final w
 
 ## Matching semaphore task writer
 `0d45cc5fd` on `t3/matching-semaphore-task-writer` ports Go `task_writer.go` as `cadence-matching/src/matching_semaphore_task_writer.rs` (fixed ID ranges, renewal/fence loss, batched appends, bounded queue, caller cancellation, monotonic read level on ambiguous writes, stop/fatal signals, initial ack and max read level from `claim`). Acquire admission stays disabled until the consumer/callback and startup wiring land. [Clean-target CI `package=cadence-matching`](https://github.com/auenkr/cadence-rust/actions/runs/47960096831) at that SHA: success (clippy-test and fmt passed).
+
+## Matching waiter integration
+
+The upstream master ref still resolves to `1a6c60a635692bcf024483204b2e339f09aef7be`. The delayed Cassandra outbound domain-queue writer gap remains documented and outbound purge stays disabled.
+
+- `32c39d77b` wires the durable writer, ordered reader, and History callback into Cassandra Matching. A full bucket returns `QUEUED` after the waiter is persisted. The mixed gate now expects a competing expired waiter to be queued and retired while the winner's held token survives bucket-owner replacement.
+- `78238f6fb` extends the opt-in Cassandra lane with two real Go workflows. It requires the second acquire to exist in the waiter table and have no persisted grant while the first run holds the only token. Releasing the first run's hold must wake the second run with one matching History grant, a corresponding Cassandra token owner, and a drained waiter row. JavaScript syntax and `git diff --check` passed.
+- `0428d4429` handles a typed missing execution during the failover-triggered History refresh as terminal, matching pinned Go. The writer's retry intervals match `common.CreatePersistenceRetryPolicy` (50 ms initial, 10 s maximum, 30 s expiry).
+- Removed 887 local-only branches whose tips are reachable from `origin/master` and that have no checked-out worktree. The remote merged-ref list contains only `origin/master` and its symbolic default. Sync source branches still outside master were retained.
+
+| Validation | Tested head | State at checkpoint |
+| --- | --- | --- |
+| [Matching CI](https://github.com/auenkr/cadence-rust/actions/runs/47962342718) | `32c39d77b` | Formatting and Clippy passed, tests running |
+| [Mixed Cassandra expiration and takeover](https://github.com/auenkr/cadence-rust/actions/runs/47962445956) | `32c39d77b` | Running |
+| [Mixed Cassandra workflow grant](https://github.com/auenkr/cadence-rust/actions/runs/47962758644) | `78238f6fb` | Running |
