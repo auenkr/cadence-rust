@@ -371,6 +371,11 @@ fn hook_operation(
         ("POST", "/api/v1/workflows/restart") => "RestartWorkflowExecution",
         ("POST", "/api/v1/workflows/reset") => "ResetWorkflowExecution",
         ("POST", "/api/v1/workflows/export") => "ExportWorkflowExecution",
+        ("POST", "/api/v1/batch/start") => "StartBatchOperation",
+        ("POST", "/api/v1/batch/describe") => "DescribeBatchOperation",
+        ("POST", "/api/v1/batch/list") => "ListBatchOperations",
+        ("POST", "/api/v1/batch/stop") => "StopBatchOperation",
+        ("POST", "/api/v1/batch/update") => "UpdateBatchOperation",
         ("POST", "/api/v1/workflows/refresh-tasks") => "RefreshWorkflowTasks",
         ("POST", "/api/v1/workflows/diagnose") => "DiagnoseWorkflowExecution",
         ("POST", "/api/v1/workflows/request-cancel") => "RequestCancelWorkflowExecution",
@@ -2001,6 +2006,187 @@ impl p::schedule_api_server::ScheduleApi for Frontend {
         Ok(Response::new(p::UpdateScheduleResponse {}))
     }
 }
+/// Go `proto.ToBatchOperationState`: unknown values read as invalid.
+fn batch_state_in(state: i32) -> i32 {
+    match state {
+        1..=4 => state,
+        _ => 0,
+    }
+}
+
+/// Go `proto.ToBatchOperation`.
+fn batch_operation_in(operation: p::BatchOperation) -> cadence_api::batch::BatchOperation {
+    use cadence_api::batch as b;
+    use p::batch_operation::Operation as O;
+    let mut out = b::BatchOperation::default();
+    match operation.operation {
+        Some(O::Terminate(v)) => {
+            out.operation_type = Some(b::OPERATION_TYPE_TERMINATE);
+            out.terminate_batch_operation = Some(b::TerminateBatchOperation {
+                terminate_children: v.terminate_children,
+            });
+        }
+        Some(O::Cancel(v)) => {
+            out.operation_type = Some(b::OPERATION_TYPE_CANCEL);
+            out.cancel_batch_operation = Some(b::CancelBatchOperation {
+                cancel_children: v.cancel_children,
+            });
+        }
+        Some(O::Signal(v)) => {
+            out.operation_type = Some(b::OPERATION_TYPE_SIGNAL);
+            out.signal_batch_operation = Some(b::SignalBatchOperation {
+                signal_name: v.signal_name,
+                input: v.input.map(|payload| payload.data),
+            });
+        }
+        Some(O::Replicate(v)) => {
+            out.operation_type = Some(b::OPERATION_TYPE_REPLICATE);
+            out.replicate_batch_operation = Some(b::ReplicateBatchOperation {
+                source_cluster: v.source_cluster,
+                target_cluster: v.target_cluster,
+            });
+        }
+        Some(O::Refresh(_)) => {
+            out.operation_type = Some(b::OPERATION_TYPE_REFRESH);
+            out.refresh_batch_operation = Some(b::RefreshBatchOperation {});
+        }
+        None => {}
+    }
+    out
+}
+
+fn batch_limits_out(limits: cadence_api::batch::BatchOperationLimits) -> p::BatchOperationLimits {
+    p::BatchOperationLimits {
+        rps: limits.rps,
+        concurrency: limits.concurrency,
+        page_size: limits.page_size,
+    }
+}
+
+#[tonic::async_trait]
+impl p::batch_api_server::BatchApi for Frontend {
+    async fn start_batch_operation(
+        &self,
+        request: tonic::Request<p::StartBatchOperationRequest>,
+    ) -> Result<Response<p::StartBatchOperationResponse>, Status> {
+        use cadence_api::batch as b;
+        let r = request.into_inner();
+        // Go validates in the handler (BatchID, query, operation, params).
+        let input = b::StartBatchOperationRequest {
+            domain: r.domain,
+            batch_id: r.batch_id,
+            query: r.query,
+            operation: r.operation.map(batch_operation_in),
+            reason: r.reason,
+            identity: r.identity,
+            limits: r.limits.map(|l| b::BatchOperationLimits {
+                rps: l.rps,
+                concurrency: l.concurrency,
+                page_size: l.page_size,
+            }),
+        };
+        let v: b::StartBatchOperationResponse = self
+            .call(Method::POST, "/api/v1/batch/start", &input)
+            .await?;
+        Ok(Response::new(p::StartBatchOperationResponse {
+            batch_id: v.batch_id,
+        }))
+    }
+    async fn describe_batch_operation(
+        &self,
+        request: tonic::Request<p::DescribeBatchOperationRequest>,
+    ) -> Result<Response<p::DescribeBatchOperationResponse>, Status> {
+        use cadence_api::batch as b;
+        let r = request.into_inner();
+        let input = b::DescribeBatchOperationRequest {
+            domain: r.domain,
+            batch_id: r.batch_id,
+        };
+        let v: b::DescribeBatchOperationResponse = self
+            .call(Method::POST, "/api/v1/batch/describe", &input)
+            .await?;
+        Ok(Response::new(p::DescribeBatchOperationResponse {
+            operation: None,
+            query: v.query,
+            reason: v.reason,
+            state: v.state,
+            progress: v.progress.map(|progress| p::BatchOperationProgress {
+                total_estimate: progress.total_estimate,
+                success_count: progress.success_count,
+                error_count: progress.error_count,
+            }),
+            limits: v.limits.map(batch_limits_out),
+            started_by: v.started_by,
+            start_time: v.start_time.map(cv::timestamp_from_nanos),
+            close_time: v.close_time.map(cv::timestamp_from_nanos),
+        }))
+    }
+    async fn list_batch_operations(
+        &self,
+        request: tonic::Request<p::ListBatchOperationsRequest>,
+    ) -> Result<Response<p::ListBatchOperationsResponse>, Status> {
+        use cadence_api::batch as b;
+        let r = request.into_inner();
+        let input = b::ListBatchOperationsRequest {
+            domain: r.domain,
+            state: batch_state_in(r.state),
+            page_size: r.page_size,
+            next_page_token: r.next_page_token,
+        };
+        let v: b::ListBatchOperationsResponse = self
+            .call(Method::POST, "/api/v1/batch/list", &input)
+            .await?;
+        Ok(Response::new(p::ListBatchOperationsResponse {
+            batch_operations: v
+                .batch_operations
+                .into_iter()
+                .map(|entry| p::BatchOperationListEntry {
+                    batch_id: entry.batch_id,
+                    state: entry.state,
+                    started_by: entry.started_by,
+                    start_time: entry.start_time.map(cv::timestamp_from_nanos),
+                    close_time: entry.close_time.map(cv::timestamp_from_nanos),
+                })
+                .collect(),
+            next_page_token: v.next_page_token,
+        }))
+    }
+    async fn stop_batch_operation(
+        &self,
+        request: tonic::Request<p::StopBatchOperationRequest>,
+    ) -> Result<Response<p::StopBatchOperationResponse>, Status> {
+        use cadence_api::batch as b;
+        let r = request.into_inner();
+        let input = b::StopBatchOperationRequest {
+            domain: r.domain,
+            batch_id: r.batch_id,
+            reason: r.reason,
+            identity: r.identity,
+        };
+        let _: b::StopBatchOperationResponse = self
+            .call(Method::POST, "/api/v1/batch/stop", &input)
+            .await?;
+        Ok(Response::new(p::StopBatchOperationResponse {}))
+    }
+    async fn update_batch_operation(
+        &self,
+        request: tonic::Request<p::UpdateBatchOperationRequest>,
+    ) -> Result<Response<p::UpdateBatchOperationResponse>, Status> {
+        use cadence_api::batch as b;
+        let r = request.into_inner();
+        let input = b::UpdateBatchOperationRequest {
+            domain: r.domain,
+            batch_id: r.batch_id,
+            rps: r.rps,
+            concurrency: r.concurrency,
+            identity: r.identity,
+        };
+        let _: b::UpdateBatchOperationResponse = self
+            .call(Method::POST, "/api/v1/batch/update", &input)
+            .await?;
+        Ok(Response::new(p::UpdateBatchOperationResponse {}))
+    }
+}
 #[tonic::async_trait]
 impl p::semaphore_api_server::SemaphoreApi for Frontend {
     async fn create_semaphore(
@@ -2889,6 +3075,7 @@ pub async fn serve(
         .with_service_name("uber.cadence.api.v1.WorkerAPI")
         .with_service_name("uber.cadence.api.v1.ScheduleAPI")
         .with_service_name("uber.cadence.api.v1.SemaphoreAPI")
+        .with_service_name("uber.cadence.api.v1.BatchAPI")
         .with_service_name("uber.cadence.admin.v1.AdminAPI")
         .with_service_name("uber.cadence.sharddistributor.v1.ShardDistributorAPI")
         .with_service_name("uber.cadence.sharddistributor.v1.ShardDistributorExecutorAPI")
@@ -2943,6 +3130,13 @@ pub async fn serve(
         .add_service(
             tonic::service::interceptor::InterceptedService::new(
                 p::semaphore_api_server::SemaphoreApiServer::new(service.clone())
+                    .max_decoding_message_size(limit),
+                admission(),
+            ),
+        )
+        .add_service(
+            tonic::service::interceptor::InterceptedService::new(
+                p::batch_api_server::BatchApiServer::new(service.clone())
                     .max_decoding_message_size(limit),
                 admission(),
             ),

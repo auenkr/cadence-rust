@@ -230,7 +230,7 @@ pub struct BatchParams {
 }
 
 impl BatchParams {
-    fn normalize_operation(&mut self) {
+    pub fn normalize_operation(&mut self) {
         let Some(op) = &self.operation else { return };
         self.batch_type = match op.operation_type {
             Some(1) => {

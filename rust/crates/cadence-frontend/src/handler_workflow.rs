@@ -45,6 +45,11 @@ pub enum WorkflowOperation {
     RequestCancelWorkflowExecution,
     RestartWorkflowExecution,
     ExportWorkflowExecution,
+    StartBatchOperation,
+    DescribeBatchOperation,
+    ListBatchOperations,
+    StopBatchOperation,
+    UpdateBatchOperation,
     GetSearchAttributes,
     QueryWorkflow,
     DescribeWorkflowExecution,
@@ -116,6 +121,11 @@ impl WorkflowOperation {
         Self::RequestCancelWorkflowExecution,
         Self::RestartWorkflowExecution,
         Self::ExportWorkflowExecution,
+        Self::StartBatchOperation,
+        Self::DescribeBatchOperation,
+        Self::ListBatchOperations,
+        Self::StopBatchOperation,
+        Self::UpdateBatchOperation,
         Self::GetSearchAttributes,
         Self::QueryWorkflow,
         Self::DescribeWorkflowExecution,
@@ -161,6 +171,11 @@ impl WorkflowOperation {
             Self::RequestCancelWorkflowExecution => "RequestCancelWorkflowExecution",
             Self::RestartWorkflowExecution => "RestartWorkflowExecution",
             Self::ExportWorkflowExecution => "ExportWorkflowExecution",
+            Self::StartBatchOperation => "StartBatchOperation",
+            Self::DescribeBatchOperation => "DescribeBatchOperation",
+            Self::ListBatchOperations => "ListBatchOperations",
+            Self::StopBatchOperation => "StopBatchOperation",
+            Self::UpdateBatchOperation => "UpdateBatchOperation",
             Self::GetSearchAttributes => "GetSearchAttributes",
             Self::QueryWorkflow => "QueryWorkflow",
             Self::DescribeWorkflowExecution => "DescribeWorkflowExecution",
@@ -261,6 +276,30 @@ impl WorkflowDomainLookup for PersistenceWorkflowDomainLookup {
                     ..Default::default()
                 })?;
         Ok(described.domain_info.map(|info| info.name))
+    }
+}
+
+/// Bridges the BatchAPI handler to this `Handler`'s domain cache and inner
+/// (unwrapped) workflow dispatch, like Go's `wh.GetDomainCache()` / `wh.Xxx`.
+struct BatchHandlerEnv<'h, B> {
+    handler: &'h Handler<B>,
+    caller: &'h CallerMetadata,
+}
+
+impl<B: WorkflowBackend> crate::handler_batch::BatchEnv for BatchHandlerEnv<'_, B> {
+    fn check_domain(&self, domain: &str) -> Result<(), CadenceError> {
+        if let Some(domains) = &self.handler.domain_lookup {
+            domains.domain_id(domain)?;
+        }
+        Ok(())
+    }
+
+    fn dispatch<'a>(&'a self, operation: &'static str, request: Value) -> WorkflowFuture<'a> {
+        Box::pin(async move {
+            self.handler
+                .dispatch_inner_with_metadata(operation, request, self.caller)
+                .await
+        })
     }
 }
 
@@ -1187,6 +1226,15 @@ impl<B: WorkflowBackend> Handler<B> {
                 return serde_json::to_value(response)
                     .map_err(|error| CadenceError::Unknown(error.to_string()));
             }
+        }
+        if crate::handler_batch::is_batch_operation(operation.name()) {
+            // Go `handler_batch.go`: validation and the inner workflow calls
+            // live in the handler; wrappers above already ran for public calls.
+            let env = BatchHandlerEnv {
+                handler: self,
+                caller,
+            };
+            return crate::handler_batch::run(&env, operation.name(), request).await;
         }
         if matches!(
             operation,
@@ -3574,7 +3622,7 @@ mod tests {
 
     #[test]
     fn operation_names_round_trip_and_include_list_tasklist_surface() {
-        assert_eq!(WorkflowOperation::ALL.len(), 41);
+        assert_eq!(WorkflowOperation::ALL.len(), 46);
         for operation in WorkflowOperation::ALL {
             assert_eq!(
                 WorkflowOperation::from_name(operation.name()),

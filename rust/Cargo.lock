@@ -437,6 +437,7 @@ dependencies = [
  "cadence-proto",
  "cadence-service-core",
  "cadence-thrift",
+ "cadence-worker",
  "chrono",
  "crc32fast",
  "jmespath",
