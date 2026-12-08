@@ -160,6 +160,24 @@ enum QueryStore {
     Pinot,
 }
 
+pub(crate) fn query_metric_rollup(name: &str) -> Option<&'static str> {
+    match name {
+        "elasticsearch_requests_per_domain" => Some("elasticsearch_requests"),
+        "elasticsearch_latency_per_domain" => Some("elasticsearch_latency"),
+        "elasticsearch_latency_per_domain_ns" => Some("elasticsearch_latency_ns"),
+        "elasticsearch_errors_per_domain" => Some("elasticsearch_errors"),
+        "elasticsearch_errors_bad_request_per_domain" => Some("elasticsearch_errors_bad_request"),
+        "elasticsearch_errors_busy_per_domain" => Some("elasticsearch_errors_busy"),
+        "pinot_requests_per_domain" => Some("pinot_requests"),
+        "pinot_latency_per_domain" => Some("pinot_latency"),
+        "pinot_latency_per_domain_ns" => Some("pinot_latency_ns"),
+        "pinot_errors_per_domain" => Some("pinot_errors"),
+        "pinot_errors_bad_request_per_domain" => Some("pinot_errors_bad_request"),
+        "pinot_errors_busy_per_domain" => Some("pinot_errors_busy"),
+        _ => None,
+    }
+}
+
 struct QueryMetrics<'a> {
     sink: &'a dyn MetricSink,
     tags: BTreeMap<String, String>,

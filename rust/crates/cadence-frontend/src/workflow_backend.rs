@@ -1895,6 +1895,7 @@ pub fn build_workflow_api(
     backend.visibility_query_metrics = Some(
         cadence_service_core::matching_metrics::with_go_metric_tags_and_rollups(
             shared_metrics_sink.clone(),
+            crate::workflow_visibility::query_metric_rollup,
         ),
     );
     backend.visibility_manual_latency = ctx

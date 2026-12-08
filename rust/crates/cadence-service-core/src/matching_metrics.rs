@@ -140,12 +140,15 @@ impl MetricSink for HistogramTagSink {
     }
 }
 
-/// Emit Go MetricDefs[Matching] root rollups beside their per-task-list series.
+/// Emit service-specific Go MetricDefs root rollups beside their tagged series.
 /// The rollup name is migration-filtered independently by the wrapped sink.
-struct GoRollupSink(Arc<dyn MetricSink>);
+struct GoRollupSink {
+    sink: Arc<dyn MetricSink>,
+    rollup_name: fn(&str) -> Option<&'static str>,
+}
 impl MetricSink for GoRollupSink {
     fn record(&self, event: MetricEvent) {
-        let rollup = crate::matching_metrics_rollup::rollup(event.name).map(|name| {
+        let rollup = (self.rollup_name)(event.name).map(|name| {
             let mut tags = BTreeMap::new();
             for key in [
                 "operation",
@@ -165,20 +168,26 @@ impl MetricSink for GoRollupSink {
                 histogram: event.histogram,
             }
         });
-        self.0.record(event);
+        self.sink.record(event);
         if let Some(rollup) = rollup {
-            self.0.record(rollup);
+            self.sink.record(rollup);
         }
     }
 
     fn flush(&self) -> std::io::Result<()> {
-        self.0.flush()
+        self.sink.flush()
     }
 }
 
 /// Apply Go's histogram tags and metric-definition rollups before export.
-pub fn with_go_metric_tags_and_rollups(sink: Arc<dyn MetricSink>) -> Arc<dyn MetricSink> {
-    Arc::new(HistogramTagSink(Arc::new(GoRollupSink(sink))))
+pub fn with_go_metric_tags_and_rollups(
+    sink: Arc<dyn MetricSink>,
+    rollup_name: fn(&str) -> Option<&'static str>,
+) -> Arc<dyn MetricSink> {
+    Arc::new(HistogramTagSink(Arc::new(GoRollupSink {
+        sink,
+        rollup_name,
+    })))
 }
 
 pub trait MetricSink: Send + Sync + 'static {
@@ -765,7 +774,10 @@ impl Default for MatchingMetrics {
 
 impl MatchingMetrics {
     pub fn new(sink: Arc<dyn MetricSink>) -> Self {
-        Self(with_go_metric_tags_and_rollups(sink))
+        Self(with_go_metric_tags_and_rollups(
+            sink,
+            crate::matching_metrics_rollup::rollup,
+        ))
     }
 
     pub fn membership_view(&self, host: &str, identifier: u32) {
