@@ -626,11 +626,11 @@ pub struct LocalFailure {
 }
 
 impl LocalFailure {
-    /// Go generic error: reason `cadenceInternal:Generic`, JSON message details.
+    /// Go generic error: reason `cadenceInternal:Generic`, raw message details.
     pub fn generic(message: impl AsRef<str>) -> Self {
         Self {
             reason: REASON_GENERIC.to_owned(),
-            details: converter::encode(message.as_ref()).unwrap_or_default(),
+            details: message.as_ref().as_bytes().to_vec(),
         }
     }
 }

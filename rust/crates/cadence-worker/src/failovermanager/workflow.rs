@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::client::CadenceClient;
 use crate::sdk::activity::{ActivityContext, ActivityFailure, ActivityOutput};
 use crate::sdk::converter;
+use crate::sdk::converter::null_as_default;
 use crate::sdk::core::{
     ActivityError, ActivityOptions, RetryPolicy, WorkflowContext, WorkflowError, WorkflowResult,
     DEFAULT_VERSION, REASON_GENERIC,
@@ -54,8 +55,10 @@ const VERSION_ACTIVE_ACTIVE_CLUSTER_ATTRIBUTE_FAILOVER: &str =
 #[serde(default)]
 pub struct ClusterAttribute {
     #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(deserialize_with = "null_as_default")]
     pub scope: String,
     #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(deserialize_with = "null_as_default")]
     pub name: String,
 }
 
@@ -66,18 +69,21 @@ pub type ClusterAttributeRebalanceMap = BTreeMap<String, BTreeMap<String, String
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FailoverParams {
-    #[serde(rename = "TargetCluster")]
+    #[serde(rename = "TargetCluster", deserialize_with = "null_as_default")]
     pub target_cluster: String,
-    #[serde(rename = "SourceCluster")]
+    #[serde(rename = "SourceCluster", deserialize_with = "null_as_default")]
     pub source_cluster: String,
-    #[serde(rename = "BatchFailoverSize")]
+    #[serde(rename = "BatchFailoverSize", deserialize_with = "null_as_default")]
     pub batch_failover_size: i64,
-    #[serde(rename = "BatchFailoverWaitTimeInSeconds")]
+    #[serde(
+        rename = "BatchFailoverWaitTimeInSeconds",
+        deserialize_with = "null_as_default"
+    )]
     pub batch_failover_wait_time_in_seconds: i64,
     #[serde(rename = "Domains")]
     pub domains: Option<Vec<String>>,
     /// Go `time.Duration` (nanoseconds).
-    #[serde(rename = "DrillWaitTime")]
+    #[serde(rename = "DrillWaitTime", deserialize_with = "null_as_default")]
     pub drill_wait_time: i64,
     #[serde(rename = "GracefulFailoverTimeoutInSeconds")]
     pub graceful_failover_timeout_in_seconds: Option<i32>,
@@ -108,9 +114,9 @@ pub struct FailoverResult {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GetDomainsActivityParams {
-    #[serde(rename = "TargetCluster")]
+    #[serde(rename = "TargetCluster", deserialize_with = "null_as_default")]
     pub target_cluster: String,
-    #[serde(rename = "SourceCluster")]
+    #[serde(rename = "SourceCluster", deserialize_with = "null_as_default")]
     pub source_cluster: String,
     #[serde(rename = "Domains")]
     pub domains: Option<Vec<String>>,
@@ -124,7 +130,7 @@ pub struct GetDomainsActivityParams {
 pub struct FailoverActivityParams {
     #[serde(rename = "Domains")]
     pub domains: Option<Vec<String>>,
-    #[serde(rename = "TargetCluster")]
+    #[serde(rename = "TargetCluster", deserialize_with = "null_as_default")]
     pub target_cluster: String,
     #[serde(rename = "GracefulFailoverTimeoutInSeconds")]
     pub graceful_failover_timeout_in_seconds: Option<i32>,
@@ -174,9 +180,12 @@ pub struct QueryResult {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RebalanceParams {
-    #[serde(rename = "BatchFailoverSize")]
+    #[serde(rename = "BatchFailoverSize", deserialize_with = "null_as_default")]
     pub batch_failover_size: i64,
-    #[serde(rename = "BatchFailoverWaitTimeInSeconds")]
+    #[serde(
+        rename = "BatchFailoverWaitTimeInSeconds",
+        deserialize_with = "null_as_default"
+    )]
     pub batch_failover_wait_time_in_seconds: i64,
 }
 

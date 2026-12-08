@@ -65,6 +65,12 @@ snapshot() {
     done
 }
 
+worker_ready() {
+    compose logs --no-color worker > "$arm_dir/worker-startup.log" 2>&1 &&
+        grep -E ' worker started$|"msg"[[:space:]]*:[[:space:]]*"worker started"' \
+            "$arm_dir/worker-startup.log" > /dev/null
+}
+
 verify_running_worker() {
     local phase=$1 executable=cadence-server
     if [[ $CADENCE_IMAGE_WORKER == cadence-rust:ci ]]; then
@@ -240,6 +246,8 @@ run_arm() {
         diff -u "$arm_dir/expected-compose.json" "$arm_dir/compose.json"
     fi
     compose up -d > "$arm_dir/compose-up.log" 2>&1
+    # The Worker creates system domains against the shared MySQL metadata version.
+    retry 180 worker_ready
     retry 180 cadence --domain cadence-samples domain register --rd 1 > "$arm_dir/domain-register.log" 2>&1
     cadence --domain cadence-samples domain describe > "$arm_dir/domain.txt"
     # Allow registration to reach the services' domain caches.

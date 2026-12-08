@@ -34,7 +34,12 @@ pub fn cluster_attribute_preferences(
     if raw.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(serde_json::from_str::<Option<Vec<ClusterAttributePreference>>>(raw)?.unwrap_or_default())
+    let preferences: Option<Vec<Option<ClusterAttributePreference>>> = serde_json::from_str(raw)?;
+    Ok(preferences
+        .unwrap_or_default()
+        .into_iter()
+        .map(Option::unwrap_or_default)
+        .collect())
 }
 
 /// Go `shouldAllowRebalance`: a managed, global, registered domain whose
@@ -161,7 +166,7 @@ mod tests {
         )]));
         domain.data.insert(
             DOMAIN_DATA_KEY_FOR_CLUSTER_ATTRIBUTE_PREFERENCES.into(),
-            r#"[{},{"scope":"region","name":"us","preferredCluster":"b"}]"#.into(),
+            r#"[null,{"name":null},{"scope":"region","name":"us","preferredCluster":"b"}]"#.into(),
         );
         let prefs = rebalance_preferences_for_domain(&domain).unwrap();
         assert_eq!(

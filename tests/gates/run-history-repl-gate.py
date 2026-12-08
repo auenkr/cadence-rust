@@ -13,7 +13,7 @@ Databases: mysql | postgres | cassandra (disposable container, schemas created b
 The MySQL Worker rebalance mode keeps both Go cores and A's Go Worker running
 while replacing B's Go Worker at the first persisted rebalance timer.
 """
-import argparse, json, os, re, secrets, signal, socket, subprocess, sys, time
+import argparse, base64, json, os, re, secrets, signal, socket, subprocess, sys, time
 from pathlib import Path
 from datetime import datetime
 from urllib.request import urlopen
@@ -384,6 +384,15 @@ def worker_rebalance_gate():
         (work / f'{phase}-{side}-{name}.json').write_text(r.stdout)
         return json.loads(r.stdout), ''
 
+    def start_v2(workflow_id, params):
+        rc, output = cli(ADDR['B'], '--domain', 'cadence-system', 'workflow', 'start',
+                         '--wid', workflow_id, '--workflow_type', 'cadence-sys-failover-v2-workflow',
+                         '--tasklist', 'cadence-sys-failoverManager-tasklist', '--execution_timeout', '180',
+                         '--decision_timeout', '10', '--input', json.dumps(params))
+        match = re.search(r'run Id: ([a-f0-9-]+)', output, re.IGNORECASE)
+        record(f'{workflow_id}-started', rc == 0 and match is not None, output)
+        return match[1] if rc == 0 and match else None
+
     def domain_state(name, phase, active, version, initial=None):
         left, err_a = observe('A', name, phase)
         right, err_b = observe('B', name, phase)
@@ -489,12 +498,47 @@ def worker_rebalance_gate():
             return
     (work / 'parked-runs.json').write_text(json.dumps(parked, indent=2))
 
+    # These domains have no preferred cluster, so the legacy rebalance skips
+    # them while the V2 workflow moves them explicitly in two batches.
+    v2_domains = ['live-failover-v2-a', 'live-failover-v2-b']
+    for name in v2_domains:
+        rc, output = cli(ADDR['B'], '--domain', name, 'domain', 'register', '--rd', '1',
+                         '--global_domain', 'true', '--active_cluster', cur['A'],
+                         '--clusters', ','.join(cur.values()), '--domain_data', 'IsManagedByCadence=true')
+        record(f'{name}-registered', rc == 0, output)
+        if rc:
+            return
+    time.sleep(2)  # Let the pinned one-second domain update cooldown expire.
+    v2_id = 'worker-failover-v2-handoff'
+    v2_run = start_v2(v2_id, {
+        'SourceClusters': [cur['A']], 'TargetCluster': cur['B'],
+        'Domains': v2_domains, 'BatchSize': 1, 'WaitBetweenBatchSeconds': 60,
+    })
+    if not v2_run:
+        return
+    v2_prefix = []
+
+    def v2_waiting_between_batches():
+        rc, events, _ = show('B', v2_id, v2_run, 'cadence-system', 'v2-before')
+        types = [event[1] for event in events]
+        waiting = rc == 0 and types[-1:] == ['TimerStarted'] and types.count('ActivityTaskCompleted') == 2
+        if waiting:
+            v2_prefix[:] = events
+        return waiting, str(events[-6:])
+
+    if not poll('go-v2-waiting-after-first-batch', v2_waiting_between_batches, 60, 1):
+        return
+
     # Tally reports once per second. Drain the last observer samples before
     # the rebalance, then issue no more task-list probes from the harness.
     time.sleep(3)
     baseline = destination_requests('before')
     record('destination-poller-rpc-counter-present', all(baseline.values()), str(baseline))
     if not all(baseline.values()) or not rebalance('checkpoint', original):
+        return
+    waiting, detail = v2_waiting_between_batches()
+    record('go-v2-still-waiting-at-handoff', waiting, detail)
+    if not waiting:
         return
     kill(original)
     stopped = procs[original].returncode == -signal.SIGKILL
@@ -519,6 +563,36 @@ def worker_rebalance_gate():
     live_go = fixed + ([replacement] if arm == 'go' else [])
     if not inventory('replacement', live_go) or not rebalance('resume', replacement):
         return
+
+    def v2_resumed():
+        rc, events, _ = show('B', v2_id, v2_run, 'cadence-system', 'v2-after')
+        types = [event[1] for event in events]
+        resumed = (rc == 0 and events[:len(v2_prefix)] == v2_prefix
+                   and types[-1:] == ['WorkflowExecutionCompleted']
+                   and types.count('ActivityTaskCompleted') == 3)
+        return resumed, str(events[-6:])
+
+    if not poll('replacement-resumed-go-v2-run', v2_resumed, 120, 2):
+        return
+    v2_history = json.loads((work / f'v2-after-B-{v2_id}.json').read_text())
+    result_bytes = v2_history[-1]['workflowExecutionCompletedEventAttributes']['result']
+    result = json.loads(base64.b64decode(result_bytes))
+    applied = sorted(item['DomainName'] for item in result['SuccessDomains'] or [])
+    successful = applied == v2_domains and not result['FailedDomains']
+    record('v2-applied-both-domains', successful, json.dumps(result))
+    if not successful:
+        return
+
+    def v2_domain_active(side, name):
+        report, error = observe(side, name, 'v2-finished')
+        domain = report.get('domain', {})
+        active = domain.get('replicationConfiguration', {}).get('activeClusterName')
+        return active == cur['B'] and domain.get('failoverVersion') == 1, f'{domain} {error}'
+
+    for name in v2_domains:
+        for side in 'AB':
+            if not poll(f'{name}-active-on-{side}', lambda: v2_domain_active(side, name)):
+                return
 
     selected = (work / 'post-handoff-domain.txt').read_text().strip()
     if selected not in parked:
@@ -547,6 +621,49 @@ def worker_rebalance_gate():
                and final[-1][1:] == ('WorkflowExecutionCompleted', version))
     record('original-sdk-run-finished-at-destination-version', resumed,
            f'{selected} workflow={wid} run={rid} parked_tail={previous[-1:]} continued_tail={final[-6:]}')
+    if not resumed:
+        return
+
+    # Publish from A after replacing B's Worker so B must fetch and apply
+    # a new domain replication task from the remote Go Admin service.
+    time.sleep(1)  # The pinned development failover cooldown is one second.
+    rc, output = cli(ADDR['A'], '--domain', selected, 'domain', 'update', '--active_cluster', cur['B'])
+    record('go-destination-published-failback', rc == 0, output)
+    if rc != 0:
+        return
+
+    def replicated_back():
+        ok, _, detail = domain_state(selected, 'failed-back-domain', cur['B'], 11, initial[selected])
+        return ok, detail
+
+    if not poll('replacement-applied-remote-domain-task', replicated_back):
+        return
+
+    failover_id = 'worker-failover-v2-destination-rejection'
+    failover_run = start_v2(failover_id, {
+        'SourceClusters': [cur['B']], 'TargetCluster': cur['A'], 'Domains': [selected],
+    })
+    if not failover_run:
+        return
+
+    def rejected_outside_destination():
+        rc, _, history = show('B', failover_id, failover_run, 'cadence-system', 'v2-destination')
+        if rc != 0 or not isinstance(history, list) or not history:
+            return False, str(history)
+        close = history[-1].get('workflowExecutionFailedEventAttributes', {})
+        scheduled = [
+            event['activityTaskScheduledEventAttributes']['activityType']['name']
+            for event in history if event['eventType'] == 'ActivityTaskScheduled'
+        ]
+        return (close.get('reason') == (
+            'failover must be run from the destination cluster (targetCluster); '
+            'set skipDestinationClusterCheck to run it from elsewhere'
+        ) and scheduled == ['cadence-sys-getDomainsForFailoverV2-activity'], str(history[-2:]))
+
+    if not poll('v2-failover-rejected-before-apply', rejected_outside_destination, 120, 2):
+        return
+    ok, _, detail = domain_state(selected, 'after-v2-rejection', cur['B'], 11, initial[selected])
+    record('v2-rejection-kept-replicated-domain', ok, detail)
     inventory('finished', live_go)
     for name, process in procs.items():
         if name != original:

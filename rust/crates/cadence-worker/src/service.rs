@@ -309,17 +309,21 @@ impl WorkerService {
                             dc,
                         );
                         crate::diagnostics::verify_domain(&client).await?;
-                        for _ in 0..crate::diagnostics::POLLERS_PER_TASK_TYPE {
-                            tasks.extend(spawn_worker(
-                                client.clone(),
+                        tasks.extend(spawn_worker_pool(
+                            client.clone(),
+                            (
                                 crate::workercommon::SYSTEM_DOMAIN,
                                 crate::diagnostics::TASK_LIST,
-                                workflows.clone(),
-                                activities.clone(),
-                                &identity,
-                                &stop_rx,
-                            ));
-                        }
+                            ),
+                            workflows,
+                            activities,
+                            &identity,
+                            &stop_rx,
+                            WorkerConcurrency {
+                                task_slots: SDK_TASK_SLOTS_PER_TASK_TYPE,
+                                poll_limit: Some(crate::diagnostics::POLLERS_PER_TASK_TYPE),
+                            },
+                        ));
                         eprintln!("worker module diagnostics started");
                     }
                     if module.name == "failovermanager" {
@@ -331,14 +335,20 @@ impl WorkerService {
                         let mut workflows = crate::sdk::registry::Registry::default();
                         let mut activities = crate::sdk::activity::ActivityRegistry::default();
                         crate::failovermanager::register_sdk(&mut workflows, &mut activities, fc);
-                        tasks.extend(spawn_worker(
+                        tasks.extend(spawn_worker_pool(
                             client.clone(),
-                            crate::workercommon::SYSTEM_DOMAIN,
-                            crate::failovermanager::TASK_LIST,
+                            (
+                                crate::workercommon::SYSTEM_DOMAIN,
+                                crate::failovermanager::TASK_LIST,
+                            ),
                             workflows,
                             activities,
                             &identity,
                             &stop_rx,
+                            WorkerConcurrency {
+                                task_slots: SDK_TASK_SLOTS_PER_TASK_TYPE,
+                                poll_limit: Some(SDK_POLLERS_PER_TASK_TYPE),
+                            },
                         ));
                         eprintln!("worker module failovermanager started");
                     }
@@ -488,8 +498,8 @@ impl WorkerService {
             identity,
             stop,
             WorkerConcurrency {
-                task_slots: dd::POLLER_COUNT,
-                poll_limit: None,
+                task_slots: SDK_TASK_SLOTS_PER_TASK_TYPE,
+                poll_limit: Some(dd::POLLER_COUNT),
             },
         ))
     }
@@ -1055,6 +1065,10 @@ pub(crate) fn spawn_worker(
     )
 }
 
+// Defaults from the pinned Go SDK internal_worker.go.
+const SDK_TASK_SLOTS_PER_TASK_TYPE: usize = 1000;
+const SDK_POLLERS_PER_TASK_TYPE: usize = 2;
+
 struct WorkerConcurrency {
     task_slots: usize,
     poll_limit: Option<usize>,
@@ -1107,7 +1121,7 @@ fn spawn_worker_pool(
 // Go scanner.Start sets the execution limits. The pinned SDK supplies the
 // independent poller defaults.
 pub(crate) const SCANNER_TASK_SLOTS_PER_TASK_TYPE: usize = 10;
-pub(crate) const SCANNER_POLLERS_PER_TASK_TYPE: usize = 2;
+pub(crate) const SCANNER_POLLERS_PER_TASK_TYPE: usize = SDK_POLLERS_PER_TASK_TYPE;
 
 fn spawn_scanner_worker(
     client: crate::client::CadenceClient,
@@ -1584,7 +1598,7 @@ mod tests {
                 &stop_rx,
             )
             .unwrap();
-        assert_eq!(tasks.len(), 20);
+        assert_eq!(tasks.len(), 2 * SDK_TASK_SLOTS_PER_TASK_TYPE);
         for task in tasks {
             tokio::time::timeout(std::time::Duration::from_secs(1), task)
                 .await
