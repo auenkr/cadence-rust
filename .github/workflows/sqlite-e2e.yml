@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
 concurrency:
-  group: sqlite-e2e-${{ github.ref }}-${{ github.run_id }}
+  group: sqlite-e2e-${{ github.ref }}-${{ inputs.mongodb_config_store }}-${{ inputs.mongodb_visibility_store }}-${{ inputs.mongodb_workflow_store }}
   cancel-in-progress: true
 jobs:
   e2e:
@@ -54,8 +54,12 @@ jobs:
           r=$?; echo $r > out/cargo-build.exit; tail -40 out/cargo-build.log; test $r = 0 || exit $r
           sha256sum "$CARGO_TARGET_DIR/debug/cadence-server" "$CARGO_TARGET_DIR/debug/cadence-history" "$CARGO_TARGET_DIR/debug/cadence-worker" | tee out/rust-binaries.sha256
       - name: Build Go tools (sql-tool, CLI) and samples
+        env:
+          MONGODB_WORKFLOW_STORE: ${{ inputs.mongodb_workflow_store }}
         run: |
-          (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-sql-tool" ./cmd/tools/sql)
+          if [[ "$MONGODB_WORKFLOW_STORE" != true ]]; then
+            (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-sql-tool" ./cmd/tools/sql)
+          fi
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
           git clone -q https://github.com/cadence-workflow/cadence-samples /tmp/cs
           git -C /tmp/cs checkout -q "${{ inputs.samples_ref || 'cc365fe999740e61b1bca45816fedd5b6adaa876' }}"
@@ -63,10 +67,13 @@ jobs:
           cd /tmp/cs && mkdir -p bin
           export GOTOOLCHAIN=auto
           for s in helloworld signalcounter timer childworkflow; do go build -p 2 -o bin/$s ./cmd/samples/recipes/$s; done
-      - name: Install SQLite schema (go Makefile install-schema-sqlite)
+      - name: Stage service configuration
         run: |
           mkdir -p $WORK
           cp -r go/config $WORK/config
+      - name: Install SQLite schema (go Makefile install-schema-sqlite)
+        if: ${{ !inputs.mongodb_workflow_store }}
+        run: |
           cd $WORK
           t=$GITHUB_WORKSPACE/out/cadence-sql-tool
           s=$GITHUB_WORKSPACE/go/schema/sqlite
@@ -246,13 +253,25 @@ jobs:
           cd /tmp/cs
           bin/signalcounter -m trigger > "$GITHUB_WORKSPACE/out/recovery-client.log" 2>&1
           id=
+          ready=false
           for attempt in {1..20}; do
             id=$("$cli" $CLI_FLAGS workflow list --open --pagesize 200 | grep -o 'signal_counter_[0-9a-f-]*' | head -1 || true)
-            if [[ -n "$id" ]]; then break; fi
+            if [[ -n "$id" ]] &&
+              "$cli" $CLI_FLAGS workflow show -w "$id" > "$GITHUB_WORKSPACE/out/recovery-history-ready.txt" &&
+              grep -qi DecisionTaskCompleted "$GITHUB_WORKSPACE/out/recovery-history-ready.txt"; then
+              ready=true
+              break
+            fi
             sleep 2
           done
-          test -n "$id"
-          pkill -f '^bin/signalcounter -m worker$'
+          test "$ready" = true
+          pattern='^bin/signalcounter -m worker$'
+          pkill -f "$pattern"
+          for attempt in {1..10}; do
+            if ! pgrep -f "$pattern"; then break; fi
+            sleep 1
+          done
+          ! pgrep -f "$pattern"
           bin/signalcounter -m signal -w "$id" -sig 3 >> "$GITHUB_WORKSPACE/out/recovery-client.log" 2>&1
           "$cli" $CLI_FLAGS workflow show -w "$id" > "$GITHUB_WORKSPACE/out/recovery-history-before.txt"
           grep -qi signaled "$GITHUB_WORKSPACE/out/recovery-history-before.txt"
@@ -338,6 +357,12 @@ jobs:
             [ "$n" -ge 2 ] && { echo "OK $n helloworld completed"; exit 0; }; sleep 3
           done
           echo "FAIL post-restart helloworld"; exit 1
+      - name: Verify the MongoDB workflow run created no SQLite databases
+        if: inputs.mongodb_workflow_store && always()
+        run: |
+          if find "$WORK" -type f -name '*.db' -print | grep .; then
+            exit 1
+          fi
       - name: Collect
         if: always()
         run: |
