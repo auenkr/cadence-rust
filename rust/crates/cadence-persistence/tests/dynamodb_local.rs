@@ -581,6 +581,35 @@ impl Intercept for LoseMutationCommitReply {
     }
 }
 
+fn lose_mutation_commit_reply(client: &Client, receipt_key: String) -> DynamoExecutionStore {
+    let config = client
+        .config()
+        .to_builder()
+        .retry_config(RetryConfig::standard().with_max_attempts(1))
+        .interceptor(LoseMutationCommitReply {
+            receipt_key,
+            publishing: AtomicBool::new(false),
+            lost_reply: AtomicBool::new(false),
+        })
+        .build();
+    DynamoExecutionStore::new(DynamoTable::new(Client::from_conf(config), TEST_TABLE))
+}
+
+async fn write_legacy_receipt(client: &Client, shard: i32, request: impl serde::Serialize) {
+    let digest: String = openssl::sha::sha256(&serde_json::to_vec(&request).unwrap())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    client
+        .put_item()
+        .table_name(TEST_TABLE)
+        .item("pk", AttributeValue::S(format!("history-write#{shard}")))
+        .item("sk", AttributeValue::S(format!("v1#{digest}")))
+        .send()
+        .await
+        .unwrap();
+}
+
 async fn verify_mutation_receipts(client: &Client, store: &DynamoExecutionStore) {
     const SHARD: i32 = 18;
     let table = DynamoTable::new(client.clone(), TEST_TABLE);
@@ -639,19 +668,7 @@ async fn verify_mutation_receipts(client: &Client, store: &DynamoExecutionStore)
         current_timestamp_unix_nanos: 0,
         ..a.clone()
     };
-    let legacy = LegacyWrite::Update(&legacy_request);
-    let digest: String = openssl::sha::sha256(&serde_json::to_vec(&legacy).unwrap())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    client
-        .put_item()
-        .table_name(TEST_TABLE)
-        .item("pk", AttributeValue::S(format!("history-write#{SHARD}")))
-        .item("sk", AttributeValue::S(format!("v1#{digest}")))
-        .send()
-        .await
-        .unwrap();
+    write_legacy_receipt(client, SHARD, LegacyWrite::Update(&legacy_request)).await;
     // The second A is a new operation with identical state, timestamp and condition.
     a.mutation_id = Uuid::new_v4();
     store.update_workflow_execution(a.clone()).await.unwrap();
@@ -664,18 +681,8 @@ async fn verify_mutation_receipts(client: &Client, store: &DynamoExecutionStore)
     let buffered = event(2, EventType::WorkflowExecutionSignaled);
     ambiguous.update_workflow_mutation.new_buffered_events = Some(buffered.clone());
     ambiguous.update_workflow_mutation.tasks_by_category = [(TRANSFER, vec![task(5)])].into();
-    let config = client
-        .config()
-        .to_builder()
-        .retry_config(RetryConfig::standard().with_max_attempts(1))
-        .interceptor(LoseMutationCommitReply {
-            receipt_key: format!("v2#update#{}", ambiguous.mutation_id),
-            publishing: AtomicBool::new(false),
-            lost_reply: AtomicBool::new(false),
-        })
-        .build();
     let fault_store =
-        DynamoExecutionStore::new(DynamoTable::new(Client::from_conf(config), TEST_TABLE));
+        lose_mutation_commit_reply(client, format!("v2#update#{}", ambiguous.mutation_id));
     let error = fault_store
         .update_workflow_execution(ambiguous.clone())
         .await
@@ -726,6 +733,99 @@ async fn verify_mutation_receipts(client: &Client, store: &DynamoExecutionStore)
         .await
         .unwrap();
     assert_eq!(batches.items().len(), 1);
+}
+
+async fn verify_conflict_reset_receipts(client: &Client, store: &DynamoExecutionStore) {
+    const SHARD: i32 = 19;
+    let shards = DynamoShardStore::new(DynamoTable::new(client.clone(), TEST_TABLE));
+    let mut shard_row = ShardRow {
+        shard_id: SHARD,
+        ..shard(2)
+    };
+    shards.create_shard(shard_row.clone()).await.unwrap();
+    let mut create = create_request();
+    create.shard_id = SHARD;
+    create.new_workflow_snapshot.tasks_by_category.clear();
+    store.create_workflow_execution(create).await.unwrap();
+
+    let mut a = ConflictResolveWorkflowExecutionRequest {
+        mutation_id: Uuid::new_v4(),
+        shard_id: SHARD,
+        range_id: 2,
+        mode: ConflictResolveWorkflowMode::UpdateCurrent,
+        reset_workflow_snapshot: WorkflowSnapshot {
+            execution_info: WorkflowExecutionInfo {
+                execution_context: vec![1],
+                ..execution(BETA, 2)
+            },
+            condition: 2,
+            ..Default::default()
+        },
+        new_workflow_snapshot: None,
+        current_workflow_mutation: None,
+        workflow_request_mode: WorkflowRequestMode::New,
+        current_timestamp_unix_nanos: 101,
+    };
+    let load = || store.get_workflow_execution(SHARD, ALPHA, WORKFLOW, BETA);
+    store
+        .conflict_resolve_workflow_execution(a.clone())
+        .await
+        .unwrap();
+    assert_eq!(load().await.unwrap().execution_info.execution_context, [1]);
+
+    let mut b = a.clone();
+    b.mutation_id = Uuid::new_v4();
+    b.reset_workflow_snapshot.execution_info.execution_context = vec![2];
+    store
+        .conflict_resolve_workflow_execution(b.clone())
+        .await
+        .unwrap();
+    store
+        .conflict_resolve_workflow_execution(a.clone())
+        .await
+        .unwrap();
+    assert_eq!(load().await.unwrap().execution_info.execution_context, [2]);
+
+    #[derive(serde::Serialize)]
+    enum LegacyWrite<'a> {
+        Resolve(&'a ConflictResolveWorkflowExecutionRequest),
+    }
+    let legacy_request = ConflictResolveWorkflowExecutionRequest {
+        current_timestamp_unix_nanos: 0,
+        ..a.clone()
+    };
+    write_legacy_receipt(client, SHARD, LegacyWrite::Resolve(&legacy_request)).await;
+
+    // A new reset with the exact same snapshot and condition must still apply.
+    a.mutation_id = Uuid::new_v4();
+    let fault_store = lose_mutation_commit_reply(client, format!("v2#resolve#{}", a.mutation_id));
+    let error = fault_store
+        .conflict_resolve_workflow_execution(a.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&error, PersistenceError::Internal(detail) if detail.contains("injected lost reply")),
+        "{error:?}"
+    );
+    let state = load().await.unwrap();
+    assert_eq!(state.execution_info.execution_context, [1]);
+    assert_eq!(state.execution_info.next_event_id, 2);
+
+    b.mutation_id = Uuid::new_v4();
+    store.conflict_resolve_workflow_execution(b).await.unwrap();
+    shard_row.range_id = 3;
+    shards.update_shard(shard_row, 2).await.unwrap();
+    assert!(matches!(
+        store.conflict_resolve_workflow_execution(a.clone()).await,
+        Err(PersistenceError::ShardOwnershipLost {
+            actual_range_id: 3,
+            ..
+        })
+    ));
+    a.range_id = 3;
+    a.current_timestamp_unix_nanos += 1;
+    store.conflict_resolve_workflow_execution(a).await.unwrap();
+    assert_eq!(load().await.unwrap().execution_info.execution_context, [2]);
 }
 
 async fn write_executions(store: &DynamoExecutionStore) {
@@ -953,6 +1053,7 @@ async fn read_executions(store: &DynamoExecutionStore) {
     store.create_history_tasks(tasks).await.unwrap();
 
     let reset = ConflictResolveWorkflowExecutionRequest {
+        mutation_id: Uuid::new_v4(),
         shard_id: 17,
         range_id: 2,
         mode: ConflictResolveWorkflowMode::UpdateCurrent,
@@ -2119,6 +2220,7 @@ async fn dynamodb_local_restart() {
             interrupt_history_delete(history.as_ref(), &client).await;
             write_executions(&executions).await;
             verify_mutation_receipts(&client, &executions).await;
+            verify_conflict_reset_receipts(&client, &executions).await;
             write_production_tasks(store.as_ref()).await;
             leave_interrupted_stage(&client).await;
             assert!(configs.fetch_latest_config(0).await.unwrap().is_none());

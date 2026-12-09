@@ -528,6 +528,9 @@ pub struct UpdateWorkflowExecutionRequest {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "dynamodb", derive(serde::Serialize))]
 pub struct ConflictResolveWorkflowExecutionRequest {
+    /// Unique to this logical reset. Retain it when retrying the same reset.
+    #[cfg_attr(feature = "dynamodb", serde(skip))]
+    pub mutation_id: uuid::Uuid,
     pub shard_id: i32,
     pub range_id: i64,
     pub mode: ConflictResolveWorkflowMode,
