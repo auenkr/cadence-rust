@@ -78,6 +78,12 @@ jobs:
           git -C /tmp/cs checkout -q "${{ inputs.samples_ref || 'cc365fe999740e61b1bca45816fedd5b6adaa876' }}"
           git -C /tmp/cs log -1 --format='samples %H' | tee out/samples.txt
           cd /tmp/cs && mkdir -p bin
+          if [[ "$DYNAMODB_WORKFLOW_STORE" == true ]]; then
+            # Keep the sample's activity pending past its three-second timer.
+            timer=cmd/samples/recipes/timer/workflow.go
+            sed -i '/"math\/rand"/d; s/time.Second \* time.Duration(rand.Intn(10))/5 * time.Second/' "$timer"
+            grep -Fq 'timeNeededToProcess := 5 * time.Second' "$timer"
+          fi
           export GOTOOLCHAIN=auto
           for s in helloworld signalcounter timer childworkflow; do go build -p 2 -o bin/$s ./cmd/samples/recipes/$s; done
       - name: Stage service configuration
@@ -256,10 +262,13 @@ jobs:
         run: |
           cli=$GITHUB_WORKSPACE/out/cadence-cli
           for i in $(seq 1 40); do
-            $cli $CLI_FLAGS domain register --rd 1 && break; sleep 5
+            if "$cli" $CLI_FLAGS domain register --rd 1; then break; fi
+            if "$cli" $CLI_FLAGS domain describe > out/domain.txt 2>&1; then break; fi
+            sleep 5
           done
           sleep 10
-          $cli $CLI_FLAGS domain describe | tee out/domain.txt
+          "$cli" $CLI_FLAGS domain describe > out/domain.txt
+          cat out/domain.txt
       - name: Worker checks
         run: |
           cli=$GITHUB_WORKSPACE/out/cadence-cli
@@ -329,9 +338,12 @@ jobs:
             exit 1
           fi
           printf '%s\n' "$id" | tee "$evidence/recovery-workflow-id.txt"
+          run_id=$(sed -nE 's/.*"RunID"[[:space:]]*:[[:space:]]*"([[:xdigit:]-]+)".*/\1/p' "$evidence/recovery-client.log")
+          [[ "$run_id" =~ ^[[:xdigit:]-]{36}$ ]]
+          printf '%s\n' "$run_id" | tee "$evidence/recovery-run-id.txt"
           ready=false
           for attempt in {1..20}; do
-            if "$cli" $CLI_FLAGS workflow show -w "$id" > "$evidence/recovery-history-ready.txt" 2>&1 &&
+            if "$cli" $CLI_FLAGS workflow show -w "$id" -r "$run_id" > "$evidence/recovery-history-ready.txt" 2>&1 &&
               grep -qi DecisionTaskCompleted "$evidence/recovery-history-ready.txt"; then
               ready=true
               break
@@ -351,7 +363,7 @@ jobs:
           done
           if worker_running; then echo "Signal worker $worker_pid did not stop"; exit 1; fi
           bin/signalcounter -m signal -w "$id" -sig 3 >> "$evidence/recovery-client.log" 2>&1
-          "$cli" $CLI_FLAGS workflow show -w "$id" > "$evidence/recovery-history-before.txt"
+          "$cli" $CLI_FLAGS workflow show -w "$id" -r "$run_id" > "$evidence/recovery-history-before.txt"
           grep -i WorkflowExecutionSignaled "$evidence/recovery-history-before.txt"
       - name: Restart services and run again
         env:
@@ -359,6 +371,7 @@ jobs:
           MONGODB_VISIBILITY_STORE: ${{ inputs.mongodb_visibility_store }}
           MONGODB_WORKFLOW_STORE: ${{ inputs.mongodb_workflow_store }}
         run: |
+          trap 'echo $? > "$GITHUB_WORKSPACE/out/restart.exit"' EXIT
           T=$CARGO_TARGET_DIR/debug
           pkill -f "$T/cadence-" || true
           sleep 5
@@ -435,12 +448,13 @@ jobs:
               cd /tmp/cs
               nohup bin/signalcounter -m worker > "$GITHUB_WORKSPACE/out/recovery-worker.log" 2>&1 &
               id=$(cat "$GITHUB_WORKSPACE/out/recovery-workflow-id.txt")
+              run_id=$(cat "$GITHUB_WORKSPACE/out/recovery-run-id.txt")
               before=$(grep -ci DecisionTaskCompleted "$GITHUB_WORKSPACE/out/recovery-history-before.txt" || true)
               for attempt in {1..30}; do
-                "$cli" $CLI_FLAGS workflow show -w "$id" > "$GITHUB_WORKSPACE/out/recovery-history-after.txt" 2>&1
+                "$cli" $CLI_FLAGS workflow show -w "$id" -r "$run_id" > "$GITHUB_WORKSPACE/out/recovery-history-after.txt" 2>&1
                 after=$(grep -ci DecisionTaskCompleted "$GITHUB_WORKSPACE/out/recovery-history-after.txt" || true)
                 if [[ "$after" -gt "$before" ]]; then
-                  printf 'Workflow %s progressed after SDK worker, database, and service restart\n' "$id"
+                  printf 'Workflow %s run %s progressed after SDK worker, database, and service restart\n' "$id" "$run_id"
                   exit 0
                 fi
                 sleep 2
@@ -472,9 +486,8 @@ jobs:
       - name: Verify native workflow persistence created no SQLite databases
         if: always() && (inputs.mongodb_workflow_store || inputs.dynamodb_workflow_store)
         run: |
-          if find "$WORK" -type f \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' \) -print | grep .; then
-            exit 1
-          fi
+          find "$WORK" -type f \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' \) -print > out/sqlite-databases.txt
+          test ! -s out/sqlite-databases.txt
       - name: Collect
         if: always()
         run: |
