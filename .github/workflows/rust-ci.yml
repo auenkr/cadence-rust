@@ -759,7 +759,7 @@ jobs:
                 features=(--features "$PKG/dynamodb") ;;
             esac
           fi
-          cargo clippy $SEL "${features[@]}" --all-targets -- -D warnings 2>&1 | tee clippy.log
+          cargo clippy --locked $SEL "${features[@]}" --all-targets -- -D warnings 2>&1 | tee clippy.log
           result=${PIPESTATUS[0]}
           echo "$result" > clippy.exit
           exit "$result"
@@ -792,7 +792,7 @@ jobs:
                 features=(--features "$PKG/dynamodb") ;;
             esac
           fi
-          cargo test $SEL "${features[@]}" 2>&1 | tee test.log
+          cargo test --locked $SEL "${features[@]}" 2>&1 | tee test.log
           result=${PIPESTATUS[0]}
           echo "$result" > test.exit
           exit "$result"
