@@ -23,7 +23,7 @@ function queueState(domainId, taskList) {
   const dynamo = (operation, args) => JSON.parse(command('aws', [
     'dynamodb', operation, '--endpoint-url', process.env.AWS_ENDPOINT_URL_DYNAMODB,
     '--table-name', process.env.CADENCE_MATCHING_DYNAMODB_TABLE, '--output', 'json', ...args,
-  ]));
+  ]) || '{}');
   const get = (pk, sk) => dynamo('get-item', [
     '--consistent-read', '--key', JSON.stringify({ pk: { S: pk }, sk: { S: sk } }),
   ])?.Item;
@@ -59,7 +59,7 @@ async function runDynamoRestart({ call, domain, domainId, frontendPeer, work, st
     input: { data: Buffer.from('"restart-proof"\n') },
   });
   const state = () => queueState(domainId, taskList);
-  const queued = await waitUntil(state, row => row.range > 0 && row.taskIds.length === 1, 'durable first decision task');
+  const queued = await waitUntil(state, row => row.range > 0 && row.taskIds.length === 1, 'durable first decision task', 60);
   const stopped = await stopRust();
   assert.equal(stopped.signal, 'SIGKILL');
   command('docker', ['restart', process.env.CADENCE_MATCHING_DYNAMODB_CONTAINER]);
@@ -82,7 +82,13 @@ async function runDynamoRestart({ call, domain, domainId, frontendPeer, work, st
   assert.match(sdk, /Existing Go SDK resumed and completed the pre-restart workflow\/activity/);
   const acknowledged = await waitUntil(state, row => row.range > queued.range && row.taskIds.length === 0,
     'new lease and acknowledged decision queue', 60);
-  const evidence = { workflowId, runId: started.runId, taskList, queued, recovered, stopped, acknowledged };
+  const response = await call('WorkflowAPI', 'GetWorkflowExecutionHistory', {
+    domain, workflowExecution: { workflowId, runId: started.runId },
+  });
+  const completed = response.history.events.filter(event => event.workflowExecutionCompletedEventAttributes);
+  assert.equal(completed.length, 1);
+  const evidence = { workflowId, runId: started.runId, taskList, queued, recovered, stopped, acknowledged,
+    workflowCompletionEvents: completed.length };
   fs.writeFileSync(path.join(work, 'dynamodb-matching-restart.json'), JSON.stringify(evidence, null, 2) + '\n');
   console.log(JSON.stringify({ dynamodbMatchingSdkRestart: evidence }));
 }

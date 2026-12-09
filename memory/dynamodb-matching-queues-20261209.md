@@ -1,0 +1,83 @@
+# DynamoDB Matching queues
+
+The branch `t3/dynamodb-matching-queues` integrates the tested History checkpoint
+`04bf99417`. Matching queue operations use an independent item namespace in the
+native DynamoDB table. The production launcher exposes the narrow queue override
+in the standalone Rust Matching process when built with the `dynamodb` feature.
+
+```yaml
+persistence:
+  matchingQueueDynamoDB:
+    table: cadence-matching
+    bootstrap: false
+```
+
+The AWS SDK supplies region, credentials and optional endpoint. `bootstrap:
+true` creates and initializes the table. `bootstrap: false` validates existing
+keys and schema. Keep the supported default and visibility stores in the same
+configuration. Domain reads, operational config, dynamic config and semaphore
+stores remain on the Go-compatible backend. Deployments changing storage need
+a queue migration or a drained source queue before cutover. The override
+applies to legacy and byte-preserving queue operations through the same adapter.
+
+## Storage and behavior
+
+- The queue partition hashes the domain UUID, task type, and untouched Go name
+  bytes. Rows retain the original identity. Fixed-width sort keys order signed
+  task IDs. Payloads use the existing Matching byte-preserving Thrift codecs
+  and SQL RunID parsing. Each task row uses its source domain. The owner
+  partition is the authority for leases and writes.
+- The list record retains a monotonic range across fenced deletion and
+  recreation. A revision condition serializes owner changes with concurrent
+  ack or configuration updates. Completion removes only a committed task
+  generation it observed. Range completion respects the caller's limit and
+  physical reclamation is retry-safe.
+- Appends reserve task IDs in staging transactions of up to eight tasks, each
+  with a lease and stage condition. A later transaction validates the lease and
+  atomically commits the stage plus a content-addressed receipt. Readers
+  exclude pending or abandoned stage rows. A same-range replay of the
+  identical logical batch succeeds without recreating acknowledged tasks.
+  Conflicting task IDs roll back the attempt. A receipt lookup reconciles
+  ambiguous publication responses.
+- Stage references and a conditional abandon transition allow resumable
+  cleanup. An append that encounters a reservation more than five minutes old
+  attempts to reclaim it. The explicit `reap_expired_stages` operation can also
+  sweep abandoned attempts. Configure the sweep cutoff conservatively when
+  running it independently.
+- An encoded task or task-list blob is bounded to 380 KiB and a queue name is
+  bounded to 8 KiB. A batch can span multiple transactions without publishing
+  partially. The latter bound exceeds Go's default 1,000-byte limit. Legacy
+  maintenance listings page in logical key order and scan the table. Native
+  queue reads use strongly consistent ordered DynamoDB queries.
+
+## Remaining work
+
+- Committed guards, receipts and deleted list tombstones are retained. Define
+  reclamation from queue watermarks, client retry windows and lease retention
+  before enabling TTL. Add a periodic sweep for untouched abandoned stages and
+  scale maintenance scans with a dedicated index. A Go Worker on a separate
+  default store cannot run its scavenger against DynamoDB queues.
+- The mixed workflow gate covers a workflow decision persisted before Rust
+  Matching and DynamoDB Local restart, followed by activity and workflow
+  completion through the existing Go SDK. Further qualification needs wider
+  SDK cases, two Matching hosts and cloud DynamoDB fault and throughput tests.
+- Full-service DynamoDB registration stays gated. History, Frontend, visibility,
+  semaphore, worker persistence and all-Rust SDK coverage remain outside this
+  Matching-only checkpoint. See [History follow-up](dynamodb-history-mutable-state-20261209.md).
+
+## Reproduction
+
+Run through the standard public GitHub Actions runners.
+
+```sh
+gh workflow run rust-ci.yml --ref t3/dynamodb-matching-queues -f clean_target=true -f dynamodb_local=true
+gh workflow run matching-dynamodb-mixed-gate.yml --ref t3/dynamodb-matching-queues
+```
+
+The persistence gate runs write and read in separate Rust processes with a
+database restart in between. It exercises concurrent acquisition and exact
+append, a 105-task batch with more than 4 MiB of data, rejected late-chunk
+collision, ordered pagination, byte-preserving reads, cross-domain writes,
+ack deletion, replay without resurrection, abandoned-stage cleanup and
+old-owner fencing. The mixed gate uses Go Frontend, History and Worker on
+SQLite, with the original Ringpop peer provider and no Go Matching.

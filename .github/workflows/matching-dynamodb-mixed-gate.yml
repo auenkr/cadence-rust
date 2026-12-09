@@ -93,7 +93,8 @@ jobs:
           tail -80 out/gate/probe.log || true
           test "$result" = 0
           test -s out/gate/rust-matching/dynamodb-matching-restart.json
-          jq -e '.goMatchingStarted == false' out/gate/results.json
+          jq -e '.goMatchingStarted == false and .goServicesAliveAfterProbe == true and
+            (.goServices | sort) == ["frontend", "history", "worker"]' out/gate/results.json
       - uses: actions/upload-artifact@v5
         if: always()
         with:
