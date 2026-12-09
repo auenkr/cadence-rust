@@ -46,7 +46,7 @@ def trace_rows(path, samples, traced):
                 key = tuple(bytes.fromhex(row[name]).decode() for name in ("wf_hex", "run_hex"))
                 if key in measured:
                     matching[(*key, int(row["schedule"]))][stage].append(row)
-            if "DTRACE " in line and "history-" in line.split("|", 1)[0]:
+            if "DTRACE epoch_ns=" in line and "history-" in line.split("|", 1)[0]:
                 row = fields(line, "DTRACE ")
                 key = row.get("wf"), row.get("run")
                 stage = row["stage"]
