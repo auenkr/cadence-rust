@@ -2,6 +2,7 @@
 //! publication commits or is abandoned. The publication guard is also the
 //! visibility boundary for workflow state and every task in a large batch.
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use aws_sdk_dynamodb::types::{ConditionCheck, Delete, Put, TransactWriteItem};
 
@@ -62,7 +63,7 @@ impl DynamoExecutionStore {
                 if let Some(old) = &old {
                     let owner = stage_id(old)?;
                     previous = Some(owner);
-                    match self.recover_queue_stage(owner).await? {
+                    match self.wait_for_queue_owner(owner).await? {
                         Stage::Committed => {
                             if get_str(old, "hash").map_err(error)? != fingerprint {
                                 return Err(task_conflict(position));
@@ -143,6 +144,21 @@ impl DynamoExecutionStore {
                 abandon(&self.table, stage).await?;
                 return self.queue_stage(stage).await;
             }
+        }
+        Ok(state)
+    }
+
+    async fn wait_for_queue_owner(&self, stage: &str) -> Result<Stage> {
+        let mut state = self.recover_queue_stage(stage).await?;
+        // A racing retry can observe reservations before the original
+        // operation installs its receipt. Give that publication time to
+        // resolve before returning a retryable error.
+        for delay_ms in [20, 40, 80, 160, 320, 640] {
+            if state != Stage::Staging {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            state = self.queue_stage(stage).await?;
         }
         Ok(state)
     }
