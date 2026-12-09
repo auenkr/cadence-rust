@@ -5,8 +5,9 @@ use std::{path::Path, sync::Arc};
 use mongodb::{
     bson::{doc, spec::BinarySubtype, Binary, Document},
     error::{Error as DriverError, ErrorKind, WriteFailure},
-    options::{ClientOptions, Credential, ServerAddress, WriteConcern},
-    sync::{Client, Database},
+    options::{ClientOptions, Credential, ReadConcern, ServerAddress, WriteConcern},
+    sync::{Client, ClientSession, Database},
+    IndexModel,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -18,8 +19,10 @@ use crate::{
 
 mod history;
 mod shard;
+mod task;
 pub use history::MongoHistoryV2Store;
 pub use shard::MongoShardStore;
+pub use task::MongoMatchingTaskStore;
 
 pub const PLUGIN_NAME: &str = "mongodb";
 pub const SCHEMA_VERSION: &str = "0.1";
@@ -104,6 +107,30 @@ async fn blocking<T: Send + 'static, E: Send + 'static>(
     tokio::task::spawn_blocking(operation)
         .await
         .map_err(join_error)?
+}
+
+fn unique_index(name: &str, keys: Document) -> IndexModel {
+    IndexModel::builder()
+        .keys(keys)
+        .options(
+            mongodb::options::IndexOptions::builder()
+                .name(name.to_owned())
+                .unique(true)
+                .build(),
+        )
+        .build()
+}
+
+fn transaction<T>(
+    client: &Client,
+    operation: impl FnMut(&mut ClientSession) -> Result<T, DriverError>,
+) -> Result<T, DriverError> {
+    let mut session = client.start_session().run()?;
+    session
+        .start_transaction()
+        .read_concern(ReadConcern::snapshot())
+        .write_concern(WriteConcern::majority())
+        .and_run(operation)
 }
 
 /// Go `InternalConfigStoreEntry`: MongoDB stores the timestamp at Unix-second precision.
@@ -215,6 +242,15 @@ impl MongoDb {
         let client = outside_runtime(|| Client::with_options(options))?;
         let database = client.database(database);
         Ok(Self { client, database })
+    }
+
+    fn require_replica_set(&self) -> anyhow::Result<()> {
+        let topology = self.database.run_command(doc! { "hello": 1 }).run()?;
+        anyhow::ensure!(
+            topology.get_str("setName").is_ok(),
+            "MongoDB workflow persistence requires a replica set"
+        );
+        Ok(())
     }
 
     pub fn plugin_name(&self) -> &'static str {

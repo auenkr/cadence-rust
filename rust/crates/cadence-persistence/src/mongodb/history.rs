@@ -4,13 +4,11 @@
 use async_trait::async_trait;
 use mongodb::{
     bson::{doc, Binary, Document},
-    options::{ReadConcern, WriteConcern},
     sync::{Client, ClientSession, Collection},
-    IndexModel,
 };
 use serde::{Deserialize, Serialize};
 
-use super::{binary, blocking, is_duplicate_key, MongoDb};
+use super::{binary, blocking, is_duplicate_key, transaction, unique_index, MongoDb};
 use crate::{
     history_branch,
     history_contract::{
@@ -25,7 +23,7 @@ use crate::{
 
 type DriverError = mongodb::error::Error;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Node {
     shard_id: i32,
     tree_id: String,
@@ -36,7 +34,7 @@ struct Node {
     data_encoding: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Branch {
     shard_id: i32,
     tree_id: String,
@@ -81,11 +79,7 @@ impl MongoHistoryV2Store {
             encoding,
         };
         outside_runtime(|| -> anyhow::Result<()> {
-            let topology = db.database.run_command(doc! { "hello": 1 }).run()?;
-            anyhow::ensure!(
-                topology.get_str("setName").is_ok(),
-                "MongoDB history persistence requires a replica set"
-            );
+            db.require_replica_set()?;
             store
                 .nodes
                 .create_index(unique_index(
@@ -154,36 +148,15 @@ impl MongoHistoryV2Store {
             Err(error) if is_duplicate_key(&error) => (),
             Err(error) => return Err(driver_error(error)),
         }
-        self.client
-            .start_session()
-            .run()
-            .and_then(|mut session| {
-                session
-                    .start_transaction()
-                    .read_concern(ReadConcern::snapshot())
-                    .write_concern(WriteConcern::majority())
-                    .and_run(|session| {
-                        self.tree_fences
-                            .update_one(key.clone(), doc! { "$inc": { "version": 1_i64 } })
-                            .session(&mut *session)
-                            .run()?;
-                        operation(session)
-                    })
-            })
-            .map_err(driver_error)
+        transaction(&self.client, |session| {
+            self.tree_fences
+                .update_one(key.clone(), doc! { "$inc": { "version": 1_i64 } })
+                .session(&mut *session)
+                .run()?;
+            operation(session)
+        })
+        .map_err(driver_error)
     }
-}
-
-fn unique_index(name: &str, keys: Document) -> IndexModel {
-    IndexModel::builder()
-        .keys(keys)
-        .options(
-            mongodb::options::IndexOptions::builder()
-                .name(name.to_owned())
-                .unique(true)
-                .build(),
-        )
-        .build()
 }
 
 fn canonical_uuid(id: &str) -> Result<String, E> {

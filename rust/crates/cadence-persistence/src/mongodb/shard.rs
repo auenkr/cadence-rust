@@ -7,7 +7,7 @@ use crate::history_sql::{HistoryPersistenceError as E, ShardRow, ShardStore};
 
 const SHARDS: &str = "shards";
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct ShardDocument {
     #[serde(rename = "_id")]
     shard_id: i32,
