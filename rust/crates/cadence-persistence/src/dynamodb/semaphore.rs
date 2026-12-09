@@ -367,7 +367,7 @@ impl SemaphorePersistence for DynamoSemaphoreStore {
 }
 
 
-fn semaphore_partition(domain: &GoString, name: &GoString) -> Result<String, AcquireError> {
+pub(super) fn semaphore_partition(domain: &GoString, name: &GoString) -> Result<String, AcquireError> {
     let id = Uuid::try_parse_ascii(domain.as_bytes())
         .map_err(|error| AcquireError::Invalid(error.to_string()))?;
     Ok(format!("semaphore#{id}#{}", digest(name.as_bytes())))

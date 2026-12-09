@@ -11,6 +11,7 @@ mod history_dlq;
 mod matching;
 mod publish;
 mod semaphore;
+mod semaphore_tasks;
 mod shards;
 mod visibility;
 
@@ -21,6 +22,7 @@ pub use history::{DynamoHistoryEvents, DynamoHistoryReader};
 pub use history_dlq::DynamoHistoryTaskDlqStore;
 pub use matching::DynamoMatchingTaskStore;
 pub use semaphore::DynamoSemaphoreStore;
+pub use semaphore_tasks::DynamoSemaphoreTaskStore;
 pub use shards::DynamoShardStore;
 pub use visibility::DynamoVisibilityStore;
 

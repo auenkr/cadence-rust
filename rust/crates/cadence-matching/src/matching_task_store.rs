@@ -237,7 +237,7 @@ pub async fn open_configured_semaphore_stores(
         if let Some(config) = persistence.dynamodb_default_config()? {
             #[cfg(feature = "dynamodb")]
             {
-                use cadence_persistence::dynamodb::{DynamoSemaphoreStore, DynamoTable};
+                use cadence_persistence::dynamodb::{DynamoSemaphoreStore, DynamoSemaphoreTaskStore, DynamoTable};
 
                 let table = DynamoTable::from_aws_environment(&config.keyspace).await;
                 if config.dynamodb_bootstrap {
@@ -245,11 +245,14 @@ pub async fn open_configured_semaphore_stores(
                 } else {
                     table.verify().await?;
                 }
-                let store = Arc::new(DynamoSemaphoreStore::new(table));
+                let store = Arc::new(DynamoSemaphoreStore::new(table.clone()));
+                let waiters = cadence_persistence::semaphore_tasks::SemaphoreTaskManager::new(
+                    DynamoSemaphoreTaskStore::new(table),
+                );
                 return Ok(ConfiguredSemaphoreStores {
                     legacy: store.clone(),
                     native: store,
-                    waiters: None,
+                    waiters: Some(Arc::new(waiters)),
                 });
             }
             #[cfg(not(feature = "dynamodb"))]

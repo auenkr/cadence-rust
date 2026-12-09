@@ -58,7 +58,7 @@ pub fn task_type_literal() -> &'static str {
 }
 
 /// Go `persistence.SemaphoreTask`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SemaphoreTask {
     pub task_id: i64,
     pub workflow_id: String,

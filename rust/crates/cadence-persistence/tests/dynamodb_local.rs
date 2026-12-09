@@ -12,7 +12,7 @@ use cadence_persistence::domain_audit::DomainAuditLog;
 use cadence_persistence::config_store::{ConfigStoreRow, ConfigWriteError};
 use cadence_persistence::dynamodb::{
     DynamoConfigStore, DynamoDomainStore, DynamoExecutionStore, DynamoHistoryEvents,
-    DynamoHistoryReader, DynamoHistoryTaskDlqStore, DynamoMatchingTaskStore, DynamoSemaphoreStore, DynamoShardStore,
+    DynamoHistoryReader, DynamoHistoryTaskDlqStore, DynamoMatchingTaskStore, DynamoSemaphoreStore, DynamoSemaphoreTaskStore, DynamoShardStore,
     DynamoTable, DynamoVisibilityStore,
 };
 use cadence_persistence::history_contract::*;
@@ -29,6 +29,9 @@ use cadence_persistence::matching_domain_metadata::{
 };
 use cadence_persistence::rate_limited::{
     PersistenceLimiter, RateLimitedExecutionStore, RateLimitedHistoryV2Store, RateLimitedNodeStore,
+};
+use cadence_persistence::semaphore_tasks::{
+    SemaphoreTask, SemaphoreTaskBucket, SemaphoreTaskError, SemaphoreTaskStore,
 };
 use cadence_persistence::semaphores::GrantOutcome;
 use cadence_persistence::semaphores_native::SemaphorePersistenceBytes;
@@ -1450,6 +1453,41 @@ async fn read_semaphore(table: &DynamoTable) {
     assert!(store.get_semaphore_ownership_by_token(&domain, &name, 0, token).await.unwrap().as_bytes().is_empty());
 }
 
+fn waiter_bucket() -> SemaphoreTaskBucket {
+    SemaphoreTaskBucket { domain_id: ALPHA.into(), semaphore_name: "waiter".into(), bucket: 0 }
+}
+
+fn waiter(task_id: i64) -> SemaphoreTask {
+    SemaphoreTask {
+        task_id, workflow_id: "workflow".into(), run_id: BETA.into(), hold_id: 9,
+        acquire_deadline: None, created_time: None,
+    }
+}
+
+async fn write_waiters(table: &DynamoTable) {
+    let store = DynamoSemaphoreTaskStore::new(table.clone());
+    let bucket = waiter_bucket();
+    let (one, two) = tokio::join!(store.claim_bucket(&bucket, 0), store.claim_bucket(&bucket, 0));
+    assert!(one.is_ok() || two.is_ok());
+    let current = store.get_bucket_state(&bucket).await.unwrap().range_id;
+    let current = store.claim_bucket(&bucket, current).await.unwrap().range_id;
+    let tasks: Vec<_> = (1..=100).map(waiter).collect();
+    assert!(matches!(store.create_tasks(&bucket, current - 1, &tasks).await, Err(SemaphoreTaskError::ConditionFailed(_))));
+    assert_eq!(store.get_tasks_count(&bucket, 0).await.unwrap(), 0);
+    store.create_tasks(&bucket, current, &tasks).await.unwrap();
+    store.update_bucket_state(&bucket, current, 31).await.unwrap();
+    store.range_complete_tasks(&bucket, 0, 31).await.unwrap();
+}
+
+async fn read_waiters(table: &DynamoTable) {
+    let store = DynamoSemaphoreTaskStore::new(table.clone());
+    let bucket = waiter_bucket();
+    assert_eq!(store.get_bucket_state(&bucket).await.unwrap().ack_level, 31);
+    assert_eq!(store.get_tasks_count(&bucket, 0).await.unwrap(), 69);
+    assert_eq!(store.get_tasks(&bucket, 31, 40, 3).await.unwrap(), (32..=34).map(waiter).collect::<Vec<_>>());
+    assert_eq!(store.get_tasks(&bucket, 99, 100, 10).await.unwrap(), vec![waiter(100)]);
+}
+
 fn semaphore_identity() -> (GoString, GoString, GoString) {
     (ALPHA.into(), vec![0, 255].into(), vec![255, 0].into())
 }
@@ -1734,6 +1772,7 @@ async fn dynamodb_local_restart() {
             write_domain_replication(&domains).await;
             write_audit(&domains);
             write_semaphore(&table).await;
+            write_waiters(&table).await;
             write_visibility(&table).await;
             write_history_dlq(&table).await;
             assert_eq!(domains.metadata_version().unwrap(), 0);
@@ -1813,6 +1852,7 @@ async fn dynamodb_local_restart() {
             read_domain_replication(&domains);
             read_audit(&domains);
             read_semaphore(&table).await;
+            read_waiters(&table).await;
             read_visibility(&table);
             read_history_dlq(&table).await;
             assert_eq!(domains.metadata_version().unwrap(), 3);
