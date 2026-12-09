@@ -927,7 +927,7 @@ def worker_cassandra_purge_gate():
                                   'queue_metadata WHERE queue_type = 1;')
         return (entries[0]['cluster_ack_level'] or {}) if entries else {}
 
-    migration = (root / 'rust/sql/cassandra-domain-replication-queue-fence.cql').read_text()
+    migration = (root / 'rust/sql/cassandra-domain-replication-queue-fence.cql').read_text().strip()
     if guarded:
         # Reuse the pinned CQL, the compiled production Rust persistence adapter
         # and an isolated keyspace to deterministically pause between allocation and LWT.

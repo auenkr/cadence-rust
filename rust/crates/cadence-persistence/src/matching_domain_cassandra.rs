@@ -221,7 +221,12 @@ impl CassandraDomainMetadataPersistence {
         let session = self.driver.session();
         let insert = self.driver.run(session.query_unpaged(
             DOMAIN_QUEUE_METADATA_INSERT,
-            (queue_type, HashMap::<String, i64>::new(), 0_i64, current_time),
+            (
+                queue_type,
+                HashMap::<String, i64>::new(),
+                0_i64,
+                current_time,
+            ),
         ));
 
         // Go rereads even when the insert succeeds because a writer may
@@ -270,7 +275,8 @@ impl CassandraDomainMetadataPersistence {
         // conditional batch commits invalidates this candidate even if its row
         // has already been deleted.
         let watermark = self.queue_watermark()?;
-        let (levels, _) = self.ensure_queue_metadata(DOMAIN_REPLICATION_QUEUE_TYPE, current_time)?;
+        let (levels, _) =
+            self.ensure_queue_metadata(DOMAIN_REPLICATION_QUEUE_TYPE, current_time)?;
         let tail = self.queue_last_message_id(DOMAIN_REPLICATION_QUEUE_TYPE)?;
         let id = levels
             .into_values()
