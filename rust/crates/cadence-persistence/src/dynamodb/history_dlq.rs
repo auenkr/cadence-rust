@@ -20,7 +20,11 @@ impl DynamoHistoryTaskDlqStore {
         Self { table }
     }
 
-    pub async fn insert_task(&self, partition: DlqPartition<'_>, row: DlqTaskWrite<'_>) -> Result<()> {
+    pub async fn insert_task(
+        &self,
+        partition: DlqPartition<'_>,
+        row: DlqTaskWrite<'_>,
+    ) -> Result<()> {
         let mut item = key(&partition_key(partition)?, &task_sort_key(row.task.key));
         set_level(&mut item, row.task.key);
         item.insert("data".into(), binary(row.task.payload.data));
@@ -56,13 +60,18 @@ impl DynamoHistoryTaskDlqStore {
         };
         let mut rows = Vec::new();
         loop {
-            let output = self.table.query(&partition)
+            let output = self
+                .table
+                .query(&partition)
                 .key_condition_expression("pk = :pk AND sk BETWEEN :min AND :max")
                 .expression_attribute_values(":min", string(&min))
                 .expression_attribute_values(":max", string(&max))
                 .limit(size - rows.len() as i32)
                 .set_exclusive_start_key(cursor)
-                .send().await.map_err(sdk_error).map_err(error)?;
+                .send()
+                .await
+                .map_err(sdk_error)
+                .map_err(error)?;
             for mut item in output.items.unwrap_or_default() {
                 if get_str(&item, "sk").map_err(error)? == max {
                     return Ok((rows, Vec::new()));
@@ -77,7 +86,15 @@ impl DynamoHistoryTaskDlqStore {
             }
             cursor = output.last_evaluated_key.filter(|key| !key.is_empty());
             if rows.len() == size as usize || cursor.is_none() {
-                let token = cursor.map(|key| get_str(&key, "sk").map(str::as_bytes).map(<[u8]>::to_vec).map_err(error)).transpose()?.unwrap_or_default();
+                let token = cursor
+                    .map(|key| {
+                        get_str(&key, "sk")
+                            .map(str::as_bytes)
+                            .map(<[u8]>::to_vec)
+                            .map_err(error)
+                    })
+                    .transpose()?
+                    .unwrap_or_default();
                 return Ok((rows, token));
             }
         }
@@ -88,14 +105,24 @@ impl DynamoHistoryTaskDlqStore {
         let max = task_sort_key(max);
         let mut cursor = None;
         loop {
-            let output = self.table.query(&partition)
+            let output = self
+                .table
+                .query(&partition)
                 .key_condition_expression("pk = :pk AND sk < :max")
                 .expression_attribute_values(":max", string(&max))
                 .projection_expression("sk")
                 .set_exclusive_start_key(cursor)
-                .send().await.map_err(sdk_error).map_err(error)?;
+                .send()
+                .await
+                .map_err(sdk_error)
+                .map_err(error)?;
             for item in output.items.unwrap_or_default() {
-                publish::delete(&self.table, &partition, get_str(&item, "sk").map_err(error)?).await?;
+                publish::delete(
+                    &self.table,
+                    &partition,
+                    get_str(&item, "sk").map_err(error)?,
+                )
+                .await?;
             }
             cursor = output.last_evaluated_key.filter(|key| !key.is_empty());
             if cursor.is_none() {
@@ -104,20 +131,34 @@ impl DynamoHistoryTaskDlqStore {
         }
     }
 
-    pub async fn read_acks(&self, shard: i32, domain: &str, scope: &str, name: &str) -> Result<Vec<DlqAck>> {
+    pub async fn read_acks(
+        &self,
+        shard: i32,
+        domain: &str,
+        scope: &str,
+        name: &str,
+    ) -> Result<Vec<DlqAck>> {
         let partition = ack_partition(shard);
         let mut cursor = None;
         let mut rows = Vec::new();
         loop {
-            let output = self.table.query(&partition)
+            let output = self
+                .table
+                .query(&partition)
                 .set_exclusive_start_key(cursor)
-                .send().await.map_err(sdk_error).map_err(error)?;
+                .send()
+                .await
+                .map_err(sdk_error)
+                .map_err(error)?;
             for item in output.items.unwrap_or_default() {
                 let row_domain = get_str(&item, "domain").map_err(error)?;
                 let row_scope = get_str(&item, "scope").map_err(error)?;
                 let row_name = get_str(&item, "name").map_err(error)?;
                 if !domain.is_empty()
-                    && (domain != row_domain || (!scope.is_empty() && !name.is_empty() && (scope != row_scope || name != row_name)))
+                    && (domain != row_domain
+                        || (!scope.is_empty()
+                            && !name.is_empty()
+                            && (scope != row_scope || name != row_name)))
                 {
                     continue;
                 }
@@ -125,7 +166,8 @@ impl DynamoHistoryTaskDlqStore {
                     domain_id: row_domain.to_owned(),
                     scope: row_scope.to_owned(),
                     name: row_name.to_owned(),
-                    category: i32::try_from(get_i64(&item, "category").map_err(error)?).map_err(invalid)?,
+                    category: i32::try_from(get_i64(&item, "category").map_err(error)?)
+                        .map_err(invalid)?,
                     key: read_level(&item)?,
                 });
             }
@@ -136,8 +178,16 @@ impl DynamoHistoryTaskDlqStore {
         }
     }
 
-    pub async fn write_ack(&self, partition: DlqPartition<'_>, level: DlqKey, if_not_exists: bool) -> Result<()> {
-        let mut item = key(&ack_partition(partition.shard_id), &partition_identity(partition)?);
+    pub async fn write_ack(
+        &self,
+        partition: DlqPartition<'_>,
+        level: DlqKey,
+        if_not_exists: bool,
+    ) -> Result<()> {
+        let mut item = key(
+            &ack_partition(partition.shard_id),
+            &partition_identity(partition)?,
+        );
         item.insert("domain".into(), string(partition.domain_id));
         item.insert("scope".into(), string(partition.scope));
         item.insert("name".into(), string(partition.name));
@@ -147,25 +197,46 @@ impl DynamoHistoryTaskDlqStore {
     }
 
     async fn put(&self, item: Item, if_not_exists: bool) -> Result<()> {
-        let mut put = self.table.client.put_item().table_name(&self.table.name).set_item(Some(item));
+        let mut put = self
+            .table
+            .client
+            .put_item()
+            .table_name(&self.table.name)
+            .set_item(Some(item));
         if if_not_exists {
             put = put.condition_expression(ABSENT);
         }
         match put.send().await {
             Ok(_) => Ok(()),
-            Err(err) if if_not_exists && err.as_service_error().is_some_and(|err| err.is_conditional_check_failed_exception()) => Ok(()),
+            Err(err)
+                if if_not_exists
+                    && err
+                        .as_service_error()
+                        .is_some_and(|err| err.is_conditional_check_failed_exception()) =>
+            {
+                Ok(())
+            }
             Err(err) => Err(error(sdk_error(err))),
         }
     }
 }
 
 fn partition_key(partition: DlqPartition<'_>) -> Result<String> {
-    Ok(format!("history-dlq#{}#{}", partition.shard_id, partition_identity(partition)?))
+    Ok(format!(
+        "history-dlq#{}#{}",
+        partition.shard_id,
+        partition_identity(partition)?
+    ))
 }
 
 fn partition_identity(partition: DlqPartition<'_>) -> Result<String> {
-    let bytes = serde_json::to_vec(&(partition.domain_id, partition.scope, partition.name, partition.category))
-        .map_err(invalid)?;
+    let bytes = serde_json::to_vec(&(
+        partition.domain_id,
+        partition.scope,
+        partition.name,
+        partition.category,
+    ))
+    .map_err(invalid)?;
     Ok(crate::dynamodb::publish::digest(&bytes))
 }
 
@@ -174,8 +245,12 @@ fn ack_partition(shard: i32) -> String {
 }
 
 fn task_sort_key(key: DlqKey) -> String {
-    format!("{:x}#{:016x}#{:016x}", u8::from(key.scheduled_nanos.is_some()),
-        ordered_i64(key.scheduled_nanos.unwrap_or_default()), ordered_i64(key.task_id))
+    format!(
+        "{:x}#{:016x}#{:016x}",
+        u8::from(key.scheduled_nanos.is_some()),
+        ordered_i64(key.scheduled_nanos.unwrap_or_default()),
+        ordered_i64(key.task_id)
+    )
 }
 
 fn set_level(item: &mut Item, key: DlqKey) {
@@ -187,8 +262,10 @@ fn set_level(item: &mut Item, key: DlqKey) {
 
 fn read_level(item: &Item) -> Result<DlqKey> {
     Ok(DlqKey {
-        scheduled_nanos: item.contains_key("scheduled_nanos")
-            .then(|| get_i64(item, "scheduled_nanos").map_err(error)).transpose()?,
+        scheduled_nanos: item
+            .contains_key("scheduled_nanos")
+            .then(|| get_i64(item, "scheduled_nanos").map_err(error))
+            .transpose()?,
         task_id: get_i64(item, "task_id").map_err(error)?,
     })
 }
