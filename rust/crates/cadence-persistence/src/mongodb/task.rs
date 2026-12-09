@@ -381,7 +381,7 @@ impl MatchingTaskStoreBytes for MongoMatchingTaskStore {
                     .run()?;
                 let ids = cursor
                     .iter(&mut *session)
-                    .map(|row| Ok(row?.task_id))
+                    .map(|row| row.map(|task| task.task_id))
                     .collect::<std::result::Result<Vec<_>, _>>()?;
                 if ids.is_empty() {
                     return Ok(0);
