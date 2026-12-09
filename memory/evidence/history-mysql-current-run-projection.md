@@ -70,8 +70,17 @@ The runs below use `ed6efe0eff5f2704bd5c08e47ba05a3c80cff297` with the same Rust
 
 | Run | Scope | Conclusion |
 | --- | --- | --- |
-| [48397203553](https://github.com/auenkr/cadence-rust/actions/runs/48397203553) | Fresh uncached Clippy followed by workspace tests | In progress |
-| [48397204659](https://github.com/auenkr/cadence-rust/actions/runs/48397204659) | MySQL mixed SDK and two-host History recovery, Go Worker, idle 20 | In progress |
+| [48397203553](https://github.com/auenkr/cadence-rust/actions/runs/48397203553) | Fresh uncached Clippy followed by workspace tests | Success |
+| [48397204659](https://github.com/auenkr/cadence-rust/actions/runs/48397204659) | MySQL mixed SDK and two-host History recovery, Go Worker, idle 20 | Success |
 | [48397203499](https://github.com/auenkr/cadence-rust/actions/runs/48397203499) | MySQL 900-second restart/fault soak, Go Worker, idle 20 | In progress |
 
 [48397363499](https://github.com/auenkr/cadence-rust/actions/runs/48397363499) was dispatched at `a29eb89ac7003e4719fe3c2db250b3aa6b38af3b`, also with the same Rust tree. It runs the stock MySQL open-loop interoperability smoke with Go Frontend, Matching and Worker in both arms. The Rust arm has standalone Rust History and no running Go History. It uses the stock pool settings and is separate from the idle-20 recovery gates. The workflow bypasses the already full repository Actions cache for fresh builds.
+
+The clean workspace run passed formatting, Clippy with warnings denied, and 4,092 tests across 59 suites, with zero failures and 45 ignored. [Workspace logs](https://github.com/auenkr/cadence-rust/actions/runs/48397203553/artifacts/16333995037)
+
+The mixed MySQL lane passed all 434 checks. Two standalone Rust History hosts used the idle-20, max-open-unset default-store configuration. The Go SDK exercised workflow decisions, activities, timers and signals across database restart and loss of the primary History host. Both built and launched binary hashes match the [gate artifact](https://github.com/auenkr/cadence-rust/actions/runs/48397204659/artifacts/16330854864).
+
+| Runtime | Mixed gate SHA256 |
+| --- | --- |
+| History | `11b1b7989d16a97869a0f7f52397425f0668ae6e72458a06b125a45faedf79b3` |
+| Frontend and Matching | `38d513aba70ce79a105f851f1e17b12de811f6b93b7d9d373036470bbf164467` |
