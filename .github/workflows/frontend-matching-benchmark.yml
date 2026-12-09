@@ -205,7 +205,11 @@ jobs:
           if [[ "$FRESH_BUILD" != true ]]; then
             cache_args=(--cache-from type=gha,scope=rust-image-fat-ctrl --cache-to type=gha,mode=max,scope=rust-image-fat-ctrl)
           fi
-          docker buildx build -f /tmp/control/rust/Dockerfile --target binaries --build-arg PROFILE=0 --output type=local,dest=/tmp/ctrlbin/bin \
+          profile=(--build-arg PROFILE=0)
+          if [[ ${{ inputs.trace_decision == 'mysql-history-sql' }} == true ]]; then
+            profile+=(--build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16)
+          fi
+          docker buildx build -f /tmp/control/rust/Dockerfile --target binaries "${profile[@]}" --output type=local,dest=/tmp/ctrlbin/bin \
             "${cache_args[@]}" /tmp/control 2>&1 | tail -80
           test "${PIPESTATUS[0]}" = 0
           tar -C /tmp/ctrlbin -czf /tmp/ctrlbin/bin.tgz -C /tmp/ctrlbin/bin .
@@ -278,8 +282,12 @@ jobs:
             cache_args=(--cache-from "type=gha,scope=$cache_scope" --cache-to "type=gha,mode=max,scope=$cache_scope")
           fi
           rm -rf /tmp/rustbin
-          { echo "RUST IMAGE PROFILE: lto=fat codegen_units=1 (benchmark)"; echo "CPU: $(grep -m1 'model name' /proc/cpuinfo)"; } | tee out/rust-image-profile.txt
-          docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
+          lto=fat codegen_units=1
+          if [[ ${{ inputs.trace_decision == 'mysql-history-sql' }} == true ]]; then
+            lto=thin codegen_units=16
+          fi
+          { echo "RUST IMAGE PROFILE: lto=$lto codegen_units=$codegen_units (benchmark)"; echo "CPU: $(grep -m1 'model name' /proc/cpuinfo)"; } | tee out/rust-image-profile.txt
+          docker buildx build -f rust/Dockerfile --target binaries --build-arg RELEASE_LTO="$lto" --build-arg RELEASE_CODEGEN_UNITS="$codegen_units" --build-arg PROFILE="$PROFILE_BUILD" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
             "${cache_args[@]}" . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=/tmp/rustbin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
       - name: Pull published Rust image by digest

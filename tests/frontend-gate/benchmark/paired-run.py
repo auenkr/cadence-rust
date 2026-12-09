@@ -97,6 +97,19 @@ def mysql_workflow_digests(database, name):
         "ORDER BY SCHEMA_NAME,DIGEST_TEXT;"
     )
     run(["docker", "exec", "-e", "MYSQL_PWD=root", database, "mysql", "-uroot", "-B", "-e", sql], name)
+    # The default digest table omits native prepared executions. Snapshot the
+    # live prepared statements instead. Evicted statements and sessions that
+    # have ended are excluded, so these are lower bounds.
+    prepared_sql = (
+        "SELECT OBJECT_INSTANCE_BEGIN, OWNER_THREAD_ID, STATEMENT_ID, SQL_TEXT, "
+        "COUNT_EXECUTE,SUM_TIMER_EXECUTE,SUM_LOCK_TIME,SUM_ERRORS "
+        "FROM performance_schema.prepared_statements_instances "
+        "WHERE REGEXP_LIKE(SQL_TEXT, "
+        "'^(INSERT INTO history_(node|tree)|UPDATE (current_executions|executions)|SELECT (range_id|next_event_id)|SELECT shard_id,domain_id,workflow_id,run_id,create_request_id)','i') "
+        "ORDER BY OBJECT_INSTANCE_BEGIN;"
+    )
+    run(["docker", "exec", "-e", "MYSQL_PWD=root", database, "mysql", "-uroot", "-B", "-e", prepared_sql],
+        name.replace("mysql-digests-", "mysql-prepared-", 1))
 
 
 def process_rss(identities, key):
@@ -424,7 +437,7 @@ def main():
                     run(["docker", "top", container, "-eo", "pid,comm,args"], f"process-{rep:02d}-{arm}-{service}")
                 database = subprocess.check_output(["docker", "compose", "-p", PROJECT, "ps", "-q", db_service], cwd=ROOT, env=arm_env, text=True).strip()
                 identities[db_service] = json.loads(subprocess.check_output(["docker", "inspect", "--format", "{{json .}}", database], text=True))
-                if args.mysql_history_idle_ab:
+                if args.mysql_history_idle_ab or sql_arms:
                     containers.append(identities[db_service]["Name"].lstrip("/"))
                 (OUT / f"identities-{rep:02d}-{arm}.json").write_text(json.dumps(identities, indent=2) + "\n")
                 cli = [str(ROOT / "out/cadence-cli"), "--address", "127.0.0.1:7833", "--transport", "grpc", "--domain", "benchmark", "domain"]

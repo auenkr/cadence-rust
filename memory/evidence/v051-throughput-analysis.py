@@ -151,8 +151,31 @@ def mysql_workflow_digests(out, key, workflow_count):
             statements.append({"schema": schema, "sql": sql, "calls": calls,
                                "calls_per_started_workflow": calls / workflow_count,
                                "elapsed_ms": elapsed / 1e9, "lock_ms": lock / 1e9, "errors": errors})
-    assert any("INSERT INTO \`history_node\`" in row["sql"] for row in statements), key
     return sorted(statements, key=lambda row: -row["calls"])
+
+
+def mysql_prepared_counts(out, key):
+    def read(edge):
+        lines = (out / f"mysql-prepared-{edge}-{key}.log").read_text().splitlines()
+        assert lines[0].split("\t") == [
+            "OBJECT_INSTANCE_BEGIN", "OWNER_THREAD_ID", "STATEMENT_ID", "SQL_TEXT",
+            "COUNT_EXECUTE", "SUM_TIMER_EXECUTE", "SUM_LOCK_TIME", "SUM_ERRORS"
+        ], key
+        return {tuple(parts[:4]): tuple(map(int, parts[4:]))
+                for parts in (line.split("\t") for line in lines[1:])}
+
+    before, after = read("before"), read("after")
+    totals = defaultdict(lambda: [0, 0, 0, 0])
+    for identity, values in after.items():
+        delta = [new - old for new, old in zip(values, before.get(identity, (0, 0, 0, 0)))]
+        assert min(delta) >= 0, (key, identity)
+        totals[identity[3]] = [old + new for old, new in zip(totals[identity[3]], delta)]
+    assert any(sql.startswith("INSERT INTO history_node") and counts[0]
+               for sql, counts in totals.items()), key
+    return [{"sql": sql, "calls_lower_bound": calls, "elapsed_ms_lower_bound": elapsed / 1e9,
+             "lock_ms_lower_bound": lock / 1e9, "errors_lower_bound": errors}
+            for sql, (calls, elapsed, lock, errors) in sorted(totals.items(), key=lambda pair: -pair[1][0])
+            if calls]
 
 
 def mysql_pool_counts(out, key, identities):
@@ -318,6 +341,8 @@ def report(root):
                 cells[-1]["mysql_pool"] = pool
             if host.get("mysql_history_sql"):
                 cells[-1]["sql_digests"] = mysql_workflow_digests(out, key, n + host["warmup"])
+                if (out / f"mysql-prepared-after-{key}.log").exists():
+                    cells[-1]["sql_prepared"] = mysql_prepared_counts(out, key)
             if host.get("mysql_history_idle_ab"):
                 peaks = load(out / f"process-rss-{key}.json")
                 assert set(peaks) == set(arms[arm]) | {"mysql"} and all(peaks.values()), key
