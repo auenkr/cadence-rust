@@ -110,6 +110,32 @@ impl MongoHistoryV2Store {
         Ok(store)
     }
 
+    pub(super) fn read_nodes(
+        &self,
+        filter: Document,
+        limit: i64,
+    ) -> Result<Vec<HistoryNode>, E> {
+        if limit <= 0 {
+            return Ok(Vec::new());
+        }
+        self.nodes
+            .find(filter)
+            .sort(doc! { "node_id": 1, "transaction_id": -1 })
+            .limit(limit)
+            .run()
+            .map_err(history_driver_error)?
+            .map(|row| {
+                row.map(|row| HistoryNode {
+                    node_id: row.node_id,
+                    transaction_id: row.transaction_id,
+                    data: row.data.bytes,
+                    data_encoding: row.data_encoding,
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(history_driver_error)
+    }
+
     fn branch(&self, request: &HistoryBranchRequest) -> Result<Branch, E> {
         let (data, data_encoding) = history_sql::encode_history_tree_info(
             &HistoryTreeInfo {
@@ -236,7 +262,7 @@ impl GoHistoryV2Store for MongoHistoryV2Store {
                 .map_err(internal)?
                 .wrapping_add(1)
         };
-        let nodes = self.nodes.clone();
+        let store = self.clone();
         let filter = doc! {
             "shard_id": request.shard_id,
             "tree_id": canonical_uuid(&request.tree_id)?,
@@ -245,22 +271,7 @@ impl GoHistoryV2Store for MongoHistoryV2Store {
         };
         blocking(
             move || {
-                let rows = nodes
-                    .find(filter)
-                    .sort(doc! { "node_id": 1, "transaction_id": -1 })
-                    .limit(i64::from(request.page_size))
-                    .run()
-                    .map_err(history_driver_error)?
-                    .map(|row| {
-                        row.map(|row| HistoryNode {
-                            node_id: row.node_id,
-                            transaction_id: row.transaction_id,
-                            data: row.data.bytes,
-                            data_encoding: row.data_encoding,
-                        })
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(history_driver_error)?;
+                let rows = store.read_nodes(filter, i64::from(request.page_size))?;
                 if rows.is_empty() {
                     return Ok(HistoryBranchPage::default());
                 }

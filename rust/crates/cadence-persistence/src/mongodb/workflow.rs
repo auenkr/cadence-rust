@@ -80,7 +80,7 @@ impl CurrentRun {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Blob {
     data: Binary,
     encoding: String,
@@ -104,7 +104,7 @@ impl From<Blob> for DataBlob {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "data")]
 enum StateEntry {
     Activity(i64, Blob),
@@ -177,14 +177,14 @@ impl StateEntry {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct StateRow {
     run: Document,
     position: i64,
     entry: StateEntry,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct RequestRow {
     #[serde(rename = "_id")]
     id: Document,
@@ -220,9 +220,7 @@ impl MongoWorkflowStore {
             for name in [EXECUTIONS, CURRENT] {
                 match db.database.create_collection(name).run() {
                     Ok(()) => (),
-                    Err(error) if matches!(error.kind.as_ref(), ErrorKind::Command(command) if command.code == 48) => {
-                        ()
-                    }
+                    Err(error) if matches!(error.kind.as_ref(), ErrorKind::Command(command) if command.code == 48) => {}
                     Err(error) => return Err(error.into()),
                 }
             }
@@ -337,22 +335,41 @@ impl MongoWorkflowStore {
         domain: &str,
         workflow: &str,
     ) -> Result<CurrentExecution, PersistenceError> {
-        let id = workflow_id(shard_id, domain, workflow)?;
-        let current = self.current.clone();
+        let domain = domain.to_owned();
+        let workflow = workflow.to_owned();
+        let store = self.clone();
         blocking(
-            move || {
-                current
-                    .find_one(doc! { "_id": id })
-                    .run()
-                    .map_err(history_driver_error)?
-                    .map(CurrentRun::into_current)
-                    .ok_or_else(|| {
-                        PersistenceError::EntityNotExists("current execution not found".into())
-                    })
-            },
+            move || store.select_current(shard_id, &domain, &workflow)?
+                .ok_or_else(|| PersistenceError::EntityNotExists("current execution not found".into())),
             internal,
-        )
-        .await
+        ).await
+    }
+
+    pub(super) fn select_current(
+        &self,
+        shard_id: i32,
+        domain: &str,
+        workflow: &str,
+    ) -> Result<Option<CurrentExecution>, PersistenceError> {
+        let id = workflow_id(shard_id, domain, workflow)?;
+        self.current.find_one(doc! { "_id": id }).run()
+            .map(|row| row.map(CurrentRun::into_current))
+            .map_err(history_driver_error)
+    }
+
+    pub(super) fn select_policy(
+        &self,
+        key: WorkflowKey,
+    ) -> Result<Option<DataBlob>, PersistenceError> {
+        let id = run_id_doc(&key);
+        let row = self.executions.find_one(doc! { "_id": id }).run()
+            .map_err(history_driver_error)?;
+        let Some(row) = row else { return Ok(None); };
+        let (info, _, _, _) = decode_execution_info(&ExecutionRow {
+            key, next_event_id: row.next_event_id, last_write_version: row.last_write_version,
+            data: row.data.bytes, data_encoding: row.data_encoding,
+        })?;
+        Ok(info.active_cluster_selection_policy)
     }
 
     pub async fn update_workflow_execution(
