@@ -23,9 +23,8 @@ fails, including after completion.
 
 Acknowledgement atomically writes the legacy completion marker and deletes
 the pending pointer. The durable owner and completion rows allow late retries
-and completion before publication. A publication whose reservation expired
-can be abandoned or committed, with the existing conditional guard update
-arbitrating the race. The index can replace an abandoned owner or prune its
+and completion before publication. A retry can reclaim a stage whose reservation has been open for ten minutes.
+The existing conditional guard update arbitrates recovery against a commit. The index can replace an abandoned owner or prune its
 pending pointer. Committed payload chunks remain available to in-flight
 readers. Reclaiming committed payload chunks and compact receipts needs a
 separate retention design.
@@ -47,9 +46,12 @@ reclamation.
 
 The operation receipt collaborator can retain their receipt implementation
 and call `plan_indexed_tasks(&mut publication, shard, &tasks)` from their
-producer. The staging recovery collaborator's lease renewal needs to apply to
-both reservation transactions and chunk transactions. Use that worker's
-lease-aware abandonment path when integrating its periodic reaper.
+producer. Keep both restart fixture calls after `write_executions`. The
+payload-size collaborator's byte-reference builder can supply the reference
+in `Publication::payload_row`. The staging recovery collaborator's lease
+renewal needs to apply to both reservation transactions and chunk
+transactions. Renew it separately for each transaction and use the
+lease-aware abandonment path when integrating the periodic reaper.
 
 ## Hosted validation
 
@@ -62,4 +64,15 @@ one live task. After import it replaces the legacy payload pointer with an
 unreadable value. It leaves a staged reservation, restarts DynamoDB Local,
 replays known tasks with a different receipt, resumes paging from a completed
 key and verifies that only two pending rows are scanned. The existing restart
-fixture also exercises a fenced 130-task workflow update and timer ordering.
+fixture also exercises a fenced workflow update with 130 transfer tasks and
+two timer tasks.
+
+The synchronous first activation may need to read all retained legacy batches
+on a shard. A failed import can repeat the legacy scan. A shard with the
+durable ready marker uses the ordered paths immediately after restart.
+
+| CI run | Exact code head | Result |
+| --- | --- | --- |
+| [Workspace preflight](https://github.com/auenkr/cadence-rust/actions/runs/48218665498) | `4f0631a430d9bad732bb942eb109642a14082df8` | Failure in Clippy due to stale imports and a mutable borrow in the chunk writer. DynamoDB Local was skipped. |
+| [First focused preflight](https://github.com/auenkr/cadence-rust/actions/runs/48219501873) | `9ea4ed56ada7b1b570ac443eca243f4ec7c8a050` | Failure in Clippy due to the chunk iterator closure lifetime across an async trait call. Replaced the closure with bounded loops. DynamoDB Local was skipped. |
+| [Clean persistence and DynamoDB Local restart](https://github.com/auenkr/cadence-rust/actions/runs/48220162592) | `f7a66d623e9373e9150c3dfedb6e3df681dbbd78` | Persistence Clippy, tests and DynamoDB Local restart passed. DynamoDB build, write, and read exited 0. Rust test binary SHA256 `4f5b651a7ce95c23a687f9b3dc1fad0ffc842bb1d56588b6239c13a37376da2b`. |
