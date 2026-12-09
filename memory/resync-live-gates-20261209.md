@@ -58,4 +58,6 @@ Fresh workspace validation at the same code SHA passed formatting, Clippy, works
 
 Master `3256d73f88fa53fbb56aabb602a0d1423960bf91` incorporates the independently passing Preparing and Matching semaphore harness updates. The active-active failover implementation and simulation stay on the follow-up branch while the missing parent completion is investigated. The existing task DLQ and visibility gates already passed at the master ancestor in the coverage table above.
 
-Exact master reruns at `3256d73f88fa53fbb56aabb602a0d1423960bf91` are in progress. [Preparing](https://github.com/auenkr/cadence-rust/actions/runs/48196794036) · [Semaphore lifecycle](https://github.com/auenkr/cadence-rust/actions/runs/48196794011)
+Both master reruns passed on attempt 1 at `3256d73f88fa53fbb56aabb602a0d1423960bf91`. The Preparing gate verified import-field preservation, both mutable-state wire responses, public signal rejection, and the internal Preparing-ended RPC result against Go. The standalone Rust History build and running process both had SHA256 `3bfaf3f7b5a03bdfc6396f9524d194f388dfc04ea1bab828afc6823419ab926d`. [Preparing](https://github.com/auenkr/cadence-rust/actions/runs/48196794036)
+
+The Matching semaphore gate passed durable waiter expiry, token grant, and the Go History callback. The built Rust Matching executable and both running processes had SHA256 `b99e6022c71284ba8b2ef28718d6232bc41a41734f49f1e5350dabf92e9b8f37`. [Semaphore lifecycle](https://github.com/auenkr/cadence-rust/actions/runs/48196794011)
