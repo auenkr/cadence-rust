@@ -306,7 +306,18 @@ impl NativeTaskWriter {
                 let queue_copy = queue.clone();
                 let result = crate::matching_blocking::run(move || {
                     let pending = data.iter().collect::<Vec<_>>();
-                    queue_copy.append_pending_refs(&pending, crate::matching_dispatch::now())
+                    let result =
+                        queue_copy.append_pending_refs(&pending, crate::matching_dispatch::now());
+                    if let Ok(tasks) = &result {
+                        if let Some(trace) = crate::matching_decision_trace::enabled()
+                            .filter(|_| queue_copy.key().task_type == 0)
+                        {
+                            for task in tasks {
+                                trace.task("persisted", Some(queue_copy.key()), task, format_args!(""));
+                            }
+                        }
+                    }
+                    result
                 })
                 .await;
                 let result = match result {

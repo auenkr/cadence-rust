@@ -582,6 +582,11 @@ impl NativeTaskReader {
                         }
                     };
                     let Some(task) = task else { break };
+                    if let Some(trace) = crate::matching_decision_trace::enabled()
+                        .filter(|_| dispatch_queue.key().task_type == 0)
+                    {
+                        trace.task("reader_head", Some(dispatch_queue.key()), &task, format_args!(""));
+                    }
                     let dispatch_started = std::time::Instant::now();
                     let trace_list = dispatch_metrics
                         .lock()
@@ -990,9 +995,20 @@ impl NativeTaskReader {
                 notification.as_mut().enable();
                 let queue_copy = queue.clone();
                 let (range, batch) = (read_range_size(&config), read_batch_size(&config));
-                let result =
-                    crate::matching_blocking::run(move || queue_copy.reader_turn(range, batch))
-                        .await;
+                let result = crate::matching_blocking::run(move || {
+                    let result = queue_copy.reader_turn(range, batch);
+                    if let Ok(turn) = &result {
+                        if let Some(trace) = crate::matching_decision_trace::enabled()
+                            .filter(|_| queue_copy.key().task_type == 0)
+                        {
+                            for task in turn.scanned_tasks() {
+                                trace.task("reader_discovered", Some(queue_copy.key()), task, format_args!(""));
+                            }
+                        }
+                    }
+                    result
+                })
+                .await;
                 if *pump_stop.borrow() || queue.is_stopped() {
                     break;
                 }

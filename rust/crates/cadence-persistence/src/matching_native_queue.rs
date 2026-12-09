@@ -163,6 +163,10 @@ pub struct ReaderTurnBytes {
     expired: usize,
 }
 impl ReaderTurnBytes {
+    /// Rows discovered in this scan, prior to individual task admission.
+    pub fn scanned_tasks(&self) -> impl Iterator<Item = &AllocatedTaskBytes> {
+        self.tasks.iter()
+    }
     pub fn next(&mut self, mut clock: impl FnMut() -> i64) -> Result<Option<AllocatedTaskBytes>> {
         while let Some(task) = self.tasks.pop_front() {
             match self.queue.register_read(task, &mut clock)? {

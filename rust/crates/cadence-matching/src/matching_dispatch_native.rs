@@ -1304,6 +1304,9 @@ impl NativeTaskDispatcher {
         F: FnMut(AllocatedTaskBytes, Q, GoString) -> Fut + Send,
         Fut: Future<Output = Result<R, Status>> + Send,
     {
+        let trace = crate::matching_decision_trace::enabled()
+            .filter(|_| self.queue.key().task_type == 0);
+        let mut trace_wait = None;
         let mut waiting = None;
         let mut waiting_started = false;
         let mut forward_failed = false;
@@ -1323,6 +1326,7 @@ impl NativeTaskDispatcher {
                     claimed.set(false);
                 }
                 waiting = lifecycle.as_ref().map(NativePollLifecycle::begin);
+                trace_wait = trace.map(|trace| trace.register(self.queue.key()));
                 waiting_started = true;
             }
             let notification = self.wake.notified();
@@ -1444,6 +1448,22 @@ impl NativeTaskDispatcher {
             if let Some(claimed) = claimed.as_ref() {
                 claimed.set(true);
             }
+            if let Some(trace) = trace {
+                let wait = trace_wait.as_ref().map_or(0, |wait| wait.id);
+                trace.task(
+                    "poll_claimed",
+                    Some(self.queue.key()),
+                    &task.task,
+                    format_args!(
+                        "wait={wait} sync={} forwarded={} poll_age_us={} task_age_us={}",
+                        task.sync.is_some(),
+                        task.forwarded,
+                        poll_started.elapsed().as_micros(),
+                        now().saturating_sub(task.task.data.created_nanos).max(0) / 1000,
+                    ),
+                );
+            }
+            drop(trace_wait.take());
             if let Some(observer) = lifecycle.as_ref().and_then(|l| l.observer.as_ref()) {
                 let poll_forwarded = lifecycle.as_ref().is_some_and(|l| l.forwarded);
                 observer.poll_success(task.sync.is_some());
