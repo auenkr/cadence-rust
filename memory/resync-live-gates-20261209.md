@@ -53,3 +53,9 @@ The mixed run exercised the running stale-branch replacement for all four child 
 During the failing window, Rust History repeatedly rejected task processing with a DomainNotActive error naming `cluster0` as the operation's active cluster, including after all region attributes pointed at `cluster1`. It also retried child completion against pending parent entries with `started_id=-23` and retried replication tasks whose version histories did not contain the requested item. Parent completion and live adoption remain open until the replication and task processing failure is isolated. See `clusters.log`, `test.log` and `child-start-summary.txt` in the mixed run artifact. [Mixed evidence](https://github.com/auenkr/cadence-rust/actions/runs/48193060093)
 
 Fresh workspace validation at the same code SHA passed formatting, Clippy, workspace tests, the Worker SQL queue check and the Go oracles using `cargo-target-final`. [Workspace evidence](https://github.com/auenkr/cadence-rust/actions/runs/48193017116)
+
+## Integration checkpoint
+
+Master `3256d73f88fa53fbb56aabb602a0d1423960bf91` incorporates the independently passing Preparing and Matching semaphore harness updates. The active-active failover implementation and simulation stay on the follow-up branch while the missing parent completion is investigated. The existing task DLQ and visibility gates already passed at the master ancestor in the coverage table above.
+
+Exact master reruns at `3256d73f88fa53fbb56aabb602a0d1423960bf91` are in progress. [Preparing](https://github.com/auenkr/cadence-rust/actions/runs/48196794036) · [Semaphore lifecycle](https://github.com/auenkr/cadence-rust/actions/runs/48196794011)
