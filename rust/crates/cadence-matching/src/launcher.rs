@@ -1328,6 +1328,20 @@ async fn run_with_lifecycle(
                     .unwrap_or(7935),
             );
             let run_matching = wanted.contains(&service::ServiceName::Matching);
+            if let Some(queue) = &cfg.persistence.matching_queue_dynamodb {
+                anyhow::ensure!(
+                    run_matching && wanted.len() == 1,
+                    "persistence.matchingQueueDynamoDB requires the standalone Matching service"
+                );
+                anyhow::ensure!(
+                    !queue.table.trim().is_empty(),
+                    "DynamoDB Matching table is empty"
+                );
+                anyhow::ensure!(
+                    cfg!(feature = "dynamodb"),
+                    "DynamoDB Matching requires the dynamodb build feature"
+                );
+            }
             let default_matching_metrics = config::MetricsConfig::default();
             let matching_service_config = cfg.services.get("matching");
             // Go's rpc.NewParams: the listener uses Matching's own rpc.tls, and
@@ -1638,6 +1652,20 @@ async fn run_with_lifecycle(
                 .map_err(|error| anyhow::anyhow!("joining Matching store startup: {error}"))??;
                 eprintln!("Matching startup: configured stores opened");
                 isolation_task_store = Some(stores.task_store.clone());
+                #[cfg(feature = "dynamodb")]
+                if let Some(queue) = cfg.persistence.matching_queue_dynamodb.clone() {
+                    let adapter = tokio::task::spawn_blocking(move || {
+                        cadence_persistence::dynamodb::DynamoMatchingTaskStore::connect(
+                            &queue.table,
+                            queue.bootstrap,
+                        )
+                    })
+                    .await??;
+                    let adapter = std::sync::Arc::new(adapter);
+                    stores.task_store = adapter.clone();
+                    stores.native_task_store = adapter;
+                    eprintln!("Matching startup: DynamoDB queue store opened");
+                }
                 // Go wraps the raw TaskManager with the error injector before
                 // the rate limiter (persistence/client/factory.go:195-203).
                 stores.task_store = crate::matching_fault_injection::inject_task_store_errors(

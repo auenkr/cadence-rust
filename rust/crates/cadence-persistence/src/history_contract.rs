@@ -6,11 +6,13 @@ use cadence_api::types::WorkflowExecution;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize, serde::Deserialize))]
 pub struct DataBlob {
     pub encoding: String,
     pub data: Vec<u8>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize))]
 #[repr(i32)]
 pub enum CreateWorkflowMode {
     BrandNew = 0,
@@ -19,6 +21,7 @@ pub enum CreateWorkflowMode {
     Zombie = 3,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize))]
 #[repr(i32)]
 pub enum UpdateWorkflowMode {
     UpdateCurrent = 0,
@@ -26,12 +29,14 @@ pub enum UpdateWorkflowMode {
     IgnoreCurrent = 2,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize))]
 #[repr(i32)]
 pub enum ConflictResolveWorkflowMode {
     UpdateCurrent = 0,
     BypassCurrent = 1,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize))]
 #[repr(i32)]
 pub enum WorkflowRequestMode {
     New = 0,
@@ -77,6 +82,7 @@ pub(crate) fn validate_workflow_state_close(
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize, serde::Deserialize))]
 pub struct WorkflowExecutionInfo {
     pub domain_id: String,
     pub workflow_id: String,
@@ -301,6 +307,7 @@ pub struct SqlWorkflowExecutionInfo {
     pub import_in_progress: bool,
 }
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize, serde::Deserialize))]
 pub struct WorkflowSnapshot {
     pub activity_heartbeats: BTreeMap<i64, ActivityHeartbeat>,
     pub buffered_events: Vec<DataBlob>,
@@ -316,6 +323,7 @@ pub struct WorkflowSnapshot {
     pub signal_infos: Vec<KeyedBlob<i64>>,
     pub semaphore_infos: Vec<SemaphoreInfoRecord>,
     pub signal_requested_ids: Vec<String>,
+    #[cfg_attr(feature = "dynamodb", serde(with = "task_categories"))]
     pub tasks_by_category: BTreeMap<HistoryTaskCategory, Vec<Task>>,
     pub workflow_requests: Vec<WorkflowRequest>,
     pub condition: i64,
@@ -323,6 +331,7 @@ pub struct WorkflowSnapshot {
 }
 /// Go `persistence.SemaphoreInfo`: one entry of the execution row `semaphore_map`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize, serde::Deserialize))]
 pub struct SemaphoreInfoRecord {
     pub version: i64,
     pub initiated_id: i64,
@@ -333,10 +342,12 @@ pub struct SemaphoreInfoRecord {
 }
 /// Go `CreateHistoryTasksRequest`.
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize))]
 pub struct CreateHistoryTasksRequest {
     pub shard_id: i32,
     pub range_id: i64,
     pub current_timestamp_unix_nanos: i64,
+    #[cfg_attr(feature = "dynamodb", serde(with = "task_categories"))]
     pub tasks_by_category: BTreeMap<HistoryTaskCategory, Vec<Task>>,
 }
 /// Go `SelectWorkflowTimerTasksRequest`.
@@ -350,11 +361,13 @@ pub struct SelectWorkflowTimerTasksRequest {
 /// A Go workflow-state map value keeps its identity in SQL key columns and
 /// serializes only the value into `data`/`data_encoding`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize, serde::Deserialize))]
 pub struct KeyedBlob<K> {
     pub key: K,
     pub value: DataBlob,
 }
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize))]
 pub struct WorkflowMutation {
     pub activity_heartbeats: BTreeMap<i64, ActivityHeartbeat>,
     pub execution_info: WorkflowExecutionInfo,
@@ -381,12 +394,14 @@ pub struct WorkflowMutation {
     pub delete_signal_requested_ids: Vec<String>,
     pub new_buffered_events: Option<DataBlob>,
     pub clear_buffered_events: bool,
+    #[cfg_attr(feature = "dynamodb", serde(with = "task_categories"))]
     pub tasks_by_category: BTreeMap<HistoryTaskCategory, Vec<Task>>,
     pub workflow_requests: Vec<WorkflowRequest>,
     pub condition: i64,
     pub checksum: Option<DataBlob>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize, serde::Deserialize))]
 pub struct HistoryTaskCategory {
     pub category_type: i32,
     pub category_id: i32,
@@ -398,6 +413,7 @@ pub const VISIBILITY_TASK_CATEGORY: HistoryTaskCategory = HistoryTaskCategory {
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize, serde::Deserialize))]
 pub struct Task {
     pub visibility_timestamp_unix_nanos: i64,
     pub task_type: i32,
@@ -405,6 +421,7 @@ pub struct Task {
     pub data: DataBlob,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize, serde::Deserialize))]
 pub struct WorkflowRequest {
     pub request_id: String,
     /// Go `WorkflowRequest.Version` (failover version of the generating event).
@@ -419,6 +436,7 @@ pub const WORKFLOW_REQUEST_TYPE_SIGNAL: i32 = 1;
 pub const WORKFLOW_REQUEST_TYPE_CANCEL: i32 = 2;
 pub const WORKFLOW_REQUEST_TYPE_RESET: i32 = 3;
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize, serde::Deserialize))]
 pub struct HistoryTaskKey {
     pub task_id: i64,
     pub version: i64,
@@ -482,6 +500,7 @@ pub struct CrossClusterTask {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize))]
 pub struct CreateWorkflowExecutionRequest {
     pub shard_id: i32,
     pub range_id: i64,
@@ -493,6 +512,7 @@ pub struct CreateWorkflowExecutionRequest {
     pub current_timestamp_unix_nanos: i64,
 }
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize))]
 pub struct UpdateWorkflowExecutionRequest {
     pub shard_id: i32,
     pub range_id: i64,
@@ -503,6 +523,7 @@ pub struct UpdateWorkflowExecutionRequest {
     pub current_timestamp_unix_nanos: i64,
 }
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize))]
 pub struct ConflictResolveWorkflowExecutionRequest {
     pub shard_id: i32,
     pub range_id: i64,
@@ -514,6 +535,7 @@ pub struct ConflictResolveWorkflowExecutionRequest {
     pub current_timestamp_unix_nanos: i64,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize, serde::Deserialize))]
 pub struct CurrentExecution {
     pub run_id: String,
     pub create_request_id: String,
@@ -937,7 +959,35 @@ pub trait GoHistoryV2Store: Send + Sync {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "dynamodb", derive(serde::Serialize, serde::Deserialize))]
 pub struct ActivityHeartbeat {
     pub details: Vec<u8>,
     pub updated_time_unix_nanos: i64,
+}
+
+#[cfg(feature = "dynamodb")]
+pub(crate) mod task_categories {
+    use super::{HistoryTaskCategory, Task};
+    use serde::Deserialize;
+    use std::collections::BTreeMap;
+
+    pub fn serialize<S>(
+        tasks: &BTreeMap<HistoryTaskCategory, Vec<Task>>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.collect_seq(tasks)
+    }
+
+    pub fn deserialize<'de, D>(
+        deserializer: D,
+    ) -> Result<BTreeMap<HistoryTaskCategory, Vec<Task>>, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let entries = Vec::<(HistoryTaskCategory, Vec<Task>)>::deserialize(deserializer)?;
+        Ok(entries.into_iter().collect())
+    }
 }
