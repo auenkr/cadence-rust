@@ -28,6 +28,10 @@ on:
         description: "Use a fresh uncached target for final validation"
         type: boolean
         default: false
+      dynamodb_local:
+        description: "Verify DynamoDB persistence across a DynamoDB Local restart"
+        type: boolean
+        default: false
       worker_s3_checkpoint:
         description: Run the Go-to-Rust S3 archival checkpoint integration test
         type: boolean
@@ -250,6 +254,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: never
       PKG: ${{ github.event.inputs.package }}
+      DYNAMODB_LOCAL: ${{ inputs.dynamodb_local }}
     steps:
       - uses: actions/checkout@v5
       - name: Init IDL submodule
@@ -746,7 +751,19 @@ jobs:
           set +e
           set -o pipefail
           if [ -n "$PKG" ]; then SEL="-p $PKG"; else SEL="--workspace"; fi
-          cargo clippy $SEL --all-targets -- -D warnings 2>&1 | tee clippy.log
+          features=()
+          if [[ "$DYNAMODB_LOCAL" == true ]]; then
+            if [[ "$PKG" == cadence-persistence ]]; then
+              features=(--features cadence-persistence/dynamodb)
+            elif [[ -z "$PKG" ]]; then
+              features=(--features cadence-matching/dynamodb,cadence-history/dynamodb)
+            elif [[ "$PKG" == cadence-history ]]; then
+              features=(--features cadence-history/dynamodb)
+            else
+              features=(--features cadence-matching/dynamodb)
+            fi
+          fi
+          cargo clippy $SEL "${features[@]}" --all-targets -- -D warnings 2>&1 | tee clippy.log
           result=${PIPESTATUS[0]}
           echo "$result" > clippy.exit
           exit "$result"
@@ -771,10 +788,76 @@ jobs:
           if [ "$PKG" = "cadence-frontend" ] || [ -z "$PKG" ]; then
             export FRONTEND_ASYNC_WIRE_EVIDENCE="$RUNNER_TEMP/frontend-async-wire"
           fi
-          cargo test $SEL 2>&1 | tee test.log
+          features=()
+          if [[ "$DYNAMODB_LOCAL" == true ]]; then
+            if [[ "$PKG" == cadence-persistence ]]; then
+              features=(--features cadence-persistence/dynamodb)
+            elif [[ -z "$PKG" ]]; then
+              features=(--features cadence-matching/dynamodb,cadence-history/dynamodb)
+            elif [[ "$PKG" == cadence-history ]]; then
+              features=(--features cadence-history/dynamodb)
+            else
+              features=(--features cadence-matching/dynamodb)
+            fi
+          fi
+          cargo test $SEL "${features[@]}" 2>&1 | tee test.log
           result=${PIPESTATUS[0]}
           echo "$result" > test.exit
           exit "$result"
+      - name: Verify DynamoDB persistence across a database restart
+        if: github.repository == 'auenkr/cadence-rust' && inputs.dynamodb_local == true && (inputs.package == '' || inputs.package == 'cadence-persistence')
+        working-directory: rust
+        env:
+          CADENCE_DYNAMODB_TEST_ENDPOINT: http://127.0.0.1:18000
+          DYNAMODB_IMAGE: amazon/dynamodb-local:2.6.1@sha256:1856c05cc66a0e49dc1099e483ad2851477eeebe2135250ac11a1d1227db54b1
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/dynamodb-local"
+          mkdir -p "$evidence"
+          git rev-parse HEAD > "$evidence/head-sha.txt"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$evidence/run-url.txt"
+          printf '%s\n' "$DYNAMODB_IMAGE" > "$evidence/image.txt"
+          result=0
+          cargo test --locked -p cadence-persistence --features dynamodb --test dynamodb_local --no-run --message-format=json \
+            > "$RUNNER_TEMP/dynamodb-build.jsonl" 2> "$evidence/build.log" || result=$?
+          echo "$result" > "$evidence/build.exit"
+          cat "$evidence/build.log"
+          test "$result" = 0
+          binary=$(jq -er 'select(.reason == "compiler-artifact" and .target.name == "dynamodb_local" and .executable != null) | .executable' "$RUNNER_TEMP/dynamodb-build.jsonl" | tail -n 1)
+          sha256sum "$binary" | tee "$evidence/rust-binary.sha256"
+          container=$(docker run -d --memory=1024m --memory-swap=1024m --cpus=1.5 --pids-limit=2048 \
+            -p 127.0.0.1:18000:8000 "$DYNAMODB_IMAGE" \
+            -Xmx512m -jar DynamoDBLocal.jar -sharedDb -dbPath /tmp)
+          cleanup() {
+            docker logs "$container" > "$evidence/dynamodb.log" 2>&1 || true
+            docker rm -f "$container" >/dev/null || true
+          }
+          trap cleanup EXIT
+          for phase in write read; do
+            if [[ "$phase" == read ]]; then docker restart "$container"; fi
+            ready=0
+            for attempt in $(seq 1 30); do
+              if curl --silent --output /dev/null "$CADENCE_DYNAMODB_TEST_ENDPOINT"; then
+                ready=1
+                break
+              fi
+              sleep 1
+            done
+            test "$ready" = 1
+            result=0
+            CADENCE_DYNAMODB_TEST_PHASE="$phase" timeout 90s "$binary" --ignored --exact dynamodb_local_restart \
+              > "$evidence/$phase.log" 2>&1 || result=$?
+            echo "$result" > "$evidence/$phase.exit"
+            cat "$evidence/$phase.log"
+            test "$result" = 0
+          done
+      - name: Upload DynamoDB Local evidence
+        if: always() && github.repository == 'auenkr/cadence-rust' && inputs.dynamodb_local == true
+        uses: actions/upload-artifact@v5
+        with:
+          name: dynamodb-local-evidence
+          path: ${{ runner.temp }}/dynamodb-local
+          retention-days: 3
       - name: Verify Worker domain queue housekeeping on Go SQL schemas
         if: ${{ inputs.package == '' || inputs.package == 'cadence-worker' }}
         env:

@@ -116,6 +116,42 @@ pub struct HistoryEnv {
     pub semaphore_metadata: Arc<dyn cadence_persistence::SemaphorePersistence>,
 }
 
+/// Go Frontend reads event nodes directly. A mixed deployment keeps the
+/// existing event store connected to both services while Rust History owns
+/// shard leases, mutable state and history queues together.
+async fn open_dynamo_execution_store(
+    config: cadence_service_core::config::HistoryExecutionDynamoConfig,
+    active_cluster: &str,
+) -> anyhow::Result<(Arc<dyn RowShardStore>, Arc<dyn GoExecutionStore>)> {
+    #[cfg(feature = "dynamodb")]
+    {
+        use cadence_persistence::dynamodb::{DynamoExecutionStore, DynamoShardStore, DynamoTable};
+        anyhow::ensure!(
+            !config.table.trim().is_empty(),
+            "historyExecutionDynamoDB.table is required"
+        );
+        let table = DynamoTable::from_aws_environment(config.table).await;
+        if config.bootstrap {
+            table.bootstrap().await?;
+        } else {
+            table.verify().await?;
+        }
+        Ok((
+            Arc::new(DynamoShardStore::new(table.clone())),
+            Arc::new(
+                DynamoExecutionStore::new(table).with_queue_scope(0, active_cluster.to_owned()),
+            ),
+        ))
+    }
+    #[cfg(not(feature = "dynamodb"))]
+    {
+        let _ = (config, active_cluster);
+        anyhow::bail!(
+            "historyExecutionDynamoDB requires a cadence-history build with the dynamodb feature"
+        )
+    }
+}
+
 impl HistoryEnv {
     /// Opens persistence and builds every shared resource.
     pub async fn build(params: HistoryEnvParams) -> anyhow::Result<Arc<Self>> {
@@ -134,6 +170,7 @@ impl HistoryEnv {
         let advanced_visibility_store = persistence.advanced_visibility_store.clone();
         let pinot_visibility = persistence.pinot_visibility().cloned();
         let active = cluster.current_cluster_name.clone();
+        let history_execution_dynamodb = persistence.history_execution_dynamodb.clone();
         let semaphore_metadata =
             cadence_matching::matching_task_store::open_configured_semaphore_store(&persistence)
                 .await?;
@@ -288,6 +325,12 @@ impl HistoryEnv {
                     ),
                 )
             });
+        let (shard_rows, executions) = match history_execution_dynamodb {
+            Some(dynamo) => {
+                open_dynamo_execution_store(dynamo, &cluster.current_cluster_name).await?
+            }
+            None => (shard_rows, executions),
+        };
         let visibility = super::visibility_wiring::build_visibility_writer(
             visibility,
             &advanced_visibility_store,

@@ -129,6 +129,24 @@ func remaining(ctx context.Context) time.Duration {
 // The domain is provisioned by the mixed-service harness. Every worker poll and
 // task append crosses original Go Frontend/History and Rust Matching RPCs.
 func runMixedMatchingSDK(ctx context.Context, rpc workflowserviceclient.Interface, domain string) {
+	if workflowID := os.Getenv("CADENCE_HISTORY_DYNAMODB_SEED"); workflowID != "" {
+		domains := client.NewDomainClient(rpc, nil)
+		if err := domains.Register(ctx, &shared.RegisterDomainRequest{
+			Name: &domain, WorkflowExecutionRetentionPeriodInDays: ptr(int32(1)),
+		}); err != nil {
+			panic(err)
+		}
+		run, err := client.NewClient(rpc, domain, nil).ExecuteWorkflow(ctx, client.StartWorkflowOptions{
+			ID: workflowID, TaskList: workflowID, ExecutionStartToCloseTimeout: 5 * time.Minute,
+			DecisionTaskStartToCloseTimeout: time.Minute,
+		}, EchoWorkflow, "restart-proof")
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("DYNAMODB_SEEDED_RUN_ID=%s\n", run.GetRunID())
+		return
+	}
+
 	if os.Getenv("CADENCE_MIXED_ACTIVITY_CRASH_SEED") == "1" {
 		workflowTaskList := os.Getenv("CADENCE_MIXED_ACTIVITY_CRASH_WORKFLOW_TASK_LIST")
 		activityTaskList := os.Getenv("CADENCE_MIXED_ACTIVITY_CRASH_ACTIVITY_TASK_LIST")
@@ -193,6 +211,31 @@ func runMixedMatchingSDK(ctx context.Context, rpc workflowserviceclient.Interfac
 			panic(err)
 		}
 		require(result == "restart-proof", "restart SDK workflow result changed")
+		if runID := os.Getenv("CADENCE_HISTORY_DYNAMODB_EXPECT_RUN"); runID != "" {
+			var completed, activities int
+			request := &shared.GetWorkflowExecutionHistoryRequest{
+				Domain: &domain, Execution: &shared.WorkflowExecution{WorkflowId: &workflowID, RunId: &runID},
+			}
+			for {
+				page, err := rpc.GetWorkflowExecutionHistory(ctx, request)
+				if err != nil {
+					panic(err)
+				}
+				for _, event := range page.History.Events {
+					switch event.GetEventType() {
+					case shared.EventTypeWorkflowExecutionCompleted:
+						completed++
+					case shared.EventTypeActivityTaskCompleted:
+						activities++
+					}
+				}
+				request.NextPageToken = page.NextPageToken
+				if len(request.NextPageToken) == 0 {
+					break
+				}
+			}
+			require(completed == 1 && activities == 1, "recovered history must have exactly one workflow and activity completion")
+		}
 		fmt.Println("Existing Go SDK resumed and completed the pre-restart workflow/activity")
 		return
 	}

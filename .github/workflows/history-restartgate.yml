@@ -7,6 +7,10 @@ on:
     paths: ['.github/workflows/history-restartgate.yml', 'tests/gates/run-history-restartgate.py']
   workflow_dispatch:
     inputs:
+      dynamodb_execution_sdk:
+        description: Replace only Go History, with DynamoDB shard and execution storage and shared SQLite events
+        type: boolean
+        default: false
       fresh:
         description: Disable the cargo cache and build in a fresh target dir (required for final validation evidence)
         type: boolean
@@ -45,6 +49,7 @@ concurrency:
 
 jobs:
   restartgate:
+    if: inputs.dynamodb_execution_sdk != true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -147,3 +152,90 @@ jobs:
           name: history-restartgate-${{ matrix.database }}
           retention-days: 3
           path: out/up/
+
+  dynamodb-execution-sdk:
+    if: github.repository == 'auenkr/cadence-rust' && inputs.dynamodb_execution_sdk == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      CARGO_TARGET_DIR: /tmp/cargo-target-history-dynamodb-${{ github.run_id }}
+      CARGO_BUILD_JOBS: 2
+      DYNAMODB_IMAGE: amazon/dynamodb-local:2.6.1@sha256:1856c05cc66a0e49dc1099e483ad2851477eeebe2135250ac11a1d1227db54b1
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: localaccess
+      AWS_SECRET_ACCESS_KEY: localsecret
+      AWS_ENDPOINT_URL_DYNAMODB: http://127.0.0.1:18000
+      AWS_EC2_METADATA_DISABLED: "true"
+      AWS_PAGER: ""
+      RUST_LOG: info
+    steps:
+      - uses: actions/checkout@v5
+      - name: Initialize pinned Go and IDL sources
+        run: git submodule update --init --recursive go && scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build standalone Rust History and original Go peers and SDK
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          git rev-parse HEAD > out/head-sha.txt
+          test "$(cat out/head-sha.txt)" = "$GITHUB_SHA"
+          git -C go rev-parse HEAD > out/go-source-sha.txt
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > out/run-url.txt
+          printf '%s\n' "$DYNAMODB_IMAGE" > out/image.txt
+          test ! -e "$CARGO_TARGET_DIR"
+          result=0
+          cargo build --locked --manifest-path rust/Cargo.toml -p cadence-history --features dynamodb \
+            > out/rust-build.log 2>&1 || result=$?
+          echo "$result" > out/rust-build.exit
+          test "$result" = 0 || { tail -n 80 out/rust-build.log; exit "$result"; }
+          sha256sum "$CARGO_TARGET_DIR/debug/cadence-history" | tee out/rust-binary.sha256
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/dynamo-go-peers" ./cmd/server) \
+            > out/go-server-build.log 2>&1 || result=$?
+          echo "$result" > out/go-server-build.exit
+          test "$result" = 0 || { tail -n 80 out/go-server-build.log; exit "$result"; }
+          (cd tests/go-sdk && go build -p 2 -o "$RUNNER_TEMP/dynamo-go-sdk" .) \
+            > out/go-sdk-build.log 2>&1 || result=$?
+          echo "$result" > out/go-sdk-build.exit
+          test "$result" = 0 || { tail -n 80 out/go-sdk-build.log; exit "$result"; }
+          sha256sum "$RUNNER_TEMP/dynamo-go-peers" "$RUNNER_TEMP/dynamo-go-sdk" > out/go-binaries.sha256
+          (cd tests/go-sdk && go list -m go.uber.org/cadence) > out/go-sdk-version.txt
+      - name: Restart the DynamoDB database and Rust History during an SDK workflow
+        run: |
+          set -euo pipefail
+          container=$(docker run -d --memory=1024m --memory-swap=1024m --cpus=1.5 --pids-limit=2048 \
+            -p 127.0.0.1:18000:8000 "$DYNAMODB_IMAGE" \
+            -Xmx512m -jar DynamoDBLocal.jar -sharedDb -dbPath /tmp)
+          cleanup() {
+            docker logs "$container" > out/dynamodb.log 2>&1 || true
+            docker rm -f "$container" >/dev/null || true
+          }
+          trap cleanup EXIT
+          result=0
+          python3 tests/gates/run-history-dynamodb-sdk.py --go-server "$RUNNER_TEMP/dynamo-go-peers" \
+            --history "$CARGO_TARGET_DIR/debug/cadence-history" --sdk "$RUNNER_TEMP/dynamo-go-sdk" \
+            --dynamodb-container "$container" --out out/gate > out/gate.log 2>&1 || result=$?
+          echo "$result" > out/gate.exit
+          cat out/gate.log
+          test "$result" = 0 || {
+            tail -n 60 out/gate/{history,history-restarted,sdk-seed,sdk-recovery,go-peers}.log || true
+            exit "$result"
+          }
+          cat out/gate/results.json
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: history-dynamodb-sdk
+          path: |
+            out/*.txt
+            out/*.log
+            out/*.exit
+            out/*.sha256
+            out/gate/*.json
+            out/gate/*.log
+            out/gate/*.exit
+          retention-days: 3

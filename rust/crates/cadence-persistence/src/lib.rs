@@ -16,6 +16,8 @@ pub mod domain_update;
 pub mod domains;
 pub mod dynamic_config;
 pub mod dynamic_config_keys;
+#[cfg(feature = "dynamodb")]
+pub mod dynamodb;
 pub mod executions;
 pub mod history_branch;
 pub mod history_cassandra;
