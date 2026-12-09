@@ -51,3 +51,14 @@ gh workflow run frontend-matching-benchmark.yml --ref t3/optimize-history-sql-th
 | Default-store explicit COMMIT | 17,222 | 28.311 |
 
 Prepared rows are lower bounds from the selected statements still installed at the ending snapshot. The 2,100 combined measured and warmup starts explain roughly six observed appends and five updates per started workflow. The explicit COMMIT row is a digest count across default-store callers, including other services. The node insert timer combines inserts within new-branch transactions and independent autocommit appends. It does not isolate I/O time inside the statement or the autocommit durability cost. The server reported two row-lock waits totaling 1 ms and no redo log-buffer waits. Appends and execution updates carry the serialized write payloads while the repeated fence reads each have a small parameter set.
+
+## MySQL fault gates
+
+[Mixed gate 48342349604](https://github.com/auenkr/cadence-rust/actions/runs/48342349604) passed all 434 checks at `8c5d6f677915775386957e5ceaa927de987adc2a`. Two Rust History hosts used the idle-20 default-store config with max-open unset. Go Worker and the existing Go SDK driver exercised in-flight decisions, activities, timers and signals through MySQL restart and loss of the primary History host. The built and launched binary hashes match in the [artifact](https://github.com/auenkr/cadence-rust/actions/runs/48342349604/artifacts/16304553037).
+
+| Binary | SHA256 |
+| --- | --- |
+| History | `2f73aeebd873acc01186e3270ec5ed9b5fb3c57814ff1ac908a1a770946b905c` |
+| Frontend/Matching | `b6951a69ea18bd94ccd843abcadd9e4a60794e46cba099eb045ffc078842b4a8` |
+
+[Restart gate 48345509198](https://github.com/auenkr/cadence-rust/actions/runs/48345509198) was dispatched at `a8fecf5e0f1a8770d4516196537dc95cb8d07d9e`, after the mixed gate passed. The Rust source matches the formatting-corrected workspace run. It uses a fresh target and the gate release profile with 900 seconds of SDK starts. Faults include History SIGKILL, graceful History restarts, MySQL pause and Matching SIGKILL.
