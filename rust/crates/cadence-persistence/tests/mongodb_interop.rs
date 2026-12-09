@@ -140,3 +140,154 @@ fn mongodb_go_interop() {
     fs::write(out.join("rust-result.json"), actual.to_string()).unwrap();
     assert_eq!(actual, expected);
 }
+
+const WORKFLOW_DB: &str = "cadence_workflow_stores";
+const ROOT_BRANCH: &str = "668cfe4d-72ae-48e2-8290-90ef7ee8bac0";
+const CHILD_BRANCH: &str = "756f195c-d887-46e5-a913-2161effbeb53";
+
+fn shard(range_id: i64) -> cadence_persistence::history_sql::ShardRow {
+    cadence_persistence::history_sql::ShardRow {
+        shard_id: 3,
+        range_id,
+        data: range_id.to_be_bytes().to_vec(),
+        data_encoding: "thriftrw".into(),
+    }
+}
+
+fn history_request() -> cadence_persistence::history_contract::HistoryBranchRequest {
+    cadence_persistence::history_contract::HistoryBranchRequest {
+        shard_id: 3,
+        tree_id: ROOT_BRANCH.into(),
+        branch_id: ROOT_BRANCH.into(),
+        min_node_id: 1,
+        max_node_id: 100,
+        page_size: 1,
+        current_timestamp_unix_nanos: 1_234_567_890,
+        info: "persisted history".into(),
+        ..Default::default()
+    }
+}
+
+fn history_node(
+    request: &cadence_persistence::history_contract::HistoryBranchRequest,
+    node_id: i64,
+    transaction_id: i64,
+    is_new_branch: bool,
+) -> cadence_persistence::history_contract::HistoryBranchRequest {
+    cadence_persistence::history_contract::HistoryBranchRequest {
+        node_id,
+        transaction_id,
+        is_new_branch,
+        data: cadence_persistence::history_contract::DataBlob {
+            data: transaction_id.to_be_bytes().to_vec(),
+            encoding: "thriftrw".into(),
+        },
+        ..request.clone()
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires a MongoDB replica set"]
+async fn mongodb_workflow_stores() {
+    use cadence_persistence::{
+        history_contract::{GoHistoryV2Store, PersistenceError},
+        history_sql::{HistoryPersistenceError, ShardStore},
+        mongodb::{MongoHistoryV2Store, MongoShardStore},
+        sqlblobs::Encoding,
+    };
+    let db = connect(WORKFLOW_DB);
+    let shards = MongoShardStore::new(&db);
+    let history = MongoHistoryV2Store::open(&db, Encoding::ThriftRW).unwrap();
+    assert!(matches!(shards.get_shard(3).await, Err(HistoryPersistenceError::EntityNotExists(_))));
+    shards.create_shard(shard(1)).await.unwrap();
+    assert!(matches!(shards.create_shard(shard(5)).await, Err(HistoryPersistenceError::AlreadyExists(_))));
+    let concurrent_connection = connect(WORKFLOW_DB);
+    let concurrent_shards = MongoShardStore::new(&concurrent_connection);
+    let (one, two) = tokio::join!(shards.update_shard(shard(2), 1), concurrent_shards.update_shard(shard(2), 1));
+    assert_eq!([&one, &two].into_iter().filter(|result| result.is_ok()).count(), 1);
+    assert_eq!(
+        one.and(two).unwrap_err(),
+        HistoryPersistenceError::ShardOwnershipLost { shard_id: 3, previous_range_id: 1, current_range_id: 2 }
+    );
+    assert_eq!(shards.get_shard(3).await.unwrap(), shard(2));
+
+    let root = history_request();
+    history.append_history_nodes(history_node(&root, 1, 1, true)).await.unwrap();
+    let duplicate_branch = history_node(&root, 50, 50, true);
+    assert!(history.append_history_nodes(duplicate_branch).await.is_err());
+    // The duplicate branch insert fails after the node insert in the same
+    // transaction. Reading that node verifies the server rolled it back.
+    let absent = history.read_history_branch(
+        cadence_persistence::history_contract::HistoryBranchRequest { min_node_id: 50, ..root.clone() }
+    ).await.unwrap();
+    assert!(absent.nodes.is_empty());
+
+    history.append_history_nodes(history_node(&root, 1, 2, false)).await.unwrap();
+    history.append_history_nodes(history_node(&root, 2, 3, false)).await.unwrap();
+    let first = history.read_history_branch(root.clone()).await.unwrap();
+    assert_eq!(first.nodes, vec![history_node(&root, 1, 2, false).data]);
+    let second = history.read_history_branch(cadence_persistence::history_contract::HistoryBranchRequest {
+        next_page_token: first.next_page_token,
+        last_node_id: first.last_node_id,
+        last_transaction_id: first.last_transaction_id,
+        ..root.clone()
+    }).await.unwrap();
+    assert_eq!(second.nodes, vec![history_node(&root, 2, 3, false).data]);
+
+    let child = history.fork_history_branch(root.clone(), 2, CHILD_BRANCH.into()).await.unwrap();
+    assert!(matches!(
+        history.append_history_nodes(history_node(&child, 1, 4, false)).await,
+        Err(PersistenceError::InvalidPersistenceRequest(_))
+    ));
+    history.append_history_nodes(history_node(&child, 2, 4, false)).await.unwrap();
+    let first_tree_page = history.get_all_history_tree_branches(0, 1, Vec::new()).await.unwrap();
+    assert_eq!(first_tree_page.branches[0].branch_id, ROOT_BRANCH);
+    let second_tree_page = history.get_all_history_tree_branches(0, 1, first_tree_page.next_page_token).await.unwrap();
+    assert_eq!(second_tree_page.branches[0].branch_id, CHILD_BRANCH);
+
+    history.delete_history_branch(root.clone()).await.unwrap();
+    let retained = history.read_history_branch(root.clone()).await.unwrap();
+    assert_eq!(retained.nodes, vec![history_node(&root, 1, 2, false).data]);
+    let tail = history.read_history_branch(cadence_persistence::history_contract::HistoryBranchRequest {
+        min_node_id: 2,
+        ..root
+    }).await.unwrap();
+    assert!(tail.nodes.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "run after mongodb_workflow_stores and a MongoDB restart"]
+async fn mongodb_workflow_stores_after_restart() {
+    use cadence_persistence::{
+        history_contract::GoHistoryV2Store,
+        history_sql::ShardStore,
+        mongodb::{MongoHistoryV2Store, MongoShardStore},
+        sqlblobs::Encoding,
+    };
+    let db = connect(WORKFLOW_DB);
+    let shards = MongoShardStore::new(&db);
+    let history = MongoHistoryV2Store::open(&db, Encoding::ThriftRW).unwrap();
+    assert_eq!(shards.get_shard(3).await.unwrap(), shard(2));
+    let root = history_request();
+    let branches = history.get_history_tree(root.clone()).await.unwrap();
+    assert_eq!(branches.len(), 1);
+    assert_eq!(branches[0].branch_id, CHILD_BRANCH);
+    assert_eq!(branches[0].fork_time_unix_nanos, root.current_timestamp_unix_nanos);
+    assert_eq!(branches[0].info, root.info);
+    assert_eq!(branches[0].ancestors[0].branch_id, ROOT_BRANCH);
+    assert_eq!(branches[0].ancestors[0].end_node_id, 2);
+    let child = cadence_persistence::history_contract::HistoryBranchRequest {
+        branch_id: CHILD_BRANCH.into(),
+        min_node_id: 2,
+        ancestors: branches[0].ancestors.clone(),
+        ..root.clone()
+    };
+    assert_eq!(
+        history.read_history_branch(child.clone()).await.unwrap().nodes,
+        vec![history_node(&child, 2, 4, false).data]
+    );
+    history.delete_history_branch(child).await.unwrap();
+    assert!(history.read_history_branch(root.clone()).await.unwrap().nodes.is_empty());
+    assert!(history.get_history_tree(root).await.unwrap().is_empty());
+    db.teardown_test_database().unwrap();
+}

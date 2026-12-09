@@ -16,6 +16,11 @@ use crate::{
     matching_postgres::outside_runtime,
 };
 
+mod history;
+mod shard;
+pub use history::MongoHistoryV2Store;
+pub use shard::MongoShardStore;
+
 pub const PLUGIN_NAME: &str = "mongodb";
 pub const SCHEMA_VERSION: &str = "0.1";
 const CLUSTER_CONFIG: &str = "cluster_config";
@@ -85,6 +90,20 @@ fn is_duplicate_key(error: &DriverError) -> bool {
     matches!(code, 11000 | 11001 | 12582) || (code == 16460 && message.contains(" E11000 "))
 }
 
+fn binary(bytes: Vec<u8>) -> Binary {
+    Binary {
+        subtype: BinarySubtype::Generic,
+        bytes,
+    }
+}
+
+async fn blocking<T: Send + 'static, E: Send + 'static>(
+    operation: impl FnOnce() -> Result<T, E> + Send + 'static,
+    join_error: impl FnOnce(tokio::task::JoinError) -> E,
+) -> Result<T, E> {
+    tokio::task::spawn_blocking(operation).await.map_err(join_error)?
+}
+
 /// Go `InternalConfigStoreEntry`: MongoDB stores the timestamp at Unix-second precision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MongoConfigEntry {
@@ -112,10 +131,7 @@ impl From<&MongoConfigEntry> for ClusterConfigDocument {
             id: 0,
             rowtype: entry.row_type,
             version: entry.row.version,
-            data: Some(Binary {
-                subtype: BinarySubtype::Generic,
-                bytes: entry.row.data.clone(),
-            }),
+            data: Some(binary(entry.row.data.clone())),
             dataencoding: entry.row.encoding.clone(),
             unixtimestampseconds: entry.unix_timestamp_seconds,
         }

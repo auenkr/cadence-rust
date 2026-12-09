@@ -930,18 +930,6 @@ jobs:
     if: github.repository == 'auenkr/cadence-rust' && inputs.mongodb_persistence == true
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    services:
-      mongodb:
-        image: mongo:7.0
-        env:
-          MONGO_INITDB_ROOT_USERNAME: root
-          MONGO_INITDB_ROOT_PASSWORD: cadence
-        ports:
-          - 27017:27017
-        options: >-
-          --health-cmd="mongosh --quiet --authenticationDatabase admin -u root -p cadence --eval 'db.adminCommand({ping:1})'"
-          --health-interval=10s --health-timeout=5s --health-retries=12
-          --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048
     env:
       CARGO_BUILD_JOBS: 2
     steps:
@@ -961,6 +949,30 @@ jobs:
           go-version-file: go/go.mod
           cache: false
       - uses: dtolnay/rust-toolchain@stable
+      - name: Start an authenticated MongoDB replica set
+        run: |
+          set -euo pipefail
+          openssl rand -base64 756 > "$RUNNER_TEMP/mongodb-key"
+          chmod 400 "$RUNNER_TEMP/mongodb-key"
+          sudo chown 999:999 "$RUNNER_TEMP/mongodb-key"
+          docker run -d --name cadence-ci-mongodb \
+            --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048 \
+            -p 127.0.0.1:27017:27017 -e MONGO_INITDB_ROOT_USERNAME=root -e MONGO_INITDB_ROOT_PASSWORD=cadence \
+            -v "$RUNNER_TEMP/mongodb-key:/cadence-mongodb-key:ro" \
+            mongo:7.0 --replSet rs0 --keyFile /cadence-mongodb-key --bind_ip_all --wiredTigerCacheSizeGB 0.25
+          mongo_admin() {
+            docker exec cadence-ci-mongodb mongosh --quiet --authenticationDatabase admin -u root -p cadence --eval "$1"
+          }
+          for attempt in {1..30}; do
+            if mongo_admin 'if (!db.hello().isreplicaset) quit(1)' > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          mongo_admin 'const result = rs.initiate({_id:"rs0", members:[{_id:0,host:"localhost:27017"}]}); if (!result.ok) quit(1); printjson(result)' > "$MONGODB_EVIDENCE_DIR/replica-init.log"
+          for attempt in {1..30}; do
+            if mongo_admin 'const hello = db.hello(); if (!hello.isWritablePrimary || hello.setName !== "rs0") quit(1); printjson(hello)' > "$MONGODB_EVIDENCE_DIR/replica-hello.log" 2>&1; then exit 0; fi
+            sleep 2
+          done
+          exit 1
       - name: Build the pinned Go oracle and seed MongoDB
         working-directory: go
         run: |
@@ -976,21 +988,42 @@ jobs:
           cat "$MONGODB_EVIDENCE_DIR/go-seed.log"
           test "$status" = 0
           tail -1 "$MONGODB_EVIDENCE_DIR/go-seed.log" > "$MONGODB_EVIDENCE_DIR/go-result.json"
-      - name: Compare Rust config persistence and read the Go database
+      - name: Test Go config interoperability and native MongoDB workflow stores
         working-directory: rust
         run: |
+          set -euo pipefail
           test ! -e "$CARGO_TARGET_DIR"
           status=0
-          cargo test --locked -p cadence-persistence --test mongodb_interop --no-run --message-format=json             > "$RUNNER_TEMP/mongodb-build.jsonl" 2> "$MONGODB_EVIDENCE_DIR/rust-build.log" || status=$?
+          cargo clippy --locked -p cadence-persistence --all-targets -- -D warnings \
+            > "$MONGODB_EVIDENCE_DIR/clippy.log" 2>&1 || status=$?
+          echo "$status" > "$MONGODB_EVIDENCE_DIR/clippy.exit"
+          test "$status" = 0 || { tail -60 "$MONGODB_EVIDENCE_DIR/clippy.log"; exit "$status"; }
+          cargo test --locked -p cadence-persistence --test mongodb_interop --no-run --message-format=json \
+            > "$RUNNER_TEMP/mongodb-build.jsonl" 2> "$MONGODB_EVIDENCE_DIR/rust-build.log" || status=$?
           echo "$status" > "$MONGODB_EVIDENCE_DIR/rust-build.exit"
           tail -60 "$MONGODB_EVIDENCE_DIR/rust-build.log"
           test "$status" = 0
           binary=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "mongodb_interop" and .executable != null) | .executable' "$RUNNER_TEMP/mongodb-build.jsonl")
+          echo "MONGODB_TEST_BINARY=$binary" >> "$GITHUB_ENV"
           sha256sum "$binary" > "$MONGODB_EVIDENCE_DIR/rust-binary.sha256"
-          status=0
-          "$binary" --ignored --test-threads=1 > "$MONGODB_EVIDENCE_DIR/rust-interop.log" 2>&1 || status=$?
+          "$binary" --ignored --test-threads=1 --skip mongodb_workflow_stores_after_restart > "$MONGODB_EVIDENCE_DIR/rust-interop.log" 2>&1 || status=$?
           echo "$status" > "$MONGODB_EVIDENCE_DIR/rust-interop.exit"
           cat "$MONGODB_EVIDENCE_DIR/rust-interop.log"
+          exit "$status"
+      - name: Restart MongoDB and read committed history and shards
+        run: |
+          set -euo pipefail
+          docker restart cadence-ci-mongodb
+          for attempt in {1..30}; do
+            if docker exec cadence-ci-mongodb mongosh --quiet --authenticationDatabase admin -u root -p cadence \
+              --eval 'const hello = db.hello(); if (!hello.isWritablePrimary || hello.setName !== "rs0") quit(1); printjson(hello)' \
+              > "$MONGODB_EVIDENCE_DIR/replica-restart.log" 2>&1; then break; fi
+            sleep 2
+          done
+          status=0
+          "$MONGODB_TEST_BINARY" --ignored --exact mongodb_workflow_stores_after_restart > "$MONGODB_EVIDENCE_DIR/rust-restart.log" 2>&1 || status=$?
+          echo "$status" > "$MONGODB_EVIDENCE_DIR/rust-restart.exit"
+          cat "$MONGODB_EVIDENCE_DIR/rust-restart.log"
           exit "$status"
       - name: Read the Rust database with the pinned Go plugin
         run: |
@@ -999,6 +1032,13 @@ jobs:
           echo "$status" > "$MONGODB_EVIDENCE_DIR/go-verify.exit"
           cat "$MONGODB_EVIDENCE_DIR/go-verify.log"
           exit "$status"
+      - name: Collect MongoDB logs and remove the container
+        if: always()
+        run: |
+          if docker inspect cadence-ci-mongodb > /dev/null 2>&1; then
+            docker logs --tail 100 cadence-ci-mongodb > "$MONGODB_EVIDENCE_DIR/mongodb.log" 2>&1
+            docker rm -f cadence-ci-mongodb
+          fi
       - uses: actions/upload-artifact@v5
         if: always()
         with:
