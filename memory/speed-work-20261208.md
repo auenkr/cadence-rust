@@ -367,3 +367,12 @@ configuration is opt-in and keeps the caller's max-open cap. Durable
 History appends and fenced execution-state mutations are the next
 recurring SQL costs to investigate.
 [Pool settings, limits and evidence](evidence/mysql-pool-churn-20261209.md)
+
+The MySQL current-execution write guard now fetches only `run_id` from
+the row it already locks. Both measured pairs sent 18–19% fewer MySQL
+response bytes. The cleaner pair improved throughput 5.4% and History CPU
+per workflow 3.9%. MySQL throttling in one control cell limits the
+throughput estimate. Fresh workspace, mixed Go/Rust, Go-peer SDK, and
+restart gates passed at the integrated Rust tree. The benchmark and gate
+harnesses remain on the experiment branch for reproduction.
+[Projection patch evidence](evidence/history-mysql-current-run-projection.md)

@@ -325,6 +325,9 @@ impl SqlBackend {
     pub fn is_sqlite(&self) -> bool {
         matches!(self.0, Backend::Sqlite(_))
     }
+    pub(crate) fn is_mysql(&self) -> bool {
+        matches!(self.0, Backend::MySql(_))
+    }
     pub fn dialect(&self) -> Dialect {
         match &self.0 {
             Backend::MySql(_) | Backend::Sqlite(_) => Dialect::MySql,

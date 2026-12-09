@@ -156,20 +156,34 @@ impl SqlWorkflowStore {
         previous: &str,
         bypass: bool,
     ) -> Result<(), PersistenceError> {
-        let current = self.current_tx(tx, &key(shard, info)?, true)?;
+        let k = key(shard, info)?;
+        let current_run_id = if self.backend.is_mysql() {
+            // This guard only uses the run ID. Keep the same primary-key
+            // lookup and exclusive lock while fetching fewer columns.
+            let rows = tx.query(
+                "SELECT run_id FROM current_executions WHERE shard_id=? AND domain_id=? AND workflow_id=? FOR UPDATE",
+                &k[..3],
+                &[Column::Bytes],
+            )?;
+            rows.first().map(|row| uuid_string(&row[0])).transpose()?
+        } else {
+            self.current_tx(tx, &k, true)?.map(|current| current.run_id)
+        };
         if bypass {
-            if current.as_ref().is_some_and(|v| v.run_id == previous) {
+            if current_run_id.as_deref() == Some(previous) {
                 return Err(PersistenceError::ConditionFailed(format!(
                     "assertRunIDMismatch failed. Current run ID was {previous}, input {previous}"
                 )));
             }
             return Ok(());
         }
-        let current = current.ok_or_else(|| {
+        let current_run_id = current_run_id.ok_or_else(|| {
             PersistenceError::EntityNotExists("Unable to load current record.".into())
         })?;
-        if current.run_id != previous {
-            return Err(PersistenceError::ConditionFailed(format!("assertRunIDAndUpdateCurrentExecution failed. Current run ID was {}, expected {previous}",current.run_id)));
+        if current_run_id != previous {
+            return Err(PersistenceError::ConditionFailed(format!(
+                "assertRunIDAndUpdateCurrentExecution failed. Current run ID was {current_run_id}, expected {previous}"
+            )));
         }
         Ok(())
     }
