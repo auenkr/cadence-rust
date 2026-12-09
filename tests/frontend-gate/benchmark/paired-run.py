@@ -51,6 +51,65 @@ DIGEST_SQL = ("SELECT SCHEMA_NAME, COUNT_STAR, SUM_ROWS_SENT, SUM_ROWS_AFFECTED,
               "SELECT 'timer_tasks', COUNT(*), LENGTH(data), LEFT(HEX(data), 24) FROM cadence.timer_tasks GROUP BY 3, 4 ORDER BY 2 DESC LIMIT 30; "
               "SELECT 'timer_row', shard_id, visibility_timestamp, task_id, HEX(data) FROM cadence.timer_tasks ORDER BY shard_id, task_id LIMIT 60; ")
 STATUS_SQL = ("SHOW GLOBAL STATUS WHERE Variable_name IN ('Bytes_sent','Bytes_received','Questions','Com_stmt_prepare','Com_stmt_execute','Com_select','Com_insert','Com_update','Com_delete','Com_commit');")
+MYSQL_PASSIVE_STATUS = (
+    STATUS_SQL + "SHOW GLOBAL STATUS WHERE Variable_name IN ("
+    "'Innodb_row_lock_waits','Innodb_row_lock_time','Innodb_deadlocks',"
+    "'Innodb_log_waits','Innodb_log_writes','Innodb_os_log_fsyncs','Innodb_data_fsyncs',"
+    "'Innodb_buffer_pool_reads','Innodb_buffer_pool_read_requests','Innodb_buffer_pool_wait_free'); "
+    "SELECT @@version AS version, @@innodb_flush_log_at_trx_commit AS innodb_flush_log_at_trx_commit,"
+    " @@sync_binlog AS sync_binlog, @@log_bin AS log_bin;"
+)
+
+
+def mysql_status(database, name):
+    run(["docker", "exec", "-e", "MYSQL_PWD=root", database, "mysql", "-uroot", "-B", "-e", MYSQL_PASSIVE_STATUS], name)
+    # Default Performance Schema aggregates retain disconnected sessions.
+    # Take only endpoint snapshots, outside the SDK measurement window.
+    pool_sql = (
+        "SHOW GLOBAL STATUS WHERE Variable_name IN ("
+        "'Connections','Threads_connected','Max_used_connections','Aborted_connects',"
+        "'Aborted_clients','Connection_errors_max_connections','Performance_schema_accounts_lost',"
+        "'Performance_schema_digest_lost','Com_stmt_close'); "
+        "SELECT USER, HOST, CURRENT_CONNECTIONS, TOTAL_CONNECTIONS "
+        "FROM performance_schema.accounts WHERE USER IS NOT NULL ORDER BY USER, HOST; "
+        "SELECT USER, HOST, EVENT_NAME, COUNT_STAR "
+        "FROM performance_schema.events_statements_summary_by_account_by_event_name "
+        "WHERE USER IS NOT NULL AND COUNT_STAR > 0 AND EVENT_NAME IN ("
+        "'statement/sql/select','statement/sql/commit','statement/com/Prepare',"
+        "'statement/com/Execute','statement/com/Close stmt','statement/com/Quit',"
+        "'statement/com/Ping','statement/com/Reset Connection') ORDER BY USER, HOST, EVENT_NAME; "
+        "SELECT SCHEMA_NAME, DIGEST_TEXT, COUNT_STAR, SUM_TIMER_WAIT "
+        "FROM performance_schema.events_statements_summary_by_digest "
+        "WHERE UPPER(DIGEST_TEXT) LIKE 'SELECT %MAX_ALLOWED_PACKET%' "
+        "OR UPPER(DIGEST_TEXT) LIKE 'SELECT %WAIT_TIMEOUT%' "
+        "ORDER BY SCHEMA_NAME, DIGEST_TEXT;"
+    )
+    run(["docker", "exec", "-e", "MYSQL_PWD=root", database, "mysql", "-uroot", "-B", "-e", pool_sql],
+        name.replace("mysql-status-", "mysql-pool-", 1))
+
+
+def mysql_workflow_digests(database, name):
+    # Leave the digest consumers and general log at their stock settings.
+    sql = (
+        "SELECT SCHEMA_NAME,DIGEST_TEXT,COUNT_STAR,SUM_TIMER_WAIT,SUM_LOCK_TIME,SUM_ERRORS "
+        "FROM performance_schema.events_statements_summary_by_digest "
+        "WHERE SCHEMA_NAME = 'cadence' OR DIGEST_TEXT LIKE 'COMMIT%' "
+        "ORDER BY SCHEMA_NAME,DIGEST_TEXT;"
+    )
+    run(["docker", "exec", "-e", "MYSQL_PWD=root", database, "mysql", "-uroot", "-B", "-e", sql], name)
+    # The default digest table omits native prepared executions. Snapshot the
+    # live prepared statements instead. Evicted statements and sessions that
+    # have ended are excluded, so these are lower bounds.
+    prepared_sql = (
+        "SELECT OBJECT_INSTANCE_BEGIN, OWNER_THREAD_ID, STATEMENT_ID, SQL_TEXT, "
+        "COUNT_EXECUTE,SUM_TIMER_EXECUTE,SUM_LOCK_TIME,SUM_ERRORS "
+        "FROM performance_schema.prepared_statements_instances "
+        "WHERE REGEXP_LIKE(SQL_TEXT, "
+        "'^(INSERT INTO history_(node|tree)|UPDATE (current_executions|executions)|SELECT (range_id|next_event_id|run_id)|SELECT shard_id,domain_id,workflow_id,run_id,create_request_id)','i') "
+        "ORDER BY OBJECT_INSTANCE_BEGIN;"
+    )
+    run(["docker", "exec", "-e", "MYSQL_PWD=root", database, "mysql", "-uroot", "-B", "-e", prepared_sql],
+        name.replace("mysql-digests-", "mysql-prepared-", 1))
 
 
 def sql_digest(database, name, reset):
@@ -81,6 +140,34 @@ def prepare_measurement_files(paths):
     # late to stop it observing markers from an earlier attempt.
     for path in paths:
         Path(path).unlink(missing_ok=True)
+
+
+def history_sql_compose(resource_override):
+    # Mount the same template and pool settings in both History containers.
+    template = subprocess.check_output([
+        "docker", "run", "--rm", "--memory", "128m", "--memory-swap", "128m",
+        "--cpus", "0.5", "--pids-limit", "64", "--entrypoint", "cat", "cadence-rust:ci",
+        "/etc/cadence/config_template.yaml",
+    ], text=True)
+    mysql_branch, sep, remainder = template.partition('{{- else if eq $db "mysql" }}')
+    mysql, next_branch, following = remainder.partition('{{- else if eq $db "postgres" }}')
+    if not sep or not next_branch or "maxIdleConns:" in mysql:
+        raise RuntimeError("expected the stock MySQL template without an explicit idle limit")
+    default_mysql, visibility, visibility_mysql = mysql.partition("\n        visibility:\n")
+    marker = '                pluginName: "mysql"\n'
+    if default_mysql.count(marker) != 1 or visibility_mysql.count(marker) != 1:
+        raise RuntimeError("expected one MySQL default and one visibility store in the template")
+    candidate = mysql_branch + sep + default_mysql.replace(marker, marker + "                maxIdleConns: 20\n")
+    candidate += visibility + visibility_mysql + next_branch + following
+    config = OUT / "history-config-template.yaml"
+    config.write_text(candidate)
+    override = OUT / "history-pool-override.yaml"
+    override.write_text(
+        "services:\n  history:\n    environment:\n"
+        "      CONFIG_TEMPLATE_PATH: /benchmark-config-template.yaml\n"
+        f"    volumes:\n      - {config.resolve()}:/benchmark-config-template.yaml:ro\n"
+    )
+    return (str(COMPOSE), str(resource_override), str(override))
 
 
 def write_summary(repetitions, concurrency):
@@ -125,9 +212,11 @@ def main():
                         help="enables three-arm mode (go, control, rust candidate); docker tag of the control Rust image")
     parser.add_argument("--sql-digest", action="store_true",
                         help="enable MySQL statement consumers and digest snapshots (adds A/A noise)")
+    parser.add_argument("--mysql-history-sql", action="store_true",
+                        help="pair MySQL History binaries with 20 default-store idle slots")
     args = parser.parse_args()
     capture_sql_digest = args.database == "mysql" and args.sql_digest
-    three = bool(args.control_image)
+    three = bool(args.control_image) and not args.mysql_history_sql
     global COMPOSE
     db_service = args.database
     if db_service == "postgres":
@@ -137,8 +226,18 @@ def main():
     if args.requests < 1 or args.warmup < 0 or args.repetitions < 1 or args.payload_bytes < 0:
         parser.error("requests/repetitions must be positive and warmup nonnegative")
     rust_services = {x for x in args.rust_services.split(",") if x}
-    if not rust_services <= {"frontend", "matching", "history", "worker"}:
+    all_services = {"frontend", "matching", "history", "worker"}
+    if not rust_services <= all_services:
         parser.error("bad --rust-services")
+    if args.mysql_history_sql and (
+        args.database != "mysql" or not args.control_image or args.repetitions < 2
+        or rust_services != all_services or args.sql_digest
+        or os.environ.get("MYSQL_ARGS") != "none"
+        or os.environ.get("PROFILE", "0") != "0" or os.environ.get("BENCH_HEAP_PROFILE") == "1"
+        or os.environ.get("BENCH_DYNAMIC_CONFIG_EXTRA") or os.environ.get("BENCH_AA_ARM") in ("1", "true")
+        or args.sticky or args.shape != "echo"
+    ):
+        parser.error("History SQL A/B needs a control, two or more repetitions, and an unprofiled non-sticky all-Rust echo with stock MySQL and dynamic config")
     profile_services = set()
     if os.environ.get("PROFILE") == "1":
         profile_services = set(os.environ.get("PROFILE_SERVICES", "history").split(","))
@@ -194,6 +293,8 @@ def main():
         compose_files = dyn_files(raw_extra, "")
     else:
         compose_files = (str(COMPOSE), str(override))
+    if args.mysql_history_sql:
+        compose_files = history_sql_compose(override)
     env["COMPOSE_FILE"] = os.pathsep.join(compose_files)
     for service in ("FRONTEND", "MATCHING", "HISTORY", "WORKER"):
         env[f"CADENCE_IMAGE_{service}"] = "cadence-go:ci"
@@ -205,17 +306,22 @@ def main():
         f"driver_tree={subprocess.check_output(['git','rev-parse','HEAD:tests/frontend-gate/benchmark'], cwd=ROOT, text=True).strip()}\n"
         f"go_image={subprocess.check_output(['docker','image','inspect','cadence-go:ci','--format','{{.Id}}'], text=True).strip()}\n"
         f"rust_image={subprocess.check_output(['docker','image','inspect','cadence-rust:ci','--format','{{.Id}}'], text=True).strip()}\n"
-        + (f"control_image={subprocess.check_output(['docker','image','inspect',args.control_image,'--format','{{.Id}}'], text=True).strip()}\n" if three else ""))
+        + (f"control_image={subprocess.check_output(['docker','image','inspect',args.control_image,'--format','{{.Id}}'], text=True).strip()}\n" if args.control_image else ""))
     images = {"go": "cadence-go:ci", "rust": "cadence-rust:ci"}
+    if args.mysql_history_sql:
+        images = {"control": args.control_image, "rust": "cadence-rust:ci"}
     if three:
         images["control"] = args.control_image
         if os.environ.get("BENCH_AA_ARM") in ("1", "true"):
             images["aa"] = images["rust"]
     service_images = {
-        arm: {service: image if service in rust_services else images["go"]
+        arm: {service: image if service in rust_services else "cadence-go:ci"
               for service in ("frontend", "matching", "history", "worker")}
         for arm, image in images.items()
     }
+    if args.mysql_history_sql:
+        for service in ("frontend", "matching", "worker"):
+            service_images["rust"][service] = args.control_image
     (OUT / "host.json").write_text(json.dumps({
         "runner_os": os.environ.get("RUNNER_OS"),
         "runner_arch": os.environ.get("RUNNER_ARCH"),
@@ -228,6 +334,8 @@ def main():
         "control_image": args.control_image or None,
         "cpu_profile_services": sorted(profile_services),
         "sql_digest": capture_sql_digest,
+        "mysql_status": args.mysql_history_sql,
+        "mysql_history_sql": args.mysql_history_sql,
         "database": {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service], "rust_services": sorted(rust_services),
         "service_images": service_images,
         "transport": "TChannel",
@@ -240,7 +348,7 @@ def main():
                 base = ["go", "control", "rust"] + (["aa"] if os.environ.get("BENCH_AA_ARM") in ("1", "true") else [])
                 order = base[rep % len(base):] + base[:rep % len(base)]
             else:
-                order = ["go", "rust"] if rep % 2 == 0 else ["rust", "go"]
+                order = list(images) if rep % 2 == 0 else list(reversed(images))
             for arm in order:
                 # Recreate the entire project, including MySQL state, for every arm.
                 run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
@@ -248,9 +356,8 @@ def main():
                 arm_env = dict(base_env)
                 if arm in arm_compose:
                     arm_env["COMPOSE_FILE"] = os.pathsep.join(arm_compose[arm])
-                if arm in ("rust", "control", "aa"):
-                    for svc in rust_services:
-                        arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = args.control_image if arm == "control" else "cadence-rust:ci"
+                for svc, image in service_images[arm].items():
+                    arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = image
                 (OUT / f"compose-{rep:02d}-{arm}.yaml").write_text(
                     subprocess.check_output(["docker", "compose", "-p", PROJECT,
                         "config"], cwd=ROOT, env=arm_env, text=True))
@@ -282,9 +389,19 @@ def main():
                     containers.append(name)
                     image_id = subprocess.check_output(["docker", "inspect", "--format", "{{.Image}}", container], text=True).strip()
                     identities[service] = {"container_id": container, "container_name": name, "image": actual, "image_id": image_id}
+                    if args.mysql_history_sql:
+                        identities[service]["network_addresses"] = json.loads(subprocess.check_output(
+                            ["docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", container],
+                            text=True))
+                        run(["docker", "exec", container, "awk",
+                             "/^[[:space:]]*(databaseName|maxConns|maxIdleConns|maxConnLifetime):/",
+                             "/etc/cadence/config/docker.yaml"],
+                            f"pool-config-{rep:02d}-{arm}-{service}")
                     run(["docker", "top", container, "-eo", "pid,comm,args"], f"process-{rep:02d}-{arm}-{service}")
                 database = subprocess.check_output(["docker", "compose", "-p", PROJECT, "ps", "-q", db_service], cwd=ROOT, env=arm_env, text=True).strip()
                 identities[db_service] = json.loads(subprocess.check_output(["docker", "inspect", "--format", "{{json .}}", database], text=True))
+                if args.mysql_history_sql:
+                    containers.append(identities[db_service]["Name"].lstrip("/"))
                 (OUT / f"identities-{rep:02d}-{arm}.json").write_text(json.dumps(identities, indent=2) + "\n")
                 cli = [str(ROOT / "out/cadence-cli"), "--address", "127.0.0.1:7833", "--transport", "grpc", "--domain", "benchmark", "domain"]
                 for attempt in range(30):
@@ -321,7 +438,17 @@ def main():
                     if capture_sql_digest:
                         sql_digest(database, f"sqldigest-reset-{rep:02d}-{arm}-c{conc}", True)
                     try:
-                        run([str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
+                        if args.mysql_history_sql:
+                            mysql_status(database, f"mysql-status-before-{rep:02d}-{arm}-c{conc}")
+                        if args.mysql_history_sql:
+                            mysql_workflow_digests(database, f"mysql-digests-before-{rep:02d}-{arm}-c{conc}")
+                        driver_usage = OUT / f"driver-usage-{rep:02d}-{arm}-c{conc}.json"
+                        # Whole-process CPU bounds measured-window CPU from above.
+                        # The SDK binary and its timing markers remain unchanged.
+                        run(["timeout", "--kill-after=5s", "1800s",
+                             "/usr/bin/time", "--quiet", "--output", str(driver_usage), "--format",
+                             '{"user_seconds":%U,"system_seconds":%S,"peak_rss_kib":%M}',
+                             str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
                              "-domain", "benchmark", "-label", arm,
                              "-requests", str(args.requests), "-warmup", str(args.warmup),
                              "-concurrency", str(conc), "-payload-bytes", str(args.payload_bytes),
@@ -330,11 +457,15 @@ def main():
                              "-measurement-start-file", start_marker, "-measurement-end-file", end_marker,
                              "-collector-ready-file", ready_marker,
                              "-output", str(result)], f"run-{rep:02d}-{arm}-c{conc}",
-                            env=arm_env, timeout=1800)
+                            env={**arm_env, "LC_NUMERIC": "C"}, timeout=1810)
                         if db_service == "cassandra":
                             run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-after", check=False)
                         if capture_sql_digest:
                             sql_digest(database, f"sqldigest-{rep:02d}-{arm}-c{conc}", False)
+                        if args.mysql_history_sql:
+                            mysql_status(database, f"mysql-status-after-{rep:02d}-{arm}-c{conc}")
+                        if args.mysql_history_sql:
+                            mysql_workflow_digests(database, f"mysql-digests-after-{rep:02d}-{arm}-c{conc}")
                         if monitor.wait(timeout=15) != 0:
                             raise RuntimeError(f"resource collector failed; see {collector_log}")
                         print(f"[progress] rep {rep + 1}/{args.repetitions} arm={arm} c{conc} done "
@@ -367,7 +498,7 @@ def main():
                     f"down-after-{rep:02d}-{arm}", env=arm_env)
         if three:
             three_arm_report.write(OUT, args.repetitions, concurrency)
-        else:
+        elif not args.mysql_history_sql:
             write_summary(args.repetitions, concurrency)
     finally:
         run(["docker", "compose", "-p", PROJECT, "logs", "--no-color"],
