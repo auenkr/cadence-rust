@@ -271,7 +271,12 @@ impl HistoryEnv {
             let visibility = crate::wiring::persistence::visibility::DynamoVisibilityWriter::new(
                 store.visibility.clone(),
             );
-            (store.executions.clone(), store.history_v2.clone(), Arc::new(visibility) as Arc<dyn crate::wiring::persistence::visibility::VisibilityWriter>)
+            (
+                store.executions.clone(),
+                store.history_v2.clone(),
+                Arc::new(visibility)
+                    as Arc<dyn crate::wiring::persistence::visibility::VisibilityWriter>,
+            )
         });
         #[cfg(not(feature = "dynamodb"))]
         let dynamodb = None;

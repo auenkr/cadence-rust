@@ -20,9 +20,12 @@ on:
       mongodb_workflow_store:
         description: Run all Rust services with MongoDB workflow persistence
         type: boolean
+        default: false      dynamodb_workflow_store:
+        description: Run all Rust services with DynamoDB Local workflow persistence
+        type: boolean
         default: false
 concurrency:
-  group: sqlite-e2e-${{ github.ref }}-${{ inputs.mongodb_config_store }}-${{ inputs.mongodb_visibility_store }}-${{ inputs.mongodb_workflow_store }}
+  group: sqlite-e2e-${{ github.ref }}-${{ inputs.mongodb_config_store }}-${{ inputs.mongodb_visibility_store }}-${{ inputs.mongodb_workflow_store }}-${{ inputs.dynamodb_workflow_store }}
   cancel-in-progress: true
 jobs:
   e2e:
@@ -35,6 +38,8 @@ jobs:
       DOMAIN: cadence-samples
       CLI_FLAGS: --address 127.0.0.1:7833 --transport grpc --domain cadence-samples
       WORK: /tmp/cadence-sqlite
+      CONFIG_ZONE: ${{ inputs.dynamodb_workflow_store && 'native_dynamodb' || 'sqlite' }}
+      DYNAMODB_WORKFLOW_STORE: ${{ inputs.dynamodb_workflow_store }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -49,15 +54,22 @@ jobs:
         run: |
           mkdir -p out
           git rev-parse HEAD > out/head-sha.txt
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > out/run-url.txt
+          git -C go rev-parse HEAD > out/go-source-sha.txt
+          features=()
+          if [[ "$DYNAMODB_WORKFLOW_STORE" == true ]]; then
+            test ! -e "$CARGO_TARGET_DIR"
+            features=(--features cadence-server/dynamodb,cadence-history/dynamodb,cadence-worker/dynamodb)
+          fi
           set +e
-          cargo build --manifest-path rust/Cargo.toml -p cadence-server -p cadence-history -p cadence-worker > out/cargo-build.log 2>&1
+          cargo build --locked --manifest-path rust/Cargo.toml -p cadence-server -p cadence-history -p cadence-worker "${features[@]}" > out/cargo-build.log 2>&1
           r=$?; echo $r > out/cargo-build.exit; tail -40 out/cargo-build.log; test $r = 0 || exit $r
           sha256sum "$CARGO_TARGET_DIR/debug/cadence-server" "$CARGO_TARGET_DIR/debug/cadence-history" "$CARGO_TARGET_DIR/debug/cadence-worker" | tee out/rust-binaries.sha256
       - name: Build Go tools (sql-tool, CLI) and samples
         env:
           MONGODB_WORKFLOW_STORE: ${{ inputs.mongodb_workflow_store }}
         run: |
-          if [[ "$MONGODB_WORKFLOW_STORE" != true ]]; then
+          if [[ "$MONGODB_WORKFLOW_STORE" != true && "$DYNAMODB_WORKFLOW_STORE" != true ]]; then
             (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-sql-tool" ./cmd/tools/sql)
           fi
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
@@ -71,8 +83,22 @@ jobs:
         run: |
           mkdir -p $WORK
           cp -r go/config $WORK/config
+          if [[ "$DYNAMODB_WORKFLOW_STORE" == true ]]; then
+            test "${{ inputs.mongodb_config_store || inputs.mongodb_visibility_store || inputs.mongodb_workflow_store }}" = false
+            cat > "$WORK/config/development_native_dynamodb.yaml" <<'YAML'
+          persistence:
+            defaultStore: dynamodb-workflow
+            visibilityStore: dynamodb-workflow
+            datastores:
+              dynamodb-workflow:
+                nosql:
+                  pluginName: dynamodb
+                  keyspace: cadence_workflow
+                  dynamodbBootstrap: true
+          YAML
+          fi
       - name: Install SQLite schema (go Makefile install-schema-sqlite)
-        if: ${{ !inputs.mongodb_workflow_store }}
+        if: ${{ !inputs.mongodb_workflow_store && !inputs.dynamodb_workflow_store }}
         run: |
           cd $WORK
           t=$GITHUB_WORKSPACE/out/cadence-sql-tool
@@ -163,14 +189,45 @@ jobs:
             sleep 2
           done
           exit 1
-      - name: Start Rust services on SQLite
+      - name: Start DynamoDB Local
+        if: inputs.dynamodb_workflow_store
+        run: |
+          set -euo pipefail
+          image=amazon/dynamodb-local:2.6.1@sha256:1856c05cc66a0e49dc1099e483ad2851477eeebe2135250ac11a1d1227db54b1
+          printf '%s\n' "$image" > out/dynamodb-image.txt
+          cat > "$RUNNER_TEMP/cadence-dynamodb.env" <<'ENV'
+          AWS_REGION=us-east-1
+          AWS_DEFAULT_REGION=us-east-1
+          AWS_ACCESS_KEY_ID=localaccess
+          AWS_SECRET_ACCESS_KEY=localsecret
+          AWS_ENDPOINT_URL_DYNAMODB=http://127.0.0.1:18000
+          AWS_EC2_METADATA_DISABLED=true
+          AWS_PAGER=
+          ENV
+          cat "$RUNNER_TEMP/cadence-dynamodb.env" >> "$GITHUB_ENV"
+          set -a
+          source "$RUNNER_TEMP/cadence-dynamodb.env"
+          set +a
+          docker run -d --name cadence-native-dynamodb \
+            --memory=1024m --memory-swap=1024m --cpus=1.5 --pids-limit=2048 \
+            -p 127.0.0.1:18000:8000 "$image" \
+            -Xmx512m -jar DynamoDBLocal.jar -sharedDb -dbPath /tmp
+          for attempt in {1..30}; do
+            if aws dynamodb list-tables > out/dynamodb-ready.json 2> out/dynamodb-ready.log; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat out/dynamodb-ready.log
+          exit 1
+      - name: Start the four Rust services
         env:
           RUST_BACKTRACE: 1
           RUST_LOG: info
         run: |
           cd $WORK
           T=$CARGO_TARGET_DIR/debug
-          common="--root $WORK --env development --zone sqlite"
+          common="--root $WORK --env development --zone $CONFIG_ZONE"
           nohup $T/cadence-history $common start --services history > $GITHUB_WORKSPACE/out/history.log 2>&1 &
           sleep 5
           nohup $T/cadence-server $common start --services matching > $GITHUB_WORKSPACE/out/matching.log 2>&1 &
@@ -240,6 +297,14 @@ jobs:
           t() { bin/$1 "${@:2}" >> $GITHUB_WORKSPACE/out/samples/$1-client.log 2>&1; }
           t helloworld -m trigger; wait_for helloworld_ "complete" 120 || fail=1
           t timer -m trigger; wait_for timer_ "complete" 180 || fail=1
+          if [[ "$DYNAMODB_WORKFLOW_STORE" == true ]]; then
+            id=$(wf_id helloworld_)
+            C workflow show -w "$id" > "$GITHUB_WORKSPACE/out/activity-history.txt"
+            grep -qi ActivityTaskCompleted "$GITHUB_WORKSPACE/out/activity-history.txt" || fail=1
+            id=$(wf_id timer_)
+            C workflow show -w "$id" > "$GITHUB_WORKSPACE/out/timer-history.txt"
+            grep -qi TimerFired "$GITHUB_WORKSPACE/out/timer-history.txt" || fail=1
+          fi
           t childworkflow -m trigger; wait_for parentworkflow_ "complete" 120 || fail=1
           t signalcounter -m trigger; sleep 5; id=$(wf_id signal_counter_); echo "signal id=$id"
           t signalcounter -m signal -w "$id" -sig 3
@@ -249,7 +314,7 @@ jobs:
           echo $fail > $GITHUB_WORKSPACE/out/samples.exit
           test "$fail" = 0
       - name: Stop the SDK worker and enqueue a signal for recovery
-        if: inputs.mongodb_workflow_store
+        if: inputs.mongodb_workflow_store || inputs.dynamodb_workflow_store
         run: |
           set -euo pipefail
           cli="$GITHUB_WORKSPACE/out/cadence-cli"
@@ -315,8 +380,41 @@ jobs:
           if [[ "$MONGODB_CONFIG_STORE" == true || "$MONGODB_VISIBILITY_STORE" == true || "$MONGODB_WORKFLOW_STORE" == true ]]; then
             docker restart cadence-sqlite-mongodb
           fi
+          dynamo_checkpoint() {
+            local family prefix count
+            for family in execution history matching visibility; do
+              case "$family" in
+                execution) prefix='history-execution#' ;;
+                history) prefix='history#' ;;
+                matching) prefix='matching#' ;;
+                visibility) prefix='visibility#' ;;
+              esac
+              count=$(aws dynamodb scan --table-name cadence_workflow --consistent-read \
+                --filter-expression 'begins_with(pk, :prefix)' \
+                --expression-attribute-values "{\":prefix\":{\"S\":\"$prefix\"}}" \
+                --select COUNT --query Count --output json) || return
+              test "$count" -gt 0 || { echo "Missing DynamoDB $family rows" >&2; return 1; }
+              printf '%s %s\n' "$family" "$count"
+            done
+          }
+          if [[ "$DYNAMODB_WORKFLOW_STORE" == true ]]; then
+            dynamo_checkpoint > "$GITHUB_WORKSPACE/out/dynamodb-before-restart.txt" || exit 1
+            docker restart cadence-native-dynamodb || exit 1
+            ready=false
+            for attempt in {1..30}; do
+              if aws dynamodb describe-table --table-name cadence_workflow > /dev/null 2>&1; then
+                ready=true
+                break
+              fi
+              sleep 2
+            done
+            test "$ready" = true || exit 1
+            dynamo_checkpoint > "$GITHUB_WORKSPACE/out/dynamodb-after-restart.txt" || exit 1
+            cmp "$GITHUB_WORKSPACE/out/dynamodb-before-restart.txt" \
+              "$GITHUB_WORKSPACE/out/dynamodb-after-restart.txt" || exit 1
+          fi
           cd $WORK
-          common="--root $WORK --env development --zone sqlite"
+          common="--root $WORK --env development --zone $CONFIG_ZONE"
           nohup $T/cadence-history $common start --services history > $GITHUB_WORKSPACE/out/history-2.log 2>&1 &
           sleep 5
           nohup $T/cadence-server $common start --services matching > $GITHUB_WORKSPACE/out/matching-2.log 2>&1 &
@@ -329,6 +427,8 @@ jobs:
             mongo_workflow_checkpoint > "$GITHUB_WORKSPACE/out/mongodb-workflow-after-restart.json" || exit 1
             cmp "$GITHUB_WORKSPACE/out/mongodb-workflow-before-restart.json" \
               "$GITHUB_WORKSPACE/out/mongodb-workflow-after-restart.json" || exit 1
+          fi
+          if [[ "$MONGODB_WORKFLOW_STORE" == true || "$DYNAMODB_WORKFLOW_STORE" == true ]]; then
             nohup $T/cadence-worker $common start --services worker > "$GITHUB_WORKSPACE/out/worker-2.log" 2>&1 &
             (
               cd /tmp/cs
@@ -368,10 +468,10 @@ jobs:
             [ "$n" -ge 2 ] && { echo "OK $n helloworld completed"; exit 0; }; sleep 3
           done
           echo "FAIL post-restart helloworld"; exit 1
-      - name: Verify the MongoDB workflow run created no SQLite databases
-        if: inputs.mongodb_workflow_store && always()
+      - name: Verify native workflow persistence created no SQLite databases
+        if: always() && (inputs.mongodb_workflow_store || inputs.dynamodb_workflow_store)
         run: |
-          if find "$WORK" -type f -name '*.db' -print | grep .; then
+          if find "$WORK" -type f \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' \) -print | grep .; then
             exit 1
           fi
       - name: Collect
@@ -386,6 +486,13 @@ jobs:
           if docker inspect cadence-sqlite-mongodb > /dev/null 2>&1; then
             docker logs --tail 100 cadence-sqlite-mongodb > out/mongodb-config-container.log 2>&1
             docker rm -f cadence-sqlite-mongodb
+          fi
+      - name: Remove the DynamoDB Local container
+        if: always() && inputs.dynamodb_workflow_store
+        run: |
+          if docker inspect cadence-native-dynamodb > /dev/null 2>&1; then
+            docker logs --tail 100 cadence-native-dynamodb > out/dynamodb-container.log 2>&1
+            docker rm -f cadence-native-dynamodb
           fi
       - uses: actions/upload-artifact@v4
         if: always()

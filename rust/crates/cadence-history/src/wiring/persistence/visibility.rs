@@ -144,7 +144,9 @@ impl MongoVisibilityWriter {
     }
 }
 
-fn basic_visibility_row(row: VisibilityWriteRow) -> cadence_persistence::visibility_reader::VisibilityRow {
+fn basic_visibility_row(
+    row: VisibilityWriteRow,
+) -> cadence_persistence::visibility_reader::VisibilityRow {
     cadence_persistence::visibility_reader::VisibilityRow {
         workflow_id: row.workflow_id,
         run_id: row.run_id,
@@ -162,7 +164,9 @@ fn basic_visibility_row(row: VisibilityWriteRow) -> cadence_persistence::visibil
     }
 }
 
-fn basic_visibility_error(error: cadence_persistence::visibility_reader::VisibilityError) -> PersistenceError {
+fn basic_visibility_error(
+    error: cadence_persistence::visibility_reader::VisibilityError,
+) -> PersistenceError {
     use cadence_persistence::visibility_reader::VisibilityError as E;
     match error {
         E::BadRequest(message) => PersistenceError::InvalidPersistenceRequest(message),
@@ -250,7 +254,9 @@ impl VisibilityWriter for MongoVisibilityWriter {
         use cadence_persistence::visibility_reader::VisibilityStore;
         let store = self.store.clone();
         tokio::task::spawn_blocking(move || {
-            store.admin_delete(&domain_id, &run_id).map_err(basic_visibility_error)
+            store
+                .admin_delete(&domain_id, &run_id)
+                .map_err(basic_visibility_error)
         })
         .await
         .map_err(join_err)?
@@ -264,7 +270,9 @@ pub struct DynamoVisibilityWriter {
 
 #[cfg(feature = "dynamodb")]
 impl DynamoVisibilityWriter {
-    pub fn new(store: std::sync::Arc<cadence_persistence::dynamodb::DynamoVisibilityStore>) -> Self {
+    pub fn new(
+        store: std::sync::Arc<cadence_persistence::dynamodb::DynamoVisibilityStore>,
+    ) -> Self {
         Self { store }
     }
 }
@@ -282,7 +290,11 @@ impl VisibilityWriter for DynamoVisibilityWriter {
             .max(0) as u64;
         let domain = std::mem::take(&mut row.domain_id);
         self.store
-            .record_started(&domain, basic_visibility_row(row), std::time::Duration::from_secs(ttl))
+            .record_started(
+                &domain,
+                basic_visibility_row(row),
+                std::time::Duration::from_secs(ttl),
+            )
             .await
             .map_err(basic_visibility_error)
     }
@@ -298,7 +310,11 @@ impl VisibilityWriter for DynamoVisibilityWriter {
         };
         let domain = std::mem::take(&mut row.domain_id);
         self.store
-            .record_closed(&domain, basic_visibility_row(row), std::time::Duration::from_secs(retention as u64))
+            .record_closed(
+                &domain,
+                basic_visibility_row(row),
+                std::time::Duration::from_secs(retention as u64),
+            )
             .await
             .map_err(basic_visibility_error)
     }
@@ -325,7 +341,10 @@ impl VisibilityWriter for DynamoVisibilityWriter {
         domain_id: String,
         run_id: String,
     ) -> Result<(), PersistenceError> {
-        self.store.delete_run(&domain_id, &run_id).await.map_err(basic_visibility_error)
+        self.store
+            .delete_run(&domain_id, &run_id)
+            .await
+            .map_err(basic_visibility_error)
     }
 }
 

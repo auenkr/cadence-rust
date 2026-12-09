@@ -1342,7 +1342,11 @@ pub struct NosqlConfig {
     #[serde(default)]
     pub keyspace: String,
     /// Provision the configured native DynamoDB table at startup.
-    #[serde(default, rename = "dynamodbBootstrap", skip_serializing_if = "is_false")]
+    #[serde(
+        default,
+        rename = "dynamodbBootstrap",
+        skip_serializing_if = "is_false"
+    )]
     pub dynamodb_bootstrap: bool,
     #[serde(default)]
     pub region: String,

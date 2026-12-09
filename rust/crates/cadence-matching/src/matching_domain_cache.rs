@@ -239,15 +239,19 @@ impl DomainMetadataSource for cadence_persistence::dynamodb::DynamoDomainStore {
         id: Option<&str>,
         _timeout: Duration,
     ) -> Result<MatchingDomainMetadata, DomainMetadataSourceError> {
-        use cadence_persistence::matching_domain_metadata::{DomainMetadataPersistence, DomainReadError};
-        let domain = self.get_domain_typed(name, id).map_err(|error| match error {
-            DomainReadError::NotFound(message) => DomainMetadataSourceError {
-                message,
-                retryable: false,
-                class: DomainErrorClass::NotFound,
-            },
-            DomainReadError::Other(message) => DomainMetadataSourceError::transient(message),
-        })?;
+        use cadence_persistence::matching_domain_metadata::{
+            DomainMetadataPersistence, DomainReadError,
+        };
+        let domain = self
+            .get_domain_typed(name, id)
+            .map_err(|error| match error {
+                DomainReadError::NotFound(message) => DomainMetadataSourceError {
+                    message,
+                    retryable: false,
+                    class: DomainErrorClass::NotFound,
+                },
+                DomainReadError::Other(message) => DomainMetadataSourceError::transient(message),
+            })?;
         validate_typed_domain_config(&domain)?;
         Ok(domain)
     }

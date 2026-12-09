@@ -3,6 +3,7 @@
 //! This adapter supports the existing SQLite, MySQL, and PostgreSQL task
 //! tables. It opens Cadence's shared schema and never creates a
 //! parallel production database or installs a partial schema.
+use cadence_persistence::history_contract::{GoExecutionStore, GoHistoryV2Store};
 use cadence_persistence::{
     matching_blob::BlobEncoding,
     matching_mysql::{MySqlTaskStore, MySqlTaskStoreConfig, MySqlTlsConfig},
@@ -12,7 +13,6 @@ use cadence_persistence::{
     matching_sqlite::SqliteTaskStore,
     matching_task_store::MatchingTaskStore,
 };
-use cadence_persistence::history_contract::{GoExecutionStore, GoHistoryV2Store};
 use std::{sync::Arc, time::Duration};
 
 const GO_DEFAULT_BUSY_TIMEOUT_MS: u64 = 60_000;
@@ -235,9 +235,7 @@ pub async fn open_configured_semaphore_stores(
             #[cfg(feature = "dynamodb")]
             {
                 let _ = config;
-                let store = Arc::new(
-                    cadence_persistence::SqlUnsupportedSemaphorePersistence,
-                );
+                let store = Arc::new(cadence_persistence::SqlUnsupportedSemaphorePersistence);
                 return Ok(ConfiguredSemaphoreStores {
                     legacy: store.clone(),
                     native: store,

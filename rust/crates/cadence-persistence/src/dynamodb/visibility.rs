@@ -56,20 +56,29 @@ impl DynamoVisibilityStore {
         ttl: Duration,
         closed: bool,
     ) -> Result<()> {
-        if (row.close_time_us.is_some(), row.close_status.is_some(), row.history_length.is_some())
-            != (closed, closed, closed)
+        if (
+            row.close_time_us.is_some(),
+            row.close_status.is_some(),
+            row.history_length.is_some(),
+        ) != (closed, closed, closed)
         {
-            return Err(Error::BadRequest("invalid visibility closure fields".into()));
+            return Err(Error::BadRequest(
+                "invalid visibility closure fields".into(),
+            ));
         }
         let partition = partition(domain)?;
         row.run_id = canonical_id(&row.run_id)?;
         let pointer_key = format!("run#{}", row.run_id);
         let index = format!("{}{}", index_prefix(closed, row.start_time_us), row.run_id);
-        let expires_at = now_seconds().saturating_add(i64::try_from(ttl.as_secs()).unwrap_or(i64::MAX));
+        let expires_at =
+            now_seconds().saturating_add(i64::try_from(ttl.as_secs()).unwrap_or(i64::MAX));
         let mut indexed_row = key(&partition, &index);
         let memo = std::mem::take(&mut row.memo);
         indexed_row.insert("memo".into(), binary(memo));
-        indexed_row.insert("data".into(), binary(serde_json::to_vec(&row).map_err(data_error)?));
+        indexed_row.insert(
+            "data".into(),
+            binary(serde_json::to_vec(&row).map_err(data_error)?),
+        );
         indexed_row.insert(EXPIRES_AT.into(), number(expires_at));
         let mut pointer = key(&partition, &pointer_key);
         pointer.insert("index_key".into(), string(&index));
@@ -77,7 +86,11 @@ impl DynamoVisibilityStore {
         pointer.insert(EXPIRES_AT.into(), number(expires_at));
 
         for _ in 0..4 {
-            let previous = self.table.get(&partition, &pointer_key).await.map_err(driver_error)?;
+            let previous = self
+                .table
+                .get(&partition, &pointer_key)
+                .await
+                .map_err(driver_error)?;
             if !closed && previous.is_some() {
                 return Ok(());
             }
@@ -106,32 +119,56 @@ impl DynamoVisibilityStore {
     }
 
     fn put(&self, row: Item, previous: Option<&Item>) -> Result<TransactWriteItem> {
-        let mut put = Put::builder().table_name(&self.table.name).set_item(Some(row));
+        let mut put = Put::builder()
+            .table_name(&self.table.name)
+            .set_item(Some(row));
         if let Some(previous) = previous {
-            put = put.condition_expression("revision = :old").expression_attribute_values(
-                ":old", string(get_str(previous, "revision").map_err(driver_error)?),
-            );
+            put = put
+                .condition_expression("revision = :old")
+                .expression_attribute_values(
+                    ":old",
+                    string(get_str(previous, "revision").map_err(driver_error)?),
+                );
         } else {
             put = put.condition_expression(ABSENT);
         }
-        Ok(TransactWriteItem::builder().put(put.build().map_err(data_error)?).build())
+        Ok(TransactWriteItem::builder()
+            .put(put.build().map_err(data_error)?)
+            .build())
     }
 
-    fn delete(&self, partition: &str, sort: &str, previous: Option<&Item>) -> Result<TransactWriteItem> {
-        let mut delete = Delete::builder().table_name(&self.table.name).set_key(Some(key(partition, sort)));
+    fn delete(
+        &self,
+        partition: &str,
+        sort: &str,
+        previous: Option<&Item>,
+    ) -> Result<TransactWriteItem> {
+        let mut delete = Delete::builder()
+            .table_name(&self.table.name)
+            .set_key(Some(key(partition, sort)));
         if let Some(previous) = previous {
-            delete = delete.condition_expression("revision = :old").expression_attribute_values(
-                ":old", string(get_str(previous, "revision").map_err(driver_error)?),
-            );
+            delete = delete
+                .condition_expression("revision = :old")
+                .expression_attribute_values(
+                    ":old",
+                    string(get_str(previous, "revision").map_err(driver_error)?),
+                );
         }
-        Ok(TransactWriteItem::builder().delete(delete.build().map_err(data_error)?).build())
+        Ok(TransactWriteItem::builder()
+            .delete(delete.build().map_err(data_error)?)
+            .build())
     }
 
     pub async fn delete_run(&self, domain: &str, run: &str) -> Result<()> {
         let partition = partition(domain)?;
         let pointer_key = format!("run#{}", canonical_id(run)?);
         for _ in 0..4 {
-            let Some(previous) = self.table.get(&partition, &pointer_key).await.map_err(driver_error)? else {
+            let Some(previous) = self
+                .table
+                .get(&partition, &pointer_key)
+                .await
+                .map_err(driver_error)?
+            else {
                 return Ok(());
             };
             let index = get_str(&previous, "index_key").map_err(driver_error)?;
@@ -164,19 +201,32 @@ impl DynamoVisibilityStore {
         let mut rows = Vec::new();
         let page_size = usize::try_from(filter.page_size).unwrap_or(usize::MAX);
         loop {
-            let output = self.table.query(&partition)
+            let output = self
+                .table
+                .query(&partition)
                 .key_condition_expression("pk = :pk AND sk BETWEEN :lower AND :upper")
                 .expression_attribute_values(":lower", string(&lower))
                 .expression_attribute_values(":upper", string(&upper))
                 .filter_expression("expires_at > :now")
                 .expression_attribute_values(":now", number(now_seconds()))
                 .set_exclusive_start_key(cursor)
-                .send().await.map_err(sdk_error).map_err(driver_error)?;
+                .send()
+                .await
+                .map_err(sdk_error)
+                .map_err(driver_error)?;
             for item in output.items.unwrap_or_default() {
                 let row = decode(item)?;
-                if filter.workflow_id.as_ref().is_none_or(|id| row.workflow_id == *id)
-                    && filter.workflow_type_name.as_ref().is_none_or(|name| row.workflow_type_name == *name)
-                    && filter.close_status.is_none_or(|status| Some(status) == row.close_status)
+                if filter
+                    .workflow_id
+                    .as_ref()
+                    .is_none_or(|id| row.workflow_id == *id)
+                    && filter
+                        .workflow_type_name
+                        .as_ref()
+                        .is_none_or(|name| row.workflow_type_name == *name)
+                    && filter
+                        .close_status
+                        .is_none_or(|status| Some(status) == row.close_status)
                 {
                     rows.push(row);
                     if rows.len() == page_size {
@@ -205,14 +255,24 @@ impl VisibilityStore for DynamoVisibilityStore {
         let partition = partition(domain)?;
         let pointer_key = format!("run#{}", canonical_id(run)?);
         self.driver.run(async {
-            let Some(pointer) = self.table.get(&partition, &pointer_key).await.map_err(driver_error)? else {
+            let Some(pointer) = self
+                .table
+                .get(&partition, &pointer_key)
+                .await
+                .map_err(driver_error)?
+            else {
                 return Ok(None);
             };
             let index = get_str(&pointer, "index_key").map_err(driver_error)?;
             if !index.starts_with("closed#") {
                 return Ok(None);
             }
-            let Some(row) = self.table.get(&partition, index).await.map_err(driver_error)? else {
+            let Some(row) = self
+                .table
+                .get(&partition, index)
+                .await
+                .map_err(driver_error)?
+            else {
                 return Ok(None);
             };
             if get_i64(&row, EXPIRES_AT).map_err(driver_error)? <= now_seconds() {
@@ -233,17 +293,24 @@ fn partition(domain: &str) -> Result<String> {
 }
 
 fn canonical_id(id: &str) -> Result<String> {
-    Uuid::parse_str(id).map(|id| id.to_string()).map_err(|error| Error::BadRequest(error.to_string()))
+    Uuid::parse_str(id)
+        .map(|id| id.to_string())
+        .map_err(|error| Error::BadRequest(error.to_string()))
 }
 
 fn decode(mut item: Item) -> Result<VisibilityRow> {
-    let mut row: VisibilityRow = serde_json::from_slice(&take_bytes(&mut item, "data").map_err(driver_error)?).map_err(data_error)?;
+    let mut row: VisibilityRow =
+        serde_json::from_slice(&take_bytes(&mut item, "data").map_err(driver_error)?)
+            .map_err(data_error)?;
     row.memo = take_bytes(&mut item, "memo").map_err(driver_error)?;
     Ok(row)
 }
 
 fn now_seconds() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
 }
 
 fn data_error(error: impl std::fmt::Display) -> Error {
