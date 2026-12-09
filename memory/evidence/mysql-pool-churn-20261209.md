@@ -106,11 +106,13 @@ History ended both idle-20 cells with 24 open sockets. It ended both stock cells
 | --- | --- | --- | --- |
 | [48328388871](https://github.com/auenkr/cadence-rust/actions/runs/48328388871) | `d8b6359b0210bec7d8811de7699e4ab282a407f4` | Dedicated uncached target, Clippy followed by workspace tests | Success |
 | [48328774083](https://github.com/auenkr/cadence-rust/actions/runs/48328774083) | `4cc116215d2aeeab7e9be94bf4260d919f7b2712` | Fresh MySQL mixed gate with Go Worker, two Rust History hosts and benchmark default-store pool settings | Success, 434 checks and zero failures |
-| [48328774215](https://github.com/auenkr/cadence-rust/actions/runs/48328774215) | `4cc116215d2aeeab7e9be94bf4260d919f7b2712` | Fresh MySQL restart gate, 900 seconds of SDK load during History SIGKILL, graceful restarts, DB pause and Matching SIGKILL | Pending |
+| [48328774215](https://github.com/auenkr/cadence-rust/actions/runs/48328774215) | `4cc116215d2aeeab7e9be94bf4260d919f7b2712` | Fresh MySQL restart gate, 900 seconds of SDK load during History SIGKILL, graceful restarts, DB pause and Matching SIGKILL | Success, 52 checks and zero failures |
 
 Fresh workspace CI selected `/home/runner/work/_temp/cargo-target-final`. Clippy completed at 14:56:01 UTC, then workspace tests completed at 15:06:54 UTC. Both recorded exit code zero. The separate formatting job passed. [CI logs artifact](https://github.com/auenkr/cadence-rust/actions/runs/48328388871/artifacts/16299348468)
 
 The MySQL mixed artifact recorded the candidate History config and matched the built and launched History SHA256 `aab1d5b2526fe42a87bf7754dfb99eac10f45050b7db2e38852402e4ccd84940`. Frontend/Matching SHA256 was `298165dd6a50e9283eea25163d58972758ea36d7c097602f4fafa54d720f8639`. All 434 checks passed, including in-flight SDK recovery after DB restart and primary History loss. The artifact includes transient broken-pipe errors during the DB outage and shutdown. [Mixed gate artifact](https://github.com/auenkr/cadence-rust/actions/runs/48328774083/artifacts/16299177007)
+
+The restart gate completed all 2,700 SDK workflows over 900 seconds of starts at 3/s, with zero failed or in-flight workflows at drain and all 52 checks passing. It confirmed SIGKILL and graceful restart of both Rust History hosts, a 30-second MySQL pause, and Matching SIGKILL and recovery. Workflow p95/p99 across the fault window were 12.31/35.64 seconds. The artifact recorded the candidate config. The gate's release SHA256s were `46a3f06bba058f5e541264ea4bb719b2057cd5ec8f09a052ce32d659aeca10af` for History and `b497e7f91225d400ec503b448e223bf29484eed0745e683fd7a502a71bcad517` for Frontend/Matching. [Restart gate artifact](https://github.com/auenkr/cadence-rust/actions/runs/48328774215/artifacts/16302891147)
 
 The gate-specific config uses the candidate's `maxIdleConns: 20` and leaves `maxConns` unset for each standalone History default store. The gates preserve their existing visibility settings and use their established mixed topologies and fault schedules. Gate binaries are fresh rebuilds of the same Rust source tree, with checksums recorded separately from the released benchmark image.
 
@@ -121,3 +123,7 @@ gh workflow run history-mixed-gate.yml --ref t3/mysql-pool-churn \
 gh workflow run history-restartgate.yml --ref t3/mysql-pool-churn \
   -f database=mysql -f fresh=true -f release_profile=gate -f seconds=900 -f history_mysql_idle20=true
 ```
+
+## Recommendation
+
+Use the existing `maxIdleConns: 20` setting as an opt-in for the History default MySQL datastore in deployments with comparable bursts and a connection budget that accommodates the additional retained sockets per History process. Keep the caller's `maxConns` as configured. The performance comparisons inherited the stock unlimited cap in both arms, so they do not measure throughput with a finite cap. Keep the Go-compatible omitted-value defaults and existing pool cleanup, transaction and retry behavior. The branch contains benchmark tooling, validation tooling and evidence. For the broader throughput target, the measured next costs are durable History appends and fenced execution-state mutations.
