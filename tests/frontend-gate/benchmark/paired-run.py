@@ -321,7 +321,12 @@ def main():
                     if capture_sql_digest:
                         sql_digest(database, f"sqldigest-reset-{rep:02d}-{arm}-c{conc}", True)
                     try:
-                        run([str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
+                        driver_usage = OUT / f"driver-usage-{rep:02d}-{arm}-c{conc}.json"
+                        # Whole-process CPU bounds measured-window CPU from above.
+                        # The SDK binary and its timing markers remain unchanged.
+                        run(["/usr/bin/time", "--quiet", "--output", str(driver_usage), "--format",
+                             '{"user_seconds":%U,"system_seconds":%S,"peak_rss_kib":%M}',
+                             str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
                              "-domain", "benchmark", "-label", arm,
                              "-requests", str(args.requests), "-warmup", str(args.warmup),
                              "-concurrency", str(conc), "-payload-bytes", str(args.payload_bytes),
@@ -330,7 +335,7 @@ def main():
                              "-measurement-start-file", start_marker, "-measurement-end-file", end_marker,
                              "-collector-ready-file", ready_marker,
                              "-output", str(result)], f"run-{rep:02d}-{arm}-c{conc}",
-                            env=arm_env, timeout=1800)
+                            env={**arm_env, "LC_NUMERIC": "C"}, timeout=1800)
                         if db_service == "cassandra":
                             run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-after", check=False)
                         if capture_sql_digest:

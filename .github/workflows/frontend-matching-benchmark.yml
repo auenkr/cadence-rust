@@ -21,7 +21,7 @@ on:
         type: boolean
         default: false
       source_ref:
-        description: Exact migrated source commit (empty uses workflow head)
+        description: SDK-mode source commit, or oci:auenkr/server@sha256:<digest> for a published image in paired mode
         default: ''
       capacity_rates:
         description: Comma separated capacity starts/s (suite mode); capacity_only skips fixed/recovery
@@ -261,8 +261,11 @@ jobs:
           docker image inspect cadence-go:ci --format '{{.Id}} {{.Size}}' > out/go-image.txt
           docker run --entrypoint sha256sum cadence-go:ci /usr/local/bin/cadence-server > out/go-binary.sha256
       - uses: docker/setup-buildx-action@v3.10.0
+        if: ${{ !startsWith(inputs.source_ref, 'oci:') }}
       - uses: crazy-max/ghaction-github-runtime@v3.0.0
+        if: ${{ !startsWith(inputs.source_ref, 'oci:') }}
       - name: Build optimized Rust server image
+        if: ${{ !startsWith(inputs.source_ref, 'oci:') }}
         env:
           PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
           FRESH_BUILD: ${{ inputs.fresh_build }}
@@ -279,10 +282,26 @@ jobs:
           docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
             "${cache_args[@]}" . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=/tmp/rustbin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
+      - name: Pull published Rust image by digest
+        if: ${{ startsWith(inputs.source_ref, 'oci:') }}
+        env:
+          SOURCE_REF: ${{ inputs.source_ref }}
+          PROFILE: ${{ inputs.profile }}
+          HEAP_PROFILE: ${{ inputs.heap_profile }}
+          CONTROL_REF: ${{ inputs.control_ref }}
+        run: |
+          image=${SOURCE_REF#oci:}
+          [[ "$image" =~ ^auenkr/server@sha256:[a-f0-9]{64}$ ]]
+          [[ "$PROFILE" == 0 || "$PROFILE" == 2 ]]
+          [[ "$HEAP_PROFILE" != 1 && -z "$CONTROL_REF" ]]
+          docker pull --platform linux/amd64 "$image"
+          docker image inspect "$image" --format '{{.Os}}/{{.Architecture}} {{.Id}} {{json .RepoDigests}} {{json .Config.Labels}}' > out/published-image.txt
+          docker tag "$image" cadence-rust:ci
+      - name: Record installed Rust runtime hashes
+        run: |
           docker image inspect cadence-rust:ci --format '{{.Id}} {{.Size}}' > out/rust-image.txt
-          docker run --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
-          docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-history >> out/rust-binary.sha256
-          docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-server-real >> out/rust-binary.sha256
+          docker run --rm --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
+          docker run --rm --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-history /usr/local/bin/cadence-worker /usr/local/bin/cadence-server-real >> out/rust-binary.sha256
       - name: Download control Rust binaries
         if: ${{ inputs.control_ref != '' && needs.build-control.outputs.same != '1' }}
         uses: actions/download-artifact@v4
