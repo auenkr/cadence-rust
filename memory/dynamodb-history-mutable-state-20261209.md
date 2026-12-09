@@ -29,3 +29,7 @@ Reproduce on the public repository with a clean runner target.
 ```sh
 gh workflow run rust-ci.yml --ref t3/dynamodb-history-mutable-state -f clean_target=true -f dynamodb_local=true
 ```
+
+| Run | Tested head | Evidence |
+| --- | --- | --- |
+| [Clean persistence crate and restart](https://github.com/auenkr/cadence-rust/actions/runs/48197420954) | `9280cb05dd981516dc06ad4d81186c328b392fd5` | Success. Workspace formatting, persistence Clippy and crate tests passed. DynamoDB Local write and fresh-process read both exited 0. Test binary SHA256 `63f7e338c5a255857cba7181aacfead4b2e0f93cb4bff5a9c8b6d2e42c8e3c0d`. This preceded the cross-publication task conflict check and interrupted-stage cleanup fixture. |
