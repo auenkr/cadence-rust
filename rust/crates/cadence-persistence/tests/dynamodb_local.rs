@@ -391,7 +391,15 @@ async fn recover_history_delete(history: &dyn GoHistoryV2Store, nodes: &dyn Hist
             &cadence_api::types::HistoryBranch {
                 tree_id: forked.tree_id.clone(),
                 branch_id: forked.branch_id.clone(),
-                ancestors: forked.ancestors.clone(),
+                ancestors: forked
+                    .ancestors
+                    .iter()
+                    .map(|range| cadence_api::types::HistoryBranchRange {
+                        branch_id: range.branch_id.clone(),
+                        begin_node_id: range.begin_node_id,
+                        end_node_id: range.end_node_id,
+                    })
+                    .collect(),
             },
         ),
         shard_id: forked.shard_id,
