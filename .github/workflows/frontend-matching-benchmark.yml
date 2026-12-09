@@ -93,9 +93,9 @@ on:
         options: [mysql, postgres, cassandra]
         default: mysql
       trace_decision:
-        description: 'Diagnostic: true traces decisions, sql-digest-on captures statements, mysql-status takes read-only MySQL status snapshots'
+        description: 'Diagnostic: true traces decisions, sql-digest-on captures statements, mysql-status snapshots MySQL, mysql-history-idle-ab pairs History idle limits'
         type: choice
-        options: ['false', 'true', sql-digest-on, mysql-status]
+        options: ['false', 'true', sql-digest-on, mysql-status, mysql-history-idle-ab]
         default: 'false'
 concurrency:
   # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
@@ -365,7 +365,8 @@ jobs:
             --requests "$REQUESTS" --warmup "$WARMUP" \
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
-            ${{ inputs.trace_decision == 'mysql-status' && '--mysql-status' || '' }} \
+            ${{ (inputs.trace_decision == 'mysql-status' || inputs.trace_decision == 'mysql-history-idle-ab') && '--mysql-status' || '' }} \
+            ${{ inputs.trace_decision == 'mysql-history-idle-ab' && '--mysql-history-idle-ab' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
@@ -382,7 +383,7 @@ jobs:
             jeprof --text --inuse_space --lines "$d/cadence-history" "$best" 2>&1 | head -80 > "$d/jeprof-top-lines.txt" || true
           done
       - name: Verify complete paired benchmark evidence
-        if: ${{ inputs.control_ref == '' && inputs.database == 'mysql' }}
+        if: ${{ inputs.control_ref == '' && inputs.database == 'mysql' && inputs.trace_decision != 'mysql-history-idle-ab' }}
         run: |
           set +e
           python3 tests/benchmark/verify_artifacts.py --out out --expected-head "$GITHUB_SHA" > out/artifact-verification.json
@@ -390,6 +391,9 @@ jobs:
           echo "$status" > out/artifact-verification.exit
           cat out/artifact-verification.json
           exit "$status"
+      - name: Verify History MySQL idle A/B evidence
+        if: ${{ inputs.trace_decision == 'mysql-history-idle-ab' }}
+        run: python3 memory/evidence/v051-throughput-analysis.py out > out/mysql-idle-ab-evidence.json
       - name: Capture CI runner details
         if: always()
         run: |

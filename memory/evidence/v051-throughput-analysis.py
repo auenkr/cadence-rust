@@ -283,7 +283,23 @@ def report(root):
                 pool["sampled_service_anon_mib"] = {
                     service: resources[identities[service]["container_name"]]["peak_cgroup_anon_bytes"] / 2**20
                     for service in arms[arm]}
+                if db_name in resources:
+                    components["mysql"]["sampled_peak_mib"] = resources[db_name]["peak_cgroup_memory_bytes"] / 2**20
+                    components["mysql"]["sampled_peak_anon_mib"] = resources[db_name]["peak_cgroup_anon_bytes"] / 2**20
                 cells[-1]["mysql_pool"] = pool
+    if host.get("mysql_history_idle_ab"):
+        assert set(arms) == {"rust", "idle20"}, arms
+        assert arms["rust"] == arms["idle20"], arms
+        assert len({cell["mysql_image"] for cell in cells}) == 1
+        for settings in (cell["mysql_status"]["settings"] for cell in cells):
+            assert all(settings[key] == "1" for key in ("innodb_flush_log_at_trx_commit", "sync_binlog", "log_bin"))
+        for rep, c in product(range(host["repetitions"]), host["concurrency"]):
+            configs = {cell["arm"]: cell["mysql_pool"]["rendered_store_config"] for cell in cells
+                       if cell["rep"] == rep and cell["concurrency"] == c}
+            control, candidate = configs["rust"], configs["idle20"]
+            assert len(control["history"]) == 2 and all("databaseName:" in row for row in control["history"])
+            expected = ["                maxIdleConns: 20", *control["history"]]
+            assert candidate == {**control, "history": expected}, configs
     metadata = {path.name: path.read_text().strip()
                 for pattern in ("*.sha256", "machine-spec.md", "control-head.txt", "published-image.txt")
                 for path in sorted(root.glob(pattern))}

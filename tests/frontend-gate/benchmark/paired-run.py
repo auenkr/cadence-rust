@@ -118,6 +118,37 @@ def prepare_measurement_files(paths):
         Path(path).unlink(missing_ok=True)
 
 
+def history_idle_ab_compose(resource_override):
+    # Use each arm's identical published template as its starting point.
+    template = subprocess.check_output([
+        "docker", "run", "--rm", "--memory", "128m", "--memory-swap", "128m",
+        "--cpus", "0.5", "--pids-limit", "64", "--entrypoint", "cat", "cadence-rust:ci",
+        "/etc/cadence/config_template.yaml",
+    ], text=True)
+    mysql_branch, sep, remainder = template.partition('{{- else if eq $db "mysql" }}')
+    mysql, next_branch, following = remainder.partition('{{- else if eq $db "postgres" }}')
+    if not sep or not next_branch or "maxIdleConns:" in mysql:
+        raise RuntimeError("expected the stock MySQL template without an explicit idle limit")
+    default_mysql, visibility, visibility_mysql = mysql.partition("\n        visibility:\n")
+    marker = '                pluginName: "mysql"\n'
+    if default_mysql.count(marker) != 1 or visibility_mysql.count(marker) != 1:
+        raise RuntimeError("expected one MySQL default and one visibility store in the template")
+    candidate = mysql_branch + sep + default_mysql.replace(marker, marker + "                maxIdleConns: 20\n")
+    candidate += visibility + visibility_mysql + next_branch + following
+    overrides = {}
+    for arm, contents in (("rust", template), ("idle20", candidate)):
+        config = OUT / f"history-config-template-{arm}.yaml"
+        config.write_text(contents)
+        override = OUT / f"history-pool-override-{arm}.yaml"
+        override.write_text(
+            "services:\n  history:\n    environment:\n"
+            "      CONFIG_TEMPLATE_PATH: /benchmark-config-template.yaml\n"
+            f"    volumes:\n      - {config.resolve()}:/benchmark-config-template.yaml:ro\n"
+        )
+        overrides[arm] = (str(COMPOSE), str(resource_override), str(override))
+    return overrides
+
+
 def write_summary(repetitions, concurrency):
     metadata = {"host": json.loads((OUT / "host.json").read_text()),
                 "sources": (OUT / "source.txt").read_text()}
@@ -162,6 +193,8 @@ def main():
                         help="enable MySQL statement consumers and digest snapshots (adds A/A noise)")
     parser.add_argument("--mysql-status", action="store_true",
                         help="capture MySQL status before SDK warmup and after history sampling")
+    parser.add_argument("--mysql-history-idle-ab", action="store_true",
+                        help="pair the same Rust image with stock MySQL and 20 default-store idle slots in History")
     args = parser.parse_args()
     if args.mysql_status and (args.database != "mysql" or args.sql_digest):
         parser.error("--mysql-status requires MySQL and cannot be combined with --sql-digest")
@@ -176,8 +209,14 @@ def main():
     if args.requests < 1 or args.warmup < 0 or args.repetitions < 1 or args.payload_bytes < 0:
         parser.error("requests/repetitions must be positive and warmup nonnegative")
     rust_services = {x for x in args.rust_services.split(",") if x}
-    if not rust_services <= {"frontend", "matching", "history", "worker"}:
+    all_services = {"frontend", "matching", "history", "worker"}
+    if not rust_services <= all_services:
         parser.error("bad --rust-services")
+    if args.mysql_history_idle_ab and (
+        not args.mysql_status or three or rust_services != all_services
+        or os.environ.get("PROFILE", "0") != "0" or os.environ.get("BENCH_DYNAMIC_CONFIG_EXTRA")
+    ):
+        parser.error("idle A/B requires all Rust services, passive MySQL capture, and stock workload settings")
     profile_services = set()
     if os.environ.get("PROFILE") == "1":
         profile_services = set(os.environ.get("PROFILE_SERVICES", "history").split(","))
@@ -233,6 +272,8 @@ def main():
         compose_files = dyn_files(raw_extra, "")
     else:
         compose_files = (str(COMPOSE), str(override))
+    if args.mysql_history_idle_ab:
+        arm_compose = history_idle_ab_compose(override)
     env["COMPOSE_FILE"] = os.pathsep.join(compose_files)
     for service in ("FRONTEND", "MATCHING", "HISTORY", "WORKER"):
         env[f"CADENCE_IMAGE_{service}"] = "cadence-go:ci"
@@ -246,12 +287,14 @@ def main():
         f"rust_image={subprocess.check_output(['docker','image','inspect','cadence-rust:ci','--format','{{.Id}}'], text=True).strip()}\n"
         + (f"control_image={subprocess.check_output(['docker','image','inspect',args.control_image,'--format','{{.Id}}'], text=True).strip()}\n" if three else ""))
     images = {"go": "cadence-go:ci", "rust": "cadence-rust:ci"}
+    if args.mysql_history_idle_ab:
+        images = {"rust": images["rust"], "idle20": images["rust"]}
     if three:
         images["control"] = args.control_image
         if os.environ.get("BENCH_AA_ARM") in ("1", "true"):
             images["aa"] = images["rust"]
     service_images = {
-        arm: {service: image if service in rust_services else images["go"]
+        arm: {service: image if service in rust_services else "cadence-go:ci"
               for service in ("frontend", "matching", "history", "worker")}
         for arm, image in images.items()
     }
@@ -268,6 +311,7 @@ def main():
         "cpu_profile_services": sorted(profile_services),
         "sql_digest": capture_sql_digest,
         "mysql_status": args.mysql_status,
+        "mysql_history_idle_ab": args.mysql_history_idle_ab,
         "database": {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service], "rust_services": sorted(rust_services),
         "service_images": service_images,
         "transport": "TChannel",
@@ -280,7 +324,7 @@ def main():
                 base = ["go", "control", "rust"] + (["aa"] if os.environ.get("BENCH_AA_ARM") in ("1", "true") else [])
                 order = base[rep % len(base):] + base[:rep % len(base)]
             else:
-                order = ["go", "rust"] if rep % 2 == 0 else ["rust", "go"]
+                order = list(images) if rep % 2 == 0 else list(reversed(images))
             for arm in order:
                 # Recreate the entire project, including MySQL state, for every arm.
                 run(["docker", "compose", "-p", PROJECT, "down", "-v", "--remove-orphans"],
@@ -288,9 +332,8 @@ def main():
                 arm_env = dict(base_env)
                 if arm in arm_compose:
                     arm_env["COMPOSE_FILE"] = os.pathsep.join(arm_compose[arm])
-                if arm in ("rust", "control", "aa"):
-                    for svc in rust_services:
-                        arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = args.control_image if arm == "control" else "cadence-rust:ci"
+                for svc, image in service_images[arm].items():
+                    arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = image
                 (OUT / f"compose-{rep:02d}-{arm}.yaml").write_text(
                     subprocess.check_output(["docker", "compose", "-p", PROJECT,
                         "config"], cwd=ROOT, env=arm_env, text=True))
@@ -333,6 +376,8 @@ def main():
                     run(["docker", "top", container, "-eo", "pid,comm,args"], f"process-{rep:02d}-{arm}-{service}")
                 database = subprocess.check_output(["docker", "compose", "-p", PROJECT, "ps", "-q", db_service], cwd=ROOT, env=arm_env, text=True).strip()
                 identities[db_service] = json.loads(subprocess.check_output(["docker", "inspect", "--format", "{{json .}}", database], text=True))
+                if args.mysql_history_idle_ab:
+                    containers.append(identities[db_service]["Name"].lstrip("/"))
                 (OUT / f"identities-{rep:02d}-{arm}.json").write_text(json.dumps(identities, indent=2) + "\n")
                 cli = [str(ROOT / "out/cadence-cli"), "--address", "127.0.0.1:7833", "--transport", "grpc", "--domain", "benchmark", "domain"]
                 for attempt in range(30):
@@ -425,7 +470,7 @@ def main():
                     f"down-after-{rep:02d}-{arm}", env=arm_env)
         if three:
             three_arm_report.write(OUT, args.repetitions, concurrency)
-        else:
+        elif not args.mysql_history_idle_ab:
             write_summary(args.repetitions, concurrency)
     finally:
         run(["docker", "compose", "-p", PROJECT, "logs", "--no-color"],
