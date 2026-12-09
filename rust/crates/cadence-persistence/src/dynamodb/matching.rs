@@ -21,7 +21,7 @@ use crate::matching_task_store::{BackendErrorKind, MatchingTaskStoreError};
 
 use super::{
     binary, get_i64, get_str, key, number, ordered_i64, sdk_error, string, take_bytes,
-    BlockingDriver, DynamoError, DynamoTable, Item, ABSENT,
+    BlockingDriver, DynamoError, DynamoTable, Item,
 };
 
 const LIST: &str = "list";
