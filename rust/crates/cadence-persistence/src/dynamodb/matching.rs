@@ -1,6 +1,7 @@
 //! Durable Matching queues over a dedicated DynamoDB table.
 
 mod batches;
+mod catalog;
 mod contracts;
 
 pub(super) use batches::reap_page;
@@ -170,6 +171,8 @@ impl DynamoMatchingTaskStore {
         previous: Option<&Item>,
         item: Item,
     ) -> Result<()> {
+        let was_active = previous.is_some_and(|row| row.contains_key(DATA));
+        let is_active = item.contains_key(DATA);
         let put = if let Some(previous) = previous {
             TransactWriteItem::builder()
                 .put(
@@ -186,7 +189,11 @@ impl DynamoMatchingTaskStore {
         } else {
             self.table.insert(item)?
         };
-        match self.table.transact(vec![put]).await {
+        let mut writes = vec![put];
+        if was_active != is_active {
+            writes.extend(self.catalog_membership(queue, is_active)?);
+        }
+        match self.table.transact(writes).await {
             Err(error) if error.canceled_at(0) => Err(fenced(queue, range)),
             result => Ok(result?),
         }
