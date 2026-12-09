@@ -1,0 +1,34 @@
+Scanner: govulncheck@v1.10.0
+DB: https://vuln.go.dev
+DB updated: 2026-12-04 21:12:45 +0000 UTC
+
+Go: go1.26.12
+Scanner: govulncheck@v1.10.0
+DB: https://vuln.go.dev
+DB updated: 2026-12-04 21:12:45 +0000 UTC
+
+Fetching vulnerabilities from the database...
+
+Checking the code against the vulnerabilities...
+
+The package pattern matched the following 3 root packages:
+  github.com/uber/cadence/common/dynamicconfig/openfeatureprovider/unleash
+  github.com/uber/cadence/common/dynamicconfig/openfeatureprovider/unleash
+  github.com/uber/cadence/common/dynamicconfig/openfeatureprovider/unleash.test
+Govulncheck scanned the following 14 modules and the go1.26.12 standard library:
+  github.com/uber/cadence/common/dynamicconfig/openfeatureprovider/unleash
+  ../../../..
+  ../../../..
+  github.com/Masterminds/semver/v3@v3.3.1
+  github.com/Unleash/unleash-client-go/v4@v4.5.0
+  github.com/davecgh/go-spew@v1.1.2-0.20180830191138-d8f796af33cc
+  github.com/go-logr/logr@v1.4.3
+  github.com/open-feature/go-sdk@v1.17.1
+  github.com/open-feature/go-sdk-contrib/providers/unleash@v0.1.1-alpha
+  github.com/pmezard/go-difflib@v1.0.1-0.20181226105442-5d4384ee4fb2
+  github.com/stretchr/objx@v0.5.2
+  github.com/stretchr/testify@v1.11.1
+  github.com/twmb/murmur3@v1.1.8
+  gopkg.in/yaml.v3@v3.0.1
+
+No vulnerabilities found.

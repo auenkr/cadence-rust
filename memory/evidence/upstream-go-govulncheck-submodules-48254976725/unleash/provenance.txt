@@ -1,0 +1,31 @@
+run_url=https://github.com/auenkr/cadence-rust/actions/runs/48254976725
+run_attempt=1
+head_sha=7205e8b47e50e8c487014fef562892c72dbe375c
+host=Linux x86_64
+runner_image=ubuntu26 20261129.15.1
+expected_go_source_sha=1942827eba428917911824b8b701d0ff9861fb73
+module_directory=common/dynamicconfig/openfeatureprovider/unleash
+go_source_sha=1942827eba428917911824b8b701d0ff9861fb73
+ 19b37edb042d365f994161deaa32ef9b7aec29c4 idls (remotes/origin/feature/dt-kind-132-g19b37ed)
+go version go1.26.12 linux/amd64
+/home/runner/work/_temp/govulncheck-bin/govulncheck: go1.26.12
+	path	golang.org/x/vuln/cmd/govulncheck
+	mod	golang.org/x/vuln	v1.10.0	h1:W/Im35AGknunDiqBysVe9VoMfaeTJE7lptrD+1s//aE=
+	dep	golang.org/x/mod	v0.43.0	h1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=
+	dep	golang.org/x/sync	v0.25.0	h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=
+	dep	golang.org/x/telemetry	v0.0.0-20261116191925-e77a43154acb	h1:juaHO1dWannznOvpnfdTIjkqPDBsG9OcdkOBTBlcUCA=
+	dep	golang.org/x/tools	v0.53.0	h1:T3bIVp3zjHG9/aEiFk6BXxFh5/Vcbk7JA5hRq1cG8IU=
+	build	-buildmode=exe
+	build	-compiler=gc
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+995a29206ee5e382ad132158befae92d7aecef8dcc8a2d73cdbf32b62c506a81  /home/runner/work/_temp/govulncheck-bin/govulncheck
+module github.com/uber/cadence/common/dynamicconfig/openfeatureprovider/unleash
+build_tags=default
+source_status=clean_after_scanning
