@@ -52,3 +52,36 @@ gh workflow run frontend-matching-benchmark.yml --ref t3/mysql-pool-churn \
   -f source_ref=oci:auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5 \
   -f requests=1500 -f warmup=100 -f repetitions=3 -f concurrency=128 -f mysql_args=none
 ```
+
+Run 48326222598 passed and the hosted evidence verifier confirmed the rendered config difference, matching image IDs, successful SDK workflows, all teardowns and durable MySQL settings. Runner 1000012298 used an Intel Xeon 6975P-C with four vCPUs and 15 GiB on `ubuntu26 20261129.15.1`. The image ID, Rust runtime checksums and SDK executable checksum matched the passive run. The local extraction reproduced the hosted evidence fields. The post-verifier runner spec adds one metadata field in the downloaded extraction. The complete extraction SHA256 is `79dc668bd012939822dbbb5699426d1a89b738a403ae79dc95d1505c03a8c9fc`. [Raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48326222598/artifacts/16297293887) · [Verified extraction](v051-throughput/mysql-pool-idle-ab.json)
+
+| Pair and arm | Successful workflows/s | Workflow p95 / p99 ms | MySQL / History / total CPU-s per 1,000 | History peak RSS MiB | MySQL peak RSS MiB | SDK peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 stock | 52.66 | 3,387 / 3,674 | 28.17 / 8.56 / 43.17 | 164.3 | 537.5 | 36.3 |
+| 1 idle 20 | 57.93 | 3,228 / 3,298 | 25.46 / 7.21 / 39.02 | 167.5 | 525.7 | 36.1 |
+| 2 idle 20 | 57.61 | 3,079 / 3,112 | 25.59 / 7.37 / 39.27 | 170.1 | 527.4 | 36.7 |
+| 2 stock | 48.75 | 3,532 / 3,809 | 30.72 / 8.61 / 45.77 | 162.9 | 535.7 | 36.6 |
+| 3 stock | 48.50 | 3,394 / 3,760 | 30.91 / 8.78 / 46.21 | 168.0 | 538.7 | 37.0 |
+| 3 idle 20 | 57.91 | 3,064 / 3,131 | 25.48 / 7.18 / 38.81 | 163.4 | 524.9 | 36.4 |
+
+Each cell completed 1,500 measured workflows with zero errors. Total CPU covers four services plus MySQL in the SDK measurement window. RSS is the primary processes' lifetime high-water mark. This includes warmup and follows component-specific timelines. Per-cell cgroup peaks and all processes' RSS are in the extraction. Paired throughput improved 10.0%, 18.2% and 19.4%. MySQL CPU per completion fell 9.6%, 16.7% and 17.5%, while History CPU per completion fell 15.8%, 14.4% and 18.3%. p95 fell 4.7–12.8% and p99 fell 10.2–18.3%. The experiment used alternating repeated pairs. Its stock cells ranged from 48.50 to 52.66 workflows/s independently of the candidate. MySQL throttled in 235–238 of 259–261 quota periods even with the higher idle cap.
+
+| Pair | History opens, stock → idle 20 | History disconnects | Default-store sync setup lookups | Visibility sync setup lookups | Global stmt prepares | Global stmt executes | Global explicit commits | MySQL peak connected |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 6,549 → 1,027 | 6,547 → 1,016 | 5,317 → 36 | 1,261 → 1,016 | 44,638 → 1,649 | 101,089 → 101,280 | 12,600 → 12,822 | 46 → 54 |
+| 2 | 6,342 → 1,121 | 6,339 → 1,104 | 5,428 → 37 | 957 → 1,103 | 44,675 → 1,719 | 102,222 → 101,136 | 12,961 → 12,689 | 44 → 65 |
+| 3 | 6,418 → 1,343 | 6,416 → 1,326 | 5,409 → 31 | 1,032 → 1,327 | 45,239 → 2,000 | 102,123 → 101,286 | 12,944 → 12,634 | 53 → 52 |
+
+Counters span warmup through follow-up history reads. All six cells recorded zero aborted clients, failed connects and max-connection errors. History ended the stock cells with six open sockets and the candidate cells with 21–22. History opens fell 79–84%, default-store synchronous setup lookups fell over 99%, and global prepares fell 95.6–96.3%. Global prepared executions moved by +0.2% to −1.1%. The result isolates the cost of rebuilding sockets and per-connection statement cache entries. Most remaining synchronous packet-limit lookups came from the still separately configured visibility pool. History's durable append and fenced state mutation remain the larger SQL workload.
+
+Rust executable SHA256s were `cd7e1bc3d149a74089ca7a0b34847544a89868e8d848dbbccd50e01c64f4e052` for Frontend/Matching, `ae463f6090b79200008ed4a514a1bb9eab84631213401155c9dedf28abb0795e` for History, and `3aca7e6dd20afcaace5755e5e6a077b0c396264bbef6852dac887946fb34b8cf` for Worker. SDK benchmark SHA256 was `b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7`. MySQL image SHA256 was `7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b`. All arms reported `innodb_flush_log_at_trx_commit=1`, `sync_binlog=1` and `log_bin=1`.
+
+## Compatibility gates
+
+| Hosted run | Workflow head | Coverage | Conclusion |
+| --- | --- | --- | --- |
+| [48328388871](https://github.com/auenkr/cadence-rust/actions/runs/48328388871) | `d8b6359b0210bec7d8811de7699e4ab282a407f4` | Dedicated uncached target, Clippy followed by workspace tests | Pending |
+| [48328774083](https://github.com/auenkr/cadence-rust/actions/runs/48328774083) | `4cc116215d2aeeab7e9be94bf4260d919f7b2712` | Fresh MySQL mixed gate with Go Worker, two Rust History hosts and benchmark default-store pool settings | Pending |
+| [48328774215](https://github.com/auenkr/cadence-rust/actions/runs/48328774215) | `4cc116215d2aeeab7e9be94bf4260d919f7b2712` | Fresh MySQL restart gate, 900 seconds of SDK load during History SIGKILL, graceful restarts, DB pause and Matching SIGKILL | Pending |
+
+The gate-specific config uses the candidate's `maxIdleConns: 20` and leaves `maxConns` unset for each standalone History default store. The gates preserve their existing visibility settings and use their established mixed topologies and fault schedules. Gate binaries are fresh rebuilds of the same Rust source tree, with checksums recorded separately from the released benchmark image.
