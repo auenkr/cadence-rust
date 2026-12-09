@@ -320,6 +320,16 @@ def between_runners(runs):
             "The between-runner deltas include runner variability.")
 
 
+def baseline_summary(runs):
+    rows = [(median(values(arms, "rate")[1]), run["label"], load)
+            for run in success(runs) for load, arms in run["data"].items()]
+    if not rows:
+        return "These runs supplied no verified throughput baseline."
+    rate, label, load = max(rows)
+    return (f"The highest observed Rust median was {rate:.2f} workflows/s at c{load} on lane {label}. "
+            "Measure future optimizations against the frozen Rust control on the same runner and load.")
+
+
 def runner_delta_rows(runs):
     left, right, *_ = runs
     if any("failure" in run for run in (left, right)):
@@ -339,7 +349,20 @@ def c128_notes(runs):
                 "workflow timeout and 120 s client context, and the harness has a 1,800 s process timeout. "
                 "Those limits are separate from service and database cgroups.")
     arms = lane["data"][128]
+    fresh = runs[0]
+    binaries = ("Lane C matches lane A's binary SHA256s and MySQL image ID. "
+                if "failure" not in fresh and lane["binaries"] == fresh["binaries"]
+                and lane["database"] == fresh["database"] else "")
+    repeat = runs[1]
+    context = ""
+    if "failure" not in repeat and lane["cpu"] == repeat["cpu"]:
+        go64, rust64 = medians(repeat["data"][64], "rate")
+        go128, rust128 = medians(arms, "rate")
+        context = (f"Lanes B and C use the same CPU model on distinct runners. "
+                   f"Rust medians were {rust64:.2f} at c64 and {rust128:.2f} at c128 workflows/s. "
+                   f"Go medians were {go64:.2f} and {go128:.2f} workflows/s. ")
     return (f"All three c128 pairs completed. {quota_notes(arms)} "
+            f"{binaries}{context}"
             "The SDK driver runs on the same host and its CPU was unmetered. For echo, it applies "
             "a 60 s workflow timeout and a 120 s client context. "
             "A single high-load point on a separate runner cannot establish the saturation curve "
@@ -383,7 +406,7 @@ METHOD = ("The Go SDK ran 1,000 measured closed-loop echo workflows per arm with
           "Memory-plus-swap limits match memory limits, and all five containers use a 2,048 PID cap. "
           "The MySQL command uses image defaults. Successful-only timing includes workflow completion "
           "and payload verification.")
-DEFINITION = ("Each value is a median of per-repetition results. Paired ratios are computed within "
+DEFINITION = ("Throughput and latency summaries are medians of per-repetition results. Paired ratios are computed within "
               "each repetition and their range shows observed variability. These runs define the "
               "frozen Rust throughput baseline for follow-up changes. Ratios against pinned Go "
               "describe an external comparison.")
@@ -415,6 +438,7 @@ def write_ledger(runs):
     body = [
         "# Cadence frozen post-port benchmark, 2026-12-09",
         f"Source commit `{HEAD}`.",
+        baseline_summary(runs),
         METHOD,
         DEFINITION,
         "## Runs and verification",
@@ -528,6 +552,7 @@ def write_html(runs):
 <body><main class="wrap">
 <header>
 <h1>Cadence frozen Rust benchmark</h1>
+<p><strong>{escape(baseline_summary(runs))}</strong></p>
 <p>{escape(DEFINITION)}</p>
 <p>{escape(METHOD)}</p>
 <p class="meta">2026-12-09 · <code>{HEAD}</code></p>
