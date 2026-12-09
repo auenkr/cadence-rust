@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use aws_sdk_dynamodb::types::{ConditionCheck, Delete, Put, TransactWriteItem};
 
-use crate::history_contract::{HistoryTaskCategory, PersistenceError, Task};
+use crate::history_contract::{HistoryTaskCategory, PersistenceError};
 use crate::history_task_sql::{HistoryTaskPage, HistoryTaskQuery};
 
 use super::super::publish::{
@@ -402,13 +402,21 @@ fn ordered_position((time, id): TaskPosition) -> String {
 }
 
 fn bounds(request: &HistoryTaskQuery) -> Option<(TaskPosition, TaskPosition)> {
-    if request.category.category_type == 2 {
-        let min = request.min_timestamp_unix_nanos;
-        let max = request.max_timestamp_unix_nanos;
-        (min < max).then(|| ((min, i64::MIN), (max - 1, i64::MAX)))
+    let scheduled = request.category.category_type == 2;
+    let (min, max) = if scheduled {
+        (
+            request.min_timestamp_unix_nanos,
+            request.max_timestamp_unix_nanos,
+        )
     } else {
-        let min = request.min_task_id;
-        let max = request.max_task_id;
-        (min < max).then(|| ((0, min), (0, max - 1)))
+        (request.min_task_id, request.max_task_id)
+    };
+    if min >= max {
+        return None;
     }
+    Some(if scheduled {
+        ((min, i64::MIN), (max - 1, i64::MAX))
+    } else {
+        ((0, min), (0, max - 1))
+    })
 }

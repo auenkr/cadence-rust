@@ -200,6 +200,7 @@ impl<'a> Publication<'a> {
             self.table.transact(writes).await?;
         }
 
+        let stage = self.stage.as_str();
         let mut chunks = self
             .payloads
             .iter()
@@ -209,7 +210,7 @@ impl<'a> Publication<'a> {
                     .chunks(CHUNK_BYTES)
                     .enumerate()
                     .map(move |(part, bytes)| {
-                        let mut item = key(&self.stage, &chunk_key(slot, part));
+                        let mut item = key(stage, &chunk_key(slot, part));
                         item.insert("data".into(), binary(bytes.to_vec()));
                         item
                     })
