@@ -369,7 +369,13 @@ impl DynamoHistoryEvents {
                 .filter(|_| branches.len() > 1);
             let min = shared.copied().unwrap_or(range.begin_node_id);
             if !self
-                .delete_nodes(pk, generation, uuid(&range.branch_id)?, min, &mut batches_left)
+                .delete_nodes(
+                    pk,
+                    generation,
+                    uuid(&range.branch_id)?,
+                    min,
+                    &mut batches_left,
+                )
                 .await?
             {
                 return Ok(());
