@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target-matching-dynamodb
+      CARGO_TARGET_DIR: /tmp/cargo-target-matching-dynamodb-${{ github.run_id }}
       DYNAMODB_IMAGE: amazon/dynamodb-local:2.6.1@sha256:1856c05cc66a0e49dc1099e483ad2851477eeebe2135250ac11a1d1227db54b1
       AWS_REGION: us-east-1
       AWS_DEFAULT_REGION: us-east-1
