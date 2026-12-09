@@ -10,8 +10,8 @@ use crate::matching_domain_metadata::{
 };
 
 use super::{
-    binary, get_str, key, number, sdk_error, string, take_bytes, DynamoError, DynamoTable, Item,
-    BlockingDriver, DOMAIN_VERSION, SYSTEM, VERSION,
+    binary, get_str, key, number, sdk_error, string, take_bytes, BlockingDriver, DynamoError,
+    DynamoTable, Item, DOMAIN_VERSION, SYSTEM, VERSION,
 };
 
 const DOMAINS: &str = "domains";
@@ -300,7 +300,8 @@ fn read_global(item: &Item) -> super::Result<bool> {
 
 impl DomainMetadataPersistence for DynamoDomainStore {
     fn metadata_version(&self) -> std::result::Result<i64, String> {
-        self.driver.run(self.table.domain_version())
+        self.driver
+            .run(self.table.domain_version())
             .map_err(|error| error.to_string())
     }
 
@@ -309,7 +310,8 @@ impl DomainMetadataPersistence for DynamoDomainStore {
         name: Option<&str>,
         id: Option<&str>,
     ) -> std::result::Result<MatchingDomainMetadata, String> {
-        self.driver.run(self.read(name, id))
+        self.driver
+            .run(self.read(name, id))
             .map_err(|error| error.to_string())
     }
 
@@ -318,10 +320,12 @@ impl DomainMetadataPersistence for DynamoDomainStore {
         name: Option<&str>,
         id: Option<&str>,
     ) -> std::result::Result<MatchingDomainMetadata, DomainReadError> {
-        self.driver.run(self.read(name, id)).map_err(|error| match error {
-            DomainError::Metadata(error) => error.into(),
-            other => DomainReadError::Other(other.to_string()),
-        })
+        self.driver
+            .run(self.read(name, id))
+            .map_err(|error| match error {
+                DomainError::Metadata(error) => error.into(),
+                other => DomainReadError::Other(other.to_string()),
+            })
     }
 
     fn list_domains(
@@ -329,7 +333,8 @@ impl DomainMetadataPersistence for DynamoDomainStore {
         page_size: i32,
         token: Option<&[u8]>,
     ) -> std::result::Result<MatchingDomainPage, String> {
-        self.driver.run(self.list(page_size, token))
+        self.driver
+            .run(self.list(page_size, token))
             .map_err(|error| error.to_string())
     }
 
@@ -338,7 +343,8 @@ impl DomainMetadataPersistence for DynamoDomainStore {
         metadata: &MatchingDomainMetadata,
         expected: i64,
     ) -> std::result::Result<(), String> {
-        self.driver.run(self.create(metadata, expected))
+        self.driver
+            .run(self.create(metadata, expected))
             .map_err(|error| error.to_string())
     }
 
@@ -347,11 +353,14 @@ impl DomainMetadataPersistence for DynamoDomainStore {
         metadata: &MatchingDomainMetadata,
         expected: i64,
     ) -> std::result::Result<(), String> {
-        self.driver.run(self.update(metadata, expected))
+        self.driver
+            .run(self.update(metadata, expected))
             .map_err(|error| error.to_string())
     }
 
     fn delete_domain(&self, id: &str) -> std::result::Result<(), String> {
-        self.driver.run(self.delete(id)).map_err(|error| error.to_string())
+        self.driver
+            .run(self.delete(id))
+            .map_err(|error| error.to_string())
     }
 }

@@ -111,12 +111,17 @@ impl BlockingDriver {
             .worker_threads(1)
             .enable_all()
             .build()?;
-        Ok(Self { runtime: Some(runtime) })
+        Ok(Self {
+            runtime: Some(runtime),
+        })
     }
 
     fn run<T: Send>(&self, future: impl Future<Output = T> + Send) -> T {
         crate::matching_postgres::outside_runtime(move || {
-            self.runtime.as_ref().expect("active DynamoDB runtime").block_on(future)
+            self.runtime
+                .as_ref()
+                .expect("active DynamoDB runtime")
+                .block_on(future)
         })
     }
 }

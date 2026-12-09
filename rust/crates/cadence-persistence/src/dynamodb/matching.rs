@@ -20,8 +20,8 @@ use crate::matching_native_task_store::{
 use crate::matching_task_store::{BackendErrorKind, MatchingTaskStoreError};
 
 use super::{
-    binary, get_i64, get_str, key, number, ordered_i64, sdk_error, string, take_bytes, BlockingDriver,
-    DynamoError, DynamoTable, Item, ABSENT,
+    binary, get_i64, get_str, key, number, ordered_i64, sdk_error, string, take_bytes,
+    BlockingDriver, DynamoError, DynamoTable, Item, ABSENT,
 };
 
 const LIST: &str = "list";
@@ -65,7 +65,10 @@ impl DynamoMatchingTaskStore {
     fn row(&self, pk: &str, sk: &str, queue: &TaskListKeyBytes, kind: &str) -> Item {
         let mut item = key(pk, sk);
         item.insert(ROW_KIND.into(), string(kind));
-        item.insert("domain_id".into(), binary(queue.domain_id.as_bytes().to_vec()));
+        item.insert(
+            "domain_id".into(),
+            binary(queue.domain_id.as_bytes().to_vec()),
+        );
         item.insert("queue_name".into(), binary(queue.name.as_bytes().to_vec()));
         item.insert("task_type".into(), number(i64::from(queue.task_type)));
         item
@@ -73,7 +76,9 @@ impl DynamoMatchingTaskStore {
 
     async fn get_list(&self, pk: &str) -> Result<TaskListRecordBytes> {
         let item = self.table.get(pk, LIST).await?;
-        let item = item.filter(|row| row.contains_key(DATA)).ok_or(MatchingTaskStoreError::NotFound)?;
+        let item = item
+            .filter(|row| row.contains_key(DATA))
+            .ok_or(MatchingTaskStoreError::NotFound)?;
         decode_list(item)
     }
 
@@ -87,23 +92,36 @@ impl DynamoMatchingTaskStore {
         validate_key(queue)?;
         let pk = queue_pk(queue);
         let previous = self.table.get(&pk, LIST).await?;
-        let current = previous.as_ref().map(|row| get_i64(row, RANGE)).transpose()?.unwrap_or(0);
+        let current = previous
+            .as_ref()
+            .map(|row| get_i64(row, RANGE))
+            .transpose()?
+            .unwrap_or(0);
         let active = previous.as_ref().is_some_and(|row| row.contains_key(DATA));
         if previous_range > 0 && (!active || previous_range != current) {
             return Err(fenced(queue, previous_range));
         }
-        let range_id = current.checked_add(1).ok_or_else(|| bad_input("task list range overflow"))?;
+        let range_id = current
+            .checked_add(1)
+            .ok_or_else(|| bad_input("task list range overflow"))?;
         let mut data = if active {
             decode_list(previous.clone().expect("active task list"))?.data
         } else {
-            TaskListDataBytes { kind, ..Default::default() }
+            TaskListDataBytes {
+                kind,
+                ..Default::default()
+            }
         };
         data.last_updated_nanos = now;
         let mut item = self.row(&pk, LIST, queue, LIST);
         item.insert(RANGE.into(), number(range_id));
         item.insert(REVISION.into(), string(Uuid::new_v4().to_string()));
-        item.insert(DATA.into(), binary(checked_blob(encode_task_list_bytes(&data))?));
-        self.write_list(queue, previous_range, previous.as_ref(), item).await?;
+        item.insert(
+            DATA.into(),
+            binary(checked_blob(encode_task_list_bytes(&data))?),
+        );
+        self.write_list(queue, previous_range, previous.as_ref(), item)
+            .await?;
         data.kind = kind;
         Ok(TaskListRecordBytes { range_id, data })
     }
@@ -128,7 +146,10 @@ impl DynamoMatchingTaskStore {
             item.insert(RANGE.into(), number(range));
             item.insert(REVISION.into(), string(Uuid::new_v4().to_string()));
             if let Some(data) = &data {
-                item.insert(DATA.into(), binary(checked_blob(encode_task_list_bytes(data))?));
+                item.insert(
+                    DATA.into(),
+                    binary(checked_blob(encode_task_list_bytes(data))?),
+                );
             }
             match self.write_list(queue, range, Some(&previous), item).await {
                 Ok(()) => return Ok(()),
@@ -147,15 +168,18 @@ impl DynamoMatchingTaskStore {
         item: Item,
     ) -> Result<()> {
         let put = if let Some(previous) = previous {
-            TransactWriteItem::builder().put(
-                Put::builder()
-                    .table_name(&self.table.name)
-                    .set_item(Some(item))
-                    .condition_expression("#revision = :old")
-                    .expression_attribute_names("#revision", REVISION)
-                    .expression_attribute_values(":old", string(get_str(previous, REVISION)?))
-                    .build().map_err(DynamoError::from)?
-            ).build()
+            TransactWriteItem::builder()
+                .put(
+                    Put::builder()
+                        .table_name(&self.table.name)
+                        .set_item(Some(item))
+                        .condition_expression("#revision = :old")
+                        .expression_attribute_names("#revision", REVISION)
+                        .expression_attribute_values(":old", string(get_str(previous, REVISION)?))
+                        .build()
+                        .map_err(DynamoError::from)?,
+                )
+                .build()
         } else {
             self.table.insert(item)?
         };
@@ -166,15 +190,17 @@ impl DynamoMatchingTaskStore {
     }
 
     fn range_fence(&self, pk: &str, range: i64) -> super::Result<TransactWriteItem> {
-        Ok(TransactWriteItem::builder().condition_check(
-            ConditionCheck::builder()
-                .table_name(&self.table.name)
-                .set_key(Some(key(pk, LIST)))
-                .condition_expression("range_id = :range AND attribute_exists(#data)")
-                .expression_attribute_values(":range", number(range))
-                .expression_attribute_names("#data", DATA)
-                .build()?
-        ).build())
+        Ok(TransactWriteItem::builder()
+            .condition_check(
+                ConditionCheck::builder()
+                    .table_name(&self.table.name)
+                    .set_key(Some(key(pk, LIST)))
+                    .condition_expression("range_id = :range AND attribute_exists(#data)")
+                    .expression_attribute_values(":range", number(range))
+                    .expression_attribute_names("#data", DATA)
+                    .build()?,
+            )
+            .build())
     }
 
     async fn scan_tasks(
@@ -189,14 +215,18 @@ impl DynamoMatchingTaskStore {
         let mut start = None;
         let mut phases = HashMap::new();
         while rows.len() < limit {
-            let mut query = self.table.query(pk)
+            let mut query = self
+                .table
+                .query(pk)
                 .key_condition_expression("pk = :pk AND sk BETWEEN :lower AND :upper")
                 .expression_attribute_values(":lower", string(lower))
                 .expression_attribute_values(":upper", string(upper))
                 .limit(i32::try_from(limit - rows.len()).unwrap_or(i32::MAX))
                 .set_exclusive_start_key(start);
             if !include_blob {
-                query = query.projection_expression("pk, sk, task_id, #stage").expression_attribute_names("#stage", "stage");
+                query = query
+                    .projection_expression("pk, sk, task_id, #stage")
+                    .expression_attribute_names("#stage", "stage");
             }
             let page = query.send().await.map_err(sdk_error)?;
             for row in page.items.unwrap_or_default() {
@@ -223,13 +253,16 @@ impl DynamoMatchingTaskStore {
             return Ok(Vec::new());
         }
         self.scan_tasks(pk, &task_sk(read + 1), &task_sk(max), limit as usize, true)
-            .await?.into_iter().map(|mut row| {
+            .await?
+            .into_iter()
+            .map(|mut row| {
                 Ok(AllocatedTaskBytes {
                     task_id: get_i64(&row, "task_id")?,
                     data: decode_task_bytes(&take_bytes(&mut row, DATA)?)
                         .map_err(MatchingTaskStoreError::from)?,
                 })
-            }).collect()
+            })
+            .collect()
     }
 
     async fn queue_size(&self, pk: &str, ack: i64) -> Result<i64> {
@@ -259,14 +292,18 @@ impl DynamoMatchingTaskStore {
             let stage = get_str(&row, "stage")?;
             // A concurrently removed row could already have been replaced.
             // Only remove the committed generation observed by this read.
-            let delete = TransactWriteItem::builder().delete(
-                Delete::builder().table_name(&self.table.name)
-                    .set_key(Some(key(pk, sk)))
-                    .condition_expression("#stage = :stage")
-                    .expression_attribute_names("#stage", "stage")
-                    .expression_attribute_values(":stage", string(stage))
-                    .build().map_err(DynamoError::from)?
-            ).build();
+            let delete = TransactWriteItem::builder()
+                .delete(
+                    Delete::builder()
+                        .table_name(&self.table.name)
+                        .set_key(Some(key(pk, sk)))
+                        .condition_expression("#stage = :stage")
+                        .expression_attribute_names("#stage", "stage")
+                        .expression_attribute_values(":stage", string(stage))
+                        .build()
+                        .map_err(DynamoError::from)?,
+                )
+                .build();
             match self.table.transact(vec![delete]).await {
                 Ok(()) => count += 1,
                 Err(error) if error.canceled_at(0) => {}
@@ -276,13 +313,23 @@ impl DynamoMatchingTaskStore {
         Ok(count)
     }
 
-    async fn scan_kind(&self, kind: &str, cursor: Option<Item>) -> Result<(Vec<Item>, Option<Item>)> {
-        let page = self.table.client.scan().table_name(&self.table.name)
+    async fn scan_kind(
+        &self,
+        kind: &str,
+        cursor: Option<Item>,
+    ) -> Result<(Vec<Item>, Option<Item>)> {
+        let page = self
+            .table
+            .client
+            .scan()
+            .table_name(&self.table.name)
             .consistent_read(true)
             .filter_expression("matching_kind = :kind")
             .expression_attribute_values(":kind", string(kind))
             .set_exclusive_start_key(cursor)
-            .send().await.map_err(sdk_error)?;
+            .send()
+            .await
+            .map_err(sdk_error)?;
         Ok((page.items.unwrap_or_default(), page.last_evaluated_key))
     }
 }
@@ -308,7 +355,10 @@ fn task_sk(id: i64) -> String {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    openssl::sha::sha256(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    openssl::sha::sha256(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn decode_key(row: &mut Item) -> Result<TaskListKeyBytes> {
@@ -340,12 +390,19 @@ fn checked_blob(data: Vec<u8>) -> Result<Vec<u8>> {
 fn fenced(queue: &TaskListKeyBytes, range: i64) -> BytesError {
     let mut message = b"Matching lease changed for task list ".to_vec();
     message.extend_from_slice(queue.name.as_bytes());
-    message.extend_from_slice(format!(", type {}, expected range {range}", queue.task_type).as_bytes());
-    BytesError::ConditionFailed { message: message.into() }
+    message.extend_from_slice(
+        format!(", type {}, expected range {range}", queue.task_type).as_bytes(),
+    );
+    BytesError::ConditionFailed {
+        message: message.into(),
+    }
 }
 
 fn bad_input(message: impl Into<String>) -> BytesError {
-    BytesError::Backend { kind: BackendErrorKind::BadRequest, message: message.into() }
+    BytesError::Backend {
+        kind: BackendErrorKind::BadRequest,
+        message: message.into(),
+    }
 }
 
 impl From<DynamoError> for BytesError {
@@ -354,8 +411,13 @@ impl From<DynamoError> for BytesError {
             DynamoError::Timeout(_) => BackendErrorKind::Timeout,
             DynamoError::Unavailable(_) => BackendErrorKind::DbUnavailable,
             DynamoError::Busy(_) => BackendErrorKind::Throttled,
-            DynamoError::Request(_) | DynamoError::Data(_) | DynamoError::Canceled(_) => BackendErrorKind::Permanent,
+            DynamoError::Request(_) | DynamoError::Data(_) | DynamoError::Canceled(_) => {
+                BackendErrorKind::Permanent
+            }
         };
-        Self::Backend { kind, message: error.to_string() }
+        Self::Backend {
+            kind,
+            message: error.to_string(),
+        }
     }
 }

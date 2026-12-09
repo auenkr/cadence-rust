@@ -832,6 +832,9 @@ pub fn parse_go_duration(input: &str) -> Result<i64, String> {
 pub struct PersistenceConfig {
     #[serde(default, rename = "defaultStore")]
     pub default_store: String,
+    /// Optional queue storage for the standalone Rust Matching process.
+    #[serde(default, rename = "matchingQueueDynamoDB", skip_serializing_if = "Option::is_none")]
+    pub matching_queue_dynamodb: Option<MatchingQueueDynamoConfig>,
     #[serde(default, rename = "visibilityStore")]
     pub visibility_store: String,
     #[serde(default, rename = "advancedVisibilityStore")]
@@ -843,6 +846,15 @@ pub struct PersistenceConfig {
     /// Go `EnablePersistenceLatencyHistogramMetrics`; off unless configured.
     #[serde(default, rename = "enablePersistenceLatencyHistogramMetrics")]
     pub enable_persistence_latency_histogram_metrics: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatchingQueueDynamoConfig {
+    pub table: String,
+    /// Provision a new table when explicitly requested. AWS deployments can
+    /// provision it separately and grant the runtime access to existing data.
+    #[serde(default)]
+    pub bootstrap: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

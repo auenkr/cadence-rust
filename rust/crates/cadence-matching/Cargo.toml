@@ -8,6 +8,9 @@ license.workspace = true
 name = "cadence-matching"
 path = "src/main.rs"
 
+[features]
+dynamodb = ["cadence-persistence/dynamodb"]
+
 [dependencies]
 cadence-service-core = { path = "../cadence-service-core" }
 async-trait = "0.1"

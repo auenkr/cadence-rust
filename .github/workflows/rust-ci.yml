@@ -748,7 +748,13 @@ jobs:
           set -o pipefail
           if [ -n "$PKG" ]; then SEL="-p $PKG"; else SEL="--workspace"; fi
           features=()
-          if [[ "$DYNAMODB_LOCAL" == true ]]; then features=(--features cadence-persistence/dynamodb); fi
+          if [[ "$DYNAMODB_LOCAL" == true ]]; then
+            if [[ "$PKG" == cadence-persistence ]]; then
+              features=(--features cadence-persistence/dynamodb)
+            else
+              features=(--features cadence-matching/dynamodb)
+            fi
+          fi
           cargo clippy $SEL "${features[@]}" --all-targets -- -D warnings 2>&1 | tee clippy.log
           result=${PIPESTATUS[0]}
           echo "$result" > clippy.exit
@@ -775,7 +781,13 @@ jobs:
             export FRONTEND_ASYNC_WIRE_EVIDENCE="$RUNNER_TEMP/frontend-async-wire"
           fi
           features=()
-          if [[ "$DYNAMODB_LOCAL" == true ]]; then features=(--features cadence-persistence/dynamodb); fi
+          if [[ "$DYNAMODB_LOCAL" == true ]]; then
+            if [[ "$PKG" == cadence-persistence ]]; then
+              features=(--features cadence-persistence/dynamodb)
+            else
+              features=(--features cadence-matching/dynamodb)
+            fi
+          fi
           cargo test $SEL "${features[@]}" 2>&1 | tee test.log
           result=${PIPESTATUS[0]}
           echo "$result" > test.exit
