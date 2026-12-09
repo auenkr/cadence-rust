@@ -296,6 +296,19 @@ async fn interrupt_history_delete(history: &dyn GoHistoryV2Store, client: &Clien
         .unwrap();
     history.append_history_nodes(large_node).await.unwrap();
 
+    // Including the existing node 2, cleanup needs two deletion batches.
+    for node_id in 3..=101 {
+        history
+            .append_history_nodes(HistoryBranchRequest {
+                node_id,
+                transaction_id: node_id + 6,
+                data: event(node_id, EventType::WorkflowExecutionCompleted),
+                ..history_request()
+            })
+            .await
+            .unwrap();
+    }
+
     // Stop after the durable intent commits but before its first delete batch.
     let pk = format!("history#17#{ALPHA}");
     client
@@ -308,25 +321,9 @@ async fn interrupt_history_delete(history: &dyn GoHistoryV2Store, client: &Clien
         .send()
         .await
         .unwrap();
-    assert!(matches!(
-        history
-            .fork_history_branch(history_request(), 2, OTHER_TREE.into())
-            .await,
-        Err(PersistenceError::ServiceBusy(_))
-    ));
-    assert!(matches!(
-        history
-            .append_history_nodes(HistoryBranchRequest {
-                node_id: 3,
-                data: event(3, EventType::WorkflowExecutionCompleted),
-                ..history_request()
-            })
-            .await,
-        Err(PersistenceError::ServiceBusy(_))
-    ));
 }
 
-async fn recover_history_delete(history: &dyn GoHistoryV2Store) {
+async fn recover_history_delete(history: &dyn GoHistoryV2Store, nodes: &dyn HistoryNodeStore) {
     let mut token = Vec::new();
     let mut branches = Vec::new();
     loop {
@@ -356,18 +353,79 @@ async fn recover_history_delete(history: &dyn GoHistoryV2Store) {
         page_size: 10,
         ..history_request()
     };
-    let (first, second) = tokio::join!(
-        history.delete_history_branch(root.clone()),
-        history.delete_history_branch(root.clone()),
+    let survivor = HistoryBranchRequest {
+        branch_id: FORK.into(),
+        ancestors: branches[1].ancestors.clone(),
+        ..root.clone()
+    };
+    let append = HistoryBranchRequest {
+        node_id: 3,
+        transaction_id: 9,
+        data: event(3, EventType::WorkflowExecutionCompleted),
+        ..survivor.clone()
+    };
+    // A write helps one physical batch, and stays fenced until cleanup commits.
+    assert!(matches!(
+        history
+            .fork_history_branch(survivor.clone(), 4, OTHER_TREE.into())
+            .await,
+        Err(PersistenceError::ServiceBusy(_))
+    ));
+    assert_eq!(
+        history.get_history_tree(root.clone()).await.unwrap().len(),
+        2
     );
-    first.unwrap();
-    second.unwrap();
+    let (appended, forked) = tokio::join!(
+        history.append_history_nodes(append),
+        history.fork_history_branch(survivor.clone(), 4, OTHER_TREE.into()),
+    );
+    appended.unwrap();
+    let forked = forked.unwrap();
     let branches = history.get_history_tree(root.clone()).await.unwrap();
-    assert_eq!(branches.len(), 1);
+    assert_eq!(branches.len(), 2);
     assert_eq!(branches[0].branch_id, FORK);
+    assert_eq!(branches[1].branch_id, OTHER_TREE);
+
+    let mut request = ReadHistoryBranchRequest {
+        branch_token: cadence_persistence::history_branch::encode(
+            &cadence_api::types::HistoryBranch {
+                tree_id: forked.tree_id.clone(),
+                branch_id: forked.branch_id.clone(),
+                ancestors: forked.ancestors.clone(),
+            },
+        ),
+        shard_id: forked.shard_id,
+        min_event_id: 1,
+        max_event_id: 4,
+        page_size: 10,
+        next_page_token: Vec::new(),
+    };
+    let mut events = Vec::new();
+    loop {
+        let page = read_history_branch(nodes, &request).unwrap();
+        events.extend(page.events());
+        request.next_page_token = page.next_page_token;
+        if request.next_page_token.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (event.event_id, event.event_type))
+            .collect::<Vec<_>>(),
+        vec![
+            (1, Some(EventType::WorkflowExecutionStarted)),
+            (2, Some(EventType::WorkflowExecutionFailed)),
+            (3, Some(EventType::WorkflowExecutionCompleted)),
+        ]
+    );
     assert_eq!(
         history
-            .read_history_branch(root.clone())
+            .read_history_branch(HistoryBranchRequest {
+                max_node_id: 102,
+                ..root.clone()
+            })
             .await
             .unwrap()
             .nodes,
@@ -379,13 +437,13 @@ async fn recover_history_delete(history: &dyn GoHistoryV2Store) {
             .await,
         Err(PersistenceError::EntityNotExists(_))
     ));
-    history
-        .delete_history_branch(HistoryBranchRequest {
-            branch_id: FORK.into(),
-            ..root.clone()
-        })
-        .await
-        .unwrap();
+    history.delete_history_branch(forked).await.unwrap();
+    let (first, second) = tokio::join!(
+        history.delete_history_branch(survivor.clone()),
+        history.delete_history_branch(survivor),
+    );
+    first.unwrap();
+    second.unwrap();
     assert!(history
         .get_history_tree(root.clone())
         .await
@@ -2261,7 +2319,7 @@ async fn dynamodb_local_restart() {
             let matching = DynamoMatchingTaskStore::new(table.clone()).unwrap();
             read_matching(&matching);
             read_history(history.as_ref()).await;
-            recover_history_delete(history.as_ref()).await;
+            recover_history_delete(history.as_ref(), reader.as_ref()).await;
             reap_interrupted_stage(&executions, &client).await;
             read_executions(&executions).await;
             read_production_history(reader.as_ref());
