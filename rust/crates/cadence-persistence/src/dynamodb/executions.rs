@@ -171,7 +171,14 @@ impl DynamoExecutionStore {
     /// Expire staging attempts older than the caller's chosen cutoff. Run with
     /// a cutoff that leaves headroom for the longest expected write.
     pub async fn reap_expired_stages(&self, older_than_unix_seconds: i64) -> Result<()> {
-        super::publish::reap_stages(&self.table, older_than_unix_seconds).await
+        let cutoffs = super::staging::Cutoffs::explicit(older_than_unix_seconds);
+        let mut start = None;
+        loop {
+            start = super::publish::reap_page(&self.table, start, cutoffs).await?;
+            if start.is_none() {
+                return Ok(());
+            }
+        }
     }
 
     async fn write(&self, shard: i32, range: i64, timestamp: i64, op: Write<'_>) -> Result<()> {

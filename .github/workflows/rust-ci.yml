@@ -801,6 +801,10 @@ jobs:
         working-directory: rust
         env:
           CADENCE_DYNAMODB_TEST_ENDPOINT: http://127.0.0.1:18000
+          AWS_ENDPOINT_URL_DYNAMODB: http://127.0.0.1:18000
+          AWS_ACCESS_KEY_ID: localaccess
+          AWS_SECRET_ACCESS_KEY: localsecret
+          AWS_REGION: us-east-1
           DYNAMODB_IMAGE: amazon/dynamodb-local:2.6.1@sha256:1856c05cc66a0e49dc1099e483ad2851477eeebe2135250ac11a1d1227db54b1
         run: |
           set -euo pipefail
@@ -817,6 +821,13 @@ jobs:
           test "$result" = 0
           binary=$(jq -er 'select(.reason == "compiler-artifact" and .target.name == "dynamodb_local" and .executable != null) | .executable' "$RUNNER_TEMP/dynamodb-build.jsonl" | tail -n 1)
           sha256sum "$binary" | tee "$evidence/rust-binary.sha256"
+          cargo test --locked -p cadence-persistence --features dynamodb --lib --no-run --message-format=json \
+            > "$RUNNER_TEMP/dynamodb-staging-build.jsonl" 2> "$evidence/staging-build.log" || result=$?
+          echo "$result" > "$evidence/staging-build.exit"
+          cat "$evidence/staging-build.log"
+          test "$result" = 0
+          staging_binary=$(jq -er 'select(.reason == "compiler-artifact" and .target.name == "cadence_persistence" and .profile.test and .executable != null) | .executable' "$RUNNER_TEMP/dynamodb-staging-build.jsonl" | tail -n 1)
+          sha256sum "$staging_binary" | tee "$evidence/staging-binary.sha256"
           container=$(docker run -d --memory=1024m --memory-swap=1024m --cpus=1.5 --pids-limit=2048 \
             -p 127.0.0.1:18000:8000 "$DYNAMODB_IMAGE" \
             -Xmx512m -jar DynamoDBLocal.jar -sharedDb -dbPath /tmp)
@@ -842,6 +853,13 @@ jobs:
             echo "$result" > "$evidence/$phase.exit"
             cat "$evidence/$phase.log"
             test "$result" = 0
+            CADENCE_DYNAMODB_TEST_PHASE="$phase" timeout 90s "$staging_binary" --ignored \
+              --exact dynamodb::staging::tests::dynamodb_staging_restart \
+              > "$evidence/staging-$phase.log" 2>&1 || result=$?
+            echo "$result" > "$evidence/staging-$phase.exit"
+            cat "$evidence/staging-$phase.log"
+            test "$result" = 0
+            grep -F 'test result: ok. 1 passed;' "$evidence/staging-$phase.log"
           done
       - name: Upload DynamoDB Local evidence
         if: always() && github.repository == 'auenkr/cadence-rust' && inputs.dynamodb_local == true
