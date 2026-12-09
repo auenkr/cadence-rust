@@ -185,7 +185,8 @@ impl DynamoExecutionStore {
             let planned = async {
                 let tasks = self.plan(shard, timestamp, &op, &mut publication).await?;
                 if !tasks.0.is_empty() {
-                    self.plan_indexed_tasks(&mut publication, shard, &tasks).await?;
+                    self.plan_indexed_tasks(&mut publication, shard, &tasks)
+                        .await?;
                 }
                 Ok(())
             }

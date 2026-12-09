@@ -191,20 +191,30 @@ impl<'a> Publication<'a> {
         let guard = self.staging_check()?;
         // A reservation group must stay in the same transaction as its
         // completion check. These rows contain keys, checksums and references.
-        let mut reservations = std::mem::take(&mut self.reservations).into_iter().peekable();
+        let mut reservations = std::mem::take(&mut self.reservations)
+            .into_iter()
+            .peekable();
         while reservations.peek().is_some() {
             let mut writes = vec![guard.clone()];
             writes.extend(reservations.by_ref().take(32).flatten());
             self.table.transact(writes).await?;
         }
 
-        let mut chunks = self.payloads.iter().enumerate().flat_map(|(slot, bytes)| {
-            bytes.chunks(CHUNK_BYTES).enumerate().map(move |(part, bytes)| {
-                let mut item = key(&self.stage, &chunk_key(slot, part));
-                item.insert("data".into(), binary(bytes.to_vec()));
-                item
+        let mut chunks = self
+            .payloads
+            .iter()
+            .enumerate()
+            .flat_map(|(slot, bytes)| {
+                bytes
+                    .chunks(CHUNK_BYTES)
+                    .enumerate()
+                    .map(move |(part, bytes)| {
+                        let mut item = key(&self.stage, &chunk_key(slot, part));
+                        item.insert("data".into(), binary(bytes.to_vec()));
+                        item
+                    })
             })
-        }).peekable();
+            .peekable();
         while chunks.peek().is_some() {
             let mut writes = vec![guard.clone()];
             for item in chunks.by_ref().take(CHUNKS_PER_WRITE) {
