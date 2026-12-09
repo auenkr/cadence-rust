@@ -70,6 +70,12 @@ def extra_snapshot(containers):
         out[name]["memory_bytes"] = int((paths / "memory.current").read_text())
         cm = paths / "cpu.max"
         out[name]["cpu_max"] = cm.read_text().strip() if cm.exists() else None
+        pressure = paths / "cpu.pressure"
+        if pressure.exists():
+            out[name]["cpu_pressure"] = {
+                fields[0]: dict(field.split("=") for field in fields[1:])
+                for fields in (line.split() for line in pressure.read_text().splitlines())
+            }
     return out
 
 
@@ -79,7 +85,7 @@ def cpu_seconds(before_ns, after_ns):
     return (after_ns - before_ns) / 1_000_000_000
 
 
-def collect(interval, output, names, start_event=None, end_event=None, duration=None, ready_event=None, event_timeout=180, extra_output=None):
+def collect(interval, output, names, start_event=None, end_event=None, duration=None, ready_event=None, event_timeout=180, extra_output=None, rss_pids=None):
     if bool(start_event) != bool(end_event):
         raise ValueError("--start-event and --end-event must be provided together")
     if not start_event and duration is None:
@@ -119,6 +125,10 @@ def collect(interval, output, names, start_event=None, end_event=None, duration=
         for name, data in readings.items():
             for counter, metric in memory_metrics.items():
                 peaks[name][metric] = max(peaks[name].get(metric, 0), data[counter])
+        for name, pid in (rss_pids or {}).items():
+            status = Path(f"/proc/{pid}/status").read_text().splitlines()
+            rss = next(int(row.split()[1]) * 1024 for row in status if row.startswith("VmRSS:"))
+            peaks[name]["peak_process_rss_bytes"] = max(peaks[name].get("peak_process_rss_bytes", 0), rss)
 
     record_peaks(first)
     samples = 1
@@ -170,12 +180,16 @@ def main():
     ap.add_argument("--end-event", help="stop the measured interval when this marker file appears")
     ap.add_argument("--ready-event", help="write after baseline capture; SDK waits for this before measured traffic")
     ap.add_argument("--extra-output", help="also write cpu.stat throttling + memory before/after for ALL running containers (incl. MySQL)")
+    ap.add_argument("--rss-pid", action="append", default=[], metavar="CONTAINER=PID",
+                    help="sample RSS for this container's main process")
     ap.add_argument("--event-timeout", type=float, default=180, help="maximum seconds waiting for each marker")
     a = ap.parse_args()
     if a.duration is not None and a.duration <= 0 or a.interval <= 0 or a.event_timeout <= 0:
         ap.error("duration and interval must be positive")
     try:
-        collect(a.interval, a.output, a.containers, a.start_event, a.end_event, a.duration, a.ready_event, a.event_timeout, a.extra_output)
+        rss_pids = {name: int(pid) for name, pid in (entry.split("=") for entry in a.rss_pid)}
+        collect(a.interval, a.output, a.containers, a.start_event, a.end_event, a.duration, a.ready_event,
+                a.event_timeout, a.extra_output, rss_pids)
     except ValueError as error:
         ap.error(str(error))
 

@@ -1,5 +1,5 @@
 name: Frontend + Matching paired benchmark
-run-name: Benchmark ${{ inputs.service || 'matching' }} source ${{ inputs.source_ref || github.sha }}
+run-name: Benchmark ${{ inputs.trace_decision == 'history-mysql-socket' && 'History MySQL socket' || inputs.service || 'matching' }} source ${{ inputs.source_ref || github.sha }}
 on:
   workflow_dispatch:
     inputs:
@@ -93,17 +93,17 @@ on:
         options: [mysql, postgres, cassandra]
         default: mysql
       trace_decision:
-        description: 'Diagnostic - true enables decision tracing, sql-digest-on enables MySQL statement capture (off by default, it inflates A/A noise; see memory/evidence/mysql-sqltrace-overhead-20261203.md)'
+        description: 'Diagnostic - decision tracing, SQL capture, or fixed all-Rust History/MySQL TCP versus Unix socket A/B with stock durability'
         type: choice
-        options: ['false', 'true', sql-digest-on]
+        options: ['false', 'true', sql-digest-on, history-mysql-socket]
         default: 'false'
 concurrency:
   # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
-  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ github.run_id }}
+  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.trace_decision == 'history-mysql-socket' && 'socket' || format('{0}-{1}', inputs.sdk_openloop && inputs.service || 'legacy', github.run_id) }}
   cancel-in-progress: true
 jobs:
   sdk-service-smoke:
-    if: ${{ inputs.sdk_openloop == true }}
+    if: ${{ inputs.sdk_openloop == true && inputs.trace_decision != 'history-mysql-socket' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -170,7 +170,7 @@ jobs:
             Benchmark/evidence/run/*-build.log
           retention-days: 3
   build-control:
-    if: ${{ inputs.sdk_openloop != true && inputs.control_ref != '' }}
+    if: ${{ inputs.sdk_openloop != true && inputs.control_ref != '' && inputs.trace_decision != 'history-mysql-socket' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
@@ -219,7 +219,7 @@ jobs:
             /tmp/ctrlbin/control-head.txt
           retention-days: 1
   paired-benchmark:
-    if: ${{ always() && inputs.sdk_openloop != true && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') }}
+    if: ${{ !cancelled() && (inputs.sdk_openloop != true || inputs.trace_decision == 'history-mysql-socket') && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') }}
     needs: [build-control]
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -227,6 +227,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - name: Check MySQL socket before building
+        if: ${{ inputs.trace_decision == 'history-mysql-socket' }}
+        run: |
+          set -o pipefail
+          mkdir -p out
+          git rev-parse HEAD > out/head-sha.txt
+          git rev-parse HEAD:rust > out/rust-tree.txt
+          python3 tests/benchmark/history_mysql_socket.py --preflight out/preflight.json 2>&1 | tee out/preflight.log
       - run: scripts/go-overlay.sh
       - uses: actions/setup-go@v5
         with:
@@ -264,33 +272,41 @@ jobs:
       - uses: crazy-max/ghaction-github-runtime@v3.0.0
       - name: Build optimized Rust server image
         env:
-          PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
+          PROFILE_BUILD: ${{ inputs.trace_decision != 'history-mysql-socket' && inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
           FRESH_BUILD: ${{ inputs.fresh_build }}
+          SOCKET_AB: ${{ inputs.trace_decision == 'history-mysql-socket' }}
+          HEAP_PROFILE: ${{ inputs.trace_decision != 'history-mysql-socket' && inputs.heap_profile || '0' }}
         run: |
           # Benchmarks keep fat LTO / codegen-units=1. The dependency layer (cargo-chef) and the build are
           # restored from the GHA layer cache unless a fresh build was requested.
           cache_args=(--no-cache)
-          if [[ "$FRESH_BUILD" != true ]]; then
+          if [[ "$FRESH_BUILD" != true && "$SOCKET_AB" != true ]]; then
             cache_scope="rust-image-fat-p$PROFILE_BUILD"
             cache_args=(--cache-from "type=gha,scope=$cache_scope" --cache-to "type=gha,mode=max,scope=$cache_scope")
           fi
           rm -rf /tmp/rustbin
-          { echo "RUST IMAGE PROFILE: lto=fat codegen_units=1 (benchmark)"; echo "CPU: $(grep -m1 'model name' /proc/cpuinfo)"; } | tee out/rust-image-profile.txt
-          docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
+          lto=fat codegen_units=1
+          if [[ "$SOCKET_AB" == true ]]; then
+            lto=thin codegen_units=16
+          fi
+          { echo "RUST IMAGE PROFILE: lto=$lto codegen_units=$codegen_units (benchmark)"; echo "CPU: $(grep -m1 'model name' /proc/cpuinfo)"; } | tee out/rust-image-profile.txt
+          docker buildx build -f rust/Dockerfile --target binaries --build-arg RELEASE_LTO="$lto" --build-arg RELEASE_CODEGEN_UNITS="$codegen_units" --build-arg PROFILE="$PROFILE_BUILD" --build-arg HEAP_PROFILE="$HEAP_PROFILE" --output type=local,dest=/tmp/rustbin \
             "${cache_args[@]}" . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=/tmp/rustbin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker image inspect cadence-rust:ci --format '{{.Id}} {{.Size}}' > out/rust-image.txt
-          docker run --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
-          docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-history >> out/rust-binary.sha256
-          docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-server-real >> out/rust-binary.sha256
+          docker run --rm --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
+          docker run --rm --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-server /usr/local/bin/cadence-history /usr/local/bin/cadence-worker /usr/local/bin/cadence-server-real >> out/rust-binary.sha256
+          if [[ "$SOCKET_AB" == true ]]; then
+            cp /tmp/rustbin/rustc-vV.txt out/rustc-vV.txt
+          fi
       - name: Download control Rust binaries
-        if: ${{ inputs.control_ref != '' && needs.build-control.outputs.same != '1' }}
+        if: ${{ inputs.trace_decision != 'history-mysql-socket' && inputs.control_ref != '' && needs.build-control.outputs.same != '1' }}
         uses: actions/download-artifact@v4
         with:
           name: rust-control-binaries
           path: /tmp/ctrlbin
       - name: Rust control image (three-arm mode, built in build-control job)
-        if: ${{ inputs.control_ref != '' }}
+        if: ${{ inputs.trace_decision != 'history-mysql-socket' && inputs.control_ref != '' }}
         run: |
           lscpu | sed -n 's/^Model name:[[:space:]]*//p' > out/cpu-model.txt
           if [ "${{ needs.build-control.outputs.same }}" = 1 ]; then
@@ -319,12 +335,13 @@ jobs:
           go version > ../../out/go-version.txt
           docker version > ../../out/docker-version.txt
       - name: Install perf and FlameGraph
-        if: ${{ inputs.profile != '0' && inputs.profile != '2' }}
+        if: ${{ inputs.trace_decision != 'history-mysql-socket' && inputs.profile != '0' && inputs.profile != '2' }}
         run: |
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 || sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           git clone -q --depth 1 https://github.com/brendangregg/FlameGraph /tmp/FlameGraph
       - name: Run paired Go and Rust workload
+        if: ${{ inputs.trace_decision != 'history-mysql-socket' }}
         env:
           PROFILE: ${{ inputs.profile == '2' && '2' || (inputs.profile != '0' && '1') || '0' }}
           PROFILE_SERVICES: ${{ inputs.profile == '1' && 'history' || inputs.profile }}
@@ -350,8 +367,18 @@ jobs:
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
           exit "$status"
+      - name: Run alternating History/MySQL transport pairs
+        if: ${{ inputs.trace_decision == 'history-mysql-socket' }}
+        run: |
+          set +e
+          python3 -u tests/frontend-gate/benchmark/paired-run.py --history-mysql-socket \
+            --requests 6000 --warmup 100 --repetitions 2 --concurrency 128 \
+            --rust-services frontend,matching,history,worker 2>&1 | tee out/paired-runner.log
+          status=${PIPESTATUS[0]}
+          echo "$status" > out/paired-runner.exit
+          exit "$status"
       - name: jeprof heap profile text
-        if: ${{ always() && inputs.heap_profile == '1' }}
+        if: ${{ inputs.trace_decision != 'history-mysql-socket' && always() && inputs.heap_profile == '1' }}
         run: |
           sudo apt-get install -y -q libjemalloc-dev > /dev/null 2>&1 || true
           for d in out/paired-benchmark/heap-*; do
@@ -362,7 +389,7 @@ jobs:
             jeprof --text --inuse_space --lines "$d/cadence-history" "$best" 2>&1 | head -80 > "$d/jeprof-top-lines.txt" || true
           done
       - name: Verify complete paired benchmark evidence
-        if: ${{ inputs.control_ref == '' && inputs.database == 'mysql' }}
+        if: ${{ inputs.trace_decision != 'history-mysql-socket' && inputs.control_ref == '' && inputs.database == 'mysql' }}
         run: |
           set +e
           python3 tests/benchmark/verify_artifacts.py --out out --expected-head "$GITHUB_SHA" > out/artifact-verification.json
@@ -402,11 +429,22 @@ jobs:
           git rev-parse HEAD > out/head-sha.txt
           git status --short > out/worktree-status.txt
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && inputs.trace_decision != 'history-mysql-socket' }}
         with:
           name: frontend-matching-paired-benchmark-${{ inputs.shape }}
           path: |
             out/
             !out/cadence-benchmark
             !out/cadence-cli
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && inputs.trace_decision == 'history-mysql-socket' }}
+        with:
+          name: history-mysql-socket
+          path: |
+            out/
+            !out/cadence-benchmark
+            !out/cadence-cli
+            !out/paired-benchmark/*-tail-history.json
+            !out/paired-benchmark/services-*.log
           retention-days: 3
