@@ -105,8 +105,10 @@ History ended both idle-20 cells with 24 open sockets. It ended both stock cells
 | Hosted run | Workflow head | Coverage | Conclusion |
 | --- | --- | --- | --- |
 | [48328388871](https://github.com/auenkr/cadence-rust/actions/runs/48328388871) | `d8b6359b0210bec7d8811de7699e4ab282a407f4` | Dedicated uncached target, Clippy followed by workspace tests | Pending |
-| [48328774083](https://github.com/auenkr/cadence-rust/actions/runs/48328774083) | `4cc116215d2aeeab7e9be94bf4260d919f7b2712` | Fresh MySQL mixed gate with Go Worker, two Rust History hosts and benchmark default-store pool settings | Pending |
+| [48328774083](https://github.com/auenkr/cadence-rust/actions/runs/48328774083) | `4cc116215d2aeeab7e9be94bf4260d919f7b2712` | Fresh MySQL mixed gate with Go Worker, two Rust History hosts and benchmark default-store pool settings | Success, 434 checks and zero failures |
 | [48328774215](https://github.com/auenkr/cadence-rust/actions/runs/48328774215) | `4cc116215d2aeeab7e9be94bf4260d919f7b2712` | Fresh MySQL restart gate, 900 seconds of SDK load during History SIGKILL, graceful restarts, DB pause and Matching SIGKILL | Pending |
+
+The MySQL mixed artifact recorded the candidate History config and matched the built and launched History SHA256 `aab1d5b2526fe42a87bf7754dfb99eac10f45050b7db2e38852402e4ccd84940`. Frontend/Matching SHA256 was `298165dd6a50e9283eea25163d58972758ea36d7c097602f4fafa54d720f8639`. All 434 checks passed, including in-flight SDK recovery after DB restart and primary History loss. The artifact includes transient broken-pipe errors during the DB outage and shutdown. [Mixed gate artifact](https://github.com/auenkr/cadence-rust/actions/runs/48328774083/artifacts/16299177007)
 
 The gate-specific config uses the candidate's `maxIdleConns: 20` and leaves `maxConns` unset for each standalone History default store. The gates preserve their existing visibility settings and use their established mixed topologies and fault schedules. Gate binaries are fresh rebuilds of the same Rust source tree, with checksums recorded separately from the released benchmark image.
 
