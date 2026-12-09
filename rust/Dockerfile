@@ -35,6 +35,8 @@ WORKDIR /src/rust
 # Gates use RELEASE_LTO=thin RELEASE_CODEGEN_UNITS=16; benchmarks keep the fat/1 defaults.
 ARG RELEASE_LTO=fat
 ARG RELEASE_CODEGEN_UNITS=1
+# Release publishing adds the DynamoDB backends without changing benchmark and gate defaults.
+ARG RUST_EXTRA_FEATURES=""
 # Reproducible build: fixed path prefixes (never target-cpu=native), cargo --locked, rust/rust-toolchain.toml pins rustc.
 ENV RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup"
 # jemalloc's configure reads CPUID for the virtual-address width (LG_VADDR): 57 on 5-level-paging CPUs
@@ -45,7 +47,7 @@ ENV CARGO_BUILD_JOBS=2 OPENSSL_STATIC=1 OPENSSL_DIR=/usr CARGO_PROFILE_RELEASE_D
 COPY rust/rust-toolchain.toml /src/rust/rust-toolchain.toml
 COPY rust/vendor /src/rust/vendor
 COPY --from=planner /recipe.json /recipe.json
-RUN if [ -n "$JE_LG_VADDR" ]; then export je_cv_lg_vaddr=$JE_LG_VADDR; fi; cargo chef cook --locked --release --recipe-path /recipe.json -p cadence-server -p cadence-history -p cadence-worker --features jemalloc-default,cadence-history/jemalloc-default
+RUN if [ -n "$JE_LG_VADDR" ]; then export je_cv_lg_vaddr=$JE_LG_VADDR; fi; cargo chef cook --locked --release --recipe-path /recipe.json -p cadence-server -p cadence-history -p cadence-worker --features "jemalloc-default,cadence-history/jemalloc-default${RUST_EXTRA_FEATURES:+,$RUST_EXTRA_FEATURES}"
 COPY rust /src/rust
 ARG PROFILE=0
 ARG HEAP_PROFILE=0
@@ -53,7 +55,7 @@ ARG HEAP_PROFILE=0
 RUN if [ -n "$JE_LG_VADDR" ]; then export je_cv_lg_vaddr=$JE_LG_VADDR; fi; \
     if [ "$PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none RUSTFLAGS="$RUSTFLAGS -C force-frame-pointers=yes"; fi; \
     HF=""; if [ "$HEAP_PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none; HF=",cadence-history/heap-profile"; fi; \
-    rustc -vV > /rustc-vV.txt && cargo build --locked --release -p cadence-server -p cadence-history -p cadence-worker --features jemalloc-default,cadence-history/jemalloc-default$HF \
+    rustc -vV > /rustc-vV.txt && cargo build --locked --release -p cadence-server -p cadence-history -p cadence-worker --features "jemalloc-default,cadence-history/jemalloc-default${RUST_EXTRA_FEATURES:+,$RUST_EXTRA_FEATURES}$HF" \
     && sha256sum target/release/cadence-server target/release/cadence-history target/release/cadence-worker > /cadence-server.sha256 \
     && (find target/release/build -path "*tikv-jemalloc-sys*" -name jemalloc_internal_defs.h -exec cat {} + > /jemalloc-defs.h 2>/dev/null; true)
 
