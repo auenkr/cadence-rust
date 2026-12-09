@@ -22,3 +22,14 @@ gh workflow run frontend-matching-benchmark.yml -R auenkr/cadence-rust --ref t3/
   -f requests=3000 -f warmup=100 -f repetitions=2 -f concurrency=128 -f mysql_args=none \
   -f fresh_build=true -f control_ref=cd06e5e55
 ```
+
+## Hosted dispatches
+
+Both runs use candidate head `5e9ecf65ac2792e670b233330bffd58fe4e7f21c`.
+
+| Run | Scope | Conclusion at dispatch |
+| --- | --- | --- |
+| [48371418066](https://github.com/auenkr/cadence-rust/actions/runs/48371418066) | Fresh targeted formatting, Clippy and cadence-persistence tests | In progress |
+| [48371417330](https://github.com/auenkr/cadence-rust/actions/runs/48371417330) | Same-run alternating MySQL History benchmark | In progress |
+
+The 37 existing Python benchmark-tool unit tests passed before dispatch. No Cargo, Go or Docker commands ran locally.
