@@ -321,6 +321,34 @@ async fn mongodb_workflow_stores() {
     exercise_replication_dlq(&db).await;
     exercise_history_dlq(&db).await;
     exercise_semaphore(&db).await;
+    exercise_semaphore_waiters(&db).await;
+}
+
+fn semaphore_waiter_bucket() -> cadence_persistence::semaphore_tasks::SemaphoreTaskBucket {
+    cadence_persistence::semaphore_tasks::SemaphoreTaskBucket {
+        domain_id: WORKFLOW_DOMAIN_ID.into(), semaphore_name: "waiters".into(), bucket: 0,
+    }
+}
+
+async fn exercise_semaphore_waiters(db: &MongoDb) {
+    use cadence_persistence::{
+        mongodb::MongoSemaphoreTaskStore,
+        semaphore_tasks::{SemaphoreTask, SemaphoreTaskError, SemaphoreTaskManager, SemaphoreTaskStore},
+    };
+    let store = SemaphoreTaskManager::new(MongoSemaphoreTaskStore::open(db).unwrap());
+    let bucket = semaphore_waiter_bucket();
+    let initial = store.claim_bucket(&bucket, 0).await.unwrap();
+    assert_eq!((initial.range_id, initial.ack_level), (1, 0));
+    let task = SemaphoreTask {
+        task_id: 4, workflow_id: WORKFLOW_ID.into(), run_id: WORKFLOW_RUN_ID.into(), hold_id: 12,
+        acquire_deadline: None, created_time: None,
+    };
+    let (one, two) = tokio::join!(store.claim_bucket(&bucket, 1), store.claim_bucket(&bucket, 1));
+    assert_eq!(usize::from(one.is_ok()) + usize::from(two.is_ok()), 1);
+    assert!(matches!(store.create_tasks(&bucket, 1, std::slice::from_ref(&task)).await, Err(SemaphoreTaskError::ConditionFailed(_))));
+    assert_eq!(store.get_tasks_count(&bucket, 0).await.unwrap(), 0);
+    store.create_tasks(&bucket, 2, &[task]).await.unwrap();
+    store.update_bucket_state(&bucket, 2, 3).await.unwrap();
 }
 
 async fn exercise_semaphore(db: &MongoDb) {
@@ -842,6 +870,15 @@ async fn mongodb_workflow_stores_after_restart() {
     assert!(page.next_page_token.is_some());
     assert!(semaphores.release_semaphore_token(&domain, &name, 0, token, &owner).await.unwrap());
     assert!(semaphores.get_semaphore_ownership_by_owner(&domain, &name, 0, &owner).await.is_err());
+    use cadence_persistence::{mongodb::MongoSemaphoreTaskStore, semaphore_tasks::SemaphoreTaskStore};
+    let waiters = MongoSemaphoreTaskStore::open(&db).unwrap();
+    let bucket = semaphore_waiter_bucket();
+    assert_eq!(waiters.get_bucket_state(&bucket).await.unwrap().ack_level, 3);
+    let tasks = waiters.get_tasks(&bucket, 3, 4, 1).await.unwrap();
+    assert_eq!((tasks[0].task_id, tasks[0].hold_id), (4, 12));
+    assert!(tasks[0].created_time.is_some());
+    waiters.range_complete_tasks(&bucket, 3, 4).await.unwrap();
+    assert_eq!(waiters.get_tasks_count(&bucket, 3).await.unwrap(), 0);
     db.teardown_test_database().unwrap();
 }
 
