@@ -15,8 +15,11 @@ gh workflow run frontend-matching-benchmark.yml --repo auenkr/cadence-rust \
 
 | Run | Head | Scope | Status |
 | --- | --- | --- | --- |
-| [48423155517](https://github.com/auenkr/cadence-rust/actions/runs/48423155517) | `b339a6af3a864b277bc5e2e8ce3251eabcf47548` | Standard hosted Ubuntu, uncached thin-LTO build with 16 codegen units, then the four benchmark cells | Failed before warmup. MySQL reported four TCP and two Unix History default-store sessions with the control configured for TCP. The async driver can discover `@@socket`, which was mounted at the same path in History and MySQL. |
-| [48423348056](https://github.com/auenkr/cadence-rust/actions/runs/48423348056) | `b339a6af3a864b277bc5e2e8ce3251eabcf47548` | Dedicated uncached target, workspace Clippy followed by workspace tests | Pending |
+| [48423155517](https://github.com/auenkr/cadence-rust/actions/runs/48423155517) | `b339a6af3a864b277bc5e2e8ce3251eabcf47548` | Standard hosted Ubuntu, uncached thin-LTO build with 16 codegen units, then the four benchmark cells | Failed before warmup. MySQL reported four TCP and two Unix History default-store sessions with the control configured for TCP. The async driver can discover `@@socket`, which was mounted at the same path in History and MySQL. [Failed transport snapshot and binary hashes](https://github.com/auenkr/cadence-rust/actions/runs/48423155517/artifacts/16348341059) |
+| [48423348056](https://github.com/auenkr/cadence-rust/actions/runs/48423348056) | `b339a6af3a864b277bc5e2e8ce3251eabcf47548` | Dedicated uncached target, workspace Clippy followed by workspace tests | Clippy passed, workspace tests pending |
+
+| [48431743018](https://github.com/auenkr/cadence-rust/actions/runs/48431743018) | `03dbdf42daefe0bc26db8a4dba243625811aa70c` | Dedicated uncached target, cadence-history Clippy and tests | Success. [Logs](https://github.com/auenkr/cadence-rust/actions/runs/48431743018/artifacts/16348712444) |
+| [48434421507](https://github.com/auenkr/cadence-rust/actions/runs/48434421507) | `a8fca02e7c85ed703913e382118b505c6ef865bd` | Corrected transport paths and prepared-statement evidence, fresh all-Rust four-cell benchmark | Revised preflight passed, workload results pending |
 
 The runtime tree is `639998614d0c00c0b3943555dcbc35955f6fccd5`, the same as `b34870353`; the branch changes benchmark harness and evidence files. The 37 existing Python benchmark-tool tests passed before dispatch.
 
