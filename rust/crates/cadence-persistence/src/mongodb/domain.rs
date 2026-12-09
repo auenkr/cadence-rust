@@ -317,14 +317,23 @@ impl DomainMetadataPersistence for MongoDomainStore {
         true
     }
 
-    fn create_domain_audit_log(&self, log: &DomainAuditLog, ttl_seconds: i32) -> Result<(), String> {
+    fn create_domain_audit_log(
+        &self,
+        log: &DomainAuditLog,
+        ttl_seconds: i32,
+    ) -> Result<(), String> {
         self.audit.create(log, ttl_seconds)
     }
 
     fn get_domain_audit_logs(
-        &self, domain_id: &str, operation_type: i32, page_size: usize, page_token: Option<&[u8]>,
+        &self,
+        domain_id: &str,
+        operation_type: i32,
+        page_size: usize,
+        page_token: Option<&[u8]>,
     ) -> Result<DomainAuditLogPage, String> {
-        self.audit.get_page(domain_id, operation_type, page_size, page_token)
+        self.audit
+            .get_page(domain_id, operation_type, page_size, page_token)
     }
 
     fn metadata_version(&self) -> Result<i64, String> {

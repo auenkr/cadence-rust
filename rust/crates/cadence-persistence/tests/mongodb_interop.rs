@@ -894,18 +894,23 @@ fn mongodb_domain_notifications() {
             data: bytes,
             encoding: "thriftrw".into(),
         };
-        store.create_domain_audit_log(&DomainAuditLog {
-            event_id: event_id.into(),
-            domain_id: WORKFLOW_DOMAIN_ID.into(),
-            operation_type: DOMAIN_AUDIT_OPERATION_TYPE_FAILOVER,
-            created_time_nanos: 1_234_567_890,
-            last_updated_time_nanos: 1_234_567_891,
-            identity: "admin".into(),
-            identity_type: "user".into(),
-            comment: "operator request".into(),
-            state_before: blob.clone(),
-            state_after: blob,
-        }, 0).unwrap();
+        store
+            .create_domain_audit_log(
+                &DomainAuditLog {
+                    event_id: event_id.into(),
+                    domain_id: WORKFLOW_DOMAIN_ID.into(),
+                    operation_type: DOMAIN_AUDIT_OPERATION_TYPE_FAILOVER,
+                    created_time_nanos: 1_234_567_890,
+                    last_updated_time_nanos: 1_234_567_891,
+                    identity: "admin".into(),
+                    identity_type: "user".into(),
+                    comment: "operator request".into(),
+                    state_before: blob.clone(),
+                    state_after: blob,
+                },
+                0,
+            )
+            .unwrap();
     }
     check_audit_pages(&store);
 }
@@ -915,14 +920,24 @@ fn check_audit_pages(store: &cadence_persistence::mongodb::MongoDomainStore) {
         domain_audit::DOMAIN_AUDIT_OPERATION_TYPE_FAILOVER,
         matching_domain_metadata::DomainMetadataPersistence,
     };
-    let first = store.get_domain_audit_logs(
-        WORKFLOW_DOMAIN_ID, DOMAIN_AUDIT_OPERATION_TYPE_FAILOVER, 1, None,
-    ).unwrap();
+    let first = store
+        .get_domain_audit_logs(
+            WORKFLOW_DOMAIN_ID,
+            DOMAIN_AUDIT_OPERATION_TYPE_FAILOVER,
+            1,
+            None,
+        )
+        .unwrap();
     assert_eq!(first.logs[0].event_id, VISIBILITY_RUN_A);
     assert_eq!(first.logs[0].state_before.data, [0]);
-    let second = store.get_domain_audit_logs(
-        WORKFLOW_DOMAIN_ID, DOMAIN_AUDIT_OPERATION_TYPE_FAILOVER, 2, first.next_page_token.as_deref(),
-    ).unwrap();
+    let second = store
+        .get_domain_audit_logs(
+            WORKFLOW_DOMAIN_ID,
+            DOMAIN_AUDIT_OPERATION_TYPE_FAILOVER,
+            2,
+            first.next_page_token.as_deref(),
+        )
+        .unwrap();
     assert_eq!(second.logs.len(), 1);
     assert_eq!(second.logs[0].event_id, VISIBILITY_RUN_B);
     assert_eq!(second.logs[0].state_after.data, [255]);

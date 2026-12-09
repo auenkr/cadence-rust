@@ -12,7 +12,10 @@ use uuid::Uuid;
 
 use super::{binary, MongoDb};
 use crate::{
-    domain_audit::{audit_page_next_token, audit_page_window, now_unix_nanos, DomainAuditLog, DomainAuditLogPage},
+    domain_audit::{
+        audit_page_next_token, audit_page_window, now_unix_nanos, DomainAuditLog,
+        DomainAuditLogPage,
+    },
     matching_domain_metadata::GoDomainBlob,
     matching_postgres::outside_runtime,
 };
@@ -25,13 +28,19 @@ struct AuditBlob {
 
 impl From<&GoDomainBlob> for AuditBlob {
     fn from(blob: &GoDomainBlob) -> Self {
-        Self { data: binary(blob.data.clone()), encoding: blob.encoding.clone() }
+        Self {
+            data: binary(blob.data.clone()),
+            encoding: blob.encoding.clone(),
+        }
     }
 }
 
 impl From<AuditBlob> for GoDomainBlob {
     fn from(blob: AuditBlob) -> Self {
-        Self { data: blob.data.bytes, encoding: blob.encoding }
+        Self {
+            data: blob.data.bytes,
+            encoding: blob.encoding,
+        }
     }
 }
 
@@ -58,7 +67,9 @@ impl AuditRow {
         let domain_id = canonical_id(&log.domain_id)?;
         let event_id = canonical_id(&log.event_id)?;
         let expires_at = (ttl_seconds > 0).then(|| {
-            DateTime::from_millis(DateTime::now().timestamp_millis() + i64::from(ttl_seconds) * 1000)
+            DateTime::from_millis(
+                DateTime::now().timestamp_millis() + i64::from(ttl_seconds) * 1000,
+            )
         });
         Ok(Self {
             id: doc! { "domain_id": &domain_id, "event_id": &event_id },
@@ -100,7 +111,8 @@ pub(super) struct MongoDomainAuditStore {
 impl MongoDomainAuditStore {
     pub(super) fn open(db: &MongoDb) -> anyhow::Result<Self> {
         let rows = db.database.collection("domain_audit_log");
-        outside_runtime(|| rows.create_indexes([
+        outside_runtime(|| {
+            rows.create_indexes([
             IndexModel::builder()
                 .keys(doc! { "domain_id": 1, "operation_type": 1, "created_time_nanos": -1, "event_id": 1 })
                 .options(IndexOptions::builder().name("domain_audit_page".to_owned()).build())
@@ -110,18 +122,29 @@ impl MongoDomainAuditStore {
                 .options(IndexOptions::builder().name("domain_audit_expiry".to_owned())
                     .expire_after(Duration::ZERO).build())
                 .build(),
-        ]).run())?;
+        ]).run()
+        })?;
         Ok(Self { rows })
     }
 
     pub(super) fn create(&self, log: &DomainAuditLog, ttl_seconds: i32) -> Result<(), String> {
         let row = AuditRow::new(log, ttl_seconds)?;
-        outside_runtime(|| self.rows.replace_one(doc! { "_id": &row.id }, &row)
-            .upsert(true).run().map(|_| ()).map_err(|error| error.to_string()))
+        outside_runtime(|| {
+            self.rows
+                .replace_one(doc! { "_id": &row.id }, &row)
+                .upsert(true)
+                .run()
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        })
     }
 
     pub(super) fn get_page(
-        &self, domain_id: &str, operation_type: i32, page_size: usize, page_token: Option<&[u8]>,
+        &self,
+        domain_id: &str,
+        operation_type: i32,
+        page_size: usize,
+        page_token: Option<&[u8]>,
     ) -> Result<DomainAuditLogPage, String> {
         if page_size == 0 {
             return Err("invalid domain audit page size".into());
@@ -144,15 +167,25 @@ impl MongoDomainAuditStore {
             ],
         };
         let logs = outside_runtime(|| {
-            self.rows.find(query).sort(doc! { "created_time_nanos": -1, "event_id": 1 })
-                .limit(limit).run()?.map(|row| row.map(AuditRow::into_log))
+            self.rows
+                .find(query)
+                .sort(doc! { "created_time_nanos": -1, "event_id": 1 })
+                .limit(limit)
+                .run()?
+                .map(|row| row.map(AuditRow::into_log))
                 .collect::<mongodb::error::Result<Vec<_>>>()
-        }).map_err(|error| error.to_string())?;
+        })
+        .map_err(|error| error.to_string())?;
         let next_page_token = audit_page_next_token(&logs, page_size);
-        Ok(DomainAuditLogPage { logs, next_page_token })
+        Ok(DomainAuditLogPage {
+            logs,
+            next_page_token,
+        })
     }
 }
 
 fn canonical_id(id: &str) -> Result<String, String> {
-    Uuid::parse_str(id).map(|id| id.to_string()).map_err(|error| error.to_string())
+    Uuid::parse_str(id)
+        .map(|id| id.to_string())
+        .map_err(|error| error.to_string())
 }

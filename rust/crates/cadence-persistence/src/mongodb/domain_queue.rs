@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use mongodb::{
-    bson::{doc, to_document, Binary, Document},
+    bson::{doc, Binary, Bson, Document},
     error::Error as DriverError,
     options::ReturnDocument,
     sync::{Client, ClientSession, Collection},
@@ -181,8 +181,8 @@ impl MongoDomainQueue {
                     return Ok(());
                 }
                 *level = id;
-                let levels = to_document(&metadata.ack_levels)
-                    .map_err(|error| DriverError::custom(E::InvalidArgument(error.to_string())))?;
+                let levels: Document = metadata.ack_levels.into_iter()
+                    .map(|(cluster, level)| (cluster, Bson::Int64(level))).collect();
                 self.metadata
                     .update_one(
                         doc! { "_id": queue_type },
