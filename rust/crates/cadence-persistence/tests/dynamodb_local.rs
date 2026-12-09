@@ -408,7 +408,7 @@ async fn write_executions(store: &DynamoExecutionStore) {
 
     let mut closed = execution(BETA, 4);
     closed.state = 2;
-    closed.close_status = 2;
+    closed.close_status = 5;
     closed.execution_context = vec![255; 1_300_000];
     let continue_as_new = UpdateWorkflowExecutionRequest {
         shard_id: 17,
@@ -435,9 +435,20 @@ async fn write_executions(store: &DynamoExecutionStore) {
         .complete_history_task(17, TRANSFER, 0, 1)
         .await
         .unwrap();
+    store.create_history_tasks(standalone_tasks()).await.unwrap();
+}
+
+fn standalone_tasks() -> CreateHistoryTasksRequest {
+    CreateHistoryTasksRequest {
+        shard_id: 17,
+        range_id: 2,
+        current_timestamp_unix_nanos: 104,
+        tasks_by_category: [(TIMER, vec![task(135)])].into(),
+    }
 }
 
 async fn read_executions(store: &DynamoExecutionStore) {
+    store.create_history_tasks(standalone_tasks()).await.unwrap();
     assert_eq!(
         store
             .get_current_execution(17, ALPHA, WORKFLOW)
@@ -451,7 +462,7 @@ async fn read_executions(store: &DynamoExecutionStore) {
         .await
         .unwrap();
     assert_eq!(state.execution_info.next_event_id, 4);
-    assert_eq!(state.execution_info.close_status, 2);
+    assert_eq!(state.execution_info.close_status, 5);
     assert_eq!(state.execution_info.execution_context, vec![255; 1_300_000]);
     assert_eq!(
         state.buffered_events,
