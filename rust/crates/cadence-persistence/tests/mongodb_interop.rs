@@ -363,8 +363,12 @@ fn exercise_visibility(db: &MongoDb) {
         history_length: Some(4),
         ..first.clone()
     };
-    store.record_closed(WORKFLOW_DOMAIN_ID, closed.clone(), None).unwrap();
-    store.record_started(WORKFLOW_DOMAIN_ID, first, None).unwrap();
+    store
+        .record_closed(WORKFLOW_DOMAIN_ID, closed.clone(), None)
+        .unwrap();
+    store
+        .record_started(WORKFLOW_DOMAIN_ID, first, None)
+        .unwrap();
     query.run_id.clear();
     assert_eq!(store.select(&query).unwrap()[0].run_id, VISIBILITY_RUN_B);
     query.closed = true;
@@ -509,17 +513,19 @@ async fn mongodb_workflow_stores_after_restart() {
         WORKFLOW_RUN_ID
     );
     assert_eq!(current.state, 1);
-    use cadence_persistence::{
-        mongodb::MongoVisibilityStore, visibility_reader::VisibilityStore,
-    };
+    use cadence_persistence::{mongodb::MongoVisibilityStore, visibility_reader::VisibilityStore};
     let visibility = MongoVisibilityStore::open(&db).unwrap();
-    let closed = visibility.get_closed(WORKFLOW_DOMAIN_ID, VISIBILITY_RUN_A)
+    let closed = visibility
+        .get_closed(WORKFLOW_DOMAIN_ID, VISIBILITY_RUN_A)
         .unwrap()
         .unwrap();
     assert_eq!(closed.memo, [0, 255]);
     assert_eq!(closed.history_length, Some(4));
-    visibility.admin_delete(WORKFLOW_DOMAIN_ID, VISIBILITY_RUN_A).unwrap();
-    assert!(visibility.get_closed(WORKFLOW_DOMAIN_ID, VISIBILITY_RUN_A)
+    visibility
+        .admin_delete(WORKFLOW_DOMAIN_ID, VISIBILITY_RUN_A)
+        .unwrap();
+    assert!(visibility
+        .get_closed(WORKFLOW_DOMAIN_ID, VISIBILITY_RUN_A)
         .unwrap()
         .is_none());
     db.teardown_test_database().unwrap();

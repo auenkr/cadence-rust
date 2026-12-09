@@ -52,8 +52,16 @@ impl VisibilityDocument {
         let run_id = canonical_id(&row.run_id)?;
         let closure = match (row.close_time_us, row.close_status, row.history_length) {
             (None, None, None) => None,
-            (Some(time_us), Some(status), Some(history_length)) => Some(Closed { time_us, status, history_length }),
-            _ => return Err(E::BadRequest("missing one of {closeStatus, closeTime, historyLength} params".into())),
+            (Some(time_us), Some(status), Some(history_length)) => Some(Closed {
+                time_us,
+                status,
+                history_length,
+            }),
+            _ => {
+                return Err(E::BadRequest(
+                    "missing one of {closeStatus, closeTime, historyLength} params".into(),
+                ))
+            }
         };
         let expires_at = ttl.map(|ttl| {
             let millis = i64::try_from(ttl.as_millis()).unwrap_or(i64::MAX);
@@ -104,7 +112,8 @@ pub struct MongoVisibilityStore {
 
 impl std::fmt::Debug for MongoVisibilityStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MongoVisibilityStore").finish_non_exhaustive()
+        f.debug_struct("MongoVisibilityStore")
+            .finish_non_exhaustive()
     }
 }
 
@@ -115,23 +124,39 @@ impl MongoVisibilityStore {
             rows.create_indexes([
                 IndexModel::builder()
                     .keys(doc! { "domain_id": 1, "closed": 1, "start_time_us": -1, "run_id": 1 })
-                    .options(IndexOptions::builder().name("visibility_page".to_owned()).build())
+                    .options(
+                        IndexOptions::builder()
+                            .name("visibility_page".to_owned())
+                            .build(),
+                    )
                     .build(),
                 IndexModel::builder()
                     .keys(doc! { "expires_at": 1 })
-                    .options(IndexOptions::builder().name("visibility_expiry".to_owned())
-                        .expire_after(Duration::ZERO).build())
+                    .options(
+                        IndexOptions::builder()
+                            .name("visibility_expiry".to_owned())
+                            .expire_after(Duration::ZERO)
+                            .build(),
+                    )
                     .build(),
-            ]).run()?;
+            ])
+            .run()?;
             Ok(())
         })?;
         Ok(Self { rows })
     }
 
-    pub fn record_started(&self, domain: &str, row: VisibilityRow, ttl: Option<Duration>) -> Result<(), E> {
+    pub fn record_started(
+        &self,
+        domain: &str,
+        row: VisibilityRow,
+        ttl: Option<Duration>,
+    ) -> Result<(), E> {
         let row = VisibilityDocument::new(domain, row, ttl)?;
         if row.closed {
-            return Err(E::BadRequest("record started requires open visibility".into()));
+            return Err(E::BadRequest(
+                "record started requires open visibility".into(),
+            ));
         }
         outside_runtime(|| match self.rows.insert_one(row).run() {
             Ok(_) => Ok(()),
@@ -140,13 +165,23 @@ impl MongoVisibilityStore {
         })
     }
 
-    pub fn record_closed(&self, domain: &str, row: VisibilityRow, ttl: Option<Duration>) -> Result<(), E> {
+    pub fn record_closed(
+        &self,
+        domain: &str,
+        row: VisibilityRow,
+        ttl: Option<Duration>,
+    ) -> Result<(), E> {
         let row = VisibilityDocument::new(domain, row, ttl)?;
         if !row.closed {
-            return Err(E::BadRequest("record closed requires close status, close time and history length".into()));
+            return Err(E::BadRequest(
+                "record closed requires close status, close time and history length".into(),
+            ));
         }
         outside_runtime(|| {
-            self.rows.replace_one(doc! { "_id": &row.id }, &row).upsert(true).run()
+            self.rows
+                .replace_one(doc! { "_id": &row.id }, &row)
+                .upsert(true)
+                .run()
                 .map_err(driver_error)?;
             Ok(())
         })
@@ -157,7 +192,10 @@ impl VisibilityStore for MongoVisibilityStore {
     fn admin_delete(&self, domain: &str, run: &str) -> Result<(), E> {
         let id = doc! { "domain_id": canonical_id(domain)?, "run_id": canonical_id(run)? };
         outside_runtime(|| {
-            self.rows.delete_one(doc! { "_id": id }).run().map_err(driver_error)?;
+            self.rows
+                .delete_one(doc! { "_id": id })
+                .run()
+                .map_err(driver_error)?;
             Ok(())
         })
     }
@@ -167,7 +205,11 @@ impl VisibilityStore for MongoVisibilityStore {
         if filter.page_size <= 0 {
             return Ok(Vec::new());
         }
-        let run = if filter.run_id.is_empty() { String::new() } else { canonical_id(&filter.run_id)? };
+        let run = if filter.run_id.is_empty() {
+            String::new()
+        } else {
+            canonical_id(&filter.run_id)?
+        };
         let mut query = doc! {
             "domain_id": domain,
             "closed": filter.closed,
@@ -190,8 +232,12 @@ impl VisibilityStore for MongoVisibilityStore {
             query.insert("closure.status", status);
         }
         outside_runtime(|| {
-            self.rows.find(query).sort(doc! { "start_time_us": -1, "run_id": 1 })
-                .limit(filter.page_size).run().map_err(driver_error)?
+            self.rows
+                .find(query)
+                .sort(doc! { "start_time_us": -1, "run_id": 1 })
+                .limit(filter.page_size)
+                .run()
+                .map_err(driver_error)?
                 .map(|row| row.map(VisibilityDocument::into_row).map_err(driver_error))
                 .collect()
         })
@@ -202,8 +248,11 @@ impl VisibilityStore for MongoVisibilityStore {
         let mut filter = doc! { "_id": id, "closed": true };
         filter.extend(alive());
         outside_runtime(|| {
-            self.rows.find_one(filter).run()
-                .map(|row| row.map(VisibilityDocument::into_row)).map_err(driver_error)
+            self.rows
+                .find_one(filter)
+                .run()
+                .map(|row| row.map(VisibilityDocument::into_row))
+                .map_err(driver_error)
         })
     }
 }
@@ -216,7 +265,9 @@ fn alive() -> Document {
 }
 
 fn canonical_id(id: &str) -> Result<String, E> {
-    Uuid::parse_str(id).map(|id| id.to_string()).map_err(|e| E::BadRequest(e.to_string()))
+    Uuid::parse_str(id)
+        .map(|id| id.to_string())
+        .map_err(|e| E::BadRequest(e.to_string()))
 }
 
 fn driver_error(error: mongodb::error::Error) -> E {
