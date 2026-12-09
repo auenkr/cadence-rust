@@ -84,3 +84,5 @@ The mixed MySQL lane passed all 434 checks. Two standalone Rust History hosts us
 | --- | --- |
 | History | `11b1b7989d16a97869a0f7f52397425f0668ae6e72458a06b125a45faedf79b3` |
 | Frontend and Matching | `38d513aba70ce79a105f851f1e17b12de811f6b93b7d9d373036470bbf164467` |
+
+The isolated Go-peer SDK smoke passed. Each arm started and correctly completed 50 warmup and 150 measured workflows at 5 starts/s. Container identities match the manifest and show only History replaced in the Rust arm. Rust History SHA256 is `ec72f4129b170a703ecac8472d91114f99c553c155ad4439d73e4012234e0834`. The Go peers use `81ecf7bb947dbd268eed6cf76e7007f12288900a4552824e9d46568acba53d8b` and the SDK driver uses `0fb13a91209cef0d1922bf19119404a9e55c829bdc60d1084270c0c097731c42`. This run exercises interoperability at a fixed smoke load. [Go-peer artifact](https://github.com/auenkr/cadence-rust/actions/runs/48397363499/artifacts/16335820492)
