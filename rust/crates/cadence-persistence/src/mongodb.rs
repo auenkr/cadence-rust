@@ -19,6 +19,7 @@ use crate::{
 
 mod dlq;
 mod domain;
+mod domain_queue;
 mod history;
 mod history_reader;
 mod history_tasks;

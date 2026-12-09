@@ -1,5 +1,7 @@
 //! The MongoDB domain table and shared notification-version fence.
 
+use std::collections::HashMap;
+
 use mongodb::{
     bson::{doc, Binary, Document},
     error::{Error as DriverError, ErrorKind},
@@ -8,11 +10,16 @@ use mongodb::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{binary, is_duplicate_key, transaction, unique_index, MongoDb};
+use super::{
+    binary, domain_queue::{MongoDomainQueue, DLQ, MAIN}, is_duplicate_key, transaction,
+    unique_index, MongoDb,
+};
 use crate::{
+    history_contract::PersistenceError,
     matching_domain_metadata::{
         decode_go_sql_domain_metadata, encode_go_sql_domain_metadata, DomainMetadataPersistence,
-        DomainReadError, GoSqlDomainPersistence, MatchingDomainMetadata,
+        DomainReadError, DomainReplicationDlqMessage, DomainReplicationQueueMessage,
+        GoSqlDomainPersistence, MatchingDomainMetadata,
         MatchingDomainMetadataError as E, MatchingDomainPage,
     },
     matching_postgres::outside_runtime,
@@ -64,6 +71,7 @@ pub struct MongoDomainStore {
     client: Client,
     domains: Collection<DomainRow>,
     metadata: Collection<MetadataRow>,
+    queue: MongoDomainQueue,
     active_cluster: String,
 }
 
@@ -81,6 +89,7 @@ impl MongoDomainStore {
             client: db.client.clone(),
             domains: db.database.collection("domains"),
             metadata: db.database.collection("domain_metadata"),
+            queue: MongoDomainQueue::open(db)?,
             active_cluster: active_cluster.into(),
         };
         outside_runtime(|| -> anyhow::Result<()> {
@@ -349,5 +358,67 @@ impl DomainMetadataPersistence for MongoDomainStore {
 
     fn delete_domain(&self, id: &str) -> Result<(), String> {
         GoSqlDomainPersistence::delete_domain(self, id).map_err(|error| error.to_string())
+    }
+
+    fn enqueue_domain_replication_message(&self, payload: Vec<u8>) -> Result<i64, String> {
+        self.queue.enqueue(MAIN, payload).map_err(|error| error.to_string())
+    }
+
+    fn enqueue_domain_replication_dlq_message(&self, payload: Vec<u8>) -> Result<i64, String> {
+        self.enqueue_domain_replication_dlq_message_typed(payload)
+            .map_err(|error| error.to_string())
+    }
+
+    fn enqueue_domain_replication_dlq_message_typed(&self, payload: Vec<u8>) -> Result<i64, PersistenceError> {
+        self.queue.enqueue(DLQ, payload)
+    }
+
+    fn read_domain_replication_messages(
+        &self, last_message_id: i64, max_count: usize,
+    ) -> Result<Vec<DomainReplicationQueueMessage>, String> {
+        let rows = self.queue.read(MAIN, last_message_id, i64::MAX, max_count)
+            .map_err(|error| error.to_string())?;
+        Ok(rows.into_iter().map(|row| DomainReplicationQueueMessage {
+            id: row.id, payload: row.payload.bytes,
+        }).collect())
+    }
+
+    fn delete_domain_replication_messages_before(&self, message_id: i64) -> Result<(), String> {
+        self.queue.delete(MAIN, doc! { "$lt": message_id }).map_err(|error| error.to_string())
+    }
+
+    fn get_domain_replication_ack_levels(&self) -> Result<HashMap<String, i64>, String> {
+        self.queue.ack_levels(MAIN).map_err(|error| error.to_string())
+    }
+
+    fn update_domain_replication_ack_level(&self, cluster_name: String, message_id: i64) -> Result<(), String> {
+        self.queue.update_ack(MAIN, &cluster_name, message_id).map_err(|error| error.to_string())
+    }
+
+    fn read_domain_replication_dlq(
+        &self, first_message_id: i64, last_message_id: i64, max_count: usize,
+    ) -> Result<Vec<DomainReplicationDlqMessage>, String> {
+        let rows = self.queue.read(DLQ, first_message_id, last_message_id, max_count)
+            .map_err(|error| error.to_string())?;
+        Ok(rows.into_iter().map(|row| DomainReplicationDlqMessage {
+            id: row.id, payload: row.payload.bytes,
+        }).collect())
+    }
+
+    fn delete_domain_replication_dlq_range(&self, first_message_id: i64, last_message_id: i64) -> Result<(), String> {
+        self.queue.delete(DLQ, doc! { "$gt": first_message_id, "$lte": last_message_id })
+            .map_err(|error| error.to_string())
+    }
+
+    fn domain_replication_dlq_size(&self) -> Result<i64, String> {
+        self.queue.count(DLQ).map_err(|error| error.to_string())
+    }
+
+    fn get_domain_replication_dlq_ack_levels(&self) -> Result<HashMap<String, i64>, String> {
+        self.queue.ack_levels(DLQ).map_err(|error| error.to_string())
+    }
+
+    fn update_domain_replication_dlq_ack_level(&self, cluster_name: String, message_id: i64) -> Result<(), String> {
+        self.queue.update_ack(DLQ, &cluster_name, message_id).map_err(|error| error.to_string())
     }
 }
