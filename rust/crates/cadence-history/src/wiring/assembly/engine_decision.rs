@@ -459,6 +459,15 @@ impl EngineMutableState {
             });
         }
         g.fail_decision(true, now);
+        if matches!(
+            cause,
+            Some(
+                DecisionTaskFailedCause::ResetWorkflow | DecisionTaskFailedCause::FailoverCloseDecision
+            )
+        ) {
+            g.pc_exec.decision_attempt = 0;
+            g.mirror_decision();
+        }
         Ok(())
     }
 
