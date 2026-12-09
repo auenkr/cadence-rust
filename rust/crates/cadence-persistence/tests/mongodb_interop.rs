@@ -1560,6 +1560,7 @@ async fn exercise_workflow_mutations(db: &MongoDb) {
         }]
     );
     let mut update = UpdateWorkflowExecutionRequest {
+        mutation_id: uuid::Uuid::new_v4(),
         shard_id: 3,
         range_id: 2,
         mode: UpdateWorkflowMode::UpdateCurrent,

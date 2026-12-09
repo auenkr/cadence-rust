@@ -754,6 +754,7 @@ impl EngineExecutionContext {
         }
 
         let request = pc::UpdateWorkflowExecutionRequest {
+            mutation_id: uuid::Uuid::new_v4(),
             shard_id: shard.shard_id(),
             range_id: shard.range_id(),
             mode: if active {
