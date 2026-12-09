@@ -81,6 +81,20 @@ def sql_counts(out, key, workflow_count):
                                        for count, kind, sql in statement_re.findall(result)]}
 
 
+def passive_mysql_counts(out, key):
+    status_re = re.compile(r"^(Com_[a-z_]+|Questions|Bytes_[a-z_]+|Innodb_[a-z_]+)\t(\d+)$", re.M)
+    before = (out / f"mysql-status-before-{key}.log").read_text()
+    after = (out / f"mysql-status-after-{key}.log").read_text()
+    baseline = {name: int(value) for name, value in status_re.findall(before)}
+    delta = {name: int(value) - baseline[name] for name, value in status_re.findall(after)}
+    assert "Innodb_row_lock_time" in delta and "Innodb_log_waits" in delta, key
+    assert min(delta.values()) >= 0, key
+    settings = list(zip(after.splitlines()[-2].split("\t"), after.splitlines()[-1].split("\t")))
+    assert {name for name, _ in settings} == {"version", "innodb_flush_log_at_trx_commit", "sync_binlog", "log_bin"}, key
+    assert before.splitlines()[-2:] == after.splitlines()[-2:], key
+    return {"delta": delta, "settings": dict(settings)}
+
+
 def report(root):
     out = root / "paired-benchmark"
     host = load(out / "host.json")
@@ -161,6 +175,8 @@ def report(root):
                           "mysql_image": db["Image"], "components": components})
             if host["sql_digest"]:
                 cells[-1]["sql"] = sql_counts(out, key, n + host["warmup"])
+            if host.get("mysql_status"):
+                cells[-1]["mysql_status"] = passive_mysql_counts(out, key)
     metadata = {path.name: path.read_text().strip()
                 for pattern in ("*.sha256", "machine-spec.md", "control-head.txt", "published-image.txt")
                 for path in sorted(root.glob(pattern))}
