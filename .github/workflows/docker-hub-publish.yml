@@ -1,33 +1,15 @@
-name: Docker Hub publish (Rust Frontend/Matching/History/Worker)
-# Builds one image per service and pushes it to Docker Hub:
-#   <namespace>/cadence-rust-frontend:<tag>
-#   <namespace>/cadence-rust-matching:<tag>
-#   <namespace>/cadence-rust-history:<tag>
-#   <namespace>/cadence-rust-worker:<tag>
-#   <namespace>/server:<tag>-auto-setup (+ master-auto-setup): all-in-one drop-in for ubercadence/server
-# Each image is the same layout as the upstream Go cadence-auto-setup image
-# (entrypoint, config template, schema tools); SERVICES is preset per service,
-# and can still be overridden with `-e SERVICES=...` at run time.
-# Required repo secrets: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN (Docker Hub access token).
-run-name: Docker Hub publish ${{ inputs.tag || github.sha }}
+name: v0.5.1 packaged release smoke
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Image tag (default = short commit SHA)
-        default: ""
-      namespace:
-        description: Docker Hub namespace (default = DOCKERHUB_USERNAME secret)
-        default: ""
-      push_latest:
-        description: Also push the `latest` tag
-        type: boolean
-        default: true
+        description: Full candidate source SHA
+        required: true
 concurrency:
   group: docker-hub-publish-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  publish:
+  smoke:
     if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
     timeout-minutes: 85
@@ -35,32 +17,28 @@ jobs:
       DOCKER_BUILDKIT: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
       - run: git submodule update --init --recursive go && scripts/go-overlay.sh
       - uses: actions/setup-go@v6
         with:
           go-version-file: go/go.mod
           cache: false
-      - name: Docker Hub login
+      - name: Verify the exact candidate checkout
         env:
-          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
-          DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          SOURCE_SHA: ${{ inputs.tag }}
         run: |
-          test -n "$DH_USER" && test -n "$DH_TOKEN" || { echo "::error::set DOCKERHUB_USERNAME and DOCKERHUB_TOKEN repo secrets"; exit 1; }
-          echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin
-      - name: Resolve names
-        env:
-          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
-          REQUESTED_NS: ${{ inputs.namespace }}
-          REQUESTED_TAG: ${{ inputs.tag }}
-        run: |
-          NS="${REQUESTED_NS:-$DH_USER}"
-          TAG="${REQUESTED_TAG:-$(git rev-parse --short=12 HEAD)}"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           test "$(git -C go rev-parse HEAD)" = "$(git rev-parse HEAD:go)"
-          echo "NS=$NS" >> "$GITHUB_ENV"
-          echo "TAG=$TAG" >> "$GITHUB_ENV"
-          echo "namespace=$NS tag=$TAG"
-          printf 'Release commit `%s` · Go source `%s`\n\n' "$GITHUB_SHA" "$(git rev-parse HEAD:go)" >> "$GITHUB_STEP_SUMMARY"
+          echo "NS=v051-local" >> "$GITHUB_ENV"
+          echo "TAG=$SOURCE_SHA" >> "$GITHUB_ENV"
+          {
+            printf 'source_sha=%s\nworkflow_sha=%s\n' "$SOURCE_SHA" "$GITHUB_WORKFLOW_SHA"
+            printf 'rust_tree=%s\ngo_source=%s\n' "$(git rev-parse HEAD:rust)" "$(git rev-parse HEAD:go)"
+            sha256sum rust/Cargo.lock rust/Dockerfile rust/docker/Dockerfile.auto-setup tests/gates/run-release-image-smoke.sh
+          } | tee "$RUNNER_TEMP/package-provenance.txt"
       - name: Build Go base image (cadence-auto-setup)
         run: |
           # The Go Makefile needs git metadata at the context root (upstream go/ is the repo root).
@@ -76,7 +54,7 @@ jobs:
           docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci \
             --build-arg RELEASE_LTO=off --build-arg RELEASE_CODEGEN_UNITS=16 \
             --build-arg RUST_EXTRA_FEATURES=cadence-server/dynamodb,cadence-history/dynamodb,cadence-worker/dynamodb \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t cadence-rust:ci .
+            --label "org.opencontainers.image.revision=$TAG" -t cadence-rust:ci .
           docker build -f rust/docker/Dockerfile.auto-setup -t "$NS/server:$TAG-auto-setup" .
           docker run --rm --entrypoint sh "$NS/server:$TAG-auto-setup" -ec '
             cd /usr/local/bin
@@ -87,36 +65,11 @@ jobs:
           { echo '### Release binaries'; echo '```'; cat "$RUNNER_TEMP/release-binary.sha256"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Run Go SDK workflow against the release image on MySQL and DynamoDB Local
         run: bash tests/gates/run-release-image-smoke.sh "$NS/server:$TAG-auto-setup"
-      - name: Build and push per-service images
-        run: |
-          set -eu
-          build_push() { # <base> <repo> <services>
-            printf 'FROM %s\nENV SERVICES=%s\n' "$1" "$3" | docker build -t "$NS/$2:$TAG" -
-            docker push "$NS/$2:$TAG"
-            digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$NS/$2:$TAG" | grep -F "$NS/$2@sha256:")
-            echo "- \`$NS/$2:$TAG\` (\`$digest\`, SERVICES=$3)" >> "$GITHUB_STEP_SUMMARY"
-            if [ "${{ inputs.push_latest }}" = "true" ]; then
-              docker tag "$NS/$2:$TAG" "$NS/$2:latest"
-              docker push "$NS/$2:latest"
-            fi
-          }
-          echo "### Pushed images" >> "$GITHUB_STEP_SUMMARY"
-          build_push cadence-rust:ci cadence-rust-frontend frontend
-          build_push cadence-rust:ci cadence-rust-matching matching
-          build_push cadence-rust:ci cadence-rust-history  history
-          build_push cadence-rust:ci cadence-rust-worker   worker
-      - name: Push all-in-one auto-setup image (<ns>/server:<tag>-auto-setup)
-        run: |
-          set -eu
-          img="$NS/server:$TAG-auto-setup"
-          docker push "$img"
-          digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$img" | grep -F "$NS/server@sha256:")
-          echo "- \`$img\` (\`$digest\`, all-in-one auto-setup)" >> "$GITHUB_STEP_SUMMARY"
-          if [ "${{ inputs.push_latest }}" = "true" ]; then
-            docker tag "$img" "$NS/server:master-auto-setup"
-            docker push "$NS/server:master-auto-setup"
-            echo "- \`$NS/server:master-auto-setup\`" >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Logout
+      - uses: actions/upload-artifact@v5
         if: always()
-        run: docker logout || true
+        with:
+          name: v051-package-provenance
+          retention-days: 3
+          path: |
+            ${{ runner.temp }}/package-provenance.txt
+            ${{ runner.temp }}/release-binary.sha256
