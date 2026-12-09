@@ -1,0 +1,8 @@
+https://github.com/auenkr/cadence-rust/actions/runs/48220033898
+ea8c481504de3a4534bebc0570e8af47f46af7f8
+e24d1925142468754a5085c2968bc08dc39d460e545182c6248af9cbef24094b  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-server
+a40cd9f001260d8a850025d75a7a4bd7bece0a813348c2be0427c08d26b33adb  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-history
+8311ad0a37657fa22537ef62f198308ec5787ab590b9f08e030e0d5bd209d3bd  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-worker
+SDK samples exit 1
+Run conclusion failure.
+The gate read timer history from an open visibility row and saw a pending activity. The final visibility list shows the timer workflow closed with 22 history events. The next gate waits for the closed listing before checking the TimerFired event.
