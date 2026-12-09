@@ -176,7 +176,8 @@ def group_block(current):
 DB = {'A': ('cadence_a', 'cadence_a_visibility'), 'B': ('cadence_b', 'cadence_b_visibility')}
 DYNAMODB_TABLES = {'A': 'cadence_cluster0', 'B': 'cadence_cluster1'}
 seed_services = ['FE', 'HIST', 'MATCH']
-if not (args.worker_rebalance or args.worker_domain_replication or args.worker_cassandra_purge):
+if not (args.dynamodb_failover or args.worker_rebalance or args.worker_domain_replication
+        or args.worker_cassandra_purge):
     seed_services.append('WORKER')
 seeds = {c: ', '.join(f'"127.0.0.1:{P[c + "_" + k]}"' for k in seed_services) for c in 'AB'}
 cur = {'A': 'cluster0', 'B': 'cluster1'}
