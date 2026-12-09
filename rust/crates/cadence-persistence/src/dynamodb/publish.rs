@@ -200,27 +200,19 @@ impl<'a> Publication<'a> {
             self.table.transact(writes).await?;
         }
 
-        let stage = self.stage.as_str();
-        let mut chunks = self
-            .payloads
-            .iter()
-            .enumerate()
-            .flat_map(|(slot, bytes)| {
-                bytes
-                    .chunks(CHUNK_BYTES)
-                    .enumerate()
-                    .map(move |(part, bytes)| {
-                        let mut item = key(stage, &chunk_key(slot, part));
-                        item.insert("data".into(), binary(bytes.to_vec()));
-                        item
-                    })
-            })
-            .peekable();
-        while chunks.peek().is_some() {
-            let mut writes = vec![guard.clone()];
-            for item in chunks.by_ref().take(CHUNKS_PER_WRITE) {
+        let mut writes = vec![guard.clone()];
+        for (slot, payload) in self.payloads.iter().enumerate() {
+            for (part, bytes) in payload.chunks(CHUNK_BYTES).enumerate() {
+                let mut item = key(&self.stage, &chunk_key(slot, part));
+                item.insert("data".into(), binary(bytes.to_vec()));
                 writes.push(self.table.insert(item)?);
+                if writes.len() == CHUNKS_PER_WRITE + 1 {
+                    self.table.transact(writes).await?;
+                    writes = vec![guard.clone()];
+                }
             }
+        }
+        if writes.len() > 1 {
             self.table.transact(writes).await?;
         }
         Ok(())
