@@ -184,7 +184,11 @@ impl<Q: Queryable> MySqlTx<'_, Q> {
         }
         mysql_error(error)
     }
-    fn execute_params(&mut self, sql: &str, params: mysql::Params) -> Result<u64, PersistenceError> {
+    fn execute_params(
+        &mut self,
+        sql: &str,
+        params: mysql::Params,
+    ) -> Result<u64, PersistenceError> {
         sql_stats::count(&sql_stats::STATEMENTS);
         let affected = match self.tx.exec_iter(sql, params) {
             Ok(result) => {
