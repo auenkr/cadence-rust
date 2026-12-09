@@ -51,12 +51,17 @@ recovery is tracked separately.
   `96dae7ff70fad6589699384fb37c1a87898bbac6`.
   [Run 48218636846](https://github.com/auenkr/cadence-rust/actions/runs/48218636846)
 - Clean-target workspace formatting and clippy passed at
-  `a87ebb4e6bff53632ce07174f6bda2c0f0a1c68f`. The workspace test step
-  remains in progress.
-  [Run 48218738678](https://github.com/auenkr/cadence-rust/actions/runs/48218738678)
+  `a87ebb4e6bff53632ce07174f6bda2c0f0a1c68f`. The first attempt was
+  cancelled after the existing
+  `mongodb::tests::database_is_required_but_connection_is_lazy` test
+  stayed active for more than 26 minutes. The focused run below passed
+  the same test. A fresh-runner retry of the exact workspace SHA is
+  in progress.
+  [Attempt 1](https://github.com/auenkr/cadence-rust/actions/runs/48218738678/attempts/1)
+  [Attempt 2](https://github.com/auenkr/cadence-rust/actions/runs/48218738678/attempts/2)
 - The focused clean-target `cadence-persistence` run at
-  `601b94de96d0a808d6b5d872deb793d0c808c128` passed clippy, crate tests
-  and the DynamoDB Local gate. The existing restart test and the staging
+  `601b94de96d0a808d6b5d872deb793d0c808c128` finished successfully,
+  including clippy, crate tests and the DynamoDB Local gate. The existing restart test and the staging
   fixture both exited 0 in both processes. The staging read phase finished
   in 32.38 seconds. Staging test binary SHA256
   `596c3dd6823692725ad07aa2894cd7a17396288bd77a3299adad96bb09bfe732`.
