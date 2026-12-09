@@ -77,6 +77,12 @@ fn domain(id: &str, name: &str) -> MatchingDomainMetadata {
     }
 }
 
+fn large_domain(id: &str, name: &str) -> MatchingDomainMetadata {
+    let mut metadata = domain(id, name);
+    metadata.info.description = "durable!".repeat(410 * 1024 / "durable!".len());
+    metadata
+}
+
 fn shard(range_id: i64) -> ShardRow {
     ShardRow {
         shard_id: 17,
@@ -1680,7 +1686,7 @@ async fn dynamodb_local_restart() {
                 .create_domain(&domain(ALPHA, "duplicate-id"), 1)
                 .is_err());
             assert!(domains
-                .create_domain(&domain(BETA, "stale-version"), 0)
+                .create_domain(&large_domain(BETA, "stale-version"), 0)
                 .is_err());
             assert_eq!(domains.metadata_version().unwrap(), 1);
             for name in ["duplicate-id", "stale-version"] {
@@ -1694,12 +1700,14 @@ async fn dynamodb_local_restart() {
                 Err(DomainReadError::NotFound(_))
             ));
             domains.create_domain(&domain(BETA, "beta"), 1).unwrap();
-            assert!(domains.update_domain(&domain(ALPHA, "beta"), 2).is_err());
-            assert_eq!(domains.metadata_version().unwrap(), 2);
-            let mut alpha = domain(ALPHA, "alpha-renamed");
-            alpha.info.description = "durable".into();
+            let mut alpha = large_domain(ALPHA, "alpha-renamed");
             alpha.notification_version = 2;
             domains.update_domain(&alpha, 2).unwrap();
+            let conflict = large_domain(ALPHA, "beta");
+            assert!(domains
+                .update_domain(&conflict, 3)
+                .unwrap_err()
+                .contains("already exists"));
             assert_eq!(domains.metadata_version().unwrap(), 3);
             assert!(matches!(
                 domains.get_domain_typed(Some("alpha"), None),
@@ -1759,7 +1767,10 @@ async fn dynamodb_local_restart() {
             assert_eq!(domains.metadata_version().unwrap(), 3);
             let alpha = domains.get_domain(Some("alpha-renamed"), None).unwrap();
             assert_eq!(alpha.info.uuid, ALPHA);
-            assert_eq!(alpha.info.description, "durable");
+            assert_eq!(
+                alpha.info.description,
+                large_domain(ALPHA, "alpha-renamed").info.description
+            );
             assert_eq!(alpha.notification_version, 2);
             assert_eq!(domains.get_domain(None, Some(ALPHA)).unwrap(), alpha);
             let first = domains.list_domains(1, None).unwrap();
@@ -1768,6 +1779,8 @@ async fn dynamodb_local_restart() {
                 .list_domains(1, first.next_page_token.as_deref())
                 .unwrap();
             assert_eq!(second.domains[0].info.uuid, BETA);
+            assert_eq!(second.domains[0].info.name, "beta");
+            assert!(second.domains[0].info.description.is_empty());
             assert!(domains
                 .list_domains(1, second.next_page_token.as_deref())
                 .unwrap()
@@ -1799,9 +1812,24 @@ async fn dynamodb_local_restart() {
                 Err(DomainReadError::NotFound(_))
             ));
             assert_eq!(domains.metadata_version().unwrap(), 3);
-            domains
-                .create_domain(&domain(ALPHA, "alpha-renamed"), 3)
-                .unwrap();
+            let large = large_domain(ALPHA, "alpha-renamed");
+            domains.create_domain(&large, 3).unwrap();
+            assert_eq!(
+                domains
+                    .get_domain(Some("alpha-renamed"), None)
+                    .unwrap()
+                    .info
+                    .description,
+                large.info.description
+            );
+            let inline = domain(ALPHA, "alpha-renamed");
+            domains.update_domain(&inline, 4).unwrap();
+            assert!(domains
+                .get_domain(None, Some(ALPHA))
+                .unwrap()
+                .info
+                .description
+                .is_empty());
             shards.update_shard(shard(3), 2).await.unwrap();
         }
         _ => panic!("set CADENCE_DYNAMODB_TEST_PHASE to write or read"),

@@ -11,9 +11,10 @@ use crate::matching_domain_metadata::{
 };
 
 use super::domain_queue::Queue;
+use super::publish::{load_row_data, Publication};
 use super::{
-    binary, get_str, key, number, sdk_error, string, take_bytes, BlockingDriver, DynamoError,
-    DynamoTable, Item, DOMAIN_VERSION, SYSTEM, VERSION,
+    get_str, key, number, sdk_error, string, BlockingDriver, DynamoError, DynamoTable, Item,
+    DOMAIN_VERSION, SYSTEM, VERSION,
 };
 
 const DOMAINS: &str = "domains";
@@ -27,6 +28,8 @@ enum DomainError {
     Metadata(#[from] MetadataError),
     #[error(transparent)]
     Dynamo(#[from] DynamoError),
+    #[error(transparent)]
+    Payload(#[from] PersistenceError),
     #[error("domain {0} already exists")]
     AlreadyExists(String),
     #[error("domain metadata notification version changed: expected {0}")]
@@ -82,15 +85,12 @@ impl DynamoDomainStore {
         metadata.notification_version = expected;
         let id = parse_id(&metadata.info.uuid)?.to_string();
         let name = &metadata.info.name;
-        let row = encode(&id, &metadata, metadata.is_global_domain)?;
-        let result = self
-            .table
-            .transact(vec![
-                self.table.insert(row)?,
-                self.table.insert(name_index(name, &id))?,
-                self.advance_counter(expected)?,
-            ])
-            .await;
+        let mut publication = Publication::unfenced(&self.table);
+        let row = encode(&id, &metadata, metadata.is_global_domain, &mut publication)?;
+        publication.add(self.table.insert(row)?);
+        publication.add(self.table.insert(name_index(name, &id))?);
+        publication.add(self.advance_counter(expected)?);
+        let result = publication.publish_rows().await?;
         match result {
             Err(error) if error.canceled_at(0) || error.canceled_at(1) => {
                 Err(DomainError::AlreadyExists(name.clone()))
@@ -109,9 +109,10 @@ impl DynamoDomainStore {
             .ok_or_else(|| MetadataError::NotFound(id.clone()))?;
         let old_name = get_str(&old, NAME)?;
         let name = &metadata.info.name;
-        let row = encode(&id, metadata, read_global(&old)?)?;
-        let mut items = vec![
-            self.advance_counter(expected)?,
+        let mut publication = Publication::unfenced(&self.table);
+        let row = encode(&id, metadata, read_global(&old)?, &mut publication)?;
+        publication.add(self.advance_counter(expected)?);
+        publication.add(
             TransactWriteItem::builder()
                 .put(
                     Put::builder()
@@ -123,12 +124,12 @@ impl DynamoDomainStore {
                         .build()?,
                 )
                 .build(),
-        ];
+        );
         if name != old_name {
-            items.push(self.table.insert(name_index(name, &id))?);
-            items.push(self.delete_name(old_name, &id)?);
+            publication.add(self.table.insert(name_index(name, &id))?);
+            publication.add(self.delete_name(old_name, &id)?);
         }
-        match self.table.transact(items).await {
+        match publication.publish_rows().await? {
             Err(error) if error.canceled_at(0) => Err(DomainError::Version(expected)),
             Err(error) if error.canceled_at(1) => Err(MetadataError::NotFound(id).into()),
             Err(error) if error.canceled_at(2) => Err(DomainError::AlreadyExists(name.clone())),
@@ -205,7 +206,7 @@ impl DynamoDomainStore {
                 return Err(MetadataError::NotFound(identity.into()).into());
             }
         }
-        self.decode(row)
+        self.decode(row).await
     }
 
     async fn list(&self, page_size: i32, token: Option<&[u8]>) -> Result<MatchingDomainPage> {
@@ -228,7 +229,7 @@ impl DynamoDomainStore {
                 .await
                 .map_err(sdk_error)?;
             for row in page.items.unwrap_or_default() {
-                domains.push(self.decode(row)?);
+                domains.push(self.decode(row).await?);
                 remaining -= 1;
             }
             start_key = page.last_evaluated_key.filter(|key| !key.is_empty());
@@ -250,11 +251,11 @@ impl DynamoDomainStore {
         })
     }
 
-    fn decode(&self, mut row: Item) -> Result<MatchingDomainMetadata> {
+    async fn decode(&self, row: Item) -> Result<MatchingDomainMetadata> {
         let id = parse_id(get_str(&row, "sk")?)?;
         let name = get_str(&row, NAME)?.to_owned();
         let global = read_global(&row)?;
-        let blob = take_bytes(&mut row, "data")?;
+        let blob = load_row_data(&self.table, row).await?;
         Ok(decode_go_sql_domain_metadata(
             id.into_bytes().to_vec(),
             name,
@@ -280,14 +281,16 @@ fn name_index(name: &str, id: &str) -> Item {
     row
 }
 
-fn encode(id: &str, metadata: &MatchingDomainMetadata, global: bool) -> Result<Item> {
+fn encode(
+    id: &str,
+    metadata: &MatchingDomainMetadata,
+    global: bool,
+    publication: &mut Publication<'_>,
+) -> Result<Item> {
     let mut row = key(DOMAINS, id);
     row.insert(NAME.into(), string(&metadata.info.name));
     row.insert(GLOBAL.into(), AttributeValue::Bool(global));
-    row.insert(
-        "data".into(),
-        binary(encode_go_sql_domain_metadata(metadata)?),
-    );
+    publication.save_row_data(&mut row, encode_go_sql_domain_metadata(metadata)?)?;
     Ok(row)
 }
 
