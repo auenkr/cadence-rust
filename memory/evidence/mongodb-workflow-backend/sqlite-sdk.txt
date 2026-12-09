@@ -1,0 +1,14 @@
+run https://github.com/auenkr/cadence-rust/actions/runs/48198410708
+conclusion success
+head 47a208af7ba8c1ab80dc8121204097043520726b
+96aabbaab677ea858af74ed46a04fe10aaf5f7a4fc8af8ff028fb61de58ac5a2  cadence-server
+9ca3b8559d22420dbb847179a537eb1dc23c6cc23ac9874ba9df57739cd0a69d  cadence-history
+f5c71d4f24b36f7936d252d81945972a66cd00e7e7f7a411e1a7c1a4ad7f921d  cadence-worker
+SDK samples exit 0
+config before restart 0
+config after restart 0
+{
+  rowtype: 0,
+  version: Long('1'),
+  encoding: 'thriftrw'
+}
