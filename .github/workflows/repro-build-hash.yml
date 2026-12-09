@@ -21,9 +21,6 @@ jobs:
       BASELINE_DB_SHA: 35cac1c5054654c38bccc4e77818412dd03f1f3d
       AUDIT_TOOLCHAIN: '1.100.1'
       AUDIT_VERSION: '0.23.0'
-      EVIDENCE_DIR: ${{ runner.temp }}/v051-rustsec
-      CARGO_HOME: ${{ runner.temp }}/v051-audit-cargo-home
-      CARGO_TARGET_DIR: ${{ runner.temp }}/v051-audit-cargo-target
     defaults:
       run:
         shell: bash
@@ -33,7 +30,12 @@ jobs:
         env:
           REQUEST: ${{ inputs.copies }}
         run: |
-          mkdir -p "$EVIDENCE_DIR"
+          mkdir -p "$RUNNER_TEMP/v051-rustsec"
+          {
+            printf 'EVIDENCE_DIR=%s/v051-rustsec\n' "$RUNNER_TEMP"
+            printf 'CARGO_HOME=%s/v051-audit-cargo-home\n' "$RUNNER_TEMP"
+            printf 'CARGO_TARGET_DIR=%s/v051-audit-cargo-target\n' "$RUNNER_TEMP"
+          } >> "$GITHUB_ENV"
           [[ "$REQUEST" =~ ^([0-9a-f]{40}):([0-9a-f]{64})$ ]]
           printf 'sha=%s\n' "${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           printf 'LOCK_SHA256=%s\n' "${BASH_REMATCH[2]}" >> "$GITHUB_ENV"
