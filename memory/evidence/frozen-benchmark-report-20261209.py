@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 from statistics import median
 import sys
+from zipfile import ZipFile
 
 MEMORY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(MEMORY.parent / "tests/benchmark"))
@@ -137,9 +138,13 @@ def extract(download, run_id):
                 "conclusion": meta["conclusion"], "loads": loads}
 
     artifact, = (a for a in read(lane / "artifacts.json")["artifacts"] if a["name"] == BENCH)
-    digest = "sha256:" + hashlib.sha256((lane / "artifact.zip").read_bytes()).hexdigest()
-    require(artifact["digest"] == digest and artifact["workflow_run"]["head_sha"] == HEAD,
-            f"{run_id}: GitHub artifact hash or source mismatch")
+    with (lane / "artifact.zip").open("rb") as archive:
+        digest = "sha256:" + hashlib.file_digest(archive, "sha256").hexdigest()
+        require(artifact["digest"] == digest and artifact["workflow_run"]["id"] == run_id
+                and artifact["workflow_run"]["head_sha"] == HEAD,
+                f"{run_id}: GitHub artifact hash or source mismatch")
+        with ZipFile(archive) as zip_file:
+            zip_file.extractall(root)
     for name in ("head-sha.txt", "source-head.txt"):
         require((root / name).read_text().strip() == HEAD, f"{run_id}: wrong {name}")
     for step in ("paired-runner", "artifact-verification"):
@@ -334,16 +339,27 @@ def c128_notes(runs):
                 "workflow timeout and 120 s client context, and the harness has a 1,800 s process timeout. "
                 "Those limits are separate from service and database cgroups.")
     arms = lane["data"][128]
-    top = [max((*SERVICES, DB),
-               key=lambda service: resource(arms, arm, service, "cores")) for arm in ARMS]
-    usage = [resource(arms, arm, service, "cores") for arm, service in zip(ARMS, top)]
-    throttle = [resource(arms, arm, service, "throttle") for arm, service in zip(ARMS, top)]
-    return (f"All three c128 pairs completed. The largest median observed CPU demand was Go {top[0]} "
-            f"at {usage[0]:.3f} cores and Rust {top[1]} at {usage[1]:.3f} cores, with "
-            f"{throttle[0]:.3f} / {throttle[1]:.3f} s of cumulative cgroup throttling, respectively. "
-            "The SDK driver runs on the same host and its CPU was unmetered. "
+    return (f"All three c128 pairs completed. {quota_notes(arms)} "
+            "The SDK driver runs on the same host and its CPU was unmetered. For echo, it applies "
+            "a 60 s workflow timeout and a 120 s client context. "
             "A single high-load point on a separate runner cannot establish the saturation curve "
             "or distinguish driver capacity from server limits.")
+
+
+def quota_notes(arms):
+    def closest(arm):
+        fractions = {svc: resource(arms, arm, svc, "cores") / (1.5 if svc == DB else 1)
+                     for svc in (*SERVICES, DB)}
+        service = max(fractions, key=fractions.get)
+        throttle = resource(arms, arm, service, "throttle")
+        return f"{arm.title()} {service} ({fractions[service]:.0%} of quota, {throttle:.3f} s throttled)"
+
+    return f"Closest to the CPU quota by arm were {closest('go')} and {closest('rust')}."
+
+
+def c64_notes(runs):
+    return " ".join(f"Lane {run['label']}, c64. {quota_notes(run['data'][64])}"
+                    for run in success(runs) if 64 in run["loads"])
 
 
 RESULT_HEAD = ("Lane", "Load", "wf/s Go / Rust", "p95 ms Go / Rust", "p99 ms Go / Rust",
@@ -377,8 +393,8 @@ SOURCE_NOTE = ("Go overlay tree `a0e933f966ecb3e995d736b320fccbba5d1fc258` is pi
 REPRO = ("Save `gh run view RUN --json databaseId,status,conclusion,headSha,jobs` as "
          "`RUN/run.json` and `gh api repos/auenkr/cadence-rust/actions/runs/RUN/artifacts` as "
          "`RUN/artifacts.json` under the download root. Download the named artifact ZIP with "
-         "`gh api repos/auenkr/cadence-rust/actions/artifacts/ARTIFACT_ID/zip > RUN/artifact.zip` "
-         "and extract it into `RUN/frontend-matching-paired-benchmark-echo/`. For a failed run, "
+         "`gh api repos/auenkr/cadence-rust/actions/artifacts/ARTIFACT_ID/zip > RUN/artifact.zip`. "
+         "The extractor verifies the archive digest before unpacking it. For a failed run, "
          "save the diagnostic to `RUN/failure.txt`. Run "
          "`python3 -B memory/evidence/frozen-benchmark-report-20261209.py DOWNLOAD_ROOT`.")
 
@@ -433,6 +449,7 @@ def write_ledger(runs):
         md_table(RUNNER_HEAD, list(runner_delta_rows(runs))),
         "## CPU, throttling and peak memory",
         CPU_NOTE,
+        c64_notes(runs),
         md_table(CPU_HEAD, list(cpu_rows(runs))),
         "## c128",
         c128_notes(runs),
@@ -528,6 +545,7 @@ def write_html(runs):
 <details><summary>Lane B versus lane A, change in medians</summary>
 {html_table(RUNNER_HEAD, list(runner_delta_rows(runs)))}</details></section>
 <section><h2>CPU and peak memory by container</h2>
+<p>{escape(c64_notes(runs))}</p>
 <p class="meta">{escape(CPU_NOTE)}</p>
 {html_table(CPU_HEAD, list(cpu_rows(runs)))}</section>
 <section><h2>c128 load</h2><p>{escape(c128_notes(runs))}</p></section>
