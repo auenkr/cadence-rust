@@ -21,7 +21,9 @@ use crate::{
     history_contract::*,
     history_sql::{ExecutionRow, WorkflowKey},
     matching_postgres::outside_runtime,
-    sql_execution_store::{decode_execution_info, snapshot_to_execution_row, validate_create_transition},
+    sql_execution_store::{
+        decode_execution_info, snapshot_to_execution_row, validate_create_transition,
+    },
     sql_workflow_store::{validate_conflict, validate_update},
     sqlblobs::Encoding,
 };
@@ -86,13 +88,19 @@ struct Blob {
 
 impl From<&DataBlob> for Blob {
     fn from(blob: &DataBlob) -> Self {
-        Self { data: binary(blob.data.clone()), encoding: blob.encoding.clone() }
+        Self {
+            data: binary(blob.data.clone()),
+            encoding: blob.encoding.clone(),
+        }
     }
 }
 
 impl From<Blob> for DataBlob {
     fn from(blob: Blob) -> Self {
-        Self { data: blob.data.bytes, encoding: blob.encoding }
+        Self {
+            data: blob.data.bytes,
+            encoding: blob.encoding,
+        }
     }
 }
 
@@ -114,20 +122,53 @@ enum StateEntry {
 impl StateEntry {
     fn restore(self, state: &mut WorkflowSnapshot) {
         match self {
-            Self::Activity(key, value) => state.activity_infos.push(KeyedBlob { key, value: value.into() }),
+            Self::Activity(key, value) => state.activity_infos.push(KeyedBlob {
+                key,
+                value: value.into(),
+            }),
             Self::Heartbeat(key, details, updated_time_unix_nanos) => {
-                state.activity_heartbeats.insert(key, ActivityHeartbeat {
-                    details: details.bytes, updated_time_unix_nanos,
-                });
+                state.activity_heartbeats.insert(
+                    key,
+                    ActivityHeartbeat {
+                        details: details.bytes,
+                        updated_time_unix_nanos,
+                    },
+                );
             }
-            Self::Timer(key, value) => state.timer_infos.push(KeyedBlob { key, value: value.into() }),
-            Self::WorkflowTimer(task_id, version) => state.workflow_timer_tasks.push(HistoryTaskKey { task_id, version }),
-            Self::Child(key, value) => state.child_execution_infos.push(KeyedBlob { key, value: value.into() }),
-            Self::Cancel(key, value) => state.request_cancel_infos.push(KeyedBlob { key, value: value.into() }),
-            Self::Signal(key, value) => state.signal_infos.push(KeyedBlob { key, value: value.into() }),
-            Self::Semaphore(initiated_id, version, semaphore_name, owner_id, token_id, acquire_deadline_unix_nanos) => {
+            Self::Timer(key, value) => state.timer_infos.push(KeyedBlob {
+                key,
+                value: value.into(),
+            }),
+            Self::WorkflowTimer(task_id, version) => state
+                .workflow_timer_tasks
+                .push(HistoryTaskKey { task_id, version }),
+            Self::Child(key, value) => state.child_execution_infos.push(KeyedBlob {
+                key,
+                value: value.into(),
+            }),
+            Self::Cancel(key, value) => state.request_cancel_infos.push(KeyedBlob {
+                key,
+                value: value.into(),
+            }),
+            Self::Signal(key, value) => state.signal_infos.push(KeyedBlob {
+                key,
+                value: value.into(),
+            }),
+            Self::Semaphore(
+                initiated_id,
+                version,
+                semaphore_name,
+                owner_id,
+                token_id,
+                acquire_deadline_unix_nanos,
+            ) => {
                 state.semaphore_infos.push(SemaphoreInfoRecord {
-                    initiated_id, version, semaphore_name, owner_id, token_id, acquire_deadline_unix_nanos,
+                    initiated_id,
+                    version,
+                    semaphore_name,
+                    owner_id,
+                    token_id,
+                    acquire_deadline_unix_nanos,
                 });
             }
             Self::SignalRequested(id) => state.signal_requested_ids.push(id),
@@ -179,17 +220,33 @@ impl MongoWorkflowStore {
             for name in [EXECUTIONS, CURRENT] {
                 match db.database.create_collection(name).run() {
                     Ok(()) => (),
-                    Err(error) if matches!(error.kind.as_ref(), ErrorKind::Command(command) if command.code == 48) => (),
+                    Err(error) if matches!(error.kind.as_ref(), ErrorKind::Command(command) if command.code == 48) => {
+                        ()
+                    }
                     Err(error) => return Err(error.into()),
                 }
             }
-            store.state.create_index(unique_index(
-                "workflow_state_position", doc! { "run": 1, "position": 1 },
-            )).run()?;
-            store.requests.create_index(IndexModel::builder().keys(doc! { "expires_at": 1 })
-                .options(IndexOptions::builder().name("workflow_request_expiry".to_owned())
-                    .expire_after(std::time::Duration::ZERO).build())
-                .build()).run()?;
+            store
+                .state
+                .create_index(unique_index(
+                    "workflow_state_position",
+                    doc! { "run": 1, "position": 1 },
+                ))
+                .run()?;
+            store
+                .requests
+                .create_index(
+                    IndexModel::builder()
+                        .keys(doc! { "expires_at": 1 })
+                        .options(
+                            IndexOptions::builder()
+                                .name("workflow_request_expiry".to_owned())
+                                .expire_after(std::time::Duration::ZERO)
+                                .build(),
+                        )
+                        .build(),
+                )
+                .run()?;
             Ok(())
         })?;
         Ok(store)
@@ -208,30 +265,51 @@ impl MongoWorkflowStore {
         };
         if invalid {
             return Err(PersistenceError::Internal(format!(
-                "Invalid workflow create mode {}, state: {}", request.mode as i32, info.state,
+                "Invalid workflow create mode {}, state: {}",
+                request.mode as i32, info.state,
             )));
         }
         let current_row = CurrentRun::new(request.shard_id, snapshot)?;
         let store = self.clone();
         blocking(
-            move || transaction(&store.client, |session| {
-                store.shards.lock_range(request.shard_id, request.range_id, session)?;
-                store.write_requests(request.shard_id, &request.new_workflow_snapshot.execution_info,
-                    &request.new_workflow_snapshot.workflow_requests, request.workflow_request_mode,
-                    request.current_timestamp_unix_nanos, session)?;
-                let existing = store.read_current(&current_row.id, session)?;
-                let make_current = validate_create_transition(
-                    request.mode, &request.new_workflow_snapshot.execution_info, &request.previous_run_id,
-                    request.previous_last_write_version, existing.as_ref(),
-                ).map_err(DriverError::custom)?;
-                store.write_snapshot(request.shard_id, &request.new_workflow_snapshot, true, session)?;
-                if make_current {
-                    store.write_current(&current_row, session)?;
-                }
-                Ok(current_row.clone().into_current())
-            }).map_err(history_driver_error),
+            move || {
+                transaction(&store.client, |session| {
+                    store
+                        .shards
+                        .lock_range(request.shard_id, request.range_id, session)?;
+                    store.write_requests(
+                        request.shard_id,
+                        &request.new_workflow_snapshot.execution_info,
+                        &request.new_workflow_snapshot.workflow_requests,
+                        request.workflow_request_mode,
+                        request.current_timestamp_unix_nanos,
+                        session,
+                    )?;
+                    let existing = store.read_current(&current_row.id, session)?;
+                    let make_current = validate_create_transition(
+                        request.mode,
+                        &request.new_workflow_snapshot.execution_info,
+                        &request.previous_run_id,
+                        request.previous_last_write_version,
+                        existing.as_ref(),
+                    )
+                    .map_err(DriverError::custom)?;
+                    store.write_snapshot(
+                        request.shard_id,
+                        &request.new_workflow_snapshot,
+                        true,
+                        session,
+                    )?;
+                    if make_current {
+                        store.write_current(&current_row, session)?;
+                    }
+                    Ok(current_row.clone().into_current())
+                })
+                .map_err(history_driver_error)
+            },
             internal,
-        ).await
+        )
+        .await
     }
 
     pub async fn get_workflow_execution(
@@ -244,10 +322,13 @@ impl MongoWorkflowStore {
         let key = parse_workflow_key(shard_id, domain_id, workflow_id, run_id)?;
         let store = self.clone();
         blocking(
-            move || transaction(&store.client, |session| store.read_snapshot(&key, session))
-                .map_err(history_driver_error),
+            move || {
+                transaction(&store.client, |session| store.read_snapshot(&key, session))
+                    .map_err(history_driver_error)
+            },
             internal,
-        ).await
+        )
+        .await
     }
 
     pub async fn get_current_execution(
@@ -260,12 +341,18 @@ impl MongoWorkflowStore {
         let current = self.current.clone();
         blocking(
             move || {
-                current.find_one(doc! { "_id": id }).run().map_err(history_driver_error)?
+                current
+                    .find_one(doc! { "_id": id })
+                    .run()
+                    .map_err(history_driver_error)?
                     .map(CurrentRun::into_current)
-                    .ok_or_else(|| PersistenceError::EntityNotExists("current execution not found".into()))
+                    .ok_or_else(|| {
+                        PersistenceError::EntityNotExists("current execution not found".into())
+                    })
             },
             internal,
-        ).await
+        )
+        .await
     }
 
     pub async fn update_workflow_execution(
@@ -275,35 +362,60 @@ impl MongoWorkflowStore {
         validate_update(&request)?;
         let store = self.clone();
         blocking(
-            move || transaction(&store.client, |session| {
-                store.shards.lock_range(request.shard_id, request.range_id, session)?;
-                let mutation = &request.update_workflow_mutation;
-                if request.mode != UpdateWorkflowMode::IgnoreCurrent {
-                    store.assert_current(request.shard_id, &mutation.execution_info, &mutation.execution_info.run_id,
-                        request.mode == UpdateWorkflowMode::BypassCurrent, session)?;
-                }
-                let latest = store.apply_mutation(
-                    request.shard_id, mutation, request.workflow_request_mode,
-                    request.current_timestamp_unix_nanos, session,
-                )?;
-                if let Some(new) = &request.new_workflow_snapshot {
-                    store.write_requests(request.shard_id, &new.execution_info, &new.workflow_requests,
-                        request.workflow_request_mode, request.current_timestamp_unix_nanos, session)?;
-                    store.write_snapshot(request.shard_id, new, true, session)?;
-                }
-                if request.mode == UpdateWorkflowMode::UpdateCurrent {
-                    let target = request.new_workflow_snapshot.as_ref().unwrap_or(&latest);
-                    if target.execution_info.domain_id != mutation.execution_info.domain_id {
-                        return Err(DriverError::custom(PersistenceError::Internal(
-                            "UpdateWorkflowExecution: cannot continue as new to another domain".into(),
-                        )));
+            move || {
+                transaction(&store.client, |session| {
+                    store
+                        .shards
+                        .lock_range(request.shard_id, request.range_id, session)?;
+                    let mutation = &request.update_workflow_mutation;
+                    if request.mode != UpdateWorkflowMode::IgnoreCurrent {
+                        store.assert_current(
+                            request.shard_id,
+                            &mutation.execution_info,
+                            &mutation.execution_info.run_id,
+                            request.mode == UpdateWorkflowMode::BypassCurrent,
+                            session,
+                        )?;
                     }
-                    store.write_current(&CurrentRun::new(request.shard_id, target).map_err(DriverError::custom)?, session)?;
-                }
-                Ok(())
-            }).map_err(history_driver_error),
+                    let latest = store.apply_mutation(
+                        request.shard_id,
+                        mutation,
+                        request.workflow_request_mode,
+                        request.current_timestamp_unix_nanos,
+                        session,
+                    )?;
+                    if let Some(new) = &request.new_workflow_snapshot {
+                        store.write_requests(
+                            request.shard_id,
+                            &new.execution_info,
+                            &new.workflow_requests,
+                            request.workflow_request_mode,
+                            request.current_timestamp_unix_nanos,
+                            session,
+                        )?;
+                        store.write_snapshot(request.shard_id, new, true, session)?;
+                    }
+                    if request.mode == UpdateWorkflowMode::UpdateCurrent {
+                        let target = request.new_workflow_snapshot.as_ref().unwrap_or(&latest);
+                        if target.execution_info.domain_id != mutation.execution_info.domain_id {
+                            return Err(DriverError::custom(PersistenceError::Internal(
+                                "UpdateWorkflowExecution: cannot continue as new to another domain"
+                                    .into(),
+                            )));
+                        }
+                        store.write_current(
+                            &CurrentRun::new(request.shard_id, target)
+                                .map_err(DriverError::custom)?,
+                            session,
+                        )?;
+                    }
+                    Ok(())
+                })
+                .map_err(history_driver_error)
+            },
             internal,
-        ).await
+        )
+        .await
     }
 
     pub async fn conflict_resolve_workflow_execution(
@@ -313,33 +425,69 @@ impl MongoWorkflowStore {
         validate_conflict(&request)?;
         let store = self.clone();
         blocking(
-            move || transaction(&store.client, |session| {
-                store.shards.lock_range(request.shard_id, request.range_id, session)?;
-                let reset = &request.reset_workflow_snapshot;
-                let previous = request.current_workflow_mutation.as_ref()
-                    .map_or(&reset.execution_info.run_id, |mutation| &mutation.execution_info.run_id);
-                store.assert_current(request.shard_id, &reset.execution_info, previous,
-                    request.mode == ConflictResolveWorkflowMode::BypassCurrent, session)?;
-                store.write_requests(request.shard_id, &reset.execution_info, &reset.workflow_requests,
-                    request.workflow_request_mode, request.current_timestamp_unix_nanos, session)?;
-                store.write_snapshot(request.shard_id, reset, false, session)?;
-                if let Some(current) = &request.current_workflow_mutation {
-                    store.apply_mutation(request.shard_id, current, request.workflow_request_mode,
-                        request.current_timestamp_unix_nanos, session)?;
-                }
-                if let Some(new) = &request.new_workflow_snapshot {
-                    store.write_requests(request.shard_id, &new.execution_info, &new.workflow_requests,
-                        request.workflow_request_mode, request.current_timestamp_unix_nanos, session)?;
-                    store.write_snapshot(request.shard_id, new, true, session)?;
-                }
-                if request.mode == ConflictResolveWorkflowMode::UpdateCurrent {
-                    let target = request.new_workflow_snapshot.as_ref().unwrap_or(reset);
-                    store.write_current(&CurrentRun::new(request.shard_id, target).map_err(DriverError::custom)?, session)?;
-                }
-                Ok(())
-            }).map_err(history_driver_error),
+            move || {
+                transaction(&store.client, |session| {
+                    store
+                        .shards
+                        .lock_range(request.shard_id, request.range_id, session)?;
+                    let reset = &request.reset_workflow_snapshot;
+                    let previous = request
+                        .current_workflow_mutation
+                        .as_ref()
+                        .map_or(&reset.execution_info.run_id, |mutation| {
+                            &mutation.execution_info.run_id
+                        });
+                    store.assert_current(
+                        request.shard_id,
+                        &reset.execution_info,
+                        previous,
+                        request.mode == ConflictResolveWorkflowMode::BypassCurrent,
+                        session,
+                    )?;
+                    store.write_requests(
+                        request.shard_id,
+                        &reset.execution_info,
+                        &reset.workflow_requests,
+                        request.workflow_request_mode,
+                        request.current_timestamp_unix_nanos,
+                        session,
+                    )?;
+                    store.write_snapshot(request.shard_id, reset, false, session)?;
+                    if let Some(current) = &request.current_workflow_mutation {
+                        store.apply_mutation(
+                            request.shard_id,
+                            current,
+                            request.workflow_request_mode,
+                            request.current_timestamp_unix_nanos,
+                            session,
+                        )?;
+                    }
+                    if let Some(new) = &request.new_workflow_snapshot {
+                        store.write_requests(
+                            request.shard_id,
+                            &new.execution_info,
+                            &new.workflow_requests,
+                            request.workflow_request_mode,
+                            request.current_timestamp_unix_nanos,
+                            session,
+                        )?;
+                        store.write_snapshot(request.shard_id, new, true, session)?;
+                    }
+                    if request.mode == ConflictResolveWorkflowMode::UpdateCurrent {
+                        let target = request.new_workflow_snapshot.as_ref().unwrap_or(reset);
+                        store.write_current(
+                            &CurrentRun::new(request.shard_id, target)
+                                .map_err(DriverError::custom)?,
+                            session,
+                        )?;
+                    }
+                    Ok(())
+                })
+                .map_err(history_driver_error)
+            },
             internal,
-        ).await
+        )
+        .await
     }
 
     pub async fn delete_workflow_execution(
@@ -349,16 +497,33 @@ impl MongoWorkflowStore {
         workflow_id: &str,
         run_id: &str,
     ) -> Result<(), PersistenceError> {
-        let id = run_id_doc(&parse_workflow_key(shard_id, domain_id, workflow_id, run_id)?);
+        let id = run_id_doc(&parse_workflow_key(
+            shard_id,
+            domain_id,
+            workflow_id,
+            run_id,
+        )?);
         let store = self.clone();
         blocking(
-            move || transaction(&store.client, |session| {
-                store.executions.delete_one(doc! { "_id": &id }).session(&mut *session).run()?;
-                store.state.delete_many(doc! { "run": &id }).session(session).run()?;
-                Ok(())
-            }).map_err(history_driver_error),
+            move || {
+                transaction(&store.client, |session| {
+                    store
+                        .executions
+                        .delete_one(doc! { "_id": &id })
+                        .session(&mut *session)
+                        .run()?;
+                    store
+                        .state
+                        .delete_many(doc! { "run": &id })
+                        .session(session)
+                        .run()?;
+                    Ok(())
+                })
+                .map_err(history_driver_error)
+            },
             internal,
-        ).await
+        )
+        .await
     }
 
     pub async fn delete_current_workflow_execution(
@@ -373,12 +538,15 @@ impl MongoWorkflowStore {
         let current = self.current.clone();
         blocking(
             move || {
-                current.delete_one(doc! { "_id": id, "run_id": run_id })
-                    .run().map_err(history_driver_error)?;
+                current
+                    .delete_one(doc! { "_id": id, "run_id": run_id })
+                    .run()
+                    .map_err(history_driver_error)?;
                 Ok(())
             },
             internal,
-        ).await
+        )
+        .await
     }
 
     fn read_current(
@@ -386,12 +554,23 @@ impl MongoWorkflowStore {
         id: &Document,
         session: &mut ClientSession,
     ) -> mongodb::error::Result<Option<CurrentExecution>> {
-        self.current.find_one(doc! { "_id": id }).session(session)
-            .run().map(|row| row.map(CurrentRun::into_current))
+        self.current
+            .find_one(doc! { "_id": id })
+            .session(session)
+            .run()
+            .map(|row| row.map(CurrentRun::into_current))
     }
 
-    fn write_current(&self, row: &CurrentRun, session: &mut ClientSession) -> mongodb::error::Result<()> {
-        self.current.replace_one(doc! { "_id": &row.id }, row).upsert(true).session(session).run()?;
+    fn write_current(
+        &self,
+        row: &CurrentRun,
+        session: &mut ClientSession,
+    ) -> mongodb::error::Result<()> {
+        self.current
+            .replace_one(doc! { "_id": &row.id }, row)
+            .upsert(true)
+            .session(session)
+            .run()?;
         Ok(())
     }
 
@@ -403,14 +582,17 @@ impl MongoWorkflowStore {
         bypass: bool,
         session: &mut ClientSession,
     ) -> mongodb::error::Result<()> {
-        let key = workflow_id(shard_id, &info.domain_id, &info.workflow_id).map_err(DriverError::custom)?;
+        let key = workflow_id(shard_id, &info.domain_id, &info.workflow_id)
+            .map_err(DriverError::custom)?;
         let current = self.read_current(&key, session)?;
         let expected = parse_id(expected).map_err(DriverError::custom)?.to_string();
         if bypass {
             if current.is_some_and(|row| row.run_id == expected) {
-                return Err(DriverError::custom(PersistenceError::ConditionFailed(format!(
+                return Err(DriverError::custom(PersistenceError::ConditionFailed(
+                    format!(
                     "assertRunIDMismatch failed. Current run ID was {expected}, input {expected}",
-                ))));
+                ),
+                )));
             }
             return Ok(());
         }
@@ -439,15 +621,25 @@ impl MongoWorkflowStore {
         if requests.is_empty() {
             return Ok(());
         }
-        let now = if now_nanos == 0 { DateTime::now().timestamp_millis() } else { now_nanos.div_euclid(1_000_000) };
+        let now = if now_nanos == 0 {
+            DateTime::now().timestamp_millis()
+        } else {
+            now_nanos.div_euclid(1_000_000)
+        };
         let expires_at = DateTime::from_millis(now.saturating_add(REQUEST_TTL_MILLIS));
-        let workflow = workflow_id(shard_id, &info.domain_id, &info.workflow_id).map_err(DriverError::custom)?;
-        let run_id = parse_id(&info.run_id).map_err(DriverError::custom)?.to_string();
+        let workflow = workflow_id(shard_id, &info.domain_id, &info.workflow_id)
+            .map_err(DriverError::custom)?;
+        let run_id = parse_id(&info.run_id)
+            .map_err(DriverError::custom)?
+            .to_string();
         for request in requests {
             if !(0..=3).contains(&request.request_type) {
-                return Err(DriverError::custom(PersistenceError::InvalidPersistenceRequest(format!(
-                    "unknown workflow request type {}", request.request_type,
-                ))));
+                return Err(DriverError::custom(
+                    PersistenceError::InvalidPersistenceRequest(format!(
+                        "unknown workflow request type {}",
+                        request.request_type,
+                    )),
+                ));
             }
             let request_id = parse_id(&request.request_id).map_err(DriverError::custom)?;
             let id = doc! {
@@ -455,15 +647,29 @@ impl MongoWorkflowStore {
                 "request_type": request.request_type,
             };
             if mode == WorkflowRequestMode::New {
-                let current = self.requests.find_one(doc! { "_id": &id }).session(&mut *session).run()?;
-                if let Some(current) = current.filter(|row| row.expires_at.timestamp_millis() > now) {
+                let current = self
+                    .requests
+                    .find_one(doc! { "_id": &id })
+                    .session(&mut *session)
+                    .run()?;
+                if let Some(current) = current.filter(|row| row.expires_at.timestamp_millis() > now)
+                {
                     return Err(DriverError::custom(PersistenceError::DuplicateRequest {
-                        request_type: request.request_type, run_id: current.run_id,
+                        request_type: request.request_type,
+                        run_id: current.run_id,
                     }));
                 }
             }
-            let row = RequestRow { id: id.clone(), run_id: run_id.clone(), expires_at };
-            self.requests.replace_one(doc! { "_id": id }, row).upsert(true).session(&mut *session).run()?;
+            let row = RequestRow {
+                id: id.clone(),
+                run_id: run_id.clone(),
+                expires_at,
+            };
+            self.requests
+                .replace_one(doc! { "_id": id }, row)
+                .upsert(true)
+                .session(&mut *session)
+                .run()?;
         }
         Ok(())
     }
@@ -474,19 +680,40 @@ impl MongoWorkflowStore {
         session: &mut ClientSession,
     ) -> mongodb::error::Result<WorkflowSnapshot> {
         let id = run_id_doc(key);
-        let row = self.executions.find_one(doc! { "_id": &id }).session(&mut *session).run()?
-            .ok_or_else(|| DriverError::custom(PersistenceError::EntityNotExists("execution not found".into())))?;
+        let row = self
+            .executions
+            .find_one(doc! { "_id": &id })
+            .session(&mut *session)
+            .run()?
+            .ok_or_else(|| {
+                DriverError::custom(PersistenceError::EntityNotExists(
+                    "execution not found".into(),
+                ))
+            })?;
         let last_write_version = row.last_write_version;
-        let (info, start_version, version_histories, checksum) = decode_execution_info(&ExecutionRow {
-            key: key.clone(), next_event_id: row.next_event_id,
-            last_write_version, data: row.data.bytes, data_encoding: row.data_encoding,
-        }).map_err(DriverError::custom)?;
+        let (info, start_version, version_histories, checksum) =
+            decode_execution_info(&ExecutionRow {
+                key: key.clone(),
+                next_event_id: row.next_event_id,
+                last_write_version,
+                data: row.data.bytes,
+                data_encoding: row.data_encoding,
+            })
+            .map_err(DriverError::custom)?;
         let mut snapshot = WorkflowSnapshot {
-            execution_info: info, start_version, version_histories, checksum, last_write_version,
+            execution_info: info,
+            start_version,
+            version_histories,
+            checksum,
+            last_write_version,
             ..Default::default()
         };
-        let mut cursor = self.state.find(doc! { "run": &id }).sort(doc! { "position": 1 })
-            .session(&mut *session).run()?;
+        let mut cursor = self
+            .state
+            .find(doc! { "run": &id })
+            .sort(doc! { "position": 1 })
+            .session(&mut *session)
+            .run()?;
         for row in cursor.iter(session) {
             row?.entry.restore(&mut snapshot);
         }
@@ -502,48 +729,85 @@ impl MongoWorkflowStore {
     ) -> mongodb::error::Result<()> {
         let info = &snapshot.execution_info;
         validate_workflow_state_close(info, insert).map_err(DriverError::custom)?;
-        let row = snapshot_to_execution_row(snapshot, shard_id, self.encoding).map_err(DriverError::custom)?;
+        let row = snapshot_to_execution_row(snapshot, shard_id, self.encoding)
+            .map_err(DriverError::custom)?;
         let run = Run {
-            id: run_id_doc(&row.key), next_event_id: row.next_event_id,
-            last_write_version: row.last_write_version, data: binary(row.data), data_encoding: row.data_encoding,
+            id: run_id_doc(&row.key),
+            next_event_id: row.next_event_id,
+            last_write_version: row.last_write_version,
+            data: binary(row.data),
+            data_encoding: row.data_encoding,
         };
         if insert {
-            match self.executions.insert_one(&run).session(&mut *session).run() {
+            match self
+                .executions
+                .insert_one(&run)
+                .session(&mut *session)
+                .run()
+            {
                 Ok(_) => (),
                 Err(error) if is_duplicate_key(&error) => {
-                    return Err(DriverError::custom(PersistenceError::WorkflowAlreadyStarted {
-                        message: format!("Workflow execution already running. WorkflowId: {}", info.workflow_id),
-                        start_request_id: info.create_request_id.clone(), run_id: info.run_id.clone(),
-                        state: info.state, close_status: info.close_status, last_write_version: snapshot.last_write_version,
-                    }));
+                    return Err(DriverError::custom(
+                        PersistenceError::WorkflowAlreadyStarted {
+                            message: format!(
+                                "Workflow execution already running. WorkflowId: {}",
+                                info.workflow_id
+                            ),
+                            start_request_id: info.create_request_id.clone(),
+                            run_id: info.run_id.clone(),
+                            state: info.state,
+                            close_status: info.close_status,
+                            last_write_version: snapshot.last_write_version,
+                        },
+                    ));
                 }
                 Err(error) => return Err(error),
             }
         } else {
-            let updated = self.executions.replace_one(
-                doc! { "_id": &run.id, "next_event_id": snapshot.condition }, &run,
-            ).session(&mut *session).run()?;
+            let updated = self
+                .executions
+                .replace_one(
+                    doc! { "_id": &run.id, "next_event_id": snapshot.condition },
+                    &run,
+                )
+                .session(&mut *session)
+                .run()?;
             if updated.matched_count == 0 {
-                let found = self.executions.find_one(doc! { "_id": &run.id }).session(&mut *session).run()?;
+                let found = self
+                    .executions
+                    .find_one(doc! { "_id": &run.id })
+                    .session(&mut *session)
+                    .run()?;
                 return Err(DriverError::custom(match found {
                     Some(found) => PersistenceError::ConditionFailed(format!(
-                        "NextEventID condition failed. Expected: {}, Actual: {}", snapshot.condition, found.next_event_id,
+                        "NextEventID condition failed. Expected: {}, Actual: {}",
+                        snapshot.condition, found.next_event_id,
                     )),
                     None => PersistenceError::EntityNotExists("execution not found".into()),
                 }));
             }
         }
-        self.tasks.write_tasks(shard_id, &snapshot.tasks_by_category, session)?;
+        self.tasks
+            .write_tasks(shard_id, &snapshot.tasks_by_category, session)?;
         let state = state_entries(snapshot);
         let len = state.len() as i64;
         for (position, entry) in (0_i64..).zip(state) {
-            let row = StateRow { run: run.id.clone(), position, entry };
-            self.state.replace_one(doc! { "run": &run.id, "position": position }, row)
-                .upsert(true).session(&mut *session).run()?;
+            let row = StateRow {
+                run: run.id.clone(),
+                position,
+                entry,
+            };
+            self.state
+                .replace_one(doc! { "run": &run.id, "position": position }, row)
+                .upsert(true)
+                .session(&mut *session)
+                .run()?;
         }
         if !insert {
-            self.state.delete_many(doc! { "run": &run.id, "position": { "$gte": len } })
-                .session(session).run()?;
+            self.state
+                .delete_many(doc! { "run": &run.id, "position": { "$gte": len } })
+                .session(session)
+                .run()?;
         }
         Ok(())
     }
@@ -560,7 +824,14 @@ impl MongoWorkflowStore {
         let key = parse_workflow_key(shard_id, &info.domain_id, &info.workflow_id, &info.run_id)
             .map_err(DriverError::custom)?;
         let mut snapshot = self.read_snapshot(&key, session)?;
-        self.write_requests(shard_id, info, &mutation.workflow_requests, request_mode, now, session)?;
+        self.write_requests(
+            shard_id,
+            info,
+            &mutation.workflow_requests,
+            request_mode,
+            now,
+            session,
+        )?;
         merge_mutation(&mut snapshot, mutation);
         self.write_snapshot(shard_id, &snapshot, false, session)?;
         Ok(snapshot)
@@ -568,16 +839,26 @@ impl MongoWorkflowStore {
 }
 
 fn parse_id(id: &str) -> Result<Uuid, PersistenceError> {
-    Uuid::parse_str(id).map_err(|error| PersistenceError::InvalidArgument(format!("invalid UUID {id:?}: {error}")))
+    Uuid::parse_str(id)
+        .map_err(|error| PersistenceError::InvalidArgument(format!("invalid UUID {id:?}: {error}")))
 }
 
 fn workflow_id(shard_id: i32, domain: &str, workflow: &str) -> Result<Document, PersistenceError> {
-    Ok(doc! { "shard_id": shard_id, "domain_id": binary(parse_id(domain)?.as_bytes().to_vec()), "workflow_id": workflow })
+    Ok(
+        doc! { "shard_id": shard_id, "domain_id": binary(parse_id(domain)?.as_bytes().to_vec()), "workflow_id": workflow },
+    )
 }
 
-fn parse_workflow_key(shard_id: i32, domain_id: &str, workflow_id: &str, run_id: &str) -> Result<WorkflowKey, PersistenceError> {
+fn parse_workflow_key(
+    shard_id: i32,
+    domain_id: &str,
+    workflow_id: &str,
+    run_id: &str,
+) -> Result<WorkflowKey, PersistenceError> {
     Ok(WorkflowKey {
-        shard_id, domain_id: *parse_id(domain_id)?.as_bytes(), workflow_id: workflow_id.into(),
+        shard_id,
+        domain_id: *parse_id(domain_id)?.as_bytes(),
+        workflow_id: workflow_id.into(),
         run_id: *parse_id(run_id)?.as_bytes(),
     })
 }
@@ -591,27 +872,90 @@ fn run_id_doc(key: &WorkflowKey) -> Document {
 
 fn state_entries(snapshot: &WorkflowSnapshot) -> Vec<StateEntry> {
     let mut out = Vec::new();
-    out.extend(snapshot.activity_infos.iter().map(|item| StateEntry::Activity(item.key, (&item.value).into())));
-    out.extend(snapshot.activity_heartbeats.iter().map(|(key, heartbeat)| StateEntry::Heartbeat(
-        *key, binary(heartbeat.details.clone()), heartbeat.updated_time_unix_nanos,
-    )));
-    out.extend(snapshot.timer_infos.iter().map(|item| StateEntry::Timer(item.key.clone(), (&item.value).into())));
-    out.extend(snapshot.workflow_timer_tasks.iter().map(|item| StateEntry::WorkflowTimer(item.task_id, item.version)));
-    out.extend(snapshot.child_execution_infos.iter().map(|item| StateEntry::Child(item.key, (&item.value).into())));
-    out.extend(snapshot.request_cancel_infos.iter().map(|item| StateEntry::Cancel(item.key, (&item.value).into())));
-    out.extend(snapshot.signal_infos.iter().map(|item| StateEntry::Signal(item.key, (&item.value).into())));
-    out.extend(snapshot.semaphore_infos.iter().map(|item| StateEntry::Semaphore(
-        item.initiated_id, item.version, item.semaphore_name.clone(), item.owner_id.clone(), item.token_id,
-        item.acquire_deadline_unix_nanos,
-    )));
-    out.extend(snapshot.signal_requested_ids.iter().cloned().map(StateEntry::SignalRequested));
-    out.extend(snapshot.buffered_events.iter().map(|item| StateEntry::Buffered(item.into())));
+    out.extend(
+        snapshot
+            .activity_infos
+            .iter()
+            .map(|item| StateEntry::Activity(item.key, (&item.value).into())),
+    );
+    out.extend(snapshot.activity_heartbeats.iter().map(|(key, heartbeat)| {
+        StateEntry::Heartbeat(
+            *key,
+            binary(heartbeat.details.clone()),
+            heartbeat.updated_time_unix_nanos,
+        )
+    }));
+    out.extend(
+        snapshot
+            .timer_infos
+            .iter()
+            .map(|item| StateEntry::Timer(item.key.clone(), (&item.value).into())),
+    );
+    out.extend(
+        snapshot
+            .workflow_timer_tasks
+            .iter()
+            .map(|item| StateEntry::WorkflowTimer(item.task_id, item.version)),
+    );
+    out.extend(
+        snapshot
+            .child_execution_infos
+            .iter()
+            .map(|item| StateEntry::Child(item.key, (&item.value).into())),
+    );
+    out.extend(
+        snapshot
+            .request_cancel_infos
+            .iter()
+            .map(|item| StateEntry::Cancel(item.key, (&item.value).into())),
+    );
+    out.extend(
+        snapshot
+            .signal_infos
+            .iter()
+            .map(|item| StateEntry::Signal(item.key, (&item.value).into())),
+    );
+    out.extend(snapshot.semaphore_infos.iter().map(|item| {
+        StateEntry::Semaphore(
+            item.initiated_id,
+            item.version,
+            item.semaphore_name.clone(),
+            item.owner_id.clone(),
+            item.token_id,
+            item.acquire_deadline_unix_nanos,
+        )
+    }));
+    out.extend(
+        snapshot
+            .signal_requested_ids
+            .iter()
+            .cloned()
+            .map(StateEntry::SignalRequested),
+    );
+    out.extend(
+        snapshot
+            .buffered_events
+            .iter()
+            .map(|item| StateEntry::Buffered(item.into())),
+    );
     out
 }
 
-fn merge_map<K: Clone + Ord>(existing: &mut Vec<KeyedBlob<K>>, additions: &[KeyedBlob<K>], deletions: &[K]) {
-    let mut values: BTreeMap<_, _> = existing.drain(..).map(|item| (item.key.clone(), item)).collect();
-    values.extend(additions.iter().cloned().map(|item| (item.key.clone(), item)));
+fn merge_map<K: Clone + Ord>(
+    existing: &mut Vec<KeyedBlob<K>>,
+    additions: &[KeyedBlob<K>],
+    deletions: &[K],
+) {
+    let mut values: BTreeMap<_, _> = existing
+        .drain(..)
+        .map(|item| (item.key.clone(), item))
+        .collect();
+    values.extend(
+        additions
+            .iter()
+            .cloned()
+            .map(|item| (item.key.clone(), item)),
+    );
     for key in deletions {
         values.remove(key);
     }
@@ -620,32 +964,77 @@ fn merge_map<K: Clone + Ord>(existing: &mut Vec<KeyedBlob<K>>, additions: &[Keye
 
 fn merge_mutation(snapshot: &mut WorkflowSnapshot, mutation: &WorkflowMutation) {
     snapshot.execution_info.clone_from(&mutation.execution_info);
-    snapshot.version_histories.clone_from(&mutation.version_histories);
+    snapshot
+        .version_histories
+        .clone_from(&mutation.version_histories);
     snapshot.start_version = mutation.start_version;
     snapshot.last_write_version = mutation.last_write_version;
     snapshot.checksum.clone_from(&mutation.checksum);
     snapshot.condition = mutation.condition;
-    snapshot.tasks_by_category.clone_from(&mutation.tasks_by_category);
+    snapshot
+        .tasks_by_category
+        .clone_from(&mutation.tasks_by_category);
     if mutation.rewrite_activity_infos.is_empty() {
-        merge_map(&mut snapshot.activity_infos, &mutation.upsert_activity_infos, &mutation.delete_activity_infos);
+        merge_map(
+            &mut snapshot.activity_infos,
+            &mutation.upsert_activity_infos,
+            &mutation.delete_activity_infos,
+        );
     } else {
-        snapshot.activity_infos.clone_from(&mutation.rewrite_activity_infos);
+        snapshot
+            .activity_infos
+            .clone_from(&mutation.rewrite_activity_infos);
         snapshot.activity_heartbeats.clear();
     }
-    snapshot.activity_heartbeats.extend(mutation.activity_heartbeats.clone());
-    let activity_keys: BTreeSet<_> = snapshot.activity_infos.iter().map(|item| item.key).collect();
-    snapshot.activity_heartbeats.retain(|key, _| activity_keys.contains(key));
+    snapshot
+        .activity_heartbeats
+        .extend(mutation.activity_heartbeats.clone());
+    let activity_keys: BTreeSet<_> = snapshot
+        .activity_infos
+        .iter()
+        .map(|item| item.key)
+        .collect();
+    snapshot
+        .activity_heartbeats
+        .retain(|key, _| activity_keys.contains(key));
     if mutation.rewrite_timer_infos.is_empty() {
-        merge_map(&mut snapshot.timer_infos, &mutation.upsert_timer_infos, &mutation.delete_timer_infos);
+        merge_map(
+            &mut snapshot.timer_infos,
+            &mutation.upsert_timer_infos,
+            &mutation.delete_timer_infos,
+        );
     } else {
-        snapshot.timer_infos.clone_from(&mutation.rewrite_timer_infos);
+        snapshot
+            .timer_infos
+            .clone_from(&mutation.rewrite_timer_infos);
     }
-    merge_map(&mut snapshot.child_execution_infos, &mutation.upsert_child_execution_infos, &mutation.delete_child_execution_infos);
-    merge_map(&mut snapshot.request_cancel_infos, &mutation.upsert_request_cancel_infos, &mutation.delete_request_cancel_infos);
-    merge_map(&mut snapshot.signal_infos, &mutation.upsert_signal_infos, &mutation.delete_signal_infos);
-    let mut semaphores: BTreeMap<_, _> = snapshot.semaphore_infos.drain(..)
-        .map(|item| (item.initiated_id, item)).collect();
-    semaphores.extend(mutation.upsert_semaphore_infos.iter().cloned().map(|item| (item.initiated_id, item)));
+    merge_map(
+        &mut snapshot.child_execution_infos,
+        &mutation.upsert_child_execution_infos,
+        &mutation.delete_child_execution_infos,
+    );
+    merge_map(
+        &mut snapshot.request_cancel_infos,
+        &mutation.upsert_request_cancel_infos,
+        &mutation.delete_request_cancel_infos,
+    );
+    merge_map(
+        &mut snapshot.signal_infos,
+        &mutation.upsert_signal_infos,
+        &mutation.delete_signal_infos,
+    );
+    let mut semaphores: BTreeMap<_, _> = snapshot
+        .semaphore_infos
+        .drain(..)
+        .map(|item| (item.initiated_id, item))
+        .collect();
+    semaphores.extend(
+        mutation
+            .upsert_semaphore_infos
+            .iter()
+            .cloned()
+            .map(|item| (item.initiated_id, item)),
+    );
     for id in &mutation.delete_semaphore_infos {
         semaphores.remove(id);
     }

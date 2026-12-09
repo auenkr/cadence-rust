@@ -108,7 +108,11 @@ impl MongoHistoryTaskStore {
                 let row = TaskDocument {
                     shard_id,
                     category_id: category.category_id,
-                    timestamp_key: if scheduled { task.visibility_timestamp_unix_nanos } else { 0 },
+                    timestamp_key: if scheduled {
+                        task.visibility_timestamp_unix_nanos
+                    } else {
+                        0
+                    },
                     task_id: task.task_id,
                     task_type: task.task_type,
                     visibility_nanos: task.visibility_timestamp_unix_nanos,
@@ -116,7 +120,11 @@ impl MongoHistoryTaskStore {
                     data_encoding: task.data.encoding.clone(),
                 };
                 let key = task_key(shard_id, row.category_id, row.timestamp_key, row.task_id);
-                self.tasks.replace_one(key, row).upsert(true).session(&mut *session).run()?;
+                self.tasks
+                    .replace_one(key, row)
+                    .upsert(true)
+                    .session(&mut *session)
+                    .run()?;
             }
         }
         Ok(())
