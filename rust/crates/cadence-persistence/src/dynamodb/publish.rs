@@ -1,5 +1,5 @@
 //! Immutable payload chunks and the small transaction that publishes them.
-use aws_sdk_dynamodb::types::{ConditionCheck, Put, TransactWriteItem, Update};
+use aws_sdk_dynamodb::types::{AttributeValue, ConditionCheck, Put, TransactWriteItem, Update};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -15,6 +15,8 @@ pub(super) type Result<T> = std::result::Result<T, Error>;
 const CHUNK_BYTES: usize = 256 * 1024;
 const CHUNKS_PER_WRITE: usize = 12;
 const MAX_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
+const ROW_BYTES: usize = 400 * 1024;
+const ROW_OVERHEAD_BYTES: usize = 1024;
 const GUARD: &str = "guard";
 const STAGING: &str = "staging";
 const COMMITTED: &str = "committed";
@@ -70,23 +72,9 @@ impl<'a> Publication<'a> {
         old: Option<&Item>,
         payload: &T,
     ) -> Result<()> {
-        let bytes = encode(payload)?;
-        if bytes.len() > MAX_PAYLOAD_BYTES {
-            return Err(Error::TransactionSizeLimit(format!(
-                "encoded History payload is {} bytes, limit is {MAX_PAYLOAD_BYTES}",
-                bytes.len()
-            )));
-        }
-        let reference = PayloadRef {
-            stage: self.stage.clone(),
-            slot: self.payloads.len(),
-            bytes: bytes.len(),
-            checksum: openssl::sha::sha256(&bytes),
-        };
-        self.payloads.push(bytes);
         let mut row = key(pk, sk);
         row.insert(REVISION.into(), string(&self.stage));
-        row.insert("payload".into(), binary(encode(&reference)?));
+        row.insert("payload".into(), binary(self.reference(encode(payload)?)?));
         let put = Put::builder()
             .table_name(&self.table.name)
             .set_item(Some(row));
@@ -102,6 +90,50 @@ impl<'a> Publication<'a> {
                 .build(),
         );
         Ok(())
+    }
+
+    /// Preserve inline binary data for ordinary config and domain rows. The
+    /// caller supplies the keyed row and its metadata before adding the data.
+    pub(super) fn save_row_data(&mut self, row: &mut Item, bytes: Vec<u8>) -> Result<()> {
+        let mut used = ROW_OVERHEAD_BYTES;
+        for (name, value) in row.iter() {
+            used += name.len()
+                + match value {
+                    AttributeValue::S(value) => value.len(),
+                    AttributeValue::N(_) => 21,
+                    AttributeValue::Bool(_) => 1,
+                    _ => return Err(Error::Internal("unexpected payload row metadata".into())),
+                };
+        }
+        if bytes.len() <= ROW_BYTES.saturating_sub(used + "data".len()) {
+            row.insert("data".into(), binary(bytes));
+        } else {
+            let reference = self.reference(bytes)?;
+            if reference.len() > ROW_BYTES.saturating_sub(used + "payload".len()) {
+                return Err(Error::TransactionSizeLimit(
+                    "DynamoDB payload row metadata exceeds the item limit".into(),
+                ));
+            }
+            row.insert("payload".into(), binary(reference));
+        }
+        Ok(())
+    }
+
+    fn reference(&mut self, bytes: Vec<u8>) -> Result<Vec<u8>> {
+        if bytes.len() > MAX_PAYLOAD_BYTES {
+            return Err(Error::TransactionSizeLimit(format!(
+                "encoded payload is {} bytes, limit is {MAX_PAYLOAD_BYTES}",
+                bytes.len()
+            )));
+        }
+        let reference = PayloadRef {
+            stage: self.stage.clone(),
+            slot: self.payloads.len(),
+            bytes: bytes.len(),
+            checksum: openssl::sha::sha256(&bytes),
+        };
+        self.payloads.push(bytes);
+        encode(&reference)
     }
 
     pub(super) fn check(&mut self, pk: &str, sk: &str, old: Option<&Item>) -> Result<()> {
@@ -129,7 +161,24 @@ impl<'a> Publication<'a> {
         self.publish().await
     }
 
-    pub(super) async fn publish(mut self) -> Result<bool> {
+    pub(super) async fn publish(self) -> Result<bool> {
+        match self.publish_transaction().await? {
+            Ok(()) => Ok(true),
+            Err(DynamoError::Canceled(_)) => Ok(false),
+            Err(err) => Err(error(err)),
+        }
+    }
+
+    /// Keep staging errors separate from the row transaction, whose original
+    /// action indexes identify the failed row conditions.
+    pub(super) async fn publish_rows(self) -> Result<super::Result<()>> {
+        if self.payloads.is_empty() {
+            return Ok(self.table.transact(self.actions).await);
+        }
+        self.publish_transaction().await
+    }
+
+    async fn publish_transaction(mut self) -> Result<super::Result<()>> {
         let mut guard = key(&self.stage, GUARD);
         guard.insert("phase".into(), string(STAGING));
         guard.insert("opened".into(), number(chrono::Utc::now().timestamp()));
@@ -141,16 +190,13 @@ impl<'a> Publication<'a> {
 
         self.actions
             .push(phase_change(self.table, &self.stage, COMMITTED)?);
-        match self.table.transact(self.actions).await {
-            Ok(()) => Ok(true),
-            Err(DynamoError::Canceled(_)) => {
-                // Commit definitively failed. Mark the stage first, then clean
-                // it independently. An interrupted cleanup is safe to resume.
-                let _ = abandon(self.table, &self.stage).await;
-                Ok(false)
-            }
-            Err(err) => Err(error(err)),
+        let result = self.table.transact(self.actions).await;
+        if matches!(result, Err(DynamoError::Canceled(_))) {
+            // Commit definitively failed. Mark the stage first, then clean
+            // it independently. An interrupted cleanup is safe to resume.
+            let _ = abandon(self.table, &self.stage).await;
         }
+        Ok(result)
     }
 
     async fn stage_chunks(&self) -> Result<()> {
@@ -284,30 +330,35 @@ fn chunk_key(slot: usize, part: usize) -> String {
     format!("chunk#{slot:04x}#{part:04x}")
 }
 
-pub(super) async fn load<T: DeserializeOwned>(table: &DynamoTable, mut row: Item) -> Result<T> {
-    let reference: PayloadRef = decode(&take_bytes(&mut row, "payload").map_err(error)?)?;
+pub(super) async fn load_row_data(table: &DynamoTable, mut row: Item) -> super::Result<Vec<u8>> {
+    if row.contains_key("data") {
+        return take_bytes(&mut row, "data");
+    }
+    load_bytes(table, row).await
+}
+
+pub(super) async fn load<T: DeserializeOwned>(table: &DynamoTable, row: Item) -> Result<T> {
+    decode(&load_bytes(table, row).await.map_err(error)?)
+}
+
+async fn load_bytes(table: &DynamoTable, mut row: Item) -> super::Result<Vec<u8>> {
+    let reference: PayloadRef = serde_json::from_slice(&take_bytes(&mut row, "payload")?)
+        .map_err(|err| DynamoError::Data(err.to_string()))?;
     if reference.bytes == 0 || reference.bytes > MAX_PAYLOAD_BYTES {
-        return Err(Error::InternalDataInconsistency(
-            "invalid History payload length".into(),
-        ));
+        return Err(DynamoError::Data("invalid staged payload length".into()));
     }
     let mut bytes = Vec::with_capacity(reference.bytes);
     for part in 0..reference.bytes.div_ceil(CHUNK_BYTES) {
         let mut row = table
             .get(&reference.stage, &chunk_key(reference.slot, part))
-            .await
-            .map_err(error)?
-            .ok_or_else(|| {
-                Error::InternalDataInconsistency("missing History payload chunk".into())
-            })?;
-        bytes.extend(take_bytes(&mut row, "data").map_err(error)?);
+            .await?
+            .ok_or_else(|| DynamoError::Data("missing staged payload chunk".into()))?;
+        bytes.extend(take_bytes(&mut row, "data")?);
     }
     if bytes.len() != reference.bytes || openssl::sha::sha256(&bytes) != reference.checksum {
-        return Err(Error::InternalDataInconsistency(
-            "History payload checksum mismatch".into(),
-        ));
+        return Err(DynamoError::Data("staged payload checksum mismatch".into()));
     }
-    decode(&bytes)
+    Ok(bytes)
 }
 
 pub(super) async fn shard_range(table: &DynamoTable, shard_id: i32) -> Result<i64> {

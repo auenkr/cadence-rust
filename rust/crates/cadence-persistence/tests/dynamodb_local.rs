@@ -114,6 +114,14 @@ fn config_row(version: i64) -> ConfigStoreRow {
     }
 }
 
+fn large_config_row(version: i64) -> ConfigStoreRow {
+    ConfigStoreRow {
+        version,
+        data: [0, 255, 128, 42].repeat(410 * 1024 / 4),
+        encoding: "thriftrw".into(),
+    }
+}
+
 fn history_request() -> HistoryBranchRequest {
     HistoryBranchRequest {
         shard_id: 17,
@@ -2291,8 +2299,14 @@ async fn dynamodb_local_restart() {
             leave_interrupted_stage(&client).await;
             assert!(configs.fetch_latest_config(0).await.unwrap().is_none());
             configs.insert_config(0, &config_row(2)).await.unwrap();
-            configs.insert_config(0, &config_row(1)).await.unwrap();
-            configs.insert_config(2, &config_row(9)).await.unwrap();
+            configs.insert_config(0, &large_config_row(-1)).await.unwrap();
+            configs.insert_config(2, &large_config_row(9)).await.unwrap();
+            let mut conflicting_config = large_config_row(9);
+            conflicting_config.data[0] = 1;
+            assert!(matches!(
+                configs.insert_config(2, &conflicting_config).await,
+                Err(ConfigWriteError::ConditionFailed(_))
+            ));
             assert!(matches!(
                 configs.insert_config(0, &config_row(2)).await,
                 Err(ConfigWriteError::ConditionFailed(_))
@@ -2339,7 +2353,7 @@ async fn dynamodb_local_restart() {
             );
             assert_eq!(
                 configs.fetch_latest_config(2).await.unwrap(),
-                Some(config_row(9))
+                Some(large_config_row(9))
             );
 
             domains.delete_domain(ALPHA).unwrap();
