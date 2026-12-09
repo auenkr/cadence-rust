@@ -12,17 +12,22 @@ use super::{binary, is_duplicate_key, transaction, unique_index, MongoDb};
 use crate::{
     matching_blob::{
         decode_task_bytes, decode_task_list_bytes, encode_task_bytes, encode_task_list_bytes,
-        BlobEncoding, TaskListDataBytes,
+        BlobEncoding, TaskListData, TaskListDataBytes,
     },
     matching_native_task_store::{
         AllocatedTaskBytes, MatchingTaskStoreBytes, MatchingTaskStoreBytesError as E, Result,
         TaskListKeyBytes, TaskListRecordBytes,
     },
     matching_postgres::outside_runtime,
-    matching_task_store::{BackendErrorKind, MatchingTaskStoreError as LegacyError},
+    matching_task_store::{
+        self as legacy, AllocatedTask, BackendErrorKind, ListTaskListPage, MatchingTaskStore,
+        MatchingTaskStoreError as LegacyError, OrphanTask, TaskListKey, TaskListListItem,
+        TaskListPageToken, TaskListRecord,
+    },
 };
 
 const TASK_LISTS: &str = "matching_task_lists";
+const TASKS: &str = "matching_tasks";
 const STICKY_TTL_NANOS: i64 = 86_400_000_000_000;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -82,7 +87,7 @@ impl MongoMatchingTaskStore {
         let store = Self {
             client: db.client.clone(),
             lists: db.database.collection(TASK_LISTS),
-            tasks: db.database.collection("matching_tasks"),
+            tasks: db.database.collection(TASKS),
             encoding,
         };
         outside_runtime(|| -> anyhow::Result<()> {
@@ -119,6 +124,141 @@ impl MongoMatchingTaskStore {
             .map(binary)
             .map_err(blob_error)
     }
+}
+
+impl MatchingTaskStore for MongoMatchingTaskStore {
+    fn get_task_list(&self, key: &TaskListKey) -> legacy::Result<TaskListRecord> {
+        MatchingTaskStoreBytes::get_task_list(self, &key.clone().into())
+            .map_err(legacy_error)?.try_into().map_err(legacy_blob_error)
+    }
+
+    fn lease(&self, key: &TaskListKey, kind: i16, previous_range: i64, now_nanos: i64)
+        -> legacy::Result<TaskListRecord> {
+        MatchingTaskStoreBytes::lease(self, &key.clone().into(), kind, previous_range, now_nanos)
+            .map_err(legacy_error)?.try_into().map_err(legacy_blob_error)
+    }
+
+    fn update_task_list(&self, key: &TaskListKey, range: i64, data: TaskListData, now_nanos: i64)
+        -> legacy::Result<()> {
+        MatchingTaskStoreBytes::update_task_list(self, &key.clone().into(), range, data.into(), now_nanos)
+            .map_err(legacy_error)
+    }
+
+    fn create_tasks_with_domains(
+        &self, key: &TaskListKey, range: i64, now_nanos: i64, tasks: &[(Uuid, &AllocatedTask)],
+    ) -> legacy::Result<()> {
+        let tasks: Vec<_> = tasks.iter().map(|(domain, task)| (*domain, AllocatedTaskBytes::from((*task).clone()))).collect();
+        let tasks: Vec<_> = tasks.iter().map(|(domain, task)| (*domain, task)).collect();
+        MatchingTaskStoreBytes::create_tasks_with_domains(self, &key.clone().into(), range, now_nanos, &tasks)
+            .map_err(legacy_error)
+    }
+
+    fn get_tasks(&self, key: &TaskListKey, read_level: i64, max_read_level: i64, batch_size: i64)
+        -> legacy::Result<Vec<AllocatedTask>> {
+        MatchingTaskStoreBytes::get_tasks(self, &key.clone().into(), read_level, max_read_level, batch_size)
+            .map_err(legacy_error)?.into_iter().map(|row| row.try_into().map_err(legacy_blob_error)).collect()
+    }
+
+    fn task_list_size(&self, key: &TaskListKey, ack_level: i64) -> legacy::Result<i64> {
+        MatchingTaskStoreBytes::task_list_size(self, &key.clone().into(), ack_level)
+            .map_err(legacy_error)
+    }
+
+    fn complete_task(&self, key: &TaskListKey, task_id: i64) -> legacy::Result<()> {
+        MatchingTaskStoreBytes::complete_task(self, &key.clone().into(), task_id).map_err(legacy_error)
+    }
+
+    fn complete_tasks_less_than(&self, key: &TaskListKey, inclusive_task_id: i64, limit: i64)
+        -> legacy::Result<usize> {
+        MatchingTaskStoreBytes::complete_tasks_less_than(self, &key.clone().into(), inclusive_task_id, limit)
+            .map_err(legacy_error)
+    }
+
+    fn delete_task_list(&self, key: &TaskListKey, range: i64) -> legacy::Result<()> {
+        MatchingTaskStoreBytes::delete_task_list(self, &key.clone().into(), range).map_err(legacy_error)
+    }
+
+    fn list_task_list(&self, page_size: usize, token: Option<&TaskListPageToken>)
+        -> legacy::Result<ListTaskListPage> {
+        if page_size == 0 {
+            return Err(LegacyError::MissingLimit);
+        }
+        let query = token.map_or_else(Document::new, |token| {
+            let key = TaskListKeyBytes { domain_id: token.domain_id, name: token.name.clone().into(), task_type: token.task_type };
+            doc! { "_id": { "$gt": queue_key(&key, key.domain_id) } }
+        });
+        outside_runtime(|| {
+            let rows = self.lists.find(query).sort(doc! { "_id": 1 }).run()
+                .map_err(|error| legacy_error(driver_error(error)))?;
+            let mut items = Vec::new();
+            let mut next = None;
+            for row in rows {
+                let row = row.map_err(|error| legacy_error(driver_error(error)))?;
+                let Some(key) = legacy_key(&row.key)? else { continue };
+                if items.len() == page_size {
+                    next = items.last().map(|item: &TaskListListItem| TaskListPageToken {
+                        shard_id: 0,
+                        domain_id: item.key.domain_id,
+                        name: item.key.name.clone(),
+                        task_type: item.key.task_type,
+                    });
+                    break;
+                }
+                let row: TaskListRecord = row.decode().map_err(legacy_error)?.try_into().map_err(legacy_blob_error)?;
+                items.push(TaskListListItem { key, range_id: row.range_id, data: row.data });
+            }
+            Ok(ListTaskListPage { items, next })
+        })
+    }
+
+    fn get_orphan_tasks(&self, limit: i64) -> legacy::Result<Vec<OrphanTask>> {
+        if limit <= 0 {
+            return Err(LegacyError::MissingLimit);
+        }
+        outside_runtime(|| {
+            let rows = self.tasks.aggregate([
+                doc! { "$lookup": { "from": TASK_LISTS, "localField": "queue", "foreignField": "_id", "as": "list" } },
+                doc! { "$match": { "list.0": { "$exists": false } } },
+                doc! { "$project": { "_id": 0, "queue": 1, "task_id": 1 } },
+            ]).run().map_err(|error| legacy_error(driver_error(error)))?;
+            let mut tasks = Vec::new();
+            for row in rows {
+                let row = row.map_err(|error| legacy_error(driver_error(error)))?;
+                if let Some(key) = legacy_key(row.get_document("queue").map_err(legacy_blob_error)?)? {
+                    tasks.push(OrphanTask { key, task_id: row.get_i64("task_id").map_err(legacy_blob_error)? });
+                }
+                if tasks.len() as i64 >= limit {
+                    break;
+                }
+            }
+            Ok(tasks)
+        })
+    }
+}
+
+fn legacy_key(key: &Document) -> legacy::Result<Option<TaskListKey>> {
+    let name = key.get_binary_generic("name").map_err(legacy_blob_error)?;
+    // The legacy Worker interface cannot represent arbitrary Go string bytes.
+    let Ok(name) = std::str::from_utf8(name) else { return Ok(None) };
+    let domain = key.get_binary_generic("domain_id").map_err(legacy_blob_error)?;
+    Ok(Some(TaskListKey {
+        domain_id: Uuid::from_slice(domain).map_err(legacy_blob_error)?,
+        name: name.into(),
+        task_type: key.get_i32("task_type").map_err(legacy_blob_error)?,
+    }))
+}
+
+fn legacy_error(error: E) -> LegacyError {
+    match error {
+        E::Legacy(error) => error,
+        E::Backend { kind, message } => LegacyError::Backend { kind, message },
+        E::ConditionFailed { message } => LegacyError::ConditionFailed(String::from_utf8_lossy(message.as_bytes()).into_owned()),
+        error => LegacyError::BackendConfiguration(error.to_string()),
+    }
+}
+
+fn legacy_blob_error(error: impl std::fmt::Display) -> LegacyError {
+    LegacyError::BackendSchema(error.to_string())
 }
 
 fn queue_key(key: &TaskListKeyBytes, domain_id: Uuid) -> Document {

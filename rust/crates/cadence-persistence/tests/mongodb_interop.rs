@@ -828,6 +828,30 @@ fn mongodb_matching_tasks() {
     ));
     assert_eq!(store.complete_tasks_less_than(&key, 14, 1).unwrap(), 1);
     assert_eq!(store.get_tasks(&key, 12, 14, 10).unwrap()[0].task_id, 14);
+    exercise_matching_scanner(&store);
+}
+
+fn exercise_matching_scanner(store: &cadence_persistence::mongodb::MongoMatchingTaskStore) {
+    use cadence_persistence::matching_task_store::{AllocatedTask, MatchingTaskStore, TaskListKey};
+    let source = TaskListKey { domain_id: uuid::Uuid::nil(), name: "valid".into(), task_type: 0 };
+    let second = TaskListKey { name: "valid-two".into(), ..source.clone() };
+    MatchingTaskStore::lease(store, &source, 0, 0, 10).unwrap();
+    MatchingTaskStore::lease(store, &second, 0, 0, 10).unwrap();
+    let first = store.list_task_list(1, None).unwrap();
+    assert_eq!(first.items[0].key, source);
+    let page = store.list_task_list(1, first.next.as_ref()).unwrap();
+    assert_eq!(page.items[0].key, second);
+    assert!(page.next.is_none());
+    let task = AllocatedTask { task_id: 1, data: Default::default() };
+    MatchingTaskStore::create_tasks_with_domains(store, &source, 1, 11, &[(source.domain_id, &task)]).unwrap();
+    assert_eq!(MatchingTaskStore::get_tasks(store, &source, 0, 1, 1).unwrap()[0].task_id, 1);
+    assert!(store.get_orphan_tasks(10).unwrap().is_empty());
+    MatchingTaskStore::delete_task_list(store, &source, 1).unwrap();
+    let orphans = store.get_orphan_tasks(10).unwrap();
+    assert_eq!(orphans[0].key, source);
+    assert_eq!(orphans[0].task_id, 1);
+    MatchingTaskStore::complete_task(store, &source, 1).unwrap();
+    assert!(store.get_orphan_tasks(10).unwrap().is_empty());
 }
 
 fn domain_metadata(
