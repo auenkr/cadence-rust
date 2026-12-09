@@ -323,8 +323,14 @@ async fn dynamodb_local_restart() {
                 .is_empty());
             assert_eq!(shards.get_shard(17).await.unwrap(), shard(2));
             read_history(&history).await;
-            assert_eq!(configs.fetch_latest_config(0).await.unwrap(), Some(config_row(2)));
-            assert_eq!(configs.fetch_latest_config(2).await.unwrap(), Some(config_row(9)));
+            assert_eq!(
+                configs.fetch_latest_config(0).await.unwrap(),
+                Some(config_row(2))
+            );
+            assert_eq!(
+                configs.fetch_latest_config(2).await.unwrap(),
+                Some(config_row(9))
+            );
 
             domains.delete_domain(ALPHA).unwrap();
             domains.delete_domain(ALPHA).unwrap();

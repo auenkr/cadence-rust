@@ -14,7 +14,10 @@ impl DynamoConfigStore {
         Self { table }
     }
 
-    pub async fn fetch_latest_config(&self, row_type: i32) -> super::Result<Option<ConfigStoreRow>> {
+    pub async fn fetch_latest_config(
+        &self,
+        row_type: i32,
+    ) -> super::Result<Option<ConfigStoreRow>> {
         let output = self
             .table
             .query(&config_partition(row_type))

@@ -9,7 +9,10 @@ use crate::history_contract::{
 use crate::history_sql::{decode_history_tree_info, encode_history_tree_info};
 use crate::sqlblobs::Encoding;
 
-use super::{binary, get_str, key, ordered_i64, sdk_error, string, take_bytes, DynamoError, DynamoTable, Item, SIGN_BIT};
+use super::{
+    binary, get_str, key, ordered_i64, sdk_error, string, take_bytes, DynamoError, DynamoTable,
+    Item, SIGN_BIT,
+};
 
 type Result<T> = std::result::Result<T, Error>;
 
