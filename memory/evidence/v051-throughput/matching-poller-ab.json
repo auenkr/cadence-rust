@@ -1,0 +1,350 @@
+{
+  "source": {
+    "head": "c0176690989fe5513ca2f37f05f9124530c5735e",
+    "go_tree": "1942827eba428917911824b8b701d0ff9861fb73",
+    "rust_tree": "cceb2f4aecbb6822ac021f5a130bf15c353298ea",
+    "driver_tree": "a3f49ba506f58b2cbff85e1359777b81e0576431",
+    "go_image": "sha256:a8963ced3098211a27c4a9e91bb80ac940ed0b428ffe9202cd4351983f6e9663",
+    "rust_image": "sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5"
+  },
+  "host": {
+    "runner_os": "Linux",
+    "runner_arch": "X64",
+    "github_runner": "ubuntu26",
+    "requests": 1000,
+    "warmup": 100,
+    "repetitions": 2,
+    "payload_bytes": 1024,
+    "concurrency": [
+      128
+    ],
+    "sticky_execution": false,
+    "shape": "echo",
+    "order": "alternates by repetition; each arm gets a new database",
+    "matching_trace": false,
+    "decision_pollers": {
+      "rust-p2": 2,
+      "rust-p4": 4
+    },
+    "target_rate": 0,
+    "control_image": null,
+    "cpu_profile_services": [],
+    "sql_digest": false,
+    "mysql_status": true,
+    "database": "mysql:8.0",
+    "rust_services": [
+      "frontend",
+      "history",
+      "matching",
+      "worker"
+    ],
+    "service_images": {
+      "rust-p2": {
+        "frontend": "cadence-rust:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust:ci"
+      },
+      "rust-p4": {
+        "frontend": "cadence-rust:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust:ci"
+      }
+    },
+    "transport": "TChannel",
+    "cpu_memory_limits": "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs"
+  },
+  "mysql_image_id": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+  "measurement_input_sha256": {
+    "rust-binary.sha256": "f76a7b607e7460cc765a806fb34a2e149bb43ae951509b14c457d26b966f8631",
+    "drivers.sha256": "96037b2bb76d00d343435cb0569b93c7cc4961523d7f338b73a43210fdb96734",
+    "paired-benchmark/source.txt": "962854ad999dc88c2d3a4f2ad63a9eee96067ce562fedc024bb51d68eac9c003",
+    "paired-benchmark/host.json": "0b9b7b0e91aeff463fa6882b80698122cdb2bce0aea3df7b42af7bf3ef0786f4",
+    "paired-benchmark/commands.json": "7630b520b6f8e5f452e8226dd6b5b9c6e8ebf2ed4bb0ae941710f098e3184a88",
+    "paired-benchmark/services-00-rust-p2.log": "e6c64a1fe95dd33d1994d034edf7240eff550a1e390aeb9e635cae5d013feb8d",
+    "paired-benchmark/resources-00-rust-p2-c128.json": "7f2476f374a7d8121d68197854e5f1c32ccdcfa6d33c4d7d195c3c2b866baf37",
+    "paired-benchmark/cgroup-extra-00-rust-p2-c128.json": "66d033981fd16ff531278fcfb04dcae9851efc497b916018ae57b1a7eb3f9184",
+    "paired-benchmark/identities-00-rust-p2.json": "dc99a850f484f683682043188aff0a31086151420139bb09275463a93b8fc39d",
+    "paired-benchmark/result-00-rust-p2-c128.json": "5bad831fdd9fb6400a6e32b02ff057ea8a5cb87cfb2cd0c22e27f4acc2f1fcf4",
+    "paired-benchmark/result-00-rust-p2-c128-samples.json": "21350b002d8a67a7335c5b8ae2fb3e3416b412c7e063710506ac01c46d424ef2",
+    "paired-benchmark/services-00-rust-p4.log": "eca70f473fc614cfe6b96a00e4994998c154de3d985da54832586e76b3887baa",
+    "paired-benchmark/resources-00-rust-p4-c128.json": "6199f20abee296a90d6f29c75e22424de54804b100c1608d9b4cc7a75c34226e",
+    "paired-benchmark/cgroup-extra-00-rust-p4-c128.json": "360949a0c95bfe034fc6678bb4d80030be1e4077c5278a4df7e290bba13bc361",
+    "paired-benchmark/identities-00-rust-p4.json": "d638ad23be079ee3cd11aecf2f6a7fff2a01191c5393e5e9030097429f71cde4",
+    "paired-benchmark/result-00-rust-p4-c128.json": "6ac35f94294e5c184b0928ad494e7cdeba515a107e15dda97b5f4a0ece8015f6",
+    "paired-benchmark/result-00-rust-p4-c128-samples.json": "8a847f24a714fc8337bca72dacb0a121826cae292f5a0cc0f322b4eeed78628f",
+    "paired-benchmark/services-01-rust-p2.log": "5e3e9d05ac1c34dd385c2dfcbc5da268cb94bd991a88cd6110dc28bc2379be5a",
+    "paired-benchmark/resources-01-rust-p2-c128.json": "7188eca06ad43452512c37a81bcd83bb25ce8792136f9cc740976e4b3f5be408",
+    "paired-benchmark/cgroup-extra-01-rust-p2-c128.json": "45f2c05f80c5c27355d7878d9e49076a9093ab53d1604974a1aa8ca98482225e",
+    "paired-benchmark/identities-01-rust-p2.json": "aee605c57a1cce7c83670a7c9032678eb272d8be0b1f391692f14fee922af656",
+    "paired-benchmark/result-01-rust-p2-c128.json": "7e53d2b03fdc8bfad30ac58b86d82a5d84aa7f75152cccb59f247361ae9dd054",
+    "paired-benchmark/result-01-rust-p2-c128-samples.json": "19a67b34890ae4e8155cad6213d040fc167da7721660bc85579303d675ed1d75",
+    "paired-benchmark/services-01-rust-p4.log": "ad3be3e86ab01920ff4c852893b1ee9ce1357414ceefbe09f77f33cc32f74028",
+    "paired-benchmark/resources-01-rust-p4-c128.json": "1058886d9c53d212f9e51a102a4a967eb680419bb0df182510c79b1ecce0765c",
+    "paired-benchmark/cgroup-extra-01-rust-p4-c128.json": "5914d1a9c678d0ed731cf3e59f3e1bff040e5122315bf6047c4aa2680fc0c85f",
+    "paired-benchmark/identities-01-rust-p4.json": "d1e112a51a04dd578f664146c5d84efd0f9d72170cb2f856955ceb6535eb1b47",
+    "paired-benchmark/result-01-rust-p4-c128.json": "71af020c6982ed6ce1d0c0cc5a267c84b894cdc833cbdcb27c339842f887fbce",
+    "paired-benchmark/result-01-rust-p4-c128-samples.json": "5757be0e297d30d130b0a0536df2b39bd03e0c2f3a7f14137c4674fc9764e287"
+  },
+  "rust_binary_sha256": [
+    "cd7e1bc3d149a74089ca7a0b34847544a89868e8d848dbbccd50e01c64f4e052  target/release/cadence-server",
+    "ae463f6090b79200008ed4a514a1bb9eab84631213401155c9dedf28abb0795e  target/release/cadence-history",
+    "3aca7e6dd20afcaace5755e5e6a077b0c396264bbef6852dac887946fb34b8cf  target/release/cadence-worker",
+    "ae463f6090b79200008ed4a514a1bb9eab84631213401155c9dedf28abb0795e  /usr/local/bin/cadence-history",
+    "3aca7e6dd20afcaace5755e5e6a077b0c396264bbef6852dac887946fb34b8cf  /usr/local/bin/cadence-worker",
+    "cd7e1bc3d149a74089ca7a0b34847544a89868e8d848dbbccd50e01c64f4e052  /usr/local/bin/cadence-server-real"
+  ],
+  "driver_binary_sha256": [
+    "c9f2017bbd8e9e375a787d6fb147c3765754331a8da34469ede47eed60b46eb3  ../../out/cadence-benchmark",
+    "99fa6b519306aa8102d9dea7a898fbd784f558086355926b00b250016c06b8a9  ../../out/cadence-cli"
+  ],
+  "cells": [
+    {
+      "rep": 0,
+      "arm": "rust-p2",
+      "successes": 1000,
+      "elapsed_seconds": 15.201750949000001,
+      "workflows_per_s": 65.78189600361674,
+      "p95_ms": 2738.628864,
+      "p99_ms": 3099.770245,
+      "matching_cpu_s_per_1000": 3.427469,
+      "mysql_average_cores": 1.2089936259091911,
+      "mysql_throttled_periods": 22,
+      "mysql_periods": 153,
+      "trace_events_including_warmup": {},
+      "all": {
+        "coverage": {
+          "decision1_expected": 1000,
+          "decision2_expected": 1000
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 998,
+            "p50": 1061.9045,
+            "p95": 1392.877,
+            "p99": 1433.59,
+            "max": 1488.735
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 1000,
+            "p50": 1056.6425,
+            "p95": 1416.488,
+            "p99": 1456.351,
+            "max": 1480.441
+          }
+        }
+      },
+      "slowest_5_pct": {
+        "coverage": {
+          "decision1_expected": 50,
+          "decision2_expected": 50
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1349.8325,
+            "p95": 1446.015,
+            "p99": 1460.285,
+            "max": 1475.025
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1189.204,
+            "p95": 1374.127,
+            "p99": 1412.549,
+            "max": 1421.662
+          }
+        }
+      }
+    },
+    {
+      "rep": 0,
+      "arm": "rust-p4",
+      "successes": 1000,
+      "elapsed_seconds": 15.259662935,
+      "workflows_per_s": 65.53224696112856,
+      "p95_ms": 2703.06894,
+      "p99_ms": 3141.70284,
+      "matching_cpu_s_per_1000": 3.566383,
+      "mysql_average_cores": 1.2808531278348319,
+      "mysql_throttled_periods": 43,
+      "mysql_periods": 153,
+      "trace_events_including_warmup": {},
+      "all": {
+        "coverage": {
+          "decision1_expected": 1000,
+          "decision2_expected": 1000
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 998,
+            "p50": 1052.905,
+            "p95": 1185.993,
+            "p99": 1340.44,
+            "max": 1471.212
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 1000,
+            "p50": 1042.169,
+            "p95": 1361.448,
+            "p99": 1411.537,
+            "max": 1482.042
+          }
+        }
+      },
+      "slowest_5_pct": {
+        "coverage": {
+          "decision1_expected": 50,
+          "decision2_expected": 50
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1093.9135,
+            "p95": 1370.806,
+            "p99": 1458.469,
+            "max": 1470.545
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1338.0595,
+            "p95": 1366.5,
+            "p99": 1367.643,
+            "max": 1369.93
+          }
+        }
+      }
+    },
+    {
+      "rep": 1,
+      "arm": "rust-p2",
+      "successes": 1000,
+      "elapsed_seconds": 12.763367466,
+      "workflows_per_s": 78.3492289682855,
+      "p95_ms": 2384.173894,
+      "p99_ms": 2760.871122,
+      "matching_cpu_s_per_1000": 2.968508,
+      "mysql_average_cores": 1.230034866724725,
+      "mysql_throttled_periods": 4,
+      "mysql_periods": 128,
+      "trace_events_including_warmup": {},
+      "all": {
+        "coverage": {
+          "decision1_expected": 1000,
+          "decision2_expected": 1000
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 999,
+            "p50": 988.953,
+            "p95": 1120.526,
+            "p99": 1167.297,
+            "max": 1223.084
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 1000,
+            "p50": 999.206,
+            "p95": 1159.445,
+            "p99": 1205.654,
+            "max": 1227.99
+          }
+        }
+      },
+      "slowest_5_pct": {
+        "coverage": {
+          "decision1_expected": 50,
+          "decision2_expected": 50
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 50,
+            "p50": 954.792,
+            "p95": 1186.083,
+            "p99": 1205.368,
+            "max": 1210.374
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1150.7115,
+            "p95": 1182.33,
+            "p99": 1183.498,
+            "max": 1188.729
+          }
+        }
+      }
+    },
+    {
+      "rep": 1,
+      "arm": "rust-p4",
+      "successes": 1000,
+      "elapsed_seconds": 16.181109987,
+      "workflows_per_s": 61.80045749663688,
+      "p95_ms": 3917.296913,
+      "p99_ms": 4610.751427,
+      "matching_cpu_s_per_1000": 3.50683,
+      "mysql_average_cores": 1.2452976350935672,
+      "mysql_throttled_periods": 74,
+      "mysql_periods": 161,
+      "trace_events_including_warmup": {},
+      "all": {
+        "coverage": {
+          "decision1_expected": 1000,
+          "decision2_expected": 1000
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 993,
+            "p50": 967.346,
+            "p95": 2349.139,
+            "p99": 2678.821,
+            "max": 2739.311
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 997,
+            "p50": 966.59,
+            "p95": 1344.478,
+            "p99": 2681.003,
+            "max": 2739.858
+          }
+        }
+      },
+      "slowest_5_pct": {
+        "coverage": {
+          "decision1_expected": 50,
+          "decision2_expected": 50
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 50,
+            "p50": 2506.9775,
+            "p95": 2698.443,
+            "p99": 2707.014,
+            "max": 2739.311
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1212.715,
+            "p95": 1349.075,
+            "p99": 1363.495,
+            "max": 1363.94
+          }
+        }
+      }
+    }
+  ],
+  "four_vs_two_decision_pollers_change_pct_by_pair": [
+    {
+      "workflows_per_s": -0.3795102568561526,
+      "p95_ms": -1.2984572122000326,
+      "p99_ms": 1.3527646143335348,
+      "matching_cpu_s_per_1000": 4.052961529338428
+    },
+    {
+      "workflows_per_s": -21.1218051403509,
+      "p95_ms": 64.3041609866734,
+      "p99_ms": 67.00350082476614,
+      "matching_cpu_s_per_1000": 18.134429821310903
+    }
+  ]
+}

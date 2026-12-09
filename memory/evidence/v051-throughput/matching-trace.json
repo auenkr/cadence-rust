@@ -1,0 +1,1093 @@
+{
+  "source": {
+    "head": "9c20671484b159763584cbaba2679013f4f48ade",
+    "go_tree": "1942827eba428917911824b8b701d0ff9861fb73",
+    "rust_tree": "cceb2f4aecbb6822ac021f5a130bf15c353298ea",
+    "driver_tree": "bd12864fe13ee60ce68f6cb61f0a5b4974e9c4c8",
+    "go_image": "sha256:7b4a30070561f056aa79f11659036dbe7ee64e6e8efa343205a09f5506f3e278",
+    "rust_image": "sha256:60c17f5be63ace00ee0c48fc9c86d7fce5bf209d5a037a1a4740cbc0180d7bdd"
+  },
+  "host": {
+    "runner_os": "Linux",
+    "runner_arch": "X64",
+    "github_runner": "ubuntu26",
+    "requests": 1000,
+    "warmup": 100,
+    "repetitions": 2,
+    "payload_bytes": 1024,
+    "concurrency": [
+      128
+    ],
+    "sticky_execution": false,
+    "shape": "echo",
+    "order": "alternates by repetition; each arm gets a new database",
+    "matching_trace": true,
+    "target_rate": 0,
+    "control_image": null,
+    "cpu_profile_services": [],
+    "sql_digest": false,
+    "mysql_status": true,
+    "database": "mysql:8.0",
+    "rust_services": [
+      "frontend",
+      "history",
+      "matching",
+      "worker"
+    ],
+    "service_images": {
+      "rust-off": {
+        "frontend": "cadence-rust:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust:ci"
+      },
+      "rust-on": {
+        "frontend": "cadence-rust:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust:ci"
+      }
+    },
+    "transport": "TChannel",
+    "cpu_memory_limits": "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs"
+  },
+  "mysql_image_id": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+  "measurement_input_sha256": {
+    "rust-binary.sha256": "6887459451813adadc5b56ef563d278335e945fb19797e935526ee00e2e81b00",
+    "drivers.sha256": "f0501109891ef1effb973d1b57f0aceaafb7d7b22c27da86c1b71f668d531ccb",
+    "paired-benchmark/source.txt": "793d47cfb0caaa774aadadcf6e33baecbaf47fab675c0fef3ce56618e15847cb",
+    "paired-benchmark/host.json": "efdbe8f3ca282a0500259736e4952dfc27b74cdc1274f65d70665e1d9efbd0a6",
+    "paired-benchmark/commands.json": "34c2580fe956889bd214e0e7c669c869813f2cd586879ef17cce1ff6d56082d1",
+    "paired-benchmark/services-00-rust-off.log": "191f5ce6e3294bb19fcf03e4df7389719749dedfe1cf6dc2b9f5c6ee2e941641",
+    "paired-benchmark/resources-00-rust-off-c128.json": "5e8633a07c89871202078db346c038bc9cc285318232d976825854eda35b281b",
+    "paired-benchmark/cgroup-extra-00-rust-off-c128.json": "fb86f7a27ee53b3125cacc3d808e53bc39edb4ea59fac8d0e002b457fddbc95d",
+    "paired-benchmark/identities-00-rust-off.json": "8dba8530b935c8f0d4c098b957055b68647e8b8ecc3240c7501163d208b9bac9",
+    "paired-benchmark/result-00-rust-off-c128.json": "e16140312a20d169e3402640708952d32338b64d7e39e2123a89d5000be751d3",
+    "paired-benchmark/result-00-rust-off-c128-samples.json": "a1d8fe97cc24bef37a012f463c8c96e74c917a75dc4e27ca8b68a548ff11bb56",
+    "paired-benchmark/services-00-rust-on.log": "176c9e117a013ce88f45b18671eefbc2542a4a5f3daee6ffc3f8761043349808",
+    "paired-benchmark/resources-00-rust-on-c128.json": "b5e689974ac3fc934cb35fef25cb2f7f1c6f48a90d33ad2b5da136a9cca8df03",
+    "paired-benchmark/cgroup-extra-00-rust-on-c128.json": "966e9322eccecfd22fd54afc2751e2fbf3178c3d21de14cc5d84cbdebec0278e",
+    "paired-benchmark/identities-00-rust-on.json": "c7384d889273188b794d81248a5da8eb74f8ec4f168a7a3344200513ef7513e9",
+    "paired-benchmark/result-00-rust-on-c128.json": "e8afa1b036acb5236df95f02c0d78c675408f6fb5c7f9e0fdfe25553ce66856a",
+    "paired-benchmark/result-00-rust-on-c128-samples.json": "822e33289ea68652095bb595135b874f0e74af5dc86279fc609b1a5c83959f25",
+    "paired-benchmark/services-01-rust-off.log": "df56854764137c9b2674c4ee3cfcc0b4a519e939e63c3b509ed88f2a21b9176a",
+    "paired-benchmark/resources-01-rust-off-c128.json": "84921bbee0f205278b780cccfd975bd68412430ca2c1ea2bc8c9f0579856f373",
+    "paired-benchmark/cgroup-extra-01-rust-off-c128.json": "147e7885238fe453639501b0591f203cc48bb1aab2de5e75f1825e9b3f075540",
+    "paired-benchmark/identities-01-rust-off.json": "611092b3a4cfa884be0a7a3e77424b2043bee34be897b86e52e01f6759ea0834",
+    "paired-benchmark/result-01-rust-off-c128.json": "b1c77ade103d2b0c4ee31dbf1feaeaf450a674f64304991066b236587c84ff03",
+    "paired-benchmark/result-01-rust-off-c128-samples.json": "c8410a27252df7c8bcfb803506c9a60f96bc063a310933b95a29fcd1c8138f1c",
+    "paired-benchmark/services-01-rust-on.log": "efd1660c5cdb2666b67dac329105d3289324a24f4126ee104365ef57ad831f9a",
+    "paired-benchmark/resources-01-rust-on-c128.json": "b9c5d32622aae8bc66c89946780de229ed9b664e49e68cd3af1673b5793269a3",
+    "paired-benchmark/cgroup-extra-01-rust-on-c128.json": "2ef55ff4f25676ae38313b3974b009407e0d2555f5f961a2d5883383e24243e0",
+    "paired-benchmark/identities-01-rust-on.json": "750e7c79513836c933bfc1a70be8e5b6d77ca385381124c914c552671194b93e",
+    "paired-benchmark/result-01-rust-on-c128.json": "6305d1bc106f03152dae47122ff39079d233cc9e9fccad199bf7e93d6038c106",
+    "paired-benchmark/result-01-rust-on-c128-samples.json": "94aab2a85f58c60166da3151d56607bf494bb9d09428148a17e4f9421d31f994"
+  },
+  "rust_binary_sha256": [
+    "32232350ff033d18bbe9f9f0508bd361cca66c92af64f8ff024c725308d878d1  target/release/cadence-server",
+    "c0213efe9a69617e7f261f9589a41098f4c002d3caba45482677130d15019491  target/release/cadence-history",
+    "04f82c7724297864563f4f6eeb8cc0b491c9a51ee22ce2b1903cf633be788a08  target/release/cadence-worker",
+    "c0213efe9a69617e7f261f9589a41098f4c002d3caba45482677130d15019491  /usr/local/bin/cadence-history",
+    "04f82c7724297864563f4f6eeb8cc0b491c9a51ee22ce2b1903cf633be788a08  /usr/local/bin/cadence-worker",
+    "32232350ff033d18bbe9f9f0508bd361cca66c92af64f8ff024c725308d878d1  /usr/local/bin/cadence-server-real"
+  ],
+  "driver_binary_sha256": [
+    "b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7  ../../out/cadence-benchmark",
+    "99fa6b519306aa8102d9dea7a898fbd784f558086355926b00b250016c06b8a9  ../../out/cadence-cli"
+  ],
+  "cells": [
+    {
+      "rep": 0,
+      "arm": "rust-off",
+      "successes": 1000,
+      "elapsed_seconds": 18.045425441,
+      "workflows_per_s": 55.41570650520414,
+      "p95_ms": 3353.141496,
+      "p99_ms": 3577.5420489999997,
+      "matching_cpu_s_per_1000": 1.907532,
+      "mysql_average_cores": 1.486289591103911,
+      "mysql_throttled_periods": 164,
+      "mysql_periods": 181,
+      "trace_events_including_warmup": {},
+      "all": {
+        "coverage": {
+          "decision1_expected": 1000,
+          "decision2_expected": 1000
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 1000,
+            "p50": 1262.206,
+            "p95": 1695.75,
+            "p99": 1755.249,
+            "max": 1804.16
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 1000,
+            "p50": 1252.7965,
+            "p95": 1627.58,
+            "p99": 1733.514,
+            "max": 1795.574
+          }
+        }
+      },
+      "slowest_5_pct": {
+        "coverage": {
+          "decision1_expected": 50,
+          "decision2_expected": 50
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1712.5945,
+            "p95": 1764.073,
+            "p99": 1771.443,
+            "max": 1804.16
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1545.4725,
+            "p95": 1628.196,
+            "p99": 1663.668,
+            "max": 1697.687
+          }
+        }
+      }
+    },
+    {
+      "rep": 0,
+      "arm": "rust-on",
+      "successes": 1000,
+      "elapsed_seconds": 19.753329077,
+      "workflows_per_s": 50.6243781036565,
+      "p95_ms": 3534.562284,
+      "p99_ms": 3896.389154,
+      "matching_cpu_s_per_1000": 2.089835,
+      "mysql_average_cores": 1.4993217540472406,
+      "mysql_throttled_periods": 195,
+      "mysql_periods": 198,
+      "trace_events_including_warmup": {
+        "poll_registered": 2234,
+        "poll_claimed": 2201,
+        "poll_wait_ended": 2203,
+        "history_attempt": 2201,
+        "history_returned": 2201,
+        "persisted": 1764,
+        "reader_discovered": 1764,
+        "reader_head": 1764
+      },
+      "all": {
+        "coverage": {
+          "decision1_expected": 1000,
+          "decision1_persisted": 829,
+          "decision1_full_persisted_chain": 829,
+          "decision1_claim_poller_arrived_after_head": 827,
+          "decision2_expected": 1000,
+          "decision2_persisted": 809,
+          "decision2_full_persisted_chain": 809,
+          "decision2_claim_poller_arrived_after_head": 809,
+          "decision2_sync": 191,
+          "decision1_sync": 170,
+          "decision1_ambiguous_claim": 1
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 999,
+            "p50": 1331.758,
+            "p95": 1811.896,
+            "p99": 1925.226,
+            "max": 1998.609
+          },
+          "decision1.persisted.ack_to_discovery_wall": {
+            "n": 829,
+            "p50": 0.2283,
+            "p95": 1.1316,
+            "p99": 1.5666,
+            "max": 2.1939
+          },
+          "decision1.persisted.claim_to_history_attempt": {
+            "n": 829,
+            "p50": 0.0583,
+            "p95": 0.2138,
+            "p99": 0.3659,
+            "max": 0.8887
+          },
+          "decision1.persisted.discovered_to_head": {
+            "n": 829,
+            "p50": 1343.9629,
+            "p95": 1804.9152,
+            "p99": 1918.7479,
+            "max": 1983.7432
+          },
+          "decision1.persisted.head_to_claim": {
+            "n": 829,
+            "p50": 7.357,
+            "p95": 49.8715,
+            "p99": 55.422,
+            "max": 125.7644
+          },
+          "decision1.persisted.history_attempt_to_receive_wall": {
+            "n": 829,
+            "p50": 0.5606,
+            "p95": 1.764,
+            "p99": 3.2198,
+            "max": 6.2248
+          },
+          "decision1.persisted.history_attempt_to_return": {
+            "n": 829,
+            "p50": 10.0322,
+            "p95": 55.7786,
+            "p99": 60.6997,
+            "max": 94.9022
+          },
+          "decision1.persisted.persisted_to_claim": {
+            "n": 829,
+            "p50": 1352.9796,
+            "p95": 1818.5769,
+            "p99": 1929.8817,
+            "max": 1998.0993
+          },
+          "decision1.persisted.persisted_to_discovered": {
+            "n": 829,
+            "p50": 0.7669,
+            "p95": 1.9463,
+            "p99": 2.3948,
+            "max": 3.0319
+          },
+          "decision1.persisted.registered_polls_at_head": {
+            "n": 829,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 1
+          },
+          "decision1.persisted.registration_to_claim": {
+            "n": 829,
+            "p50": 0.0259,
+            "p95": 0.2801,
+            "p99": 0.4398,
+            "max": 0.7809
+          },
+          "decision1.persisted.task_age_at_claim": {
+            "n": 829,
+            "p50": 1373.319,
+            "p95": 1828.904,
+            "p99": 1930.665,
+            "max": 1998.795
+          },
+          "decision1.sync.claim_to_history_attempt": {
+            "n": 170,
+            "p50": 0.0604,
+            "p95": 0.241,
+            "p99": 0.3619,
+            "max": 0.3921
+          },
+          "decision1.sync.history_attempt_to_receive_wall": {
+            "n": 170,
+            "p50": 0.4555,
+            "p95": 1.515,
+            "p99": 3.8967,
+            "max": 6.7906
+          },
+          "decision1.sync.history_attempt_to_return": {
+            "n": 170,
+            "p50": 8.4288,
+            "p95": 49.0863,
+            "p99": 54.5139,
+            "max": 130.9901
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 1000,
+            "p50": 1342.1395,
+            "p95": 1915.358,
+            "p99": 1962.34,
+            "max": 2002.143
+          },
+          "decision2.persisted.ack_to_discovery_wall": {
+            "n": 809,
+            "p50": 0.296,
+            "p95": 1.1505,
+            "p99": 1.9502,
+            "max": 42.1344
+          },
+          "decision2.persisted.claim_to_history_attempt": {
+            "n": 809,
+            "p50": 0.0594,
+            "p95": 0.2167,
+            "p99": 0.382,
+            "max": 1.4791
+          },
+          "decision2.persisted.discovered_to_head": {
+            "n": 809,
+            "p50": 1369.4578,
+            "p95": 1910.4152,
+            "p99": 1941.7132,
+            "max": 1975.3379
+          },
+          "decision2.persisted.head_to_claim": {
+            "n": 809,
+            "p50": 7.4054,
+            "p95": 49.0308,
+            "p99": 55.3571,
+            "max": 60.5186
+          },
+          "decision2.persisted.history_attempt_to_receive_wall": {
+            "n": 809,
+            "p50": 0.5912,
+            "p95": 1.9519,
+            "p99": 2.7623,
+            "max": 5.2861
+          },
+          "decision2.persisted.history_attempt_to_return": {
+            "n": 809,
+            "p50": 9.7934,
+            "p95": 53.3032,
+            "p99": 58.7134,
+            "max": 71.7806
+          },
+          "decision2.persisted.persisted_to_claim": {
+            "n": 809,
+            "p50": 1400.0575,
+            "p95": 1921.4092,
+            "p99": 1963.255,
+            "max": 2000.8754
+          },
+          "decision2.persisted.persisted_to_discovered": {
+            "n": 809,
+            "p50": 0.7681,
+            "p95": 1.8679,
+            "p99": 2.5429,
+            "max": 42.3895
+          },
+          "decision2.persisted.registered_polls_at_head": {
+            "n": 809,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          },
+          "decision2.persisted.registration_to_claim": {
+            "n": 809,
+            "p50": 0.0342,
+            "p95": 0.2919,
+            "p99": 0.4264,
+            "max": 0.6242
+          },
+          "decision2.persisted.task_age_at_claim": {
+            "n": 809,
+            "p50": 1404.18,
+            "p95": 1925.086,
+            "p99": 1969.785,
+            "max": 2001.97
+          },
+          "decision2.sync.claim_to_history_attempt": {
+            "n": 191,
+            "p50": 0.0589,
+            "p95": 0.2362,
+            "p99": 0.3952,
+            "max": 0.5518
+          },
+          "decision2.sync.history_attempt_to_receive_wall": {
+            "n": 191,
+            "p50": 0.484,
+            "p95": 1.5603,
+            "p99": 2.5545,
+            "max": 3.0847
+          },
+          "decision2.sync.history_attempt_to_return": {
+            "n": 191,
+            "p50": 9.3762,
+            "p95": 53.5591,
+            "p99": 59.6506,
+            "max": 69.3253
+          }
+        }
+      },
+      "slowest_5_pct": {
+        "coverage": {
+          "decision1_expected": 50,
+          "decision1_persisted": 50,
+          "decision1_full_persisted_chain": 50,
+          "decision1_claim_poller_arrived_after_head": 50,
+          "decision2_expected": 50,
+          "decision2_persisted": 50,
+          "decision2_full_persisted_chain": 50,
+          "decision2_claim_poller_arrived_after_head": 50
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1860.459,
+            "p95": 1965.379,
+            "p99": 1978.127,
+            "max": 1998.609
+          },
+          "decision1.persisted.ack_to_discovery_wall": {
+            "n": 50,
+            "p50": 0.2872,
+            "p95": 1.1151,
+            "p99": 1.328,
+            "max": 1.3731
+          },
+          "decision1.persisted.claim_to_history_attempt": {
+            "n": 50,
+            "p50": 0.0655,
+            "p95": 0.181,
+            "p99": 0.2982,
+            "max": 0.48
+          },
+          "decision1.persisted.discovered_to_head": {
+            "n": 50,
+            "p50": 1844.897,
+            "p95": 1928.7713,
+            "p99": 1954.4881,
+            "max": 1983.7432
+          },
+          "decision1.persisted.head_to_claim": {
+            "n": 50,
+            "p50": 9.7055,
+            "p95": 51.4145,
+            "p99": 53.3065,
+            "max": 55.383
+          },
+          "decision1.persisted.history_attempt_to_receive_wall": {
+            "n": 50,
+            "p50": 0.5498,
+            "p95": 1.3184,
+            "p99": 1.5601,
+            "max": 1.5893
+          },
+          "decision1.persisted.history_attempt_to_return": {
+            "n": 50,
+            "p50": 13.6776,
+            "p95": 57.9376,
+            "p99": 58.1209,
+            "max": 58.2046
+          },
+          "decision1.persisted.persisted_to_claim": {
+            "n": 50,
+            "p50": 1860.3599,
+            "p95": 1964.6807,
+            "p99": 1977.126,
+            "max": 1998.0993
+          },
+          "decision1.persisted.persisted_to_discovered": {
+            "n": 50,
+            "p50": 0.6387,
+            "p95": 1.4085,
+            "p99": 1.9191,
+            "max": 2.5354
+          },
+          "decision1.persisted.registered_polls_at_head": {
+            "n": 50,
+            "p50": 0.0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          },
+          "decision1.persisted.registration_to_claim": {
+            "n": 50,
+            "p50": 0.0253,
+            "p95": 0.2089,
+            "p99": 0.352,
+            "max": 0.3643
+          },
+          "decision1.persisted.task_age_at_claim": {
+            "n": 50,
+            "p50": 1878.0545,
+            "p95": 1966.123,
+            "p99": 1978.78,
+            "max": 1998.795
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1770.7785,
+            "p95": 1953.875,
+            "p99": 1962.039,
+            "max": 1971.685
+          },
+          "decision2.persisted.ack_to_discovery_wall": {
+            "n": 50,
+            "p50": 0.3609,
+            "p95": 1.1776,
+            "p99": 1.5654,
+            "max": 42.1344
+          },
+          "decision2.persisted.claim_to_history_attempt": {
+            "n": 50,
+            "p50": 0.0795,
+            "p95": 0.2201,
+            "p99": 0.3508,
+            "max": 0.3875
+          },
+          "decision2.persisted.discovered_to_head": {
+            "n": 50,
+            "p50": 1761.2399,
+            "p95": 1918.4558,
+            "p99": 1947.6292,
+            "max": 1952.1954
+          },
+          "decision2.persisted.head_to_claim": {
+            "n": 50,
+            "p50": 7.854,
+            "p95": 38.3648,
+            "p99": 49.926,
+            "max": 55.3571
+          },
+          "decision2.persisted.history_attempt_to_receive_wall": {
+            "n": 50,
+            "p50": 0.6061,
+            "p95": 1.9815,
+            "p99": 2.5481,
+            "max": 2.5572
+          },
+          "decision2.persisted.history_attempt_to_return": {
+            "n": 50,
+            "p50": 11.2056,
+            "p95": 53.6963,
+            "p99": 56.207,
+            "max": 61.0181
+          },
+          "decision2.persisted.persisted_to_claim": {
+            "n": 50,
+            "p50": 1770.4893,
+            "p95": 1953.6898,
+            "p99": 1961.6052,
+            "max": 1971.4244
+          },
+          "decision2.persisted.persisted_to_discovered": {
+            "n": 50,
+            "p50": 0.8222,
+            "p95": 1.7893,
+            "p99": 2.5104,
+            "max": 42.3895
+          },
+          "decision2.persisted.registered_polls_at_head": {
+            "n": 50,
+            "p50": 0.0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          },
+          "decision2.persisted.registration_to_claim": {
+            "n": 50,
+            "p50": 0.05,
+            "p95": 0.3788,
+            "p99": 0.526,
+            "max": 0.5293
+          },
+          "decision2.persisted.task_age_at_claim": {
+            "n": 50,
+            "p50": 1783.5985,
+            "p95": 1957.721,
+            "p99": 1966.532,
+            "max": 1973.153
+          }
+        }
+      }
+    },
+    {
+      "rep": 1,
+      "arm": "rust-off",
+      "successes": 1000,
+      "elapsed_seconds": 19.372620584,
+      "workflows_per_s": 51.619242511047155,
+      "p95_ms": 3600.730788,
+      "p99_ms": 3957.6133059999997,
+      "matching_cpu_s_per_1000": 1.951909,
+      "mysql_average_cores": 1.5019914767768623,
+      "mysql_throttled_periods": 191,
+      "mysql_periods": 194,
+      "trace_events_including_warmup": {},
+      "all": {
+        "coverage": {
+          "decision1_expected": 1000,
+          "decision2_expected": 1000
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 1000,
+            "p50": 1323.692,
+            "p95": 1723.039,
+            "p99": 1997.098,
+            "max": 2098.689
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 1000,
+            "p50": 1340.9045,
+            "p95": 2007.564,
+            "p99": 2076.917,
+            "max": 2119.306
+          }
+        }
+      },
+      "slowest_5_pct": {
+        "coverage": {
+          "decision1_expected": 50,
+          "decision2_expected": 50
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1647.3185,
+            "p95": 2057.348,
+            "p99": 2079.805,
+            "max": 2098.689
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1828.166,
+            "p95": 2040.285,
+            "p99": 2088.85,
+            "max": 2102.208
+          }
+        }
+      }
+    },
+    {
+      "rep": 1,
+      "arm": "rust-on",
+      "successes": 1000,
+      "elapsed_seconds": 18.973333521,
+      "workflows_per_s": 52.70555113012605,
+      "p95_ms": 3375.05553,
+      "p99_ms": 3548.559935,
+      "matching_cpu_s_per_1000": 2.173393,
+      "mysql_average_cores": 1.486011194015736,
+      "mysql_throttled_periods": 177,
+      "mysql_periods": 190,
+      "trace_events_including_warmup": {
+        "poll_registered": 2233,
+        "poll_claimed": 2200,
+        "poll_wait_ended": 2202,
+        "history_attempt": 2200,
+        "persisted": 1723,
+        "reader_discovered": 1723,
+        "reader_head": 1723,
+        "history_returned": 2200
+      },
+      "all": {
+        "coverage": {
+          "decision1_expected": 1000,
+          "decision1_persisted": 819,
+          "decision1_full_persisted_chain": 819,
+          "decision1_claim_poller_arrived_after_head": 816,
+          "decision2_expected": 1000,
+          "decision2_persisted": 781,
+          "decision2_full_persisted_chain": 781,
+          "decision2_claim_poller_arrived_after_head": 777,
+          "decision1_sync": 181,
+          "decision2_sync": 219
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 1000,
+            "p50": 1334.3745,
+            "p95": 1663.317,
+            "p99": 1790.694,
+            "max": 1814.873
+          },
+          "decision1.persisted.ack_to_discovery_wall": {
+            "n": 819,
+            "p50": 0.2895,
+            "p95": 1.4707,
+            "p99": 2.2378,
+            "max": 19.9591
+          },
+          "decision1.persisted.claim_to_history_attempt": {
+            "n": 819,
+            "p50": 0.0617,
+            "p95": 0.2719,
+            "p99": 0.4474,
+            "max": 0.7572
+          },
+          "decision1.persisted.discovered_to_head": {
+            "n": 819,
+            "p50": 1391.5356,
+            "p95": 1692.8892,
+            "p99": 1760.532,
+            "max": 1805.8165
+          },
+          "decision1.persisted.head_to_claim": {
+            "n": 819,
+            "p50": 7.2065,
+            "p95": 50.0334,
+            "p99": 55.7669,
+            "max": 103.7737
+          },
+          "decision1.persisted.history_attempt_to_receive_wall": {
+            "n": 819,
+            "p50": 0.6231,
+            "p95": 2.0993,
+            "p99": 3.4288,
+            "max": 32.8986
+          },
+          "decision1.persisted.history_attempt_to_return": {
+            "n": 819,
+            "p50": 9.8157,
+            "p95": 53.8104,
+            "p99": 59.7041,
+            "max": 228.8447
+          },
+          "decision1.persisted.persisted_to_claim": {
+            "n": 819,
+            "p50": 1405.0219,
+            "p95": 1702.7147,
+            "p99": 1793.5146,
+            "max": 1814.1873
+          },
+          "decision1.persisted.persisted_to_discovered": {
+            "n": 819,
+            "p50": 0.8278,
+            "p95": 2.6349,
+            "p99": 3.1571,
+            "max": 20.5022
+          },
+          "decision1.persisted.registered_polls_at_head": {
+            "n": 819,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 1
+          },
+          "decision1.persisted.registration_to_claim": {
+            "n": 819,
+            "p50": 0.0305,
+            "p95": 0.2537,
+            "p99": 0.4912,
+            "max": 1.3248
+          },
+          "decision1.persisted.task_age_at_claim": {
+            "n": 819,
+            "p50": 1408.878,
+            "p95": 1704.783,
+            "p99": 1796.033,
+            "max": 1815.057
+          },
+          "decision1.sync.claim_to_history_attempt": {
+            "n": 181,
+            "p50": 0.0572,
+            "p95": 0.2317,
+            "p99": 0.3647,
+            "max": 0.5913
+          },
+          "decision1.sync.history_attempt_to_receive_wall": {
+            "n": 181,
+            "p50": 0.5088,
+            "p95": 1.7883,
+            "p99": 3.111,
+            "max": 4.8389
+          },
+          "decision1.sync.history_attempt_to_return": {
+            "n": 181,
+            "p50": 8.1504,
+            "p95": 49.9893,
+            "p99": 55.719,
+            "max": 61.5217
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 1000,
+            "p50": 1350.938,
+            "p95": 1648.663,
+            "p99": 1744.351,
+            "max": 1818.145
+          },
+          "decision2.persisted.ack_to_discovery_wall": {
+            "n": 781,
+            "p50": 0.29,
+            "p95": 1.2581,
+            "p99": 1.8771,
+            "max": 18.0312
+          },
+          "decision2.persisted.claim_to_history_attempt": {
+            "n": 781,
+            "p50": 0.0626,
+            "p95": 0.2288,
+            "p99": 0.5159,
+            "max": 0.8679
+          },
+          "decision2.persisted.discovered_to_head": {
+            "n": 781,
+            "p50": 1411.7763,
+            "p95": 1656.5671,
+            "p99": 1737.8168,
+            "max": 1801.5344
+          },
+          "decision2.persisted.head_to_claim": {
+            "n": 781,
+            "p50": 7.728,
+            "p95": 50.2494,
+            "p99": 55.9814,
+            "max": 61.7136
+          },
+          "decision2.persisted.history_attempt_to_receive_wall": {
+            "n": 781,
+            "p50": 0.5856,
+            "p95": 1.8619,
+            "p99": 3.4632,
+            "max": 6.8754
+          },
+          "decision2.persisted.history_attempt_to_return": {
+            "n": 781,
+            "p50": 10.016,
+            "p95": 55.2146,
+            "p99": 60.4759,
+            "max": 77.8264
+          },
+          "decision2.persisted.persisted_to_claim": {
+            "n": 781,
+            "p50": 1420.3793,
+            "p95": 1688.9071,
+            "p99": 1747.665,
+            "max": 1816.8591
+          },
+          "decision2.persisted.persisted_to_discovered": {
+            "n": 781,
+            "p50": 0.7848,
+            "p95": 2.0322,
+            "p99": 2.6595,
+            "max": 18.4135
+          },
+          "decision2.persisted.registered_polls_at_head": {
+            "n": 781,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 1
+          },
+          "decision2.persisted.registration_to_claim": {
+            "n": 781,
+            "p50": 0.0341,
+            "p95": 0.2536,
+            "p99": 0.4066,
+            "max": 1.0503
+          },
+          "decision2.persisted.task_age_at_claim": {
+            "n": 781,
+            "p50": 1429.581,
+            "p95": 1690.876,
+            "p99": 1753.654,
+            "max": 1820.515
+          },
+          "decision2.sync.claim_to_history_attempt": {
+            "n": 219,
+            "p50": 0.0526,
+            "p95": 0.255,
+            "p99": 0.3917,
+            "max": 1.0092
+          },
+          "decision2.sync.history_attempt_to_receive_wall": {
+            "n": 219,
+            "p50": 0.4917,
+            "p95": 1.8349,
+            "p99": 2.7342,
+            "max": 4.0375
+          },
+          "decision2.sync.history_attempt_to_return": {
+            "n": 219,
+            "p50": 8.7837,
+            "p95": 49.9789,
+            "p99": 55.2351,
+            "max": 62.9161
+          }
+        }
+      },
+      "slowest_5_pct": {
+        "coverage": {
+          "decision1_expected": 50,
+          "decision1_persisted": 50,
+          "decision1_full_persisted_chain": 50,
+          "decision1_claim_poller_arrived_after_head": 50,
+          "decision2_expected": 50,
+          "decision2_persisted": 50,
+          "decision2_full_persisted_chain": 50,
+          "decision2_claim_poller_arrived_after_head": 50
+        },
+        "distributions_ms_unless_count": {
+          "decision1.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1727.759,
+            "p95": 1804.443,
+            "p99": 1811.906,
+            "max": 1814.873
+          },
+          "decision1.persisted.ack_to_discovery_wall": {
+            "n": 50,
+            "p50": 0.3569,
+            "p95": 1.2203,
+            "p99": 1.4611,
+            "max": 1.5335
+          },
+          "decision1.persisted.claim_to_history_attempt": {
+            "n": 50,
+            "p50": 0.0643,
+            "p95": 0.1962,
+            "p99": 0.2516,
+            "max": 0.5206
+          },
+          "decision1.persisted.discovered_to_head": {
+            "n": 50,
+            "p50": 1714.8608,
+            "p95": 1794.2709,
+            "p99": 1798.8517,
+            "max": 1805.8165
+          },
+          "decision1.persisted.head_to_claim": {
+            "n": 50,
+            "p50": 7.5112,
+            "p95": 48.3705,
+            "p99": 50.0334,
+            "max": 57.5953
+          },
+          "decision1.persisted.history_attempt_to_receive_wall": {
+            "n": 50,
+            "p50": 0.6356,
+            "p95": 1.3111,
+            "p99": 1.4612,
+            "max": 1.6898
+          },
+          "decision1.persisted.history_attempt_to_return": {
+            "n": 50,
+            "p50": 12.5422,
+            "p95": 54.7625,
+            "p99": 59.0324,
+            "max": 60.8782
+          },
+          "decision1.persisted.persisted_to_claim": {
+            "n": 50,
+            "p50": 1727.7859,
+            "p95": 1804.0947,
+            "p99": 1811.094,
+            "max": 1814.1873
+          },
+          "decision1.persisted.persisted_to_discovered": {
+            "n": 50,
+            "p50": 0.7946,
+            "p95": 1.7843,
+            "p99": 1.9105,
+            "max": 2.0129
+          },
+          "decision1.persisted.registered_polls_at_head": {
+            "n": 50,
+            "p50": 0.0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          },
+          "decision1.persisted.registration_to_claim": {
+            "n": 50,
+            "p50": 0.0322,
+            "p95": 0.2261,
+            "p99": 0.3734,
+            "max": 0.4224
+          },
+          "decision1.persisted.task_age_at_claim": {
+            "n": 50,
+            "p50": 1730.9945,
+            "p95": 1806.578,
+            "p99": 1813.048,
+            "max": 1815.057
+          },
+          "decision2.history_ack_to_receive": {
+            "n": 50,
+            "p50": 1530.5035,
+            "p95": 1729.271,
+            "p99": 1745.047,
+            "max": 1747.674
+          },
+          "decision2.persisted.ack_to_discovery_wall": {
+            "n": 50,
+            "p50": 0.2863,
+            "p95": 1.0675,
+            "p99": 1.2204,
+            "max": 1.3249
+          },
+          "decision2.persisted.claim_to_history_attempt": {
+            "n": 50,
+            "p50": 0.0592,
+            "p95": 0.1595,
+            "p99": 0.3074,
+            "max": 0.4017
+          },
+          "decision2.persisted.discovered_to_head": {
+            "n": 50,
+            "p50": 1518.461,
+            "p95": 1715.0452,
+            "p99": 1737.8168,
+            "max": 1744.336
+          },
+          "decision2.persisted.head_to_claim": {
+            "n": 50,
+            "p50": 7.1407,
+            "p95": 53.1655,
+            "p99": 55.4895,
+            "max": 55.7989
+          },
+          "decision2.persisted.history_attempt_to_receive_wall": {
+            "n": 50,
+            "p50": 0.5704,
+            "p95": 1.5012,
+            "p99": 1.6344,
+            "max": 2.666
+          },
+          "decision2.persisted.history_attempt_to_return": {
+            "n": 50,
+            "p50": 12.125,
+            "p95": 54.2504,
+            "p99": 56.1406,
+            "max": 58.5757
+          },
+          "decision2.persisted.persisted_to_claim": {
+            "n": 50,
+            "p50": 1530.907,
+            "p95": 1731.1596,
+            "p99": 1744.8707,
+            "max": 1747.665
+          },
+          "decision2.persisted.persisted_to_discovered": {
+            "n": 50,
+            "p50": 0.9521,
+            "p95": 1.9691,
+            "p99": 1.9695,
+            "max": 2.4844
+          },
+          "decision2.persisted.registered_polls_at_head": {
+            "n": 50,
+            "p50": 0.0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          },
+          "decision2.persisted.registration_to_claim": {
+            "n": 50,
+            "p50": 0.0334,
+            "p95": 0.2663,
+            "p99": 0.3892,
+            "max": 0.4611
+          },
+          "decision2.persisted.task_age_at_claim": {
+            "n": 50,
+            "p50": 1536.905,
+            "p95": 1734.501,
+            "p99": 1749.032,
+            "max": 1751.832
+          }
+        }
+      }
+    }
+  ],
+  "trace_on_vs_off_change_pct_by_pair": [
+    {
+      "workflows_per_s": -8.646155943347377,
+      "p95_ms": 5.4104721860505745,
+      "p99_ms": 8.912462820363643,
+      "matching_cpu_s_per_1000": 9.557008742186234
+    },
+    {
+      "workflows_per_s": 2.104464471454426,
+      "p95_ms": -6.267484888125985,
+      "p99_ms": -10.335860008855535,
+      "matching_cpu_s_per_1000": 11.347045379677034
+    }
+  ]
+}

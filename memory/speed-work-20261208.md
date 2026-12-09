@@ -350,3 +350,11 @@ largest tail gap between Matching acknowledging a decision and History
 receiving its task-start RPC. The next experiment traces decision
 persistence, discovery, claim, and the outgoing RPC in native Matching.
 [Profiling results and reproducible evidence](evidence/v051-throughput-20261209.md)
+
+Native Matching tracing put the decision tail in the backlog behind the
+dispatch head. Median task discovery was below one millisecond and the
+tail decisions spent 1.52–1.84 seconds reaching the head. The same-image
+two-versus-four-poller trial raised MySQL CPU per completion in both
+pairs and had higher p99 in both. Keep the two-poller workload and measure
+MySQL connection churn and per-workflow statement work next.
+[Matching trace and poller comparison](evidence/matching-decision-trace-20261209.md)
