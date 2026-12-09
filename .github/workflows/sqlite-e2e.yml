@@ -381,7 +381,7 @@ jobs:
         with:
           name: sqlite-e2e-out
           path: |
-            out
+            out/**
             !out/cadence-cli
             !out/cadence-sql-tool
           retention-days: 3

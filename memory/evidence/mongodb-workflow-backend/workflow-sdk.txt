@@ -1,0 +1,16 @@
+run: https://github.com/auenkr/cadence-rust/actions/runs/48206669004
+head: 731b0254be40f4b8e03c72e24a27e16470baac33
+conclusion: success
+dispatch input: mongodb_workflow_store=true
+SDK samples: cc365fe999740e61b1bca45816fedd5b6adaa876
+
+Rust service SHA256 (Build Rust services):
+ab23fe76ca43f85cb15f9df103a646e713c27210317592dc8c69a005ef13204d  cadence-server
+932acea4a42e5a11123be798fdc2200f4a13e0e55dee3857805eca6177c61202  cadence-history
+af83ca5413c9c4290e701f2dd6e5d49dfb631ff1504aecf615fba80e5e72f936  cadence-worker
+
+Rust Matching, History, Frontend and Worker ran with MongoDB as the default and basic visibility datastore. MongoDB ran as an authenticated single-node replica set.
+The Worker checks and SDK samples steps succeeded. The SDK recipes completed Hello World, timer and child-parent workflows, and observed a signal event in workflow history.
+The MongoDB execution checkpoint matched before and after restarting MongoDB and the Rust services. The checkpoint required persisted execution, history and Matching queue documents.
+The restart step reported two completed Hello World workflows, including the one started after restart.
+This gate still installed the unused SQLite schema. The subsequent recovery gate omits that setup and checks that the Rust services create no SQLite databases.

@@ -32,12 +32,12 @@ fn connect(database: &str) -> MongoDb {
 fn mongodb_standalone_rejects_workflow_persistence() {
     use cadence_persistence::mongodb::{MongoMatchingTaskStore, MongoTopologyError};
 
-    let db = connect("cadence_standalone");
-    let (read, write) = db.config_bindings().unwrap();
+    let (read, write) = connect("cadence_standalone").config_bindings().unwrap();
     let row = entry(1, 1).row;
     write(1, &row).unwrap();
     assert_eq!(read(1).unwrap(), Some(row));
 
+    let db = connect("cadence_standalone");
     let Err(error) = MongoMatchingTaskStore::open(
         &db,
         cadence_persistence::matching_blob::BlobEncoding::ThriftRW,

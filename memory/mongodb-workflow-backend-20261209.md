@@ -31,6 +31,25 @@ Frontend, Matching, History and Worker resolve the dedicated client. The startup
 
 Basic visibility can use a separate MongoDB datastore by setting `persistence.visibilityStore` to its name. History writes visibility rows and Frontend reads them. The SDK visibility gate uses SQLite for workflow state and tests both MongoDB roles together. The workflow datastore candidate selects MongoDB through `persistence.defaultStore` and uses MongoDB for basic visibility too. That path requires an authenticated writable replica set when configured with credentials. MongoDB remains unsupported for `advancedVisibilityStore`. The dedicated dynamic configuration datastore selector must name a datastore distinct from the workflow and visibility stores.
 
+For an all-MongoDB deployment, set both persistence roles in the service configuration:
+
+```yaml
+persistence:
+  defaultStore: mongo-workflow
+  visibilityStore: mongo-workflow
+  datastores:
+    mongo-workflow:
+      nosql:
+        pluginName: mongodb
+        hosts: mongo-1.example.net,mongo-2.example.net,mongo-3.example.net
+        port: 27017
+        user: cadence
+        password: ${CADENCE_MONGODB_PASSWORD}
+        keyspace: cadence_workflow
+```
+
+Retain the deployment's History shard count, cluster metadata, and service addresses. Every configured seed and every host advertised by the replica set must resolve from the Rust services. Startup creates collections and verifies indexes, including uniqueness and TTL indexes. Give the service identity collection and index creation privileges in the database in addition to read and write access. The SQLite workflow schema is unnecessary for this configuration. The checked-in `schema/mongodb/schema.json` is the schema used by the Go-compatible config oracle. The workflows' collections and indexes are declared alongside their Rust store implementations.
+
 ## Native storage checkpoints
 
 - `MongoShardStore` implements `ShardStore` using the shard ID as the collection key and an atomic predicate on the persisted range ID. Writes use majority acknowledgment, and lost ownership returns the persisted range.
@@ -65,8 +84,12 @@ The workflow adapters require a MongoDB replica set. The CI lane starts an authe
 | [SDK with MongoDB basic visibility and config, SQLite workflow state](https://github.com/auenkr/cadence-rust/actions/runs/48205122456) | `6e77935824ad749359eb4f55bd9e8ea56c94b4dd` | Success. SDK Hello World, timer, child workflow, and signal samples passed. The first Hello World visibility row remained readable after restart, and a second Hello World completed. See [binary hashes and database results](evidence/mongodb-workflow-backend/sqlite-visibility-sdk.txt). |
 | [Execution contract and History task DLQ on a replica set](https://github.com/auenkr/cadence-rust/actions/runs/48205257982) | `d61d19eec2f932c049819997baee09adcf57364f` | Success. Includes strict task range bounds, cross-cluster partition isolation, domain queue and audit, and Matching scanner coverage. See [binary hash and exit codes](evidence/mongodb-workflow-backend/execution-contract.txt). |
 | [Semaphore ownership and waiters on a replica set](https://github.com/auenkr/cadence-rust/actions/runs/48206060298) | `3d4229d32c577593c920562b9571e8b7e1bcffb1` | Success. Includes concurrent bucket claims, owner uniqueness, stale batch rollback, and release after restart. See [binary hash and exit codes](evidence/mongodb-workflow-backend/semaphores-replica-set.txt). |
-| [Full MongoDB SDK gate](https://github.com/auenkr/cadence-rust/actions/runs/48206669004) | `731b0254be40f4b8e03c72e24a27e16470baac33` | In progress. |
+| [Full MongoDB SDK gate](https://github.com/auenkr/cadence-rust/actions/runs/48206669004) | `731b0254be40f4b8e03c72e24a27e16470baac33` | Success. Go SDK Hello World, timer, child workflow and signal samples ran using the Rust services. The execution checkpoint survived restart and a new Hello World completed. See [binary hashes and outcomes](evidence/mongodb-workflow-backend/workflow-sdk.txt). |
 | [Fresh-target workspace gate for runtime wiring](https://github.com/auenkr/cadence-rust/actions/runs/48206846051) | `4b95740d404ee5ac96e1da9b92a0532c0a8c4a92` | In progress. |
+| [Queued signal recovery](https://github.com/auenkr/cadence-rust/actions/runs/48207248384) | `51e8f3db854b84b598bca77d955d31b2335f2236` | In progress. |
+| [Queued signal recovery without a SQLite schema](https://github.com/auenkr/cadence-rust/actions/runs/48207543289) | `069ae12cdef7d5b2c8bb134649921da791c38f1f` | In progress. |
+| [Replica-set and standalone gate before test fix](https://github.com/auenkr/cadence-rust/actions/runs/48207721110) | `32012fd6791f4cb8fb4fa879a1f6d94ea382894c` | Clippy rejected the standalone test because it reused a client consumed by the config binding. The test now opens its workflow client independently. |
+| [Fresh-target workspace gate after typed topology errors](https://github.com/auenkr/cadence-rust/actions/runs/48207861376) | `32012fd6791f4cb8fb4fa879a1f6d94ea382894c` | In progress. |
 
 ## Reproduce
 
