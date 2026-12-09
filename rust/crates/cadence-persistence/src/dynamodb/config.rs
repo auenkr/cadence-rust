@@ -1,6 +1,7 @@
 use crate::config_store::{ConfigStoreRow, ConfigWriteError};
 
-use super::{binary, get_i64, get_str, key, number, sdk_error, string, take_bytes, DynamoTable};
+use super::publish::{load_row_data, Publication};
+use super::{get_i64, get_str, key, number, sdk_error, string, DynamoTable};
 
 /// Versioned dynamic and operational config rows. A row's logical version is
 /// its ordering key and an existing version cannot be overwritten.
@@ -26,13 +27,13 @@ impl DynamoConfigStore {
             .send()
             .await
             .map_err(sdk_error)?;
-        let Some(mut row) = output.items.unwrap_or_default().pop() else {
+        let Some(row) = output.items.unwrap_or_default().pop() else {
             return Ok(None);
         };
         Ok(Some(ConfigStoreRow {
             version: get_i64(&row, "version")?,
             encoding: get_str(&row, "encoding")?.to_owned(),
-            data: take_bytes(&mut row, "data")?,
+            data: load_row_data(&self.table, row).await?,
         }))
     }
 
@@ -46,23 +47,28 @@ impl DynamoConfigStore {
             &format!("{:016x}", super::ordered_i64(row.version)),
         );
         item.insert("version".into(), number(row.version));
-        item.insert("data".into(), binary(row.data.clone()));
         item.insert("encoding".into(), string(&row.encoding));
-        let put = self
-            .table
-            .insert(item)
-            .map_err(|error| ConfigWriteError::Other(error.to_string()))?;
-        self.table.transact(vec![put]).await.map_err(|error| {
+        let mut publication = Publication::unfenced(&self.table);
+        publication
+            .save_row_data(&mut item, row.data.clone())
+            .map_err(write_error)?;
+        publication.add(self.table.insert(item).map_err(write_error)?);
+        let result = publication.publish_rows().await.map_err(write_error)?;
+        result.map_err(|error| {
             if error.canceled_at(0) {
                 ConfigWriteError::ConditionFailed(format!(
                     "config row type {row_type} version {} already exists",
                     row.version
                 ))
             } else {
-                ConfigWriteError::Other(error.to_string())
+                write_error(error)
             }
         })
     }
+}
+
+fn write_error(error: impl std::fmt::Display) -> ConfigWriteError {
+    ConfigWriteError::Other(error.to_string())
 }
 
 fn config_partition(row_type: i32) -> String {
