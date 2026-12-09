@@ -82,6 +82,24 @@ The middle half of measured completion timestamps had stock → idle 20 rates of
 
 [Run 48329146653](https://github.com/auenkr/cadence-rust/actions/runs/48329146653) repeats the identical-image pairing at workflow head `fbb6f96024be7ed93062dc3522aa9da5b86b0f5e` with two alternating pairs and 6,000 measured workflows per cell. The warmup, workload, runner class and quotas match the short pair. The longer window checks whether the full-window gain persists after the first completion burst.
 
+Run 48329146653 passed on standard runner 1000012303, an AMD EPYC 9V45 with four vCPUs and `ubuntu26 20261129.15.1`. The image, Rust and SDK binary hashes, MySQL image and durability settings matched the short run. The downloaded extraction reproduced the hosted summary byte for byte, SHA256 `9c03b579bedc223d7bd72907d05f4169a5134abea0c58b842aa7c7c4514ebcbc`. [Raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48329146653/artifacts/16299346392) · [Verified extraction](v051-throughput/mysql-pool-idle-long-ab.json)
+
+| Pair and arm | Full / middle-half workflows/s | Workflow p95 / p99 ms | MySQL / History / total CPU-s per 1,000 | History / MySQL / SDK peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 1 stock | 71.14 / 62.87 | 3,553 / 4,573 | 15.35 / 11.88 / 34.10 | 193.8 / 598.2 / 39.0 |
+| 1 idle 20 | 91.80 / 89.86 | 2,182 / 2,242 | 11.77 / 8.44 / 27.36 | 175.4 / 597.5 / 39.3 |
+| 2 idle 20 | 112.16 / 112.59 | 1,739 / 1,782 | 10.12 / 6.76 / 22.31 | 175.9 / 591.8 / 38.3 |
+| 2 stock | 68.90 / 59.63 | 3,356 / 4,188 | 18.06 / 11.02 / 35.04 | 193.8 / 603.1 / 38.3 |
+
+Each cell completed all 6,000 workflows with zero errors. Full-window throughput improved 29.0% and 62.8%. Middle-half throughput improved 42.9% and 88.8%. p99 fell 51.0% and 57.5%, and MySQL CPU per completion fell 23.3% and 44.0%. The parameter's effect persisted well beyond the first completion decile. The magnitude varied with the runner, a different MySQL CPU throttle regime, and the two fresh-database pairs. In the long run MySQL throttled in 18/844 and 330/871 periods on stock versus 2/654 and 0/535 on idle 20.
+
+| Pair | History opens / disconnects, stock → idle 20 | Default-store sync setup lookups | Visibility sync setup lookups | Global stmt prepares / executes | Global explicit commits | MySQL peak connected |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 25,420 / 25,418 → 3,928 / 3,910 | 22,832 → 68 | 2,614 → 3,902 | 200,223 / 440,939 → 6,170 / 430,484 | 49,980 → 48,929 | 44 → 44 |
+| 2 | 26,478 / 26,476 → 4,178 / 4,160 | 23,452 → 44 | 3,062 → 4,157 | 204,939 / 442,373 → 7,517 / 427,966 | 49,628 → 48,400 | 74 → 46 |
+
+History ended both idle-20 cells with 24 open sockets. It ended both stock cells with six. All cells recorded zero aborted clients, failed connects and max-connection errors. Visibility accounted for over 98% of the remaining synchronous packet-limit lookups. Durable History appends and fenced execution mutation still dominate the per-workflow statement count. The fixed two-idle visibility limit is a separate smaller experiment if further churn work is worthwhile.
+
 ## Compatibility gates
 
 | Hosted run | Workflow head | Coverage | Conclusion |
