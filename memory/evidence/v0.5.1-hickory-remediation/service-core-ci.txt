@@ -1,0 +1,12 @@
+lock_git_blob=fa774d2c0ad603c81bf7be5f08388354973ac667
+lock_sha256=0c61c7b0114d94d73c3970176fb77a4f8c0fa0b7f4fd903ab5664ad047126ab3
+head_sha=0b1a49107fcfb6604b0b5f8bb4f368183be0df75
+target=/home/runner/work/_temp/cargo-target-final
+clippy_exit=0
+test_exit=0
+test ringpop_discovery::tests::matches_actual_go_provider_oracle_fixture ... ok
+test ringpop_discovery::tests::system_resolver_can_be_initialized_and_dropped_inside_tokio ... ok
+test ringpop_discovery::tests::system_srv_queries_use_fresh_answers_and_report_missing_records ... ok
+test result: ok. 322 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 60.29s
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.13s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
