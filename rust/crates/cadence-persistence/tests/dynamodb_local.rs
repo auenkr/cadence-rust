@@ -800,19 +800,19 @@ async fn verify_mutation_receipts(client: &Client, store: &DynamoExecutionStore)
             .tasks,
         vec![task(5)]
     );
-    let batches = client
+    let pending = client
         .query()
         .table_name(TEST_TABLE)
         .key_condition_expression("pk = :pk")
         .expression_attribute_values(
             ":pk",
-            AttributeValue::S(format!("history-task-batches#{SHARD}")),
+            AttributeValue::S(format!("history-task-pending#{SHARD}#1#1")),
         )
         .consistent_read(true)
         .send()
         .await
         .unwrap();
-    assert_eq!(batches.items().len(), 1);
+    assert_eq!(pending.items().len(), 1);
 }
 
 async fn verify_conflict_reset_receipts(client: &Client, store: &DynamoExecutionStore) {
