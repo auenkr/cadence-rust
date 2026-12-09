@@ -976,23 +976,21 @@ pub struct ShardedNosqlConfig {
 
 impl PersistenceConfig {
     pub fn validate_mongodb_roles(&self) -> Result<(), MongoDatastoreError> {
-        for (role, name) in [
-            ("defaultStore", &self.default_store),
-            ("advancedVisibilityStore", &self.advanced_visibility_store),
-        ] {
-            if self
-                .datastores
-                .get(name)
-                .and_then(|store| store.nosql.as_ref())
-                .is_some_and(|nosql| nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME)
-            {
-                return Err(MongoDatastoreError::UnsupportedRole {
-                    store: name.clone(),
-                    role,
-                });
-            }
+        if self.datastores.get(&self.advanced_visibility_store)
+            .and_then(|store| store.nosql.as_ref())
+            .is_some_and(|nosql| nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME) {
+            return Err(MongoDatastoreError::UnsupportedRole {
+                store: self.advanced_visibility_store.clone(), role: "advancedVisibilityStore",
+            });
         }
-        self.mongodb_visibility_config()?;
+        let visibility = self.mongodb_visibility_config()?;
+        if self.datastores.get(&self.default_store).and_then(|store| store.nosql.as_ref())
+            .is_some_and(|nosql| nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME)
+            && !self.visibility_store.is_empty() && visibility.is_none() {
+            return Err(MongoDatastoreError::UnsupportedRole {
+                store: self.visibility_store.clone(), role: "visibilityStore",
+            });
+        }
         Ok(())
     }
 
@@ -1028,7 +1026,7 @@ impl PersistenceConfig {
             return Ok(None);
         }
         self.validate_mongodb_roles()?;
-        if name == self.visibility_store {
+        if name == self.visibility_store || name == self.default_store {
             return Err(MongoDatastoreError::InvalidConfigStore(name.into()));
         }
         let store = self
@@ -1935,11 +1933,11 @@ persistence:
             persistence.mongodb_config_store(&client.datastore),
             Err(MongoDatastoreError::InvalidConfigStore(_))
         ));
-        persistence.default_store = "settings".into();
+        persistence.advanced_visibility_store = "settings".into();
         assert!(matches!(
             persistence.validate_mongodb_roles(),
             Err(MongoDatastoreError::UnsupportedRole {
-                role: "defaultStore",
+                role: "advancedVisibilityStore",
                 ..
             })
         ));

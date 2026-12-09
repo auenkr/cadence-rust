@@ -80,6 +80,7 @@ pub struct MongoMatchingTaskStore {
     lists: Collection<StoredTaskList>,
     tasks: Collection<StoredTask>,
     encoding: BlobEncoding,
+    config: Option<crate::config_store::ConfigStoreBindings>,
 }
 
 impl MongoMatchingTaskStore {
@@ -89,6 +90,7 @@ impl MongoMatchingTaskStore {
             lists: db.database.collection(TASK_LISTS),
             tasks: db.database.collection(TASKS),
             encoding,
+            config: None,
         };
         outside_runtime(|| -> anyhow::Result<()> {
             db.require_replica_set()?;
@@ -111,6 +113,11 @@ impl MongoMatchingTaskStore {
         Ok(store)
     }
 
+    pub fn with_config_store(mut self, config: crate::config_store::ConfigStoreBindings) -> Self {
+        self.config = Some(config);
+        self
+    }
+
     fn task_list(&self, id: &Document) -> Result<Option<StoredTaskList>> {
         self.lists
             .find_one(doc! { "_id": id })
@@ -127,6 +134,18 @@ impl MongoMatchingTaskStore {
 }
 
 impl MatchingTaskStore for MongoMatchingTaskStore {
+    fn fetch_latest_config(
+        &self, row_type: i32,
+    ) -> std::result::Result<Option<crate::config_store::ConfigStoreRow>, String> {
+        MatchingTaskStoreBytes::fetch_latest_config(self, row_type)
+    }
+
+    fn insert_config(
+        &self, row_type: i32, row: &crate::config_store::ConfigStoreRow,
+    ) -> std::result::Result<(), crate::config_store::ConfigWriteError> {
+        MatchingTaskStoreBytes::insert_config(self, row_type, row)
+    }
+
     fn get_task_list(&self, key: &TaskListKey) -> legacy::Result<TaskListRecord> {
         MatchingTaskStoreBytes::get_task_list(self, &key.clone().into())
             .map_err(legacy_error)?
@@ -388,6 +407,22 @@ fn driver_error(error: DriverError) -> E {
 }
 
 impl MatchingTaskStoreBytes for MongoMatchingTaskStore {
+    fn fetch_latest_config(
+        &self, row_type: i32,
+    ) -> std::result::Result<Option<crate::config_store::ConfigStoreRow>, String> {
+        let (fetch, _) = self.config.as_ref().ok_or_else(|| "MongoDB cluster configuration store is unavailable".to_owned())?;
+        fetch(row_type)
+    }
+
+    fn insert_config(
+        &self, row_type: i32, row: &crate::config_store::ConfigStoreRow,
+    ) -> std::result::Result<(), crate::config_store::ConfigWriteError> {
+        let (_, insert) = self.config.as_ref().ok_or_else(|| crate::config_store::ConfigWriteError::Other(
+            "MongoDB cluster configuration store is unavailable".into(),
+        ))?;
+        insert(row_type, row)
+    }
+
     fn get_task_list(&self, key: &TaskListKeyBytes) -> Result<TaskListRecordBytes> {
         outside_runtime(|| {
             self.task_list(&queue_key(key, key.domain_id))?

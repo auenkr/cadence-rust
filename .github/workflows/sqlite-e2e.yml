@@ -17,6 +17,10 @@ on:
         description: Keep workflow state on SQLite and persist basic visibility in MongoDB
         type: boolean
         default: false
+      mongodb_workflow_store:
+        description: Run all Rust services with MongoDB workflow persistence
+        type: boolean
+        default: false
 concurrency:
   group: sqlite-e2e-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: true
@@ -72,15 +76,30 @@ jobs:
           $t -pl sqlite --db cadence_visibility.db update-schema -d $s/visibility/versioned
           ls -la
       - name: Configure MongoDB datastores
-        if: inputs.mongodb_config_store || inputs.mongodb_visibility_store
+        if: inputs.mongodb_config_store || inputs.mongodb_visibility_store || inputs.mongodb_workflow_store
         env:
           MONGODB_CONFIG_STORE: ${{ inputs.mongodb_config_store }}
           MONGODB_VISIBILITY_STORE: ${{ inputs.mongodb_visibility_store }}
+          MONGODB_WORKFLOW_STORE: ${{ inputs.mongodb_workflow_store }}
         run: |
           set -euo pipefail
           config="$WORK/config/development_sqlite.yaml"
+          if [[ "$MONGODB_WORKFLOW_STORE" == true ]]; then
+            sed -i 's/^  defaultStore: sqlite-default$/  defaultStore: mongodb-workflow/; s/^  visibilityStore: sqlite-visibility$/  visibilityStore: mongodb-workflow/' "$config"
+            grep -qx '  defaultStore: mongodb-workflow' "$config"
+            cat >> "$config" <<'YAML'
+              mongodb-workflow:
+                nosql:
+                  pluginName: mongodb
+                  hosts: localhost
+                  port: 27017
+                  user: root
+                  password: cadence
+                  keyspace: cadence_workflow
+          YAML
+          fi
           if [[ "$MONGODB_VISIBILITY_STORE" == true ]]; then
-            sed -i 's/^  visibilityStore: sqlite-visibility$/  visibilityStore: mongodb-visibility/' "$config"
+            sed -i 's/^  visibilityStore: .*$/  visibilityStore: mongodb-visibility/' "$config"
             grep -qx '  visibilityStore: mongodb-visibility' "$config"
             cat >> "$config" <<'YAML'
               mongodb-visibility:
@@ -109,13 +128,31 @@ jobs:
               datastore: mongodb-config
           YAML
           fi
+          mount=()
+          args=(--wiredTigerCacheSizeGB 0.25)
+          if [[ "$MONGODB_WORKFLOW_STORE" == true ]]; then
+            openssl rand -base64 756 > "$RUNNER_TEMP/mongodb-key"
+            chmod 400 "$RUNNER_TEMP/mongodb-key"
+            sudo chown 999:999 "$RUNNER_TEMP/mongodb-key"
+            mount=(-v "$RUNNER_TEMP/mongodb-key:/cadence-mongodb-key:ro")
+            args+=(--replSet rs0 --keyFile /cadence-mongodb-key --bind_ip_all)
+          fi
           docker run -d --name cadence-sqlite-mongodb \
             --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048 \
             -p 127.0.0.1:27017:27017 -e MONGO_INITDB_ROOT_USERNAME=root -e MONGO_INITDB_ROOT_PASSWORD=cadence \
-            mongo:7.0 --wiredTigerCacheSizeGB 0.25
+            "${mount[@]}" mongo:7.0 "${args[@]}"
+          mongo_admin() {
+            docker exec cadence-sqlite-mongodb mongosh --quiet --authenticationDatabase admin -u root -p cadence --eval "$1"
+          }
+          if [[ "$MONGODB_WORKFLOW_STORE" == true ]]; then
+            for attempt in {1..30}; do
+              if mongo_admin 'if (!db.hello().isreplicaset) quit(1)' > /dev/null 2>&1; then break; fi
+              sleep 2
+            done
+            mongo_admin 'const result = rs.initiate({_id:"rs0", members:[{_id:0,host:"localhost:27017"}]}); if (!result.ok) quit(1); printjson(result)' > out/mongodb-replica-init.json
+          fi
           for attempt in {1..30}; do
-            if docker exec cadence-sqlite-mongodb mongosh --quiet --authenticationDatabase admin -u root -p cadence \
-              --eval 'if (!db.runCommand({ ping: 1 }).ok) quit(1)' > /dev/null 2>&1; then exit 0; fi
+            if mongo_admin 'if (!db.hello().isWritablePrimary) quit(1)' > /dev/null 2>&1; then exit 0; fi
             sleep 2
           done
           exit 1
@@ -205,6 +242,7 @@ jobs:
         env:
           MONGODB_CONFIG_STORE: ${{ inputs.mongodb_config_store }}
           MONGODB_VISIBILITY_STORE: ${{ inputs.mongodb_visibility_store }}
+          MONGODB_WORKFLOW_STORE: ${{ inputs.mongodb_workflow_store }}
         run: |
           T=$CARGO_TARGET_DIR/debug
           pkill -f "$T/cadence-" || true
@@ -214,7 +252,18 @@ jobs:
               cadence_visibility --eval 'const row = db.workflow_visibility.findOne({workflow_id:/^helloworld_/, closed: true}); if (!row || !row.closure || !row.closure.history_length) quit(1); printjson({run_id: row.run_id, closed: row.closed, history_length: row.closure.history_length})' \
               > "$GITHUB_WORKSPACE/out/mongodb-visibility-before-restart.json" || exit 1
           fi
-          if [[ "$MONGODB_CONFIG_STORE" == true || "$MONGODB_VISIBILITY_STORE" == true ]]; then
+          mongo_workflow_checkpoint() {
+            docker exec cadence-sqlite-mongodb mongosh --quiet --authenticationDatabase admin -u root -p cadence \
+              cadence_workflow --eval '
+                const row = db.workflow_executions.findOne({"_id.workflow_id":/^helloworld_/});
+                if (!row || row.next_event_id < 2 || db.history_nodes.countDocuments() === 0 || db.matching_task_lists.countDocuments() === 0) quit(1);
+                printjson({execution: row._id, next_event_id: row.next_event_id});
+              '
+          }
+          if [[ "$MONGODB_WORKFLOW_STORE" == true ]]; then
+            mongo_workflow_checkpoint > "$GITHUB_WORKSPACE/out/mongodb-workflow-before-restart.json" || exit 1
+          fi
+          if [[ "$MONGODB_CONFIG_STORE" == true || "$MONGODB_VISIBILITY_STORE" == true || "$MONGODB_WORKFLOW_STORE" == true ]]; then
             docker restart cadence-sqlite-mongodb
           fi
           cd $WORK
@@ -227,6 +276,12 @@ jobs:
           for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/7833) 2>/dev/null && break; sleep 3; done
           sleep 15
           cli=$GITHUB_WORKSPACE/out/cadence-cli
+          if [[ "$MONGODB_WORKFLOW_STORE" == true ]]; then
+            mongo_workflow_checkpoint > "$GITHUB_WORKSPACE/out/mongodb-workflow-after-restart.json" || exit 1
+            cmp "$GITHUB_WORKSPACE/out/mongodb-workflow-before-restart.json" \
+              "$GITHUB_WORKSPACE/out/mongodb-workflow-after-restart.json" || exit 1
+            nohup $T/cadence-worker $common start --services worker > "$GITHUB_WORKSPACE/out/worker-2.log" 2>&1 &
+          fi
           if [[ "$MONGODB_VISIBILITY_STORE" == true ]]; then
             docker exec cadence-sqlite-mongodb mongosh --quiet --authenticationDatabase admin -u root -p cadence \
               cadence_visibility --eval 'const row = db.workflow_visibility.findOne({workflow_id:/^helloworld_/, closed: true}); if (!row || !row.closure || !row.closure.history_length) quit(1); printjson({run_id: row.run_id, closed: row.closed, history_length: row.closure.history_length})' \
@@ -254,7 +309,7 @@ jobs:
           pkill -f "$CARGO_TARGET_DIR/debug/cadence-" || true
           tail -50 out/*.log || true
       - name: Remove the MongoDB container
-        if: always() && (inputs.mongodb_config_store || inputs.mongodb_visibility_store)
+        if: always() && (inputs.mongodb_config_store || inputs.mongodb_visibility_store || inputs.mongodb_workflow_store)
         run: |
           if docker inspect cadence-sqlite-mongodb > /dev/null 2>&1; then
             docker logs --tail 100 cadence-sqlite-mongodb > out/mongodb-config-container.log 2>&1

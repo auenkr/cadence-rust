@@ -147,7 +147,8 @@ fn metadata_source_error(error: MatchingDomainMetadataError) -> DomainMetadataSo
         | MatchingDomainMetadataError::MySqlAsync(_)
         | MatchingDomainMetadataError::MySqlPool(_)
         | MatchingDomainMetadataError::Postgres(_)
-        | MatchingDomainMetadataError::Cassandra(_) => true,
+        | MatchingDomainMetadataError::Cassandra(_)
+        | MatchingDomainMetadataError::MongoDb(_) => true,
         _ => false,
     };
     let class = match &error {
@@ -161,6 +162,36 @@ fn metadata_source_error(error: MatchingDomainMetadataError) -> DomainMetadataSo
         message: error.to_string(),
         retryable,
         class,
+    }
+}
+
+impl DomainMetadataSource for cadence_persistence::mongodb::MongoDomainStore {
+    fn metadata_version(&self, _timeout: Duration) -> Result<i64, DomainMetadataSourceError> {
+        use cadence_persistence::matching_domain_metadata::GoSqlDomainPersistence;
+        self.get_metadata_version().map_err(metadata_source_error)
+    }
+
+    fn list_domains(
+        &self, page_size: usize, next_page_token: Option<&[u8]>, _timeout: Duration,
+    ) -> Result<DomainMetadataPage, DomainMetadataSourceError> {
+        use cadence_persistence::matching_domain_metadata::GoSqlDomainPersistence;
+        let page_size = i32::try_from(page_size)
+            .map_err(|_| DomainMetadataSourceError::permanent("domain page size exceeds i32"))?;
+        let page = GoSqlDomainPersistence::list_domains(self, page_size, next_page_token)
+            .map_err(metadata_source_error)?;
+        for domain in &page.domains {
+            validate_typed_domain_config(domain)?;
+        }
+        Ok(DomainMetadataPage { domains: page.domains, next_page_token: page.next_page_token })
+    }
+
+    fn get_domain(
+        &self, name: Option<&str>, id: Option<&str>, _timeout: Duration,
+    ) -> Result<MatchingDomainMetadata, DomainMetadataSourceError> {
+        use cadence_persistence::matching_domain_metadata::GoSqlDomainPersistence;
+        let domain = GoSqlDomainPersistence::get_domain(self, name, id).map_err(metadata_source_error)?;
+        validate_typed_domain_config(&domain)?;
+        Ok(domain)
     }
 }
 

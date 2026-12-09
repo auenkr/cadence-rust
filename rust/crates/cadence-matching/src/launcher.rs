@@ -1718,6 +1718,12 @@ async fn run_with_lifecycle(
 
                 state.admin.workflow_deletion =
                     configured_matching_stores.as_ref().and_then(|stores| {
+                        if let Some(mongodb) = stores.history_mongodb.as_ref() {
+                            return Some(WorkflowDeletionStores {
+                                executions: mongodb.executions.clone(),
+                                history: mongodb.history_v2.clone(),
+                            });
+                        }
                         if let Some(cassandra) = stores.history_cassandra.as_ref() {
                             return Some(WorkflowDeletionStores {
                                 executions: cassandra.executions.clone(),
