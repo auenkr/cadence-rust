@@ -1,7 +1,7 @@
 //! Go-compatible Ringpop seed discovery for static, file, DNS, and DNS-SRV modes.
 
 use crate::config::{BootstrapMode, RingpopConfig};
-use hickory_resolver::{error::ResolveErrorKind, Resolver};
+use hickory_resolver::{net::NetError, proto::rr::RData, TokioResolver};
 use rand::Rng;
 use serde::de::{SeqAccess, Visitor};
 use std::{
@@ -9,9 +9,10 @@ use std::{
     fmt, fs,
     net::IpAddr,
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Mutex, OnceLock},
     thread,
 };
+use tokio::runtime::{Builder, Handle, Runtime};
 
 pub trait DiscoverProvider {
     fn hosts(&self) -> Result<Vec<String>, DiscoveryError>;
@@ -141,47 +142,75 @@ pub trait DnsResolver: Send + Sync {
 /// for SRV queries. Queries run on short-lived blocking threads so the
 /// synchronous provider also works from inside a Tokio runtime.
 pub struct SystemDnsResolver {
-    resolver: std::sync::OnceLock<Result<Arc<Resolver>, String>>,
+    resolver: OnceLock<Result<BlockingDnsResolver, String>>,
+}
+
+struct BlockingDnsResolver {
+    resolver: TokioResolver,
+    runtime: Mutex<Runtime>,
+}
+
+impl BlockingDnsResolver {
+    fn new(resolver: TokioResolver) -> std::io::Result<Self> {
+        Ok(Self {
+            resolver,
+            runtime: Mutex::new(Builder::new_current_thread().enable_all().build()?),
+        })
+    }
 }
 
 impl SystemDnsResolver {
     pub fn from_system_conf() -> Self {
         Self {
-            resolver: std::sync::OnceLock::new(),
+            resolver: OnceLock::new(),
         }
     }
 
-    fn resolver(&self) -> Result<Arc<Resolver>, DnsLookupError> {
+    fn resolver(&self) -> Result<&BlockingDnsResolver, DnsLookupError> {
         self.resolver
             .get_or_init(|| {
-                let (config, mut options) = hickory_resolver::system_conf::read_system_conf()
+                let (mut config, mut options) = hickory_resolver::system_conf::read_system_conf()
                     .map_err(|error| error.to_string())?;
+                // Keep trying the configured nameservers after NXDOMAIN, as
+                // Hickory 0.24 did with the system configuration.
+                for server in &mut config.name_servers {
+                    server.trust_negative_responses = false;
+                }
                 // Go's net.DefaultResolver does not keep an in-process answer cache.
                 options.cache_size = 0;
-                Resolver::new(config, options)
-                    .map(Arc::new)
-                    .map_err(|error| error.to_string())
+                let resolver = TokioResolver::builder_with_config(config, Default::default())
+                    .with_options(options)
+                    .build()
+                    .map_err(|error| error.to_string())?;
+                BlockingDnsResolver::new(resolver).map_err(|error| error.to_string())
             })
-            .clone()
-            .map_err(DnsLookupError::Other)
+            .as_ref()
+            .map_err(|error| DnsLookupError::Other(error.clone()))
     }
 
     fn on_resolver_thread<T: Send + 'static>(
         &self,
-        query: impl FnOnce(Arc<Resolver>) -> Result<T, hickory_resolver::error::ResolveError> + Send,
+        query: impl AsyncFnOnce(&TokioResolver) -> Result<T, NetError> + Send,
     ) -> Result<T, DnsLookupError> {
         thread::scope(|scope| {
             scope
                 .spawn(move || {
-                    // Construct Hickory's owned Tokio runtime on this blocking
-                    // thread too; callers may themselves be inside Tokio.
+                    // Keep Hickory's connections on the same runtime across
+                    // synchronous calls, including calls from inside Tokio.
                     let resolver = self.resolver()?;
-                    query(resolver).map_err(|error| match error.kind() {
-                        // Go LookupHost treats both NXDOMAIN and successful
-                        // responses without A/AAAA records as not-found.
-                        ResolveErrorKind::NoRecordsFound { .. } => DnsLookupError::NotFound,
-                        _ => DnsLookupError::Other(error.to_string()),
-                    })
+                    let runtime = resolver
+                        .runtime
+                        .lock()
+                        .map_err(|error| DnsLookupError::Other(error.to_string()))?;
+                    runtime
+                        .block_on(query(&resolver.resolver))
+                        .map_err(|error| {
+                            if error.is_no_records_found() {
+                                DnsLookupError::NotFound
+                            } else {
+                                DnsLookupError::Other(error.to_string())
+                            }
+                        })
                 })
                 .join()
         })
@@ -195,10 +224,9 @@ impl Drop for SystemDnsResolver {
             Some(Ok(resolver)) => resolver,
             Some(Err(_)) | None => return,
         };
-        // Hickory's tokio-runtime feature owns a Tokio Runtime inside Resolver.
         // Tokio panics if that runtime is dropped from within another runtime,
-        // so move the final resolver reference to a plain thread in that case.
-        if tokio::runtime::Handle::try_current().is_ok() {
+        // so move the resolver to a plain thread in that case.
+        if Handle::try_current().is_ok() {
             let _ = thread::spawn(move || drop(resolver)).join();
         } else {
             drop(resolver);
@@ -229,14 +257,13 @@ impl DnsResolver for SystemDnsResolver {
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let host = host.to_owned();
-            self.on_resolver_thread(move |resolver| {
-                resolver.lookup_ip(host).map(|addresses| {
-                    addresses
-                        .into_iter()
-                        .map(|address| address.to_string())
-                        .collect()
-                })
+            self.on_resolver_thread(async |resolver| {
+                Ok(resolver
+                    .lookup_ip(host)
+                    .await?
+                    .into_iter()
+                    .map(|address| address.to_string())
+                    .collect())
             })
         }
     }
@@ -248,18 +275,21 @@ impl DnsResolver for SystemDnsResolver {
         name: &str,
     ) -> Result<Vec<SrvRecord>, DnsLookupError> {
         let query = format!("_{service}._{proto}.{name}");
-        let mut records = self.on_resolver_thread(move |resolver| {
-            resolver.srv_lookup(query).map(|lookup| {
-                lookup
-                    .iter()
-                    .map(|record| SrvRecord {
-                        target: record.target().to_utf8(),
-                        port: record.port(),
-                        priority: record.priority(),
-                        weight: record.weight(),
-                    })
-                    .collect::<Vec<SrvRecord>>()
-            })
+        let mut records = self.on_resolver_thread(async |resolver| {
+            let lookup = resolver.srv_lookup(query).await?;
+            Ok(lookup
+                .answers()
+                .iter()
+                .filter_map(|answer| match &answer.data {
+                    RData::SRV(record) => Some(SrvRecord {
+                        target: record.target.to_utf8(),
+                        port: record.port,
+                        priority: record.priority,
+                        weight: record.weight,
+                    }),
+                    _ => None,
+                })
+                .collect::<Vec<SrvRecord>>())
         })?;
         // Go net.LookupSRV sorts by ascending priority, then RFC 2782 weighted
         // selection within each priority group. Its random order is inherently
@@ -765,7 +795,6 @@ mod tests {
     use super::*;
     use std::collections::VecDeque;
     use std::io::Write;
-    use std::sync::Mutex;
 
     type HostResponseMap = HashMap<String, VecDeque<Result<Vec<String>, DnsLookupError>>>;
     type SrvResponseMap =
@@ -1201,10 +1230,80 @@ mod tests {
     #[tokio::test]
     async fn system_resolver_can_be_initialized_and_dropped_inside_tokio() {
         let resolver = SystemDnsResolver::from_system_conf();
-        resolver
-            .on_resolver_thread(|_| Ok::<_, hickory_resolver::error::ResolveError>(()))
-            .unwrap();
+        resolver.on_resolver_thread(async |_| Ok(())).unwrap();
         drop(resolver);
+    }
+
+    #[tokio::test]
+    async fn system_srv_queries_use_fresh_answers_and_report_missing_records() {
+        use hickory_resolver::{
+            config::{NameServerConfig, ResolverConfig},
+            proto::{
+                op::{Message, OpCode, ResponseCode},
+                rr::{rdata::SRV, Name, Record, RecordType},
+            },
+        };
+        use std::{net::UdpSocket, time::Duration};
+
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let addr = socket.local_addr().unwrap();
+        let mut nameserver = NameServerConfig::udp(addr.ip());
+        nameserver.connections[0].port = addr.port();
+        let config = ResolverConfig::from_parts(None, vec![], vec![nameserver]);
+        let mut builder = TokioResolver::builder_with_config(config, Default::default());
+        builder.options_mut().cache_size = 0;
+        let blocking = BlockingDnsResolver::new(builder.build().unwrap()).unwrap();
+        let resolver = SystemDnsResolver {
+            resolver: OnceLock::from(Ok(blocking)),
+        };
+
+        let server = thread::spawn(move || {
+            for port in [7833, 7933, 0] {
+                let mut buffer = [0_u8; 512];
+                let (len, source) = socket.recv_from(&mut buffer).unwrap();
+                let request = Message::from_vec(&buffer[..len]).unwrap();
+                let query = &request.queries[0];
+                assert_eq!(query.query_type(), RecordType::SRV);
+                assert_eq!(query.name().to_utf8(), "_cadence._tcp.discovery.example.");
+                let mut response = Message::response(request.metadata.id, OpCode::Query);
+                response.add_query(query.clone());
+                if port == 0 {
+                    response.metadata.response_code = ResponseCode::NXDomain;
+                } else {
+                    response.add_answer(Record::from_rdata(
+                        query.name().clone(),
+                        60,
+                        RData::SRV(SRV::new(
+                            1,
+                            2,
+                            port,
+                            Name::from_ascii("matching.example.").unwrap(),
+                        )),
+                    ));
+                }
+                socket.send_to(&response.to_vec().unwrap(), source).unwrap();
+            }
+        });
+
+        for port in [7833, 7933] {
+            assert_eq!(
+                resolver.lookup_srv("cadence", "tcp", "discovery.example."),
+                Ok(vec![SrvRecord {
+                    target: "matching.example.".into(),
+                    port,
+                    priority: 1,
+                    weight: 2,
+                }])
+            );
+        }
+        assert_eq!(
+            resolver.lookup_srv("cadence", "tcp", "discovery.example."),
+            Err(DnsLookupError::NotFound)
+        );
+        server.join().unwrap();
     }
 
     #[test]

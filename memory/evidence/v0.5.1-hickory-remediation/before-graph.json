@@ -1,0 +1,43 @@
+{
+  "hickory": [
+    {
+      "name": "hickory-proto",
+      "version": "0.24.4",
+      "parents": [
+        {
+          "name": "hickory-resolver",
+          "version": "0.24.4"
+        }
+      ]
+    },
+    {
+      "name": "hickory-resolver",
+      "version": "0.24.4",
+      "parents": [
+        {
+          "name": "cadence-matching",
+          "version": "0.1.0"
+        },
+        {
+          "name": "cadence-server",
+          "version": "0.1.0"
+        },
+        {
+          "name": "cadence-service-core",
+          "version": "0.1.0"
+        }
+      ]
+    }
+  ],
+  "mongodb": [
+    {
+      "version": "3.5.1",
+      "active_features": [
+        "bson-3",
+        "compat-3-3-0",
+        "rustls-tls",
+        "sync"
+      ]
+    }
+  ]
+}

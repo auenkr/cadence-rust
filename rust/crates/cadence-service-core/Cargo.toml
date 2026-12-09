@@ -42,7 +42,7 @@ tower = { version = "0.5", features = ["util"] }
 uuid = { version = "1", features = ["v4", "v7"] }
 rand = "0.8"
 if-addrs = "0.13"
-hickory-resolver = { version = "0.24.4", default-features = false, features = ["system-config", "tokio-runtime"] }
+hickory-resolver = { version = "0.26.4", default-features = false, features = ["system-config", "tokio"] }
 libc = "0.2"
 axum-server = { version = "0.8", default-features = false, features = ["tls-rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
