@@ -94,14 +94,34 @@ The workflow adapters require a MongoDB replica set. The CI lane starts an authe
 | [Fresh-target workspace gate after typed topology errors](https://github.com/auenkr/cadence-rust/actions/runs/48208344839) | `8a0926479a90b5ffa173c3010ecf4a5986bf13e0` | Success. Format, workspace Clippy and workspace tests passed with a fresh dedicated target and no Rust cache. The remaining cross-backend checks also passed. |
 | [MongoDB SDK gate tracking the exact workflow and worker](https://github.com/auenkr/cadence-rust/actions/runs/48208589965) | `3860d4bf1120fa4d010c84992f6ac59f3ef08767` | Success. The deployment needed no SQLite database. Signals enqueued with the SDK worker stopped remained in history and the same workflow completed its next decision after restart. A new Hello World also completed. See [service binary hashes and results](evidence/mongodb-workflow-backend/workflow-sdk-recovery.txt). |
 
+## Integration validation
+
+Combined commit `e15bb8de64cb5761d781819271bbe608c1a5fbe0` retains Cassandra's explicit writer-fencing requirement and typed purge metrics. Worker enables the same cleanup and task-list scanner for native MongoDB.
+
+| Gate | Run | Result |
+| --- | --- | --- |
+| Fresh target, formatting, workspace Clippy and tests | [48212357306](https://github.com/auenkr/cadence-rust/actions/runs/48212357306) | Success. Formatting passed. The runner skipped the Rust cache and ran Clippy before workspace tests in a fresh dedicated target directory. The ancillary compatibility checks also passed. |
+| MongoDB persistence and pinned Go config interoperability | [48212357263](https://github.com/auenkr/cadence-rust/actions/runs/48212357263) | Passed all seven cases, including replica-set restart and typed standalone rejection. Rust test binary SHA256 `24a87629344668d63ba48ace692d0e94ebe1fa84403254f86b91421ed3033425`. |
+| All-Rust services with the Go SDK and MongoDB workflow storage | [48212357289](https://github.com/auenkr/cadence-rust/actions/runs/48212357289) | Passed Hello World, timer, child workflow, and signal. The execution checkpoint matched after restart. The signaled workflow progressed on its existing run after restart of MongoDB, the Rust services, and the SDK worker. The gate verified that no SQLite database was created. |
+
+The SDK gate built and launched the following service binaries from the same target directory.
+
+| Binary | SHA256 |
+| --- | --- |
+| `cadence-server` (Frontend and Matching) | `f1567e13514cd4b0ae57e5104dbda01d51a47ad9292b55f108d61a6a19449649` |
+| `cadence-history` | `bb065b3e88082949bb9a2c7b8a40e073beae13f6ddcff96f5679b6b5ab841575` |
+| `cadence-worker` | `397c0052279909903de3825f8536f73e9d72da19315ae5eeb3cf9323da979f14` |
+
+The [integration evidence](evidence/mongodb-workflow-backend/integration.txt) records dispatch inputs, exit codes, and the recovery history event IDs from the hosted artifacts.
+
 ## Reproduce
 
 ```sh
-gh workflow run rust-ci.yml --ref t3/mongodb-workflow-backend -f mongodb_persistence=true
-gh workflow run rust-ci.yml --ref t3/mongodb-workflow-backend -f clean_target=true
-gh workflow run sqlite-e2e.yml --ref t3/mongodb-workflow-backend -f mongodb_config_store=true
-gh workflow run sqlite-e2e.yml --ref t3/mongodb-workflow-backend -f mongodb_visibility_store=true
-gh workflow run sqlite-e2e.yml --ref t3/mongodb-workflow-backend -f mongodb_workflow_store=true
+gh workflow run rust-ci.yml --ref master -f mongodb_persistence=true
+gh workflow run rust-ci.yml --ref master -f clean_target=true
+gh workflow run sqlite-e2e.yml --ref master -f mongodb_config_store=true
+gh workflow run sqlite-e2e.yml --ref master -f mongodb_visibility_store=true
+gh workflow run sqlite-e2e.yml --ref master -f mongodb_workflow_store=true
 ```
 
 The Go MongoDB plugin implements cluster configuration only, so original Go services cannot share a MongoDB workflow datastore. The all-Rust cluster passed the SDK workflows and restart case above. Broader workflow parity, multi-node replica-set failover, and large-scale workload comparisons remain unaudited.

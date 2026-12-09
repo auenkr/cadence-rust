@@ -1,0 +1,35 @@
+Head for all three runs: e15bb8de64cb5761d781819271bbe608c1a5fbe0
+
+Workspace run: https://github.com/auenkr/cadence-rust/actions/runs/48212357306
+Conclusion: success
+Dispatch input: clean_target=true
+Formatting, workspace Clippy, and workspace tests passed. The runner selected a fresh dedicated target and skipped the Rust cache. Clippy completed before workspace tests.
+
+Persistence run: https://github.com/auenkr/cadence-rust/actions/runs/48212357263
+Conclusion: success
+Dispatch input: mongodb_persistence=true
+Go reference: 1942827eba428917911824b8b701d0ff9861fb73
+Rust mongodb_interop SHA256: 24a87629344668d63ba48ace692d0e94ebe1fa84403254f86b91421ed3033425
+clippy.exit: 0
+go-build.exit: 0
+go-seed.exit: 0
+go-verify.exit: 0
+rust-build.exit: 0
+rust-interop.exit: 0
+rust-restart.exit: 0
+rust-standalone.exit: 0
+Rust tests passed: five before restart, one after replica-set restart, and one for the standalone config and typed workflow-storage rejection.
+
+SDK run: https://github.com/auenkr/cadence-rust/actions/runs/48212357289
+Conclusion: success
+Dispatch input: mongodb_workflow_store=true
+SDK samples: cc365fe999740e61b1bca45816fedd5b6adaa876
+cargo-build.exit: 0
+samples.exit: 0
+Rust service SHA256:
+f1567e13514cd4b0ae57e5104dbda01d51a47ad9292b55f108d61a6a19449649  cadence-server
+bb065b3e88082949bb9a2c7b8a40e073beae13f6ddcff96f5679b6b5ab841575  cadence-history
+397c0052279909903de3825f8536f73e9d72da19315ae5eeb3cf9323da979f14  cadence-worker
+MongoDB was the workflow and basic visibility datastore. The gate found no SQLite database files. Hello World, timer, child workflow, and signal passed. A new Hello World completed after restart.
+The execution checkpoint for helloworld_83047c74-3f95-4dc0-b7ab-11c6aedf2c44 matched after restart, including shard 1 and next event ID 12.
+Recovery workflow signal_counter_a7dadb07-17c5-4093-a3a5-341011d22d8f had completed decision event 4 when the SDK worker stopped. The gate sent channelA and channelB signals with payload 3. Both signals remained at events 5 and 7, and the same workflow added DecisionTaskCompleted event 11 after restarting MongoDB, the Rust services, and the SDK worker.
