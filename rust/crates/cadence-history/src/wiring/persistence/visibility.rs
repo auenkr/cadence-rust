@@ -176,32 +176,63 @@ fn mongo_error(error: cadence_persistence::visibility_reader::VisibilityError) -
 
 #[async_trait::async_trait]
 impl VisibilityWriter for MongoVisibilityWriter {
-    async fn record_started_async(&self, mut row: VisibilityWriteRow) -> Result<(), PersistenceError> {
-        let ttl = row.workflow_timeout_seconds.saturating_add(OPEN_EXECUTION_TTL_BUFFER).max(0) as u64;
+    async fn record_started_async(
+        &self,
+        mut row: VisibilityWriteRow,
+    ) -> Result<(), PersistenceError> {
+        let ttl = row
+            .workflow_timeout_seconds
+            .saturating_add(OPEN_EXECUTION_TTL_BUFFER)
+            .max(0) as u64;
         let domain = std::mem::take(&mut row.domain_id);
         let store = self.store.clone();
         tokio::task::spawn_blocking(move || {
-            store.record_started(&domain, mongo_row(row), Some(std::time::Duration::from_secs(ttl)))
+            store
+                .record_started(
+                    &domain,
+                    mongo_row(row),
+                    Some(std::time::Duration::from_secs(ttl)),
+                )
                 .map_err(mongo_error)
-        }).await.map_err(join_err)?
+        })
+        .await
+        .map_err(join_err)?
     }
 
-    async fn record_closed_async(&self, mut row: VisibilityWriteRow) -> Result<(), PersistenceError> {
-        let retention = if row.retention_seconds > 0 { row.retention_seconds } else { DEFAULT_CLOSE_TTL_SECONDS };
+    async fn record_closed_async(
+        &self,
+        mut row: VisibilityWriteRow,
+    ) -> Result<(), PersistenceError> {
+        let retention = if row.retention_seconds > 0 {
+            row.retention_seconds
+        } else {
+            DEFAULT_CLOSE_TTL_SECONDS
+        };
         let domain = std::mem::take(&mut row.domain_id);
         let store = self.store.clone();
         tokio::task::spawn_blocking(move || {
-            store.record_closed(&domain, mongo_row(row), Some(std::time::Duration::from_secs(retention as u64)))
+            store
+                .record_closed(
+                    &domain,
+                    mongo_row(row),
+                    Some(std::time::Duration::from_secs(retention as u64)),
+                )
                 .map_err(mongo_error)
-        }).await.map_err(join_err)?
+        })
+        .await
+        .map_err(join_err)?
     }
 
     fn record_uninitialized(&self) -> Result<(), PersistenceError> {
-        Err(PersistenceError::Internal(VISIBILITY_OPERATION_NOT_SUPPORTED.into()))
+        Err(PersistenceError::Internal(
+            VISIBILITY_OPERATION_NOT_SUPPORTED.into(),
+        ))
     }
 
     fn upsert(&self) -> Result<(), PersistenceError> {
-        Err(PersistenceError::Internal(VISIBILITY_OPERATION_NOT_SUPPORTED.into()))
+        Err(PersistenceError::Internal(
+            VISIBILITY_OPERATION_NOT_SUPPORTED.into(),
+        ))
     }
 
     async fn upsert_row(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
@@ -211,11 +242,18 @@ impl VisibilityWriter for MongoVisibilityWriter {
         self.upsert()
     }
 
-    async fn delete_async(&self, domain_id: String, run_id: String) -> Result<(), PersistenceError> {
+    async fn delete_async(
+        &self,
+        domain_id: String,
+        run_id: String,
+    ) -> Result<(), PersistenceError> {
         use cadence_persistence::visibility_reader::VisibilityStore;
         let store = self.store.clone();
-        tokio::task::spawn_blocking(move || store.admin_delete(&domain_id, &run_id).map_err(mongo_error))
-            .await.map_err(join_err)?
+        tokio::task::spawn_blocking(move || {
+            store.admin_delete(&domain_id, &run_id).map_err(mongo_error)
+        })
+        .await
+        .map_err(join_err)?
     }
 }
 

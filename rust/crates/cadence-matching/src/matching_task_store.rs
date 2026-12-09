@@ -286,14 +286,23 @@ pub fn open_configured_default_store(
     read_closed_executions_v2: bool,
 ) -> anyhow::Result<ConfiguredMatchingStores> {
     let mut stores = open_default_store(
-        persistence, active_cluster_name, all_consistency_delete, serialization_encoding,
+        persistence,
+        active_cluster_name,
+        all_consistency_delete,
+        serialization_encoding,
         read_closed_executions_v2,
     )?;
     if let Some(config) = persistence.mongodb_visibility_config()? {
         let database = cadence_persistence::mongodb::MongoDb::connect(
-            &config.hosts, config.port, &config.user, &config.password, &config.keyspace,
+            &config.hosts,
+            config.port,
+            &config.user,
+            &config.password,
+            &config.keyspace,
         )?;
-        let visibility = Arc::new(cadence_persistence::mongodb::MongoVisibilityStore::open(&database)?);
+        let visibility = Arc::new(cadence_persistence::mongodb::MongoVisibilityStore::open(
+            &database,
+        )?);
         stores.visibility_store = Some(visibility.clone());
         stores.mongodb_visibility = Some(visibility);
         stores.history_visibility_sql_backend = None;

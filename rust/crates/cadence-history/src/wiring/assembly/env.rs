@@ -266,9 +266,16 @@ impl HistoryEnv {
                 ),
             )
         };
-        let visibility = stores.mongodb_visibility.as_ref().map_or(visibility, |store| {
-            Arc::new(crate::wiring::persistence::visibility::MongoVisibilityWriter::new(store.clone()))
-        });
+        let visibility = stores
+            .mongodb_visibility
+            .as_ref()
+            .map_or(visibility, |store| {
+                Arc::new(
+                    crate::wiring::persistence::visibility::MongoVisibilityWriter::new(
+                        store.clone(),
+                    ),
+                )
+            });
         let visibility = super::visibility_wiring::build_visibility_writer(
             visibility,
             &advanced_visibility_store,

@@ -1000,12 +1000,22 @@ impl PersistenceConfig {
         let Some(store) = self.datastores.get(&self.visibility_store) else {
             return Ok(None);
         };
-        let Some(nosql) = store.nosql.as_ref().filter(|n| n.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME) else {
+        let Some(nosql) = store
+            .nosql
+            .as_ref()
+            .filter(|n| n.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME)
+        else {
             return Ok(None);
         };
-        if store.cassandra.is_some() || store.sql.is_some() || store.sharded_nosql.is_some()
-            || store.elasticsearch.is_some() || store.pinot.is_some() {
-            return Err(MongoDatastoreError::InvalidVisibilityStore(self.visibility_store.clone()));
+        if store.cassandra.is_some()
+            || store.sql.is_some()
+            || store.sharded_nosql.is_some()
+            || store.elasticsearch.is_some()
+            || store.pinot.is_some()
+        {
+            return Err(MongoDatastoreError::InvalidVisibilityStore(
+                self.visibility_store.clone(),
+            ));
         }
         Ok(Some(nosql))
     }
