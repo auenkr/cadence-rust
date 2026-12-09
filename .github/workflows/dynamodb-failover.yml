@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/cadence-dynamodb-failover-target
+      CARGO_TARGET_DIR: ${{ github.workspace }}/cadence-dynamodb-failover-target
       CARGO_BUILD_JOBS: 2
       AWS_REGION: us-east-1
       AWS_DEFAULT_REGION: us-east-1
