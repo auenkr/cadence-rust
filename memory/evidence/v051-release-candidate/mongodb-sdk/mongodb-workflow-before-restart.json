@@ -1,0 +1,9 @@
+{
+  execution: {
+    shard_id: 1,
+    domain_id: Binary.createFromBase64('AaJaXnrnddKg9qrq77lB2g==', 0),
+    workflow_id: 'helloworld_e0028f37-1f5c-4fb0-89d4-c51c4ef1aeda',
+    run_id: Binary.createFromBase64('pLRnpU3BT+yJagX+rA0Urw==', 0)
+  },
+  next_event_id: Long('12')
+}

@@ -1,0 +1,13 @@
+hickory-resolver v0.26.4
+[2m└──[0m cadence-service-core v0.1.0 (/home/runner/work/cadence-rust/cadence-rust/rust/crates/cadence-service-core)
+[2m [0m   [2m├──[0m cadence-frontend v0.1.0 (/home/runner/work/cadence-rust/cadence-rust/rust/crates/cadence-frontend)
+[2m [0m   [2m│[0m   [2m└──[0m cadence-server v0.1.0 (/home/runner/work/cadence-rust/cadence-rust/rust/crates/cadence-server)
+[2m [0m   [2m├──[0m cadence-history v0.1.0 (/home/runner/work/cadence-rust/cadence-rust/rust/crates/cadence-history)
+[2m [0m   [2m├──[0m cadence-matching v0.1.0 (/home/runner/work/cadence-rust/cadence-rust/rust/crates/cadence-matching)
+[2m [0m   [2m│[0m   [2m├──[0m cadence-frontend v0.1.0 (/home/runner/work/cadence-rust/cadence-rust/rust/crates/cadence-frontend) [33m[2m(*)[39m[22m
+[2m [0m   [2m│[0m   [2m├──[0m cadence-history v0.1.0 (/home/runner/work/cadence-rust/cadence-rust/rust/crates/cadence-history)
+[2m [0m   [2m│[0m   [2m├──[0m cadence-server v0.1.0 (/home/runner/work/cadence-rust/cadence-rust/rust/crates/cadence-server)
+[2m [0m   [2m│[0m   [2m└──[0m cadence-worker v0.1.0 (/home/runner/work/cadence-rust/cadence-rust/rust/crates/cadence-worker)
+[2m [0m   [2m│[0m   [2m [0m   [2m└──[0m cadence-frontend v0.1.0 (/home/runner/work/cadence-rust/cadence-rust/rust/crates/cadence-frontend) [33m[2m(*)[39m[22m
+[2m [0m   [2m├──[0m cadence-server v0.1.0 (/home/runner/work/cadence-rust/cadence-rust/rust/crates/cadence-server)
+[2m [0m   [2m└──[0m cadence-worker v0.1.0 (/home/runner/work/cadence-rust/cadence-rust/rust/crates/cadence-worker) [33m[2m(*)[39m[22m

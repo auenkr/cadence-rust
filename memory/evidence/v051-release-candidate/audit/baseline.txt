@@ -1,0 +1,48 @@
+      Loaded 1629 security advisories (from /home/runner/work/_temp/rustsec-baseline)
+    Scanning Cargo.lock for vulnerabilities (520 crate dependencies)
+Crate:     chrono
+Version:   0.4.45
+Warning:   unmaintained
+Title:     chrono is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0543
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0543
+Solution:  No fixed upgrade is available!
+
+Crate:     chrono-tz
+Version:   0.10.4
+Warning:   unmaintained
+Title:     chrono-tz is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0555
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0555
+Solution:  No fixed upgrade is available!
+
+Crate:     paste
+Version:   1.0.15
+Warning:   unmaintained
+Title:     paste - no longer maintained
+Date:      2024-10-07
+ID:        RUSTSEC-2024-0436
+URL:       https://rustsec.org/advisories/RUSTSEC-2024-0436
+Solution:  No fixed upgrade is available!
+
+Crate:     rustls-pemfile
+Version:   2.2.0
+Warning:   unmaintained
+Title:     rustls-pemfile is unmaintained
+Date:      2025-11-28
+ID:        RUSTSEC-2025-0134
+URL:       https://rustsec.org/advisories/RUSTSEC-2025-0134
+Solution:  No fixed upgrade is available!
+
+Crate:     unsafe-libyaml
+Version:   0.2.11
+Warning:   unmaintained
+Title:     unsafe-libyaml is unmaintained
+Date:      2024-03-25
+ID:        RUSTSEC-2024-0449
+URL:       https://rustsec.org/advisories/RUSTSEC-2024-0449
+Solution:  No fixed upgrade is available!
+
+warning: 5 allowed warnings found

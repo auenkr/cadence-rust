@@ -1,0 +1,9 @@
+
+running 5 tests
+test mongodb_config_bindings_preserve_versions_across_clients ... ok
+test mongodb_domain_notifications ... ok
+test mongodb_go_interop ... ok
+test mongodb_matching_tasks ... ok
+test mongodb_workflow_stores ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.92s

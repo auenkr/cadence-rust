@@ -1,5 +1,7 @@
 # v0.5.1 integration preparation (2026-12-09)
 
+The frozen release candidate and its hosted validation results are recorded in the [v0.5.1 release candidate evidence](evidence/v051-release-candidate/README.md).
+
 The aggregate branch starts at `origin/master` commit `5e2b2817cc6de73a9c923826e9ea783f39b915b6`. It fast-forwards through compatible dependency commits `752c6922c` and `7ae90c4a2`, then evidence-only commits `54bd9ed83` and `825076526`. The compatible tip `825076526437d7cf2f621ba61b72d95d75923d26` has Rust tree `1f0af442abcffaac6f59cb6bd2370daeba3163f9`, identical to the workspace CI source at `7ae90c4a2bec57e20b2e8928b6e3ceac61763c09`. The lock SHA-256 is `29ff97ca255a417084652b8eeb270e1d36aa1a632b0b3c8c083d8af590adebc4`. Exact-lock audit and workspace CI conclusions were **success** for those compatible updates. The audited lock still matched 14 vulnerabilities and five unmaintained warnings. [Aggregate branch](https://github.com/auenkr/cadence-rust/tree/t3/v051-integration-prep) · [Compatible changes and evidence](evidence/v051-compatible-dependency-updates/README.md) · [Exact-lock audit](https://github.com/auenkr/cadence-rust/actions/runs/48263187902) · [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48263125588)
 
 ## Integrate the outstanding patches
