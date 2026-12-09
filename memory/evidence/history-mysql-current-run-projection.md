@@ -63,3 +63,13 @@ MySQL bytes sent fell 17.75% and 19.19%. History CPU per 1,000 fell 3.93% and 6.
 | Re-extracted evidence JSON | `aa38407247653fe336cbf2ab3b421403176be1c6d04adfa6b83abc5dc3f498b6` |
 
 Total CPU combines MySQL and the four service containers. The paired verifier confirmed alternating order, workload outcomes, pool config, resource limits and image identity. Independently re-extracted JSON matched the hosted summary byte for byte.
+
+## Compatibility and recovery validation
+
+The runs below use `ed6efe0eff5f2704bd5c08e47ba05a3c80cff297` with the same Rust tree as the paired benchmark. The two compatibility and recovery workflows reuse the prior idle-20 gate's History-only pool override.
+
+| Run | Scope | Conclusion |
+| --- | --- | --- |
+| [48397203553](https://github.com/auenkr/cadence-rust/actions/runs/48397203553) | Fresh uncached Clippy followed by workspace tests | In progress |
+| [48397204659](https://github.com/auenkr/cadence-rust/actions/runs/48397204659) | MySQL mixed SDK and two-host History recovery, Go Worker, idle 20 | In progress |
+| [48397203499](https://github.com/auenkr/cadence-rust/actions/runs/48397203499) | MySQL 900-second restart/fault soak, Go Worker, idle 20 | In progress |
