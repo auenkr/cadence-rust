@@ -153,13 +153,8 @@ impl DynamoExecutionStore {
         // Ownership is fenced on each attempt. The range can change when the
         // shard reacquires ownership and retries the same logical mutation.
         let range = std::mem::take(&mut request.range_id);
-        self.write(
-            request.shard_id,
-            range,
-            timestamp,
-            Write::Update(&request),
-        )
-        .await
+        self.write(request.shard_id, range, timestamp, Write::Update(&request))
+            .await
     }
 
     pub async fn conflict_resolve_workflow_execution(
@@ -230,8 +225,14 @@ impl DynamoExecutionStore {
             let planned = async {
                 let tasks = self.plan(shard, timestamp, &op, &mut publication).await?;
                 if !tasks.0.is_empty() {
-                    self.plan_tasks(&mut publication, shard, &partition, &receipt.sort_key, &tasks)
-                        .await?;
+                    self.plan_tasks(
+                        &mut publication,
+                        shard,
+                        &partition,
+                        &receipt.sort_key,
+                        &tasks,
+                    )
+                    .await?;
                 }
                 Ok(())
             }
