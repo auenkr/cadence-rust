@@ -1,5 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+mod contracts;
+mod queues;
+
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -36,6 +39,16 @@ struct RequestOwner {
 #[derive(Clone, Debug)]
 pub struct DynamoExecutionStore {
     table: DynamoTable,
+    shard_id: i32,
+    target_cluster: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct CurrentRow {
+    #[serde(flatten)]
+    execution: CurrentExecution,
+    #[serde(default)]
+    workflow_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -48,7 +61,18 @@ enum Write<'a> {
 
 impl DynamoExecutionStore {
     pub fn new(table: DynamoTable) -> Self {
-        Self { table }
+        Self {
+            table,
+            shard_id: 0,
+            target_cluster: String::new(),
+        }
+    }
+
+    /// Set the scope for legacy task calls without an explicit shard or cluster.
+    pub fn with_queue_scope(mut self, shard_id: i32, target_cluster: String) -> Self {
+        self.shard_id = shard_id;
+        self.target_cluster = target_cluster;
+        self
     }
 
     pub async fn create_workflow_execution(
@@ -365,7 +389,15 @@ impl DynamoExecutionStore {
             }
         };
         if let Some(target) = target {
-            publication.save(pk, CURRENT, old.as_ref(), &target.current()?)
+            publication.save(
+                pk,
+                CURRENT,
+                old.as_ref(),
+                &CurrentRow {
+                    execution: target.current()?,
+                    workflow_id: Some(target.info().workflow_id.clone()),
+                },
+            )
         } else {
             publication.check(pk, CURRENT, old.as_ref())
         }

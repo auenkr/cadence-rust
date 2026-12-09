@@ -45,12 +45,22 @@ impl<'a> Publication<'a> {
             .expression_attribute_values(":range", number(range))
             .build()
             .map_err(build_error)?;
-        Ok(Self {
+        let mut publication = Self::unfenced(table);
+        publication.add(TransactWriteItem::builder().condition_check(fence).build());
+        Ok(publication)
+    }
+
+    pub(super) fn unfenced(table: &'a DynamoTable) -> Self {
+        Self {
             table,
             stage: format!("history-stage#{}", Uuid::new_v4()),
-            actions: vec![TransactWriteItem::builder().condition_check(fence).build()],
+            actions: Vec::new(),
             payloads: Vec::new(),
-        })
+        }
+    }
+
+    pub(super) fn add(&mut self, action: TransactWriteItem) {
+        self.actions.push(action);
     }
 
     pub(super) fn save<T: Serialize>(
@@ -115,6 +125,11 @@ impl<'a> Publication<'a> {
     /// False means an optimistic precondition lost the race and nothing was
     /// published. Transport failures may leave the outcome unknown.
     pub(super) async fn commit(mut self, receipt: Item) -> Result<bool> {
+        self.add(self.table.insert(receipt).map_err(error)?);
+        self.publish().await
+    }
+
+    pub(super) async fn publish(mut self) -> Result<bool> {
         let mut guard = key(&self.stage, GUARD);
         guard.insert("phase".into(), string(STAGING));
         guard.insert("opened".into(), number(chrono::Utc::now().timestamp()));
@@ -124,8 +139,6 @@ impl<'a> Publication<'a> {
             .map_err(error)?;
         self.stage_chunks().await?;
 
-        self.actions
-            .push(self.table.insert(receipt).map_err(error)?);
         self.actions
             .push(phase_change(self.table, &self.stage, COMMITTED)?);
         match self.table.transact(self.actions).await {
@@ -297,7 +310,7 @@ pub(super) async fn load<T: DeserializeOwned>(table: &DynamoTable, mut row: Item
     decode(&bytes)
 }
 
-pub(super) async fn check_shard(table: &DynamoTable, shard_id: i32, range_id: i64) -> Result<()> {
+pub(super) async fn shard_range(table: &DynamoTable, shard_id: i32) -> Result<i64> {
     let shard = shards::shard_key(shard_id);
     let current = table
         .get(
@@ -307,7 +320,11 @@ pub(super) async fn check_shard(table: &DynamoTable, shard_id: i32, range_id: i6
         .await
         .map_err(error)?
         .ok_or_else(|| Error::EntityNotExists(format!("shard {shard_id} does not exist")))?;
-    let actual_range_id = get_i64(&current, shards::RANGE).map_err(error)?;
+    get_i64(&current, shards::RANGE).map_err(error)
+}
+
+pub(super) async fn check_shard(table: &DynamoTable, shard_id: i32, range_id: i64) -> Result<()> {
+    let actual_range_id = shard_range(table, shard_id).await?;
     if actual_range_id != range_id {
         return Err(Error::ShardOwnershipLost {
             shard_id,

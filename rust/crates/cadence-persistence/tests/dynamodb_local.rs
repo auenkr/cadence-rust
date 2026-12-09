@@ -1,17 +1,28 @@
+use std::sync::Arc;
+
 use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_dynamodb::types::AttributeValue;
 use aws_sdk_dynamodb::Client;
 use cadence_api::enums::{EncodingType, EventType};
 use cadence_api::service_types::HistoryEvent;
+use cadence_api::tasks::WorkflowExecutionCompletedEventAttributes;
 use cadence_api::types::{DomainConfiguration, DomainInfo, DomainReplicationConfiguration};
 use cadence_persistence::config_store::{ConfigStoreRow, ConfigWriteError};
 use cadence_persistence::dynamodb::{
     DynamoConfigStore, DynamoDomainStore, DynamoExecutionStore, DynamoHistoryEvents,
+    DynamoHistoryReader,
     DynamoMatchingTaskStore, DynamoShardStore, DynamoTable,
 };
 use cadence_persistence::history_contract::*;
 use cadence_persistence::history_sql::{HistoryPersistenceError, ShardRow, ShardStore};
-use cadence_persistence::history_task_sql::HistoryTaskQuery;
+use cadence_persistence::history_reader::{
+    read_history_branch, HistoryNodeStore, ReadHistoryBranchRequest,
+};
+use cadence_persistence::history_task_sql::{HistoryTaskQuery, ReplicationDlqQuery};
+use cadence_persistence::rate_limited::{
+    PersistenceLimiter, RateLimitedExecutionStore, RateLimitedHistoryV2Store, RateLimitedNodeStore,
+};
+use cadence_persistence::sqlblobs::Encoding;
 use cadence_persistence::matching_domain_metadata::{
     DomainMetadataPersistence, DomainReadError, MatchingDomainMetadata,
 };
@@ -233,7 +244,27 @@ async fn interrupt_history_delete(history: &dyn GoHistoryV2Store, client: &Clien
         is_new_branch: true,
         ..history_request()
     };
+    let large_event = cadence_thrift::history_blob::encode(vec![HistoryEvent {
+        event_id: 2,
+        event_type: Some(EventType::WorkflowExecutionCompleted),
+        workflow_execution_completed_event_attributes: Some(
+            WorkflowExecutionCompletedEventAttributes {
+                result: vec![255; 1_100_000],
+                ..Default::default()
+            },
+        ),
+        ..Default::default()
+    }]);
+    let large_node = HistoryBranchRequest {
+        node_id: 2,
+        transaction_id: 2,
+        is_new_branch: false,
+        data: DataBlob { data: large_event.data, encoding: "thriftrw".into() },
+        ..other.clone()
+    };
     history.append_history_nodes(other).await.unwrap();
+    history.append_history_nodes(large_node.clone()).await.unwrap();
+    history.append_history_nodes(large_node).await.unwrap();
 
     // Stop after the durable intent commits but before its first delete batch.
     let pk = format!("history#17#{ALPHA}");
@@ -342,6 +373,38 @@ async fn recover_history_delete(history: &dyn GoHistoryV2Store) {
         .unwrap();
     assert_eq!(remaining.branches.len(), 1);
     assert_eq!(remaining.branches[0].tree_id, OTHER_TREE);
+}
+
+fn read_production_history(nodes: &dyn HistoryNodeStore) {
+    let current = nodes
+        .select_current_execution(17, Uuid::parse_str(ALPHA).unwrap().into_bytes(), WORKFLOW)
+        .unwrap()
+        .unwrap();
+    assert_eq!(current.run_id, Uuid::parse_str(FORK).unwrap().into_bytes());
+    let mut request = ReadHistoryBranchRequest {
+        branch_token: cadence_persistence::history_branch::new_token(OTHER_TREE, BETA),
+        min_event_id: 1,
+        max_event_id: 3,
+        page_size: 1,
+        next_page_token: Vec::new(),
+        shard_id: 18,
+    };
+    let mut events = Vec::new();
+    loop {
+        let page = read_history_branch(nodes, &request).unwrap();
+        events.extend(page.events());
+        request.next_page_token = page.next_page_token;
+        if request.next_page_token.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].event_type, Some(EventType::WorkflowExecutionStarted));
+    assert_eq!(events[1].event_type, Some(EventType::WorkflowExecutionCompleted));
+    assert_eq!(
+        events[1].workflow_execution_completed_event_attributes.as_ref().unwrap().result,
+        vec![255; 1_100_000]
+    );
 }
 
 const WORKFLOW: &str = "durable-workflow";
@@ -674,6 +737,152 @@ async fn read_executions(store: &DynamoExecutionStore) {
             .next_event_id,
         3
     );
+}
+
+const TYPED_TASK_ID: i64 = 600;
+const TIMER_TIME: i64 = 1_000_000_000;
+
+fn typed_transfer() -> TransferTask {
+    TransferTask {
+        domain_id: ALPHA.into(),
+        workflow_id: WORKFLOW.into(),
+        run_id: FORK.into(),
+        task_id: TYPED_TASK_ID,
+        task_type: 2,
+        task_list: "durable".into(),
+        ..Default::default()
+    }
+}
+
+fn typed_replication(id: i64) -> ReplicationTask {
+    ReplicationTask {
+        domain_id: ALPHA.into(),
+        workflow_id: WORKFLOW.into(),
+        run_id: FORK.into(),
+        task_id: id,
+        task_type: 1,
+        event_store_version: 2,
+        new_run_event_store_version: 2,
+        branch_token: vec![19; 24],
+        ..Default::default()
+    }
+}
+
+async fn write_production_tasks(store: &dyn GoExecutionStore) {
+    let transfer = typed_transfer();
+    store.create_transfer_tasks(17, vec![transfer.clone()]).await.unwrap();
+    for target in ["active", "standby"] {
+        store.create_cross_cluster_tasks(17, vec![CrossClusterTask {
+            transfer_task: transfer.clone(),
+            target_cluster: target.into(),
+        }]).await.unwrap();
+    }
+    let timers = [TYPED_TASK_ID, TYPED_TASK_ID + 1, TYPED_TASK_ID + 2]
+        .map(|task_id| TimerTask {
+            domain_id: ALPHA.into(),
+            workflow_id: WORKFLOW.into(),
+            run_id: FORK.into(),
+            visibility_timestamp_unix_nanos: TIMER_TIME,
+            task_id,
+            task_type: 3,
+            ..Default::default()
+        });
+    store.create_timer_tasks(17, timers.to_vec()).await.unwrap();
+    store.complete_timer_task(17, TIMER_TIME, TYPED_TASK_ID).await.unwrap();
+    store.create_replication_tasks(17, vec![typed_replication(TYPED_TASK_ID)]).await.unwrap();
+    for id in [TYPED_TASK_ID, TYPED_TASK_ID + 1] {
+        store.put_replication_task_to_dlq(17, "standby".into(), typed_replication(id)).await.unwrap();
+    }
+    store.delete_current_workflow_execution(17, ALPHA.into(), WORKFLOW.into(), BETA.into())
+        .await.unwrap();
+    assert_eq!(store.get_current_execution(17, ALPHA.into(), WORKFLOW.into()).await.unwrap().run_id, FORK);
+}
+
+async fn read_production_tasks(store: &dyn GoExecutionStore) {
+    let transfer = typed_transfer();
+    let tasks = store.get_transfer_tasks(17, TYPED_TASK_ID, TYPED_TASK_ID + 1, 10).await.unwrap();
+    assert_eq!(tasks, vec![transfer.clone()]);
+    assert_eq!(
+        store.get_cross_cluster_tasks(17, TYPED_TASK_ID, TYPED_TASK_ID + 1, 10).await.unwrap(),
+        vec![CrossClusterTask { transfer_task: transfer.clone(), target_cluster: "standby".into() }]
+    );
+    store.complete_cross_cluster_task(17, TYPED_TASK_ID).await.unwrap();
+    assert!(store.get_cross_cluster_tasks(17, TYPED_TASK_ID, TYPED_TASK_ID + 1, 10).await.unwrap().is_empty());
+
+    let (first, token) = store.select_timer_tasks_page(17, TIMER_TIME, TIMER_TIME + 1, 1, Vec::new()).await.unwrap();
+    assert_eq!(first[0].task_id, TYPED_TASK_ID + 1);
+    assert_eq!(first[0].visibility_timestamp_unix_nanos, TIMER_TIME);
+    assert!(!token.is_empty());
+    let (second, _) = store.select_timer_tasks_page(17, TIMER_TIME, TIMER_TIME + 1, 1, token).await.unwrap();
+    assert_eq!(second[0].task_id, TYPED_TASK_ID + 2);
+    store.complete_history_task_batch(17, TIMER, vec![(TYPED_TASK_ID + 1, TIMER_TIME); 2]).await.unwrap();
+    assert_eq!(
+        store.range_complete_history_task_page(HistoryTaskQuery {
+            shard_id: 17,
+            category: TIMER,
+            min_timestamp_unix_nanos: TIMER_TIME,
+            max_timestamp_unix_nanos: TIMER_TIME + 1,
+            page_size: 1,
+            ..Default::default()
+        }).await.unwrap(),
+        1
+    );
+    assert!(store.select_timer_tasks(17, TIMER_TIME, TIMER_TIME + 1, 10).await.unwrap().is_empty());
+    store.complete_transfer_task(17, TYPED_TASK_ID).await.unwrap();
+    store.create_transfer_tasks(17, vec![transfer]).await.unwrap();
+    assert!(store.get_transfer_tasks(17, TYPED_TASK_ID, TYPED_TASK_ID + 1, 10).await.unwrap().is_empty());
+    assert_eq!(store.get_replication_tasks(17, TYPED_TASK_ID, TYPED_TASK_ID + 1, 10).await.unwrap(), vec![typed_replication(TYPED_TASK_ID)]);
+    store.complete_replication_task(17, TYPED_TASK_ID).await.unwrap();
+
+    let query = ReplicationDlqQuery {
+        shard_id: 17,
+        source_cluster: "standby".into(),
+        read_level: TYPED_TASK_ID,
+        max_read_level: TYPED_TASK_ID + 2,
+        page_size: 1,
+        ..Default::default()
+    };
+    assert_eq!(store.get_replication_dlq_size(17, "standby".into()).await.unwrap(), 2);
+    assert_eq!(store.get_replication_dlq_size(17, "active".into()).await.unwrap(), 0);
+    let first = store.get_replication_dlq_page(query.clone()).await.unwrap();
+    assert_eq!(first.tasks, vec![typed_replication(TYPED_TASK_ID)]);
+    let second = store.get_replication_dlq_page(ReplicationDlqQuery {
+        next_page_token: first.next_page_token,
+        ..query
+    }).await.unwrap();
+    assert_eq!(second.tasks, vec![typed_replication(TYPED_TASK_ID + 1)]);
+    assert_eq!(store.range_delete_replication_dlq_page(17, "standby".into(), TYPED_TASK_ID, TYPED_TASK_ID + 1, 1).await.unwrap(), 1);
+    assert_eq!(store.get_replication_dlq_size(17, "standby".into()).await.unwrap(), 1);
+}
+
+async fn read_and_delete_production_executions(store: &dyn GoExecutionStore) {
+    let mut filter = ExecutionListFilter {
+        shard_id: 17,
+        domain_id: ALPHA.into(),
+        workflow_id: Some(WORKFLOW.into()),
+        page_size: 1,
+        ..Default::default()
+    };
+    let mut runs = Vec::new();
+    loop {
+        let page = store.list_concrete_executions(filter.clone()).await.unwrap();
+        assert!(page.executions.len() <= 1);
+        runs.extend(page.executions.into_iter().map(|state| state.execution_info.run_id));
+        filter.next_page_token = page.next_page_token;
+        if filter.next_page_token.is_empty() {
+            break;
+        }
+    }
+    runs.sort_unstable();
+    assert_eq!(runs, vec![BETA, FORK]);
+    store.delete_workflow_execution(17, ALPHA.into(), WORKFLOW.into(), FORK.into()).await.unwrap();
+    assert!(!store.is_workflow_execution_exists(17, ALPHA.into(), WORKFLOW.into(), FORK.into()).await.unwrap());
+    let page = store.list_current_executions(filter).await.unwrap();
+    assert_eq!(page.executions[0].execution_info.run_id, FORK);
+    assert_eq!(page.executions[0].execution_info.workflow_id, WORKFLOW);
+    assert_eq!(page.executions[0].execution_info.domain_id, ALPHA);
+    store.delete_current_workflow_execution(17, ALPHA.into(), WORKFLOW.into(), FORK.into()).await.unwrap();
+    assert!(matches!(store.get_current_execution(17, ALPHA.into(), WORKFLOW.into()).await, Err(PersistenceError::EntityNotExists(_))));
 }
 
 const TEST_TABLE: &str = "cadence-rust-restart";
@@ -1044,9 +1253,18 @@ async fn dynamodb_local_restart() {
     let executions = DynamoExecutionStore::new(table.clone());
     let domains = DynamoDomainStore::new(table.clone(), "active").unwrap();
     let configs = DynamoConfigStore::new(table.clone());
-    let history = DynamoHistoryEvents::new(
-        table.clone(),
-        cadence_persistence::sqlblobs::Encoding::ThriftRW,
+    let limiter = PersistenceLimiter::build(Arc::new(|| 10_000), Arc::new(|| 0), Arc::new(|| Ok(1)));
+    let history = RateLimitedHistoryV2Store::wrap(
+        Arc::new(DynamoHistoryEvents::new(table.clone(), Encoding::ThriftRW)),
+        limiter.clone(),
+    );
+    let store = RateLimitedExecutionStore::wrap(
+        Arc::new(executions.clone().with_queue_scope(17, "standby".into())),
+        limiter.clone(),
+    );
+    let reader = RateLimitedNodeStore::wrap(
+        Arc::new(DynamoHistoryReader::new(table.clone(), Encoding::ThriftRW).unwrap()),
+        limiter,
     );
     match std::env::var("CADENCE_DYNAMODB_TEST_PHASE").as_deref() {
         Ok("write") => {
@@ -1111,9 +1329,10 @@ async fn dynamodb_local_restart() {
             let matching = DynamoMatchingTaskStore::new(table.clone()).unwrap();
             write_matching(&matching).await;
             leave_matching_stage(&client).await;
-            write_history(&history).await;
-            interrupt_history_delete(&history, &client).await;
+            write_history(history.as_ref()).await;
+            interrupt_history_delete(history.as_ref(), &client).await;
             write_executions(&executions).await;
+            write_production_tasks(store.as_ref()).await;
             leave_interrupted_stage(&client).await;
             assert!(configs.fetch_latest_config(0).await.unwrap().is_none());
             configs.insert_config(0, &config_row(2)).await.unwrap();
@@ -1146,10 +1365,13 @@ async fn dynamodb_local_restart() {
             assert_eq!(shards.get_shard(17).await.unwrap(), shard(2));
             let matching = DynamoMatchingTaskStore::new(table.clone()).unwrap();
             read_matching(&matching);
-            read_history(&history).await;
-            recover_history_delete(&history).await;
+            read_history(history.as_ref()).await;
+            recover_history_delete(history.as_ref()).await;
             reap_interrupted_stage(&executions, &client).await;
             read_executions(&executions).await;
+            read_production_history(reader.as_ref());
+            read_production_tasks(store.as_ref()).await;
+            read_and_delete_production_executions(store.as_ref()).await;
             assert_eq!(
                 configs.fetch_latest_config(0).await.unwrap(),
                 Some(config_row(2))

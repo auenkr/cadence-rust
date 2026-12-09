@@ -12,7 +12,7 @@ mod shards;
 pub use config::DynamoConfigStore;
 pub use domains::DynamoDomainStore;
 pub use executions::DynamoExecutionStore;
-pub use history::DynamoHistoryEvents;
+pub use history::{DynamoHistoryEvents, DynamoHistoryReader};
 pub use matching::DynamoMatchingTaskStore;
 pub use shards::DynamoShardStore;
 

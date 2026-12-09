@@ -1,3 +1,7 @@
+mod reader;
+
+pub use reader::DynamoHistoryReader;
+
 use async_trait::async_trait;
 use aws_sdk_dynamodb::types::{ConditionCheck, Delete, TransactWriteItem, Update};
 use uuid::Uuid;
@@ -20,6 +24,7 @@ const DELETE_INTENT: &str = "delete-intent";
 const BRANCH_PREFIX: &str = "branch#";
 const LIVE_BRANCH: &str = "attribute_exists(#data)";
 const DELETE_BATCH: i32 = 99;
+const INLINE_NODE_BYTES: usize = 380 * 1024;
 
 /// Durable History event nodes and branch metadata. Node payloads are opaque
 /// Cadence blobs; branch records use the existing Cadence tree-info codec.
@@ -50,9 +55,6 @@ impl DynamoHistoryEvents {
         let branch = uuid(&request.branch_id)?;
         let header = branch_key(branch);
         let node = node_key(branch, request.node_id, request.transaction_id);
-        let mut row = key(&pk, &node);
-        row.insert("data".into(), binary(request.data.data.clone()));
-        row.insert("encoding".into(), string(&request.data.encoding));
         let branch_row = request
             .is_new_branch
             .then(|| self.encode_branch(&pk, &header, &request))
@@ -61,39 +63,73 @@ impl DynamoHistoryEvents {
             Some(row) => self.table.insert(row.clone()).map_err(history_error)?,
             None => self.check_branch(&pk, &header)?,
         };
-        let insert_node = self.table.insert(row.clone()).map_err(history_error)?;
-        let actions = vec![header_write, insert_node, self.check_tree_writable(&pk)?];
+        let fence = self.check_tree_writable(&pk)?;
+        if request.data.data.len() > INLINE_NODE_BYTES {
+            // The node pointer is the receipt. The branch and the pointer
+            // publish only after all payload chunks are durable.
+            let mut publication = super::publish::Publication::unfenced(&self.table);
+            publication.add(header_write);
+            publication.add(fence);
+            publication.save(&pk, &node, None, &request.data)?;
+            let failure = match publication.publish().await {
+                Ok(true) => return Ok(()),
+                Ok(false) => None,
+                Err(error) => Some(error),
+            };
+            if self.table.get(&pk, DELETE_INTENT).await.map_err(history_error)?.is_some() {
+                return Err(tree_busy());
+            }
+            let replay = self.verify_node_replay(&pk, &header, &node, branch_row.as_ref(), &request.data).await;
+            return match (replay, failure) {
+                (Err(_), Some(error)) => Err(error),
+                (result, _) => result,
+            };
+        }
+
+        let mut row = key(&pk, &node);
+        row.insert("data".into(), binary(request.data.data.clone()));
+        row.insert("encoding".into(), string(&request.data.encoding));
+        let insert_node = self.table.insert(row).map_err(history_error)?;
+        let actions = vec![header_write, insert_node, fence];
         match self.table.transact(actions).await {
             Err(error) if error.canceled_at(2) => Err(tree_busy()),
             Err(error) if error.canceled_at(0) || error.canceled_at(1) => {
-                // These records are immutable. Two consistent reads suffice
-                // to distinguish an identical replay from a conflicting write.
-                let persisted = self.table.get(&pk, &header).await.map_err(history_error)?;
-                let Some(persisted) = persisted.filter(|row| row.contains_key("data")) else {
-                    return Err(Error::EntityNotExists(format!(
-                        "history branch {branch} does not exist"
-                    )));
-                };
-                if branch_row
-                    .as_ref()
-                    .is_some_and(|expected| *expected != persisted)
-                    || self
-                        .table
-                        .get(&pk, &node)
-                        .await
-                        .map_err(history_error)?
-                        .as_ref()
-                        != Some(&row)
-                {
-                    return Err(Error::ConditionFailed(format!(
-                        "history branch {branch} or node {} already exists with different data",
-                        request.node_id
-                    )));
-                }
-                Ok(())
+                self.verify_node_replay(&pk, &header, &node, branch_row.as_ref(), &request.data).await
             }
             other => other.map_err(history_error),
         }
+    }
+
+    async fn verify_node_replay(
+        &self,
+        pk: &str,
+        header: &str,
+        node: &str,
+        expected_branch: Option<&Item>,
+        expected_data: &DataBlob,
+    ) -> Result<()> {
+        let persisted = self.table.get(pk, header).await.map_err(history_error)?;
+        let Some(persisted) = persisted.filter(|row| row.contains_key("data")) else {
+            return Err(Error::EntityNotExists(format!("history {header} does not exist")));
+        };
+        if expected_branch.is_none_or(|expected| *expected == persisted) {
+            if let Some(row) = self.table.get(pk, node).await.map_err(history_error)? {
+                if self.node_data(row).await? == *expected_data {
+                    return Ok(());
+                }
+            }
+        }
+        Err(Error::ConditionFailed(format!("history {header} or {node} already exists with different data")))
+    }
+
+    async fn node_data(&self, mut row: Item) -> Result<DataBlob> {
+        if row.contains_key("payload") {
+            return super::publish::load(&self.table, row).await;
+        }
+        Ok(DataBlob {
+            data: take_bytes(&mut row, "data").map_err(history_error)?,
+            encoding: get_str(&row, "encoding").map_err(history_error)?.to_owned(),
+        })
     }
 
     /// Read node IDs in ascending order and transactions within a node in
@@ -103,21 +139,41 @@ impl DynamoHistoryEvents {
         &self,
         request: HistoryBranchRequest,
     ) -> Result<HistoryBranchPage> {
-        if request.page_size <= 0 {
-            return Err(Error::InvalidArgument(
-                "history page size must be positive".into(),
-            ));
-        }
-        let pk = tree_partition(&request)?;
-        let branch = uuid(&request.branch_id)?;
         let mut page = HistoryBranchPage {
             last_node_id: request.last_node_id,
             last_transaction_id: request.last_transaction_id,
             ..Default::default()
         };
-        if request.min_node_id >= request.max_node_id {
-            return Ok(page);
+        let (rows, next_page_token) = self.node_page(&request).await?;
+        for row in rows {
+            let (node_id, transaction_id) =
+                node_position(get_str(&row, "sk").map_err(history_error)?)?;
+            if transaction_id < page.last_transaction_id {
+                continue;
+            }
+            if node_id <= page.last_node_id {
+                return Err(Error::InternalDataInconsistency(format!(
+                    "history node ID {node_id} did not advance past {}",
+                    page.last_node_id
+                )));
+            }
+            page.last_node_id = node_id;
+            page.last_transaction_id = transaction_id;
+            page.nodes.push(self.node_data(row).await?);
         }
+        page.next_page_token = next_page_token;
+        Ok(page)
+    }
+
+    async fn node_page(&self, request: &HistoryBranchRequest) -> Result<(Vec<Item>, Vec<u8>)> {
+        if request.page_size <= 0 {
+            return Err(Error::InvalidArgument("history page size must be positive".into()));
+        }
+        if request.min_node_id >= request.max_node_id {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let pk = tree_partition(request)?;
+        let branch = uuid(&request.branch_id)?;
         let lower = node_key(branch, request.min_node_id, i64::MAX);
         let upper = node_key(branch, request.max_node_id - 1, i64::MIN);
         let start_key = if request.next_page_token.is_empty() {
@@ -143,33 +199,13 @@ impl DynamoHistoryEvents {
             .await
             .map_err(sdk_error)
             .map_err(history_error)?;
-        for mut row in output.items.unwrap_or_default() {
-            let (node_id, transaction_id) =
-                node_position(get_str(&row, "sk").map_err(history_error)?)?;
-            if transaction_id < page.last_transaction_id {
-                continue;
-            }
-            if node_id <= page.last_node_id {
-                return Err(Error::InternalDataInconsistency(format!(
-                    "history node ID {node_id} did not advance past {}",
-                    page.last_node_id
-                )));
-            }
-            page.last_node_id = node_id;
-            page.last_transaction_id = transaction_id;
-            page.nodes.push(DataBlob {
-                data: take_bytes(&mut row, "data").map_err(history_error)?,
-                encoding: get_str(&row, "encoding").map_err(history_error)?.to_owned(),
-            });
-        }
+        let mut token = Vec::new();
         if let Some(cursor) = output.last_evaluated_key.filter(|item| !item.is_empty()) {
             let (node_id, txn_id) = node_position(get_str(&cursor, "sk").map_err(history_error)?)?;
-            page.next_page_token
-                .extend_from_slice(&node_id.to_le_bytes());
-            page.next_page_token
-                .extend_from_slice(&txn_id.to_le_bytes());
+            token.extend_from_slice(&node_id.to_le_bytes());
+            token.extend_from_slice(&txn_id.to_le_bytes());
         }
-        Ok(page)
+        Ok((output.items.unwrap_or_default(), token))
     }
 
     pub async fn fork_history_branch(
