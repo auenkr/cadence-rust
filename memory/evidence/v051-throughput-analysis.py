@@ -131,6 +131,68 @@ def passive_mysql_counts(out, key):
     return {"delta": delta, "settings": dict(settings)}
 
 
+def mysql_pool_counts(out, key, identities):
+    def snapshot(edge):
+        tables = {}
+        headers = {
+            "Variable_name": "status",
+            "CURRENT_CONNECTIONS": "accounts",
+            "EVENT_NAME": "commands",
+            "DIGEST_TEXT": "setup_digests",
+        }
+        for line in (out / f"mysql-pool-{edge}-{key}.log").read_text().splitlines():
+            row = line.split("\t")
+            header = next((headers[column] for column in row if column in headers), None)
+            if header:
+                table = tables.setdefault(header, {})
+                continue
+            if len(row) == 2:
+                table[row[0]] = int(row[1])
+            elif len(row) == 4 and table is tables.get("accounts"):
+                table[tuple(row[:2])] = tuple(map(int, row[2:]))
+            elif len(row) == 4 and table is tables.get("commands"):
+                table[tuple(row[:3])] = int(row[3])
+            elif len(row) == 4 and table is tables.get("setup_digests"):
+                table[tuple(row[:2])] = tuple(map(int, row[2:]))
+        assert "Connections" in tables["status"], key
+        assert "accounts" in tables, key
+        return tables
+
+    before, after = snapshot("before"), snapshot("after")
+    host_services = {}
+    for service, identity in identities.items():
+        if service == "mysql":
+            continue
+        name = identity["container_name"]
+        host_services[name] = service
+        for network, addresses in identity["network_addresses"].items():
+            host_services[f"{name}.{network}"] = service
+            host_services[addresses["IPAddress"]] = service
+
+    accounts = []
+    for (user, host), (current, total) in sorted(after["accounts"].items()):
+        old_current, old_total = before["accounts"].get((user, host), (0, 0))
+        new = total - old_total
+        disconnected = new + old_current - current
+        assert min(new, disconnected) >= 0, (key, user, host)
+        commands = {event: value - before.get("commands", {}).get((user, host, event), 0)
+                    for (u, h, event), value in after.get("commands", {}).items()
+                    if (u, h) == (user, host)}
+        accounts.append({"user": user, "host": host, "service": host_services.get(host),
+                         "open_before": old_current, "open_after": current, "new": new,
+                         "disconnected": disconnected, "commands": commands})
+
+    setup = []
+    for (schema, sql), (calls, timer_ps) in sorted(after.get("setup_digests", {}).items()):
+        old_calls, old_timer_ps = before.get("setup_digests", {}).get((schema, sql), (0, 0))
+        setup.append({"schema": schema, "sql": sql, "calls": calls - old_calls,
+                      "elapsed_ms": (timer_ps - old_timer_ps) / 1e9})
+    status = {name: value - before["status"][name] for name, value in after["status"].items()
+              if name not in {"Max_used_connections", "Threads_connected"}}
+    return {"accounts": accounts, "setup": setup, "status_delta": status,
+            "max_used_connections": after["status"]["Max_used_connections"]}
+
+
 def report(root):
     out = root / "paired-benchmark"
     host = load(out / "host.json")
@@ -213,6 +275,15 @@ def report(root):
                 cells[-1]["sql"] = sql_counts(out, key, n + host["warmup"])
             if host.get("mysql_status"):
                 cells[-1]["mysql_status"] = passive_mysql_counts(out, key)
+            if (out / f"mysql-pool-after-{key}.log").exists():
+                pool = mysql_pool_counts(out, key, identities)
+                pool["rendered_store_config"] = {
+                    service: (out / f"pool-config-{stem}-{service}.log").read_text().splitlines()
+                    for service in arms[arm]}
+                pool["sampled_service_anon_mib"] = {
+                    service: resources[identities[service]["container_name"]]["peak_cgroup_anon_bytes"] / 2**20
+                    for service in arms[arm]}
+                cells[-1]["mysql_pool"] = pool
     metadata = {path.name: path.read_text().strip()
                 for pattern in ("*.sha256", "machine-spec.md", "control-head.txt", "published-image.txt")
                 for path in sorted(root.glob(pattern))}
