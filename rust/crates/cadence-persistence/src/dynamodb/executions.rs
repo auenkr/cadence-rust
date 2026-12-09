@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 mod contracts;
+mod queue_index;
 mod queues;
 
 use serde::{Deserialize, Serialize};
@@ -8,17 +9,15 @@ use uuid::Uuid;
 
 use crate::{
     history_contract::*,
-    history_task_sql::{HistoryTaskPage, HistoryTaskQuery},
     sql_execution_store::validate_create_transition,
     sql_workflow_store::{validate_conflict, validate_update},
 };
 
-use super::publish::{check_shard, decode, digest, encode, error, load, Publication, Result};
-use super::{get_str, key, sdk_error, string, DynamoTable, Item};
+use super::publish::{check_shard, digest, encode, error, load, Publication, Result};
+use super::{get_str, key, string, DynamoTable, Item};
 
 const CURRENT: &str = "current";
 const REQUESTS: &str = "requests";
-const TASK_REVISION: &str = "task-revision";
 const REQUEST_LIFETIME_NS: i64 = 10_800_000_000_000;
 const MAX_ATTEMPTS: usize = 4;
 
@@ -225,14 +224,8 @@ impl DynamoExecutionStore {
             let planned = async {
                 let tasks = self.plan(shard, timestamp, &op, &mut publication).await?;
                 if !tasks.0.is_empty() {
-                    self.plan_tasks(
-                        &mut publication,
-                        shard,
-                        &partition,
-                        &receipt.sort_key,
-                        &tasks,
-                    )
-                    .await?;
+                    self.plan_indexed_tasks(&mut publication, shard, &tasks)
+                        .await?;
                 }
                 Ok(())
             }
@@ -575,159 +568,8 @@ impl DynamoExecutionStore {
         publication.save(pk, REQUESTS, old.as_ref(), &owners)
     }
 
-    async fn plan_tasks(
-        &self,
-        publication: &mut Publication<'_>,
-        shard: i32,
-        write_partition: &str,
-        receipt: &str,
-        tasks: &TaskBatch,
-    ) -> Result<()> {
-        // The revision guards the uniqueness check even when two different
-        // workflow operations publish the same queue key at the same time.
-        let revision = self.row(write_partition, TASK_REVISION).await?;
-        let partition = task_partition(shard);
-        let mut start = None;
-        loop {
-            let page = self
-                .table
-                .query(&partition)
-                .set_exclusive_start_key(start)
-                .send()
-                .await
-                .map_err(sdk_error)
-                .map_err(error)?;
-            for row in page.items.unwrap_or_default() {
-                let TaskBatch(published) = load(&self.table, row).await?;
-                for (category, group) in published {
-                    if let Some(incoming) = tasks.0.get(&category) {
-                        for task in group {
-                            let key = task_position(&category, &task);
-                            if let Ok(index) = incoming
-                                .binary_search_by_key(&key, |task| task_position(&category, task))
-                            {
-                                if incoming[index] != task {
-                                    return Err(task_conflict(key));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            start = page.last_evaluated_key.filter(|item| !item.is_empty());
-            if start.is_none() {
-                break;
-            }
-        }
-        publication.save(write_partition, TASK_REVISION, revision.as_ref(), &())?;
-        publication.save(&partition, receipt, None, tasks)
-    }
-
     pub(super) async fn row(&self, pk: &str, sk: &str) -> Result<Option<Item>> {
         self.table.get(pk, sk).await.map_err(error)
-    }
-
-    /// Read published pending tasks in Cadence key order. Pages use an
-    /// exclusive cursor and the caller's category-specific read bounds.
-    pub async fn get_history_task_page(
-        &self,
-        request: HistoryTaskQuery,
-    ) -> Result<HistoryTaskPage> {
-        let page_size = usize::try_from(request.page_size)
-            .ok()
-            .filter(|size| *size != 0)
-            .ok_or_else(|| {
-                PersistenceError::InvalidArgument("task page size must be positive".into())
-            })?;
-        let cursor: Option<TaskPosition> = if request.next_page_token.is_empty() {
-            None
-        } else {
-            Some(
-                decode(&request.next_page_token)
-                    .map_err(|err| PersistenceError::InvalidArgument(err.to_string()))?,
-            )
-        };
-        let mut start = None;
-        let mut pending = BTreeMap::new();
-        let partition = task_partition(request.shard_id);
-        let completed = completion_partition(request.shard_id, &request.category);
-        loop {
-            let page = self
-                .table
-                .query(&partition)
-                .set_exclusive_start_key(start)
-                .send()
-                .await
-                .map_err(sdk_error)
-                .map_err(error)?;
-            for row in page.items.unwrap_or_default() {
-                let TaskBatch(mut groups) = load(&self.table, row).await?;
-                if let Some(tasks) = groups.remove(&request.category) {
-                    for task in tasks {
-                        let position = task_position(&request.category, &task);
-                        if !task_in_range(&request, position)
-                            || cursor.is_some_and(|last| position <= last)
-                            || self.row(&completed, &task_key(position)).await?.is_some()
-                        {
-                            continue;
-                        }
-                        pending.insert(position, task);
-                        if pending.len() > page_size + 1 {
-                            pending.pop_last();
-                        }
-                    }
-                }
-            }
-            start = page.last_evaluated_key.filter(|item| !item.is_empty());
-            if start.is_none() {
-                break;
-            }
-        }
-        let has_more = pending.len() > page_size;
-        if has_more {
-            pending.pop_last();
-        }
-        let next_page_token = if has_more {
-            encode(pending.last_key_value().expect("positive page size").0)?
-        } else {
-            Vec::new()
-        };
-        Ok(HistoryTaskPage {
-            tasks: pending.into_values().collect(),
-            next_page_token,
-        })
-    }
-
-    /// Completion is idempotent. Shard task IDs are never reused, so a late
-    /// replay of an already completed publication cannot resurrect its task.
-    pub async fn complete_history_task(
-        &self,
-        shard: i32,
-        category: HistoryTaskCategory,
-        visibility_timestamp: i64,
-        task_id: i64,
-    ) -> Result<()> {
-        let position = task_position(
-            &category,
-            &Task {
-                task_id,
-                visibility_timestamp_unix_nanos: visibility_timestamp,
-                ..Task::default()
-            },
-        );
-        self.table
-            .client
-            .put_item()
-            .table_name(&self.table.name)
-            .set_item(Some(key(
-                &completion_partition(shard, &category),
-                &task_key(position),
-            )))
-            .send()
-            .await
-            .map_err(sdk_error)
-            .map_err(error)?;
-        Ok(())
     }
 }
 
@@ -967,14 +809,6 @@ fn task_position(category: &HistoryTaskCategory, task: &Task) -> TaskPosition {
         0
     };
     (timestamp, task.task_id)
-}
-
-fn task_in_range(request: &HistoryTaskQuery, (timestamp, id): TaskPosition) -> bool {
-    if request.category.category_type == 2 {
-        (request.min_timestamp_unix_nanos..request.max_timestamp_unix_nanos).contains(&timestamp)
-    } else {
-        (request.min_task_id..request.max_task_id).contains(&id)
-    }
 }
 
 fn task_partition(shard: i32) -> String {

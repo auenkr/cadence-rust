@@ -2192,6 +2192,226 @@ async fn read_history_dlq(table: &DynamoTable) {
     assert_eq!(remaining[0].key, EPOCH);
 }
 
+const INDEX_SHARD: i32 = 71;
+const BACKLOG: i64 = 1024;
+const LEGACY_STAGE: &str = "history-stage#queue-legacy-fixture";
+const INDEX_PENDING: &str = "history-task-pending#71#1#1";
+const INDEX_OWNERS: &str = "history-task-owner#71#1#1";
+const INDEX_ACKS: &str = "history-task-completed#71#1#1";
+
+fn text(value: impl Into<String>) -> AttributeValue {
+    AttributeValue::S(value.into())
+}
+
+fn bytes(value: impl Into<aws_sdk_dynamodb::primitives::Blob>) -> AttributeValue {
+    AttributeValue::B(value.into())
+}
+
+fn index_tasks(tasks: Vec<Task>) -> CreateHistoryTasksRequest {
+    CreateHistoryTasksRequest {
+        shard_id: INDEX_SHARD,
+        range_id: 2,
+        tasks_by_category: [(TRANSFER, tasks)].into(),
+        ..Default::default()
+    }
+}
+
+fn backlog_query() -> HistoryTaskQuery {
+    HistoryTaskQuery {
+        shard_id: INDEX_SHARD,
+        min_task_id: 1,
+        max_task_id: BACKLOG + 4,
+        ..transfer_page(1)
+    }
+}
+
+async fn write_queue_index_fixture(
+    shards: &DynamoShardStore,
+    store: &DynamoExecutionStore,
+    client: &Client,
+) {
+    use aws_sdk_dynamodb::types::{PutRequest, WriteRequest};
+
+    shards
+        .create_shard(ShardRow {
+            shard_id: INDEX_SHARD,
+            ..shard(2)
+        })
+        .await
+        .unwrap();
+    // Reproduce the pre-index batch layout, with one live task and a long
+    // prefix that has already been acknowledged.
+    let payload =
+        serde_json::to_vec(&[(TRANSFER, (1..=BACKLOG + 1).map(task).collect::<Vec<_>>())]).unwrap();
+    let reference = serde_json::to_vec(&serde_json::json!({
+        "stage": LEGACY_STAGE,
+        "slot": 0,
+        "bytes": payload.len(),
+        "checksum": openssl::sha::sha256(&payload),
+    }))
+    .unwrap();
+    for (part, chunk) in payload.chunks(256 * 1024).enumerate() {
+        client
+            .put_item()
+            .table_name(TEST_TABLE)
+            .item("pk", text(LEGACY_STAGE))
+            .item("sk", text(format!("chunk#0000#{part:04x}")))
+            .item(
+                "data",
+                bytes(aws_sdk_dynamodb::primitives::Blob::new(chunk)),
+            )
+            .send()
+            .await
+            .unwrap();
+    }
+    let legacy_batch = || {
+        client
+            .put_item()
+            .table_name(TEST_TABLE)
+            .item("pk", text("history-task-batches#71"))
+            .item("sk", text("v1#legacy-fixture"))
+            .item("revision", text(LEGACY_STAGE))
+    };
+    legacy_batch()
+        .item(
+            "payload",
+            bytes(aws_sdk_dynamodb::primitives::Blob::new(reference)),
+        )
+        .send()
+        .await
+        .unwrap();
+    let acks: Vec<_> = (1..=BACKLOG)
+        .map(|id| {
+            WriteRequest::builder()
+                .put_request(
+                    PutRequest::builder()
+                        .item("pk", text(INDEX_ACKS))
+                        .item("sk", text(format!("0#{id}")))
+                        .build()
+                        .unwrap(),
+                )
+                .build()
+        })
+        .collect();
+    for chunk in acks.chunks(25) {
+        let output = client
+            .batch_write_item()
+            .request_items(TEST_TABLE, chunk.to_vec())
+            .send()
+            .await
+            .unwrap();
+        assert!(output
+            .unprocessed_items()
+            .is_none_or(|items| items.values().all(Vec::is_empty)));
+    }
+
+    let migrated = store.get_history_task_page(backlog_query()).await.unwrap();
+    assert_eq!(migrated.tasks, vec![task(BACKLOG + 1)]);
+    assert!(migrated.next_page_token.is_empty());
+    // Any access to the legacy payload after the import now fails decoding.
+    legacy_batch()
+        .item(
+            "payload",
+            bytes(aws_sdk_dynamodb::primitives::Blob::new(
+                b"legacy batch must not be decoded again",
+            )),
+        )
+        .send()
+        .await
+        .unwrap();
+
+    // Simulate process loss after reservation but before shard publication.
+    let staged_key = format!(
+        "8000000000000000#{:016x}",
+        (BACKLOG + 2) as u64 ^ (1_u64 << 63)
+    );
+    const LOST_STAGE: &str = "history-stage#interrupted-queue";
+    client
+        .put_item()
+        .table_name(TEST_TABLE)
+        .item("pk", text(LOST_STAGE))
+        .item("sk", text("guard"))
+        .item("phase", text("staging"))
+        .item("opened", AttributeValue::N("1".into()))
+        .send()
+        .await
+        .unwrap();
+    for pk in [INDEX_OWNERS, INDEX_PENDING] {
+        client
+            .put_item()
+            .table_name(TEST_TABLE)
+            .item("pk", text(pk))
+            .item("sk", text(&staged_key))
+            .item("revision", text(LOST_STAGE))
+            .send()
+            .await
+            .unwrap();
+    }
+    let pending = store.get_history_task_page(backlog_query()).await.unwrap();
+    assert_eq!(pending.tasks, vec![task(BACKLOG + 1)]);
+    assert!(pending.next_page_token.is_empty());
+}
+
+async fn read_queue_index_fixture(store: &DynamoExecutionStore, client: &Client) {
+    // These are new operation receipts, including an acknowledged legacy
+    // task, a duplicate live legacy task, and the interrupted reservation.
+    let replay = index_tasks(vec![task(1), task(BACKLOG + 1), task(BACKLOG + 2)]);
+    store.create_history_tasks(replay.clone()).await.unwrap();
+
+    let first = store.get_history_task_page(backlog_query()).await.unwrap();
+    assert_eq!(first.tasks, vec![task(BACKLOG + 1)]);
+    store
+        .complete_history_task(INDEX_SHARD, TRANSFER, 0, BACKLOG + 1)
+        .await
+        .unwrap();
+    let second = store
+        .get_history_task_page(HistoryTaskQuery {
+            next_page_token: first.next_page_token,
+            ..backlog_query()
+        })
+        .await
+        .unwrap();
+    assert_eq!(second.tasks, vec![task(BACKLOG + 2)]);
+    assert!(second.next_page_token.is_empty());
+
+    // Exercise both the receipt fast path and a distinct receipt with one
+    // acknowledged task and one newly appended task.
+    store.create_history_tasks(replay).await.unwrap();
+    store
+        .create_history_tasks(index_tasks(vec![task(BACKLOG + 1), task(BACKLOG + 3)]))
+        .await
+        .unwrap();
+    let mut conflict = task(1);
+    conflict.data.data.push(0xff);
+    assert!(matches!(
+        store
+            .create_history_tasks(index_tasks(vec![conflict]))
+            .await,
+        Err(PersistenceError::ConditionFailed(_))
+    ));
+    let pending = client
+        .query()
+        .table_name(TEST_TABLE)
+        .consistent_read(true)
+        .key_condition_expression("pk = :pk")
+        .expression_attribute_values(":pk", text(INDEX_PENDING))
+        .select(aws_sdk_dynamodb::types::Select::Count)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pending.scanned_count(), 2);
+    let live = store
+        .get_history_task_page(HistoryTaskQuery {
+            page_size: 10,
+            ..backlog_query()
+        })
+        .await
+        .unwrap();
+    assert_eq!(live.tasks, vec![task(BACKLOG + 2), task(BACKLOG + 3)]);
+    assert!(live.next_page_token.is_empty());
+    eprintln!("History ordered index: {BACKLOG} acknowledged legacy tasks, 2 pending rows, late replay stayed acknowledged");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "run via rust-ci dynamodb_local after provisioning DynamoDB Local"]
 async fn dynamodb_local_restart() {
@@ -2303,6 +2523,7 @@ async fn dynamodb_local_restart() {
             write_executions(&executions).await;
             verify_mutation_receipts(&client, &executions).await;
             verify_conflict_reset_receipts(&client, &executions).await;
+            write_queue_index_fixture(&shards, &executions, &client).await;
             write_production_tasks(store.as_ref()).await;
             leave_interrupted_stage(&client).await;
             assert!(configs.fetch_latest_config(0).await.unwrap().is_none());
@@ -2361,6 +2582,7 @@ async fn dynamodb_local_restart() {
             read_matching(&matching);
             read_history(history.as_ref()).await;
             recover_history_delete(history.as_ref(), reader.as_ref()).await;
+            read_queue_index_fixture(&executions, &client).await;
             reap_interrupted_stage(&executions, &client).await;
             read_executions(&executions).await;
             read_production_history(reader.as_ref());
