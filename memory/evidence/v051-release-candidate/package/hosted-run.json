@@ -1,0 +1,55 @@
+{
+  "headSha": "468b0b39e31bc8d7ce45bc953823ddbcd219de39",
+  "url": "https://github.com/auenkr/cadence-rust/actions/runs/48281602742",
+  "conclusion": "success",
+  "steps": [
+    {
+      "name": "Set up job",
+      "conclusion": "success"
+    },
+    {
+      "name": "Run actions/checkout@v4",
+      "conclusion": "success"
+    },
+    {
+      "name": "Run git submodule update --init --recursive go && scripts/go-overlay.sh",
+      "conclusion": "success"
+    },
+    {
+      "name": "Run actions/setup-go@v6",
+      "conclusion": "success"
+    },
+    {
+      "name": "Verify the exact candidate checkout",
+      "conclusion": "success"
+    },
+    {
+      "name": "Build Go base image (cadence-auto-setup)",
+      "conclusion": "success"
+    },
+    {
+      "name": "Build Rust release binaries and all-in-one image",
+      "conclusion": "success"
+    },
+    {
+      "name": "Run Go SDK workflow against the release image on MySQL and DynamoDB Local",
+      "conclusion": "success"
+    },
+    {
+      "name": "Run actions/upload-artifact@v5",
+      "conclusion": "success"
+    },
+    {
+      "name": "Post Run actions/setup-go@v6",
+      "conclusion": "success"
+    },
+    {
+      "name": "Post Run actions/checkout@v4",
+      "conclusion": "success"
+    },
+    {
+      "name": "Complete job",
+      "conclusion": "success"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+Workflow signal_counter_6750abd3-2e48-4844-8d2c-f1a30be9b790 run af689db6-995c-4f2a-af4f-710b10d04de9 progressed after SDK worker, database, and service restart

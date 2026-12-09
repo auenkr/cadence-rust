@@ -1,0 +1,31 @@
+  1  WorkflowExecutionStarted   {WorkflowType:{Name:main.sampleSignalCounterWorkflow},
+                                 TaskList:{Name:signal_counter}, Input:[0],
+                                 ExecutionStartToCloseTimeoutSeconds:3600,
+                                 TaskStartToCloseTimeoutSeconds:60,
+                                 ContinuedFailureDetails:[], LastCompletionResult:[],
+                                 OriginalExecutionRunID:b7c58897-92b4-4198-82f7-b08c5dc96a95,
+                                 Identity:19334@ip-10-0-138-216@@970a5e3a-d155-472b-847e-535eeecfd033,
+                                 FirstExecutionRunID:b7c58897-92b4-4198-82f7-b08c5dc96a95,
+                                 FirstScheduleTime:2026-12-09 10:35:45.836562138 +0000
+                                 UTC, Attempt:0, FirstDecisionTaskBackoffSeconds:0,
+                                 Header:{Fields:map{}}, PartitionConfig:map{},
+                                 RequestID:649a0006-e93b-4a31-aebc-7363dc2de083,
+                                 CronOverlapPolicy:SKIP}
+  2  DecisionTaskScheduled      {TaskList:{Name:signal_counter},
+                                 StartToCloseTimeoutSeconds:60,
+                                 Attempt:0}
+  3  DecisionTaskStarted        {ScheduledEventID:2,
+                                 Identity:19136@ip-10-0-138-216@signal_counter@83216372-fa42-4e35-99a8-c66f6f0b0625,
+                                 RequestID:7f5e1204-6d7b-427e-b501-01e6452e897e}
+  4  DecisionTaskCompleted      {ExecutionContext:[], ScheduledEventID:2, StartedEventID:3,
+                                 Identity:19136@ip-10-0-138-216@signal_counter@83216372-fa42-4e35-99a8-c66f6f0b0625,
+                                 BinaryChecksum:ac38d80b8525c1f8996ab3360776d00b}
+  5  WorkflowExecutionSignaled  {SignalName:channelA, Input:[3],
+                                 Identity:19362@ip-10-0-138-216@@c585be17-d55d-4a56-b493-574b7dd54240,
+                                 RequestID:9e18427c-4130-4335-8d86-22b72c3b2db7}
+  6  DecisionTaskScheduled      {TaskList:{Name:ip-10-0-138-216:89975716-0f5b-49fc-9424-9e2947d8467d},
+                                 StartToCloseTimeoutSeconds:60, Attempt:0}
+  7  WorkflowExecutionSignaled  {SignalName:channelB, Input:[3],
+                                 Identity:19362@ip-10-0-138-216@@827f7bd9-598f-42ba-bcaa-c972f9a8339f,
+                                 RequestID:9e4c77f1-553d-4c2a-980f-2c71f134d179}
+History Source: Default Storage
