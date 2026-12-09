@@ -1,8 +1,6 @@
-use std::future::Future;
 use std::sync::Arc;
 
 use aws_sdk_dynamodb::types::{AttributeValue, Delete, Put, TransactWriteItem, Update};
-use tokio::runtime::Runtime;
 use uuid::Uuid;
 
 use crate::matching_domain_metadata::{
@@ -10,11 +8,10 @@ use crate::matching_domain_metadata::{
     DomainReadError, MatchingDomainMetadata, MatchingDomainMetadataError as MetadataError,
     MatchingDomainPage,
 };
-use crate::matching_postgres::outside_runtime;
 
 use super::{
     binary, get_str, key, number, sdk_error, string, take_bytes, DynamoError, DynamoTable, Item,
-    DOMAIN_VERSION, SYSTEM, VERSION,
+    BlockingDriver, DOMAIN_VERSION, SYSTEM, VERSION,
 };
 
 const DOMAINS: &str = "domains";
@@ -47,41 +44,16 @@ type Result<T> = std::result::Result<T, DomainError>;
 pub struct DynamoDomainStore {
     table: DynamoTable,
     cluster: String,
-    driver: Arc<DomainRuntime>,
-}
-
-#[derive(Debug)]
-struct DomainRuntime {
-    handle: tokio::runtime::Handle,
-    runtime: Option<Runtime>,
-}
-
-impl Drop for DomainRuntime {
-    fn drop(&mut self) {
-        if let Some(runtime) = self.runtime.take() {
-            runtime.shutdown_background();
-        }
-    }
+    driver: Arc<BlockingDriver>,
 }
 
 impl DynamoDomainStore {
     pub fn new(table: DynamoTable, current_cluster: impl Into<String>) -> std::io::Result<Self> {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()?;
         Ok(Self {
             table,
             cluster: current_cluster.into(),
-            driver: Arc::new(DomainRuntime {
-                handle: runtime.handle().clone(),
-                runtime: Some(runtime),
-            }),
+            driver: Arc::new(BlockingDriver::new()?),
         })
-    }
-
-    fn run<T: Send>(&self, future: impl Future<Output = T> + Send) -> T {
-        outside_runtime(move || self.driver.handle.block_on(future))
     }
 
     fn advance_counter(&self, expected: i64) -> Result<TransactWriteItem> {
@@ -328,7 +300,7 @@ fn read_global(item: &Item) -> super::Result<bool> {
 
 impl DomainMetadataPersistence for DynamoDomainStore {
     fn metadata_version(&self) -> std::result::Result<i64, String> {
-        self.run(self.table.domain_version())
+        self.driver.run(self.table.domain_version())
             .map_err(|error| error.to_string())
     }
 
@@ -337,7 +309,7 @@ impl DomainMetadataPersistence for DynamoDomainStore {
         name: Option<&str>,
         id: Option<&str>,
     ) -> std::result::Result<MatchingDomainMetadata, String> {
-        self.run(self.read(name, id))
+        self.driver.run(self.read(name, id))
             .map_err(|error| error.to_string())
     }
 
@@ -346,7 +318,7 @@ impl DomainMetadataPersistence for DynamoDomainStore {
         name: Option<&str>,
         id: Option<&str>,
     ) -> std::result::Result<MatchingDomainMetadata, DomainReadError> {
-        self.run(self.read(name, id)).map_err(|error| match error {
+        self.driver.run(self.read(name, id)).map_err(|error| match error {
             DomainError::Metadata(error) => error.into(),
             other => DomainReadError::Other(other.to_string()),
         })
@@ -357,7 +329,7 @@ impl DomainMetadataPersistence for DynamoDomainStore {
         page_size: i32,
         token: Option<&[u8]>,
     ) -> std::result::Result<MatchingDomainPage, String> {
-        self.run(self.list(page_size, token))
+        self.driver.run(self.list(page_size, token))
             .map_err(|error| error.to_string())
     }
 
@@ -366,7 +338,7 @@ impl DomainMetadataPersistence for DynamoDomainStore {
         metadata: &MatchingDomainMetadata,
         expected: i64,
     ) -> std::result::Result<(), String> {
-        self.run(self.create(metadata, expected))
+        self.driver.run(self.create(metadata, expected))
             .map_err(|error| error.to_string())
     }
 
@@ -375,11 +347,11 @@ impl DomainMetadataPersistence for DynamoDomainStore {
         metadata: &MatchingDomainMetadata,
         expected: i64,
     ) -> std::result::Result<(), String> {
-        self.run(self.update(metadata, expected))
+        self.driver.run(self.update(metadata, expected))
             .map_err(|error| error.to_string())
     }
 
     fn delete_domain(&self, id: &str) -> std::result::Result<(), String> {
-        self.run(self.delete(id)).map_err(|error| error.to_string())
+        self.driver.run(self.delete(id)).map_err(|error| error.to_string())
     }
 }

@@ -5,6 +5,7 @@ mod config;
 mod domains;
 mod executions;
 mod history;
+mod matching;
 mod publish;
 mod shards;
 
@@ -12,9 +13,11 @@ pub use config::DynamoConfigStore;
 pub use domains::DynamoDomainStore;
 pub use executions::DynamoExecutionStore;
 pub use history::DynamoHistoryEvents;
+pub use matching::DynamoMatchingTaskStore;
 pub use shards::DynamoShardStore;
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::time::Duration;
 
 use aws_sdk_dynamodb::client::Waiters;
@@ -94,6 +97,35 @@ where
             }
             _ => DynamoError::Request(message),
         },
+    }
+}
+
+#[derive(Debug)]
+struct BlockingDriver {
+    runtime: Option<tokio::runtime::Runtime>,
+}
+
+impl BlockingDriver {
+    fn new() -> std::io::Result<Self> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()?;
+        Ok(Self { runtime: Some(runtime) })
+    }
+
+    fn run<T: Send>(&self, future: impl Future<Output = T> + Send) -> T {
+        crate::matching_postgres::outside_runtime(move || {
+            self.runtime.as_ref().expect("active DynamoDB runtime").block_on(future)
+        })
+    }
+}
+
+impl Drop for BlockingDriver {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
     }
 }
 
