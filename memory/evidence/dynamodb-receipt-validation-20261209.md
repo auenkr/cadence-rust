@@ -83,4 +83,4 @@ format checks succeeded before cancellation.
 | Run | Exact head | Conclusion |
 | --- | --- | --- |
 | [Fresh persistence and DynamoDB Local](https://github.com/auenkr/cadence-rust/actions/runs/48219899996) | `8fb27fc6122f42e502368ae9bfb7f15050d17f01` | Success. Formatting, Clippy, crate tests and both DynamoDB Local phases passed. Build, write and read exited 0. Test binary SHA256 `00e6321c329bfc33c301eb18ebb061d4c35018d9cd9c29cffdb9006040c68e40`. |
-| [Fresh workspace and DynamoDB Local](https://github.com/auenkr/cadence-rust/actions/runs/48219899214) | `8fb27fc6122f42e502368ae9bfb7f15050d17f01` | In progress |
+| [Fresh workspace and DynamoDB Local](https://github.com/auenkr/cadence-rust/actions/runs/48219899214) | `8fb27fc6122f42e502368ae9bfb7f15050d17f01` | Success. Formatting, workspace Clippy, workspace tests, both DynamoDB Local phases and cross-backend checks passed. Build, write and read exited 0. Test binary SHA256 `00e6321c329bfc33c301eb18ebb061d4c35018d9cd9c29cffdb9006040c68e40`. |
