@@ -6,13 +6,113 @@ on:
   workflow_dispatch:
     inputs:
       copies:
-        description: Parallel builds (matrix size 1-8 is fixed at 4 per kind)
+        description: Parallel builds, or govulncheck on the upstream scan branch
         default: "4"
 concurrency:
-  group: repro-build-hash-${{ github.run_id }}
+  group: repro-build-hash-${{ inputs.copies == 'govulncheck' && github.ref || github.run_id }}
   cancel-in-progress: true
 jobs:
+  upstream-go-vulnerability-scan:
+    if: github.repository == 'auenkr/cadence-rust' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/t3/scan-upstream-go-vulns' && inputs.copies == 'govulncheck'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      CADENCE_SOURCE_SHA: 1942827eba428917911824b8b701d0ff9861fb73
+      GOVULNCHECK_VERSION: v1.10.0
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+      GOFLAGS: -mod=readonly
+      GOTELEMETRY: "off"
+    steps:
+      - name: Create evidence directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/upstream-go-govulncheck"
+          echo "EVIDENCE_DIR=$RUNNER_TEMP/upstream-go-govulncheck" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check out and verify the pinned upstream source
+        run: |
+          {
+            printf 'run_url=%s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            printf 'head_sha=%s\n' "$(git rev-parse HEAD)"
+            printf 'expected_go_source_sha=%s\n' "$CADENCE_SOURCE_SHA"
+            printf 'host=%s\n' "$(uname -sm)"
+            printf 'runner_image=%s\n' "${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          } > "$EVIDENCE_DIR/provenance.txt"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:go)" = "$CADENCE_SOURCE_SHA"
+          git submodule update --init --recursive go
+          actual_sha=$(git -C go rev-parse HEAD)
+          test "$actual_sha" = "$CADENCE_SOURCE_SHA"
+          test -z "$(git -C go status --porcelain --untracked-files=all --ignore-submodules=none)"
+          {
+            printf 'go_source_sha=%s\n' "$actual_sha"
+            git -C go submodule status --recursive
+            printf 'scope=go/ ./... (root module only, default build tags, no test files)\n'
+            printf 'excluded_nested_modules:\n'
+            git -C go ls-tree -r --name-only HEAD | awk '/\/go\.mod$/'
+          } >> "$EVIDENCE_DIR/provenance.txt"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Install the pinned scanner
+        working-directory: ${{ runner.temp }}
+        run: |
+          export GOBIN="$RUNNER_TEMP/govulncheck-bin"
+          go version >> "$EVIDENCE_DIR/provenance.txt"
+          go install "golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK_VERSION"
+          go version -m "$GOBIN/govulncheck" >> "$EVIDENCE_DIR/provenance.txt"
+          sha256sum "$GOBIN/govulncheck" >> "$EVIDENCE_DIR/provenance.txt"
+      - name: Scan the root Go module and render the findings
+        working-directory: go
+        run: |
+          scanner="$RUNNER_TEMP/govulncheck-bin/govulncheck"
+          {
+            go env -json GOMOD GOOS GOARCH CGO_ENABLED GOWORK GOFLAGS GOTOOLCHAIN
+            printf 'scan_started_utc=%s\n' "$(date -u +%FT%TZ)"
+            printf 'scan_command=govulncheck -mode=source -scan=symbol -format=json ./...\n'
+          } >> "$EVIDENCE_DIR/provenance.txt"
+          scan_exit=0
+          timeout 18m "$scanner" -mode=source -scan=symbol -format=json ./... \
+            > "$EVIDENCE_DIR/govulncheck.json" 2> "$EVIDENCE_DIR/scan.stderr" || scan_exit=$?
+          {
+            printf 'scan_finished_utc=%s\n' "$(date -u +%FT%TZ)"
+            printf 'scan_exit=%s\n' "$scan_exit"
+          } >> "$EVIDENCE_DIR/provenance.txt"
+          if [[ "$scan_exit" != 0 ]]; then
+            printf 'status=scan_failed\n' >> "$EVIDENCE_DIR/provenance.txt"
+            tail -80 "$EVIDENCE_DIR/scan.stderr"
+            exit "$scan_exit"
+          fi
+          render_exit=0
+          "$scanner" -mode=convert -format=text -show=verbose,version \
+            < "$EVIDENCE_DIR/govulncheck.json" > "$EVIDENCE_DIR/govulncheck.txt" \
+            2> "$EVIDENCE_DIR/render.stderr" || render_exit=$?
+          printf 'render_exit=%s\n' "$render_exit" >> "$EVIDENCE_DIR/provenance.txt"
+          test -z "$(git status --porcelain --untracked-files=all --ignore-submodules=none)"
+          case "$render_exit" in
+            0) printf 'status=completed_no_reachable_findings\n' ;;
+            3) printf 'status=completed_reachable_findings\n' ;;
+            *) printf 'status=render_failed\n'; exit "$render_exit" ;;
+          esac >> "$EVIDENCE_DIR/provenance.txt"
+          tail -20 "$EVIDENCE_DIR/govulncheck.txt"
+      - name: Hash the evidence
+        if: always()
+        working-directory: ${{ env.EVIDENCE_DIR }}
+        run: find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: upstream-go-govulncheck
+          path: ${{ env.EVIDENCE_DIR }}
+          if-no-files-found: error
+          retention-days: 3
   docker:
+    if: inputs.copies != 'govulncheck'
     strategy:
       fail-fast: false
       matrix:
@@ -45,6 +145,7 @@ jobs:
           path: out/
           retention-days: 3
   native:
+    if: inputs.copies != 'govulncheck'
     strategy:
       fail-fast: false
       matrix:
