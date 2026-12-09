@@ -17,9 +17,11 @@ use crate::{
     matching_postgres::outside_runtime,
 };
 
+mod domain;
 mod history;
 mod shard;
 mod task;
+pub use domain::MongoDomainStore;
 pub use history::MongoHistoryV2Store;
 pub use shard::MongoShardStore;
 pub use task::MongoMatchingTaskStore;

@@ -374,6 +374,14 @@ async fn mongodb_workflow_stores_after_restart() {
     tasks.complete_task(&key, 14).unwrap();
     assert!(tasks.get_tasks(&key, 12, 14, 10).unwrap().is_empty());
     tasks.delete_task_list(&key, 2).unwrap();
+    use cadence_persistence::{matching_domain_metadata::GoSqlDomainPersistence, mongodb::MongoDomainStore};
+    let domains = MongoDomainStore::open(&db, "active").unwrap();
+    let domain = domains.get_domain(Some("updated"), None).unwrap();
+    assert_eq!(domain.info.description, "durable");
+    assert_eq!(domains.get_metadata_version().unwrap(), 4);
+    domains.delete_domain(&domain.info.uuid).unwrap();
+    assert!(domains.get_domain(Some("updated"), None).is_err());
+    assert_eq!(domains.get_metadata_version().unwrap(), 4);
     db.teardown_test_database().unwrap();
 }
 
@@ -486,4 +494,91 @@ fn mongodb_matching_tasks() {
     ));
     assert_eq!(store.complete_tasks_less_than(&key, 14, 1).unwrap(), 1);
     assert_eq!(store.get_tasks(&key, 12, 14, 10).unwrap()[0].task_id, 14);
+}
+
+fn domain_metadata(id: u128, name: &str) -> cadence_persistence::matching_domain_metadata::MatchingDomainMetadata {
+    use cadence_api::types::{DomainConfiguration, DomainInfo, DomainReplicationConfiguration};
+    cadence_persistence::matching_domain_metadata::MatchingDomainMetadata {
+        info: DomainInfo {
+            uuid: uuid::Uuid::from_u128(id).to_string(),
+            name: name.into(),
+            description: "initial".into(),
+            ..Default::default()
+        },
+        configuration: DomainConfiguration {
+            workflow_execution_retention_period_in_days: 2,
+            ..Default::default()
+        },
+        replication: DomainReplicationConfiguration::default(),
+        is_global_domain: false,
+        archival_bucket: String::new(),
+        status_raw: 0,
+        archival_status_raw: 0,
+        history_archival_status_raw: 0,
+        visibility_archival_status_raw: 0,
+        config_version: 0,
+        notification_version: 0,
+        failover_notification_version: 0,
+        failover_version: 0,
+        previous_failover_version: 0,
+        failover_end_time_nanos: None,
+        last_updated_time_nanos: 0,
+        bad_binaries: None,
+        isolation_groups: None,
+        async_workflow_config: None,
+        active_clusters_config: None,
+        decoded_bad_binaries: None,
+        decoded_isolation_groups: None,
+        decoded_async_workflow_config: None,
+        config_decode_error: None,
+    }
+}
+
+#[test]
+#[ignore = "requires a MongoDB replica set"]
+fn mongodb_domain_notifications() {
+    use cadence_persistence::{
+        matching_domain_metadata::{DomainMetadataPersistence, GoSqlDomainPersistence, MatchingDomainMetadataError},
+        mongodb::MongoDomainStore,
+    };
+    let db = connect(WORKFLOW_DB);
+    let store = MongoDomainStore::open(&db, "active").unwrap();
+    let original = domain_metadata(1, "initial");
+    let second = domain_metadata(2, "second");
+    let duplicate_name = domain_metadata(3, "initial");
+    assert_eq!(GoSqlDomainPersistence::create_domain(&store, &original).unwrap(), 1);
+    assert!(GoSqlDomainPersistence::create_domain(&store, &duplicate_name).is_err());
+    assert_eq!(store.get_metadata_version().unwrap(), 2);
+
+    // The stale create inserts its domain before checking the version. The
+    // missing row below proves the transaction rolled back that insert.
+    assert!(DomainMetadataPersistence::create_domain(&store, &second, 1).is_err());
+    assert!(matches!(
+        GoSqlDomainPersistence::get_domain(&store, Some("second"), None),
+        Err(MatchingDomainMetadataError::NotFound(_))
+    ));
+    assert_eq!(GoSqlDomainPersistence::create_domain(&store, &second).unwrap(), 2);
+
+    let mut update = original.clone();
+    update.notification_version = 3;
+    update.info.name = "updated".into();
+    update.info.description = "durable".into();
+    let other_db = connect(WORKFLOW_DB);
+    let other = MongoDomainStore::open(&other_db, "active").unwrap();
+    let (one, two) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| GoSqlDomainPersistence::update_domain(&store, &update, 3));
+        let second = scope.spawn(|| GoSqlDomainPersistence::update_domain(&other, &update, 3));
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert_eq!([&one, &two].into_iter().filter(|result| result.is_ok()).count(), 1);
+    assert_eq!(store.get_metadata_version().unwrap(), 4);
+    assert!(matches!(
+        GoSqlDomainPersistence::get_domain(&store, Some("initial"), None),
+        Err(MatchingDomainMetadataError::NotFound(_))
+    ));
+    let first = GoSqlDomainPersistence::list_domains(&store, 1, None).unwrap();
+    assert_eq!(first.domains[0].info.name, "updated");
+    assert_eq!(first.domains[0].notification_version, 3);
+    let second = GoSqlDomainPersistence::list_domains(&store, 1, first.next_page_token.as_deref()).unwrap();
+    assert_eq!(second.domains[0].info.name, "second");
 }
