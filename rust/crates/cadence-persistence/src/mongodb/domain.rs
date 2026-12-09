@@ -85,11 +85,16 @@ impl MongoDomainStore {
         };
         outside_runtime(|| -> anyhow::Result<()> {
             db.require_replica_set()?;
-            store.domains
+            store
+                .domains
                 .create_index(unique_index("domain_name_key", doc! { "name": 1 }))
                 .run()?;
-            match store.metadata
-                .update_one(doc! { "_id": METADATA_ID }, doc! { "$setOnInsert": { "notification_version": 1_i64 } })
+            match store
+                .metadata
+                .update_one(
+                    doc! { "_id": METADATA_ID },
+                    doc! { "$setOnInsert": { "notification_version": 1_i64 } },
+                )
                 .upsert(true)
                 .run()
             {
@@ -106,14 +111,22 @@ impl MongoDomainStore {
         expected: i64,
         session: &mut ClientSession,
     ) -> Result<(), DriverError> {
-        let result = self.metadata.update_one(
-            doc! { "_id": METADATA_ID, "notification_version": expected },
-            doc! { "$set": { "notification_version": expected.wrapping_add(1) } },
-        ).session(&mut *session).run()?;
+        let result = self
+            .metadata
+            .update_one(
+                doc! { "_id": METADATA_ID, "notification_version": expected },
+                doc! { "$set": { "notification_version": expected.wrapping_add(1) } },
+            )
+            .session(&mut *session)
+            .run()?;
         if result.matched_count == 1 {
             return Ok(());
         }
-        let actual = self.metadata.find_one(doc! { "_id": METADATA_ID }).session(session).run()?;
+        let actual = self
+            .metadata
+            .find_one(doc! { "_id": METADATA_ID })
+            .session(session)
+            .run()?;
         let message = match actual {
             Some(actual) => format!(
                 "domain metadata notification version changed: expected {expected}, found {}",
@@ -130,7 +143,10 @@ impl MongoDomainStore {
         let stored = DomainRow::encode(&row)?;
         outside_runtime(|| {
             transaction(&self.client, |session| {
-                self.domains.insert_one(&stored).session(&mut *session).run()?;
+                self.domains
+                    .insert_one(&stored)
+                    .session(&mut *session)
+                    .run()?;
                 self.advance_notification_version(expected, session)
             })
             .map_err(driver_error)
@@ -172,14 +188,18 @@ impl GoSqlDomainPersistence for MongoDomainStore {
         let id = metadata.info.uuid.clone();
         outside_runtime(|| {
             transaction(&self.client, |session| {
-                let result = self.domains.update_one(
-                    doc! { "_id": &stored.id },
-                    doc! { "$set": {
-                        "name": &stored.name,
-                        "data": &stored.data,
-                        "data_encoding": &stored.data_encoding,
-                    } },
-                ).session(&mut *session).run()?;
+                let result = self
+                    .domains
+                    .update_one(
+                        doc! { "_id": &stored.id },
+                        doc! { "$set": {
+                            "name": &stored.name,
+                            "data": &stored.data,
+                            "data_encoding": &stored.data_encoding,
+                        } },
+                    )
+                    .session(&mut *session)
+                    .run()?;
                 if result.matched_count != 1 {
                     return Err(DriverError::custom(MutationError::Missing(id.clone())));
                 }
@@ -192,20 +212,32 @@ impl GoSqlDomainPersistence for MongoDomainStore {
     fn delete_domain(&self, id: &str) -> Result<(), E> {
         let id = domain_id(id)?;
         outside_runtime(|| {
-            self.domains.delete_one(doc! { "_id": id }).run().map_err(driver_error)?;
+            self.domains
+                .delete_one(doc! { "_id": id })
+                .run()
+                .map_err(driver_error)?;
             Ok(())
         })
     }
 
     fn get_metadata_version(&self) -> Result<i64, E> {
         outside_runtime(|| {
-            self.metadata.find_one(doc! { "_id": METADATA_ID }).run().map_err(driver_error)?
+            self.metadata
+                .find_one(doc! { "_id": METADATA_ID })
+                .run()
+                .map_err(driver_error)?
                 .map(|row| row.notification_version)
-                .ok_or_else(|| E::InvalidBlob("MongoDB domain metadata has no notification-version row".into()))
+                .ok_or_else(|| {
+                    E::InvalidBlob("MongoDB domain metadata has no notification-version row".into())
+                })
         })
     }
 
-    fn get_domain(&self, name: Option<&str>, id: Option<&str>) -> Result<MatchingDomainMetadata, E> {
+    fn get_domain(
+        &self,
+        name: Option<&str>,
+        id: Option<&str>,
+    ) -> Result<MatchingDomainMetadata, E> {
         let (filter, identity) = match (
             name.filter(|name| !name.is_empty()),
             id.filter(|id| !id.is_empty()),
@@ -216,13 +248,20 @@ impl GoSqlDomainPersistence for MongoDomainStore {
             (None, Some(id)) => (doc! { "_id": domain_id(id)? }, id),
         };
         outside_runtime(|| {
-            self.domains.find_one(filter).run().map_err(driver_error)?
+            self.domains
+                .find_one(filter)
+                .run()
+                .map_err(driver_error)?
                 .ok_or_else(|| E::NotFound(identity.into()))?
                 .decode(&self.active_cluster)
         })
     }
 
-    fn list_domains(&self, page_size: i32, page_token: Option<&[u8]>) -> Result<MatchingDomainPage, E> {
+    fn list_domains(
+        &self,
+        page_size: i32,
+        page_token: Option<&[u8]>,
+    ) -> Result<MatchingDomainPage, E> {
         if page_size < 0 {
             return Err(E::ListDomainsMissingArgs);
         }
@@ -233,27 +272,43 @@ impl GoSqlDomainPersistence for MongoDomainStore {
             doc! { "_id": { "$gt": binary(token.to_vec()) } }
         });
         outside_runtime(|| {
-            let rows = self.domains.find(filter).sort(doc! { "_id": 1 })
-                .limit(i64::from(page_size)).run().map_err(driver_error)?
-                .collect::<Result<Vec<_>, _>>().map_err(driver_error)?;
+            let rows = self
+                .domains
+                .find(filter)
+                .sort(doc! { "_id": 1 })
+                .limit(i64::from(page_size))
+                .run()
+                .map_err(driver_error)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(driver_error)?;
             let next_page_token = if rows.len() == page_size as usize {
                 rows.last().map(|row| row.id.bytes.clone())
             } else {
                 None
             };
-            let domains = rows.into_iter().map(|row| row.decode(&self.active_cluster))
+            let domains = rows
+                .into_iter()
+                .map(|row| row.decode(&self.active_cluster))
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok(MatchingDomainPage { domains, next_page_token })
+            Ok(MatchingDomainPage {
+                domains,
+                next_page_token,
+            })
         })
     }
 }
 
 impl DomainMetadataPersistence for MongoDomainStore {
     fn metadata_version(&self) -> Result<i64, String> {
-        self.get_metadata_version().map_err(|error| error.to_string())
+        self.get_metadata_version()
+            .map_err(|error| error.to_string())
     }
 
-    fn get_domain(&self, name: Option<&str>, id: Option<&str>) -> Result<MatchingDomainMetadata, String> {
+    fn get_domain(
+        &self,
+        name: Option<&str>,
+        id: Option<&str>,
+    ) -> Result<MatchingDomainMetadata, String> {
         GoSqlDomainPersistence::get_domain(self, name, id).map_err(|error| error.to_string())
     }
 
@@ -265,16 +320,31 @@ impl DomainMetadataPersistence for MongoDomainStore {
         GoSqlDomainPersistence::get_domain(self, name, id).map_err(Into::into)
     }
 
-    fn list_domains(&self, page_size: i32, page_token: Option<&[u8]>) -> Result<MatchingDomainPage, String> {
-        GoSqlDomainPersistence::list_domains(self, page_size, page_token).map_err(|error| error.to_string())
+    fn list_domains(
+        &self,
+        page_size: i32,
+        page_token: Option<&[u8]>,
+    ) -> Result<MatchingDomainPage, String> {
+        GoSqlDomainPersistence::list_domains(self, page_size, page_token)
+            .map_err(|error| error.to_string())
     }
 
-    fn create_domain(&self, metadata: &MatchingDomainMetadata, expected: i64) -> Result<(), String> {
-        self.create_at_version(metadata, expected).map_err(|error| error.to_string())
+    fn create_domain(
+        &self,
+        metadata: &MatchingDomainMetadata,
+        expected: i64,
+    ) -> Result<(), String> {
+        self.create_at_version(metadata, expected)
+            .map_err(|error| error.to_string())
     }
 
-    fn update_domain(&self, metadata: &MatchingDomainMetadata, expected: i64) -> Result<(), String> {
-        GoSqlDomainPersistence::update_domain(self, metadata, expected).map_err(|error| error.to_string())
+    fn update_domain(
+        &self,
+        metadata: &MatchingDomainMetadata,
+        expected: i64,
+    ) -> Result<(), String> {
+        GoSqlDomainPersistence::update_domain(self, metadata, expected)
+            .map_err(|error| error.to_string())
     }
 
     fn delete_domain(&self, id: &str) -> Result<(), String> {

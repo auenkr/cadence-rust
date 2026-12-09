@@ -374,7 +374,9 @@ async fn mongodb_workflow_stores_after_restart() {
     tasks.complete_task(&key, 14).unwrap();
     assert!(tasks.get_tasks(&key, 12, 14, 10).unwrap().is_empty());
     tasks.delete_task_list(&key, 2).unwrap();
-    use cadence_persistence::{matching_domain_metadata::GoSqlDomainPersistence, mongodb::MongoDomainStore};
+    use cadence_persistence::{
+        matching_domain_metadata::GoSqlDomainPersistence, mongodb::MongoDomainStore,
+    };
     let domains = MongoDomainStore::open(&db, "active").unwrap();
     let domain = domains.get_domain(Some("updated"), None).unwrap();
     assert_eq!(domain.info.description, "durable");
@@ -496,7 +498,10 @@ fn mongodb_matching_tasks() {
     assert_eq!(store.get_tasks(&key, 12, 14, 10).unwrap()[0].task_id, 14);
 }
 
-fn domain_metadata(id: u128, name: &str) -> cadence_persistence::matching_domain_metadata::MatchingDomainMetadata {
+fn domain_metadata(
+    id: u128,
+    name: &str,
+) -> cadence_persistence::matching_domain_metadata::MatchingDomainMetadata {
     use cadence_api::types::{DomainConfiguration, DomainInfo, DomainReplicationConfiguration};
     cadence_persistence::matching_domain_metadata::MatchingDomainMetadata {
         info: DomainInfo {
@@ -538,7 +543,9 @@ fn domain_metadata(id: u128, name: &str) -> cadence_persistence::matching_domain
 #[ignore = "requires a MongoDB replica set"]
 fn mongodb_domain_notifications() {
     use cadence_persistence::{
-        matching_domain_metadata::{DomainMetadataPersistence, GoSqlDomainPersistence, MatchingDomainMetadataError},
+        matching_domain_metadata::{
+            DomainMetadataPersistence, GoSqlDomainPersistence, MatchingDomainMetadataError,
+        },
         mongodb::MongoDomainStore,
     };
     let db = connect(WORKFLOW_DB);
@@ -546,7 +553,10 @@ fn mongodb_domain_notifications() {
     let original = domain_metadata(1, "initial");
     let second = domain_metadata(2, "second");
     let duplicate_name = domain_metadata(3, "initial");
-    assert_eq!(GoSqlDomainPersistence::create_domain(&store, &original).unwrap(), 1);
+    assert_eq!(
+        GoSqlDomainPersistence::create_domain(&store, &original).unwrap(),
+        1
+    );
     assert!(GoSqlDomainPersistence::create_domain(&store, &duplicate_name).is_err());
     assert_eq!(store.get_metadata_version().unwrap(), 2);
 
@@ -557,7 +567,10 @@ fn mongodb_domain_notifications() {
         GoSqlDomainPersistence::get_domain(&store, Some("second"), None),
         Err(MatchingDomainMetadataError::NotFound(_))
     ));
-    assert_eq!(GoSqlDomainPersistence::create_domain(&store, &second).unwrap(), 2);
+    assert_eq!(
+        GoSqlDomainPersistence::create_domain(&store, &second).unwrap(),
+        2
+    );
 
     let mut update = original.clone();
     update.notification_version = 3;
@@ -570,7 +583,13 @@ fn mongodb_domain_notifications() {
         let second = scope.spawn(|| GoSqlDomainPersistence::update_domain(&other, &update, 3));
         (first.join().unwrap(), second.join().unwrap())
     });
-    assert_eq!([&one, &two].into_iter().filter(|result| result.is_ok()).count(), 1);
+    assert_eq!(
+        [&one, &two]
+            .into_iter()
+            .filter(|result| result.is_ok())
+            .count(),
+        1
+    );
     assert_eq!(store.get_metadata_version().unwrap(), 4);
     assert!(matches!(
         GoSqlDomainPersistence::get_domain(&store, Some("initial"), None),
@@ -579,6 +598,7 @@ fn mongodb_domain_notifications() {
     let first = GoSqlDomainPersistence::list_domains(&store, 1, None).unwrap();
     assert_eq!(first.domains[0].info.name, "updated");
     assert_eq!(first.domains[0].notification_version, 3);
-    let second = GoSqlDomainPersistence::list_domains(&store, 1, first.next_page_token.as_deref()).unwrap();
+    let second =
+        GoSqlDomainPersistence::list_domains(&store, 1, first.next_page_token.as_deref()).unwrap();
     assert_eq!(second.domains[0].info.name, "second");
 }
