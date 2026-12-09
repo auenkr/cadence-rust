@@ -1,0 +1,62 @@
+{
+  "before": 20,
+  "after": 7,
+  "removed": [
+    {
+      "id": "RUSTSEC-2026-0119",
+      "package": "hickory-proto"
+    },
+    {
+      "id": "RUSTSEC-2026-0487",
+      "package": "hickory-proto"
+    },
+    {
+      "id": "RUSTSEC-2026-0489",
+      "package": "hickory-proto"
+    },
+    {
+      "id": "RUSTSEC-2026-0490",
+      "package": "hickory-proto"
+    },
+    {
+      "id": "RUSTSEC-2026-0491",
+      "package": "hickory-proto"
+    },
+    {
+      "id": "RUSTSEC-2026-0505",
+      "package": "hickory-proto"
+    },
+    {
+      "id": "RUSTSEC-2026-0511",
+      "package": "hickory-proto"
+    },
+    {
+      "id": "RUSTSEC-2026-0512",
+      "package": "hickory-proto"
+    },
+    {
+      "id": "RUSTSEC-2026-0514",
+      "package": "hickory-resolver"
+    },
+    {
+      "id": "RUSTSEC-2026-0530",
+      "package": "hickory-proto"
+    },
+    {
+      "id": "RUSTSEC-2026-0531",
+      "package": "hickory-proto"
+    },
+    {
+      "id": "RUSTSEC-2026-0550",
+      "package": "hickory-proto"
+    },
+    {
+      "id": "RUSTSEC-2026-0551",
+      "package": "hickory-proto"
+    }
+  ],
+  "added": [],
+  "after_hickory": [],
+  "before_warnings": 8,
+  "after_warnings": 8
+}

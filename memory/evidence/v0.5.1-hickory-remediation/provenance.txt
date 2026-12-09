@@ -1,0 +1,8 @@
+run=https://github.com/auenkr/cadence-rust/actions/runs/48263247311
+workflow_sha=24d675aaa45c7b67a757d96d04514b50d7c26503
+candidate_sha=f4ef50ea13a315a740b5353d54510323a5206dd7
+base_sha=5e2b2817cc6de73a9c923826e9ea783f39b915b6
+database_sha=35cac1c5054654c38bccc4e77818412dd03f1f3d
+e75535c984951fb350be55ba61bb8a93e7c29cfb71c93fa8c54fc6bc53ffbfb8  /home/runner/work/_temp/base/rust/Cargo.lock
+0c61c7b0114d94d73c3970176fb77a4f8c0fa0b7f4fd903ab5664ad047126ab3  rust/Cargo.lock
+cargo-audit-audit 0.23.0
