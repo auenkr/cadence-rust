@@ -17,3 +17,20 @@ The paired run adds endpoint snapshots of `prepared_statements_instances`. Count
 The Go and Rust append paths write a non-new branch with one autocommit INSERT, and commit a new branch's node plus tree metadata together in a single explicit transaction. History appends precede the execution mutation that references them. The append reuses the existing duplicate-key mapping and negated transaction ID. A connectivity error after an uncertain autocommit result propagates without a second send. The new-branch transaction can retry its begin before running the write closure, and any connectivity failure during write or commit poisons the connection. [Go append](../../go/common/persistence/sql/sql_history_store.go) · [Rust append](../../rust/crates/cadence-persistence/src/sql_history_store.rs) · [Backend](../../rust/crates/cadence-persistence/src/history_sql_backend.rs)
 
 Execution writes retain the same shared shard-row lock and range comparison, current execution checks and writes, and exclusive next-event lock and condition. The mutation still commits execution, tasks and maps together. Keeping the reads avoids introducing new row-count and diagnostic lookup semantics for a stale condition, missing execution, concurrent update or lost response. The candidate moves already serialized node and execution bytes into the synchronous MySQL driver's owned parameters. The driver's Vec conversion stores the same bytes without a clone. Each execution uses the existing prepare/execute, result-drain and error handling. Postgres and SQLite use their existing borrowed execution method via the default adapter. The benchmark hypothesis is lower client-side copy work on two recurring SQL writes. Prepared execution counts and transaction counts should stay comparable. [Execution transaction](../../rust/crates/cadence-persistence/src/sql_workflow_store.rs) · [Driver adapter](../../rust/crates/cadence-persistence/src/history_sql_backend.rs)
+
+## Hosted runs for the candidate
+
+| Run | Head | Work |
+| --- | --- | --- |
+| [48342433947](https://github.com/auenkr/cadence-rust/actions/runs/48342433947) | `8c5d6f677915775386957e5ceaa927de987adc2a` | Published image diagnostic with live-prepared snapshots |
+| [48342349781](https://github.com/auenkr/cadence-rust/actions/runs/48342349781) | `8c5d6f677915775386957e5ceaa927de987adc2a` | Fresh thin-LTO/16-codegen-unit builds for both arms, control `5d022cca4602d2961c3c402b9270002bf6ee0c7c`, c128, 2 × 3,000 measured workflows per arm, alternating order |
+| [48342349604](https://github.com/auenkr/cadence-rust/actions/runs/48342349604) | `8c5d6f677915775386957e5ceaa927de987adc2a` | Uncached two-History MySQL mixed SDK and recovery gate at idle 20 |
+| [48342349166](https://github.com/auenkr/cadence-rust/actions/runs/48342349166) | `8c5d6f677915775386957e5ceaa927de987adc2a` | Failed at hosted formatting on one function signature |
+| [48342594948](https://github.com/auenkr/cadence-rust/actions/runs/48342594948) | `63b18e6a1d98e25151326f6846aab10d8ccb22e0` | Dedicated uncached Clippy followed by workspace tests. This head applies only the hosted formatting diff to the candidate. |
+
+```sh
+gh workflow run frontend-matching-benchmark.yml --ref t3/optimize-history-sql-throughput \
+  -f trace_decision=mysql-history-sql -f service=all -f rust_services=frontend,matching,history,worker \
+  -f requests=3000 -f warmup=100 -f repetitions=2 -f concurrency=128 -f mysql_args=none \
+  -f fresh_build=true -f control_ref=5d022cca4602d2961c3c402b9270002bf6ee0c7c
+```
