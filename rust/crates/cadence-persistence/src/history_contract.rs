@@ -514,6 +514,9 @@ pub struct CreateWorkflowExecutionRequest {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "dynamodb", derive(serde::Serialize))]
 pub struct UpdateWorkflowExecutionRequest {
+    /// Unique to this logical update. Retain it when retrying the same mutation.
+    #[cfg_attr(feature = "dynamodb", serde(skip))]
+    pub mutation_id: uuid::Uuid,
     pub shard_id: i32,
     pub range_id: i64,
     pub mode: UpdateWorkflowMode,

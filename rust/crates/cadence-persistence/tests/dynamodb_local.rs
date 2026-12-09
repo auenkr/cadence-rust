@@ -1,6 +1,16 @@
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
-use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
+use aws_sdk_dynamodb::config::interceptors::{
+    BeforeDeserializationInterceptorContextMut, BeforeTransmitInterceptorContextRef,
+};
+use aws_sdk_dynamodb::config::retry::RetryConfig;
+use aws_sdk_dynamodb::config::{
+    BehaviorVersion, ConfigBag, Credentials, Intercept, Region, RuntimeComponents,
+};
+use aws_sdk_dynamodb::error::BoxError;
 use aws_sdk_dynamodb::types::AttributeValue;
 use aws_sdk_dynamodb::Client;
 use cadence_api::enums::{EncodingType, EventType};
@@ -502,6 +512,203 @@ fn create_request() -> CreateWorkflowExecutionRequest {
     }
 }
 
+#[derive(Debug)]
+struct LoseMutationCommitReply {
+    receipt_key: String,
+    publishing: AtomicBool,
+    lost_reply: AtomicBool,
+}
+
+impl Intercept for LoseMutationCommitReply {
+    fn name(&self) -> &'static str {
+        "LoseMutationCommitReply"
+    }
+
+    fn read_before_transmit(
+        &self,
+        context: &BeforeTransmitInterceptorContextRef<'_>,
+        _: &RuntimeComponents,
+        _: &mut ConfigBag,
+    ) -> Result<(), BoxError> {
+        let request = context.request();
+        let receipt = self.receipt_key.as_bytes();
+        if request
+            .body()
+            .bytes()
+            .is_some_and(|body| body.windows(receipt.len()).any(|window| window == receipt))
+        {
+            match request.headers().get("x-amz-target") {
+                Some("DynamoDB_20120810.TransactWriteItems") => {
+                    self.publishing.store(true, Ordering::Relaxed);
+                }
+                Some("DynamoDB_20120810.GetItem") if self.lost_reply.load(Ordering::Relaxed) => {
+                    return Err("injected receipt read failure".into());
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn modify_before_deserialization(
+        &self,
+        context: &mut BeforeDeserializationInterceptorContextMut<'_>,
+        _: &RuntimeComponents,
+        _: &mut ConfigBag,
+    ) -> Result<(), BoxError> {
+        if self.publishing.swap(false, Ordering::Relaxed) && context.response().status().is_success()
+        {
+            self.lost_reply.store(true, Ordering::Relaxed);
+            return Err("injected lost reply after DynamoDB committed".into());
+        }
+        Ok(())
+    }
+}
+
+async fn verify_mutation_receipts(client: &Client, store: &DynamoExecutionStore) {
+    const SHARD: i32 = 18;
+    let table = DynamoTable::new(client.clone(), TEST_TABLE);
+    let shards = DynamoShardStore::new(table);
+    let mut shard_row = ShardRow {
+        shard_id: SHARD,
+        ..shard(2)
+    };
+    shards.create_shard(shard_row.clone()).await.unwrap();
+    let mut create = create_request();
+    create.shard_id = SHARD;
+    create.new_workflow_snapshot.tasks_by_category.clear();
+    store.create_workflow_execution(create).await.unwrap();
+
+    let mut a = UpdateWorkflowExecutionRequest {
+        mutation_id: Uuid::new_v4(),
+        shard_id: SHARD,
+        range_id: 2,
+        mode: UpdateWorkflowMode::UpdateCurrent,
+        update_workflow_mutation: WorkflowMutation {
+            execution_info: WorkflowExecutionInfo {
+                execution_context: vec![1],
+                ..execution(BETA, 2)
+            },
+            condition: 2,
+            ..Default::default()
+        },
+        new_workflow_snapshot: None,
+        workflow_request_mode: WorkflowRequestMode::New,
+        current_timestamp_unix_nanos: 101,
+    };
+    let load = || store.get_workflow_execution(SHARD, ALPHA, WORKFLOW, BETA);
+    store.update_workflow_execution(a.clone()).await.unwrap();
+    assert_eq!(load().await.unwrap().execution_info.execution_context, [1]);
+
+    let mut b = a.clone();
+    b.mutation_id = Uuid::new_v4();
+    b.update_workflow_mutation.execution_info.execution_context = vec![2];
+    store.update_workflow_execution(b.clone()).await.unwrap();
+    // Retrying the first operation after B must leave B in place.
+    store.update_workflow_execution(a.clone()).await.unwrap();
+    assert_eq!(load().await.unwrap().execution_info.execution_context, [2]);
+    b.mutation_id = a.mutation_id;
+    assert!(matches!(
+        store.update_workflow_execution(b).await,
+        Err(PersistenceError::InvalidPersistenceRequest(detail))
+            if detail.contains("different payload")
+    ));
+
+    // Model a pre-upgrade receipt for A, using the v1 request encoding.
+    #[derive(serde::Serialize)]
+    enum LegacyWrite<'a> {
+        Update(&'a UpdateWorkflowExecutionRequest),
+    }
+    let legacy_request = UpdateWorkflowExecutionRequest {
+        current_timestamp_unix_nanos: 0,
+        ..a.clone()
+    };
+    let legacy = LegacyWrite::Update(&legacy_request);
+    let digest: String = openssl::sha::sha256(&serde_json::to_vec(&legacy).unwrap())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    client
+        .put_item()
+        .table_name(TEST_TABLE)
+        .item("pk", AttributeValue::S(format!("history-write#{SHARD}")))
+        .item("sk", AttributeValue::S(format!("v1#{digest}")))
+        .send()
+        .await
+        .unwrap();
+    // The second A is a new operation with identical state, timestamp and condition.
+    a.mutation_id = Uuid::new_v4();
+    store.update_workflow_execution(a.clone()).await.unwrap();
+    let state = load().await.unwrap();
+    assert_eq!(state.execution_info.execution_context, [1]);
+    assert_eq!(state.execution_info.next_event_id, 2);
+
+    let mut ambiguous = a;
+    ambiguous.mutation_id = Uuid::new_v4();
+    let buffered = event(2, EventType::WorkflowExecutionSignaled);
+    ambiguous.update_workflow_mutation.new_buffered_events = Some(buffered.clone());
+    ambiguous.update_workflow_mutation.tasks_by_category = [(TRANSFER, vec![task(5)])].into();
+    let config = client
+        .config()
+        .to_builder()
+        .retry_config(RetryConfig::standard().with_max_attempts(1))
+        .interceptor(LoseMutationCommitReply {
+            receipt_key: format!("v2#update#{}", ambiguous.mutation_id),
+            publishing: AtomicBool::new(false),
+            lost_reply: AtomicBool::new(false),
+        })
+        .build();
+    let fault_store =
+        DynamoExecutionStore::new(DynamoTable::new(Client::from_conf(config), TEST_TABLE));
+    let error = fault_store
+        .update_workflow_execution(ambiguous.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&error, PersistenceError::Internal(detail) if detail.contains("injected lost reply")),
+        "{error:?}"
+    );
+    assert_eq!(load().await.unwrap().buffered_events, vec![buffered.clone()]);
+
+    shard_row.range_id = 3;
+    shards.update_shard(shard_row, 2).await.unwrap();
+    assert!(matches!(
+        store.update_workflow_execution(ambiguous.clone()).await,
+        Err(PersistenceError::ShardOwnershipLost {
+            actual_range_id: 3,
+            ..
+        })
+    ));
+    ambiguous.range_id = 3;
+    ambiguous.current_timestamp_unix_nanos += 1;
+    store.update_workflow_execution(ambiguous).await.unwrap();
+    assert_eq!(load().await.unwrap().buffered_events, vec![buffered]);
+    assert_eq!(
+        store
+            .get_history_task_page(HistoryTaskQuery {
+                shard_id: SHARD,
+                ..transfer_page(10)
+            })
+            .await
+            .unwrap()
+            .tasks,
+        vec![task(5)]
+    );
+    let batches = client
+        .query()
+        .table_name(TEST_TABLE)
+        .key_condition_expression("pk = :pk")
+        .expression_attribute_values(
+            ":pk",
+            AttributeValue::S(format!("history-task-batches#{SHARD}")),
+        )
+        .consistent_read(true)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(batches.items().len(), 1);
+}
+
 async fn write_executions(store: &DynamoExecutionStore) {
     let create = create_request();
     let (first, replay) = tokio::join!(
@@ -521,6 +728,7 @@ async fn write_executions(store: &DynamoExecutionStore) {
     ));
 
     let mut update = UpdateWorkflowExecutionRequest {
+        mutation_id: Uuid::new_v4(),
         shard_id: 17,
         range_id: 2,
         mode: UpdateWorkflowMode::UpdateCurrent,
@@ -556,6 +764,7 @@ async fn write_executions(store: &DynamoExecutionStore) {
         })
     ));
     let mut duplicate = update.clone();
+    duplicate.mutation_id = Uuid::new_v4();
     duplicate.update_workflow_mutation.workflow_requests = vec![workflow_request()];
     assert_eq!(
         store.update_workflow_execution(duplicate).await,
@@ -594,6 +803,7 @@ async fn write_executions(store: &DynamoExecutionStore) {
     let mut colliding_task = task(2);
     colliding_task.data.data.push(255);
     let mut task_conflict = update.clone();
+    task_conflict.mutation_id = Uuid::new_v4();
     task_conflict.update_workflow_mutation.condition = 3;
     task_conflict.update_workflow_mutation.execution_info = execution(BETA, 4);
     task_conflict.update_workflow_mutation.tasks_by_category =
@@ -613,6 +823,7 @@ async fn write_executions(store: &DynamoExecutionStore) {
     );
 
     let mut conflict = update;
+    conflict.mutation_id = Uuid::new_v4();
     conflict.update_workflow_mutation.execution_info = execution(BETA, 4);
     conflict.update_workflow_mutation.tasks_by_category = [(TRANSFER, vec![task(200)])].into();
     assert!(matches!(
@@ -625,6 +836,7 @@ async fn write_executions(store: &DynamoExecutionStore) {
     closed.close_status = 5;
     closed.execution_context = vec![255; 1_300_000];
     let continue_as_new = UpdateWorkflowExecutionRequest {
+        mutation_id: Uuid::new_v4(),
         shard_id: 17,
         range_id: 2,
         mode: UpdateWorkflowMode::UpdateCurrent,
@@ -1481,6 +1693,7 @@ async fn dynamodb_local_restart() {
             write_history(history.as_ref()).await;
             interrupt_history_delete(history.as_ref(), &client).await;
             write_executions(&executions).await;
+            verify_mutation_receipts(&client, &executions).await;
             write_production_tasks(store.as_ref()).await;
             leave_interrupted_stage(&client).await;
             assert!(configs.fetch_latest_config(0).await.unwrap().is_none());

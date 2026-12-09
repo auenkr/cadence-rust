@@ -14,7 +14,7 @@ use crate::{
 };
 
 use super::publish::{check_shard, decode, digest, encode, error, load, Publication, Result};
-use super::{key, sdk_error, DynamoTable, Item};
+use super::{get_str, key, sdk_error, string, DynamoTable, Item};
 
 const CURRENT: &str = "current";
 const REQUESTS: &str = "requests";
@@ -57,6 +57,47 @@ enum Write<'a> {
     Update(&'a UpdateWorkflowExecutionRequest),
     Resolve(&'a ConflictResolveWorkflowExecutionRequest),
     Tasks(&'a CreateHistoryTasksRequest),
+}
+
+struct WriteReceipt {
+    sort_key: String,
+    payload_digest: Option<String>,
+}
+
+impl WriteReceipt {
+    fn new(op: &Write<'_>) -> Result<Self> {
+        let payload_digest = digest(&encode(op)?);
+        Ok(match op {
+            Write::Update(request) => Self {
+                sort_key: format!("v2#update#{}", request.mutation_id),
+                payload_digest: Some(payload_digest),
+            },
+            _ => Self {
+                sort_key: format!("v1#{payload_digest}"),
+                payload_digest: None,
+            },
+        })
+    }
+
+    fn item(&self, partition: &str) -> Item {
+        let mut item = key(partition, &self.sort_key);
+        if let Some(digest) = &self.payload_digest {
+            item.insert("payload_digest".into(), string(digest));
+        }
+        item
+    }
+
+    fn verify(&self, item: &Item) -> Result<()> {
+        let Some(digest) = &self.payload_digest else {
+            return Ok(());
+        };
+        if get_str(item, "payload_digest").map_err(error)? != digest.as_str() {
+            return Err(PersistenceError::InvalidPersistenceRequest(
+                "workflow mutation ID was already used for a different payload".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl DynamoExecutionStore {
@@ -109,9 +150,12 @@ impl DynamoExecutionStore {
     ) -> Result<()> {
         validate_update(&request)?;
         let timestamp = std::mem::take(&mut request.current_timestamp_unix_nanos);
+        // Ownership is fenced on each attempt. The range can change when the
+        // shard reacquires ownership and retries the same logical mutation.
+        let range = std::mem::take(&mut request.range_id);
         self.write(
             request.shard_id,
-            request.range_id,
+            range,
             timestamp,
             Write::Update(&request),
         )
@@ -176,17 +220,17 @@ impl DynamoExecutionStore {
 
     async fn write(&self, shard: i32, range: i64, timestamp: i64, op: Write<'_>) -> Result<()> {
         let partition = format!("history-write#{shard}");
-        let receipt = format!("v1#{}", digest(&encode(&op)?));
+        let receipt = WriteReceipt::new(&op)?;
         for _ in 0..MAX_ATTEMPTS {
             check_shard(&self.table, shard, range).await?;
-            if self.row(&partition, &receipt).await?.is_some() {
+            if self.has_receipt(&partition, &receipt).await? {
                 return Ok(());
             }
             let mut publication = Publication::new(&self.table, shard, range)?;
             let planned = async {
                 let tasks = self.plan(shard, timestamp, &op, &mut publication).await?;
                 if !tasks.0.is_empty() {
-                    self.plan_tasks(&mut publication, shard, &partition, &receipt, &tasks)
+                    self.plan_tasks(&mut publication, shard, &partition, &receipt.sort_key, &tasks)
                         .await?;
                 }
                 Ok(())
@@ -195,25 +239,21 @@ impl DynamoExecutionStore {
             match planned {
                 Ok(()) => {}
                 Err(err) => {
-                    // A concurrent identical write may have committed during planning.
+                    // Another attempt may have committed during planning.
                     check_shard(&self.table, shard, range).await?;
-                    if self.row(&partition, &receipt).await?.is_some() {
+                    if self.has_receipt(&partition, &receipt).await? {
                         return Ok(());
                     }
                     return Err(err);
                 }
             }
-            match publication.commit(key(&partition, &receipt)).await {
+            match publication.commit(receipt.item(&partition)).await {
                 Ok(true) => return Ok(()),
                 Ok(false) => {}
                 Err(err) => {
-                    if self
-                        .row(&partition, &receipt)
-                        .await
-                        .ok()
-                        .flatten()
-                        .is_some()
-                    {
+                    if let Ok(Some(row)) = self.row(&partition, &receipt.sort_key).await {
+                        check_shard(&self.table, shard, range).await?;
+                        receipt.verify(&row)?;
                         return Ok(());
                     }
                     return Err(err);
@@ -221,12 +261,20 @@ impl DynamoExecutionStore {
             }
         }
         check_shard(&self.table, shard, range).await?;
-        if self.row(&partition, &receipt).await?.is_some() {
+        if self.has_receipt(&partition, &receipt).await? {
             return Ok(());
         }
         Err(PersistenceError::ServiceBusy(
             "mutable state changed during publication".into(),
         ))
+    }
+
+    async fn has_receipt(&self, partition: &str, receipt: &WriteReceipt) -> Result<bool> {
+        let Some(row) = self.row(partition, &receipt.sort_key).await? else {
+            return Ok(false);
+        };
+        receipt.verify(&row)?;
+        Ok(true)
     }
 
     async fn plan(
