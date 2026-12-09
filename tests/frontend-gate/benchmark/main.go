@@ -228,7 +228,7 @@ func main() {
 	rpc := workflowserviceclient.New(d.ClientConfig("cadence-frontend"))
 	tl := "benchmark-" + uuid.NewString()
 	w := worker.New(rpc, *domain, tl, worker.Options{
-		DisableStickyExecution:          !*sticky,
+		DisableStickyExecution:           !*sticky,
 		MaxConcurrentDecisionTaskPollers: *decisionPollers,
 	})
 	w.RegisterWorkflow(flow)

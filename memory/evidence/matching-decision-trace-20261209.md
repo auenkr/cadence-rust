@@ -70,3 +70,25 @@ Each column below has 50 decisions from the slowest 5% of workflows in a trace-o
 All 200 tail decisions had complete persisted chains with zero polls registered on their queue when they reached the dispatch head. The claiming poll registered after the head event in all 200 cases, and its registration-to-claim p95 was 0.21–0.38 ms across the four columns. Across all measured trace-on decisions, 3,238 were persisted and fully joined, 761 were sync matches, and one had an ambiguous claim. The claiming poll arrived after the dispatch head for 3,229 of 3,238 joined persisted decisions. All logged decision claims were local to the root task list and none were forwarded. Earlier offers drain through the serial dispatch head as pollers arrive, so the main decision-tail interval is reader backlog behind that head. Fast discovery and transport entry confirm that reducing the MySQL read interval or outgoing transport overhead would target much smaller measured intervals. MySQL saturation can still constrain how quickly poll RPCs return and send the next poll.
 
 The smallest causal test is two versus four **decision** pollers on the same c128 echo workload, with two activity pollers in both arms. Hold the server image, fresh database per cell, quotas, durability, sticky setting, warmup and request count fixed. Compare the History acknowledgment-to-receive distribution, workflow tails, throughput and MySQL CPU per completion. Extra pollers may reduce the backlog while aggregate throughput remains near the MySQL ceiling.
+
+## Runtime experiment with two and four decision pollers
+
+Run 48321636321 passed at workflow head `c0176690989fe5513ca2f37f05f9124530c5735e` on standard Ubuntu runner GitHub Actions 1000012295, AMD EPYC 9V74. Both arms used the same released Linux amd64 v0.5.1 binaries from `auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5`. The SDK's activity poller count remained two. The run held the settings above fixed, including History trace in both arms. MySQL used the same image hash and reported the same durability values in all eight snapshots. [Run](https://github.com/auenkr/cadence-rust/actions/runs/48321636321) · [Raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48321636321/artifacts/16296155094)
+
+```sh
+gh workflow run frontend-matching-benchmark.yml --ref t3/matching-throughput-trace \
+  -f trace_decision=poller-ab -f service=all -f rust_services=frontend,matching,history,worker \
+  -f source_ref=oci:auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5 \
+  -f requests=1000 -f warmup=100 -f repetitions=2 -f concurrency=128 -f mysql_args=none
+```
+
+| Pair and execution order | Workflows/s | Workflow p95 / p99 ms | MySQL CPU-s / 1,000 | MySQL throttled periods | MySQL prepared executions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1, two decision pollers | 65.78 | 2,739 / 3,100 | 18.38 | 22 of 153 | 71,797 |
+| 1, four decision pollers | 65.53 | 2,703 / 3,142 | 19.55 | 43 of 153 | 73,508 |
+| 2, four decision pollers | 61.80 | 3,917 / 4,611 | 20.15 | 74 of 161 | 73,162 |
+| 2, two decision pollers | 78.35 | 2,384 / 2,761 | 15.70 | 4 of 128 | 69,816 |
+
+Each cell completed 1,000 workflows with zero errors. Four decision pollers increased MySQL CPU per completion by 6.3% and 28.4% and increased prepared executions in both pairs. Prepared execution counts include warmup and follow-up. Workflow p99 rose 1.4% and 67.0%, while throughput changed by −0.4% and −21.1%. The scan behind the dispatch head is where tasks waited in the trace, but adding pollers under these conditions failed to drain that backlog faster. The two-poller cells varied by 19% in throughput even on the same runner, so the size of the second pair's regression is uncertain. Four pollers produced no repeatable gain and added database work in both pairs. These data support keeping the default count and prioritizing attribution of MySQL work per successful workflow.
+
+The benchmark driver SHA256 was `c9f2017bbd8e9e375a787d6fb147c3765754331a8da34469ede47eed60b46eb3`. The published Frontend/Matching, History and Worker binary SHA256s were `cd7e1bc3d149a74089ca7a0b34847544a89868e8d848dbbccd50e01c64f4e052`, `ae463f6090b79200008ed4a514a1bb9eab84631213401155c9dedf28abb0795e` and `3aca7e6dd20afcaace5755e5e6a077b0c396264bbef6852dac887946fb34b8cf`. Re-running the extractor on the downloaded 6.7 MB artifact reproduced summary SHA256 `35f11f945dc3443198065cb919c1c0c4ab9c4b090ef0722ae4765c1663963d93`. This published-image experiment uses a different host and build from the native Matching trace. Interpret only the same-runner paired differences. [Verified experiment extraction](v051-throughput/matching-poller-ab.json)
