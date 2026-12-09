@@ -1,3 +1,5 @@
+#[path = "dynamodb_local/cross_cluster.rs"]
+mod cross_cluster;
 #[path = "dynamodb_local/matching_catalog.rs"]
 mod matching_catalog;
 
@@ -2528,6 +2530,7 @@ async fn dynamodb_local_restart() {
             verify_mutation_receipts(&client, &executions).await;
             verify_conflict_reset_receipts(&client, &executions).await;
             write_queue_index_fixture(&shards, &executions, &client).await;
+            cross_cluster::write(&executions, &client).await;
             write_production_tasks(store.as_ref()).await;
             leave_interrupted_stage(&client).await;
             assert!(configs.fetch_latest_config(0).await.unwrap().is_none());
@@ -2588,6 +2591,7 @@ async fn dynamodb_local_restart() {
             read_history(history.as_ref()).await;
             recover_history_delete(history.as_ref(), reader.as_ref()).await;
             read_queue_index_fixture(&executions, &client).await;
+            cross_cluster::read(&executions, &client).await;
             reap_interrupted_stage(&executions, &client).await;
             read_executions(&executions).await;
             read_production_history(reader.as_ref());
