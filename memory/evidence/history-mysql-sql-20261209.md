@@ -62,3 +62,10 @@ Prepared rows are lower bounds from the selected statements still installed at t
 | Frontend/Matching | `b6951a69ea18bd94ccd843abcadd9e4a60794e46cba099eb045ffc078842b4a8` |
 
 [Restart gate 48345509198](https://github.com/auenkr/cadence-rust/actions/runs/48345509198) was dispatched at `a8fecf5e0f1a8770d4516196537dc95cb8d07d9e`, after the mixed gate passed. The Rust source matches the formatting-corrected workspace run. It uses a fresh target and the gate release profile with 900 seconds of SDK starts. Faults include History SIGKILL, graceful History restarts, MySQL pause and Matching SIGKILL.
+
+The restart gate passed all 52 checks. The SDK started and completed all 2,700 workflows, with zero failures or in-flight workflows at drain. End-to-end p95 was 13.10 s and p99 was 38.40 s across the fault window. The MySQL pause lasted 30 seconds. The built and launched hashes match in the [restart artifact](https://github.com/auenkr/cadence-rust/actions/runs/48345509198/artifacts/16310820754).
+
+| Binary | SHA256 |
+| --- | --- |
+| History | `30d5a9b9c7fbb9907a8873b6a4fbae110e86c42b1a0ada19329c7ed468b1f619` |
+| Frontend/Matching | `f1ecc7656b5460b1616f20996dd9e21bdf25c21fb246d60abe8e4d7ecf2b8eba` |
