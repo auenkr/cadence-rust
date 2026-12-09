@@ -141,10 +141,16 @@ pub(super) async fn write(store: &DynamoExecutionStore, client: &Client) {
     seed_legacy(client).await;
     east.complete_cross_cluster_task(SHARD, LATE).await.unwrap();
     assert_eq!(
-        east.get_cross_cluster_tasks(SHARD, 1, END, 10).await.unwrap(),
+        east.get_cross_cluster_tasks(SHARD, 1, END, 10)
+            .await
+            .unwrap(),
         vec![cross_task(EAST, FIRST)]
     );
-    put_legacy_batch(client, bytes(Blob::new(b"legacy cross batch may not be decoded again"))).await;
+    put_legacy_batch(
+        client,
+        bytes(Blob::new(b"legacy cross batch may not be decoded again")),
+    )
+    .await;
     assert_eq!(
         west.get_cross_cluster_tasks(SHARD, -5, FIRST, 10)
             .await
@@ -197,11 +203,19 @@ pub(super) async fn read(store: &DynamoExecutionStore, client: &Client) {
         cross_task(EAST, LATE),
         cross_task(EAST, SECOND),
     ];
-    store.create_cross_cluster_tasks(SHARD, replay.clone()).await.unwrap();
-    let first = east.get_cross_cluster_tasks(SHARD, 1, END, 1).await.unwrap();
+    store
+        .create_cross_cluster_tasks(SHARD, replay.clone())
+        .await
+        .unwrap();
+    let first = east
+        .get_cross_cluster_tasks(SHARD, 1, END, 1)
+        .await
+        .unwrap();
     assert_eq!(first, vec![cross_task(EAST, FIRST)]);
     for _ in 0..2 {
-        east.complete_cross_cluster_task(SHARD, FIRST).await.unwrap();
+        east.complete_cross_cluster_task(SHARD, FIRST)
+            .await
+            .unwrap();
     }
     let second = east
         .get_cross_cluster_tasks(SHARD, first[0].transfer_task.task_id + 1, END, 1)
@@ -209,7 +223,10 @@ pub(super) async fn read(store: &DynamoExecutionStore, client: &Client) {
         .unwrap();
     assert_eq!(second, vec![cross_task(EAST, SECOND)]);
 
-    store.create_cross_cluster_tasks(SHARD, replay).await.unwrap();
+    store
+        .create_cross_cluster_tasks(SHARD, replay)
+        .await
+        .unwrap();
     store
         .create_cross_cluster_tasks(SHARD, vec![cross_task(EAST, FIRST)])
         .await
@@ -217,12 +234,22 @@ pub(super) async fn read(store: &DynamoExecutionStore, client: &Client) {
     let mut conflict = cross_task(EAST, BACKLOG);
     conflict.transfer_task.task_list = "different".into();
     assert!(matches!(
-        store.create_cross_cluster_tasks(SHARD, vec![conflict]).await,
+        store
+            .create_cross_cluster_tasks(SHARD, vec![conflict])
+            .await,
         Err(PersistenceError::ConditionFailed(_))
     ));
     for (target, scoped, expected) in [
-        (EAST, &east, vec![cross_task(EAST, SECOND), cross_task(EAST, THIRD)]),
-        (WEST, &west, vec![cross_task(WEST, -5), cross_task(WEST, FIRST)]),
+        (
+            EAST,
+            &east,
+            vec![cross_task(EAST, SECOND), cross_task(EAST, THIRD)],
+        ),
+        (
+            WEST,
+            &west,
+            vec![cross_task(WEST, -5), cross_task(WEST, FIRST)],
+        ),
     ] {
         let pending = client
             .query()
@@ -236,12 +263,17 @@ pub(super) async fn read(store: &DynamoExecutionStore, client: &Client) {
             .unwrap();
         assert_eq!(pending.scanned_count(), 2);
         assert_eq!(
-            scoped.get_cross_cluster_tasks(SHARD, -5, END, 10).await.unwrap(),
+            scoped
+                .get_cross_cluster_tasks(SHARD, -5, END, 10)
+                .await
+                .unwrap(),
             expected
         );
     }
     assert_eq!(
-        east.get_cross_cluster_tasks(OTHER_SHARD, -5, END, 10).await.unwrap(),
+        east.get_cross_cluster_tasks(OTHER_SHARD, -5, END, 10)
+            .await
+            .unwrap(),
         vec![cross_task(EAST, FIRST)]
     );
     eprintln!("History cross-cluster index: {BACKLOG} acknowledged tasks and two pending rows per target after restart and replay");
