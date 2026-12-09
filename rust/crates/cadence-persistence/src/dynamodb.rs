@@ -1,10 +1,12 @@
 //! Native DynamoDB persistence. The schema is independent of the unimplemented
 //! Go DynamoDB plugin. Cadence payloads retain their existing encodings.
 
+mod config;
 mod domains;
 mod history;
 mod shards;
 
+pub use config::DynamoConfigStore;
 pub use domains::DynamoDomainStore;
 pub use history::DynamoHistoryEvents;
 pub use shards::DynamoShardStore;
@@ -340,6 +342,14 @@ impl DynamoTable {
 
 fn key(pk: &str, sk: &str) -> Item {
     [("pk".into(), string(pk)), ("sk".into(), string(sk))].into()
+}
+
+// Flipping the sign bit makes fixed-width hexadecimal keys sort as signed
+// integers, including negative versions and transaction IDs.
+const SIGN_BIT: u64 = 1 << 63;
+
+fn ordered_i64(value: i64) -> u64 {
+    value as u64 ^ SIGN_BIT
 }
 
 fn string(value: impl Into<String>) -> AttributeValue {

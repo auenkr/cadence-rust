@@ -9,7 +9,7 @@ use crate::history_contract::{
 use crate::history_sql::{decode_history_tree_info, encode_history_tree_info};
 use crate::sqlblobs::Encoding;
 
-use super::{binary, get_str, key, sdk_error, string, take_bytes, DynamoError, DynamoTable, Item};
+use super::{binary, get_str, key, ordered_i64, sdk_error, string, take_bytes, DynamoError, DynamoTable, Item, SIGN_BIT};
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -293,14 +293,13 @@ fn branch_key(branch: Uuid) -> String {
     format!("branch#{branch}")
 }
 
-// Flipping the sign bit gives signed numbers lexicographic order when padded
-// to 16 hexadecimal digits. Complement the transaction to reverse that order.
-const SIGN_BIT: u64 = 1 << 63;
-
 fn node_key(branch: Uuid, node_id: i64, txn_id: i64) -> String {
-    let node_order = node_id as u64 ^ SIGN_BIT;
-    let txn_order = !(txn_id as u64 ^ SIGN_BIT);
-    format!("node#{branch}#{node_order:016x}#{txn_order:016x}")
+    // Complement the transaction to reverse its order within one node.
+    format!(
+        "node#{branch}#{:016x}#{:016x}",
+        ordered_i64(node_id),
+        ordered_i64(!txn_id)
+    )
 }
 
 fn node_position(sk: &str) -> Result<(i64, i64)> {

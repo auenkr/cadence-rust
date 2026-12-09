@@ -3,8 +3,9 @@ use aws_sdk_dynamodb::Client;
 use cadence_api::enums::{EncodingType, EventType};
 use cadence_api::service_types::HistoryEvent;
 use cadence_api::types::{DomainConfiguration, DomainInfo, DomainReplicationConfiguration};
+use cadence_persistence::config_store::{ConfigStoreRow, ConfigWriteError};
 use cadence_persistence::dynamodb::{
-    DynamoDomainStore, DynamoHistoryEvents, DynamoShardStore, DynamoTable,
+    DynamoConfigStore, DynamoDomainStore, DynamoHistoryEvents, DynamoShardStore, DynamoTable,
 };
 use cadence_persistence::history_contract::{DataBlob, HistoryBranchRequest, PersistenceError};
 use cadence_persistence::history_sql::{HistoryPersistenceError, ShardRow, ShardStore};
@@ -55,6 +56,14 @@ fn shard(range_id: i64) -> ShardRow {
         range_id,
         data: vec![0, range_id as u8, 255],
         data_encoding: "thriftrw".into(),
+    }
+}
+
+fn config_row(version: i64) -> ConfigStoreRow {
+    ConfigStoreRow {
+        version,
+        data: version.to_be_bytes().to_vec(),
+        encoding: "thriftrw".into(),
     }
 }
 
@@ -218,6 +227,7 @@ async fn dynamodb_local_restart() {
     let table = DynamoTable::new(Client::from_conf(config), "cadence-rust-restart");
     let shards = DynamoShardStore::new(table.clone());
     let domains = DynamoDomainStore::new(table.clone(), "active").unwrap();
+    let configs = DynamoConfigStore::new(table.clone());
     let history = DynamoHistoryEvents::new(
         table.clone(),
         cadence_persistence::sqlblobs::Encoding::ThriftRW,
@@ -283,6 +293,14 @@ async fn dynamodb_local_restart() {
                 })
             );
             write_history(&history).await;
+            assert!(configs.fetch_latest_config(0).await.unwrap().is_none());
+            configs.insert_config(0, &config_row(2)).await.unwrap();
+            configs.insert_config(0, &config_row(1)).await.unwrap();
+            configs.insert_config(2, &config_row(9)).await.unwrap();
+            assert!(matches!(
+                configs.insert_config(0, &config_row(2)).await,
+                Err(ConfigWriteError::ConditionFailed(_))
+            ));
         }
         Ok("read") => {
             table.verify().await.unwrap();
@@ -305,6 +323,8 @@ async fn dynamodb_local_restart() {
                 .is_empty());
             assert_eq!(shards.get_shard(17).await.unwrap(), shard(2));
             read_history(&history).await;
+            assert_eq!(configs.fetch_latest_config(0).await.unwrap(), Some(config_row(2)));
+            assert_eq!(configs.fetch_latest_config(2).await.unwrap(), Some(config_row(9)));
 
             domains.delete_domain(ALPHA).unwrap();
             domains.delete_domain(ALPHA).unwrap();
