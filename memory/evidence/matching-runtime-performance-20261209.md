@@ -28,14 +28,15 @@ The candidate comparison uses the existing unprofiled TChannel MySQL echo worklo
 
 ## Frozen baseline samples
 
-Both completed unprofiled runs passed artifact verification and had zero workflow errors. Go SHA256 `1bacf2b3eb8ee224e235deb2f71b2178491f00cdc76cc986ea74e2a598aae98d`. Rust SHA256s for Frontend/Matching, History and Worker were `2c8cb7d582386febedb713ddaf72c27154c114a9f0a72d424199ef35a79d1e26`, `83c9c4b91cd07ff6f7ee1d682ecbe70b18e6a1435def2a878fb70ea1d2628fee`, and `b6ffe9cf82241dbcf8034556a6a96789b9162ad42578620ec8a19a12226bf026`, respectively.
+All three unprofiled runs passed artifact verification and had zero workflow errors. Go SHA256 `1bacf2b3eb8ee224e235deb2f71b2178491f00cdc76cc986ea74e2a598aae98d`. Rust SHA256s for Frontend/Matching, History and Worker were `2c8cb7d582386febedb713ddaf72c27154c114a9f0a72d424199ef35a79d1e26`, `83c9c4b91cd07ff6f7ee1d682ecbe70b18e6a1435def2a878fb70ea1d2628fee`, and `b6ffe9cf82241dbcf8034556a6a96789b9162ad42578620ec8a19a12226bf026`, respectively.
 
 | Run and CPU | Concurrency and reps | Go / Rust workflows/s | Go / Rust Matching CPU-s/1,000 | Go / Rust Matching peak MiB | Go / Rust p95 ms | Go / Rust p99 ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | [48231368648](https://github.com/auenkr/cadence-rust/actions/runs/48231368648), EPYC 9V45 | 64 × 5 | 21.278 / 73.608 | 3.796 / 2.306 | 36.215 / 23.914 | 4282.193 / 1316.776 | 5251.247 / 1393.213 |
+| [48231372680](https://github.com/auenkr/cadence-rust/actions/runs/48231372680), EPYC 9V74 | 64 × 5 | 19.321 / 54.704 | 3.938 / 2.554 | 35.953 / 24.273 | 5414.311 / 2266.113 | 6386.521 / 2937.709 |
 | [48231377278](https://github.com/auenkr/cadence-rust/actions/runs/48231377278), EPYC 9V74 | 128 × 3 | 36.612 / 55.309 | 3.283 / 2.287 | 34.199 / 27.117 | 5587.922 / 4638.155 | 5992.912 / 5164.379 |
 
-On the same frozen c64 branch and runner, Rust varied across repetitions from 60.296 to 77.916 workflows/s and 2.031 to 3.197 Matching CPU-s/1,000. At c128, Rust varied from 46.053 to 61.404 workflows/s and 2.231 to 2.343 Matching CPU-s/1,000, with zero Matching cgroup quota throttling in all three repetitions. These are descriptive ranges without an A/A arm. Even the narrower c128 CPU range is about twice the estimated 0.057 CPU-s opportunity from the two c64 profile copy sites.
+For the identical frozen c64 binaries, Rust varied across repetitions from 60.296 to 77.916 workflows/s and 2.031 to 3.197 Matching CPU-s/1,000 on EPYC 9V45, and from 46.940 to 64.660 workflows/s and 2.474 to 2.617 Matching CPU-s/1,000 on EPYC 9V74. At c128, Rust varied from 46.053 to 61.404 workflows/s and 2.231 to 2.343 Matching CPU-s/1,000, with zero Matching cgroup quota throttling in all three repetitions. These are descriptive ranges without an A/A arm. Even the narrower c128 CPU range is about twice the estimated 0.057 CPU-s opportunity from the two c64 profile copy sites.
 
 ## Dispatch and admission follow-up
 
