@@ -319,9 +319,12 @@ impl SemaphoreTaskStore for DynamoSemaphoreTaskStore {
         read_level: i64,
         ack: i64,
     ) -> Result<()> {
+        if read_level >= ack {
+            return Ok(());
+        }
         let partition = partition(bucket)?;
         let mut cursor = None;
-        while read_level < ack {
+        loop {
             let output = self
                 .group_query(&partition, read_level, ack)
                 .projection_expression("sk")
@@ -348,10 +351,13 @@ impl SemaphoreTaskStore for DynamoSemaphoreTaskStore {
     }
 
     async fn get_tasks_count(&self, bucket: &SemaphoreTaskBucket, read_level: i64) -> Result<i64> {
+        if read_level == i64::MAX {
+            return Ok(0);
+        }
         let partition = partition(bucket)?;
         let mut cursor = None;
         let mut count = 0_i64;
-        while read_level < i64::MAX {
+        loop {
             let output = self
                 .group_query(&partition, read_level, i64::MAX)
                 .set_exclusive_start_key(cursor)
