@@ -5,6 +5,7 @@ use crate::history_contract::*;
 use crate::history_task_sql::{HistoryTaskQuery, ReplicationDlqPage, ReplicationDlqQuery};
 use crate::sqlblobs::{self, Encoding};
 
+use super::queue_index::{QueueIndex, Stage};
 use super::super::publish::{
     decode, delete, digest, encode, error, load, shard_range, Publication, Result,
 };
@@ -391,51 +392,46 @@ impl DynamoExecutionStore {
         if unique.is_empty() {
             return Ok(());
         }
-        let payload: Vec<_> = unique
-            .iter()
-            .map(|((target, _), task)| (target, task))
-            .collect();
-        let pk = cross_partition(shard);
-        let sk = format!("batch#{}", digest(&encode(&payload)?));
+        self.ensure_cross_index(shard).await?;
         for _ in 0..MAX_ATTEMPTS {
-            if self.row(&pk, &sk).await?.is_some() {
+            // The standalone cross-cluster API carries a shard but no lease
+            // range. Ordinary workflow writes keep their own range fence.
+            let mut publication = Publication::unfenced(&self.table);
+            for ((target, _), task) in &unique {
+                self.reserve_cross_task(&mut publication, shard, target, task)
+                    .await?;
+            }
+            if !publication.has_reservations() {
                 return Ok(());
             }
-            let revision = self.row(&pk, "revision").await?;
-            let mut cursor = None;
-            loop {
-                let (batches, next) = self.cross_page(&pk, cursor).await?;
-                for row in batches {
-                    let batch: Vec<(String, Task)> = load(&self.table, row).await?;
-                    for (target, task) in batch {
-                        let id = task.task_id;
-                        if unique.get(&(target, id)).is_some_and(|new| *new != task) {
-                            return Err(task_conflict((0, id)));
-                        }
-                    }
-                }
-                cursor = next;
-                if cursor.is_none() {
-                    break;
-                }
-            }
-            let mut publication = Publication::unfenced(&self.table);
-            publication.save(&pk, "revision", revision.as_ref(), &())?;
-            publication.save(&pk, &sk, None, &payload)?;
+            let stage = publication.stage().to_owned();
             match publication.publish().await {
                 Ok(true) => return Ok(()),
                 Ok(false) => continue,
-                Err(err) => {
-                    return match self.row(&pk, &sk).await {
-                        Ok(Some(_)) => Ok(()),
-                        _ => Err(err),
-                    };
+                Err(_) if matches!(self.queue_stage(&stage).await, Ok(Stage::Committed)) => {
+                    return Ok(());
                 }
+                Err(err) => return Err(err),
             }
         }
-        Err(PersistenceError::ServiceBusy(
-            "cross-cluster task queue changed during publication".into(),
-        ))
+        Err(cross_index_busy())
+    }
+
+    async fn reserve_cross_task(
+        &self,
+        publication: &mut Publication<'_>,
+        shard: i32,
+        target: &str,
+        task: &Task,
+    ) -> Result<()> {
+        self.reserve_indexed_task(
+            publication,
+            &cross_index(shard, target),
+            (0, task.task_id),
+            &ordered_id(task.task_id),
+            task,
+        )
+        .await
     }
 
     pub(super) async fn read_cross_tasks(
@@ -450,88 +446,91 @@ impl DynamoExecutionStore {
                 "task page size must be positive".into(),
             ));
         }
-        let pk = cross_partition(shard);
-        let ack = self.cross_ack_partition(shard);
+        if min >= max {
+            return Ok(Vec::new());
+        }
+        self.ensure_cross_index(shard).await?;
+        let index = cross_index(shard, &self.target_cluster);
+        let rows = self
+            .indexed_task_rows(&index.pending, (0, min), (0, max - 1), None, size as usize)
+            .await?;
+        let mut tasks = Vec::with_capacity(rows.len());
+        for row in rows {
+            let task = load(&self.table, row).await?;
+            tasks.push(CrossClusterTask {
+                transfer_task: transfer_task(task)?,
+                target_cluster: self.target_cluster.clone(),
+            });
+        }
+        Ok(tasks)
+    }
+
+    pub(super) async fn complete_cross_task(&self, shard: i32, id: i64) -> Result<()> {
+        let index = cross_index(shard, &self.target_cluster);
+        let writes = self.acknowledge_indexed_task(&index, (0, id), &ordered_id(id))?;
+        self.table.transact(writes.into()).await.map_err(error)
+    }
+
+    // Drain legacy writers before activating. Retained batches and ack
+    // markers let an interrupted import resume using the same reservations.
+    async fn ensure_cross_index(&self, shard: i32) -> Result<()> {
+        const READY: &str = "ordered-index-v1";
+        const LEGACY_REVISION: &str = "revision";
+
+        let pk = format!("history-cross-batches#{shard}");
+        if self.row(&pk, READY).await?.is_some() {
+            return Ok(());
+        }
+        let revision = self.row(&pk, LEGACY_REVISION).await?;
         let mut cursor = None;
-        let mut pending = BTreeMap::new();
         loop {
-            let (batches, next) = self.cross_page(&pk, cursor).await?;
-            for row in batches {
+            let page = self
+                .table
+                .query(&pk)
+                .key_condition_expression("pk = :pk AND begins_with(sk, :batch)")
+                .expression_attribute_values(":batch", string("batch#"))
+                .set_exclusive_start_key(cursor)
+                .limit(16)
+                .send()
+                .await
+                .map_err(sdk_error)
+                .map_err(error)?;
+            for row in page.items.unwrap_or_default() {
                 let batch: Vec<(String, Task)> = load(&self.table, row).await?;
+                let mut publication = Publication::unfenced(&self.table);
                 for (target, task) in batch {
-                    let id = task.task_id;
-                    if target == self.target_cluster
-                        && (min..max).contains(&id)
-                        && self.row(&ack, &ordered_id(id)).await?.is_none()
-                    {
-                        pending.insert(id, task);
-                        if pending.len() > size as usize {
-                            pending.pop_last();
-                        }
-                    }
+                    self.reserve_cross_task(&mut publication, shard, &target, &task)
+                        .await?;
+                }
+                if publication.has_reservations() && !publication.publish().await? {
+                    return Err(cross_index_busy());
                 }
             }
-            cursor = next;
+            cursor = page.last_evaluated_key.filter(|key| !key.is_empty());
             if cursor.is_none() {
                 break;
             }
         }
-        pending
-            .into_values()
-            .map(|task| {
-                let transfer_task = transfer_task(task)?;
-                Ok(CrossClusterTask {
-                    transfer_task,
-                    target_cluster: self.target_cluster.clone(),
-                })
-            })
-            .collect()
-    }
-
-    pub(super) async fn complete_cross_task(&self, shard: i32, id: i64) -> Result<()> {
-        self.table
-            .client
-            .put_item()
-            .table_name(&self.table.name)
-            .set_item(Some(key(&self.cross_ack_partition(shard), &ordered_id(id))))
-            .send()
-            .await
-            .map_err(sdk_error)
-            .map_err(error)?;
-        Ok(())
-    }
-
-    fn cross_ack_partition(&self, shard: i32) -> String {
-        format!(
-            "history-cross-ack#{shard}#{}",
-            digest(self.target_cluster.as_bytes())
-        )
-    }
-
-    async fn cross_page(
-        &self,
-        pk: &str,
-        cursor: Option<Item>,
-    ) -> Result<(Vec<Item>, Option<Item>)> {
-        let page = self
-            .table
-            .query(pk)
-            .key_condition_expression("pk = :pk AND begins_with(sk, :batch)")
-            .expression_attribute_values(":batch", string("batch#"))
-            .set_exclusive_start_key(cursor)
-            .send()
-            .await
-            .map_err(sdk_error)
-            .map_err(error)?;
-        Ok((
-            page.items.unwrap_or_default(),
-            page.last_evaluated_key.filter(|key| !key.is_empty()),
-        ))
+        let mut publication = Publication::unfenced(&self.table);
+        publication.check(&pk, LEGACY_REVISION, revision.as_ref())?;
+        if publication.commit(key(&pk, READY)).await? || self.row(&pk, READY).await?.is_some() {
+            return Ok(());
+        }
+        Err(cross_index_busy())
     }
 }
 
-fn cross_partition(shard: i32) -> String {
-    format!("history-cross-batches#{shard}")
+fn cross_index(shard: i32, target: &str) -> QueueIndex {
+    let target = digest(target.as_bytes());
+    QueueIndex {
+        owners: format!("history-cross-owner#{shard}#{target}"),
+        pending: format!("history-cross-pending#{shard}#{target}"),
+        completed: format!("history-cross-ack#{shard}#{target}"),
+    }
+}
+
+fn cross_index_busy() -> PersistenceError {
+    PersistenceError::ServiceBusy("cross-cluster task queue changed during publication".into())
 }
 
 fn dlq_partition(shard: i32, source: &str) -> String {

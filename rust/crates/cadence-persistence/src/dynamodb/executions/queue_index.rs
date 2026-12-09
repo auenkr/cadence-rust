@@ -27,10 +27,16 @@ const LEGACY_REVISION: &str = "task-revision";
 const COMPLETION_BATCH: usize = 50;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Stage {
+pub(super) enum Stage {
     Staging,
     Committed,
     Abandoned,
+}
+
+pub(super) struct QueueIndex {
+    pub(super) owners: String,
+    pub(super) pending: String,
+    pub(super) completed: String,
 }
 
 impl DynamoExecutionStore {
@@ -51,85 +57,95 @@ impl DynamoExecutionStore {
         tasks: &TaskBatch,
     ) -> Result<()> {
         for (category, tasks) in &tasks.0 {
-            let owners = queue_partition("history-task-owner", shard, category);
-            let pending = pending_partition(shard, category);
-            let completed = completion_partition(shard, category);
+            let index = task_index(shard, category);
             for task in tasks {
                 let position = task_position(category, task);
-                let sk = ordered_position(position);
-                let fingerprint = digest(&encode(task)?);
-                let old = self.row(&owners, &sk).await?;
-                let mut previous = None;
-                if let Some(old) = &old {
-                    let owner = stage_id(old)?;
-                    previous = Some(owner);
-                    match self.wait_for_queue_owner(owner).await? {
-                        Stage::Committed => {
-                            if get_str(old, "hash").map_err(error)? != fingerprint {
-                                return Err(task_conflict(position));
-                            }
-                            continue;
-                        }
-                        Stage::Staging => {
-                            return Err(PersistenceError::ServiceBusy(
-                                "History task key is being published".into(),
-                            ));
-                        }
-                        Stage::Abandoned => {}
-                    }
-                }
-
-                let ack_key = task_key(position);
-                let acked = self.row(&completed, &ack_key).await?.is_some();
-                let check_ack = ConditionCheck::builder()
-                    .table_name(&self.table.name)
-                    .set_key(Some(key(&completed, &ack_key)))
-                    .condition_expression(if acked {
-                        "attribute_exists(pk)"
-                    } else {
-                        ABSENT
-                    })
-                    .build()
-                    .map_err(build_error)?;
-                let mut owner = key(&owners, &sk);
-                owner.insert(REVISION.into(), string(publication.stage()));
-                owner.insert("hash".into(), string(fingerprint));
-                let put_owner = Put::builder()
-                    .table_name(&self.table.name)
-                    .set_item(Some(owner));
-                let put_owner = match previous {
-                    Some(revision) => put_owner
-                        .condition_expression("revision = :previous")
-                        .expression_attribute_values(":previous", string(revision)),
-                    None => put_owner.condition_expression(ABSENT),
-                };
-                let pending_key = key(&pending, &sk);
-                let pending_write = if acked {
-                    self.delete_pending(pending_key)?
-                } else {
-                    let row = publication.payload_row(pending_key, task)?;
-                    let put = Put::builder()
-                        .table_name(&self.table.name)
-                        .set_item(Some(row))
-                        .build()
-                        .map_err(build_error)?;
-                    TransactWriteItem::builder().put(put).build()
-                };
-                publication.reserve([
-                    TransactWriteItem::builder()
-                        .condition_check(check_ack)
-                        .build(),
-                    TransactWriteItem::builder()
-                        .put(put_owner.build().map_err(build_error)?)
-                        .build(),
-                    pending_write,
-                ]);
+                self.reserve_indexed_task(publication, &index, position, &task_key(position), task)
+                    .await?;
             }
         }
         Ok(())
     }
 
-    async fn queue_stage(&self, stage: &str) -> Result<Stage> {
+    pub(super) async fn reserve_indexed_task(
+        &self,
+        publication: &mut Publication<'_>,
+        index: &QueueIndex,
+        position: TaskPosition,
+        ack_key: &str,
+        task: &Task,
+    ) -> Result<()> {
+        let sk = &ordered_position(position);
+        let fingerprint = digest(&encode(task)?);
+        let old = self.row(&index.owners, sk).await?;
+        let mut previous = None;
+        if let Some(old) = &old {
+            let owner = stage_id(old)?;
+            previous = Some(owner);
+            match self.wait_for_queue_owner(owner).await? {
+                Stage::Committed => {
+                    if get_str(old, "hash").map_err(error)? != fingerprint {
+                        return Err(task_conflict(position));
+                    }
+                    return Ok(());
+                }
+                Stage::Staging => {
+                    return Err(PersistenceError::ServiceBusy(
+                        "History task key is being published".into(),
+                    ));
+                }
+                Stage::Abandoned => {}
+            }
+        }
+
+        let acked = self.row(&index.completed, ack_key).await?.is_some();
+        let check_ack = ConditionCheck::builder()
+            .table_name(&self.table.name)
+            .set_key(Some(key(&index.completed, ack_key)))
+            .condition_expression(if acked {
+                "attribute_exists(pk)"
+            } else {
+                ABSENT
+            })
+            .build()
+            .map_err(build_error)?;
+        let mut owner = key(&index.owners, sk);
+        owner.insert(REVISION.into(), string(publication.stage()));
+        owner.insert("hash".into(), string(fingerprint));
+        let put_owner = Put::builder()
+            .table_name(&self.table.name)
+            .set_item(Some(owner));
+        let put_owner = match previous {
+            Some(revision) => put_owner
+                .condition_expression("revision = :previous")
+                .expression_attribute_values(":previous", string(revision)),
+            None => put_owner.condition_expression(ABSENT),
+        };
+        let pending_key = key(&index.pending, sk);
+        let pending_write = if acked {
+            self.delete_pending(pending_key)?
+        } else {
+            let row = publication.payload_row(pending_key, task)?;
+            let put = Put::builder()
+                .table_name(&self.table.name)
+                .set_item(Some(row))
+                .build()
+                .map_err(build_error)?;
+            TransactWriteItem::builder().put(put).build()
+        };
+        publication.reserve([
+            TransactWriteItem::builder()
+                .condition_check(check_ack)
+                .build(),
+            TransactWriteItem::builder()
+                .put(put_owner.build().map_err(build_error)?)
+                .build(),
+            pending_write,
+        ]);
+        Ok(())
+    }
+
+    pub(super) async fn queue_stage(&self, stage: &str) -> Result<Stage> {
         phase(self.row(stage, GUARD).await?.as_ref())
     }
 
@@ -235,24 +251,49 @@ impl DynamoExecutionStore {
             return Ok(HistoryTaskPage::default());
         }
         self.ensure_queue_index(request.shard_id).await?;
-        let pk = pending_partition(request.shard_id, &request.category);
-        let mut start = cursor
+        let pk = task_index(request.shard_id, &request.category).pending;
+        let start = cursor
             .filter(|&cursor| cursor >= first)
             .map(|cursor| key(&pk, &ordered_position(cursor)));
+        let mut rows = self.indexed_task_rows(&pk, first, last, start, page_size + 1).await?;
+        let has_more = rows.len() > page_size;
+        rows.truncate(page_size);
+        let mut tasks = Vec::with_capacity(rows.len());
+        for row in rows {
+            tasks.push(load(&self.table, row).await?);
+        }
+        let next_page_token = if has_more {
+            encode(&task_position(
+                &request.category,
+                tasks.last().expect("positive page size"),
+            ))?
+        } else {
+            Vec::new()
+        };
+        Ok(HistoryTaskPage { tasks, next_page_token })
+    }
+
+    pub(super) async fn indexed_task_rows(
+        &self,
+        pk: &str,
+        first: TaskPosition,
+        last: TaskPosition,
+        mut start: Option<Item>,
+        limit: usize,
+    ) -> Result<Vec<Item>> {
         let first = string(ordered_position(first));
         let last = string(ordered_position(last));
-        let mut tasks = Vec::new();
-        let mut last_position = None;
+        let mut rows = Vec::new();
         let mut stages = BTreeMap::new();
         loop {
             let page = self
                 .table
-                .query(&pk)
+                .query(pk)
                 .key_condition_expression("pk = :pk AND sk BETWEEN :first AND :last")
                 .expression_attribute_values(":first", first.clone())
                 .expression_attribute_values(":last", last.clone())
                 .set_exclusive_start_key(start)
-                .limit((page_size + 1 - tasks.len()).min(100) as i32)
+                .limit((limit - rows.len()).min(100) as i32)
                 .send()
                 .await
                 .map_err(sdk_error)
@@ -268,29 +309,14 @@ impl DynamoExecutionStore {
                     }
                 };
                 match stage {
-                    Stage::Committed => {
-                        if tasks.len() == page_size {
-                            return Ok(HistoryTaskPage {
-                                tasks,
-                                next_page_token: encode(
-                                    &last_position.expect("positive page size"),
-                                )?,
-                            });
-                        }
-                        let task = load(&self.table, row).await?;
-                        last_position = Some(task_position(&request.category, &task));
-                        tasks.push(task);
-                    }
+                    Stage::Committed => rows.push(row),
                     Stage::Staging => {}
                     Stage::Abandoned => self.prune_pending(&row).await?,
                 }
             }
             start = page.last_evaluated_key.filter(|key| !key.is_empty());
-            if start.is_none() {
-                return Ok(HistoryTaskPage {
-                    tasks,
-                    next_page_token: Vec::new(),
-                });
+            if rows.len() == limit || start.is_none() {
+                return Ok(rows);
             }
         }
     }
@@ -312,8 +338,7 @@ impl DynamoExecutionStore {
         category: &HistoryTaskCategory,
         keys: Vec<(i64, i64)>,
     ) -> Result<()> {
-        let pending = pending_partition(shard, category);
-        let completed = completion_partition(shard, category);
+        let index = task_index(shard, category);
         let positions: Vec<_> = keys
             .into_iter()
             .map(|(id, time)| (if category.category_type == 2 { time } else { 0 }, id))
@@ -323,17 +348,28 @@ impl DynamoExecutionStore {
         for batch in positions.chunks(COMPLETION_BATCH) {
             let mut writes = Vec::with_capacity(batch.len() * 2);
             for &position in batch {
-                let ack = Put::builder()
-                    .table_name(&self.table.name)
-                    .set_item(Some(key(&completed, &task_key(position))))
-                    .build()
-                    .map_err(build_error)?;
-                writes.push(TransactWriteItem::builder().put(ack).build());
-                writes.push(self.delete_pending(key(&pending, &ordered_position(position)))?);
+                writes.extend(self.acknowledge_indexed_task(&index, position, &task_key(position))?);
             }
             self.table.transact(writes).await.map_err(error)?;
         }
         Ok(())
+    }
+
+    pub(super) fn acknowledge_indexed_task(
+        &self,
+        index: &QueueIndex,
+        position: TaskPosition,
+        ack_key: &str,
+    ) -> Result<[TransactWriteItem; 2]> {
+        let ack = Put::builder()
+            .table_name(&self.table.name)
+            .set_item(Some(key(&index.completed, ack_key)))
+            .build()
+            .map_err(build_error)?;
+        Ok([
+            TransactWriteItem::builder().put(ack).build(),
+            self.delete_pending(key(&index.pending, &ordered_position(position)))?,
+        ])
     }
 
     fn delete_pending(&self, key: Item) -> Result<TransactWriteItem> {
@@ -397,8 +433,12 @@ fn queue_partition(prefix: &str, shard: i32, category: &HistoryTaskCategory) -> 
     )
 }
 
-fn pending_partition(shard: i32, category: &HistoryTaskCategory) -> String {
-    queue_partition("history-task-pending", shard, category)
+fn task_index(shard: i32, category: &HistoryTaskCategory) -> QueueIndex {
+    QueueIndex {
+        owners: queue_partition("history-task-owner", shard, category),
+        pending: queue_partition("history-task-pending", shard, category),
+        completed: completion_partition(shard, category),
+    }
 }
 
 fn ordered_position((time, id): TaskPosition) -> String {
