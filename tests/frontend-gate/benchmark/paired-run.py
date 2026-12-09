@@ -51,6 +51,18 @@ DIGEST_SQL = ("SELECT SCHEMA_NAME, COUNT_STAR, SUM_ROWS_SENT, SUM_ROWS_AFFECTED,
               "SELECT 'timer_tasks', COUNT(*), LENGTH(data), LEFT(HEX(data), 24) FROM cadence.timer_tasks GROUP BY 3, 4 ORDER BY 2 DESC LIMIT 30; "
               "SELECT 'timer_row', shard_id, visibility_timestamp, task_id, HEX(data) FROM cadence.timer_tasks ORDER BY shard_id, task_id LIMIT 60; ")
 STATUS_SQL = ("SHOW GLOBAL STATUS WHERE Variable_name IN ('Bytes_sent','Bytes_received','Questions','Com_stmt_prepare','Com_stmt_execute','Com_select','Com_insert','Com_update','Com_delete','Com_commit');")
+MYSQL_PASSIVE_STATUS = (
+    STATUS_SQL + "SHOW GLOBAL STATUS WHERE Variable_name IN ("
+    "'Innodb_row_lock_waits','Innodb_row_lock_time','Innodb_deadlocks',"
+    "'Innodb_log_waits','Innodb_log_writes','Innodb_os_log_fsyncs','Innodb_data_fsyncs',"
+    "'Innodb_buffer_pool_reads','Innodb_buffer_pool_read_requests','Innodb_buffer_pool_wait_free'); "
+    "SELECT @@version AS version, @@innodb_flush_log_at_trx_commit AS innodb_flush_log_at_trx_commit,"
+    " @@sync_binlog AS sync_binlog, @@log_bin AS log_bin;"
+)
+
+
+def mysql_status(database, name):
+    run(["docker", "exec", "-e", "MYSQL_PWD=root", database, "mysql", "-uroot", "-B", "-e", MYSQL_PASSIVE_STATUS], name)
 
 
 def sql_digest(database, name, reset):
@@ -125,7 +137,11 @@ def main():
                         help="enables three-arm mode (go, control, rust candidate); docker tag of the control Rust image")
     parser.add_argument("--sql-digest", action="store_true",
                         help="enable MySQL statement consumers and digest snapshots (adds A/A noise)")
+    parser.add_argument("--mysql-status", action="store_true",
+                        help="capture MySQL status before SDK warmup and after history sampling")
     args = parser.parse_args()
+    if args.mysql_status and (args.database != "mysql" or args.sql_digest):
+        parser.error("--mysql-status requires MySQL and cannot be combined with --sql-digest")
     capture_sql_digest = args.database == "mysql" and args.sql_digest
     three = bool(args.control_image)
     global COMPOSE
@@ -228,6 +244,7 @@ def main():
         "control_image": args.control_image or None,
         "cpu_profile_services": sorted(profile_services),
         "sql_digest": capture_sql_digest,
+        "mysql_status": args.mysql_status,
         "database": {"mysql": "mysql:8.0", "postgres": "postgres:13", "cassandra": "cassandra:4.1"}[db_service], "rust_services": sorted(rust_services),
         "service_images": service_images,
         "transport": "TChannel",
@@ -321,6 +338,8 @@ def main():
                     if capture_sql_digest:
                         sql_digest(database, f"sqldigest-reset-{rep:02d}-{arm}-c{conc}", True)
                     try:
+                        if args.mysql_status:
+                            mysql_status(database, f"mysql-status-before-{rep:02d}-{arm}-c{conc}")
                         driver_usage = OUT / f"driver-usage-{rep:02d}-{arm}-c{conc}.json"
                         # Whole-process CPU bounds measured-window CPU from above.
                         # The SDK binary and its timing markers remain unchanged.
@@ -341,6 +360,8 @@ def main():
                             run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-after", check=False)
                         if capture_sql_digest:
                             sql_digest(database, f"sqldigest-{rep:02d}-{arm}-c{conc}", False)
+                        if args.mysql_status:
+                            mysql_status(database, f"mysql-status-after-{rep:02d}-{arm}-c{conc}")
                         if monitor.wait(timeout=15) != 0:
                             raise RuntimeError(f"resource collector failed; see {collector_log}")
                         print(f"[progress] rep {rep + 1}/{args.repetitions} arm={arm} c{conc} done "
