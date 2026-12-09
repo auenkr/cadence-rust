@@ -315,6 +315,7 @@ async fn mongodb_workflow_stores() {
         .unwrap();
     assert!(tail.nodes.is_empty());
     exercise_history_tasks(&db).await;
+    exercise_workflow_mutations(&db).await;
 }
 
 #[tokio::test]
@@ -410,6 +411,12 @@ async fn mongodb_workflow_stores_after_restart() {
         history_tasks.get_page(query).await.unwrap().tasks[0].task_id,
         12
     );
+    use cadence_persistence::mongodb::MongoWorkflowStore;
+    let executions = MongoWorkflowStore::open(&db, Encoding::ThriftRW).unwrap();
+    let execution = executions.get_workflow_execution(3, WORKFLOW_DOMAIN_ID, WORKFLOW_ID, WORKFLOW_RUN_ID).await.unwrap();
+    assert_eq!(execution.execution_info.next_event_id, 4);
+    assert_eq!(execution.buffered_events[0].data, vec![0x59, 0xff]);
+    assert_eq!(executions.get_current_execution(3, WORKFLOW_DOMAIN_ID, WORKFLOW_ID).await.unwrap().run_id, WORKFLOW_RUN_ID);
     db.teardown_test_database().unwrap();
 }
 
@@ -708,4 +715,100 @@ async fn exercise_history_tasks(db: &MongoDb) {
         tasks.get_page(query).await.unwrap().tasks,
         vec![task(22, 1000)]
     );
+}
+
+const WORKFLOW_DOMAIN_ID: &str = "74b29dbc-4b59-4d94-bd7a-060b60a8e290";
+const WORKFLOW_RUN_ID: &str = "9ef813e8-f012-4e8a-94ec-4ccf7a204bab";
+const WORKFLOW_ID: &str = "mongo-persisted-workflow";
+
+async fn exercise_workflow_mutations(db: &MongoDb) {
+    use cadence_persistence::{
+        history_contract::{
+            CreateWorkflowExecutionRequest, CreateWorkflowMode, DataBlob, HistoryTaskCategory,
+            KeyedBlob, PersistenceError, Task, UpdateWorkflowExecutionRequest, UpdateWorkflowMode,
+            WorkflowExecutionInfo, WorkflowMutation, WorkflowRequest, WorkflowRequestMode, WorkflowSnapshot,
+        },
+        history_task_sql::HistoryTaskQuery,
+        mongodb::{MongoHistoryTaskStore, MongoWorkflowStore},
+        sqlblobs::Encoding,
+    };
+    let store = MongoWorkflowStore::open(db, Encoding::ThriftRW).unwrap();
+    let task_store = MongoHistoryTaskStore::open(db).unwrap();
+    let info = WorkflowExecutionInfo {
+        domain_id: WORKFLOW_DOMAIN_ID.into(),
+        workflow_id: WORKFLOW_ID.into(),
+        run_id: WORKFLOW_RUN_ID.into(),
+        state: 1,
+        next_event_id: 2,
+        start_time_unix_nanos: 1_234_567_890,
+        ..Default::default()
+    };
+    let blob = DataBlob { data: vec![0x59, 0xff], encoding: "thriftrw".into() };
+    let create = CreateWorkflowExecutionRequest {
+        shard_id: 3,
+        range_id: 2,
+        mode: CreateWorkflowMode::BrandNew,
+        previous_run_id: String::new(),
+        previous_last_write_version: 0,
+        new_workflow_snapshot: WorkflowSnapshot {
+            execution_info: info.clone(),
+            activity_infos: vec![KeyedBlob { key: 5, value: blob.clone() }],
+            ..Default::default()
+        },
+        workflow_request_mode: WorkflowRequestMode::New,
+        current_timestamp_unix_nanos: 0,
+    };
+    assert_eq!(store.create_workflow_execution(create.clone()).await.unwrap().run_id, WORKFLOW_RUN_ID);
+    assert!(matches!(store.create_workflow_execution(create).await, Err(PersistenceError::WorkflowAlreadyStarted { .. })));
+    let mut update = UpdateWorkflowExecutionRequest {
+        shard_id: 3,
+        range_id: 2,
+        mode: UpdateWorkflowMode::UpdateCurrent,
+        update_workflow_mutation: WorkflowMutation {
+            execution_info: WorkflowExecutionInfo { next_event_id: 4, ..info },
+            condition: 2,
+            delete_activity_infos: vec![5],
+            new_buffered_events: Some(blob.clone()),
+            workflow_requests: vec![WorkflowRequest {
+                request_id: "802c07df-6fe9-4411-a646-a25928486184".into(),
+                request_type: 1,
+                ..Default::default()
+            }],
+            tasks_by_category: std::collections::BTreeMap::from([(
+                HistoryTaskCategory { category_type: -1, category_id: -1 },
+                vec![Task { task_id: 31, data: blob.clone(), ..Default::default() }],
+            )]),
+            ..Default::default()
+        },
+        new_workflow_snapshot: None,
+        workflow_request_mode: WorkflowRequestMode::New,
+        current_timestamp_unix_nanos: 0,
+    };
+    assert!(matches!(store.update_workflow_execution(update.clone()).await, Err(PersistenceError::InvalidArgument(_))));
+    let unchanged = store.get_workflow_execution(3, WORKFLOW_DOMAIN_ID, WORKFLOW_ID, WORKFLOW_RUN_ID).await.unwrap();
+    assert_eq!(unchanged.execution_info.next_event_id, 2);
+    assert_eq!(unchanged.activity_infos[0].value, blob);
+
+    let transfer = HistoryTaskCategory { category_type: 1, category_id: 1 };
+    update.update_workflow_mutation.tasks_by_category = std::collections::BTreeMap::from([(
+        transfer.clone(),
+        vec![Task { task_id: 31, data: blob.clone(), ..Default::default() }],
+    )]);
+    store.update_workflow_execution(update.clone()).await.unwrap();
+    assert!(matches!(store.update_workflow_execution(update.clone()).await, Err(PersistenceError::DuplicateRequest { .. })));
+    update.update_workflow_mutation.workflow_requests.clear();
+    assert!(matches!(store.update_workflow_execution(update).await, Err(PersistenceError::ConditionFailed(_))));
+    let changed = store.get_workflow_execution(3, WORKFLOW_DOMAIN_ID, WORKFLOW_ID, WORKFLOW_RUN_ID).await.unwrap();
+    assert_eq!(changed.execution_info.next_event_id, 4);
+    assert!(changed.activity_infos.is_empty());
+    assert_eq!(changed.buffered_events, vec![blob.clone()]);
+    let tasks = task_store.get_page(HistoryTaskQuery {
+        shard_id: 3,
+        category: transfer,
+        max_task_id: 31,
+        page_size: 2,
+        ..Default::default()
+    }).await.unwrap();
+    assert_eq!(tasks.tasks.len(), 1);
+    assert_eq!(tasks.tasks[0].data, blob);
 }

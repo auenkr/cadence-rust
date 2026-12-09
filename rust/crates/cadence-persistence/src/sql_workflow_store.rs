@@ -884,7 +884,7 @@ fn strings(values: &[KeyedBlob<String>]) -> Vec<(Value, DataBlob)> {
         .map(|v| (Value::Text(v.key.clone()), v.value.clone()))
         .collect()
 }
-fn validate_update(r: &UpdateWorkflowExecutionRequest) -> Result<(), PersistenceError> {
+pub(crate) fn validate_update(r: &UpdateWorkflowExecutionRequest) -> Result<(), PersistenceError> {
     let state = r.update_workflow_mutation.execution_info.state;
     check_workflow_state(state)?;
     let new = r
@@ -913,7 +913,7 @@ fn validate_update(r: &UpdateWorkflowExecutionRequest) -> Result<(), Persistence
         Ok(())
     }
 }
-fn validate_conflict(r: &ConflictResolveWorkflowExecutionRequest) -> Result<(), PersistenceError> {
+pub(crate) fn validate_conflict(r: &ConflictResolveWorkflowExecutionRequest) -> Result<(), PersistenceError> {
     let reset = r.reset_workflow_snapshot.execution_info.state;
     check_workflow_state(reset)?;
     let new = r

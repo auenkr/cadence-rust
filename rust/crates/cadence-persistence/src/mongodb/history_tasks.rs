@@ -79,24 +79,6 @@ impl MongoHistoryTaskStore {
     }
 
     pub async fn create_history_tasks(&self, request: CreateHistoryTasksRequest) -> Result<(), E> {
-        let mut rows = Vec::new();
-        for (category, tasks) in request.tasks_by_category {
-            let scheduled = is_scheduled(&category)?;
-            rows.extend(tasks.into_iter().map(|task| TaskDocument {
-                shard_id: request.shard_id,
-                category_id: category.category_id,
-                timestamp_key: if scheduled {
-                    task.visibility_timestamp_unix_nanos
-                } else {
-                    0
-                },
-                task_id: task.task_id,
-                task_type: task.task_type,
-                visibility_nanos: task.visibility_timestamp_unix_nanos,
-                data: binary(task.data.data),
-                data_encoding: task.data.encoding,
-            }));
-        }
         let store = self.clone();
         blocking(
             move || {
@@ -104,20 +86,7 @@ impl MongoHistoryTaskStore {
                     store
                         .shards
                         .lock_range(request.shard_id, request.range_id, session)?;
-                    for row in &rows {
-                        let key = task_key(
-                            row.shard_id,
-                            row.category_id,
-                            row.timestamp_key,
-                            row.task_id,
-                        );
-                        store
-                            .tasks
-                            .replace_one(key, row)
-                            .upsert(true)
-                            .session(&mut *session)
-                            .run()?;
-                    }
+                    store.write_tasks(request.shard_id, &request.tasks_by_category, session)?;
                     Ok(())
                 })
                 .map_err(history_driver_error)
@@ -125,6 +94,32 @@ impl MongoHistoryTaskStore {
             internal,
         )
         .await
+    }
+
+    pub(super) fn write_tasks(
+        &self,
+        shard_id: i32,
+        tasks_by_category: &std::collections::BTreeMap<HistoryTaskCategory, Vec<Task>>,
+        session: &mut ClientSession,
+    ) -> mongodb::error::Result<()> {
+        for (category, tasks) in tasks_by_category {
+            let scheduled = is_scheduled(category).map_err(mongodb::error::Error::custom)?;
+            for task in tasks {
+                let row = TaskDocument {
+                    shard_id,
+                    category_id: category.category_id,
+                    timestamp_key: if scheduled { task.visibility_timestamp_unix_nanos } else { 0 },
+                    task_id: task.task_id,
+                    task_type: task.task_type,
+                    visibility_nanos: task.visibility_timestamp_unix_nanos,
+                    data: binary(task.data.data.clone()),
+                    data_encoding: task.data.encoding.clone(),
+                };
+                let key = task_key(shard_id, row.category_id, row.timestamp_key, row.task_id);
+                self.tasks.replace_one(key, row).upsert(true).session(&mut *session).run()?;
+            }
+        }
+        Ok(())
     }
 
     pub async fn get_page(&self, request: HistoryTaskQuery) -> Result<HistoryTaskPage, E> {

@@ -22,11 +22,13 @@ mod history;
 mod history_tasks;
 mod shard;
 mod task;
+mod workflow;
 pub use domain::MongoDomainStore;
 pub use history::MongoHistoryV2Store;
 pub use history_tasks::MongoHistoryTaskStore;
 pub use shard::MongoShardStore;
 pub use task::MongoMatchingTaskStore;
+pub use workflow::MongoWorkflowStore;
 
 pub const PLUGIN_NAME: &str = "mongodb";
 pub const SCHEMA_VERSION: &str = "0.1";
