@@ -1,5 +1,7 @@
 //! Share one native handler across gRPC, HTTP Thrift and TChannel listeners.
 use cadence_proto::native::{matching as m, NativeMatchingApi};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -17,18 +19,32 @@ fn unix_timestamp_millis() -> u128 {
         .as_millis()
 }
 
+type MatchingFuture<'a, T> = Pin<Box<dyn Future<Output = Result<Response<T>, Status>> + Send + 'a>>;
+
 macro_rules! forward {
     ($($method:ident: $request:ident => $response:ident),* $(,)?) => {
-        #[tonic::async_trait]
         impl NativeMatchingApi for SharedNativeMatching {
-            async fn list_task_list_partitions(
-                &self,
+            fn list_task_list_partitions<'life0, 'async_trait>(
+                &'life0 self,
                 request: Request<m::ListTaskListPartitionsRequest>,
-            ) -> Result<Response<m::ListTaskListPartitionsResponse>, Status> {
-                self.trace_list_task_list_partitions(request).await
+            ) -> MatchingFuture<'async_trait, m::ListTaskListPartitionsResponse>
+            where
+                'life0: 'async_trait,
+                Self: 'async_trait,
+            {
+                Box::pin(self.trace_list_task_list_partitions(request))
             }
-            $(async fn $method(&self, request: Request<m::$request>) -> Result<Response<m::$response>, Status> {
-                self.0.$method(request).await
+            // Use the async-trait signature directly so pass-through methods return
+            // the handler's boxed future without allocating or polling a second one.
+            $(fn $method<'life0, 'async_trait>(
+                &'life0 self,
+                request: Request<m::$request>,
+            ) -> MatchingFuture<'async_trait, m::$response>
+            where
+                'life0: 'async_trait,
+                Self: 'async_trait,
+            {
+                self.0.$method(request)
             })*
         }
     };
