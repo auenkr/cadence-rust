@@ -20,7 +20,8 @@ on:
       mongodb_workflow_store:
         description: Run all Rust services with MongoDB workflow persistence
         type: boolean
-        default: false      dynamodb_workflow_store:
+        default: false
+      dynamodb_workflow_store:
         description: Run all Rust services with DynamoDB Local workflow persistence
         type: boolean
         default: false
