@@ -17,6 +17,7 @@ use crate::{
     matching_postgres::outside_runtime,
 };
 
+mod audit;
 mod dlq;
 mod domain;
 mod domain_queue;

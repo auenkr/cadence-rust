@@ -533,6 +533,7 @@ async fn mongodb_workflow_stores_after_restart() {
     let domain = GoSqlDomainPersistence::get_domain(&domains, Some("updated"), None).unwrap();
     assert_eq!(domain.info.description, "durable");
     assert_eq!(domains.get_metadata_version().unwrap(), 4);
+    check_audit_pages(&domains);
     GoSqlDomainPersistence::delete_domain(&domains, &domain.info.uuid).unwrap();
     assert!(GoSqlDomainPersistence::get_domain(&domains, Some("updated"), None).is_err());
     assert_eq!(domains.get_metadata_version().unwrap(), 4);
@@ -884,6 +885,48 @@ fn mongodb_domain_notifications() {
             .unwrap(),
         1
     );
+    use cadence_persistence::{
+        domain_audit::{DomainAuditLog, DOMAIN_AUDIT_OPERATION_TYPE_FAILOVER},
+        matching_domain_metadata::GoDomainBlob,
+    };
+    for (event_id, bytes) in [(VISIBILITY_RUN_A, vec![0]), (VISIBILITY_RUN_B, vec![255])] {
+        let blob = GoDomainBlob {
+            data: bytes,
+            encoding: "thriftrw".into(),
+        };
+        store.create_domain_audit_log(&DomainAuditLog {
+            event_id: event_id.into(),
+            domain_id: WORKFLOW_DOMAIN_ID.into(),
+            operation_type: DOMAIN_AUDIT_OPERATION_TYPE_FAILOVER,
+            created_time_nanos: 1_234_567_890,
+            last_updated_time_nanos: 1_234_567_891,
+            identity: "admin".into(),
+            identity_type: "user".into(),
+            comment: "operator request".into(),
+            state_before: blob.clone(),
+            state_after: blob,
+        }, 0).unwrap();
+    }
+    check_audit_pages(&store);
+}
+
+fn check_audit_pages(store: &cadence_persistence::mongodb::MongoDomainStore) {
+    use cadence_persistence::{
+        domain_audit::DOMAIN_AUDIT_OPERATION_TYPE_FAILOVER,
+        matching_domain_metadata::DomainMetadataPersistence,
+    };
+    let first = store.get_domain_audit_logs(
+        WORKFLOW_DOMAIN_ID, DOMAIN_AUDIT_OPERATION_TYPE_FAILOVER, 1, None,
+    ).unwrap();
+    assert_eq!(first.logs[0].event_id, VISIBILITY_RUN_A);
+    assert_eq!(first.logs[0].state_before.data, [0]);
+    let second = store.get_domain_audit_logs(
+        WORKFLOW_DOMAIN_ID, DOMAIN_AUDIT_OPERATION_TYPE_FAILOVER, 2, first.next_page_token.as_deref(),
+    ).unwrap();
+    assert_eq!(second.logs.len(), 1);
+    assert_eq!(second.logs[0].event_id, VISIBILITY_RUN_B);
+    assert_eq!(second.logs[0].state_after.data, [255]);
+    assert!(second.next_page_token.is_none());
 }
 
 async fn exercise_history_tasks(db: &MongoDb) {

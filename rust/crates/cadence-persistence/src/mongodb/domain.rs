@@ -11,11 +11,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
+    audit::MongoDomainAuditStore,
     binary,
     domain_queue::{MongoDomainQueue, DLQ, MAIN},
     is_duplicate_key, transaction, unique_index, MongoDb,
 };
 use crate::{
+    domain_audit::{DomainAuditLog, DomainAuditLogPage},
     history_contract::PersistenceError,
     matching_domain_metadata::{
         decode_go_sql_domain_metadata, encode_go_sql_domain_metadata, DomainMetadataPersistence,
@@ -73,6 +75,7 @@ pub struct MongoDomainStore {
     domains: Collection<DomainRow>,
     metadata: Collection<MetadataRow>,
     queue: MongoDomainQueue,
+    audit: MongoDomainAuditStore,
     active_cluster: String,
 }
 
@@ -91,6 +94,7 @@ impl MongoDomainStore {
             domains: db.database.collection("domains"),
             metadata: db.database.collection("domain_metadata"),
             queue: MongoDomainQueue::open(db)?,
+            audit: MongoDomainAuditStore::open(db)?,
             active_cluster: active_cluster.into(),
         };
         outside_runtime(|| -> anyhow::Result<()> {
@@ -309,6 +313,20 @@ impl GoSqlDomainPersistence for MongoDomainStore {
 }
 
 impl DomainMetadataPersistence for MongoDomainStore {
+    fn supports_domain_audit_log(&self) -> bool {
+        true
+    }
+
+    fn create_domain_audit_log(&self, log: &DomainAuditLog, ttl_seconds: i32) -> Result<(), String> {
+        self.audit.create(log, ttl_seconds)
+    }
+
+    fn get_domain_audit_logs(
+        &self, domain_id: &str, operation_type: i32, page_size: usize, page_token: Option<&[u8]>,
+    ) -> Result<DomainAuditLogPage, String> {
+        self.audit.get_page(domain_id, operation_type, page_size, page_token)
+    }
+
     fn metadata_version(&self) -> Result<i64, String> {
         self.get_metadata_version()
             .map_err(|error| error.to_string())
