@@ -279,27 +279,41 @@ impl MatchingHistoryClient {
                         let attempt = attempt;
                         async move {
                             if let Some(trace) = trace {
-                                trace.task("history_attempt", None, task, format_args!("attempt={attempt}"));
+                                trace.task(
+                                    "history_attempt",
+                                    None,
+                                    task,
+                                    format_args!("attempt={attempt}"),
+                                );
                             }
                             let result = match connection {
-                                HistoryConnection::Grpc(_, channel) => {
-                                    native_unary::<_, n::history::RecordDecisionTaskStartedResponse>(
-                                        channel,
-                                        max,
-                                        RECORD_DECISION_TASK_STARTED,
-                                        request,
-                                    )
-                                    .await
-                                }
+                                HistoryConnection::Grpc(_, channel) => native_unary::<
+                                    _,
+                                    n::history::RecordDecisionTaskStartedResponse,
+                                >(
+                                    channel,
+                                    max,
+                                    RECORD_DECISION_TASK_STARTED,
+                                    request,
+                                )
+                                .await,
                                 HistoryConnection::Tchannel(client, timeout) => {
                                     client
-                                        .record_decision_task_started_native(request.get_ref(), timeout)
+                                        .record_decision_task_started_native(
+                                            request.get_ref(),
+                                            timeout,
+                                        )
                                         .await
                                 }
                             };
                             if let Some(trace) = trace {
                                 let ok = result.is_ok();
-                                trace.task("history_returned", None, task, format_args!("attempt={attempt} ok={ok}"));
+                                trace.task(
+                                    "history_returned",
+                                    None,
+                                    task,
+                                    format_args!("attempt={attempt} ok={ok}"),
+                                );
                             }
                             result
                         }

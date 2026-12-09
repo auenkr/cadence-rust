@@ -313,7 +313,12 @@ impl NativeTaskWriter {
                             .filter(|_| queue_copy.key().task_type == 0)
                         {
                             for task in tasks {
-                                trace.task("persisted", Some(queue_copy.key()), task, format_args!(""));
+                                trace.task(
+                                    "persisted",
+                                    Some(queue_copy.key()),
+                                    task,
+                                    format_args!(""),
+                                );
                             }
                         }
                     }

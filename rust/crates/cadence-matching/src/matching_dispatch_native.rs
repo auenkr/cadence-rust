@@ -1304,8 +1304,8 @@ impl NativeTaskDispatcher {
         F: FnMut(AllocatedTaskBytes, Q, GoString) -> Fut + Send,
         Fut: Future<Output = Result<R, Status>> + Send,
     {
-        let trace = crate::matching_decision_trace::enabled()
-            .filter(|_| self.queue.key().task_type == 0);
+        let trace =
+            crate::matching_decision_trace::enabled().filter(|_| self.queue.key().task_type == 0);
         let mut trace_wait = None;
         let mut waiting = None;
         let mut waiting_started = false;

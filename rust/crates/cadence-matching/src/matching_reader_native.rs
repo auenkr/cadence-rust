@@ -585,7 +585,12 @@ impl NativeTaskReader {
                     if let Some(trace) = crate::matching_decision_trace::enabled()
                         .filter(|_| dispatch_queue.key().task_type == 0)
                     {
-                        trace.task("reader_head", Some(dispatch_queue.key()), &task, format_args!(""));
+                        trace.task(
+                            "reader_head",
+                            Some(dispatch_queue.key()),
+                            &task,
+                            format_args!(""),
+                        );
                     }
                     let dispatch_started = std::time::Instant::now();
                     let trace_list = dispatch_metrics
@@ -1002,7 +1007,12 @@ impl NativeTaskReader {
                             .filter(|_| queue_copy.key().task_type == 0)
                         {
                             for task in turn.scanned_tasks() {
-                                trace.task("reader_discovered", Some(queue_copy.key()), task, format_args!(""));
+                                trace.task(
+                                    "reader_discovered",
+                                    Some(queue_copy.key()),
+                                    task,
+                                    format_args!(""),
+                                );
                             }
                         }
                     }
