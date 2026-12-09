@@ -66,6 +66,14 @@ pub enum MongoConfigError {
     Driver(#[from] DriverError),
 }
 
+#[derive(Debug, Error)]
+pub enum MongoTopologyError {
+    #[error("MongoDB workflow persistence requires a replica set")]
+    ReplicaSetRequired,
+    #[error("could not determine MongoDB topology: {0}")]
+    Driver(#[from] DriverError),
+}
+
 impl MongoConfigError {
     pub fn is_not_found(&self) -> bool {
         matches!(self, Self::NoDocuments)
@@ -288,12 +296,11 @@ impl MongoDb {
         Ok(Self { client, database })
     }
 
-    fn require_replica_set(&self) -> anyhow::Result<()> {
+    fn require_replica_set(&self) -> Result<(), MongoTopologyError> {
         let topology = self.database.run_command(doc! { "hello": 1 }).run()?;
-        anyhow::ensure!(
-            topology.get_str("setName").is_ok(),
-            "MongoDB workflow persistence requires a replica set"
-        );
+        if topology.get_str("setName").is_err() {
+            return Err(MongoTopologyError::ReplicaSetRequired);
+        }
         Ok(())
     }
 

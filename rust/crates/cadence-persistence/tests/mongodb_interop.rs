@@ -28,6 +28,29 @@ fn connect(database: &str) -> MongoDb {
 }
 
 #[test]
+#[ignore = "requires standalone MongoDB"]
+fn mongodb_standalone_rejects_workflow_persistence() {
+    use cadence_persistence::mongodb::{MongoMatchingTaskStore, MongoTopologyError};
+
+    let db = connect("cadence_standalone");
+    let (read, write) = db.config_bindings().unwrap();
+    let row = entry(1, 1).row;
+    write(1, &row).unwrap();
+    assert_eq!(read(1).unwrap(), Some(row));
+
+    let Err(error) = MongoMatchingTaskStore::open(
+        &db,
+        cadence_persistence::matching_blob::BlobEncoding::ThriftRW,
+    ) else {
+        panic!("expected standalone workflow storage to fail at startup");
+    };
+    assert!(matches!(
+        error.downcast_ref::<MongoTopologyError>(),
+        Some(MongoTopologyError::ReplicaSetRequired)
+    ));
+}
+
+#[test]
 #[ignore = "requires MongoDB"]
 fn mongodb_config_bindings_preserve_versions_across_clients() {
     let database = "cadence_config_bindings";

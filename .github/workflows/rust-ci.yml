@@ -1006,7 +1006,9 @@ jobs:
           binary=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "mongodb_interop" and .executable != null) | .executable' "$RUNNER_TEMP/mongodb-build.jsonl")
           echo "MONGODB_TEST_BINARY=$binary" >> "$GITHUB_ENV"
           sha256sum "$binary" > "$MONGODB_EVIDENCE_DIR/rust-binary.sha256"
-          "$binary" --ignored --test-threads=1 --skip mongodb_workflow_stores_after_restart > "$MONGODB_EVIDENCE_DIR/rust-interop.log" 2>&1 || status=$?
+          "$binary" --ignored --test-threads=1 \
+            --skip mongodb_workflow_stores_after_restart \
+            --skip mongodb_standalone_rejects_workflow_persistence > "$MONGODB_EVIDENCE_DIR/rust-interop.log" 2>&1 || status=$?
           echo "$status" > "$MONGODB_EVIDENCE_DIR/rust-interop.exit"
           cat "$MONGODB_EVIDENCE_DIR/rust-interop.log"
           exit "$status"
@@ -1031,6 +1033,26 @@ jobs:
           "$RUNNER_TEMP/mongodb-go-oracle" verify-rust cadence_rust_oracle > "$MONGODB_EVIDENCE_DIR/go-verify.log" 2>&1 || status=$?
           echo "$status" > "$MONGODB_EVIDENCE_DIR/go-verify.exit"
           cat "$MONGODB_EVIDENCE_DIR/go-verify.log"
+          exit "$status"
+      - name: Check that standalone MongoDB accepts config and rejects workflow storage
+        run: |
+          set -euo pipefail
+          docker logs --tail 100 cadence-ci-mongodb > "$MONGODB_EVIDENCE_DIR/mongodb-replica.log" 2>&1
+          docker rm -f cadence-ci-mongodb
+          docker run -d --name cadence-ci-mongodb \
+            --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048 \
+            -p 127.0.0.1:27017:27017 -e MONGO_INITDB_ROOT_USERNAME=root -e MONGO_INITDB_ROOT_PASSWORD=cadence \
+            mongo:7.0 --wiredTigerCacheSizeGB 0.25
+          for attempt in {1..30}; do
+            if docker exec cadence-ci-mongodb mongosh --quiet --host "$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' cadence-ci-mongodb)" \
+              --authenticationDatabase admin -u root -p cadence --eval 'if (!db.hello().isWritablePrimary) quit(1)' > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          status=0
+          "$MONGODB_TEST_BINARY" --ignored --exact mongodb_standalone_rejects_workflow_persistence \
+            > "$MONGODB_EVIDENCE_DIR/rust-standalone.log" 2>&1 || status=$?
+          echo "$status" > "$MONGODB_EVIDENCE_DIR/rust-standalone.exit"
+          cat "$MONGODB_EVIDENCE_DIR/rust-standalone.log"
           exit "$status"
       - name: Collect MongoDB logs and remove the container
         if: always()
