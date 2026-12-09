@@ -73,3 +73,5 @@ The restart gate passed all 52 checks. The SDK started and completed all 2,700 w
 ## Workspace CI retry
 
 [Run 48342594948](https://github.com/auenkr/cadence-rust/actions/runs/48342594948) passed hosted formatting and fresh Clippy. The workspace test step was cancelled at the job's 90-minute limit after `mongodb::tests::database_is_required_but_connection_is_lazy` stalled. No assertion failure was logged for that test. [Run 48362096489](https://github.com/auenkr/cadence-rust/actions/runs/48362096489) repeats uncached Clippy and workspace tests at `fbfcf62e4e279706419074d984f0a955b517ee6e` with the same Rust source and no test filters.
+
+Run 48362096489 passed Clippy and proceeded beyond the MongoDB test. Two cadence-matching absent-query tests failed at `matching_query_forward_family_tests.rs:473` after a synthetic poll returned an empty response instead of the expected error. The fixtures use fake History. The test source is identical to the control source. A third unfiltered fresh run [48365279526](https://github.com/auenkr/cadence-rust/actions/runs/48365279526) tests the same Rust tree at `f01ed1a9e`.
