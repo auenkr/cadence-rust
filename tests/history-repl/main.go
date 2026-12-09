@@ -32,6 +32,12 @@ func DLQTimerWorkflow(ctx workflow.Context) (string, error) {
 	return "dlq-timer-fired", nil
 }
 
+func FailoverSignalWorkflow(ctx workflow.Context) (string, error) {
+	var value string
+	workflow.GetSignalChannel(ctx, "finish").Receive(ctx, &value)
+	return value, nil
+}
+
 func ReplChild(ctx workflow.Context, in string) (string, error) {
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{ScheduleToStartTimeout: time.Minute, StartToCloseTimeout: time.Minute})
 	var out string
@@ -116,6 +122,7 @@ func main() {
 		w.RegisterWorkflow(ReplWorkflow)
 		w.RegisterWorkflow(ReplChild)
 		w.RegisterWorkflow(DLQTimerWorkflow)
+		w.RegisterWorkflow(FailoverSignalWorkflow)
 		w.RegisterActivity(EchoActivity)
 		if !step("worker-start", w.Start()) {
 			os.Exit(2)
@@ -175,6 +182,29 @@ func main() {
 		step(name+"-completed", run.Get(ctx, &out))
 	}
 	switch cmd {
+	case "failover-start":
+		run, err := c.ExecuteWorkflow(ctx, opts("repl-failover-"+uuid.NewString()), FailoverSignalWorkflow)
+		if step("start-signal-workflow", err) {
+			fmt.Printf("WF B %s %s\n", run.GetID(), run.GetRunID())
+			<-ctx.Done()
+		}
+	case "failover-finish":
+		wid, rid := os.Getenv("REPL_WID_B"), os.Getenv("REPL_RID_B")
+		if wid == "" || rid == "" {
+			step("require-original-run-id", fmt.Errorf("both workflow ID and run ID are required"))
+			break
+		}
+		if !step("signal-original-run", c.SignalWorkflow(ctx, wid, rid, "finish", "resumed-on-destination")) {
+			break
+		}
+		var out string
+		err := c.GetWorkflow(ctx, wid, rid).Get(ctx, &out)
+		if err == nil && out != "resumed-on-destination" {
+			err = fmt.Errorf("unexpected failover signal result %q", out)
+		}
+		if step("get-original-run-result", err) {
+			fmt.Printf("WF B %s %s\n", wid, rid)
+		}
 	case "dlq-start":
 		run, err := c.ExecuteWorkflow(ctx, opts("repl-dlq-"+uuid.NewString()), DLQTimerWorkflow)
 		if step("dlq-workflow-start", err) {

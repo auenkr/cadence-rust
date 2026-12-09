@@ -1,0 +1,104 @@
+name: Native DynamoDB replication and failover
+
+on:
+  push:
+    branches: [t3/dynamodb-failover-gate]
+    paths:
+      - '.github/workflows/dynamodb-failover.yml'
+      - 'tests/gates/run-history-repl-gate.py'
+      - 'tests/history-repl/**'
+      - 'rust/**'
+  workflow_dispatch:
+
+concurrency:
+  group: dynamodb-failover-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  failover:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/cadence-dynamodb-failover-target
+      CARGO_BUILD_JOBS: 2
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: localaccess
+      AWS_SECRET_ACCESS_KEY: localsecret
+      AWS_ENDPOINT_URL_DYNAMODB: http://127.0.0.1:18000
+      AWS_EC2_METADATA_DISABLED: 'true'
+      AWS_PAGER: ''
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build clients and Rust services
+        run: |
+          mkdir -p out
+          git rev-parse HEAD > out/head-sha.txt
+          git -C go rev-parse HEAD > out/go-source-sha.txt
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > out/run-url.txt
+          test ! -e "$CARGO_TARGET_DIR"
+          result=0
+          (
+            export CARGO_PROFILE_DEV_DEBUG=0
+            cargo build --locked --manifest-path rust/Cargo.toml \
+              -p cadence-server -p cadence-history -p cadence-worker \
+              --features cadence-server/dynamodb,cadence-history/dynamodb,cadence-worker/dynamodb
+          ) > out/cargo-build.log 2>&1 || result=$?
+          echo "$result" > out/cargo-build.exit
+          tail -40 out/cargo-build.log
+          test "$result" = 0
+          sha256sum "$CARGO_TARGET_DIR"/debug/cadence-{server,history,worker} | tee out/rust-built.sha256
+          scripts/go-overlay.sh
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/cadence-cli" ./cmd/tools/cli)
+          (cd tests/history-repl && go build -p 2 -mod=readonly -o "$RUNNER_TEMP/history-repl-sdk" .)
+      - name: Validate two Rust clusters against one DynamoDB Local process
+        timeout-minutes: 28
+        run: |
+          image=amazon/dynamodb-local:2.6.1@sha256:1856c05cc66a0e49dc1099e483ad2851477eeebe2135250ac11a1d1227db54b1
+          printf '%s\n' "$image" > out/dynamodb-image.txt
+          docker run -d --name cadence-dynamodb-failover \
+            --memory=1024m --memory-swap=1024m --cpus=1.5 --pids-limit=2048 \
+            -p 127.0.0.1:18000:8000 "$image" \
+            -Xmx512m -jar DynamoDBLocal.jar -sharedDb -dbPath /tmp
+          trap 'docker logs --tail 100 cadence-dynamodb-failover > out/dynamodb.log 2>&1; docker rm -f cadence-dynamodb-failover' EXIT
+          for attempt in {1..30}; do
+            if aws dynamodb list-tables > out/dynamodb-ready.json 2> out/dynamodb-ready.log; then
+              break
+            fi
+            sleep 2
+          done
+          aws dynamodb list-tables
+          result=0
+          python3 tests/gates/run-history-repl-gate.py --dynamodb-failover \
+            --out out/gate --rust-root "$GITHUB_WORKSPACE" \
+            --rust-server-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
+            --rust-history-binary "$CARGO_TARGET_DIR/debug/cadence-history" \
+            --rust-worker-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
+            --go-cli "$RUNNER_TEMP/cadence-cli" --driver "$RUNNER_TEMP/history-repl-sdk" \
+            > out/gate.log 2>&1 || result=$?
+          echo "$result" > out/gate.exit
+          tail -220 out/gate.log
+          exit "$result"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-dynamodb-failover
+          retention-days: 3
+          path: |
+            out/*.txt
+            out/*.json
+            out/*.log
+            out/*.exit
+            out/*.sha256
+            out/gate/*.json
+            out/gate/driver-*.log
+            out/gate/sdk-source.log
