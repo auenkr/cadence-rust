@@ -320,6 +320,30 @@ async fn mongodb_workflow_stores() {
     exercise_visibility(&db);
     exercise_replication_dlq(&db).await;
     exercise_history_dlq(&db).await;
+    exercise_semaphore(&db).await;
+}
+
+async fn exercise_semaphore(db: &MongoDb) {
+    use cadence_persistence::{
+        mongodb::MongoSemaphoreStore, semaphores::GrantOutcome,
+        semaphores_native::SemaphorePersistenceBytes,
+    };
+    let store = MongoSemaphoreStore::open(db).unwrap();
+    let domain = cadence_common::go_string::GoString::from(WORKFLOW_DOMAIN_ID);
+    let name = cadence_common::go_string::GoString::from(&b"slots\xff"[..]);
+    let owner = cadence_common::go_string::GoString::from(&b"owner\xff"[..]);
+    let other = cadence_common::go_string::GoString::from("other");
+    store.create_semaphore(&domain, &name, 2, 2).await.unwrap();
+    let (one, two) = tokio::join!(
+        store.grant_semaphore_token(&domain, &name, 0, 1, &owner),
+        store.grant_semaphore_token(&domain, &name, 0, 2, &owner),
+    );
+    let outcomes = [one.unwrap(), two.unwrap()];
+    assert_eq!(outcomes.iter().filter(|&&outcome| outcome == GrantOutcome::Applied).count(), 1);
+    let held = store.get_semaphore_ownership_by_owner(&domain, &name, 0, &owner).await.unwrap();
+    assert!(outcomes.contains(&GrantOutcome::AlreadyHeld(held)));
+    assert_eq!(store.grant_semaphore_token(&domain, &name, 0, held, &other).await.unwrap(), GrantOutcome::SlotTaken);
+    assert!(!store.release_semaphore_token(&domain, &name, 0, held, &other).await.unwrap());
 }
 
 fn history_dlq_partition() -> cadence_persistence::history_task_dlq_cassandra::DlqPartition<'static>
@@ -806,6 +830,18 @@ async fn mongodb_workflow_stores_after_restart() {
         .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].key, checks[0].key);
+    use cadence_persistence::{mongodb::MongoSemaphoreStore, semaphores_native::SemaphorePersistenceBytes};
+    let semaphores = MongoSemaphoreStore::open(&db).unwrap();
+    let domain = cadence_common::go_string::GoString::from(WORKFLOW_DOMAIN_ID);
+    let name = cadence_common::go_string::GoString::from(&b"slots\xff"[..]);
+    let owner = cadence_common::go_string::GoString::from(&b"owner\xff"[..]);
+    let token = semaphores.get_semaphore_ownership_by_owner(&domain, &name, 0, &owner).await.unwrap();
+    assert_eq!(semaphores.get_semaphore_ownership_by_token(&domain, &name, 0, token).await.unwrap(), owner);
+    let page = semaphores.scan_semaphore_bucket(&domain, &name, 0, 1, None).await.unwrap();
+    assert_eq!(page.rows.len(), 1);
+    assert!(page.next_page_token.is_some());
+    assert!(semaphores.release_semaphore_token(&domain, &name, 0, token, &owner).await.unwrap());
+    assert!(semaphores.get_semaphore_ownership_by_owner(&domain, &name, 0, &owner).await.is_err());
     db.teardown_test_database().unwrap();
 }
 
