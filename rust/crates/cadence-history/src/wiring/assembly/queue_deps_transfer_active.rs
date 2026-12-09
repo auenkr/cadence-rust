@@ -195,7 +195,9 @@ impl EngineActiveMutableState {
             version: c.version,
             started_id: c.started_id,
             started_workflow_id: c.started_workflow_id.clone(),
-            started_run_id: String::from_utf8_lossy(&c.started_run_id).into_owned(),
+            started_run_id: crate::execution::mutable_state_bridge::child_run_id_string(
+                &c.started_run_id,
+            ),
             create_request_id: c.create_request_id.clone(),
             parent_close_policy: map_policy(c.parent_close_policy),
             domain_id: c.domain_id.clone(),
@@ -366,7 +368,12 @@ impl ActiveMutableState for EngineActiveMutableState {
     }
 
     fn start_version(&self) -> TaskResult<i64> {
-        Ok(self.state.snapshot().start_version)
+        // Cassandra's snapshot start_version mirrors the last write version.
+        // A failover does not change the version that started this child run.
+        Ok(self
+            .current_version_history()?
+            .and_then(|history| history.items().first().map(|item| item.version))
+            .unwrap_or(super::engine_state::EMPTY_VERSION))
     }
 
     fn current_version_history(&self) -> TaskResult<Option<Arc<dyn ResetVersionHistory>>> {

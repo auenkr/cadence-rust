@@ -495,7 +495,7 @@ fn child_execution_info(id: i64, p: &pc::ChildExecutionInfo) -> HResult<ChildExe
         InitiatedEvent: event(&p.initiated_event, &p.initiated_event_encoding)?,
         StartedID: p.started_id,
         StartedWorkflowID: p.started_workflow_id.clone(),
-        StartedRunID: uuid_string(&p.started_run_id),
+        StartedRunID: crate::execution::mutable_state_bridge::child_run_id_string(&p.started_run_id),
         StartedEvent: event(&p.started_event, &p.started_event_encoding)?,
         CreateRequestID: p.create_request_id.clone(),
         DomainID: p.domain_id.clone(),
@@ -536,11 +536,6 @@ fn signal_info(id: i64, p: &pc::SignalInfo) -> HResult<SignalInfo> {
     })
 }
 
-pub(super) fn uuid_string(value: &[u8]) -> String {
-    uuid::Uuid::from_slice(value)
-        .map(|u| u.to_string())
-        .unwrap_or_else(|_| String::from_utf8_lossy(value).into_owned())
-}
 fn version_histories(value: &cadence_api::types::VersionHistories) -> VersionHistories {
     VersionHistories {
         CurrentVersionHistoryIndex: value.current_version_history_index as i64,
