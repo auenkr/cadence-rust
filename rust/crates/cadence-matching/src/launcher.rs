@@ -1251,6 +1251,10 @@ async fn run_with_lifecycle(
             let run_history = wanted.contains(&service::ServiceName::History);
             if run_history {
                 anyhow::ensure!(
+                    cfg.persistence.dynamodb_default_config()?.is_none(),
+                    "DynamoDB History requires standalone cadence-history"
+                );
+                anyhow::ensure!(
                     cfg.persistence.history_execution_dynamodb.is_none(),
                     "persistence.historyExecutionDynamoDB requires standalone cadence-history"
                 );
@@ -1750,6 +1754,12 @@ async fn run_with_lifecycle(
 
                 state.admin.workflow_deletion =
                     configured_matching_stores.as_ref().and_then(|stores| {
+                        if let Some(dynamo) = stores.history_dynamodb.as_ref() {
+                            return Some(WorkflowDeletionStores {
+                                executions: dynamo.executions.clone(),
+                                history: dynamo.history_v2.clone(),
+                            });
+                        }
                         if let Some(mongodb) = stores.history_mongodb.as_ref() {
                             return Some(WorkflowDeletionStores {
                                 executions: mongodb.executions.clone(),

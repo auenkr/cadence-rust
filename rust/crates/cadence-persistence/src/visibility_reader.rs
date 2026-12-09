@@ -37,7 +37,7 @@ impl std::error::Error for VisibilityError {}
 
 /// One `executions_visibility` row; timestamps are microseconds since the
 /// Unix epoch (the table's DATETIME(6)/TIMESTAMP resolution).
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct VisibilityRow {
     pub workflow_id: String,
     pub run_id: String,

@@ -8,6 +8,9 @@ license.workspace = true
 name = "cadence-worker"
 path = "src/main.rs"
 
+[features]
+dynamodb = ["cadence-matching/dynamodb"]
+
 [dependencies]
 anyhow = "1"
 base64 = "0.22"

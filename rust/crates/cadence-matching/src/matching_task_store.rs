@@ -12,6 +12,7 @@ use cadence_persistence::{
     matching_sqlite::SqliteTaskStore,
     matching_task_store::MatchingTaskStore,
 };
+use cadence_persistence::history_contract::{GoExecutionStore, GoHistoryV2Store};
 use std::{sync::Arc, time::Duration};
 
 const GO_DEFAULT_BUSY_TIMEOUT_MS: u64 = 60_000;
@@ -97,6 +98,15 @@ pub struct ConfiguredMatchingStores {
     /// History's Cassandra stores (Cassandra default store only).
     pub history_cassandra: Option<HistoryCassandraStores>,
     pub history_mongodb: Option<HistoryMongoStores>,
+    pub history_dynamodb: Option<HistoryDynamoStores>,
+}
+
+#[derive(Clone)]
+pub struct HistoryDynamoStores {
+    pub executions: Arc<dyn GoExecutionStore>,
+    pub history_v2: Arc<dyn GoHistoryV2Store>,
+    #[cfg(feature = "dynamodb")]
+    pub visibility: Arc<cadence_persistence::dynamodb::DynamoVisibilityStore>,
 }
 
 #[derive(Clone)]
@@ -220,6 +230,25 @@ pub async fn open_configured_semaphore_stores(
     if let Some(nosql) = datastore.nosql.as_ref() {
         if datastore.sql.is_some() {
             anyhow::bail!("Matching defaultStore {name:?} configures both SQL and NoSQL backends");
+        }
+        if let Some(config) = persistence.dynamodb_default_config()? {
+            #[cfg(feature = "dynamodb")]
+            {
+                let _ = config;
+                let store = Arc::new(
+                    cadence_persistence::SqlUnsupportedSemaphorePersistence,
+                );
+                return Ok(ConfiguredSemaphoreStores {
+                    legacy: store.clone(),
+                    native: store,
+                    waiters: None,
+                });
+            }
+            #[cfg(not(feature = "dynamodb"))]
+            {
+                let _ = config;
+                anyhow::bail!("DynamoDB defaultStore requires the dynamodb build feature");
+            }
         }
         if nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME {
             return tokio::task::spawn_blocking({
@@ -386,6 +415,47 @@ fn open_mongodb_default_store(
         history_shard_store: Some(shards),
         history_cassandra: None,
         history_mongodb: Some(history_mongodb),
+        history_dynamodb: None,
+    })
+}
+
+#[cfg(feature = "dynamodb")]
+fn open_dynamodb_default_store(
+    config: &crate::config::NosqlConfig,
+    active_cluster: &str,
+) -> anyhow::Result<ConfiguredMatchingStores> {
+    use cadence_persistence::{dynamodb::*, sqlblobs::Encoding};
+
+    let table = DynamoTable::connect(&config.keyspace, config.dynamodb_bootstrap)?;
+    let tasks = Arc::new(DynamoMatchingTaskStore::new(table.clone())?);
+    let domains = Arc::new(DynamoDomainStore::new(table.clone(), active_cluster)?);
+    let nodes = Arc::new(DynamoHistoryReader::new(table.clone(), Encoding::ThriftRW)?);
+    let shards = Arc::new(DynamoShardStore::new(table.clone()));
+    let visibility = Arc::new(DynamoVisibilityStore::new(table.clone())?);
+    let executions =
+        DynamoExecutionStore::new(table.clone()).with_queue_scope(0, active_cluster.to_owned());
+    let history = DynamoHistoryEvents::new(table, Encoding::ThriftRW);
+
+    Ok(ConfiguredMatchingStores {
+        task_store: tasks.clone(),
+        native_task_store: tasks,
+        domain_metadata_source: Some(domains.clone()),
+        domain_persistence: None,
+        domain_metadata_persistence: Some(domains),
+        domain_id_parse: crate::matching_domain_uuid::DomainIdParse::Lenient,
+        history_node_store: Some(nodes),
+        visibility_store: Some(visibility.clone()),
+        mongodb_visibility: None,
+        history_sql_backend: None,
+        history_visibility_sql_backend: None,
+        history_shard_store: Some(shards),
+        history_cassandra: None,
+        history_mongodb: None,
+        history_dynamodb: Some(HistoryDynamoStores {
+            executions: Arc::new(executions),
+            history_v2: Arc::new(history),
+            visibility,
+        }),
     })
 }
 
@@ -397,6 +467,19 @@ fn open_default_store(
     read_closed_executions_v2: bool,
 ) -> anyhow::Result<ConfiguredMatchingStores> {
     let (name, datastore) = configured_default_datastore(persistence)?;
+    if let Some(config) = persistence.dynamodb_default_config()? {
+        anyhow::ensure!(
+            datastore.sql.is_none() && datastore.sharded_nosql.is_none(),
+            "DynamoDB defaultStore {name:?} must configure a single NoSQL backend"
+        );
+        #[cfg(feature = "dynamodb")]
+        return open_dynamodb_default_store(config, active_cluster_name);
+        #[cfg(not(feature = "dynamodb"))]
+        {
+            let _ = config;
+            anyhow::bail!("DynamoDB defaultStore requires the dynamodb build feature");
+        }
+    }
     if let Some(nosql) = datastore.nosql.as_ref() {
         if datastore.sql.is_some() {
             anyhow::bail!("Matching defaultStore {name:?} configures both SQL and NoSQL backends");
@@ -478,6 +561,7 @@ fn open_default_store(
             visibility_store: Some(visibility),
             mongodb_visibility: None,
             history_mongodb: None,
+                history_dynamodb: None,
             domain_id_parse: crate::matching_domain_uuid::DomainIdParse::Lenient,
             native_task_store: task_store.clone(),
             task_store,
@@ -544,6 +628,7 @@ fn open_default_store(
                 history_shard_store: Some(Arc::new(cadence_persistence::history_sqlite_stores::SqliteShardStore::new(backend))),
                 history_cassandra: None,
                 history_mongodb: None,
+                history_dynamodb: None,
                 history_node_store: Some(reads),
                 visibility_store: Some(Arc::new(cadence_persistence::history_sqlite_stores::SqliteReadStore::new(vis_backend))),
                 mongodb_visibility: None,
@@ -640,6 +725,7 @@ fn open_default_store(
                 history_shard_store: Some(Arc::new(cadence_persistence::history_shard_sql::MySqlShardStore::from_task_store(&store))),
                 history_cassandra: None,
                 history_mongodb: None,
+                history_dynamodb: None,
                 history_node_store: Some(store.clone()),
                 visibility_store: Some(visibility),
                 mongodb_visibility: None,
@@ -743,6 +829,7 @@ fn open_default_store(
                 history_shard_store: Some(Arc::new(cadence_persistence::history_shard_sql::PostgresShardStore::from_task_store(&store))),
                 history_cassandra: None,
                 history_mongodb: None,
+                history_dynamodb: None,
                 history_node_store: Some(store.clone()),
                 visibility_store: Some(visibility),
                 mongodb_visibility: None,

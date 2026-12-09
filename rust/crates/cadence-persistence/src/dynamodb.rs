@@ -8,6 +8,7 @@ mod history;
 mod matching;
 mod publish;
 mod shards;
+mod visibility;
 
 pub use config::DynamoConfigStore;
 pub use domains::DynamoDomainStore;
@@ -15,6 +16,7 @@ pub use executions::DynamoExecutionStore;
 pub use history::{DynamoHistoryEvents, DynamoHistoryReader};
 pub use matching::DynamoMatchingTaskStore;
 pub use shards::DynamoShardStore;
+pub use visibility::DynamoVisibilityStore;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -149,6 +151,20 @@ impl DynamoTable {
             client,
             name: name.into(),
         }
+    }
+
+    /// Open a configured runtime table through the synchronous service factory.
+    pub fn connect(name: &str, bootstrap: bool) -> anyhow::Result<Self> {
+        anyhow::ensure!(!name.trim().is_empty(), "DynamoDB table name is required");
+        BlockingDriver::new()?.run(async {
+            let table = Self::from_aws_environment(name).await;
+            if bootstrap {
+                table.bootstrap().await?;
+            } else {
+                table.verify().await?;
+            }
+            Ok(table)
+        })
     }
 
     /// Use the AWS SDK region and credential provider chains.

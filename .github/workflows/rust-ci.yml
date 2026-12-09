@@ -753,15 +753,11 @@ jobs:
           if [ -n "$PKG" ]; then SEL="-p $PKG"; else SEL="--workspace"; fi
           features=()
           if [[ "$DYNAMODB_LOCAL" == true ]]; then
-            if [[ "$PKG" == cadence-persistence ]]; then
-              features=(--features cadence-persistence/dynamodb)
-            elif [[ -z "$PKG" ]]; then
-              features=(--features cadence-matching/dynamodb,cadence-history/dynamodb)
-            elif [[ "$PKG" == cadence-history ]]; then
-              features=(--features cadence-history/dynamodb)
-            else
-              features=(--features cadence-matching/dynamodb)
-            fi
+            case "$PKG" in
+              "") features=(--features cadence-server/dynamodb,cadence-history/dynamodb,cadence-worker/dynamodb) ;;
+              cadence-persistence|cadence-history|cadence-matching|cadence-server|cadence-worker)
+                features=(--features "$PKG/dynamodb") ;;
+            esac
           fi
           cargo clippy $SEL "${features[@]}" --all-targets -- -D warnings 2>&1 | tee clippy.log
           result=${PIPESTATUS[0]}
@@ -790,15 +786,11 @@ jobs:
           fi
           features=()
           if [[ "$DYNAMODB_LOCAL" == true ]]; then
-            if [[ "$PKG" == cadence-persistence ]]; then
-              features=(--features cadence-persistence/dynamodb)
-            elif [[ -z "$PKG" ]]; then
-              features=(--features cadence-matching/dynamodb,cadence-history/dynamodb)
-            elif [[ "$PKG" == cadence-history ]]; then
-              features=(--features cadence-history/dynamodb)
-            else
-              features=(--features cadence-matching/dynamodb)
-            fi
+            case "$PKG" in
+              "") features=(--features cadence-server/dynamodb,cadence-history/dynamodb,cadence-worker/dynamodb) ;;
+              cadence-persistence|cadence-history|cadence-matching|cadence-server|cadence-worker)
+                features=(--features "$PKG/dynamodb") ;;
+            esac
           fi
           cargo test $SEL "${features[@]}" 2>&1 | tee test.log
           result=${PIPESTATUS[0]}

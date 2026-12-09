@@ -144,7 +144,7 @@ impl MongoVisibilityWriter {
     }
 }
 
-fn mongo_row(row: VisibilityWriteRow) -> cadence_persistence::visibility_reader::VisibilityRow {
+fn basic_visibility_row(row: VisibilityWriteRow) -> cadence_persistence::visibility_reader::VisibilityRow {
     cadence_persistence::visibility_reader::VisibilityRow {
         workflow_id: row.workflow_id,
         run_id: row.run_id,
@@ -162,7 +162,7 @@ fn mongo_row(row: VisibilityWriteRow) -> cadence_persistence::visibility_reader:
     }
 }
 
-fn mongo_error(error: cadence_persistence::visibility_reader::VisibilityError) -> PersistenceError {
+fn basic_visibility_error(error: cadence_persistence::visibility_reader::VisibilityError) -> PersistenceError {
     use cadence_persistence::visibility_reader::VisibilityError as E;
     match error {
         E::BadRequest(message) => PersistenceError::InvalidPersistenceRequest(message),
@@ -190,10 +190,10 @@ impl VisibilityWriter for MongoVisibilityWriter {
             store
                 .record_started(
                     &domain,
-                    mongo_row(row),
+                    basic_visibility_row(row),
                     Some(std::time::Duration::from_secs(ttl)),
                 )
-                .map_err(mongo_error)
+                .map_err(basic_visibility_error)
         })
         .await
         .map_err(join_err)?
@@ -214,10 +214,10 @@ impl VisibilityWriter for MongoVisibilityWriter {
             store
                 .record_closed(
                     &domain,
-                    mongo_row(row),
+                    basic_visibility_row(row),
                     Some(std::time::Duration::from_secs(retention as u64)),
                 )
-                .map_err(mongo_error)
+                .map_err(basic_visibility_error)
         })
         .await
         .map_err(join_err)?
@@ -250,10 +250,82 @@ impl VisibilityWriter for MongoVisibilityWriter {
         use cadence_persistence::visibility_reader::VisibilityStore;
         let store = self.store.clone();
         tokio::task::spawn_blocking(move || {
-            store.admin_delete(&domain_id, &run_id).map_err(mongo_error)
+            store.admin_delete(&domain_id, &run_id).map_err(basic_visibility_error)
         })
         .await
         .map_err(join_err)?
+    }
+}
+
+#[cfg(feature = "dynamodb")]
+pub struct DynamoVisibilityWriter {
+    store: std::sync::Arc<cadence_persistence::dynamodb::DynamoVisibilityStore>,
+}
+
+#[cfg(feature = "dynamodb")]
+impl DynamoVisibilityWriter {
+    pub fn new(store: std::sync::Arc<cadence_persistence::dynamodb::DynamoVisibilityStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[cfg(feature = "dynamodb")]
+#[async_trait::async_trait]
+impl VisibilityWriter for DynamoVisibilityWriter {
+    async fn record_started_async(
+        &self,
+        mut row: VisibilityWriteRow,
+    ) -> Result<(), PersistenceError> {
+        let ttl = row
+            .workflow_timeout_seconds
+            .saturating_add(OPEN_EXECUTION_TTL_BUFFER)
+            .max(0) as u64;
+        let domain = std::mem::take(&mut row.domain_id);
+        self.store
+            .record_started(&domain, basic_visibility_row(row), std::time::Duration::from_secs(ttl))
+            .await
+            .map_err(basic_visibility_error)
+    }
+
+    async fn record_closed_async(
+        &self,
+        mut row: VisibilityWriteRow,
+    ) -> Result<(), PersistenceError> {
+        let retention = if row.retention_seconds > 0 {
+            row.retention_seconds
+        } else {
+            DEFAULT_CLOSE_TTL_SECONDS
+        };
+        let domain = std::mem::take(&mut row.domain_id);
+        self.store
+            .record_closed(&domain, basic_visibility_row(row), std::time::Duration::from_secs(retention as u64))
+            .await
+            .map_err(basic_visibility_error)
+    }
+
+    fn record_uninitialized(&self) -> Result<(), PersistenceError> {
+        self.upsert()
+    }
+
+    fn upsert(&self) -> Result<(), PersistenceError> {
+        Err(PersistenceError::Internal(
+            VISIBILITY_OPERATION_NOT_SUPPORTED.into(),
+        ))
+    }
+
+    async fn upsert_row(&self, row: VisibilityWriteRow) -> Result<(), PersistenceError> {
+        if row.is_noop_db_upsert() {
+            return Ok(());
+        }
+        self.upsert()
+    }
+
+    async fn delete_async(
+        &self,
+        domain_id: String,
+        run_id: String,
+    ) -> Result<(), PersistenceError> {
+        self.store.delete_run(&domain_id, &run_id).await.map_err(basic_visibility_error)
     }
 }
 

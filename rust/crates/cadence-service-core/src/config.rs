@@ -1005,6 +1005,40 @@ pub struct ShardedNosqlConfig {
 }
 
 impl PersistenceConfig {
+    /// Resolve native DynamoDB when it is explicitly selected as the default store.
+    pub fn dynamodb_default_config(&self) -> anyhow::Result<Option<&NosqlConfig>> {
+        let dynamodb = |name: &str| {
+            self.datastores
+                .get(name)
+                .and_then(|store| store.nosql.as_ref())
+                .filter(|config| config.plugin_name == "dynamodb")
+        };
+        anyhow::ensure!(
+            dynamodb(&self.advanced_visibility_store).is_none(),
+            "DynamoDB does not support persistence.advancedVisibilityStore"
+        );
+        let Some(config) = dynamodb(&self.default_store) else {
+            anyhow::ensure!(
+                dynamodb(&self.visibility_store).is_none(),
+                "DynamoDB basic visibility requires a DynamoDB defaultStore"
+            );
+            return Ok(None);
+        };
+        anyhow::ensure!(
+            !config.keyspace.trim().is_empty(),
+            "DynamoDB defaultStore requires the table name in nosql.keyspace"
+        );
+        anyhow::ensure!(
+            self.visibility_store.is_empty() || self.visibility_store == self.default_store,
+            "DynamoDB requires visibilityStore to share its defaultStore"
+        );
+        anyhow::ensure!(
+            self.matching_queue_dynamodb.is_none() && self.history_execution_dynamodb.is_none(),
+            "DynamoDB defaultStore cannot be combined with standalone store overrides"
+        );
+        Ok(Some(config))
+    }
+
     pub fn validate_mongodb_roles(&self) -> Result<(), MongoDatastoreError> {
         if self
             .datastores
@@ -1307,6 +1341,9 @@ pub struct NosqlConfig {
     pub allowed_authenticators: Vec<String>,
     #[serde(default)]
     pub keyspace: String,
+    /// Provision the configured native DynamoDB table at startup.
+    #[serde(default, rename = "dynamodbBootstrap", skip_serializing_if = "is_false")]
+    pub dynamodb_bootstrap: bool,
     #[serde(default)]
     pub region: String,
     #[serde(default)]
@@ -1337,6 +1374,10 @@ pub struct NosqlConfig {
     pub connect_attributes: HashMap<String, String>,
     #[serde(default, rename = "hostSelectionPolicy")]
     pub host_selection_policy: String,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 impl NosqlConfig {
@@ -1626,6 +1667,7 @@ impl Config {
     pub fn validate(&self) -> anyhow::Result<()> {
         self.validate_metric_migrations()?;
         self.persistence.validate_mongodb_roles()?;
+        self.persistence.dynamodb_default_config()?;
         if self.dynamic_config.client == "configstore" {
             self.persistence
                 .mongodb_config_store(&self.dynamic_config.config_store.datastore)?;

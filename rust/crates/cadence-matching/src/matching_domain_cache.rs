@@ -205,6 +205,54 @@ impl DomainMetadataSource for cadence_persistence::mongodb::MongoDomainStore {
     }
 }
 
+#[cfg(feature = "dynamodb")]
+impl DomainMetadataSource for cadence_persistence::dynamodb::DynamoDomainStore {
+    fn metadata_version(&self, _timeout: Duration) -> Result<i64, DomainMetadataSourceError> {
+        use cadence_persistence::matching_domain_metadata::DomainMetadataPersistence;
+        DomainMetadataPersistence::metadata_version(self)
+            .map_err(DomainMetadataSourceError::transient)
+    }
+
+    fn list_domains(
+        &self,
+        page_size: usize,
+        next_page_token: Option<&[u8]>,
+        _timeout: Duration,
+    ) -> Result<DomainMetadataPage, DomainMetadataSourceError> {
+        use cadence_persistence::matching_domain_metadata::DomainMetadataPersistence;
+        let page_size = i32::try_from(page_size)
+            .map_err(|_| DomainMetadataSourceError::permanent("domain page size exceeds i32"))?;
+        let page = DomainMetadataPersistence::list_domains(self, page_size, next_page_token)
+            .map_err(DomainMetadataSourceError::transient)?;
+        for domain in &page.domains {
+            validate_typed_domain_config(domain)?;
+        }
+        Ok(DomainMetadataPage {
+            domains: page.domains,
+            next_page_token: page.next_page_token,
+        })
+    }
+
+    fn get_domain(
+        &self,
+        name: Option<&str>,
+        id: Option<&str>,
+        _timeout: Duration,
+    ) -> Result<MatchingDomainMetadata, DomainMetadataSourceError> {
+        use cadence_persistence::matching_domain_metadata::{DomainMetadataPersistence, DomainReadError};
+        let domain = self.get_domain_typed(name, id).map_err(|error| match error {
+            DomainReadError::NotFound(message) => DomainMetadataSourceError {
+                message,
+                retryable: false,
+                class: DomainErrorClass::NotFound,
+            },
+            DomainReadError::Other(message) => DomainMetadataSourceError::transient(message),
+        })?;
+        validate_typed_domain_config(&domain)?;
+        Ok(domain)
+    }
+}
+
 fn mysql_metadata_source_error(error: MatchingDomainMetadataError) -> DomainMetadataSourceError {
     if matches!(error, MatchingDomainMetadataError::OperationTimedOut) {
         // Go's SQL MySQL checker wraps context and driver deadlines in

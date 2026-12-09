@@ -27,7 +27,14 @@ impl WorkerDynamicConfig {
         let this = Self::default();
         let provider = svc.dynamic_config_provider()?;
         if let DynamicConfigProvider::ConfigStore(config) = &provider {
-            if let Some((fetch, _)) = config.open_mongodb(&svc.persistence)? {
+            let mut bindings = config.open_mongodb(&svc.persistence)?;
+            if bindings.is_none() && svc.persistence.dynamodb_default_config()?.is_some() {
+                bindings = Some(cadence_matching::matching_task_store::open_config_store(
+                    &svc.persistence,
+                    config,
+                )?);
+            }
+            if let Some((fetch, _)) = bindings {
                 let config = cadence_persistence::config_store::ClientConfig {
                     poll_interval: Duration::from_nanos(config.poll_interval_nanos as u64),
                     update_retry_attempts: config.update_retry_attempts,

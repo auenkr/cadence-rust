@@ -71,7 +71,9 @@ fn from_raw_with_limiter(
     use cadence_persistence::sql_history_store::SqlHistoryV2Store;
     use cadence_persistence::sql_workflow_store::SqlWorkflowStore;
     let (executions, history_v2): (Arc<dyn GoExecutionStore>, Arc<dyn GoHistoryV2Store>) =
-        if let Some(m) = raw.history_mongodb.as_ref() {
+        if let Some(dynamo) = raw.history_dynamodb.as_ref() {
+            (dynamo.executions.clone(), dynamo.history_v2.clone())
+        } else if let Some(m) = raw.history_mongodb.as_ref() {
             (m.executions.clone(), m.history_v2.clone())
         } else if let Some(c) = raw.history_cassandra.clone() {
             (c.executions, c.history_v2)

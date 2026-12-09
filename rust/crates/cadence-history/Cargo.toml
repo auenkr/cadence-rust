@@ -6,7 +6,7 @@ license.workspace = true
 
 [features]
 default = []
-dynamodb = ["cadence-persistence/dynamodb"]
+dynamodb = ["cadence-matching/dynamodb", "cadence-persistence/dynamodb"]
 heap-profile = ["jemalloc-default", "tikv-jemallocator/profiling"]
 jemalloc-default = ["dep:tikv-jemallocator", "dep:tikv-jemalloc-ctl"]
 

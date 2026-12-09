@@ -266,11 +266,22 @@ impl HistoryEnv {
             anyhow::anyhow!("configured default store has no domain metadata source")
         })?;
 
+        #[cfg(feature = "dynamodb")]
+        let dynamodb = stores.history_dynamodb.as_ref().map(|store| {
+            let visibility = crate::wiring::persistence::visibility::DynamoVisibilityWriter::new(
+                store.visibility.clone(),
+            );
+            (store.executions.clone(), store.history_v2.clone(), Arc::new(visibility) as Arc<dyn crate::wiring::persistence::visibility::VisibilityWriter>)
+        });
+        #[cfg(not(feature = "dynamodb"))]
+        let dynamodb = None;
         let (executions, history_v2, visibility): (
             Arc<dyn GoExecutionStore>,
             Arc<dyn GoHistoryV2Store>,
             Arc<dyn crate::wiring::persistence::visibility::VisibilityWriter>,
-        ) = if let Some(m) = stores.history_mongodb.as_ref() {
+        ) = if let Some(dynamo) = dynamodb {
+            dynamo
+        } else if let Some(m) = stores.history_mongodb.as_ref() {
             let visibility = stores
                 .mongodb_visibility
                 .clone()
