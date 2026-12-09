@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify the three frozen benchmark downloads and render their HTML and ledger."""
 import argparse
+from dataclasses import dataclass
 import hashlib
 from html import escape
 import json
@@ -227,8 +228,24 @@ def extract(download, run_id):
             "job": jobs[0]["databaseId"]}
 
 
-def pair(values, digits=2):
-    return " / ".join(f"{value:.{digits}f}" if value is not None else "—" for value in values)
+@dataclass(frozen=True)
+class MetricPair:
+    values: list[float | None]
+    digits: int = 2
+    higher_is_better: bool | None = None
+
+    def labels(self, *, highlight=False):
+        labels = [f"{value:.{self.digits}f}" if value is not None else "—" for value in self.values]
+        go, rust = self.values
+        if (highlight and self.higher_is_better is not None
+                and go is not None and rust is not None and labels[0] != labels[1]):
+            rust_is_better = rust > go if self.higher_is_better else rust < go
+            best = int(rust_is_better)
+            labels[best] = f'<strong class="best">{labels[best]}</strong>'
+        return labels
+
+    def __str__(self):
+        return " / ".join(self.labels())
 
 
 def values(arms, metric):
@@ -264,8 +281,9 @@ def result_rows(runs):
     for run in success(runs):
         for load, arms in run["data"].items():
             yield (
-                run["label"], f"c{load}", pair(medians(arms, "rate")),
-                pair(medians(arms, "p95"), 1), pair(medians(arms, "p99"), 1),
+                run["label"], f"c{load}", MetricPair(medians(arms, "rate"), higher_is_better=True),
+                MetricPair(medians(arms, "p95"), 1, higher_is_better=False),
+                MetricPair(medians(arms, "p99"), 1, higher_is_better=False),
                 f"{median(ratios(arms, 'rate')):.3f}×",
                 extent(ratios(arms, "rate"), 3) + "×",
                 f"{sum(r > 1 for r in ratios(arms, 'rate'))}/{run['reps']}",
@@ -286,7 +304,8 @@ def cpu_rows(runs):
         for load, arms in run["data"].items():
             for service in ("history", "mysql", "frontend", "matching", "worker"):
                 yield (run["label"], f"c{load}", service,
-                       *(pair([resource(arms, arm, service, metric) for arm in ARMS], digits)
+                       *(MetricPair([resource(arms, arm, service, metric) for arm in ARMS], digits,
+                                    higher_is_better=False if metric in ("cpu", "peak") else None)
                          for metric, digits in (("cpu", 3), ("cores", 3), ("throttle", 3), ("peak", 1))))
 
 
@@ -428,8 +447,13 @@ def md_table(headers, rows):
 
 
 def html_table(headers, rows):
+    def content(cell):
+        if isinstance(cell, MetricPair):
+            return " / ".join(cell.labels(highlight=True))
+        return escape(str(cell))
+
     def row(cells, cell_tag):
-        return "<tr>" + "".join(f"<{cell_tag}>{escape(str(cell))}</{cell_tag}>" for cell in cells) + "</tr>"
+        return "<tr>" + "".join(f"<{cell_tag}>{content(cell)}</{cell_tag}>" for cell in cells) + "</tr>"
     return ('<div class="tbl"><table><thead>' + row(headers, "th") + "</thead><tbody>"
             + "\n".join(row(cells, "td") for cells in rows) + "</tbody></table></div>")
 
@@ -507,17 +531,19 @@ font-size:.82rem;font-variant-numeric:tabular-nums}
 .bar{display:block;height:100%;border-radius:2px}
 .go{background:var(--go)} .rust{background:var(--rust)}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline:5px}
+.best{color:#15462b;background:#e0f4e7;border-radius:3px;padding-inline:.2em;font-weight:750}
 """
 
 
 def chart(run, metric, maximum):
     bars = []
     for load, arms in run["data"].items():
-        for arm, value in zip(ARMS, medians(arms, metric)):
+        comparison = MetricPair(medians(arms, metric), 1, higher_is_better=metric == "rate")
+        for arm, value, label in zip(ARMS, comparison.values, comparison.labels(highlight=True)):
             bars.append(
                 f'<span>c{load} {arm.title()}</span><span class="track" aria-hidden="true">'
                 f'<span class="bar {arm}" style="width:{100*value/maximum:.1f}%"></span></span>'
-                f'<span>{value:.1f}</span>'
+                f'<span>{label}</span>'
             )
     return (f'<div class="chart"><h3>{run["label"]} · {escape(run["cpu"])}</h3>'
             f'<div class="meta">{run["reps"]} paired repetitions</div>'
@@ -557,6 +583,9 @@ def write_html(runs):
 <p>{escape(METHOD)}</p>
 <p class="meta">2026-12-09 · <code>{HEAD}</code></p>
 <div class="legend"><span class="sw go"></span>Go <span class="sw rust"></span>Rust</div>
+<p class="legend"><strong class="best">Bold</strong> marks the better value in each Go / Rust pair.
+Higher throughput wins. Lower latency, CPU seconds per 1,000 workflows, and peak memory win.
+Highlighting requires two measured values that differ at the displayed precision.</p>
 </header>
 <section><h2>Completed workflows per second</h2>
 {chart_group(runs, "rate")}
