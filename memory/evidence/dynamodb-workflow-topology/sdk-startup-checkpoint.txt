@@ -1,0 +1,12 @@
+Hosted checkpoint only. The later dispatch superseded this run before the SDK samples.
+https://github.com/auenkr/cadence-rust/actions/runs/48217069589
+31154ae6d43768c99e02214b6893ab34092215aa
+1942827eba428917911824b8b701d0ff9861fb73
+amazon/dynamodb-local:2.6.1@sha256:1856c05cc66a0e49dc1099e483ad2851477eeebe2135250ac11a1d1227db54b1
+b21b9fa9f0dc0285f5c21bfa5e3b21b7eaf029b464d9bba97a722998cc3a715a  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-server
+bc0c50f69905139b3477de5b1394e08825d2518b8cb496dd864c73635706fbba  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-history
+ed0d1adf305a82699e5e942d48e67421d06362737269af2bbc18e71e3adbb648  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-worker
+Rust build exit 0
+Sample domain persisted and read through Frontend. First registration returned the missing domain replication queue error.
+The Rust Worker system domain and task-list scanner were visible.
+Run conclusion cancelled.
