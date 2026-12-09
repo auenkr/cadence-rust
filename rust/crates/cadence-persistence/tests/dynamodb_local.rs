@@ -18,8 +18,9 @@ use cadence_persistence::history_reader::{
     read_history_branch, HistoryNodeStore, ReadHistoryBranchRequest,
 };
 use cadence_persistence::history_sql::{HistoryPersistenceError, ShardRow, ShardStore};
-use cadence_persistence::history_task_dlq_cassandra::{DlqKey, DlqPartition, DlqTask, DlqTaskWrite};
-use cadence_persistence::visibility_reader::{VisibilityFilter, VisibilityRow, VisibilityStore};
+use cadence_persistence::history_task_dlq_cassandra::{
+    DlqKey, DlqPartition, DlqTask, DlqTaskWrite,
+};
 use cadence_persistence::history_task_sql::{HistoryTaskQuery, ReplicationDlqQuery};
 use cadence_persistence::matching_domain_metadata::{
     DomainMetadataPersistence, DomainReadError, MatchingDomainMetadata,
@@ -28,6 +29,7 @@ use cadence_persistence::rate_limited::{
     PersistenceLimiter, RateLimitedExecutionStore, RateLimitedHistoryV2Store, RateLimitedNodeStore,
 };
 use cadence_persistence::sqlblobs::Encoding;
+use cadence_persistence::visibility_reader::{VisibilityFilter, VisibilityRow, VisibilityStore};
 
 use cadence_persistence::matching_blob::{TaskData, TaskDataBytes, TaskListData};
 use cadence_persistence::matching_native_task_store::{
@@ -1395,30 +1397,66 @@ async fn write_domain_replication(domains: &DynamoDomainStore) {
     }
     ids.sort_unstable();
     assert_eq!(ids, vec![0, 1, 2, 3]);
-    domains.update_domain_replication_ack_level("remote".into(), 3).unwrap();
-    domains.update_domain_replication_ack_level("remote".into(), 1).unwrap();
-    domains.delete_domain_replication_messages_before(3).unwrap();
+    domains
+        .update_domain_replication_ack_level("remote".into(), 3)
+        .unwrap();
+    domains
+        .update_domain_replication_ack_level("remote".into(), 1)
+        .unwrap();
+    domains
+        .delete_domain_replication_messages_before(3)
+        .unwrap();
 
-    assert_eq!(domains.enqueue_domain_replication_dlq_message(vec![0, 255]).unwrap(), 0);
-    assert_eq!(domains.enqueue_domain_replication_dlq_message(vec![255, 0]).unwrap(), 1);
-    domains.update_domain_replication_dlq_ack_level("remote".into(), 0).unwrap();
+    assert_eq!(
+        domains
+            .enqueue_domain_replication_dlq_message(vec![0, 255])
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        domains
+            .enqueue_domain_replication_dlq_message(vec![255, 0])
+            .unwrap(),
+        1
+    );
+    domains
+        .update_domain_replication_dlq_ack_level("remote".into(), 0)
+        .unwrap();
 }
 
 fn read_domain_replication(domains: &DynamoDomainStore) {
     let rows = domains.read_domain_replication_messages(-1, 20).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, 3);
-    assert_eq!(domains.get_domain_replication_ack_levels().unwrap()["remote"], 3);
-    assert_eq!(domains.enqueue_domain_replication_message(vec![1]).unwrap(), 4);
-    assert_eq!(domains.get_domain_replication_dlq_ack_levels().unwrap()["remote"], 0);
-    let (page, token) = domains.read_domain_replication_dlq_page(-1, 1, 1, &[]).unwrap();
+    assert_eq!(
+        domains.get_domain_replication_ack_levels().unwrap()["remote"],
+        3
+    );
+    assert_eq!(
+        domains.enqueue_domain_replication_message(vec![1]).unwrap(),
+        4
+    );
+    assert_eq!(
+        domains.get_domain_replication_dlq_ack_levels().unwrap()["remote"],
+        0
+    );
+    let (page, token) = domains
+        .read_domain_replication_dlq_page(-1, 1, 1, &[])
+        .unwrap();
     assert_eq!(page[0].payload, vec![0, 255]);
-    let (page, _) = domains.read_domain_replication_dlq_page(-1, 1, 1, &token).unwrap();
+    let (page, _) = domains
+        .read_domain_replication_dlq_page(-1, 1, 1, &token)
+        .unwrap();
     assert_eq!(page[0].payload, vec![255, 0]);
     assert_eq!(domains.domain_replication_dlq_size().unwrap(), 2);
     domains.delete_domain_replication_dlq_range(0, 1).unwrap();
     assert_eq!(domains.domain_replication_dlq_size().unwrap(), 1);
-    assert_eq!(domains.enqueue_domain_replication_dlq_message(vec![1]).unwrap(), 1);
+    assert_eq!(
+        domains
+            .enqueue_domain_replication_dlq_message(vec![1])
+            .unwrap(),
+        1
+    );
 }
 
 async fn write_visibility(table: &DynamoTable) {
@@ -1432,17 +1470,43 @@ async fn write_visibility(table: &DynamoTable) {
         ..Default::default()
     };
     let ttl = Duration::from_secs(600);
-    visibility.record_started(BETA, row.clone(), ttl).await.unwrap();
+    visibility
+        .record_started(BETA, row.clone(), ttl)
+        .await
+        .unwrap();
     let closed = VisibilityRow {
         close_time_us: Some(15),
         close_status: Some(0),
         history_length: Some(6),
         ..row.clone()
     };
-    visibility.record_closed(BETA, closed.clone(), ttl).await.unwrap();
+    visibility
+        .record_closed(BETA, closed.clone(), ttl)
+        .await
+        .unwrap();
     visibility.record_started(BETA, row, ttl).await.unwrap();
-    visibility.record_closed(BETA, VisibilityRow { run_id: BETA.into(), ..closed.clone() }, ttl).await.unwrap();
-    visibility.record_closed(BETA, VisibilityRow { run_id: FORK.into(), ..closed }, Duration::ZERO).await.unwrap();
+    visibility
+        .record_closed(
+            BETA,
+            VisibilityRow {
+                run_id: BETA.into(),
+                ..closed.clone()
+            },
+            ttl,
+        )
+        .await
+        .unwrap();
+    visibility
+        .record_closed(
+            BETA,
+            VisibilityRow {
+                run_id: FORK.into(),
+                ..closed
+            },
+            Duration::ZERO,
+        )
+        .await
+        .unwrap();
 }
 
 fn read_visibility(table: &DynamoTable) {
@@ -1458,26 +1522,72 @@ fn read_visibility(table: &DynamoTable) {
     let first = visibility.select(&filter).unwrap();
     assert_eq!(first[0].run_id, ALPHA);
     assert_eq!(first[0].memo, vec![0, 255]);
-    let second = visibility.select(&VisibilityFilter { run_id: ALPHA.into(), ..filter.clone() }).unwrap();
+    let second = visibility
+        .select(&VisibilityFilter {
+            run_id: ALPHA.into(),
+            ..filter.clone()
+        })
+        .unwrap();
     assert_eq!(second[0].run_id, BETA);
-    assert!(visibility.select(&VisibilityFilter { run_id: BETA.into(), ..filter.clone() }).unwrap().is_empty());
-    assert!(visibility.select(&VisibilityFilter { closed: false, ..filter }).unwrap().is_empty());
-    assert_eq!(visibility.get_closed(BETA, ALPHA).unwrap().unwrap(), first[0]);
+    assert!(visibility
+        .select(&VisibilityFilter {
+            run_id: BETA.into(),
+            ..filter.clone()
+        })
+        .unwrap()
+        .is_empty());
+    assert!(visibility
+        .select(&VisibilityFilter {
+            closed: false,
+            ..filter
+        })
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        visibility.get_closed(BETA, ALPHA).unwrap().unwrap(),
+        first[0]
+    );
     visibility.admin_delete(BETA, ALPHA).unwrap();
     assert!(visibility.get_closed(BETA, ALPHA).unwrap().is_none());
 }
 
-const DLQ_PARTITION: DlqPartition<'static> = DlqPartition { shard_id: 17, domain_id: BETA, scope: "zone", name: "west", category: 1 };
-const GO_ZERO: DlqKey = DlqKey { scheduled_nanos: None, task_id: 5 };
-const EPOCH: DlqKey = DlqKey { scheduled_nanos: Some(0), task_id: 5 };
+const DLQ_PARTITION: DlqPartition<'static> = DlqPartition {
+    shard_id: 17,
+    domain_id: BETA,
+    scope: "zone",
+    name: "west",
+    category: 1,
+};
+const GO_ZERO: DlqKey = DlqKey {
+    scheduled_nanos: None,
+    task_id: 5,
+};
+const EPOCH: DlqKey = DlqKey {
+    scheduled_nanos: Some(0),
+    task_id: 5,
+};
 
 async fn write_history_dlq(table: &DynamoTable) {
     let store = DynamoHistoryTaskDlqStore::new(table.clone());
     for key in [EPOCH, GO_ZERO] {
-        store.insert_task(DLQ_PARTITION, DlqTaskWrite {
-            task: DlqTask { key, payload: DataBlob { data: vec![255, 0], encoding: "thriftrw".into() } },
-            workflow_id: "dlq-workflow", run_id: ALPHA, version: 1,
-        }).await.unwrap();
+        store
+            .insert_task(
+                DLQ_PARTITION,
+                DlqTaskWrite {
+                    task: DlqTask {
+                        key,
+                        payload: DataBlob {
+                            data: vec![255, 0],
+                            encoding: "thriftrw".into(),
+                        },
+                    },
+                    workflow_id: "dlq-workflow",
+                    run_id: ALPHA,
+                    version: 1,
+                },
+            )
+            .await
+            .unwrap();
     }
     store.write_ack(DLQ_PARTITION, GO_ZERO, true).await.unwrap();
     store.write_ack(DLQ_PARTITION, EPOCH, true).await.unwrap();
@@ -1485,17 +1595,29 @@ async fn write_history_dlq(table: &DynamoTable) {
 
 async fn read_history_dlq(table: &DynamoTable) {
     let store = DynamoHistoryTaskDlqStore::new(table.clone());
-    let max = DlqKey { task_id: 6, ..EPOCH };
-    let (first, token) = store.read_tasks(DLQ_PARTITION, GO_ZERO, max, 1, &[]).await.unwrap();
+    let max = DlqKey {
+        task_id: 6,
+        ..EPOCH
+    };
+    let (first, token) = store
+        .read_tasks(DLQ_PARTITION, GO_ZERO, max, 1, &[])
+        .await
+        .unwrap();
     assert_eq!(first[0].key, GO_ZERO);
-    let (second, _) = store.read_tasks(DLQ_PARTITION, GO_ZERO, max, 1, &token).await.unwrap();
+    let (second, _) = store
+        .read_tasks(DLQ_PARTITION, GO_ZERO, max, 1, &token)
+        .await
+        .unwrap();
     assert_eq!(second[0].key, EPOCH);
     assert_eq!(second[0].payload.data, vec![255, 0]);
     let acks = store.read_acks(17, BETA, "zone", "west").await.unwrap();
     assert_eq!(acks[0].key, GO_ZERO);
     store.write_ack(DLQ_PARTITION, EPOCH, false).await.unwrap();
     store.delete_tasks(DLQ_PARTITION, EPOCH).await.unwrap();
-    let (remaining, _) = store.read_tasks(DLQ_PARTITION, GO_ZERO, max, 10, &[]).await.unwrap();
+    let (remaining, _) = store
+        .read_tasks(DLQ_PARTITION, GO_ZERO, max, 10, &[])
+        .await
+        .unwrap();
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].key, EPOCH);
 }

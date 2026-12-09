@@ -7,8 +7,7 @@ use crate::history_contract::PersistenceError;
 use crate::matching_domain_metadata::{
     decode_go_sql_domain_metadata, encode_go_sql_domain_metadata, DomainMetadataPersistence,
     DomainReadError, DomainReplicationDlqMessage, DomainReplicationQueueMessage,
-    MatchingDomainMetadata, MatchingDomainMetadataError as MetadataError,
-    MatchingDomainPage,
+    MatchingDomainMetadata, MatchingDomainMetadataError as MetadataError, MatchingDomainPage,
 };
 
 use super::domain_queue::Queue;
@@ -367,64 +366,131 @@ impl DomainMetadataPersistence for DynamoDomainStore {
             .map_err(|error| error.to_string())
     }
 
-    fn enqueue_domain_replication_message(&self, payload: Vec<u8>) -> std::result::Result<i64, String> {
-        self.driver.run(Queue::Main.enqueue(&self.table, payload)).map_err(|err| err.to_string())
+    fn enqueue_domain_replication_message(
+        &self,
+        payload: Vec<u8>,
+    ) -> std::result::Result<i64, String> {
+        self.driver
+            .run(Queue::Main.enqueue(&self.table, payload))
+            .map_err(|err| err.to_string())
     }
 
-    fn enqueue_domain_replication_dlq_message(&self, payload: Vec<u8>) -> std::result::Result<i64, String> {
-        self.enqueue_domain_replication_dlq_message_typed(payload).map_err(|err| err.to_string())
+    fn enqueue_domain_replication_dlq_message(
+        &self,
+        payload: Vec<u8>,
+    ) -> std::result::Result<i64, String> {
+        self.enqueue_domain_replication_dlq_message_typed(payload)
+            .map_err(|err| err.to_string())
     }
 
-    fn enqueue_domain_replication_dlq_message_typed(&self, payload: Vec<u8>) -> std::result::Result<i64, PersistenceError> {
+    fn enqueue_domain_replication_dlq_message_typed(
+        &self,
+        payload: Vec<u8>,
+    ) -> std::result::Result<i64, PersistenceError> {
         self.driver.run(Queue::Dlq.enqueue(&self.table, payload))
     }
 
-    fn read_domain_replication_messages(&self, last: i64, count: usize) -> std::result::Result<Vec<DomainReplicationQueueMessage>, String> {
-        self.driver.run(Queue::Main.read(&self.table, last, i64::MAX, count))
-            .map(|rows| rows.into_iter().map(|(id, payload)| DomainReplicationQueueMessage { id, payload }).collect())
+    fn read_domain_replication_messages(
+        &self,
+        last: i64,
+        count: usize,
+    ) -> std::result::Result<Vec<DomainReplicationQueueMessage>, String> {
+        self.driver
+            .run(Queue::Main.read(&self.table, last, i64::MAX, count))
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|(id, payload)| DomainReplicationQueueMessage { id, payload })
+                    .collect()
+            })
             .map_err(|err| err.to_string())
     }
 
-    fn delete_domain_replication_messages_before(&self, id: i64) -> std::result::Result<(), String> {
-        self.delete_domain_replication_messages_before_typed(id).map_err(|err| err.to_string())
+    fn delete_domain_replication_messages_before(
+        &self,
+        id: i64,
+    ) -> std::result::Result<(), String> {
+        self.delete_domain_replication_messages_before_typed(id)
+            .map_err(|err| err.to_string())
     }
 
-    fn delete_domain_replication_messages_before_typed(&self, id: i64) -> std::result::Result<(), PersistenceError> {
-        self.driver.run(Queue::Main.delete(&self.table, -1, id.saturating_sub(1)))
+    fn delete_domain_replication_messages_before_typed(
+        &self,
+        id: i64,
+    ) -> std::result::Result<(), PersistenceError> {
+        self.driver
+            .run(Queue::Main.delete(&self.table, -1, id.saturating_sub(1)))
     }
 
-    fn get_domain_replication_ack_levels(&self) -> std::result::Result<HashMap<String, i64>, String> {
-        self.get_domain_replication_ack_levels_typed().map_err(|err| err.to_string())
+    fn get_domain_replication_ack_levels(
+        &self,
+    ) -> std::result::Result<HashMap<String, i64>, String> {
+        self.get_domain_replication_ack_levels_typed()
+            .map_err(|err| err.to_string())
     }
 
-    fn get_domain_replication_ack_levels_typed(&self) -> std::result::Result<HashMap<String, i64>, PersistenceError> {
+    fn get_domain_replication_ack_levels_typed(
+        &self,
+    ) -> std::result::Result<HashMap<String, i64>, PersistenceError> {
         self.driver.run(Queue::Main.acks(&self.table))
     }
 
-    fn update_domain_replication_ack_level(&self, cluster: String, id: i64) -> std::result::Result<(), String> {
-        self.driver.run(Queue::Main.update_ack(&self.table, cluster, id)).map_err(|err| err.to_string())
-    }
-
-    fn read_domain_replication_dlq(&self, first: i64, last: i64, count: usize) -> std::result::Result<Vec<DomainReplicationDlqMessage>, String> {
-        self.driver.run(Queue::Dlq.read(&self.table, first, last, count))
-            .map(|rows| rows.into_iter().map(|(id, payload)| DomainReplicationDlqMessage { id, payload }).collect())
+    fn update_domain_replication_ack_level(
+        &self,
+        cluster: String,
+        id: i64,
+    ) -> std::result::Result<(), String> {
+        self.driver
+            .run(Queue::Main.update_ack(&self.table, cluster, id))
             .map_err(|err| err.to_string())
     }
 
-    fn delete_domain_replication_dlq_range(&self, first: i64, last: i64) -> std::result::Result<(), String> {
-        self.driver.run(Queue::Dlq.delete(&self.table, first, last)).map_err(|err| err.to_string())
+    fn read_domain_replication_dlq(
+        &self,
+        first: i64,
+        last: i64,
+        count: usize,
+    ) -> std::result::Result<Vec<DomainReplicationDlqMessage>, String> {
+        self.driver
+            .run(Queue::Dlq.read(&self.table, first, last, count))
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|(id, payload)| DomainReplicationDlqMessage { id, payload })
+                    .collect()
+            })
+            .map_err(|err| err.to_string())
+    }
+
+    fn delete_domain_replication_dlq_range(
+        &self,
+        first: i64,
+        last: i64,
+    ) -> std::result::Result<(), String> {
+        self.driver
+            .run(Queue::Dlq.delete(&self.table, first, last))
+            .map_err(|err| err.to_string())
     }
 
     fn domain_replication_dlq_size(&self) -> std::result::Result<i64, String> {
-        self.driver.run(Queue::Dlq.count(&self.table)).map_err(|err| err.to_string())
+        self.driver
+            .run(Queue::Dlq.count(&self.table))
+            .map_err(|err| err.to_string())
     }
 
-    fn get_domain_replication_dlq_ack_levels(&self) -> std::result::Result<HashMap<String, i64>, String> {
-        self.driver.run(Queue::Dlq.acks(&self.table)).map_err(|err| err.to_string())
+    fn get_domain_replication_dlq_ack_levels(
+        &self,
+    ) -> std::result::Result<HashMap<String, i64>, String> {
+        self.driver
+            .run(Queue::Dlq.acks(&self.table))
+            .map_err(|err| err.to_string())
     }
 
-    fn update_domain_replication_dlq_ack_level(&self, cluster: String, id: i64) -> std::result::Result<(), String> {
-        self.driver.run(Queue::Dlq.update_ack(&self.table, cluster, id)).map_err(|err| err.to_string())
+    fn update_domain_replication_dlq_ack_level(
+        &self,
+        cluster: String,
+        id: i64,
+    ) -> std::result::Result<(), String> {
+        self.driver
+            .run(Queue::Dlq.update_ack(&self.table, cluster, id))
+            .map_err(|err| err.to_string())
     }
-
 }
