@@ -15,16 +15,14 @@ jobs:
     if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    env:
-      EVIDENCE_DIR: ${{ runner.temp }}/metadata-evidence
-      CARGO_TARGET_DIR: ${{ runner.temp }}/metadata-target
     steps:
       - name: Parse candidate identifiers
         id: candidate
         env:
           REQUEST: ${{ inputs.copies }}
         run: |
-          mkdir -p "$EVIDENCE_DIR"
+          mkdir -p "$RUNNER_TEMP/metadata-evidence"
+          printf 'EVIDENCE_DIR=%s/metadata-evidence\nCARGO_TARGET_DIR=%s/metadata-target\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
           [[ "$REQUEST" =~ ^([0-9a-f]{40}):([0-9a-f]{64})$ ]]
           printf 'sha=%s\n' "${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           printf 'LOCK_SHA256=%s\n' "${BASH_REMATCH[2]}" >> "$GITHUB_ENV"
