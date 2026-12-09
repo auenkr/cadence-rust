@@ -33,7 +33,7 @@ The echo fixture executes one activity between two decisions. The activities fix
 
 For an ordinary MySQL `UpdateCurrent` with no replacement snapshot, compare all six writable current-row fields already returned by the existing exclusive lock. Exact equality allows skipping the update. On the stock Go MySQL schema the original statement would return one matched row via `CLIENT_FOUND_ROWS` and leave the row data identical. Exact Rust string equality includes casing, independently of SQL collation. The focused regression covers independent changes to each field.
 
-The shard range fence, current row lock, lock order, error variants, execution condition, history append scope, durable task and map writes, transaction commit and post-commit queue notifications still use the existing paths. PostgreSQL and SQLite still execute their current-row update. Create, conflict resolution, bypass and continue-as-new retain their SQL operations. A database crash after the row lock still reaches the transaction's existing failure path during the remaining write or commit. Prepared statement count, DB row-lock waits and DB row-lock milliseconds are collected only in the diagnostic benchmark. InnoDB row waits do not measure time awaiting the Rust shard gate.
+The shard range fence and current-row lock cover the execution condition, durable task and map writes and transaction commit in the original order. Queue notifications follow commit. A database crash after the row lock propagates through the remaining write or commit. The diagnostic benchmark collects prepared executions, row-lock waits and row-lock milliseconds.
 
 The execution condition needs the observed `next_event_id` for the conflict error and distinguishes a missing execution from a stale mutation. A guarded update with a follow-up read on zero matched rows would introduce another observation after the guard failed under READ COMMITTED. Combining shard and execution locks in a join would require preserving the lock order and acquisition on missing rows. Moving the history append inside the execution transaction would change the existing commit and retry boundaries. Those alternatives require a separate equivalence argument before benchmarking.
 
@@ -46,9 +46,9 @@ The execution condition needs the observed `next_event_id` for the conflict erro
 | MySQL mixed SDK gate with two History hosts | `c52384d68` | [48231958891](https://github.com/auenkr/cadence-rust/actions/runs/48231958891) | Success, 434 checks with zero failures |
 | MySQL History restart, DB outage and Matching kill | `c52384d68` | [48231958919](https://github.com/auenkr/cadence-rust/actions/runs/48231958919) | Success, 52 checks and 4,500 workflows with zero failures |
 | Frozen echo SQL attribution | `7eea7c2a` | [48231703935](https://github.com/auenkr/cadence-rust/actions/runs/48231703935) | Success, identical Rust, Go and driver trees to `4c1c0b724` |
-| Echo, Go and two Rust arms, 1/16/64, five repeats, 1,000 workflows, uncached | `69babe9f4` | [48232031554](https://github.com/auenkr/cadence-rust/actions/runs/48232031554) | Pending |
+| Echo, Go and two Rust arms, 1/16/64, five repeats, 1,000 workflows, uncached | `69babe9f4` | [48232031554](https://github.com/auenkr/cadence-rust/actions/runs/48232031554) | Canceled at the 90-minute job limit after all 45 measurement cells completed |
 | Activities, same arms, 16/64, three repeats, 200 workflows, uncached | `69babe9f4` | [48232031708](https://github.com/auenkr/cadence-rust/actions/runs/48232031708) | Success, all 3,600 workflows completed |
-| Echo three-arm SQL general log | `69babe9f4` | [48232031555](https://github.com/auenkr/cadence-rust/actions/runs/48232031555) | Pending |
+| Echo three-arm SQL general log | `69babe9f4` | [48232031555](https://github.com/auenkr/cadence-rust/actions/runs/48232031555) | Success, all nine cells completed |
 | Activities three-arm SQL general log | `69babe9f4` | [48232031807](https://github.com/auenkr/cadence-rust/actions/runs/48232031807) | Success, all six cells completed |
 
 The unprofiled benchmarks use the MySQL image defaults, closed loop, 1,024-byte payloads, and Rust Frontend, Matching, History and Worker in both Rust arms. Each unprofiled cell warms up 100 workflows. The diagnostic echo cells run 30 warmup and 100 measured workflows, and activities cells run 20 warmup and 50 measured workflows. SQL capture starts before the SDK driver, so normalize statement counts by successful warmup plus measured workflows. Resource counters and latency apply to the marker-bounded measured window. Use the diagnostic runs for statement and lock attribution. General logging and statement consumers perturb throughput. [Diagnostic overhead](mysql-sqltrace-overhead-20261203.md)
@@ -122,3 +122,38 @@ The activities SQL diagnostic used a separate AMD EPYC 9V74 runner and matched a
 | Prepared statement executions | 290.40 / 287.89 / 256.16 | 289.31 / 284.54 / 256.37 |
 
 The candidate kept one current-row update per completed workflow and removed 29.53 to 29.79 writes per completion relative to its own locked rows. Total prepared execution counts fell 11.0% at c16 and 9.9% at c64 versus frozen Rust. InnoDB recorded zero row-lock waits and zero row-lock milliseconds in all arms at both levels. Transaction starts equaled commits and the rollback counters stayed at zero. The removed work was statement traffic on the critical path. In-process shard-gate wait time requires separate instrumentation.
+
+## Echo candidate SQL counts
+
+The echo diagnostic used AMD EPYC 7763 and matched the activity benchmark's runtime hashes. Each of the nine cells completed 100 measured and 30 warmup workflows. Rows report Go / frozen Rust / candidate counts per completed workflow. [Echo diagnostic](https://github.com/auenkr/cadence-rust/actions/runs/48232031555)
+
+| Statement or counter | c1 | c16 | c64 |
+| --- | ---: | ---: | ---: |
+| Current-row updates | 5.00 / 5.00 / 1.00 | 5.10 / 5.09 / 1.00 | 5.11 / 5.11 / 1.00 |
+| Current-row locks | 5.00 / 5.00 / 5.00 | 5.10 / 5.09 / 5.06 | 5.11 / 5.11 / 5.13 |
+| Execution locks and, separately, execution updates | 5.00 / 5.00 / 5.00 | 5.10 / 5.09 / 5.06 | 5.11 / 5.11 / 5.13 |
+| Shard range fences and, separately, history node inserts | 6.01 / 6.01 / 6.01 | 6.10 / 6.09 / 6.06 | 6.11 / 6.11 / 6.13 |
+| Transfer task inserts | 3.01 / 3.01 / 3.01 | 3.10 / 3.09 / 3.06 | 3.11 / 3.11 / 3.13 |
+| Timer task inserts | 5.01 / 5.01 / 5.01 | 5.10 / 5.09 / 5.06 | 5.11 / 5.11 / 5.13 |
+| Transaction starts and, separately, commits | 7.16 / 7.12 / 7.05 | 8.67 / 8.33 / 8.38 | 8.60 / 8.17 / 8.17 |
+| Prepared statement executions | 60.42 / 60.59 / 56.31 | 65.17 / 64.04 / 60.02 | 65.01 / 64.23 / 60.22 |
+
+The echo candidate removed 4.00 to 4.13 writes per workflow relative to its own locked rows. Prepared executions fell 7.1%, 6.3% and 6.2% versus frozen Rust at c1, c16 and c64. All arms again reported zero InnoDB row-lock waits, zero row-lock milliseconds and zero rollbacks. Starts equaled commits. Current-row and execution-row lock counts matched within every cell, and the task and history row counts followed the same mutation traffic.
+
+## Echo performance
+
+The unprofiled three-arm echo job on AMD EPYC 9V74 reached the 90-minute limit after the last measurement and before writing the aggregate report or exit marker. The uploaded artifact contains all 45 result files, resource samples and cgroup deltas. All 45 driver commands and all 45 resource collectors exited zero, and the 45,000 measured workflows completed with zero failures. The arm identity files showed the correct images and the binary hashes matched the activities comparison. All three-arm experiments used MySQL image `sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b` with a 1.5 CPU quota. Rows report Go / frozen Rust / candidate medians reconstructed from the individual cells. [Echo benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48232031554)
+
+| Concurrency | Workflows/s | p95 ms | p99 ms | History CPU-s/1,000 | MySQL CPU-s/1,000 | Cluster + DB CPU-s/1,000 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 15.902 / 20.881 / 21.668 | 188 / 134 / 143 | 365 / 310 / 227 | 16.803 / 6.478 / 6.545 | 19.290 / 11.267 / 11.214 | 46.277 / 22.775 / 22.909 |
+| 16 | 30.235 / 65.518 / 55.977 | 1,000 / 486 / 618 | 1,403 / 787 / 1,307 | 16.711 / 9.250 / 10.015 | 22.869 / 16.866 / 15.537 | 48.385 / 32.148 / 30.883 |
+| 64 | 21.633 / 53.425 / 44.965 | 5,446 / 2,127 / 2,948 | 6,595 / 2,466 / 4,237 | 31.584 / 10.276 / 11.018 | 26.737 / 16.244 / 16.041 | 67.343 / 32.359 / 32.422 |
+
+| Concurrency | Paired throughput change, median [min, max] | Paired p95 change | Paired p99 change | Paired History CPU/1,000 change | Paired MySQL CPU/1,000 change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | +4.03% [−22.54%, +16.83%] | +0.20% | −27.62% | +0.88% | −1.49% |
+| 16 | −5.77% [−51.90%, +26.39%] | +23.38% | +36.85% | −2.96% | −3.47% |
+| 64 | −20.02% [−38.32%, +18.68%] | +71.40% | +80.18% | +3.49% | −0.29% |
+
+All throughput ranges crossed zero. Echo p99 worsened in five of five pairs at c16, by 18.3% to 249.0%, and four of five pairs at c64. The candidate beat Go median throughput across all sampled points. The frozen Rust comparison exposed a tail-latency regression in this echo sample alongside the throughput benefit in the separately measured activity workload. The candidate stays on its branch pending replication of the workload-dependent result. A follow-up echo run can use 600 measured workflows per cell, 100 warmup, c16/64 and five rotated repetitions including a same-binary A/A arm to quantify variance while allowing time for cleanup within the 90-minute limit.
