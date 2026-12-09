@@ -220,7 +220,8 @@ impl MongoWorkflowStore {
             for name in [EXECUTIONS, CURRENT] {
                 match db.database.create_collection(name).run() {
                     Ok(()) => (),
-                    Err(error) if matches!(error.kind.as_ref(), ErrorKind::Command(command) if command.code == 48) => {}
+                    Err(error) if matches!(error.kind.as_ref(), ErrorKind::Command(command) if command.code == 48) =>
+                        {}
                     Err(error) => return Err(error.into()),
                 }
             }
@@ -339,10 +340,16 @@ impl MongoWorkflowStore {
         let workflow = workflow.to_owned();
         let store = self.clone();
         blocking(
-            move || store.select_current(shard_id, &domain, &workflow)?
-                .ok_or_else(|| PersistenceError::EntityNotExists("current execution not found".into())),
+            move || {
+                store
+                    .select_current(shard_id, &domain, &workflow)?
+                    .ok_or_else(|| {
+                        PersistenceError::EntityNotExists("current execution not found".into())
+                    })
+            },
             internal,
-        ).await
+        )
+        .await
     }
 
     pub(super) fn select_current(
@@ -352,7 +359,9 @@ impl MongoWorkflowStore {
         workflow: &str,
     ) -> Result<Option<CurrentExecution>, PersistenceError> {
         let id = workflow_id(shard_id, domain, workflow)?;
-        self.current.find_one(doc! { "_id": id }).run()
+        self.current
+            .find_one(doc! { "_id": id })
+            .run()
             .map(|row| row.map(CurrentRun::into_current))
             .map_err(history_driver_error)
     }
@@ -362,12 +371,20 @@ impl MongoWorkflowStore {
         key: WorkflowKey,
     ) -> Result<Option<DataBlob>, PersistenceError> {
         let id = run_id_doc(&key);
-        let row = self.executions.find_one(doc! { "_id": id }).run()
+        let row = self
+            .executions
+            .find_one(doc! { "_id": id })
+            .run()
             .map_err(history_driver_error)?;
-        let Some(row) = row else { return Ok(None); };
+        let Some(row) = row else {
+            return Ok(None);
+        };
         let (info, _, _, _) = decode_execution_info(&ExecutionRow {
-            key, next_event_id: row.next_event_id, last_write_version: row.last_write_version,
-            data: row.data.bytes, data_encoding: row.data_encoding,
+            key,
+            next_event_id: row.next_event_id,
+            last_write_version: row.last_write_version,
+            data: row.data.bytes,
+            data_encoding: row.data_encoding,
         })?;
         Ok(info.active_cluster_selection_policy)
     }

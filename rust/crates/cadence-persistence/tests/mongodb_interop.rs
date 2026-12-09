@@ -367,7 +367,13 @@ async fn mongodb_workflow_stores_after_restart() {
     use cadence_persistence::history_reader::HistoryNodeStore;
     let tree_id = *uuid::Uuid::parse_str(ROOT_BRANCH).unwrap().as_bytes();
     let root_nodes = reader.select_nodes(3, tree_id, tree_id, 1, 2, 2).unwrap();
-    assert_eq!(root_nodes.iter().map(|node| node.txn_id).collect::<Vec<_>>(), [2, 1]);
+    assert_eq!(
+        root_nodes
+            .iter()
+            .map(|node| node.txn_id)
+            .collect::<Vec<_>>(),
+        [2, 1]
+    );
     history.delete_history_branch(child).await.unwrap();
     assert!(history
         .read_history_branch(root.clone())
@@ -438,8 +444,14 @@ async fn mongodb_workflow_stores_after_restart() {
     use cadence_persistence::mongodb::MongoHistoryNodeStore;
     let reader = MongoHistoryNodeStore::new(history, executions);
     let domain = uuid::Uuid::parse_str(WORKFLOW_DOMAIN_ID).unwrap();
-    let current = reader.select_current_execution(3, *domain.as_bytes(), WORKFLOW_ID).unwrap().unwrap();
-    assert_eq!(uuid::Uuid::from_bytes(current.run_id).to_string(), WORKFLOW_RUN_ID);
+    let current = reader
+        .select_current_execution(3, *domain.as_bytes(), WORKFLOW_ID)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        uuid::Uuid::from_bytes(current.run_id).to_string(),
+        WORKFLOW_RUN_ID
+    );
     assert_eq!(current.state, 1);
     db.teardown_test_database().unwrap();
 }

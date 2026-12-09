@@ -110,11 +110,7 @@ impl MongoHistoryV2Store {
         Ok(store)
     }
 
-    pub(super) fn read_nodes(
-        &self,
-        filter: Document,
-        limit: i64,
-    ) -> Result<Vec<HistoryNode>, E> {
+    pub(super) fn read_nodes(&self, filter: Document, limit: i64) -> Result<Vec<HistoryNode>, E> {
         if limit <= 0 {
             return Ok(Vec::new());
         }
