@@ -76,6 +76,12 @@ Counters span warmup through follow-up history reads. All six cells recorded zer
 
 Rust executable SHA256s were `cd7e1bc3d149a74089ca7a0b34847544a89868e8d848dbbccd50e01c64f4e052` for Frontend/Matching, `ae463f6090b79200008ed4a514a1bb9eab84631213401155c9dedf28abb0795e` for History, and `3aca7e6dd20afcaace5755e5e6a077b0c396264bbef6852dac887946fb34b8cf` for Worker. SDK benchmark SHA256 was `b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7`. MySQL image SHA256 was `7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b`. All arms reported `innodb_flush_log_at_trx_commit=1`, `sync_binlog=1` and `log_bin=1`.
 
+## Sustained-rate check
+
+The middle half of measured completion timestamps had stock → idle 20 rates of 56.39 → 52.52, 50.68 → 52.53 and 48.97 → 52.71 workflows/s. The first completion decile, measured from completion 1 through 151, ran at about 100–101 workflows/s with idle 20 versus 40–44 stock. This transient accounts for part of the larger full-window gain. The shorter run supports a repeatable workflow-tail and CPU-per-completion improvement and gives mixed evidence for middle-window throughput. Within the full windows the candidate still used 1.474–1.476 of its 1.5 MySQL cores. Its median 25.48 MySQL CPU-s per 1,000 workflows gives a quota-based capacity estimate of about 59 workflows/s for that workload mix, close to the observed full-window rate. This ties the next throughput objective to lowering ongoing MySQL work per completion.
+
+[Run 48329146653](https://github.com/auenkr/cadence-rust/actions/runs/48329146653) repeats the identical-image pairing at workflow head `fbb6f9602` with two alternating pairs and 6,000 measured workflows per cell. The warmup, workload, runner class and quotas match the short pair. The longer window checks whether the full-window gain persists after the first completion burst.
+
 ## Compatibility gates
 
 | Hosted run | Workflow head | Coverage | Conclusion |
