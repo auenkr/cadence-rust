@@ -1230,9 +1230,7 @@ mod tests {
     #[tokio::test]
     async fn system_resolver_can_be_initialized_and_dropped_inside_tokio() {
         let resolver = SystemDnsResolver::from_system_conf();
-        resolver
-            .on_resolver_thread(async |_| Ok(()))
-            .unwrap();
+        resolver.on_resolver_thread(async |_| Ok(())).unwrap();
         drop(resolver);
     }
 
