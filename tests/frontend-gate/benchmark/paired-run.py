@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "tests/benchmark"))
 from compare import compare, markdown
 from render_report import render_html
 import three_arm_report
+import history_mysql_affinity as topology
 
 
 def run(args, name, env=None, timeout=None, check=True):
@@ -125,6 +126,8 @@ def main():
                         help="enables three-arm mode (go, control, rust candidate); docker tag of the control Rust image")
     parser.add_argument("--sql-digest", action="store_true",
                         help="enable MySQL statement consumers and digest snapshots (adds A/A noise)")
+    parser.add_argument("--history-mysql-affinity", action="store_true",
+                        help="opt-in stock-durability all-Rust History/MySQL CPU affinity A/B")
     args = parser.parse_args()
     capture_sql_digest = args.database == "mysql" and args.sql_digest
     three = bool(args.control_image)
@@ -147,6 +150,16 @@ def main():
     concurrency = [int(value) for value in args.concurrency.split(",")]
     if not concurrency or any(value < 1 for value in concurrency):
         parser.error("concurrency must be a comma separated list of positive integers")
+    if args.history_mysql_affinity and (
+        args.database != "mysql" or three or args.sql_digest or args.target_rate or args.sticky
+        or args.shape != "echo" or args.payload_bytes != 1024 or args.repetitions < 2
+        or (args.requests, args.warmup, concurrency) != (6000, 100, [128])
+        or rust_services != set(topology.SERVICES) or os.environ.get("PROFILE", "0") != "0"
+        or any(os.environ.get(name) for name in ("BENCH_DYNAMIC_CONFIG_EXTRA", "BENCH_SQL_SLOW_MS"))
+        or any(os.environ.get(name) == "1" for name in ("BENCH_HEAP_PROFILE", "BENCH_MEM_REPORT"))
+        or os.environ.get("BENCH_TRACE_DECISION") == "true"
+    ):
+        parser.error("affinity A/B requires stock MySQL, unprofiled all-Rust non-sticky c128 echo, 1 KiB payload, 100 warmups and 6,000 measured workflows in at least two pairs")
     OUT.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     override = OUT / "resource-limits.yaml"
@@ -194,6 +207,9 @@ def main():
         compose_files = dyn_files(raw_extra, "")
     else:
         compose_files = (str(COMPOSE), str(override))
+    affinity = topology.Affinity(OUT) if args.history_mysql_affinity else None
+    if affinity:
+        compose_files += (str(topology.history_pool_override(OUT)),)
     env["COMPOSE_FILE"] = os.pathsep.join(compose_files)
     for service in ("FRONTEND", "MATCHING", "HISTORY", "WORKER"):
         env[f"CADENCE_IMAGE_{service}"] = "cadence-go:ci"
@@ -216,6 +232,9 @@ def main():
               for service in ("frontend", "matching", "history", "worker")}
         for arm, image in images.items()
     }
+    if affinity:
+        service_images = {arm: dict.fromkeys(topology.SERVICES, topology.RUST_IMAGE)
+                          for arm in ("control", "isolated")}
     (OUT / "host.json").write_text(json.dumps({
         "runner_os": os.environ.get("RUNNER_OS"),
         "runner_arch": os.environ.get("RUNNER_ARCH"),
@@ -239,6 +258,8 @@ def main():
                 # BENCH_AA_ARM=1 adds a fourth arm "aa": the candidate image again (A/A noise in the same job).
                 base = ["go", "control", "rust"] + (["aa"] if os.environ.get("BENCH_AA_ARM") in ("1", "true") else [])
                 order = base[rep % len(base):] + base[:rep % len(base)]
+            elif affinity:
+                order = list(service_images) if rep % 2 == 0 else list(reversed(service_images))
             else:
                 order = ["go", "rust"] if rep % 2 == 0 else ["rust", "go"]
             for arm in order:
@@ -248,9 +269,10 @@ def main():
                 arm_env = dict(base_env)
                 if arm in arm_compose:
                     arm_env["COMPOSE_FILE"] = os.pathsep.join(arm_compose[arm])
-                if arm in ("rust", "control", "aa"):
-                    for svc in rust_services:
-                        arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = args.control_image if arm == "control" else "cadence-rust:ci"
+                if affinity:
+                    arm_env["COMPOSE_FILE"] += os.pathsep + str(affinity.override(rep, arm))
+                for svc, image in service_images[arm].items():
+                    arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = image
                 (OUT / f"compose-{rep:02d}-{arm}.yaml").write_text(
                     subprocess.check_output(["docker", "compose", "-p", PROJECT,
                         "config"], cwd=ROOT, env=arm_env, text=True))
@@ -285,6 +307,9 @@ def main():
                     run(["docker", "top", container, "-eo", "pid,comm,args"], f"process-{rep:02d}-{arm}-{service}")
                 database = subprocess.check_output(["docker", "compose", "-p", PROJECT, "ps", "-q", db_service], cwd=ROOT, env=arm_env, text=True).strip()
                 identities[db_service] = json.loads(subprocess.check_output(["docker", "inspect", "--format", "{{json .}}", database], text=True))
+                if affinity:
+                    limits = affinity.verify(rep, arm, identities, identities[db_service])
+                    containers.append(identities[db_service]["Name"].lstrip("/"))
                 (OUT / f"identities-{rep:02d}-{arm}.json").write_text(json.dumps(identities, indent=2) + "\n")
                 cli = [str(ROOT / "out/cadence-cli"), "--address", "127.0.0.1:7833", "--transport", "grpc", "--domain", "benchmark", "domain"]
                 for attempt in range(30):
@@ -321,7 +346,18 @@ def main():
                     if capture_sql_digest:
                         sql_digest(database, f"sqldigest-reset-{rep:02d}-{arm}-c{conc}", True)
                     try:
-                        run([str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
+                        key = f"{rep:02d}-{arm}-c{conc}"
+                        driver = []
+                        if affinity:
+                            before = topology.mysql_status(database, OUT / f"mysql-before-{key}.json")
+                            driver_usage = OUT / f"driver-usage-{key}.json"
+                            driver = ["timeout", "--kill-after=5s", "1800s",
+                                      "/usr/bin/time", "--quiet", "--output", driver_usage, "--format",
+                                      '{"user_seconds":%U,"system_seconds":%S,"peak_rss_kib":%M}',
+                                      "sh", "-ec",
+                                      'awk \'/^Cpus_allowed_list:/ {print $2}\' /proc/self/status >"$1"; shift; exec "$@"',
+                                      "capture-driver-affinity", OUT / f"driver-cpus-{key}.txt"]
+                        run([*driver, str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
                              "-domain", "benchmark", "-label", arm,
                              "-requests", str(args.requests), "-warmup", str(args.warmup),
                              "-concurrency", str(conc), "-payload-bytes", str(args.payload_bytes),
@@ -330,13 +366,17 @@ def main():
                              "-measurement-start-file", start_marker, "-measurement-end-file", end_marker,
                              "-collector-ready-file", ready_marker,
                              "-output", str(result)], f"run-{rep:02d}-{arm}-c{conc}",
-                            env=arm_env, timeout=1800)
+                            env={**arm_env, "LC_NUMERIC": "C"} if affinity else arm_env,
+                            timeout=1810 if affinity else 1800)
                         if db_service == "cassandra":
                             run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-after", check=False)
                         if capture_sql_digest:
                             sql_digest(database, f"sqldigest-{rep:02d}-{arm}-c{conc}", False)
                         if monitor.wait(timeout=15) != 0:
                             raise RuntimeError(f"resource collector failed; see {collector_log}")
+                        if affinity:
+                            after = topology.mysql_status(database, OUT / f"mysql-after-{key}.json")
+                            affinity.report_cell(key, result, resources, driver_usage, limits, before, after)
                         print(f"[progress] rep {rep + 1}/{args.repetitions} arm={arm} c{conc} done "
                               f"({time.time() - collector_started:.0f}s)", flush=True)
                         if profiler is not None and profiler.wait(timeout=1200):
@@ -367,7 +407,7 @@ def main():
                     f"down-after-{rep:02d}-{arm}", env=arm_env)
         if three:
             three_arm_report.write(OUT, args.repetitions, concurrency)
-        else:
+        elif not affinity:
             write_summary(args.repetitions, concurrency)
     finally:
         run(["docker", "compose", "-p", PROJECT, "logs", "--no-color"],

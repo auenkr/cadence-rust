@@ -70,6 +70,12 @@ def extra_snapshot(containers):
         out[name]["memory_bytes"] = int((paths / "memory.current").read_text())
         cm = paths / "cpu.max"
         out[name]["cpu_max"] = cm.read_text().strip() if cm.exists() else None
+        pressure = paths / "cpu.pressure"
+        if pressure.exists():
+            out[name]["cpu_pressure"] = {
+                fields[0]: dict(field.split("=") for field in fields[1:])
+                for fields in (line.split() for line in pressure.read_text().splitlines())
+            }
     return out
 
 
