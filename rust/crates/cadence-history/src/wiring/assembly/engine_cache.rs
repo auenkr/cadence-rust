@@ -325,14 +325,23 @@ impl EngineExecutionContext {
 
     /// Go `Context.LoadWorkflowExecution` returning the concrete state.
     pub async fn load_state(&self) -> HResult<Arc<EngineMutableState>> {
+        let state = self.load_cached_state().await?;
+        self.start_transaction_version(&state).await?;
+        Ok(state)
+    }
+
+    async fn load_cached_state(&self) -> HResult<Arc<EngineMutableState>> {
         let cached = self.state.lock().unwrap().clone();
         if let Some(state) = cached {
             if let Ok(d) = self.core.domains.get_domain_by_id(&self.domain_id) {
                 state.set_bad_binaries(d.bad_binaries.clone());
             }
-            self.start_transaction_version(&state).await?;
             return Ok(state);
         }
+        self.reload_state().await
+    }
+
+    async fn reload_state(&self) -> HResult<Arc<EngineMutableState>> {
         let core = &self.core;
         // Go `LoadWorkflowExecutionWithTaskVersion`: up to `checksumErrorRetryCount` (3) load +
         // verify/repair attempts; a successful repair reloads fresh state from the DB.
@@ -380,8 +389,7 @@ impl EngineExecutionContext {
             }
             break state;
         };
-        *self.state.lock().unwrap() = Some(state.clone());
-        self.start_transaction_version(&state).await?;
+        self.set_state(state.clone());
         Ok(state)
     }
 
@@ -429,11 +437,17 @@ impl EngineExecutionContext {
     /// lock. A dirty engine transaction cannot be represented by the persisted
     /// snapshot yet, so reject it instead of exporting stale data.
     pub(super) async fn clean_snapshot_for_ndc(&self) -> HResult<pc::WorkflowSnapshot> {
-        let state = self.load_state().await?;
+        // NDC runs StartTransaction with the incoming replication version.
+        let state = self.load_cached_state().await?;
         if state.is_dirty() {
             return Err(HistoryError::internal(
                 "cannot check out NDC state while engine mutable state is dirty",
             ));
+        }
+        // The snapshot is the one this state was built from. A committed failover
+        // can advance History before NDC checks out the same cache entry.
+        if state.snapshot.execution_info.next_event_id != state.get_next_event_id() {
+            return Ok(self.reload_state().await?.snapshot.clone());
         }
         Ok(state.snapshot.clone())
     }
