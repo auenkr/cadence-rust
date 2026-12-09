@@ -1,11 +1,9 @@
-use std::collections::BTreeMap;
-
 use crate::config_store::{ConfigStoreRow, ConfigWriteError};
 use crate::matching_blob::TaskListData;
 use crate::matching_native_task_store::MatchingTaskStoreBytes as Native;
 use crate::matching_task_store::{
     self as legacy, AllocatedTask, ListTaskListPage, MatchingTaskStore, OrphanTask, TaskListKey,
-    TaskListListItem, TaskListPageToken, TaskListRecord,
+    TaskListPageToken, TaskListRecord,
 };
 
 use super::super::DynamoConfigStore;
@@ -116,7 +114,7 @@ impl Native for DynamoMatchingTaskStore {
     }
 }
 
-fn as_legacy(error: BytesError) -> MatchingTaskStoreError {
+pub(super) fn as_legacy(error: BytesError) -> MatchingTaskStoreError {
     match error {
         BytesError::Legacy(error) => error,
         BytesError::ConditionFailed { message } => {
@@ -132,7 +130,7 @@ fn as_legacy(error: BytesError) -> MatchingTaskStoreError {
     }
 }
 
-fn utf8(error: std::string::FromUtf8Error) -> MatchingTaskStoreError {
+pub(super) fn utf8(error: std::string::FromUtf8Error) -> MatchingTaskStoreError {
     MatchingTaskStoreError::Backend {
         kind: BackendErrorKind::Permanent,
         message: error.to_string(),
@@ -252,62 +250,7 @@ impl MatchingTaskStore for DynamoMatchingTaskStore {
         page_size: usize,
         token: Option<&TaskListPageToken>,
     ) -> legacy::Result<ListTaskListPage> {
-        self.driver.run(async {
-            if page_size == 0 {
-                return Err(MatchingTaskStoreError::MissingLimit);
-            }
-            let after = token.map(|token| {
-                (
-                    token.domain_id,
-                    token.name.as_bytes().to_vec(),
-                    token.task_type,
-                )
-            });
-            let mut page = BTreeMap::new();
-            let mut start = None;
-            loop {
-                let (rows, cursor) = self.scan_kind(LIST, start).await.map_err(as_legacy)?;
-                for mut row in rows.into_iter().filter(|row| row.contains_key(DATA)) {
-                    let queue = decode_key(&mut row).map_err(as_legacy)?;
-                    // Legacy maintenance drivers cannot address non-UTF-8 queue names.
-                    let Ok(key) = TaskListKey::try_from(&queue) else {
-                        continue;
-                    };
-                    let position = (key.domain_id, queue.name.as_bytes().to_vec(), key.task_type);
-                    if after.as_ref().is_some_and(|after| &position <= after) {
-                        continue;
-                    }
-                    let value = decode_list(row).map_err(as_legacy)?;
-                    page.insert(
-                        position,
-                        TaskListListItem {
-                            key,
-                            range_id: value.range_id,
-                            data: value.data.try_into().map_err(utf8)?,
-                        },
-                    );
-                    if page.len() > page_size.saturating_add(1) {
-                        page.pop_last();
-                    }
-                }
-                start = cursor;
-                if start.is_none() {
-                    break;
-                }
-            }
-            let has_more = page.len() > page_size;
-            let items = page.into_values().take(page_size).collect::<Vec<_>>();
-            let next = items
-                .last()
-                .filter(|_| has_more)
-                .map(|item| TaskListPageToken {
-                    shard_id: 0,
-                    domain_id: item.key.domain_id,
-                    name: item.key.name.clone(),
-                    task_type: item.key.task_type,
-                });
-            Ok(ListTaskListPage { items, next })
-        })
+        self.driver.run(self.catalog_page(page_size, token))
     }
 
     fn get_orphan_tasks(&self, limit: i64) -> legacy::Result<Vec<OrphanTask>> {

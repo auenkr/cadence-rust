@@ -1,3 +1,6 @@
+#[path = "dynamodb_local/matching_catalog.rs"]
+mod matching_catalog;
+
 use std::{sync::Arc, time::Duration};
 
 use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
@@ -1895,6 +1898,7 @@ async fn dynamodb_local_restart() {
             );
             let matching = DynamoMatchingTaskStore::new(table.clone()).unwrap();
             write_matching(&matching).await;
+            matching_catalog::write(&client).await;
             leave_matching_stage(&client).await;
             write_history(history.as_ref()).await;
             interrupt_history_delete(history.as_ref(), &client).await;
@@ -1938,6 +1942,7 @@ async fn dynamodb_local_restart() {
             assert_eq!(shards.get_shard(17).await.unwrap(), shard(2));
             let matching = DynamoMatchingTaskStore::new(table.clone()).unwrap();
             read_matching(&matching);
+            matching_catalog::read(&client).await;
             read_history(history.as_ref()).await;
             recover_history_delete(history.as_ref()).await;
             reap_interrupted_stage(&executions, &client).await;
