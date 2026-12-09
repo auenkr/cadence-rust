@@ -11,8 +11,12 @@ import time
 SERVICES = ("frontend", "matching", "history", "worker")
 RUST_IMAGE = "cadence-rust:ci"
 MYSQL_IMAGE = "mysql:8.0"
-SOCKET_DIR = "/cadence-benchmark-socket"
-SOCKET = f"{SOCKET_DIR}/mysql.sock"
+SERVER_SOCKET_DIR = "/cadence-benchmark-socket"
+SERVER_SOCKET = f"{SERVER_SOCKET_DIR}/mysql.sock"
+# The async companion may discover @@socket after a TCP handshake. Mount at
+# a different path so only the explicit Unix configuration reaches it.
+HISTORY_SOCKET_DIR = "/cadence-benchmark-history-socket"
+HISTORY_SOCKET = f"{HISTORY_SOCKET_DIR}/mysql.sock"
 ACCOUNT = "cadence_history_bench"
 PASSWORD = "cadence_history_benchmark"
 TCP_ADDRESS = "mysql:3306"
@@ -58,7 +62,7 @@ def runner_topology():
 
 def mysql_query(database, sql):
     return capture("docker", "exec", "-e", "MYSQL_PWD=root", database,
-                   "mysql", "--protocol=SOCKET", f"--socket={SOCKET}", "-uroot", "-BN", "-e", sql)
+                   "mysql", "--protocol=SOCKET", f"--socket={SERVER_SOCKET}", "-uroot", "-BN", "-e", sql)
 
 
 def write_account_setup(out):
@@ -73,9 +77,9 @@ def write_account_setup(out):
 def mysql_override(out):
     setup = write_account_setup(out)
     return {
-        "command": [f"--socket={SOCKET}"],
+        "command": [f"--socket={SERVER_SOCKET}"],
         "volumes": [
-            f"history-mysql-socket:{SOCKET_DIR}",
+            f"history-mysql-socket:{SERVER_SOCKET_DIR}",
             f"{setup.resolve()}:/docker-entrypoint-initdb.d/01-benchmark-account.sql:ro",
         ],
     }
@@ -110,11 +114,19 @@ def preflight(output):
         result = {
             "tcp": capture("docker", "run", "--rm", "--network", f"container:{name}", *client,
                            "--protocol=TCP", "-h", "127.0.0.1"),
-            "unix": capture("docker", "run", "--rm", "-v", f"{socket_mount}:ro", *client,
-                            "--protocol=SOCKET", f"--socket={SOCKET}"),
+            "unix": capture("docker", "run", "--rm", "-v", f"{name}:{HISTORY_SOCKET_DIR}:ro", *client,
+                            "--protocol=SOCKET", f"--socket={HISTORY_SOCKET}"),
         }
-        write_json(output, {**topology, "authenticated_probes": result})
-        if any(value != f"{ACCOUNT}@%\t{SOCKET}" for value in result.values()):
+        statement_count = mysql_query(
+            name, "PREPARE probe FROM 'SELECT 123'; EXECUTE probe; "
+            "SELECT SUM(p.COUNT_EXECUTE) FROM performance_schema.prepared_statements_instances p "
+            "JOIN performance_schema.threads t ON t.THREAD_ID=p.OWNER_THREAD_ID "
+            "WHERE t.PROCESSLIST_ID=CONNECTION_ID() AND p.STATEMENT_NAME='probe';"
+        ).splitlines()
+        write_json(output, {**topology, "authenticated_probes": result, "prepared_probe": statement_count})
+        if statement_count != ["123", "1"]:
+            raise RuntimeError(f"MySQL prepared-statement instrumentation unavailable: {statement_count}")
+        if any(value != f"{ACCOUNT}@%\t{SERVER_SOCKET}" for value in result.values()):
             raise RuntimeError(f"transport probes authenticated as different accounts: {result}")
     finally:
         subprocess.run(["docker", "logs", "--tail", "70", name], check=False)
@@ -136,7 +148,7 @@ def history_template(template, arm):
     if arm == "unix":
         replacements.update({
             'connectAddr: "{{ default .Env.MYSQL_SEEDS "" }}:{{ default .Env.DB_PORT "3306" }}"':
-                f'connectAddr: "{SOCKET}"',
+                f'connectAddr: "{HISTORY_SOCKET}"',
             'connectProtocol: "tcp"': 'connectProtocol: "unix"',
         })
     for field, value in replacements.items():
@@ -151,9 +163,10 @@ def transport_evidence(database, arm, output, require_traffic=False):
         "SELECT User, Host, plugin, account_locked FROM mysql.user "
         f"WHERE User='{ACCOUNT}'; "
         "SELECT t.PROCESSLIST_ID, t.PROCESSLIST_USER, t.PROCESSLIST_HOST, t.PROCESSLIST_DB, "
-        "t.CONNECTION_TYPE, COALESCE(s.VARIABLE_VALUE, '0') "
-        "FROM performance_schema.threads t LEFT JOIN performance_schema.status_by_thread s "
-        "ON t.THREAD_ID=s.THREAD_ID AND s.VARIABLE_NAME='Com_stmt_execute' "
+        "t.CONNECTION_TYPE, COALESCE((SELECT SUM(p.COUNT_EXECUTE) "
+        "FROM performance_schema.prepared_statements_instances p "
+        "WHERE p.OWNER_THREAD_ID=t.THREAD_ID), 0) "
+        "FROM performance_schema.threads t "
         "WHERE t.PROCESSLIST_DB IN ('cadence','cadence_visibility') "
         f"OR t.PROCESSLIST_USER='{ACCOUNT}' ORDER BY t.PROCESSLIST_ID;"
     )
@@ -189,7 +202,7 @@ def mysql_status(database, output):
     data["version"] = pairs["version"]
     data["socket"] = pairs["socket"]
     write_json(output, data)
-    if data["socket"] != SOCKET or any(data[key] != expected for key, expected in SETTINGS.items()):
+    if data["socket"] != SERVER_SOCKET or any(data[key] != expected for key, expected in SETTINGS.items()):
         raise RuntimeError(f"MySQL settings differ from stock durability: {data}")
     return data
 
@@ -232,7 +245,7 @@ class SocketComparison:
                     "environment": {"CONFIG_TEMPLATE_PATH": "/benchmark-config-template.yaml"},
                     "volumes": [
                         f"{self.pool_configs[arm].resolve()}:/benchmark-config-template.yaml:ro",
-                        f"{socket_volume}:{SOCKET_DIR}:ro",
+                        f"{socket_volume}:{HISTORY_SOCKET_DIR}:ro",
                     ],
                 },
                 "mysql": mysql,
@@ -292,13 +305,13 @@ class SocketComparison:
             return matches[0]
 
         data = mounted_volume("mysql", "/var/lib/mysql", True)
-        socket = mounted_volume("mysql", SOCKET_DIR, True)
-        history_socket = mounted_volume("history", SOCKET_DIR, False)
+        socket = mounted_volume("mysql", SERVER_SOCKET_DIR, True)
+        history_socket = mounted_volume("history", HISTORY_SOCKET_DIR, False)
         if (socket["Name"] != history_socket["Name"] or socket["Source"] != history_socket["Source"]
             or data["Source"] == socket["Source"]
             or {data["Source"], socket["Source"]} & self.volume_sources):
             raise RuntimeError("MySQL needs fresh, separate data and shared socket volumes in each cell")
-        if any(m["Destination"] == SOCKET_DIR for peer in ("frontend", "matching", "worker") for m in mounts[peer]):
+        if any(m["Destination"] in (SERVER_SOCKET_DIR, HISTORY_SOCKET_DIR) for peer in ("frontend", "matching", "worker") for m in mounts[peer]):
             raise RuntimeError("only History may share the MySQL socket volume")
         self.volume_sources.update((data["Source"], socket["Source"]))
         report["mysql"]["data_volume"] = data["Name"]
@@ -307,11 +320,12 @@ class SocketComparison:
         report["mysql"]["binary_sha256"] = capture("docker", "exec", database["Id"], "sh", "-ec",
                                                    'sha256sum "$(command -v mysqld)"')
         cid = report["history"]["container_id"]
-        capture("docker", "exec", cid, "test", "-S", SOCKET)
+        capture("docker", "exec", cid, "sh", "-ec", 'test -S "$1" && test ! -e "$2"',
+                "check-socket-paths", HISTORY_SOCKET, SERVER_SOCKET)
         rendered = capture("docker", "exec", cid, "cat", "/etc/cadence/config/docker.yaml")
         default, shared = rendered.split("\n        visibility:\n", 1)
         visibility = re.split(r"\n {0,8}\S", shared, 1)[0]
-        expected = SOCKET if arm == "unix" else TCP_ADDRESS
+        expected = HISTORY_SOCKET if arm == "unix" else TCP_ADDRESS
         fields = dict(re.findall(r'^ +([a-zA-Z]+): "?([^"\n]+)"?$', default, re.MULTILINE))
         if (fields.get("connectProtocol") != arm or fields.get("connectAddr") != expected
             or fields.get("databaseName") != "cadence" or fields.get("user") != ACCOUNT
