@@ -36,12 +36,13 @@ impl WorkerStores {
 /// Opens the configured default store once. Blocking; call from
 /// `spawn_blocking` inside async code.
 pub fn open(svc: &cadence_service_core::config::Config) -> anyhow::Result<WorkerStores> {
-    open_with_limiter(svc, None)
+    open_with_limiter(svc, None, crate::dynconfig::WorkerDynamicConfig::default())
 }
 
 fn open_with_limiter(
     svc: &cadence_service_core::config::Config,
     limiter: Option<Arc<crate::persistence_ratelimit::DynamicLimiter>>,
+    dynamic: crate::dynconfig::WorkerDynamicConfig,
 ) -> anyhow::Result<WorkerStores> {
     let current = svc
         .cluster_metadata
@@ -52,7 +53,7 @@ fn open_with_limiter(
     let raw = open_configured_default_store(
         &svc.persistence,
         &current,
-        Arc::new(|| false),
+        Arc::new(move || dynamic.bool("system.enableCassandraAllConsistencyLevelDelete", false)),
         Arc::new(|| "thriftrw".to_string()),
         false,
     )?;
@@ -123,13 +124,15 @@ fn from_raw_with_limiter(
 pub async fn open_async(
     svc: &cadence_service_core::config::Config,
 ) -> anyhow::Result<WorkerStores> {
-    open_async_with_limiter(svc, None).await
+    let svc = svc.clone();
+    tokio::task::spawn_blocking(move || open(&svc)).await?
 }
 
 pub(crate) async fn open_async_with_limiter(
     svc: &cadence_service_core::config::Config,
     limiter: Option<Arc<crate::persistence_ratelimit::DynamicLimiter>>,
+    dynamic: crate::dynconfig::WorkerDynamicConfig,
 ) -> anyhow::Result<WorkerStores> {
     let svc = svc.clone();
-    tokio::task::spawn_blocking(move || open_with_limiter(&svc, limiter)).await?
+    tokio::task::spawn_blocking(move || open_with_limiter(&svc, limiter, dynamic)).await?
 }

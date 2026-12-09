@@ -2,6 +2,10 @@ name: Matching mixed gate (Cassandra, Rust Matching with Go services)
 on:
   workflow_dispatch:
     inputs:
+      worker_cassandra_purge:
+        description: Compare the Go, fenced Rust and legacy-writer fallback Worker purge lanes
+        type: boolean
+        default: false
       worker_purge_probe:
         description: Run only the Worker queue purge CQL probe
         type: boolean
@@ -17,12 +21,12 @@ on:
 
 concurrency:
   # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
-  group: matching-cassandra-gate-${{ github.ref }}-${{ github.run_id }}
+  group: matching-cassandra-gate-${{ github.ref }}-${{ inputs.worker_cassandra_purge && 'worker-purge' || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   cassandra-acceptance:
-    if: ${{ !inputs.worker_purge_probe }}
+    if: ${{ !inputs.worker_purge_probe && !inputs.worker_cassandra_purge }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -169,4 +173,97 @@ jobs:
         with:
           name: worker-cassandra-purge-probe
           path: ${{ env.EVIDENCE_DIR }}/
+          retention-days: 3
+
+  worker-cassandra-purge:
+    if: ${{ inputs.worker_cassandra_purge && github.repository == 'auenkr/cadence-rust' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/worker-cassandra-purge-target
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Record pinned sources
+        run: |
+          mkdir -p out
+          go_head=$(git -C go rev-parse HEAD)
+          test "$go_head" = "$(git rev-parse HEAD:go)"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'head=%s\ngo_head=%s\nrun_url=%s/%s/actions/runs/%s\n' \
+            "$GITHUB_SHA" "$go_head" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" | tee out/source.txt
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Rust Frontend, Worker and delayed-writer regression
+        run: |
+          test ! -e "$CARGO_TARGET_DIR"
+          status=0
+          cargo build --manifest-path rust/Cargo.toml --locked -j2 \
+            -p cadence-server -p cadence-worker > out/rust-build.log 2>&1 || status=$?
+          echo "$status" > out/rust-build.exit
+          test "$status" = 0 || { tail -80 out/rust-build.log; exit "$status"; }
+          cargo test --manifest-path rust/Cargo.toml --locked -j2 --no-run \
+            -p cadence-persistence --lib --message-format json > "$RUNNER_TEMP/persistence-build.json" \
+            2> out/rust-test-build.log || status=$?
+          echo "$status" > out/rust-test-build.exit
+          test "$status" = 0 || { tail -80 out/rust-test-build.log; exit "$status"; }
+          python3 - "$RUNNER_TEMP/persistence-build.json" <<'PYTHON' > out/fenced-test-path.txt
+          import json
+          import sys
+          with open(sys.argv[1]) as messages:
+              binaries = [item["executable"] for item in map(json.loads, messages)
+                          if item.get("reason") == "compiler-artifact" and item.get("executable")
+                          and item["profile"]["test"] and item["target"]["name"] == "cadence_persistence"]
+          binary, = binaries
+          print(binary)
+          PYTHON
+          sha256sum "$CARGO_TARGET_DIR/debug/cadence-server" "$CARGO_TARGET_DIR/debug/cadence-worker" \
+            "$(cat out/fenced-test-path.txt)" | tee out/rust-binaries.sha256
+      - name: Build pinned Go server and CLI
+        run: |
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
+          (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
+          sha256sum out/cadence-go-server out/cadence-cli | tee out/go-binaries.sha256
+      - name: Run the Cassandra purge parity and compatibility lanes
+        run: |
+          for arm in fenced go legacy-writer; do
+            arm_status=0
+            tests/gates/run-history-repl-lane.sh cassandra "out/purge-$arm" \
+              --worker-cassandra-purge "$arm" \
+              --rust-frontend-binary "$CARGO_TARGET_DIR/debug/cadence-server" \
+              --rust-worker-binary "$CARGO_TARGET_DIR/debug/cadence-worker" \
+              --fenced-queue-test-binary "$(cat out/fenced-test-path.txt)" \
+              --go-server "$GITHUB_WORKSPACE/out/cadence-go-server" \
+              --go-cli "$GITHUB_WORKSPACE/out/cadence-cli" \
+              --rust-root "$GITHUB_WORKSPACE" > "out/purge-$arm.log" 2>&1 || arm_status=$?
+            echo "$arm_status" > "out/purge-$arm.exit"
+            if [ "$arm_status" = 0 ]; then
+              grep '^GATE' "out/purge-$arm.log"
+            else
+              tail -100 "out/purge-$arm.log"
+              exit "$arm_status"
+            fi
+          done
+          diff -u out/purge-go/run/purge-oracle.json out/purge-fenced/run/purge-oracle.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: worker-cassandra-purge
+          path: |
+            out/*.txt
+            out/*.log
+            out/*.exit
+            out/*.sha256
+            out/purge-*/lane.exit
+            out/purge-*/db-container*.txt
+            out/purge-*/run/*.json
+            out/purge-*/run/*.sha256
+            out/purge-*/run/*.log
           retention-days: 3

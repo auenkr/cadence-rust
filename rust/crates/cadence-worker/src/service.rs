@@ -139,10 +139,19 @@ impl WorkerService {
                 )
             }))
         };
-        let domain_stores = crate::persistence::open_async_with_limiter(svc, limiter).await?;
-        if domain_stores.raw.history_sql_backend.is_some() {
+        let domain_stores =
+            crate::persistence::open_async_with_limiter(svc, limiter, dynamic.clone()).await?;
+        let fenced_cassandra_queue = svc
+            .persistence
+            .datastores
+            .get(&svc.persistence.default_store)
+            .and_then(|store| store.nosql.as_ref())
+            .is_some_and(|nosql| nosql.domain_replication_queue_fencing);
+        if domain_stores.raw.history_sql_backend.is_some() || fenced_cassandra_queue {
             tasks.push(crate::replicator::purge::start(
                 domain_stores.domain_metadata.clone(),
+                metrics.clone(),
+                svc.persistence.enable_persistence_latency_histogram_metrics,
                 stop_rx.clone(),
             ));
         }

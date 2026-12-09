@@ -23,7 +23,7 @@ pub(super) fn record_list_response(sink: &Sink, operation: &'static str, rows: u
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum ErrorClass {
+pub(crate) enum ErrorClass {
     BadRequest,
     ConditionFailed,
     NotFound,
@@ -63,7 +63,7 @@ impl From<&PersistenceError> for ErrorClass {
     }
 }
 
-pub(super) struct Request<'a> {
+pub(crate) struct Request<'a> {
     pub operation: &'static str,
     pub domain: Option<&'a str>,
     pub is_retry: bool,

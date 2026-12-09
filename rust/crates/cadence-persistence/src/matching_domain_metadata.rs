@@ -294,6 +294,22 @@ pub trait DomainMetadataPersistence: std::fmt::Debug + Send + Sync {
         Err("domain replication queue is unavailable for this persistence backend".into())
     }
 
+    fn delete_domain_replication_messages_before_typed(
+        &self,
+        message_id: i64,
+    ) -> Result<(), crate::history_contract::PersistenceError> {
+        self.delete_domain_replication_messages_before(message_id)
+            .map_err(crate::history_contract::PersistenceError::Internal)
+    }
+
+    fn get_domain_replication_ack_levels_typed(
+        &self,
+    ) -> Result<std::collections::HashMap<String, i64>, crate::history_contract::PersistenceError>
+    {
+        self.get_domain_replication_ack_levels()
+            .map_err(crate::history_contract::PersistenceError::Internal)
+    }
+
     fn update_domain_replication_ack_level(
         &self,
         _cluster_name: String,

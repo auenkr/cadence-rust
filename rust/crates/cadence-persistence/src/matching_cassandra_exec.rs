@@ -181,7 +181,7 @@ fn other(error: impl fmt::Display) -> ExecFailure {
     ExecFailure::Other(error.to_string())
 }
 
-fn lwt_outcome(result: QueryResult) -> ExecResult<LwtOutcome> {
+pub(crate) fn lwt_outcome(result: QueryResult) -> ExecResult<LwtOutcome> {
     let rows = result.into_rows_result().map_err(other)?;
     let names: Vec<String> = rows
         .column_specs()

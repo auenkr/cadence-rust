@@ -88,3 +88,30 @@ Frontend/History/Worker with Rust Matching and the existing Go SDK. This remains
 an opt-in library path: domain metadata is seeded by the test, forwarded sync
 matching and queries remain incomplete, and production configuration still uses
 the embedded execution engine's task queues.
+
+### Cassandra domain replication queue cleanup
+
+Rust Worker leaves Cassandra outbound cleanup off by default. Leave
+`domainReplicationQueueFencing` unset or false while any legacy Go writer or
+older Rust writer can enqueue into the same default keyspace. Pinned Go assigns
+IDs with separate reads and inserts, so after a range deletion a delayed writer
+can reinsert a deleted ID behind the consumer cursor.
+
+To enable cleanup, stop and drain every outbound writer and purger for that
+keyspace. Apply [the queue schema extension](sql/cassandra-domain-replication-queue-fence.cql)
+to the default keyspace, then configure every Rust Frontend and Worker that
+uses it with `domainReplicationQueueFencing: true` under the default store's
+`nosql` block. Restart those processes with the setting. Go History, Matching
+and standby consumers on separate keyspaces can still interoperate. A Go
+Worker on this keyspace runs the legacy purge automatically, so keep it
+stopped. To return to legacy writers, stop and drain all writers and purgers.
+Clear the static value with `DELETE domain_replication_watermark FROM queue
+WHERE queue_type = 1;` so the legacy tail query sees only message rows.
+Remove the fence setting before restarting Rust processes and legacy writers.
+
+The guarded writer commits its message and updates the queue's static
+watermark in the same Cassandra conditional batch. The Worker fences writes
+before deleting IDs strictly below the minimum persisted consumer ack, on the
+same five-minute schedule as Go. The watermark survives deletion. The existing
+Cassandra delete-consistency dynamic configuration still controls the range
+delete.

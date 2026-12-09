@@ -25,7 +25,11 @@ ap.add_argument('--rust-history-binary', type=Path)
 ap.add_argument('--rust-cluster', choices=['A', 'B'])
 ap.add_argument('--task-dlq-failover', action='store_true')
 ap.add_argument('--worker-rebalance', choices=['go', 'rust'])
-ap.add_argument('--worker-domain-replication', choices=['go', 'rust'])
+mode = ap.add_mutually_exclusive_group()
+mode.add_argument('--worker-domain-replication', choices=['go', 'rust'])
+mode.add_argument('--worker-cassandra-purge', choices=['go', 'fenced', 'legacy-writer'])
+ap.add_argument('--rust-frontend-binary', type=Path)
+ap.add_argument('--fenced-queue-test-binary', type=Path)
 ap.add_argument('--replication-payload-oracle', type=Path)
 ap.add_argument('--rebalance-driver', type=Path)
 ap.add_argument('--rust-worker-binary', type=Path)
@@ -37,7 +41,7 @@ args = ap.parse_args()
 if args.task_dlq_failover and (args.database != 'cassandra' or args.rust_cluster != 'A' or
                               not os.environ.get('CADENCE_REPL_CASSANDRA_CONTAINER')):
     ap.error('Task DLQ failover requires the disposable Cassandra lane with Rust History on standby A')
-if not args.worker_domain_replication and not args.driver:
+if not (args.worker_domain_replication or args.worker_cassandra_purge or args.driver):
     ap.error('--driver is required for workflow replication and rebalance')
 if args.worker_domain_replication:
     if (args.database != 'mysql' or not os.environ.get('CADENCE_REPL_MYSQL_CONTAINER')
@@ -45,6 +49,13 @@ if args.worker_domain_replication:
             or args.rust_cluster or args.rust_history_binary
             or (args.worker_domain_replication == 'rust' and not args.rust_worker_binary)):
         ap.error('Worker domain replication requires the disposable MySQL lane and two Go cores')
+elif args.worker_cassandra_purge:
+    if (args.database != 'cassandra' or not os.environ.get('CADENCE_REPL_CASSANDRA_CONTAINER')
+            or args.worker_rebalance or args.rust_cluster or args.rust_history_binary
+            or (args.worker_cassandra_purge != 'go' and not args.rust_worker_binary)
+            or (args.worker_cassandra_purge == 'fenced'
+                and not (args.rust_frontend_binary and args.fenced_queue_test_binary))):
+        ap.error('Worker purge requires the disposable Cassandra lane, two Go cores and Rust binaries')
 elif args.worker_rebalance:
     if (args.database != 'mysql' or not os.environ.get('CADENCE_REPL_MYSQL_CONTAINER')
             or not args.rebalance_driver or (args.worker_rebalance == 'rust' and not args.rust_worker_binary)):
@@ -88,6 +99,10 @@ if args.worker_rebalance:
     dyn = dyn.replace(scheduler_enabled, 'worker.enableScheduler:\n- value: false\n  constraints: {}\n', 1)
 if args.worker_domain_replication:
     dyn += '\nworker.replicationTaskMaxRetryDuration:\n  - value: 2s\n'
+if args.worker_cassandra_purge:
+    key = 'system.enableCassandraAllConsistencyLevelDelete'
+    assert f'{key}:' not in dyn
+    dyn += f'\n{key}:\n  - value: true\n'
 rust_dyn = dyn + '\nsystem.enableGRPCOutbound:\n  - value: true\n'
 if args.task_dlq_failover:
     # The only Go History in this lane is the source. Its scheduled queue
@@ -149,7 +164,7 @@ def group_block(current):
 
 DB = {'A': ('cadence_a', 'cadence_a_visibility'), 'B': ('cadence_b', 'cadence_b_visibility')}
 seed_services = ['FE', 'HIST', 'MATCH']
-if not (args.worker_rebalance or args.worker_domain_replication):
+if not (args.worker_rebalance or args.worker_domain_replication or args.worker_cassandra_purge):
     seed_services.append('WORKER')
 seeds = {c: ', '.join(f'"127.0.0.1:{P[c + "_" + k]}"' for k in seed_services) for c in 'AB'}
 cur = {'A': 'cluster0', 'B': 'cluster1'}
@@ -872,6 +887,182 @@ def cassandra_query(tag, keyspace, query):
     return [json.loads(line) for line in result.stdout.splitlines() if line.lstrip().startswith('{')]
 
 
+def worker_cassandra_purge_gate():
+    arm = args.worker_cassandra_purge
+    guarded = arm == 'fenced'
+    standby_keyspace, source_keyspace = DB['A'][0], DB['B'][0]
+    worker = 'go-source-worker' if arm == 'go' else 'rust-source-worker'
+
+    def go_cmd(side, services, *, setup=False):
+        return [args.go_server, '--config', cfg[side], '--zone', plugin, 'start',
+                *(['--auto-setup'] if setup else []), '--services', services]
+
+    def rust_config():
+        config = rust_yaml('B')
+        if guarded:
+            config = config.replace(
+                '    cass-default:\n      nosql:\n',
+                '    cass-default:\n      nosql:\n        domainReplicationQueueFencing: true\n',
+                1,
+            )
+            assert 'domainReplicationQueueFencing: true' in config
+        path = work / 'rust-source.yaml'
+        path.write_text(config)
+        return path
+
+    def verify_binary(name, binary):
+        built = subprocess.check_output(['sha256sum', binary], text=True)
+        launched = subprocess.check_output(['sha256sum', f'/proc/{procs[name].pid}/exe'], text=True)
+        (work / f'{name}-built.sha256').write_text(built)
+        (work / f'{name}-launched.sha256').write_text(launched)
+        record(f'{name}-executable', built.split()[0] == launched.split()[0], launched)
+
+    def rows(tag, keyspace, queue_type):
+        entries = cassandra_query(tag, keyspace, 'SELECT JSON message_id FROM queue '
+                                  f'WHERE queue_type = {queue_type} AND message_id >= 0;')
+        return [row['message_id'] for row in entries]
+
+    def acks(tag):
+        entries = cassandra_query(tag, source_keyspace, 'SELECT JSON cluster_ack_level FROM '
+                                  'queue_metadata WHERE queue_type = 1;')
+        return (entries[0]['cluster_ack_level'] or {}) if entries else {}
+
+    migration = (root / 'rust/sql/cassandra-domain-replication-queue-fence.cql').read_text().strip()
+    if guarded:
+        # Reuse the pinned CQL, the compiled production Rust persistence adapter
+        # and an isolated keyspace to deterministically pause between allocation and LWT.
+        regression_keyspace = 'cadence_fenced_queue_regression'
+        cassandra_query('regression-create-keyspace', source_keyspace,
+                        f"CREATE KEYSPACE {regression_keyspace} WITH replication = "
+                        "{'class': 'SimpleStrategy', 'replication_factor': 1};")
+        schema = (root / 'go/schema/cassandra/cadence/schema.cql').read_text()
+        for table in ('queue', 'queue_metadata'):
+            ddl = re.search(rf'^CREATE TABLE {table} \([\s\S]+?;', schema, re.MULTILINE)
+            cassandra_query(f'regression-create-{table}', regression_keyspace, ddl.group())
+        cassandra_query('regression-add-fence', regression_keyspace, migration)
+        result = subprocess.run(
+            [args.fenced_queue_test_binary, 'fenced_queue_reallocates_delayed_writer_after_purge',
+             '--ignored', '--nocapture'],
+            env={**os.environ, 'CADENCE_FENCED_QUEUE_TEST_KEYSPACE': regression_keyspace},
+            capture_output=True, text=True, timeout=120,
+        )
+        output = result.stdout + result.stderr
+        (work / 'fenced-queue-regression.log').write_text(output)
+        if result.returncode or '1 passed' not in output:
+            record('delayed-writer-rust-persistence-regression', False, output)
+            return
+        record('delayed-writer-rust-persistence-regression', True, output)
+
+    start('go-core-A', go_cmd('A', 'frontend,matching,history,worker', setup=True))
+    services = 'matching,history' if guarded else 'frontend,matching,history'
+    start('go-core-B', go_cmd('B', services, setup=True))
+    ready = all(wait_port(P[port], 180, process) for port, process in (
+        ('A_FE_GRPC', 'go-core-A'), ('B_HIST_GRPC', 'go-core-B'), ('B_MATCH_GRPC', 'go-core-B'),
+    ))
+    record('go-core-services-listening', ready)
+    if not ready:
+        return
+    if guarded:
+        cassandra_query('source-add-fence', source_keyspace, migration)
+        start('rust-source-frontend', [args.rust_frontend_binary, 'start', '--config', rust_config(),
+                                     '--root', work, '--services', 'frontend',
+                                     '--history-grpc-port', P['B_HIST_GRPC'],
+                                     '--data-dir', work / 'rust-frontend-data'],
+              env={**os.environ, 'CADENCE_HISTORY_TCHANNEL_ADDR': f'127.0.0.1:{P["B_HIST"]}',
+                   'CADENCE_MATCHING_TCHANNEL_ADDR': f'127.0.0.1:{P["B_MATCH"]}'})
+        frontend = 'rust-source-frontend'
+    else:
+        frontend = 'go-core-B'
+    ready = wait_port(P['B_FE'], 120, frontend) and wait_port(P['B_FE_GRPC'], 10, frontend)
+    record('source-frontend-listening', ready, frontend)
+    if not ready:
+        return
+    if guarded:
+        verify_binary(frontend, args.rust_frontend_binary)
+
+    def publish(index):
+        name = f'{dom}-{index}'
+        rc, output = cli(B_T, '--domain', name, 'domain', 'register', '--retention', '1',
+                         '--global_domain', 'true', '--active_cluster', 'cluster1',
+                         '--cl', 'cluster0', '--cl', 'cluster1', '--description', name)
+        record(f'publish-{index}', rc == 0, output)
+        if rc:
+            return False
+        def standby_applied():
+            rc, output = cli(A_T, '--domain', name, 'domain', 'describe', timeout=15)
+            return rc == 0 and name in output, output
+        return poll(f'standby-applied-{index}', standby_applied, 120, 2)
+
+    for index in range(4):
+        if not publish(index):
+            return
+    before = rows('outbound-before', source_keyspace, 1)
+    record('four-published-queue-rows', before == [0, 1, 2, 3], str(before))
+    if before != [0, 1, 2, 3]:
+        return
+
+    def acked_through(message_id):
+        levels = acks(f'ack-through-{message_id}')
+        return levels.get('cluster0') == message_id, str(levels)
+
+    if not poll('consumer-persisted-ack', lambda: acked_through(3), 120, 2):
+        return
+    cassandra_query('fixture-slower-ack', source_keyspace, "UPDATE queue_metadata "
+                    "SET cluster_ack_level['gate-slow'] = 1 WHERE queue_type = 1;")
+    cassandra_query('fixture-source-dlq', source_keyspace, 'INSERT INTO queue '
+                    '(queue_type, message_id, message_payload, created_time) '
+                    'VALUES (-1, 0, 0x42, toTimestamp(now()));')
+
+    start_time = time.monotonic()
+    if arm == 'go':
+        start(worker, go_cmd('B', 'worker'))
+    else:
+        start(worker, [args.rust_worker_binary, '--config', rust_config(), '--root', work,
+                       'start', '--services', 'worker'])
+    def worker_started():
+        log = (work / f'{worker}.log').read_text(errors='replace')
+        needle = '"msg":"worker started"' if arm == 'go' else 'worker started'
+        return needle in log, log[-3000:]
+    if not poll('source-worker-started', worker_started, 120, 1):
+        return
+    if arm != 'go':
+        verify_binary(worker, args.rust_worker_binary)
+
+    expected = before if arm == 'legacy-writer' else [1, 2, 3]
+    def range_matches():
+        actual = rows('outbound-after', source_keyspace, 1)
+        elapsed = time.monotonic() - start_time
+        if procs[worker].poll() is not None:
+            raise RuntimeError(f'{worker} exited before purge interval')
+        if elapsed < 295 and actual != before:
+            raise AssertionError(f'queue changed before first five-minute tick: {actual} at {elapsed}s')
+        return elapsed >= 310 and actual == expected, f'{elapsed:.1f}s: {actual}'
+    if not poll('queue-rows-after-first-purge-interval', range_matches, 380, 5):
+        return
+    retained = rows('outbound-retained', source_keyspace, 1)
+    levels = acks('ack-after-purge')
+    record('ack-metadata-unchanged', levels == {'cluster0': 3, 'gate-slow': 1}, str(levels))
+    dlq = rows('source-dlq-after', source_keyspace, -1)
+    record('source-dlq-unchanged', dlq == [0], str(dlq))
+
+    if not publish(4) or not poll('consumer-acked-post-purge-write', lambda: acked_through(4), 120, 2):
+        return
+    final = rows('outbound-post-purge-publish', source_keyspace, 1)
+    record('writer-appended-above-ack', final == [*expected, 4], str(final))
+    standby_dlq = rows('standby-dlq', standby_keyspace, -1)
+    record('no-standby-dead-lettered-messages', not standby_dlq, str(standby_dlq))
+    (work / 'purge-oracle.json').write_text(json.dumps({
+        'before': before,
+        'retained': retained,
+        'after_next_write': final,
+        'acks_after_purge': levels,
+        'source_dlq': dlq,
+        'standby_dlq': standby_dlq,
+    }, indent=2) + '\n')
+    for name, process in procs.items():
+        record(f'{name}-alive-at-end', process.poll() is None, f'pid={process.pid} exit={process.poll()}')
+
+
 def fail_over_to_a():
     rc, out = cli(B_T, '--domain', dom, 'domain', 'update', '--active_cluster', 'cluster0')
     record('failover-update-on-B', rc == 0, out)
@@ -1083,6 +1274,8 @@ def history_replication_gate():
 try:
     if args.worker_domain_replication:
         worker_domain_replication_gate()
+    elif args.worker_cassandra_purge:
+        worker_cassandra_purge_gate()
     elif args.worker_rebalance:
         worker_rebalance_gate()
     else:
@@ -1105,5 +1298,5 @@ finally:
     failed = [s['step'] for s in steps if not s['ok']]
     (work / 'summary.json').write_text(json.dumps({'failedSteps': failed, 'stepCount': len(steps)}, indent=2))
     print('GATE SUMMARY failed:', failed, flush=True)
-    status = 1 if failed else 0
+    status = 1 if failed or (args.worker_cassandra_purge and not (work / 'purge-oracle.json').exists()) else 0
 sys.exit(status)
