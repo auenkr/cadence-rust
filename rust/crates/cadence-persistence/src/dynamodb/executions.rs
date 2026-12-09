@@ -15,6 +15,7 @@ use super::{key, sdk_error, DynamoTable, Item};
 
 const CURRENT: &str = "current";
 const REQUESTS: &str = "requests";
+const TASK_REVISION: &str = "task-revision";
 const REQUEST_LIFETIME_NS: i64 = 10_800_000_000_000;
 const MAX_ATTEMPTS: usize = 4;
 
@@ -158,8 +159,16 @@ impl DynamoExecutionStore {
                 return Ok(());
             }
             let mut publication = Publication::new(&self.table, shard, range)?;
-            let tasks = match self.plan(shard, timestamp, &op, &mut publication).await {
-                Ok(tasks) => tasks,
+            let planned = async {
+                let tasks = self.plan(shard, timestamp, &op, &mut publication).await?;
+                if !tasks.0.is_empty() {
+                    self.plan_tasks(&mut publication, shard, &partition, &receipt, &tasks)
+                        .await?;
+                }
+                Ok(())
+            }.await;
+            match planned {
+                Ok(()) => {}
                 Err(err) => {
                     // A concurrent identical write may have committed during planning.
                     check_shard(&self.table, shard, range).await?;
@@ -168,9 +177,6 @@ impl DynamoExecutionStore {
                     }
                     return Err(err);
                 }
-            };
-            if !tasks.0.is_empty() {
-                publication.save(&task_partition(shard), &receipt, None, &tasks)?;
             }
             match publication.commit(key(&partition, &receipt)).await {
                 Ok(true) => return Ok(()),
@@ -317,8 +323,11 @@ impl DynamoExecutionStore {
             CurrentAction::Ignore => unreachable!(),
             CurrentAction::Create(request) => {
                 let snapshot = &request.new_workflow_snapshot;
-                let mut info = snapshot.execution_info.clone();
-                info.run_id = canonical_uuid(&info.run_id)?;
+                let info = WorkflowExecutionInfo {
+                    run_id: canonical_uuid(&snapshot.execution_info.run_id)?,
+                    workflow_id: snapshot.execution_info.workflow_id.clone(),
+                    ..Default::default()
+                };
                 let previous = if request.previous_run_id.is_empty() {
                     String::new()
                 } else {
@@ -464,8 +473,8 @@ impl DynamoExecutionStore {
                     request.request_type,
                     canonical_uuid(&request.request_id)?
                 );
-                if let Some(owner) = owners.get(&id) {
-                    if mode == WorkflowRequestMode::New {
+                if mode == WorkflowRequestMode::New {
+                    if let Some(owner) = owners.get(&id) {
                         return Err(PersistenceError::DuplicateRequest {
                             request_type: request.request_type,
                             run_id: owner.run_id.clone(),
@@ -482,6 +491,50 @@ impl DynamoExecutionStore {
             }
         }
         publication.save(pk, REQUESTS, old.as_ref(), &owners)
+    }
+
+    async fn plan_tasks(
+        &self,
+        publication: &mut Publication<'_>,
+        shard: i32,
+        write_partition: &str,
+        receipt: &str,
+        tasks: &TaskBatch,
+    ) -> Result<()> {
+        // The revision guards the uniqueness check even when two different
+        // workflow operations publish the same queue key at the same time.
+        let revision = self.row(write_partition, TASK_REVISION).await?;
+        let partition = task_partition(shard);
+        let mut start = None;
+        loop {
+            let page = self.table.query(&partition)
+                .set_exclusive_start_key(start)
+                .send()
+                .await
+                .map_err(sdk_error)
+                .map_err(error)?;
+            for row in page.items.unwrap_or_default() {
+                let TaskBatch(published) = load(&self.table, row).await?;
+                for (category, group) in published {
+                    if let Some(incoming) = tasks.0.get(&category) {
+                        for task in group {
+                            let key = task_position(&category, &task);
+                            if let Ok(index) = incoming.binary_search_by_key(&key, |task| task_position(&category, task)) {
+                                if incoming[index] != task {
+                                    return Err(task_conflict(key));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            start = page.last_evaluated_key.filter(|item| !item.is_empty());
+            if start.is_none() {
+                break;
+            }
+        }
+        publication.save(write_partition, TASK_REVISION, revision.as_ref(), &())?;
+        publication.save(&partition, receipt, None, tasks)
     }
 
     pub(super) async fn row(&self, pk: &str, sk: &str) -> Result<Option<Item>> {
@@ -532,11 +585,6 @@ impl DynamoExecutionStore {
                         {
                             continue;
                         }
-                        if pending.get(&position).is_some_and(|old| old != &task) {
-                            return Err(PersistenceError::InternalDataInconsistency(format!(
-                                "different History tasks share key {position:?}"
-                            )));
-                        }
                         pending.insert(position, task);
                         if pending.len() > page_size + 1 {
                             pending.pop_last();
@@ -544,7 +592,7 @@ impl DynamoExecutionStore {
                     }
                 }
             }
-            start = page.last_evaluated_key;
+            start = page.last_evaluated_key.filter(|item| !item.is_empty());
             if start.is_none() {
                 break;
             }
@@ -809,9 +857,7 @@ fn normalized_tasks<'a>(groups: impl IntoIterator<Item = &'a TaskGroups>) -> Res
                     .insert(position, task.clone())
                     .is_some_and(|old| old != *task)
                 {
-                    return Err(PersistenceError::ConditionFailed(format!(
-                        "different History tasks share key {position:?}"
-                    )));
+                    return Err(task_conflict(position));
                 }
             }
         }
@@ -822,6 +868,10 @@ fn normalized_tasks<'a>(groups: impl IntoIterator<Item = &'a TaskGroups>) -> Res
             .map(|(category, entries)| (category, entries.into_values().collect()))
             .collect(),
     ))
+}
+
+fn task_conflict(position: TaskPosition) -> PersistenceError {
+    PersistenceError::ConditionFailed(format!("different History tasks share key {position:?}"))
 }
 
 fn task_position(category: &HistoryTaskCategory, task: &Task) -> TaskPosition {

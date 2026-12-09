@@ -1,4 +1,5 @@
 use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
+use aws_sdk_dynamodb::types::AttributeValue;
 use aws_sdk_dynamodb::Client;
 use cadence_api::enums::{EncodingType, EventType};
 use cadence_api::service_types::HistoryEvent;
@@ -376,6 +377,22 @@ async fn write_executions(store: &DynamoExecutionStore) {
         .await
         .unwrap();
 
+    let mut colliding_task = task(2);
+    colliding_task.data.data.push(255);
+    let mut task_conflict = update.clone();
+    task_conflict.update_workflow_mutation.condition = 3;
+    task_conflict.update_workflow_mutation.execution_info = execution(BETA, 4);
+    task_conflict.update_workflow_mutation.tasks_by_category =
+        [(TRANSFER, vec![colliding_task, task(200)])].into();
+    assert!(matches!(
+        store.update_workflow_execution(task_conflict).await,
+        Err(PersistenceError::ConditionFailed(detail)) if detail.contains("share key")
+    ));
+    assert_eq!(
+        store.get_workflow_execution(17, ALPHA, WORKFLOW, BETA).await.unwrap().execution_info.next_event_id,
+        3
+    );
+
     let mut conflict = update;
     conflict.update_workflow_mutation.execution_info = execution(BETA, 4);
     conflict.update_workflow_mutation.tasks_by_category = [(TRANSFER, vec![task(200)])].into();
@@ -465,7 +482,7 @@ async fn read_executions(store: &DynamoExecutionStore) {
         })
         .await
         .unwrap();
-    assert_eq!(timers.tasks, vec![task(132), task(133)]);
+    assert_eq!(timers.tasks, vec![task(132), task(133), task(135)]);
 
     let reset = ConflictResolveWorkflowExecutionRequest {
         shard_id: 17,
@@ -500,6 +517,36 @@ async fn read_executions(store: &DynamoExecutionStore) {
     );
 }
 
+const TEST_TABLE: &str = "cadence-rust-restart";
+const INTERRUPTED_STAGE: &str = "history-stage#interrupted-test";
+
+async fn leave_interrupted_stage(client: &Client) {
+    let stage = || AttributeValue::S(INTERRUPTED_STAGE.into());
+    client.put_item().table_name(TEST_TABLE)
+        .item("pk", stage())
+        .item("sk", AttributeValue::S("guard".into()))
+        .item("phase", AttributeValue::S("staging".into()))
+        .item("opened", AttributeValue::N("1".into()))
+        .send().await.unwrap();
+    client.put_item().table_name(TEST_TABLE)
+        .item("pk", stage())
+        .item("sk", AttributeValue::S("chunk#0000#0000".into()))
+        .item("data", AttributeValue::B(aws_sdk_dynamodb::primitives::Blob::new(b"orphan")))
+        .send().await.unwrap();
+}
+
+async fn reap_interrupted_stage(store: &DynamoExecutionStore, client: &Client) {
+    store.reap_expired_stages(2).await.unwrap();
+    store.reap_expired_stages(2).await.unwrap();
+    for sk in ["guard", "chunk#0000#0000"] {
+        assert!(client.get_item().table_name(TEST_TABLE)
+            .consistent_read(true)
+            .key("pk", AttributeValue::S(INTERRUPTED_STAGE.into()))
+            .key("sk", AttributeValue::S(sk.into()))
+            .send().await.unwrap().item().is_none());
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "run via rust-ci dynamodb_local after provisioning DynamoDB Local"]
 async fn dynamodb_local_restart() {
@@ -515,7 +562,8 @@ async fn dynamodb_local_restart() {
         ))
         .endpoint_url(std::env::var("CADENCE_DYNAMODB_TEST_ENDPOINT").unwrap())
         .build();
-    let table = DynamoTable::new(Client::from_conf(config), "cadence-rust-restart");
+    let client = Client::from_conf(config);
+    let table = DynamoTable::new(client.clone(), TEST_TABLE);
     let shards = DynamoShardStore::new(table.clone());
     let executions = DynamoExecutionStore::new(table.clone());
     let domains = DynamoDomainStore::new(table.clone(), "active").unwrap();
@@ -586,6 +634,7 @@ async fn dynamodb_local_restart() {
             );
             write_history(&history).await;
             write_executions(&executions).await;
+            leave_interrupted_stage(&client).await;
             assert!(configs.fetch_latest_config(0).await.unwrap().is_none());
             configs.insert_config(0, &config_row(2)).await.unwrap();
             configs.insert_config(0, &config_row(1)).await.unwrap();
@@ -616,6 +665,7 @@ async fn dynamodb_local_restart() {
                 .is_empty());
             assert_eq!(shards.get_shard(17).await.unwrap(), shard(2));
             read_history(&history).await;
+            reap_interrupted_stage(&executions, &client).await;
             read_executions(&executions).await;
             assert_eq!(
                 configs.fetch_latest_config(0).await.unwrap(),

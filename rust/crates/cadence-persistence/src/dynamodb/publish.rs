@@ -213,7 +213,7 @@ async fn abandon(table: &DynamoTable, stage: &str) -> Result<()> {
         for row in page.items() {
             delete(table, stage, get_str(row, "sk").map_err(error)?).await?;
         }
-        start = page.last_evaluated_key;
+        start = page.last_evaluated_key.filter(|item| !item.is_empty());
         if start.is_none() {
             break;
         }
@@ -260,7 +260,7 @@ pub(super) async fn reap_stages(table: &DynamoTable, older_than_unix_seconds: i6
         for row in page.items() {
             abandon(table, get_str(row, "pk").map_err(error)?).await?;
         }
-        start = page.last_evaluated_key;
+        start = page.last_evaluated_key.filter(|item| !item.is_empty());
         if start.is_none() {
             return Ok(());
         }
