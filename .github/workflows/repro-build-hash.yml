@@ -150,7 +150,7 @@ jobs:
               grep -Fq "$advisory_id" "$EVIDENCE_DIR/cargo-audit.txt"
             done
 
-          jq -e 'all(.vulnerabilities.list[], .advisory.id != "RUSTSEC-2026-0459")' "$EVIDENCE_DIR/cargo-audit.json"
+          jq -e 'all(.vulnerabilities.list[]; .advisory.id != "RUSTSEC-2026-0459")' "$EVIDENCE_DIR/cargo-audit.json"
           printf 'RUSTSEC-2026-0459=absent\n' >> "$EVIDENCE_DIR/status.txt"
 
           scan_status=complete_clean
