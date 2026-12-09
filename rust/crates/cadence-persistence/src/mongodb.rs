@@ -19,10 +19,12 @@ use crate::{
 
 mod domain;
 mod history;
+mod history_tasks;
 mod shard;
 mod task;
 pub use domain::MongoDomainStore;
 pub use history::MongoHistoryV2Store;
+pub use history_tasks::MongoHistoryTaskStore;
 pub use shard::MongoShardStore;
 pub use task::MongoMatchingTaskStore;
 
@@ -93,6 +95,24 @@ fn is_duplicate_key(error: &DriverError) -> bool {
         _ => return false,
     };
     matches!(code, 11000 | 11001 | 12582) || (code == 16460 && message.contains(" E11000 "))
+}
+
+fn history_driver_error(error: DriverError) -> crate::history_contract::PersistenceError {
+    use crate::history_contract::PersistenceError as E;
+
+    if let Some(error) = error.get_custom::<E>() {
+        return error.clone();
+    }
+    match error.kind.as_ref() {
+        ErrorKind::ServerSelection { .. } => E::DbUnavailable(error.to_string()),
+        ErrorKind::Io(_) => E::Timeout(error.to_string()),
+        ErrorKind::Command(command) if command.code == 50 => E::Timeout(error.to_string()),
+        ErrorKind::Command(command) if matches!(command.code, 10334 | 257 | 388) => {
+            E::TransactionSizeLimit(error.to_string())
+        }
+        _ if error.contains_label("UnknownTransactionCommitResult") => E::Timeout(error.to_string()),
+        _ => E::Internal(error.to_string()),
+    }
 }
 
 fn binary(bytes: Vec<u8>) -> Binary {

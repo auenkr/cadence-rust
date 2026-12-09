@@ -8,7 +8,7 @@ use mongodb::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{binary, blocking, is_duplicate_key, transaction, unique_index, MongoDb};
+use super::{binary, blocking, history_driver_error, is_duplicate_key, transaction, unique_index, MongoDb};
 use crate::{
     history_branch,
     history_contract::{
@@ -146,7 +146,7 @@ impl MongoHistoryV2Store {
             Ok(_) => (),
             // Two writers may try to initialize the same tree concurrently.
             Err(error) if is_duplicate_key(&error) => (),
-            Err(error) => return Err(driver_error(error)),
+            Err(error) => return Err(history_driver_error(error)),
         }
         transaction(&self.client, |session| {
             self.tree_fences
@@ -155,7 +155,7 @@ impl MongoHistoryV2Store {
                 .run()?;
             operation(session)
         })
-        .map_err(driver_error)
+        .map_err(history_driver_error)
     }
 }
 
@@ -176,25 +176,6 @@ fn cursor_uuid(id: &[u8]) -> Result<String, E> {
 
 fn internal(error: impl std::fmt::Display) -> E {
     E::Internal(error.to_string())
-}
-
-fn driver_error(error: DriverError) -> E {
-    use mongodb::error::ErrorKind;
-    if let Some(error) = error.get_custom::<E>() {
-        return error.clone();
-    }
-    match error.kind.as_ref() {
-        ErrorKind::ServerSelection { .. } => E::DbUnavailable(error.to_string()),
-        ErrorKind::Io(_) => E::Timeout(error.to_string()),
-        ErrorKind::Command(command) if command.code == 50 => E::Timeout(error.to_string()),
-        ErrorKind::Command(command) if matches!(command.code, 10334 | 257) => {
-            E::TransactionSizeLimit(error.to_string())
-        }
-        _ if error.contains_label("UnknownTransactionCommitResult") => {
-            E::Timeout(error.to_string())
-        }
-        _ => internal(error),
-    }
 }
 
 #[async_trait]
@@ -267,7 +248,7 @@ impl GoHistoryV2Store for MongoHistoryV2Store {
                     .sort(doc! { "node_id": 1, "transaction_id": -1 })
                     .limit(i64::from(request.page_size))
                     .run()
-                    .map_err(driver_error)?
+                    .map_err(history_driver_error)?
                     .map(|row| {
                         row.map(|row| HistoryNode {
                             node_id: row.node_id,
@@ -277,7 +258,7 @@ impl GoHistoryV2Store for MongoHistoryV2Store {
                         })
                     })
                     .collect::<Result<Vec<_>, _>>()
-                    .map_err(driver_error)?;
+                    .map_err(history_driver_error)?;
                 if rows.is_empty() {
                     return Ok(HistoryBranchPage::default());
                 }
@@ -384,8 +365,8 @@ impl GoHistoryV2Store for MongoHistoryV2Store {
                     .find(filter)
                     .sort(doc! { "branch_id": 1 })
                     .run()
-                    .map_err(driver_error)?
-                    .map(|row| row.map_err(driver_error)?.decode())
+                    .map_err(history_driver_error)?
+                    .map(|row| row.map_err(history_driver_error)?.decode())
                     .collect()
             },
             internal,
@@ -418,8 +399,8 @@ impl GoHistoryV2Store for MongoHistoryV2Store {
                     .sort(doc! { "shard_id": 1, "tree_id": 1, "branch_id": 1 })
                     .limit(i64::from(page_size))
                     .run()
-                    .map_err(driver_error)?
-                    .map(|row| row.map_err(driver_error)?.decode())
+                    .map_err(history_driver_error)?
+                    .map(|row| row.map_err(history_driver_error)?.decode())
                     .collect::<Result<Vec<_>, _>>()?;
                 let next_page_token = if branches.len() == page_size as usize {
                     let last = &branches[branches.len() - 1];

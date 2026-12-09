@@ -1,9 +1,16 @@
 use async_trait::async_trait;
-use mongodb::{bson::doc, sync::Collection};
+use mongodb::{
+    bson::doc,
+    error::Error as DriverError,
+    sync::{ClientSession, Collection},
+};
 use serde::{Deserialize, Serialize};
 
 use super::{binary, blocking, is_duplicate_key, MongoDb};
-use crate::history_sql::{HistoryPersistenceError as E, ShardRow, ShardStore};
+use crate::{
+    history_contract::PersistenceError,
+    history_sql::{HistoryPersistenceError as E, ShardRow, ShardStore},
+};
 
 const SHARDS: &str = "shards";
 
@@ -26,6 +33,34 @@ impl MongoShardStore {
         Self {
             shards: db.database.collection(SHARDS),
         }
+    }
+
+    /// Acquire a real document write lock in a workflow transaction. A
+    /// snapshot read alone would allow a stale writer to commit on a new range.
+    pub(super) fn lock_range(
+        &self,
+        shard_id: i32,
+        expected_range_id: i64,
+        session: &mut ClientSession,
+    ) -> Result<(), DriverError> {
+        let result = self.shards.update_one(
+            doc! { "_id": shard_id, "range_id": expected_range_id },
+            doc! { "$inc": { "write_version": 1_i64 } },
+        ).session(&mut *session).run()?;
+        if result.matched_count == 1 {
+            return Ok(());
+        }
+        let actual = self.shards.find_one(doc! { "_id": shard_id }).session(session).run()?;
+        let Some(actual) = actual else {
+            return Err(DriverError::custom(PersistenceError::Internal(format!(
+                "shard {shard_id} does not exist"
+            ))));
+        };
+        Err(DriverError::custom(PersistenceError::ShardOwnershipLost {
+            shard_id,
+            expected_range_id,
+            actual_range_id: actual.range_id,
+        }))
     }
 
     fn read(shards: &Collection<ShardDocument>, shard_id: i32) -> Result<Option<ShardDocument>, E> {
