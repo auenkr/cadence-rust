@@ -170,6 +170,7 @@ impl DynamoMatchingTaskStore {
             let page = query
                 .send()
                 .await
+                .map_err(sdk_error)
                 .map_err(BytesError::from)
                 .map_err(as_legacy)?;
 
@@ -230,6 +231,7 @@ impl DynamoMatchingTaskStore {
                 .set_exclusive_start_key(cursor)
                 .send()
                 .await
+                .map_err(sdk_error)
                 .map_err(BytesError::from)
                 .map_err(as_legacy)?;
             for row in page.items.unwrap_or_default() {
