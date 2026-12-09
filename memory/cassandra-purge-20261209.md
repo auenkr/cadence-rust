@@ -25,3 +25,17 @@ scripts/ci/gh-run.sh dispatch matching-cassandra-mixed-gate.yml t3/cassandra-pur
 - [Live gate 48187224294](https://github.com/auenkr/cadence-rust/actions/runs/48187224294) failed on the same head. The Go control and mixed legacy-writer fallback passed. The fenced lane stopped before running the Rust regression because `cqlsh -e` treated the terminated statement with trailing whitespace as two statements. The runner built Rust Frontend SHA256 `08f04ee9e755886a4fcaefbc433b968a1ff73c5695608a95142c40a4b354ef93`, Rust Worker `011f1c908734b816ae485ce05773cf1e2aaab499e5bfa777f18521761815c7f3` and the adapter test `bba1264c3f3f0b1c78741068cc0861e4bbb120e6197893676fb5b1170a13528c`. The fallback launched the matching Worker binary.
 
 - [Live gate 48191447302](https://github.com/auenkr/cadence-rust/actions/runs/48191447302) on `aa1fb75fae9ea9dae96bff23030b683592e7fa88` reproduced the setup failure after the header was removed. This isolated trailing whitespace as the cause. The Rust binary hashes were identical to run 48187224294.
+
+### Passing evidence
+
+- Fresh-target workspace CI passed on `941967bc52d6de0b59438b9ff5487644584f8491`, including formatting, Clippy, workspace tests and the Worker SQL purge integration. The previous workspace run on `848ff18181c0c42cbd1c475b8e3fb5ed2304fe94` failed Clippy's type complexity lint. The only source change between those commits names the same tuple with the `QueueMetadata` type alias. [Passing workspace run](https://github.com/auenkr/cadence-rust/actions/runs/48193919660) · [Clippy diagnostic](https://github.com/auenkr/cadence-rust/actions/runs/48193024963)
+- The live gate passed on `848ff18181c0c42cbd1c475b8e3fb5ed2304fe94` and Go pin `1942827eba428917911824b8b701d0ff9861fb73`. Both Go and fenced Rust retained IDs `[1, 2, 3]` from `[0, 1, 2, 3]` at a minimum ack of 1. They appended ID 4 after cleanup. The fallback retained `[0, 1, 2, 3]` across the first purge interval and then appended ID 4. In all three lanes the Go standby applied all five domain registrations and its DLQ remained empty. The source DLQ row and acknowledgment map survived. [Passing Cassandra gate](https://github.com/auenkr/cadence-rust/actions/runs/48193020484)
+- The Rust adapter regression passed on live Cassandra. It persisted the initial ack at -1, rejected the paused writes after both a partial and full purge, and verified that their retries appeared at IDs 3 and 10. The runner checked the launched Rust Frontend and both launched Rust Workers against the built executables. The gate uploaded its digests and the three lane oracles. [Gate artifacts](https://github.com/auenkr/cadence-rust/actions/runs/48193020484#artifacts)
+
+| Live gate executable | SHA256 |
+|---|---|
+| Rust Frontend (`cadence-server`) | `79f0fea61a7064b9ab1a587d830faa2e1757bf65bef536dfc40bc70829068456` |
+| Rust Worker | `598d8b34dc88b2e85baa12171bd37d0fc8593901d398d3e85861fa46109940c3` |
+| Rust persistence regression | `1e259de36b33652f53f409756937dfe7956d1baa659550ba206bf7c21d98070e` |
+| Pinned Go Server | `84e4d58ae534f87f36ad92fe3f80e050bc4013c03b9a878055bdb37be4477fcd` |
+| Pinned Go CLI | `1495bc0b38e39a9db98dec1bdee3937eb8a4e1dfaca5a818e0c453c6afbabdf1` |
