@@ -1,9 +1,11 @@
-use aws_sdk_dynamodb::types::{ConditionCheck, TransactWriteItem};
+use async_trait::async_trait;
+use aws_sdk_dynamodb::types::{ConditionCheck, Delete, TransactWriteItem, Update};
 use uuid::Uuid;
 
 use crate::history_branch;
 use crate::history_contract::{
-    DataBlob, HistoryBranchPage, HistoryBranchRequest, HistoryTreeBranch, HistoryTreeInfo,
+    DataBlob, GoHistoryV2Store, HistoryBranchPage, HistoryBranchRequest, HistoryTreeBranch,
+    HistoryTreeInfo, HistoryTreePage,
     PersistenceError as Error,
 };
 use crate::history_sql::{decode_history_tree_info, encode_history_tree_info};
@@ -11,10 +13,14 @@ use crate::sqlblobs::Encoding;
 
 use super::{
     binary, get_str, key, ordered_i64, sdk_error, string, take_bytes, DynamoError, DynamoTable,
-    Item, SIGN_BIT,
+    Item, ABSENT, SIGN_BIT,
 };
 
 type Result<T> = std::result::Result<T, Error>;
+const DELETE_INTENT: &str = "delete-intent";
+const BRANCH_PREFIX: &str = "branch#";
+const LIVE_BRANCH: &str = "attribute_exists(#data)";
+const DELETE_BATCH: i32 = 99;
 
 /// Durable History event nodes and branch metadata. Node payloads are opaque
 /// Cadence blobs; branch records use the existing Cadence tree-info codec.
@@ -57,12 +63,14 @@ impl DynamoHistoryEvents {
             None => self.check_branch(&pk, &header)?,
         };
         let insert_node = self.table.insert(row.clone()).map_err(history_error)?;
-        match self.table.transact(vec![header_write, insert_node]).await {
+        let actions = vec![header_write, insert_node, self.check_tree_writable(&pk)?];
+        match self.table.transact(actions).await {
+            Err(error) if error.canceled_at(2) => Err(tree_busy()),
             Err(error) if error.canceled_at(0) || error.canceled_at(1) => {
                 // These records are immutable. Two consistent reads suffice
                 // to distinguish an identical replay from a conflicting write.
                 let persisted = self.table.get(&pk, &header).await.map_err(history_error)?;
-                let Some(persisted) = persisted else {
+                let Some(persisted) = persisted.filter(|row| row.contains_key("data")) else {
                     return Err(Error::EntityNotExists(format!(
                         "history branch {branch} does not exist"
                     )));
@@ -184,8 +192,10 @@ impl DynamoHistoryEvents {
         let items = vec![
             self.check_branch(&pk, &source)?,
             self.table.insert(row.clone()).map_err(history_error)?,
+            self.check_tree_writable(&pk)?,
         ];
         match self.table.transact(items).await {
+            Err(error) if error.canceled_at(2) => Err(tree_busy()),
             Err(error) if error.canceled_at(0) => Err(Error::EntityNotExists(format!(
                 "source history branch {} does not exist",
                 request.branch_id
@@ -216,38 +226,184 @@ impl DynamoHistoryEvents {
                 .table
                 .query(&pk)
                 .key_condition_expression("pk = :pk AND begins_with(sk, :branch)")
-                .expression_attribute_values(":branch", string("branch#"))
+                .expression_attribute_values(":branch", string(BRANCH_PREFIX))
+                .filter_expression(LIVE_BRANCH)
+                .expression_attribute_names("#data", "data")
                 .set_exclusive_start_key(cursor)
                 .send()
                 .await
                 .map_err(sdk_error)
                 .map_err(history_error)?;
-            for mut row in output.items.unwrap_or_default() {
-                let branch_id = get_str(&row, "sk")
-                    .map_err(history_error)?
-                    .strip_prefix("branch#")
-                    .ok_or_else(|| {
-                        Error::InternalDataInconsistency("invalid history branch key".into())
-                    })?
-                    .to_owned();
-                let data = take_bytes(&mut row, "data").map_err(history_error)?;
-                let encoding = get_str(&row, "encoding").map_err(history_error)?;
-                let info = decode_history_tree_info(&data, encoding)
-                    .map_err(|error| Error::InternalDataInconsistency(error.to_string()))?;
-                out.push(HistoryTreeBranch {
-                    shard_id: request.shard_id,
-                    tree_id: request.tree_id.clone(),
-                    branch_id,
-                    fork_time_unix_nanos: info.created_time_unix_nanos,
-                    info: info.info,
-                    ancestors: info.ancestors,
-                });
+            for row in output.items.unwrap_or_default() {
+                out.push(decode_branch(row)?);
             }
             cursor = output.last_evaluated_key.filter(|item| !item.is_empty());
             if cursor.is_none() {
                 return Ok(out);
             }
         }
+    }
+
+    async fn delete_branch(&self, mut request: HistoryBranchRequest) -> Result<()> {
+        let pk = tree_partition(&request)?;
+        let branch_id = uuid(&request.branch_id)?.to_string();
+        let branch = format!("{BRANCH_PREFIX}{branch_id}");
+        let Some(generation) = self.begin_delete(&pk, &branch).await? else {
+            return Ok(());
+        };
+
+        // The exclusive intent keeps the branch catalog stable until the
+        // tombstone commits. Restarting recomputes the same physical cutoffs.
+        let branches = self.get_history_tree(request.clone()).await?;
+        let Some(target) = branches.iter().find(|row| row.branch_id == branch_id)
+        else {
+            // A concurrent retry completed this same deletion.
+            return Ok(());
+        };
+        request.branch_id.clone_from(&target.branch_id);
+        request.ancestors.clone_from(&target.ancestors);
+        let referred = history_branch::max_referred_node_ids(&branches);
+        for range in history_branch::deletion_ranges(&request) {
+            if range.branch_id != request.branch_id
+                && branches.iter().any(|row| row.branch_id == range.branch_id)
+            {
+                // Cassandra leaves a live ancestor for its own deletion.
+                break;
+            }
+            let shared = referred.get(&range.branch_id).filter(|_| branches.len() > 1);
+            let min = shared.copied().unwrap_or(range.begin_node_id);
+            if !self
+                .delete_nodes(&pk, &generation, uuid(&range.branch_id)?, min)
+                .await?
+            {
+                return Ok(());
+            }
+            if shared.is_some() {
+                break;
+            }
+        }
+
+        let tombstone = Update::builder()
+            .table_name(&self.table.name)
+            .set_key(Some(key(&pk, &branch)))
+            .update_expression("REMOVE #data, encoding")
+            .expression_attribute_names("#data", "data")
+            .build()
+            .map_err(DynamoError::from)
+            .map_err(history_error)?;
+        let release = self
+            .delete_item(&pk, DELETE_INTENT)
+            .condition_expression("generation = :generation")
+            .expression_attribute_values(":generation", string(generation))
+            .build()
+            .map_err(DynamoError::from)
+            .map_err(history_error)?;
+        match self
+            .table
+            .transact(vec![
+                TransactWriteItem::builder().delete(release).build(),
+                TransactWriteItem::builder().update(tombstone).build(),
+            ])
+            .await
+        {
+            // A late retry must never delete a subsequent intent.
+            Err(error) if error.canceled_at(0) => Ok(()),
+            result => result.map_err(history_error),
+        }
+    }
+
+    async fn begin_delete(&self, pk: &str, branch: &str) -> Result<Option<String>> {
+        for _ in 0..4 {
+            if let Some(intent) = self.table.get(pk, DELETE_INTENT).await.map_err(history_error)? {
+                let owner = get_str(&intent, "branch").map_err(history_error)?;
+                if owner == branch {
+                    let generation = get_str(&intent, "generation").map_err(history_error)?;
+                    return Ok(Some(generation.to_owned()));
+                }
+                return Err(tree_busy());
+            }
+            let generation = Uuid::new_v4().to_string();
+            let mut intent = key(pk, DELETE_INTENT);
+            intent.insert("branch".into(), string(branch));
+            intent.insert("generation".into(), string(&generation));
+            let acquire = self.table.insert(intent).map_err(history_error)?;
+            match self.table.transact(vec![self.check_branch(pk, branch)?, acquire]).await {
+                Ok(()) => return Ok(Some(generation)),
+                Err(error) if error.canceled_at(0) => return Ok(None),
+                Err(error) if error.canceled_at(1) => continue,
+                Err(error) => return Err(history_error(error)),
+            }
+        }
+        Err(tree_busy())
+    }
+
+    async fn delete_nodes(
+        &self,
+        pk: &str,
+        generation: &str,
+        branch: Uuid,
+        min: i64,
+    ) -> Result<bool> {
+        loop {
+            let page = self
+                .table
+                .query(pk)
+                .key_condition_expression("pk = :pk AND sk BETWEEN :lower AND :upper")
+                .expression_attribute_values(":lower", string(node_key(branch, min, i64::MAX)))
+                .expression_attribute_values(
+                    ":upper",
+                    string(node_key(branch, i64::MAX, i64::MIN)),
+                )
+                .projection_expression("sk")
+                .limit(DELETE_BATCH)
+                .send()
+                .await
+                .map_err(sdk_error)
+                .map_err(history_error)?;
+            if page.items().is_empty() {
+                return Ok(true);
+            }
+            let fence = ConditionCheck::builder()
+                .table_name(&self.table.name)
+                .set_key(Some(key(pk, DELETE_INTENT)))
+                .condition_expression("generation = :generation")
+                .expression_attribute_values(":generation", string(generation))
+                .build()
+                .map_err(DynamoError::from)
+                .map_err(history_error)?;
+            let mut actions = vec![TransactWriteItem::builder().condition_check(fence).build()];
+            for row in page.items() {
+                let sk = get_str(row, "sk").map_err(history_error)?;
+                let delete = self
+                    .delete_item(pk, sk)
+                    .build()
+                    .map_err(DynamoError::from)
+                    .map_err(history_error)?;
+                actions.push(TransactWriteItem::builder().delete(delete).build());
+            }
+            match self.table.transact(actions).await {
+                Ok(()) => {}
+                Err(error) if error.canceled_at(0) => return Ok(false),
+                Err(error) => return Err(history_error(error)),
+            }
+        }
+    }
+
+    fn delete_item(&self, pk: &str, sk: &str) -> aws_sdk_dynamodb::types::builders::DeleteBuilder {
+        Delete::builder()
+            .table_name(&self.table.name)
+            .set_key(Some(key(pk, sk)))
+    }
+
+    fn check_tree_writable(&self, pk: &str) -> Result<TransactWriteItem> {
+        let condition = ConditionCheck::builder()
+            .table_name(&self.table.name)
+            .set_key(Some(key(pk, DELETE_INTENT)))
+            .condition_expression(ABSENT)
+            .build()
+            .map_err(DynamoError::from)
+            .map_err(history_error)?;
+        Ok(TransactWriteItem::builder().condition_check(condition).build())
     }
 
     fn encode_branch(&self, pk: &str, sk: &str, request: &HistoryBranchRequest) -> Result<Item> {
@@ -270,7 +426,8 @@ impl DynamoHistoryEvents {
         let condition = ConditionCheck::builder()
             .table_name(&self.table.name)
             .set_key(Some(key(pk, sk)))
-            .condition_expression("attribute_exists(pk)")
+            .condition_expression(LIVE_BRANCH)
+            .expression_attribute_names("#data", "data")
             .build()
             .map_err(DynamoError::from)
             .map_err(history_error)?;
@@ -278,6 +435,117 @@ impl DynamoHistoryEvents {
             .condition_check(condition)
             .build())
     }
+}
+
+#[async_trait]
+impl GoHistoryV2Store for DynamoHistoryEvents {
+    async fn append_history_nodes(&self, request: HistoryBranchRequest) -> Result<()> {
+        Self::append_history_nodes(self, request).await
+    }
+
+    async fn read_history_branch(&self, request: HistoryBranchRequest) -> Result<HistoryBranchPage> {
+        Self::read_history_branch(self, request).await
+    }
+
+    async fn fork_history_branch(
+        &self,
+        request: HistoryBranchRequest,
+        fork_node_id: i64,
+        new_branch_id: String,
+    ) -> Result<HistoryBranchRequest> {
+        Self::fork_history_branch(self, request, fork_node_id, new_branch_id).await
+    }
+
+    async fn delete_history_branch(&self, request: HistoryBranchRequest) -> Result<()> {
+        self.delete_branch(request).await
+    }
+
+    async fn get_history_tree(&self, request: HistoryBranchRequest) -> Result<Vec<HistoryTreeBranch>> {
+        Self::get_history_tree(self, request).await
+    }
+
+    async fn get_all_history_tree_branches(
+        &self,
+        _shard_id: i32,
+        page_size: i32,
+        next_page_token: Vec<u8>,
+    ) -> Result<HistoryTreePage> {
+        if page_size <= 0 {
+            return Err(Error::InvalidArgument("history page size must be positive".into()));
+        }
+        let mut cursor = if next_page_token.is_empty() {
+            None
+        } else {
+            let (pk, sk): (String, String) = serde_json::from_slice(&next_page_token)
+                .map_err(|_| Error::InvalidArgument("invalid history tree page token".into()))?;
+            Some(key(&pk, &sk))
+        };
+        let mut page = HistoryTreePage::default();
+        while page.branches.len() < page_size as usize {
+            let output = self
+                .table
+                .client
+                .scan()
+                .table_name(&self.table.name)
+                .consistent_read(true)
+                .filter_expression("begins_with(pk, :history) AND begins_with(sk, :branch) AND attribute_exists(#data)")
+                .expression_attribute_values(":history", string("history#"))
+                .expression_attribute_values(":branch", string(BRANCH_PREFIX))
+                .expression_attribute_names("#data", "data")
+                .set_exclusive_start_key(cursor)
+                .limit(page_size - page.branches.len() as i32)
+                .send()
+                .await
+                .map_err(sdk_error)
+                .map_err(history_error)?;
+            for row in output.items.unwrap_or_default() {
+                page.branches.push(decode_branch(row)?);
+            }
+            cursor = output.last_evaluated_key.filter(|key| !key.is_empty());
+            if cursor.is_none() {
+                return Ok(page);
+            }
+        }
+        if let Some(cursor) = cursor {
+            let pk = get_str(&cursor, "pk").map_err(history_error)?;
+            let sk = get_str(&cursor, "sk").map_err(history_error)?;
+            page.next_page_token = serde_json::to_vec(&(pk, sk))
+                .map_err(|error| Error::Internal(error.to_string()))?;
+        }
+        Ok(page)
+    }
+}
+
+fn decode_branch(mut row: Item) -> Result<HistoryTreeBranch> {
+    let invalid = || Error::InternalDataInconsistency("invalid history branch key".into());
+    let pk = get_str(&row, "pk").map_err(history_error)?;
+    let (shard_id, tree_id) = pk
+        .strip_prefix("history#")
+        .and_then(|value| value.split_once('#'))
+        .ok_or_else(invalid)?;
+    let shard_id = shard_id.parse().map_err(|_| invalid())?;
+    let tree_id = tree_id.to_owned();
+    let branch_id = get_str(&row, "sk")
+        .map_err(history_error)?
+        .strip_prefix(BRANCH_PREFIX)
+        .ok_or_else(invalid)?
+        .to_owned();
+    let data = take_bytes(&mut row, "data").map_err(history_error)?;
+    let encoding = get_str(&row, "encoding").map_err(history_error)?;
+    let info = decode_history_tree_info(&data, encoding)
+        .map_err(|error| Error::InternalDataInconsistency(error.to_string()))?;
+    Ok(HistoryTreeBranch {
+        shard_id,
+        tree_id,
+        branch_id,
+        fork_time_unix_nanos: info.created_time_unix_nanos,
+        info: info.info,
+        ancestors: info.ancestors,
+    })
+}
+
+fn tree_busy() -> Error {
+    Error::ServiceBusy("history tree has a pending branch deletion".into())
 }
 
 fn uuid(value: &str) -> Result<Uuid> {
@@ -293,7 +561,7 @@ fn tree_partition(request: &HistoryBranchRequest) -> Result<String> {
 }
 
 fn branch_key(branch: Uuid) -> String {
-    format!("branch#{branch}")
+    format!("{BRANCH_PREFIX}{branch}")
 }
 
 fn node_key(branch: Uuid, node_id: i64, txn_id: i64) -> String {

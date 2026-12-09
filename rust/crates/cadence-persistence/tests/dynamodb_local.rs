@@ -104,7 +104,7 @@ fn event(node_id: i64, event_type: EventType) -> DataBlob {
     }
 }
 
-async fn write_history(history: &DynamoHistoryEvents) {
+async fn write_history(history: &dyn GoHistoryV2Store) {
     let start = HistoryBranchRequest {
         node_id: 1,
         transaction_id: 5,
@@ -165,7 +165,7 @@ async fn write_history(history: &DynamoHistoryEvents) {
         .unwrap();
 }
 
-async fn read_history(history: &DynamoHistoryEvents) {
+async fn read_history(history: &dyn GoHistoryV2Store) {
     let mut request = history_request();
     let branches = history.get_history_tree(request.clone()).await.unwrap();
     assert_eq!(branches.len(), 2);
@@ -219,6 +219,105 @@ async fn read_history(history: &DynamoHistoryEvents) {
         fork.nodes,
         vec![event(2, EventType::WorkflowExecutionFailed)]
     );
+}
+
+const OTHER_TREE: &str = "00000000-0000-4000-8000-000000000004";
+
+async fn interrupt_history_delete(history: &dyn GoHistoryV2Store, client: &Client) {
+    let other = HistoryBranchRequest {
+        shard_id: 18,
+        tree_id: OTHER_TREE.into(),
+        node_id: 1,
+        transaction_id: 1,
+        data: event(1, EventType::WorkflowExecutionStarted),
+        is_new_branch: true,
+        ..history_request()
+    };
+    history.append_history_nodes(other).await.unwrap();
+
+    // Stop after the durable intent commits but before its first delete batch.
+    let pk = format!("history#17#{ALPHA}");
+    client
+        .put_item()
+        .table_name(TEST_TABLE)
+        .item("pk", AttributeValue::S(pk))
+        .item("sk", AttributeValue::S("delete-intent".into()))
+        .item("branch", AttributeValue::S(format!("branch#{BETA}")))
+        .item("generation", AttributeValue::S("interrupted-delete".into()))
+        .send()
+        .await
+        .unwrap();
+    assert!(matches!(
+        history
+            .fork_history_branch(history_request(), 2, OTHER_TREE.into())
+            .await,
+        Err(PersistenceError::ServiceBusy(_))
+    ));
+    assert!(matches!(
+        history
+            .append_history_nodes(HistoryBranchRequest {
+                node_id: 3,
+                data: event(3, EventType::WorkflowExecutionCompleted),
+                ..history_request()
+            })
+            .await,
+        Err(PersistenceError::ServiceBusy(_))
+    ));
+}
+
+async fn recover_history_delete(history: &dyn GoHistoryV2Store) {
+    let mut token = Vec::new();
+    let mut branches = Vec::new();
+    loop {
+        let page = history.get_all_history_tree_branches(0, 1, token).await.unwrap();
+        assert!(page.branches.len() <= 1);
+        branches.extend(page.branches);
+        token = page.next_page_token;
+        if token.is_empty() {
+            break;
+        }
+    }
+    branches.sort_unstable_by(|a, b| (a.shard_id, &a.branch_id).cmp(&(b.shard_id, &b.branch_id)));
+    assert_eq!(branches.len(), 3);
+    assert_eq!(branches[1].branch_id, FORK);
+    assert_eq!(branches[1].ancestors[0].end_node_id, 2);
+    assert_eq!(branches[2].tree_id, OTHER_TREE);
+    assert_eq!(branches[2].shard_id, 18);
+    assert!(matches!(
+        history.get_all_history_tree_branches(0, 1, vec![0]).await,
+        Err(PersistenceError::InvalidArgument(_))
+    ));
+
+    let root = HistoryBranchRequest { page_size: 10, ..history_request() };
+    let (first, second) = tokio::join!(
+        history.delete_history_branch(root.clone()),
+        history.delete_history_branch(root.clone()),
+    );
+    first.unwrap();
+    second.unwrap();
+    let branches = history.get_history_tree(root.clone()).await.unwrap();
+    assert_eq!(branches.len(), 1);
+    assert_eq!(branches[0].branch_id, FORK);
+    assert_eq!(
+        history.read_history_branch(root.clone()).await.unwrap().nodes,
+        vec![event(1, EventType::WorkflowExecutionStarted)]
+    );
+    assert!(matches!(
+        history.fork_history_branch(root.clone(), 2, OTHER_TREE.into()).await,
+        Err(PersistenceError::EntityNotExists(_))
+    ));
+    history
+        .delete_history_branch(HistoryBranchRequest {
+            branch_id: FORK.into(),
+            ..root.clone()
+        })
+        .await
+        .unwrap();
+    assert!(history.get_history_tree(root.clone()).await.unwrap().is_empty());
+    assert!(history.read_history_branch(root).await.unwrap().nodes.is_empty());
+    let remaining = history.get_all_history_tree_branches(0, 10, Vec::new()).await.unwrap();
+    assert_eq!(remaining.branches.len(), 1);
+    assert_eq!(remaining.branches[0].tree_id, OTHER_TREE);
 }
 
 const WORKFLOW: &str = "durable-workflow";
@@ -989,6 +1088,7 @@ async fn dynamodb_local_restart() {
             write_matching(&matching).await;
             leave_matching_stage(&client).await;
             write_history(&history).await;
+            interrupt_history_delete(&history, &client).await;
             write_executions(&executions).await;
             leave_interrupted_stage(&client).await;
             assert!(configs.fetch_latest_config(0).await.unwrap().is_none());
@@ -1023,6 +1123,7 @@ async fn dynamodb_local_restart() {
             let matching = DynamoMatchingTaskStore::new(table.clone()).unwrap();
             read_matching(&matching);
             read_history(&history).await;
+            recover_history_delete(&history).await;
             reap_interrupted_stage(&executions, &client).await;
             read_executions(&executions).await;
             assert_eq!(
