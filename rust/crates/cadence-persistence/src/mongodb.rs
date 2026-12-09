@@ -17,6 +17,7 @@ use crate::{
     matching_postgres::outside_runtime,
 };
 
+mod dlq;
 mod domain;
 mod history;
 mod history_reader;
@@ -25,6 +26,7 @@ mod shard;
 mod task;
 mod visibility;
 mod workflow;
+pub use dlq::MongoReplicationDlqStore;
 pub use domain::MongoDomainStore;
 pub use history::MongoHistoryV2Store;
 pub use history_reader::MongoHistoryNodeStore;
