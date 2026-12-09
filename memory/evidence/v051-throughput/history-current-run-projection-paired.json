@@ -1,0 +1,1504 @@
+{
+  "host": {
+    "runner_os": "Linux",
+    "runner_arch": "X64",
+    "github_runner": "ubuntu26",
+    "requests": 3000,
+    "warmup": 100,
+    "repetitions": 2,
+    "payload_bytes": 1024,
+    "concurrency": [
+      128
+    ],
+    "sticky_execution": false,
+    "shape": "echo",
+    "order": "alternates by repetition; each arm gets a new database",
+    "target_rate": 0,
+    "control_image": "cadence-rust-control:ci",
+    "cpu_profile_services": [],
+    "sql_digest": false,
+    "mysql_status": true,
+    "mysql_history_sql": true,
+    "database": "mysql:8.0",
+    "rust_services": [
+      "frontend",
+      "history",
+      "matching",
+      "worker"
+    ],
+    "service_images": {
+      "control": {
+        "frontend": "cadence-rust-control:ci",
+        "matching": "cadence-rust-control:ci",
+        "history": "cadence-rust-control:ci",
+        "worker": "cadence-rust-control:ci"
+      },
+      "rust": {
+        "frontend": "cadence-rust-control:ci",
+        "matching": "cadence-rust-control:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust-control:ci"
+      }
+    },
+    "transport": "TChannel",
+    "cpu_memory_limits": "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs"
+  },
+  "sources": {
+    "head": "5e9ecf65ac2792e670b233330bffd58fe4e7f21c",
+    "go_tree": "1942827eba428917911824b8b701d0ff9861fb73",
+    "rust_tree": "639998614d0c00c0b3943555dcbc35955f6fccd5",
+    "driver_tree": "4b859cdc2c9b36b17469e8015a99bfd438363f0f",
+    "go_image": "sha256:fdcb70a6846e02ed6fb8a3b998a89ee776bb98235ff07efc4a5f0ad60e817da1",
+    "rust_image": "sha256:2c99192d0c87b3e0daa8340a4e9ec7b48c8cbebfb306b62cc97044b062ebcc6f",
+    "control_image": "sha256:03b322ffc5c24f64c694321ff77ad385c9694c2e53358757018070d3ad7724bd"
+  },
+  "metadata": {
+    "control-binary.sha256": "5ca95c7d93eb691e07c72eb79260c1515f99b85a088f02336cc5bd297a90084a  target/release/cadence-server\n48e6a8366b2bbc74146e91dd70e99156a609d195eb81f127b1f53a151c430ca0  target/release/cadence-history\n213f457606b16fcda50245b965c630ea146542b73be311957997dfc060833385  target/release/cadence-worker\n48e6a8366b2bbc74146e91dd70e99156a609d195eb81f127b1f53a151c430ca0  /usr/local/bin/cadence-history\n213f457606b16fcda50245b965c630ea146542b73be311957997dfc060833385  /usr/local/bin/cadence-worker\n5ca95c7d93eb691e07c72eb79260c1515f99b85a088f02336cc5bd297a90084a  /usr/local/bin/cadence-server-real",
+    "drivers.sha256": "b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7  ../../out/cadence-benchmark\n99fa6b519306aa8102d9dea7a898fbd784f558086355926b00b250016c06b8a9  ../../out/cadence-cli",
+    "go-binary.sha256": "1bacf2b3eb8ee224e235deb2f71b2178491f00cdc76cc986ea74e2a598aae98d  /usr/local/bin/cadence-server",
+    "rust-binary.sha256": "5ca95c7d93eb691e07c72eb79260c1515f99b85a088f02336cc5bd297a90084a  target/release/cadence-server\n174d6236b7cf2af6c442ee091b95c695a92839f464c390cc2197fe826b645a81  target/release/cadence-history\n213f457606b16fcda50245b965c630ea146542b73be311957997dfc060833385  target/release/cadence-worker\n174d6236b7cf2af6c442ee091b95c695a92839f464c390cc2197fe826b645a81  /usr/local/bin/cadence-history\n213f457606b16fcda50245b965c630ea146542b73be311957997dfc060833385  /usr/local/bin/cadence-worker\n5ca95c7d93eb691e07c72eb79260c1515f99b85a088f02336cc5bd297a90084a  /usr/local/bin/cadence-server-real",
+    "machine-spec.md": "## Machine spec\n- CPU model: AMD EPYC 9V45 96-Core Processor\n- Cores/threads: 2 cores x 2 threads/core; sockets 1\n- nproc: 4\n- RAM: 15Gi\n- Disk (work dir): /dev/root       145G   78G   68G  54% /\n- Kernel: 7.0.0-1020-azure\n- OS: Ubuntu 26.04.1 LTS\n- Runner image: ubuntu26 20261129.15.1; runner name: GitHub Actions 1000012320\n- Database: mysql:8.0 sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b\n- Container limits (mem/cpu per service):\n          4     cpus: 1\n          1     cpus: 1.5\n          4     mem_limit: \"1468006400\"\n          1     mem_limit: \"1887436800\"\n- rust_services: frontend,matching,history,worker",
+    "control-head.txt": "cd06e5e554c5053c65112eba2f975d2d798106ea"
+  },
+  "cells": [
+    {
+      "rep": 0,
+      "arm": "control",
+      "concurrency": 128,
+      "successes": 3000,
+      "errors": 0,
+      "workflows_per_s": 116.62308365816317,
+      "elapsed_s": 25.723895355,
+      "central_50pct_completions_s": 12.9697554,
+      "central_50pct_workflows_per_s": 115.6536845714145,
+      "p95_ms": 1553.437278,
+      "p99_ms": 1643.539112,
+      "slow_history_samples": 150,
+      "slow_median_fraction_waiting_for_decision_start": 0.9726489933607909,
+      "mysql_image": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "components": {
+        "frontend": {
+          "cpu_s_per_1000": 2.6790673333333332,
+          "average_cpu_cores": 0.3111438056450682,
+          "sampled_peak_mib": 30.96484375,
+          "throttled_s": 0.0
+        },
+        "matching": {
+          "cpu_s_per_1000": 2.0318976666666666,
+          "average_cpu_cores": 0.23598226323837604,
+          "sampled_peak_mib": 32.09375,
+          "throttled_s": 0.0
+        },
+        "history": {
+          "cpu_s_per_1000": 5.91576,
+          "average_cpu_cores": 0.6870495775829207,
+          "sampled_peak_mib": 129.8671875,
+          "throttled_s": 0.0
+        },
+        "worker": {
+          "cpu_s_per_1000": 0.031068333333333333,
+          "average_cpu_cores": 0.0036082405798869527,
+          "sampled_peak_mib": 63.859375,
+          "throttled_s": 0.0
+        },
+        "mysql": {
+          "cpu_s_per_1000": 9.618917666666666,
+          "average_cpu_cores": 1.1217878397406504,
+          "throttled_s": 0.030265,
+          "throttled_periods": 1,
+          "periods": 258,
+          "largest_endpoint_mib": 947.57421875,
+          "sampled_peak_mib": 956.19921875,
+          "sampled_peak_anon_mib": 521.34765625
+        },
+        "driver": {
+          "cpu_s_per_1000_upper": 1.79,
+          "average_cpu_cores_upper": 0.2087553197481121,
+          "lifetime_peak_rss_mib": 36.99609375
+        }
+      },
+      "mysql_status": {
+        "delta": {
+          "Bytes_received": 73053053,
+          "Bytes_sent": 77324289,
+          "Com_commit": 24827,
+          "Com_delete": 3191,
+          "Com_insert": 61045,
+          "Com_select": 112610,
+          "Com_stmt_execute": 212517,
+          "Com_stmt_prepare": 3170,
+          "Com_update": 31482,
+          "Questions": 268972,
+          "Innodb_buffer_pool_read_requests": 1352324,
+          "Innodb_buffer_pool_reads": 6,
+          "Innodb_buffer_pool_wait_free": 0,
+          "Innodb_data_fsyncs": 58678,
+          "Innodb_log_waits": 0,
+          "Innodb_log_writes": 86548,
+          "Innodb_os_log_fsyncs": 52356,
+          "Innodb_row_lock_time": 0,
+          "Innodb_row_lock_waits": 0
+        },
+        "settings": {
+          "version": "8.0.46",
+          "innodb_flush_log_at_trx_commit": "1",
+          "sync_binlog": "1",
+          "log_bin": "1"
+        }
+      },
+      "mysql_pool": {
+        "accounts": [
+          {
+            "user": "event_scheduler",
+            "host": "localhost",
+            "service": null,
+            "open_before": 1,
+            "open_after": 1,
+            "new": 0,
+            "disconnected": 0,
+            "commands": {}
+          },
+          {
+            "user": "root",
+            "host": "127.0.0.1",
+            "service": null,
+            "open_before": 0,
+            "open_after": 0,
+            "new": 6,
+            "disconnected": 6,
+            "commands": {
+              "statement/com/Ping": 6,
+              "statement/com/Quit": 6
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.3",
+            "service": "history",
+            "open_before": 4,
+            "open_after": 24,
+            "new": 2228,
+            "disconnected": 2208,
+            "commands": {
+              "statement/com/Close stmt": 2607,
+              "statement/com/Execute": 192529,
+              "statement/com/Ping": 0,
+              "statement/com/Prepare": 3061,
+              "statement/com/Quit": 2207,
+              "statement/com/Reset Connection": 9,
+              "statement/sql/commit": 21943,
+              "statement/sql/select": 2228
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.4",
+            "service": "worker",
+            "open_before": 3,
+            "open_after": 3,
+            "new": 0,
+            "disconnected": 0,
+            "commands": {
+              "statement/com/Execute": 14,
+              "statement/com/Prepare": 14,
+              "statement/com/Reset Connection": 14,
+              "statement/sql/commit": 0,
+              "statement/sql/select": 0
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.5",
+            "service": "frontend",
+            "open_before": 3,
+            "open_after": 4,
+            "new": 5,
+            "disconnected": 4,
+            "commands": {
+              "statement/com/Close stmt": 4,
+              "statement/com/Execute": 9505,
+              "statement/com/Prepare": 14,
+              "statement/com/Quit": 4,
+              "statement/com/Reset Connection": 7,
+              "statement/sql/commit": 0,
+              "statement/sql/select": 5
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.6",
+            "service": "matching",
+            "open_before": 4,
+            "open_after": 4,
+            "new": 5,
+            "disconnected": 5,
+            "commands": {
+              "statement/com/Close stmt": 21,
+              "statement/com/Execute": 10469,
+              "statement/com/Prepare": 81,
+              "statement/com/Quit": 5,
+              "statement/com/Reset Connection": 55,
+              "statement/sql/commit": 2884,
+              "statement/sql/select": 5
+            }
+          },
+          {
+            "user": "root",
+            "host": "localhost",
+            "service": null,
+            "open_before": 1,
+            "open_after": 1,
+            "new": 4,
+            "disconnected": 4,
+            "commands": {
+              "statement/com/Quit": 4,
+              "statement/sql/select": 10
+            }
+          }
+        ],
+        "setup": [
+          {
+            "schema": "cadence",
+            "sql": "SELECT @@`max_allowed_packet`",
+            "calls": 35,
+            "elapsed_ms": 4.615888
+          },
+          {
+            "schema": "cadence",
+            "sql": "SELECT @@`max_allowed_packet` , @@`wait_timeout` , @@SOCKET",
+            "calls": 0,
+            "elapsed_ms": 0.0
+          },
+          {
+            "schema": "cadence_visibility",
+            "sql": "SELECT @@`max_allowed_packet`",
+            "calls": 2200,
+            "elapsed_ms": 292.935711
+          }
+        ],
+        "status_delta": {
+          "Aborted_clients": 0,
+          "Aborted_connects": 0,
+          "Com_stmt_close": 2635,
+          "Connection_errors_max_connections": 0,
+          "Connections": 2248,
+          "Performance_schema_accounts_lost": 0,
+          "Performance_schema_digest_lost": 0
+        },
+        "max_used_connections": 64,
+        "rendered_store_config": {
+          "frontend": [
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ],
+          "matching": [
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ],
+          "history": [
+            "                maxIdleConns: 20",
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ],
+          "worker": [
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ]
+        },
+        "sampled_service_anon_mib": {
+          "frontend": 29.21875,
+          "matching": 27.98046875,
+          "history": 126.05859375,
+          "worker": 61.9921875
+        }
+      },
+      "sql_digests": [
+        {
+          "schema": "cadence",
+          "sql": "START TRANSACTION",
+          "calls": 24826,
+          "calls_per_started_workflow": 8.008387096774193,
+          "elapsed_ms": 907.682949,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "COMMIT",
+          "calls": 24806,
+          "calls_per_started_workflow": 8.001935483870968,
+          "elapsed_ms": 29365.451741,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "SELECT @@`max_allowed_packet`",
+          "calls": 35,
+          "calls_per_started_workflow": 0.01129032258064516,
+          "elapsed_ms": 4.615888,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "SET `transaction_isolation` = ?",
+          "calls": 35,
+          "calls_per_started_workflow": 0.01129032258064516,
+          "elapsed_ms": 2.309495,
+          "lock_ms": 0.0,
+          "errors": 0
+        }
+      ],
+      "sql_prepared": [
+        {
+          "sql": "SELECT range_id FROM shards WHERE shard_id=? LOCK IN SHARE MODE",
+          "calls_lower_bound": 18813,
+          "elapsed_ms_lower_bound": 1497.813765,
+          "lock_ms_lower_bound": 13.775,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "INSERT INTO history_node(shard_id,tree_id,branch_id,node_id,txn_id,data,data_encoding) VALUES(?,?,?,?,?,?,?)",
+          "calls_lower_bound": 18801,
+          "elapsed_ms_lower_bound": 20206.624322,
+          "lock_ms_lower_bound": 15.998,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT shard_id,domain_id,workflow_id,run_id,create_request_id,state,close_status,start_version,last_write_version FROM current_executions WHERE shard_id=? AND domain_id=? AND workflow_id=? FOR UPDATE",
+          "calls_lower_bound": 15736,
+          "elapsed_ms_lower_bound": 1539.499614,
+          "lock_ms_lower_bound": 6.599,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "UPDATE current_executions SET run_id=?,create_request_id=?,state=?,close_status=?,start_version=?,last_write_version=? WHERE shard_id=? AND domain_id=? AND workflow_id=?",
+          "calls_lower_bound": 15736,
+          "elapsed_ms_lower_bound": 1617.701088,
+          "lock_ms_lower_bound": 6.107,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT next_event_id FROM executions WHERE shard_id = ? AND domain_id = ? AND workflow_id = ? AND run_id = ? FOR UPDATE",
+          "calls_lower_bound": 15736,
+          "elapsed_ms_lower_bound": 1416.932159,
+          "lock_ms_lower_bound": 5.311,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "UPDATE executions SET next_event_id = ?, last_write_version = ?, data = ?, data_encoding = ? WHERE shard_id = ? AND domain_id = ? AND workflow_id = ? AND run_id = ?",
+          "calls_lower_bound": 15736,
+          "elapsed_ms_lower_bound": 2458.072735,
+          "lock_ms_lower_bound": 5.855,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "INSERT INTO history_tree(shard_id,tree_id,branch_id,data,data_encoding) VALUES(?,?,?,?,?)",
+          "calls_lower_bound": 3064,
+          "elapsed_ms_lower_bound": 330.115616,
+          "lock_ms_lower_bound": 1.381,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT range_id FROM task_lists WHERE shard_id = ? AND domain_id = ? AND name = ? AND task_type = ? FOR UPDATE",
+          "calls_lower_bound": 2579,
+          "elapsed_ms_lower_bound": 294.295253,
+          "lock_ms_lower_bound": 0.985,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT range_id FROM shards WHERE shard_id = ? FOR UPDATE",
+          "calls_lower_bound": 4,
+          "elapsed_ms_lower_bound": 0.145128,
+          "lock_ms_lower_bound": 0.001,
+          "errors_lower_bound": 0
+        }
+      ]
+    },
+    {
+      "rep": 0,
+      "arm": "rust",
+      "concurrency": 128,
+      "successes": 3000,
+      "errors": 0,
+      "workflows_per_s": 122.97101226327432,
+      "elapsed_s": 24.395993371,
+      "central_50pct_completions_s": 12.256908803,
+      "central_50pct_workflows_per_s": 122.37995926288202,
+      "p95_ms": 1520.2643679999999,
+      "p99_ms": 1585.105141,
+      "slow_history_samples": 150,
+      "slow_median_fraction_waiting_for_decision_start": 0.9757947102944297,
+      "mysql_image": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "components": {
+        "frontend": {
+          "cpu_s_per_1000": 2.6016933333333334,
+          "average_cpu_cores": 0.31819874277728555,
+          "sampled_peak_mib": 31.140625,
+          "throttled_s": 0.0
+        },
+        "matching": {
+          "cpu_s_per_1000": 1.9099476666666666,
+          "average_cpu_cores": 0.23359515071097672,
+          "sampled_peak_mib": 32.88671875,
+          "throttled_s": 0.0
+        },
+        "history": {
+          "cpu_s_per_1000": 5.683115666666668,
+          "average_cpu_cores": 0.6950704900620731,
+          "sampled_peak_mib": 125.03515625,
+          "throttled_s": 0.0
+        },
+        "worker": {
+          "cpu_s_per_1000": 0.030687333333333337,
+          "average_cpu_cores": 0.0037531982577452714,
+          "sampled_peak_mib": 63.82421875,
+          "throttled_s": 0.0
+        },
+        "mysql": {
+          "cpu_s_per_1000": 9.329044,
+          "average_cpu_cores": 1.1472019841286258,
+          "throttled_s": 0.042189,
+          "throttled_periods": 2,
+          "periods": 245,
+          "largest_endpoint_mib": 960.8984375,
+          "sampled_peak_mib": 960.8984375,
+          "sampled_peak_anon_mib": 520.16796875
+        },
+        "driver": {
+          "cpu_s_per_1000_upper": 1.7299999999999998,
+          "average_cpu_cores_upper": 0.21273985121546457,
+          "lifetime_peak_rss_mib": 37.0
+        }
+      },
+      "mysql_status": {
+        "delta": {
+          "Bytes_received": 73085974,
+          "Bytes_sent": 63602585,
+          "Com_commit": 24372,
+          "Com_delete": 3187,
+          "Com_insert": 60835,
+          "Com_select": 111652,
+          "Com_stmt_execute": 210980,
+          "Com_stmt_prepare": 3454,
+          "Com_update": 31491,
+          "Questions": 267653,
+          "Innodb_buffer_pool_read_requests": 1370298,
+          "Innodb_buffer_pool_reads": 5,
+          "Innodb_buffer_pool_wait_free": 0,
+          "Innodb_data_fsyncs": 56953,
+          "Innodb_log_waits": 0,
+          "Innodb_log_writes": 84922,
+          "Innodb_os_log_fsyncs": 50773,
+          "Innodb_row_lock_time": 0,
+          "Innodb_row_lock_waits": 0
+        },
+        "settings": {
+          "version": "8.0.46",
+          "innodb_flush_log_at_trx_commit": "1",
+          "sync_binlog": "1",
+          "log_bin": "1"
+        }
+      },
+      "mysql_pool": {
+        "accounts": [
+          {
+            "user": "event_scheduler",
+            "host": "localhost",
+            "service": null,
+            "open_before": 1,
+            "open_after": 1,
+            "new": 0,
+            "disconnected": 0,
+            "commands": {}
+          },
+          {
+            "user": "root",
+            "host": "127.0.0.1",
+            "service": null,
+            "open_before": 0,
+            "open_after": 0,
+            "new": 5,
+            "disconnected": 5,
+            "commands": {
+              "statement/com/Ping": 5,
+              "statement/com/Quit": 5
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.3",
+            "service": "history",
+            "open_before": 4,
+            "open_after": 23,
+            "new": 2604,
+            "disconnected": 2585,
+            "commands": {
+              "statement/com/Close stmt": 2886,
+              "statement/com/Execute": 192176,
+              "statement/com/Ping": 0,
+              "statement/com/Prepare": 3359,
+              "statement/com/Quit": 2582,
+              "statement/com/Reset Connection": 9,
+              "statement/sql/commit": 21948,
+              "statement/sql/select": 2604
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.4",
+            "service": "worker",
+            "open_before": 3,
+            "open_after": 3,
+            "new": 0,
+            "disconnected": 0,
+            "commands": {
+              "statement/com/Execute": 14,
+              "statement/com/Prepare": 14,
+              "statement/com/Reset Connection": 14,
+              "statement/sql/commit": 0,
+              "statement/sql/select": 0
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.5",
+            "service": "frontend",
+            "open_before": 3,
+            "open_after": 4,
+            "new": 8,
+            "disconnected": 7,
+            "commands": {
+              "statement/com/Close stmt": 7,
+              "statement/com/Execute": 9505,
+              "statement/com/Prepare": 17,
+              "statement/com/Quit": 7,
+              "statement/com/Reset Connection": 7,
+              "statement/sql/commit": 0,
+              "statement/sql/select": 8
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.6",
+            "service": "matching",
+            "open_before": 4,
+            "open_after": 4,
+            "new": 4,
+            "disconnected": 4,
+            "commands": {
+              "statement/com/Close stmt": 14,
+              "statement/com/Execute": 9315,
+              "statement/com/Prepare": 64,
+              "statement/com/Quit": 4,
+              "statement/com/Reset Connection": 49,
+              "statement/sql/commit": 2424,
+              "statement/sql/select": 4
+            }
+          },
+          {
+            "user": "root",
+            "host": "localhost",
+            "service": null,
+            "open_before": 1,
+            "open_after": 1,
+            "new": 4,
+            "disconnected": 4,
+            "commands": {
+              "statement/com/Quit": 4,
+              "statement/sql/select": 10
+            }
+          }
+        ],
+        "setup": [
+          {
+            "schema": "cadence",
+            "sql": "SELECT @@`max_allowed_packet`",
+            "calls": 29,
+            "elapsed_ms": 2.448741
+          },
+          {
+            "schema": "cadence",
+            "sql": "SELECT @@`max_allowed_packet` , @@`wait_timeout` , @@SOCKET",
+            "calls": 0,
+            "elapsed_ms": 0.0
+          },
+          {
+            "schema": "cadence_visibility",
+            "sql": "SELECT @@`max_allowed_packet`",
+            "calls": 2582,
+            "elapsed_ms": 347.035118
+          }
+        ],
+        "status_delta": {
+          "Aborted_clients": 0,
+          "Aborted_connects": 0,
+          "Com_stmt_close": 2913,
+          "Connection_errors_max_connections": 0,
+          "Connections": 2625,
+          "Performance_schema_accounts_lost": 0,
+          "Performance_schema_digest_lost": 0
+        },
+        "max_used_connections": 46,
+        "rendered_store_config": {
+          "frontend": [
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ],
+          "matching": [
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ],
+          "history": [
+            "                maxIdleConns: 20",
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ],
+          "worker": [
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ]
+        },
+        "sampled_service_anon_mib": {
+          "frontend": 29.40625,
+          "matching": 28.56640625,
+          "history": 121.5234375,
+          "worker": 61.95703125
+        }
+      },
+      "sql_digests": [
+        {
+          "schema": "cadence",
+          "sql": "START TRANSACTION",
+          "calls": 24371,
+          "calls_per_started_workflow": 7.861612903225806,
+          "elapsed_ms": 918.452052,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "COMMIT",
+          "calls": 24362,
+          "calls_per_started_workflow": 7.8587096774193546,
+          "elapsed_ms": 28658.570587,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "SELECT @@`max_allowed_packet`",
+          "calls": 29,
+          "calls_per_started_workflow": 0.00935483870967742,
+          "elapsed_ms": 2.448741,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "SET `transaction_isolation` = ?",
+          "calls": 29,
+          "calls_per_started_workflow": 0.00935483870967742,
+          "elapsed_ms": 1.342858,
+          "lock_ms": 0.0,
+          "errors": 0
+        }
+      ],
+      "sql_prepared": [
+        {
+          "sql": "INSERT INTO history_node(shard_id,tree_id,branch_id,node_id,txn_id,data,data_encoding) VALUES(?,?,?,?,?,?,?)",
+          "calls_lower_bound": 18842,
+          "elapsed_ms_lower_bound": 20309.506343,
+          "lock_ms_lower_bound": 15.229,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT range_id FROM shards WHERE shard_id=? LOCK IN SHARE MODE",
+          "calls_lower_bound": 18842,
+          "elapsed_ms_lower_bound": 1531.719429,
+          "lock_ms_lower_bound": 15.395,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "UPDATE current_executions SET run_id=?,create_request_id=?,state=?,close_status=?,start_version=?,last_write_version=? WHERE shard_id=? AND domain_id=? AND workflow_id=?",
+          "calls_lower_bound": 15741,
+          "elapsed_ms_lower_bound": 1569.620961,
+          "lock_ms_lower_bound": 5.096,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT run_id FROM current_executions WHERE shard_id=? AND domain_id=? AND workflow_id=? FOR UPDATE",
+          "calls_lower_bound": 15741,
+          "elapsed_ms_lower_bound": 1415.871306,
+          "lock_ms_lower_bound": 6.886,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT next_event_id FROM executions WHERE shard_id = ? AND domain_id = ? AND workflow_id = ? AND run_id = ? FOR UPDATE",
+          "calls_lower_bound": 15741,
+          "elapsed_ms_lower_bound": 1479.712069,
+          "lock_ms_lower_bound": 5.543,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "UPDATE executions SET next_event_id = ?, last_write_version = ?, data = ?, data_encoding = ? WHERE shard_id = ? AND domain_id = ? AND workflow_id = ? AND run_id = ?",
+          "calls_lower_bound": 15741,
+          "elapsed_ms_lower_bound": 2400.45707,
+          "lock_ms_lower_bound": 5.575,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "INSERT INTO history_tree(shard_id,tree_id,branch_id,data,data_encoding) VALUES(?,?,?,?,?)",
+          "calls_lower_bound": 3101,
+          "elapsed_ms_lower_bound": 361.988654,
+          "lock_ms_lower_bound": 1.34,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT range_id FROM task_lists WHERE shard_id = ? AND domain_id = ? AND name = ? AND task_type = ? FOR UPDATE",
+          "calls_lower_bound": 1703,
+          "elapsed_ms_lower_bound": 172.614861,
+          "lock_ms_lower_bound": 0.71,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT range_id FROM shards WHERE shard_id = ? FOR UPDATE",
+          "calls_lower_bound": 5,
+          "elapsed_ms_lower_bound": 0.23866,
+          "lock_ms_lower_bound": 0.003,
+          "errors_lower_bound": 0
+        }
+      ]
+    },
+    {
+      "rep": 1,
+      "arm": "control",
+      "concurrency": 128,
+      "successes": 3000,
+      "errors": 0,
+      "workflows_per_s": 80.67534219608117,
+      "elapsed_s": 37.18608336,
+      "central_50pct_completions_s": 17.851143008,
+      "central_50pct_workflows_per_s": 84.02823277634234,
+      "p95_ms": 2887.548977,
+      "p99_ms": 2969.886216,
+      "slow_history_samples": 150,
+      "slow_median_fraction_waiting_for_decision_start": 0.9725025260978881,
+      "mysql_image": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "components": {
+        "frontend": {
+          "cpu_s_per_1000": 2.82498,
+          "average_cpu_cores": 0.2273929934550501,
+          "sampled_peak_mib": 31.265625,
+          "throttled_s": 0.0
+        },
+        "matching": {
+          "cpu_s_per_1000": 2.122084,
+          "average_cpu_cores": 0.1708143183750209,
+          "sampled_peak_mib": 29.375,
+          "throttled_s": 0.0
+        },
+        "history": {
+          "cpu_s_per_1000": 6.410231,
+          "average_cpu_cores": 0.5159829860134795,
+          "sampled_peak_mib": 121.68359375,
+          "throttled_s": 0.0
+        },
+        "worker": {
+          "cpu_s_per_1000": 0.046921000000000004,
+          "average_cpu_cores": 0.0037768432505378468,
+          "sampled_peak_mib": 64.00390625,
+          "throttled_s": 0.0
+        },
+        "mysql": {
+          "cpu_s_per_1000": 17.112767666666667,
+          "average_cpu_cores": 1.380578387430367,
+          "throttled_s": 25.477183,
+          "throttled_periods": 234,
+          "periods": 372,
+          "largest_endpoint_mib": 964.53515625,
+          "sampled_peak_mib": 965.828125,
+          "sampled_peak_anon_mib": 523.85546875
+        },
+        "driver": {
+          "cpu_s_per_1000_upper": 1.85,
+          "average_cpu_cores_upper": 0.14924938306275018,
+          "lifetime_peak_rss_mib": 36.953125
+        }
+      },
+      "mysql_status": {
+        "delta": {
+          "Bytes_received": 73398015,
+          "Bytes_sent": 79135512,
+          "Com_commit": 24481,
+          "Com_delete": 3181,
+          "Com_insert": 61090,
+          "Com_select": 113327,
+          "Com_stmt_execute": 213125,
+          "Com_stmt_prepare": 5430,
+          "Com_update": 31496,
+          "Questions": 271350,
+          "Innodb_buffer_pool_read_requests": 1485771,
+          "Innodb_buffer_pool_reads": 5,
+          "Innodb_buffer_pool_wait_free": 0,
+          "Innodb_data_fsyncs": 70925,
+          "Innodb_log_waits": 0,
+          "Innodb_log_writes": 202305,
+          "Innodb_os_log_fsyncs": 63130,
+          "Innodb_row_lock_time": 2,
+          "Innodb_row_lock_waits": 1
+        },
+        "settings": {
+          "version": "8.0.46",
+          "innodb_flush_log_at_trx_commit": "1",
+          "sync_binlog": "1",
+          "log_bin": "1"
+        }
+      },
+      "mysql_pool": {
+        "accounts": [
+          {
+            "user": "event_scheduler",
+            "host": "localhost",
+            "service": null,
+            "open_before": 1,
+            "open_after": 1,
+            "new": 0,
+            "disconnected": 0,
+            "commands": {}
+          },
+          {
+            "user": "root",
+            "host": "127.0.0.1",
+            "service": null,
+            "open_before": 0,
+            "open_after": 0,
+            "new": 8,
+            "disconnected": 8,
+            "commands": {
+              "statement/com/Ping": 8,
+              "statement/com/Quit": 8
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.3",
+            "service": "history",
+            "open_before": 4,
+            "open_after": 24,
+            "new": 2377,
+            "disconnected": 2357,
+            "commands": {
+              "statement/com/Close stmt": 2839,
+              "statement/com/Execute": 191837,
+              "statement/com/Ping": 0,
+              "statement/com/Prepare": 3348,
+              "statement/com/Quit": 2356,
+              "statement/com/Reset Connection": 11,
+              "statement/sql/commit": 21952,
+              "statement/sql/select": 2377
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.4",
+            "service": "matching",
+            "open_before": 4,
+            "open_after": 4,
+            "new": 13,
+            "disconnected": 13,
+            "commands": {
+              "statement/com/Close stmt": 22,
+              "statement/com/Execute": 11742,
+              "statement/com/Prepare": 2035,
+              "statement/com/Quit": 13,
+              "statement/com/Reset Connection": 2012,
+              "statement/sql/commit": 2529,
+              "statement/sql/select": 13
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.5",
+            "service": "worker",
+            "open_before": 3,
+            "open_after": 3,
+            "new": 0,
+            "disconnected": 0,
+            "commands": {
+              "statement/com/Execute": 22,
+              "statement/com/Prepare": 22,
+              "statement/com/Reset Connection": 22,
+              "statement/sql/commit": 0,
+              "statement/sql/select": 0
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.6",
+            "service": "frontend",
+            "open_before": 3,
+            "open_after": 4,
+            "new": 11,
+            "disconnected": 10,
+            "commands": {
+              "statement/com/Close stmt": 14,
+              "statement/com/Execute": 9523,
+              "statement/com/Prepare": 25,
+              "statement/com/Quit": 10,
+              "statement/com/Reset Connection": 11,
+              "statement/sql/commit": 0,
+              "statement/sql/select": 11
+            }
+          },
+          {
+            "user": "root",
+            "host": "localhost",
+            "service": null,
+            "open_before": 1,
+            "open_after": 1,
+            "new": 4,
+            "disconnected": 4,
+            "commands": {
+              "statement/com/Quit": 4,
+              "statement/sql/select": 10
+            }
+          }
+        ],
+        "setup": [
+          {
+            "schema": "cadence",
+            "sql": "SELECT @@`max_allowed_packet`",
+            "calls": 40,
+            "elapsed_ms": 10.094385
+          },
+          {
+            "schema": "cadence",
+            "sql": "SELECT @@`max_allowed_packet` , @@`wait_timeout` , @@SOCKET",
+            "calls": 5,
+            "elapsed_ms": 0.35116
+          },
+          {
+            "schema": "cadence_visibility",
+            "sql": "SELECT @@`max_allowed_packet`",
+            "calls": 2356,
+            "elapsed_ms": 514.702894
+          }
+        ],
+        "status_delta": {
+          "Aborted_clients": 0,
+          "Aborted_connects": 0,
+          "Com_stmt_close": 2876,
+          "Connection_errors_max_connections": 0,
+          "Connections": 2413,
+          "Performance_schema_accounts_lost": 0,
+          "Performance_schema_digest_lost": 0
+        },
+        "max_used_connections": 45,
+        "rendered_store_config": {
+          "frontend": [
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ],
+          "matching": [
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ],
+          "history": [
+            "                maxIdleConns: 20",
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ],
+          "worker": [
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ]
+        },
+        "sampled_service_anon_mib": {
+          "frontend": 29.46484375,
+          "matching": 25.63671875,
+          "history": 118.1875,
+          "worker": 62.1484375
+        }
+      },
+      "sql_digests": [
+        {
+          "schema": "cadence",
+          "sql": "START TRANSACTION",
+          "calls": 24479,
+          "calls_per_started_workflow": 7.896451612903226,
+          "elapsed_ms": 1317.152073,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "COMMIT",
+          "calls": 24466,
+          "calls_per_started_workflow": 7.892258064516129,
+          "elapsed_ms": 46344.40768,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "SET `transaction_isolation` = ?",
+          "calls": 45,
+          "calls_per_started_workflow": 0.014516129032258065,
+          "elapsed_ms": 3.182196,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "SELECT @@`max_allowed_packet`",
+          "calls": 40,
+          "calls_per_started_workflow": 0.012903225806451613,
+          "elapsed_ms": 10.094385,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "SELECT @@`max_allowed_packet` , @@`wait_timeout` , @@SOCKET",
+          "calls": 5,
+          "calls_per_started_workflow": 0.0016129032258064516,
+          "elapsed_ms": 0.35116,
+          "lock_ms": 0.0,
+          "errors": 0
+        }
+      ],
+      "sql_prepared": [
+        {
+          "sql": "INSERT INTO history_node(shard_id,tree_id,branch_id,node_id,txn_id,data,data_encoding) VALUES(?,?,?,?,?,?,?)",
+          "calls_lower_bound": 18668,
+          "elapsed_ms_lower_bound": 35449.634364,
+          "lock_ms_lower_bound": 17.277,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT range_id FROM shards WHERE shard_id=? LOCK IN SHARE MODE",
+          "calls_lower_bound": 18664,
+          "elapsed_ms_lower_bound": 2095.128276,
+          "lock_ms_lower_bound": 15.82,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT shard_id,domain_id,workflow_id,run_id,create_request_id,state,close_status,start_version,last_write_version FROM current_executions WHERE shard_id=? AND domain_id=? AND workflow_id=? FOR UPDATE",
+          "calls_lower_bound": 15600,
+          "elapsed_ms_lower_bound": 2263.991033,
+          "lock_ms_lower_bound": 7.333,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "UPDATE current_executions SET run_id=?,create_request_id=?,state=?,close_status=?,start_version=?,last_write_version=? WHERE shard_id=? AND domain_id=? AND workflow_id=?",
+          "calls_lower_bound": 15600,
+          "elapsed_ms_lower_bound": 2465.734918,
+          "lock_ms_lower_bound": 6.491,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT next_event_id FROM executions WHERE shard_id = ? AND domain_id = ? AND workflow_id = ? AND run_id = ? FOR UPDATE",
+          "calls_lower_bound": 15600,
+          "elapsed_ms_lower_bound": 2304.308449,
+          "lock_ms_lower_bound": 6.37,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "UPDATE executions SET next_event_id = ?, last_write_version = ?, data = ?, data_encoding = ? WHERE shard_id = ? AND domain_id = ? AND workflow_id = ? AND run_id = ?",
+          "calls_lower_bound": 15600,
+          "elapsed_ms_lower_bound": 3685.464608,
+          "lock_ms_lower_bound": 6.191,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "INSERT INTO history_tree(shard_id,tree_id,branch_id,data,data_encoding) VALUES(?,?,?,?,?)",
+          "calls_lower_bound": 3074,
+          "elapsed_ms_lower_bound": 498.781704,
+          "lock_ms_lower_bound": 1.484,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT range_id FROM task_lists WHERE shard_id = ? AND domain_id = ? AND name = ? AND task_type = ? FOR UPDATE",
+          "calls_lower_bound": 1481,
+          "elapsed_ms_lower_bound": 212.507243,
+          "lock_ms_lower_bound": 0.695,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT range_id FROM shards WHERE shard_id = ? FOR UPDATE",
+          "calls_lower_bound": 4,
+          "elapsed_ms_lower_bound": 3.072279,
+          "lock_ms_lower_bound": 2.75,
+          "errors_lower_bound": 0
+        }
+      ]
+    },
+    {
+      "rep": 1,
+      "arm": "rust",
+      "concurrency": 128,
+      "successes": 3000,
+      "errors": 0,
+      "workflows_per_s": 118.3122253681092,
+      "elapsed_s": 25.356635721,
+      "central_50pct_completions_s": 12.361603203,
+      "central_50pct_workflows_per_s": 121.34348396136592,
+      "p95_ms": 1755.0401849999998,
+      "p99_ms": 1868.85883,
+      "slow_history_samples": 150,
+      "slow_median_fraction_waiting_for_decision_start": 0.9804077035558255,
+      "mysql_image": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "components": {
+        "frontend": {
+          "cpu_s_per_1000": 2.7434803333333337,
+          "average_cpu_cores": 0.32277639271580855,
+          "sampled_peak_mib": 31.18359375,
+          "throttled_s": 0.0
+        },
+        "matching": {
+          "cpu_s_per_1000": 2.0296519999999996,
+          "average_cpu_cores": 0.2387929459776552,
+          "sampled_peak_mib": 27.86328125,
+          "throttled_s": 0.0
+        },
+        "history": {
+          "cpu_s_per_1000": 6.002364666666666,
+          "average_cpu_cores": 0.7061911803528486,
+          "sampled_peak_mib": 124.49609375,
+          "throttled_s": 0.0
+        },
+        "worker": {
+          "cpu_s_per_1000": 0.031897,
+          "average_cpu_cores": 0.003752751012414576,
+          "sampled_peak_mib": 63.93359375,
+          "throttled_s": 0.0
+        },
+        "mysql": {
+          "cpu_s_per_1000": 9.587344333333334,
+          "average_cpu_cores": 1.1343000434469979,
+          "throttled_s": 0.0,
+          "throttled_periods": 0,
+          "periods": 255,
+          "largest_endpoint_mib": 956.99609375,
+          "sampled_peak_mib": 956.99609375,
+          "sampled_peak_anon_mib": 516.59765625
+        },
+        "driver": {
+          "cpu_s_per_1000_upper": 1.8366666666666667,
+          "average_cpu_cores_upper": 0.21730012059276055,
+          "lifetime_peak_rss_mib": 36.67578125
+        }
+      },
+      "mysql_status": {
+        "delta": {
+          "Bytes_received": 72967796,
+          "Bytes_sent": 63952303,
+          "Com_commit": 24433,
+          "Com_delete": 3179,
+          "Com_insert": 60409,
+          "Com_select": 112186,
+          "Com_stmt_execute": 211190,
+          "Com_stmt_prepare": 3651,
+          "Com_update": 31480,
+          "Questions": 268027,
+          "Innodb_buffer_pool_read_requests": 1374423,
+          "Innodb_buffer_pool_reads": 5,
+          "Innodb_buffer_pool_wait_free": 0,
+          "Innodb_data_fsyncs": 58755,
+          "Innodb_log_waits": 0,
+          "Innodb_log_writes": 86552,
+          "Innodb_os_log_fsyncs": 52447,
+          "Innodb_row_lock_time": 1,
+          "Innodb_row_lock_waits": 1
+        },
+        "settings": {
+          "version": "8.0.46",
+          "innodb_flush_log_at_trx_commit": "1",
+          "sync_binlog": "1",
+          "log_bin": "1"
+        }
+      },
+      "mysql_pool": {
+        "accounts": [
+          {
+            "user": "event_scheduler",
+            "host": "localhost",
+            "service": null,
+            "open_before": 1,
+            "open_after": 1,
+            "new": 0,
+            "disconnected": 0,
+            "commands": {}
+          },
+          {
+            "user": "root",
+            "host": "127.0.0.1",
+            "service": null,
+            "open_before": 0,
+            "open_after": 0,
+            "new": 5,
+            "disconnected": 5,
+            "commands": {
+              "statement/com/Ping": 5,
+              "statement/com/Quit": 5
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.3",
+            "service": "history",
+            "open_before": 4,
+            "open_after": 22,
+            "new": 2465,
+            "disconnected": 2447,
+            "commands": {
+              "statement/com/Close stmt": 2678,
+              "statement/com/Execute": 192261,
+              "statement/com/Ping": 0,
+              "statement/com/Prepare": 3114,
+              "statement/com/Quit": 2446,
+              "statement/com/Reset Connection": 9,
+              "statement/sql/commit": 21944,
+              "statement/sql/select": 2463
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.4",
+            "service": "frontend",
+            "open_before": 3,
+            "open_after": 4,
+            "new": 10,
+            "disconnected": 9,
+            "commands": {
+              "statement/com/Close stmt": 9,
+              "statement/com/Execute": 9505,
+              "statement/com/Prepare": 19,
+              "statement/com/Quit": 9,
+              "statement/com/Reset Connection": 7,
+              "statement/sql/commit": 0,
+              "statement/sql/select": 10
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.5",
+            "service": "worker",
+            "open_before": 3,
+            "open_after": 3,
+            "new": 0,
+            "disconnected": 0,
+            "commands": {
+              "statement/com/Execute": 13,
+              "statement/com/Prepare": 13,
+              "statement/com/Reset Connection": 13,
+              "statement/sql/commit": 0,
+              "statement/sql/select": 0
+            }
+          },
+          {
+            "user": "root",
+            "host": "172.18.0.6",
+            "service": "matching",
+            "open_before": 4,
+            "open_after": 4,
+            "new": 12,
+            "disconnected": 12,
+            "commands": {
+              "statement/com/Close stmt": 27,
+              "statement/com/Execute": 9457,
+              "statement/com/Prepare": 504,
+              "statement/com/Quit": 12,
+              "statement/com/Reset Connection": 475,
+              "statement/sql/commit": 2489,
+              "statement/sql/select": 12
+            }
+          },
+          {
+            "user": "root",
+            "host": "localhost",
+            "service": null,
+            "open_before": 1,
+            "open_after": 1,
+            "new": 4,
+            "disconnected": 4,
+            "commands": {
+              "statement/com/Quit": 4,
+              "statement/sql/select": 10
+            }
+          }
+        ],
+        "setup": [
+          {
+            "schema": "cadence",
+            "sql": "SELECT @@`max_allowed_packet`",
+            "calls": 32,
+            "elapsed_ms": 3.90813
+          },
+          {
+            "schema": "cadence",
+            "sql": "SELECT @@`max_allowed_packet` , @@`wait_timeout` , @@SOCKET",
+            "calls": 6,
+            "elapsed_ms": 0.987016
+          },
+          {
+            "schema": "cadence_visibility",
+            "sql": "SELECT @@`max_allowed_packet`",
+            "calls": 2450,
+            "elapsed_ms": 339.65487
+          }
+        ],
+        "status_delta": {
+          "Aborted_clients": 0,
+          "Aborted_connects": 0,
+          "Com_stmt_close": 2715,
+          "Connection_errors_max_connections": 0,
+          "Connections": 2497,
+          "Performance_schema_accounts_lost": 0,
+          "Performance_schema_digest_lost": 0
+        },
+        "max_used_connections": 43,
+        "rendered_store_config": {
+          "frontend": [
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ],
+          "matching": [
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ],
+          "history": [
+            "                maxIdleConns: 20",
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ],
+          "worker": [
+            "                databaseName: cadence",
+            "                databaseName: cadence_visibility"
+          ]
+        },
+        "sampled_service_anon_mib": {
+          "frontend": 29.16015625,
+          "matching": 24.66796875,
+          "history": 120.9609375,
+          "worker": 62.08984375
+        }
+      },
+      "sql_digests": [
+        {
+          "schema": "cadence",
+          "sql": "START TRANSACTION",
+          "calls": 24433,
+          "calls_per_started_workflow": 7.881612903225807,
+          "elapsed_ms": 935.564179,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "COMMIT",
+          "calls": 24414,
+          "calls_per_started_workflow": 7.8754838709677415,
+          "elapsed_ms": 28025.828776,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "SET `transaction_isolation` = ?",
+          "calls": 38,
+          "calls_per_started_workflow": 0.012258064516129033,
+          "elapsed_ms": 2.606009,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "SELECT @@`max_allowed_packet`",
+          "calls": 32,
+          "calls_per_started_workflow": 0.01032258064516129,
+          "elapsed_ms": 3.90813,
+          "lock_ms": 0.0,
+          "errors": 0
+        },
+        {
+          "schema": "cadence",
+          "sql": "SELECT @@`max_allowed_packet` , @@`wait_timeout` , @@SOCKET",
+          "calls": 6,
+          "calls_per_started_workflow": 0.001935483870967742,
+          "elapsed_ms": 0.987016,
+          "lock_ms": 0.0,
+          "errors": 0
+        }
+      ],
+      "sql_prepared": [
+        {
+          "sql": "INSERT INTO history_node(shard_id,tree_id,branch_id,node_id,txn_id,data,data_encoding) VALUES(?,?,?,?,?,?,?)",
+          "calls_lower_bound": 18835,
+          "elapsed_ms_lower_bound": 19979.61418,
+          "lock_ms_lower_bound": 17.653,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT range_id FROM shards WHERE shard_id=? LOCK IN SHARE MODE",
+          "calls_lower_bound": 18835,
+          "elapsed_ms_lower_bound": 1605.916854,
+          "lock_ms_lower_bound": 14.25,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "UPDATE current_executions SET run_id=?,create_request_id=?,state=?,close_status=?,start_version=?,last_write_version=? WHERE shard_id=? AND domain_id=? AND workflow_id=?",
+          "calls_lower_bound": 15734,
+          "elapsed_ms_lower_bound": 1685.835986,
+          "lock_ms_lower_bound": 5.444,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT next_event_id FROM executions WHERE shard_id = ? AND domain_id = ? AND workflow_id = ? AND run_id = ? FOR UPDATE",
+          "calls_lower_bound": 15734,
+          "elapsed_ms_lower_bound": 1591.906808,
+          "lock_ms_lower_bound": 5.705,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "UPDATE executions SET next_event_id = ?, last_write_version = ?, data = ?, data_encoding = ? WHERE shard_id = ? AND domain_id = ? AND workflow_id = ? AND run_id = ?",
+          "calls_lower_bound": 15734,
+          "elapsed_ms_lower_bound": 2531.164647,
+          "lock_ms_lower_bound": 5.664,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT run_id FROM current_executions WHERE shard_id=? AND domain_id=? AND workflow_id=? FOR UPDATE",
+          "calls_lower_bound": 15734,
+          "elapsed_ms_lower_bound": 1506.563901,
+          "lock_ms_lower_bound": 7.599,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "INSERT INTO history_tree(shard_id,tree_id,branch_id,data,data_encoding) VALUES(?,?,?,?,?)",
+          "calls_lower_bound": 3101,
+          "elapsed_ms_lower_bound": 325.483949,
+          "lock_ms_lower_bound": 1.401,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT range_id FROM task_lists WHERE shard_id = ? AND domain_id = ? AND name = ? AND task_type = ? FOR UPDATE",
+          "calls_lower_bound": 1346,
+          "elapsed_ms_lower_bound": 148.432808,
+          "lock_ms_lower_bound": 0.567,
+          "errors_lower_bound": 0
+        },
+        {
+          "sql": "SELECT range_id FROM shards WHERE shard_id = ? FOR UPDATE",
+          "calls_lower_bound": 8,
+          "elapsed_ms_lower_bound": 2.078009,
+          "lock_ms_lower_bound": 1.488,
+          "errors_lower_bound": 0
+        }
+      ]
+    }
+  ],
+  "slow_workflow_trace": {}
+}

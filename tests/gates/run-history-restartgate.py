@@ -196,8 +196,12 @@ assert not re.search(r'(?m)^histograms:', rt)
 # Go emits cadence_latency_ns only when histogram migration allows it (default "timer").
 rt = rt.rstrip('\n') + '\nhistograms:\n  default: both\n' + async_yaml
 (work / 'rust.yaml').write_text(rt)
+history_config, history_rt = work / 'rust.yaml', rt
+if os.environ.get('CADENCE_GATE_HISTORY_MYSQL_IDLE20') == 'true':
+    from history_mysql_idle import history_mysql_idle20
+    history_config, history_rt = history_mysql_idle20(work, rt, plugin)
 if args.rust_history_binary and args.two_history:
-    rt2 = rt
+    rt2 = history_rt
     for a, b in [('HISTORY_PORT_GRPC', 'HISTORY2_PORT_GRPC'), ('HISTORY_PORT_PPROF', 'HISTORY2_PORT_PPROF'), ('HISTORY_PORT', 'HISTORY2_PORT')]:
         # Change this host's listener only; bootstrap seeds must still include both hosts.
         rt2 = re.sub(r'(?m)^(      (?:port|grpcPort): )' + ports[a] + r'$',
@@ -303,7 +307,7 @@ try:
         if not ready:
             raise SystemExit(1)
         history_cmd = lambda cfg: [args.rust_history_binary, '--config', cfg, '--root', work, 'start', '--services', 'history']
-        start(history_name, history_cmd(work / 'rust.yaml'))
+        start(history_name, history_cmd(history_config))
         history2_cmd = lambda: history_cmd(work / 'rust-history2.yaml')
         (work / 'service-stack.json').write_text(json.dumps({
             'history': 'rust', 'frontend': 'rust', 'matching': 'rust', 'worker': 'go',
@@ -368,7 +372,7 @@ try:
     drv = subprocess.Popen([str(args.driver)], cwd=work, stdout=(work / 'soak-driver.log').open('w'), stderr=subprocess.STDOUT, env=env, start_new_session=True)
     procs['sdk-driver'] = drv
     driver_log = work / 'soak-driver.log'
-    hist_cmds = {history_name: lambda: history_cmd(work / 'rust.yaml'), history2_name: history2_cmd}
+    hist_cmds = {history_name: lambda: history_cmd(history_config), history2_name: history2_cmd}
     hist_ports = {history_name: 'HISTORY_PORT_GRPC', history2_name: 'HISTORY2_PORT_GRPC'}
     expected_down = set()
     def driver_stats():

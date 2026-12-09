@@ -30,7 +30,7 @@ Both runs use candidate head `5e9ecf65ac2792e670b233330bffd58fe4e7f21c`.
 | Run | Scope | Conclusion |
 | --- | --- | --- |
 | [48371418066](https://github.com/auenkr/cadence-rust/actions/runs/48371418066) | Fresh targeted formatting, Clippy and cadence-persistence tests | Success |
-| [48371417330](https://github.com/auenkr/cadence-rust/actions/runs/48371417330) | Same-run alternating MySQL History benchmark | In progress |
+| [48371417330](https://github.com/auenkr/cadence-rust/actions/runs/48371417330) | Same-run alternating MySQL History benchmark | Success |
 
 The 37 existing Python benchmark-tool unit tests passed before dispatch. No Cargo, Go or Docker commands ran locally.
 
@@ -39,3 +39,27 @@ The targeted run passed hosted formatting and clean-target Clippy with warnings 
 To read the candidate benchmark, first confirm zero failed workflows, the old and new lock projections in their respective prepared-statement snapshots, matching runtime hashes for the peer services, and the same pool and durability settings. Compare MySQL bytes sent per workflow as a mechanism check, and History CPU, full-window rate and p95/p99 as the performance decision. A repeatable gain across both pairs with comparable tails would justify broader validation. A change confined to fewer response bytes, or latency regressions in either pair that outweigh the gain, would leave the experiment on this branch.
 
 The paired run's control build passed. Its 51.9 MB [artifact](https://github.com/auenkr/cadence-rust/actions/runs/48371417330/artifacts/16324363504) contains the History executable and compiler version, with the full control head `cd06e5e554c5053c65112eba2f975d2d798106ea` recorded alongside. The extracted binary SHA256 is `48e6a8366b2bbc74146e91dd70e99156a609d195eb81f127b1f53a151c430ca0`, identical to the prior thin-LTO control build. The next job builds the candidate and runs the workloads.
+
+## Paired result
+
+The four cells ran on one AMD EPYC 9V45 standard runner, at c128 with 100 warmup and 3,000 measured echo workflows in each cell. Each cell completed all 3,000 measured workflows with zero errors. A fresh MySQL container was used in every cell. Each reported MySQL 8.0.46 with durability settings `1/1/1`, and History's rendered default store had idle 20 and max-open unset in all cells. The prepared snapshots showed the full-row lock in both control cells and the `run_id` lock in both candidate cells, with 15,600–15,741 observed executions and zero statement errors. Snapshot counts cover surviving prepared statements only. Global byte counts include warmup, follow-up and background traffic. [Raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48371417330/artifacts/16332765431) · [Verified extraction](v051-throughput/history-current-run-projection-paired.json)
+
+| Pair and execution order | Full / middle-half workflows/s | p95 / p99 ms | MySQL / History / total CPU-s per 1,000 | MySQL bytes sent | Prepared executes / prepares / explicit commits |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 control | 116.62 / 115.65 | 1,553 / 1,644 | 9.62 / 5.92 / 20.28 | 77,324,289 | 212,517 / 3,170 / 24,827 |
+| 1 candidate | 122.97 / 122.38 | 1,520 / 1,585 | 9.33 / 5.68 / 19.55 | 63,602,585 | 210,980 / 3,454 / 24,372 |
+| 2 candidate | 118.31 / 121.34 | 1,755 / 1,869 | 9.59 / 6.00 / 20.39 | 63,952,303 | 211,190 / 3,651 / 24,433 |
+| 2 control | 80.68 / 84.03 | 2,888 / 2,970 | 17.11 / 6.41 / 28.52 | 79,135,512 | 213,125 / 5,430 / 24,481 |
+
+MySQL bytes sent fell 17.75% and 19.19%. History CPU per 1,000 fell 3.93% and 6.36%. In pair 1, full-window throughput rose 5.44%, middle-half throughput rose 5.82%, and p95/p99 fell 2.14%/3.56%. The second control was MySQL CPU-throttled for 234 of its 372 observed cgroup periods, totaling 25.48 throttle seconds, versus 0 of 255 in the matching candidate. Each cell in the first pair had no more than two throttle periods. The second pair's +46.65% full-window increase is confounded by the unusual control. The repeatable byte and History CPU reductions and the first pair's favorable throughput and tails support proceeding to compatibility and recovery validation.
+
+| Runtime | SHA256 |
+| --- | --- |
+| Control History | `48e6a8366b2bbc74146e91dd70e99156a609d195eb81f127b1f53a151c430ca0` |
+| Candidate History | `174d6236b7cf2af6c442ee091b95c695a92839f464c390cc2197fe826b645a81` |
+| Shared Frontend and Matching | `5ca95c7d93eb691e07c72eb79260c1515f99b85a088f02336cc5bd297a90084a` |
+| Shared Worker | `213f457606b16fcda50245b965c630ea146542b73be311957997dfc060833385` |
+| SDK driver | `b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7` |
+| Re-extracted evidence JSON | `aa38407247653fe336cbf2ab3b421403176be1c6d04adfa6b83abc5dc3f498b6` |
+
+Total CPU combines MySQL and the four service containers. The paired verifier confirmed alternating order, workload outcomes, pool config, resource limits and image identity. Independently re-extracted JSON matched the hosted summary byte for byte.

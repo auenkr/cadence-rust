@@ -463,8 +463,12 @@ assert not re.search(r'(?m)^histograms:', rt)
 # Go emits cadence_latency_ns only when histogram migration allows it (default "timer").
 rt = rt.rstrip('\n') + '\nhistograms:\n  default: both\n' + async_yaml
 (work / 'rust.yaml').write_text(rt)
+history_config, history_rt = work / 'rust.yaml', rt
+if os.environ.get('CADENCE_GATE_HISTORY_MYSQL_IDLE20') == 'true':
+    from history_mysql_idle import history_mysql_idle20
+    history_config, history_rt = history_mysql_idle20(work, rt, plugin)
 if args.rust_history_binary and args.two_history:
-    rt2 = rt
+    rt2 = history_rt
     for a, b in [('HISTORY_PORT_GRPC', 'HISTORY2_PORT_GRPC'), ('HISTORY_PORT_PPROF', 'HISTORY2_PORT_PPROF'), ('HISTORY_PORT', 'HISTORY2_PORT')]:
         # Change this host's listener only; bootstrap seeds must still include both hosts.
         rt2 = re.sub(r'(?m)^(      (?:port|grpcPort): )' + ports[a] + r'$',
@@ -1429,7 +1433,7 @@ try:
             if not ready:
                 raise SystemExit(1)
         history_cmd = lambda cfg: [args.rust_history_binary, '--config', cfg, '--root', work, 'start', '--services', 'history']
-        start(history_name, history_cmd(work / 'rust.yaml'))
+        start(history_name, history_cmd(history_config))
         history2_cmd = lambda: history_cmd(work / 'rust-history2.yaml')
     else:
         ready = wait_port(ports['HISTORY_PORT_GRPC'], 240, history_name)
@@ -2001,7 +2005,7 @@ try:
                         kill(history2_name)
                     record('recover-killall-history-killed', True)
                     time.sleep(5)
-                    ok = start_history(history_name, history_cmd(work / 'rust.yaml'))
+                    ok = start_history(history_name, history_cmd(history_config))
                     if args.two_history:
                         ok = start_history(history2_name, history2_cmd()) and ok
                     record('recover-killall-history-restarted-listening', ok)
@@ -2030,7 +2034,7 @@ try:
                     record('recover-killprimary-killed', True)
                     time.sleep(25)  # shards move to the surviving host
                     record(f'{history2_name}-alive-during-killprimary', procs[history2_name].poll() is None)
-                    ok = start_history(history_name, history_cmd(work / 'rust.yaml'))
+                    ok = start_history(history_name, history_cmd(history_config))
                     record('recover-killprimary-restarted-listening', ok)
                     time.sleep(30)
                 (rmarks / f'{rd}-done').write_text('x')
