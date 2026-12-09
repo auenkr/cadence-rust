@@ -385,7 +385,10 @@ async fn mongodb_workflow_stores_after_restart() {
     domains.delete_domain(&domain.info.uuid).unwrap();
     assert!(domains.get_domain(Some("updated"), None).is_err());
     assert_eq!(domains.get_metadata_version().unwrap(), 4);
-    use cadence_persistence::{history_contract::VISIBILITY_TASK_CATEGORY, history_task_sql::HistoryTaskQuery, mongodb::MongoHistoryTaskStore};
+    use cadence_persistence::{
+        history_contract::VISIBILITY_TASK_CATEGORY, history_task_sql::HistoryTaskQuery,
+        mongodb::MongoHistoryTaskStore,
+    };
     let history_tasks = MongoHistoryTaskStore::open(&db).unwrap();
     let query = HistoryTaskQuery {
         shard_id: 3,
@@ -395,9 +398,18 @@ async fn mongodb_workflow_stores_after_restart() {
         page_size: 1,
         ..Default::default()
     };
-    assert_eq!(history_tasks.get_page(query.clone()).await.unwrap().tasks[0].task_id, 11);
-    assert_eq!(history_tasks.range_complete(query.clone()).await.unwrap(), 1);
-    assert_eq!(history_tasks.get_page(query).await.unwrap().tasks[0].task_id, 12);
+    assert_eq!(
+        history_tasks.get_page(query.clone()).await.unwrap().tasks[0].task_id,
+        11
+    );
+    assert_eq!(
+        history_tasks.range_complete(query.clone()).await.unwrap(),
+        1
+    );
+    assert_eq!(
+        history_tasks.get_page(query).await.unwrap().tasks[0].task_id,
+        12
+    );
     db.teardown_test_database().unwrap();
 }
 
@@ -627,25 +639,38 @@ async fn exercise_history_tasks(db: &MongoDb) {
         mongodb::MongoHistoryTaskStore,
     };
     let tasks = MongoHistoryTaskStore::open(db).unwrap();
-    let timer = HistoryTaskCategory { category_type: 2, category_id: 2 };
+    let timer = HistoryTaskCategory {
+        category_type: 2,
+        category_id: 2,
+    };
     let task = |id: i64, timestamp| Task {
         task_id: id,
         task_type: 1,
         visibility_timestamp_unix_nanos: timestamp,
-        data: DataBlob { data: id.to_be_bytes().to_vec(), encoding: "thriftrw".into() },
+        data: DataBlob {
+            data: id.to_be_bytes().to_vec(),
+            encoding: "thriftrw".into(),
+        },
     };
     let batch = CreateHistoryTasksRequest {
         shard_id: 3,
         range_id: 1,
         tasks_by_category: std::collections::BTreeMap::from([
             (VISIBILITY_TASK_CATEGORY, vec![task(11, 100), task(12, 110)]),
-            (timer.clone(), vec![task(21, 1000), task(22, 1000), task(23, 1001)]),
+            (
+                timer.clone(),
+                vec![task(21, 1000), task(22, 1000), task(23, 1001)],
+            ),
         ]),
         ..Default::default()
     };
     assert_eq!(
         tasks.create_history_tasks(batch.clone()).await.unwrap_err(),
-        PersistenceError::ShardOwnershipLost { shard_id: 3, expected_range_id: 1, actual_range_id: 2 }
+        PersistenceError::ShardOwnershipLost {
+            shard_id: 3,
+            expected_range_id: 1,
+            actual_range_id: 2
+        }
     );
     let query = HistoryTaskQuery {
         shard_id: 3,
@@ -655,18 +680,32 @@ async fn exercise_history_tasks(db: &MongoDb) {
         page_size: 1,
         ..Default::default()
     };
-    assert!(tasks.get_page(query.clone()).await.unwrap().tasks.is_empty());
-    let current = CreateHistoryTasksRequest { range_id: 2, ..batch };
+    assert!(tasks
+        .get_page(query.clone())
+        .await
+        .unwrap()
+        .tasks
+        .is_empty());
+    let current = CreateHistoryTasksRequest {
+        range_id: 2,
+        ..batch
+    };
     tasks.create_history_tasks(current.clone()).await.unwrap();
     tasks.create_history_tasks(current).await.unwrap();
     let first = tasks.get_page(query.clone()).await.unwrap();
     assert_eq!(first.tasks, vec![task(21, 1000)]);
-    let second = tasks.get_page(HistoryTaskQuery {
-        next_page_token: first.next_page_token,
-        ..query.clone()
-    }).await.unwrap();
+    let second = tasks
+        .get_page(HistoryTaskQuery {
+            next_page_token: first.next_page_token,
+            ..query.clone()
+        })
+        .await
+        .unwrap();
     assert_eq!(second.tasks, vec![task(22, 1000)]);
     assert!(second.next_page_token.is_empty());
     tasks.complete(3, timer, 21, 1000).await.unwrap();
-    assert_eq!(tasks.get_page(query).await.unwrap().tasks, vec![task(22, 1000)]);
+    assert_eq!(
+        tasks.get_page(query).await.unwrap().tasks,
+        vec![task(22, 1000)]
+    );
 }

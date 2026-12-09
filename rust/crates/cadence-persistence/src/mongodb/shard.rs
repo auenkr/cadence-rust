@@ -43,14 +43,22 @@ impl MongoShardStore {
         expected_range_id: i64,
         session: &mut ClientSession,
     ) -> Result<(), DriverError> {
-        let result = self.shards.update_one(
-            doc! { "_id": shard_id, "range_id": expected_range_id },
-            doc! { "$inc": { "write_version": 1_i64 } },
-        ).session(&mut *session).run()?;
+        let result = self
+            .shards
+            .update_one(
+                doc! { "_id": shard_id, "range_id": expected_range_id },
+                doc! { "$inc": { "write_version": 1_i64 } },
+            )
+            .session(&mut *session)
+            .run()?;
         if result.matched_count == 1 {
             return Ok(());
         }
-        let actual = self.shards.find_one(doc! { "_id": shard_id }).session(session).run()?;
+        let actual = self
+            .shards
+            .find_one(doc! { "_id": shard_id })
+            .session(session)
+            .run()?;
         let Some(actual) = actual else {
             return Err(DriverError::custom(PersistenceError::Internal(format!(
                 "shard {shard_id} does not exist"

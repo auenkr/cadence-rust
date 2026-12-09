@@ -8,7 +8,9 @@ use mongodb::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{binary, blocking, history_driver_error, is_duplicate_key, transaction, unique_index, MongoDb};
+use super::{
+    binary, blocking, history_driver_error, is_duplicate_key, transaction, unique_index, MongoDb,
+};
 use crate::{
     history_branch,
     history_contract::{

@@ -36,7 +36,10 @@ impl TaskDocument {
             visibility_timestamp_unix_nanos: self.visibility_nanos,
             task_type: self.task_type,
             task_id: self.task_id,
-            data: DataBlob { data: self.data.bytes, encoding: self.data_encoding },
+            data: DataBlob {
+                data: self.data.bytes,
+                encoding: self.data_encoding,
+            },
         }
     }
 }
@@ -63,10 +66,13 @@ impl MongoHistoryTaskStore {
         };
         outside_runtime(|| -> anyhow::Result<()> {
             db.require_replica_set()?;
-            store.tasks.create_index(unique_index(
-                "history_task_key",
-                doc! { "shard_id": 1, "category_id": 1, "timestamp_key": 1, "task_id": 1 },
-            )).run()?;
+            store
+                .tasks
+                .create_index(unique_index(
+                    "history_task_key",
+                    doc! { "shard_id": 1, "category_id": 1, "timestamp_key": 1, "task_id": 1 },
+                ))
+                .run()?;
             Ok(())
         })?;
         Ok(store)
@@ -79,7 +85,11 @@ impl MongoHistoryTaskStore {
             rows.extend(tasks.into_iter().map(|task| TaskDocument {
                 shard_id: request.shard_id,
                 category_id: category.category_id,
-                timestamp_key: if scheduled { task.visibility_timestamp_unix_nanos } else { 0 },
+                timestamp_key: if scheduled {
+                    task.visibility_timestamp_unix_nanos
+                } else {
+                    0
+                },
                 task_id: task.task_id,
                 task_type: task.task_type,
                 visibility_nanos: task.visibility_timestamp_unix_nanos,
@@ -89,16 +99,32 @@ impl MongoHistoryTaskStore {
         }
         let store = self.clone();
         blocking(
-            move || transaction(&store.client, |session| {
-                store.shards.lock_range(request.shard_id, request.range_id, session)?;
-                for row in &rows {
-                    let key = task_key(row.shard_id, row.category_id, row.timestamp_key, row.task_id);
-                    store.tasks.replace_one(key, row).upsert(true).session(&mut *session).run()?;
-                }
-                Ok(())
-            }).map_err(history_driver_error),
+            move || {
+                transaction(&store.client, |session| {
+                    store
+                        .shards
+                        .lock_range(request.shard_id, request.range_id, session)?;
+                    for row in &rows {
+                        let key = task_key(
+                            row.shard_id,
+                            row.category_id,
+                            row.timestamp_key,
+                            row.task_id,
+                        );
+                        store
+                            .tasks
+                            .replace_one(key, row)
+                            .upsert(true)
+                            .session(&mut *session)
+                            .run()?;
+                    }
+                    Ok(())
+                })
+                .map_err(history_driver_error)
+            },
             internal,
-        ).await
+        )
+        .await
     }
 
     pub async fn get_page(&self, request: HistoryTaskQuery) -> Result<HistoryTaskPage, E> {
@@ -108,8 +134,10 @@ impl MongoHistoryTaskStore {
         }
         let mut filter = read_range(&request, scheduled);
         if !request.next_page_token.is_empty() {
-            let cursor: Cursor = serde_json::from_slice(&request.next_page_token)
-                .map_err(|_| E::InvalidPersistenceRequest("invalid history task page token".into()))?;
+            let cursor: Cursor =
+                serde_json::from_slice(&request.next_page_token).map_err(|_| {
+                    E::InvalidPersistenceRequest("invalid history task page token".into())
+                })?;
             filter.extend(doc! { "$or": [
                 { "timestamp_key": { "$gt": cursor.timestamp_key } },
                 { "timestamp_key": cursor.timestamp_key, "task_id": { "$gt": cursor.task_id } },
@@ -118,21 +146,33 @@ impl MongoHistoryTaskStore {
         let tasks = self.tasks.clone();
         blocking(
             move || {
-                let mut rows = tasks.find(filter).sort(doc! { "timestamp_key": 1, "task_id": 1 })
-                    .limit(i64::from(request.page_size) + 1).run().map_err(history_driver_error)?
-                    .collect::<Result<Vec<_>, _>>().map_err(history_driver_error)?;
+                let mut rows = tasks
+                    .find(filter)
+                    .sort(doc! { "timestamp_key": 1, "task_id": 1 })
+                    .limit(i64::from(request.page_size) + 1)
+                    .run()
+                    .map_err(history_driver_error)?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(history_driver_error)?;
                 let next_page_token = if rows.len() > request.page_size as usize {
                     rows.pop();
                     let last = &rows[rows.len() - 1];
-                    serde_json::to_vec(&Cursor { timestamp_key: last.timestamp_key, task_id: last.task_id })
-                        .map_err(internal)?
+                    serde_json::to_vec(&Cursor {
+                        timestamp_key: last.timestamp_key,
+                        task_id: last.task_id,
+                    })
+                    .map_err(internal)?
                 } else {
                     Vec::new()
                 };
-                Ok(HistoryTaskPage { tasks: rows.into_iter().map(TaskDocument::into_task).collect(), next_page_token })
+                Ok(HistoryTaskPage {
+                    tasks: rows.into_iter().map(TaskDocument::into_task).collect(),
+                    next_page_token,
+                })
             },
             internal,
-        ).await
+        )
+        .await
     }
 
     pub async fn complete(
@@ -142,7 +182,11 @@ impl MongoHistoryTaskStore {
         task_id: i64,
         visibility_nanos: i64,
     ) -> Result<(), E> {
-        let timestamp = if is_scheduled(&category)? { visibility_nanos } else { 0 };
+        let timestamp = if is_scheduled(&category)? {
+            visibility_nanos
+        } else {
+            0
+        };
         let tasks = self.tasks.clone();
         let key = task_key(shard_id, category.category_id, timestamp, task_id);
         blocking(
@@ -151,7 +195,8 @@ impl MongoHistoryTaskStore {
                 Ok(())
             },
             internal,
-        ).await
+        )
+        .await
     }
 
     pub async fn range_complete(&self, request: HistoryTaskQuery) -> Result<u64, E> {
@@ -162,15 +207,23 @@ impl MongoHistoryTaskStore {
         }
         let store = self.clone();
         blocking(
-            move || transaction(&store.client, |session| {
-                if request.page_size > 0 {
-                    return store.delete_page(&filter, request.page_size, session);
-                }
-                store.tasks.delete_many(filter.clone()).session(session).run()
-                    .map(|result| result.deleted_count)
-            }).map_err(history_driver_error),
+            move || {
+                transaction(&store.client, |session| {
+                    if request.page_size > 0 {
+                        return store.delete_page(&filter, request.page_size, session);
+                    }
+                    store
+                        .tasks
+                        .delete_many(filter.clone())
+                        .session(session)
+                        .run()
+                        .map(|result| result.deleted_count)
+                })
+                .map_err(history_driver_error)
+            },
             internal,
-        ).await
+        )
+        .await
     }
 
     fn delete_page(
@@ -179,20 +232,33 @@ impl MongoHistoryTaskStore {
         page_size: i32,
         session: &mut ClientSession,
     ) -> mongodb::error::Result<u64> {
-        let mut cursor = self.tasks.clone_with_type::<Document>().find(filter.clone())
+        let mut cursor = self
+            .tasks
+            .clone_with_type::<Document>()
+            .find(filter.clone())
             .projection(doc! { "_id": 1 })
             .sort(doc! { "timestamp_key": 1, "task_id": 1 })
-            .limit(i64::from(page_size)).session(&mut *session).run()?;
-        let ids = cursor.iter(&mut *session).map(|row| {
-            row?.remove("_id").ok_or_else(|| mongodb::error::Error::custom(
-                E::InternalDataInconsistency("history task is missing _id".into())
-            ))
-        }).collect::<Result<Vec<_>, _>>()?;
+            .limit(i64::from(page_size))
+            .session(&mut *session)
+            .run()?;
+        let ids = cursor
+            .iter(&mut *session)
+            .map(|row| {
+                row?.remove("_id").ok_or_else(|| {
+                    mongodb::error::Error::custom(E::InternalDataInconsistency(
+                        "history task is missing _id".into(),
+                    ))
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         if ids.is_empty() {
             return Ok(0);
         }
-        self.tasks.delete_many(doc! { "_id": { "$in": ids } })
-            .session(session).run().map(|result| result.deleted_count)
+        self.tasks
+            .delete_many(doc! { "_id": { "$in": ids } })
+            .session(session)
+            .run()
+            .map(|result| result.deleted_count)
     }
 }
 
@@ -206,12 +272,18 @@ fn task_key(shard_id: i32, category_id: i32, timestamp_key: i64, task_id: i64) -
 fn read_range(query: &HistoryTaskQuery, scheduled: bool) -> Document {
     let mut filter = doc! { "shard_id": query.shard_id, "category_id": query.category.category_id };
     if scheduled {
-        filter.insert("timestamp_key", doc! {
-            "$gte": query.min_timestamp_unix_nanos, "$lt": query.max_timestamp_unix_nanos,
-        });
+        filter.insert(
+            "timestamp_key",
+            doc! {
+                "$gte": query.min_timestamp_unix_nanos, "$lt": query.max_timestamp_unix_nanos,
+            },
+        );
     } else {
         filter.insert("timestamp_key", 0_i64);
-        filter.insert("task_id", doc! { "$gt": query.min_task_id, "$lte": query.max_task_id });
+        filter.insert(
+            "task_id",
+            doc! { "$gt": query.min_task_id, "$lte": query.max_task_id },
+        );
     }
     filter
 }
@@ -220,7 +292,9 @@ fn is_scheduled(category: &HistoryTaskCategory) -> Result<bool, E> {
     match (category.category_type, category.category_id) {
         (2, 2) => Ok(true),
         (1, 1 | 3 | 4) => Ok(false),
-        _ => Err(E::InvalidArgument(format!("Unknown task category: {category:?}"))),
+        _ => Err(E::InvalidArgument(format!(
+            "Unknown task category: {category:?}"
+        ))),
     }
 }
 

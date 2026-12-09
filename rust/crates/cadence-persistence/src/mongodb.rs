@@ -110,7 +110,9 @@ fn history_driver_error(error: DriverError) -> crate::history_contract::Persiste
         ErrorKind::Command(command) if matches!(command.code, 10334 | 257 | 388) => {
             E::TransactionSizeLimit(error.to_string())
         }
-        _ if error.contains_label("UnknownTransactionCommitResult") => E::Timeout(error.to_string()),
+        _ if error.contains_label("UnknownTransactionCommitResult") => {
+            E::Timeout(error.to_string())
+        }
         _ => E::Internal(error.to_string()),
     }
 }
