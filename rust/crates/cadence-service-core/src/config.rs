@@ -978,7 +978,6 @@ impl PersistenceConfig {
     pub fn validate_mongodb_roles(&self) -> Result<(), MongoDatastoreError> {
         for (role, name) in [
             ("defaultStore", &self.default_store),
-            ("visibilityStore", &self.visibility_store),
             ("advancedVisibilityStore", &self.advanced_visibility_store),
         ] {
             if self
@@ -993,7 +992,22 @@ impl PersistenceConfig {
                 });
             }
         }
+        self.mongodb_visibility_config()?;
         Ok(())
+    }
+
+    pub fn mongodb_visibility_config(&self) -> Result<Option<&NosqlConfig>, MongoDatastoreError> {
+        let Some(store) = self.datastores.get(&self.visibility_store) else {
+            return Ok(None);
+        };
+        let Some(nosql) = store.nosql.as_ref().filter(|n| n.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME) else {
+            return Ok(None);
+        };
+        if store.cassandra.is_some() || store.sql.is_some() || store.sharded_nosql.is_some()
+            || store.elasticsearch.is_some() || store.pinot.is_some() {
+            return Err(MongoDatastoreError::InvalidVisibilityStore(self.visibility_store.clone()));
+        }
+        Ok(Some(nosql))
     }
 
     fn mongodb_config_store(
@@ -1004,6 +1018,9 @@ impl PersistenceConfig {
             return Ok(None);
         }
         self.validate_mongodb_roles()?;
+        if name == self.visibility_store {
+            return Err(MongoDatastoreError::InvalidConfigStore(name.into()));
+        }
         let store = self
             .datastores
             .get(name)
@@ -1176,6 +1193,8 @@ pub enum MongoDatastoreError {
         "dynamicconfig.configstore.datastore {0:?} must be a dedicated MongoDB NoSQL datastore"
     )]
     InvalidConfigStore(String),
+    #[error("persistence.visibilityStore {0:?} must specify a single MongoDB NoSQL backend")]
+    InvalidVisibilityStore(String),
 }
 
 fn validate_sql(sql: &SqlConfig, advanced_only: bool) -> Result<(), String> {
@@ -1901,12 +1920,10 @@ persistence:
         );
         let mut persistence = config.persistence;
         persistence.visibility_store = "settings".into();
+        assert!(persistence.mongodb_visibility_config().unwrap().is_some());
         assert!(matches!(
-            persistence.validate_mongodb_roles(),
-            Err(MongoDatastoreError::UnsupportedRole {
-                role: "visibilityStore",
-                ..
-            })
+            persistence.mongodb_config_store(&client.datastore),
+            Err(MongoDatastoreError::InvalidConfigStore(_))
         ));
         persistence.default_store = "settings".into();
         assert!(matches!(

@@ -84,6 +84,8 @@ pub struct ConfiguredMatchingStores {
     pub history_node_store: Option<Arc<dyn cadence_persistence::history_reader::HistoryNodeStore>>,
     /// Frontend `executions_visibility` reader (SQL backends only).
     pub visibility_store: Option<Arc<dyn cadence_persistence::visibility_reader::VisibilityStore>>,
+    /// Dedicated MongoDB basic visibility store.
+    pub mongodb_visibility: Option<Arc<cadence_persistence::mongodb::MongoVisibilityStore>>,
     /// History's SQL transaction backend (MySQL/PostgreSQL only; None otherwise).
     pub history_sql_backend: Option<cadence_persistence::history_sql_backend::SqlBackend>,
     /// History's `executions_visibility` writer backend: the separate visibility store when
@@ -283,6 +285,29 @@ pub fn open_configured_default_store(
     serialization_encoding: Arc<dyn Fn() -> String + Send + Sync>,
     read_closed_executions_v2: bool,
 ) -> anyhow::Result<ConfiguredMatchingStores> {
+    let mut stores = open_default_store(
+        persistence, active_cluster_name, all_consistency_delete, serialization_encoding,
+        read_closed_executions_v2,
+    )?;
+    if let Some(config) = persistence.mongodb_visibility_config()? {
+        let database = cadence_persistence::mongodb::MongoDb::connect(
+            &config.hosts, config.port, &config.user, &config.password, &config.keyspace,
+        )?;
+        let visibility = Arc::new(cadence_persistence::mongodb::MongoVisibilityStore::open(&database)?);
+        stores.visibility_store = Some(visibility.clone());
+        stores.mongodb_visibility = Some(visibility);
+        stores.history_visibility_sql_backend = None;
+    }
+    Ok(stores)
+}
+
+fn open_default_store(
+    persistence: &crate::config::PersistenceConfig,
+    active_cluster_name: &str,
+    all_consistency_delete: Arc<dyn Fn() -> bool + Send + Sync>,
+    serialization_encoding: Arc<dyn Fn() -> String + Send + Sync>,
+    read_closed_executions_v2: bool,
+) -> anyhow::Result<ConfiguredMatchingStores> {
     let (name, datastore) = configured_default_datastore(persistence)?;
     if let Some(nosql) = datastore.nosql.as_ref() {
         if datastore.sql.is_some() {
@@ -359,6 +384,7 @@ pub fn open_configured_default_store(
                 cadence_persistence::history_cassandra::CassandraHistoryNodeStore::new(driver.clone()),
             )),
             visibility_store: Some(visibility),
+            mongodb_visibility: None,
             domain_id_parse: crate::matching_domain_uuid::DomainIdParse::Lenient,
             native_task_store: task_store.clone(),
             task_store,
@@ -422,6 +448,7 @@ pub fn open_configured_default_store(
                 history_cassandra: None,
                 history_node_store: Some(reads),
                 visibility_store: Some(Arc::new(cadence_persistence::history_sqlite_stores::SqliteReadStore::new(vis_backend))),
+                mongodb_visibility: None,
                 domain_id_parse: crate::matching_domain_uuid::DomainIdParse::GoogleUuidPanic,
                 native_task_store: task_store.clone(),
                 task_store,
@@ -516,6 +543,7 @@ pub fn open_configured_default_store(
                 history_cassandra: None,
                 history_node_store: Some(store.clone()),
                 visibility_store: Some(visibility),
+                mongodb_visibility: None,
                 domain_id_parse: crate::matching_domain_uuid::DomainIdParse::GoogleUuidPanic,
                 native_task_store: store.clone(),
                 task_store: store,
@@ -617,6 +645,7 @@ pub fn open_configured_default_store(
                 history_cassandra: None,
                 history_node_store: Some(store.clone()),
                 visibility_store: Some(visibility),
+                mongodb_visibility: None,
                 domain_id_parse: crate::matching_domain_uuid::DomainIdParse::GoogleUuidPanic,
                 native_task_store: store.clone(),
                 task_store: store,

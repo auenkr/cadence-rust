@@ -397,6 +397,8 @@ async fn exercise_execution_contract(db: &MongoDb) {
     let task = TransferTask {
         domain_id: WORKFLOW_DOMAIN_ID.into(),
         run_id: WORKFLOW_RUN_ID.into(),
+        target_domain_id: WORKFLOW_DOMAIN_ID.into(),
+        target_run_id: WORKFLOW_RUN_ID.into(),
         workflow_id: WORKFLOW_ID.into(),
         task_id: 60,
         visibility_time_unix_nanos: 40,
