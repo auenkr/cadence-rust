@@ -9,11 +9,16 @@ on:
       samples_ref:
         description: cadence-samples commit
         default: cc365fe999740e61b1bca45816fedd5b6adaa876
+      mongodb_config_store:
+        description: Keep workflows on SQLite and persist cluster dynamic config in MongoDB
+        type: boolean
+        default: false
 concurrency:
   group: sqlite-e2e-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: true
 jobs:
   e2e:
+    if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -62,6 +67,34 @@ jobs:
           $t -pl sqlite --db cadence_visibility.db setup -v 0.0
           $t -pl sqlite --db cadence_visibility.db update-schema -d $s/visibility/versioned
           ls -la
+      - name: Configure a dedicated MongoDB dynamic config datastore
+        if: inputs.mongodb_config_store
+        run: |
+          set -euo pipefail
+          cat >> "$WORK/config/development_sqlite.yaml" <<'YAML'
+              mongodb-config:
+                nosql:
+                  pluginName: mongodb
+                  hosts: localhost
+                  port: 27017
+                  user: root
+                  password: cadence
+                  keyspace: cadence_config
+          dynamicconfig:
+            client: configstore
+            configstore:
+              datastore: mongodb-config
+          YAML
+          docker run -d --name cadence-sqlite-mongodb \
+            --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048 \
+            -p 127.0.0.1:27017:27017 -e MONGO_INITDB_ROOT_USERNAME=root -e MONGO_INITDB_ROOT_PASSWORD=cadence \
+            mongo:7.0 --wiredTigerCacheSizeGB 0.25
+          for attempt in {1..30}; do
+            if docker exec cadence-sqlite-mongodb mongosh --quiet --authenticationDatabase admin -u root -p cadence \
+              --eval 'if (!db.runCommand({ ping: 1 }).ok) quit(1)' > /dev/null 2>&1; then exit 0; fi
+            sleep 2
+          done
+          exit 1
       - name: Start Rust services on SQLite
         env:
           RUST_BACKTRACE: 1
@@ -81,6 +114,18 @@ jobs:
           sleep 5
           pgrep -af "cadence-(server|history|worker)" | tee out-ps.txt
           test "$(pgrep -fc "$T/cadence-")" = 4
+      - name: Persist dynamic config through the Frontend admin API
+        if: inputs.mongodb_config_store
+        run: |
+          set -euo pipefail
+          cli="$GITHUB_WORKSPACE/out/cadence-cli"
+          "$cli" $CLI_FLAGS admin config update --name system.minRetentionDays --value '{"Value":0,"Filters":[]}' \
+            > out/mongodb-config-update.log 2>&1
+          "$cli" $CLI_FLAGS admin config get --name system.minRetentionDays | tee out/mongodb-config-before-restart.txt
+          grep -Fx 0 out/mongodb-config-before-restart.txt
+          docker exec cadence-sqlite-mongodb mongosh --quiet --authenticationDatabase admin -u root -p cadence \
+            cadence_config --eval 'const row = db.cluster_config.findOne({rowtype:0, version:1}); if (!row || row.dataencoding !== "thriftrw") quit(1); printjson({rowtype: row.rowtype, version: row.version, encoding: row.dataencoding})' \
+            > out/mongodb-config-row.json
       - name: Register domain
         run: |
           cli=$GITHUB_WORKSPACE/out/cadence-cli
@@ -133,10 +178,15 @@ jobs:
           echo $fail > $GITHUB_WORKSPACE/out/samples.exit
           test "$fail" = 0
       - name: Restart services and run again
+        env:
+          MONGODB_CONFIG_STORE: ${{ inputs.mongodb_config_store }}
         run: |
           T=$CARGO_TARGET_DIR/debug
           pkill -f "$T/cadence-" || true
           sleep 5
+          if [[ "$MONGODB_CONFIG_STORE" == true ]]; then
+            docker restart cadence-sqlite-mongodb
+          fi
           cd $WORK
           common="--root $WORK --env development --zone sqlite"
           nohup $T/cadence-history $common start --services history > $GITHUB_WORKSPACE/out/history-2.log 2>&1 &
@@ -147,6 +197,12 @@ jobs:
           for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/7833) 2>/dev/null && break; sleep 3; done
           sleep 15
           cli=$GITHUB_WORKSPACE/out/cadence-cli
+          if [[ "$MONGODB_CONFIG_STORE" == true ]]; then
+            "$cli" $CLI_FLAGS admin config get --name system.minRetentionDays \
+              | tee "$GITHUB_WORKSPACE/out/mongodb-config-after-restart.txt"
+            cmp "$GITHUB_WORKSPACE/out/mongodb-config-before-restart.txt" \
+              "$GITHUB_WORKSPACE/out/mongodb-config-after-restart.txt"
+          fi
           cd /tmp/cs
           bin/helloworld -m trigger >> $GITHUB_WORKSPACE/out/samples/helloworld-client-2.log 2>&1
           for i in $(seq 1 40); do
@@ -160,6 +216,13 @@ jobs:
           pkill -f /tmp/cs/bin || true
           pkill -f "$CARGO_TARGET_DIR/debug/cadence-" || true
           tail -50 out/*.log || true
+      - name: Remove the MongoDB config database
+        if: always() && inputs.mongodb_config_store
+        run: |
+          if docker inspect cadence-sqlite-mongodb > /dev/null 2>&1; then
+            docker logs --tail 100 cadence-sqlite-mongodb > out/mongodb-config-container.log 2>&1
+            docker rm -f cadence-sqlite-mongodb
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
