@@ -46,11 +46,11 @@ The paired job checks out the dispatch commit. `source_ref` only affects the
 run title in paired mode, so verify `headSha` before using the results.
 To reproduce after `master` advances, dispatch from a branch at the frozen SHA.
 
-| Run | `concurrency` | `repetitions` | `fresh_build` | Status at dispatch verification |
+| Run | `concurrency` | `repetitions` | `fresh_build` | Conclusion |
 |---|---:|---:|---|---|
-| [48231368648](https://github.com/auenkr/cadence-rust/actions/runs/48231368648) | 1,16,64 | 5 | `true` | In progress, frozen head verified |
-| [48231372680](https://github.com/auenkr/cadence-rust/actions/runs/48231372680) | 1,16,64 | 5 | `false` | In progress, frozen head verified |
-| [48231377278](https://github.com/auenkr/cadence-rust/actions/runs/48231377278) | 128 | 3 | `true` | In progress, frozen head verified |
+| [48231368648](https://github.com/auenkr/cadence-rust/actions/runs/48231368648) | 1,16,64 | 5 | `true` | Success, artifact verified |
+| [48231372680](https://github.com/auenkr/cadence-rust/actions/runs/48231372680) | 1,16,64 | 5 | `false` | Success, artifact verified |
+| [48231377278](https://github.com/auenkr/cadence-rust/actions/runs/48231377278) | 128 | 3 | `true` | Success, artifact verified |
 
 Each job uses a standard `ubuntu-latest` runner. Within each run, the arms
 alternate order on the same runner and each arm gets a fresh MySQL database.
@@ -64,10 +64,21 @@ variation across runs. This workload establishes the initial throughput
 denominator for the 100× stretch target. Timer, activity and long-history
 workloads need their own measurements.
 
-Before using results, verify the artifact checks, all four runtime identities,
-Go and Rust binary SHA256s, per-run success and error counts, CPU-seconds per
-1,000 workflows, peak memory, and p95/p99 completion latency. GitHub retains
-these benchmark artifacts for three days.
+All three run heads and artifact source records matched the frozen commit.
+All 33,000 measured workflows per arm succeeded, and Rust had higher
+throughput in 32 of 33 pairs. Rust reached its highest median at c16 on the
+EPYC 9V45 runner, at 77.07 workflows/s against Go's 53.50. The two c64 lanes
+had median paired Rust/Go throughput ratios of 3.363× and 2.861×. At c128,
+Rust completed 55.31 workflows/s against Go's 36.61, with a median paired
+ratio of 1.634× on a separate runner. At c1 on the 9V45 runner, median p95
+was 100.4 ms for Rust and 77.7 ms for Go.
+
+The report includes per-lane latency, CPU, and memory measurements, binary
+and image identities, archive SHA256s, and reproduction instructions.
+GitHub retains these benchmark artifacts for three days. The downloaded
+archives are kept at `/mnt/storage/service/tmp/frozen-benchmark-20261209`.
+[Standalone HTML report](benchmark-report-frozen-20261209.html) ·
+[Verification evidence](evidence/frozen-benchmark-20261209.md)
 
 ## Baseline scope
 

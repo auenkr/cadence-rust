@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cadence frozen Rust benchmark</title><style>
+:root{--fg:var(--foreground,#18212b);--fg-muted:var(--muted-foreground,#576577);
+--panel:var(--card,#fff);--line:var(--border,#d7dce3);
+--go:var(--chart-1,#2878ae);--rust:var(--chart-2,#c05322);--mono:var(--font-mono,monospace)}
+body{margin:0;color:var(--fg);font:15px/1.5 var(--font-sans,system-ui)}
+.wrap{max-width:980px;margin:0 auto;padding-block:8px 32px;display:grid;gap:24px}
+header,section{display:grid;gap:10px;min-width:0}
+h1,h2,h3,p{margin:0} h1{font-size:1.65rem;line-height:1.15} h2{font-size:1.15rem} h3{font-size:.95rem}
+p{max-width:80ch} a{color:var(--go)} summary{cursor:pointer;font-weight:600}
+.meta,.legend{color:var(--fg-muted);font-size:.84rem} .meta{overflow-wrap:anywhere}
+code{font-family:var(--mono);font-size:.88em}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px}
+.chart,.tbl{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius,8px);min-width:0}
+.chart{padding:14px}
+.tbl{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:.8rem;font-variant-numeric:tabular-nums}
+th,td{padding:7px 9px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
+th{font-size:.74rem;color:var(--fg-muted)}
+.bar-grid{margin-top:8px;display:grid;grid-template-columns:auto 1fr auto;gap:5px 8px;align-items:center;
+font-size:.82rem;font-variant-numeric:tabular-nums}
+.track{display:block;background:var(--line);height:11px;border-radius:2px}
+.bar{display:block;height:100%;border-radius:2px}
+.go{background:var(--go)} .rust{background:var(--rust)}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline:5px}
+</style></head>
+<body><main class="wrap">
+<header>
+<h1>Cadence frozen Rust benchmark</h1>
+<p><strong>The highest observed Rust median was 77.07 workflows/s at c16 on lane A. Measure future optimizations against the frozen Rust control on the same runner and load.</strong></p>
+<p>Throughput and latency summaries are medians of per-repetition results. Paired ratios are computed within each repetition and their range shows observed variability. These runs define the frozen Rust throughput baseline for follow-up changes. Ratios against pinned Go describe an external comparison.</p>
+<p>The Go SDK ran 1,000 measured closed-loop echo workflows per arm with 10 warmups, 1 KiB payload, TChannel and sticky execution disabled. The four Cadence services were all Go or all Rust. Arms alternate order and each arm gets a fresh MySQL 8.0 data volume. Every service has 1 CPU and 1,400 MiB. MySQL has 1.5 CPUs and 1,800 MiB. Memory-plus-swap limits match memory limits, and all five containers use a 2,048 PID cap. The MySQL command uses image defaults. Successful-only timing includes workflow completion and payload verification.</p>
+<p class="meta">2026-12-09 · <code>4c1c0b72405e9671200f344235df800824bad0fe</code></p>
+<div class="legend"><span class="sw go"></span>Go <span class="sw rust"></span>Rust</div>
+</header>
+<section><h2>Completed workflows per second</h2>
+<div class="charts"><div class="chart"><h3>A · AMD EPYC 9V45 96-Core Processor</h3><div class="meta">5 paired repetitions</div><div class="bar-grid"><span>c1 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:30.8%"></span></span><span>23.7</span><span>c1 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:32.4%"></span></span><span>24.9</span><span>c16 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:69.4%"></span></span><span>53.5</span><span>c16 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:100.0%"></span></span><span>77.1</span><span>c64 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:27.6%"></span></span><span>21.3</span><span>c64 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:95.5%"></span></span><span>73.6</span></div></div><div class="chart"><h3>B · AMD EPYC 9V74 80-Core Processor</h3><div class="meta">5 paired repetitions</div><div class="bar-grid"><span>c1 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:23.1%"></span></span><span>17.8</span><span>c1 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:29.2%"></span></span><span>22.5</span><span>c16 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:37.7%"></span></span><span>29.0</span><span>c16 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:75.2%"></span></span><span>58.0</span><span>c64 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:25.1%"></span></span><span>19.3</span><span>c64 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:71.0%"></span></span><span>54.7</span></div></div><div class="chart"><h3>C · AMD EPYC 9V74 80-Core Processor</h3><div class="meta">3 paired repetitions</div><div class="bar-grid"><span>c128 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:47.5%"></span></span><span>36.6</span><span>c128 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:71.8%"></span></span><span>55.3</span></div></div></div>
+<p>B versus A median throughput moved by c1 -25.0% Go and -9.7% Rust, c16 -45.7% Go and -24.8% Rust, c64 -9.2% Go and -25.7% Rust. All recorded binary SHA256s match between A and B. The MySQL image ID matches. Both lanes compiled the Rust binary. Each arm comparison is paired within one runner. The between-runner deltas include runner variability.</p></section>
+<section><h2>Completion latency and paired variation</h2>
+<p>p99 latency in milliseconds, with a common scale across lanes.</p>
+<div class="charts"><div class="chart"><h3>A · AMD EPYC 9V45 96-Core Processor</h3><div class="meta">5 paired repetitions</div><div class="bar-grid"><span>c1 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:1.7%"></span></span><span>109.3</span><span>c1 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:1.7%"></span></span><span>110.0</span><span>c16 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:7.3%"></span></span><span>467.0</span><span>c16 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:5.1%"></span></span><span>325.6</span><span>c64 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:82.2%"></span></span><span>5251.2</span><span>c64 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:21.8%"></span></span><span>1393.2</span></div></div><div class="chart"><h3>B · AMD EPYC 9V74 80-Core Processor</h3><div class="meta">5 paired repetitions</div><div class="bar-grid"><span>c1 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:3.8%"></span></span><span>244.6</span><span>c1 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:3.3%"></span></span><span>210.6</span><span>c16 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:26.6%"></span></span><span>1696.6</span><span>c16 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:13.1%"></span></span><span>834.7</span><span>c64 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:100.0%"></span></span><span>6386.5</span><span>c64 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:46.0%"></span></span><span>2937.7</span></div></div><div class="chart"><h3>C · AMD EPYC 9V74 80-Core Processor</h3><div class="meta">3 paired repetitions</div><div class="bar-grid"><span>c128 Go</span><span class="track" aria-hidden="true"><span class="bar go" style="width:93.8%"></span></span><span>5992.9</span><span>c128 Rust</span><span class="track" aria-hidden="true"><span class="bar rust" style="width:80.9%"></span></span><span>5164.4</span></div></div></div>
+<div class="tbl"><table><thead><tr><th>Lane</th><th>Load</th><th>wf/s Go / Rust</th><th>p95 ms Go / Rust</th><th>p99 ms Go / Rust</th><th>Median paired R/G</th><th>Paired R/G range</th><th>Rust wins</th></tr></thead><tbody><tr><td>A</td><td>c1</td><td>23.74 / 24.95</td><td>77.7 / 100.4</td><td>109.3 / 110.0</td><td>1.064×</td><td>0.994–1.109×</td><td>4/5</td></tr>
+<tr><td>A</td><td>c16</td><td>53.50 / 77.07</td><td>410.6 / 297.6</td><td>467.0 / 325.6</td><td>1.466×</td><td>1.238–1.703×</td><td>5/5</td></tr>
+<tr><td>A</td><td>c64</td><td>21.28 / 73.61</td><td>4282.2 / 1316.8</td><td>5251.2 / 1393.2</td><td>3.363×</td><td>2.533–3.781×</td><td>5/5</td></tr>
+<tr><td>B</td><td>c1</td><td>17.80 / 22.54</td><td>130.0 / 117.1</td><td>244.6 / 210.6</td><td>1.306×</td><td>1.015–1.528×</td><td>5/5</td></tr>
+<tr><td>B</td><td>c16</td><td>29.03 / 57.96</td><td>1189.2 / 525.1</td><td>1696.6 / 834.7</td><td>2.049×</td><td>1.644–2.326×</td><td>5/5</td></tr>
+<tr><td>B</td><td>c64</td><td>19.32 / 54.70</td><td>5414.3 / 2266.1</td><td>6386.5 / 2937.7</td><td>2.861×</td><td>2.315–2.916×</td><td>5/5</td></tr>
+<tr><td>C</td><td>c128</td><td>36.61 / 55.31</td><td>5587.9 / 4638.2</td><td>5992.9 / 5164.4</td><td>1.634×</td><td>1.088–1.677×</td><td>3/3</td></tr></tbody></table></div>
+<details><summary>Throughput and tail latency ranges across repetitions</summary>
+<div class="tbl"><table><thead><tr><th>Lane</th><th>Load</th><th>wf/s range Go / Rust</th><th>p95 ms range Go / Rust</th><th>p99 ms range Go / Rust</th><th>Paired p95 R/G range</th><th>Paired p99 R/G range</th></tr></thead><tbody><tr><td>A</td><td>c1</td><td>22.49–24.71 / 24.26–25.41</td><td>74.6–98.9 / 99.0–101.0</td><td>103.4–113.7 / 108.1–111.7</td><td>1.022–1.350×</td><td>0.951–1.080×</td></tr>
+<tr><td>A</td><td>c16</td><td>46.77–59.64 / 73.11–84.91</td><td>368.9–472.1 / 261.4–396.0</td><td>407.7–528.7 / 290.7–446.3</td><td>0.578–1.074×</td><td>0.571–1.095×</td></tr>
+<tr><td>A</td><td>c64</td><td>19.51–23.80 / 60.30–77.92</td><td>4088.2–5299.7 / 1083.2–1595.7</td><td>4373.4–7434.1 / 1147.8–1671.5</td><td>0.216–0.390×</td><td>0.164–0.382×</td></tr>
+<tr><td>B</td><td>c1</td><td>14.35–19.39 / 19.02–25.07</td><td>113.4–201.7 / 101.7–170.6</td><td>218.6–360.8 / 172.6–389.3</td><td>0.589–1.313×</td><td>0.584–1.592×</td></tr>
+<tr><td>B</td><td>c16</td><td>27.19–33.65 / 45.30–68.94</td><td>902.7–1395.2 / 384.0–880.4</td><td>1110.7–1947.7 / 563.6–1167.3</td><td>0.307–0.740×</td><td>0.334–0.688×</td></tr>
+<tr><td>B</td><td>c64</td><td>18.42–23.63 / 46.94–64.66</td><td>4523.2–6158.8 / 1690.9–2653.3</td><td>5430.0–8115.8 / 2358.2–3360.1</td><td>0.351–0.501×</td><td>0.400–0.530×</td></tr>
+<tr><td>C</td><td>c128</td><td>33.86–42.32 / 46.05–61.40</td><td>5508.5–7048.7 / 3947.7–5004.6</td><td>5850.7–7501.7 / 4618.4–5585.7</td><td>0.658–0.896×</td><td>0.745–0.883×</td></tr></tbody></table></div></details>
+<details><summary>Lane B versus lane A, change in medians</summary>
+<div class="tbl"><table><thead><tr><th>Load</th><th>wf/s Go / Rust</th><th>p95 Go / Rust</th><th>p99 Go / Rust</th></tr></thead><tbody><tr><td>c1</td><td>-25.0% / -9.7%</td><td>+67.2% / +16.6%</td><td>+123.8% / +91.5%</td></tr>
+<tr><td>c16</td><td>-45.7% / -24.8%</td><td>+189.6% / +76.5%</td><td>+263.3% / +156.3%</td></tr>
+<tr><td>c64</td><td>-9.2% / -25.7%</td><td>+26.4% / +72.1%</td><td>+21.6% / +110.9%</td></tr></tbody></table></div></details></section>
+<section><h2>CPU and peak memory by container</h2>
+<p>Lane A, c64. Closest to the CPU quota by arm were Go history (94% of quota, 25.785 s throttled) and Rust mysql (88% of quota, 0.396 s throttled). Lane B, c64. Closest to the CPU quota by arm were Go history (68% of quota, 10.754 s throttled) and Rust mysql (63% of quota, 0.095 s throttled).</p>
+<p class="meta">CPU is the measured cgroup counter delta per 1,000 successes. MySQL CPU and throttling use the adjacent cgroup snapshots and its average cores use SDK elapsed time. Peak memory is the median sampled cgroup peak across repetitions (50 ms samples). MySQL was sampled only at the boundaries, so its peak memory is unavailable. Throttled seconds are cumulative cgroup time.</p>
+<div class="tbl"><table><thead><tr><th>Lane</th><th>Load</th><th>Container</th><th>CPU s/1,000 Go / Rust</th><th>Avg cores Go / Rust</th><th>Throttled s Go / Rust</th><th>Peak MiB Go / Rust</th></tr></thead><tbody><tr><td>A</td><td>c1</td><td>history</td><td>15.963 / 6.746</td><td>0.393 / 0.163</td><td>0.000 / 0.000</td><td>75.3 / 72.0</td></tr>
+<tr><td>A</td><td>c1</td><td>mysql</td><td>17.694 / 11.135</td><td>0.437 / 0.270</td><td>0.000 / 0.000</td><td>— / —</td></tr>
+<tr><td>A</td><td>c1</td><td>frontend</td><td>6.296 / 3.666</td><td>0.153 / 0.089</td><td>0.000 / 0.000</td><td>35.8 / 16.9</td></tr>
+<tr><td>A</td><td>c1</td><td>matching</td><td>3.804 / 2.292</td><td>0.094 / 0.056</td><td>0.000 / 0.000</td><td>33.9 / 24.3</td></tr>
+<tr><td>A</td><td>c1</td><td>worker</td><td>0.165 / 0.154</td><td>0.004 / 0.004</td><td>0.000 / 0.000</td><td>28.6 / 63.4</td></tr>
+<tr><td>A</td><td>c16</td><td>history</td><td>14.205 / 8.744</td><td>0.745 / 0.670</td><td>0.000 / 0.000</td><td>102.6 / 95.2</td></tr>
+<tr><td>A</td><td>c16</td><td>mysql</td><td>20.583 / 18.655</td><td>1.066 / 1.364</td><td>0.005 / 0.372</td><td>— / —</td></tr>
+<tr><td>A</td><td>c16</td><td>frontend</td><td>5.054 / 3.245</td><td>0.271 / 0.248</td><td>0.000 / 0.000</td><td>39.1 / 18.7</td></tr>
+<tr><td>A</td><td>c16</td><td>matching</td><td>3.239 / 2.454</td><td>0.172 / 0.188</td><td>0.000 / 0.000</td><td>35.8 / 23.5</td></tr>
+<tr><td>A</td><td>c16</td><td>worker</td><td>0.085 / 0.053</td><td>0.005 / 0.004</td><td>0.000 / 0.000</td><td>29.2 / 63.4</td></tr>
+<tr><td>A</td><td>c64</td><td>history</td><td>44.362 / 9.347</td><td>0.942 / 0.718</td><td>25.785 / 0.008</td><td>112.1 / 114.6</td></tr>
+<tr><td>A</td><td>c64</td><td>mysql</td><td>26.914 / 19.877</td><td>0.586 / 1.320</td><td>0.010 / 0.396</td><td>— / —</td></tr>
+<tr><td>A</td><td>c64</td><td>frontend</td><td>5.571 / 3.073</td><td>0.120 / 0.235</td><td>0.000 / 0.000</td><td>45.3 / 23.5</td></tr>
+<tr><td>A</td><td>c64</td><td>matching</td><td>3.796 / 2.306</td><td>0.083 / 0.177</td><td>0.000 / 0.000</td><td>36.2 / 23.9</td></tr>
+<tr><td>A</td><td>c64</td><td>worker</td><td>0.171 / 0.054</td><td>0.004 / 0.004</td><td>0.000 / 0.000</td><td>31.0 / 63.4</td></tr>
+<tr><td>B</td><td>c1</td><td>history</td><td>17.818 / 6.237</td><td>0.306 / 0.141</td><td>0.000 / 0.000</td><td>75.3 / 69.8</td></tr>
+<tr><td>B</td><td>c1</td><td>mysql</td><td>19.976 / 11.605</td><td>0.352 / 0.259</td><td>0.000 / 0.000</td><td>— / —</td></tr>
+<tr><td>B</td><td>c1</td><td>frontend</td><td>6.815 / 3.287</td><td>0.113 / 0.073</td><td>0.000 / 0.000</td><td>36.2 / 17.0</td></tr>
+<tr><td>B</td><td>c1</td><td>matching</td><td>4.083 / 1.976</td><td>0.068 / 0.043</td><td>0.000 / 0.000</td><td>34.7 / 24.9</td></tr>
+<tr><td>B</td><td>c1</td><td>worker</td><td>0.225 / 0.144</td><td>0.004 / 0.003</td><td>0.000 / 0.000</td><td>29.6 / 63.3</td></tr>
+<tr><td>B</td><td>c16</td><td>history</td><td>16.803 / 9.669</td><td>0.497 / 0.556</td><td>0.012 / 0.009</td><td>98.8 / 91.0</td></tr>
+<tr><td>B</td><td>c16</td><td>mysql</td><td>24.105 / 16.151</td><td>0.707 / 0.976</td><td>0.000 / 0.090</td><td>— / —</td></tr>
+<tr><td>B</td><td>c16</td><td>frontend</td><td>5.485 / 3.299</td><td>0.162 / 0.190</td><td>0.000 / 0.000</td><td>39.4 / 18.7</td></tr>
+<tr><td>B</td><td>c16</td><td>matching</td><td>3.683 / 2.489</td><td>0.108 / 0.143</td><td>0.000 / 0.000</td><td>35.7 / 23.5</td></tr>
+<tr><td>B</td><td>c16</td><td>worker</td><td>0.142 / 0.071</td><td>0.004 / 0.004</td><td>0.000 / 0.000</td><td>30.4 / 63.3</td></tr>
+<tr><td>B</td><td>c64</td><td>history</td><td>34.686 / 10.677</td><td>0.682 / 0.586</td><td>10.754 / 0.027</td><td>105.8 / 109.5</td></tr>
+<tr><td>B</td><td>c64</td><td>mysql</td><td>27.255 / 16.713</td><td>0.540 / 0.939</td><td>0.020 / 0.095</td><td>— / —</td></tr>
+<tr><td>B</td><td>c64</td><td>frontend</td><td>5.643 / 3.369</td><td>0.110 / 0.183</td><td>0.000 / 0.000</td><td>45.6 / 23.6</td></tr>
+<tr><td>B</td><td>c64</td><td>matching</td><td>3.938 / 2.554</td><td>0.078 / 0.136</td><td>0.000 / 0.000</td><td>36.0 / 24.3</td></tr>
+<tr><td>B</td><td>c64</td><td>worker</td><td>0.192 / 0.066</td><td>0.004 / 0.004</td><td>0.000 / 0.000</td><td>30.9 / 63.3</td></tr>
+<tr><td>C</td><td>c128</td><td>history</td><td>14.471 / 8.800</td><td>0.527 / 0.484</td><td>0.001 / 0.003</td><td>96.8 / 93.2</td></tr>
+<tr><td>C</td><td>c128</td><td>mysql</td><td>21.173 / 15.089</td><td>0.775 / 0.913</td><td>0.061 / 0.091</td><td>— / —</td></tr>
+<tr><td>C</td><td>c128</td><td>frontend</td><td>5.074 / 3.078</td><td>0.185 / 0.174</td><td>0.000 / 0.000</td><td>51.0 / 29.7</td></tr>
+<tr><td>C</td><td>c128</td><td>matching</td><td>3.283 / 2.287</td><td>0.120 / 0.129</td><td>0.000 / 0.000</td><td>34.2 / 27.1</td></tr>
+<tr><td>C</td><td>c128</td><td>worker</td><td>0.120 / 0.059</td><td>0.004 / 0.003</td><td>0.000 / 0.000</td><td>27.9 / 63.1</td></tr></tbody></table></div></section>
+<section><h2>c128 load</h2><p>All three c128 pairs completed. Closest to the CPU quota by arm were Go history (53% of quota, 0.001 s throttled) and Rust mysql (61% of quota, 0.091 s throttled). Lane C matches lane A&#x27;s binary SHA256s and MySQL image ID. Lanes B and C use the same CPU model on distinct runners. Rust medians were 54.70 at c64 and 55.31 at c128 workflows/s. Go medians were 19.32 and 36.61 workflows/s. The SDK driver runs on the same host and its CPU was unmetered. For echo, it applies a 60 s workflow timeout and a 120 s client context. A single high-load point on a separate runner cannot establish the saturation curve or distinguish driver capacity from server limits.</p></section>
+<section><h2>Run evidence</h2><p>Lane A · Fresh (--no-cache) · success · AMD EPYC 9V45 96-Core Processor, 4 vCPU, 15Gi RAM · 15,000 successes per arm, zero errors · hosted and local verification passed. <a href="https://github.com/auenkr/cadence-rust/actions/runs/48231368648">48231368648</a> · <a href="https://github.com/auenkr/cadence-rust/actions/runs/48231368648/artifacts/16254367557">Artifact 16254367557</a></p><p>Lane B · Cache-enabled, compile step ran · success · AMD EPYC 9V74 80-Core Processor, 4 vCPU, 15Gi RAM · 15,000 successes per arm, zero errors · hosted and local verification passed. <a href="https://github.com/auenkr/cadence-rust/actions/runs/48231372680">48231372680</a> · <a href="https://github.com/auenkr/cadence-rust/actions/runs/48231372680/artifacts/16254304741">Artifact 16254304741</a></p><p>Lane C · Fresh (--no-cache) · success · AMD EPYC 9V74 80-Core Processor, 4 vCPU, 15Gi RAM · 3,000 successes per arm, zero errors · hosted and local verification passed. <a href="https://github.com/auenkr/cadence-rust/actions/runs/48231377278">48231377278</a> · <a href="https://github.com/auenkr/cadence-rust/actions/runs/48231377278/artifacts/16253816085">Artifact 16253816085</a></p>
+<p class="meta">The workflow records installed hashes for Go, Rust Frontend/Matching and Rust History. Rust Worker has a build-record hash and its runtime process path and immutable image ID were verified. The artifact excludes the executables, so local verification checks the hosted records. <a href="evidence/frozen-benchmark-20261209.md">SHA256s and reproduction steps</a></p>
+</section>
+</main></body></html>
