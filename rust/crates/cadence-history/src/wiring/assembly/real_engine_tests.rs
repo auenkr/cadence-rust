@@ -1097,6 +1097,7 @@ async fn loading_failed_over_decision_commits_the_replacement_before_returning()
         replication_enabled: std::sync::Arc::new(|_, _| true),
     });
     let state = std::sync::Arc::new(state);
+    context.set_state(state.clone());
 
     for _ in 0..2 {
         context
@@ -1108,6 +1109,8 @@ async fn loading_failed_over_decision_commits_the_replacement_before_returning()
         assert_eq!(persisted.decision_schedule_id, 5);
         assert_eq!(persisted.decision_started_id, EMPTY_EVENT_ID);
     }
+    let ndc_snapshot = context.clean_snapshot_for_ndc().await.unwrap();
+    assert_eq!(ndc_snapshot.execution_info.next_event_id, 6);
     let events = state.read_events(4, 6).await.unwrap();
     assert_eq!(events[0].version, 2);
     assert_eq!(
