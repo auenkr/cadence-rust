@@ -280,12 +280,12 @@ impl DnsResolver for SystemDnsResolver {
             Ok(lookup
                 .answers()
                 .iter()
-                .filter_map(|answer| match answer.data() {
+                .filter_map(|answer| match &answer.data {
                     RData::SRV(record) => Some(SrvRecord {
-                        target: record.target().to_utf8(),
-                        port: record.port(),
-                        priority: record.priority(),
-                        weight: record.weight(),
+                        target: record.target.to_utf8(),
+                        port: record.port,
+                        priority: record.priority,
+                        weight: record.weight,
                     }),
                     _ => None,
                 })
