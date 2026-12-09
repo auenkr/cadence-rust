@@ -5,11 +5,11 @@ use crate::history_contract::*;
 use crate::history_task_sql::{HistoryTaskQuery, ReplicationDlqPage, ReplicationDlqQuery};
 use crate::sqlblobs::{self, Encoding};
 
-use super::queue_index::{QueueIndex, Stage};
 use super::super::publish::{
     decode, delete, digest, encode, error, load, shard_range, Publication, Result,
 };
 use super::super::{get_str, key, ordered_i64, sdk_error, string, DynamoError, Item, SIGN_BIT};
+use super::queue_index::{QueueIndex, Stage};
 use super::{task_conflict, DynamoExecutionStore, MAX_ATTEMPTS};
 use std::collections::BTreeMap;
 

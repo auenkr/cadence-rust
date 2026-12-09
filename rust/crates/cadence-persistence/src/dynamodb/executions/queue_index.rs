@@ -251,7 +251,9 @@ impl DynamoExecutionStore {
         let start = cursor
             .filter(|&cursor| cursor >= first)
             .map(|cursor| key(&pk, &ordered_position(cursor)));
-        let mut rows = self.indexed_task_rows(&pk, first, last, start, page_size + 1).await?;
+        let mut rows = self
+            .indexed_task_rows(&pk, first, last, start, page_size + 1)
+            .await?;
         let has_more = rows.len() > page_size;
         rows.truncate(page_size);
         let mut tasks = Vec::with_capacity(rows.len());
@@ -266,7 +268,10 @@ impl DynamoExecutionStore {
         } else {
             Vec::new()
         };
-        Ok(HistoryTaskPage { tasks, next_page_token })
+        Ok(HistoryTaskPage {
+            tasks,
+            next_page_token,
+        })
     }
 
     pub(super) async fn indexed_task_rows(
@@ -344,7 +349,11 @@ impl DynamoExecutionStore {
         for batch in positions.chunks(COMPLETION_BATCH) {
             let mut writes = Vec::with_capacity(batch.len() * 2);
             for &position in batch {
-                writes.extend(self.acknowledge_indexed_task(&index, position, &task_key(position))?);
+                writes.extend(self.acknowledge_indexed_task(
+                    &index,
+                    position,
+                    &task_key(position),
+                )?);
             }
             self.table.transact(writes).await.map_err(error)?;
         }
