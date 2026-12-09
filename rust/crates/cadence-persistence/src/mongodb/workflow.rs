@@ -32,6 +32,13 @@ const EXECUTIONS: &str = "workflow_executions";
 const CURRENT: &str = "current_workflow_executions";
 const REQUEST_TTL_MILLIS: i64 = 10_800_000;
 
+#[derive(Serialize, Deserialize)]
+struct ExecutionCursor {
+    domain_id: [u8; 16],
+    workflow_id: String,
+    run_id: Option<[u8; 16]>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Run {
     #[serde(rename = "_id")]
@@ -225,6 +232,8 @@ impl MongoWorkflowStore {
                     Err(error) => return Err(error.into()),
                 }
             }
+            store.executions.create_index(execution_page_index(true)).run()?;
+            store.current.create_index(execution_page_index(false)).run()?;
             store
                 .state
                 .create_index(unique_index(
@@ -350,6 +359,91 @@ impl MongoWorkflowStore {
             internal,
         )
         .await
+    }
+
+    pub async fn is_workflow_execution_exists(
+        &self,
+        shard_id: i32,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
+    ) -> Result<bool, PersistenceError> {
+        let id = run_id_doc(&parse_workflow_key(shard_id, domain_id, workflow_id, run_id)?);
+        let executions = self.executions.clone_with_type::<Document>();
+        blocking(move || {
+            executions.find_one(doc! { "_id": id }).projection(doc! { "_id": 1 }).run()
+                .map(|result| result.is_some()).map_err(history_driver_error)
+        }, internal).await
+    }
+
+    pub async fn list_concrete_executions(
+        &self,
+        filter: ExecutionListFilter,
+    ) -> Result<ExecutionPage, PersistenceError> {
+        if filter.page_size <= 0 {
+            return Ok(ExecutionPage::default());
+        }
+        let sort = execution_page_columns(true);
+        let query = execution_page_query(&filter, true)?;
+        let executions = self.executions.clone();
+        blocking(move || {
+            let mut rows = executions.find(query).sort(sort).limit(i64::from(filter.page_size) + 1)
+                .run().map_err(history_driver_error)?.collect::<Result<Vec<_>, _>>()
+                .map_err(history_driver_error)?;
+            let next_page_token = advance_execution_page(&mut rows, filter.page_size, |row| {
+                execution_cursor(&row.id, true)
+            })?;
+            let executions = rows.into_iter().map(|row| {
+                let cursor = execution_cursor(&row.id, true)?;
+                let key = WorkflowKey {
+                    shard_id: filter.shard_id,
+                    domain_id: cursor.domain_id,
+                    workflow_id: cursor.workflow_id,
+                    run_id: cursor.run_id.expect("concrete execution key includes run ID"),
+                };
+                decode_run(row, key)
+            }).collect::<Result<_, _>>()?;
+            Ok(ExecutionPage { executions, next_page_token })
+        }, internal).await
+    }
+
+    pub async fn list_current_executions(
+        &self,
+        filter: ExecutionListFilter,
+    ) -> Result<ExecutionPage, PersistenceError> {
+        if filter.page_size <= 0 {
+            return Ok(ExecutionPage::default());
+        }
+        let sort = execution_page_columns(false);
+        let query = execution_page_query(&filter, false)?;
+        let current = self.current.clone();
+        blocking(move || {
+            let mut rows = current.find(query).sort(sort).limit(i64::from(filter.page_size) + 1)
+                .run().map_err(history_driver_error)?.collect::<Result<Vec<_>, _>>()
+                .map_err(history_driver_error)?;
+            let next_page_token = advance_execution_page(&mut rows, filter.page_size, |row| {
+                execution_cursor(&row.id, false)
+            })?;
+            let executions = rows.into_iter().map(|row| {
+                let cursor = execution_cursor(&row.id, false)?;
+                Ok(WorkflowSnapshot {
+                    execution_info: WorkflowExecutionInfo {
+                        domain_id: Uuid::from_bytes(cursor.domain_id).to_string(),
+                        workflow_id: cursor.workflow_id,
+                        run_id: row.run_id,
+                        create_request_id: row.create_request_id,
+                        state: row.state,
+                        close_status: row.close_status,
+                        last_write_version: row.last_write_version,
+                        ..Default::default()
+                    },
+                    start_version: row.start_version,
+                    last_write_version: row.last_write_version,
+                    ..Default::default()
+                })
+            }).collect::<Result<_, PersistenceError>>()?;
+            Ok(ExecutionPage { executions, next_page_token })
+        }, internal).await
     }
 
     pub(super) fn select_current(
@@ -724,24 +818,7 @@ impl MongoWorkflowStore {
                     "execution not found".into(),
                 ))
             })?;
-        let last_write_version = row.last_write_version;
-        let (info, start_version, version_histories, checksum) =
-            decode_execution_info(&ExecutionRow {
-                key: key.clone(),
-                next_event_id: row.next_event_id,
-                last_write_version,
-                data: row.data.bytes,
-                data_encoding: row.data_encoding,
-            })
-            .map_err(DriverError::custom)?;
-        let mut snapshot = WorkflowSnapshot {
-            execution_info: info,
-            start_version,
-            version_histories,
-            checksum,
-            last_write_version,
-            ..Default::default()
-        };
+        let mut snapshot = decode_run(row, key.clone()).map_err(DriverError::custom)?;
         let mut cursor = self
             .state
             .find(doc! { "run": &id })
@@ -870,6 +947,92 @@ impl MongoWorkflowStore {
         self.write_snapshot(shard_id, &snapshot, false, session)?;
         Ok(snapshot)
     }
+}
+
+fn decode_run(row: Run, key: WorkflowKey) -> Result<WorkflowSnapshot, PersistenceError> {
+    let last_write_version = row.last_write_version;
+    let (execution_info, start_version, version_histories, checksum) =
+        decode_execution_info(&ExecutionRow {
+            key,
+            next_event_id: row.next_event_id,
+            last_write_version,
+            data: row.data.bytes,
+            data_encoding: row.data_encoding,
+        })?;
+    Ok(WorkflowSnapshot {
+        execution_info,
+        start_version,
+        version_histories,
+        checksum,
+        last_write_version,
+        ..Default::default()
+    })
+}
+
+fn execution_page_columns(concrete: bool) -> Document {
+    let mut columns = doc! { "_id.shard_id": 1, "_id.domain_id": 1, "_id.workflow_id": 1 };
+    if concrete {
+        columns.insert("_id.run_id", 1);
+    }
+    columns
+}
+
+fn execution_page_index(concrete: bool) -> IndexModel {
+    IndexModel::builder()
+        .keys(execution_page_columns(concrete))
+        .options(IndexOptions::builder().name("execution_page".to_owned()).build())
+        .build()
+}
+
+fn execution_page_query(filter: &ExecutionListFilter, concrete: bool) -> Result<Document, PersistenceError> {
+    let mut query = doc! { "_id.shard_id": filter.shard_id };
+    if !filter.domain_id.is_empty() {
+        query.insert("_id.domain_id", binary(parse_id(&filter.domain_id)?.as_bytes().to_vec()));
+    }
+    if let Some(workflow) = &filter.workflow_id {
+        query.insert("_id.workflow_id", workflow);
+    }
+    if !filter.next_page_token.is_empty() {
+        let cursor: ExecutionCursor = serde_json::from_slice(&filter.next_page_token)
+            .map_err(|error| PersistenceError::InvalidPersistenceRequest(error.to_string()))?;
+        if cursor.run_id.is_some() != concrete {
+            return Err(PersistenceError::InvalidPersistenceRequest("invalid execution page cursor".into()));
+        }
+        let domain = binary(cursor.domain_id.to_vec());
+        let mut after = vec![
+            doc! { "_id.domain_id": { "$gt": &domain } },
+            doc! { "_id.domain_id": &domain, "_id.workflow_id": { "$gt": &cursor.workflow_id } },
+        ];
+        if let Some(run_id) = cursor.run_id {
+            after.push(doc! { "_id.domain_id": domain, "_id.workflow_id": cursor.workflow_id,
+                "_id.run_id": { "$gt": binary(run_id.to_vec()) } });
+        }
+        query.insert("$or", after);
+    }
+    Ok(query)
+}
+
+fn execution_cursor(id: &Document, concrete: bool) -> Result<ExecutionCursor, PersistenceError> {
+    let uuid = |key| {
+        id.get_binary_generic(key).map_err(internal)?.as_slice().try_into().map_err(internal)
+    };
+    Ok(ExecutionCursor {
+        domain_id: uuid("domain_id")?,
+        workflow_id: id.get_str("workflow_id").map_err(internal)?.to_owned(),
+        run_id: if concrete { Some(uuid("run_id")?) } else { None },
+    })
+}
+
+fn advance_execution_page<T>(
+    rows: &mut Vec<T>,
+    page_size: i32,
+    cursor: impl FnOnce(&T) -> Result<ExecutionCursor, PersistenceError>,
+) -> Result<Vec<u8>, PersistenceError> {
+    if rows.len() <= page_size as usize {
+        return Ok(Vec::new());
+    }
+    rows.pop();
+    serde_json::to_vec(&cursor(&rows[rows.len() - 1])?).map_err(internal)
 }
 
 fn parse_id(id: &str) -> Result<Uuid, PersistenceError> {

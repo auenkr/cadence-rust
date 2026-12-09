@@ -588,6 +588,7 @@ async fn mongodb_workflow_stores_after_restart() {
         WORKFLOW_RUN_ID
     );
     assert_eq!(current.state, 1);
+    exercise_execution_pages(&db).await;
     use cadence_persistence::{mongodb::MongoVisibilityStore, visibility_reader::VisibilityStore};
     let visibility = MongoVisibilityStore::open(&db).unwrap();
     let closed = visibility
@@ -915,6 +916,43 @@ async fn exercise_history_tasks(db: &MongoDb) {
 const WORKFLOW_DOMAIN_ID: &str = "74b29dbc-4b59-4d94-bd7a-060b60a8e290";
 const WORKFLOW_RUN_ID: &str = "9ef813e8-f012-4e8a-94ec-4ccf7a204bab";
 const WORKFLOW_ID: &str = "mongo-persisted-workflow";
+const WORKFLOW_ID_SECOND: &str = "mongo-persisted-workflow-second";
+
+async fn exercise_execution_pages(db: &MongoDb) {
+    use cadence_persistence::{
+        history_contract::ExecutionListFilter, mongodb::MongoWorkflowStore, sqlblobs::Encoding,
+    };
+    let store = MongoWorkflowStore::open(db, Encoding::ThriftRW).unwrap();
+    let filter = ExecutionListFilter {
+        shard_id: 3,
+        domain_id: WORKFLOW_DOMAIN_ID.into(),
+        page_size: 1,
+        ..Default::default()
+    };
+    let first = store.list_concrete_executions(filter.clone()).await.unwrap();
+    let info = &first.executions[0].execution_info;
+    assert_eq!(info.workflow_id, WORKFLOW_ID);
+    assert_eq!(info.next_event_id, 4);
+    let second = store.list_concrete_executions(ExecutionListFilter {
+        next_page_token: first.next_page_token,
+        ..filter.clone()
+    }).await.unwrap();
+    let info = &second.executions[0].execution_info;
+    assert_eq!(info.workflow_id, WORKFLOW_ID_SECOND);
+    assert_eq!(info.next_event_id, 2);
+    assert!(second.next_page_token.is_empty());
+    let current = store.list_current_executions(ExecutionListFilter {
+        workflow_id: Some(WORKFLOW_ID_SECOND.into()),
+        ..filter
+    }).await.unwrap();
+    assert_eq!(current.executions[0].execution_info.workflow_id, WORKFLOW_ID_SECOND);
+    assert_eq!(current.executions[0].execution_info.run_id, WORKFLOW_RUN_ID);
+    assert!(current.next_page_token.is_empty());
+    assert!(store.is_workflow_execution_exists(3, WORKFLOW_DOMAIN_ID, WORKFLOW_ID_SECOND, WORKFLOW_RUN_ID)
+        .await.unwrap());
+    assert!(!store.is_workflow_execution_exists(4, WORKFLOW_DOMAIN_ID, WORKFLOW_ID_SECOND, WORKFLOW_RUN_ID)
+        .await.unwrap());
+}
 
 async fn exercise_workflow_mutations(db: &MongoDb) {
     use cadence_persistence::{
@@ -969,9 +1007,12 @@ async fn exercise_workflow_mutations(db: &MongoDb) {
         WORKFLOW_RUN_ID
     );
     assert!(matches!(
-        store.create_workflow_execution(create).await,
+        store.create_workflow_execution(create.clone()).await,
         Err(PersistenceError::WorkflowAlreadyStarted { .. })
     ));
+    let mut second = create;
+    second.new_workflow_snapshot.execution_info.workflow_id = WORKFLOW_ID_SECOND.into();
+    store.create_workflow_execution(second).await.unwrap();
     let mut update = UpdateWorkflowExecutionRequest {
         shard_id: 3,
         range_id: 2,
