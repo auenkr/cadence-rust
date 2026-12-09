@@ -428,7 +428,7 @@ fn exercise_visibility(db: &MongoDb) {
         page_size: 1,
         ..Default::default()
     };
-    assert_eq!(store.select(&query).unwrap(), [first.clone()]);
+    assert_eq!(store.select(&query).unwrap(), std::slice::from_ref(&first));
     query.run_id = VISIBILITY_RUN_A.into();
     assert_eq!(store.select(&query).unwrap(), [second]);
 
@@ -929,29 +929,45 @@ async fn exercise_execution_pages(db: &MongoDb) {
         page_size: 1,
         ..Default::default()
     };
-    let first = store.list_concrete_executions(filter.clone()).await.unwrap();
+    let first = store
+        .list_concrete_executions(filter.clone())
+        .await
+        .unwrap();
     let info = &first.executions[0].execution_info;
     assert_eq!(info.workflow_id, WORKFLOW_ID);
     assert_eq!(info.next_event_id, 4);
-    let second = store.list_concrete_executions(ExecutionListFilter {
-        next_page_token: first.next_page_token,
-        ..filter.clone()
-    }).await.unwrap();
+    let second = store
+        .list_concrete_executions(ExecutionListFilter {
+            next_page_token: first.next_page_token,
+            ..filter.clone()
+        })
+        .await
+        .unwrap();
     let info = &second.executions[0].execution_info;
     assert_eq!(info.workflow_id, WORKFLOW_ID_SECOND);
     assert_eq!(info.next_event_id, 2);
     assert!(second.next_page_token.is_empty());
-    let current = store.list_current_executions(ExecutionListFilter {
-        workflow_id: Some(WORKFLOW_ID_SECOND.into()),
-        ..filter
-    }).await.unwrap();
-    assert_eq!(current.executions[0].execution_info.workflow_id, WORKFLOW_ID_SECOND);
+    let current = store
+        .list_current_executions(ExecutionListFilter {
+            workflow_id: Some(WORKFLOW_ID_SECOND.into()),
+            ..filter
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        current.executions[0].execution_info.workflow_id,
+        WORKFLOW_ID_SECOND
+    );
     assert_eq!(current.executions[0].execution_info.run_id, WORKFLOW_RUN_ID);
     assert!(current.next_page_token.is_empty());
-    assert!(store.is_workflow_execution_exists(3, WORKFLOW_DOMAIN_ID, WORKFLOW_ID_SECOND, WORKFLOW_RUN_ID)
-        .await.unwrap());
-    assert!(!store.is_workflow_execution_exists(4, WORKFLOW_DOMAIN_ID, WORKFLOW_ID_SECOND, WORKFLOW_RUN_ID)
-        .await.unwrap());
+    assert!(store
+        .is_workflow_execution_exists(3, WORKFLOW_DOMAIN_ID, WORKFLOW_ID_SECOND, WORKFLOW_RUN_ID)
+        .await
+        .unwrap());
+    assert!(!store
+        .is_workflow_execution_exists(4, WORKFLOW_DOMAIN_ID, WORKFLOW_ID_SECOND, WORKFLOW_RUN_ID)
+        .await
+        .unwrap());
 }
 
 async fn exercise_workflow_mutations(db: &MongoDb) {
