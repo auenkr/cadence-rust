@@ -5,9 +5,10 @@ use cadence_api::service_types::HistoryEvent;
 use cadence_api::types::{DomainConfiguration, DomainInfo, DomainReplicationConfiguration};
 use cadence_persistence::config_store::{ConfigStoreRow, ConfigWriteError};
 use cadence_persistence::dynamodb::{
-    DynamoConfigStore, DynamoDomainStore, DynamoHistoryEvents, DynamoShardStore, DynamoTable,
+    DynamoConfigStore, DynamoDomainStore, DynamoExecutionStore, DynamoHistoryEvents, DynamoShardStore, DynamoTable,
 };
-use cadence_persistence::history_contract::{DataBlob, HistoryBranchRequest, PersistenceError};
+use cadence_persistence::history_contract::*;
+use cadence_persistence::history_task_sql::HistoryTaskQuery;
 use cadence_persistence::history_sql::{HistoryPersistenceError, ShardRow, ShardStore};
 use cadence_persistence::matching_domain_metadata::{
     DomainMetadataPersistence, DomainReadError, MatchingDomainMetadata,
@@ -209,6 +210,197 @@ async fn read_history(history: &DynamoHistoryEvents) {
     );
 }
 
+const WORKFLOW: &str = "durable-workflow";
+const TRANSFER: HistoryTaskCategory = HistoryTaskCategory { category_type: 1, category_id: 1 };
+const TIMER: HistoryTaskCategory = HistoryTaskCategory { category_type: 2, category_id: 2 };
+
+fn execution(run: &str, next_event_id: i64) -> WorkflowExecutionInfo {
+    WorkflowExecutionInfo {
+        domain_id: ALPHA.into(),
+        workflow_id: WORKFLOW.into(),
+        run_id: run.into(),
+        create_request_id: format!("create-{run}"),
+        next_event_id,
+        state: 1,
+        ..Default::default()
+    }
+}
+
+fn task(id: i64) -> Task {
+    Task {
+        task_id: id,
+        visibility_timestamp_unix_nanos: 11,
+        task_type: 2,
+        data: event(id, EventType::WorkflowExecutionStarted),
+    }
+}
+
+fn transfer_page(page_size: i32) -> HistoryTaskQuery {
+    HistoryTaskQuery {
+        shard_id: 17,
+        category: TRANSFER,
+        min_task_id: 1,
+        max_task_id: 500,
+        page_size,
+        ..Default::default()
+    }
+}
+
+fn workflow_request() -> WorkflowRequest {
+    WorkflowRequest {
+        request_id: ALPHA.into(),
+        request_type: WORKFLOW_REQUEST_TYPE_SIGNAL,
+        ..Default::default()
+    }
+}
+
+async fn write_executions(store: &DynamoExecutionStore) {
+    let create = CreateWorkflowExecutionRequest {
+        shard_id: 17,
+        range_id: 2,
+        mode: CreateWorkflowMode::BrandNew,
+        previous_run_id: String::new(),
+        previous_last_write_version: 0,
+        new_workflow_snapshot: WorkflowSnapshot {
+            execution_info: execution(BETA, 2),
+            activity_infos: vec![KeyedBlob { key: 1, value: event(1, EventType::WorkflowExecutionStarted) }],
+            activity_heartbeats: [(1, ActivityHeartbeat { details: vec![7], updated_time_unix_nanos: 11 })].into(),
+            tasks_by_category: [(TRANSFER, vec![task(1)])].into(),
+            workflow_requests: vec![workflow_request()],
+            ..Default::default()
+        },
+        workflow_request_mode: WorkflowRequestMode::New,
+        current_timestamp_unix_nanos: 100,
+    };
+    let (first, replay) = tokio::join!(
+        store.create_workflow_execution(create.clone()),
+        store.create_workflow_execution(create.clone())
+    );
+    assert_eq!(first.unwrap(), replay.unwrap());
+    let mut competing_create = create.clone();
+    competing_create.new_workflow_snapshot.workflow_requests.clear();
+    competing_create.new_workflow_snapshot.execution_info = execution(FORK, 2);
+    assert!(matches!(
+        store.create_workflow_execution(competing_create).await,
+        Err(PersistenceError::WorkflowAlreadyStarted { run_id, .. }) if run_id == BETA
+    ));
+
+    let mut update = UpdateWorkflowExecutionRequest {
+        shard_id: 17,
+        range_id: 2,
+        mode: UpdateWorkflowMode::UpdateCurrent,
+        update_workflow_mutation: WorkflowMutation {
+            execution_info: execution(BETA, 3),
+            condition: 2,
+            delete_activity_infos: vec![1],
+            new_buffered_events: Some(event(2, EventType::WorkflowExecutionSignaled)),
+            tasks_by_category: [
+                (TRANSFER, (2..=131).map(task).collect()),
+                (TIMER, vec![task(132), task(133)]),
+            ].into(),
+            ..Default::default()
+        },
+        new_workflow_snapshot: None,
+        workflow_request_mode: WorkflowRequestMode::New,
+        current_timestamp_unix_nanos: 101,
+    };
+    // JSON represents each byte as three digits plus a separator, so this
+    // payload exceeds 4 MiB before staging. It also exceeds one item as raw bytes.
+    update.update_workflow_mutation.execution_info.execution_context = vec![255; 1_300_000];
+    let mut stale = update.clone();
+    stale.range_id = 1;
+    assert!(matches!(
+        store.update_workflow_execution(stale).await,
+        Err(PersistenceError::ShardOwnershipLost { actual_range_id: 2, .. })
+    ));
+    let mut duplicate = update.clone();
+    duplicate.update_workflow_mutation.workflow_requests = vec![workflow_request()];
+    assert_eq!(store.update_workflow_execution(duplicate).await, Err(PersistenceError::DuplicateRequest {
+        request_type: WORKFLOW_REQUEST_TYPE_SIGNAL,
+        run_id: BETA.into(),
+    }));
+    assert_eq!(store.get_history_task_page(transfer_page(200)).await.unwrap().tasks, vec![task(1)]);
+    assert_eq!(store.get_workflow_execution(17, ALPHA, WORKFLOW, BETA).await.unwrap().execution_info.next_event_id, 2);
+    store.update_workflow_execution(update.clone()).await.unwrap();
+    update.current_timestamp_unix_nanos += 1;
+    store.update_workflow_execution(update.clone()).await.unwrap();
+
+    let mut conflict = update;
+    conflict.update_workflow_mutation.execution_info = execution(BETA, 4);
+    conflict.update_workflow_mutation.tasks_by_category = [(TRANSFER, vec![task(200)])].into();
+    assert!(matches!(store.update_workflow_execution(conflict).await, Err(PersistenceError::ConditionFailed(_))));
+
+    let mut closed = execution(BETA, 4);
+    closed.state = 2;
+    closed.close_status = 2;
+    closed.execution_context = vec![255; 1_300_000];
+    let continue_as_new = UpdateWorkflowExecutionRequest {
+        shard_id: 17,
+        range_id: 2,
+        mode: UpdateWorkflowMode::UpdateCurrent,
+        update_workflow_mutation: WorkflowMutation {
+            execution_info: closed,
+            condition: 3,
+            ..Default::default()
+        },
+        new_workflow_snapshot: Some(WorkflowSnapshot {
+            execution_info: execution(FORK, 2),
+            tasks_by_category: [(TRANSFER, vec![task(134)])].into(),
+            ..Default::default()
+        }),
+        workflow_request_mode: WorkflowRequestMode::New,
+        current_timestamp_unix_nanos: 103,
+    };
+    store.update_workflow_execution(continue_as_new).await.unwrap();
+    store.complete_history_task(17, TRANSFER, 0, 1).await.unwrap();
+}
+
+async fn read_executions(store: &DynamoExecutionStore) {
+    assert_eq!(store.get_current_execution(17, ALPHA, WORKFLOW).await.unwrap().run_id, FORK);
+    let state = store.get_workflow_execution(17, ALPHA, WORKFLOW, BETA).await.unwrap();
+    assert_eq!(state.execution_info.next_event_id, 4);
+    assert_eq!(state.execution_info.close_status, 2);
+    assert_eq!(state.execution_info.execution_context, vec![255; 1_300_000]);
+    assert_eq!(state.buffered_events, vec![event(2, EventType::WorkflowExecutionSignaled)]);
+    assert!(state.activity_infos.is_empty());
+    assert!(state.activity_heartbeats.is_empty());
+    assert!(state.tasks_by_category.is_empty());
+
+    let first = store.get_history_task_page(transfer_page(100)).await.unwrap();
+    assert_eq!(first.tasks, (2..=101).map(task).collect::<Vec<_>>());
+    let second = store.get_history_task_page(HistoryTaskQuery {
+        next_page_token: first.next_page_token,
+        ..transfer_page(100)
+    }).await.unwrap();
+    assert_eq!(second.tasks, (102..=131).chain([134]).map(task).collect::<Vec<_>>());
+    assert!(second.next_page_token.is_empty());
+    let timers = store.get_history_task_page(HistoryTaskQuery {
+        category: TIMER,
+        min_timestamp_unix_nanos: 11,
+        max_timestamp_unix_nanos: 12,
+        ..transfer_page(100)
+    }).await.unwrap();
+    assert_eq!(timers.tasks, vec![task(132), task(133)]);
+
+    let reset = ConflictResolveWorkflowExecutionRequest {
+        shard_id: 17,
+        range_id: 2,
+        mode: ConflictResolveWorkflowMode::UpdateCurrent,
+        reset_workflow_snapshot: WorkflowSnapshot {
+            execution_info: execution(FORK, 3),
+            condition: 2,
+            ..Default::default()
+        },
+        new_workflow_snapshot: None,
+        current_workflow_mutation: None,
+        workflow_request_mode: WorkflowRequestMode::Replicated,
+        current_timestamp_unix_nanos: 104,
+    };
+    store.conflict_resolve_workflow_execution(reset.clone()).await.unwrap();
+    store.conflict_resolve_workflow_execution(reset).await.unwrap();
+    assert_eq!(store.get_workflow_execution(17, ALPHA, WORKFLOW, FORK).await.unwrap().execution_info.next_event_id, 3);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "run via rust-ci dynamodb_local after provisioning DynamoDB Local"]
 async fn dynamodb_local_restart() {
@@ -226,6 +418,7 @@ async fn dynamodb_local_restart() {
         .build();
     let table = DynamoTable::new(Client::from_conf(config), "cadence-rust-restart");
     let shards = DynamoShardStore::new(table.clone());
+    let executions = DynamoExecutionStore::new(table.clone());
     let domains = DynamoDomainStore::new(table.clone(), "active").unwrap();
     let configs = DynamoConfigStore::new(table.clone());
     let history = DynamoHistoryEvents::new(
@@ -293,6 +486,7 @@ async fn dynamodb_local_restart() {
                 })
             );
             write_history(&history).await;
+            write_executions(&executions).await;
             assert!(configs.fetch_latest_config(0).await.unwrap().is_none());
             configs.insert_config(0, &config_row(2)).await.unwrap();
             configs.insert_config(0, &config_row(1)).await.unwrap();
@@ -323,6 +517,7 @@ async fn dynamodb_local_restart() {
                 .is_empty());
             assert_eq!(shards.get_shard(17).await.unwrap(), shard(2));
             read_history(&history).await;
+            read_executions(&executions).await;
             assert_eq!(
                 configs.fetch_latest_config(0).await.unwrap(),
                 Some(config_row(2))

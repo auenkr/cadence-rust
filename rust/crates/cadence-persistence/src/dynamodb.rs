@@ -3,11 +3,14 @@
 
 mod config;
 mod domains;
+mod executions;
 mod history;
+mod publish;
 mod shards;
 
 pub use config::DynamoConfigStore;
 pub use domains::DynamoDomainStore;
+pub use executions::DynamoExecutionStore;
 pub use history::DynamoHistoryEvents;
 pub use shards::DynamoShardStore;
 

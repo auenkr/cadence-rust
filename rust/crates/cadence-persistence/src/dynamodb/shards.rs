@@ -9,7 +9,7 @@ use super::{
     Item, ABSENT,
 };
 
-const RANGE: &str = "range_id";
+pub(super) const RANGE: &str = "range_id";
 const SHARD: &str = "shard";
 
 #[derive(Clone, Debug)]
@@ -69,7 +69,7 @@ impl DynamoShardStore {
     }
 }
 
-fn shard_key(shard_id: i32) -> Item {
+pub(super) fn shard_key(shard_id: i32) -> Item {
     key(&format!("{SHARD}#{shard_id}"), SHARD)
 }
 

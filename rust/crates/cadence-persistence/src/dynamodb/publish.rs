@@ -1,0 +1,346 @@
+//! Immutable payload chunks and the small transaction that publishes them.
+use aws_sdk_dynamodb::types::{ConditionCheck, Put, TransactWriteItem, Update};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::history_contract::PersistenceError as Error;
+
+use super::{
+    binary, get_i64, get_str, key, number, sdk_error, shards, string, take_bytes, DynamoError,
+    DynamoTable, Item, ABSENT,
+};
+
+pub(super) type Result<T> = std::result::Result<T, Error>;
+
+const CHUNK_BYTES: usize = 256 * 1024;
+const CHUNKS_PER_WRITE: usize = 12;
+const MAX_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
+const GUARD: &str = "guard";
+const STAGING: &str = "staging";
+const COMMITTED: &str = "committed";
+const ABANDONED: &str = "abandoned";
+const REVISION: &str = "revision";
+
+#[derive(Serialize, Deserialize)]
+struct PayloadRef {
+    stage: String,
+    slot: usize,
+    bytes: usize,
+    checksum: [u8; 32],
+}
+
+pub(super) struct Publication<'a> {
+    table: &'a DynamoTable,
+    stage: String,
+    actions: Vec<TransactWriteItem>,
+    payloads: Vec<Vec<u8>>,
+}
+
+impl<'a> Publication<'a> {
+    pub(super) fn new(table: &'a DynamoTable, shard: i32, range: i64) -> Result<Self> {
+        let fence = ConditionCheck::builder()
+            .table_name(&table.name)
+            .set_key(Some(shards::shard_key(shard)))
+            .condition_expression("range_id = :range")
+            .expression_attribute_values(":range", number(range))
+            .build()
+            .map_err(build_error)?;
+        Ok(Self {
+            table,
+            stage: format!("history-stage#{}", Uuid::new_v4()),
+            actions: vec![TransactWriteItem::builder().condition_check(fence).build()],
+            payloads: Vec::new(),
+        })
+    }
+
+    pub(super) fn save<T: Serialize>(
+        &mut self,
+        pk: &str,
+        sk: &str,
+        old: Option<&Item>,
+        payload: &T,
+    ) -> Result<()> {
+        let bytes = encode(payload)?;
+        if bytes.len() > MAX_PAYLOAD_BYTES {
+            return Err(Error::TransactionSizeLimit(format!(
+                "encoded History payload is {} bytes, limit is {MAX_PAYLOAD_BYTES}",
+                bytes.len()
+            )));
+        }
+        let reference = PayloadRef {
+            stage: self.stage.clone(),
+            slot: self.payloads.len(),
+            bytes: bytes.len(),
+            checksum: openssl::sha::sha256(&bytes),
+        };
+        self.payloads.push(bytes);
+        let mut row = key(pk, sk);
+        row.insert(REVISION.into(), string(&self.stage));
+        row.insert("payload".into(), binary(encode(&reference)?));
+        let put = Put::builder().table_name(&self.table.name).set_item(Some(row));
+        let put = match revision(old)? {
+            Some(revision) => put
+                .condition_expression("revision = :expected")
+                .expression_attribute_values(":expected", string(revision)),
+            None => put.condition_expression(ABSENT),
+        };
+        self.actions.push(
+            TransactWriteItem::builder()
+                .put(put.build().map_err(build_error)?)
+                .build(),
+        );
+        Ok(())
+    }
+
+    pub(super) fn check(&mut self, pk: &str, sk: &str, old: Option<&Item>) -> Result<()> {
+        let check = ConditionCheck::builder()
+            .table_name(&self.table.name)
+            .set_key(Some(key(pk, sk)));
+        let check = match revision(old)? {
+            Some(revision) => check
+                .condition_expression("revision = :expected")
+                .expression_attribute_values(":expected", string(revision)),
+            None => check.condition_expression(ABSENT),
+        };
+        self.actions.push(
+            TransactWriteItem::builder()
+                .condition_check(check.build().map_err(build_error)?)
+                .build(),
+        );
+        Ok(())
+    }
+
+    /// False means an optimistic precondition lost the race and nothing was
+    /// published. Transport failures may leave the outcome unknown.
+    pub(super) async fn commit(mut self, receipt: Item) -> Result<bool> {
+        let mut guard = key(&self.stage, GUARD);
+        guard.insert("phase".into(), string(STAGING));
+        guard.insert(
+            "opened".into(),
+            number(chrono::Utc::now().timestamp()),
+        );
+        self.table
+            .transact(vec![self.table.insert(guard).map_err(error)?])
+            .await
+            .map_err(error)?;
+        self.stage_chunks().await?;
+
+        self.actions.push(self.table.insert(receipt).map_err(error)?);
+        self.actions.push(phase_change(self.table, &self.stage, COMMITTED)?);
+        match self.table.transact(self.actions).await {
+            Ok(()) => Ok(true),
+            Err(DynamoError::Canceled(_)) => {
+                // Commit definitively failed. Mark the stage first, then clean
+                // it independently. An interrupted cleanup is safe to resume.
+                let _ = abandon(self.table, &self.stage).await;
+                Ok(false)
+            }
+            Err(err) => Err(error(err)),
+        }
+    }
+
+    async fn stage_chunks(&self) -> Result<()> {
+        for (slot, bytes) in self.payloads.iter().enumerate() {
+            let mut chunks = bytes.chunks(CHUNK_BYTES).enumerate().peekable();
+            while chunks.peek().is_some() {
+                let guard = ConditionCheck::builder()
+                    .table_name(&self.table.name)
+                    .set_key(Some(key(&self.stage, GUARD)))
+                    .condition_expression("phase = :staging")
+                    .expression_attribute_values(":staging", string(STAGING))
+                    .build()
+                    .map_err(build_error)?;
+                let mut batch = vec![TransactWriteItem::builder().condition_check(guard).build()];
+                for (part, bytes) in chunks.by_ref().take(CHUNKS_PER_WRITE) {
+                    let mut item = key(&self.stage, &chunk_key(slot, part));
+                    item.insert("data".into(), binary(bytes.to_vec()));
+                    batch.push(self.table.insert(item).map_err(error)?);
+                }
+                self.table.transact(batch).await.map_err(error)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn revision(item: Option<&Item>) -> Result<Option<&str>> {
+    item.map(|row| get_str(row, REVISION).map_err(error))
+        .transpose()
+}
+
+fn phase_change(table: &DynamoTable, stage: &str, phase: &str) -> Result<TransactWriteItem> {
+    let update = Update::builder()
+        .table_name(&table.name)
+        .set_key(Some(key(stage, GUARD)))
+        .condition_expression("phase = :staging")
+        .update_expression("SET phase = :next")
+        .expression_attribute_values(":staging", string(STAGING))
+        .expression_attribute_values(":next", string(phase))
+        .build()
+        .map_err(build_error)?;
+    Ok(TransactWriteItem::builder().update(update).build())
+}
+
+async fn abandon(table: &DynamoTable, stage: &str) -> Result<()> {
+    match table
+        .transact(vec![phase_change(table, stage, ABANDONED)?])
+        .await
+    {
+        Ok(()) => {}
+        Err(DynamoError::Canceled(_)) => {
+            let Some(guard) = table.get(stage, GUARD).await.map_err(error)? else {
+                return Ok(());
+            };
+            if get_str(&guard, "phase").map_err(error)? != ABANDONED {
+                return Ok(());
+            }
+        }
+        Err(err) => return Err(error(err)),
+    }
+    let mut start = None;
+    loop {
+        let page = table
+            .query(stage)
+            .key_condition_expression("pk = :pk AND begins_with(sk, :chunk)")
+            .expression_attribute_values(":chunk", string("chunk#"))
+            .projection_expression("sk")
+            .set_exclusive_start_key(start)
+            .send()
+            .await
+            .map_err(sdk_error)
+            .map_err(error)?;
+        for row in page.items() {
+            delete(table, stage, get_str(row, "sk").map_err(error)?).await?;
+        }
+        start = page.last_evaluated_key;
+        if start.is_none() {
+            break;
+        }
+    }
+    delete(table, stage, GUARD).await
+}
+
+pub(super) async fn delete(table: &DynamoTable, pk: &str, sk: &str) -> Result<()> {
+    table
+        .client
+        .delete_item()
+        .table_name(&table.name)
+        .set_key(Some(key(pk, sk)))
+        .send()
+        .await
+        .map_err(sdk_error)
+        .map_err(error)?;
+    Ok(())
+}
+
+/// Abandon interrupted staging attempts and finish interrupted deletions.
+/// Stage IDs are never reused. The phase change arbitrates cleanup vs commit.
+pub(super) async fn reap_stages(table: &DynamoTable, older_than_unix_seconds: i64) -> Result<()> {
+    let mut start = None;
+    loop {
+        let page = table
+            .client
+            .scan()
+            .table_name(&table.name)
+            .filter_expression(
+                "begins_with(pk, :prefix) AND sk = :guard AND (phase = :abandoned OR (phase = :staging AND opened < :cutoff))",
+            )
+            .expression_attribute_values(":prefix", string("history-stage#"))
+            .expression_attribute_values(":guard", string(GUARD))
+            .expression_attribute_values(":abandoned", string(ABANDONED))
+            .expression_attribute_values(":staging", string(STAGING))
+            .expression_attribute_values(":cutoff", number(older_than_unix_seconds))
+            .projection_expression("pk")
+            .set_exclusive_start_key(start)
+            .send()
+            .await
+            .map_err(sdk_error)
+            .map_err(error)?;
+        for row in page.items() {
+            abandon(table, get_str(row, "pk").map_err(error)?).await?;
+        }
+        start = page.last_evaluated_key;
+        if start.is_none() {
+            return Ok(());
+        }
+    }
+}
+
+fn chunk_key(slot: usize, part: usize) -> String {
+    format!("chunk#{slot:04x}#{part:04x}")
+}
+
+pub(super) async fn load<T: DeserializeOwned>(table: &DynamoTable, mut row: Item) -> Result<T> {
+    let reference: PayloadRef = decode(&take_bytes(&mut row, "payload").map_err(error)?)?;
+    if reference.bytes == 0 || reference.bytes > MAX_PAYLOAD_BYTES {
+        return Err(Error::InternalDataInconsistency(
+            "invalid History payload length".into(),
+        ));
+    }
+    let mut bytes = Vec::with_capacity(reference.bytes);
+    for part in 0..reference.bytes.div_ceil(CHUNK_BYTES) {
+        let mut row = table
+            .get(&reference.stage, &chunk_key(reference.slot, part))
+            .await
+            .map_err(error)?
+            .ok_or_else(|| Error::InternalDataInconsistency("missing History payload chunk".into()))?;
+        bytes.extend(take_bytes(&mut row, "data").map_err(error)?);
+    }
+    if bytes.len() != reference.bytes || openssl::sha::sha256(&bytes) != reference.checksum {
+        return Err(Error::InternalDataInconsistency(
+            "History payload checksum mismatch".into(),
+        ));
+    }
+    decode(&bytes)
+}
+
+pub(super) async fn check_shard(table: &DynamoTable, shard_id: i32, range_id: i64) -> Result<()> {
+    let shard = shards::shard_key(shard_id);
+    let current = table
+        .get(
+            get_str(&shard, "pk").map_err(error)?,
+            get_str(&shard, "sk").map_err(error)?,
+        )
+        .await
+        .map_err(error)?
+        .ok_or_else(|| Error::EntityNotExists(format!("shard {shard_id} does not exist")))?;
+    let actual_range_id = get_i64(&current, shards::RANGE).map_err(error)?;
+    if actual_range_id != range_id {
+        return Err(Error::ShardOwnershipLost {
+            shard_id,
+            expected_range_id: range_id,
+            actual_range_id,
+        });
+    }
+    Ok(())
+}
+
+pub(super) fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
+    serde_json::to_vec(value).map_err(|err| Error::Internal(err.to_string()))
+}
+
+pub(super) fn decode<T: DeserializeOwned>(data: &[u8]) -> Result<T> {
+    serde_json::from_slice(data).map_err(|err| Error::InternalDataInconsistency(err.to_string()))
+}
+
+pub(super) fn digest(bytes: &[u8]) -> String {
+    openssl::sha::sha256(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn build_error(err: aws_sdk_dynamodb::error::BuildError) -> Error {
+    error(err.into())
+}
+
+pub(super) fn error(err: DynamoError) -> Error {
+    match err {
+        DynamoError::Data(_) => Error::InternalDataInconsistency(err.to_string()),
+        DynamoError::Timeout(_) => Error::Timeout(err.to_string()),
+        DynamoError::Unavailable(_) => Error::DbUnavailable(err.to_string()),
+        DynamoError::Busy(_) => Error::ServiceBusy(err.to_string()),
+        DynamoError::Canceled(_) => Error::ConditionFailed(err.to_string()),
+        DynamoError::Request(_) => Error::Internal(err.to_string()),
+    }
+}
