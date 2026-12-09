@@ -158,6 +158,7 @@ impl EngineMutableState {
             request_id: start.request_id.clone(),
             cron_overlap_policy: start.cron_overlap_policy,
             jitter_start_seconds: start.jitter_start_seconds,
+            active_cluster_selection_policy: start.active_cluster_selection_policy.clone(),
             ..Default::default()
         };
         let event = g.push_event(EventType::WorkflowExecutionStarted, now, |e| {

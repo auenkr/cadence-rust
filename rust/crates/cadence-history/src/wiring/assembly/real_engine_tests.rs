@@ -60,6 +60,54 @@ fn exec(run: &str) -> Option<WorkflowExecution> {
     })
 }
 
+#[tokio::test]
+async fn child_start_history_carries_the_active_cluster_selection_policy() {
+    let h = Harness::new();
+    let (scope, name) = crate::constants::TEST_ACTIVE_CLUSTER_ATTRIBUTE;
+    let attribute = ClusterAttribute {
+        scope: scope.into(),
+        name: name.into(),
+    };
+    *h.domain_active_clusters.lock().unwrap() = vec![
+        (None, CLUSTER.into()),
+        (Some(attribute.clone()), CLUSTER.into()),
+    ];
+    let policy = ActiveClusterSelectionPolicy {
+        cluster_attribute: Some(attribute),
+    };
+    let mut req = start_req("child-start-req");
+    req.start_request
+        .as_mut()
+        .unwrap()
+        .active_cluster_selection_policy = Some(policy.clone());
+    req.parent_execution_info = Some(ParentExecutionInfo {
+        domain_uuid: DOMAIN_ID.into(),
+        domain: DOMAIN_NAME.into(),
+        execution: Some(WorkflowExecution::new("parent", "parent-run")),
+        initiated_id: 5,
+    });
+
+    let run = h
+        .engine
+        .start_workflow_execution(&req)
+        .await
+        .unwrap()
+        .run_id;
+    let (context, release) = h
+        .cache
+        .get_or_create(DOMAIN_ID, &exec(&run).unwrap())
+        .await
+        .unwrap();
+    let state = context.load_state().await.unwrap();
+    let events = state.read_events(1, 2).await.unwrap();
+    let attrs = events[0]
+        .workflow_execution_started_event_attributes
+        .as_ref()
+        .unwrap();
+    assert_eq!(attrs.active_cluster_selection_policy.as_ref(), Some(&policy));
+    release(None);
+}
+
 async fn decision_started(
     h: &Harness,
     run: &str,
