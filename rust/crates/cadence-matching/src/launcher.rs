@@ -1273,6 +1273,10 @@ async fn run_with_lifecycle(
             ));
             let run_history = wanted.contains(&service::ServiceName::History);
             if run_history {
+                anyhow::ensure!(
+                    cfg.persistence.history_execution_dynamodb.is_none(),
+                    "persistence.historyExecutionDynamoDB requires standalone cadence-history"
+                );
                 println!("Cadence internal history gRPC listening on {history_addr}");
             }
             let history_tchannel_addr = std::net::SocketAddr::from((
