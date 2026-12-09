@@ -3,7 +3,8 @@ use uuid::Uuid;
 
 use crate::{
     domain_audit::{
-        audit_page_next_token, audit_page_window, now_unix_nanos, DomainAuditLog, DomainAuditLogPage,
+        audit_page_next_token, audit_page_window, now_unix_nanos, DomainAuditLog,
+        DomainAuditLogPage,
     },
     matching_domain_metadata::GoDomainBlob,
 };
@@ -48,8 +49,15 @@ pub(super) async fn create(
             number(now_unix_nanos() / 1_000_000_000 + i64::from(ttl_seconds)),
         );
     }
-    table.client.put_item().table_name(&table.name).set_item(Some(row))
-        .send().await.map_err(sdk_error).map_err(text)?;
+    table
+        .client
+        .put_item()
+        .table_name(&table.name)
+        .set_item(Some(row))
+        .send()
+        .await
+        .map_err(sdk_error)
+        .map_err(text)?;
     Ok(())
 }
 
@@ -74,7 +82,8 @@ pub(super) async fn get_page(
     let mut cursor = Some(key(&partition, &lower));
     let mut logs = Vec::new();
     loop {
-        let output = table.query(&partition)
+        let output = table
+            .query(&partition)
             .key_condition_expression("pk = :pk AND sk BETWEEN :lower AND :upper")
             .expression_attribute_values(":lower", string(&lower))
             .expression_attribute_values(":upper", string(&upper))
@@ -82,7 +91,10 @@ pub(super) async fn get_page(
             .expression_attribute_values(":now", number(now_unix_nanos() / 1_000_000_000))
             .limit(i32::try_from(page_size - logs.len()).unwrap_or(i32::MAX))
             .set_exclusive_start_key(cursor)
-            .send().await.map_err(sdk_error).map_err(text)?;
+            .send()
+            .await
+            .map_err(sdk_error)
+            .map_err(text)?;
         for item in output.items.unwrap_or_default() {
             logs.push(decode(item, &domain, operation).map_err(text)?);
         }
@@ -109,8 +121,14 @@ fn decode(mut row: Item, domain: &str, operation: i32) -> Result<DomainAuditLog,
         identity: value("identity")?,
         identity_type: value("identity_type")?,
         comment: value("comment")?,
-        state_before: GoDomainBlob { data: before, encoding: value("before_encoding")? },
-        state_after: GoDomainBlob { data: after, encoding: value("after_encoding")? },
+        state_before: GoDomainBlob {
+            data: before,
+            encoding: value("before_encoding")?,
+        },
+        state_after: GoDomainBlob {
+            data: after,
+            encoding: value("after_encoding")?,
+        },
     })
 }
 

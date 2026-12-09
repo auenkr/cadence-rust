@@ -32,7 +32,11 @@ impl DynamoSemaphoreStore {
     }
 
     async fn capacity(&self, name: &str) -> Result<SemaphoreMetadata, AcquireError> {
-        let item = self.table.get(name, "meta").await.map_err(acquire_error)?
+        let item = self
+            .table
+            .get(name, "meta")
+            .await
+            .map_err(acquire_error)?
             .ok_or_else(|| missing("semaphore not found"))?;
         Ok(SemaphoreMetadata {
             size: read_i32(&item, "size")?,
@@ -41,16 +45,29 @@ impl DynamoSemaphoreStore {
     }
 
     async fn check_token(&self, name: &str, bucket: i32, token: i32) -> Result<(), AcquireError> {
-        if self.capacity(name).await?.bucket_token_range(bucket)?.contains(&token) {
+        if self
+            .capacity(name)
+            .await?
+            .bucket_token_range(bucket)?
+            .contains(&token)
+        {
             Ok(())
         } else {
             Err(missing("semaphore token is out of range"))
         }
     }
 
-    async fn ownership(&self, partition: &str, owner: &GoString) -> Result<Option<i32>, AcquireError> {
-        self.table.get(partition, &owner_key(owner)).await.map_err(acquire_error)?
-            .map(|row| read_i32(&row, "token")).transpose()
+    async fn ownership(
+        &self,
+        partition: &str,
+        owner: &GoString,
+    ) -> Result<Option<i32>, AcquireError> {
+        self.table
+            .get(partition, &owner_key(owner))
+            .await
+            .map_err(acquire_error)?
+            .map(|row| read_i32(&row, "token"))
+            .transpose()
     }
 }
 
@@ -64,31 +81,46 @@ impl SemaphorePersistenceBytes for DynamoSemaphoreStore {
         bucket_size: i32,
     ) -> Result<SemaphoreMetadata, SemaphoreError> {
         if size <= 0 {
-            return Err(SemaphoreError::Invalid(format!("Size must be positive, got {size}")));
+            return Err(SemaphoreError::Invalid(format!(
+                "Size must be positive, got {size}"
+            )));
         }
         if !(0..=MAX_BUCKET_SIZE).contains(&bucket_size) {
-            return Err(SemaphoreError::Invalid(format!("BucketSize must not exceed {MAX_BUCKET_SIZE}, got {bucket_size}")));
+            return Err(SemaphoreError::Invalid(format!(
+                "BucketSize must not exceed {MAX_BUCKET_SIZE}, got {bucket_size}"
+            )));
         }
-        let partition = semaphore_partition(domain, name).map_err(|err| SemaphoreError::Invalid(err.to_string()))?;
+        let partition = semaphore_partition(domain, name)
+            .map_err(|err| SemaphoreError::Invalid(err.to_string()))?;
         let capacity = SemaphoreMetadata {
             size,
-            bucket_size: if bucket_size == 0 { DEFAULT_BUCKET_SIZE } else { bucket_size },
+            bucket_size: if bucket_size == 0 {
+                DEFAULT_BUCKET_SIZE
+            } else {
+                bucket_size
+            },
         };
         let mut row = key(&partition, "meta");
         row.insert("size".into(), number(i64::from(capacity.size)));
-        row.insert("bucket_size".into(), number(i64::from(capacity.bucket_size)));
+        row.insert(
+            "bucket_size".into(),
+            number(i64::from(capacity.bucket_size)),
+        );
         let put = self.table.insert(row).map_err(semaphore_error)?;
         match self.table.transact(vec![put]).await {
             Ok(()) => Ok(capacity),
             Err(error) if error.canceled_at(0) => Err(SemaphoreError::Exists(format!(
-                "semaphore {} already exists", name.go_quoted_string()
+                "semaphore {} already exists",
+                name.go_quoted_string()
             ))),
             Err(error) => Err(semaphore_error(error)),
         }
     }
 
     async fn get_semaphore_metadata(
-        &self, domain: &GoString, name: &GoString,
+        &self,
+        domain: &GoString,
+        name: &GoString,
     ) -> Result<SemaphoreMetadata, AcquireError> {
         self.capacity(&semaphore_partition(domain, name)?).await
     }
@@ -102,7 +134,9 @@ impl SemaphorePersistenceBytes for DynamoSemaphoreStore {
         next_page_token: Option<&[u8]>,
     ) -> Result<SemaphoreBucketPageBytes, AcquireError> {
         if page_size == 0 {
-            return Err(AcquireError::Invalid(SEMAPHORE_SCAN_PAGE_SIZE_MESSAGE.into()));
+            return Err(AcquireError::Invalid(
+                SEMAPHORE_SCAN_PAGE_SIZE_MESSAGE.into(),
+            ));
         }
         let name = semaphore_partition(domain, name)?;
         let tokens = self.capacity(&name).await?.bucket_token_range(bucket)?;
@@ -117,25 +151,42 @@ impl SemaphorePersistenceBytes for DynamoSemaphoreStore {
         let mut holds = BTreeMap::new();
         let mut cursor = None;
         loop {
-            let output = self.table.query(&partition)
+            let output = self
+                .table
+                .query(&partition)
                 .key_condition_expression("pk = :pk AND begins_with(sk, :token)")
                 .expression_attribute_values(":token", string("token#"))
                 .set_exclusive_start_key(cursor)
-                .send().await.map_err(sdk_error).map_err(acquire_error)?;
+                .send()
+                .await
+                .map_err(sdk_error)
+                .map_err(acquire_error)?;
             for mut row in output.items.unwrap_or_default() {
                 let token = read_i32(&row, "token")?;
-                holds.insert(token, GoString::from(take_bytes(&mut row, "owner").map_err(acquire_error)?));
+                holds.insert(
+                    token,
+                    GoString::from(take_bytes(&mut row, "owner").map_err(acquire_error)?),
+                );
             }
             cursor = output.last_evaluated_key.filter(|key| !key.is_empty());
             if cursor.is_none() {
                 break;
             }
         }
-        let mut rows: Vec<_> = tokens.map(|token_id| SemaphoreRowBytes::Token {
-            token_id,
-            holder: holds.get(&token_id).cloned().unwrap_or_default(),
-        }).collect();
-        rows.extend(holds.into_iter().map(|(held_token, owner_id)| SemaphoreRowBytes::Owner { owner_id, held_token }));
+        let mut rows: Vec<_> = tokens
+            .map(|token_id| SemaphoreRowBytes::Token {
+                token_id,
+                holder: holds.get(&token_id).cloned().unwrap_or_default(),
+            })
+            .collect();
+        rows.extend(
+            holds
+                .into_iter()
+                .map(|(held_token, owner_id)| SemaphoreRowBytes::Owner {
+                    owner_id,
+                    held_token,
+                }),
+        );
         if offset > rows.len() {
             return Err(invalid_token());
         }
@@ -147,28 +198,52 @@ impl SemaphorePersistenceBytes for DynamoSemaphoreStore {
     }
 
     async fn get_semaphore_ownership_by_token(
-        &self, domain: &GoString, name: &GoString, bucket: i32, token: i32,
+        &self,
+        domain: &GoString,
+        name: &GoString,
+        bucket: i32,
+        token: i32,
     ) -> Result<GoString, AcquireError> {
         let name = semaphore_partition(domain, name)?;
         self.check_token(&name, bucket, token).await?;
-        let Some(mut row) = self.table.get(&bucket_partition(&name, bucket), &token_key(token)).await.map_err(acquire_error)? else {
+        let Some(mut row) = self
+            .table
+            .get(&bucket_partition(&name, bucket), &token_key(token))
+            .await
+            .map_err(acquire_error)?
+        else {
             return Ok(GoString::default());
         };
-        Ok(GoString::from(take_bytes(&mut row, "owner").map_err(acquire_error)?))
+        Ok(GoString::from(
+            take_bytes(&mut row, "owner").map_err(acquire_error)?,
+        ))
     }
 
     async fn get_semaphore_ownership_by_owner(
-        &self, domain: &GoString, name: &GoString, bucket: i32, owner: &GoString,
+        &self,
+        domain: &GoString,
+        name: &GoString,
+        bucket: i32,
+        owner: &GoString,
     ) -> Result<i32, AcquireError> {
         let partition = bucket_partition(&semaphore_partition(domain, name)?, bucket);
-        self.ownership(&partition, owner).await?.ok_or_else(|| missing("semaphore owner has no token"))
+        self.ownership(&partition, owner)
+            .await?
+            .ok_or_else(|| missing("semaphore owner has no token"))
     }
 
     async fn grant_semaphore_token(
-        &self, domain: &GoString, name: &GoString, bucket: i32, token: i32, owner: &GoString,
+        &self,
+        domain: &GoString,
+        name: &GoString,
+        bucket: i32,
+        token: i32,
+        owner: &GoString,
     ) -> Result<GrantOutcome, AcquireError> {
         if owner.as_bytes().is_empty() {
-            return Err(AcquireError::Invalid("semaphore owner must not be empty".into()));
+            return Err(AcquireError::Invalid(
+                "semaphore owner must not be empty".into(),
+            ));
         }
         let name = semaphore_partition(domain, name)?;
         self.check_token(&name, bucket, token).await?;
@@ -184,35 +259,49 @@ impl SemaphorePersistenceBytes for DynamoSemaphoreStore {
         ];
         match self.table.transact(writes).await {
             Ok(()) => Ok(GrantOutcome::Applied),
-            Err(error) if error.canceled_at(0) || error.canceled_at(1) => {
-                Ok(self.ownership(&partition, owner).await?.map_or(GrantOutcome::SlotTaken, GrantOutcome::AlreadyHeld))
-            }
+            Err(error) if error.canceled_at(0) || error.canceled_at(1) => Ok(self
+                .ownership(&partition, owner)
+                .await?
+                .map_or(GrantOutcome::SlotTaken, GrantOutcome::AlreadyHeld)),
             Err(error) => Err(acquire_error(error)),
         }
     }
 
     async fn release_semaphore_token(
-        &self, domain: &GoString, name: &GoString, bucket: i32, token: i32, owner: &GoString,
+        &self,
+        domain: &GoString,
+        name: &GoString,
+        bucket: i32,
+        token: i32,
+        owner: &GoString,
     ) -> Result<bool, AcquireError> {
         let name = semaphore_partition(domain, name)?;
         self.check_token(&name, bucket, token).await?;
         let partition = bucket_partition(&name, bucket);
-        let slot = Delete::builder().table_name(&self.table.name)
+        let slot = Delete::builder()
+            .table_name(&self.table.name)
             .set_key(Some(key(&partition, &token_key(token))))
             .condition_expression("#owner = :owner")
             .expression_attribute_names("#owner", "owner")
             .expression_attribute_values(":owner", binary(owner.as_bytes().to_vec()))
-            .build().map_err(internal)?;
-        let hold = Delete::builder().table_name(&self.table.name)
+            .build()
+            .map_err(internal)?;
+        let hold = Delete::builder()
+            .table_name(&self.table.name)
             .set_key(Some(key(&partition, &owner_key(owner))))
             .condition_expression("#token = :token")
             .expression_attribute_names("#token", "token")
             .expression_attribute_values(":token", number(i64::from(token)))
-            .build().map_err(internal)?;
-        match self.table.transact(vec![
-            TransactWriteItem::builder().delete(slot).build(),
-            TransactWriteItem::builder().delete(hold).build(),
-        ]).await {
+            .build()
+            .map_err(internal)?;
+        match self
+            .table
+            .transact(vec![
+                TransactWriteItem::builder().delete(slot).build(),
+                TransactWriteItem::builder().delete(hold).build(),
+            ])
+            .await
+        {
             Ok(()) => Ok(true),
             Err(error) if error.canceled_at(0) => Ok(false),
             Err(error) => Err(acquire_error(error)),
@@ -366,8 +455,10 @@ impl SemaphorePersistence for DynamoSemaphoreStore {
     }
 }
 
-
-pub(super) fn semaphore_partition(domain: &GoString, name: &GoString) -> Result<String, AcquireError> {
+pub(super) fn semaphore_partition(
+    domain: &GoString,
+    name: &GoString,
+) -> Result<String, AcquireError> {
     let id = Uuid::try_parse_ascii(domain.as_bytes())
         .map_err(|error| AcquireError::Invalid(error.to_string()))?;
     Ok(format!("semaphore#{id}#{}", digest(name.as_bytes())))

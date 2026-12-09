@@ -499,12 +499,28 @@ impl DomainMetadataPersistence for DynamoDomainStore {
         true
     }
 
-    fn create_domain_audit_log(&self, log: &DomainAuditLog, ttl_seconds: i32) -> std::result::Result<(), String> {
-        self.driver.run(super::audit::create(&self.table, log, ttl_seconds))
+    fn create_domain_audit_log(
+        &self,
+        log: &DomainAuditLog,
+        ttl_seconds: i32,
+    ) -> std::result::Result<(), String> {
+        self.driver
+            .run(super::audit::create(&self.table, log, ttl_seconds))
     }
 
-    fn get_domain_audit_logs(&self, domain: &str, operation: i32, page_size: usize, token: Option<&[u8]>) -> std::result::Result<DomainAuditLogPage, String> {
-        self.driver.run(super::audit::get_page(&self.table, domain, operation, page_size, token))
+    fn get_domain_audit_logs(
+        &self,
+        domain: &str,
+        operation: i32,
+        page_size: usize,
+        token: Option<&[u8]>,
+    ) -> std::result::Result<DomainAuditLogPage, String> {
+        self.driver.run(super::audit::get_page(
+            &self.table,
+            domain,
+            operation,
+            page_size,
+            token,
+        ))
     }
-
 }

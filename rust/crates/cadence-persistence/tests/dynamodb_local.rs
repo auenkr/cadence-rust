@@ -8,12 +8,12 @@ use cadence_api::service_types::HistoryEvent;
 use cadence_api::tasks::WorkflowExecutionCompletedEventAttributes;
 use cadence_api::types::{DomainConfiguration, DomainInfo, DomainReplicationConfiguration};
 use cadence_common::go_string::GoString;
-use cadence_persistence::domain_audit::DomainAuditLog;
 use cadence_persistence::config_store::{ConfigStoreRow, ConfigWriteError};
+use cadence_persistence::domain_audit::DomainAuditLog;
 use cadence_persistence::dynamodb::{
     DynamoConfigStore, DynamoDomainStore, DynamoExecutionStore, DynamoHistoryEvents,
-    DynamoHistoryReader, DynamoHistoryTaskDlqStore, DynamoMatchingTaskStore, DynamoSemaphoreStore, DynamoSemaphoreTaskStore, DynamoShardStore,
-    DynamoTable, DynamoVisibilityStore,
+    DynamoHistoryReader, DynamoHistoryTaskDlqStore, DynamoMatchingTaskStore, DynamoSemaphoreStore,
+    DynamoSemaphoreTaskStore, DynamoShardStore, DynamoTable, DynamoVisibilityStore,
 };
 use cadence_persistence::history_contract::*;
 use cadence_persistence::history_reader::{
@@ -1402,8 +1402,14 @@ fn audit_log(event: &str, nanos: i64) -> DomainAuditLog {
         identity: "fixture".into(),
         identity_type: "service".into(),
         comment: "persisted failover".into(),
-        state_before: GoDomainBlob { data: vec![0, 255], encoding: "thriftrw".into() },
-        state_after: GoDomainBlob { data: vec![255, 0], encoding: "thriftrw".into() },
+        state_before: GoDomainBlob {
+            data: vec![0, 255],
+            encoding: "thriftrw".into(),
+        },
+        state_after: GoDomainBlob {
+            data: vec![255, 0],
+            encoding: "thriftrw".into(),
+        },
     }
 }
 
@@ -1411,11 +1417,15 @@ fn write_audit(domains: &DynamoDomainStore) {
     assert!(domains.supports_domain_audit_log());
     let log = audit_log(ALPHA, 12);
     domains.create_domain_audit_log(&log, 0).unwrap();
-    domains.create_domain_audit_log(&audit_log(BETA, 12), 600).unwrap();
+    domains
+        .create_domain_audit_log(&audit_log(BETA, 12), 600)
+        .unwrap();
     let mut changed = log;
     changed.comment = "updated".into();
     domains.create_domain_audit_log(&changed, 0).unwrap();
-    domains.create_domain_audit_log(&audit_log(FORK, 6), 0).unwrap();
+    domains
+        .create_domain_audit_log(&audit_log(FORK, 6), 0)
+        .unwrap();
 }
 
 fn read_audit(domains: &DynamoDomainStore) {
@@ -1423,7 +1433,9 @@ fn read_audit(domains: &DynamoDomainStore) {
     assert_eq!(page.logs[0].event_id, ALPHA);
     assert_eq!(page.logs[0].comment, "updated");
     assert_eq!(page.logs[0].state_before.data, vec![0, 255]);
-    let page = domains.get_domain_audit_logs(BETA, 5, 2, page.next_page_token.as_deref()).unwrap();
+    let page = domains
+        .get_domain_audit_logs(BETA, 5, 2, page.next_page_token.as_deref())
+        .unwrap();
     assert_eq!(page.logs, vec![audit_log(BETA, 12), audit_log(FORK, 6)]);
 }
 
@@ -1435,47 +1447,92 @@ async fn write_semaphore(table: &DynamoTable) {
         store.grant_semaphore_token(&domain, &name, 0, 1, &owner),
         store.grant_semaphore_token(&domain, &name, 0, 2, &owner),
     );
-    assert!(matches!((one.unwrap(), two.unwrap()),
-        (GrantOutcome::Applied, GrantOutcome::AlreadyHeld(1)) |
-        (GrantOutcome::AlreadyHeld(2), GrantOutcome::Applied)));
+    assert!(matches!(
+        (one.unwrap(), two.unwrap()),
+        (GrantOutcome::Applied, GrantOutcome::AlreadyHeld(1))
+            | (GrantOutcome::AlreadyHeld(2), GrantOutcome::Applied)
+    ));
 }
 
 async fn read_semaphore(table: &DynamoTable) {
     let store = DynamoSemaphoreStore::new(table.clone());
     let (domain, name, owner) = semaphore_identity();
-    let token = store.get_semaphore_ownership_by_owner(&domain, &name, 0, &owner).await.unwrap();
-    assert_eq!(store.get_semaphore_ownership_by_token(&domain, &name, 0, token).await.unwrap(), owner);
-    let page = store.scan_semaphore_bucket(&domain, &name, 0, 2, None).await.unwrap();
-    let page = store.scan_semaphore_bucket(&domain, &name, 0, 2, page.next_page_token.as_deref()).await.unwrap();
+    let token = store
+        .get_semaphore_ownership_by_owner(&domain, &name, 0, &owner)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .get_semaphore_ownership_by_token(&domain, &name, 0, token)
+            .await
+            .unwrap(),
+        owner
+    );
+    let page = store
+        .scan_semaphore_bucket(&domain, &name, 0, 2, None)
+        .await
+        .unwrap();
+    let page = store
+        .scan_semaphore_bucket(&domain, &name, 0, 2, page.next_page_token.as_deref())
+        .await
+        .unwrap();
     assert_eq!(page.rows.len(), 1);
-    assert!(!store.release_semaphore_token(&domain, &name, 0, token, &"other".into()).await.unwrap());
-    assert!(store.release_semaphore_token(&domain, &name, 0, token, &owner).await.unwrap());
-    assert!(store.get_semaphore_ownership_by_token(&domain, &name, 0, token).await.unwrap().as_bytes().is_empty());
+    assert!(!store
+        .release_semaphore_token(&domain, &name, 0, token, &"other".into())
+        .await
+        .unwrap());
+    assert!(store
+        .release_semaphore_token(&domain, &name, 0, token, &owner)
+        .await
+        .unwrap());
+    assert!(store
+        .get_semaphore_ownership_by_token(&domain, &name, 0, token)
+        .await
+        .unwrap()
+        .as_bytes()
+        .is_empty());
 }
 
 fn waiter_bucket() -> SemaphoreTaskBucket {
-    SemaphoreTaskBucket { domain_id: ALPHA.into(), semaphore_name: "waiter".into(), bucket: 0 }
+    SemaphoreTaskBucket {
+        domain_id: ALPHA.into(),
+        semaphore_name: "waiter".into(),
+        bucket: 0,
+    }
 }
 
 fn waiter(task_id: i64) -> SemaphoreTask {
     SemaphoreTask {
-        task_id, workflow_id: "workflow".into(), run_id: BETA.into(), hold_id: 9,
-        acquire_deadline: None, created_time: None,
+        task_id,
+        workflow_id: "workflow".into(),
+        run_id: BETA.into(),
+        hold_id: 9,
+        acquire_deadline: None,
+        created_time: None,
     }
 }
 
 async fn write_waiters(table: &DynamoTable) {
     let store = DynamoSemaphoreTaskStore::new(table.clone());
     let bucket = waiter_bucket();
-    let (one, two) = tokio::join!(store.claim_bucket(&bucket, 0), store.claim_bucket(&bucket, 0));
+    let (one, two) = tokio::join!(
+        store.claim_bucket(&bucket, 0),
+        store.claim_bucket(&bucket, 0)
+    );
     assert!(one.is_ok() || two.is_ok());
     let current = store.get_bucket_state(&bucket).await.unwrap().range_id;
     let current = store.claim_bucket(&bucket, current).await.unwrap().range_id;
     let tasks: Vec<_> = (1..=100).map(waiter).collect();
-    assert!(matches!(store.create_tasks(&bucket, current - 1, &tasks).await, Err(SemaphoreTaskError::ConditionFailed(_))));
+    assert!(matches!(
+        store.create_tasks(&bucket, current - 1, &tasks).await,
+        Err(SemaphoreTaskError::ConditionFailed(_))
+    ));
     assert_eq!(store.get_tasks_count(&bucket, 0).await.unwrap(), 0);
     store.create_tasks(&bucket, current, &tasks).await.unwrap();
-    store.update_bucket_state(&bucket, current, 31).await.unwrap();
+    store
+        .update_bucket_state(&bucket, current, 31)
+        .await
+        .unwrap();
     store.range_complete_tasks(&bucket, 0, 31).await.unwrap();
 }
 
@@ -1484,8 +1541,14 @@ async fn read_waiters(table: &DynamoTable) {
     let bucket = waiter_bucket();
     assert_eq!(store.get_bucket_state(&bucket).await.unwrap().ack_level, 31);
     assert_eq!(store.get_tasks_count(&bucket, 0).await.unwrap(), 69);
-    assert_eq!(store.get_tasks(&bucket, 31, 40, 3).await.unwrap(), (32..=34).map(waiter).collect::<Vec<_>>());
-    assert_eq!(store.get_tasks(&bucket, 99, 100, 10).await.unwrap(), vec![waiter(100)]);
+    assert_eq!(
+        store.get_tasks(&bucket, 31, 40, 3).await.unwrap(),
+        (32..=34).map(waiter).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        store.get_tasks(&bucket, 99, 100, 10).await.unwrap(),
+        vec![waiter(100)]
+    );
 }
 
 fn semaphore_identity() -> (GoString, GoString, GoString) {

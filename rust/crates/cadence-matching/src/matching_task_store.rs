@@ -237,7 +237,9 @@ pub async fn open_configured_semaphore_stores(
         if let Some(config) = persistence.dynamodb_default_config()? {
             #[cfg(feature = "dynamodb")]
             {
-                use cadence_persistence::dynamodb::{DynamoSemaphoreStore, DynamoSemaphoreTaskStore, DynamoTable};
+                use cadence_persistence::dynamodb::{
+                    DynamoSemaphoreStore, DynamoSemaphoreTaskStore, DynamoTable,
+                };
 
                 let table = DynamoTable::from_aws_environment(&config.keyspace).await;
                 if config.dynamodb_bootstrap {
