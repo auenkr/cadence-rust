@@ -102,6 +102,8 @@ jobs:
       - name: Run and validate both cargo audit reports
         working-directory: release-source/rust
         run: |
+          test "$(git -C "$DB_PATH" rev-parse HEAD)" = "$DB_SHA"
+          test -z "$(git -C "$DB_PATH" status --porcelain)"
           audit_args=(audit --file Cargo.lock --db "$DB_PATH" --no-fetch --no-yanked --color never)
           {
             printf 'scan_started_utc=%s\n' "$(date -u +%FT%TZ)"
@@ -125,7 +127,8 @@ jobs:
           printf '%s  Cargo.lock\n' "$LOCK_SHA256" | sha256sum --check
           dependency_count=$(awk '/^\[\[package\]\]$/ { count++ } END { print count+0 }' Cargo.lock)
           jq -e --arg db "$DB_SHA" --argjson dependencies "$dependency_count" '
-            .database["last-commit"] == $db and
+            # cargo-audit uses Database::open with --no-fetch, which omits Git metadata.
+            (.database["last-commit"] == null or .database["last-commit"] == $db) and
             .database["advisory-count"] > 0 and
             .lockfile["dependency-count"] == $dependencies and $dependencies > 0 and
             (.settings | .target_arch == [] and .target_os == [] and .severity == null and .ignore == []) and
