@@ -322,9 +322,14 @@ async fn mongodb_workflow_stores() {
     exercise_history_dlq(&db).await;
 }
 
-fn history_dlq_partition() -> cadence_persistence::history_task_dlq_cassandra::DlqPartition<'static> {
+fn history_dlq_partition() -> cadence_persistence::history_task_dlq_cassandra::DlqPartition<'static>
+{
     cadence_persistence::history_task_dlq_cassandra::DlqPartition {
-        shard_id: 3, domain_id: WORKFLOW_DOMAIN_ID, scope: "region", name: "remote", category: 2,
+        shard_id: 3,
+        domain_id: WORKFLOW_DOMAIN_ID,
+        scope: "region",
+        name: "remote",
+        category: 2,
     }
 }
 
@@ -337,19 +342,40 @@ async fn exercise_history_dlq(db: &MongoDb) {
     let store = MongoHistoryTaskDlqStore::open(db).unwrap();
     let partition = history_dlq_partition();
     let min = DlqKey::MINIMUM;
-    let epoch = DlqKey { scheduled_nanos: Some(0), task_id: 1 };
-    let max = DlqKey { scheduled_nanos: Some(1), task_id: 1 };
+    let epoch = DlqKey {
+        scheduled_nanos: Some(0),
+        task_id: 1,
+    };
+    let max = DlqKey {
+        scheduled_nanos: Some(1),
+        task_id: 1,
+    };
     for key in [min, epoch, max] {
-        store.insert_task(partition, DlqTaskWrite {
-            task: DlqTask { key, payload: DataBlob { data: vec![0, 255], encoding: "thriftrw".into() } },
-            workflow_id: WORKFLOW_ID,
-            run_id: WORKFLOW_RUN_ID,
-            version: 1,
-        }).await.unwrap();
+        store
+            .insert_task(
+                partition,
+                DlqTaskWrite {
+                    task: DlqTask {
+                        key,
+                        payload: DataBlob {
+                            data: vec![0, 255],
+                            encoding: "thriftrw".into(),
+                        },
+                    },
+                    workflow_id: WORKFLOW_ID,
+                    run_id: WORKFLOW_RUN_ID,
+                    version: 1,
+                },
+            )
+            .await
+            .unwrap();
     }
     let (rows, next) = store.read_tasks(partition, min, max, 1, &[]).await.unwrap();
     assert_eq!(rows[0].key, min);
-    let (rows, next) = store.read_tasks(partition, min, max, 1, &next).await.unwrap();
+    let (rows, next) = store
+        .read_tasks(partition, min, max, 1, &next)
+        .await
+        .unwrap();
     assert_eq!(rows[0].key, epoch);
     assert!(next.is_empty());
     store.write_ack(partition, epoch, false).await.unwrap();
@@ -757,13 +783,25 @@ async fn mongodb_workflow_stores_after_restart() {
     };
     let history_dlq = MongoHistoryTaskDlqStore::open(&db).unwrap();
     let partition = history_dlq_partition();
-    let checks = history_dlq.read_acks(3, partition.domain_id, partition.scope, partition.name)
-        .await.unwrap();
+    let checks = history_dlq
+        .read_acks(3, partition.domain_id, partition.scope, partition.name)
+        .await
+        .unwrap();
     assert_eq!(checks.len(), 1);
     assert_eq!(checks[0].key.scheduled_nanos, Some(0));
-    let (rows, _) = history_dlq.read_tasks(partition, DlqKey::MINIMUM,
-        DlqKey { scheduled_nanos: Some(1), task_id: 1 }, 2, &[],
-    ).await.unwrap();
+    let (rows, _) = history_dlq
+        .read_tasks(
+            partition,
+            DlqKey::MINIMUM,
+            DlqKey {
+                scheduled_nanos: Some(1),
+                task_id: 1,
+            },
+            2,
+            &[],
+        )
+        .await
+        .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].key, checks[0].key);
     db.teardown_test_database().unwrap();
@@ -883,8 +921,15 @@ fn mongodb_matching_tasks() {
 
 fn exercise_matching_scanner(store: &cadence_persistence::mongodb::MongoMatchingTaskStore) {
     use cadence_persistence::matching_task_store::{AllocatedTask, MatchingTaskStore, TaskListKey};
-    let source = TaskListKey { domain_id: uuid::Uuid::nil(), name: "valid".into(), task_type: 0 };
-    let second = TaskListKey { name: "valid-two".into(), ..source.clone() };
+    let source = TaskListKey {
+        domain_id: uuid::Uuid::nil(),
+        name: "valid".into(),
+        task_type: 0,
+    };
+    let second = TaskListKey {
+        name: "valid-two".into(),
+        ..source.clone()
+    };
     MatchingTaskStore::lease(store, &source, 0, 0, 10).unwrap();
     MatchingTaskStore::lease(store, &second, 0, 0, 10).unwrap();
     let first = store.list_task_list(1, None).unwrap();
@@ -892,9 +937,22 @@ fn exercise_matching_scanner(store: &cadence_persistence::mongodb::MongoMatching
     let page = store.list_task_list(1, first.next.as_ref()).unwrap();
     assert_eq!(page.items[0].key, second);
     assert!(page.next.is_none());
-    let task = AllocatedTask { task_id: 1, data: Default::default() };
-    MatchingTaskStore::create_tasks_with_domains(store, &source, 1, 11, &[(source.domain_id, &task)]).unwrap();
-    assert_eq!(MatchingTaskStore::get_tasks(store, &source, 0, 1, 1).unwrap()[0].task_id, 1);
+    let task = AllocatedTask {
+        task_id: 1,
+        data: Default::default(),
+    };
+    MatchingTaskStore::create_tasks_with_domains(
+        store,
+        &source,
+        1,
+        11,
+        &[(source.domain_id, &task)],
+    )
+    .unwrap();
+    assert_eq!(
+        MatchingTaskStore::get_tasks(store, &source, 0, 1, 1).unwrap()[0].task_id,
+        1
+    );
     assert!(store.get_orphan_tasks(10).unwrap().is_empty());
     MatchingTaskStore::delete_task_list(store, &source, 1).unwrap();
     let orphans = store.get_orphan_tasks(10).unwrap();
