@@ -1,0 +1,5 @@
+smoke	Build Rust release binaries and all-in-one image	2026-12-09T11:20:09.1411664Z cadence-server-real: OK
+smoke	Build Rust release binaries and all-in-one image	2026-12-09T11:20:10.7270846Z cadence-history: OK
+smoke	Build Rust release binaries and all-in-one image	2026-12-09T11:20:10.7271362Z cadence-worker: OK
+smoke	Run Go SDK workflow against the release image on MySQL and DynamoDB Local	2026-12-09T11:21:13.4160085Z true
+smoke	Run Go SDK workflow against the release image on MySQL and DynamoDB Local	2026-12-09T11:21:26.9513897Z true

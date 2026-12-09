@@ -20,7 +20,7 @@ Apply SQLite upgrade workflow commits `eff4a338e`, `b3c193ea5`, and `4b9ee4580`,
 | MongoDB Go interoperability | Candidate | [48281284812](https://github.com/auenkr/cadence-rust/actions/runs/48281284812) | Success |
 | DynamoDB Local SDK and database and service restart | Candidate | [48281284186](https://github.com/auenkr/cadence-rust/actions/runs/48281284186) | Success |
 | Linux and Windows all-feature locked metadata | `468b0b39e31bc8d7ce45bc953823ddbcd219de39` | [48281635411](https://github.com/auenkr/cadence-rust/actions/runs/48281635411) | Success |
-| Optimized all-in-one image and Go SDK smoke on MySQL and DynamoDB Local | `468b0b39e31bc8d7ce45bc953823ddbcd219de39` | [48281602742](https://github.com/auenkr/cadence-rust/actions/runs/48281602742) | Pending |
+| Optimized all-in-one image and Go SDK smoke on MySQL and DynamoDB Local | `468b0b39e31bc8d7ce45bc953823ddbcd219de39` | [48281602742](https://github.com/auenkr/cadence-rust/actions/runs/48281602742) | Success |
 
 Locked Cargo metadata succeeded on Linux and Windows with all features enabled. The inverted dependency trees show that service-core owns the Hickory dependency and that MongoDB 3.5.1 continues to resolve through cadence-persistence without a Hickory edge. The MongoDB interoperability lane passed strict Clippy and seven Rust integration tests, including database restart, Go-written config interoperability, and standalone-server behavior. [Locked metadata evidence](metadata/) · [MongoDB interoperability evidence](mongodb-interop/)
 
@@ -49,6 +49,8 @@ Dispatch the service workflows from a test ref pointing to the exact candidate S
 The scan and release-fixture workflows check out the full candidate SHA passed to them. Pass the candidate SHA and lock digest as `copies="<candidate-sha>:<lock-sha256>"` to `repro-build-hash.yml` on `t3/v051-integration-scan` for RustSec, or on `t3/recover-v051-release-fixtures` for locked metadata. Dispatch the package smoke wrapper via `docker-hub-publish.yml` on `t3/recover-v051-release-fixtures` with `tag="<candidate-sha>"`. That branch wraps the release image build and smoke steps without Docker Hub credentials or pushes. [RustSec workflow](https://github.com/auenkr/cadence-rust/blob/d09ff8dbb9c3d176542bb457eaf71bb13066e348/.github/workflows/repro-build-hash.yml) · [Metadata workflow](https://github.com/auenkr/cadence-rust/blob/468b0b39e31bc8d7ce45bc953823ddbcd219de39/.github/workflows/repro-build-hash.yml) · [Packaging workflow](https://github.com/auenkr/cadence-rust/blob/468b0b39e31bc8d7ce45bc953823ddbcd219de39/.github/workflows/docker-hub-publish.yml)
 
 ## Rollout scope
+
+The packaged image passed the Go SDK echo workflow on MySQL and DynamoDB Local. The smoke wrapper checked out the exact source and verified all three embedded Rust executable hashes. Hosted provenance records the lockfile, Dockerfiles, and smoke harness checksums. [Package provenance and checksums](package/)
 
 The SQLite transition covers stop-and-start recovery against existing v0.5.0 files. MongoDB uses the authenticated direct connection and a local replica set. The DynamoDB lanes use DynamoDB Local in a single cluster. Managed AWS IAM, TTL provisioning, production failover, and reverse upgrades are outside these gates. The RustSec reports cover the Rust lock, with separate Go release security evidence in the repository. [DynamoDB topology and limits](../../dynamodb-workflow-topology-20261209.md)
 
