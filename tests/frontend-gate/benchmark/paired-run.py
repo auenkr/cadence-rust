@@ -139,6 +139,8 @@ def main():
                         help="enable MySQL statement consumers and digest snapshots (adds A/A noise)")
     parser.add_argument("--mysql-status", action="store_true",
                         help="capture MySQL status before SDK warmup and after history sampling")
+    parser.add_argument("--matching-trace", action="store_true",
+                        help="compare the same all-Rust image with Matching decision tracing off and on")
     args = parser.parse_args()
     if args.mysql_status and (args.database != "mysql" or args.sql_digest):
         parser.error("--mysql-status requires MySQL and cannot be combined with --sql-digest")
@@ -155,6 +157,12 @@ def main():
     rust_services = {x for x in args.rust_services.split(",") if x}
     if not rust_services <= {"frontend", "matching", "history", "worker"}:
         parser.error("bad --rust-services")
+    if args.matching_trace and (
+        three or capture_sql_digest or args.database != "mysql" or
+        os.environ.get("PROFILE") != "0" or args.shape != "echo" or
+        rust_services != {"frontend", "matching", "history", "worker"}
+    ):
+        parser.error("--matching-trace requires all Rust services, MySQL, echo, no control image and no profiler")
     profile_services = set()
     if os.environ.get("PROFILE") == "1":
         profile_services = set(os.environ.get("PROFILE_SERVICES", "history").split(","))
@@ -177,6 +185,20 @@ def main():
               if os.environ.get("BENCH_TRACE_DECISION") == "true" else "")
            if (name == "history" or os.environ.get("BENCH_TRACE_DECISION") == "true") and (os.environ.get("BENCH_MEM_REPORT") == "1" or os.environ.get("BENCH_HEAP_PROFILE") == "1" or os.environ.get("BENCH_SQL_SLOW_MS") or os.environ.get("BENCH_TRACE_DECISION") == "true") else "")
         for name in ("frontend", "matching", "history", "worker")))
+    matching_trace_override = OUT / "matching-trace.yaml"
+    if args.matching_trace:
+        matching_trace_override.write_text(
+            'services:\n'
+            '  history:\n'
+            '    environment:\n'
+            '      CADENCE_TRACE_DECISION: "1"\n'
+            '      RUST_LOG: warn,decision_trace=info\n'
+            '  matching:\n'
+            '    environment:\n'
+            '      CADENCE_TRACE_MATCHING_DECISION: ${BENCH_MATCHING_TRACE_ON:-0}\n'
+            '      RUST_LOG: warn,decision_trace=info\n'
+        )
+
     def dyn_files(extra, tag):
         # Diagnostic: dynamic config for an arm; extra top-level keys replace base keys.
         base = subprocess.check_output(["docker", "run", "--rm", "--entrypoint", "cat", "cadence-go:ci",
@@ -223,6 +245,8 @@ def main():
         f"rust_image={subprocess.check_output(['docker','image','inspect','cadence-rust:ci','--format','{{.Id}}'], text=True).strip()}\n"
         + (f"control_image={subprocess.check_output(['docker','image','inspect',args.control_image,'--format','{{.Id}}'], text=True).strip()}\n" if three else ""))
     images = {"go": "cadence-go:ci", "rust": "cadence-rust:ci"}
+    if args.matching_trace:
+        images = {"rust-off": "cadence-rust:ci", "rust-on": "cadence-rust:ci"}
     if three:
         images["control"] = args.control_image
         if os.environ.get("BENCH_AA_ARM") in ("1", "true"):
@@ -240,6 +264,7 @@ def main():
         "repetitions": args.repetitions, "payload_bytes": args.payload_bytes,
         "concurrency": concurrency, "sticky_execution": args.sticky, "shape": args.shape,
         "order": "three-arm: rotated go/control/rust per repetition" if three else "alternates by repetition; each arm gets a new database",
+        "matching_trace": args.matching_trace,
         "target_rate": float(args.target_rate) if args.target_rate else 0,
         "control_image": args.control_image or None,
         "cpu_profile_services": sorted(profile_services),
@@ -252,7 +277,9 @@ def main():
     }, indent=2) + "\n")
     try:
         for rep in range(args.repetitions):
-            if three:
+            if args.matching_trace:
+                order = ["rust-off", "rust-on"] if rep % 2 == 0 else ["rust-on", "rust-off"]
+            elif three:
                 # BENCH_AA_ARM=1 adds a fourth arm "aa": the candidate image again (A/A noise in the same job).
                 base = ["go", "control", "rust"] + (["aa"] if os.environ.get("BENCH_AA_ARM") in ("1", "true") else [])
                 order = base[rep % len(base):] + base[:rep % len(base)]
@@ -265,9 +292,11 @@ def main():
                 arm_env = dict(base_env)
                 if arm in arm_compose:
                     arm_env["COMPOSE_FILE"] = os.pathsep.join(arm_compose[arm])
-                if arm in ("rust", "control", "aa"):
-                    for svc in rust_services:
-                        arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = args.control_image if arm == "control" else "cadence-rust:ci"
+                if args.matching_trace:
+                    arm_env["COMPOSE_FILE"] += os.pathsep + str(matching_trace_override)
+                    arm_env["BENCH_MATCHING_TRACE_ON"] = "1" if arm == "rust-on" else "0"
+                for svc, image in service_images[arm].items():
+                    arm_env[f"CADENCE_IMAGE_{svc.upper()}"] = image
                 (OUT / f"compose-{rep:02d}-{arm}.yaml").write_text(
                     subprocess.check_output(["docker", "compose", "-p", PROJECT,
                         "config"], cwd=ROOT, env=arm_env, text=True))
@@ -394,7 +423,7 @@ def main():
                     f"down-after-{rep:02d}-{arm}", env=arm_env)
         if three:
             three_arm_report.write(OUT, args.repetitions, concurrency)
-        else:
+        elif not args.matching_trace:
             write_summary(args.repetitions, concurrency)
     finally:
         run(["docker", "compose", "-p", PROJECT, "logs", "--no-color"],
