@@ -24,3 +24,29 @@ The harness takes MySQL global counters, account lifetime and current connection
 ## Remaining SQL work
 
 The old c128 digest has 2,440 History appends and 2,440 shard-range ownership reads for 400 starts. The 2,039 existing-execution updates each have an execution next-event read and a current-execution read/update. Across those workloads `INSERT INTO history_node` is the highest-frequency individual write. It usually commits independently in autocommit, while the execution mutation commits its branch of current, execution, timer and transfer rows in a separate fenced transaction. The cumulative digest cannot rank these statements by CPU or separate commit wait from SQL execution. The earlier current-row candidate removed roughly four prepared executions per workflow and worsened p99 at c16/c64. The next attribution target is durable History append plus fenced mutation work per completed workflow, with statement counts and append/transaction/commit elapsed time measured separately. Preserve the shard and event fences, durable append ordering and transaction boundaries. [Append implementation](../../rust/crates/cadence-persistence/src/sql_history_store.rs) · [Mutation implementation](../../rust/crates/cadence-persistence/src/sql_workflow_store.rs) · [Prior paired SQL experiment](https://github.com/auenkr/cadence-rust/blob/45179692f9d7dafdb46c01ce7288ab2988f5874e/memory/evidence/history-mysql-current-row-20261209.md)
+
+## Passive results
+
+Run 48324451897 passed with 1,000 successes and zero workflow errors in each cell. The hosted artifact verifier passed. Runner 1000012297 used an AMD EPYC 7763, four vCPUs and the `ubuntu26 20261129.15.1` image. MySQL reported 8.0.46 with `innodb_flush_log_at_trx_commit=1`, `sync_binlog=1` and `log_bin=1` throughout. The account-to-service join uses the IPs from Docker inspect. [Hosted run](https://github.com/auenkr/cadence-rust/actions/runs/48324451897) · [Raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48324451897/artifacts/16297153118) · [Verified extraction](v051-throughput/mysql-pool-passive.json)
+
+| Pair and arm | Workflows/s | p95 / p99 ms | MySQL / History CPU-s per 1,000 successes | History anon peak MiB | History connects / disconnects | MySQL peak connected |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 Go | 42.30 | 4,053 / 4,596 | 29.19 / 19.33 | 96.5 | 8,969 / 8,967 | 144 |
+| 1 Rust | 60.66 | 2,781 / 2,932 | 23.54 / 12.30 | 100.7 | 4,093 / 4,091 | 44 |
+| 2 Rust | 60.92 | 2,593 / 2,982 | 23.51 / 12.34 | 103.5 | 4,041 / 4,039 | 48 |
+| 2 Go | 44.15 | 3,639 / 4,208 | 29.03 / 19.02 | 98.4 | 9,221 / 9,219 | 112 |
+
+History accounted for over 99.5% of new Rust service connections in both cells. It finished both cells with six open sockets, up from four. The server recorded 4,092 and 4,039 History `Quit` commands. In pair 1, one `Quit` landed before the server's current-connection decrement. Server counters reported no aborted clients, failed connects, max-connection errors or lost account/digest rows. The Rust global synchronous packet-setup counts were 4,106 and 4,049. Default-store lookups accounted for 3,536 and 3,410, while visibility accounted for 570 and 639. The combined async setup digest had four and eight calls. The connection counts, low endpoint retention, graceful quits, source pool limits and lack of failure or lifetime expiry point to idle-cap turnover. The counter mechanism does not log each lease's discard reason.
+
+Rust History prepared 29,133 and 28,703 statements for 62,463 and 62,507 prepared executions. Each cell closed about 29,000 prepared statements in History. Go History prepared about 63,100 statements for the same number of executions per cell, consistent with its prepare-per-call behavior. Rust's statement cache already avoids many prepares but gets discarded with closed sockets. The Rust service-plus-MySQL CPU totals were 44.31 and 44.34 CPU-s per 1,000 successes. Whole-driver peak RSS was 36.88 and 35.92 MiB. These results explain the churn and justify testing the existing idle setting. They do not establish throughput impact.
+
+### Isolated History idle-cap A/B
+
+[Run 48326222598](https://github.com/auenkr/cadence-rust/actions/runs/48326222598) was dispatched at `a279226f5`. Both arms use the same published amd64 image and the same baseline-config template. The candidate adds one line, `maxIdleConns: 20`, to History's default MySQL store. The visibility pool, other services, maximum-open setting, lifetime, SQL, cleanup, retries and durability are the stock configuration. Twenty slots is the upstream Go development MySQL example's default-store idle setting. The harness records rendered pool config and compares that difference exactly. Three c128 pairs alternate order. Each cell starts a fresh database, warms up 100 workflows and measures 1,500 with the same SDK, echo payload and two decision pollers. The A/B adds lifetime peak process RSS and passive pool counters. It is a configuration experiment with the released runtime.
+
+```sh
+gh workflow run frontend-matching-benchmark.yml --ref t3/mysql-pool-churn \
+  -f trace_decision=mysql-history-idle-ab -f service=all -f rust_services=frontend,matching,history,worker \
+  -f source_ref=oci:auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5 \
+  -f requests=1500 -f warmup=100 -f repetitions=3 -f concurrency=128 -f mysql_args=none
+```
