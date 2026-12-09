@@ -1,0 +1,17 @@
+https://github.com/auenkr/cadence-rust/actions/runs/48217751149
+768d48969dd331db0b5010f42e018de324313ce6
+amazon/dynamodb-local:2.6.1@sha256:1856c05cc66a0e49dc1099e483ad2851477eeebe2135250ac11a1d1227db54b1
+69679ad5d7cace8bccc3d43d9f1ae04cb94534555041d545795cefa82106610d  /home/runner/work/_temp/cargo-target-final/debug/build/cadence-persistence/84cddb34f90a5f5b/out/dynamodb_local-84cddb34f90a5f5b
+DynamoDB Local write exit 0
+DynamoDB Local read exit 0
+
+running 1 test
+test dynamodb_local_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.51s
+
+
+running 1 test
+test dynamodb_local_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.82s

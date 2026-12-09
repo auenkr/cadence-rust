@@ -1,0 +1,29 @@
+https://github.com/auenkr/cadence-rust/actions/runs/48218824727
+d44d7dce84e03e7111842b2ec81191edb9494f02
+1942827eba428917911824b8b701d0ff9861fb73
+samples cc365fe999740e61b1bca45816fedd5b6adaa876
+amazon/dynamodb-local:2.6.1@sha256:1856c05cc66a0e49dc1099e483ad2851477eeebe2135250ac11a1d1227db54b1
+e6739c9a4f7075fde422b39b0327d0cc6ddcf6b8ba56c7161d6da3a9d92aefc6  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-server
+0823737aa7beff637a16fe27f5670e561779ee21e2f6f11082410fb0d9f481ef  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-history
+a48cf135c5ec70edafee2707956e388c575b4ce912f5e34fa61d13a4697ddd43  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-worker
+Run conclusion success
+Rust build exit 0
+SDK samples exit 0
+DynamoDB row counts before and after the database restart
+execution 18
+history 68
+matching 33
+visibility 22
+Workflow signal_counter_a89ad14b-9a20-411c-90f3-786d343d9479 progressed after SDK worker, database, and service restart
+   7  ActivityTaskCompleted       {Result:["Hello Cadence!"], ScheduledEventID:5, StartedEventID:6,
+   8  TimerFired                {TimerID:1, StartedEventID:7}
+Recovery history before restart
+  4  DecisionTaskCompleted      {ExecutionContext:[], ScheduledEventID:2, StartedEventID:3,
+  5  WorkflowExecutionSignaled  {SignalName:channelA, Input:[3],
+  7  WorkflowExecutionSignaled  {SignalName:channelB, Input:[3],
+Recovery history after restart
+   4  DecisionTaskCompleted      {ExecutionContext:[], ScheduledEventID:2, StartedEventID:3,
+   5  WorkflowExecutionSignaled  {SignalName:channelA, Input:[3],
+   7  WorkflowExecutionSignaled  {SignalName:channelB, Input:[3],
+  11  DecisionTaskCompleted      {ExecutionContext:[], ScheduledEventID:9, StartedEventID:10,
+The native workflow gate found zero SQLite database files.

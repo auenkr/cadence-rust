@@ -1,0 +1,10 @@
+https://github.com/auenkr/cadence-rust/actions/runs/48218732983
+d44d7dce84e03e7111842b2ec81191edb9494f02
+1942827eba428917911824b8b701d0ff9861fb73
+92b565e1f9a5988b047c62dd987de3d7cae5c51ad0e51c7e1f34c4c9c5cefef6  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-server
+da5ca8b7ff9cb15726fdb16f5823856933a0974d3c49d5b0b841043b4538c087  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-history
+df4c98b60a5cd98db2713a3e0bcf21b48f3ae83e78d1530f09184825da95cf8f  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-worker
+Run conclusion success
+SDK samples exit 0
+Workflow signal_counter_b681d97d-2948-4dc7-be57-2e23855cca87 progressed after SDK worker, database, and service restart
+MongoDB execution checkpoint unchanged after restart.
