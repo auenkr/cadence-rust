@@ -12,16 +12,16 @@ permissions:
   contents: read
 jobs:
   rust-release-cargo-audit:
-    if: github.repository == 'auenkr/cadence-rust' && github.ref == 'refs/heads/t3/v051-lru-deps-ci' && inputs.copies == 'compatible-deps'
+    if: github.repository == 'auenkr/cadence-rust' && github.ref == 'refs/heads/t3/v051-compatible-deps-audit' && inputs.copies == 'compatible-deps'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
       CARGO_AUDIT_VERSION: '0.23.0'
       AUDIT_TOOLCHAIN: '1.100.1'
-      TARGET_SHA: 5e2b2817cc6de73a9c923826e9ea783f39b915b6
-      RUST_TREE: b59f32d80e6e6b7df3c283c44cc16d254c47668a
-      LOCK_BLOB: 52eb744eccace4a3768f1c191705e3931637cc42
-      LOCK_SHA256: e75535c984951fb350be55ba61bb8a93e7c29cfb71c93fa8c54fc6bc53ffbfb8
+      TARGET_SHA: 7ae90c4a2bec57e20b2e8928b6e3ceac61763c09
+      RUST_TREE: 1f0af442abcffaac6f59cb6bd2370daeba3163f9
+      LOCK_BLOB: ece9bccb57c0406d74688518854975440542e3cc
+      LOCK_SHA256: 29ff97ca255a417084652b8eeb270e1d36aa1a632b0b3c8c083d8af590adebc4
       PINNED_DB_SHA: 35cac1c5054654c38bccc4e77818412dd03f1f3d
       DB_URL: https://github.com/RustSec/advisory-db.git
     steps:
@@ -71,64 +71,20 @@ jobs:
           test "$worktree_lock_blob" = "$LOCK_BLOB"
           test "$lock_sha256" = "$LOCK_SHA256"
           test -z "$(git -C release-source status --porcelain -- rust)"
-      - name: Update only the requested crates
+      - name: Verify the exact lock with Cargo on Linux and Windows
         working-directory: release-source/rust
         run: |
           rustup toolchain install "$AUDIT_TOOLCHAIN" --profile minimal
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/lock-update-target"
-          update() {
-            local result=0
-            cargo +"$AUDIT_TOOLCHAIN" update -p "$1" --precise "$2" > "$EVIDENCE_DIR/update-$1.log" 2>&1 || result=$?
-            printf '%s\n' "$result" > "$EVIDENCE_DIR/update-$1.exit"
-            cat "$EVIDENCE_DIR/update-$1.log"
-            return "$result"
-          }
-          update ctutils@0.4.3 0.4.4
-          update rustls-webpki@0.103.15 0.103.16
-          update serde_json@1.0.154 1.0.157
-          update url@2.5.8 2.5.9
-          update rustix@1.1.5 1.1.6
-          test "$(git diff --name-only)" = rust/Cargo.lock
-          cp Cargo.lock "$EVIDENCE_DIR/Cargo.lock.compatible"
-          sha256sum "$EVIDENCE_DIR/Cargo.lock.compatible"
-          mysql_manifest=vendor/mysql-26.0.1/Cargo.toml
-          python3 - "$mysql_manifest" <<'PYTHON'
-          import sys
-          from pathlib import Path
-
-          path = Path(sys.argv[1])
-          manifest = path.read_text()
-          before = '[dependencies.lru]\nversion = "0.12"'
-          assert manifest.count(before) == 1
-          path.write_text(manifest.replace(before, '[dependencies.lru]\nversion = "0.18.2"'))
-          PYTHON
-          update_status=0
-          cargo +"$AUDIT_TOOLCHAIN" update -p mysql@26.0.1 > "$EVIDENCE_DIR/update-mysql.log" 2>&1 || update_status=$?
-          printf '%s\n' "$update_status" > "$EVIDENCE_DIR/update-mysql.exit"
-          cat "$EVIDENCE_DIR/update-mysql.log"
-          test "$update_status" = 0
-          test "$(git diff --name-only | paste -sd ' ')" = 'rust/Cargo.lock rust/vendor/mysql-26.0.1/Cargo.toml'
-          python3 - <<'PYTHON'
-          import tomllib
-          from pathlib import Path
-
-          packages = tomllib.loads(Path("Cargo.lock").read_text())["package"]
-          assert [p["version"] for p in packages if p["name"] == "lru"] == ["0.18.5"]
-          PYTHON
-          git diff -- "$mysql_manifest" > "$EVIDENCE_DIR/mysql-lru.patch"
-          git diff -- Cargo.lock > "$EVIDENCE_DIR/Cargo.lock.patch"
-          cp Cargo.lock "$EVIDENCE_DIR/Cargo.lock"
-          lock_sha256=$(sha256sum Cargo.lock | cut -d' ' -f1)
-          printf 'UPDATED_LOCK_SHA256=%s\n' "$lock_sha256" >> "$GITHUB_ENV"
-          printf 'updated_lock_sha256=%s\n' "$lock_sha256" >> "$EVIDENCE_DIR/provenance.txt"
-      - uses: actions/upload-artifact@v5
-        with:
-          name: rust-compatible-lockfiles
-          path: |
-            ${{ env.EVIDENCE_DIR }}/Cargo.lock*
-            ${{ env.EVIDENCE_DIR }}/mysql-lru.patch
-            ${{ env.EVIDENCE_DIR }}/provenance.txt
-          retention-days: 3
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/lock-verify-target"
+          for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
+            result=0
+            cargo +"$AUDIT_TOOLCHAIN" metadata --locked --format-version 1 --filter-platform "$target" \
+              > "$RUNNER_TEMP/metadata-$target.json" 2> "$EVIDENCE_DIR/metadata-$target.log" || result=$?
+            printf '%s\n' "$result" > "$EVIDENCE_DIR/metadata-$target.exit"
+            cat "$EVIDENCE_DIR/metadata-$target.log"
+            test "$result" = 0
+          done
+          git diff --exit-code -- Cargo.lock
       - name: Install the official pinned scanner with its published lockfile
         working-directory: ${{ runner.temp }}
         run: |
@@ -186,7 +142,7 @@ jobs:
 
           test "$(git -C "$DB_PATH" rev-parse HEAD)" = "$DB_SHA"
           test -z "$(git -C "$DB_PATH" status --porcelain)"
-          printf '%s  Cargo.lock\n' "$UPDATED_LOCK_SHA256" | sha256sum --check
+          printf '%s  Cargo.lock\n' "$LOCK_SHA256" | sha256sum --check
           dependency_count=$(awk '/^\[\[package\]\]$/ { count++ } END { print count+0 }' Cargo.lock)
           jq -e --arg db "$DB_SHA" --argjson dependencies "$dependency_count" '
             # cargo-audit uses Database::open with --no-fetch, which omits Git metadata.
