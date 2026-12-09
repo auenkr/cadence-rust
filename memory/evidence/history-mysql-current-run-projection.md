@@ -73,3 +73,5 @@ The runs below use `ed6efe0eff5f2704bd5c08e47ba05a3c80cff297` with the same Rust
 | [48397203553](https://github.com/auenkr/cadence-rust/actions/runs/48397203553) | Fresh uncached Clippy followed by workspace tests | In progress |
 | [48397204659](https://github.com/auenkr/cadence-rust/actions/runs/48397204659) | MySQL mixed SDK and two-host History recovery, Go Worker, idle 20 | In progress |
 | [48397203499](https://github.com/auenkr/cadence-rust/actions/runs/48397203499) | MySQL 900-second restart/fault soak, Go Worker, idle 20 | In progress |
+
+[48397363499](https://github.com/auenkr/cadence-rust/actions/runs/48397363499) was dispatched at `a29eb89ac7003e4719fe3c2db250b3aa6b38af3b`, also with the same Rust tree. It runs the stock MySQL open-loop interoperability smoke with Go Frontend, Matching and Worker in both arms. The Rust arm has standalone Rust History and no running Go History. It uses the stock pool settings and is separate from the idle-20 recovery gates. The workflow bypasses the already full repository Actions cache for fresh builds.
