@@ -53,6 +53,7 @@ impl WorkerService {
         svc: &cadence_service_core::config::Config,
         config: &crate::config::Config,
     ) -> anyhow::Result<()> {
+        svc.persistence.validate_mongodb_roles()?;
         if !self.lifecycle.start() {
             anyhow::bail!("worker service is already started or stopped")
         }

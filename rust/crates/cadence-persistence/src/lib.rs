@@ -72,6 +72,7 @@ pub mod matching_queue;
 pub mod matching_sqlite;
 pub mod matching_task_store;
 pub mod matching_writer_actor;
+pub mod mongodb;
 pub mod sqlblobs;
 
 pub mod matching_gc;

@@ -217,18 +217,9 @@ async fn dynamic_client_inner(
             };
             let persistence = cfg.persistence.clone();
             let created = tokio::task::spawn_blocking(move || {
-                let stores = cadence_matching::matching_task_store::open_configured_default_store(
-                    &persistence,
-                    "",
-                    Arc::new(|| false),
-                    Arc::new(|| "thriftrw".to_string()),
-                    false,
-                )
-                .map_err(|e| e.to_string())?;
-                let task_store = stores.task_store;
-                let fetch: cadence_persistence::config_store::ConfigRowFetcher = Arc::new(move |row_type| {
-                    cadence_persistence::matching_task_store::MatchingTaskStore::fetch_latest_config(&*task_store, row_type)
-                });
+                let (fetch, _) =
+                    cadence_matching::matching_task_store::open_config_store(&persistence, &store)
+                        .map_err(|e| e.to_string())?;
                 cadence_persistence::config_store::ConfigStoreClient::new(&client_config, fetch)
             })
             .await

@@ -60,6 +60,10 @@ on:
         description: "Run cargo fmt --all and upload the patch"
         type: boolean
         default: false
+      mongodb_persistence:
+        description: Compare the pinned Go MongoDB plugin with Rust against MongoDB
+        type: boolean
+        default: false
       go_sdk_compile:
         description: "Compile the existing Go SDK mixed Matching diagnostic fixture"
         type: boolean
@@ -217,7 +221,7 @@ jobs:
           retention-days: 3
   clippy-test:
     needs: fmt
-    if: inputs.format_all != true
+    if: inputs.format_all != true && inputs.mongodb_persistence != true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
@@ -922,6 +926,85 @@ jobs:
             rust/target-dir.txt
             rust/Cargo.lock
             ${{ runner.temp }}/cadence-matching-owner-order.json
+  mongodb-persistence:
+    if: github.repository == 'auenkr/cadence-rust' && inputs.mongodb_persistence == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      mongodb:
+        image: mongo:7.0
+        env:
+          MONGO_INITDB_ROOT_USERNAME: root
+          MONGO_INITDB_ROOT_PASSWORD: cadence
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd="mongosh --quiet --authenticationDatabase admin -u root -p cadence --eval 'db.adminCommand({ping:1})'"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+          --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@v5
+      - name: Initialize Go source and record provenance
+        run: |
+          MONGODB_EVIDENCE_DIR="$RUNNER_TEMP/mongodb-evidence"
+          echo "MONGODB_EVIDENCE_DIR=$MONGODB_EVIDENCE_DIR" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/mongodb-target" >> "$GITHUB_ENV"
+          mkdir -p "$MONGODB_EVIDENCE_DIR"
+          git submodule update --init --recursive go
+          git rev-parse HEAD > "$MONGODB_EVIDENCE_DIR/head-sha.txt"
+          git -C go rev-parse HEAD > "$MONGODB_EVIDENCE_DIR/go-source-sha.txt"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$MONGODB_EVIDENCE_DIR/run-url.txt"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the pinned Go oracle and seed MongoDB
+        working-directory: go
+        run: |
+          status=0
+          go build -p 2 -o "$RUNNER_TEMP/mongodb-go-oracle" ../tests/mongodb-config-store-oracle.go > "$MONGODB_EVIDENCE_DIR/go-build.log" 2>&1 || status=$?
+          echo "$status" > "$MONGODB_EVIDENCE_DIR/go-build.exit"
+          cat "$MONGODB_EVIDENCE_DIR/go-build.log"
+          test "$status" = 0
+          gofmt -d ../tests/mongodb-config-store-oracle.go > "$MONGODB_EVIDENCE_DIR/gofmt.diff"
+          status=0
+          "$RUNNER_TEMP/mongodb-go-oracle" seed cadence_go_oracle > "$MONGODB_EVIDENCE_DIR/go-seed.log" 2>&1 || status=$?
+          echo "$status" > "$MONGODB_EVIDENCE_DIR/go-seed.exit"
+          cat "$MONGODB_EVIDENCE_DIR/go-seed.log"
+          test "$status" = 0
+          tail -1 "$MONGODB_EVIDENCE_DIR/go-seed.log" > "$MONGODB_EVIDENCE_DIR/go-result.json"
+      - name: Compare Rust config persistence and read the Go database
+        working-directory: rust
+        run: |
+          test ! -e "$CARGO_TARGET_DIR"
+          status=0
+          cargo test --locked -p cadence-persistence --test mongodb_interop --no-run --message-format=json             > "$RUNNER_TEMP/mongodb-build.jsonl" 2> "$MONGODB_EVIDENCE_DIR/rust-build.log" || status=$?
+          echo "$status" > "$MONGODB_EVIDENCE_DIR/rust-build.exit"
+          tail -60 "$MONGODB_EVIDENCE_DIR/rust-build.log"
+          test "$status" = 0
+          binary=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "mongodb_interop" and .executable != null) | .executable' "$RUNNER_TEMP/mongodb-build.jsonl")
+          sha256sum "$binary" > "$MONGODB_EVIDENCE_DIR/rust-binary.sha256"
+          status=0
+          "$binary" --ignored --test-threads=1 > "$MONGODB_EVIDENCE_DIR/rust-interop.log" 2>&1 || status=$?
+          echo "$status" > "$MONGODB_EVIDENCE_DIR/rust-interop.exit"
+          cat "$MONGODB_EVIDENCE_DIR/rust-interop.log"
+          exit "$status"
+      - name: Read the Rust database with the pinned Go plugin
+        run: |
+          status=0
+          "$RUNNER_TEMP/mongodb-go-oracle" verify-rust cadence_rust_oracle > "$MONGODB_EVIDENCE_DIR/go-verify.log" 2>&1 || status=$?
+          echo "$status" > "$MONGODB_EVIDENCE_DIR/go-verify.exit"
+          cat "$MONGODB_EVIDENCE_DIR/go-verify.log"
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: mongodb-persistence
+          path: ${{ env.MONGODB_EVIDENCE_DIR }}
+          retention-days: 3
   worker-go-rebalance-replay:
     if: github.repository == 'auenkr/cadence-rust' && (inputs.worker_go_rebalance_replay == true || inputs.worker_go_system_replay == true || inputs.worker_live_rebalance == true || inputs.worker_two_cluster_rebalance == true)
     runs-on: ubuntu-latest

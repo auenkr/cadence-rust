@@ -21,6 +21,7 @@ const GO_DEFAULT_TIME_FORMAT: &str = "2006-01-02T15:04:05.000000000Z07:00";
 fn configured_default_datastore(
     persistence: &crate::config::PersistenceConfig,
 ) -> anyhow::Result<(&str, &crate::config::DatastoreConfig)> {
+    persistence.validate_mongodb_roles()?;
     let configured_name = persistence.default_store.as_str();
     if configured_name.is_empty() {
         anyhow::bail!("Matching task persistence requires persistence.defaultStore");
@@ -39,6 +40,28 @@ fn configured_default_datastore(
         .map_err(anyhow::Error::msg)?
         .expect("a configured default store has a datastore");
     Ok((name, datastore))
+}
+
+pub fn open_config_store(
+    persistence: &crate::config::PersistenceConfig,
+    config: &crate::config::ConfigStoreClientConfig,
+) -> anyhow::Result<cadence_persistence::config_store::ConfigStoreBindings> {
+    if let Some(bindings) = config.open_mongodb(persistence)? {
+        return Ok(bindings);
+    }
+    let read_store = open_configured_default_store(
+        persistence,
+        "",
+        Arc::new(|| false),
+        Arc::new(|| "thriftrw".to_string()),
+        false,
+    )?
+    .task_store;
+    let write_store = read_store.clone();
+    Ok((
+        Arc::new(move |row_type| read_store.fetch_latest_config(row_type)),
+        Arc::new(move |row_type, row| write_store.insert_config(row_type, row)),
+    ))
 }
 
 pub struct ConfiguredMatchingStores {
