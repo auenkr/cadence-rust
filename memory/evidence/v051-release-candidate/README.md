@@ -13,7 +13,7 @@ Apply SQLite upgrade workflow commits `eff4a338e`, `b3c193ea5`, and `4b9ee4580`,
 | Gate | Workflow head | Run | Conclusion |
 | --- | --- | --- | --- |
 | Dual-snapshot RustSec audit | `d09ff8dbb9c3d176542bb457eaf71bb13066e348` | [48281284209](https://github.com/auenkr/cadence-rust/actions/runs/48281284209) | Success |
-| Fresh workspace formatting, strict Clippy, tests, and DynamoDB Local restart | Candidate | [48281284902](https://github.com/auenkr/cadence-rust/actions/runs/48281284902) | Pending |
+| Fresh workspace formatting, strict Clippy, tests, and DynamoDB Local restart | Candidate | [48281284902](https://github.com/auenkr/cadence-rust/actions/runs/48281284902) | Success |
 | SQLite SDK and service restart | Candidate | [48281284814](https://github.com/auenkr/cadence-rust/actions/runs/48281284814) | Success |
 | Published v0.5.0 SQLite in-place upgrade | Candidate | [48281284553](https://github.com/auenkr/cadence-rust/actions/runs/48281284553) | Success |
 | MongoDB SDK and database and service restart | Candidate | [48281284638](https://github.com/auenkr/cadence-rust/actions/runs/48281284638) | Success |
@@ -23,6 +23,8 @@ Apply SQLite upgrade workflow commits `eff4a338e`, `b3c193ea5`, and `4b9ee4580`,
 | Optimized all-in-one image and Go SDK smoke on MySQL and DynamoDB Local | `468b0b39e31bc8d7ce45bc953823ddbcd219de39` | [48281602742](https://github.com/auenkr/cadence-rust/actions/runs/48281602742) | Pending |
 
 Locked Cargo metadata succeeded on Linux and Windows with all features enabled. The inverted dependency trees show that service-core owns the Hickory dependency and that MongoDB 3.5.1 continues to resolve through cadence-persistence without a Hickory edge. The MongoDB interoperability lane passed strict Clippy and seven Rust integration tests, including database restart, Go-written config interoperability, and standalone-server behavior. [Locked metadata evidence](metadata/) · [MongoDB interoperability evidence](mongodb-interop/)
+
+The fresh workspace run passed rustfmt and locked strict Clippy before locked workspace tests with DynamoDB enabled. Across 60 test suites, 4,092 tests passed, zero failed, and 47 remained ignored by the default test invocation. The executed tests included the Tokio resolver lifecycle, live DNS SRV refresh and NXDOMAIN fixture, and DNS provider fixtures. Both DynamoDB Local storage and staging restart fixtures passed in their separate write and read invocations. Worker SQL queue housekeeping, PostgreSQL pool contention, Go Frontend wire decoding, and Matching metrics comparisons also passed. [Workspace evidence](workspace/) · [Workspace checksums](workspace-SHA256SUMS)
 
 The SQLite upgrade reopened the same workflow and visibility files, verified by their inodes, and recorded a second completed decision on the same SDK run. The baseline binary hashes match the published v0.5.0 image evidence. The MongoDB and DynamoDB SDK lanes also advanced an in-flight run after restarting the database, services, and SDK worker. MongoDB preserved the same workflow checkpoint. DynamoDB preserved 18 execution, 68 history, 33 Matching, and 22 visibility records. Both native backend lanes found zero SQLite files. Retained SDK histories have their terminal column padding removed. [SQLite upgrade evidence](sqlite-upgrade/) · [MongoDB SDK evidence](mongodb-sdk/) · [DynamoDB SDK evidence](dynamodb-sdk/)
 

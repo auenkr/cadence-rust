@@ -1,0 +1,9 @@
+a66533a4959aaade2a209ef8a8789b04c36be6a8
+/home/runner/work/_temp/cargo-target-final
+9ff76d07d437c47950871514c09fa9cc8146b0ccc0f9dad9d62f968a4ba1f132  Cargo.lock
+9b47ce737cd6b111cf6fc559c0e42044bf85c1f87eabf554e0783213800e815e  clippy.log
+366179494eb2b44dbeb02c9a03d068a6035d1cf64f60561088d5ec0a9630e8aa  test.log
+suite_results=60 passed=4092 failed=0 ignored=47
+test ringpop_discovery::tests::dns_srv_provider_caches_by_service_only_and_requeries_each_call ... ok
+test ringpop_discovery::tests::system_resolver_can_be_initialized_and_dropped_inside_tokio ... ok
+test ringpop_discovery::tests::system_srv_queries_use_fresh_answers_and_report_missing_records ... ok
