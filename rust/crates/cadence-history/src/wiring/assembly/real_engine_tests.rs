@@ -60,6 +60,57 @@ fn exec(run: &str) -> Option<WorkflowExecution> {
     })
 }
 
+#[tokio::test]
+async fn child_start_history_carries_the_active_cluster_selection_policy() {
+    let h = Harness::new();
+    let (scope, name) = crate::constants::TEST_ACTIVE_CLUSTER_ATTRIBUTE;
+    let attribute = ClusterAttribute {
+        scope: scope.into(),
+        name: name.into(),
+    };
+    *h.domain_active_clusters.lock().unwrap() = vec![
+        (None, CLUSTER.into()),
+        (Some(attribute.clone()), CLUSTER.into()),
+    ];
+    let policy = ActiveClusterSelectionPolicy {
+        cluster_attribute: Some(attribute),
+    };
+    let mut req = start_req("child-start-req");
+    req.start_request
+        .as_mut()
+        .unwrap()
+        .active_cluster_selection_policy = Some(policy.clone());
+    req.parent_execution_info = Some(ParentExecutionInfo {
+        domain_uuid: DOMAIN_ID.into(),
+        domain: DOMAIN_NAME.into(),
+        execution: Some(WorkflowExecution::new("parent", "parent-run")),
+        initiated_id: 5,
+    });
+
+    let run = h
+        .engine
+        .start_workflow_execution(&req)
+        .await
+        .unwrap()
+        .run_id;
+    let (context, release) = h
+        .cache
+        .get_or_create(DOMAIN_ID, &exec(&run).unwrap())
+        .await
+        .unwrap();
+    let state = context.load_state().await.unwrap();
+    let events = state.read_events(1, 2).await.unwrap();
+    let attrs = events[0]
+        .workflow_execution_started_event_attributes
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        attrs.active_cluster_selection_policy.as_ref(),
+        Some(&policy)
+    );
+    release(None);
+}
+
 async fn decision_started(
     h: &Harness,
     run: &str,
@@ -1034,6 +1085,95 @@ async fn respond_decision_start_child_workflow_records_initiated() {
     assert_eq!(snap.child_execution_infos.len(), 1);
     // + DecisionCompleted + StartChildWorkflowExecutionInitiated
     assert_eq!(snap.execution_info.next_event_id, 6);
+
+    // Modern Go and the replicated state omit the inline event from the child row.
+    h.cache.clear_all_for_test();
+    let (context, release) = h
+        .cache
+        .get_or_create(DOMAIN_ID, &exec(&run).unwrap())
+        .await
+        .unwrap();
+    let state = context.load_state().await.unwrap();
+    let legacy = state.child_initiated_event(5).await.unwrap();
+    state
+        .inner
+        .lock()
+        .unwrap()
+        .pc_children
+        .get_mut(&5)
+        .unwrap()
+        .initiated_event
+        .clear();
+    let from_history = state.child_initiated_event(5).await.unwrap();
+    assert_eq!(legacy, from_history);
+    assert_eq!(from_history.workflow_id, "child-1");
+    assert_eq!(from_history.decision_task_completed_event_id, 4);
+    release(None);
+}
+
+#[tokio::test]
+async fn loading_failed_over_decision_commits_the_replacement_before_returning() {
+    use cadence_api::enums::{DecisionTaskFailedCause, EventType};
+
+    struct FailedOverCluster;
+    impl ClusterMetadata for FailedOverCluster {
+        fn get_current_cluster_name(&self) -> String {
+            CLUSTER.into()
+        }
+
+        fn cluster_name_for_failover_version(&self, version: i64) -> HResult<String> {
+            Ok(if version == 2 { CLUSTER } else { "previous" }.into())
+        }
+    }
+
+    let h = Harness::new();
+    let run = start(&h).await;
+    decision_started(&h, &run, 2, "dec-req").await.unwrap();
+    let execution = exec(&run).unwrap();
+    let (context, release) = h.cache.get_or_create(DOMAIN_ID, &execution).await.unwrap();
+    let snapshot = h.execs.snapshot(WF, &run).unwrap();
+    let now = h.clock.now();
+    let mut state = super::engine_state::EngineMutableState::from_snapshot(
+        snapshot,
+        DomainCacheEntry::default(),
+        0,
+        std::sync::Arc::new(move || now),
+    )
+    .unwrap();
+    state.domain.is_global_domain = true;
+    state.domain.clusters = vec![CLUSTER.into(), "previous".into()];
+    state.params = (h.core.state_params)(DOMAIN_ID);
+    state.params.close_policy = Some(super::engine_state::ClosePolicy {
+        cluster: std::sync::Arc::new(FailedOverCluster),
+        replication_enabled: std::sync::Arc::new(|_, _| true),
+    });
+    let state = std::sync::Arc::new(state);
+    context.set_state(state.clone());
+
+    for _ in 0..2 {
+        context
+            .start_transaction_at_version(&state, 2)
+            .await
+            .unwrap();
+        let persisted = h.execs.snapshot(WF, &run).unwrap().execution_info;
+        assert_eq!(persisted.next_event_id, 6);
+        assert_eq!(persisted.decision_schedule_id, 5);
+        assert_eq!(persisted.decision_started_id, EMPTY_EVENT_ID);
+    }
+    let ndc_snapshot = context.clean_snapshot_for_ndc().await.unwrap();
+    assert_eq!(ndc_snapshot.execution_info.next_event_id, 6);
+    let events = state.read_events(4, 6).await.unwrap();
+    assert_eq!(events[0].version, 2);
+    assert_eq!(
+        events[0]
+            .decision_task_failed_event_attributes
+            .as_ref()
+            .unwrap()
+            .cause,
+        Some(DecisionTaskFailedCause::FailoverCloseDecision)
+    );
+    assert_eq!(events[1].event_type, Some(EventType::DecisionTaskScheduled));
+    release(None);
 }
 
 async fn start_child_with_policy(policy: Option<ParentClosePolicy>, expect: i32) {

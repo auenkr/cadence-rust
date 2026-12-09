@@ -106,7 +106,12 @@ fn uu(v: &str) -> Result<Option<CqlValue>, E> {
     }
 }
 fn uu_bytes(v: &[u8]) -> Option<CqlValue> {
-    Uuid::from_slice(v).ok().map(CqlValue::Uuid)
+    // Child run IDs arrive as binary UUIDs from Cassandra and as UUID text
+    // from History's mutable-state updates.
+    Uuid::from_slice(v)
+        .or_else(|_| Uuid::try_parse_ascii(v))
+        .ok()
+        .map(CqlValue::Uuid)
 }
 fn strs(v: &[String]) -> Option<CqlValue> {
     Some(CqlValue::List(
@@ -2664,6 +2669,25 @@ pub(crate) fn get_workflow_execution(
 #[cfg(test)]
 mod semaphore_and_history_task_tests {
     use super::*;
+
+    #[test]
+    fn child_started_run_id_accepts_history_text_and_cassandra_bytes() {
+        let run_id = "9166ef09-efd9-46ae-9d7e-4c6afb772b23";
+        let uuid = Uuid::parse_str(run_id).unwrap();
+        for bytes in [run_id.as_bytes(), uuid.as_bytes().as_slice(), &[]] {
+            let child = ChildExecutionInfo {
+                started_run_id: bytes.to_vec(),
+                ..Default::default()
+            };
+            let row = KeyedBlob {
+                key: 12,
+                value: encode_blob(&sqlblobs::child_execution_info_to_struct(&child)).unwrap(),
+            };
+            let fields = child_fields(row.key, &row).unwrap();
+            let expected = (!bytes.is_empty()).then_some(CqlValue::Uuid(uuid));
+            assert!(fields.contains(&("started_run_id", expected)));
+        }
+    }
 
     #[test]
     fn import_metadata_round_trips_through_v056_execution_udt() {

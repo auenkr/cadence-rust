@@ -1,5 +1,4 @@
-# Replication simulation scenarios with all-Rust Cadence servers (history, matching, frontend, worker).
-# Go is used only for the tools image layer (CLI/schema tools) and the simulation drivers.
+# Replication simulation scenarios with all-Rust Cadence servers or isolated Rust History.
 # Scenarios: go/simulation/replication/testdata/replication_simulation_<scenario>.yaml
 name: Replication Simulation (Rust servers)
 on:
@@ -9,9 +8,17 @@ on:
         description: JSON list of scenarios
         type: string
         default: '["default","activeactive","activepassive_to_activeactive","activityretryfailover","clusterredirection"]'
+      mixed_history:
+        description: Run Rust History only on cluster1, with pinned Go peers
+        type: boolean
+        default: false
+      go_baseline:
+        description: Run the mixed topology with pinned Go History on cluster1
+        type: boolean
+        default: false
 
 concurrency:
-  group: replication-sim-${{ github.ref }}
+  group: replication-sim-${{ github.ref }}${{ inputs.go_baseline && '-go-baseline' || inputs.mixed_history && '-mixed-history' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -24,10 +31,14 @@ jobs:
       matrix:
         scenario: ${{ fromJSON(inputs.scenarios) }}
     steps:
+      - name: Validate topology
+        if: inputs.go_baseline && inputs.mixed_history
+        run: exit 1
       - uses: actions/checkout@v4
         with:
           submodules: recursive
       - run: scripts/go-overlay.sh
+        if: '!inputs.go_baseline && !inputs.mixed_history'
       - uses: actions/setup-go@v5
         with:
           go-version-file: go/go.mod
@@ -40,35 +51,96 @@ jobs:
           git -C /tmp/gobuild add -A >/dev/null
           git -C /tmp/gobuild -c user.email=ci@example.com -c user.name=ci commit -qm ci
           docker build -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci /tmp/gobuild > out/go-build.log 2>&1 || { tail -40 out/go-build.log; exit 1; }
-      - name: Build Rust image and all-Rust auto-setup image
+      - name: Record reference and scenario
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          git rev-parse HEAD > out/head-sha.txt
+          git -C go rev-parse HEAD > out/go-head-sha.txt
+          sha256sum "go/simulation/replication/testdata/replication_simulation_${SCENARIO}.yaml" \
+            "go/config/dynamicconfig/replication_simulation_${SCENARIO}.yml" > out/scenario.sha256
+      - name: Build the selected Rust simulation image
+        if: '!inputs.go_baseline'
+        env:
+          MIXED_HISTORY: ${{ inputs.mixed_history }}
         run: |
           set -o pipefail
-          docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
-          docker build -f rust/docker/Dockerfile.auto-setup --build-arg RUST_IMAGE=cadence-rust:ci -t cadence-rust-auto:ci . > out/auto-build.log 2>&1 || { tail -40 out/auto-build.log; exit 1; }
-          git rev-parse HEAD > out/head-sha.txt
-          docker run --rm --entrypoint sha256sum cadence-rust-auto:ci \
-            /usr/local/bin/cadence-server-real /usr/local/bin/cadence-history /usr/local/bin/cadence-worker \
-            | tee out/rust-binary.sha256
+          if [[ "$MIXED_HISTORY" == true ]]; then
+            docker build -f tests/replication/Dockerfile.mixed-history -t cadence-mixed-history:ci . \
+              > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
+            docker run --rm --entrypoint sha256sum cadence-mixed-history:ci /usr/local/bin/cadence-history \
+              | tee out/rust-binary.sha256
+          else
+            docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci \
+              -t cadence-rust:ci . > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
+            docker build -f rust/docker/Dockerfile.auto-setup --build-arg RUST_IMAGE=cadence-rust:ci \
+              -t cadence-rust-auto:ci . > out/auto-build.log 2>&1 || { tail -40 out/auto-build.log; exit 1; }
+            docker run --rm --entrypoint sha256sum cadence-rust-auto:ci \
+              /usr/local/bin/cadence-server-real /usr/local/bin/cadence-history /usr/local/bin/cadence-worker \
+              | tee out/rust-binary.sha256
+          fi
       - name: Run simulation
         timeout-minutes: 40
         env:
           SCENARIO: ${{ matrix.scenario }}
+          MIXED_HISTORY: ${{ inputs.mixed_history }}
+          GO_BASELINE: ${{ inputs.go_baseline }}
         run: |
-          set +e
           cd go
-          F="-f docker/github_actions/docker-compose-local-replication-simulation.yml -f ../tests/replication/rust-override.yml"
+          override=rust-override.yml
+          simulation_timeout=240s
+          if [[ "$MIXED_HISTORY" == true || "$GO_BASELINE" == true ]]; then
+            override=mixed-history-override.yml
+            if [[ "$SCENARIO" == child_failover_activeactive ]]; then simulation_timeout=300s; fi
+          fi
+          if [[ "$GO_BASELINE" == true ]]; then export CLUSTER1_IMAGE=cadence-go:ci; fi
+          files=(-f docker/github_actions/docker-compose-local-replication-simulation.yml -f "../tests/replication/$override")
           export DOCKERFILE_SUFFIX=
-          trap 'docker compose $F down --volumes --remove-orphans' EXIT
-          docker compose $F build cadence-worker0 cadence-worker1 replication-simulator || exit $?
-          docker compose $F run -e "REPLICATION_SIMULATION_CONFIG=testdata/replication_simulation_${SCENARIO}.yaml" \
-            --rm --remove-orphans --service-ports --use-aliases replication-simulator
-          result=$?
+          trap 'docker compose "${files[@]}" down --volumes --remove-orphans' EXIT
+          docker compose "${files[@]}" build cadence-worker0 cadence-worker1 replication-simulator
+          result=0
+          docker compose "${files[@]}" run -e "REPLICATION_SIMULATION_CONFIG=testdata/replication_simulation_${SCENARIO}.yaml" \
+            --rm --remove-orphans --service-ports --use-aliases replication-simulator \
+            bash -o pipefail -c 'go test -timeout "$1" -run "^TestReplicationSimulation$" -count 1 -v github.com/uber/cadence/simulation/replication | tee test.log' _ "$simulation_timeout" || result=$?
+          docker compose "${files[@]}" logs cadence-cluster0 cadence-cluster1 > ../out/clusters.log 2>&1 || result=1
+          docker compose "${files[@]}" logs cadence-worker0 cadence-worker1 > ../out/workers.log 2>&1
+          if [[ -f test.log ]]; then
+            cp test.log ../out/test.log
+            sed -n '/Simulation Summary/,/End of Simulation Summary/p' test.log
+            grep -q '^--- PASS: TestReplicationSimulation ' test.log || result=1
+          else
+            result=1
+          fi
+          if [[ "$SCENARIO" == child_failover_activeactive && ( "$MIXED_HISTORY" == true || "$GO_BASELINE" == true ) ]]; then
+            mkdir -p ../out/history
+            for workflow in aa-adoption-region0-parent aa-stale-branch-running-parent \
+              aa-adopted-child-{0..3} aa-stale-branch-running-child-{0..3}; do
+              docker compose "${files[@]}" exec -T cadence-cluster1 bash -ec '
+                output=$(mktemp)
+                trap "rm -f \"$output\"" EXIT
+                cadence --address 127.0.0.1:7833 --transport grpc --domain test-domain-aa \
+                  workflow show --workflow_id "$1" --output_filename "$output" >&2
+                cat "$output"
+              ' _ "$workflow" > "../out/history/$workflow.json" 2>> ../out/history-capture.log || result=1
+            done
+            python3 ../tests/replication/check-active-child-history.py ../out/history \
+              > ../out/child-history-summary.txt 2>&1 || result=1
+            cat ../out/child-history-summary.txt
+          fi
+          if [[ "$MIXED_HISTORY" == true ]]; then
+            docker compose "${files[@]}" exec -T cadence-cluster1 \
+              bash -c 'sha256sum "/proc/$(cat /tmp/cadence-rust-history.pid)/exe"' \
+              > ../out/rust-history-launched.sha256 || result=1
+            diff <(cut -d' ' -f1 ../out/rust-binary.sha256) \
+              <(cut -d' ' -f1 ../out/rust-history-launched.sha256) || result=1
+            if [[ "$SCENARIO" == child_failover_activeactive ]]; then
+              adopted=$(grep -c 'Child start adopts a chain started by the same request.*workflow_id=aa-adopted-child-' ../out/clusters.log || true)
+              replaced=$(grep -c 'Child start replaces a run from a stale branch of the parent.*workflow_id=aa-stale-branch-running-child-' ../out/clusters.log || true)
+              printf 'adopted=%s\nreplaced=%s\n' "$adopted" "$replaced" | tee ../out/child-start-summary.txt
+              [[ "$replaced" -ge 4 ]] || result=1
+            fi
+          fi
           echo "$result" > ../out/sim.exit
-          grep -c 'FAIL: TestReplicationSimulation' test.log > ../out/fail.count || true
-          cp test.log ../out/test.log 2>/dev/null || true
-          docker compose $F logs cadence-cluster0 cadence-cluster1 > ../out/clusters.log 2>&1
-          sed -n '/Simulation Summary/,/End of Simulation Summary/p' test.log
-          grep -q 'FAIL: TestReplicationSimulation\|test timed out' test.log && exit 1
           exit "$result"
       - name: Upload evidence
         if: always()

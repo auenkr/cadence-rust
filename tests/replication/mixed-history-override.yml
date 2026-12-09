@@ -1,0 +1,14 @@
+services:
+  cassandra:
+    mem_limit: 1800m
+    memswap_limit: 1800m
+    cpus: 1.5
+    pids_limit: 2048
+  cadence-cluster0:
+    build: !reset null
+    image: cadence-go:ci
+  cadence-cluster1:
+    build: !reset null
+    image: ${CLUSTER1_IMAGE:-cadence-mixed-history:ci}
+    environment:
+      RUST_LOG: warn,cadence_history::engine::start_workflow_execution=info

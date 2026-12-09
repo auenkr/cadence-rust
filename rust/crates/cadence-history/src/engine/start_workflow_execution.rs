@@ -752,6 +752,11 @@ impl HistoryEngine {
                             },
                         )
                         .await?;
+                        tracing::info!(%workflow_id, %prev_run_id, first_run_id = %info.first_execution_run_id, "Child start adopts a chain started by the same request");
+                        self.metrics.child_workflow_start(
+                            &domain_entry.info.name,
+                            ChildWorkflowStartOutcome::ChainAdopted,
+                        );
                         return Ok(StartWorkflowExecutionResponse {
                             run_id: info.first_execution_run_id,
                         });
@@ -766,6 +771,11 @@ impl HistoryEngine {
                             &first_run_request_id,
                         );
                     if stale && info.is_running() {
+                        tracing::info!(%workflow_id, %prev_run_id, new_run_id = %workflow_execution.run_id, "Child start replaces a run from a stale branch of the parent");
+                        self.metrics.child_workflow_start(
+                            &domain_entry.info.name,
+                            ChildWorkflowStartOutcome::StaleBranchReplaced,
+                        );
                         termination = Some((
                             context,
                             state,
@@ -775,6 +785,13 @@ impl HistoryEngine {
                     } else {
                         release(None);
                         ignore_reuse_policy = stale && info.state == WORKFLOW_STATE_COMPLETED;
+                        if ignore_reuse_policy {
+                            tracing::info!(%workflow_id, %prev_run_id, new_run_id = %workflow_execution.run_id, "Child start starts a new execution after a closed run from a stale branch of the parent");
+                            self.metrics.child_workflow_start(
+                                &domain_entry.info.name,
+                                ChildWorkflowStartOutcome::StaleBranchNewExecution,
+                            );
+                        }
                     }
                 }
                 if termination.is_none() && should_terminate_and_start(start_request, t.state) {

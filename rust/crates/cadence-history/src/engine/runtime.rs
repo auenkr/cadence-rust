@@ -165,8 +165,14 @@ pub trait EngineConfig: Send + Sync {
 pub trait ShardClock: Send + Sync {
     fn set_current_time(&self, cluster: &str, timestamp: i64);
 }
+pub enum ChildWorkflowStartOutcome {
+    ChainAdopted,
+    StaleBranchReplaced,
+    StaleBranchNewExecution,
+}
 pub trait EngineMetrics: Send + Sync {
     fn stale_mutable_state(&self, operation: &str);
+    fn child_workflow_start(&self, domain: &str, outcome: ChildWorkflowStartOutcome);
     fn activity_e2e_latency(
         &self,
         operation: &str,

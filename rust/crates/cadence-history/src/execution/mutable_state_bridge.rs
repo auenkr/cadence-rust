@@ -10,6 +10,13 @@ use crate::engine::deps::{HResult, HistoryError};
 use cadence_api::types::VersionHistories;
 use cadence_persistence::{history_contract as pc, sqlblobs};
 
+/// Child run IDs are stored as UUID bytes or UUID text according to the store.
+pub(crate) fn child_run_id_string(value: &[u8]) -> String {
+    uuid::Uuid::from_slice(value)
+        .map(|id| id.to_string())
+        .unwrap_or_else(|_| String::from_utf8_lossy(value).into_owned())
+}
+
 #[derive(Debug, Clone)]
 pub struct MutableStateEnvelope {
     /// Original snapshot, including opaque keyed values and persistence-only data.
@@ -496,7 +503,7 @@ pub fn typed_pending_maps(envelope: &MutableStateEnvelope) -> HResult<TypedPendi
             initiated_event_batch_id: c.initiated_event_batch_id,
             started_id: c.started_id,
             started_workflow_id: c.started_workflow_id.clone(),
-            started_run_id: String::from_utf8_lossy(&c.started_run_id).into_owned(),
+            started_run_id: child_run_id_string(&c.started_run_id),
             create_request_id: c.create_request_id.clone(),
             domain_id: c.domain_id.clone(),
             domain_name_deprecated: c.domain_name.clone(),

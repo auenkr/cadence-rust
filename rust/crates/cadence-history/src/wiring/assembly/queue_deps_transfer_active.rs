@@ -195,7 +195,9 @@ impl EngineActiveMutableState {
             version: c.version,
             started_id: c.started_id,
             started_workflow_id: c.started_workflow_id.clone(),
-            started_run_id: String::from_utf8_lossy(&c.started_run_id).into_owned(),
+            started_run_id: crate::execution::mutable_state_bridge::child_run_id_string(
+                &c.started_run_id,
+            ),
             create_request_id: c.create_request_id.clone(),
             parent_close_policy: map_policy(c.parent_close_policy),
             domain_id: c.domain_id.clone(),
@@ -366,7 +368,12 @@ impl ActiveMutableState for EngineActiveMutableState {
     }
 
     fn start_version(&self) -> TaskResult<i64> {
-        Ok(self.state.snapshot().start_version)
+        // Cassandra's snapshot start_version mirrors the last write version.
+        // A failover does not change the version that started this child run.
+        Ok(self
+            .current_version_history()?
+            .and_then(|history| history.items().first().map(|item| item.version))
+            .unwrap_or(super::engine_state::EMPTY_VERSION))
     }
 
     fn current_version_history(&self) -> TaskResult<Option<Arc<dyn ResetVersionHistory>>> {
@@ -440,9 +447,11 @@ impl ActiveMutableState for EngineActiveMutableState {
     fn add_start_child_workflow_execution_failed_event(
         &self,
         initiated_id: i64,
-        _attributes: &StartChildAttributes,
+        attributes: &StartChildAttributes,
     ) -> TaskResult<()> {
-        self.state.add_start_child_failed(initiated_id).map_err(he)
+        self.state
+            .add_start_child_failed(initiated_id, attributes)
+            .map_err(he)
     }
     fn add_external_workflow_execution_cancel_requested(
         &self,
@@ -543,12 +552,15 @@ impl ActiveMutableState for EngineActiveMutableState {
     ) -> TaskResult<StartChildAttributes> {
         let a = self
             .state
-            .decode_child_initiated_event(initiated_id)
+            .child_initiated_event(initiated_id)
+            .await
             .map_err(he)?;
         let fields = |m: Option<std::collections::HashMap<String, Vec<u8>>>| {
             m.map(|m| m.into_iter().collect::<BytesMap>())
         };
         Ok(StartChildAttributes {
+            decision_task_completed_event_id: a.decision_task_completed_event_id,
+            control: a.control,
             domain: a.domain,
             workflow_id: a.workflow_id,
             workflow_type: a.workflow_type.map(|t| t.name).unwrap_or_default(),

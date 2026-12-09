@@ -491,7 +491,9 @@ impl EngineMutableState {
                 ChildExecutionInfo {
                     started_id: c.started_id,
                     started_workflow_id: c.started_workflow_id.clone(),
-                    started_run_id: super::mutable_state_json::uuid_string(&c.started_run_id),
+                    started_run_id: crate::execution::mutable_state_bridge::child_run_id_string(
+                        &c.started_run_id,
+                    ),
                 },
             );
         }
@@ -710,7 +712,9 @@ impl MutableState for EngineMutableState {
                 domain_id: c.domain_id.clone(),
                 domain_name: c.domain_name.clone(),
                 started_workflow_id: c.started_workflow_id.clone(),
-                started_run_id: String::from_utf8_lossy(&c.started_run_id).to_string(),
+                started_run_id: crate::execution::mutable_state_bridge::child_run_id_string(
+                    &c.started_run_id,
+                ),
                 workflow_type_name: c.workflow_type_name.clone(),
                 initiated_id: *id,
                 parent_close_policy: None,
