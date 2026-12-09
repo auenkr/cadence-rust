@@ -1,0 +1,8 @@
+terminal_exit=1
+json_exit=1
+scan_finished_utc=2026-12-09T08:46:33Z
+scan_status=complete_with_findings
+RUSTSEC-2026-0459=absent
+lockfile_packages=504
+vulnerability_count=19
+warning_count=8

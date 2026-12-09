@@ -1,0 +1,37 @@
+run_url=https://github.com/auenkr/cadence-rust/actions/runs/48263522246
+run_attempt=1
+workflow_sha=54a0a64fea8f8cabc3712a9ec9488e1b5e20ab4d
+event_head_sha=54a0a64fea8f8cabc3712a9ec9488e1b5e20ab4d
+runner_image=ubuntu26 20261129.15.1
+host=Linux x86_64
+ci_checkout_sha=54a0a64fea8f8cabc3712a9ec9488e1b5e20ab4d
+target_sha=b6e771b0572542fed3eb0154b074b8677043bc06
+target_rust_tree=c1e599d5b90c3bccffd11a6fa32af6a571497f17
+target_lock_git_blob=2db654659625bdbb289ad9e90ab298a769ba229c
+worktree_lock_git_blob=2db654659625bdbb289ad9e90ab298a769ba229c
+target_lock_sha256=71702aece6f87dc622aef48dfd8da03b66ad0aa5e856c083ba5495286829bcda
+cargo-audit-audit 0.23.0
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+release: 1.100.1
+commit-hash: 3acc79c0c841844675bc53a605922dbfc441e750
+commit-date: 2026-11-05
+host: x86_64-unknown-linux-gnu
+libgit2: 1.9.6 (sys:0.21.0 vendored)
+libcurl: 8.21.0-DEV (sys:0.4.90+curl-8.21.0 vendored ssl:OpenSSL/3.6.3)
+ssl: OpenSSL 3.6.3 9 Jun 2026
+os: Ubuntu 26.4.0 (resolute) [64-bit]
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+6faa6412053b19da70c52417ea5ade24ebe1313cc046226992d3b73f31155db2  /home/runner/work/_temp/rust-audit-bin/bin/cargo-audit
+database_url=https://github.com/RustSec/advisory-db.git
+database_git_sha=35cac1c5054654c38bccc4e77818412dd03f1f3d
+database_commit_time_utc=2026-12-08T11:47:55Z
+database_fetch_time_utc=2026-12-09T08:46:33Z
+scan_started_utc=2026-12-09T08:46:33Z
+scope=all Rust workspace Cargo.lock package entries, with no feature, OS, architecture, or severity filter
+scanner_options=--file Cargo.lock --db <verified RustSec checkout> --no-fetch --no-yanked --color never

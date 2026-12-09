@@ -1087,7 +1087,7 @@ impl CassandraDomainMetadataStore {
 
 /// Bounds both SQLite lock waiting and virtual-machine execution for one
 /// persistence call. Go supplies a fresh three-second context to each call.
-struct SqliteOperationDeadline<'a>(&'a Connection);
+struct SqliteOperationDeadline<'a>(&'a mut Connection);
 
 fn sqlite_operation_error(
     error: rusqlite::Error,
@@ -1113,7 +1113,7 @@ fn sqlite_operation_error(
 
 impl<'a> SqliteOperationDeadline<'a> {
     fn new(
-        connection: &'a Connection,
+        connection: &'a mut Connection,
         deadline: Instant,
         configured_busy_timeout: Duration,
     ) -> Result<Self, rusqlite::Error> {
@@ -1122,14 +1122,17 @@ impl<'a> SqliteOperationDeadline<'a> {
                 .saturating_duration_since(Instant::now())
                 .min(configured_busy_timeout),
         )?;
-        connection.progress_handler(1_000, Some(move || Instant::now() >= deadline));
-        Ok(Self(connection))
+        let guard = Self(connection);
+        guard
+            .0
+            .progress_handler(1_000, Some(move || Instant::now() >= deadline))?;
+        Ok(guard)
     }
 }
 
 impl Drop for SqliteOperationDeadline<'_> {
     fn drop(&mut self) {
-        self.0.progress_handler(0, None::<fn() -> bool>);
+        let _ = self.0.progress_handler(0, None::<fn() -> bool>);
     }
 }
 
@@ -1299,8 +1302,9 @@ impl MatchingDomainMetadataStore {
         &self,
         timeout: Duration,
     ) -> Result<i64, MatchingDomainMetadataError> {
-        let (connection, deadline) = self.lock_connection(timeout)?;
-        let _deadline = SqliteOperationDeadline::new(&connection, deadline, self.busy_timeout)?;
+        let (mut connection, deadline) = self.lock_connection(timeout)?;
+        let guard = SqliteOperationDeadline::new(&mut connection, deadline, self.busy_timeout)?;
+        let connection = &*guard.0;
         connection
             .query_row(
                 "SELECT notification_version FROM domain_metadata",
@@ -1367,8 +1371,9 @@ impl MatchingDomainMetadataStore {
         if page_size == 0 {
             return Err(MatchingDomainMetadataError::InvalidPageSize);
         }
-        let (connection, deadline) = self.lock_connection(timeout)?;
-        let _deadline = SqliteOperationDeadline::new(&connection, deadline, self.busy_timeout)?;
+        let (mut connection, deadline) = self.lock_connection(timeout)?;
+        let guard = SqliteOperationDeadline::new(&mut connection, deadline, self.busy_timeout)?;
+        let connection = &*guard.0;
         let mut rows = if let Some(token) = next_page_token {
             let mut statement = connection
                 .prepare(
@@ -1473,8 +1478,9 @@ impl MatchingDomainMetadataStore {
         let query = format!(
             "SELECT id, name, is_global, data, data_encoding FROM domains WHERE shard_id = ?1 AND {selector} = ?2"
         );
-        let (connection, deadline) = self.lock_connection(timeout)?;
-        let _deadline = SqliteOperationDeadline::new(&connection, deadline, self.busy_timeout)?;
+        let (mut connection, deadline) = self.lock_connection(timeout)?;
+        let guard = SqliteOperationDeadline::new(&mut connection, deadline, self.busy_timeout)?;
+        let connection = &*guard.0;
         let row = connection
             .query_row(&query, params![GO_DEFAULT_SHARD_ID, value], row_from_sqlite)
             .optional()
@@ -1599,8 +1605,9 @@ impl MatchingDomainMetadataStore {
             .map_err(MatchingDomainMetadataError::InvalidBlob)?;
         let updated = format_sqlite_datetime(log.last_updated_time_nanos)
             .map_err(MatchingDomainMetadataError::InvalidBlob)?;
-        let (connection, deadline) = self.lock_connection(Duration::from_secs(3))?;
-        let _deadline = SqliteOperationDeadline::new(&connection, deadline, self.busy_timeout)?;
+        let (mut connection, deadline) = self.lock_connection(Duration::from_secs(3))?;
+        let guard = SqliteOperationDeadline::new(&mut connection, deadline, self.busy_timeout)?;
+        let connection = &*guard.0;
         connection
             .execute(
                 "INSERT INTO domain_audit_log (domain_id, event_id, state_before, \
@@ -1675,8 +1682,9 @@ impl MatchingDomainMetadataStore {
         let max =
             format_sqlite_datetime(max_nanos).map_err(MatchingDomainMetadataError::InvalidBlob)?;
         let min = format_sqlite_datetime(0).map_err(MatchingDomainMetadataError::InvalidBlob)?;
-        let (connection, deadline) = self.lock_connection(Duration::from_secs(3))?;
-        let _deadline = SqliteOperationDeadline::new(&connection, deadline, self.busy_timeout)?;
+        let (mut connection, deadline) = self.lock_connection(Duration::from_secs(3))?;
+        let guard = SqliteOperationDeadline::new(&mut connection, deadline, self.busy_timeout)?;
+        let connection = &*guard.0;
         let rows: Vec<AuditRow> = {
             let mut statement = connection
                 .prepare(
@@ -2885,6 +2893,34 @@ mod tests {
             MatchingDomainMetadataError::Sqlite(_)
         ));
         writer.execute_batch("ROLLBACK;").unwrap();
+    }
+
+    #[test]
+    fn sqlite_progress_deadline_is_cleared_for_the_next_query() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let sql = "WITH RECURSIVE numbers(n) AS (
+                       VALUES (1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 10000
+                   )
+                   SELECT max(n) FROM numbers";
+        let deadline = Instant::now();
+        {
+            let guard =
+                SqliteOperationDeadline::new(&mut connection, deadline, Duration::ZERO).unwrap();
+            let error = guard
+                .0
+                .query_row(sql, [], |row| row.get::<_, i64>(0))
+                .unwrap_err();
+            assert!(matches!(
+                sqlite_operation_error(error, deadline),
+                MatchingDomainMetadataError::OperationTimedOut
+            ));
+        }
+        assert_eq!(
+            connection
+                .query_row(sql, [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            10000
+        );
     }
 
     #[test]
