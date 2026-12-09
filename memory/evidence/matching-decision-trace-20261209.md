@@ -31,4 +31,42 @@ Download `frontend-matching-paired-benchmark-echo` and run `python3 tests/fronte
 | [48308640135](https://github.com/auenkr/cadence-rust/actions/runs/48308640135) | `681b562f100ba2daee7d8b04086f96f0168f19de` | Cancelled and superseded by the corrected build after workspace Clippy caught a visibility regression. |
 | [48310703701](https://github.com/auenkr/cadence-rust/actions/runs/48310703701) | `040757c5b6b9c73a0826a690968b1bdfce507631` | Workspace Clippy failed because the new module declaration inadvertently made `matching_domain_uuid` private. Restored its prior visibility. |
 | [48312076368](https://github.com/auenkr/cadence-rust/actions/runs/48312076368) | `9c20671484b159763584cbaba2679013f4f48ade` | Success. Workspace Clippy completed before the workspace tests in the fresh CI target. Interoperability checks passed. |
-| [48312084201](https://github.com/auenkr/cadence-rust/actions/runs/48312084201) | `9c20671484b159763584cbaba2679013f4f48ade` | Corrected same-image c128 trace off/on pairs, pending. |
+| [48312084201](https://github.com/auenkr/cadence-rust/actions/runs/48312084201) | `9c20671484b159763584cbaba2679013f4f48ade` | Success. All four c128 cells, artifact checks and trace extraction passed. |
+
+## Measured c128 trace
+
+The standard Ubuntu runner was GitHub Actions 1000012294, Intel Xeon 6975P-C, with four vCPUs and 15 GiB RAM. All four cells completed 1,000 workflows with zero errors. The eight MySQL snapshots confirmed version 8.0.46 and `innodb_flush_log_at_trx_commit=1`, `sync_binlog=1`, `log_bin=1`. Each cell had a distinct MySQL container. Both trace arms used image `sha256:60c17f5be63ace00ee0c48fc9c86d7fce5bf209d5a037a1a4740cbc0180d7bdd` with MySQL image `sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b`. [Raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48312084201/artifacts/16293018190)
+
+| Binary | SHA256 |
+| --- | --- |
+| Frontend and Matching | `32232350ff033d18bbe9f9f0508bd361cca66c92af64f8ff024c725308d878d1` |
+| History | `c0213efe9a69617e7f261f9589a41098f4c002d3caba45482677130d15019491` |
+| Worker | `04f82c7724297864563f4f6eeb8cc0b491c9a51ee22ce2b1903cf633be788a08` |
+| SDK workload driver | `b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7` |
+
+The 9.4 MB artifact was downloaded and the extractor reproduced the hosted summary byte for byte. Its SHA256 is `c2ccaebd01bb210cc4722b2cea8c33ab42cd6e9162f24904a94c12910b06c46a`. The summary preserves the full phase distributions, source trees, image IDs, measurement file hashes and per-cell trace coverage. [Verified extraction](v051-throughput/matching-trace.json)
+
+| Pair and execution order | Workflows/s | Workflow p95 / p99 ms | Matching CPU-s / 1,000 | MySQL cores | MySQL throttled periods |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1, off | 55.42 | 3,353 / 3,578 | 1.908 | 1.486 | 164 of 181 |
+| 1, on | 50.62 | 3,535 / 3,896 | 2.090 | 1.499 | 195 of 198 |
+| 2, on | 52.71 | 3,375 / 3,549 | 2.173 | 1.486 | 177 of 190 |
+| 2, off | 51.62 | 3,601 / 3,958 | 1.952 | 1.502 | 191 of 194 |
+
+Matching tracing raised Matching CPU per workflow by 9.6% and 11.3% in the two pairs. Its whole-workload effect moved in opposite directions with order. Throughput changed by −8.65% and +2.10% and p99 by +8.91% and −10.34%. Treat the traced cells as phase evidence. MySQL consumed roughly its full 1.5-core quota, with quota throttling in 91–98% of periods. The 1.502-core estimate reflects the short-window counter and timing boundary. This confirms a strong shared capacity constraint under these conditions.
+
+Each column below has 50 decisions from the slowest 5% of workflows in a trace-on cell. Values are p50 / p95 milliseconds. The cross-process History receive edge uses same-runner wall time.
+
+| Phase | Pair 1, decision 1 | Pair 1, decision 2 | Pair 2, decision 1 | Pair 2, decision 2 |
+| --- | ---: | ---: | ---: | ---: |
+| History Add acknowledgment → started RPC received | 1,860 / 1,965 | 1,771 / 1,954 | 1,728 / 1,804 | 1,531 / 1,729 |
+| Persisted → reader discovery | 0.64 / 1.41 | 0.82 / 1.79 | 0.79 / 1.78 | 0.95 / 1.97 |
+| Reader discovery → dispatch head | 1,845 / 1,929 | 1,761 / 1,918 | 1,715 / 1,794 | 1,518 / 1,715 |
+| Dispatch head → poll claim | 9.71 / 51.41 | 7.85 / 38.36 | 7.51 / 48.37 | 7.14 / 53.17 |
+| Poll claim → History transport attempt | 0.066 / 0.181 | 0.080 / 0.220 | 0.064 / 0.196 | 0.059 / 0.160 |
+| Transport attempt → History receive | 0.55 / 1.32 | 0.61 / 1.98 | 0.64 / 1.31 | 0.57 / 1.50 |
+| History transport attempt → result at Matching | 13.68 / 57.94 | 11.21 / 53.70 | 12.54 / 54.76 | 12.13 / 54.25 |
+
+All 200 tail decisions had complete persisted chains with zero polls registered on their queue when they reached the dispatch head. The claiming poll registered after the head event in all 200 cases, and its registration-to-claim p95 was 0.21–0.38 ms across the four columns. Across all measured trace-on decisions, 3,238 were persisted and fully joined, 761 were sync matches, and one had an ambiguous claim. The claiming poll arrived after the dispatch head for 3,229 of 3,238 joined persisted decisions. All logged decision claims were local to the root task list and none were forwarded. Earlier offers drain through the serial dispatch head as pollers arrive, so the main decision-tail interval is reader backlog behind that head. Fast discovery and transport entry confirm that reducing the MySQL read interval or outgoing transport overhead would target much smaller measured intervals. MySQL saturation can still constrain how quickly poll RPCs return and send the next poll.
+
+The smallest causal test is two versus four **decision** pollers on the same c128 echo workload, with two activity pollers in both arms. Hold the server image, fresh database per cell, quotas, durability, sticky setting, warmup and request count fixed. Compare the History acknowledgment-to-receive distribution, workflow tails, throughput and MySQL CPU per completion. Extra pollers may reduce the backlog while aggregate throughput remains near the MySQL ceiling.
