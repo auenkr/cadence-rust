@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       copies:
-        description: Parallel builds, or govulncheck on the upstream scan branch
+        description: Parallel builds, govulncheck, or govulncheck-submodules on the respective scan branch
         default: "4"
 concurrency:
-  group: repro-build-hash-${{ inputs.copies == 'govulncheck' && github.ref || github.run_id }}
+  group: repro-build-hash-${{ startsWith(inputs.copies, 'govulncheck') && github.ref || github.run_id }}
   cancel-in-progress: true
 jobs:
   upstream-go-vulnerability-scan:
@@ -111,8 +111,63 @@ jobs:
           path: ${{ env.EVIDENCE_DIR }}
           if-no-files-found: error
           retention-days: 3
+  upstream-go-submodule-scan:
+    if: github.repository == 'auenkr/cadence-rust' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/t3/scan-go-submodules' && inputs.copies == 'govulncheck-submodules'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: server, path: cmd/server}
+          - {name: gcloud, path: common/archiver/gcloud}
+          - {name: unleash, path: common/dynamicconfig/openfeatureprovider/unleash}
+          - {name: cloudsql-mysql, path: common/persistence/sql/sqlplugin/cloudsql-mysql}
+          - {name: tools, path: internal/tools}
+    env:
+      CADENCE_SOURCE_SHA: 1942827eba428917911824b8b701d0ff9861fb73
+      GOVULNCHECK_VERSION: v1.10.0
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+      GOFLAGS: -mod=readonly
+      GOTELEMETRY: "off"
+      GOOS: linux
+      GOARCH: amd64
+    steps:
+      - name: Create evidence directory
+        env:
+          SCAN_NAME: ${{ matrix.name }}
+        run: |
+          evidence_dir="$RUNNER_TEMP/upstream-go-govulncheck-$SCAN_NAME"
+          mkdir -p "$evidence_dir"
+          echo "EVIDENCE_DIR=$evidence_dir" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Scan the pinned upstream module
+        env:
+          SCAN_NAME: ${{ matrix.name }}
+          SCAN_PATH: ${{ matrix.path }}
+        run: bash scripts/scan-upstream-go-module.sh
+      - name: Hash the evidence
+        if: always()
+        working-directory: ${{ env.EVIDENCE_DIR }}
+        run: find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: upstream-go-govulncheck-${{ matrix.name }}
+          path: ${{ env.EVIDENCE_DIR }}
+          if-no-files-found: error
+          retention-days: 3
   docker:
-    if: inputs.copies != 'govulncheck'
+    if: ${{ !startsWith(inputs.copies, 'govulncheck') }}
     strategy:
       fail-fast: false
       matrix:
@@ -145,7 +200,7 @@ jobs:
           path: out/
           retention-days: 3
   native:
-    if: inputs.copies != 'govulncheck'
+    if: ${{ !startsWith(inputs.copies, 'govulncheck') }}
     strategy:
       fail-fast: false
       matrix:
