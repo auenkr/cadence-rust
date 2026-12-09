@@ -47,7 +47,7 @@ The execution condition needs the observed `next_event_id` for the conflict erro
 | MySQL History restart, DB outage and Matching kill | `c52384d68` | [48231958919](https://github.com/auenkr/cadence-rust/actions/runs/48231958919) | Success, 52 checks and 4,500 workflows with zero failures |
 | Frozen echo SQL attribution | `7eea7c2a` | [48231703935](https://github.com/auenkr/cadence-rust/actions/runs/48231703935) | Success, identical Rust, Go and driver trees to `4c1c0b724` |
 | Echo, Go and two Rust arms, 1/16/64, five repeats, 1,000 workflows, uncached | `69babe9f4` | [48232031554](https://github.com/auenkr/cadence-rust/actions/runs/48232031554) | Pending |
-| Activities, same arms, 16/64, three repeats, 200 workflows, uncached | `69babe9f4` | [48232031708](https://github.com/auenkr/cadence-rust/actions/runs/48232031708) | Pending |
+| Activities, same arms, 16/64, three repeats, 200 workflows, uncached | `69babe9f4` | [48232031708](https://github.com/auenkr/cadence-rust/actions/runs/48232031708) | Success, all 3,600 workflows completed |
 | Echo three-arm SQL general log | `69babe9f4` | [48232031555](https://github.com/auenkr/cadence-rust/actions/runs/48232031555) | Pending |
 | Activities three-arm SQL general log | `69babe9f4` | [48232031807](https://github.com/auenkr/cadence-rust/actions/runs/48232031807) | Pending |
 
@@ -95,3 +95,14 @@ The other two frozen runs matched these binary hashes and passed artifact verifi
 | EPYC 9V74 | 64 | 19.321 / 54.704 | 5,414.311 / 2,266.113 | 6,386.521 / 2,937.709 | 34.685 / 10.674 | 27.255 / 16.713 |
 
 Identical Rust binaries measured 54.704 and 73.608 workflows/s at c64, a 34.6% difference between runner samples. The c64 Rust History CPU quota throttled for a median 0.008 and 0.027 seconds per 1,000 completions, versus 25.785 and 10.754 for Go on the respective runners. Same-run candidate/control comparisons are needed to resolve the much smaller expected effect of omitting current-row writes. [EPYC 9V45](https://github.com/auenkr/cadence-rust/actions/runs/48231368648) · [EPYC 9V74](https://github.com/auenkr/cadence-rust/actions/runs/48231372680)
+
+## Activities performance
+
+Run 48232031708 used AMD EPYC 9V45. The exact frozen control and Go hashes matched the frozen benchmark above. The candidate hashes were `87cba345c91f0fc6695d4bea938701a00ecda9ac82139f68c5c7f68b10d41e08` for Frontend/Matching, `10a0bee82784630ca22068c5174287fca877e2cfa522516e8d4939c907dc4241` for History, and `b916b75620a2b8cf4f1a10712d4ca2cd07fafd4d55ce7f17576035ece16fee17` for Worker. The table reports Go / frozen Rust / candidate medians. [Activities benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48232031708)
+
+| Concurrency | Workflows/s | p95 ms | p99 ms | History CPU-s/1,000 | MySQL CPU-s/1,000 | Cluster + DB CPU-s/1,000 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 15.297 / 21.070 / 23.257 | 1,415 / 961 / 912 | 1,549 / 1,047 / 1,001 | 44.642 / 27.855 / 28.436 | 65.260 / 48.043 / 47.921 | 140.020 / 97.261 / 98.760 |
+| 64 | 16.299 / 21.980 / 23.880 | 5,275 / 3,588 / 3,438 | 5,674 / 3,921 / 3,963 | 44.569 / 30.492 / 29.518 | 64.815 / 50.334 / 48.718 | 138.717 / 103.023 / 100.950 |
+
+Relative to the paired Rust control, median throughput increased 10.37% at c16 and 8.64% at c64, with ranges of +0.17% to +10.38% and +1.39% to +10.77%. Median paired p95 decreased 5.10% and 4.41%, with all six pairs improving. Paired p99 ranges crossed zero at both levels. MySQL CPU per 1,000 was lower in all six pairs, with median paired changes of −1.89% and −3.24%. History CPU per 1,000 fell a median 1.67% at c64, with all three pairs improving. At c16, History and total CPU changes were mixed across repetitions. These three pairs per concurrency came from one runner.
