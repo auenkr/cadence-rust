@@ -910,6 +910,21 @@ async function run() {
   let probeFailure;
   try {
     await waitForRustReady('before-restart');
+    if (process.env.CADENCE_MATCHING_DYNAMODB_TABLE) {
+      const { runDynamoRestart } = require('./matching-dynamodb-restart.cjs');
+      await runDynamoRestart({
+        call, domain, domainId, frontendPeer: process.argv[6], work,
+        stopRust: async () => {
+          rust.kill('SIGKILL');
+          return exited;
+        },
+        restartRust: async () => {
+          rust = startRust('after-dynamodb-restart');
+          await waitForRustReady('after-dynamodb-restart');
+        },
+      });
+      return;
+    }
   const coldDomain = process.env.CADENCE_MATCHING_COLD_DOMAIN;
   if (coldDomain) {
     await new Promise(resolve => setTimeout(resolve, 1100));

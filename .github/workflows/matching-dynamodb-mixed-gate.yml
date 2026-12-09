@@ -1,0 +1,110 @@
+name: Matching DynamoDB mixed SDK gate
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: matching-dynamodb-mixed-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target-matching-dynamodb
+      DYNAMODB_IMAGE: amazon/dynamodb-local:2.6.1@sha256:1856c05cc66a0e49dc1099e483ad2851477eeebe2135250ac11a1d1227db54b1
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: localaccess
+      AWS_SECRET_ACCESS_KEY: localsecret
+      AWS_ENDPOINT_URL_DYNAMODB: http://127.0.0.1:18000
+      AWS_EC2_METADATA_DISABLED: "true"
+      AWS_PAGER: ""
+    steps:
+      - uses: actions/checkout@v5
+      - name: Initialize Go and IDL sources
+        run: git submodule update --init --recursive go && scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the standalone Matching server and existing Go SDK fixture
+        run: |
+          mkdir -p out
+          git rev-parse HEAD > out/head-sha.txt
+          test "$(cat out/head-sha.txt)" = "$GITHUB_SHA"
+          git -C go rev-parse HEAD > out/go-source-sha.txt
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > out/run-url.txt
+          printf '%s\n' "$DYNAMODB_IMAGE" > out/image.txt
+          test ! -e "$CARGO_TARGET_DIR"
+          result=0
+          cargo build --locked --manifest-path rust/Cargo.toml -p cadence-matching --features dynamodb -j2 \
+            > out/rust-build.log 2>&1 || result=$?
+          echo "$result" > out/rust-build.exit
+          test "$result" = 0 || { tail -80 out/rust-build.log; exit "$result"; }
+          sha256sum "$CARGO_TARGET_DIR/debug/cadence-matching" | tee out/rust-binary.sha256
+          (cd tests/go-sdk && go build -p 2 -o "$RUNNER_TEMP/dynamodb-mixed-sdk" .) \
+            > out/go-sdk-build.log 2>&1 || result=$?
+          echo "$result" > out/go-sdk-build.exit
+          test "$result" = 0 || { tail -80 out/go-sdk-build.log; exit "$result"; }
+          sha256sum "$RUNNER_TEMP/dynamodb-mixed-sdk" > out/go-sdk-binary.sha256
+          (cd tests/go-sdk && go list -m go.uber.org/cadence) > out/go-sdk-version.txt
+      - name: Install gRPC probe dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/node-grpc"
+          cd "$RUNNER_TEMP/node-grpc"
+          npm install @grpc/grpc-js@^1.14.6 @grpc/proto-loader@^0.8.1
+          echo "NODE_PATH=$RUNNER_TEMP/node-grpc/node_modules" >> "$GITHUB_ENV"
+      - name: Run Go Frontend, History and Worker on SQLite with Rust Matching on DynamoDB
+        run: |
+          set -euo pipefail
+          container=$(docker run -d --memory=1024m --memory-swap=1024m --cpus=1.5 --pids-limit=2048 \
+            -p 127.0.0.1:18000:8000 "$DYNAMODB_IMAGE" \
+            -Xmx512m -jar DynamoDBLocal.jar -sharedDb -dbPath /tmp)
+          cleanup() {
+            docker logs "$container" > out/dynamodb.log 2>&1 || true
+            docker rm -f "$container" >/dev/null || true
+          }
+          trap cleanup EXIT
+          export CADENCE_MATCHING_DYNAMODB_CONTAINER="$container"
+          export CADENCE_MATCHING_DYNAMODB_SDK="$RUNNER_TEMP/dynamodb-mixed-sdk"
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --silent --output /dev/null "$AWS_ENDPOINT_URL_DYNAMODB"; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+          result=0
+          python3 tests/run-go-service-baseline.py --rust-services matching \
+            --rust-production-binary "$CARGO_TARGET_DIR/debug/cadence-matching" \
+            --matching-dynamodb cadence-matching-local --artifacts-dir out/gate \
+            > out/gate.log 2>&1 || result=$?
+          echo "$result" > out/gate.exit
+          tail -80 out/gate.log
+          tail -80 out/gate/probe.log || true
+          test "$result" = 0
+          test -s out/gate/rust-matching/dynamodb-matching-restart.json
+          jq -e '.goMatchingStarted == false' out/gate/results.json
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: matching-dynamodb-mixed
+          path: |
+            out/*.txt
+            out/*.exit
+            out/*.log
+            out/*.sha256
+            out/gate/*.json
+            out/gate/*.log
+            out/gate/rust-matching/*.json
+            out/gate/rust-matching/*.log
+          retention-days: 3

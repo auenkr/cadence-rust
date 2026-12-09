@@ -1656,7 +1656,7 @@ async fn run_with_lifecycle(
                     }).await??;
                     let adapter = std::sync::Arc::new(adapter);
                     stores.task_store = adapter.clone();
-                    stores.native_task_store = Some(adapter);
+                    stores.native_task_store = adapter;
                     eprintln!("Matching startup: DynamoDB queue store opened");
                 }
                 // Go wraps the raw TaskManager with the error injector before

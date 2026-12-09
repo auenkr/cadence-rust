@@ -130,11 +130,9 @@ impl DynamoMatchingTaskStore {
             let mut reference = key(&stage_pk(stage), &format!("{chunk:016x}"));
             reference.insert("rows".into(), AttributeValue::L(refs.clone()));
             transaction.push(self.table.insert(reference)?);
-            match self.commit_batch(queue, range, transaction).await {
-                Err(BytesError::Backend {
-                    kind: BackendErrorKind::Permanent,
-                    ..
-                }) => {
+            match self.table.transact(transaction).await {
+                Err(error) if error.canceled_at(0) => return Err(fenced(queue, range)),
+                Err(DynamoError::Canceled(_)) => {
                     // A staged index row reserves its task ID. Detect committed
                     // collisions, or retry after a concurrent reservation settles.
                     for target in refs {

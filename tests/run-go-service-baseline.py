@@ -36,6 +36,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--artifacts-dir', type=Path)
 parser.add_argument('--rust-matching', action='store_true', help='route original Go Frontend/History/Worker to Rust Matching via test-only Fx discovery')
 parser.add_argument('--matching-delivery', action='store_true', help='run Rust durable queue delivery against original Go History')
+parser.add_argument('--matching-dynamodb', metavar='TABLE', help='run the focused Go SDK restart gate with Rust Matching queues on DynamoDB Local and Go peers on SQLite')
 parser.add_argument('--matching-restart', action='store_true', help='restart Rust Matching over the same SQLite queue while Go services stay up')
 parser.add_argument('--binary', type=Path, help='use an already built Go server')
 parser.add_argument('--go-mixed-server-bin', type=Path, help='reuse a Go test binary built with the Rust Matching discovery overlay')
@@ -466,6 +467,8 @@ mysql_host, _, mysql_port = mysql_addr.rpartition(':')
 if not mysql_host or not mysql_port.isdigit():
     parser.error('--mysql requires CADENCE_MYSQL_ADDR in host:port form')
 binary = args.go_mixed_server_bin.resolve() if args.go_mixed_server_bin else (args.binary.resolve() if args.binary else work / 'cadence-server')
+if args.matching_dynamodb and (not production_matching or args.mysql or args.postgres or args.cassandra or args.matching_failure_recovery):
+    parser.error('--matching-dynamodb requires production Rust Matching with Go SQLite peers and one Matching process')
 if args.go_mixed_server_bin and not (args.rust_matching or args.matching_restart):
     parser.error('--go-mixed-server-bin requires --rust-matching or --matching-restart')
 # Every cargo call goes through cargo-safe (host-wide lock, job cap, memory cap).
@@ -853,6 +856,10 @@ if production_matching:
             f'        port: {args.cassandra_port}\n'
             f'        keyspace: {args.cassandra_visibility_keyspace}\n'
         )
+    if args.matching_dynamodb:
+        persistence_config = persistence_config.replace('persistence:\n',
+            'persistence:\n  matchingQueueDynamoDB:\n    table: ' + json.dumps(args.matching_dynamodb) +
+            '\n    bootstrap: true\n', 1)
     if args.shard_distributor:
         rust_text = rust_text.replace('localhost:7943', f'127.0.0.1:{ports["SD_FIXTURE_PORT"]}')
         rust_text = rust_text.replace('namespace: cadence-matching-dev', 'namespace: matching')
@@ -921,7 +928,8 @@ results = {
     'acceptanceEligible': bool(args.cassandra) and not args.shard_distributor,
     'persistence': ({'backend': 'cassandra', 'hosts': args.cassandra_hosts, 'port': args.cassandra_port,
                      'defaultKeyspace': args.cassandra_keyspace, 'visibilityKeyspace': args.cassandra_visibility_keyspace}
-                    if args.cassandra else None),
+                    if args.cassandra else ({'backend': 'dynamodb', 'table': args.matching_dynamodb,
+                    'goPeersBackend': 'sqlite'} if args.matching_dynamodb else None)),
     'shardDistributor': ({'fixture': 'go/tests/shard-distributor-interoperability (pinned shard-manager handlers, in-memory store)',
                           'address': f'127.0.0.1:{ports["SD_FIXTURE_PORT"]}', 'control': f'http://127.0.0.1:{ports["SD_FIXTURE_CONTROL_PORT"]}',
                           'namespace': 'matching', 'onboardingPercentage': 100,
@@ -1215,6 +1223,8 @@ try:
                         'CADENCE_RUST_MATCHING_PRODUCTION_HISTORY_GRPC_PORT': ports['HISTORY_PORT_GRPC'],
                         'CADENCE_RUST_MATCHING_PRODUCTION_DATA_DIR': str(work / 'rust-matching-data'),
                         'CADENCE_MATCHING_SQLITE_DB': str(work / 'cadence.db')}
+                    if args.matching_dynamodb:
+                        probe_environment['CADENCE_MATCHING_DYNAMODB_TABLE'] = args.matching_dynamodb
                     if rust_secondary_config:
                         probe_environment['CADENCE_RUST_MATCHING_SECONDARY_CONFIG'] = str(rust_secondary_config)
                     if args.matching_cold_domain_metric_probe:
@@ -1284,7 +1294,7 @@ try:
                             'CADENCE_MATCHING_FAILURE_RECOVERY': '1',
                         })
                 result = subprocess.run(probe, cwd=root, stdout=output, stderr=subprocess.STDOUT,
-                    env=probe_environment, timeout=1200 if (args.matching_restart and production_matching) else (900 if args.matching_restart or args.matching_backlog_forward or args.matching_failure_recovery or args.probe_query_standby or args.probe_list_partitions or args.probe_durable_restart or args.probe_adaptive_scaler or args.adaptive_go_control or args.probe_pg_gc_domain else (600 if args.matching_delivery or args.rust_matching else 120)))
+                    env=probe_environment, timeout=1200 if args.matching_dynamodb or (args.matching_restart and production_matching) else (900 if args.matching_restart or args.matching_backlog_forward or args.matching_failure_recovery or args.probe_query_standby or args.probe_list_partitions or args.probe_durable_restart or args.probe_adaptive_scaler or args.adaptive_go_control or args.probe_pg_gc_domain else (600 if args.matching_delivery or args.rust_matching else 120)))
                 if udp_capture:
                     udp_stop.set()
                     udp_thread.join(timeout=2)
