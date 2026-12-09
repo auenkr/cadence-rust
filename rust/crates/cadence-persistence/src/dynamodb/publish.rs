@@ -10,6 +10,8 @@ use super::{
     DynamoTable, Item, ABSENT,
 };
 
+use super::staging::{self, Cutoffs, Guard, ABANDONED, PAGE_SIZE, RECOVERABLE};
+
 pub(super) type Result<T> = std::result::Result<T, Error>;
 
 const CHUNK_BYTES: usize = 256 * 1024;
@@ -20,8 +22,11 @@ const ROW_OVERHEAD_BYTES: usize = 1024;
 pub(super) const GUARD: &str = "guard";
 pub(super) const STAGING: &str = "staging";
 pub(super) const COMMITTED: &str = "committed";
-pub(super) const ABANDONED: &str = "abandoned";
 pub(super) const REVISION: &str = "revision";
+const STAGE_GUARD: Guard = Guard {
+    pending: STAGING,
+    opened: "opened",
+};
 
 #[derive(Serialize, Deserialize)]
 struct PayloadRef {
@@ -199,7 +204,8 @@ impl<'a> Publication<'a> {
     async fn publish_transaction(mut self) -> Result<super::Result<()>> {
         let mut guard = key(&self.stage, GUARD);
         guard.insert("phase".into(), string(STAGING));
-        guard.insert("opened".into(), number(chrono::Utc::now().timestamp()));
+        guard.insert("opened".into(), number(staging::now()));
+        guard.insert("lease_until".into(), staging::lease());
         self.table
             .transact(vec![self.table.insert(guard).map_err(error)?])
             .await
@@ -227,42 +233,32 @@ impl<'a> Publication<'a> {
         Ok(result)
     }
 
-    fn staging_check(&self) -> std::result::Result<TransactWriteItem, DynamoError> {
-        let guard = ConditionCheck::builder()
-            .table_name(&self.table.name)
-            .set_key(Some(key(&self.stage, GUARD)))
-            .condition_expression("phase = :staging")
-            .expression_attribute_values(":staging", string(STAGING))
-            .build()?;
-        Ok(TransactWriteItem::builder().condition_check(guard).build())
-    }
-
-    async fn stage_data(&mut self) -> std::result::Result<(), DynamoError> {
-        let guard = self.staging_check()?;
+    async fn stage_data(&mut self) -> super::Result<()> {
         // A reservation group must stay in the same transaction as its
         // completion check. These rows contain keys, checksums and references.
         let mut reservations = std::mem::take(&mut self.reservations)
             .into_iter()
             .peekable();
         while reservations.peek().is_some() {
-            let mut writes = vec![guard.clone()];
+            let mut writes = vec![STAGE_GUARD.renew(self.table, &self.stage, GUARD)?];
             writes.extend(reservations.by_ref().take(32).flatten());
             self.table.transact(writes).await?;
         }
 
-        let mut writes = vec![guard.clone()];
+        let mut writes = Vec::new();
         for (slot, payload) in self.payloads.iter().enumerate() {
             for (part, bytes) in payload.chunks(CHUNK_BYTES).enumerate() {
                 let mut item = key(&self.stage, &chunk_key(slot, part));
                 item.insert("data".into(), binary(bytes.to_vec()));
                 writes.push(self.table.insert(item)?);
-                if writes.len() == CHUNKS_PER_WRITE + 1 {
-                    self.table.transact(writes).await?;
-                    writes = vec![guard.clone()];
+                if writes.len() == CHUNKS_PER_WRITE {
+                    writes.push(STAGE_GUARD.renew(self.table, &self.stage, GUARD)?);
+                    self.table.transact(std::mem::take(&mut writes)).await?;
                 }
             }
         }
-        if writes.len() > 1 {
+        if !writes.is_empty() {
+            writes.push(STAGE_GUARD.renew(self.table, &self.stage, GUARD)?);
             self.table.transact(writes).await?;
         }
         Ok(())
@@ -287,7 +283,7 @@ fn phase_change(table: &DynamoTable, stage: &str, phase: &str) -> Result<Transac
     Ok(TransactWriteItem::builder().update(update).build())
 }
 
-pub(super) async fn abandon(table: &DynamoTable, stage: &str) -> Result<()> {
+async fn abandon(table: &DynamoTable, stage: &str) -> Result<()> {
     match table
         .transact(vec![phase_change(table, stage, ABANDONED)?])
         .await
@@ -303,27 +299,29 @@ pub(super) async fn abandon(table: &DynamoTable, stage: &str) -> Result<()> {
         }
         Err(err) => return Err(error(err)),
     }
-    let mut start = None;
-    loop {
-        let page = table
-            .query(stage)
-            .key_condition_expression("pk = :pk AND begins_with(sk, :chunk)")
-            .expression_attribute_values(":chunk", string("chunk#"))
-            .projection_expression("sk")
-            .set_exclusive_start_key(start)
-            .send()
-            .await
-            .map_err(sdk_error)
-            .map_err(error)?;
-        for row in page.items() {
-            delete(table, stage, get_str(row, "sk").map_err(error)?).await?;
-        }
-        start = page.last_evaluated_key.filter(|item| !item.is_empty());
-        if start.is_none() {
-            break;
-        }
+    while clean_chunk_page(table, stage).await? {}
+    Ok(())
+}
+
+async fn clean_chunk_page(table: &DynamoTable, stage: &str) -> Result<bool> {
+    let page = table
+        .query(stage)
+        .key_condition_expression("pk = :pk AND begins_with(sk, :chunk)")
+        .expression_attribute_values(":chunk", string("chunk#"))
+        .projection_expression("sk")
+        .limit(CHUNKS_PER_WRITE as i32)
+        .send()
+        .await
+        .map_err(sdk_error)
+        .map_err(error)?;
+    for row in page.items() {
+        delete(table, stage, get_str(row, "sk").map_err(error)?).await?;
     }
-    delete(table, stage, GUARD).await
+    let more = page.last_evaluated_key().is_some_and(|key| !key.is_empty());
+    if !more {
+        delete(table, stage, GUARD).await?;
+    }
+    Ok(more)
 }
 
 pub(super) async fn delete(table: &DynamoTable, pk: &str, sk: &str) -> Result<()> {
@@ -339,37 +337,52 @@ pub(super) async fn delete(table: &DynamoTable, pk: &str, sk: &str) -> Result<()
     Ok(())
 }
 
-/// Abandon interrupted staging attempts and finish interrupted deletions.
-/// Stage IDs are never reused. The phase change arbitrates cleanup vs commit.
-pub(super) async fn reap_stages(table: &DynamoTable, older_than_unix_seconds: i64) -> Result<()> {
-    let mut start = None;
-    loop {
-        let page = table
-            .client
-            .scan()
-            .table_name(&table.name)
-            .filter_expression(
-                "begins_with(pk, :prefix) AND sk = :guard AND (phase = :abandoned OR (phase = :staging AND opened < :cutoff))",
-            )
-            .expression_attribute_values(":prefix", string("history-stage#"))
-            .expression_attribute_values(":guard", string(GUARD))
-            .expression_attribute_values(":abandoned", string(ABANDONED))
-            .expression_attribute_values(":staging", string(STAGING))
-            .expression_attribute_values(":cutoff", number(older_than_unix_seconds))
-            .projection_expression("pk")
-            .set_exclusive_start_key(start)
-            .send()
-            .await
-            .map_err(sdk_error)
-            .map_err(error)?;
-        for row in page.items() {
-            abandon(table, get_str(row, "pk").map_err(error)?).await?;
-        }
-        start = page.last_evaluated_key.filter(|item| !item.is_empty());
-        if start.is_none() {
-            return Ok(());
+/// Find a bounded page of candidate guards, then check each lease atomically.
+pub(super) async fn reap_page(
+    table: &DynamoTable,
+    start: Option<Item>,
+    cutoffs: Cutoffs,
+) -> Result<Option<Item>> {
+    let page = table
+        .client
+        .scan()
+        .table_name(&table.name)
+        .filter_expression(format!(
+            "begins_with(pk, :prefix) AND sk = :guard AND {RECOVERABLE}"
+        ))
+        .expression_attribute_names("#phase", "phase")
+        .expression_attribute_names("#opened", STAGE_GUARD.opened)
+        .expression_attribute_values(":prefix", string("history-stage#"))
+        .expression_attribute_values(":guard", string(GUARD))
+        .expression_attribute_values(":abandoned", string(ABANDONED))
+        .expression_attribute_values(":pending", string(STAGING))
+        .expression_attribute_values(":now", number(cutoffs.lease))
+        .expression_attribute_values(":legacy", number(cutoffs.legacy))
+        .projection_expression("pk")
+        .limit(PAGE_SIZE)
+        .set_exclusive_start_key(start)
+        .send()
+        .await
+        .map_err(sdk_error)
+        .map_err(error)?;
+    for row in page.items() {
+        let stage = get_str(row, "pk").map_err(error)?;
+        if let Err(error) = reap_stage(table, stage, cutoffs).await {
+            eprintln!("DynamoDB History staging recovery for {stage}: {error}");
         }
     }
+    Ok(page.last_evaluated_key.filter(|item| !item.is_empty()))
+}
+
+pub(super) async fn reap_stage(table: &DynamoTable, stage: &str, cutoffs: Cutoffs) -> Result<()> {
+    if STAGE_GUARD
+        .claim(table, stage, GUARD, cutoffs)
+        .await
+        .map_err(error)?
+    {
+        clean_chunk_page(table, stage).await?;
+    }
+    Ok(())
 }
 
 fn chunk_key(slot: usize, part: usize) -> String {

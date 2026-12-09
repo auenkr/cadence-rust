@@ -130,12 +130,13 @@ async fn open_dynamo_execution_store(
             !config.table.trim().is_empty(),
             "historyExecutionDynamoDB.table is required"
         );
-        let table = DynamoTable::from_aws_environment(config.table).await;
+        let mut table = DynamoTable::from_aws_environment(config.table).await;
         if config.bootstrap {
             table.bootstrap().await?;
         } else {
             table.verify().await?;
         }
+        table.recover_history_staging();
         Ok((
             Arc::new(DynamoShardStore::new(table.clone())),
             Arc::new(

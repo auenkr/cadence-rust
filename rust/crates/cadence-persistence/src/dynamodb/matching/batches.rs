@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use aws_sdk_dynamodb::types::{ConditionCheck, Update};
+use aws_sdk_dynamodb::types::Update;
 
 use crate::matching_blob::encode_task_bytes;
 use crate::matching_native_task_store::AllocatedTaskBytes;
 
+use super::super::staging::{self, Cutoffs, Guard, ABANDONED, PAGE_SIZE, RECOVERABLE};
 use super::*;
 
 const STAGES: &str = "matching-stages";
@@ -13,7 +13,11 @@ const RECEIPTS: &str = "matching-receipts";
 const PHASE: &str = "phase";
 const PENDING: &str = "pending";
 const COMMITTED: &str = "committed";
-const ABANDONED: &str = "abandoned";
+const STAGE_GUARD: Guard = Guard {
+    pending: PENDING,
+    opened: "created",
+};
+const REFERENCE_PAGE_SIZE: i32 = 4;
 // Up to 8 * (380 KiB payload + 8 KiB name + metadata), plus guard and references.
 const TASKS_PER_TRANSACTION: usize = 8;
 
@@ -77,7 +81,8 @@ impl DynamoMatchingTaskStore {
         let stage = Uuid::new_v4().to_string();
         let mut guard = key(STAGES, &stage);
         guard.insert(PHASE.into(), string(PENDING));
-        guard.insert("created".into(), number(unix_seconds()));
+        guard.insert("created".into(), number(staging::now()));
+        guard.insert("lease_until".into(), staging::lease());
         self.table.transact(vec![self.table.insert(guard)?]).await?;
         let result = self
             .stage_and_commit(queue, range, &pk, &stage, &receipt, rows)
@@ -119,7 +124,7 @@ impl DynamoMatchingTaskStore {
             if batch.is_empty() {
                 break;
             }
-            let guard = self.stage_check(stage)?;
+            let guard = STAGE_GUARD.renew(&self.table, STAGES, stage)?;
             let mut transaction = vec![self.range_fence(pk, range)?, guard];
             let mut refs = Vec::with_capacity(batch.len());
             for ((target, sk), mut row) in batch {
@@ -146,7 +151,7 @@ impl DynamoMatchingTaskStore {
                             if self.visible(&existing, &mut HashMap::new()).await? {
                                 return Err(bad_input("Matching task ID already exists"));
                             }
-                            self.reap_stage(owner, unix_seconds() - 300).await?;
+                            reap_stage(&self.table, owner, Cutoffs::current()).await?;
                             return Err(DynamoError::Busy(
                                 "another Matching append reserved this task ID".into(),
                             )
@@ -183,20 +188,6 @@ impl DynamoMatchingTaskStore {
             Err(error) if error.canceled_at(0) => Err(fenced(queue, range)),
             result => Ok(result?),
         }
-    }
-
-    fn stage_check(&self, stage: &str) -> super::super::Result<TransactWriteItem> {
-        Ok(TransactWriteItem::builder()
-            .condition_check(
-                ConditionCheck::builder()
-                    .table_name(&self.table.name)
-                    .set_key(Some(key(STAGES, stage)))
-                    .condition_expression("#phase = :pending")
-                    .expression_attribute_names("#phase", PHASE)
-                    .expression_attribute_values(":pending", string(PENDING))
-                    .build()?,
-            )
-            .build())
     }
 
     fn stage_transition(
@@ -254,106 +245,17 @@ impl DynamoMatchingTaskStore {
     }
 
     async fn clean_references(&self, stage: &str, delete_tasks: bool) -> Result<()> {
-        let pk = stage_pk(stage);
-        let mut start = None;
-        loop {
-            let page = self
-                .table
-                .query(&pk)
-                .set_exclusive_start_key(start)
-                .send()
-                .await
-                .map_err(sdk_error)?;
-            for reference in page.items.unwrap_or_default() {
-                if delete_tasks {
-                    let targets = reference
-                        .get("rows")
-                        .and_then(|v| v.as_l().ok())
-                        .ok_or_else(|| {
-                            DynamoError::Data("missing Matching stage task keys".into())
-                        })?;
-                    for target in targets {
-                        let target = target.as_m().map_err(|_| {
-                            DynamoError::Data("invalid Matching stage task key".into())
-                        })?;
-                        let delete = TransactWriteItem::builder()
-                            .delete(
-                                Delete::builder()
-                                    .table_name(&self.table.name)
-                                    .set_key(Some(target.clone()))
-                                    .condition_expression("#stage = :stage")
-                                    .expression_attribute_names("#stage", "stage")
-                                    .expression_attribute_values(":stage", string(stage))
-                                    .build()
-                                    .map_err(DynamoError::from)?,
-                            )
-                            .build();
-                        match self.table.transact(vec![delete]).await {
-                            Ok(()) => {}
-                            Err(error) if error.canceled_at(0) => {}
-                            Err(error) => return Err(error.into()),
-                        }
-                    }
-                }
-                self.table
-                    .client
-                    .delete_item()
-                    .table_name(&self.table.name)
-                    .set_key(Some(key(&pk, get_str(&reference, "sk")?)))
-                    .send()
-                    .await
-                    .map_err(sdk_error)?;
-            }
-            start = page.last_evaluated_key;
-            if start.is_none() {
-                break;
-            }
-        }
-        if delete_tasks {
-            self.table
-                .client
-                .delete_item()
-                .table_name(&self.table.name)
-                .set_key(Some(key(STAGES, stage)))
-                .send()
-                .await
-                .map_err(sdk_error)?;
-        }
+        while clean_reference_page(&self.table, stage, delete_tasks).await? {}
         Ok(())
     }
 
-    async fn reap_stage(&self, stage: &str, cutoff: i64) -> Result<()> {
-        if let Some(row) = self.table.get(STAGES, stage).await? {
-            if get_i64(&row, "created")? <= cutoff {
-                match get_str(&row, PHASE)? {
-                    COMMITTED => self.clean_references(stage, false).await?,
-                    _ => self.abandon(stage).await?,
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Reclaim interrupted attempts. Use a cutoff older than the longest active append.
+    /// Visit each guard once, draining a bounded batch from each expired stage.
     pub fn reap_expired_stages(&self, older_than_unix_seconds: i64) -> Result<()> {
         self.driver.run(async {
+            let cutoffs = Cutoffs::explicit(older_than_unix_seconds);
             let mut start = None;
             loop {
-                let page = self
-                    .table
-                    .query(STAGES)
-                    .set_exclusive_start_key(start)
-                    .filter_expression("#created <= :cutoff")
-                    .expression_attribute_names("#created", "created")
-                    .expression_attribute_values(":cutoff", number(older_than_unix_seconds))
-                    .send()
-                    .await
-                    .map_err(sdk_error)?;
-                for row in page.items.unwrap_or_default() {
-                    self.reap_stage(get_str(&row, "sk")?, older_than_unix_seconds)
-                        .await?;
-                }
-                start = page.last_evaluated_key;
+                start = reap_page(&self.table, start, cutoffs).await?;
                 if start.is_none() {
                     return Ok(());
                 }
@@ -362,13 +264,109 @@ impl DynamoMatchingTaskStore {
     }
 }
 
-fn stage_pk(stage: &str) -> String {
-    format!("matching-stage#{stage}")
+async fn clean_reference_page(
+    table: &DynamoTable,
+    stage: &str,
+    delete_tasks: bool,
+) -> super::super::Result<bool> {
+    let pk = stage_pk(stage);
+    let page = table
+        .query(&pk)
+        .limit(REFERENCE_PAGE_SIZE)
+        .send()
+        .await
+        .map_err(sdk_error)?;
+    for reference in page.items() {
+        if delete_tasks {
+            let targets = reference
+                .get("rows")
+                .and_then(|v| v.as_l().ok())
+                .ok_or_else(|| DynamoError::Data("missing Matching stage task keys".into()))?;
+            for target in targets {
+                let target = target
+                    .as_m()
+                    .map_err(|_| DynamoError::Data("invalid Matching stage task key".into()))?;
+                let result = table
+                    .client
+                    .delete_item()
+                    .table_name(&table.name)
+                    .set_key(Some(target.clone()))
+                    .condition_expression("#stage = :stage")
+                    .expression_attribute_names("#stage", "stage")
+                    .expression_attribute_values(":stage", string(stage))
+                    .send()
+                    .await;
+                if let Err(error) = result {
+                    if !error
+                        .as_service_error()
+                        .is_some_and(|err| err.is_conditional_check_failed_exception())
+                    {
+                        return Err(sdk_error(error));
+                    }
+                }
+            }
+        }
+        delete_row(table, &pk, get_str(reference, "sk")?).await?;
+    }
+    let more = page.last_evaluated_key().is_some_and(|key| !key.is_empty());
+    if delete_tasks && !more {
+        delete_row(table, STAGES, stage).await?;
+    }
+    Ok(more)
 }
 
-fn unix_seconds() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
+async fn delete_row(table: &DynamoTable, pk: &str, sk: &str) -> super::super::Result<()> {
+    table
+        .client
+        .delete_item()
+        .table_name(&table.name)
+        .set_key(Some(key(pk, sk)))
+        .send()
+        .await
+        .map_err(sdk_error)?;
+    Ok(())
+}
+
+async fn reap_stage(
+    table: &DynamoTable,
+    stage: &str,
+    cutoffs: Cutoffs,
+) -> super::super::Result<()> {
+    if STAGE_GUARD.claim(table, STAGES, stage, cutoffs).await? {
+        clean_reference_page(table, stage, true).await?;
+    }
+    Ok(())
+}
+
+pub(in crate::dynamodb) async fn reap_page(
+    table: &DynamoTable,
+    start: Option<Item>,
+    cutoffs: Cutoffs,
+) -> super::super::Result<Option<Item>> {
+    let page = table
+        .query(STAGES)
+        .set_exclusive_start_key(start)
+        .limit(PAGE_SIZE)
+        .filter_expression(RECOVERABLE)
+        .expression_attribute_names("#phase", PHASE)
+        .expression_attribute_names("#opened", STAGE_GUARD.opened)
+        .expression_attribute_values(":pending", string(PENDING))
+        .expression_attribute_values(":abandoned", string(ABANDONED))
+        .expression_attribute_values(":now", number(cutoffs.lease))
+        .expression_attribute_values(":legacy", number(cutoffs.legacy))
+        .projection_expression("sk")
+        .send()
+        .await
+        .map_err(sdk_error)?;
+    for row in page.items() {
+        let stage = get_str(row, "sk")?;
+        if let Err(error) = reap_stage(table, stage, cutoffs).await {
+            eprintln!("DynamoDB Matching staging recovery for {stage}: {error}");
+        }
+    }
+    Ok(page.last_evaluated_key.filter(|item| !item.is_empty()))
+}
+
+fn stage_pk(stage: &str) -> String {
+    format!("matching-stage#{stage}")
 }

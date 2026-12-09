@@ -10,9 +10,10 @@ use crate::history_contract::{HistoryTaskCategory, PersistenceError};
 use crate::history_task_sql::{HistoryTaskPage, HistoryTaskQuery};
 
 use super::super::publish::{
-    abandon, build_error, decode, digest, encode, error, load, Publication, Result, ABANDONED,
-    COMMITTED, GUARD, REVISION, STAGING,
+    build_error, decode, digest, encode, error, load, reap_stage, Publication, Result, COMMITTED,
+    GUARD, REVISION, STAGING,
 };
+use super::super::staging::{Cutoffs, ABANDONED};
 use super::super::{
     get_i64, get_str, key, ordered_i64, sdk_error, string, DynamoError, Item, ABSENT,
 };
@@ -24,7 +25,6 @@ use super::{
 const INDEX_READY: &str = "ordered-index-v1";
 const LEGACY_REVISION: &str = "task-revision";
 const COMPLETION_BATCH: usize = 50;
-const RESERVATION_MAX_AGE_SECS: i64 = 600;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -137,11 +137,15 @@ impl DynamoExecutionStore {
         let row = self.row(stage, GUARD).await?;
         let state = phase(row.as_ref())?;
         if let (Stage::Staging, Some(guard)) = (state, row) {
-            let cutoff = chrono::Utc::now().timestamp() - RESERVATION_MAX_AGE_SECS;
-            if get_i64(&guard, "opened").map_err(error)? < cutoff {
-                // The existing phase check arbitrates recovery against a
-                // concurrent commit. A committed owner is never overwritten.
-                abandon(&self.table, stage).await?;
+            let cutoffs = Cutoffs::current();
+            let (field, cutoff) = if guard.contains_key("lease_until") {
+                ("lease_until", cutoffs.lease)
+            } else {
+                ("opened", cutoffs.legacy)
+            };
+            if get_i64(&guard, field).map_err(error)? < cutoff {
+                // Recovery rechecks the lease and phase against a racing writer.
+                reap_stage(&self.table, stage, cutoffs).await?;
                 return self.queue_stage(stage).await;
             }
         }

@@ -13,6 +13,7 @@ mod publish;
 mod semaphore;
 mod semaphore_tasks;
 mod shards;
+mod staging;
 mod visibility;
 
 pub use config::DynamoConfigStore;
@@ -28,6 +29,7 @@ pub use visibility::DynamoVisibilityStore;
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 
 use aws_sdk_dynamodb::client::Waiters;
@@ -149,6 +151,7 @@ impl Drop for BlockingDriver {
 pub struct DynamoTable {
     client: Client,
     name: String,
+    recovery: Option<Arc<staging::Recovery>>,
 }
 
 impl DynamoTable {
@@ -158,21 +161,44 @@ impl DynamoTable {
         Self {
             client,
             name: name.into(),
+            recovery: None,
         }
     }
 
     /// Open a configured runtime table through the synchronous service factory.
     pub fn connect(name: &str, bootstrap: bool) -> anyhow::Result<Self> {
         anyhow::ensure!(!name.trim().is_empty(), "DynamoDB table name is required");
-        BlockingDriver::new()?.run(async {
+        let driver = BlockingDriver::new()?;
+        let mut table = driver.run(async {
             let table = Self::from_aws_environment(name).await;
             if bootstrap {
                 table.bootstrap().await?;
             } else {
                 table.verify().await?;
             }
-            Ok(table)
-        })
+            Ok::<_, DynamoError>(table)
+        })?;
+        table.recovery = Some(Arc::new(staging::Recovery::start(
+            &table,
+            true,
+            true,
+            Some(driver),
+        )));
+        Ok(table)
+    }
+
+    /// Start recovery for History staging on the current async service runtime.
+    /// The job stops when the last clone of this table is dropped.
+    pub fn recover_history_staging(&mut self) {
+        self.start_staging_recovery(true, false);
+    }
+
+    fn start_staging_recovery(&mut self, history: bool, matching: bool) {
+        if self.recovery.is_none() {
+            self.recovery = Some(Arc::new(staging::Recovery::start(
+                self, history, matching, None,
+            )));
+        }
     }
 
     /// Use the AWS SDK region and credential provider chains.

@@ -3,6 +3,8 @@
 mod batches;
 mod contracts;
 
+pub(super) use batches::reap_page;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -46,12 +48,13 @@ impl DynamoMatchingTaskStore {
     /// Open an existing, bootstrapped table using AWS SDK credential and region providers.
     pub fn connect(table_name: &str, bootstrap: bool) -> anyhow::Result<Self> {
         let driver = Arc::new(BlockingDriver::new()?);
-        let table = driver.run(DynamoTable::from_aws_environment(table_name));
+        let mut table = driver.run(DynamoTable::from_aws_environment(table_name));
         if bootstrap {
             driver.run(table.bootstrap())?;
         } else {
             driver.run(table.verify())?;
         }
+        driver.run(async { table.start_staging_recovery(false, true) });
         Ok(Self { table, driver })
     }
 
