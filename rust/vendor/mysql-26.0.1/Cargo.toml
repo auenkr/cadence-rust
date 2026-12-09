@@ -107,7 +107,7 @@ default-features = false
 version = "1.0.0"
 
 [dependencies.lru]
-version = "0.12"
+version = "0.18.2"
 default-features = false
 
 [dependencies.mysql_common]
