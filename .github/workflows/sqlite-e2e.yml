@@ -236,7 +236,7 @@ jobs:
           docker pull "$BASELINE_IMAGE"
           docker run -d --name cadence-sqlite-baseline --init --network host \
             --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 \
-            --user "$(id -u):$(id -g)" -e RUST_LOG=info \
+            --user "$(id -u):$(id -g)" -e RUST_LOG=info -e CADENCE_AUTO_SETUP=false \
             -v "$WORK:$WORK" -v "$GITHUB_WORKSPACE/out:/evidence" -w "$WORK" \
             --entrypoint /bin/bash "$BASELINE_IMAGE" -ec '
               trap '\''kill $(jobs -p) 2>/dev/null || true; wait || true; exit 0'\'' TERM
@@ -261,7 +261,11 @@ jobs:
             fi
             sleep 3
           done
-          test -s out/baseline-binaries.sha256
+          if ! test -s out/baseline-binaries.sha256; then
+            cat out/baseline-processes.txt
+            tail -30 out/history.log out/matching.log out/frontend.log out/worker.log || true
+            exit 1
+          fi
       - name: Persist dynamic config through the Frontend admin API
         if: inputs.mongodb_config_store
         run: |
@@ -387,6 +391,7 @@ jobs:
           MONGODB_VISIBILITY_STORE: ${{ inputs.mongodb_visibility_store }}
           MONGODB_WORKFLOW_STORE: ${{ inputs.mongodb_workflow_store }}
         run: |
+          set -o pipefail
           trap 'echo $? > "$GITHUB_WORKSPACE/out/restart.exit"' EXIT
           T=$CARGO_TARGET_DIR/debug
           docker stop --time 30 cadence-sqlite-baseline || exit 1
