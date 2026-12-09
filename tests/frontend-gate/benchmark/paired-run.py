@@ -50,7 +50,12 @@ DIGEST_SQL = ("SELECT SCHEMA_NAME, COUNT_STAR, SUM_ROWS_SENT, SUM_ROWS_AFFECTED,
               "FROM performance_schema.events_statements_history_long GROUP BY EVENT_NAME, t ORDER BY 1 DESC LIMIT 80; "
               "SELECT 'timer_tasks', COUNT(*), LENGTH(data), LEFT(HEX(data), 24) FROM cadence.timer_tasks GROUP BY 3, 4 ORDER BY 2 DESC LIMIT 30; "
               "SELECT 'timer_row', shard_id, visibility_timestamp, task_id, HEX(data) FROM cadence.timer_tasks ORDER BY shard_id, task_id LIMIT 60; ")
-STATUS_SQL = ("SHOW GLOBAL STATUS WHERE Variable_name IN ('Bytes_sent','Bytes_received','Questions','Com_stmt_prepare','Com_stmt_execute','Com_select','Com_insert','Com_update','Com_delete','Com_commit');")
+STATUS_SQL = (
+    "SHOW GLOBAL STATUS WHERE Variable_name IN ("
+    "'Bytes_sent','Bytes_received','Questions','Com_stmt_prepare','Com_stmt_execute',"
+    "'Com_select','Com_insert','Com_update','Com_delete','Com_begin','Com_commit','Com_rollback',"
+    "'Innodb_row_lock_waits','Innodb_row_lock_time');"
+)
 
 
 def sql_digest(database, name, reset):
