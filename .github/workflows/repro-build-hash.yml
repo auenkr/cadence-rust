@@ -14,15 +14,19 @@ jobs:
     env:
       BASE_SHA: 5e2b2817cc6de73a9c923826e9ea783f39b915b6
       DB_SHA: 35cac1c5054654c38bccc4e77818412dd03f1f3d
-      EVIDENCE: ${{ runner.temp }}/hickory-evidence
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
       - name: Record inputs and graph for both lockfiles
         run: |
           set -euo pipefail
+          EVIDENCE="$RUNNER_TEMP/hickory-evidence"
           mkdir -p "$EVIDENCE"
+          echo "EVIDENCE=$EVIDENCE" >> "$GITHUB_ENV"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           candidate=$(git rev-parse HEAD^)
           git diff --quiet "$candidate" -- rust
@@ -100,5 +104,5 @@ jobs:
         if: always()
         with:
           name: hickory-audit
-          path: ${{ env.EVIDENCE }}
+          path: ${{ runner.temp }}/hickory-evidence
           retention-days: 3
