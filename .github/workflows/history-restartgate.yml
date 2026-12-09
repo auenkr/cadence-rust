@@ -192,16 +192,16 @@ jobs:
           cargo build --locked --manifest-path rust/Cargo.toml -p cadence-history --features dynamodb \
             > out/rust-build.log 2>&1 || result=$?
           echo "$result" > out/rust-build.exit
-          test "$result" = 0 || { tail -80 out/rust-build.log; exit "$result"; }
+          test "$result" = 0 || { tail -n 80 out/rust-build.log; exit "$result"; }
           sha256sum "$CARGO_TARGET_DIR/debug/cadence-history" | tee out/rust-binary.sha256
           (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/dynamo-go-peers" ./cmd/server) \
             > out/go-server-build.log 2>&1 || result=$?
           echo "$result" > out/go-server-build.exit
-          test "$result" = 0 || { tail -80 out/go-server-build.log; exit "$result"; }
+          test "$result" = 0 || { tail -n 80 out/go-server-build.log; exit "$result"; }
           (cd tests/go-sdk && go build -p 2 -o "$RUNNER_TEMP/dynamo-go-sdk" .) \
             > out/go-sdk-build.log 2>&1 || result=$?
           echo "$result" > out/go-sdk-build.exit
-          test "$result" = 0 || { tail -80 out/go-sdk-build.log; exit "$result"; }
+          test "$result" = 0 || { tail -n 80 out/go-sdk-build.log; exit "$result"; }
           sha256sum "$RUNNER_TEMP/dynamo-go-peers" "$RUNNER_TEMP/dynamo-go-sdk" > out/go-binaries.sha256
           (cd tests/go-sdk && go list -m go.uber.org/cadence) > out/go-sdk-version.txt
       - name: Restart the DynamoDB database and Rust History during an SDK workflow
@@ -222,7 +222,7 @@ jobs:
           echo "$result" > out/gate.exit
           cat out/gate.log
           test "$result" = 0 || {
-            tail -60 out/gate/{history,history-restarted,sdk-seed,sdk-recovery,go-peers}.log || true
+            tail -n 60 out/gate/{history,history-restarted,sdk-seed,sdk-recovery,go-peers}.log || true
             exit "$result"
           }
           cat out/gate/results.json

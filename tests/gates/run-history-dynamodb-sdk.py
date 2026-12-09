@@ -52,8 +52,12 @@ def dynamodb(operation, **kwargs):
 
 
 def database_ready():
-    command = ["curl", "--silent", "--max-time", "2", "--output", "/dev/null", ENDPOINT]
-    return subprocess.run(command, check=False).returncode == 0
+    command = [
+        "aws", "dynamodb", "list-tables", "--endpoint-url", ENDPOINT,
+        "--cli-connect-timeout", "2", "--cli-read-timeout", "2", "--limit", "1",
+    ]
+    return subprocess.run(command, check=False, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode == 0
 
 
 def current_workflow(workflow):
@@ -139,6 +143,7 @@ def main():
         "--env", "development", "--zone", "sqlite", "start", "--services", "history",
     ]
     try:
+        retry(database_ready, "DynamoDB Local before service startup")
         go = start("go-peers", [args.go_server.resolve(), "--config", config, "--zone", "sqlite", "start",
                                 "--auto-setup", "--services", go_services])
         retry(lambda: listening(7833, go), "Go Frontend and SQLite", 120)
