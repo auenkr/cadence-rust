@@ -418,7 +418,10 @@ impl HistoryEnv {
         let (task_dlq_manager, task_dlq_writer): (
             Arc<dyn HistoryTaskDLQManager>,
             Arc<dyn TaskDLQWriter>,
-        ) = if stores.history_mongodb.is_some() || stores.history_cassandra.is_some() {
+        ) = if stores.history_mongodb.is_some()
+            || stores.history_cassandra.is_some()
+            || stores.history_dynamodb.is_some()
+        {
             let encoding = dynamic_client
                 .as_ref()
                 .map(|client| {
@@ -426,7 +429,17 @@ impl HistoryEnv {
                         .prop("history.serializationEncoding", "thriftrw".to_owned())
                 })
                 .unwrap_or_else(|| Arc::new(|| "thriftrw".to_owned()));
-            let manager = stores
+            #[cfg(feature = "dynamodb")]
+            let dynamodb_dlq = stores.history_dynamodb.as_ref().map(|dynamo| {
+                CassandraHistoryTaskDlqManager::dynamodb(
+                    dynamo.task_dlq.clone(),
+                    persistence_limiter.clone(),
+                    encoding.clone(),
+                )
+            });
+            #[cfg(not(feature = "dynamodb"))]
+            let dynamodb_dlq = None;
+            let manager = dynamodb_dlq.or_else(|| stores
                 .history_mongodb
                 .as_ref()
                 .map(|mongodb| {
@@ -435,7 +448,7 @@ impl HistoryEnv {
                         persistence_limiter.clone(),
                         encoding.clone(),
                     )
-                })
+                }))
                 .or_else(|| {
                     stores.history_cassandra.as_ref().map(|cassandra| {
                         CassandraHistoryTaskDlqManager::new(

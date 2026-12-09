@@ -107,6 +107,8 @@ pub struct HistoryDynamoStores {
     pub history_v2: Arc<dyn GoHistoryV2Store>,
     #[cfg(feature = "dynamodb")]
     pub visibility: Arc<cadence_persistence::dynamodb::DynamoVisibilityStore>,
+    #[cfg(feature = "dynamodb")]
+    pub task_dlq: cadence_persistence::dynamodb::DynamoHistoryTaskDlqStore,
 }
 
 #[derive(Clone)]
@@ -432,6 +434,7 @@ fn open_dynamodb_default_store(
     let visibility = Arc::new(DynamoVisibilityStore::new(table.clone())?);
     let executions =
         DynamoExecutionStore::new(table.clone()).with_queue_scope(0, active_cluster.to_owned());
+    let task_dlq = DynamoHistoryTaskDlqStore::new(table.clone());
     let history = DynamoHistoryEvents::new(table, Encoding::ThriftRW);
 
     Ok(ConfiguredMatchingStores {
@@ -453,6 +456,7 @@ fn open_dynamodb_default_store(
             executions: Arc::new(executions),
             history_v2: Arc::new(history),
             visibility,
+            task_dlq,
         }),
     })
 }

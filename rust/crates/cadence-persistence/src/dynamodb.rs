@@ -2,9 +2,11 @@
 //! Go DynamoDB plugin. Cadence payloads retain their existing encodings.
 
 mod config;
+mod domain_queue;
 mod domains;
 mod executions;
 mod history;
+mod history_dlq;
 mod matching;
 mod publish;
 mod shards;
@@ -14,6 +16,7 @@ pub use config::DynamoConfigStore;
 pub use domains::DynamoDomainStore;
 pub use executions::DynamoExecutionStore;
 pub use history::{DynamoHistoryEvents, DynamoHistoryReader};
+pub use history_dlq::DynamoHistoryTaskDlqStore;
 pub use matching::DynamoMatchingTaskStore;
 pub use shards::DynamoShardStore;
 pub use visibility::DynamoVisibilityStore;

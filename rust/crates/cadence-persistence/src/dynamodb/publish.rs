@@ -350,7 +350,7 @@ pub(super) fn digest(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn build_error(err: aws_sdk_dynamodb::error::BuildError) -> Error {
+pub(super) fn build_error(err: aws_sdk_dynamodb::error::BuildError) -> Error {
     error(err.into())
 }
 

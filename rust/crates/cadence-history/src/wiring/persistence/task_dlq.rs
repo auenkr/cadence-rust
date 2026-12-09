@@ -79,6 +79,8 @@ pub struct CassandraHistoryTaskDlqManager {
 enum HistoryTaskDlqStore {
     Cassandra(CassandraHistoryTaskDlqStore),
     Mongo(cadence_persistence::mongodb::MongoHistoryTaskDlqStore),
+    #[cfg(feature = "dynamodb")]
+    Dynamo(cadence_persistence::dynamodb::DynamoHistoryTaskDlqStore),
 }
 
 impl HistoryTaskDlqStore {
@@ -90,6 +92,8 @@ impl HistoryTaskDlqStore {
         match self {
             Self::Cassandra(store) => store.insert_task(p, row).await,
             Self::Mongo(store) => store.insert_task(p, row).await,
+            #[cfg(feature = "dynamodb")]
+            Self::Dynamo(store) => store.insert_task(p, row).await,
         }
     }
 
@@ -104,6 +108,8 @@ impl HistoryTaskDlqStore {
         match self {
             Self::Cassandra(store) => store.read_tasks(p, min, max, size, token).await,
             Self::Mongo(store) => store.read_tasks(p, min, max, size, token).await,
+            #[cfg(feature = "dynamodb")]
+            Self::Dynamo(store) => store.read_tasks(p, min, max, size, token).await,
         }
     }
 
@@ -115,6 +121,8 @@ impl HistoryTaskDlqStore {
         match self {
             Self::Cassandra(store) => store.delete_tasks(p, max).await,
             Self::Mongo(store) => store.delete_tasks(p, max).await,
+            #[cfg(feature = "dynamodb")]
+            Self::Dynamo(store) => store.delete_tasks(p, max).await,
         }
     }
 
@@ -131,6 +139,8 @@ impl HistoryTaskDlqStore {
         match self {
             Self::Cassandra(store) => store.read_acks(shard, domain, scope, name).await,
             Self::Mongo(store) => store.read_acks(shard, domain, scope, name).await,
+            #[cfg(feature = "dynamodb")]
+            Self::Dynamo(store) => store.read_acks(shard, domain, scope, name).await,
         }
     }
 
@@ -143,6 +153,8 @@ impl HistoryTaskDlqStore {
         match self {
             Self::Cassandra(store) => store.write_ack(p, key, if_not_exists).await,
             Self::Mongo(store) => store.write_ack(p, key, if_not_exists).await,
+            #[cfg(feature = "dynamodb")]
+            Self::Dynamo(store) => store.write_ack(p, key, if_not_exists).await,
         }
     }
 }
@@ -167,6 +179,19 @@ impl CassandraHistoryTaskDlqManager {
     ) -> Self {
         Self {
             store: HistoryTaskDlqStore::Mongo(store),
+            limiter,
+            encoding,
+        }
+    }
+
+    #[cfg(feature = "dynamodb")]
+    pub fn dynamodb(
+        store: cadence_persistence::dynamodb::DynamoHistoryTaskDlqStore,
+        limiter: Option<Arc<PersistenceLimiter>>,
+        encoding: Prop<String>,
+    ) -> Self {
+        Self {
+            store: HistoryTaskDlqStore::Dynamo(store),
             limiter,
             encoding,
         }

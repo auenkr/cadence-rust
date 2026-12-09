@@ -150,6 +150,7 @@ impl WorkerService {
             .is_some_and(|nosql| nosql.domain_replication_queue_fencing);
         if domain_stores.raw.history_sql_backend.is_some()
             || domain_stores.raw.history_mongodb.is_some()
+            || domain_stores.raw.history_dynamodb.is_some()
             || fenced_cassandra_queue
         {
             tasks.push(crate::replicator::purge::start(

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_dynamodb::types::AttributeValue;
@@ -10,13 +10,16 @@ use cadence_api::types::{DomainConfiguration, DomainInfo, DomainReplicationConfi
 use cadence_persistence::config_store::{ConfigStoreRow, ConfigWriteError};
 use cadence_persistence::dynamodb::{
     DynamoConfigStore, DynamoDomainStore, DynamoExecutionStore, DynamoHistoryEvents,
-    DynamoHistoryReader, DynamoMatchingTaskStore, DynamoShardStore, DynamoTable,
+    DynamoHistoryReader, DynamoHistoryTaskDlqStore, DynamoMatchingTaskStore, DynamoShardStore,
+    DynamoTable, DynamoVisibilityStore,
 };
 use cadence_persistence::history_contract::*;
 use cadence_persistence::history_reader::{
     read_history_branch, HistoryNodeStore, ReadHistoryBranchRequest,
 };
 use cadence_persistence::history_sql::{HistoryPersistenceError, ShardRow, ShardStore};
+use cadence_persistence::history_task_dlq_cassandra::{DlqKey, DlqPartition, DlqTask, DlqTaskWrite};
+use cadence_persistence::visibility_reader::{VisibilityFilter, VisibilityRow, VisibilityStore};
 use cadence_persistence::history_task_sql::{HistoryTaskQuery, ReplicationDlqQuery};
 use cadence_persistence::matching_domain_metadata::{
     DomainMetadataPersistence, DomainReadError, MatchingDomainMetadata,
@@ -1380,6 +1383,123 @@ fn read_matching(store: &DynamoMatchingTaskStore) {
     ));
 }
 
+async fn write_domain_replication(domains: &DynamoDomainStore) {
+    let mut pending = tokio::task::JoinSet::new();
+    for payload in [vec![0, 255], vec![255, 0], vec![1], vec![2]] {
+        let domains = domains.clone();
+        pending.spawn_blocking(move || domains.enqueue_domain_replication_message(payload));
+    }
+    let mut ids = Vec::new();
+    while let Some(result) = pending.join_next().await {
+        ids.push(result.unwrap().unwrap());
+    }
+    ids.sort_unstable();
+    assert_eq!(ids, vec![0, 1, 2, 3]);
+    domains.update_domain_replication_ack_level("remote".into(), 3).unwrap();
+    domains.update_domain_replication_ack_level("remote".into(), 1).unwrap();
+    domains.delete_domain_replication_messages_before(3).unwrap();
+
+    assert_eq!(domains.enqueue_domain_replication_dlq_message(vec![0, 255]).unwrap(), 0);
+    assert_eq!(domains.enqueue_domain_replication_dlq_message(vec![255, 0]).unwrap(), 1);
+    domains.update_domain_replication_dlq_ack_level("remote".into(), 0).unwrap();
+}
+
+fn read_domain_replication(domains: &DynamoDomainStore) {
+    let rows = domains.read_domain_replication_messages(-1, 20).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, 3);
+    assert_eq!(domains.get_domain_replication_ack_levels().unwrap()["remote"], 3);
+    assert_eq!(domains.enqueue_domain_replication_message(vec![1]).unwrap(), 4);
+    assert_eq!(domains.get_domain_replication_dlq_ack_levels().unwrap()["remote"], 0);
+    let (page, token) = domains.read_domain_replication_dlq_page(-1, 1, 1, &[]).unwrap();
+    assert_eq!(page[0].payload, vec![0, 255]);
+    let (page, _) = domains.read_domain_replication_dlq_page(-1, 1, 1, &token).unwrap();
+    assert_eq!(page[0].payload, vec![255, 0]);
+    assert_eq!(domains.domain_replication_dlq_size().unwrap(), 2);
+    domains.delete_domain_replication_dlq_range(0, 1).unwrap();
+    assert_eq!(domains.domain_replication_dlq_size().unwrap(), 1);
+    assert_eq!(domains.enqueue_domain_replication_dlq_message(vec![1]).unwrap(), 1);
+}
+
+async fn write_visibility(table: &DynamoTable) {
+    let visibility = DynamoVisibilityStore::new(table.clone()).unwrap();
+    let row = VisibilityRow {
+        run_id: ALPHA.into(),
+        workflow_id: "visibility-workflow".into(),
+        start_time_us: 12,
+        memo: vec![0, 255],
+        encoding: "thriftrw".into(),
+        ..Default::default()
+    };
+    let ttl = Duration::from_secs(600);
+    visibility.record_started(BETA, row.clone(), ttl).await.unwrap();
+    let closed = VisibilityRow {
+        close_time_us: Some(15),
+        close_status: Some(0),
+        history_length: Some(6),
+        ..row.clone()
+    };
+    visibility.record_closed(BETA, closed.clone(), ttl).await.unwrap();
+    visibility.record_started(BETA, row, ttl).await.unwrap();
+    visibility.record_closed(BETA, VisibilityRow { run_id: BETA.into(), ..closed.clone() }, ttl).await.unwrap();
+    visibility.record_closed(BETA, VisibilityRow { run_id: FORK.into(), ..closed }, Duration::ZERO).await.unwrap();
+}
+
+fn read_visibility(table: &DynamoTable) {
+    let visibility = DynamoVisibilityStore::new(table.clone()).unwrap();
+    let filter = VisibilityFilter {
+        domain_id: BETA.into(),
+        closed: true,
+        max_start_time_us: 12,
+        min_start_time_us: 0,
+        page_size: 1,
+        ..Default::default()
+    };
+    let first = visibility.select(&filter).unwrap();
+    assert_eq!(first[0].run_id, ALPHA);
+    assert_eq!(first[0].memo, vec![0, 255]);
+    let second = visibility.select(&VisibilityFilter { run_id: ALPHA.into(), ..filter.clone() }).unwrap();
+    assert_eq!(second[0].run_id, BETA);
+    assert!(visibility.select(&VisibilityFilter { run_id: BETA.into(), ..filter.clone() }).unwrap().is_empty());
+    assert!(visibility.select(&VisibilityFilter { closed: false, ..filter }).unwrap().is_empty());
+    assert_eq!(visibility.get_closed(BETA, ALPHA).unwrap().unwrap(), first[0]);
+    visibility.admin_delete(BETA, ALPHA).unwrap();
+    assert!(visibility.get_closed(BETA, ALPHA).unwrap().is_none());
+}
+
+const DLQ_PARTITION: DlqPartition<'static> = DlqPartition { shard_id: 17, domain_id: BETA, scope: "zone", name: "west", category: 1 };
+const GO_ZERO: DlqKey = DlqKey { scheduled_nanos: None, task_id: 5 };
+const EPOCH: DlqKey = DlqKey { scheduled_nanos: Some(0), task_id: 5 };
+
+async fn write_history_dlq(table: &DynamoTable) {
+    let store = DynamoHistoryTaskDlqStore::new(table.clone());
+    for key in [EPOCH, GO_ZERO] {
+        store.insert_task(DLQ_PARTITION, DlqTaskWrite {
+            task: DlqTask { key, payload: DataBlob { data: vec![255, 0], encoding: "thriftrw".into() } },
+            workflow_id: "dlq-workflow", run_id: ALPHA, version: 1,
+        }).await.unwrap();
+    }
+    store.write_ack(DLQ_PARTITION, GO_ZERO, true).await.unwrap();
+    store.write_ack(DLQ_PARTITION, EPOCH, true).await.unwrap();
+}
+
+async fn read_history_dlq(table: &DynamoTable) {
+    let store = DynamoHistoryTaskDlqStore::new(table.clone());
+    let max = DlqKey { task_id: 6, ..EPOCH };
+    let (first, token) = store.read_tasks(DLQ_PARTITION, GO_ZERO, max, 1, &[]).await.unwrap();
+    assert_eq!(first[0].key, GO_ZERO);
+    let (second, _) = store.read_tasks(DLQ_PARTITION, GO_ZERO, max, 1, &token).await.unwrap();
+    assert_eq!(second[0].key, EPOCH);
+    assert_eq!(second[0].payload.data, vec![255, 0]);
+    let acks = store.read_acks(17, BETA, "zone", "west").await.unwrap();
+    assert_eq!(acks[0].key, GO_ZERO);
+    store.write_ack(DLQ_PARTITION, EPOCH, false).await.unwrap();
+    store.delete_tasks(DLQ_PARTITION, EPOCH).await.unwrap();
+    let (remaining, _) = store.read_tasks(DLQ_PARTITION, GO_ZERO, max, 10, &[]).await.unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].key, EPOCH);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "run via rust-ci dynamodb_local after provisioning DynamoDB Local"]
 async fn dynamodb_local_restart() {
@@ -1420,6 +1540,9 @@ async fn dynamodb_local_restart() {
             assert!(table.verify().await.is_err());
             table.bootstrap().await.unwrap();
             table.bootstrap().await.unwrap();
+            write_domain_replication(&domains).await;
+            write_visibility(&table).await;
+            write_history_dlq(&table).await;
             assert_eq!(domains.metadata_version().unwrap(), 0);
             domains.create_domain(&domain(ALPHA, "alpha"), 0).unwrap();
             assert!(domains.create_domain(&domain(BETA, "alpha"), 1).is_err());
@@ -1494,6 +1617,9 @@ async fn dynamodb_local_restart() {
         }
         Ok("read") => {
             table.verify().await.unwrap();
+            read_domain_replication(&domains);
+            read_visibility(&table);
+            read_history_dlq(&table).await;
             assert_eq!(domains.metadata_version().unwrap(), 3);
             let alpha = domains.get_domain(Some("alpha-renamed"), None).unwrap();
             assert_eq!(alpha.info.uuid, ALPHA);
