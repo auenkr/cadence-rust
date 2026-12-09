@@ -1746,8 +1746,14 @@ async fn dynamodb_local_restart() {
             leave_interrupted_stage(&client).await;
             assert!(configs.fetch_latest_config(0).await.unwrap().is_none());
             configs.insert_config(0, &config_row(2)).await.unwrap();
-            configs.insert_config(0, &large_config_row(-1)).await.unwrap();
-            configs.insert_config(2, &large_config_row(9)).await.unwrap();
+            configs
+                .insert_config(0, &large_config_row(-1))
+                .await
+                .unwrap();
+            configs
+                .insert_config(2, &large_config_row(9))
+                .await
+                .unwrap();
             let mut conflicting_config = large_config_row(9);
             conflicting_config.data[0] = 1;
             assert!(matches!(
