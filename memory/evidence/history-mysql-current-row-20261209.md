@@ -82,3 +82,16 @@ At concurrency 128, run 48231377278 passed artifact verification at the exact fr
 | Rust Frontend and Matching | `2c8cb7d582386febedb713ddaf72c27154c114a9f0a72d424199ef35a79d1e26` |
 | Rust History | `83c9c4b91cd07ff6f7ee1d682ecbe70b18e6a1435def2a878fb70ea1d2628fee` |
 | Rust Worker | `b6ffe9cf82241dbcf8034556a6a96789b9162ad42578620ec8a19a12226bf026` |
+
+The other two frozen runs matched these binary hashes and passed artifact verification. Each ran five repetitions with 10 warmup and 1,000 measured workflows per cell, all with zero failures. Rows report Go/Rust medians.
+
+| Runner | Concurrency | Workflows/s | p95 ms | p99 ms | History CPU-s/1,000 | MySQL CPU-s/1,000 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| EPYC 9V45 | 1 | 23.738 / 24.950 | 77.721 / 100.443 | 109.283 / 109.965 | 15.964 / 6.746 | 17.694 / 11.135 |
+| EPYC 9V45 | 16 | 53.498 / 77.074 | 410.619 / 297.583 | 466.970 / 325.635 | 14.204 / 8.743 | 20.583 / 18.655 |
+| EPYC 9V45 | 64 | 21.278 / 73.608 | 4,282.193 / 1,316.776 | 5,251.247 / 1,393.213 | 44.358 / 9.345 | 26.914 / 19.877 |
+| EPYC 9V74 | 1 | 17.801 / 22.538 | 129.972 / 117.148 | 244.575 / 210.602 | 17.818 / 6.238 | 19.976 / 11.605 |
+| EPYC 9V74 | 16 | 29.027 / 57.963 | 1,189.250 / 525.087 | 1,696.591 / 834.734 | 16.803 / 9.667 | 24.105 / 16.151 |
+| EPYC 9V74 | 64 | 19.321 / 54.704 | 5,414.311 / 2,266.113 | 6,386.521 / 2,937.709 | 34.685 / 10.674 | 27.255 / 16.713 |
+
+Identical Rust binaries measured 54.704 and 73.608 workflows/s at c64, a 34.6% difference between runner samples. The c64 Rust History CPU quota throttled for a median 0.008 and 0.027 seconds per 1,000 completions, versus 25.785 and 10.754 for Go on the respective runners. Same-run candidate/control comparisons are needed to resolve the much smaller expected effect of omitting current-row writes. [EPYC 9V45](https://github.com/auenkr/cadence-rust/actions/runs/48231368648) · [EPYC 9V74](https://github.com/auenkr/cadence-rust/actions/runs/48231372680)
