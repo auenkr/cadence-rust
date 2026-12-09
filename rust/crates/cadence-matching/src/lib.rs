@@ -56,7 +56,7 @@ pub mod matching_config;
 pub mod matching_control_context_native;
 mod matching_decision_trace;
 pub mod matching_domain_cache;
-mod matching_domain_uuid;
+pub mod matching_domain_uuid;
 #[cfg(test)]
 mod matching_dyncfg_defaults_tests;
 #[allow(clippy::result_large_err)]

@@ -28,4 +28,5 @@ Download `frontend-matching-paired-benchmark-echo` and run `python3 tests/fronte
 | --- | --- | --- |
 | [48308169900](https://github.com/auenkr/cadence-rust/actions/runs/48308169900) | `685936630a2d1882099316cbdca7905602f60d02` | Format check failed and stopped Clippy and tests. Applied the hosted formatter changes. |
 | [48308425888](https://github.com/auenkr/cadence-rust/actions/runs/48308425888) | `8fa9d891d99af0f4c9ad3c00bbcbbe1045b69f34` | Success. Fresh-target formatting, Clippy and cadence-matching tests passed, with 1,031 library tests passing and two ignored. The integration suites passed. |
-| [48308640135](https://github.com/auenkr/cadence-rust/actions/runs/48308640135) | `681b562f100ba2daee7d8b04086f96f0168f19de` | Same-image c128 trace off/on pairs. Pending. |
+| [48308640135](https://github.com/auenkr/cadence-rust/actions/runs/48308640135) | `681b562f100ba2daee7d8b04086f96f0168f19de` | Superseded by the corrected build after workspace Clippy caught a visibility regression. |
+| [48310703701](https://github.com/auenkr/cadence-rust/actions/runs/48310703701) | `040757c5b6b9c73a0826a690968b1bdfce507631` | Workspace Clippy failed because the new module declaration inadvertently made `matching_domain_uuid` private. Restored its prior visibility. |
