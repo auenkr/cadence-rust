@@ -539,14 +539,24 @@ async fn mongodb_workflow_stores_after_restart() {
     let queue = domains.read_domain_replication_messages(20, 5).unwrap();
     assert_eq!(queue.len(), 1);
     assert_eq!(queue[0].id, 22);
-    assert_eq!(domains.get_domain_replication_ack_levels().unwrap()["remote"], 20);
-    let (messages, token) = domains.read_domain_replication_dlq_page(-1, 1, 1, &[]).unwrap();
+    assert_eq!(
+        domains.get_domain_replication_ack_levels().unwrap()["remote"],
+        20
+    );
+    let (messages, token) = domains
+        .read_domain_replication_dlq_page(-1, 1, 1, &[])
+        .unwrap();
     assert_eq!(messages[0].payload, [0, 255]);
-    let (messages, _) = domains.read_domain_replication_dlq_page(-1, 1, 1, &token).unwrap();
+    let (messages, _) = domains
+        .read_domain_replication_dlq_page(-1, 1, 1, &token)
+        .unwrap();
     assert_eq!(messages[0].id, 1);
     domains.delete_domain_replication_dlq_range(0, 1).unwrap();
     assert_eq!(domains.domain_replication_dlq_size().unwrap(), 1);
-    assert_eq!(domains.get_domain_replication_dlq_ack_levels().unwrap()["remote"], 40);
+    assert_eq!(
+        domains.get_domain_replication_dlq_ack_levels().unwrap()["remote"],
+        40
+    );
     use cadence_persistence::{
         history_contract::VISIBILITY_TASK_CATEGORY, history_task_sql::HistoryTaskQuery,
         mongodb::MongoHistoryTaskStore,
@@ -843,18 +853,37 @@ fn mongodb_domain_notifications() {
         GoSqlDomainPersistence::list_domains(&store, 1, first.next_page_token.as_deref()).unwrap();
     assert_eq!(second.domains[0].info.name, "second");
 
-    store.update_domain_replication_ack_level("remote".into(), 20).unwrap();
-    other.update_domain_replication_ack_level("remote".into(), 18).unwrap();
+    store
+        .update_domain_replication_ack_level("remote".into(), 20)
+        .unwrap();
+    other
+        .update_domain_replication_ack_level("remote".into(), 18)
+        .unwrap();
     let (one, two) = std::thread::scope(|scope| {
         let first = scope.spawn(|| store.enqueue_domain_replication_message(vec![1]));
         let second = scope.spawn(|| other.enqueue_domain_replication_message(vec![2]));
-        (first.join().unwrap().unwrap(), second.join().unwrap().unwrap())
+        (
+            first.join().unwrap().unwrap(),
+            second.join().unwrap().unwrap(),
+        )
     });
     assert_eq!((one.min(two), one.max(two)), (21, 22));
     store.delete_domain_replication_messages_before(22).unwrap();
-    store.update_domain_replication_dlq_ack_level("remote".into(), 40).unwrap();
-    assert_eq!(store.enqueue_domain_replication_dlq_message(vec![0, 255]).unwrap(), 0);
-    assert_eq!(store.enqueue_domain_replication_dlq_message(vec![2]).unwrap(), 1);
+    store
+        .update_domain_replication_dlq_ack_level("remote".into(), 40)
+        .unwrap();
+    assert_eq!(
+        store
+            .enqueue_domain_replication_dlq_message(vec![0, 255])
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        store
+            .enqueue_domain_replication_dlq_message(vec![2])
+            .unwrap(),
+        1
+    );
 }
 
 async fn exercise_history_tasks(db: &MongoDb) {
