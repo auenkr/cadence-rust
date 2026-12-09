@@ -337,36 +337,61 @@ async fn exercise_replication_dlq(db: &MongoDb) {
     };
     let dlq = MongoReplicationDlqStore::open(db, Encoding::ThriftRW).unwrap();
     let query = dlq_query();
-    for (shard, cluster, id) in [(3, "remote", 10), (3, "remote", 14), (3, "remote", 15),
-        (3, "another", 11), (4, "remote", 11)] {
-        dlq.put(shard, cluster.into(), ReplicationTask {
+    for (shard, cluster, id) in [
+        (3, "remote", 10),
+        (3, "remote", 14),
+        (3, "remote", 15),
+        (3, "another", 11),
+        (4, "remote", 11),
+    ] {
+        dlq.put(
+            shard,
+            cluster.into(),
+            ReplicationTask {
+                domain_id: WORKFLOW_DOMAIN_ID.into(),
+                run_id: WORKFLOW_RUN_ID.into(),
+                workflow_id: WORKFLOW_ID.into(),
+                task_id: id,
+                version: 3,
+                branch_token: vec![0, 255],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    dlq.put(
+        3,
+        "remote".into(),
+        ReplicationTask {
             domain_id: WORKFLOW_DOMAIN_ID.into(),
             run_id: WORKFLOW_RUN_ID.into(),
-            workflow_id: WORKFLOW_ID.into(),
-            task_id: id,
-            version: 3,
-            branch_token: vec![0, 255],
+            task_id: 10,
+            version: 4,
             ..Default::default()
-        }).await.unwrap();
-    }
-    dlq.put(3, "remote".into(), ReplicationTask {
-        domain_id: WORKFLOW_DOMAIN_ID.into(),
-        run_id: WORKFLOW_RUN_ID.into(),
-        task_id: 10,
-        version: 4,
-        ..Default::default()
-    }).await.unwrap();
+        },
+    )
+    .await
+    .unwrap();
     let first = dlq.get_page(query.clone()).await.unwrap();
     assert_eq!(first.tasks[0].task_id, 10);
     assert_eq!(first.tasks[0].version, 3);
     assert_eq!(first.tasks[0].event_store_version, 2);
-    let second = dlq.get_page(cadence_persistence::history_task_sql::ReplicationDlqQuery {
-        next_page_token: first.next_page_token,
-        ..query
-    }).await.unwrap();
+    let second = dlq
+        .get_page(cadence_persistence::history_task_sql::ReplicationDlqQuery {
+            next_page_token: first.next_page_token,
+            ..query
+        })
+        .await
+        .unwrap();
     assert_eq!(second.tasks[0].task_id, 14);
     assert!(second.next_page_token.is_empty());
-    assert_eq!(dlq.range_delete(3, "remote".into(), 10, 15, 1).await.unwrap(), 1);
+    assert_eq!(
+        dlq.range_delete(3, "remote".into(), 10, 15, 1)
+            .await
+            .unwrap(),
+        1
+    );
 }
 
 const VISIBILITY_RUN_A: &str = "00000000-0000-0000-0000-000000000001";
