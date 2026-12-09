@@ -50,9 +50,19 @@ recovery is tracked separately.
 - Hosted formatting succeeded at
   `96dae7ff70fad6589699384fb37c1a87898bbac6`.
   [Run 48218636846](https://github.com/auenkr/cadence-rust/actions/runs/48218636846)
-- Clean-target workspace clippy, tests and the DynamoDB Local gate are
-  running at `a87ebb4e6bff53632ce07174f6bda2c0f0a1c68f`.
+- Clean-target workspace formatting and clippy passed at
+  `a87ebb4e6bff53632ce07174f6bda2c0f0a1c68f`. The workspace test step
+  remains in progress.
   [Run 48218738678](https://github.com/auenkr/cadence-rust/actions/runs/48218738678)
+- The focused clean-target `cadence-persistence` run at
+  `601b94de96d0a808d6b5d872deb793d0c808c128` passed clippy, crate tests
+  and the DynamoDB Local gate. The existing restart test and the staging
+  fixture both exited 0 in both processes. The staging read phase finished
+  in 32.38 seconds. Staging test binary SHA256
+  `596c3dd6823692725ad07aa2894cd7a17396288bd77a3299adad96bb09bfe732`.
+  Existing restart test binary SHA256
+  `e55f8de37f36544c9cae4463347c740fef2cf29c0c5b6de2386b02b2c7206c36`.
+  [Run 48222510780](https://github.com/auenkr/cadence-rust/actions/runs/48222510780)
 - The Local gate starts the persistence test binary once per phase and
   restarts the DynamoDB container between phases. The staging fixture
   exercises expired leases, legacy guards, resumed partial cleanup,
