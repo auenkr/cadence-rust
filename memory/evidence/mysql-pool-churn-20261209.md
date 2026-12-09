@@ -104,9 +104,11 @@ History ended both idle-20 cells with 24 open sockets. It ended both stock cells
 
 | Hosted run | Workflow head | Coverage | Conclusion |
 | --- | --- | --- | --- |
-| [48328388871](https://github.com/auenkr/cadence-rust/actions/runs/48328388871) | `d8b6359b0210bec7d8811de7699e4ab282a407f4` | Dedicated uncached target, Clippy followed by workspace tests | Pending |
+| [48328388871](https://github.com/auenkr/cadence-rust/actions/runs/48328388871) | `d8b6359b0210bec7d8811de7699e4ab282a407f4` | Dedicated uncached target, Clippy followed by workspace tests | Success |
 | [48328774083](https://github.com/auenkr/cadence-rust/actions/runs/48328774083) | `4cc116215d2aeeab7e9be94bf4260d919f7b2712` | Fresh MySQL mixed gate with Go Worker, two Rust History hosts and benchmark default-store pool settings | Success, 434 checks and zero failures |
 | [48328774215](https://github.com/auenkr/cadence-rust/actions/runs/48328774215) | `4cc116215d2aeeab7e9be94bf4260d919f7b2712` | Fresh MySQL restart gate, 900 seconds of SDK load during History SIGKILL, graceful restarts, DB pause and Matching SIGKILL | Pending |
+
+Fresh workspace CI selected `/home/runner/work/_temp/cargo-target-final`. Clippy completed at 14:56:01 UTC, then workspace tests completed at 15:06:54 UTC. Both recorded exit code zero. The separate formatting job passed. [CI logs artifact](https://github.com/auenkr/cadence-rust/actions/runs/48328388871/artifacts/16299348468)
 
 The MySQL mixed artifact recorded the candidate History config and matched the built and launched History SHA256 `aab1d5b2526fe42a87bf7754dfb99eac10f45050b7db2e38852402e4ccd84940`. Frontend/Matching SHA256 was `298165dd6a50e9283eea25163d58972758ea36d7c097602f4fafa54d720f8639`. All 434 checks passed, including in-flight SDK recovery after DB restart and primary History loss. The artifact includes transient broken-pipe errors during the DB outage and shutdown. [Mixed gate artifact](https://github.com/auenkr/cadence-rust/actions/runs/48328774083/artifacts/16299177007)
 
