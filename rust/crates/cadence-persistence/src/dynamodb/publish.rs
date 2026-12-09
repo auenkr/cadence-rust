@@ -163,7 +163,9 @@ impl<'a> Publication<'a> {
         for (slot, bytes) in self.payloads.iter().enumerate() {
             let mut chunks = bytes.chunks(CHUNK_BYTES).enumerate().peekable();
             while chunks.peek().is_some() {
-                let guard = STAGE_GUARD.renew(self.table, &self.stage, GUARD).map_err(error)?;
+                let guard = STAGE_GUARD
+                    .renew(self.table, &self.stage, GUARD)
+                    .map_err(error)?;
                 let mut batch = vec![guard];
                 for (part, bytes) in chunks.by_ref().take(CHUNKS_PER_WRITE) {
                     let mut item = key(&self.stage, &chunk_key(slot, part));
@@ -287,7 +289,11 @@ pub(super) async fn reap_page(
 }
 
 async fn reap_stage(table: &DynamoTable, stage: &str, cutoffs: Cutoffs) -> Result<()> {
-    if STAGE_GUARD.claim(table, stage, GUARD, cutoffs).await.map_err(error)? {
+    if STAGE_GUARD
+        .claim(table, stage, GUARD, cutoffs)
+        .await
+        .map_err(error)?
+    {
         clean_chunk_page(table, stage).await?;
     }
     Ok(())

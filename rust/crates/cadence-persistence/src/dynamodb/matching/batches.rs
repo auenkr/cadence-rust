@@ -283,9 +283,9 @@ async fn clean_reference_page(
                 .and_then(|v| v.as_l().ok())
                 .ok_or_else(|| DynamoError::Data("missing Matching stage task keys".into()))?;
             for target in targets {
-                let target = target.as_m().map_err(|_| {
-                    DynamoError::Data("invalid Matching stage task key".into())
-                })?;
+                let target = target
+                    .as_m()
+                    .map_err(|_| DynamoError::Data("invalid Matching stage task key".into()))?;
                 let result = table
                     .client
                     .delete_item()
@@ -297,7 +297,10 @@ async fn clean_reference_page(
                     .send()
                     .await;
                 if let Err(error) = result {
-                    if !error.as_service_error().is_some_and(|err| err.is_conditional_check_failed_exception()) {
+                    if !error
+                        .as_service_error()
+                        .is_some_and(|err| err.is_conditional_check_failed_exception())
+                    {
                         return Err(sdk_error(error));
                     }
                 }

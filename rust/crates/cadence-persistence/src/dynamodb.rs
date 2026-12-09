@@ -173,7 +173,12 @@ impl DynamoTable {
             }
             Ok::<_, DynamoError>(table)
         })?;
-        table.recovery = Some(Arc::new(staging::Recovery::start(&table, true, true, Some(driver))));
+        table.recovery = Some(Arc::new(staging::Recovery::start(
+            &table,
+            true,
+            true,
+            Some(driver),
+        )));
         Ok(table)
     }
 
@@ -185,7 +190,9 @@ impl DynamoTable {
 
     fn start_staging_recovery(&mut self, history: bool, matching: bool) {
         if self.recovery.is_none() {
-            self.recovery = Some(Arc::new(staging::Recovery::start(self, history, matching, None)));
+            self.recovery = Some(Arc::new(staging::Recovery::start(
+                self, history, matching, None,
+            )));
         }
     }
 

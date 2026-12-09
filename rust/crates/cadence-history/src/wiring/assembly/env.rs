@@ -440,16 +440,16 @@ impl HistoryEnv {
             });
             #[cfg(not(feature = "dynamodb"))]
             let dynamodb_dlq = None;
-            let manager = dynamodb_dlq.or_else(|| stores
-                .history_mongodb
-                .as_ref()
-                .map(|mongodb| {
-                    CassandraHistoryTaskDlqManager::mongodb(
-                        mongodb.task_dlq.clone(),
-                        persistence_limiter.clone(),
-                        encoding.clone(),
-                    )
-                }))
+            let manager = dynamodb_dlq
+                .or_else(|| {
+                    stores.history_mongodb.as_ref().map(|mongodb| {
+                        CassandraHistoryTaskDlqManager::mongodb(
+                            mongodb.task_dlq.clone(),
+                            persistence_limiter.clone(),
+                            encoding.clone(),
+                        )
+                    })
+                })
                 .or_else(|| {
                     stores.history_cassandra.as_ref().map(|cassandra| {
                         CassandraHistoryTaskDlqManager::new(

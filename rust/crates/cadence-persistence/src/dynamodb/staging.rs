@@ -34,11 +34,17 @@ pub(super) struct Cutoffs {
 impl Cutoffs {
     pub(super) fn current() -> Self {
         let now = now();
-        Self { lease: now, legacy: now - LEGACY_GRACE_SECONDS }
+        Self {
+            lease: now,
+            legacy: now - LEGACY_GRACE_SECONDS,
+        }
     }
 
     pub(super) fn explicit(cutoff: i64) -> Self {
-        Self { lease: cutoff.min(now()), legacy: cutoff }
+        Self {
+            lease: cutoff.min(now()),
+            legacy: cutoff,
+        }
     }
 }
 
@@ -114,7 +120,14 @@ impl Recovery {
         let table = DynamoTable::new(table.client.clone(), table.name.clone());
         let runtime = driver
             .as_ref()
-            .map(|driver| driver.runtime.as_ref().expect("active DynamoDB runtime").handle().clone())
+            .map(|driver| {
+                driver
+                    .runtime
+                    .as_ref()
+                    .expect("active DynamoDB runtime")
+                    .handle()
+                    .clone()
+            })
             .unwrap_or_else(tokio::runtime::Handle::current);
         let task = runtime.spawn(async move {
             let mut history_start = None;
@@ -124,13 +137,20 @@ impl Recovery {
                 if history {
                     match super::publish::reap_page(&table, history_start.clone(), cutoffs).await {
                         Ok(next) => history_start = next,
-                        Err(error) => eprintln!("DynamoDB History staging recovery on {}: {error}", table.name),
+                        Err(error) => eprintln!(
+                            "DynamoDB History staging recovery on {}: {error}",
+                            table.name
+                        ),
                     }
                 }
                 if matching {
-                    match super::matching::reap_page(&table, matching_start.clone(), cutoffs).await {
+                    match super::matching::reap_page(&table, matching_start.clone(), cutoffs).await
+                    {
                         Ok(next) => matching_start = next,
-                        Err(error) => eprintln!("DynamoDB Matching staging recovery on {}: {error}", table.name),
+                        Err(error) => eprintln!(
+                            "DynamoDB Matching staging recovery on {}: {error}",
+                            table.name
+                        ),
                     }
                 }
                 let delay = if history_start.is_some() || matching_start.is_some() {
@@ -141,7 +161,10 @@ impl Recovery {
                 tokio::time::sleep(delay).await;
             }
         });
-        Self { task, _driver: driver }
+        Self {
+            task,
+            _driver: driver,
+        }
     }
 }
 
