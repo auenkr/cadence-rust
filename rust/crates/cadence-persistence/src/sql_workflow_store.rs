@@ -6,7 +6,7 @@ use crate::{
         internal, timestamp, uuid, uuid_string, Column, SqlBackend, SqlTx, Value,
     },
     history_sql_queries::{
-        workflow_state_map_statement, Statement, WorkflowMapOperation, WorkflowStateMap,
+        workflow_state_map_statement, Dialect, Statement, WorkflowMapOperation, WorkflowStateMap,
     },
     history_task_sql::{multi_row_insert, SqlHistoryTasks},
     sql_execution_store::{
@@ -30,6 +30,17 @@ fn key(shard: i32, info: &WorkflowExecutionInfo) -> Result<Vec<Value>, Persisten
         uuid(&info.run_id)?,
     ])
 }
+
+fn current_matches_mutation(current: &CurrentExecution, mutation: &WorkflowMutation) -> bool {
+    let info = &mutation.execution_info;
+    current.run_id == info.run_id
+        && current.create_request_id == info.create_request_id
+        && current.state == info.state
+        && current.close_status == info.close_status
+        && current.start_version == mutation.start_version
+        && current.last_write_version == mutation.last_write_version
+}
+
 impl SqlWorkflowStore {
     pub fn lock_shard(
         &self,
@@ -148,30 +159,37 @@ impl SqlWorkflowStore {
         }
         Ok(())
     }
+    fn assert_not_current(
+        &self,
+        tx: &mut dyn SqlTx,
+        shard: i32,
+        info: &WorkflowExecutionInfo,
+    ) -> Result<(), PersistenceError> {
+        let current = self.current_tx(tx, &key(shard, info)?, true)?;
+        let run_id = &info.run_id;
+        if current.as_ref().is_some_and(|v| v.run_id == *run_id) {
+            return Err(PersistenceError::ConditionFailed(format!(
+                "assertRunIDMismatch failed. Current run ID was {run_id}, input {run_id}"
+            )));
+        }
+        Ok(())
+    }
     fn assert_current(
         &self,
         tx: &mut dyn SqlTx,
         shard: i32,
         info: &WorkflowExecutionInfo,
         previous: &str,
-        bypass: bool,
-    ) -> Result<(), PersistenceError> {
-        let current = self.current_tx(tx, &key(shard, info)?, true)?;
-        if bypass {
-            if current.as_ref().is_some_and(|v| v.run_id == previous) {
-                return Err(PersistenceError::ConditionFailed(format!(
-                    "assertRunIDMismatch failed. Current run ID was {previous}, input {previous}"
-                )));
-            }
-            return Ok(());
-        }
-        let current = current.ok_or_else(|| {
-            PersistenceError::EntityNotExists("Unable to load current record.".into())
-        })?;
+    ) -> Result<CurrentExecution, PersistenceError> {
+        let current = self
+            .current_tx(tx, &key(shard, info)?, true)?
+            .ok_or_else(|| {
+                PersistenceError::EntityNotExists("Unable to load current record.".into())
+            })?;
         if current.run_id != previous {
             return Err(PersistenceError::ConditionFailed(format!("assertRunIDAndUpdateCurrentExecution failed. Current run ID was {}, expected {previous}",current.run_id)));
         }
-        Ok(())
+        Ok(current)
     }
     fn lock_condition(
         &self,
@@ -557,21 +575,18 @@ impl SqlWorkflowStore {
             self.lock_shard(tx, request.shard_id, request.range_id)?;
             match request.mode {
                 UpdateWorkflowMode::IgnoreCurrent => {}
-                UpdateWorkflowMode::BypassCurrent => self.assert_current(
-                    tx,
-                    request.shard_id,
-                    &m.execution_info,
-                    &m.execution_info.run_id,
-                    true,
-                )?,
+                UpdateWorkflowMode::BypassCurrent => {
+                    self.assert_not_current(tx, request.shard_id, &m.execution_info)?;
+                }
                 UpdateWorkflowMode::UpdateCurrent => {
-                    self.assert_current(
+                    let current = self.assert_current(
                         tx,
                         request.shard_id,
                         &m.execution_info,
                         &m.execution_info.run_id,
-                        false,
                     )?;
+                    // MySQL's current row is already exclusively locked until commit.
+                    // Skip rewriting identical metadata for updates of the same run.
                     if let Some(new) = &request.new_workflow_snapshot {
                         if new.execution_info.domain_id != m.execution_info.domain_id {
                             return Err(internal(
@@ -586,7 +601,10 @@ impl SqlWorkflowStore {
                             new.last_write_version,
                             false,
                         )?;
-                    } else {
+                    } else if self.backend.dialect() != Dialect::MySql
+                        || self.backend.is_sqlite()
+                        || !current_matches_mutation(&current, m)
+                    {
                         self.current_write(
                             tx,
                             request.shard_id,
@@ -614,13 +632,9 @@ impl SqlWorkflowStore {
         self.backend.transaction(|tx| {
             self.lock_shard(tx, request.shard_id, request.range_id)?;
             match request.mode {
-                ConflictResolveWorkflowMode::BypassCurrent => self.assert_current(
-                    tx,
-                    request.shard_id,
-                    &reset.execution_info,
-                    &reset.execution_info.run_id,
-                    true,
-                )?,
+                ConflictResolveWorkflowMode::BypassCurrent => {
+                    self.assert_not_current(tx, request.shard_id, &reset.execution_info)?;
+                }
                 ConflictResolveWorkflowMode::UpdateCurrent => {
                     let previous = request
                         .current_workflow_mutation
@@ -631,7 +645,6 @@ impl SqlWorkflowStore {
                         request.shard_id,
                         &reset.execution_info,
                         previous,
-                        false,
                     )?;
                     let target = request.new_workflow_snapshot.as_ref().unwrap_or(reset);
                     self.current_write(
@@ -1803,8 +1816,61 @@ impl SqlWorkflowStore {
 }
 
 #[cfg(test)]
-mod check_state_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn current_write_is_redundant_only_when_every_column_matches() {
+        let current = CurrentExecution {
+            run_id: "87931c75-7175-4743-8b37-01308cae7c01".into(),
+            create_request_id: "Request-1".into(),
+            state: 1,
+            close_status: 0,
+            start_version: 10,
+            last_write_version: 11,
+        };
+        let mutation = WorkflowMutation {
+            execution_info: WorkflowExecutionInfo {
+                run_id: current.run_id.clone(),
+                create_request_id: current.create_request_id.clone(),
+                state: current.state,
+                close_status: current.close_status,
+                ..Default::default()
+            },
+            start_version: current.start_version,
+            last_write_version: current.last_write_version,
+            ..Default::default()
+        };
+        assert!(current_matches_mutation(&current, &mutation));
+        for different in [
+            CurrentExecution {
+                run_id: "87931c75-7175-4743-8b37-01308cae7c02".into(),
+                ..current.clone()
+            },
+            CurrentExecution {
+                create_request_id: "request-1".into(),
+                ..current.clone()
+            },
+            CurrentExecution {
+                state: 2,
+                ..current.clone()
+            },
+            CurrentExecution {
+                close_status: 1,
+                ..current.clone()
+            },
+            CurrentExecution {
+                start_version: 12,
+                ..current.clone()
+            },
+            CurrentExecution {
+                last_write_version: 12,
+                ..current
+            },
+        ] {
+            assert!(!current_matches_mutation(&different, &mutation));
+        }
+    }
 
     #[test]
     fn only_updates_of_preparing_or_zombie_imports_accept_close_statuses() {
