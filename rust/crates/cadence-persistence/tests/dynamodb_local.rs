@@ -764,6 +764,8 @@ fn typed_transfer() -> TransferTask {
         run_id: FORK.into(),
         task_id: TYPED_TASK_ID,
         task_type: 2,
+        target_domain_id: ALPHA.into(),
+        target_run_id: FORK.into(),
         task_list: "durable".into(),
         ..Default::default()
     }
