@@ -89,6 +89,8 @@ const CREATE_DOMAIN_V2: &str = "INSERT INTO domains_by_name_v2 (domains_partitio
 const UPDATE_DOMAIN_V2: &str = "UPDATE domains_by_name_v2 SET domain=?, config=?, replication_config=?, config_version=?, failover_version=?, failover_notification_version=?, previous_failover_version=?, failover_end_time=?, last_updated_time=?, notification_version=? WHERE domains_partition=? AND name=?";
 const UPDATE_METADATA: &str = "UPDATE domains_by_name_v2 SET notification_version=? WHERE domains_partition=? AND name=? IF notification_version=?";
 
+type QueueMetadata = (HashMap<String, i64>, i64);
+
 /// Cassandra domain persistence uses Go's `domains` and `domains_by_name_v2`
 /// tables and the same conditional metadata-version fence as Go's CDB.
 pub struct CassandraDomainMetadataPersistence {
@@ -193,10 +195,7 @@ impl CassandraDomainMetadataPersistence {
         }
     }
 
-    fn queue_metadata(
-        &self,
-        queue_type: i32,
-    ) -> Result<Option<(HashMap<String, i64>, i64)>, PersistenceError> {
+    fn queue_metadata(&self, queue_type: i32) -> Result<Option<QueueMetadata>, PersistenceError> {
         let session = self.driver.session();
         let result = self
             .driver
@@ -213,7 +212,7 @@ impl CassandraDomainMetadataPersistence {
         &self,
         queue_type: i32,
         current_time: DateTime<Utc>,
-    ) -> Result<(HashMap<String, i64>, i64), PersistenceError> {
+    ) -> Result<QueueMetadata, PersistenceError> {
         if let Some(metadata) = self.queue_metadata(queue_type)? {
             return Ok(metadata);
         }
