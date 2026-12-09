@@ -132,7 +132,7 @@ jobs:
             (.warnings | type == "object") and
             (.vulnerabilities | .count == (.list | length) and .found == (.count > 0))
           ' "$EVIDENCE_DIR/cargo-audit.json"
-          grep -Eq "Scanning +\$dependency_count dependencies" "$EVIDENCE_DIR/cargo-audit.txt"
+          grep -Fq "($dependency_count crate dependencies)" "$EVIDENCE_DIR/cargo-audit.txt"
           vulnerabilities=$(jq '.vulnerabilities.count' "$EVIDENCE_DIR/cargo-audit.json")
           warnings=$(jq '[.warnings[] | length] | add // 0' "$EVIDENCE_DIR/cargo-audit.json")
           expected_exit=$(( vulnerabilities > 0 ? 1 : 0 ))
