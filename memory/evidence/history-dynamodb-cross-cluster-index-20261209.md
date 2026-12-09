@@ -49,8 +49,8 @@ gh workflow run rust-ci.yml --ref t3/history-cross-cluster-queue-index -f clean_
 | Run | Exact head | Conclusion |
 | --- | --- | --- |
 | [Hosted formatting](https://github.com/auenkr/cadence-rust/actions/runs/48224496599) | `f682c4cabc7bd0cba4e1caa11e6cdbcab1b70ae2` | Success. Applied the workflow's formatting patch. |
-| [First clean workspace attempt](https://github.com/auenkr/cadence-rust/actions/runs/48224581901) | `dc5657a556b7b9d9c64c8e2cd245dc866c63615a` | Formatting passed. Clippy found a missing `Task` import in the shared index. The restart step was skipped. |
-| [Clean workspace and DynamoDB Local restart](https://github.com/auenkr/cadence-rust/actions/runs/48225232545) | `74440cf6bc672781726bedd1ab32d6536a822ea5` | Formatting, uncached workspace Clippy, workspace tests and DynamoDB Local restart passed. |
+| [First clean workspace attempt](https://github.com/auenkr/cadence-rust/actions/runs/48224581901) | `dc5657a556b7b9d9c64c8e2cd245dc866c63615a` | Failure. Formatting passed. Clippy found a missing `Task` import in the shared index. The restart step was skipped. |
+| [Clean workspace and DynamoDB Local restart](https://github.com/auenkr/cadence-rust/actions/runs/48225232545) | `74440cf6bc672781726bedd1ab32d6536a822ea5` | Success. Formatting, uncached workspace Clippy, workspace tests, DynamoDB Local restart and the remaining workflow checks passed. |
 
 The restart evidence records test binary SHA256
 `88ad8290408e3b2c05492be2ec963d43f6cb5726c9294b569de446a98f175286`.
