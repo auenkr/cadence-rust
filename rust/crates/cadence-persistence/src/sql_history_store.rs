@@ -74,7 +74,7 @@ impl GoHistoryV2Store for SqlHistoryV2Store {
         let tree = uuid(&request.tree_id)?;
         let branch = uuid(&request.branch_id)?;
         // Both Go SQL plugins negate txn_id to emulate descending clustering.
-        let node = vec![
+        let node = [
             Value::I32(request.shard_id),
             tree.clone(),
             branch.clone(),
@@ -90,12 +90,12 @@ impl GoHistoryV2Store for SqlHistoryV2Store {
             return self
                 .backend
                 .autocommit_once(|tx| {
-                    tx.execute_owned(dialect.statement(Statement::InsertHistoryNode), node)
+                    tx.execute(dialect.statement(Statement::InsertHistoryNode), &node)
                 })
                 .map(|_| ());
         }
         self.backend.transaction(|tx| {
-            let count = tx.execute_owned(dialect.statement(Statement::InsertHistoryNode), node)?;
+            let count = tx.execute(dialect.statement(Statement::InsertHistoryNode), &node)?;
             if tree_blob.is_some() && count != 1 {
                 return Err(internal(format!(
                     "expected 1 row to be affected for node table, got {count}"

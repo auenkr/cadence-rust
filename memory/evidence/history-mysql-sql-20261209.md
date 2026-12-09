@@ -75,3 +75,24 @@ The restart gate passed all 52 checks. The SDK started and completed all 2,700 w
 [Run 48342594948](https://github.com/auenkr/cadence-rust/actions/runs/48342594948) passed hosted formatting and fresh Clippy. The workspace test step was cancelled at the job's 90-minute limit after `mongodb::tests::database_is_required_but_connection_is_lazy` stalled. No assertion failure was logged for that test. [Run 48362096489](https://github.com/auenkr/cadence-rust/actions/runs/48362096489) repeats uncached Clippy and workspace tests at `fbfcf62e4e279706419074d984f0a955b517ee6e` with the same Rust source and no test filters.
 
 Run 48362096489 passed Clippy and proceeded beyond the MongoDB test. Two cadence-matching absent-query tests failed at `matching_query_forward_family_tests.rs:473` after a synthetic poll returned an empty response instead of the expected error. The fixtures use fake History. The test source is identical to the control source. A third unfiltered fresh run [48365279526](https://github.com/auenkr/cadence-rust/actions/runs/48365279526) tests the same Rust tree at `f01ed1a9e`.
+
+## Paired throughput result and decision
+
+[Run 48342349781](https://github.com/auenkr/cadence-rust/actions/runs/48342349781) passed at `8c5d6f677915775386957e5ceaa927de987adc2a`. Both arms used fresh thin-LTO/16-codegen-unit builds. Each cell completed all 3,000 workflows with zero errors. The AMD EPYC 9V45 runner, SDK driver, non-History binaries, MySQL image and resource limits were shared. The four MySQL containers had distinct IDs and all reported durability settings `1/1/1`. The rendered History default-store and visibility pool fields were identical across cells, with idle 20 on the default store and max-open unset. The verified extraction reproduced the hosted summary byte for byte, SHA256 `2883cdb6f1676e8cd3c3907faf0b032b48e41137be283c19ddf1997f48674c88`. [Raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48342349781/artifacts/16313614055) · [Verified extraction](v051-throughput/history-idle20-paired.json)
+
+| Pair and arm in execution order | Full / middle-half workflows/s | p95 / p99 ms | MySQL / History / total CPU-s per 1,000 | Prepared executes / prepares / explicit commits |
+| --- | ---: | ---: | ---: | ---: |
+| 1 control | 108.47 / 111.96 | 1,799 / 1,867 | 10.35 / 6.48 / 21.96 | 213,803 / 4,730 / 24,466 |
+| 1 candidate | 106.23 / 103.01 | 2,229 / 2,727 | 10.30 / 6.51 / 21.86 | 212,418 / 4,095 / 24,566 |
+| 2 candidate | 109.55 / 113.30 | 1,689 / 1,794 | 10.15 / 6.32 / 21.46 | 213,664 / 5,613 / 24,297 |
+| 2 control | 112.15 / 110.92 | 1,671 / 1,829 | 10.18 / 6.37 / 21.62 | 214,426 / 5,090 / 24,616 |
+
+| Runtime | SHA256 |
+| --- | --- |
+| Control History | `48e6a8366b2bbc74146e91dd70e99156a609d195eb81f127b1f53a151c430ca0` |
+| Candidate History | `5d555b937271d7258bce9462f6923dbd0a964b8ffe03bade6fd8c499a925f0bb` |
+| Shared Frontend/Matching | `b22ff24592ed7026804a4dd88ff88a8f86e351c8d1c2e26c62c9606cd87a8a6c` |
+| Shared Worker | `18fa829b7ffdff017c8d30d511aa6c705bf8bc1d1199b89b31b2bb9195c1f4a3` |
+| SDK driver | `b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7` |
+
+Full-window throughput fell 2.1% and 2.3%. Middle-half throughput changed by −8.0% and +2.1%, and p99 changed by +46.0% and −1.9%. Total CPU per 1,000 fell less than 1% in both pairs, and History CPU changed direction. The workload completed successfully in all cells and the explicit commit and prepared execution counts stayed close. The paired measurements fail to establish a throughput or tail-latency gain. The experimental Rust change was removed from the branch tip. Its commits remain available for reproduction, and the branch retains the opt-in tooling and evidence. Re-running the original Actions run uses the candidate head shown above.

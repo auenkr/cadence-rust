@@ -227,7 +227,7 @@ impl SqlWorkflowStore {
             values.extend(k);
             Statement::UpdateExecution
         };
-        let result = tx.execute_owned(self.backend.dialect().statement(statement), values);
+        let result = tx.execute(self.backend.dialect().statement(statement), &values);
         let count = match result {
             Err(PersistenceError::ConditionFailed(_)) if insert => {
                 return Err(PersistenceError::WorkflowAlreadyStarted {

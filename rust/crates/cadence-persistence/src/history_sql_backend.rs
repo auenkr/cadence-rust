@@ -40,10 +40,6 @@ pub enum Column {
 }
 pub trait SqlTx {
     fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError>;
-    /// Execute a one-shot write whose values can be transferred to the driver.
-    fn execute_owned(&mut self, sql: &str, params: Vec<Value>) -> Result<u64, PersistenceError> {
-        self.execute(sql, &params)
-    }
     fn query(
         &mut self,
         sql: &str,
@@ -144,16 +140,16 @@ fn postgres_error(error: postgres::Error) -> PersistenceError {
         _ => internal(error),
     }
 }
-fn mysql_params(params: impl IntoIterator<Item = Value>) -> mysql::Params {
+fn mysql_params(params: &[Value]) -> mysql::Params {
     mysql::Params::Positional(
         params
-            .into_iter()
+            .iter()
             .map(|v| match v {
-                Value::I32(v) => v.into(),
-                Value::I64(v) => v.into(),
-                Value::Bytes(v) => v.into(),
-                Value::Text(v) => v.into_bytes().into(),
-                Value::Timestamp(v) => v.into(),
+                Value::I32(v) => (*v).into(),
+                Value::I64(v) => (*v).into(),
+                Value::Bytes(v) => v.clone().into(),
+                Value::Text(v) => v.clone().into(),
+                Value::Timestamp(v) => (*v).into(),
             })
             .collect(),
     )
@@ -184,13 +180,11 @@ impl<Q: Queryable> MySqlTx<'_, Q> {
         }
         mysql_error(error)
     }
-    fn execute_params(
-        &mut self,
-        sql: &str,
-        params: mysql::Params,
-    ) -> Result<u64, PersistenceError> {
+}
+impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
+    fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
         sql_stats::count(&sql_stats::STATEMENTS);
-        let affected = match self.tx.exec_iter(sql, params) {
+        let affected = match self.tx.exec_iter(sql, mysql_params(params)) {
             Ok(result) => {
                 let affected = result.affected_rows();
                 // Dropping the result drains any remaining packets.
@@ -208,14 +202,6 @@ impl<Q: Queryable> MySqlTx<'_, Q> {
         };
         Ok(affected)
     }
-}
-impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
-    fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
-        self.execute_params(sql, mysql_params(params.iter().cloned()))
-    }
-    fn execute_owned(&mut self, sql: &str, params: Vec<Value>) -> Result<u64, PersistenceError> {
-        self.execute_params(sql, mysql_params(params))
-    }
     fn query(
         &mut self,
         sql: &str,
@@ -225,7 +211,7 @@ impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
         sql_stats::count(&sql_stats::QUERIES);
         let rows: Vec<mysql::Row> = self
             .tx
-            .exec(sql, mysql_params(params.iter().cloned()))
+            .exec(sql, mysql_params(params))
             .map_err(|e| self.fail(e))?;
         rows.into_iter()
             .map(|row| {
@@ -381,10 +367,9 @@ impl SqlBackend {
     /// re-sent after a connectivity error, whose outcome is unknown.
     pub fn autocommit_once<T>(
         &self,
-        run: impl FnOnce(&mut dyn SqlTx) -> Result<T, PersistenceError>,
+        run: impl FnMut(&mut dyn SqlTx) -> Result<T, PersistenceError>,
     ) -> Result<T, PersistenceError> {
-        let mut run = Some(run);
-        self.autocommit_with_retries(0, |tx| run.take().expect("run consumed once")(tx))
+        self.autocommit_with_retries(0, run)
     }
     fn autocommit_with_retries<T>(
         &self,
