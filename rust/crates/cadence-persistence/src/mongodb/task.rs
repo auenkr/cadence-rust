@@ -89,12 +89,17 @@ impl MongoMatchingTaskStore {
             db.require_replica_set()?;
             store
                 .tasks
-                .create_index(unique_index("matching_task_key", doc! { "queue": 1, "task_id": 1 }))
+                .create_index(unique_index(
+                    "matching_task_key",
+                    doc! { "queue": 1, "task_id": 1 },
+                ))
                 .run()?;
             match db.database.create_collection(TASK_LISTS).run() {
                 Ok(()) => Ok(()),
                 // Existing task lists use the standard built-in unique _id index.
-                Err(error) if matches!(error.kind.as_ref(), ErrorKind::Command(command) if command.code == 48) => Ok(()),
+                Err(error) if matches!(error.kind.as_ref(), ErrorKind::Command(command) if command.code == 48) => {
+                    Ok(())
+                }
                 Err(error) => Err(error.into()),
             }
         })?;
@@ -102,7 +107,10 @@ impl MongoMatchingTaskStore {
     }
 
     fn task_list(&self, id: &Document) -> Result<Option<StoredTaskList>> {
-        self.lists.find_one(doc! { "_id": id }).run().map_err(driver_error)
+        self.lists
+            .find_one(doc! { "_id": id })
+            .run()
+            .map_err(driver_error)
     }
 
     fn list_blob(&self, data: &TaskListDataBytes) -> Result<Binary> {
@@ -126,7 +134,8 @@ fn blob_error(error: impl std::fmt::Display) -> E {
 }
 
 fn condition_failure() -> E {
-    LegacyError::ConditionFailed("task list range ID changed or task list does not exist".into()).into()
+    LegacyError::ConditionFailed("task list range ID changed or task list does not exist".into())
+        .into()
 }
 
 fn driver_error(error: DriverError) -> E {
@@ -233,10 +242,14 @@ impl MatchingTaskStoreBytes for MongoMatchingTaskStore {
         };
         let data = self.list_blob(&data)?;
         outside_runtime(|| {
-            let result = self.lists.update_one(
-                doc! { "_id": queue_key(key, key.domain_id), "range_id": range },
-                doc! { "$set": { "data": data, "data_encoding": self.encoding.as_str() } },
-            ).run().map_err(driver_error)?;
+            let result = self
+                .lists
+                .update_one(
+                    doc! { "_id": queue_key(key, key.domain_id), "range_id": range },
+                    doc! { "$set": { "data": data, "data_encoding": self.encoding.as_str() } },
+                )
+                .run()
+                .map_err(driver_error)?;
             if result.matched_count == 1 {
                 Ok(())
             } else {
@@ -271,10 +284,14 @@ impl MatchingTaskStoreBytes for MongoMatchingTaskStore {
             transaction(&self.client, |session| {
                 // Acquire a real document write lock so the range fence is
                 // enforced even when a lease renewal races the task insert.
-                let fenced = self.lists.update_one(
-                    doc! { "_id": &list, "range_id": range },
-                    doc! { "$inc": { "write_version": 1_i64 } },
-                ).session(&mut *session).run()?;
+                let fenced = self
+                    .lists
+                    .update_one(
+                        doc! { "_id": &list, "range_id": range },
+                        doc! { "$inc": { "write_version": 1_i64 } },
+                    )
+                    .session(&mut *session)
+                    .run()?;
                 if fenced.matched_count != 1 {
                     return Err(DriverError::custom(LegacyError::ConditionFailed(
                         "task list range ID changed or task list does not exist".into(),
@@ -300,10 +317,11 @@ impl MatchingTaskStoreBytes for MongoMatchingTaskStore {
             return Ok(Vec::new());
         }
         outside_runtime(|| {
-            self.tasks.find(doc! {
-                "queue": queue_key(key, key.domain_id),
-                "task_id": { "$gt": read_level, "$lte": max_read_level },
-            })
+            self.tasks
+                .find(doc! {
+                    "queue": queue_key(key, key.domain_id),
+                    "task_id": { "$gt": read_level, "$lte": max_read_level },
+                })
                 .sort(doc! { "task_id": 1 })
                 .limit(batch_size)
                 .run()
@@ -315,20 +333,27 @@ impl MatchingTaskStoreBytes for MongoMatchingTaskStore {
 
     fn task_list_size(&self, key: &TaskListKeyBytes, ack_level: i64) -> Result<i64> {
         outside_runtime(|| {
-            let count = self.tasks.count_documents(doc! {
-                "queue": queue_key(key, key.domain_id),
-                "task_id": { "$gt": ack_level },
-            }).run().map_err(driver_error)?;
+            let count = self
+                .tasks
+                .count_documents(doc! {
+                    "queue": queue_key(key, key.domain_id),
+                    "task_id": { "$gt": ack_level },
+                })
+                .run()
+                .map_err(driver_error)?;
             i64::try_from(count).map_err(blob_error)
         })
     }
 
     fn complete_task(&self, key: &TaskListKeyBytes, task_id: i64) -> Result<()> {
         outside_runtime(|| {
-            self.tasks.delete_one(doc! {
-                "queue": queue_key(key, key.domain_id),
-                "task_id": task_id,
-            }).run().map_err(driver_error)?;
+            self.tasks
+                .delete_one(doc! {
+                    "queue": queue_key(key, key.domain_id),
+                    "task_id": task_id,
+                })
+                .run()
+                .map_err(driver_error)?;
             Ok(())
         })
     }
@@ -345,11 +370,17 @@ impl MatchingTaskStoreBytes for MongoMatchingTaskStore {
         let queue = queue_key(key, key.domain_id);
         outside_runtime(|| {
             let count = transaction(&self.client, |session| {
-                let mut cursor = self.tasks.clone_with_type::<TaskId>()
+                let mut cursor = self
+                    .tasks
+                    .clone_with_type::<TaskId>()
                     .find(doc! { "queue": &queue, "task_id": { "$lte": inclusive_task_id } })
                     .projection(doc! { "_id": 0, "task_id": 1 })
-                    .sort(doc! { "task_id": 1 }).limit(limit).session(&mut *session).run()?;
-                let ids = cursor.iter(&mut *session)
+                    .sort(doc! { "task_id": 1 })
+                    .limit(limit)
+                    .session(&mut *session)
+                    .run()?;
+                let ids = cursor
+                    .iter(&mut *session)
                     .map(|row| Ok(row?.task_id))
                     .collect::<std::result::Result<Vec<_>, _>>()?;
                 if ids.is_empty() {
@@ -357,17 +388,24 @@ impl MatchingTaskStoreBytes for MongoMatchingTaskStore {
                 }
                 self.tasks
                     .delete_many(doc! { "queue": &queue, "task_id": { "$in": ids } })
-                    .session(session).run().map(|result| result.deleted_count)
-            }).map_err(driver_error)?;
+                    .session(session)
+                    .run()
+                    .map(|result| result.deleted_count)
+            })
+            .map_err(driver_error)?;
             usize::try_from(count).map_err(blob_error)
         })
     }
 
     fn delete_task_list(&self, key: &TaskListKeyBytes, range: i64) -> Result<()> {
         outside_runtime(|| {
-            let result = self.lists.delete_one(doc! {
-                "_id": queue_key(key, key.domain_id), "range_id": range,
-            }).run().map_err(driver_error)?;
+            let result = self
+                .lists
+                .delete_one(doc! {
+                    "_id": queue_key(key, key.domain_id), "range_id": range,
+                })
+                .run()
+                .map_err(driver_error)?;
             if result.deleted_count == 1 {
                 Ok(())
             } else {

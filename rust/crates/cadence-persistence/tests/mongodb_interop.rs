@@ -390,7 +390,9 @@ fn matching_queue() -> cadence_persistence::matching_native_task_store::TaskList
 fn mongodb_matching_tasks() {
     use cadence_persistence::{
         matching_blob::{BlobEncoding, TaskDataBytes, TaskListDataBytes},
-        matching_native_task_store::{AllocatedTaskBytes, MatchingTaskStoreBytes, MatchingTaskStoreBytesError},
+        matching_native_task_store::{
+            AllocatedTaskBytes, MatchingTaskStoreBytes, MatchingTaskStoreBytesError,
+        },
         matching_task_store::MatchingTaskStoreError,
         mongodb::MongoMatchingTaskStore,
     };
@@ -412,7 +414,17 @@ fn mongodb_matching_tasks() {
     };
 
     assert_eq!(store.lease(&key, 0, 0, 10).unwrap().range_id, 1);
-    store.update_task_list(&key, 1, TaskListDataBytes { ack_level: 12, ..Default::default() }, 11).unwrap();
+    store
+        .update_task_list(
+            &key,
+            1,
+            TaskListDataBytes {
+                ack_level: 12,
+                ..Default::default()
+            },
+            11,
+        )
+        .unwrap();
     let other_db = connect(WORKFLOW_DB);
     let other = MongoMatchingTaskStore::open(&other_db, BlobEncoding::ThriftRW).unwrap();
     let (one, two) = std::thread::scope(|scope| {
@@ -420,36 +432,57 @@ fn mongodb_matching_tasks() {
         let second = scope.spawn(|| other.lease(&key, 0, 1, 12));
         (first.join().unwrap(), second.join().unwrap())
     });
-    assert_eq!([&one, &two].into_iter().filter(|result| result.is_ok()).count(), 1);
+    assert_eq!(
+        [&one, &two]
+            .into_iter()
+            .filter(|result| result.is_ok())
+            .count(),
+        1
+    );
     let leased = store.get_task_list(&key).unwrap();
     assert_eq!((leased.range_id, leased.data.ack_level), (2, 12));
     assert!(matches!(
         store.create_tasks_with_domains(&key, 1, 20, &[(key.domain_id, &task(13))]),
-        Err(MatchingTaskStoreBytesError::Legacy(MatchingTaskStoreError::ConditionFailed(_)))
+        Err(MatchingTaskStoreBytesError::Legacy(
+            MatchingTaskStoreError::ConditionFailed(_)
+        ))
     ));
     assert!(store.get_tasks(&key, 12, 15, 10).unwrap().is_empty());
-    store.create_tasks_with_domains(
-        &key,
-        2,
-        21,
-        &[(key.domain_id, &task(13)), (key.domain_id, &task(14)), (other_domain, &task(15))],
-    ).unwrap();
-    assert!(store.create_tasks_with_domains(
-        &key,
-        2,
-        25,
-        &[(key.domain_id, &task(16)), (key.domain_id, &task(13))],
-    ).is_err());
+    store
+        .create_tasks_with_domains(
+            &key,
+            2,
+            21,
+            &[
+                (key.domain_id, &task(13)),
+                (key.domain_id, &task(14)),
+                (other_domain, &task(15)),
+            ],
+        )
+        .unwrap();
+    assert!(store
+        .create_tasks_with_domains(
+            &key,
+            2,
+            25,
+            &[(key.domain_id, &task(16)), (key.domain_id, &task(13))],
+        )
+        .is_err());
     assert_eq!(store.task_list_size(&key, 12).unwrap(), 2);
     let page = store.get_tasks(&key, 12, 14, 1).unwrap();
     assert_eq!(page[0].task_id, 13);
     assert_eq!(page[0].data.workflow_id, task(13).data.workflow_id);
     assert_eq!(page[0].data.created_nanos, 21);
     assert_eq!(store.get_tasks(&key, 13, 14, 10).unwrap()[0].task_id, 14);
-    assert_eq!(store.get_tasks(&cross_domain_queue, 0, 15, 10).unwrap()[0].task_id, 15);
+    assert_eq!(
+        store.get_tasks(&cross_domain_queue, 0, 15, 10).unwrap()[0].task_id,
+        15
+    );
     assert!(matches!(
         store.delete_task_list(&key, 1),
-        Err(MatchingTaskStoreBytesError::Legacy(MatchingTaskStoreError::DeleteCount(0)))
+        Err(MatchingTaskStoreBytesError::Legacy(
+            MatchingTaskStoreError::DeleteCount(0)
+        ))
     ));
     assert_eq!(store.complete_tasks_less_than(&key, 14, 1).unwrap(), 1);
     assert_eq!(store.get_tasks(&key, 12, 14, 10).unwrap()[0].task_id, 14);
