@@ -35,13 +35,15 @@ For an ordinary MySQL `UpdateCurrent` with no replacement snapshot, compare all 
 
 The shard range fence, current row lock, lock order, error variants, execution condition, history append scope, durable task and map writes, transaction commit and post-commit queue notifications still use the existing paths. PostgreSQL and SQLite still execute their current-row update. Create, conflict resolution, bypass and continue-as-new retain their SQL operations. A database crash after the row lock still reaches the transaction's existing failure path during the remaining write or commit. Prepared statement count, DB row-lock waits and DB row-lock milliseconds are collected only in the diagnostic benchmark. InnoDB row waits do not measure time awaiting the Rust shard gate.
 
+The execution condition needs the observed `next_event_id` for the conflict error and distinguishes a missing execution from a stale mutation. A guarded update with a follow-up read on zero matched rows would introduce another observation after the guard failed under READ COMMITTED. Combining shard and execution locks in a join would require preserving the lock order and acquisition on missing rows. Moving the history append inside the execution transaction would change the existing commit and retry boundaries. Those alternatives require a separate equivalence argument before benchmarking.
+
 ## Hosted validation
 
 | Check | Head | Run | Conclusion |
 | --- | --- | --- | --- |
 | Uncached workspace fmt, Clippy and tests, initial | `c52384d68` | [48231958958](https://github.com/auenkr/cadence-rust/actions/runs/48231958958) | Hosted fmt flagged one call layout, corrected by `7c9b828bd` |
-| Uncached workspace fmt, Clippy and tests | `7c9b828bd` | [48232168083](https://github.com/auenkr/cadence-rust/actions/runs/48232168083) | Fmt passed, Clippy and tests pending |
-| MySQL mixed SDK gate with two History hosts | `c52384d68` | [48231958891](https://github.com/auenkr/cadence-rust/actions/runs/48231958891) | Pending |
+| Uncached workspace fmt, Clippy and tests | `7c9b828bd` | [48232168083](https://github.com/auenkr/cadence-rust/actions/runs/48232168083) | Success, 4,093 passed, 45 ignored, including the six-column equality regression |
+| MySQL mixed SDK gate with two History hosts | `c52384d68` | [48231958891](https://github.com/auenkr/cadence-rust/actions/runs/48231958891) | Success, 434 checks with zero failures |
 | MySQL History restart, DB outage and Matching kill | `c52384d68` | [48231958919](https://github.com/auenkr/cadence-rust/actions/runs/48231958919) | Pending |
 | Frozen echo SQL attribution | `4c1c0b724` | [48231703935](https://github.com/auenkr/cadence-rust/actions/runs/48231703935) | Pending |
 | Echo, Go and two Rust arms, 1/16/64, five repeats, 1,000 workflows, uncached | `69babe9f4` | [48232031554](https://github.com/auenkr/cadence-rust/actions/runs/48232031554) | Pending |
@@ -50,3 +52,5 @@ The shard range fence, current row lock, lock order, error variants, execution c
 | Activities three-arm SQL general log | `69babe9f4` | [48232031807](https://github.com/auenkr/cadence-rust/actions/runs/48232031807) | Pending |
 
 The unprofiled benchmarks use the MySQL image defaults, closed loop, 1,024-byte payloads, and Rust Frontend, Matching, History and Worker in both Rust arms. Each unprofiled cell warms up 100 workflows. The diagnostic echo cells run 30 warmup and 100 measured workflows, and activities cells run 20 warmup and 50 measured workflows. SQL capture starts before the SDK driver, so normalize statement counts by successful warmup plus measured workflows. Resource counters and latency apply to the marker-bounded measured window. Use the diagnostic runs for statement and lock attribution. General logging and statement consumers perturb throughput. [Diagnostic overhead](mysql-sqltrace-overhead-20261203.md)
+
+The mixed gate covered SDK activity completion, execution reset, termination, retry and cron continue-as-new, and signaling and completing after service restart. Its Rust binary SHA256s were `5e2e4d8eb29d8595502457b7a3ec0f8904f679f961569592353cb28836090597` for History and `1d44d1de8df690605bc931400e5ef4b92aadad43cdcffc46d54d82621d7db431` for the server. [Mixed gate](https://github.com/auenkr/cadence-rust/actions/runs/48231958891)
