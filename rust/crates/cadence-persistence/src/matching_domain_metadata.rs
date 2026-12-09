@@ -1122,8 +1122,11 @@ impl<'a> SqliteOperationDeadline<'a> {
                 .saturating_duration_since(Instant::now())
                 .min(configured_busy_timeout),
         )?;
-        connection.progress_handler(1_000, Some(move || Instant::now() >= deadline))?;
-        Ok(Self(connection))
+        let guard = Self(connection);
+        guard
+            .0
+            .progress_handler(1_000, Some(move || Instant::now() >= deadline))?;
+        Ok(guard)
     }
 }
 
@@ -2890,6 +2893,34 @@ mod tests {
             MatchingDomainMetadataError::Sqlite(_)
         ));
         writer.execute_batch("ROLLBACK;").unwrap();
+    }
+
+    #[test]
+    fn sqlite_progress_deadline_is_cleared_for_the_next_query() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let sql = "WITH RECURSIVE numbers(n) AS (
+                       VALUES (1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 10000
+                   )
+                   SELECT max(n) FROM numbers";
+        let deadline = Instant::now();
+        {
+            let guard =
+                SqliteOperationDeadline::new(&mut connection, deadline, Duration::ZERO).unwrap();
+            let error = guard
+                .0
+                .query_row(sql, [], |row| row.get::<_, i64>(0))
+                .unwrap_err();
+            assert!(matches!(
+                sqlite_operation_error(error, deadline),
+                MatchingDomainMetadataError::OperationTimedOut
+            ));
+        }
+        assert_eq!(
+            connection
+                .query_row(sql, [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            10000
+        );
     }
 
     #[test]
