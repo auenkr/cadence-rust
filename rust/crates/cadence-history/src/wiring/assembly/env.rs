@@ -233,7 +233,19 @@ impl HistoryEnv {
             Arc<dyn GoExecutionStore>,
             Arc<dyn GoHistoryV2Store>,
             Arc<dyn crate::wiring::persistence::visibility::VisibilityWriter>,
-        ) = if let Some(c) = stores.history_cassandra.clone() {
+        ) = if let Some(m) = stores.history_mongodb.as_ref() {
+            let visibility = stores
+                .mongodb_visibility
+                .clone()
+                .ok_or_else(|| anyhow::anyhow!("MongoDB requires a basic visibility store"))?;
+            (
+                m.executions.clone(),
+                m.history_v2.clone(),
+                Arc::new(
+                    crate::wiring::persistence::visibility::MongoVisibilityWriter::new(visibility),
+                ),
+            )
+        } else if let Some(c) = stores.history_cassandra.clone() {
             (
                 c.executions,
                 c.history_v2,
@@ -266,6 +278,16 @@ impl HistoryEnv {
                 ),
             )
         };
+        let visibility = stores
+            .mongodb_visibility
+            .as_ref()
+            .map_or(visibility, |store| {
+                Arc::new(
+                    crate::wiring::persistence::visibility::MongoVisibilityWriter::new(
+                        store.clone(),
+                    ),
+                )
+            });
         let visibility = super::visibility_wiring::build_visibility_writer(
             visibility,
             &advanced_visibility_store,
@@ -337,26 +359,41 @@ impl HistoryEnv {
         let (task_dlq_manager, task_dlq_writer): (
             Arc<dyn HistoryTaskDLQManager>,
             Arc<dyn TaskDLQWriter>,
-        ) = match stores.history_cassandra.as_ref() {
-            Some(cassandra) => {
-                let encoding = dynamic_client
-                    .as_ref()
-                    .map(|client| {
-                        Collection::new(client.clone())
-                            .prop("history.serializationEncoding", "thriftrw".to_owned())
+        ) = if stores.history_mongodb.is_some() || stores.history_cassandra.is_some() {
+            let encoding = dynamic_client
+                .as_ref()
+                .map(|client| {
+                    Collection::new(client.clone())
+                        .prop("history.serializationEncoding", "thriftrw".to_owned())
+                })
+                .unwrap_or_else(|| Arc::new(|| "thriftrw".to_owned()));
+            let manager = stores
+                .history_mongodb
+                .as_ref()
+                .map(|mongodb| {
+                    CassandraHistoryTaskDlqManager::mongodb(
+                        mongodb.task_dlq.clone(),
+                        persistence_limiter.clone(),
+                        encoding.clone(),
+                    )
+                })
+                .or_else(|| {
+                    stores.history_cassandra.as_ref().map(|cassandra| {
+                        CassandraHistoryTaskDlqManager::new(
+                            cassandra.task_dlq.clone(),
+                            persistence_limiter.clone(),
+                            encoding,
+                        )
                     })
-                    .unwrap_or_else(|| Arc::new(|| "thriftrw".to_owned()));
-                let manager = Arc::new(CassandraHistoryTaskDlqManager::new(
-                    cassandra.task_dlq.clone(),
-                    persistence_limiter.clone(),
-                    encoding,
-                ));
-                (manager.clone(), manager)
-            }
-            None => (
+                })
+                .ok_or_else(|| anyhow::anyhow!("History task DLQ store is missing"))?;
+            let manager = Arc::new(manager);
+            (manager.clone(), manager)
+        } else {
+            (
                 Arc::new(SqlHistoryTaskDLQManager),
                 Arc::new(SqlTaskDlqWriter),
-            ),
+            )
         };
         let persistence = HistoryPersistence {
             task_dlq_manager,

@@ -1,0 +1,19 @@
+run: https://github.com/auenkr/cadence-rust/actions/runs/48208343588
+head: 8a0926479a90b5ffa173c3010ecf4a5986bf13e0
+Go reference: 1942827eba428917911824b8b701d0ff9861fb73
+conclusion: success
+dispatch input: mongodb_persistence=true
+Rust mongodb_interop SHA256: ec10392c471be33266950eb64728e3162829474394c3b27ba1af4c8ed33d728b
+
+clippy.exit: 0
+rust-build.exit: 0
+rust-interop.exit: 0
+rust-restart.exit: 0
+rust-standalone.exit: 0
+go-build.exit: 0
+go-seed.exit: 0
+go-verify.exit: 0
+
+Before restart, five replica-set tests passed for config version concurrency, domain notification CAS, Go config interoperability, Matching tasks, and workflow stores. The workflow store test covers shard ownership, mutable state, history, task categories, replication DLQs, visibility, and semaphores.
+After restart, the workflow store persistence test passed.
+A separate standalone instance accepted config reads and writes and rejected Matching workflow storage at startup with MongoTopologyError::ReplicaSetRequired.

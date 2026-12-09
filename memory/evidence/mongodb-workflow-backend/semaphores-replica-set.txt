@@ -1,0 +1,27 @@
+run https://github.com/auenkr/cadence-rust/actions/runs/48206060298
+conclusion success
+head 3d4229d32c577593c920562b9571e8b7e1bcffb1
+Go source 1942827eba428917911824b8b701d0ff9861fb73
+028b95a995c3d386fde1b07eb2f4af57138ee6b5a269d25a15055bf29b14524f  mongodb_interop-eed4e52559d2ac12
+clippy exit 0
+rust-build exit 0
+rust-interop exit 0
+rust-restart exit 0
+go-build exit 0
+go-seed exit 0
+go-verify exit 0
+
+running 5 tests
+test mongodb_config_bindings_preserve_versions_across_clients ... ok
+test mongodb_domain_notifications ... ok
+test mongodb_go_interop ... ok
+test mongodb_matching_tasks ... ok
+test mongodb_workflow_stores ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.05s
+
+
+running 1 test
+test mongodb_workflow_stores_after_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.31s

@@ -746,33 +746,10 @@ async fn run_with_lifecycle(
                     };
                     update_retry_attempts_cfg = store.update_retry_attempts;
                     let persistence = cfg.persistence.clone();
-                    let cluster_name = String::new();
                     let created = tokio::task::spawn_blocking(move || {
-                        let stores = crate::matching_task_store::open_configured_default_store(
-                            &persistence,
-                            &cluster_name,
-                            std::sync::Arc::new(|| false),
-                            std::sync::Arc::new(|| "thriftrw".to_string()),
-                            false,
-                        )
-                        .map_err(|e| e.to_string())?;
-                        let task_store = stores.task_store;
-                        let write_store = task_store.clone();
-                        let fetch: cadence_persistence::config_store::ConfigRowFetcher =
-                            std::sync::Arc::new(move |row_type| {
-                                cadence_persistence::matching_task_store::MatchingTaskStore::fetch_latest_config(
-                                    &*task_store,
-                                    row_type,
-                                )
-                            });
-                        let write: cadence_persistence::config_store::ConfigRowWriter =
-                            std::sync::Arc::new(move |row_type, row| {
-                                cadence_persistence::matching_task_store::MatchingTaskStore::insert_config(
-                                    &*write_store,
-                                    row_type,
-                                    row,
-                                )
-                            });
+                        let (fetch, write) =
+                            crate::matching_task_store::open_config_store(&persistence, &store)
+                                .map_err(|e| e.to_string())?;
                         let client = cadence_persistence::config_store::ConfigStoreClient::new(
                             &client_config,
                             fetch.clone(),
@@ -1741,6 +1718,12 @@ async fn run_with_lifecycle(
 
                 state.admin.workflow_deletion =
                     configured_matching_stores.as_ref().and_then(|stores| {
+                        if let Some(mongodb) = stores.history_mongodb.as_ref() {
+                            return Some(WorkflowDeletionStores {
+                                executions: mongodb.executions.clone(),
+                                history: mongodb.history_v2.clone(),
+                            });
+                        }
                         if let Some(cassandra) = stores.history_cassandra.as_ref() {
                             return Some(WorkflowDeletionStores {
                                 executions: cassandra.executions.clone(),

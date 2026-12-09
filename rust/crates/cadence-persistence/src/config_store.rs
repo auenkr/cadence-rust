@@ -34,6 +34,8 @@ pub struct ConfigStoreRow {
 pub type ConfigRowFetcher =
     Arc<dyn Fn(i32) -> Result<Option<ConfigStoreRow>, String> + Send + Sync>;
 
+pub type ConfigStoreBindings = (ConfigRowFetcher, ConfigRowWriter);
+
 /// Go `csc.ClientConfig`, durations in nanoseconds like `time.Duration`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientConfig {

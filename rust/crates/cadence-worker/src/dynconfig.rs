@@ -22,10 +22,47 @@ impl std::fmt::Debug for WorkerDynamicConfig {
 }
 
 impl WorkerDynamicConfig {
-    /// Load the configured file-based client; other providers fall back to defaults.
+    /// Load the configured file-based client or a dedicated MongoDB config store.
     pub fn load(svc: &Config) -> anyhow::Result<Self> {
         let this = Self::default();
-        if let DynamicConfigProvider::FileBased(file) = svc.dynamic_config_provider()? {
+        let provider = svc.dynamic_config_provider()?;
+        if let DynamicConfigProvider::ConfigStore(config) = &provider {
+            if let Some((fetch, _)) = config.open_mongodb(&svc.persistence)? {
+                let config = cadence_persistence::config_store::ClientConfig {
+                    poll_interval: Duration::from_nanos(config.poll_interval_nanos as u64),
+                    update_retry_attempts: config.update_retry_attempts,
+                    fetch_timeout: Duration::from_nanos(config.fetch_timeout_nanos as u64),
+                    update_timeout: Duration::from_nanos(config.update_timeout_nanos as u64),
+                };
+                let client = Arc::new(
+                    cadence_persistence::config_store::ConfigStoreClient::new(&config, fetch)
+                        .map_err(anyhow::Error::msg)?,
+                );
+                let overlay = this.overlay.clone();
+                if let Some(snapshot) = client.snapshot() {
+                    *overlay.lock().unwrap_or_else(|e| e.into_inner()) =
+                        DynamicConfigOverlay::from_config_store(&snapshot);
+                }
+                if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                    handle.spawn(async move {
+                        loop {
+                            tokio::time::sleep(client.poll_interval()).await;
+                            let polling_client = client.clone();
+                            let snapshot = tokio::task::spawn_blocking(move || {
+                                polling_client.update().ok()?;
+                                polling_client.snapshot()
+                            })
+                            .await;
+                            if let Ok(Some(snapshot)) = snapshot {
+                                *overlay.lock().unwrap_or_else(|e| e.into_inner()) =
+                                    DynamicConfigOverlay::from_config_store(&snapshot);
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        if let DynamicConfigProvider::FileBased(file) = provider {
             let path = file.filepath.clone();
             let config = DynamicConfigOverlay::from_file(&path)
                 .map_err(|e| anyhow::anyhow!("loading dynamic config {path:?}: {e}"))?;

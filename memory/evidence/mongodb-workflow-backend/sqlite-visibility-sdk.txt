@@ -1,0 +1,14 @@
+run https://github.com/auenkr/cadence-rust/actions/runs/48205122456
+conclusion success
+head 6e77935824ad749359eb4f55bd9e8ea56c94b4dd
+35827ecd7e4753cc0c4dbc37b804231949588b68e8f1c5b517fa6f8416b3d5fb  cadence-server
+b26a111750cdf02c47d374c35bf6a3b5205e4af235f37bc94045dc99fd2ca2a2  cadence-history
+f6bc9bfbdbe791a5794ef2a00da38720cd30b8dbbb5acf2e7bf536463089f6db  cadence-worker
+samples cc365fe999740e61b1bca45816fedd5b6adaa876
+OK helloworld_ ~ complete
+OK timer_ ~ complete
+OK parentworkflow_ ~ complete
+signal id=signal_counter_972d9972-d22a-48d3-acfd-31c7d8ae2b23
+OK 2 helloworld completed
+MongoDB visibility row comparison before and after restart passed
+MongoDB dynamic config version and post-restart API read passed

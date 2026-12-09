@@ -1,0 +1,20 @@
+run: https://github.com/auenkr/cadence-rust/actions/runs/48208589965
+head: 3860d4bf1120fa4d010c84992f6ac59f3ef08767
+conclusion: success
+dispatch input: mongodb_workflow_store=true
+SDK samples: cc365fe999740e61b1bca45816fedd5b6adaa876
+cargo-build.exit: 0
+samples.exit: 0
+
+Rust service SHA256:
+39bda85234f06562a22f4a72cd60737e000d6a99403585aa8f2d1e4bae4fde90  cadence-server
+4be5a1a49355ec2b7f442f1fc2491088bdd8fce344e5a9fe154cdcbf6b848fed  cadence-history
+315497e05b56209f7a4667fe516f4c006116ee442a280676cf0d506cccb66643  cadence-worker
+
+MongoDB was the workflow and basic visibility datastore. The SQLite schema step was skipped and the final check found no SQLite database files.
+Hello World, timer, child workflow and signal SDK checks passed. A second Hello World completed after MongoDB and the Rust services restarted.
+The persisted execution checkpoint for helloworld_d56f318a-f66d-4447-997e-99467c98c00e matched before and after restart. Shard 3 and next event ID 12 were unchanged. The checkpoint required History node and Matching queue documents.
+
+Recovery workflow: signal_counter_3c4a06e4-4928-4561-8521-bdc795c8f9a1
+The SDK worker finished decision event 4. The gate stopped and verified exit of that worker, then published channelA and channelB signals with payload 3. Before restart the history showed the signals at events 5 and 7 and only one completed decision.
+After restarting the database, Rust services and SDK worker, the same workflow history showed both signals and a new DecisionTaskCompleted at event 11.

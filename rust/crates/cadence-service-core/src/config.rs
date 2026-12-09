@@ -495,6 +495,9 @@ pub struct DynamicConfigClientConfig {
 /// Durations are nanoseconds, as Go's `time.Duration`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfigStoreClientConfig {
+    /// Rust extension for a dedicated MongoDB cluster configuration datastore.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub datastore: String,
     #[serde(default, rename = "pollInterval", deserialize_with = "de_go_duration")]
     pub poll_interval_nanos: i64,
     #[serde(default, rename = "updateRetryAttempts")]
@@ -521,6 +524,7 @@ impl ConfigStoreClientConfig {
     /// Go `defaultConfigValues` (`configstore/config_store_client.go:66-71`).
     pub fn go_defaults() -> Self {
         Self {
+            datastore: String::new(),
             poll_interval_nanos: 10_000_000_000,
             update_retry_attempts: 1,
             fetch_timeout_nanos: 2,
@@ -543,6 +547,23 @@ impl ConfigStoreClientConfig {
             return Err("UpdateTimeout must be positive".into());
         }
         Ok(())
+    }
+
+    pub fn open_mongodb(
+        &self,
+        persistence: &PersistenceConfig,
+    ) -> anyhow::Result<Option<cadence_persistence::config_store::ConfigStoreBindings>> {
+        let Some(nosql) = persistence.mongodb_config_store(&self.datastore)? else {
+            return Ok(None);
+        };
+        let db = cadence_persistence::mongodb::MongoDb::connect(
+            &nosql.hosts,
+            nosql.port,
+            &nosql.user,
+            &nosql.password,
+            &nosql.keyspace,
+        )?;
+        Ok(Some(db.config_bindings()?))
     }
 }
 
@@ -585,11 +606,14 @@ impl Config {
             }
             "filebased" => DynamicConfigProvider::FileBased(&modern.file_based),
             "configstore" => {
-                DynamicConfigProvider::ConfigStore(if modern.config_store.validate().is_ok() {
-                    modern.config_store.clone()
+                if modern.config_store.datastore.is_empty()
+                    && modern.config_store.validate().is_err()
+                {
+                    DynamicConfigProvider::ConfigStore(ConfigStoreClientConfig::go_defaults())
                 } else {
-                    ConfigStoreClientConfig::go_defaults()
-                })
+                    modern.config_store.validate().map_err(anyhow::Error::msg)?;
+                    DynamicConfigProvider::ConfigStore(modern.config_store.clone())
+                }
             }
             "openfeature" => DynamicConfigProvider::OpenFeature(&modern.open_feature),
             client => {
@@ -951,6 +975,88 @@ pub struct ShardedNosqlConfig {
 }
 
 impl PersistenceConfig {
+    pub fn validate_mongodb_roles(&self) -> Result<(), MongoDatastoreError> {
+        if self
+            .datastores
+            .get(&self.advanced_visibility_store)
+            .and_then(|store| store.nosql.as_ref())
+            .is_some_and(|nosql| nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME)
+        {
+            return Err(MongoDatastoreError::UnsupportedRole {
+                store: self.advanced_visibility_store.clone(),
+                role: "advancedVisibilityStore",
+            });
+        }
+        let visibility = self.mongodb_visibility_config()?;
+        if self
+            .datastores
+            .get(&self.default_store)
+            .and_then(|store| store.nosql.as_ref())
+            .is_some_and(|nosql| nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME)
+            && !self.visibility_store.is_empty()
+            && visibility.is_none()
+        {
+            return Err(MongoDatastoreError::UnsupportedRole {
+                store: self.visibility_store.clone(),
+                role: "visibilityStore",
+            });
+        }
+        Ok(())
+    }
+
+    pub fn mongodb_visibility_config(&self) -> Result<Option<&NosqlConfig>, MongoDatastoreError> {
+        let Some(store) = self.datastores.get(&self.visibility_store) else {
+            return Ok(None);
+        };
+        let Some(nosql) = store
+            .nosql
+            .as_ref()
+            .filter(|n| n.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME)
+        else {
+            return Ok(None);
+        };
+        if store.cassandra.is_some()
+            || store.sql.is_some()
+            || store.sharded_nosql.is_some()
+            || store.elasticsearch.is_some()
+            || store.pinot.is_some()
+        {
+            return Err(MongoDatastoreError::InvalidVisibilityStore(
+                self.visibility_store.clone(),
+            ));
+        }
+        Ok(Some(nosql))
+    }
+
+    fn mongodb_config_store(
+        &self,
+        name: &str,
+    ) -> Result<Option<&NosqlConfig>, MongoDatastoreError> {
+        if name.is_empty() {
+            return Ok(None);
+        }
+        self.validate_mongodb_roles()?;
+        if name == self.visibility_store || name == self.default_store {
+            return Err(MongoDatastoreError::InvalidConfigStore(name.into()));
+        }
+        let store = self
+            .datastores
+            .get(name)
+            .ok_or_else(|| MongoDatastoreError::MissingConfigStore(name.into()))?;
+        if let Some(nosql) = store.nosql.as_ref().filter(|nosql| {
+            nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME
+                && store.cassandra.is_none()
+                && store.sql.is_none()
+                && store.sharded_nosql.is_none()
+                && store.elasticsearch.is_none()
+                && store.pinot.is_none()
+        }) {
+            Ok(Some(nosql))
+        } else {
+            Err(MongoDatastoreError::InvalidConfigStore(name.into()))
+        }
+    }
+
     /// Resolve the datastore name used by Go's persistence client for a
     /// manager role. Workflow execution, history, domains, and metadata use
     /// `defaultStore`; the database visibility manager exists only when
@@ -1093,6 +1199,20 @@ pub enum PersistenceStoreRole {
     History,
     Execution,
     Visibility,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum MongoDatastoreError {
+    #[error("MongoDB datastore {store:?} does not support persistence.{role}")]
+    UnsupportedRole { store: String, role: &'static str },
+    #[error("dynamicconfig.configstore.datastore {0:?} is missing from persistence.datastores")]
+    MissingConfigStore(String),
+    #[error(
+        "dynamicconfig.configstore.datastore {0:?} must be a dedicated MongoDB NoSQL datastore"
+    )]
+    InvalidConfigStore(String),
+    #[error("persistence.visibilityStore {0:?} must specify a single MongoDB NoSQL backend")]
+    InvalidVisibilityStore(String),
 }
 
 fn validate_sql(sql: &SqlConfig, advanced_only: bool) -> Result<(), String> {
@@ -1475,6 +1595,11 @@ impl Config {
 
     pub fn validate(&self) -> anyhow::Result<()> {
         self.validate_metric_migrations()?;
+        self.persistence.validate_mongodb_roles()?;
+        if self.dynamic_config.client == "configstore" {
+            self.persistence
+                .mongodb_config_store(&self.dynamic_config.config_store.datastore)?;
+        }
         if self.persistence.num_history_shards < 0 {
             anyhow::bail!("numHistoryShards cannot be negative");
         }
@@ -1778,6 +1903,57 @@ mod tests {
         assert!(matches!(
             feature.dynamic_config_provider(),
             Ok(DynamicConfigProvider::OpenFeature(f)) if f.provider_name == "unleash" && f.provider.is_some()
+        ));
+    }
+
+    #[test]
+    fn mongodb_is_only_selectable_as_a_dedicated_config_store() {
+        let config = Config::from_yaml(
+            r#"
+dynamicconfig:
+  client: configstore
+  configstore:
+    datastore: settings
+    pollInterval: 2s
+    FetchTimeout: 500ms
+    UpdateTimeout: 500ms
+persistence:
+  defaultStore: primary
+  visibilityStore: primary
+  datastores:
+    primary: {nosql: {pluginName: cassandra}}
+    settings: {nosql: {pluginName: mongodb, keyspace: cadence_config}}
+"#,
+        )
+        .unwrap();
+        let DynamicConfigProvider::ConfigStore(client) = config.dynamic_config_provider().unwrap()
+        else {
+            panic!("expected the configstore provider");
+        };
+        assert_eq!(client.datastore, "settings");
+        assert_eq!(
+            config
+                .persistence
+                .mongodb_config_store(&client.datastore)
+                .unwrap()
+                .unwrap()
+                .keyspace,
+            "cadence_config",
+        );
+        let mut persistence = config.persistence;
+        persistence.visibility_store = "settings".into();
+        assert!(persistence.mongodb_visibility_config().unwrap().is_some());
+        assert!(matches!(
+            persistence.mongodb_config_store(&client.datastore),
+            Err(MongoDatastoreError::InvalidConfigStore(_))
+        ));
+        persistence.advanced_visibility_store = "settings".into();
+        assert!(matches!(
+            persistence.validate_mongodb_roles(),
+            Err(MongoDatastoreError::UnsupportedRole {
+                role: "advancedVisibilityStore",
+                ..
+            })
         ));
     }
 
