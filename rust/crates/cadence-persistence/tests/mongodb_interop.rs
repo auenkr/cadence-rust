@@ -599,6 +599,9 @@ async fn mongodb_workflow_stores_after_restart() {
             .run_id,
         WORKFLOW_RUN_ID
     );
+    assert!(executions.get_active_cluster_selection_policy(
+        3, WORKFLOW_DOMAIN_ID, WORKFLOW_ID, WORKFLOW_RUN_ID,
+    ).await.unwrap().is_none());
     use cadence_persistence::mongodb::MongoHistoryNodeStore;
     let reader = MongoHistoryNodeStore::new(history, executions);
     let domain = uuid::Uuid::parse_str(WORKFLOW_DOMAIN_ID).unwrap();
@@ -1020,9 +1023,15 @@ async fn exercise_history_tasks(db: &MongoDb) {
     assert!(second.next_page_token.is_empty());
     tasks.complete(3, timer, 21, 1000).await.unwrap();
     assert_eq!(
-        tasks.get_page(query).await.unwrap().tasks,
+        tasks.get_page(query.clone()).await.unwrap().tasks,
         vec![task(22, 1000)]
     );
+    tasks.complete_batch(3, query.category.clone(), vec![(22, 1001), (21, 1000)])
+        .await.unwrap();
+    assert_eq!(tasks.get_page(query.clone()).await.unwrap().tasks, vec![task(22, 1000)]);
+    tasks.complete_batch(3, query.category.clone(), vec![(22, 1000)])
+        .await.unwrap();
+    assert!(tasks.get_page(query).await.unwrap().tasks.is_empty());
 }
 
 const WORKFLOW_DOMAIN_ID: &str = "74b29dbc-4b59-4d94-bd7a-060b60a8e290";
@@ -1086,7 +1095,8 @@ async fn exercise_workflow_mutations(db: &MongoDb) {
     use cadence_persistence::{
         history_contract::{
             CreateWorkflowExecutionRequest, CreateWorkflowMode, DataBlob, HistoryTaskCategory,
-            KeyedBlob, PersistenceError, Task, UpdateWorkflowExecutionRequest, UpdateWorkflowMode,
+            HistoryTaskKey, KeyedBlob, PersistenceError, SelectWorkflowTimerTasksRequest,
+            Task, UpdateWorkflowExecutionRequest, UpdateWorkflowMode,
             WorkflowExecutionInfo, WorkflowMutation, WorkflowRequest, WorkflowRequestMode,
             WorkflowSnapshot,
         },
@@ -1096,6 +1106,10 @@ async fn exercise_workflow_mutations(db: &MongoDb) {
     };
     let store = MongoWorkflowStore::open(db, Encoding::ThriftRW).unwrap();
     let task_store = MongoHistoryTaskStore::open(db).unwrap();
+    let blob = DataBlob {
+        data: vec![0x59, 0xff],
+        encoding: "thriftrw".into(),
+    };
     let info = WorkflowExecutionInfo {
         domain_id: WORKFLOW_DOMAIN_ID.into(),
         workflow_id: WORKFLOW_ID.into(),
@@ -1103,11 +1117,8 @@ async fn exercise_workflow_mutations(db: &MongoDb) {
         state: 1,
         next_event_id: 2,
         start_time_unix_nanos: 1_234_567_890,
+        active_cluster_selection_policy: Some(blob.clone()),
         ..Default::default()
-    };
-    let blob = DataBlob {
-        data: vec![0x59, 0xff],
-        encoding: "thriftrw".into(),
     };
     let create = CreateWorkflowExecutionRequest {
         shard_id: 3,
@@ -1121,6 +1132,7 @@ async fn exercise_workflow_mutations(db: &MongoDb) {
                 key: 5,
                 value: blob.clone(),
             }],
+            workflow_timer_tasks: vec![HistoryTaskKey { task_id: 8, version: 5 }],
             ..Default::default()
         },
         workflow_request_mode: WorkflowRequestMode::New,
@@ -1141,6 +1153,18 @@ async fn exercise_workflow_mutations(db: &MongoDb) {
     let mut second = create;
     second.new_workflow_snapshot.execution_info.workflow_id = WORKFLOW_ID_SECOND.into();
     store.create_workflow_execution(second).await.unwrap();
+    assert_eq!(store.get_active_cluster_selection_policy(
+        3, WORKFLOW_DOMAIN_ID, WORKFLOW_ID, WORKFLOW_RUN_ID,
+    ).await.unwrap(), Some(blob.clone()));
+    store.delete_active_cluster_selection_policy(
+        3, WORKFLOW_DOMAIN_ID, WORKFLOW_ID, WORKFLOW_RUN_ID,
+    ).await.unwrap();
+    assert_eq!(store.select_workflow_timer_tasks(SelectWorkflowTimerTasksRequest {
+        shard_id: 3,
+        domain_id: WORKFLOW_DOMAIN_ID.into(),
+        workflow_id: WORKFLOW_ID.into(),
+        run_id: WORKFLOW_RUN_ID.into(),
+    }).await.unwrap(), [HistoryTaskKey { task_id: 8, version: 5 }]);
     let mut update = UpdateWorkflowExecutionRequest {
         shard_id: 3,
         range_id: 2,
