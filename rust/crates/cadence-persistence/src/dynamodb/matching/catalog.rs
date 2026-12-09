@@ -153,9 +153,8 @@ impl DynamoMatchingTaskStore {
         self.ensure_catalog().await.map_err(as_legacy)?;
         let limit = page_size.saturating_add(1);
         let mut items = Vec::new();
-        let mut lower = token.map(|token| {
-            catalog_bound(token.domain_id, token.name.as_bytes(), token.task_type)
-        });
+        let mut lower = token
+            .map(|token| catalog_bound(token.domain_id, token.name.as_bytes(), token.task_type));
         let mut cursor = None;
         'query: while items.len() < limit {
             let mut query = self
@@ -166,7 +165,7 @@ impl DynamoMatchingTaskStore {
             if let Some(lower) = &lower {
                 query = query
                     .key_condition_expression("pk = :pk AND sk > :after")
-                    .expression_attribute_values(":after", string(lower));
+                    .expression_attribute_values(":after", string(lower.as_str()));
             }
             let page = query
                 .send()
@@ -175,15 +174,20 @@ impl DynamoMatchingTaskStore {
                 .map_err(as_legacy)?;
 
             for row in page.items.unwrap_or_default() {
-                let sk = get_str(&row, "sk").map_err(BytesError::from).map_err(as_legacy)?;
+                let sk = get_str(&row, "sk")
+                    .map_err(BytesError::from)
+                    .map_err(as_legacy)?;
                 if let Some((prefix, _)) = sk.split_once('~') {
-                    items.extend(self.long_name_page(prefix, token, limit - items.len()).await?);
+                    items.extend(
+                        self.long_name_page(prefix, token, limit - items.len())
+                            .await?,
+                    );
                     // Every suffix in this group is a hex digest.
                     lower = Some(format!("{prefix}~g"));
                     cursor = None;
                     continue 'query;
                 }
-                if let Some(item) = self.read_catalog_item(row).await? {
+                if let Some(item) = self.read_catalog_item(row, None).await? {
                     items.push(item);
                 }
             }
@@ -194,12 +198,15 @@ impl DynamoMatchingTaskStore {
         }
         let has_more = items.len() > page_size;
         items.truncate(page_size);
-        let next = items.last().filter(|_| has_more).map(|item| TaskListPageToken {
-            shard_id: 0,
-            domain_id: item.key.domain_id,
-            name: item.key.name.clone(),
-            task_type: item.key.task_type,
-        });
+        let next = items
+            .last()
+            .filter(|_| has_more)
+            .map(|item| TaskListPageToken {
+                shard_id: 0,
+                domain_id: item.key.domain_id,
+                name: item.key.name.clone(),
+                task_type: item.key.task_type,
+            });
         Ok(ListTaskListPage { items, next })
     }
 
@@ -226,13 +233,7 @@ impl DynamoMatchingTaskStore {
                 .map_err(BytesError::from)
                 .map_err(as_legacy)?;
             for row in page.items.unwrap_or_default() {
-                if let Some(item) = self.read_catalog_item(row).await? {
-                    let position = (item.key.domain_id, item.key.name.as_str(), item.key.task_type);
-                    if token.is_some_and(|token| {
-                        position <= (token.domain_id, token.name.as_str(), token.task_type)
-                    }) {
-                        continue;
-                    }
+                if let Some(item) = self.read_catalog_item(row, token).await? {
                     items.insert((item.key.name.clone(), item.key.task_type), item);
                     if items.len() > limit {
                         items.pop_last();
@@ -246,9 +247,19 @@ impl DynamoMatchingTaskStore {
         }
     }
 
-    async fn read_catalog_item(&self, mut row: Item) -> legacy::Result<Option<TaskListListItem>> {
+    async fn read_catalog_item(
+        &self,
+        mut row: Item,
+        token: Option<&TaskListPageToken>,
+    ) -> legacy::Result<Option<TaskListListItem>> {
         let queue = decode_key(&mut row).map_err(as_legacy)?;
         let key = TaskListKey::try_from(&queue).map_err(utf8)?;
+        let position = (key.domain_id, key.name.as_str(), key.task_type);
+        if token.is_some_and(|token| {
+            position <= (token.domain_id, token.name.as_str(), token.task_type)
+        }) {
+            return Ok(None);
+        }
         match self.get_list(&queue_pk(&queue)).await {
             Ok(value) => Ok(Some(TaskListListItem {
                 key,
