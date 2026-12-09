@@ -326,9 +326,9 @@ def main():
                         identities[service]["network_addresses"] = json.loads(subprocess.check_output(
                             ["docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", container],
                             text=True))
-                        run(["docker", "exec", container, "sh", "-c",
-                             "awk '/^[[:space:]]*(databaseName|maxConns|maxIdleConns|maxConnLifetime):/'
-                             " {print}' /etc/cadence/config/docker.yaml"],
+                        run(["docker", "exec", container, "awk",
+                             "/^[[:space:]]*(databaseName|maxConns|maxIdleConns|maxConnLifetime):/",
+                             "/etc/cadence/config/docker.yaml"],
                             f"pool-config-{rep:02d}-{arm}-{service}")
                     run(["docker", "top", container, "-eo", "pid,comm,args"], f"process-{rep:02d}-{arm}-{service}")
                 database = subprocess.check_output(["docker", "compose", "-p", PROJECT, "ps", "-q", db_service], cwd=ROOT, env=arm_env, text=True).strip()
