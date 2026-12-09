@@ -23,7 +23,7 @@ gh workflow run dynamodb-failover.yml --repo auenkr/cadence-rust --ref t3/dynamo
 
 | Run | Exact head | Conclusion |
 | --- | --- | --- |
-| [Fresh workspace and DynamoDB Local restart](https://github.com/auenkr/cadence-rust/actions/runs/48229551543) | `b2364d5b1336e4bd4079284a46a9de634fb2d997` | Pending |
+| [Fresh workspace and DynamoDB Local restart](https://github.com/auenkr/cadence-rust/actions/runs/48229551543) | `b2364d5b1336e4bd4079284a46a9de634fb2d997` | Success. Formatting, uncached workspace Clippy, workspace tests, both DynamoDB restart fixtures and the remaining compatibility checks passed. |
 | [Native DynamoDB planned failover](https://github.com/auenkr/cadence-rust/actions/runs/48229551693) | `b2364d5b1336e4bd4079284a46a9de634fb2d997` | Success. All 48 checks passed. |
 
 The restart fixture directly exercises the cross-cluster persistence API.
@@ -32,6 +32,13 @@ It imports retained batches for two targets with overlapping task IDs and
 ordered bounded reads without decoding the old batch, recovery of a stale
 reservation, replay after acknowledgement, conflicting replay, and target
 and shard isolation. [Worker fixture and prior validation](history-dynamodb-cross-cluster-index-20261209.md).
+
+| Restart test binary | SHA256 | Write / read |
+| --- | --- | --- |
+| `dynamodb_local` | `33053fbfd150d0773229168cca558010be23cb8a682c09cf473febdcf6070a09` | 25.67 s / 60.81 s |
+| `cadence_persistence` staging recovery | `9dda8d2a0715744ca53ba4d3e16dc47b2ebba1eb48a1be9a55ffbab1fac80366` | 0.35 s / 32.53 s |
+
+All six build, write and read exit codes were 0.
 
 The live gate uses two healthy Rust clusters backed by separate native
 tables in DynamoDB Local. It registers a global domain with one active
@@ -62,10 +69,11 @@ Drain legacy processes that write or acknowledge cross-cluster tasks
 before any upgraded History process performs a cross-cluster task read
 or write on a shard. The first indexed read or write imports that shard's
 retained batches for every target and publishes the activation marker only
-if the legacy revision matches. Existing acknowledgements apply during import. Acknowledgements
-written before activation also carry forward. Keep all History writers on
-the upgraded code after activation. A pre-index process would miss new
-indexed tasks and could write legacy batches after the activation marker.
+if the legacy revision matches. Existing acknowledgements apply during
+import. Acknowledgements written before activation also carry forward.
+Keep all History writers on the upgraded code after activation. A pre-index
+process would miss new indexed tasks and could write legacy batches after
+the activation marker.
 Retain the legacy batches and committed payload chunks. The base
 candidate's separate ordinary History index and Matching catalog rollout
 requirements still apply. [Base rollout](dynamodb-large-record-integration-20261209.md).
