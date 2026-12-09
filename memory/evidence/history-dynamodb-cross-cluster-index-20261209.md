@@ -34,3 +34,8 @@ pending partition to verify only two rows remain.
 ```sh
 gh workflow run rust-ci.yml --ref t3/history-cross-cluster-queue-index -f clean_target=true -f dynamodb_local=true
 ```
+
+| Run | Exact head | Conclusion |
+| --- | --- | --- |
+| [Hosted formatting](https://github.com/auenkr/cadence-rust/actions/runs/48224496599) | `f682c4cabc7bd0cba4e1caa11e6cdbcab1b70ae2` | Success. Applied the workflow's formatting patch. |
+| [First clean workspace attempt](https://github.com/auenkr/cadence-rust/actions/runs/48224581901) | `dc5657a556b7b9d9c64c8e2cd245dc866c63615a` | Formatting passed. Clippy found a missing `Task` import in the shared index. The restart step was skipped. |

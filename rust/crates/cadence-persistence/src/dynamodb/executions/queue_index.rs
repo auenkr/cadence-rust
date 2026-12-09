@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use aws_sdk_dynamodb::types::{ConditionCheck, Delete, Put, TransactWriteItem};
 
-use crate::history_contract::{HistoryTaskCategory, PersistenceError};
+use crate::history_contract::{HistoryTaskCategory, PersistenceError, Task};
 use crate::history_task_sql::{HistoryTaskPage, HistoryTaskQuery};
 
 use super::super::publish::{
