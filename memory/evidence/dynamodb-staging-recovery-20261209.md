@@ -58,9 +58,16 @@ recovery is tracked separately.
   point and failed the existing
   `matching_mysql::tests::timed_domain_query_cancels_a_stalled_mysql_handshake`
   fixture while waiting for a loopback handshake. The focused run below
-  passed both tests. A third clean attempt uses the same source SHA.
+  passed both tests.
   [Attempt 1](https://github.com/auenkr/cadence-rust/actions/runs/48218738678/attempts/1)
   [Attempt 2](https://github.com/auenkr/cadence-rust/actions/runs/48218738678/attempts/2)
+- The third attempt at the same source SHA finished successfully.
+  Workspace formatting, clean-target workspace clippy, workspace tests,
+  the DynamoDB Local gate and the additional repository checks passed. Both Local binaries exited 0 in the write and read phases, and the
+  staging read phase took 32.37 seconds. Staging test binary SHA256
+  `596c3dd6823692725ad07aa2894cd7a17396288bd77a3299adad96bb09bfe732`.
+  Existing restart test binary SHA256
+  `e55f8de37f36544c9cae4463347c740fef2cf29c0c5b6de2386b02b2c7206c36`.
   [Attempt 3](https://github.com/auenkr/cadence-rust/actions/runs/48218738678/attempts/3)
 - The focused clean-target `cadence-persistence` run at
   `601b94de96d0a808d6b5d872deb793d0c808c128` finished successfully,
