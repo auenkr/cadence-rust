@@ -72,7 +72,7 @@ The runs below use `ed6efe0eff5f2704bd5c08e47ba05a3c80cff297` with the same Rust
 | --- | --- | --- |
 | [48397203553](https://github.com/auenkr/cadence-rust/actions/runs/48397203553) | Fresh uncached Clippy followed by workspace tests | Success |
 | [48397204659](https://github.com/auenkr/cadence-rust/actions/runs/48397204659) | MySQL mixed SDK and two-host History recovery, Go Worker, idle 20 | Success |
-| [48397203499](https://github.com/auenkr/cadence-rust/actions/runs/48397203499) | MySQL 900-second restart/fault soak, Go Worker, idle 20 | In progress |
+| [48397203499](https://github.com/auenkr/cadence-rust/actions/runs/48397203499) | MySQL 900-second restart/fault soak, Go Worker, idle 20 | Success |
 
 [48397363499](https://github.com/auenkr/cadence-rust/actions/runs/48397363499) was dispatched at `a29eb89ac7003e4719fe3c2db250b3aa6b38af3b`, also with the same Rust tree. It runs the stock MySQL open-loop interoperability smoke with Go Frontend, Matching and Worker in both arms. The Rust arm has standalone Rust History and no running Go History. It uses the stock pool settings and is separate from the idle-20 recovery gates. The workflow bypasses the already full repository Actions cache for fresh builds.
 
@@ -86,3 +86,12 @@ The mixed MySQL lane passed all 434 checks. Two standalone Rust History hosts us
 | Frontend and Matching | `38d513aba70ce79a105f851f1e17b12de811f6b93b7d9d373036470bbf164467` |
 
 The isolated Go-peer SDK smoke passed. Each arm started and correctly completed 50 warmup and 150 measured workflows at 5 starts/s. Container identities match the manifest and show only History replaced in the Rust arm. Rust History SHA256 is `ec72f4129b170a703ecac8472d91114f99c553c155ad4439d73e4012234e0834`. The Go peers use `81ecf7bb947dbd268eed6cf76e7007f12288900a4552824e9d46568acba53d8b` and the SDK driver uses `0fb13a91209cef0d1922bf19119404a9e55c829bdc60d1084270c0c097731c42`. This run exercises interoperability at a fixed smoke load. [Go-peer artifact](https://github.com/auenkr/cadence-rust/actions/runs/48397363499/artifacts/16335820492)
+
+The restart soak passed all 52 checks. All 2,700 workflows completed with zero failures and zero in-flight workflows after drain. The gate killed both History hosts individually, restarted both gracefully, paused MySQL for 30 seconds, and killed and recovered Matching while SDK traffic continued. End-to-end p95 and p99 over the full fault window were 12.49 s and 36.48 s. The gate used idle 20 with max-open unset, and the built and launched binary hashes agree. [Restart artifact](https://github.com/auenkr/cadence-rust/actions/runs/48397203499/artifacts/16335622579)
+
+| Runtime | Restart soak SHA256 |
+| --- | --- |
+| History | `d4355a1998aad6be210dd26049493f802c8c30922442caffafff27202a7bbefb` |
+| Frontend and Matching | `a0e6accd3878040a6708d8aaf9233ff50907e848269aa95853b06d91cab551a9` |
+
+The branch retains the projection candidate and the reproducible comparison. The combined START and shard-lock implementation was rejected in the source audit. Benchmark evidence supports the narrower candidate under the measured workload, with the second control's throttling limiting the throughput estimate.
