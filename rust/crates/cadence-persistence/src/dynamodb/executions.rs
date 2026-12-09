@@ -166,7 +166,8 @@ impl DynamoExecutionStore {
                         .await?;
                 }
                 Ok(())
-            }.await;
+            }
+            .await;
             match planned {
                 Ok(()) => {}
                 Err(err) => {
@@ -507,7 +508,9 @@ impl DynamoExecutionStore {
         let partition = task_partition(shard);
         let mut start = None;
         loop {
-            let page = self.table.query(&partition)
+            let page = self
+                .table
+                .query(&partition)
                 .set_exclusive_start_key(start)
                 .send()
                 .await
@@ -519,7 +522,9 @@ impl DynamoExecutionStore {
                     if let Some(incoming) = tasks.0.get(&category) {
                         for task in group {
                             let key = task_position(&category, &task);
-                            if let Ok(index) = incoming.binary_search_by_key(&key, |task| task_position(&category, task)) {
+                            if let Ok(index) = incoming
+                                .binary_search_by_key(&key, |task| task_position(&category, task))
+                            {
                                 if incoming[index] != task {
                                     return Err(task_conflict(key));
                                 }

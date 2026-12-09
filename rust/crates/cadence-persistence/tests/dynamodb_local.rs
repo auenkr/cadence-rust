@@ -389,7 +389,12 @@ async fn write_executions(store: &DynamoExecutionStore) {
         Err(PersistenceError::ConditionFailed(detail)) if detail.contains("share key")
     ));
     assert_eq!(
-        store.get_workflow_execution(17, ALPHA, WORKFLOW, BETA).await.unwrap().execution_info.next_event_id,
+        store
+            .get_workflow_execution(17, ALPHA, WORKFLOW, BETA)
+            .await
+            .unwrap()
+            .execution_info
+            .next_event_id,
         3
     );
 
@@ -522,28 +527,45 @@ const INTERRUPTED_STAGE: &str = "history-stage#interrupted-test";
 
 async fn leave_interrupted_stage(client: &Client) {
     let stage = || AttributeValue::S(INTERRUPTED_STAGE.into());
-    client.put_item().table_name(TEST_TABLE)
+    client
+        .put_item()
+        .table_name(TEST_TABLE)
         .item("pk", stage())
         .item("sk", AttributeValue::S("guard".into()))
         .item("phase", AttributeValue::S("staging".into()))
         .item("opened", AttributeValue::N("1".into()))
-        .send().await.unwrap();
-    client.put_item().table_name(TEST_TABLE)
+        .send()
+        .await
+        .unwrap();
+    client
+        .put_item()
+        .table_name(TEST_TABLE)
         .item("pk", stage())
         .item("sk", AttributeValue::S("chunk#0000#0000".into()))
-        .item("data", AttributeValue::B(aws_sdk_dynamodb::primitives::Blob::new(b"orphan")))
-        .send().await.unwrap();
+        .item(
+            "data",
+            AttributeValue::B(aws_sdk_dynamodb::primitives::Blob::new(b"orphan")),
+        )
+        .send()
+        .await
+        .unwrap();
 }
 
 async fn reap_interrupted_stage(store: &DynamoExecutionStore, client: &Client) {
     store.reap_expired_stages(2).await.unwrap();
     store.reap_expired_stages(2).await.unwrap();
     for sk in ["guard", "chunk#0000#0000"] {
-        assert!(client.get_item().table_name(TEST_TABLE)
+        assert!(client
+            .get_item()
+            .table_name(TEST_TABLE)
             .consistent_read(true)
             .key("pk", AttributeValue::S(INTERRUPTED_STAGE.into()))
             .key("sk", AttributeValue::S(sk.into()))
-            .send().await.unwrap().item().is_none());
+            .send()
+            .await
+            .unwrap()
+            .item()
+            .is_none());
     }
 }
 
