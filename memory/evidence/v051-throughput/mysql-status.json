@@ -1,0 +1,569 @@
+{
+  "host": {
+    "runner_os": "Linux",
+    "runner_arch": "X64",
+    "github_runner": "ubuntu26",
+    "requests": 1500,
+    "warmup": 100,
+    "repetitions": 1,
+    "payload_bytes": 1024,
+    "concurrency": [
+      64,
+      128,
+      256
+    ],
+    "sticky_execution": false,
+    "shape": "echo",
+    "order": "alternates by repetition; each arm gets a new database",
+    "target_rate": 0,
+    "control_image": null,
+    "cpu_profile_services": [],
+    "sql_digest": false,
+    "mysql_status": true,
+    "database": "mysql:8.0",
+    "rust_services": [
+      "frontend",
+      "history",
+      "matching",
+      "worker"
+    ],
+    "service_images": {
+      "go": {
+        "frontend": "cadence-go:ci",
+        "matching": "cadence-go:ci",
+        "history": "cadence-go:ci",
+        "worker": "cadence-go:ci"
+      },
+      "rust": {
+        "frontend": "cadence-rust:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust:ci"
+      }
+    },
+    "transport": "TChannel",
+    "cpu_memory_limits": "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs"
+  },
+  "sources": {
+    "head": "5f55dd39dea670a320292e72cea96d255d982af8",
+    "go_tree": "1942827eba428917911824b8b701d0ff9861fb73",
+    "rust_tree": "37bd4dac437960a58e88866b9218adfe3d683a56",
+    "driver_tree": "782a7a145f51978f7dff9de365e0f7b8ff953c86",
+    "go_image": "sha256:ce36c1d9c0078deb66b0a2dcbb457378cd45742be88b77cda784f84181574912",
+    "rust_image": "sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5"
+  },
+  "metadata": {
+    "drivers.sha256": "b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7  ../../out/cadence-benchmark\n99fa6b519306aa8102d9dea7a898fbd784f558086355926b00b250016c06b8a9  ../../out/cadence-cli",
+    "go-binary.sha256": "1bacf2b3eb8ee224e235deb2f71b2178491f00cdc76cc986ea74e2a598aae98d  /usr/local/bin/cadence-server",
+    "rust-binary.sha256": "cd7e1bc3d149a74089ca7a0b34847544a89868e8d848dbbccd50e01c64f4e052  target/release/cadence-server\nae463f6090b79200008ed4a514a1bb9eab84631213401155c9dedf28abb0795e  target/release/cadence-history\n3aca7e6dd20afcaace5755e5e6a077b0c396264bbef6852dac887946fb34b8cf  target/release/cadence-worker\nae463f6090b79200008ed4a514a1bb9eab84631213401155c9dedf28abb0795e  /usr/local/bin/cadence-history\n3aca7e6dd20afcaace5755e5e6a077b0c396264bbef6852dac887946fb34b8cf  /usr/local/bin/cadence-worker\ncd7e1bc3d149a74089ca7a0b34847544a89868e8d848dbbccd50e01c64f4e052  /usr/local/bin/cadence-server-real",
+    "machine-spec.md": "## Machine spec\n- CPU model: AMD EPYC 7763 64-Core Processor\n- Cores/threads: 2 cores x 2 threads/core; sockets 1\n- nproc: 4\n- RAM: 15Gi\n- Disk (work dir): /dev/root       145G   69G   76G  48% /\n- Kernel: 7.0.0-1020-azure\n- OS: Ubuntu 26.04.1 LTS\n- Runner image: ubuntu26 20261129.15.1; runner name: GitHub Actions 1000012284\n- Database: mysql:8.0 sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b\n- Container limits (mem/cpu per service):\n          4     cpus: 1\n          1     cpus: 1.5\n          4     mem_limit: \"1468006400\"\n          1     mem_limit: \"1887436800\"\n- rust_services: frontend,matching,history,worker",
+    "published-image.txt": "linux/amd64 sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5 [\"auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5\"] {\"org.opencontainers.image.revision\":\"a66533a4959aaade2a209ef8a8789b04c36be6a8\"}"
+  },
+  "cells": [
+    {
+      "rep": 0,
+      "arm": "go",
+      "concurrency": 64,
+      "successes": 1500,
+      "errors": 0,
+      "workflows_per_s": 39.16479942297379,
+      "elapsed_s": 38.299698252,
+      "central_50pct_completions_s": 20.080190728,
+      "central_50pct_workflows_per_s": 37.35024284177705,
+      "p95_ms": 2276.714368,
+      "p99_ms": 2350.121698,
+      "slow_history_samples": 75,
+      "slow_median_fraction_waiting_for_decision_start": 0.9315884226467022,
+      "mysql_image": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "components": {
+        "frontend": {
+          "cpu_s_per_1000": 7.052162,
+          "average_cpu_cores": 0.2753225357027735,
+          "sampled_peak_mib": 44.5703125,
+          "throttled_s": 0.0
+        },
+        "matching": {
+          "cpu_s_per_1000": 4.696992666666667,
+          "average_cpu_cores": 0.1833746773207987,
+          "sampled_peak_mib": 34.5,
+          "throttled_s": 0.0
+        },
+        "history": {
+          "cpu_s_per_1000": 20.604264666666666,
+          "average_cpu_cores": 0.8044084061480332,
+          "sampled_peak_mib": 103.52734375,
+          "throttled_s": 0.056661
+        },
+        "worker": {
+          "cpu_s_per_1000": 0.11648333333333333,
+          "average_cpu_cores": 0.004547610605151261,
+          "sampled_peak_mib": 28.59375,
+          "throttled_s": 0.0
+        },
+        "mysql": {
+          "cpu_s_per_1000": 30.492054666666668,
+          "average_cpu_cores": 1.1942152050143522,
+          "throttled_s": 0.252032,
+          "throttled_periods": 13,
+          "periods": 384,
+          "largest_endpoint_mib": 788.9296875
+        },
+        "driver": {
+          "cpu_s_per_1000_upper": 3.38,
+          "average_cpu_cores_upper": 0.13237702204965143,
+          "lifetime_peak_rss_mib": 34.3359375
+        }
+      },
+      "mysql_status": {
+        "delta": {
+          "Bytes_received": 55433951,
+          "Bytes_sent": 68628809,
+          "Com_commit": 13728,
+          "Com_delete": 1651,
+          "Com_insert": 31729,
+          "Com_select": 50479,
+          "Com_stmt_execute": 103660,
+          "Com_stmt_prepare": 103660,
+          "Com_update": 16422,
+          "Questions": 157549,
+          "Innodb_buffer_pool_read_requests": 741735,
+          "Innodb_buffer_pool_reads": 6,
+          "Innodb_buffer_pool_wait_free": 0,
+          "Innodb_data_fsyncs": 49389,
+          "Innodb_log_waits": 0,
+          "Innodb_log_writes": 71616,
+          "Innodb_os_log_fsyncs": 44977,
+          "Innodb_row_lock_time": 0,
+          "Innodb_row_lock_waits": 0
+        },
+        "settings": {
+          "version": "8.0.46",
+          "innodb_flush_log_at_trx_commit": "1",
+          "sync_binlog": "1",
+          "log_bin": "1"
+        }
+      }
+    },
+    {
+      "rep": 0,
+      "arm": "go",
+      "concurrency": 128,
+      "successes": 1500,
+      "errors": 0,
+      "workflows_per_s": 19.62523605915091,
+      "elapsed_s": 76.432201655,
+      "central_50pct_completions_s": 30.807751076,
+      "central_50pct_workflows_per_s": 24.344522849130282,
+      "p95_ms": 13228.451329,
+      "p99_ms": 14210.891456000001,
+      "slow_history_samples": 75,
+      "slow_median_fraction_waiting_for_decision_start": 0.988665808283427,
+      "mysql_image": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "components": {
+        "frontend": {
+          "cpu_s_per_1000": 7.508444,
+          "average_cpu_cores": 0.14693794703002935,
+          "sampled_peak_mib": 58.93359375,
+          "throttled_s": 0.0
+        },
+        "matching": {
+          "cpu_s_per_1000": 5.360954666666667,
+          "average_cpu_cores": 0.10491223918578274,
+          "sampled_peak_mib": 35.859375,
+          "throttled_s": 0.0
+        },
+        "history": {
+          "cpu_s_per_1000": 46.87454733333333,
+          "average_cpu_cores": 0.9173205198203431,
+          "sampled_peak_mib": 119.5703125,
+          "throttled_s": 21.120856
+        },
+        "worker": {
+          "cpu_s_per_1000": 0.24422933333333333,
+          "average_cpu_cores": 0.004779493173886988,
+          "sampled_peak_mib": 31.0,
+          "throttled_s": 0.0
+        },
+        "mysql": {
+          "cpu_s_per_1000": 40.207336,
+          "average_cpu_cores": 0.7890784603095966,
+          "throttled_s": 0.844996,
+          "throttled_periods": 26,
+          "periods": 766,
+          "largest_endpoint_mib": 968.46875
+        },
+        "driver": {
+          "cpu_s_per_1000_upper": 3.533333333333333,
+          "average_cpu_cores_upper": 0.06934250074233322,
+          "lifetime_peak_rss_mib": 36.28125
+        }
+      },
+      "mysql_status": {
+        "delta": {
+          "Bytes_received": 63214636,
+          "Bytes_sent": 86177842,
+          "Com_commit": 14015,
+          "Com_delete": 1692,
+          "Com_insert": 31984,
+          "Com_select": 68190,
+          "Com_stmt_execute": 121745,
+          "Com_stmt_prepare": 121755,
+          "Com_update": 16497,
+          "Questions": 201095,
+          "Innodb_buffer_pool_read_requests": 912530,
+          "Innodb_buffer_pool_reads": 0,
+          "Innodb_buffer_pool_wait_free": 0,
+          "Innodb_data_fsyncs": 57588,
+          "Innodb_log_waits": 0,
+          "Innodb_log_writes": 76181,
+          "Innodb_os_log_fsyncs": 47577,
+          "Innodb_row_lock_time": 0,
+          "Innodb_row_lock_waits": 1
+        },
+        "settings": {
+          "version": "8.0.46",
+          "innodb_flush_log_at_trx_commit": "1",
+          "sync_binlog": "1",
+          "log_bin": "1"
+        }
+      }
+    },
+    {
+      "rep": 0,
+      "arm": "go",
+      "concurrency": 256,
+      "successes": 1500,
+      "errors": 0,
+      "workflows_per_s": 28.640943110286653,
+      "elapsed_s": 52.372577056,
+      "central_50pct_completions_s": 25.463176483,
+      "central_50pct_workflows_per_s": 29.454298465107957,
+      "p95_ms": 12121.462179,
+      "p99_ms": 14506.538705,
+      "slow_history_samples": 75,
+      "slow_median_fraction_waiting_for_decision_start": 0.9794095991822538,
+      "mysql_image": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "components": {
+        "frontend": {
+          "cpu_s_per_1000": 7.242361333333334,
+          "average_cpu_cores": 0.20689927212662282,
+          "sampled_peak_mib": 70.3203125,
+          "throttled_s": 0.0
+        },
+        "matching": {
+          "cpu_s_per_1000": 4.9533293333333335,
+          "average_cpu_cores": 0.1415063660181159,
+          "sampled_peak_mib": 36.09765625,
+          "throttled_s": 0.0
+        },
+        "history": {
+          "cpu_s_per_1000": 31.40653466666667,
+          "average_cpu_cores": 0.8972196861603076,
+          "sampled_peak_mib": 125.97265625,
+          "throttled_s": 8.574413
+        },
+        "worker": {
+          "cpu_s_per_1000": 0.16806,
+          "average_cpu_cores": 0.0048011263278956665,
+          "sampled_peak_mib": 31.109375,
+          "throttled_s": 0.0
+        },
+        "mysql": {
+          "cpu_s_per_1000": 35.169026,
+          "average_cpu_cores": 1.0072740729101923,
+          "throttled_s": 0.667108,
+          "throttled_periods": 23,
+          "periods": 524,
+          "largest_endpoint_mib": 1082.57421875
+        },
+        "driver": {
+          "cpu_s_per_1000_upper": 3.42,
+          "average_cpu_cores_upper": 0.09795202543718036,
+          "lifetime_peak_rss_mib": 40.45703125
+        }
+      },
+      "mysql_status": {
+        "delta": {
+          "Bytes_received": 59773134,
+          "Bytes_sent": 78645382,
+          "Com_commit": 13857,
+          "Com_delete": 1670,
+          "Com_insert": 31840,
+          "Com_select": 60373,
+          "Com_stmt_execute": 113726,
+          "Com_stmt_prepare": 113728,
+          "Com_update": 16459,
+          "Questions": 182047,
+          "Innodb_buffer_pool_read_requests": 873225,
+          "Innodb_buffer_pool_reads": 0,
+          "Innodb_buffer_pool_wait_free": 0,
+          "Innodb_data_fsyncs": 55800,
+          "Innodb_log_waits": 0,
+          "Innodb_log_writes": 74391,
+          "Innodb_os_log_fsyncs": 46158,
+          "Innodb_row_lock_time": 0,
+          "Innodb_row_lock_waits": 0
+        },
+        "settings": {
+          "version": "8.0.46",
+          "innodb_flush_log_at_trx_commit": "1",
+          "sync_binlog": "1",
+          "log_bin": "1"
+        }
+      }
+    },
+    {
+      "rep": 0,
+      "arm": "rust",
+      "concurrency": 64,
+      "successes": 1500,
+      "errors": 0,
+      "workflows_per_s": 58.23043988369836,
+      "elapsed_s": 25.759722973,
+      "central_50pct_completions_s": 12.779323177,
+      "central_50pct_workflows_per_s": 58.68855412858145,
+      "p95_ms": 1458.053203,
+      "p99_ms": 1513.0332050000002,
+      "slow_history_samples": 75,
+      "slow_median_fraction_waiting_for_decision_start": 0.9468596229644464,
+      "mysql_image": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "components": {
+        "frontend": {
+          "cpu_s_per_1000": 5.214181333333333,
+          "average_cpu_cores": 0.30234691788150847,
+          "sampled_peak_mib": 25.4140625,
+          "throttled_s": 0.0
+        },
+        "matching": {
+          "cpu_s_per_1000": 4.0722846666666666,
+          "average_cpu_cores": 0.23613346736364485,
+          "sampled_peak_mib": 29.046875,
+          "throttled_s": 0.0
+        },
+        "history": {
+          "cpu_s_per_1000": 13.16872266666667,
+          "average_cpu_cores": 0.7635949837896623,
+          "sampled_peak_mib": 111.53125,
+          "throttled_s": 0.065947
+        },
+        "worker": {
+          "cpu_s_per_1000": 0.08765933333333334,
+          "average_cpu_cores": 0.0050829703768545155,
+          "sampled_peak_mib": 64.52734375,
+          "throttled_s": 0.0
+        },
+        "mysql": {
+          "cpu_s_per_1000": 24.060858,
+          "average_cpu_cores": 1.4010743453192027,
+          "throttled_s": 1.483733,
+          "throttled_periods": 124,
+          "periods": 258,
+          "largest_endpoint_mib": 793.5625
+        },
+        "driver": {
+          "cpu_s_per_1000_upper": 3.1533333333333333,
+          "average_cpu_cores_upper": 0.18361998709992886,
+          "lifetime_peak_rss_mib": 33.90625
+        }
+      },
+      "mysql_status": {
+        "delta": {
+          "Bytes_received": 44744457,
+          "Bytes_sent": 51357110,
+          "Com_commit": 13441,
+          "Com_delete": 1635,
+          "Com_insert": 31720,
+          "Com_select": 56525,
+          "Com_stmt_execute": 103687,
+          "Com_stmt_prepare": 44639,
+          "Com_update": 16246,
+          "Questions": 148891,
+          "Innodb_buffer_pool_read_requests": 701184,
+          "Innodb_buffer_pool_reads": 3,
+          "Innodb_buffer_pool_wait_free": 0,
+          "Innodb_data_fsyncs": 34499,
+          "Innodb_log_waits": 0,
+          "Innodb_log_writes": 52288,
+          "Innodb_os_log_fsyncs": 30845,
+          "Innodb_row_lock_time": 0,
+          "Innodb_row_lock_waits": 1
+        },
+        "settings": {
+          "version": "8.0.46",
+          "innodb_flush_log_at_trx_commit": "1",
+          "sync_binlog": "1",
+          "log_bin": "1"
+        }
+      }
+    },
+    {
+      "rep": 0,
+      "arm": "rust",
+      "concurrency": 128,
+      "successes": 1500,
+      "errors": 0,
+      "workflows_per_s": 55.48987056806128,
+      "elapsed_s": 27.031960692,
+      "central_50pct_completions_s": 13.059388195,
+      "central_50pct_workflows_per_s": 57.429949152376814,
+      "p95_ms": 3138.512236,
+      "p99_ms": 3840.2019,
+      "slow_history_samples": 75,
+      "slow_median_fraction_waiting_for_decision_start": 0.9462775759068108,
+      "mysql_image": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "components": {
+        "frontend": {
+          "cpu_s_per_1000": 5.481344,
+          "average_cpu_cores": 0.3018449405334831,
+          "sampled_peak_mib": 32.203125,
+          "throttled_s": 0.0
+        },
+        "matching": {
+          "cpu_s_per_1000": 4.212814,
+          "average_cpu_cores": 0.23198992643202562,
+          "sampled_peak_mib": 30.0859375,
+          "throttled_s": 0.0
+        },
+        "history": {
+          "cpu_s_per_1000": 13.949223333333332,
+          "average_cpu_cores": 0.7681514766338831,
+          "sampled_peak_mib": 122.3125,
+          "throttled_s": 0.051452
+        },
+        "worker": {
+          "cpu_s_per_1000": 0.088198,
+          "average_cpu_cores": 0.004856859935295457,
+          "sampled_peak_mib": 64.5625,
+          "throttled_s": 0.0
+        },
+        "mysql": {
+          "cpu_s_per_1000": 25.474834666666666,
+          "average_cpu_cores": 1.4135952783960937,
+          "throttled_s": 2.387052,
+          "throttled_periods": 169,
+          "periods": 272,
+          "largest_endpoint_mib": 969.6484375
+        },
+        "driver": {
+          "cpu_s_per_1000_upper": 3.2733333333333334,
+          "average_cpu_cores_upper": 0.18163684299278723,
+          "lifetime_peak_rss_mib": 36.3125
+        }
+      },
+      "mysql_status": {
+        "delta": {
+          "Bytes_received": 44741757,
+          "Bytes_sent": 50684242,
+          "Com_commit": 13223,
+          "Com_delete": 1641,
+          "Com_insert": 31923,
+          "Com_select": 55770,
+          "Com_stmt_execute": 102989,
+          "Com_stmt_prepare": 43219,
+          "Com_update": 16304,
+          "Questions": 147473,
+          "Innodb_buffer_pool_read_requests": 760306,
+          "Innodb_buffer_pool_reads": 0,
+          "Innodb_buffer_pool_wait_free": 0,
+          "Innodb_data_fsyncs": 37265,
+          "Innodb_log_waits": 0,
+          "Innodb_log_writes": 53322,
+          "Innodb_os_log_fsyncs": 31417,
+          "Innodb_row_lock_time": 1,
+          "Innodb_row_lock_waits": 1
+        },
+        "settings": {
+          "version": "8.0.46",
+          "innodb_flush_log_at_trx_commit": "1",
+          "sync_binlog": "1",
+          "log_bin": "1"
+        }
+      }
+    },
+    {
+      "rep": 0,
+      "arm": "rust",
+      "concurrency": 256,
+      "successes": 1500,
+      "errors": 0,
+      "workflows_per_s": 47.82052217383911,
+      "elapsed_s": 31.36728609,
+      "central_50pct_completions_s": 14.400193407,
+      "central_50pct_workflows_per_s": 52.08263380930853,
+      "p95_ms": 6907.950637,
+      "p99_ms": 7702.195853,
+      "slow_history_samples": 75,
+      "slow_median_fraction_waiting_for_decision_start": 0.9605554356303152,
+      "mysql_image": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "components": {
+        "frontend": {
+          "cpu_s_per_1000": 5.524922666666667,
+          "average_cpu_cores": 0.26344323382331986,
+          "sampled_peak_mib": 45.98046875,
+          "throttled_s": 0.0
+        },
+        "matching": {
+          "cpu_s_per_1000": 4.327263333333334,
+          "average_cpu_cores": 0.20633560230919887,
+          "sampled_peak_mib": 31.74609375,
+          "throttled_s": 0.0
+        },
+        "history": {
+          "cpu_s_per_1000": 16.881715333333332,
+          "average_cpu_cores": 0.8049657792914008,
+          "sampled_peak_mib": 153.8828125,
+          "throttled_s": 1.137309
+        },
+        "worker": {
+          "cpu_s_per_1000": 0.109298,
+          "average_cpu_cores": 0.005211623819486562,
+          "sampled_peak_mib": 64.53125,
+          "throttled_s": 0.0
+        },
+        "mysql": {
+          "cpu_s_per_1000": 30.242654,
+          "average_cpu_cores": 1.446219506202744,
+          "throttled_s": 5.062297,
+          "throttled_periods": 216,
+          "periods": 314,
+          "largest_endpoint_mib": 1092.1015625
+        },
+        "driver": {
+          "cpu_s_per_1000_upper": 3.2933333333333326,
+          "average_cpu_cores_upper": 0.1574889196925101,
+          "lifetime_peak_rss_mib": 39.828125
+        }
+      },
+      "mysql_status": {
+        "delta": {
+          "Bytes_received": 48897015,
+          "Bytes_sent": 66044957,
+          "Com_commit": 13520,
+          "Com_delete": 1647,
+          "Com_insert": 31995,
+          "Com_select": 75815,
+          "Com_stmt_execute": 121809,
+          "Com_stmt_prepare": 55470,
+          "Com_update": 16340,
+          "Questions": 170935,
+          "Innodb_buffer_pool_read_requests": 916577,
+          "Innodb_buffer_pool_reads": 0,
+          "Innodb_buffer_pool_wait_free": 0,
+          "Innodb_data_fsyncs": 41229,
+          "Innodb_log_waits": 0,
+          "Innodb_log_writes": 56838,
+          "Innodb_os_log_fsyncs": 33236,
+          "Innodb_row_lock_time": 4,
+          "Innodb_row_lock_waits": 1
+        },
+        "settings": {
+          "version": "8.0.46",
+          "innodb_flush_log_at_trx_commit": "1",
+          "sync_binlog": "1",
+          "log_bin": "1"
+        }
+      }
+    }
+  ],
+  "slow_workflow_trace": {}
+}

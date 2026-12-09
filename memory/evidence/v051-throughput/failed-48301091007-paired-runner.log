@@ -1,0 +1,18 @@
+[progress] rep 1/2 arm=go c128 done (92s)
+Traceback (most recent call last):
+  File "/home/runner/work/cadence-rust/cadence-rust/tests/frontend-gate/benchmark/paired-run.py", line 410, in <module>
+    main()
+    ~~~~^^
+  File "/home/runner/work/cadence-rust/cadence-rust/tests/frontend-gate/benchmark/paired-run.py", line 346, in main
+    run(["timeout", "--kill-after=5s", "1800s",
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+         "/usr/bin/time", "--quiet", "--output", str(driver_usage), "--format",
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<9 lines>...
+         "-output", str(result)], f"run-{rep:02d}-{arm}-c{conc}",
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        env={**arm_env, "LC_NUMERIC": "C"}, timeout=1810)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/cadence-rust/cadence-rust/tests/frontend-gate/benchmark/paired-run.py", line 41, in run
+    raise RuntimeError(f"{name} exited {status}; see {log}")
+RuntimeError: run-00-go-c256 exited 2; see /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/run-00-go-c256.log

@@ -339,3 +339,14 @@ on Rust, and c1 p99 moved in different directions on the two runners.
 This branch retains both changes as isolated commits for review. The
 validation applies to the same Rust tree `14d29efd40ab33df20fd886f302c172ac44ed855`;
 the different workflow heads above contain only intervening memory edits.
+
+## Published v0.5.1 throughput
+
+The published Linux amd64 image completed 13,500 measured workflows with
+zero errors. At concurrency 128 it sustained 57.74 workflows/s with MySQL
+using 1.40 of its 1.5 allotted CPU cores. Read-only counters showed little
+row-lock time even at concurrency 256. The History trace located the
+largest tail gap between Matching acknowledging a decision and History
+receiving its task-start RPC. The next experiment traces decision
+persistence, discovery, claim, and the outgoing RPC in native Matching.
+[Profiling results and reproducible evidence](evidence/v051-throughput-20261209.md)

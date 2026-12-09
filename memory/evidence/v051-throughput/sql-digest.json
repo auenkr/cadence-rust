@@ -1,0 +1,722 @@
+{
+  "host": {
+    "runner_os": "Linux",
+    "runner_arch": "X64",
+    "github_runner": "ubuntu26",
+    "requests": 300,
+    "warmup": 100,
+    "repetitions": 1,
+    "payload_bytes": 1024,
+    "concurrency": [
+      128
+    ],
+    "sticky_execution": false,
+    "shape": "echo",
+    "order": "alternates by repetition; each arm gets a new database",
+    "target_rate": 0,
+    "control_image": null,
+    "cpu_profile_services": [],
+    "sql_digest": true,
+    "database": "mysql:8.0",
+    "rust_services": [
+      "frontend",
+      "history",
+      "matching",
+      "worker"
+    ],
+    "service_images": {
+      "go": {
+        "frontend": "cadence-go:ci",
+        "matching": "cadence-go:ci",
+        "history": "cadence-go:ci",
+        "worker": "cadence-go:ci"
+      },
+      "rust": {
+        "frontend": "cadence-rust:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust:ci"
+      }
+    },
+    "transport": "TChannel",
+    "cpu_memory_limits": "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs"
+  },
+  "sources": {
+    "head": "4528d4d995b0975d0d4a5b07df4e17cb3b2c2dbc",
+    "go_tree": "1942827eba428917911824b8b701d0ff9861fb73",
+    "rust_tree": "37bd4dac437960a58e88866b9218adfe3d683a56",
+    "driver_tree": "1838abfd6a295b7693beae534ed3067246c025e5",
+    "go_image": "sha256:f7921e5cb045ec0c68e397383f98b0a636deba7d9876e500462f8313ce36fe1b",
+    "rust_image": "sha256:f5deb3115a36ff68355befdd76ab89c0f989bdd725dffbabb4645fb2a07f0e2d"
+  },
+  "metadata": {
+    "drivers.sha256": "b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7  ../../out/cadence-benchmark\n99fa6b519306aa8102d9dea7a898fbd784f558086355926b00b250016c06b8a9  ../../out/cadence-cli",
+    "go-binary.sha256": "1bacf2b3eb8ee224e235deb2f71b2178491f00cdc76cc986ea74e2a598aae98d  /usr/local/bin/cadence-server",
+    "rust-binary.sha256": "a870ac34f9ee76ad369b6618c3e16afe4eac4116757459ad412e525188909f19  target/release/cadence-server\ne7719fb5e4b732c563c54a5d2d33f395b05424152245f7fb939e17e1120406d9  target/release/cadence-history\n93c65a0e9e215089ac54692233faec007882394e0c7c6cabb510b0e1cce0df9e  target/release/cadence-worker\ne7719fb5e4b732c563c54a5d2d33f395b05424152245f7fb939e17e1120406d9  /usr/local/bin/cadence-history\na870ac34f9ee76ad369b6618c3e16afe4eac4116757459ad412e525188909f19  /usr/local/bin/cadence-server-real",
+    "machine-spec.md": "## Machine spec\n- CPU model: AMD EPYC 9V45 96-Core Processor\n- Cores/threads: 2 cores x 2 threads/core; sockets 1\n- nproc: 4\n- RAM: 15Gi\n- Disk (work dir): /dev/root       145G   75G   70G  52% /\n- Kernel: 7.0.0-1020-azure\n- OS: Ubuntu 26.04.1 LTS\n- Runner image: ubuntu26 20261129.15.1; runner name: GitHub Actions 1000012281\n- Database: mysql:8.0 sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b\n- Container limits (mem/cpu per service):\n          4     cpus: 1\n          1     cpus: 1.5\n          4     mem_limit: \"1468006400\"\n          1     mem_limit: \"1887436800\"\n- rust_services: frontend,matching,history,worker"
+  },
+  "cells": [
+    {
+      "rep": 0,
+      "arm": "go",
+      "concurrency": 128,
+      "successes": 300,
+      "errors": 0,
+      "workflows_per_s": 67.06063755516033,
+      "elapsed_s": 4.473563195,
+      "central_50pct_completions_s": 1.887811268,
+      "central_50pct_workflows_per_s": 79.45709539010973,
+      "p95_ms": 2870.5283910000003,
+      "p99_ms": 3048.361105,
+      "slow_history_samples": 15,
+      "slow_median_fraction_waiting_for_decision_start": 0.957675350332129,
+      "mysql_image": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "components": {
+        "frontend": {
+          "cpu_s_per_1000": 3.7814166666666664,
+          "average_cpu_cores": 0.24544228608866955,
+          "sampled_peak_mib": 51.26953125,
+          "throttled_s": 0.0
+        },
+        "matching": {
+          "cpu_s_per_1000": 2.292736666666667,
+          "average_cpu_cores": 0.14881579536751638,
+          "sampled_peak_mib": 31.80078125,
+          "throttled_s": 0.0
+        },
+        "history": {
+          "cpu_s_per_1000": 10.554906666666668,
+          "average_cpu_cores": 0.6850925592399336,
+          "sampled_peak_mib": 139.3125,
+          "throttled_s": 0.0
+        },
+        "worker": {
+          "cpu_s_per_1000": 0.04387666666666666,
+          "average_cpu_cores": 0.0028479245536594815,
+          "sampled_peak_mib": 107.30078125,
+          "throttled_s": 0.0
+        },
+        "mysql": {
+          "cpu_s_per_1000": 18.403706666666668,
+          "average_cpu_cores": 1.2341643024448212,
+          "throttled_s": 0.066346,
+          "throttled_periods": 6,
+          "periods": 46,
+          "largest_endpoint_mib": 671.76953125
+        }
+      },
+      "sql": {
+        "counters": {
+          "Bytes_received": 14094905,
+          "Bytes_sent": 18013501,
+          "Com_commit": 3362,
+          "Com_delete": 411,
+          "Com_insert": 7883,
+          "Com_select": 13199,
+          "Com_stmt_execute": 26493,
+          "Com_stmt_prepare": 26493,
+          "Com_update": 4151,
+          "Questions": 41014
+        },
+        "per_workflow_including_warmup": {
+          "Bytes_received": 35237.2625,
+          "Bytes_sent": 45033.7525,
+          "Com_commit": 8.405,
+          "Com_delete": 1.0275,
+          "Com_insert": 19.7075,
+          "Com_select": 32.9975,
+          "Com_stmt_execute": 66.2325,
+          "Com_stmt_prepare": 66.2325,
+          "Com_update": 10.3775,
+          "Questions": 102.535
+        },
+        "general_log_top_groups": [
+          {
+            "calls": 3890,
+            "type": "Query",
+            "sql": "SET transaction_isolation = "
+          },
+          {
+            "calls": 3362,
+            "type": "Query",
+            "sql": "COMMIT"
+          },
+          {
+            "calls": 3362,
+            "type": "Query",
+            "sql": "START TRANSACTION"
+          },
+          {
+            "calls": 2461,
+            "type": "Execute",
+            "sql": "SELECT range_id FROM shards WHERE shard_id = N LOCK IN SHARE MODE"
+          },
+          {
+            "calls": 2461,
+            "type": "Execute",
+            "sql": "INSERT INTO history_node (shard_id, tree_id, branch_id, node_id, txn_id, data, data_encoding) VALUES (N, "
+          },
+          {
+            "calls": 2061,
+            "type": "Execute",
+            "sql": "INSERT INTO timer_tasks (shard_id, visibility_timestamp, task_id, data, data_encoding)\\n  VALUES (N, "
+          },
+          {
+            "calls": 2060,
+            "type": "Execute",
+            "sql": "SELECT\\nshard_id, domain_id, workflow_id, run_id, create_request_id, state, close_status, start_version, last_write_version\\nFROM current_executions WHE"
+          },
+          {
+            "calls": 2060,
+            "type": "Execute",
+            "sql": "UPDATE current_executions SET\\nrun_id = "
+          },
+          {
+            "calls": 2060,
+            "type": "Execute",
+            "sql": "SELECT next_event_id FROM executions\\n WHERE shard_id = N AND domain_id = "
+          },
+          {
+            "calls": 2060,
+            "type": "Execute",
+            "sql": "UPDATE executions SET\\n next_event_id = N, last_write_version = N, data = "
+          },
+          {
+            "calls": 1261,
+            "type": "Execute",
+            "sql": "INSERT INTO transfer_tasks(shard_id, task_id, data, data_encoding)\\n VALUES(N, N, "
+          },
+          {
+            "calls": 1235,
+            "type": "Execute",
+            "sql": "SELECT node_id, txn_id, data, data_encoding FROM history_node WHERE shard_id = N AND tree_id = "
+          },
+          {
+            "calls": 684,
+            "type": "Execute",
+            "sql": "SELECT id, name, is_global, data, data_encoding FROM domains WHERE shard_id=N AND name = "
+          },
+          {
+            "calls": 492,
+            "type": "Execute",
+            "sql": "SELECT range_id FROM task_lists WHERE shard_id = N AND domain_id = "
+          },
+          {
+            "calls": 469,
+            "type": "Execute",
+            "sql": "INSERT INTO tasks(domain_id, task_list_name, task_type, task_id, data, data_encoding) VALUES("
+          },
+          {
+            "calls": 469,
+            "type": "Execute",
+            "sql": "SELECT task_id, data, data_encoding FROM tasks WHERE domain_id = "
+          },
+          {
+            "calls": 460,
+            "type": "Execute",
+            "sql": "REPLACE INTO activity_info_maps\\n(shard_id, domain_id, workflow_id, run_id, schedule_id, data,data_encoding,last_heartbeat_details,last_heartbeat_updat"
+          },
+          {
+            "calls": 402,
+            "type": "Execute",
+            "sql": "SELECT signal_id FROM signals_requested_sets WHERE\\nshard_id = N AND\\ndomain_id = "
+          },
+          {
+            "calls": 402,
+            "type": "Execute",
+            "sql": "SELECT shard_id, domain_id, workflow_id, run_id, next_event_id, last_write_version, data, data_encoding FROM executions\\n WHERE shard_id = N AND domain"
+          },
+          {
+            "calls": 402,
+            "type": "Execute",
+            "sql": "SELECT initiated_id, data,data_encoding FROM child_execution_info_maps\\nWHERE\\nshard_id = N AND\\ndomain_id = "
+          },
+          {
+            "calls": 402,
+            "type": "Execute",
+            "sql": "SELECT initiated_id, data,data_encoding FROM signal_info_maps\\nWHERE\\nshard_id = N AND\\ndomain_id = "
+          },
+          {
+            "calls": 402,
+            "type": "Execute",
+            "sql": "SELECT initiated_id, data,data_encoding FROM request_cancel_info_maps\\nWHERE\\nshard_id = N AND\\ndomain_id = "
+          },
+          {
+            "calls": 402,
+            "type": "Execute",
+            "sql": "SELECT timer_id, data,data_encoding FROM timer_info_maps\\nWHERE\\nshard_id = N AND\\ndomain_id = "
+          },
+          {
+            "calls": 402,
+            "type": "Execute",
+            "sql": "SELECT data, data_encoding FROM buffered_events WHERE\\nshard_id=N AND domain_id="
+          },
+          {
+            "calls": 402,
+            "type": "Execute",
+            "sql": "SELECT schedule_id, data,data_encoding,last_heartbeat_details,last_heartbeat_updated_time FROM activity_info_maps\\nWHERE\\nshard_id = N AND\\ndomain_id = "
+          },
+          {
+            "calls": 401,
+            "type": "Execute",
+            "sql": "INSERT INTO current_executions\\n(shard_id, domain_id, workflow_id, run_id, create_request_id, state, close_status, start_version, last_write_version) V"
+          },
+          {
+            "calls": 401,
+            "type": "Execute",
+            "sql": "SELECT\\nce.shard_id, ce.domain_id, ce.workflow_id, ce.run_id, ce.create_request_id, ce.state, ce.close_status, ce.start_version, e.last_write_version\\nF"
+          },
+          {
+            "calls": 401,
+            "type": "Execute",
+            "sql": "INSERT INTO history_tree (shard_id, tree_id, branch_id, data, data_encoding) VALUES (N, "
+          },
+          {
+            "calls": 401,
+            "type": "Execute",
+            "sql": "INSERT INTO executions(shard_id, domain_id, workflow_id, run_id, next_event_id, last_write_version, data, data_encoding)\\n VALUES(N, "
+          },
+          {
+            "calls": 401,
+            "type": "Execute",
+            "sql": "INSERT IGNORE INTO executions_visibility (domain_id, workflow_id, run_id, start_time, execution_time, workflow_type_name, memo, encoding, is_cron, num"
+          },
+          {
+            "calls": 400,
+            "type": "Execute",
+            "sql": "REPLACE INTO executions_visibility (domain_id, workflow_id, run_id, start_time, execution_time, workflow_type_name, close_time, close_status, history_"
+          },
+          {
+            "calls": 400,
+            "type": "Execute",
+            "sql": "DELETE FROM activity_info_maps\\nWHERE\\nshard_id = N AND\\ndomain_id = "
+          },
+          {
+            "calls": 40,
+            "type": "Execute",
+            "sql": "SELECT row_type, version, timestamp, data, data_encoding FROM cluster_config WHERE row_type = N ORDER BY version LIMIT N"
+          },
+          {
+            "calls": 23,
+            "type": "Execute",
+            "sql": "INSERT INTO task_lists(shard_id, domain_id, name, task_type, range_id, data, data_encoding) VALUES (N, "
+          },
+          {
+            "calls": 23,
+            "type": "Execute",
+            "sql": "SELECT domain_id, range_id, name, task_type, data, data_encoding FROM task_lists WHERE shard_id = N AND domain_id = "
+          },
+          {
+            "calls": 23,
+            "type": "Execute",
+            "sql": "UPDATE task_lists SET\\nrange_id = N,\\ndata = "
+          },
+          {
+            "calls": 12,
+            "type": "Execute",
+            "sql": "SELECT task_id, data, data_encoding\\nFROM transfer_tasks WHERE shard_id = N AND task_id >= N AND task_id < N ORDER BY shard_id, task_id LIMIT N"
+          },
+          {
+            "calls": 12,
+            "type": "Execute",
+            "sql": "SELECT visibility_timestamp, task_id, data, data_encoding FROM timer_tasks\\n  WHERE shard_id = N\\n  AND ((visibility_timestamp >= "
+          },
+          {
+            "calls": 11,
+            "type": "Execute",
+            "sql": "DELETE FROM tasks WHERE domain_id = "
+          },
+          {
+            "calls": 8,
+            "type": "Execute",
+            "sql": "SELECT\\n shard_id, range_id, data, data_encoding\\n FROM shards WHERE shard_id = N"
+          },
+          {
+            "calls": 8,
+            "type": "Execute",
+            "sql": "SELECT range_id FROM shards WHERE shard_id = N FOR UPDATE"
+          },
+          {
+            "calls": 8,
+            "type": "Execute",
+            "sql": "UPDATE shards \\n SET range_id = N, data = "
+          },
+          {
+            "calls": 6,
+            "type": "Execute",
+            "sql": "SELECT id, name, is_global, data, data_encoding FROM domains WHERE shard_id=N ORDER BY id LIMIT N"
+          },
+          {
+            "calls": 6,
+            "type": "Query",
+            "sql": "SELECT notification_version FROM domain_metadata"
+          },
+          {
+            "calls": 4,
+            "type": "Execute",
+            "sql": "INSERT INTO\\n shards (shard_id, range_id, data, data_encoding) VALUES (N, N, "
+          },
+          {
+            "calls": 2,
+            "type": "Query",
+            "sql": "SELECT "
+          },
+          {
+            "calls": 1,
+            "type": "Execute",
+            "sql": "SELECT id, name, is_global, data, data_encoding FROM domains WHERE shard_id=N AND id = "
+          },
+          {
+            "calls": 1,
+            "type": "Query",
+            "sql": "select @@version_comment limit N"
+          },
+          {
+            "calls": 1,
+            "type": "Query",
+            "sql": "SELECT SCHEMA_NAME, COUNT_STAR, SUM_ROWS_SENT, SUM_ROWS_AFFECTED, SUM_ROWS_EXAMINED, ROUND(SUM_TIMER_WAIT/NeN,N), LEFT(REPLACE(DIGEST_TEXT, "
+          },
+          {
+            "calls": 1,
+            "type": "Query",
+            "sql": "SELECT COUNT(*), SUM(ROWS_SENT), SUM(ROWS_AFFECTED), EVENT_NAME, LEFT(REPLACE(SQL_TEXT, "
+          },
+          {
+            "calls": 1,
+            "type": "Query",
+            "sql": "SHOW GLOBAL STATUS WHERE Variable_name IN ("
+          },
+          {
+            "calls": 1,
+            "type": "Query",
+            "sql": "SET GLOBAL general_log=N"
+          }
+        ]
+      }
+    },
+    {
+      "rep": 0,
+      "arm": "rust",
+      "concurrency": 128,
+      "successes": 300,
+      "errors": 0,
+      "workflows_per_s": 72.23151636379289,
+      "elapsed_s": 4.153311672,
+      "central_50pct_completions_s": 1.870400957,
+      "central_50pct_workflows_per_s": 80.19670832535829,
+      "p95_ms": 2207.322349,
+      "p99_ms": 2253.2927950000003,
+      "slow_history_samples": 15,
+      "slow_median_fraction_waiting_for_decision_start": 0.9615558111023881,
+      "mysql_image": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+      "components": {
+        "frontend": {
+          "cpu_s_per_1000": 2.428253333333333,
+          "average_cpu_cores": 0.1710032956448889,
+          "sampled_peak_mib": 30.06640625,
+          "throttled_s": 0.0
+        },
+        "matching": {
+          "cpu_s_per_1000": 1.7959333333333336,
+          "average_cpu_cores": 0.12647383802287687,
+          "sampled_peak_mib": 29.57421875,
+          "throttled_s": 0.0
+        },
+        "history": {
+          "cpu_s_per_1000": 6.728706666666667,
+          "average_cpu_cores": 0.4738513068767131,
+          "sampled_peak_mib": 75.68359375,
+          "throttled_s": 0.0
+        },
+        "worker": {
+          "cpu_s_per_1000": 0.05099,
+          "average_cpu_cores": 0.0035908354063550006,
+          "sampled_peak_mib": 63.3828125,
+          "throttled_s": 0.0
+        },
+        "mysql": {
+          "cpu_s_per_1000": 19.199116666666665,
+          "average_cpu_cores": 1.386781309678702,
+          "throttled_s": 2.151012,
+          "throttled_periods": 21,
+          "periods": 42,
+          "largest_endpoint_mib": 673.74609375
+        }
+      },
+      "sql": {
+        "counters": {
+          "Bytes_received": 11049534,
+          "Bytes_sent": 12470882,
+          "Com_commit": 3136,
+          "Com_delete": 410,
+          "Com_insert": 7926,
+          "Com_select": 13786,
+          "Com_stmt_execute": 25436,
+          "Com_stmt_prepare": 9907,
+          "Com_update": 4100,
+          "Questions": 36746
+        },
+        "per_workflow_including_warmup": {
+          "Bytes_received": 27623.835,
+          "Bytes_sent": 31177.205,
+          "Com_commit": 7.84,
+          "Com_delete": 1.025,
+          "Com_insert": 19.815,
+          "Com_select": 34.465,
+          "Com_stmt_execute": 63.59,
+          "Com_stmt_prepare": 24.7675,
+          "Com_update": 10.25,
+          "Questions": 91.865
+        },
+        "general_log_top_groups": [
+          {
+            "calls": 3136,
+            "type": "Query",
+            "sql": "START TRANSACTION"
+          },
+          {
+            "calls": 3136,
+            "type": "Query",
+            "sql": "COMMIT"
+          },
+          {
+            "calls": 2440,
+            "type": "Execute",
+            "sql": "SELECT range_id FROM shards WHERE shard_id=N LOCK IN SHARE MODE"
+          },
+          {
+            "calls": 2440,
+            "type": "Execute",
+            "sql": "INSERT INTO history_node(shard_id,tree_id,branch_id,node_id,txn_id,data,data_encoding) VALUES(N,"
+          },
+          {
+            "calls": 2040,
+            "type": "Execute",
+            "sql": "INSERT INTO timer_tasks(shard_id,visibility_timestamp,task_id,data,data_encoding) VALUES(N,"
+          },
+          {
+            "calls": 2039,
+            "type": "Execute",
+            "sql": "UPDATE executions SET next_event_id = N, last_write_version = N, data = "
+          },
+          {
+            "calls": 2039,
+            "type": "Execute",
+            "sql": "SELECT shard_id,domain_id,workflow_id,run_id,create_request_id,state,close_status,start_version,last_write_version FROM current_executions WHERE shard"
+          },
+          {
+            "calls": 2039,
+            "type": "Execute",
+            "sql": "SELECT next_event_id FROM executions WHERE shard_id = N AND domain_id = "
+          },
+          {
+            "calls": 2039,
+            "type": "Execute",
+            "sql": "UPDATE current_executions SET run_id="
+          },
+          {
+            "calls": 1619,
+            "type": "Query",
+            "sql": "SET transaction_isolation="
+          },
+          {
+            "calls": 1618,
+            "type": "Query",
+            "sql": "SELECT @@max_allowed_packet"
+          },
+          {
+            "calls": 1240,
+            "type": "Execute",
+            "sql": "INSERT INTO transfer_tasks(shard_id,task_id,data,data_encoding) VALUES(N,N,"
+          },
+          {
+            "calls": 1235,
+            "type": "Execute",
+            "sql": "SELECT node_id, txn_id, data, data_encoding FROM history_node WHERE shard_id = N AND tree_id = "
+          },
+          {
+            "calls": 580,
+            "type": "Execute",
+            "sql": "INSERT INTO tasks(domain_id, task_list_name, task_type, task_id, data, data_encoding) VALUES("
+          },
+          {
+            "calls": 439,
+            "type": "Execute",
+            "sql": "REPLACE INTO activity_info_maps(shard_id,domain_id,workflow_id,run_id,schedule_id,data,data_encoding,last_heartbeat_details,last_heartbeat_updated_tim"
+          },
+          {
+            "calls": 403,
+            "type": "Execute",
+            "sql": "SELECT data,data_encoding FROM buffered_events WHERE shard_id=N AND domain_id="
+          },
+          {
+            "calls": 403,
+            "type": "Execute",
+            "sql": "SELECT initiated_id,data,data_encoding FROM signal_info_maps WHERE shard_id=N AND domain_id="
+          },
+          {
+            "calls": 403,
+            "type": "Execute",
+            "sql": "SELECT initiated_id,data,data_encoding FROM request_cancel_info_maps WHERE shard_id=N AND domain_id="
+          },
+          {
+            "calls": 403,
+            "type": "Execute",
+            "sql": "SELECT initiated_id,data,data_encoding FROM child_execution_info_maps WHERE shard_id=N AND domain_id="
+          },
+          {
+            "calls": 403,
+            "type": "Execute",
+            "sql": "SELECT signal_id FROM signals_requested_sets WHERE shard_id=N AND domain_id="
+          },
+          {
+            "calls": 403,
+            "type": "Execute",
+            "sql": "SELECT shard_id, domain_id, workflow_id, run_id, next_event_id, last_write_version, data, data_encoding FROM executions WHERE shard_id = N AND domain_"
+          },
+          {
+            "calls": 403,
+            "type": "Execute",
+            "sql": "SELECT timer_id,data,data_encoding FROM timer_info_maps WHERE shard_id=N AND domain_id="
+          },
+          {
+            "calls": 403,
+            "type": "Execute",
+            "sql": "SELECT schedule_id,data,data_encoding,last_heartbeat_details,last_heartbeat_updated_time FROM activity_info_maps WHERE shard_id=N AND domain_id="
+          },
+          {
+            "calls": 401,
+            "type": "Execute",
+            "sql": "INSERT INTO executions(shard_id,domain_id,workflow_id,run_id,next_event_id,last_write_version,data,data_encoding) VALUES(N,"
+          },
+          {
+            "calls": 401,
+            "type": "Execute",
+            "sql": "INSERT INTO current_executions(shard_id,domain_id,workflow_id,run_id,create_request_id,state,close_status,start_version,last_write_version) VALUES(N,"
+          },
+          {
+            "calls": 401,
+            "type": "Execute",
+            "sql": "SELECT ce.shard_id,ce.domain_id,ce.workflow_id,ce.run_id,ce.create_request_id,ce.state,ce.close_status,ce.start_version,e.last_write_version FROM curr"
+          },
+          {
+            "calls": 401,
+            "type": "Execute",
+            "sql": "INSERT INTO history_tree(shard_id,tree_id,branch_id,data,data_encoding) VALUES(N,"
+          },
+          {
+            "calls": 401,
+            "type": "Execute",
+            "sql": "INSERT IGNORE INTO executions_visibility (domain_id, workflow_id, run_id, start_time, execution_time, workflow_type_name, memo, encoding, is_cron, num"
+          },
+          {
+            "calls": 400,
+            "type": "Execute",
+            "sql": "REPLACE INTO executions_visibility (domain_id, workflow_id, run_id, start_time, execution_time, workflow_type_name, close_time, close_status, history_"
+          },
+          {
+            "calls": 400,
+            "type": "Execute",
+            "sql": "DELETE FROM activity_info_maps WHERE shard_id=N AND domain_id="
+          },
+          {
+            "calls": 295,
+            "type": "Execute",
+            "sql": "SELECT range_id FROM task_lists WHERE shard_id = N AND domain_id = "
+          },
+          {
+            "calls": 273,
+            "type": "Execute",
+            "sql": "SELECT task_id, data, data_encoding FROM tasks WHERE domain_id = "
+          },
+          {
+            "calls": 154,
+            "type": "Execute",
+            "sql": "SELECT /*+ MAX_EXECUTION_TIME(N) */ id, name, is_global, data, data_encoding FROM domains WHERE shard_id = N AND id = "
+          },
+          {
+            "calls": 22,
+            "type": "Execute",
+            "sql": "UPDATE task_lists SET range_id = N, data = "
+          },
+          {
+            "calls": 22,
+            "type": "Execute",
+            "sql": "INSERT INTO task_lists(shard_id, domain_id, name, task_type, range_id, data, data_encoding) VALUES (N, "
+          },
+          {
+            "calls": 22,
+            "type": "Execute",
+            "sql": "SELECT domain_id, range_id, name, task_type, data, data_encoding FROM task_lists WHERE shard_id = N AND domain_id = "
+          },
+          {
+            "calls": 16,
+            "type": "Execute",
+            "sql": "SELECT version, data, data_encoding FROM cluster_config WHERE row_type = N ORDER BY version LIMIT N"
+          },
+          {
+            "calls": 10,
+            "type": "Execute",
+            "sql": "DELETE FROM tasks WHERE domain_id = "
+          },
+          {
+            "calls": 8,
+            "type": "Execute",
+            "sql": "SELECT task_id,data,data_encoding FROM transfer_tasks WHERE shard_id=N AND task_id>=N AND task_id<N ORDER BY shard_id,task_id LIMIT N"
+          },
+          {
+            "calls": 5,
+            "type": "Execute",
+            "sql": "SELECT /*+ MAX_EXECUTION_TIME(N) */ id, name, is_global, data, data_encoding FROM domains WHERE shard_id = N ORDER BY id LIMIT N"
+          },
+          {
+            "calls": 3,
+            "type": "Execute",
+            "sql": "SELECT /*+ MAX_EXECUTION_TIME(N) */ id, name, is_global, data, data_encoding FROM domains WHERE shard_id = N AND name = "
+          },
+          {
+            "calls": 3,
+            "type": "Execute",
+            "sql": "SELECT /*+ MAX_EXECUTION_TIME(N) */ notification_version FROM domain_metadata"
+          },
+          {
+            "calls": 2,
+            "type": "Query",
+            "sql": "SELECT "
+          },
+          {
+            "calls": 1,
+            "type": "Query",
+            "sql": "SET GLOBAL general_log=N"
+          },
+          {
+            "calls": 1,
+            "type": "Query",
+            "sql": "SHOW GLOBAL STATUS WHERE Variable_name IN ("
+          },
+          {
+            "calls": 1,
+            "type": "Query",
+            "sql": "SELECT COUNT(*), SUM(ROWS_SENT), SUM(ROWS_AFFECTED), EVENT_NAME, LEFT(REPLACE(SQL_TEXT, "
+          },
+          {
+            "calls": 1,
+            "type": "Query",
+            "sql": "SELECT SCHEMA_NAME, COUNT_STAR, SUM_ROWS_SENT, SUM_ROWS_AFFECTED, SUM_ROWS_EXAMINED, ROUND(SUM_TIMER_WAIT/NeN,N), LEFT(REPLACE(DIGEST_TEXT, "
+          },
+          {
+            "calls": 1,
+            "type": "Query",
+            "sql": "select @@version_comment limit N"
+          },
+          {
+            "calls": 1,
+            "type": "Query",
+            "sql": "SELECT @@max_allowed_packet,@@wait_timeout,@@socket"
+          }
+        ]
+      }
+    }
+  ],
+  "slow_workflow_trace": {}
+}

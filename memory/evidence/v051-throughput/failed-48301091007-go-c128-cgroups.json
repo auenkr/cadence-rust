@@ -1,0 +1,32 @@
+{
+  "cadence-fm-benchmark-frontend-1": {
+    "nr_periods": 738,
+    "nr_throttled": 0,
+    "throttled_usec": 0,
+    "usage_usec": 11358337
+  },
+  "cadence-fm-benchmark-history-1": {
+    "nr_periods": 850,
+    "nr_throttled": 387,
+    "throttled_usec": 28677433,
+    "usage_usec": 75648136
+  },
+  "cadence-fm-benchmark-matching-1": {
+    "nr_periods": 766,
+    "nr_throttled": 0,
+    "throttled_usec": 0,
+    "usage_usec": 7225005
+  },
+  "cadence-fm-benchmark-mysql-1": {
+    "nr_periods": 850,
+    "nr_throttled": 27,
+    "throttled_usec": 1233282,
+    "usage_usec": 55169149
+  },
+  "cadence-fm-benchmark-worker-1": {
+    "nr_periods": 398,
+    "nr_throttled": 0,
+    "throttled_usec": 0,
+    "usage_usec": 283088
+  }
+}
