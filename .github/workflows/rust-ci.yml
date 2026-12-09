@@ -751,8 +751,10 @@ jobs:
           if [[ "$DYNAMODB_LOCAL" == true ]]; then
             if [[ "$PKG" == cadence-persistence ]]; then
               features=(--features cadence-persistence/dynamodb)
+            elif [[ -z "$PKG" ]]; then
+              features=(--features cadence-matching/dynamodb,cadence-history/dynamodb)
             else
-              features=(--features cadence-matching/dynamodb)
+              features=(--features "$PKG/dynamodb")
             fi
           fi
           cargo clippy $SEL "${features[@]}" --all-targets -- -D warnings 2>&1 | tee clippy.log
@@ -784,8 +786,10 @@ jobs:
           if [[ "$DYNAMODB_LOCAL" == true ]]; then
             if [[ "$PKG" == cadence-persistence ]]; then
               features=(--features cadence-persistence/dynamodb)
+            elif [[ -z "$PKG" ]]; then
+              features=(--features cadence-matching/dynamodb,cadence-history/dynamodb)
             else
-              features=(--features cadence-matching/dynamodb)
+              features=(--features "$PKG/dynamodb")
             fi
           fi
           cargo test $SEL "${features[@]}" 2>&1 | tee test.log

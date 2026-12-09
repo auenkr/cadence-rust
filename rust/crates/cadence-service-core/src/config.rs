@@ -839,6 +839,13 @@ pub struct PersistenceConfig {
         skip_serializing_if = "Option::is_none"
     )]
     pub matching_queue_dynamodb: Option<MatchingQueueDynamoConfig>,
+    /// Optional shard and execution storage for standalone Rust History.
+    #[serde(
+        default,
+        rename = "historyExecutionDynamoDB",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub history_execution_dynamodb: Option<HistoryExecutionDynamoConfig>,
     #[serde(default, rename = "visibilityStore")]
     pub visibility_store: String,
     #[serde(default, rename = "advancedVisibilityStore")]
@@ -857,6 +864,13 @@ pub struct MatchingQueueDynamoConfig {
     pub table: String,
     /// Provision a new table when explicitly requested. AWS deployments can
     /// provision it separately and grant the runtime access to existing data.
+    #[serde(default)]
+    pub bootstrap: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryExecutionDynamoConfig {
+    pub table: String,
     #[serde(default)]
     pub bootstrap: bool,
 }
