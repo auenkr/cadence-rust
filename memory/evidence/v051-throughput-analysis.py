@@ -131,6 +131,30 @@ def passive_mysql_counts(out, key):
     return {"delta": delta, "settings": dict(settings)}
 
 
+def mysql_workflow_digests(out, key, workflow_count):
+    def read(edge):
+        lines = (out / f"mysql-digests-{edge}-{key}.log").read_text().splitlines()
+        assert lines[0].split("\t") == [
+            "SCHEMA_NAME", "DIGEST_TEXT", "COUNT_STAR", "SUM_TIMER_WAIT", "SUM_LOCK_TIME", "SUM_ERRORS"
+        ], key
+        return {(schema, sql): tuple(map(int, values))
+                for schema, sql, *values in (line.split("\t") for line in lines[1:])}
+
+    before, after = read("before"), read("after")
+    assert before.keys() <= after.keys(), key
+    statements = []
+    for (schema, sql), values in after.items():
+        calls, elapsed, lock, errors = (new - old for new, old in
+                                       zip(values, before.get((schema, sql), (0, 0, 0, 0))))
+        assert min(calls, elapsed, lock, errors) >= 0, key
+        if calls:
+            statements.append({"schema": schema, "sql": sql, "calls": calls,
+                               "calls_per_started_workflow": calls / workflow_count,
+                               "elapsed_ms": elapsed / 1e9, "lock_ms": lock / 1e9, "errors": errors})
+    assert any("INSERT INTO \`history_node\`" in row["sql"] for row in statements), key
+    return sorted(statements, key=lambda row: -row["calls"])
+
+
 def mysql_pool_counts(out, key, identities):
     def snapshot(edge):
         tables = {}
@@ -196,7 +220,8 @@ def mysql_pool_counts(out, key, identities):
 def report(root):
     out = root / "paired-benchmark"
     host = load(out / "host.json")
-    command_records = {event["name"]: event for event in load(out / "commands.json")}
+    commands = load(out / "commands.json")
+    command_records = {event["name"]: event for event in commands}
     sources = dict(line.split("=", 1) for line in (out / "source.txt").read_text().splitlines())
     assert (root / "paired-runner.exit").read_text().strip() == "0"
     assert command_records["cleanup"]["exit_code"] == 0
@@ -206,13 +231,17 @@ def report(root):
         stem = f"{rep:02d}-{arm}"
         identities = load(out / f"identities-{stem}.json")
         db = identities["mysql"]
+        if host.get("mysql_history_sql"):
+            for field, expected in {"Memory": 1800 << 20, "MemorySwap": 1800 << 20,
+                                    "NanoCpus": 1_500_000_000, "PidsLimit": 2048}.items():
+                assert db["HostConfig"][field] == expected, (stem, field)
         assert db["Id"] not in seen_database, f"reused MySQL container in {stem}"
         seen_database.add(db["Id"])
         assert command_records[f"down-after-{stem}"]["exit_code"] == 0
         for service, tag in arms[arm].items():
             service_identity = identities[service]
             assert service_identity["image"] == tag, service_identity
-            image = "go" if tag == "cadence-go:ci" else "control" if arm == "control" else "rust"
+            image = "go" if tag == "cadence-go:ci" else "control" if tag == host.get("control_image") else "rust"
             assert service_identity["image_id"] == sources[f"{image}_image"], service_identity
         for c in host["concurrency"]:
             key = f"{stem}-c{c}"
@@ -287,6 +316,8 @@ def report(root):
                     components["mysql"]["sampled_peak_mib"] = resources[db_name]["peak_cgroup_memory_bytes"] / 2**20
                     components["mysql"]["sampled_peak_anon_mib"] = resources[db_name]["peak_cgroup_anon_bytes"] / 2**20
                 cells[-1]["mysql_pool"] = pool
+            if host.get("mysql_history_sql"):
+                cells[-1]["sql_digests"] = mysql_workflow_digests(out, key, n + host["warmup"])
             if host.get("mysql_history_idle_ab"):
                 peaks = load(out / f"process-rss-{key}.json")
                 assert set(peaks) == set(arms[arm]) | {"mysql"} and all(peaks.values()), key
@@ -304,6 +335,29 @@ def report(root):
             assert len(control["history"]) == 2 and all("databaseName:" in row for row in control["history"])
             expected = ["                maxIdleConns: 20", *control["history"]]
             assert candidate == {**control, "history": expected}, configs
+    if host.get("mysql_history_sql"):
+        paired = host["control_image"] is not None
+        expected_arms = ("control", "rust") if paired else ("rust",)
+        assert set(arms) == set(expected_arms), arms
+        assert not paired or host["repetitions"] >= 2
+        if paired:
+            assert all(arms["rust"][service] == arms["control"][service]
+                       for service in ("frontend", "matching", "worker")), arms
+        expected_runs = [f"run-{rep:02d}-{arm}-c{c}"
+                         for rep in range(host["repetitions"])
+                         for arm in (expected_arms if rep % 2 == 0 else reversed(expected_arms))
+                         for c in host["concurrency"]]
+        assert [row["name"] for row in commands if row["name"].startswith("run-")] == expected_runs
+        assert len({cell["mysql_image"] for cell in cells}) == 1
+        expected_configs = {service: ["                databaseName: cadence",
+                                      "                databaseName: cadence_visibility"] for service in arms["rust"]}
+        expected_configs["history"].insert(0, "                maxIdleConns: 20")
+        for cell in cells:
+            assert cell["mysql_pool"]["rendered_store_config"] == expected_configs, cell["mysql_pool"]
+            assert cell["mysql_pool"]["status_delta"]["Performance_schema_digest_lost"] == 0
+            assert all(cell["mysql_status"]["settings"][key] == "1"
+                       for key in ("innodb_flush_log_at_trx_commit", "sync_binlog", "log_bin"))
+            assert all(cell["mysql_status"]["delta"][key] > 0 for key in ("Com_stmt_execute", "Com_commit"))
     metadata = {path.name: path.read_text().strip()
                 for pattern in ("*.sha256", "machine-spec.md", "control-head.txt", "published-image.txt")
                 for path in sorted(root.glob(pattern))}

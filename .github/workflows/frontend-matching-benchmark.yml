@@ -21,7 +21,7 @@ on:
         type: boolean
         default: false
       source_ref:
-        description: Exact migrated source commit (empty uses workflow head)
+        description: SDK-mode source commit, or oci:auenkr/server@sha256:<digest> for a published image in paired mode
         default: ''
       capacity_rates:
         description: Comma separated capacity starts/s (suite mode); capacity_only skips fixed/recovery
@@ -93,9 +93,9 @@ on:
         options: [mysql, postgres, cassandra]
         default: mysql
       trace_decision:
-        description: 'Diagnostic - true enables decision tracing, sql-digest-on enables MySQL statement capture (off by default, it inflates A/A noise; see memory/evidence/mysql-sqltrace-overhead-20261203.md)'
+        description: 'Diagnostic: true traces decisions, sql-digest-on captures statements, mysql-status snapshots MySQL, mysql-history-idle-ab pairs idle limits, mysql-history-sql measures History at idle 20'
         type: choice
-        options: ['false', 'true', sql-digest-on]
+        options: ['false', 'true', sql-digest-on, mysql-status, mysql-history-idle-ab, mysql-history-sql]
         default: 'false'
 concurrency:
   # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
@@ -261,8 +261,11 @@ jobs:
           docker image inspect cadence-go:ci --format '{{.Id}} {{.Size}}' > out/go-image.txt
           docker run --entrypoint sha256sum cadence-go:ci /usr/local/bin/cadence-server > out/go-binary.sha256
       - uses: docker/setup-buildx-action@v3.10.0
+        if: ${{ !startsWith(inputs.source_ref, 'oci:') }}
       - uses: crazy-max/ghaction-github-runtime@v3.0.0
+        if: ${{ !startsWith(inputs.source_ref, 'oci:') }}
       - name: Build optimized Rust server image
+        if: ${{ !startsWith(inputs.source_ref, 'oci:') }}
         env:
           PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
           FRESH_BUILD: ${{ inputs.fresh_build }}
@@ -279,10 +282,26 @@ jobs:
           docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
             "${cache_args[@]}" . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=/tmp/rustbin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
+      - name: Pull published Rust image by digest
+        if: ${{ startsWith(inputs.source_ref, 'oci:') }}
+        env:
+          SOURCE_REF: ${{ inputs.source_ref }}
+          PROFILE: ${{ inputs.profile }}
+          HEAP_PROFILE: ${{ inputs.heap_profile }}
+          CONTROL_REF: ${{ inputs.control_ref }}
+        run: |
+          image=${SOURCE_REF#oci:}
+          [[ "$image" =~ ^auenkr/server@sha256:[a-f0-9]{64}$ ]]
+          [[ "$PROFILE" == 0 || "$PROFILE" == 2 ]]
+          [[ "$HEAP_PROFILE" != 1 && -z "$CONTROL_REF" ]]
+          docker pull --platform linux/amd64 "$image"
+          docker image inspect "$image" --format '{{.Os}}/{{.Architecture}} {{.Id}} {{json .RepoDigests}} {{json .Config.Labels}}' > out/published-image.txt
+          docker tag "$image" cadence-rust:ci
+      - name: Record installed Rust runtime hashes
+        run: |
           docker image inspect cadence-rust:ci --format '{{.Id}} {{.Size}}' > out/rust-image.txt
-          docker run --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
-          docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-history >> out/rust-binary.sha256
-          docker run --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-server-real >> out/rust-binary.sha256
+          docker run --rm --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
+          docker run --rm --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-history /usr/local/bin/cadence-worker /usr/local/bin/cadence-server-real >> out/rust-binary.sha256
       - name: Download control Rust binaries
         if: ${{ inputs.control_ref != '' && needs.build-control.outputs.same != '1' }}
         uses: actions/download-artifact@v4
@@ -304,7 +323,7 @@ jobs:
             docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=/tmp/ctrlbin/bin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust-control:ci . > out/control-image-build.log 2>&1 || { tail -80 out/control-image-build.log; exit 1; }
           fi
           docker run --entrypoint cat cadence-rust-control:ci /etc/cadence/cadence-server.sha256 > out/control-binary.sha256
-          docker run --entrypoint sha256sum cadence-rust-control:ci /usr/local/bin/cadence-history >> out/control-binary.sha256
+          docker run --entrypoint sha256sum cadence-rust-control:ci /usr/local/bin/cadence-history /usr/local/bin/cadence-worker >> out/control-binary.sha256
           docker run --entrypoint sha256sum cadence-rust-control:ci /usr/local/bin/cadence-server-real >> out/control-binary.sha256
       - name: Build CLI and SDK benchmark driver
         working-directory: tests/frontend-gate
@@ -346,6 +365,9 @@ jobs:
             --requests "$REQUESTS" --warmup "$WARMUP" \
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
+            ${{ (inputs.trace_decision == 'mysql-status' || inputs.trace_decision == 'mysql-history-idle-ab' || inputs.trace_decision == 'mysql-history-sql') && '--mysql-status' || '' }} \
+            ${{ inputs.trace_decision == 'mysql-history-sql' && '--mysql-history-sql' || '' }} \
+            ${{ inputs.trace_decision == 'mysql-history-idle-ab' && '--mysql-history-idle-ab' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
@@ -362,7 +384,7 @@ jobs:
             jeprof --text --inuse_space --lines "$d/cadence-history" "$best" 2>&1 | head -80 > "$d/jeprof-top-lines.txt" || true
           done
       - name: Verify complete paired benchmark evidence
-        if: ${{ inputs.control_ref == '' && inputs.database == 'mysql' }}
+        if: ${{ inputs.control_ref == '' && inputs.database == 'mysql' && inputs.trace_decision != 'mysql-history-idle-ab' && inputs.trace_decision != 'mysql-history-sql' }}
         run: |
           set +e
           python3 tests/benchmark/verify_artifacts.py --out out --expected-head "$GITHUB_SHA" > out/artifact-verification.json
@@ -401,6 +423,12 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
           git rev-parse HEAD > out/head-sha.txt
           git status --short > out/worktree-status.txt
+      - name: Verify History MySQL idle A/B evidence
+        if: ${{ inputs.trace_decision == 'mysql-history-idle-ab' }}
+        run: python3 memory/evidence/v051-throughput-analysis.py out > out/mysql-idle-ab-evidence.json
+      - name: Verify measured History MySQL statement evidence
+        if: ${{ inputs.trace_decision == 'mysql-history-sql' }}
+        run: python3 memory/evidence/v051-throughput-analysis.py out > out/mysql-history-sql-evidence.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

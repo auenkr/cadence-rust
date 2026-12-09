@@ -1,0 +1,7 @@
+# History MySQL statement work after idle-pool tuning
+
+Base source is `5d022cca4`. The prior frozen A/A experiment [48296733316](https://github.com/auenkr/cadence-rust/actions/runs/48296733316) at `4528d4d995b0975d0d4a5b07df4e17cb3b2c2dbc` ended cancelled. Its frozen control built successfully and it supplied no paired workload result. The earlier current-row write skip reduced statement count but regressed echo tails. [Release throughput evidence](v051-throughput-20261209.md) · [Idle-cap evidence](mysql-pool-churn-20261209.md)
+
+The diagnostic uses the published amd64 binary and the existing History default-store idle setting of 20. Other pool fields and services use the stock template. The SQL snapshots read default Performance Schema digest totals at the same workload boundaries as stock MySQL status. Digests cover warmup, measurement, follow-up reads and background traffic. Summed statement elapsed time includes concurrent waits. It is separate from cgroup CPU and does not independently time commit fsyncs. Explicit COMMIT totals omit autocommit History node durability.
+
+The paired mode changes only the History image, uses the same config template in both arms and runs control/candidate followed by candidate/control against fresh databases. All other service binaries in both cells come from the control image. MySQL uses stock durability, 1.5 CPU and 1,800 MiB. Each service gets one CPU and 1,400 MiB.

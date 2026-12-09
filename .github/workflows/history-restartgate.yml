@@ -24,6 +24,10 @@ on:
         description: Build standalone History with jemalloc (as in the SDK benchmark)
         type: boolean
         default: false
+      history_mysql_idle20:
+        description: Verify the benchmark's History default-store MySQL pool settings
+        type: boolean
+        default: false
       database:
         description: Persistence lane
         type: choice
@@ -120,6 +124,7 @@ jobs:
       - name: Faults under sustained SDK load
         env:
           CADENCE_GATE_SCRIPT: run-history-restartgate.py
+          CADENCE_GATE_HISTORY_MYSQL_IDLE20: ${{ inputs.history_mysql_idle20 }}
           CADENCE_GATE_TWO_HISTORY: "true"
           CADENCE_GATE_QUEUE_V2: ${{ inputs.queue_v2 || 'default' }}
           CADENCE_GATE_CACHED_READER: ${{ inputs.cached_reader || 'default' }}
@@ -143,6 +148,9 @@ jobs:
           for f in out/gate/run/*.log; do [ -f "$f" ] && tail -n 400 "$f" > "out/up/logs/$(basename "$f")"; done
           for f in out/gate/run/rust-history*.log; do [ -f "$f" ] && grep -a -E "WARN|ERROR|shard|Shard" "$f" | gzip -9 > "out/up/logs/$(basename "$f").filtered.gz"; done
           cp out/gate/run/{steps.json,summary.json,restartgate-result.json,samples.jsonl,soak-driver.log,rust-binary.sha256,rust-history-binary.sha256} out/up/ 2>/dev/null || true
+          if [[ -f out/gate/run/history-mysql-idle.json ]]; then
+            cp out/gate/run/history-mysql-idle.json out/up/
+          fi
           cp out/head-sha.txt out/rust-binaries.sha256 out/gate.exit out/up/
           exit "$result"
       - name: Upload reproducible evidence
