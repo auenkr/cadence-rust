@@ -10,6 +10,7 @@ assert standby history equals active history (event ids/types/versions + version
 `cadence workflow show` / `admin workflow describe`); fail over to A (plain domain update on B); finish the
 parked workflow and run a new one on A; assert histories equal again (now A is active, B standby).
 Databases: mysql | postgres | cassandra (disposable container, schemas created by Go --auto-setup).
+The DynamoDB failover mode runs both clusters entirely in Rust with native workflow tables.
 The MySQL Worker rebalance mode keeps both Go cores and A's Go Worker running
 while replacing B's Go Worker at the first persisted rebalance timer.
 """
@@ -28,12 +29,14 @@ ap.add_argument('--worker-rebalance', choices=['go', 'rust'])
 mode = ap.add_mutually_exclusive_group()
 mode.add_argument('--worker-domain-replication', choices=['go', 'rust'])
 mode.add_argument('--worker-cassandra-purge', choices=['go', 'fenced', 'legacy-writer'])
+mode.add_argument('--dynamodb-failover', action='store_true')
 ap.add_argument('--rust-frontend-binary', type=Path)
 ap.add_argument('--fenced-queue-test-binary', type=Path)
 ap.add_argument('--replication-payload-oracle', type=Path)
 ap.add_argument('--rebalance-driver', type=Path)
 ap.add_argument('--rust-worker-binary', type=Path)
-ap.add_argument('--go-server', type=Path, required=True)
+ap.add_argument('--rust-server-binary', type=Path)
+ap.add_argument('--go-server', type=Path)
 ap.add_argument('--go-cli', type=Path, required=True)
 ap.add_argument('--driver', type=Path)
 ap.add_argument('--rust-root', type=Path, required=True)
@@ -43,7 +46,13 @@ if args.task_dlq_failover and (args.database != 'cassandra' or args.rust_cluster
     ap.error('Task DLQ failover requires the disposable Cassandra lane with Rust History on standby A')
 if not (args.worker_domain_replication or args.worker_cassandra_purge or args.driver):
     ap.error('--driver is required for workflow replication and rebalance')
-if args.worker_domain_replication:
+if args.dynamodb_failover:
+    if not (args.rust_server_binary and args.rust_history_binary and args.rust_worker_binary
+            and os.environ.get('AWS_ENDPOINT_URL_DYNAMODB')):
+        ap.error('DynamoDB failover requires all Rust binaries and a DynamoDB Local endpoint')
+elif not args.go_server:
+    ap.error('--go-server is required for the mixed lanes')
+elif args.worker_domain_replication:
     if (args.database != 'mysql' or not os.environ.get('CADENCE_REPL_MYSQL_CONTAINER')
             or not args.replication_payload_oracle or args.worker_rebalance
             or args.rust_cluster or args.rust_history_binary
@@ -163,6 +172,7 @@ def group_block(current):
             '  clusterRedirectionPolicy:\n    policy: "noop"\n    allDomainApisForwardingTargetCluster: ""\n\n')
 
 DB = {'A': ('cadence_a', 'cadence_a_visibility'), 'B': ('cadence_b', 'cadence_b_visibility')}
+DYNAMODB_TABLES = {'A': 'cadence_cluster0', 'B': 'cadence_cluster1'}
 seed_services = ['FE', 'HIST', 'MATCH']
 if not (args.worker_rebalance or args.worker_domain_replication or args.worker_cassandra_purge):
     seed_services.append('WORKER')
@@ -193,7 +203,21 @@ def go_config(c):
     (d / 'development.yaml').write_text(text)
     (d / f'development_{plugin}.yaml').write_text(persistence(*DB[c]))
     return d
-cfg = {c: go_config(c) for c in 'AB'}
+cfg = {} if args.dynamodb_failover else {c: go_config(c) for c in 'AB'}
+
+def dynamodb_persistence(table):
+    return f"""persistence:
+  defaultStore: dynamodb-workflow
+  visibilityStore: dynamodb-workflow
+  numHistoryShards: 4
+  datastores:
+    dynamodb-workflow:
+      nosql:
+        pluginName: dynamodb
+        keyspace: {table}
+        dynamodbBootstrap: true
+
+"""
 
 def rust_yaml(c):
     rt = (args.rust_root / 'rust/config/development.yaml').read_text()
@@ -202,7 +226,8 @@ def rust_yaml(c):
            'MATCHING_PORT_PPROF': 'PPROF2', 'HISTORY_PORT_PPROF': 'PPROF3', 'WORKER_PORT_PPROF': 'PPROF4'}
     for k, v in ren.items():
         rt = re.sub(r'\$\{' + k + r':\d+\}', P[c + '_' + v], rt)
-    rt, n = re.subn(r'(?ms)^persistence:\n.*?(?=^ringpop:\n)', persistence(*DB[c]), rt, count=1); assert n == 1
+    storage = dynamodb_persistence(DYNAMODB_TABLES[c]) if args.dynamodb_failover else persistence(*DB[c])
+    rt, n = re.subn(r'(?ms)^persistence:\n.*?(?=^ringpop:\n)', storage, rt, count=1); assert n == 1
     rt, n = re.subn(r'(?m)^  bootstrapHosts: \[.*\]$', f'  bootstrapHosts: [{seeds[c]}]', rt, count=1); assert n == 1
     if c == 'B':
         rt = rt.replace('name: cadence\n', 'name: cadence-b\n', 1)
@@ -294,7 +319,7 @@ def norm(value):
         return [norm(item) for item in value]
     return value
 
-def compare(tag, name, wid, rid, active, standby, domain=dom, capture='show'):
+def compare(tag, name, wid, rid, active, standby, domain=dom, capture='show', minimum_events=5):
     """Poll until standby events equal active events, then compare version histories."""
     state = {}
     def f():
@@ -315,7 +340,7 @@ def compare(tag, name, wid, rid, active, standby, domain=dom, capture='show'):
         failures_path.write_text(json.dumps(failures, indent=2))
     if ok:
         ea = state['ea']
-        record(f'{tag}-{name}-event-count-and-last-id', len(ea) >= 5 and ea[-1][0] == len(ea), f'count={len(ea)} last={ea[-1]}')
+        record(f'{tag}-{name}-event-count-and-last-id', len(ea) >= minimum_events and ea[-1][0] == len(ea), f'count={len(ea)} last={ea[-1]}')
     def vf():
         va, ma = version_histories(active, wid, rid, domain)
         vs, ms_ = version_histories(standby, wid, rid, domain)
@@ -1196,6 +1221,139 @@ def task_dlq_failover_gate():
         record(f'{name}-alive-at-end', procs[name].poll() is None, f'exit={procs[name].poll()}')
 
 
+def dynamodb_failover_gate():
+    services = {
+        'history': (args.rust_history_binary, 'HIST_GRPC'),
+        'matching': (args.rust_server_binary, 'MATCH_GRPC'),
+        'frontend': (args.rust_server_binary, 'FE_GRPC'),
+        'worker': (args.rust_worker_binary, 'WORKER'),
+    }
+    for side in 'BA':
+        cluster = work / f'cluster-{side.lower()}'
+        config = cluster / 'config'
+        config.mkdir(parents=True)
+        (config / 'base.yaml').write_text((root / 'go/config/base.yaml').read_text())
+        (config / 'development.yaml').write_text(rust_yaml(side))
+        for service, (binary, _) in services.items():
+            start(f'{side}-{service}', [binary, '--root', cluster, '--env', 'development',
+                                       'start', '--services', service],
+                  env={**os.environ, 'RUST_LOG': 'info'})
+
+    hashes = {}
+    for side in 'BA':
+        for service, (binary, port) in services.items():
+            name = f'{side}-{service}'
+            ready = wait_port(P[f'{side}_{port}'], 90, name)
+            record(f'{name}-ready', ready, f'exit={procs[name].poll()}')
+            if not ready:
+                return
+            built, launched = [line.split()[0] for line in subprocess.check_output(
+                ['sha256sum', binary, f'/proc/{procs[name].pid}/exe'], text=True).splitlines()]
+            hashes[name] = {'binary': binary.name, 'built': built, 'launched': launched}
+            record(f'{name}-executable-matches-build', built == launched, launched)
+            (work / 'rust-launched-sha256.json').write_text(json.dumps(hashes, indent=2) + '\n')
+
+    def domain_state(side):
+        result = subprocess.run([args.driver], env=sdk_env(side, 'inspect', dom),
+                                capture_output=True, text=True, timeout=15)
+        if result.returncode:
+            return {}, result.stderr.strip()
+        return json.loads(result.stdout)['domain'], ''
+
+    def converged(phase, active, version, expected_id=None):
+        def check():
+            observed = {side: domain_state(side) for side in 'BA'}
+            (work / f'{phase}-domains.json').write_text(json.dumps(observed, indent=2) + '\n')
+            ids = set()
+            for domain, error in observed.values():
+                info = domain.get('domainInfo', {})
+                repl = domain.get('replicationConfiguration', {})
+                if (error or info.get('name') != dom or not info.get('uuid')
+                        or not domain.get('isGlobalDomain') or domain.get('failoverVersion') != version
+                        or repl.get('activeClusterName') != active
+                        or {c['clusterName'] for c in repl.get('clusters', [])} != set(cur.values())):
+                    return False, json.dumps(observed)
+                ids.add(info['uuid'])
+            return len(ids) == 1 and (expected_id is None or expected_id in ids), json.dumps(observed)
+        return poll(f'{phase}-domain-converged', check, 100, 2)
+
+    def storage_snapshot(phase, run_id=None):
+        snapshots = {}
+        for side, table in DYNAMODB_TABLES.items():
+            scan = subprocess.run(
+                ['aws', 'dynamodb', 'scan', '--table-name', table, '--consistent-read',
+                 '--projection-expression', 'pk, sk, revision, acks', '--output', 'json'],
+                capture_output=True, text=True, timeout=25,
+            )
+            snapshots[side] = (json.loads(scan.stdout)['Items'] if scan.returncode == 0
+                               else {'table': table, 'error': scan.stderr})
+        (work / f'{phase}-dynamodb-keys.json').write_text(json.dumps(snapshots, indent=2) + '\n')
+        if run_id:
+            for side, rows in snapshots.items():
+                present = isinstance(rows, list) and any(
+                    row['pk']['S'].startswith('history-execution#') and row['sk']['S'] == f'run#{run_id}'
+                    for row in rows
+                )
+                record(f'{phase}-{side}-native-run-row', present, f'{DYNAMODB_TABLES[side]}/run#{run_id}')
+
+    try:
+        missing, error = domain_state('A')
+        record('destination-domain-absent-before-register', not missing and 'not' in error.lower(), error)
+        rc, out = cli(B_T, '--domain', dom, 'domain', 'register', '--retention', '1', '--global_domain', 'true',
+                      '--active_cluster', 'cluster1', '--cl', 'cluster0', '--cl', 'cluster1')
+        record('register-global-domain-on-source', rc == 0, out)
+        if rc or not converged('registered', 'cluster1', 1):
+            return
+        domain, _ = domain_state('B')
+        domain_id = domain['domainInfo']['uuid']
+        start('sdk-source', [args.driver], sdk_env('B', 'failover-start', dom))
+
+        def sdk_started():
+            log = (work / 'sdk-source.log').read_text(errors='replace')
+            return bool(re.search(r'^WF B \S+ \S+$', log, re.M)), log[-2000:]
+
+        if not poll('sdk-started-original-run', sdk_started, 60, 2):
+            return
+        wid, rid = re.search(r'^WF B (\S+) (\S+)$', (work / 'sdk-source.log').read_text(), re.M).groups()
+        (work / 'sdk-run.json').write_text(json.dumps({'domain': dom, 'domainId': domain_id,
+                                                      'workflowId': wid, 'runId': rid}, indent=2) + '\n')
+
+        def parked():
+            rc, events, raw = show('B', wid, rid, capture='parked')
+            return rc == 0 and bool(events) and events[-1][1] == 'DecisionTaskCompleted', str(raw)[-2400:]
+
+        if not poll('source-sdk-parked', parked, 90, 2):
+            return
+        kill('sdk-source')
+        before = compare('before', 'same-run', wid, rid, 'B', 'A', capture='before', minimum_events=4)
+        storage_snapshot('before-failover', rid)
+        if not before or any(not step['ok'] for step in steps):
+            return
+        rc, out = cli(B_T, '--domain', dom, 'domain', 'update', '--active_cluster', 'cluster0')
+        record('failover-update-on-source', rc == 0, out)
+        if rc or not converged('failed-over', 'cluster0', 10, domain_id):
+            return
+        # Frontend's domain API reads persistence. Allow History and Matching caches to refresh.
+        time.sleep(35)
+        result = run_driver('destination', 'failover-finish', {'REPL_WID_B': wid, 'REPL_RID_B': rid}, 'A')
+        record('destination-sdk-completed-original-run', result.get('B') == (wid, rid), str(result))
+        after = compare('after', 'same-run', wid, rid, 'A', 'B', capture='after')
+        record('original-history-continued-in-destination-version',
+               bool(after) and after[:len(before)] == before
+               and (after[-1][1], after[-1][2]) == ('WorkflowExecutionCompleted', 10),
+               str(after))
+        storage_snapshot('after-failover', rid)
+    finally:
+        storage_snapshot('final')
+        sqlite = [str(p.relative_to(work)) for p in work.rglob('*')
+                  if p.is_file() and ('.sqlite' in p.name.lower() or p.suffix in {'.db', '.db-wal', '.db-shm'})]
+        record('no-sqlite-files', not sqlite, str(sqlite))
+        for side in 'BA':
+            for service in services:
+                name = f'{side}-{service}'
+                record(f'{name}-alive-at-end', procs[name].poll() is None, f'exit={procs[name].poll()}')
+
+
 def history_replication_gate():
     rc_name = 'rust-history'
     (work / 'rust-history-binary.sha256').write_text(subprocess.run(['sha256sum', str(args.rust_history_binary)], capture_output=True, text=True).stdout)
@@ -1272,7 +1430,9 @@ def history_replication_gate():
 
 
 try:
-    if args.worker_domain_replication:
+    if args.dynamodb_failover:
+        dynamodb_failover_gate()
+    elif args.worker_domain_replication:
         worker_domain_replication_gate()
     elif args.worker_cassandra_purge:
         worker_cassandra_purge_gate()
