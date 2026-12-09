@@ -23,6 +23,7 @@ mod history_reader;
 mod history_tasks;
 mod shard;
 mod task;
+mod visibility;
 mod workflow;
 pub use domain::MongoDomainStore;
 pub use history::MongoHistoryV2Store;
@@ -30,6 +31,7 @@ pub use history_reader::MongoHistoryNodeStore;
 pub use history_tasks::MongoHistoryTaskStore;
 pub use shard::MongoShardStore;
 pub use task::MongoMatchingTaskStore;
+pub use visibility::MongoVisibilityStore;
 pub use workflow::MongoWorkflowStore;
 
 pub const PLUGIN_NAME: &str = "mongodb";

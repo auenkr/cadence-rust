@@ -316,6 +316,62 @@ async fn mongodb_workflow_stores() {
     assert!(tail.nodes.is_empty());
     exercise_history_tasks(&db).await;
     exercise_workflow_mutations(&db).await;
+    exercise_visibility(&db);
+}
+
+const VISIBILITY_RUN_A: &str = "00000000-0000-0000-0000-000000000001";
+const VISIBILITY_RUN_B: &str = "00000000-0000-0000-0000-000000000002";
+
+fn exercise_visibility(db: &MongoDb) {
+    use cadence_persistence::{
+        mongodb::MongoVisibilityStore,
+        visibility_reader::{VisibilityFilter, VisibilityRow, VisibilityStore},
+    };
+    let store = MongoVisibilityStore::open(db).unwrap();
+    let first = VisibilityRow {
+        workflow_id: "visibility".into(),
+        run_id: VISIBILITY_RUN_A.into(),
+        start_time_us: 10,
+        workflow_type_name: "sample".into(),
+        memo: vec![0, 255],
+        ..Default::default()
+    };
+    let second = VisibilityRow {
+        run_id: VISIBILITY_RUN_B.into(),
+        ..first.clone()
+    };
+    for row in [&first, &second] {
+        store
+            .record_started(WORKFLOW_DOMAIN_ID, row.clone(), None)
+            .unwrap();
+    }
+    let mut query = VisibilityFilter {
+        domain_id: WORKFLOW_DOMAIN_ID.into(),
+        min_start_time_us: 10,
+        max_start_time_us: 10,
+        workflow_type_name: Some("sample".into()),
+        page_size: 1,
+        ..Default::default()
+    };
+    assert_eq!(store.select(&query).unwrap(), [first.clone()]);
+    query.run_id = VISIBILITY_RUN_A.into();
+    assert_eq!(store.select(&query).unwrap(), [second]);
+
+    let closed = VisibilityRow {
+        close_time_us: Some(20),
+        close_status: Some(1),
+        history_length: Some(4),
+        ..first.clone()
+    };
+    store.record_closed(WORKFLOW_DOMAIN_ID, closed.clone(), None).unwrap();
+    store.record_started(WORKFLOW_DOMAIN_ID, first, None).unwrap();
+    query.run_id.clear();
+    assert_eq!(store.select(&query).unwrap()[0].run_id, VISIBILITY_RUN_B);
+    query.closed = true;
+    query.close_status = Some(1);
+    assert_eq!(store.select(&query).unwrap(), [closed]);
+    query.close_status = Some(2);
+    assert!(store.select(&query).unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -453,6 +509,19 @@ async fn mongodb_workflow_stores_after_restart() {
         WORKFLOW_RUN_ID
     );
     assert_eq!(current.state, 1);
+    use cadence_persistence::{
+        mongodb::MongoVisibilityStore, visibility_reader::VisibilityStore,
+    };
+    let visibility = MongoVisibilityStore::open(&db).unwrap();
+    let closed = visibility.get_closed(WORKFLOW_DOMAIN_ID, VISIBILITY_RUN_A)
+        .unwrap()
+        .unwrap();
+    assert_eq!(closed.memo, [0, 255]);
+    assert_eq!(closed.history_length, Some(4));
+    visibility.admin_delete(WORKFLOW_DOMAIN_ID, VISIBILITY_RUN_A).unwrap();
+    assert!(visibility.get_closed(WORKFLOW_DOMAIN_ID, VISIBILITY_RUN_A)
+        .unwrap()
+        .is_none());
     db.teardown_test_database().unwrap();
 }
 
