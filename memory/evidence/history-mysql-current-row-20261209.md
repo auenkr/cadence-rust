@@ -2,7 +2,7 @@
 
 Frozen Rust control `4c1c0b72405e9671200f344235df800824bad0fe`.
 Go submodule `1942827eba428917911824b8b701d0ff9861fb73` with the frozen tree's
-`go-overlay`. Candidate code `c52384d685b9f3c27ac3d9499f9d3df9e165ab94`;
+`go-overlay`. Candidate code is `c52384d685b9f3c27ac3d9499f9d3df9e165ab94`.
 `69babe9f4009f6c768d5f8fa96f744c41e2758a6` adds diagnostic counters, and
 `7c9b828bd8e142462f7da03f3a5bb2995e561f42` applies hosted rustfmt to that code.
 
@@ -10,14 +10,14 @@ Go submodule `1942827eba428917911824b8b701d0ff9861fb73` with the frozen tree's
 
 | Statement family | Rust path | Persistence contract |
 | --- | --- | --- |
-| `INSERT history_node`, `INSERT history_tree` | `EngineExecutionContext::prepare_update` → `SqlHistoryV2Store::append_history_nodes` | Ordinary history append is its own non-retried autocommit; creating a branch inserts both rows in the same transaction. |
+| `INSERT history_node`, `INSERT history_tree` | `EngineExecutionContext::prepare_update` → `SqlHistoryV2Store::append_history_nodes` | Ordinary history append is its own non-retried autocommit. Creating a branch inserts both rows in the same transaction. |
 | `START TRANSACTION`, `COMMIT` | `SqlBackend::transaction_inner` around `SqlWorkflowStore::update` | The execution and its task and map rows commit atomically. The retry loop handles connectivity loss during transaction start. |
 | `SELECT range_id FROM shards ... LOCK IN SHARE MODE` | `SqlWorkflowStore::lock_shard` | The row protects the persisted range until commit. Stale owners fail before any execution changes. |
 | `SELECT ... FROM current_executions ... FOR UPDATE` | `SqlWorkflowStore::current_tx`, via `assert_current` | Verifies the active run, preserves missing and wrong-run errors, and holds the row through commit. |
 | `UPDATE current_executions` | `SqlWorkflowStore::current_write` | Active updates may change state, close status or versions. Continue-as-new changes the current run. This is the only statement the candidate can omit. |
 | `SELECT next_event_id FROM executions ... FOR UPDATE`, then `UPDATE executions` | `SqlWorkflowStore::apply_mutation_tx` → `lock_condition`, `execution_write` | Validates the expected next event ID and commits the new execution data before publishing task visibility. |
 | `INSERT transfer_tasks`, `INSERT timer_tasks`, `REPLACE activity_info_maps`, `DELETE activity_info_maps` | `SqlWorkflowStore::tasks`, `SqlHistoryTasks::insert_tx`, `SqlWorkflowStore::maps` | Tasks and map records use the execution transaction. Same-table task and map batches already share a statement. |
-| Task-table range `SELECT` | `SqlHistoryTasks::get_page` | Queue reads are separate calls; counts vary with notifications, background polling and runtime. |
+| Task-table range `SELECT` | `SqlHistoryTasks::get_page` | Queue reads are separate calls. Counts vary with notifications, background polling and runtime. |
 
 The corresponding pinned Go paths are `go/common/persistence/sql/sql_execution_store.go::updateWorkflowExecutionTx` and `sql_execution_store_util.go::assertRunIDAndUpdateCurrentExecution` and `lockNextEventID`. Go takes the same database locks. Rust's `EngineExecutionContext::write_update` also holds the per-shard task write gate across the execution transaction, task notifications and read-level advancement. The candidate saves a client/server request inside that critical section. It makes no claim of eliminating a lock or changing which transaction wins.
 
@@ -44,7 +44,7 @@ The execution condition needs the observed `next_event_id` for the conflict erro
 | Uncached workspace fmt, Clippy and tests, initial | `c52384d68` | [48231958958](https://github.com/auenkr/cadence-rust/actions/runs/48231958958) | Hosted fmt flagged one call layout, corrected by `7c9b828bd` |
 | Uncached workspace fmt, Clippy and tests | `7c9b828bd` | [48232168083](https://github.com/auenkr/cadence-rust/actions/runs/48232168083) | Success, 4,093 passed, 45 ignored, including the six-column equality regression |
 | MySQL mixed SDK gate with two History hosts | `c52384d68` | [48231958891](https://github.com/auenkr/cadence-rust/actions/runs/48231958891) | Success, 434 checks with zero failures |
-| MySQL History restart, DB outage and Matching kill | `c52384d68` | [48231958919](https://github.com/auenkr/cadence-rust/actions/runs/48231958919) | Pending |
+| MySQL History restart, DB outage and Matching kill | `c52384d68` | [48231958919](https://github.com/auenkr/cadence-rust/actions/runs/48231958919) | Success, 52 checks and 4,500 workflows with zero failures |
 | Frozen echo SQL attribution | `7eea7c2a` | [48231703935](https://github.com/auenkr/cadence-rust/actions/runs/48231703935) | Success, identical Rust, Go and driver trees to `4c1c0b724` |
 | Echo, Go and two Rust arms, 1/16/64, five repeats, 1,000 workflows, uncached | `69babe9f4` | [48232031554](https://github.com/auenkr/cadence-rust/actions/runs/48232031554) | Pending |
 | Activities, same arms, 16/64, three repeats, 200 workflows, uncached | `69babe9f4` | [48232031708](https://github.com/auenkr/cadence-rust/actions/runs/48232031708) | Pending |
@@ -54,6 +54,8 @@ The execution condition needs the observed `next_event_id` for the conflict erro
 The unprofiled benchmarks use the MySQL image defaults, closed loop, 1,024-byte payloads, and Rust Frontend, Matching, History and Worker in both Rust arms. Each unprofiled cell warms up 100 workflows. The diagnostic echo cells run 30 warmup and 100 measured workflows, and activities cells run 20 warmup and 50 measured workflows. SQL capture starts before the SDK driver, so normalize statement counts by successful warmup plus measured workflows. Resource counters and latency apply to the marker-bounded measured window. Use the diagnostic runs for statement and lock attribution. General logging and statement consumers perturb throughput. [Diagnostic overhead](mysql-sqltrace-overhead-20261203.md)
 
 The mixed gate covered SDK activity completion, execution reset, termination, retry and cron continue-as-new, and signaling and completing after service restart. Its Rust binary SHA256s were `5e2e4d8eb29d8595502457b7a3ec0f8904f679f961569592353cb28836090597` for History and `1d44d1de8df690605bc931400e5ef4b92aadad43cdcffc46d54d82621d7db431` for the server. [Mixed gate](https://github.com/auenkr/cadence-rust/actions/runs/48231958891)
+
+The MySQL restart gate completed all 4,500 SDK workflows at three starts per second through the 1,500-second fault schedule, including a 30-second database outage. It reported 7,595 retried calls and zero failed or in-flight workflows at completion. The Rust binary SHA256s were `c00d6e13135dedb32780e368f23d103452d7d09017f9e611439eca447b516d02` for History and `871ca209cdee49fda0bb2af87839d28b45dbef789c280ead87dc41826e3c5d15` for the server. [Restart gate](https://github.com/auenkr/cadence-rust/actions/runs/48231958919)
 
 For each benchmark artifact, verify the source hashes, arm images in `identities-*.json` and zero failed workflows in every `result-*.json`. Compute ratios within each repetition at equal driver concurrency. Use `resources-*.json` for service CPU and `cgroup-extra-*.json` for MySQL CPU and throttling, and normalize CPU by measured successful completions. Use `sqldigest-reset-*.log` and `sqldigest-*.log` to difference cumulative MySQL metrics, and use the full general-log `Execute` statement groups for prepared SQL attribution. The performance-schema statement history is a bounded sample and prepared executes are absent from the digest summary. Shared-background SQL and instrumentation queries are included in the global totals.
 
