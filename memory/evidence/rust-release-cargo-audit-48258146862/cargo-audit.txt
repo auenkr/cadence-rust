@@ -1,0 +1,241 @@
+      Loaded 1629 security advisories (from /home/runner/work/_temp/rustsec-advisory-db)
+    Scanning Cargo.lock for vulnerabilities (502 crate dependencies)
+Crate:     ctutils
+Version:   0.4.3
+Title:     Non-constant-time mask generation and `u128` comparisons
+Date:      2026-10-23
+ID:        RUSTSEC-2026-0385
+URL:       https://github.com/RustCrypto/utils/pull/1569
+Solution:  Upgrade to >=0.4.4 (patched)
+
+Crate:     hickory-proto
+Version:   0.24.4
+Title:     Panic on a malformed `alpn` value when parsing SVCB or HTTPS records from text
+Date:      2026-09-03
+ID:        RUSTSEC-2026-0487
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0487
+Solution:  Upgrade to >=0.26.2 (patched)
+
+Crate:     hickory-proto
+Version:   0.24.4
+Title:     NSEC3 owner names not checked against the zone in DNSSEC validation (hickory-proto)
+Date:      2026-09-03
+ID:        RUSTSEC-2026-0505
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0505
+Severity:  7.5 (high)
+Solution:  Upgrade to >=0.26.0-beta.1 (unaffected)
+
+Crate:     hickory-proto
+Version:   0.24.4
+Title:     Unsigned NSEC or NSEC3 record used in a nonexistence proof (hickory-proto)
+Date:      2026-09-03
+ID:        RUSTSEC-2026-0550
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0550
+Solution:  Upgrade to >=0.26.0-beta.1 (unaffected)
+
+Crate:     hickory-proto
+Version:   0.24.4
+Title:     NXDOMAIN accepted for a proven empty non-terminal (hickory-proto)
+Date:      2026-09-03
+ID:        RUSTSEC-2026-0511
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0511
+Solution:  Upgrade to >=0.26.0-beta.1 (unaffected)
+
+Crate:     hickory-proto
+Version:   0.24.4
+Title:     Records with a DNS class other than the query's marked secure without being validated (hickory-proto)
+Date:      2026-09-03
+ID:        RUSTSEC-2026-0551
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0551
+Solution:  Upgrade to >=0.26.0-beta.1 (unaffected)
+
+Crate:     hickory-proto
+Version:   0.24.4
+Title:     Child-side NSEC or NSEC3 record accepted as proof that a delegation has no DS record (hickory-proto)
+Date:      2026-09-03
+ID:        RUSTSEC-2026-0531
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0531
+Severity:  5.9 (medium)
+Solution:  Upgrade to >=0.26.0-beta.1 (unaffected)
+
+Crate:     hickory-proto
+Version:   0.24.4
+Title:     DNSSEC validation accepted an unrelated signed RRset as the answer (hickory-proto)
+Date:      2026-09-03
+ID:        RUSTSEC-2026-0512
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0512
+Severity:  5.3 (medium)
+Solution:  Upgrade to >=0.26.0-beta.1 (unaffected)
+
+Crate:     hickory-proto
+Version:   0.24.4
+Title:     Parent-side NSEC at a zone cut accepted as proof of nonexistence (hickory-proto)
+Date:      2026-09-03
+ID:        RUSTSEC-2026-0530
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0530
+Solution:  Upgrade to >=0.26.0-beta.1 (unaffected)
+
+Crate:     hickory-proto
+Version:   0.24.4
+Title:     Zone file lexer panics on a token of 4096 or more characters
+Date:      2026-09-03
+ID:        RUSTSEC-2026-0490
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0490
+Solution:  Upgrade to >=0.26.2 (patched)
+
+Crate:     hickory-proto
+Version:   0.24.4
+Title:     Memory amplification from record counts in the DNS message header
+Date:      2026-09-03
+ID:        RUSTSEC-2026-0491
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0491
+Solution:  Upgrade to >=0.26.2 (patched)
+
+Crate:     hickory-proto
+Version:   0.24.4
+Title:     CPU exhaustion during message encoding due to O(n²) name compression
+Date:      2026-05-01
+ID:        RUSTSEC-2026-0119
+URL:       https://github.com/hickory-dns/hickory-dns/pull/3613
+Solution:  Upgrade to >=0.26.1 (patched)
+
+Crate:     hickory-proto
+Version:   0.24.4
+Title:     Panic when an SVCB or HTTPS parameter value is a single quote character
+Date:      2026-09-03
+ID:        RUSTSEC-2026-0489
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0489
+Solution:  Upgrade to >=0.26.2 (patched)
+
+Crate:     hickory-resolver
+Version:   0.24.4
+Title:     `Resolver::lookup` and `lookup_ip` returned records that failed DNSSEC validation
+Date:      2026-09-03
+ID:        RUSTSEC-2026-0514
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0514
+Severity:  7.5 (high)
+Solution:  Upgrade to >=0.26.2 (patched)
+
+Crate:     libsqlite3-sys
+Version:   0.30.1
+Title:     `libsqlite3-sys` via C SQLite CVE-2026-119375
+Date:      2026-10-30
+ID:        RUSTSEC-2026-0459
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0459
+Severity:  6.8 (medium)
+Solution:  Upgrade to >=0.39.0 (patched)
+
+Crate:     rustls-webpki
+Version:   0.103.15
+Title:     Certificate verification may accept distrusted intermediates
+Date:      2026-10-20
+ID:        RUSTSEC-2026-0382
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0382
+Solution:  Upgrade to >=0.103.16, <0.104.0-alpha.1 OR >=0.104.0-alpha.8 (patched)
+
+Crate:     serde_json
+Version:   1.0.154
+Title:     Deserialization of `bool` in a map key can produce non-UTF-8 error message
+Date:      2026-12-06
+ID:        RUSTSEC-2026-0659
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0659
+Solution:  Upgrade to >=1.0.156 (patched)
+
+Crate:     serde_json
+Version:   1.0.154
+Title:     Deserializing RawValue from Map skips JSON validation
+Date:      2026-12-06
+ID:        RUSTSEC-2026-0649
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0649
+Solution:  Upgrade to >=1.0.157 (patched)
+
+Crate:     serde_json
+Version:   1.0.154
+Title:     Parsing Value from untrusted input can overflow stack
+Date:      2026-12-06
+ID:        RUSTSEC-2026-0650
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0650
+Solution:  Upgrade to >=1.0.157 (patched)
+
+Crate:     url
+Version:   2.5.8
+Title:     Stack overflow in `Url::origin()` on nested `blob:` URLs
+Date:      2026-11-20
+ID:        RUSTSEC-2026-0592
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0592
+Solution:  Upgrade to >=2.5.9 (patched)
+
+Crate:     chrono
+Version:   0.4.45
+Warning:   unmaintained
+Title:     chrono is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0543
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0543
+Solution:  No fixed upgrade is available!
+
+Crate:     chrono-tz
+Version:   0.10.4
+Warning:   unmaintained
+Title:     chrono-tz is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0555
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0555
+Solution:  No fixed upgrade is available!
+
+Crate:     paste
+Version:   1.0.15
+Warning:   unmaintained
+Title:     paste - no longer maintained
+Date:      2024-10-07
+ID:        RUSTSEC-2024-0436
+URL:       https://rustsec.org/advisories/RUSTSEC-2024-0436
+Solution:  No fixed upgrade is available!
+
+Crate:     rustls-pemfile
+Version:   2.2.0
+Warning:   unmaintained
+Title:     rustls-pemfile is unmaintained
+Date:      2025-11-28
+ID:        RUSTSEC-2025-0134
+URL:       https://rustsec.org/advisories/RUSTSEC-2025-0134
+Solution:  No fixed upgrade is available!
+
+Crate:     unsafe-libyaml
+Version:   0.2.11
+Warning:   unmaintained
+Title:     unsafe-libyaml is unmaintained
+Date:      2024-03-25
+ID:        RUSTSEC-2024-0449
+URL:       https://rustsec.org/advisories/RUSTSEC-2024-0449
+Solution:  No fixed upgrade is available!
+
+Crate:     lru
+Version:   0.12.5
+Warning:   unsound
+Title:     Potential use-after-free due to lack of panic safety in `LruCache::pop()`
+Date:      2026-05-12
+ID:        RUSTSEC-2026-0253
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0253
+Solution:  Upgrade to >=0.18.2 (patched)
+
+Crate:     lru
+Version:   0.12.5
+Warning:   unsound
+Title:     `IterMut` violates Stacked Borrows by invalidating internal pointer
+Date:      2026-01-07
+ID:        RUSTSEC-2026-0002
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0002
+Solution:  Upgrade to >=0.16.3 (patched)
+
+Crate:     rustix
+Version:   1.1.5
+Warning:   unsound
+Title:     xattr functions mark unwritten bytes as initialized when given a zero-length buffer
+Date:      2026-10-27
+ID:        RUSTSEC-2026-0486
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0486
+Solution:  Upgrade to >=1.1.6 (patched)
+
+error: 20 vulnerabilities found!
+warning: 8 allowed warnings found
