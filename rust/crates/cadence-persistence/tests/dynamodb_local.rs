@@ -262,8 +262,8 @@ fn workflow_request() -> WorkflowRequest {
     }
 }
 
-async fn write_executions(store: &DynamoExecutionStore) {
-    let create = CreateWorkflowExecutionRequest {
+fn create_request() -> CreateWorkflowExecutionRequest {
+    CreateWorkflowExecutionRequest {
         shard_id: 17,
         range_id: 2,
         mode: CreateWorkflowMode::BrandNew,
@@ -289,7 +289,11 @@ async fn write_executions(store: &DynamoExecutionStore) {
         },
         workflow_request_mode: WorkflowRequestMode::New,
         current_timestamp_unix_nanos: 100,
-    };
+    }
+}
+
+async fn write_executions(store: &DynamoExecutionStore) {
+    let create = create_request();
     let (first, replay) = tokio::join!(
         store.create_workflow_execution(create.clone()),
         store.create_workflow_execution(create.clone())
@@ -435,7 +439,8 @@ async fn write_executions(store: &DynamoExecutionStore) {
         .complete_history_task(17, TRANSFER, 0, 1)
         .await
         .unwrap();
-    store.create_history_tasks(standalone_tasks()).await.unwrap();
+    let tasks = standalone_tasks();
+    store.create_history_tasks(tasks).await.unwrap();
 }
 
 fn standalone_tasks() -> CreateHistoryTasksRequest {
@@ -448,7 +453,11 @@ fn standalone_tasks() -> CreateHistoryTasksRequest {
 }
 
 async fn read_executions(store: &DynamoExecutionStore) {
-    store.create_history_tasks(standalone_tasks()).await.unwrap();
+    let replay = store
+        .create_workflow_execution(create_request())
+        .await
+        .unwrap();
+    assert_eq!(replay.run_id, BETA);
     assert_eq!(
         store
             .get_current_execution(17, ALPHA, WORKFLOW)
@@ -499,6 +508,8 @@ async fn read_executions(store: &DynamoExecutionStore) {
         .await
         .unwrap();
     assert_eq!(timers.tasks, vec![task(132), task(133), task(135)]);
+    let tasks = standalone_tasks();
+    store.create_history_tasks(tasks).await.unwrap();
 
     let reset = ConflictResolveWorkflowExecutionRequest {
         shard_id: 17,
