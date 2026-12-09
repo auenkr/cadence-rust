@@ -460,6 +460,7 @@ mod tests {
     ) -> UpdateWorkflowExecutionRequest {
         let snap = snapshot(RUN);
         UpdateWorkflowExecutionRequest {
+            mutation_id: uuid::Uuid::new_v4(),
             shard_id: 1,
             range_id,
             mode: UpdateWorkflowMode::UpdateCurrent,

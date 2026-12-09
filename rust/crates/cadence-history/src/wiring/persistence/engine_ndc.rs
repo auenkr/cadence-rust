@@ -868,8 +868,10 @@ where
         }
         let executions = self.executions.clone();
         let (shard_id, range_id) = (self.shard_id, self.range_id.clone());
+        let mutation_id = uuid::Uuid::new_v4();
         let result = retry_transient(|| {
             let request = UpdateWorkflowExecutionRequest {
+                mutation_id,
                 shard_id,
                 range_id: (range_id)(),
                 mode,
