@@ -462,7 +462,8 @@ impl EngineMutableState {
         if matches!(
             cause,
             Some(
-                DecisionTaskFailedCause::ResetWorkflow | DecisionTaskFailedCause::FailoverCloseDecision
+                DecisionTaskFailedCause::ResetWorkflow
+                    | DecisionTaskFailedCause::FailoverCloseDecision
             )
         ) {
             g.pc_exec.decision_attempt = 0;
