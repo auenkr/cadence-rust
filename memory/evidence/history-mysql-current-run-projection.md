@@ -27,13 +27,13 @@ gh workflow run frontend-matching-benchmark.yml -R auenkr/cadence-rust --ref t3/
 
 Both runs use candidate head `5e9ecf65ac2792e670b233330bffd58fe4e7f21c`.
 
-| Run | Scope | Conclusion at dispatch |
+| Run | Scope | Conclusion |
 | --- | --- | --- |
-| [48371418066](https://github.com/auenkr/cadence-rust/actions/runs/48371418066) | Fresh targeted formatting, Clippy and cadence-persistence tests | In progress |
+| [48371418066](https://github.com/auenkr/cadence-rust/actions/runs/48371418066) | Fresh targeted formatting, Clippy and cadence-persistence tests | Success |
 | [48371417330](https://github.com/auenkr/cadence-rust/actions/runs/48371417330) | Same-run alternating MySQL History benchmark | In progress |
 
 The 37 existing Python benchmark-tool unit tests passed before dispatch. No Cargo, Go or Docker commands ran locally.
 
-The targeted run's hosted formatting job passed. The paired analyzer also reproduced the prior experiment's hosted JSON byte for byte when replayed against its small raw evidence artifact. That replay tested evidence extraction only.
+The targeted run passed hosted formatting and clean-target Clippy with warnings denied. The persistence tests passed with 526 tests run and 25 ignored across the library and integration suites. The [CI logs](https://github.com/auenkr/cadence-rust/actions/runs/48371418066/artifacts/16317842196) record the test counts. The paired analyzer also reproduced the prior experiment's hosted JSON byte for byte when replayed against its small raw evidence artifact. That replay tested evidence extraction only.
 
 To read the candidate benchmark, first confirm zero failed workflows, the old and new lock projections in their respective prepared-statement snapshots, matching runtime hashes for the peer services, and the same pool and durability settings. Compare MySQL bytes sent per workflow as a mechanism check, and History CPU, full-window rate and p95/p99 as the performance decision. A repeatable gain across both pairs with comparable tails would justify broader validation. A change confined to fewer response bytes, or latency regressions in either pair that outweigh the gain, would leave the experiment on this branch.
