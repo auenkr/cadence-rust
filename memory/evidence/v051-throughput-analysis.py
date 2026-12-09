@@ -287,6 +287,10 @@ def report(root):
                     components["mysql"]["sampled_peak_mib"] = resources[db_name]["peak_cgroup_memory_bytes"] / 2**20
                     components["mysql"]["sampled_peak_anon_mib"] = resources[db_name]["peak_cgroup_anon_bytes"] / 2**20
                 cells[-1]["mysql_pool"] = pool
+            if host.get("mysql_history_idle_ab"):
+                peaks = load(out / f"process-rss-{key}.json")
+                assert set(peaks) == set(arms[arm]) | {"mysql"} and all(peaks.values()), key
+                cells[-1]["process_lifetime_peak_rss"] = peaks
     if host.get("mysql_history_idle_ab"):
         assert set(arms) == {"rust", "idle20"}, arms
         assert arms["rust"] == arms["idle20"], arms

@@ -88,6 +88,26 @@ def mysql_status(database, name):
         name.replace("mysql-status-", "mysql-pool-", 1))
 
 
+def process_rss(identities, key):
+    # Per-process lifetime peak RSS. Cgroup samples separately cover the SDK window.
+    peaks = {}
+    for service, identity in identities.items():
+        container = identity["Id"] if service == "mysql" else identity["container_id"]
+        processes = subprocess.check_output(["docker", "top", container, "-eo", "pid,comm"], text=True)
+        peaks[service] = []
+        for row in processes.splitlines()[1:]:
+            pid, command = row.split(maxsplit=1)
+            try:
+                status = Path(f"/proc/{pid}/status").read_text().splitlines()
+            except FileNotFoundError:
+                continue  # Transient health check process.
+            for field in status:
+                if field.startswith("VmHWM:"):
+                    peaks[service].append({"command": command, "peak_rss_kib": int(field.split()[1])})
+                    break
+    (OUT / f"process-rss-{key}.json").write_text(json.dumps(peaks, indent=2) + "\n")
+
+
 def sql_digest(database, name, reset):
     """Server-side SQL counters (same instrument for every arm; MySQL only, diagnostics)."""
     # Global status is cumulative: the reset snapshot is the baseline for the delta.
@@ -438,6 +458,8 @@ def main():
                             sql_digest(database, f"sqldigest-{rep:02d}-{arm}-c{conc}", False)
                         if args.mysql_status:
                             mysql_status(database, f"mysql-status-after-{rep:02d}-{arm}-c{conc}")
+                        if args.mysql_history_idle_ab:
+                            process_rss(identities, f"{rep:02d}-{arm}-c{conc}")
                         if monitor.wait(timeout=15) != 0:
                             raise RuntimeError(f"resource collector failed; see {collector_log}")
                         print(f"[progress] rep {rep + 1}/{args.repetitions} arm={arm} c{conc} done "
