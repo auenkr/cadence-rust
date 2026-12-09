@@ -993,6 +993,7 @@ where
             return Err(e);
         }
         let request = ConflictResolveWorkflowExecutionRequest {
+            mutation_id: uuid::Uuid::new_v4(),
             shard_id: self.shard_id,
             range_id: (self.range_id)(),
             mode,

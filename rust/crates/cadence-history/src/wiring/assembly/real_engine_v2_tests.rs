@@ -698,6 +698,7 @@ async fn conflict_resolve_checks_all_conditions_before_mutating() {
     let err = h
         .execs
         .conflict_resolve_workflow_execution(ConflictResolveWorkflowExecutionRequest {
+            mutation_id: uuid::Uuid::new_v4(),
             shard_id: 0,
             range_id: 0,
             mode: ConflictResolveWorkflowMode::UpdateCurrent,

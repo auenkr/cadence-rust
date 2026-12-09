@@ -72,6 +72,10 @@ impl WriteReceipt {
                 sort_key: format!("v2#update#{}", request.mutation_id),
                 payload_digest: Some(payload_digest),
             },
+            Write::Resolve(request) => Self {
+                sort_key: format!("v2#resolve#{}", request.mutation_id),
+                payload_digest: Some(payload_digest),
+            },
             _ => Self {
                 sort_key: format!("v1#{payload_digest}"),
                 payload_digest: None,
@@ -163,13 +167,9 @@ impl DynamoExecutionStore {
     ) -> Result<()> {
         validate_conflict(&request)?;
         let timestamp = std::mem::take(&mut request.current_timestamp_unix_nanos);
-        self.write(
-            request.shard_id,
-            request.range_id,
-            timestamp,
-            Write::Resolve(&request),
-        )
-        .await
+        let range = std::mem::take(&mut request.range_id);
+        self.write(request.shard_id, range, timestamp, Write::Resolve(&request))
+            .await
     }
 
     pub async fn create_history_tasks(&self, mut request: CreateHistoryTasksRequest) -> Result<()> {
