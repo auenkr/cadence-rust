@@ -391,9 +391,6 @@ jobs:
           echo "$status" > out/artifact-verification.exit
           cat out/artifact-verification.json
           exit "$status"
-      - name: Verify History MySQL idle A/B evidence
-        if: ${{ inputs.trace_decision == 'mysql-history-idle-ab' }}
-        run: python3 memory/evidence/v051-throughput-analysis.py out > out/mysql-idle-ab-evidence.json
       - name: Capture CI runner details
         if: always()
         run: |
@@ -425,6 +422,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
           git rev-parse HEAD > out/head-sha.txt
           git status --short > out/worktree-status.txt
+      - name: Verify History MySQL idle A/B evidence
+        if: ${{ inputs.trace_decision == 'mysql-history-idle-ab' }}
+        run: python3 memory/evidence/v051-throughput-analysis.py out > out/mysql-idle-ab-evidence.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

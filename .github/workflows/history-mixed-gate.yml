@@ -27,6 +27,10 @@ on:
         description: Build standalone History with jemalloc (as in the SDK benchmark)
         type: boolean
         default: false
+      history_mysql_idle20:
+        description: Verify the benchmark's History default-store MySQL pool settings
+        type: boolean
+        default: false
       release:
         description: Build optimized Rust binaries for the gate
         type: boolean
@@ -147,6 +151,7 @@ jobs:
           (cd tests/frontend-gate && go build -p 2 -o "$GITHUB_WORKSPACE/out/frontend-gate-driver" .)
       - name: SDK workflows and History crash recovery
         env:
+          CADENCE_GATE_HISTORY_MYSQL_IDLE20: ${{ inputs.history_mysql_idle20 }}
           CADENCE_GATE_TWO_HISTORY: ${{ inputs.s3_archival && 'false' || inputs.two_history }}
           CADENCE_GATE_S3: ${{ inputs.s3_archival }}
           CADENCE_GATE_GCS: ${{ inputs.gcs }}
