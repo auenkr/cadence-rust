@@ -1333,8 +1333,14 @@ async fn run_with_lifecycle(
                     run_matching && wanted.len() == 1,
                     "persistence.matchingQueueDynamoDB requires the standalone Matching service"
                 );
-                anyhow::ensure!(!queue.table.trim().is_empty(), "DynamoDB Matching table is empty");
-                anyhow::ensure!(cfg!(feature = "dynamodb"), "DynamoDB Matching requires the dynamodb build feature");
+                anyhow::ensure!(
+                    !queue.table.trim().is_empty(),
+                    "DynamoDB Matching table is empty"
+                );
+                anyhow::ensure!(
+                    cfg!(feature = "dynamodb"),
+                    "DynamoDB Matching requires the dynamodb build feature"
+                );
             }
             let default_matching_metrics = config::MetricsConfig::default();
             let matching_service_config = cfg.services.get("matching");
@@ -1653,7 +1659,8 @@ async fn run_with_lifecycle(
                             &queue.table,
                             queue.bootstrap,
                         )
-                    }).await??;
+                    })
+                    .await??;
                     let adapter = std::sync::Arc::new(adapter);
                     stores.task_store = adapter.clone();
                     stores.native_task_store = adapter;

@@ -624,6 +624,32 @@ fn matching_task(id: i64, size: usize) -> AllocatedTaskBytes {
     }
 }
 
+async fn leave_matching_stage(client: &Client) {
+    let string = |value: &str| AttributeValue::S(value.into());
+    let number = |value: i64| AttributeValue::N(value.to_string());
+    let keys = |pk: &str, sk: &str| std::collections::HashMap::from([
+        ("pk".into(), string(pk)),
+        ("sk".into(), string(sk)),
+    ]);
+    let queue = matching_key();
+    let mut identity = queue.domain_id.as_bytes().to_vec();
+    identity.extend_from_slice(&queue.task_type.to_be_bytes());
+    identity.extend_from_slice(queue.name.as_bytes());
+    let digest: String = openssl::sha::sha256(&identity).iter().map(|byte| format!("{byte:02x}")).collect();
+    let task = keys(&format!("matching#{digest}"), "task#8000000000000079");
+    let mut row = task.clone();
+    row.insert("stage".into(), string("interrupted-fixture"));
+    row.insert("task_id".into(), number(121));
+    let mut guard = keys("matching-stages", "interrupted-fixture");
+    guard.insert("phase".into(), string("pending"));
+    guard.insert("created".into(), number(1));
+    let mut refs = keys("matching-stage#interrupted-fixture", "0000000000000000");
+    refs.insert("rows".into(), AttributeValue::L(vec![AttributeValue::M(task)]));
+    for item in [guard, row, refs] {
+        client.put_item().table_name(TEST_TABLE).set_item(Some(item)).send().await.unwrap();
+    }
+}
+
 async fn write_matching(store: &DynamoMatchingTaskStore) {
     let key = matching_key();
     assert_eq!(MatchingTaskStoreBytes::lease(store, &key, 0, 0, 1).unwrap().range_id, 1);
@@ -713,6 +739,8 @@ fn read_matching(store: &DynamoMatchingTaskStore) {
     MatchingTaskStoreBytes::delete_task_list(store, &key, 3).unwrap();
     assert_eq!(MatchingTaskStoreBytes::lease(store, &key, 0, 0, 22).unwrap().range_id, 4);
     assert!(MatchingTaskStoreBytes::update_task_list(store, &key, 3, Default::default(), 23).is_err());
+    store.reap_expired_stages(2).unwrap();
+    store.reap_expired_stages(2).unwrap();
     MatchingTaskStoreBytes::create_tasks_with_domains(store, &key, 4, 23, &[(key.domain_id, &task)]).unwrap();
     assert_eq!(MatchingTaskStoreBytes::get_tasks(store, &key, 120, 200, 2).unwrap(), vec![task]);
     let legacy_key = TaskListKey { domain_id: key.domain_id, name: "matching-utf8".into(), task_type: 1 };
@@ -820,6 +848,7 @@ async fn dynamodb_local_restart() {
             );
             let matching = DynamoMatchingTaskStore::new(table.clone()).unwrap();
             write_matching(&matching).await;
+            leave_matching_stage(&client).await;
             write_history(&history).await;
             write_executions(&executions).await;
             leave_interrupted_stage(&client).await;

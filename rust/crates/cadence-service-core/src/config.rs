@@ -833,7 +833,11 @@ pub struct PersistenceConfig {
     #[serde(default, rename = "defaultStore")]
     pub default_store: String,
     /// Optional queue storage for the standalone Rust Matching process.
-    #[serde(default, rename = "matchingQueueDynamoDB", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "matchingQueueDynamoDB",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub matching_queue_dynamodb: Option<MatchingQueueDynamoConfig>,
     #[serde(default, rename = "visibilityStore")]
     pub visibility_store: String,
