@@ -72,8 +72,9 @@ jobs:
           docker build -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci /tmp/gobuild
       - name: Build Rust release binaries and all-in-one image
         run: |
+          set -euo pipefail
           docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci \
-            --build-arg RELEASE_LTO=thin --build-arg RELEASE_CODEGEN_UNITS=16 \
+            --build-arg RELEASE_LTO=off --build-arg RELEASE_CODEGEN_UNITS=16 \
             --build-arg RUST_EXTRA_FEATURES=cadence-server/dynamodb,cadence-history/dynamodb,cadence-worker/dynamodb \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" -t cadence-rust:ci .
           docker build -f rust/docker/Dockerfile.auto-setup -t "$NS/server:$TAG-auto-setup" .

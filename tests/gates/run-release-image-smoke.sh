@@ -20,6 +20,7 @@ docker network create release-smoke
 
 smoke() {
   local backend=$1
+  local processes
   shift
   docker run -d --name cadence --network release-smoke \
     --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048 \
@@ -34,8 +35,11 @@ smoke() {
     sleep 3
   done
   cli domain describe
+  # Docker identifies the container's processes by the PID column in this host ps output.
+  processes=$(docker top cadence -eo pid,args)
+  printf '%s\n' "$processes"
   for service in frontend matching history worker; do
-    docker top cadence -eo args | grep -F -- "--services=$service"
+    grep -Fq -- "--services=$service" <<< "$processes"
   done
   timeout 180 "$work/sdk" -label "$backend" -domain release-smoke -requests 1 -warmup 1 -concurrency 1 \
     -output "$work/$backend.json"
