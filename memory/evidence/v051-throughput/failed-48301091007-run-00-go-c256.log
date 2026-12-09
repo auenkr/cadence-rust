@@ -1,0 +1,10 @@
+{"level":"info","ts":"2026-12-09T12:28:57.538Z","caller":"internal/internal_worker.go:182","msg":"No logger configured for cadence worker. Created default one."}
+{"level":"info","ts":"2026-12-09T12:28:57.538Z","caller":"internal/internal_worker.go:186","msg":"No metrics scope configured for cadence worker. Use NoopScope as default."}
+{"level":"info","ts":"2026-12-09T12:28:57.589Z","caller":"internal/internal_worker.go:858","msg":"Started Workflow Worker","Domain":"benchmark","TaskList":"benchmark-dd1ce419-8f79-40dc-8cb6-c427975ba242","WorkerID":"28318@runnervm5g69j@benchmark-dd1ce419-8f79-40dc-8cb6-c427975ba242@c95065b0-3c37-4017-8aeb-daaeb7cfd77d"}
+{"level":"info","ts":"2026-12-09T12:28:57.592Z","caller":"internal/internal_worker.go:883","msg":"Started Activity Worker","Domain":"benchmark","TaskList":"benchmark-dd1ce419-8f79-40dc-8cb6-c427975ba242","WorkerID":"28318@runnervm5g69j@benchmark-dd1ce419-8f79-40dc-8cb6-c427975ba242@c95065b0-3c37-4017-8aeb-daaeb7cfd77d"}
+{"level":"info","ts":"2026-12-09T12:30:04.524Z","caller":"internal/internal_worker.go:1010","msg":"Stopped Worker","Domain":"benchmark","TaskList":"benchmark-dd1ce419-8f79-40dc-8cb6-c427975ba242","WorkerID":"28318@runnervm5g69j@benchmark-dd1ce419-8f79-40dc-8cb6-c427975ba242@c95065b0-3c37-4017-8aeb-daaeb7cfd77d"}
+panic: warmup failed: TimeoutType: START_TO_CLOSE
+
+goroutine 1 [running]:
+main.main()
+	cadence-rust-frontend-gate/benchmark/main.go:322 +0x25c6
