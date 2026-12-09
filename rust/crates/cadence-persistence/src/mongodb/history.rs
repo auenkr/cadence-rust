@@ -328,21 +328,40 @@ impl GoHistoryV2Store for MongoHistoryV2Store {
                         })
                         .session(&mut *session)
                         .run()?;
-                    let referred = history_branch::max_referred_node_ids(&branches);
+                    // Go's NoSQL deletion stops at ancestors that still
+                    // have their own branch row. The last branch can reclaim
+                    // nodes belonging to ancestors already removed.
+                    let mut referred = std::collections::BTreeMap::new();
+                    for (id, end) in history_branch::max_referred_node_ids(&branches) {
+                        let id = canonical_uuid(&id).map_err(DriverError::custom)?;
+                        referred
+                            .entry(id)
+                            .and_modify(|bound: &mut i64| *bound = (*bound).max(end))
+                            .or_insert(end);
+                    }
+                    let is_last_branch = branches.len() == 1 && branches[0].branch_id == branch;
                     for range in history_branch::deletion_ranges(&request) {
-                        let shared = referred.get(&range.branch_id);
-                        let min = shared.copied().unwrap_or(range.begin_node_id);
-                        let branch =
+                        let range_branch =
                             canonical_uuid(&range.branch_id).map_err(DriverError::custom)?;
+                        if range_branch != branch
+                            && branches.iter().any(|tree| tree.branch_id == range_branch)
+                        {
+                            break;
+                        }
+                        let shared = referred.get(&range_branch);
+                        let mut filter = doc! {
+                            "shard_id": shard_id, "tree_id": &tree, "branch_id": range_branch,
+                        };
+                        if !is_last_branch || shared.is_none() {
+                            let min = shared.copied().unwrap_or(range.begin_node_id);
+                            filter.insert("node_id", doc! { "$gte": min });
+                        }
                         store
                             .nodes
-                            .delete_many(doc! {
-                                "shard_id": shard_id, "tree_id": &tree, "branch_id": branch,
-                                "node_id": { "$gte": min },
-                            })
+                            .delete_many(filter)
                             .session(&mut *session)
                             .run()?;
-                        if shared.is_some() {
+                        if shared.is_some() && !is_last_branch {
                             break;
                         }
                     }
