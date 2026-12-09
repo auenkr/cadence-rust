@@ -81,3 +81,13 @@ collision, ordered pagination, byte-preserving reads, cross-domain writes,
 ack deletion, replay without resurrection, abandoned-stage cleanup and
 old-owner fencing. The mixed gate uses Go Frontend, History and Worker on
 SQLite, with the original Ringpop peer provider and no Go Matching.
+
+## CI evidence
+
+| Run | Tested head | Conclusion and evidence |
+| --- | --- | --- |
+| [Mixed SDK restart](https://github.com/auenkr/cadence-rust/actions/runs/48204265385) | `3d13777cddd884a1c28d95f7152e8a2924759ae2` | Passed. Go SDK `v1.4.0-rc.3` completed the workflow and activity after Rust Matching SIGKILL and DynamoDB Local restart. The persisted decision task was ID 1 at range 1 before and after the database restart, then the queue emptied at range 2. Original Go Frontend, History and Worker were still alive, with no Go Matching. Rust Matching binary SHA256 `efd5e5e1e9cf7d1e71dd93f724f22d18957ec7ac71061ec4be9d1ffb7aec62c6`. |
+| [Clean workspace preflight](https://github.com/auenkr/cadence-rust/actions/runs/48204491279) | `1c6e5012c7a471479effc1f55d488037aaca6f06` | Formatting passed. Clippy rejected an unused import, removed in `9e32f73cd`. Workspace tests and the DynamoDB Local restart were skipped. |
+
+Go source is pinned at `1942827eba428917911824b8b701d0ff9861fb73`. Both
+gates use `amazon/dynamodb-local:2.6.1@sha256:1856c05cc66a0e49dc1099e483ad2851477eeebe2135250ac11a1d1227db54b1`.
