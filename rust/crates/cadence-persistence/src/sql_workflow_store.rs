@@ -640,12 +640,7 @@ impl SqlWorkflowStore {
                         .current_workflow_mutation
                         .as_ref()
                         .map_or(&reset.execution_info.run_id, |m| &m.execution_info.run_id);
-                    self.assert_current(
-                        tx,
-                        request.shard_id,
-                        &reset.execution_info,
-                        previous,
-                    )?;
+                    self.assert_current(tx, request.shard_id, &reset.execution_info, previous)?;
                     let target = request.new_workflow_snapshot.as_ref().unwrap_or(reset);
                     self.current_write(
                         tx,
