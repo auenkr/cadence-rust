@@ -11,6 +11,8 @@ Use 100× higher sustained, successful workflow throughput as the stretch target
 
 Keep the established all-Rust versus all-Go MySQL workload for continuity. Add load points above 64 concurrent workflows when measuring saturation, and test representative timer, activity and long-history workflows before generalizing a gain. Profile server components and persistence under load, then keep changes that demonstrate reproducible gains against the Rust baseline and pass compatibility checks. Report end-to-end and component gains with their separate denominators. The [v0.4.0 release measurements](release-v0.4.0-20261209.md) are historical reference points.
 
+The paired benchmark previously restored GitHub Actions Docker layers even when dispatched with `fresh_build=true`. The workflow now passes `--no-cache` for that input on both the candidate and the separately built Rust control. The normal cached path retains its previous scopes. YAML loading, shell syntax, and cache argument selection passed local lightweight checks. The next hosted paired run will exercise the workflow change.
+
 ## Baseline scope
 
 Download a run with `scripts/ci/gh-run.sh summary <run-id> --keep`. Check

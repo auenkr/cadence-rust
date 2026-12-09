@@ -198,9 +198,15 @@ jobs:
         if: ${{ steps.cmp.outputs.same != '1' }}
       - name: Build control Rust binaries (same recipe as candidate)
         if: ${{ steps.cmp.outputs.same != '1' }}
+        env:
+          FRESH_BUILD: ${{ inputs.fresh_build }}
         run: |
+          cache_args=(--no-cache)
+          if [[ "$FRESH_BUILD" != true ]]; then
+            cache_args=(--cache-from type=gha,scope=rust-image-fat-ctrl --cache-to type=gha,mode=max,scope=rust-image-fat-ctrl)
+          fi
           docker buildx build -f /tmp/control/rust/Dockerfile --target binaries --build-arg PROFILE=0 --output type=local,dest=/tmp/ctrlbin/bin \
-            --cache-from type=gha,scope=rust-image-fat-ctrl --cache-to type=gha,mode=max,scope=rust-image-fat-ctrl /tmp/control 2>&1 | tail -80
+            "${cache_args[@]}" /tmp/control 2>&1 | tail -80
           test "${PIPESTATUS[0]}" = 0
           tar -C /tmp/ctrlbin -czf /tmp/ctrlbin/bin.tgz -C /tmp/ctrlbin/bin .
           rm -rf /tmp/ctrlbin/bin
@@ -259,13 +265,19 @@ jobs:
       - name: Build optimized Rust server image
         env:
           PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}
+          FRESH_BUILD: ${{ inputs.fresh_build }}
         run: |
           # Benchmarks keep fat LTO / codegen-units=1. The dependency layer (cargo-chef) and the build are
-          # restored from the GHA layer cache when Cargo.toml/Cargo.lock/sources are unchanged.
+          # restored from the GHA layer cache unless a fresh build was requested.
+          cache_args=(--no-cache)
+          if [[ "$FRESH_BUILD" != true ]]; then
+            cache_scope="rust-image-fat-p$PROFILE_BUILD"
+            cache_args=(--cache-from "type=gha,scope=$cache_scope" --cache-to "type=gha,mode=max,scope=$cache_scope")
+          fi
           rm -rf /tmp/rustbin
           { echo "RUST IMAGE PROFILE: lto=fat codegen_units=1 (benchmark)"; echo "CPU: $(grep -m1 'model name' /proc/cpuinfo)"; } | tee out/rust-image-profile.txt
           docker buildx build -f rust/Dockerfile --target binaries --build-arg PROFILE="$PROFILE_BUILD" --build-arg HEAP_PROFILE="${{ inputs.heap_profile || '0' }}" --output type=local,dest=/tmp/rustbin \
-            --cache-from type=gha,scope=rust-image-fat-p"$PROFILE_BUILD" --cache-to type=gha,mode=max,scope=rust-image-fat-p"$PROFILE_BUILD" . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
+            "${cache_args[@]}" . > out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=/tmp/rustbin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci . >> out/rust-image-build.log 2>&1 || { tail -80 out/rust-image-build.log; exit 1; }
           docker image inspect cadence-rust:ci --format '{{.Id}} {{.Size}}' > out/rust-image.txt
           docker run --entrypoint cat cadence-rust:ci /etc/cadence/cadence-server.sha256 > out/rust-binary.sha256
