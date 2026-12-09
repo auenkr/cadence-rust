@@ -238,6 +238,25 @@ jobs:
           C workflow list --more --pagesize 50 | tee $GITHUB_WORKSPACE/out/list-final.txt
           echo $fail > $GITHUB_WORKSPACE/out/samples.exit
           test "$fail" = 0
+      - name: Stop the SDK worker and enqueue a signal for recovery
+        if: inputs.mongodb_workflow_store
+        run: |
+          set -euo pipefail
+          cli="$GITHUB_WORKSPACE/out/cadence-cli"
+          cd /tmp/cs
+          bin/signalcounter -m trigger > "$GITHUB_WORKSPACE/out/recovery-client.log" 2>&1
+          id=
+          for attempt in {1..20}; do
+            id=$("$cli" $CLI_FLAGS workflow list --open --pagesize 200 | grep -o 'signal_counter_[0-9a-f-]*' | head -1 || true)
+            if [[ -n "$id" ]]; then break; fi
+            sleep 2
+          done
+          test -n "$id"
+          pkill -f '^bin/signalcounter -m worker$'
+          bin/signalcounter -m signal -w "$id" -sig 3 >> "$GITHUB_WORKSPACE/out/recovery-client.log" 2>&1
+          "$cli" $CLI_FLAGS workflow show -w "$id" > "$GITHUB_WORKSPACE/out/recovery-history-before.txt"
+          grep -qi signaled "$GITHUB_WORKSPACE/out/recovery-history-before.txt"
+          printf '%s\n' "$id" > "$GITHUB_WORKSPACE/out/recovery-workflow-id.txt"
       - name: Restart services and run again
         env:
           MONGODB_CONFIG_STORE: ${{ inputs.mongodb_config_store }}
@@ -281,6 +300,23 @@ jobs:
             cmp "$GITHUB_WORKSPACE/out/mongodb-workflow-before-restart.json" \
               "$GITHUB_WORKSPACE/out/mongodb-workflow-after-restart.json" || exit 1
             nohup $T/cadence-worker $common start --services worker > "$GITHUB_WORKSPACE/out/worker-2.log" 2>&1 &
+            (
+              cd /tmp/cs
+              nohup bin/signalcounter -m worker > "$GITHUB_WORKSPACE/out/recovery-worker.log" 2>&1 &
+              id=$(cat "$GITHUB_WORKSPACE/out/recovery-workflow-id.txt")
+              before=$(grep -ci DecisionTaskCompleted "$GITHUB_WORKSPACE/out/recovery-history-before.txt" || true)
+              for attempt in {1..30}; do
+                "$cli" $CLI_FLAGS workflow show -w "$id" > "$GITHUB_WORKSPACE/out/recovery-history-after.txt" 2>&1
+                after=$(grep -ci DecisionTaskCompleted "$GITHUB_WORKSPACE/out/recovery-history-after.txt" || true)
+                if [[ "$after" -gt "$before" ]]; then
+                  printf 'Workflow %s progressed after SDK worker, database, and service restart\n' "$id"
+                  exit 0
+                fi
+                sleep 2
+              done
+              exit 1
+            ) | tee "$GITHUB_WORKSPACE/out/recovery-result.txt"
+            test "${PIPESTATUS[0]}" = 0 || exit 1
           fi
           if [[ "$MONGODB_VISIBILITY_STORE" == true ]]; then
             docker exec cadence-sqlite-mongodb mongosh --quiet --authenticationDatabase admin -u root -p cadence \
@@ -319,5 +355,8 @@ jobs:
         if: always()
         with:
           name: sqlite-e2e-out
-          path: out
+          path: |
+            out
+            !out/cadence-cli
+            !out/cadence-sql-tool
           retention-days: 3
