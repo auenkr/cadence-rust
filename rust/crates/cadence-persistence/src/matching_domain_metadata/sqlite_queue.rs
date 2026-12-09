@@ -18,12 +18,12 @@ impl MatchingDomainMetadataStore {
         &self,
         operation: impl FnOnce(&Connection) -> rusqlite::Result<T>,
     ) -> Result<T, String> {
-        let (connection, deadline) = self
+        let (mut connection, deadline) = self
             .lock_connection(Duration::from_secs(3))
             .map_err(|err| err.to_string())?;
-        let _deadline = SqliteOperationDeadline::new(&connection, deadline, self.busy_timeout)
+        let guard = SqliteOperationDeadline::new(&mut connection, deadline, self.busy_timeout)
             .map_err(|err| sqlite_operation_error(err, deadline).to_string())?;
-        operation(&connection).map_err(|err| sqlite_operation_error(err, deadline).to_string())
+        operation(guard.0).map_err(|err| sqlite_operation_error(err, deadline).to_string())
     }
 
     pub(super) fn enqueue_replication(&self, queue: i32, payload: Vec<u8>) -> Result<i64, String> {
