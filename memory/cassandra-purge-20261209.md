@@ -14,8 +14,8 @@ Rust persists an initial standby acknowledgment before the first outbound write,
 ## Verification
 
 ```sh
-scripts/ci/gh-run.sh dispatch rust-ci.yml t3/cassandra-purge-20261209 clean_target=true
-scripts/ci/gh-run.sh dispatch matching-cassandra-mixed-gate.yml t3/cassandra-purge-20261209 worker_cassandra_purge=true
+scripts/ci/gh-run.sh dispatch rust-ci.yml master clean_target=true
+scripts/ci/gh-run.sh dispatch matching-cassandra-mixed-gate.yml master worker_cassandra_purge=true
 ```
 
 - Initial live gate [48186721522](https://github.com/auenkr/cadence-rust/actions/runs/48186721522) on `b5f77c7072ad1da2ed74fb4d7b53f8d997f77074` was superseded and cancelled.
@@ -39,3 +39,5 @@ scripts/ci/gh-run.sh dispatch matching-cassandra-mixed-gate.yml t3/cassandra-pur
 | Rust persistence regression | `1e259de36b33652f53f409756937dfe7956d1baa659550ba206bf7c21d98070e` |
 | Pinned Go Server | `84e4d58ae534f87f36ad92fe3f80e050bc4013c03b9a878055bdb37be4477fcd` |
 | Pinned Go CLI | `1495bc0b38e39a9db98dec1bdee3937eb8a4e1dfaca5a818e0c453c6afbabdf1` |
+
+The guarded implementation and gate are merged at `38fe72d95`. The merged-head runs are [fresh workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48197875399) and [live Cassandra purge](https://github.com/auenkr/cadence-rust/actions/runs/48197875052).
