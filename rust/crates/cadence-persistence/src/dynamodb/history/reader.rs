@@ -1,7 +1,9 @@
 use uuid::Uuid;
 
 use crate::history_contract::{GoExecutionStore, HistoryBranchRequest, PersistenceError};
-use crate::history_reader::{CurrentExecutionRow, HistoryNodeRow, HistoryNodeStore, HistoryReadError};
+use crate::history_reader::{
+    CurrentExecutionRow, HistoryNodeRow, HistoryNodeStore, HistoryReadError,
+};
 
 use super::{get_str, history_error, node_position, DynamoHistoryEvents};
 use crate::dynamodb::{BlockingDriver, DynamoExecutionStore, DynamoTable};
@@ -37,7 +39,8 @@ impl HistoryNodeStore for DynamoHistoryReader {
         max: i64,
         limit: i64,
     ) -> Result<Vec<HistoryNodeRow>> {
-        self.select_page(shard, tree, branch, min, max, limit, None).map(|(rows, _)| rows)
+        self.select_page(shard, tree, branch, min, max, limit, None)
+            .map(|(rows, _)| rows)
     }
 
     fn select_page(
@@ -56,7 +59,8 @@ impl HistoryNodeStore for DynamoHistoryReader {
             branch_id: Uuid::from_bytes(branch).to_string(),
             min_node_id: min,
             max_node_id: max,
-            page_size: i32::try_from(limit).map_err(|err| HistoryReadError::InvalidRequest(err.to_string()))?,
+            page_size: i32::try_from(limit)
+                .map_err(|err| HistoryReadError::InvalidRequest(err.to_string()))?,
             next_page_token: token.unwrap_or_default().to_vec(),
             ..Default::default()
         };
@@ -64,7 +68,9 @@ impl HistoryNodeStore for DynamoHistoryReader {
             let (items, next) = self.events.node_page(&request).await.map_err(read_error)?;
             let mut rows = Vec::with_capacity(items.len());
             for item in items {
-                let sk = get_str(&item, "sk").map_err(history_error).map_err(read_error)?;
+                let sk = get_str(&item, "sk")
+                    .map_err(history_error)
+                    .map_err(read_error)?;
                 let (node_id, txn_id) = node_position(sk).map_err(read_error)?;
                 let blob = self.events.node_data(item).await.map_err(read_error)?;
                 rows.push(HistoryNodeRow {
@@ -85,11 +91,17 @@ impl HistoryNodeStore for DynamoHistoryReader {
         workflow: &str,
     ) -> Result<Option<CurrentExecutionRow>> {
         let domain = Uuid::from_bytes(domain).to_string();
-        match self.driver.run(self.executions.get_current_execution(shard, &domain, workflow)) {
+        match self.driver.run(
+            self.executions
+                .get_current_execution(shard, &domain, workflow),
+        ) {
             Ok(row) => {
                 let run_id = Uuid::parse_str(&row.run_id)
                     .map_err(|err| HistoryReadError::DataInconsistency(err.to_string()))?;
-                Ok(Some(CurrentExecutionRow { run_id: run_id.into_bytes(), state: row.state }))
+                Ok(Some(CurrentExecutionRow {
+                    run_id: run_id.into_bytes(),
+                    state: row.state,
+                }))
             }
             Err(PersistenceError::EntityNotExists(_)) => Ok(None),
             Err(err) => Err(read_error(err)),
@@ -103,9 +115,15 @@ impl HistoryNodeStore for DynamoHistoryReader {
         workflow: &str,
         run: [u8; 16],
     ) -> Result<Option<(Vec<u8>, String)>> {
-        let policy = self.driver.run(self.executions.get_active_cluster_selection_policy(
-            shard, Uuid::from_bytes(domain).to_string(), workflow.to_owned(), Uuid::from_bytes(run).to_string()
-        )).map_err(read_error)?;
+        let policy = self
+            .driver
+            .run(self.executions.get_active_cluster_selection_policy(
+                shard,
+                Uuid::from_bytes(domain).to_string(),
+                workflow.to_owned(),
+                Uuid::from_bytes(run).to_string(),
+            ))
+            .map_err(read_error)?;
         Ok(policy.map(|blob| (blob.data, blob.encoding)))
     }
 }
@@ -113,8 +131,11 @@ impl HistoryNodeStore for DynamoHistoryReader {
 fn read_error(err: PersistenceError) -> HistoryReadError {
     match err {
         PersistenceError::EntityNotExists(message) => HistoryReadError::EntityNotExists(message),
-        PersistenceError::InternalDataInconsistency(message) => HistoryReadError::DataInconsistency(message),
-        PersistenceError::InvalidArgument(message) | PersistenceError::InvalidPersistenceRequest(message) => {
+        PersistenceError::InternalDataInconsistency(message) => {
+            HistoryReadError::DataInconsistency(message)
+        }
+        PersistenceError::InvalidArgument(message)
+        | PersistenceError::InvalidPersistenceRequest(message) => {
             HistoryReadError::InvalidRequest(message)
         }
         PersistenceError::ServiceBusy(message) => HistoryReadError::ServiceBusy(message),

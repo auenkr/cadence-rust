@@ -76,10 +76,18 @@ impl DynamoHistoryEvents {
                 Ok(false) => None,
                 Err(error) => Some(error),
             };
-            if self.table.get(&pk, DELETE_INTENT).await.map_err(history_error)?.is_some() {
+            if self
+                .table
+                .get(&pk, DELETE_INTENT)
+                .await
+                .map_err(history_error)?
+                .is_some()
+            {
                 return Err(tree_busy());
             }
-            let replay = self.verify_node_replay(&pk, &header, &node, branch_row.as_ref(), &request.data).await;
+            let replay = self
+                .verify_node_replay(&pk, &header, &node, branch_row.as_ref(), &request.data)
+                .await;
             return match (replay, failure) {
                 (Err(_), Some(error)) => Err(error),
                 (result, _) => result,
@@ -94,7 +102,8 @@ impl DynamoHistoryEvents {
         match self.table.transact(actions).await {
             Err(error) if error.canceled_at(2) => Err(tree_busy()),
             Err(error) if error.canceled_at(0) || error.canceled_at(1) => {
-                self.verify_node_replay(&pk, &header, &node, branch_row.as_ref(), &request.data).await
+                self.verify_node_replay(&pk, &header, &node, branch_row.as_ref(), &request.data)
+                    .await
             }
             other => other.map_err(history_error),
         }
@@ -110,7 +119,9 @@ impl DynamoHistoryEvents {
     ) -> Result<()> {
         let persisted = self.table.get(pk, header).await.map_err(history_error)?;
         let Some(persisted) = persisted.filter(|row| row.contains_key("data")) else {
-            return Err(Error::EntityNotExists(format!("history {header} does not exist")));
+            return Err(Error::EntityNotExists(format!(
+                "history {header} does not exist"
+            )));
         };
         if expected_branch.is_none_or(|expected| *expected == persisted) {
             if let Some(row) = self.table.get(pk, node).await.map_err(history_error)? {
@@ -119,7 +130,9 @@ impl DynamoHistoryEvents {
                 }
             }
         }
-        Err(Error::ConditionFailed(format!("history {header} or {node} already exists with different data")))
+        Err(Error::ConditionFailed(format!(
+            "history {header} or {node} already exists with different data"
+        )))
     }
 
     async fn node_data(&self, mut row: Item) -> Result<DataBlob> {
@@ -167,7 +180,9 @@ impl DynamoHistoryEvents {
 
     async fn node_page(&self, request: &HistoryBranchRequest) -> Result<(Vec<Item>, Vec<u8>)> {
         if request.page_size <= 0 {
-            return Err(Error::InvalidArgument("history page size must be positive".into()));
+            return Err(Error::InvalidArgument(
+                "history page size must be positive".into(),
+            ));
         }
         if request.min_node_id >= request.max_node_id {
             return Ok((Vec::new(), Vec::new()));
