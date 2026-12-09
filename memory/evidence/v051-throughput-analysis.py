@@ -43,7 +43,11 @@ def trace_hops(out):
                 ("c0_transfer_task_read", "c_transfer_picked_up"),
                 ("c_transfer_picked_up", "d_add_decision_sent"),
                 ("d_add_decision_sent", "e_record_started_received"),
+                ("d_add_decision_sent", "d2_add_decision_returned"),
+                ("d2_add_decision_returned", "e_record_started_received"),
                 ("e_record_started_received", "g_record_started_returned"),
+                ("e_record_started_received", "f_lock_acquired"),
+                ("f_lock_acquired", "f2_update_done"),
             ):
                 starts, ends = sorted(events.get(begin, [])), sorted(events.get(end, []))
                 if len(starts) == len(ends) == 2 and starts[0] <= ends[0] < starts[1] <= ends[1]:
@@ -65,6 +69,38 @@ def trace_hops(out):
                                   "p95_ms": sorted(values)[int(0.95 * (len(values) - 1))]}
                           for phase, values in sorted(gaps.items())},
             "slow_reads_with_limiter_wait_over_5ms": limiter}
+
+
+def cpu_profiles(out):
+    """Share of weighted perf stacks containing each frame family."""
+    families = {
+        "mysql_driver": r"\bmysql(?:::|_common::|_async::)",
+        "mysql_pool_checkout": r"SyncConnectionPool>::checkout",
+        "mysql_connection_setup": r"<mysql::conn::Conn>::(?:connect|new)",
+        "mysql_statement_prepare": r"<mysql::conn::Conn>::(?:_prepare|prep)",
+        "kernel_syscall": r"\b(?:do_syscall_64|entry_SYSCALL_64|__x64_sys_)",
+        "history_sql_update": r"SqlWorkflowStore>::update::",
+    }
+    patterns = {name: re.compile(pattern) for name, pattern in families.items()}
+    profiles = {}
+    for path in sorted(out.glob("profile-*.folded")):
+        weights = dict.fromkeys(families, 0)
+        total = copy_weight = 0
+        for line in path.read_text().splitlines():
+            stack, count = line.rsplit(" ", 1)
+            weight = int(count)
+            total += weight
+            for name, pattern in patterns.items():
+                if pattern.search(stack):
+                    weights[name] += weight
+            if stack.rsplit(";", 1)[-1] == "memcpy":
+                copy_weight += weight
+        profiles[path.stem] = {
+            "total_weight": total,
+            "inclusive_percent": {name: 100 * weight / total for name, weight in weights.items()},
+            "memcpy_self_percent": 100 * copy_weight / total,
+        }
+    return profiles
 
 
 def sql_counts(out, key, workflow_count):
@@ -180,8 +216,11 @@ def report(root):
     metadata = {path.name: path.read_text().strip()
                 for pattern in ("*.sha256", "machine-spec.md", "control-head.txt", "published-image.txt")
                 for path in sorted(root.glob(pattern))}
-    return {"host": host, "sources": sources, "metadata": metadata, "cells": cells,
-            "slow_workflow_trace": trace_hops(out) if host["cpu_profile_services"] else {}}
+    summary = {"host": host, "sources": sources, "metadata": metadata, "cells": cells,
+               "slow_workflow_trace": trace_hops(out) if host["cpu_profile_services"] else {}}
+    if host["cpu_profile_services"]:
+        summary["cpu_profiles"] = cpu_profiles(out)
+    return summary
 
 
 if __name__ == "__main__":

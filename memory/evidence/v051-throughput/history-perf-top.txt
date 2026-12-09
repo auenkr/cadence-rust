@@ -1,0 +1,93 @@
+total samples 6752752746
+== self ==
+  7.57% memcpy
+  5.97% finish_task_switch.isra.0
+  4.98% _raw_spin_unlock_irqrestore
+  1.62% _rjem_malloc
+  0.99% _rjem_sdallocx
+  0.84% do_syscall_64
+  0.84% sccp
+  0.83% [[kernel.kallsyms]]
+  0.83% memcmp
+  0.76% do_rallocx
+  0.74% _rjem_je_arena_ralloc_no_move
+  0.62% __dev_queue_xmit
+  0.62% _raw_spin_unlock_irq
+  0.61% __tcp_transmit_skb
+  0.55% <core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+  0.53% <alloc::raw_vec::RawVecInner>::finish_grow
+  0.53% tcp_v4_rcv
+  0.50% nf_hook_slow
+  0.50% tcp_ack
+  0.49% <mysql_common::named_params::ParsedNamedParams>::parse
+  0.46% veth_xmit
+  0.44% irqentry_exit
+  0.39% tcp_sendmsg_locked
+  0.39% <h2::proto::connection::Connection<hyper::common::io::compat::Compat<hyper_util::common::rewind::Rewind<hyper_util::rt::tokio::TokioIo<tonic::transport::server::service::io::ServerIo<tokio::net::tcp::stream::TcpStream>>>>, h2::server::Peer, hyper::proto::h2::SendBuf<bytes::bytes::Bytes>>>::poll
+  0.37% <cadence_history::wiring::resources::metrics::MetricsRegistry>::add::{closure#0}
+  0.37% nf_conntrack_tcp_packet
+  0.36% enqueue_to_backlog
+  0.36% tcp_recvmsg_locked
+  0.36% <mysql::conn::Conn>::_prepare
+  0.34% <alloc::sync::Arc<[mysql_common::packets::Column]>>::drop_slow
+== inclusive ==
+ 99.85% tokio-rt-worker
+ 92.11% start
+ 91.97% <std::sys::thread::unix::Thread>::new::thread_start
+ 91.97% <std::thread::lifecycle::spawn_unchecked<<tokio::runtime::blocking::pool::Spawner>::spawn_thread::{closure#0}, 
+ 91.88% std::sys::backtrace::__rust_begin_short_backtrace::<<tokio::runtime::blocking::pool::Spawner>::spawn_thread::{closure#0}, 
+ 87.37% tokio::runtime::scheduler::multi_thread::worker::run
+ 87.00% <tokio::runtime::scheduler::multi_thread::worker::Context>::run_task
+ 79.02% tokio::runtime::task::raw::poll::<tokio::runtime::blocking::task::BlockingTask<tokio::runtime::scheduler::multi_thread::worker::block_in_place<<cadence_persistence::history_sql_backend::SqlBackend>::transaction<cadence_persistence::history_contract::CurrentExecution, <cadence_persistence::sql_workflow_store::SqlWorkflowStore>::create::{closure#0}>::{closure#0}, core::result::Result<cadence_persistence::history_contract::CurrentExecution, cadence_persistence::history_contract::PersistenceError>>::{closure#0}::{closure#0}>, tokio::runtime::blocking::schedule::BlockingSchedule>
+ 45.20% entry_SYSCALL_64_after_hwframe
+ 44.96% do_syscall_64
+ 41.71% x64_sys_call
+ 40.22% sccp
+ 34.52% <cadence_history::wiring::assembly::engine_cache::EngineExecutionContext>::update_as_active::{closure#0}
+ 34.41% <cadence_history::wiring::assembly::engine_cache::EngineExecutionContext>::persist::{closure#0}
+ 25.50% cadence_history::min_timeout::ensure_min_timeout::<cadence_persistence::history_contract::CurrentExecution, core::pin::Pin<alloc::boxed::Box<dyn core::future::future::Future<Output = core::result::Result<cadence_persistence::history_contract::CurrentExecution, cadence_persistence::history_contract::PersistenceError>> + core::marker::Send>>>::{closure#0}
+ 24.52% <cadence_history::wiring::assembly::engine_cache::EngineExecutionContext>::write_update::{closure#0}
+ 23.73% <cadence_persistence::history_sql_backend::SqlBackend>::transaction::<
+ 23.12% <mysql::conn::Conn as mysql::conn::queryable::Queryable>::exec_iter::<&str, mysql_common::params::Params>
+ 21.85% <cadence_persistence::rate_limited::RateLimitedExecutionStore as cadence_persistence::history_contract::GoExecutionStore>::update_workflow_execution::{closure#0}
+ 21.76% <cadence_persistence::sql_workflow_store::SqlWorkflowStore as cadence_persistence::history_contract::GoExecutionStore>::update_workflow_execution::{closure#0}
+ 21.26% inet_sendmsg
+ 19.34% __x64_sys_sendto
+ 19.18% __sys_sendto
+ 19.18% tcp_sendmsg
+ 18.99% <mysql::conn::Conn>::write_packet::<&[u8]>
+ 18.60% __tcp_transmit_skb
+ 18.46% tcp_sendmsg_locked
+ 17.61% ip_queue_xmit
+ 17.55% __ip_queue_xmit
+ 17.42% tokio::runtime::task::raw::poll::<cadence_history::wiring::server::grpc::detached<cadence_proto::uber::cadence::history::v1::RespondDecisionTaskCompletedResponse, tokio::task::task_local::TaskLocalFuture<cadence_history::wiring::assembly::engine_decision::ClientHeaders, <cadence_history::wiring::server::grpc::GrpcHistory as cadence_proto::uber::cadence::history::v1::history_api_server::HistoryApi>::respond_decision_task_completed::{closure#0}::{closure#1}>>::{closure#0}::{closure#0}, alloc::sync::Arc<tokio::runtime::scheduler::multi_thread::handle::Handle>>
+ 17.37% ip_local_out
+ 17.33% cadence_history::wiring::server::grpc::detached::<cadence_proto::uber::cadence::history::v1::RespondDecisionTaskCompletedResponse, tokio::task::task_local::TaskLocalFuture<cadence_history::wiring::assembly::engine_decision::ClientHeaders, <cadence_history::wiring::server::grpc::GrpcHistory as cadence_proto::uber::cadence::history::v1::history_api_server::HistoryApi>::respond_decision_task_completed::{closure#0}::{closure#1}>>::{closure#0}::{closure#0}
+ 17.30% __tcp_push_pending_frames
+ 17.14% <tokio::task::task_local::TaskLocalFuture<cadence_history::wiring::assembly::engine_decision::ClientHeaders, <cadence_history::wiring::server::grpc::GrpcHistory as cadence_proto::uber::cadence::history::v1::history_api_server::HistoryApi>::respond_decision_task_completed::{closure#0}::{closure#1}> as core::future::future::Future>::poll
+ 17.05% tcp_write_xmit
+ 17.02% <cadence_history::wrappers::ratelimited::HistoryHandler as cadence_history::handler::interface::Handler>::respond_decision_task_completed::{closure#0}
+ 16.94% <cadence_history::handler::metrics_handler::MetricsHandler as cadence_history::handler::interface::Handler>::respond_decision_task_completed::{closure#0}
+ 16.77% tcp_push
+ 16.77% <cadence_history::handler::handler_impl::HandlerImpl as cadence_history::handler::interface::Handler>::respond_decision_task_completed::{closure#0}
+ 16.56% ip_output
+ 16.45% <cadence_history::wiring::assembly::engine_decision::EngineDecisionHandler as cadence_history::engine::runtime::DecisionHandler>::handle_decision_task_completed::{closure#0}
+ 16.10% <cadence_persistence::sql_workflow_store::SqlWorkflowStore>::update::{closure#0}
+ 16.01% ip_finish_output
+ 15.99% <cadence_history::wiring::assembly::engine_decision::EngineDecisionHandler>::completed_run::{closure#0}
+ 15.92% __ip_finish_output
+ 15.76% ip_finish_output2
+ 15.55% tokio::runtime::task::raw::poll::<cadence_history::wiring::server::grpc::detached<cadence_proto::uber::cadence::history::v1::RecordDecisionTaskStartedResponse, <cadence_history::wiring::server::grpc::GrpcHistory as cadence_proto::uber::cadence::history::v1::history_api_server::HistoryApi>::record_decision_task_started::{closure#0}::{closure#0}>::{closure#0}::{closure#0}, alloc::sync::Arc<tokio::runtime::scheduler::multi_thread::handle::Handle>>
+ 15.45% __dev_queue_xmit
+ 15.45% cadence_history::wiring::server::grpc::detached::<cadence_proto::uber::cadence::history::v1::RecordDecisionTaskStartedResponse, <cadence_history::wiring::server::grpc::GrpcHistory as cadence_proto::uber::cadence::history::v1::history_api_server::HistoryApi>::record_decision_task_started::{closure#0}::{closure#0}>::{closure#0}::{closure#0}
+ 15.37% <cadence_history::wiring::server::grpc::GrpcHistory as cadence_proto::uber::cadence::history::v1::history_api_server::HistoryApi>::record_decision_task_started::{closure#0}::{closure#0}
+ 15.25% neigh_hh_output
+ 15.18% <mysql::conn::Conn>::_execute
+ 14.73% <cadence_history::wrappers::ratelimited::HistoryHandler as cadence_history::handler::interface::Handler>::record_decision_task_started::{closure#0}
+ 14.63% <cadence_history::handler::metrics_handler::MetricsHandler as cadence_history::handler::interface::Handler>::record_decision_task_started::{closure#0}
+ 14.41% handle_softirqs
+ 14.36% <cadence_history::handler::handler_impl::HandlerImpl as cadence_history::handler::interface::Handler>::record_decision_task_started::{closure#0}
+ 14.28% __local_bh_enable_ip
+ 14.10% do_softirq.part.0
+ 13.96% __do_softirq
+ 13.85% net_rx_action
