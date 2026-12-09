@@ -1,0 +1,7 @@
+terminal_exit=1
+json_exit=1
+scan_finished_utc=2026-12-09T08:44:03Z
+scan_status=complete_with_findings
+lockfile_packages=501
+vulnerability_count=14
+warning_count=5
