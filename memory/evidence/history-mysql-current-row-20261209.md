@@ -49,7 +49,7 @@ The execution condition needs the observed `next_event_id` for the conflict erro
 | Echo, Go and two Rust arms, 1/16/64, five repeats, 1,000 workflows, uncached | `69babe9f4` | [48232031554](https://github.com/auenkr/cadence-rust/actions/runs/48232031554) | Pending |
 | Activities, same arms, 16/64, three repeats, 200 workflows, uncached | `69babe9f4` | [48232031708](https://github.com/auenkr/cadence-rust/actions/runs/48232031708) | Success, all 3,600 workflows completed |
 | Echo three-arm SQL general log | `69babe9f4` | [48232031555](https://github.com/auenkr/cadence-rust/actions/runs/48232031555) | Pending |
-| Activities three-arm SQL general log | `69babe9f4` | [48232031807](https://github.com/auenkr/cadence-rust/actions/runs/48232031807) | Pending |
+| Activities three-arm SQL general log | `69babe9f4` | [48232031807](https://github.com/auenkr/cadence-rust/actions/runs/48232031807) | Success, all six cells completed |
 
 The unprofiled benchmarks use the MySQL image defaults, closed loop, 1,024-byte payloads, and Rust Frontend, Matching, History and Worker in both Rust arms. Each unprofiled cell warms up 100 workflows. The diagnostic echo cells run 30 warmup and 100 measured workflows, and activities cells run 20 warmup and 50 measured workflows. SQL capture starts before the SDK driver, so normalize statement counts by successful warmup plus measured workflows. Resource counters and latency apply to the marker-bounded measured window. Use the diagnostic runs for statement and lock attribution. General logging and statement consumers perturb throughput. [Diagnostic overhead](mysql-sqltrace-overhead-20261203.md)
 
@@ -106,3 +106,19 @@ Run 48232031708 used AMD EPYC 9V45. The exact frozen control and Go hashes match
 | 64 | 16.299 / 21.980 / 23.880 | 5,275 / 3,588 / 3,438 | 5,674 / 3,921 / 3,963 | 44.569 / 30.492 / 29.518 | 64.815 / 50.334 / 48.718 | 138.717 / 103.023 / 100.950 |
 
 Relative to the paired Rust control, median throughput increased 10.37% at c16 and 8.64% at c64, with ranges of +0.17% to +10.38% and +1.39% to +10.77%. Median paired p95 decreased 5.10% and 4.41%, with all six pairs improving. Paired p99 ranges crossed zero at both levels. MySQL CPU per 1,000 was lower in all six pairs, with median paired changes of −1.89% and −3.24%. History CPU per 1,000 fell a median 1.67% at c64, with all three pairs improving. At c16, History and total CPU changes were mixed across repetitions. These three pairs per concurrency came from one runner.
+
+The activities SQL diagnostic used a separate AMD EPYC 9V74 runner and matched all unprofiled binary hashes. Each of the six cells completed 50 measured and 20 warmup workflows. All 12 SQL reset and snapshot commands succeeded. Rows report Go / frozen Rust / candidate counts per completed workflow. [Activities diagnostic](https://github.com/auenkr/cadence-rust/actions/runs/48232031807)
+
+| Statement or counter | c16 | c64 |
+| --- | ---: | ---: |
+| Current-row updates | 31.03 / 30.79 / 1.00 | 31.27 / 30.79 / 1.00 |
+| Current-row locks | 31.03 / 30.79 / 30.53 | 31.27 / 30.79 / 30.79 |
+| Execution locks and, separately, execution updates | 31.03 / 30.79 / 30.53 | 31.27 / 30.79 / 30.79 |
+| Shard range fences | 32.04 / 31.80 / 31.54 | 32.27 / 31.79 / 31.79 |
+| Transfer task inserts | 11.27 / 10.96 / 11.00 | 11.44 / 11.03 / 11.10 |
+| Timer task inserts | 20.73 / 21.17 / 20.76 | 20.67 / 21.10 / 20.97 |
+| Activity map deletes | 10.00 / 10.00 / 10.00 | 10.00 / 10.00 / 10.00 |
+| Transaction starts and, separately, commits | 40.06 / 38.84 / 38.70 | 39.74 / 37.59 / 38.23 |
+| Prepared statement executions | 290.40 / 287.89 / 256.16 | 289.31 / 284.54 / 256.37 |
+
+The candidate kept one current-row update per completed workflow and removed 29.53 to 29.79 writes per completion relative to its own locked rows. Total prepared execution counts fell 11.0% at c16 and 9.9% at c64 versus frozen Rust. InnoDB recorded zero row-lock waits and zero row-lock milliseconds in all arms at both levels. Transaction starts equaled commits and the rollback counters stayed at zero. The removed work was statement traffic on the critical path. In-process shard-gate wait time requires separate instrumentation.
