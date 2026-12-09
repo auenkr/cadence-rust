@@ -2,6 +2,10 @@
 
 Branch `t3/dynamodb-history-mutable-state` incorporates `origin/t3/native-dynamodb-backend` at `a520b31a5`. The original runtime inventory and adapter evidence are in [dynamodb-native-persistence-20261209.md](dynamodb-native-persistence-20261209.md).
 
+The follow-up [History store and mixed execution evidence](evidence/history-dynamodb-store-20261209.md)
+covers the execution and event-store interfaces, recoverable branch deletion, and the
+opt-in standalone History topology with a shared event store.
+
 ## Adapter scope
 
 - `DynamoExecutionStore` accepts the existing History create, update, conflict-resolution and task-write request types. It exposes strongly consistent concrete and current-run reads, paged immediate and scheduled task reads, and idempotent per-task completion.
