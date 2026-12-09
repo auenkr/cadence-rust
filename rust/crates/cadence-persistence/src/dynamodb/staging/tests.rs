@@ -25,12 +25,15 @@ fn guard(pk: &str, sk: &str, phase: &str, opened: &str, lease_until: Option<i64>
 }
 
 async fn seed(table: &DynamoTable) {
+    let mut expired = guard(HISTORY_EXPIRED, "guard", "staging", "opened", Some(1));
+    expired.insert("opened".into(), number(now() - 600));
     let mut rows = vec![
-        guard(HISTORY_EXPIRED, "guard", "staging", "opened", Some(1)),
+        expired,
         guard(HISTORY_ACTIVE, "guard", "staging", "opened", Some(now() + 600)),
         guard(MATCHING_GUARDS, "interrupted", "pending", "created", None),
         guard(MATCHING_GUARDS, "active", "pending", "created", Some(now() + 600)),
         guard(MATCHING_GUARDS, "committed", "committed", "created", Some(1)),
+        guard(MATCHING_GUARDS, "partly-cleaned", "abandoned", "created", Some(now() + 600)),
         key("matching-receipts", "durable"),
     ];
     for pk in [HISTORY_EXPIRED, HISTORY_ACTIVE] {
@@ -50,6 +53,11 @@ async fn seed(table: &DynamoTable) {
         super::super::AttributeValue::M(committed),
     ]));
     rows.push(reference);
+    for i in 0..5 {
+        let mut reference = key("matching-stage#partly-cleaned", &i.to_string());
+        reference.insert("rows".into(), super::super::AttributeValue::L(Vec::new()));
+        rows.push(reference);
+    }
     insert(table, rows).await;
 
     // Force filtered pagination in the Matching guard partition.
@@ -94,8 +102,10 @@ async fn wait_for_recovery(table: &DynamoTable) {
         (MATCHING_GUARDS, "interrupted"),
         (MATCHING_REFS, "0"),
         (MATCHING_TASKS, "orphan"),
+        (MATCHING_GUARDS, "partly-cleaned"),
+        ("matching-stage#partly-cleaned", "4"),
     ];
-    tokio::time::timeout(Duration::from_secs(40), async {
+    tokio::time::timeout(Duration::from_secs(65), async {
         loop {
             let mut remaining = false;
             for (pk, sk) in abandoned {
@@ -150,9 +160,16 @@ async fn dynamodb_staging_restart() {
             let service = DynamoTable::connect(TABLE, false).unwrap();
             wait_for_recovery(&service).await;
             drop(service);
-            // Restart the production opener on the already-clean table.
+            // An additional orphan makes the second pass observable.
+            let sentinel = "history-stage#second-restart";
+            insert(&table, vec![guard(sentinel, "guard", "abandoned", "opened", None)]).await;
             let service = DynamoTable::connect(TABLE, false).unwrap();
-            assert_retained(&service).await;
+            tokio::time::timeout(Duration::from_secs(15), async {
+                while service.get(sentinel, "guard").await.unwrap().is_some() {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }).await.expect("second startup did not finish abandoned cleanup");
+            wait_for_recovery(&service).await;
             drop(service);
             check_stale_candidate_fences(&table).await;
         }
