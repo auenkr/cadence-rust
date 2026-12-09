@@ -571,7 +571,8 @@ impl Intercept for LoseMutationCommitReply {
         _: &RuntimeComponents,
         _: &mut ConfigBag,
     ) -> Result<(), BoxError> {
-        if self.publishing.swap(false, Ordering::Relaxed) && context.response().status().is_success()
+        if self.publishing.swap(false, Ordering::Relaxed)
+            && context.response().status().is_success()
         {
             self.lost_reply.store(true, Ordering::Relaxed);
             return Err("injected lost reply after DynamoDB committed".into());
@@ -683,7 +684,10 @@ async fn verify_mutation_receipts(client: &Client, store: &DynamoExecutionStore)
         matches!(&error, PersistenceError::Internal(detail) if detail.contains("injected lost reply")),
         "{error:?}"
     );
-    assert_eq!(load().await.unwrap().buffered_events, vec![buffered.clone()]);
+    assert_eq!(
+        load().await.unwrap().buffered_events,
+        vec![buffered.clone()]
+    );
 
     shard_row.range_id = 3;
     shards.update_shard(shard_row, 2).await.unwrap();
