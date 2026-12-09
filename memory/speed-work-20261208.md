@@ -13,6 +13,62 @@ Keep the established all-Rust versus all-Go MySQL workload for continuity. Add l
 
 The paired benchmark previously restored GitHub Actions Docker layers even when dispatched with `fresh_build=true`. The workflow now passes `--no-cache` for that input on both the candidate and the separately built Rust control. The normal cached path retains its previous scopes. YAML loading, shell syntax, and cache argument selection passed local lightweight checks. The next hosted paired run will exercise the workflow change.
 
+## Frozen post-port baseline, 2026-12-09
+
+Frozen `master` commit `4c1c0b72405e9671200f344235df800824bad0fe` contains
+the Cassandra purge, MongoDB workflow store and the first native DynamoDB
+integration. The Rust tree is `72ce4ad07d3ea8e40dc44f5780597f52ea8de761`.
+The pinned Go submodule is `1942827eba428917911824b8b701d0ff9861fb73` and the
+Go overlay tree is `a0e933f966ecb3e995d736b320fccbba5d1fc258`. The benchmark
+driver subtree is `1838abfd6a295b7693beae534ed3067246c025e5`.
+
+`master` fast-forwarded through DynamoDB integration commit
+`8ad4007f7a0d2a4d8103462707f41058b4a27672`. Only two memory files differ
+between the frozen commit and the exact tested code and harness head
+`20526378fb95c2f103e9e6bf55c7a9e6f83e3ffd`. Fresh workspace CI with DynamoDB
+Local, all-Rust Go SDK restart, and planned healthy-cluster failover all
+passed at that tested head. The integrated tree already contains the exact
+recovery ledger from `7fc7dedd71ee2925c4b3124df00f6281b100185e`.
+The cross-cluster History queue-index change is outside the frozen tree.
+[Integrated gate results and SHA256s](evidence/dynamodb-large-record-integration-20261209.md#final-candidate-validation) ·
+[Recovery ledger](evidence/dynamodb-integration-ci-20261209.md) ·
+[Deployment limits](deferred-scope.md)
+
+Each dispatch used the workflow `frontend-matching-benchmark.yml` on
+`auenkr/cadence-rust` at `--ref master` and set `service=all`,
+`source_ref=4c1c0b72405e9671200f344235df800824bad0fe`, `database=mysql`,
+`shape=echo`, `rust_services=frontend,matching,history,worker`, `requests=1000`,
+`warmup=10`, `payload_bytes=1024`, `profile=0`, `mysql_args=none`,
+`sticky=false`, `trace_decision=false`, `sdk_openloop=false`,
+`sdk_suite=false` and `heap_profile=0`. Other inputs used workflow defaults,
+including empty `control_ref`, `target_rate` and `dynamic_config_extra`.
+The paired job checks out the dispatch commit. `source_ref` only affects the
+run title in paired mode, so verify `headSha` before using the results.
+To reproduce after `master` advances, dispatch from a branch at the frozen SHA.
+
+| Run | `concurrency` | `repetitions` | `fresh_build` | Status at dispatch verification |
+|---|---:|---:|---|---|
+| [48231368648](https://github.com/auenkr/cadence-rust/actions/runs/48231368648) | 1,16,64 | 5 | `true` | In progress, frozen head verified |
+| [48231372680](https://github.com/auenkr/cadence-rust/actions/runs/48231372680) | 1,16,64 | 5 | `false` | In progress, frozen head verified |
+| [48231377278](https://github.com/auenkr/cadence-rust/actions/runs/48231377278) | 128 | 3 | `true` | In progress, frozen head verified |
+
+Each job uses a standard `ubuntu-latest` runner. Within each run, the arms
+alternate order on the same runner and each arm gets a fresh MySQL database.
+The Compose service has no MySQL durability overrides. `mysql_args` applies
+only to the isolated SDK mode. Each service keeps the existing 1 CPU and
+1400 MiB limits, MySQL keeps 1.5 CPUs and 1800 MiB, and all use a matching
+memory-plus-swap limit and 2048 PID cap. The SDK uses TChannel and closed-loop
+echo. The c128 lane samples high load on a separate runner. Compare Go and
+Rust within that lane and use runner and image identities when interpreting
+variation across runs. This workload establishes the initial throughput
+denominator for the 100× stretch target. Timer, activity and long-history
+workloads need their own measurements.
+
+Before using results, verify the artifact checks, all four runtime identities,
+Go and Rust binary SHA256s, per-run success and error counts, CPU-seconds per
+1,000 workflows, peak memory, and p95/p99 completion latency. GitHub retains
+these benchmark artifacts for three days.
+
 ## Baseline scope
 
 Download a run with `scripts/ci/gh-run.sh summary <run-id> --keep`. Check
