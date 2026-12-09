@@ -231,6 +231,9 @@ jobs:
           mkdir -p $GITHUB_WORKSPACE/out/samples
           for s in helloworld signalcounter timer childworkflow; do
             nohup bin/$s -m worker > $GITHUB_WORKSPACE/out/samples/$s-worker.log 2>&1 &
+            if [[ "$s" == signalcounter ]]; then
+              printf '%s\n' "$!" > "$GITHUB_WORKSPACE/out/signal-worker.pid"
+            fi
           done
           sleep 15
           fail=0
@@ -250,32 +253,40 @@ jobs:
         run: |
           set -euo pipefail
           cli="$GITHUB_WORKSPACE/out/cadence-cli"
+          evidence="$GITHUB_WORKSPACE/out"
           cd /tmp/cs
-          bin/signalcounter -m trigger > "$GITHUB_WORKSPACE/out/recovery-client.log" 2>&1
-          id=
+          bin/signalcounter -m trigger > "$evidence/recovery-client.log" 2>&1
+          if [[ $(cat "$evidence/recovery-client.log") =~ signal_counter_[0-9a-f-]+ ]]; then
+            id=${BASH_REMATCH[0]}
+          else
+            cat "$evidence/recovery-client.log"
+            exit 1
+          fi
+          printf '%s\n' "$id" | tee "$evidence/recovery-workflow-id.txt"
           ready=false
           for attempt in {1..20}; do
-            id=$("$cli" $CLI_FLAGS workflow list --open --pagesize 200 | grep -o 'signal_counter_[0-9a-f-]*' | head -1 || true)
-            if [[ -n "$id" ]] &&
-              "$cli" $CLI_FLAGS workflow show -w "$id" > "$GITHUB_WORKSPACE/out/recovery-history-ready.txt" &&
-              grep -qi DecisionTaskCompleted "$GITHUB_WORKSPACE/out/recovery-history-ready.txt"; then
+            if "$cli" $CLI_FLAGS workflow show -w "$id" > "$evidence/recovery-history-ready.txt" 2>&1 &&
+              grep -qi DecisionTaskCompleted "$evidence/recovery-history-ready.txt"; then
               ready=true
               break
             fi
             sleep 2
           done
-          test "$ready" = true
-          pattern='^bin/signalcounter -m worker$'
-          pkill -f "$pattern"
+          test "$ready" = true || { cat "$evidence/recovery-history-ready.txt"; exit 1; }
+          read -r worker_pid < "$evidence/signal-worker.pid"
+          worker_running() {
+            ps -o args= -p "$worker_pid" | grep -Fq 'bin/signalcounter -m worker'
+          }
+          worker_running || { echo "Signal worker $worker_pid exited before recovery"; exit 1; }
+          kill "$worker_pid"
           for attempt in {1..10}; do
-            if ! pgrep -f "$pattern"; then break; fi
+            if ! worker_running; then break; fi
             sleep 1
           done
-          ! pgrep -f "$pattern"
-          bin/signalcounter -m signal -w "$id" -sig 3 >> "$GITHUB_WORKSPACE/out/recovery-client.log" 2>&1
-          "$cli" $CLI_FLAGS workflow show -w "$id" > "$GITHUB_WORKSPACE/out/recovery-history-before.txt"
-          grep -qi signaled "$GITHUB_WORKSPACE/out/recovery-history-before.txt"
-          printf '%s\n' "$id" > "$GITHUB_WORKSPACE/out/recovery-workflow-id.txt"
+          if worker_running; then echo "Signal worker $worker_pid did not stop"; exit 1; fi
+          bin/signalcounter -m signal -w "$id" -sig 3 >> "$evidence/recovery-client.log" 2>&1
+          "$cli" $CLI_FLAGS workflow show -w "$id" > "$evidence/recovery-history-before.txt"
+          grep -i WorkflowExecutionSignaled "$evidence/recovery-history-before.txt"
       - name: Restart services and run again
         env:
           MONGODB_CONFIG_STORE: ${{ inputs.mongodb_config_store }}
