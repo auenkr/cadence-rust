@@ -182,7 +182,8 @@ class Affinity:
                 or int(cgroup["memory.max"]) != memory or cgroup["memory.swap.max"] != "0"
                 or docker["PidsLimit"] != 2048 or cgroup["pids.max"] != "2048"):
                 raise RuntimeError(f"{service}: unexpected limits/affinity {docker} {cgroup}; expected mask {masks[service]}")
-            report[service] = {"container_id": cid, "image_id": info["Image"],
+            report[service] = {"container_id": cid, "container_name": info["Name"].lstrip("/"),
+                               "pid": info["State"]["Pid"], "image_id": info["Image"],
                                "docker": docker, "cgroup": cgroup}
         volumes = [mount["Name"] for mount in database["Mounts"]
                    if mount["Type"] == "volume" and mount["Destination"] == "/var/lib/mysql"]

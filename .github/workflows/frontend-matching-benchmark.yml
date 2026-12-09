@@ -219,7 +219,7 @@ jobs:
             /tmp/ctrlbin/control-head.txt
           retention-days: 1
   paired-benchmark:
-    if: ${{ always() && (inputs.sdk_openloop != true || inputs.trace_decision == 'history-mysql-affinity') && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') }}
+    if: ${{ !cancelled() && (inputs.sdk_openloop != true || inputs.trace_decision == 'history-mysql-affinity') && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') }}
     needs: [build-control]
     runs-on: ubuntu-latest
     timeout-minutes: 90

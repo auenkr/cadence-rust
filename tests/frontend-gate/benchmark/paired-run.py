@@ -329,6 +329,9 @@ def main():
                     collector_command = [sys.executable, str(ROOT / "tests/benchmark/collect_resources.py"),
                         "--start-event", start_marker, "--end-event", end_marker, "--ready-event", ready_marker,
                         "--event-timeout", "1800", "--interval", "0.05", "--output", str(resources), "--extra-output", str(OUT / f"cgroup-extra-{rep:02d}-{arm}-c{conc}.json"), "--containers", *containers]
+                    if affinity:
+                        for service in limits.values():
+                            collector_command += ["--rss-pid", f"{service['container_name']}={service['pid']}"]
                     collector_log = OUT / f"collector-{rep:02d}-{arm}-c{conc}.log"
                     collector_started = time.time()
                     collector_stream = collector_log.open("w")
