@@ -68,8 +68,13 @@ impl DynamoExecutionStore {
                 request.mode, info.state
             )));
         }
-        self.write(request.shard_id, request.range_id, timestamp, Write::Create(&request))
-            .await?;
+        self.write(
+            request.shard_id,
+            request.range_id,
+            timestamp,
+            Write::Create(&request),
+        )
+        .await?;
         current_from(info, snapshot.start_version, snapshot.last_write_version)
     }
 
@@ -79,8 +84,13 @@ impl DynamoExecutionStore {
     ) -> Result<()> {
         validate_update(&request)?;
         let timestamp = std::mem::take(&mut request.current_timestamp_unix_nanos);
-        self.write(request.shard_id, request.range_id, timestamp, Write::Update(&request))
-            .await
+        self.write(
+            request.shard_id,
+            request.range_id,
+            timestamp,
+            Write::Update(&request),
+        )
+        .await
     }
 
     pub async fn conflict_resolve_workflow_execution(
@@ -89,14 +99,24 @@ impl DynamoExecutionStore {
     ) -> Result<()> {
         validate_conflict(&request)?;
         let timestamp = std::mem::take(&mut request.current_timestamp_unix_nanos);
-        self.write(request.shard_id, request.range_id, timestamp, Write::Resolve(&request))
-            .await
+        self.write(
+            request.shard_id,
+            request.range_id,
+            timestamp,
+            Write::Resolve(&request),
+        )
+        .await
     }
 
     pub async fn create_history_tasks(&self, mut request: CreateHistoryTasksRequest) -> Result<()> {
         let timestamp = std::mem::take(&mut request.current_timestamp_unix_nanos);
-        self.write(request.shard_id, request.range_id, timestamp, Write::Tasks(&request))
-            .await
+        self.write(
+            request.shard_id,
+            request.range_id,
+            timestamp,
+            Write::Tasks(&request),
+        )
+        .await
     }
 
     pub async fn get_current_execution(
@@ -156,7 +176,13 @@ impl DynamoExecutionStore {
                 Ok(true) => return Ok(()),
                 Ok(false) => {}
                 Err(err) => {
-                    if self.row(&partition, &receipt).await.ok().flatten().is_some() {
+                    if self
+                        .row(&partition, &receipt)
+                        .await
+                        .ok()
+                        .flatten()
+                        .is_some()
+                    {
                         return Ok(());
                     }
                     return Err(err);
@@ -167,7 +193,9 @@ impl DynamoExecutionStore {
         if self.row(&partition, &receipt).await?.is_some() {
             return Ok(());
         }
-        Err(PersistenceError::ServiceBusy("mutable state changed during publication".into()))
+        Err(PersistenceError::ServiceBusy(
+            "mutable state changed during publication".into(),
+        ))
     }
 
     async fn plan(
@@ -177,7 +205,6 @@ impl DynamoExecutionStore {
         op: &Write<'_>,
         publication: &mut Publication<'_>,
     ) -> Result<TaskBatch> {
-
         let mut changes = Vec::new();
         let (primary, mode, action) = match op {
             Write::Tasks(request) => return normalized_tasks([&request.tasks_by_category]),
@@ -185,18 +212,30 @@ impl DynamoExecutionStore {
                 let snapshot = &request.new_workflow_snapshot;
                 let info = &snapshot.execution_info;
                 changes.push(Change::Snapshot(snapshot, false));
-                (info, request.workflow_request_mode, CurrentAction::Create(request))
+                (
+                    info,
+                    request.workflow_request_mode,
+                    CurrentAction::Create(request),
+                )
             }
             Write::Update(request) => {
                 let mutation = &request.update_workflow_mutation;
                 let info = &mutation.execution_info;
                 changes.push(Change::Mutation(mutation));
-                changes.extend(request.new_workflow_snapshot.as_ref().map(|s| Change::Snapshot(s, false)));
+                changes.extend(
+                    request
+                        .new_workflow_snapshot
+                        .as_ref()
+                        .map(|s| Change::Snapshot(s, false)),
+                );
                 let action = match request.mode {
                     UpdateWorkflowMode::IgnoreCurrent => CurrentAction::Ignore,
                     UpdateWorkflowMode::BypassCurrent => CurrentAction::Bypass(&info.run_id),
                     UpdateWorkflowMode::UpdateCurrent => {
-                        let target = request.new_workflow_snapshot.as_ref().map_or(changes[0], |s| Change::Snapshot(s, false));
+                        let target = request
+                            .new_workflow_snapshot
+                            .as_ref()
+                            .map_or(changes[0], |s| Change::Snapshot(s, false));
                         CurrentAction::Update(&info.run_id, target)
                     }
                 };
@@ -206,14 +245,31 @@ impl DynamoExecutionStore {
                 let reset = &request.reset_workflow_snapshot;
                 let info = &reset.execution_info;
                 changes.push(Change::Snapshot(reset, true));
-                changes.extend(request.current_workflow_mutation.as_ref().map(Change::Mutation));
-                changes.extend(request.new_workflow_snapshot.as_ref().map(|s| Change::Snapshot(s, false)));
+                changes.extend(
+                    request
+                        .current_workflow_mutation
+                        .as_ref()
+                        .map(Change::Mutation),
+                );
+                changes.extend(
+                    request
+                        .new_workflow_snapshot
+                        .as_ref()
+                        .map(|s| Change::Snapshot(s, false)),
+                );
                 let action = match request.mode {
-                    ConflictResolveWorkflowMode::BypassCurrent => CurrentAction::Bypass(&info.run_id),
+                    ConflictResolveWorkflowMode::BypassCurrent => {
+                        CurrentAction::Bypass(&info.run_id)
+                    }
                     ConflictResolveWorkflowMode::UpdateCurrent => {
-                        let previous = request.current_workflow_mutation.as_ref()
+                        let previous = request
+                            .current_workflow_mutation
+                            .as_ref()
                             .map_or(&info.run_id, |m| &m.execution_info.run_id);
-                        let target = request.new_workflow_snapshot.as_ref().map_or(changes[0], |s| Change::Snapshot(s, false));
+                        let target = request
+                            .new_workflow_snapshot
+                            .as_ref()
+                            .map_or(changes[0], |s| Change::Snapshot(s, false));
                         CurrentAction::Update(previous, target)
                     }
                 };
@@ -234,13 +290,13 @@ impl DynamoExecutionStore {
             }
         }
 
-        self.plan_requests(publication, &pk, &changes, mode, timestamp).await?;
+        self.plan_requests(publication, &pk, &changes, mode, timestamp)
+            .await?;
         self.plan_current(publication, &pk, action).await?;
         for change in &changes {
             self.plan_run(publication, &pk, *change).await?;
         }
         normalized_tasks(changes.iter().map(|change| change.tasks()))
-
     }
 
     async fn plan_current(
@@ -274,12 +330,15 @@ impl DynamoExecutionStore {
                     &previous,
                     request.previous_last_write_version,
                     current.as_ref(),
-                )?.then_some(Change::Snapshot(snapshot, false))
+                )?
+                .then_some(Change::Snapshot(snapshot, false))
             }
             CurrentAction::Bypass(run) => {
                 let run = canonical_uuid(run)?;
                 if current.is_some_and(|current| current.run_id == run) {
-                    return Err(PersistenceError::ConditionFailed(format!("run {run} is current")));
+                    return Err(PersistenceError::ConditionFailed(format!(
+                        "run {run} is current"
+                    )));
                 }
                 None
             }
@@ -288,7 +347,8 @@ impl DynamoExecutionStore {
                 let current = current.ok_or_else(missing_current)?;
                 if current.run_id != run {
                     return Err(PersistenceError::CurrentWorkflowConditionFailed(format!(
-                        "expected current run {run}, found {}", current.run_id
+                        "expected current run {run}, found {}",
+                        current.run_id
                     )));
                 }
                 Some(target)
@@ -320,25 +380,36 @@ impl DynamoExecutionStore {
                 validate_workflow_state_close(info, true)?;
                 if old.is_some() {
                     return Err(PersistenceError::ConditionFailed(format!(
-                        "execution {} already exists", info.run_id
+                        "execution {} already exists",
+                        info.run_id
                     )));
                 }
                 snapshot.clone()
             }
             Change::Snapshot(snapshot, true) => {
                 validate_workflow_state_close(info, false)?;
-                let previous = self.load_condition(old.as_ref(), snapshot.condition).await?;
+                let previous = self
+                    .load_condition(old.as_ref(), snapshot.condition)
+                    .await?;
                 let mut reset = snapshot.clone();
                 reset.buffered_events.clear();
-                reset.workflow_timer_tasks = merge_timer_tasks(previous.workflow_timer_tasks, &reset.workflow_timer_tasks);
-                if reset.execution_info.active_cluster_selection_policy.is_none() {
-                    reset.execution_info.active_cluster_selection_policy = previous.execution_info.active_cluster_selection_policy;
+                reset.workflow_timer_tasks =
+                    merge_timer_tasks(previous.workflow_timer_tasks, &reset.workflow_timer_tasks);
+                if reset
+                    .execution_info
+                    .active_cluster_selection_policy
+                    .is_none()
+                {
+                    reset.execution_info.active_cluster_selection_policy =
+                        previous.execution_info.active_cluster_selection_policy;
                 }
                 reset
             }
             Change::Mutation(mutation) => {
                 validate_workflow_state_close(info, false)?;
-                let previous = self.load_condition(old.as_ref(), mutation.condition).await?;
+                let previous = self
+                    .load_condition(old.as_ref(), mutation.condition)
+                    .await?;
                 apply_mutation(previous, mutation)
             }
         };
@@ -384,10 +455,15 @@ impl DynamoExecutionStore {
             for request in change.requests() {
                 if !(0..=3).contains(&request.request_type) {
                     return Err(PersistenceError::InvalidPersistenceRequest(format!(
-                        "unknown workflow request type {}", request.request_type
+                        "unknown workflow request type {}",
+                        request.request_type
                     )));
                 }
-                let id = format!("{}#{}", request.request_type, canonical_uuid(&request.request_id)?);
+                let id = format!(
+                    "{}#{}",
+                    request.request_type,
+                    canonical_uuid(&request.request_id)?
+                );
                 if let Some(owner) = owners.get(&id) {
                     if mode == WorkflowRequestMode::New {
                         return Err(PersistenceError::DuplicateRequest {
@@ -396,10 +472,13 @@ impl DynamoExecutionStore {
                         });
                     }
                 }
-                owners.insert(id, RequestOwner {
-                    run_id: run_id.clone(),
-                    expires_at: now.saturating_add(REQUEST_LIFETIME_NS),
-                });
+                owners.insert(
+                    id,
+                    RequestOwner {
+                        run_id: run_id.clone(),
+                        expires_at: now.saturating_add(REQUEST_LIFETIME_NS),
+                    },
+                );
             }
         }
         publication.save(pk, REQUESTS, old.as_ref(), &owners)
@@ -411,22 +490,37 @@ impl DynamoExecutionStore {
 
     /// Read published pending tasks in Cadence key order. Pages use an
     /// exclusive cursor and the caller's category-specific read bounds.
-    pub async fn get_history_task_page(&self, request: HistoryTaskQuery) -> Result<HistoryTaskPage> {
-        let page_size = usize::try_from(request.page_size).ok().filter(|size| *size != 0)
-            .ok_or_else(|| PersistenceError::InvalidArgument("task page size must be positive".into()))?;
+    pub async fn get_history_task_page(
+        &self,
+        request: HistoryTaskQuery,
+    ) -> Result<HistoryTaskPage> {
+        let page_size = usize::try_from(request.page_size)
+            .ok()
+            .filter(|size| *size != 0)
+            .ok_or_else(|| {
+                PersistenceError::InvalidArgument("task page size must be positive".into())
+            })?;
         let cursor: Option<TaskPosition> = if request.next_page_token.is_empty() {
             None
         } else {
-            Some(decode(&request.next_page_token).map_err(|err| PersistenceError::InvalidArgument(err.to_string()))?)
+            Some(
+                decode(&request.next_page_token)
+                    .map_err(|err| PersistenceError::InvalidArgument(err.to_string()))?,
+            )
         };
         let mut start = None;
         let mut pending = BTreeMap::new();
         let partition = task_partition(request.shard_id);
         let completed = completion_partition(request.shard_id, &request.category);
         loop {
-            let page = self.table.query(&partition)
+            let page = self
+                .table
+                .query(&partition)
                 .set_exclusive_start_key(start)
-                .send().await.map_err(sdk_error).map_err(error)?;
+                .send()
+                .await
+                .map_err(sdk_error)
+                .map_err(error)?;
             for row in page.items.unwrap_or_default() {
                 let TaskBatch(mut groups) = load(&self.table, row).await?;
                 if let Some(tasks) = groups.remove(&request.category) {
@@ -439,9 +533,9 @@ impl DynamoExecutionStore {
                             continue;
                         }
                         if pending.get(&position).is_some_and(|old| old != &task) {
-                            return Err(PersistenceError::InternalDataInconsistency(
-                                format!("different History tasks share key {position:?}"),
-                            ));
+                            return Err(PersistenceError::InternalDataInconsistency(format!(
+                                "different History tasks share key {position:?}"
+                            )));
                         }
                         pending.insert(position, task);
                         if pending.len() > page_size + 1 {
@@ -479,12 +573,26 @@ impl DynamoExecutionStore {
         visibility_timestamp: i64,
         task_id: i64,
     ) -> Result<()> {
-        let position = task_position(&category, &Task {
-            task_id, visibility_timestamp_unix_nanos: visibility_timestamp, ..Task::default()
-        });
-        self.table.client.put_item().table_name(&self.table.name)
-            .set_item(Some(key(&completion_partition(shard, &category), &task_key(position))))
-            .send().await.map_err(sdk_error).map_err(error)?;
+        let position = task_position(
+            &category,
+            &Task {
+                task_id,
+                visibility_timestamp_unix_nanos: visibility_timestamp,
+                ..Task::default()
+            },
+        );
+        self.table
+            .client
+            .put_item()
+            .table_name(&self.table.name)
+            .set_item(Some(key(
+                &completion_partition(shard, &category),
+                &task_key(position),
+            )))
+            .send()
+            .await
+            .map_err(sdk_error)
+            .map_err(error)?;
         Ok(())
     }
 }
@@ -533,7 +641,11 @@ enum CurrentAction<'a> {
     Update(&'a str, Change<'a>),
 }
 
-fn current_from(info: &WorkflowExecutionInfo, start_version: i64, last_write_version: i64) -> Result<CurrentExecution> {
+fn current_from(
+    info: &WorkflowExecutionInfo,
+    start_version: i64,
+    last_write_version: i64,
+) -> Result<CurrentExecution> {
     Ok(CurrentExecution {
         run_id: canonical_uuid(&info.run_id)?,
         create_request_id: info.create_request_id.clone(),
@@ -547,24 +659,48 @@ fn current_from(info: &WorkflowExecutionInfo, start_version: i64, last_write_ver
 fn apply_mutation(mut state: WorkflowSnapshot, m: &WorkflowMutation) -> WorkflowSnapshot {
     let old_policy = state.execution_info.active_cluster_selection_policy.take();
     state.execution_info = m.execution_info.clone();
-    state.execution_info.active_cluster_selection_policy =
-        state.execution_info.active_cluster_selection_policy.or(old_policy);
+    state.execution_info.active_cluster_selection_policy = state
+        .execution_info
+        .active_cluster_selection_policy
+        .or(old_policy);
     state.start_version = m.start_version;
     state.last_write_version = m.last_write_version;
     state.version_histories = m.version_histories.clone();
     state.checksum = m.checksum.clone();
     let (activity_upserts, timer_upserts) = (
-        upserts(&mut state.activity_infos, &m.upsert_activity_infos, &m.rewrite_activity_infos),
-        upserts(&mut state.timer_infos, &m.upsert_timer_infos, &m.rewrite_timer_infos),
+        upserts(
+            &mut state.activity_infos,
+            &m.upsert_activity_infos,
+            &m.rewrite_activity_infos,
+        ),
+        upserts(
+            &mut state.timer_infos,
+            &m.upsert_timer_infos,
+            &m.rewrite_timer_infos,
+        ),
     );
-    let activity_deletes = if m.rewrite_activity_infos.is_empty() { &m.delete_activity_infos[..] } else { &[] };
-    let timer_deletes = if m.rewrite_timer_infos.is_empty() { &m.delete_timer_infos[..] } else { &[] };
-    merge_blobs(&mut state.activity_infos, activity_upserts, activity_deletes);
+    let activity_deletes = if m.rewrite_activity_infos.is_empty() {
+        &m.delete_activity_infos[..]
+    } else {
+        &[]
+    };
+    let timer_deletes = if m.rewrite_timer_infos.is_empty() {
+        &m.delete_timer_infos[..]
+    } else {
+        &[]
+    };
+    merge_blobs(
+        &mut state.activity_infos,
+        activity_upserts,
+        activity_deletes,
+    );
     merge_blobs(&mut state.timer_infos, timer_upserts, timer_deletes);
     for entry in activity_upserts {
         match m.activity_heartbeats.get(&entry.key) {
             Some(heartbeat) => {
-                state.activity_heartbeats.insert(entry.key, heartbeat.clone());
+                state
+                    .activity_heartbeats
+                    .insert(entry.key, heartbeat.clone());
             }
             None => {
                 state.activity_heartbeats.remove(&entry.key);
@@ -572,14 +708,40 @@ fn apply_mutation(mut state: WorkflowSnapshot, m: &WorkflowMutation) -> Workflow
         }
     }
     state.activity_heartbeats.retain(|id, _| {
-        state.activity_infos.binary_search_by_key(id, |item| item.key).is_ok()
+        state
+            .activity_infos
+            .binary_search_by_key(id, |item| item.key)
+            .is_ok()
     });
-    merge_blobs(&mut state.child_execution_infos, &m.upsert_child_execution_infos, &m.delete_child_execution_infos);
-    merge_blobs(&mut state.request_cancel_infos, &m.upsert_request_cancel_infos, &m.delete_request_cancel_infos);
-    merge_blobs(&mut state.signal_infos, &m.upsert_signal_infos, &m.delete_signal_infos);
-    merge_entries(&mut state.semaphore_infos, &m.upsert_semaphore_infos, &m.delete_semaphore_infos, |s| s.initiated_id);
-    merge_entries(&mut state.signal_requested_ids, &m.upsert_signal_requested_ids, &m.delete_signal_requested_ids, Clone::clone);
-    state.workflow_timer_tasks = merge_timer_tasks(state.workflow_timer_tasks, &m.workflow_timer_tasks);
+    merge_blobs(
+        &mut state.child_execution_infos,
+        &m.upsert_child_execution_infos,
+        &m.delete_child_execution_infos,
+    );
+    merge_blobs(
+        &mut state.request_cancel_infos,
+        &m.upsert_request_cancel_infos,
+        &m.delete_request_cancel_infos,
+    );
+    merge_blobs(
+        &mut state.signal_infos,
+        &m.upsert_signal_infos,
+        &m.delete_signal_infos,
+    );
+    merge_entries(
+        &mut state.semaphore_infos,
+        &m.upsert_semaphore_infos,
+        &m.delete_semaphore_infos,
+        |s| s.initiated_id,
+    );
+    merge_entries(
+        &mut state.signal_requested_ids,
+        &m.upsert_signal_requested_ids,
+        &m.delete_signal_requested_ids,
+        Clone::clone,
+    );
+    state.workflow_timer_tasks =
+        merge_timer_tasks(state.workflow_timer_tasks, &m.workflow_timer_tasks);
     if m.clear_buffered_events {
         state.buffered_events.clear();
     } else if let Some(events) = &m.new_buffered_events {
@@ -601,7 +763,11 @@ fn upserts<'a, K>(
     }
 }
 
-fn merge_blobs<K: Clone + Ord>(entries: &mut Vec<KeyedBlob<K>>, updates: &[KeyedBlob<K>], deletes: &[K]) {
+fn merge_blobs<K: Clone + Ord>(
+    entries: &mut Vec<KeyedBlob<K>>,
+    updates: &[KeyedBlob<K>],
+    deletes: &[K],
+) {
     merge_entries(entries, updates, deletes, |entry| entry.key.clone());
 }
 
@@ -611,7 +777,10 @@ fn merge_entries<T: Clone, K: Ord>(
     deletes: &[K],
     key: impl Fn(&T) -> K,
 ) {
-    let mut merged: BTreeMap<_, _> = entries.drain(..).map(|entry| (key(&entry), entry)).collect();
+    let mut merged: BTreeMap<_, _> = entries
+        .drain(..)
+        .map(|entry| (key(&entry), entry))
+        .collect();
     merged.extend(updates.iter().map(|entry| (key(entry), entry.clone())));
     for id in deletes {
         merged.remove(id);
@@ -619,8 +788,13 @@ fn merge_entries<T: Clone, K: Ord>(
     entries.extend(merged.into_values());
 }
 
-fn merge_timer_tasks(mut previous: Vec<HistoryTaskKey>, updates: &[HistoryTaskKey]) -> Vec<HistoryTaskKey> {
-    merge_entries(&mut previous, updates, &[], |key| (key.version, key.task_id));
+fn merge_timer_tasks(
+    mut previous: Vec<HistoryTaskKey>,
+    updates: &[HistoryTaskKey],
+) -> Vec<HistoryTaskKey> {
+    merge_entries(&mut previous, updates, &[], |key| {
+        (key.version, key.task_id)
+    });
     previous
 }
 
@@ -631,7 +805,10 @@ fn normalized_tasks<'a>(groups: impl IntoIterator<Item = &'a TaskGroups>) -> Res
             for task in tasks {
                 let entries = combined.entry(category.clone()).or_default();
                 let position = task_position(category, task);
-                if entries.insert(position, task.clone()).is_some_and(|old| old != *task) {
+                if entries
+                    .insert(position, task.clone())
+                    .is_some_and(|old| old != *task)
+                {
                     return Err(PersistenceError::ConditionFailed(format!(
                         "different History tasks share key {position:?}"
                     )));
@@ -639,13 +816,20 @@ fn normalized_tasks<'a>(groups: impl IntoIterator<Item = &'a TaskGroups>) -> Res
             }
         }
     }
-    Ok(TaskBatch(combined.into_iter().map(|(category, entries)| {
-        (category, entries.into_values().collect())
-    }).collect()))
+    Ok(TaskBatch(
+        combined
+            .into_iter()
+            .map(|(category, entries)| (category, entries.into_values().collect()))
+            .collect(),
+    ))
 }
 
 fn task_position(category: &HistoryTaskCategory, task: &Task) -> TaskPosition {
-    let timestamp = if category.category_type == 2 { task.visibility_timestamp_unix_nanos } else { 0 };
+    let timestamp = if category.category_type == 2 {
+        task.visibility_timestamp_unix_nanos
+    } else {
+        0
+    };
     (timestamp, task.task_id)
 }
 
@@ -662,7 +846,10 @@ fn task_partition(shard: i32) -> String {
 }
 
 fn completion_partition(shard: i32, category: &HistoryTaskCategory) -> String {
-    format!("history-task-completed#{shard}#{}#{}", category.category_type, category.category_id)
+    format!(
+        "history-task-completed#{shard}#{}#{}",
+        category.category_type, category.category_id
+    )
 }
 
 fn task_key((timestamp, id): TaskPosition) -> String {
@@ -670,7 +857,11 @@ fn task_key((timestamp, id): TaskPosition) -> String {
 }
 
 fn workflow_key(shard: i32, domain: &str, workflow: &str) -> Result<String> {
-    Ok(format!("history-execution#{shard}#{}#{}", canonical_uuid(domain)?, digest(workflow.as_bytes())))
+    Ok(format!(
+        "history-execution#{shard}#{}#{}",
+        canonical_uuid(domain)?,
+        digest(workflow.as_bytes())
+    ))
 }
 
 fn run_key(run: &str) -> Result<String> {
@@ -678,7 +869,9 @@ fn run_key(run: &str) -> Result<String> {
 }
 
 fn canonical_uuid(id: &str) -> Result<String> {
-    Uuid::parse_str(id).map(|id| id.to_string()).map_err(|err| PersistenceError::InvalidArgument(err.to_string()))
+    Uuid::parse_str(id)
+        .map(|id| id.to_string())
+        .map_err(|err| PersistenceError::InvalidArgument(err.to_string()))
 }
 
 fn missing_current() -> PersistenceError {

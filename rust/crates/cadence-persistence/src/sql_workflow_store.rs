@@ -913,7 +913,9 @@ pub(crate) fn validate_update(r: &UpdateWorkflowExecutionRequest) -> Result<(), 
         Ok(())
     }
 }
-pub(crate) fn validate_conflict(r: &ConflictResolveWorkflowExecutionRequest) -> Result<(), PersistenceError> {
+pub(crate) fn validate_conflict(
+    r: &ConflictResolveWorkflowExecutionRequest,
+) -> Result<(), PersistenceError> {
     let reset = r.reset_workflow_snapshot.execution_info.state;
     check_workflow_state(reset)?;
     let new = r

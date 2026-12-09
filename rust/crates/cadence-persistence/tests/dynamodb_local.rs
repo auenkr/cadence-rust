@@ -5,11 +5,12 @@ use cadence_api::service_types::HistoryEvent;
 use cadence_api::types::{DomainConfiguration, DomainInfo, DomainReplicationConfiguration};
 use cadence_persistence::config_store::{ConfigStoreRow, ConfigWriteError};
 use cadence_persistence::dynamodb::{
-    DynamoConfigStore, DynamoDomainStore, DynamoExecutionStore, DynamoHistoryEvents, DynamoShardStore, DynamoTable,
+    DynamoConfigStore, DynamoDomainStore, DynamoExecutionStore, DynamoHistoryEvents,
+    DynamoShardStore, DynamoTable,
 };
 use cadence_persistence::history_contract::*;
-use cadence_persistence::history_task_sql::HistoryTaskQuery;
 use cadence_persistence::history_sql::{HistoryPersistenceError, ShardRow, ShardStore};
+use cadence_persistence::history_task_sql::HistoryTaskQuery;
 use cadence_persistence::matching_domain_metadata::{
     DomainMetadataPersistence, DomainReadError, MatchingDomainMetadata,
 };
@@ -211,8 +212,14 @@ async fn read_history(history: &DynamoHistoryEvents) {
 }
 
 const WORKFLOW: &str = "durable-workflow";
-const TRANSFER: HistoryTaskCategory = HistoryTaskCategory { category_type: 1, category_id: 1 };
-const TIMER: HistoryTaskCategory = HistoryTaskCategory { category_type: 2, category_id: 2 };
+const TRANSFER: HistoryTaskCategory = HistoryTaskCategory {
+    category_type: 1,
+    category_id: 1,
+};
+const TIMER: HistoryTaskCategory = HistoryTaskCategory {
+    category_type: 2,
+    category_id: 2,
+};
 
 fn execution(run: &str, next_event_id: i64) -> WorkflowExecutionInfo {
     WorkflowExecutionInfo {
@@ -263,8 +270,18 @@ async fn write_executions(store: &DynamoExecutionStore) {
         previous_last_write_version: 0,
         new_workflow_snapshot: WorkflowSnapshot {
             execution_info: execution(BETA, 2),
-            activity_infos: vec![KeyedBlob { key: 1, value: event(1, EventType::WorkflowExecutionStarted) }],
-            activity_heartbeats: [(1, ActivityHeartbeat { details: vec![7], updated_time_unix_nanos: 11 })].into(),
+            activity_infos: vec![KeyedBlob {
+                key: 1,
+                value: event(1, EventType::WorkflowExecutionStarted),
+            }],
+            activity_heartbeats: [(
+                1,
+                ActivityHeartbeat {
+                    details: vec![7],
+                    updated_time_unix_nanos: 11,
+                },
+            )]
+            .into(),
             tasks_by_category: [(TRANSFER, vec![task(1)])].into(),
             workflow_requests: vec![workflow_request()],
             ..Default::default()
@@ -278,7 +295,10 @@ async fn write_executions(store: &DynamoExecutionStore) {
     );
     assert_eq!(first.unwrap(), replay.unwrap());
     let mut competing_create = create.clone();
-    competing_create.new_workflow_snapshot.workflow_requests.clear();
+    competing_create
+        .new_workflow_snapshot
+        .workflow_requests
+        .clear();
     competing_create.new_workflow_snapshot.execution_info = execution(FORK, 2);
     assert!(matches!(
         store.create_workflow_execution(competing_create).await,
@@ -297,7 +317,8 @@ async fn write_executions(store: &DynamoExecutionStore) {
             tasks_by_category: [
                 (TRANSFER, (2..=131).map(task).collect()),
                 (TIMER, vec![task(132), task(133)]),
-            ].into(),
+            ]
+            .into(),
             ..Default::default()
         },
         new_workflow_snapshot: None,
@@ -306,29 +327,62 @@ async fn write_executions(store: &DynamoExecutionStore) {
     };
     // JSON represents each byte as three digits plus a separator, so this
     // payload exceeds 4 MiB before staging. It also exceeds one item as raw bytes.
-    update.update_workflow_mutation.execution_info.execution_context = vec![255; 1_300_000];
+    update
+        .update_workflow_mutation
+        .execution_info
+        .execution_context = vec![255; 1_300_000];
     let mut stale = update.clone();
     stale.range_id = 1;
     assert!(matches!(
         store.update_workflow_execution(stale).await,
-        Err(PersistenceError::ShardOwnershipLost { actual_range_id: 2, .. })
+        Err(PersistenceError::ShardOwnershipLost {
+            actual_range_id: 2,
+            ..
+        })
     ));
     let mut duplicate = update.clone();
     duplicate.update_workflow_mutation.workflow_requests = vec![workflow_request()];
-    assert_eq!(store.update_workflow_execution(duplicate).await, Err(PersistenceError::DuplicateRequest {
-        request_type: WORKFLOW_REQUEST_TYPE_SIGNAL,
-        run_id: BETA.into(),
-    }));
-    assert_eq!(store.get_history_task_page(transfer_page(200)).await.unwrap().tasks, vec![task(1)]);
-    assert_eq!(store.get_workflow_execution(17, ALPHA, WORKFLOW, BETA).await.unwrap().execution_info.next_event_id, 2);
-    store.update_workflow_execution(update.clone()).await.unwrap();
+    assert_eq!(
+        store.update_workflow_execution(duplicate).await,
+        Err(PersistenceError::DuplicateRequest {
+            request_type: WORKFLOW_REQUEST_TYPE_SIGNAL,
+            run_id: BETA.into(),
+        })
+    );
+    assert_eq!(
+        store
+            .get_history_task_page(transfer_page(200))
+            .await
+            .unwrap()
+            .tasks,
+        vec![task(1)]
+    );
+    assert_eq!(
+        store
+            .get_workflow_execution(17, ALPHA, WORKFLOW, BETA)
+            .await
+            .unwrap()
+            .execution_info
+            .next_event_id,
+        2
+    );
+    store
+        .update_workflow_execution(update.clone())
+        .await
+        .unwrap();
     update.current_timestamp_unix_nanos += 1;
-    store.update_workflow_execution(update.clone()).await.unwrap();
+    store
+        .update_workflow_execution(update.clone())
+        .await
+        .unwrap();
 
     let mut conflict = update;
     conflict.update_workflow_mutation.execution_info = execution(BETA, 4);
     conflict.update_workflow_mutation.tasks_by_category = [(TRANSFER, vec![task(200)])].into();
-    assert!(matches!(store.update_workflow_execution(conflict).await, Err(PersistenceError::ConditionFailed(_))));
+    assert!(matches!(
+        store.update_workflow_execution(conflict).await,
+        Err(PersistenceError::ConditionFailed(_))
+    ));
 
     let mut closed = execution(BETA, 4);
     closed.state = 2;
@@ -351,35 +405,66 @@ async fn write_executions(store: &DynamoExecutionStore) {
         workflow_request_mode: WorkflowRequestMode::New,
         current_timestamp_unix_nanos: 103,
     };
-    store.update_workflow_execution(continue_as_new).await.unwrap();
-    store.complete_history_task(17, TRANSFER, 0, 1).await.unwrap();
+    store
+        .update_workflow_execution(continue_as_new)
+        .await
+        .unwrap();
+    store
+        .complete_history_task(17, TRANSFER, 0, 1)
+        .await
+        .unwrap();
 }
 
 async fn read_executions(store: &DynamoExecutionStore) {
-    assert_eq!(store.get_current_execution(17, ALPHA, WORKFLOW).await.unwrap().run_id, FORK);
-    let state = store.get_workflow_execution(17, ALPHA, WORKFLOW, BETA).await.unwrap();
+    assert_eq!(
+        store
+            .get_current_execution(17, ALPHA, WORKFLOW)
+            .await
+            .unwrap()
+            .run_id,
+        FORK
+    );
+    let state = store
+        .get_workflow_execution(17, ALPHA, WORKFLOW, BETA)
+        .await
+        .unwrap();
     assert_eq!(state.execution_info.next_event_id, 4);
     assert_eq!(state.execution_info.close_status, 2);
     assert_eq!(state.execution_info.execution_context, vec![255; 1_300_000]);
-    assert_eq!(state.buffered_events, vec![event(2, EventType::WorkflowExecutionSignaled)]);
+    assert_eq!(
+        state.buffered_events,
+        vec![event(2, EventType::WorkflowExecutionSignaled)]
+    );
     assert!(state.activity_infos.is_empty());
     assert!(state.activity_heartbeats.is_empty());
     assert!(state.tasks_by_category.is_empty());
 
-    let first = store.get_history_task_page(transfer_page(100)).await.unwrap();
+    let first = store
+        .get_history_task_page(transfer_page(100))
+        .await
+        .unwrap();
     assert_eq!(first.tasks, (2..=101).map(task).collect::<Vec<_>>());
-    let second = store.get_history_task_page(HistoryTaskQuery {
-        next_page_token: first.next_page_token,
-        ..transfer_page(100)
-    }).await.unwrap();
-    assert_eq!(second.tasks, (102..=131).chain([134]).map(task).collect::<Vec<_>>());
+    let second = store
+        .get_history_task_page(HistoryTaskQuery {
+            next_page_token: first.next_page_token,
+            ..transfer_page(100)
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        second.tasks,
+        (102..=131).chain([134]).map(task).collect::<Vec<_>>()
+    );
     assert!(second.next_page_token.is_empty());
-    let timers = store.get_history_task_page(HistoryTaskQuery {
-        category: TIMER,
-        min_timestamp_unix_nanos: 11,
-        max_timestamp_unix_nanos: 12,
-        ..transfer_page(100)
-    }).await.unwrap();
+    let timers = store
+        .get_history_task_page(HistoryTaskQuery {
+            category: TIMER,
+            min_timestamp_unix_nanos: 11,
+            max_timestamp_unix_nanos: 12,
+            ..transfer_page(100)
+        })
+        .await
+        .unwrap();
     assert_eq!(timers.tasks, vec![task(132), task(133)]);
 
     let reset = ConflictResolveWorkflowExecutionRequest {
@@ -396,9 +481,23 @@ async fn read_executions(store: &DynamoExecutionStore) {
         workflow_request_mode: WorkflowRequestMode::Replicated,
         current_timestamp_unix_nanos: 104,
     };
-    store.conflict_resolve_workflow_execution(reset.clone()).await.unwrap();
-    store.conflict_resolve_workflow_execution(reset).await.unwrap();
-    assert_eq!(store.get_workflow_execution(17, ALPHA, WORKFLOW, FORK).await.unwrap().execution_info.next_event_id, 3);
+    store
+        .conflict_resolve_workflow_execution(reset.clone())
+        .await
+        .unwrap();
+    store
+        .conflict_resolve_workflow_execution(reset)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .get_workflow_execution(17, ALPHA, WORKFLOW, FORK)
+            .await
+            .unwrap()
+            .execution_info
+            .next_event_id,
+        3
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

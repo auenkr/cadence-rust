@@ -77,7 +77,9 @@ impl<'a> Publication<'a> {
         let mut row = key(pk, sk);
         row.insert(REVISION.into(), string(&self.stage));
         row.insert("payload".into(), binary(encode(&reference)?));
-        let put = Put::builder().table_name(&self.table.name).set_item(Some(row));
+        let put = Put::builder()
+            .table_name(&self.table.name)
+            .set_item(Some(row));
         let put = match revision(old)? {
             Some(revision) => put
                 .condition_expression("revision = :expected")
@@ -115,18 +117,17 @@ impl<'a> Publication<'a> {
     pub(super) async fn commit(mut self, receipt: Item) -> Result<bool> {
         let mut guard = key(&self.stage, GUARD);
         guard.insert("phase".into(), string(STAGING));
-        guard.insert(
-            "opened".into(),
-            number(chrono::Utc::now().timestamp()),
-        );
+        guard.insert("opened".into(), number(chrono::Utc::now().timestamp()));
         self.table
             .transact(vec![self.table.insert(guard).map_err(error)?])
             .await
             .map_err(error)?;
         self.stage_chunks().await?;
 
-        self.actions.push(self.table.insert(receipt).map_err(error)?);
-        self.actions.push(phase_change(self.table, &self.stage, COMMITTED)?);
+        self.actions
+            .push(self.table.insert(receipt).map_err(error)?);
+        self.actions
+            .push(phase_change(self.table, &self.stage, COMMITTED)?);
         match self.table.transact(self.actions).await {
             Ok(()) => Ok(true),
             Err(DynamoError::Canceled(_)) => {
@@ -283,7 +284,9 @@ pub(super) async fn load<T: DeserializeOwned>(table: &DynamoTable, mut row: Item
             .get(&reference.stage, &chunk_key(reference.slot, part))
             .await
             .map_err(error)?
-            .ok_or_else(|| Error::InternalDataInconsistency("missing History payload chunk".into()))?;
+            .ok_or_else(|| {
+                Error::InternalDataInconsistency("missing History payload chunk".into())
+            })?;
         bytes.extend(take_bytes(&mut row, "data").map_err(error)?);
     }
     if bytes.len() != reference.bytes || openssl::sha::sha256(&bytes) != reference.checksum {
