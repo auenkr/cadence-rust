@@ -18,15 +18,27 @@ def trace_hops(out):
     """Join History stages by workflow and run IDs. Do not join anonymous RPCs by time."""
     stage_re = re.compile(r"DTRACE epoch_ns=(\d+).*? stage=(\S+) wf=(\S+) run=(\S+)")
     stages = defaultdict(lambda: defaultdict(list))
+    permit_waits = defaultdict(dict)
+    read_times = defaultdict(dict)
     for path in sorted(out.glob("services-*-rust.log")):
         for line in path.read_text(errors="replace").splitlines():
             match = stage_re.search(line)
             if match and match[3] != "-":
-                stages[(match[3], match[4])][match[2]].append(int(match[1]))
+                key, stage, timestamp = (match[3], match[4]), match[2], int(match[1])
+                stages[key][stage].append(timestamp)
+                task = re.search(r"\btask_id=(\d+)", line)
+                if task and stage == "c0_transfer_task_read":
+                    read_times[key][timestamp] = task[1]
+                elif task and stage == "c1_queue_rate_limiter_wait":
+                    wait = re.search(r"\bwait_ms=([\d.]+)", line)
+                    if wait:
+                        permit_waits[key][task[1]] = float(wait[1])
     gaps = {}
+    limiter = defaultdict(lambda: {"paired_reads": 0, "recorded_waits_ms": []})
     for tail in sorted(out.glob("result-*-rust-c*-tail-history.json")):
         for sample in load(tail)["slow"]:
-            events = stages.get((sample["workflow_id"], sample["run_id"]), {})
+            key = sample["workflow_id"], sample["run_id"]
+            events = stages.get(key, {})
             for begin, end in (
                 ("c0_transfer_task_read", "c_transfer_picked_up"),
                 ("c_transfer_picked_up", "d_add_decision_sent"),
@@ -40,9 +52,19 @@ def trace_hops(out):
             notified, reads = events.get("b_transfer_notified", []), sorted(events.get("c0_transfer_task_read", []))
             if len(notified) == 1 and len(reads) == 2 and reads[0] < notified[0] <= reads[1]:
                 gaps.setdefault("decision2:notified->read", []).append((reads[1] - notified[0]) / 1e6)
-    return {phase: {"count": len(values), "median_ms": median(values),
-                    "p95_ms": sorted(values)[int(0.95 * (len(values) - 1))]}
-            for phase, values in sorted(gaps.items())}
+            if len(reads) == 2 and sample["start_unix_nano"] <= reads[0]:
+                gaps.setdefault("decision1:client_start->read", []).append((reads[0] - sample["start_unix_nano"]) / 1e6)
+                for i, read in enumerate(reads, 1):
+                    task = read_times[key].get(read)
+                    if task:
+                        row = limiter[f"decision{i}"]
+                        row["paired_reads"] += 1
+                        if task in permit_waits[key]:
+                            row["recorded_waits_ms"].append(permit_waits[key][task])
+    return {"slow_hops": {phase: {"count": len(values), "median_ms": median(values),
+                                  "p95_ms": sorted(values)[int(0.95 * (len(values) - 1))]}
+                          for phase, values in sorted(gaps.items())},
+            "slow_reads_with_limiter_wait_over_5ms": limiter}
 
 
 def sql_counts(out, key, workflow_count):
@@ -124,8 +146,15 @@ def report(root):
                 if all(gap in gaps for gap in ("2_dec1_scheduled_to_started", "8_dec2_scheduled_to_started")):
                     fractions.append((gaps["2_dec1_scheduled_to_started"] + gaps["8_dec2_scheduled_to_started"])
                                      / sample["latency_ms"])
+            completions = sorted(s["start_unix_nano"] + round(s["latency_ms"] * 1e6)
+                                 for s in load(out / f"result-{key}-samples.json"))
+            assert len(completions) == n, key
+            first, last = n // 4, 3 * n // 4
+            central_span = (completions[last] - completions[first]) / 1e9
             cells.append({"rep": rep, "arm": arm, "concurrency": c, "successes": n, "errors": result["failed"],
                           "workflows_per_s": result["successful_workflows_per_second"], "elapsed_s": elapsed,
+                          "central_50pct_completions_s": central_span,
+                          "central_50pct_workflows_per_s": (last - first) / central_span if central_span else None,
                           "p95_ms": result["latency_ms"]["p95"], "p99_ms": result["latency_ms"]["p99"],
                           "slow_history_samples": len(fractions),
                           "slow_median_fraction_waiting_for_decision_start": median(fractions) if fractions else None,
