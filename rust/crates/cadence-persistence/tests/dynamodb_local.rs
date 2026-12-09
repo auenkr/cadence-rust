@@ -7,10 +7,12 @@ use cadence_api::enums::{EncodingType, EventType};
 use cadence_api::service_types::HistoryEvent;
 use cadence_api::tasks::WorkflowExecutionCompletedEventAttributes;
 use cadence_api::types::{DomainConfiguration, DomainInfo, DomainReplicationConfiguration};
+use cadence_common::go_string::GoString;
+use cadence_persistence::domain_audit::DomainAuditLog;
 use cadence_persistence::config_store::{ConfigStoreRow, ConfigWriteError};
 use cadence_persistence::dynamodb::{
     DynamoConfigStore, DynamoDomainStore, DynamoExecutionStore, DynamoHistoryEvents,
-    DynamoHistoryReader, DynamoHistoryTaskDlqStore, DynamoMatchingTaskStore, DynamoShardStore,
+    DynamoHistoryReader, DynamoHistoryTaskDlqStore, DynamoMatchingTaskStore, DynamoSemaphoreStore, DynamoShardStore,
     DynamoTable, DynamoVisibilityStore,
 };
 use cadence_persistence::history_contract::*;
@@ -23,11 +25,13 @@ use cadence_persistence::history_task_dlq_cassandra::{
 };
 use cadence_persistence::history_task_sql::{HistoryTaskQuery, ReplicationDlqQuery};
 use cadence_persistence::matching_domain_metadata::{
-    DomainMetadataPersistence, DomainReadError, MatchingDomainMetadata,
+    DomainMetadataPersistence, DomainReadError, GoDomainBlob, MatchingDomainMetadata,
 };
 use cadence_persistence::rate_limited::{
     PersistenceLimiter, RateLimitedExecutionStore, RateLimitedHistoryV2Store, RateLimitedNodeStore,
 };
+use cadence_persistence::semaphores::GrantOutcome;
+use cadence_persistence::semaphores_native::SemaphorePersistenceBytes;
 use cadence_persistence::sqlblobs::Encoding;
 use cadence_persistence::visibility_reader::{VisibilityFilter, VisibilityRow, VisibilityStore};
 
@@ -1385,6 +1389,71 @@ fn read_matching(store: &DynamoMatchingTaskStore) {
     ));
 }
 
+fn audit_log(event: &str, nanos: i64) -> DomainAuditLog {
+    DomainAuditLog {
+        event_id: event.into(),
+        domain_id: BETA.into(),
+        operation_type: 5,
+        created_time_nanos: nanos,
+        last_updated_time_nanos: nanos,
+        identity: "fixture".into(),
+        identity_type: "service".into(),
+        comment: "persisted failover".into(),
+        state_before: GoDomainBlob { data: vec![0, 255], encoding: "thriftrw".into() },
+        state_after: GoDomainBlob { data: vec![255, 0], encoding: "thriftrw".into() },
+    }
+}
+
+fn write_audit(domains: &DynamoDomainStore) {
+    assert!(domains.supports_domain_audit_log());
+    let log = audit_log(ALPHA, 12);
+    domains.create_domain_audit_log(&log, 0).unwrap();
+    domains.create_domain_audit_log(&audit_log(BETA, 12), 600).unwrap();
+    let mut changed = log;
+    changed.comment = "updated".into();
+    domains.create_domain_audit_log(&changed, 0).unwrap();
+    domains.create_domain_audit_log(&audit_log(FORK, 6), 0).unwrap();
+}
+
+fn read_audit(domains: &DynamoDomainStore) {
+    let page = domains.get_domain_audit_logs(BETA, 5, 1, None).unwrap();
+    assert_eq!(page.logs[0].event_id, ALPHA);
+    assert_eq!(page.logs[0].comment, "updated");
+    assert_eq!(page.logs[0].state_before.data, vec![0, 255]);
+    let page = domains.get_domain_audit_logs(BETA, 5, 2, page.next_page_token.as_deref()).unwrap();
+    assert_eq!(page.logs, vec![audit_log(BETA, 12), audit_log(FORK, 6)]);
+}
+
+async fn write_semaphore(table: &DynamoTable) {
+    let store = DynamoSemaphoreStore::new(table.clone());
+    let (domain, name, owner) = semaphore_identity();
+    store.create_semaphore(&domain, &name, 2, 2).await.unwrap();
+    let (one, two) = tokio::join!(
+        store.grant_semaphore_token(&domain, &name, 0, 1, &owner),
+        store.grant_semaphore_token(&domain, &name, 0, 2, &owner),
+    );
+    assert!(matches!((one.unwrap(), two.unwrap()),
+        (GrantOutcome::Applied, GrantOutcome::AlreadyHeld(1)) |
+        (GrantOutcome::AlreadyHeld(2), GrantOutcome::Applied)));
+}
+
+async fn read_semaphore(table: &DynamoTable) {
+    let store = DynamoSemaphoreStore::new(table.clone());
+    let (domain, name, owner) = semaphore_identity();
+    let token = store.get_semaphore_ownership_by_owner(&domain, &name, 0, &owner).await.unwrap();
+    assert_eq!(store.get_semaphore_ownership_by_token(&domain, &name, 0, token).await.unwrap(), owner);
+    let page = store.scan_semaphore_bucket(&domain, &name, 0, 2, None).await.unwrap();
+    let page = store.scan_semaphore_bucket(&domain, &name, 0, 2, page.next_page_token.as_deref()).await.unwrap();
+    assert_eq!(page.rows.len(), 1);
+    assert!(!store.release_semaphore_token(&domain, &name, 0, token, &"other".into()).await.unwrap());
+    assert!(store.release_semaphore_token(&domain, &name, 0, token, &owner).await.unwrap());
+    assert!(store.get_semaphore_ownership_by_token(&domain, &name, 0, token).await.unwrap().as_bytes().is_empty());
+}
+
+fn semaphore_identity() -> (GoString, GoString, GoString) {
+    (ALPHA.into(), vec![0, 255].into(), vec![255, 0].into())
+}
+
 async fn write_domain_replication(domains: &DynamoDomainStore) {
     let mut pending = tokio::task::JoinSet::new();
     for payload in [vec![0, 255], vec![255, 0], vec![1], vec![2]] {
@@ -1663,6 +1732,8 @@ async fn dynamodb_local_restart() {
             table.bootstrap().await.unwrap();
             table.bootstrap().await.unwrap();
             write_domain_replication(&domains).await;
+            write_audit(&domains);
+            write_semaphore(&table).await;
             write_visibility(&table).await;
             write_history_dlq(&table).await;
             assert_eq!(domains.metadata_version().unwrap(), 0);
@@ -1740,6 +1811,8 @@ async fn dynamodb_local_restart() {
         Ok("read") => {
             table.verify().await.unwrap();
             read_domain_replication(&domains);
+            read_audit(&domains);
+            read_semaphore(&table).await;
             read_visibility(&table);
             read_history_dlq(&table).await;
             assert_eq!(domains.metadata_version().unwrap(), 3);

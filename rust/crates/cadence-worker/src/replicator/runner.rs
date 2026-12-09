@@ -353,9 +353,16 @@ pub fn start(
     let remotes = crate::service::remote_endpoints(svc);
     let semaphores = stores
         .raw
-        .history_mongodb
+        .history_dynamodb
         .as_ref()
-        .map(|mongo| mongo.semaphores.clone() as Arc<dyn SemaphorePersistence>)
+        .map(|dynamo| dynamo.semaphores.clone())
+        .or_else(|| {
+            stores
+                .raw
+                .history_mongodb
+                .as_ref()
+                .map(|mongo| mongo.semaphores.clone() as Arc<dyn SemaphorePersistence>)
+        })
         .or_else(|| {
             stores
                 .raw

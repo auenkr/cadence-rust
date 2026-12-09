@@ -1,6 +1,7 @@
 //! Native DynamoDB persistence. The schema is independent of the unimplemented
 //! Go DynamoDB plugin. Cadence payloads retain their existing encodings.
 
+mod audit;
 mod config;
 mod domain_queue;
 mod domains;
@@ -9,6 +10,7 @@ mod history;
 mod history_dlq;
 mod matching;
 mod publish;
+mod semaphore;
 mod shards;
 mod visibility;
 
@@ -18,6 +20,7 @@ pub use executions::DynamoExecutionStore;
 pub use history::{DynamoHistoryEvents, DynamoHistoryReader};
 pub use history_dlq::DynamoHistoryTaskDlqStore;
 pub use matching::DynamoMatchingTaskStore;
+pub use semaphore::DynamoSemaphoreStore;
 pub use shards::DynamoShardStore;
 pub use visibility::DynamoVisibilityStore;
 

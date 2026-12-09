@@ -3,6 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use aws_sdk_dynamodb::types::{AttributeValue, Delete, Put, TransactWriteItem, Update};
 use uuid::Uuid;
 
+use crate::domain_audit::{DomainAuditLog, DomainAuditLogPage};
 use crate::history_contract::PersistenceError;
 use crate::matching_domain_metadata::{
     decode_go_sql_domain_metadata, encode_go_sql_domain_metadata, DomainMetadataPersistence,
@@ -493,4 +494,17 @@ impl DomainMetadataPersistence for DynamoDomainStore {
             .run(Queue::Dlq.update_ack(&self.table, cluster, id))
             .map_err(|err| err.to_string())
     }
+
+    fn supports_domain_audit_log(&self) -> bool {
+        true
+    }
+
+    fn create_domain_audit_log(&self, log: &DomainAuditLog, ttl_seconds: i32) -> std::result::Result<(), String> {
+        self.driver.run(super::audit::create(&self.table, log, ttl_seconds))
+    }
+
+    fn get_domain_audit_logs(&self, domain: &str, operation: i32, page_size: usize, token: Option<&[u8]>) -> std::result::Result<DomainAuditLogPage, String> {
+        self.driver.run(super::audit::get_page(&self.table, domain, operation, page_size, token))
+    }
+
 }

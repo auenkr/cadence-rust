@@ -109,6 +109,7 @@ pub struct HistoryDynamoStores {
     pub visibility: Arc<cadence_persistence::dynamodb::DynamoVisibilityStore>,
     #[cfg(feature = "dynamodb")]
     pub task_dlq: cadence_persistence::dynamodb::DynamoHistoryTaskDlqStore,
+    pub semaphores: Arc<dyn cadence_persistence::SemaphorePersistence>,
 }
 
 #[derive(Clone)]
@@ -236,8 +237,15 @@ pub async fn open_configured_semaphore_stores(
         if let Some(config) = persistence.dynamodb_default_config()? {
             #[cfg(feature = "dynamodb")]
             {
-                let _ = config;
-                let store = Arc::new(cadence_persistence::SqlUnsupportedSemaphorePersistence);
+                use cadence_persistence::dynamodb::{DynamoSemaphoreStore, DynamoTable};
+
+                let table = DynamoTable::from_aws_environment(&config.keyspace).await;
+                if config.dynamodb_bootstrap {
+                    table.bootstrap().await?;
+                } else {
+                    table.verify().await?;
+                }
+                let store = Arc::new(DynamoSemaphoreStore::new(table));
                 return Ok(ConfiguredSemaphoreStores {
                     legacy: store.clone(),
                     native: store,
@@ -435,6 +443,7 @@ fn open_dynamodb_default_store(
     let executions =
         DynamoExecutionStore::new(table.clone()).with_queue_scope(0, active_cluster.to_owned());
     let task_dlq = DynamoHistoryTaskDlqStore::new(table.clone());
+    let semaphores = Arc::new(DynamoSemaphoreStore::new(table.clone()));
     let history = DynamoHistoryEvents::new(table, Encoding::ThriftRW);
 
     Ok(ConfiguredMatchingStores {
@@ -457,6 +466,7 @@ fn open_dynamodb_default_store(
             history_v2: Arc::new(history),
             visibility,
             task_dlq,
+            semaphores,
         }),
     })
 }
