@@ -24,6 +24,7 @@ const DELETE_INTENT: &str = "delete-intent";
 const BRANCH_PREFIX: &str = "branch#";
 const LIVE_BRANCH: &str = "attribute_exists(#data)";
 const DELETE_BATCH: i32 = 99;
+const WRITE_RECOVERY_BATCHES: usize = 1;
 const INLINE_NODE_BYTES: usize = 380 * 1024;
 
 /// Durable History event nodes and branch metadata. Node payloads are opaque
@@ -67,31 +68,40 @@ impl DynamoHistoryEvents {
         if request.data.data.len() > INLINE_NODE_BYTES {
             // The node pointer is the receipt. The branch and the pointer
             // publish only after all payload chunks are durable.
-            let mut publication = super::publish::Publication::unfenced(&self.table);
-            publication.add(header_write);
-            publication.add(fence);
-            publication.save(&pk, &node, None, &request.data)?;
-            let failure = match publication.publish().await {
-                Ok(true) => return Ok(()),
-                Ok(false) => None,
-                Err(error) => Some(error),
-            };
-            if self
-                .table
-                .get(&pk, DELETE_INTENT)
-                .await
-                .map_err(history_error)?
-                .is_some()
-            {
-                return Err(tree_busy());
+            let mut recovery_attempted = false;
+            loop {
+                if let Some(intent) = self.pending_delete(&pk).await? {
+                    if recovery_attempted {
+                        return Err(tree_busy());
+                    }
+                    self.recover_delete(&pk, &intent).await?;
+                    recovery_attempted = true;
+                }
+                let mut publication = super::publish::Publication::unfenced(&self.table);
+                publication.add(header_write.clone());
+                publication.add(fence.clone());
+                publication.save(&pk, &node, None, &request.data)?;
+                let failure = match publication.publish().await {
+                    Ok(true) => return Ok(()),
+                    Ok(false) => None,
+                    Err(error) => Some(error),
+                };
+                if let Some(intent) = self.pending_delete(&pk).await? {
+                    if recovery_attempted {
+                        return Err(tree_busy());
+                    }
+                    self.recover_delete(&pk, &intent).await?;
+                    recovery_attempted = true;
+                    continue;
+                }
+                let replay = self
+                    .verify_node_replay(&pk, &header, &node, branch_row.as_ref(), &request.data)
+                    .await;
+                return match (replay, failure) {
+                    (Err(_), Some(error)) => Err(error),
+                    (result, _) => result,
+                };
             }
-            let replay = self
-                .verify_node_replay(&pk, &header, &node, branch_row.as_ref(), &request.data)
-                .await;
-            return match (replay, failure) {
-                (Err(_), Some(error)) => Err(error),
-                (result, _) => result,
-            };
         }
 
         let mut row = key(&pk, &node);
@@ -99,7 +109,8 @@ impl DynamoHistoryEvents {
         row.insert("encoding".into(), string(&request.data.encoding));
         let insert_node = self.table.insert(row).map_err(history_error)?;
         let actions = vec![header_write, insert_node, fence];
-        match self.table.transact(actions).await {
+        let result = self.transact_tree_write(&pk, actions).await?;
+        match result {
             Err(error) if error.canceled_at(2) => Err(tree_busy()),
             Err(error) if error.canceled_at(0) || error.canceled_at(1) => {
                 self.verify_node_replay(&pk, &header, &node, branch_row.as_ref(), &request.data)
@@ -244,7 +255,8 @@ impl DynamoHistoryEvents {
             self.table.insert(row.clone()).map_err(history_error)?,
             self.check_tree_writable(&pk)?,
         ];
-        match self.table.transact(items).await {
+        let result = self.transact_tree_write(&pk, items).await?;
+        match result {
             Err(error) if error.canceled_at(2) => Err(tree_busy()),
             Err(error) if error.canceled_at(0) => Err(Error::EntityNotExists(format!(
                 "source history branch {} does not exist",
@@ -269,12 +281,16 @@ impl DynamoHistoryEvents {
         request: HistoryBranchRequest,
     ) -> Result<Vec<HistoryTreeBranch>> {
         let pk = tree_partition(&request)?;
+        self.branches_in_tree(&pk).await
+    }
+
+    async fn branches_in_tree(&self, pk: &str) -> Result<Vec<HistoryTreeBranch>> {
         let mut out = Vec::new();
         let mut cursor = None;
         loop {
             let output = self
                 .table
-                .query(&pk)
+                .query(pk)
                 .key_condition_expression("pk = :pk AND begins_with(sk, :branch)")
                 .expression_attribute_values(":branch", string(BRANCH_PREFIX))
                 .filter_expression(LIVE_BRANCH)
@@ -294,23 +310,52 @@ impl DynamoHistoryEvents {
         }
     }
 
-    async fn delete_branch(&self, mut request: HistoryBranchRequest) -> Result<()> {
+    async fn delete_branch(&self, request: HistoryBranchRequest) -> Result<()> {
         let pk = tree_partition(&request)?;
-        let branch_id = uuid(&request.branch_id)?.to_string();
-        let branch = format!("{BRANCH_PREFIX}{branch_id}");
+        let branch = branch_key(uuid(&request.branch_id)?);
         let Some(generation) = self.begin_delete(&pk, &branch).await? else {
             return Ok(());
         };
+        self.resume_delete(&pk, &branch, &generation, usize::MAX)
+            .await
+    }
 
+    async fn pending_delete(&self, pk: &str) -> Result<Option<Item>> {
+        self.table
+            .get(pk, DELETE_INTENT)
+            .await
+            .map_err(history_error)
+    }
+
+    async fn recover_delete(&self, pk: &str, intent: &Item) -> Result<()> {
+        let branch = get_str(intent, "branch").map_err(history_error)?;
+        let generation = get_str(intent, "generation").map_err(history_error)?;
+        self.resume_delete(pk, branch, generation, WRITE_RECOVERY_BATCHES)
+            .await
+    }
+
+    async fn resume_delete(
+        &self,
+        pk: &str,
+        branch: &str,
+        generation: &str,
+        mut batches_left: usize,
+    ) -> Result<()> {
         // The exclusive intent keeps the branch catalog stable until the
         // tombstone commits. Restarting recomputes the same physical cutoffs.
-        let branches = self.get_history_tree(request.clone()).await?;
+        let branch_id = branch.strip_prefix(BRANCH_PREFIX).ok_or_else(|| {
+            Error::InternalDataInconsistency("invalid history delete intent branch key".into())
+        })?;
+        let branches = self.branches_in_tree(pk).await?;
         let Some(target) = branches.iter().find(|row| row.branch_id == branch_id) else {
             // A concurrent retry completed this same deletion.
             return Ok(());
         };
-        request.branch_id.clone_from(&target.branch_id);
-        request.ancestors.clone_from(&target.ancestors);
+        let request = HistoryBranchRequest {
+            branch_id: target.branch_id.clone(),
+            ancestors: target.ancestors.clone(),
+            ..Default::default()
+        };
         let referred = history_branch::max_referred_node_ids(&branches);
         for range in history_branch::deletion_ranges(&request) {
             if range.branch_id != request.branch_id
@@ -324,7 +369,7 @@ impl DynamoHistoryEvents {
                 .filter(|_| branches.len() > 1);
             let min = shared.copied().unwrap_or(range.begin_node_id);
             if !self
-                .delete_nodes(&pk, &generation, uuid(&range.branch_id)?, min)
+                .delete_nodes(pk, generation, uuid(&range.branch_id)?, min, &mut batches_left)
                 .await?
             {
                 return Ok(());
@@ -336,14 +381,14 @@ impl DynamoHistoryEvents {
 
         let tombstone = Update::builder()
             .table_name(&self.table.name)
-            .set_key(Some(key(&pk, &branch)))
+            .set_key(Some(key(pk, branch)))
             .update_expression("REMOVE #data, encoding")
             .expression_attribute_names("#data", "data")
             .build()
             .map_err(DynamoError::from)
             .map_err(history_error)?;
         let release = self
-            .delete_item(&pk, DELETE_INTENT)
+            .delete_item(pk, DELETE_INTENT)
             .condition_expression("generation = :generation")
             .expression_attribute_values(":generation", string(generation))
             .build()
@@ -365,12 +410,7 @@ impl DynamoHistoryEvents {
 
     async fn begin_delete(&self, pk: &str, branch: &str) -> Result<Option<String>> {
         for _ in 0..4 {
-            if let Some(intent) = self
-                .table
-                .get(pk, DELETE_INTENT)
-                .await
-                .map_err(history_error)?
-            {
+            if let Some(intent) = self.pending_delete(pk).await? {
                 let owner = get_str(&intent, "branch").map_err(history_error)?;
                 if owner == branch {
                     let generation = get_str(&intent, "generation").map_err(history_error)?;
@@ -403,6 +443,7 @@ impl DynamoHistoryEvents {
         generation: &str,
         branch: Uuid,
         min: i64,
+        batches_left: &mut usize,
     ) -> Result<bool> {
         loop {
             let page = self
@@ -420,6 +461,9 @@ impl DynamoHistoryEvents {
             if page.items().is_empty() {
                 return Ok(true);
             }
+            // Leave the durable fence in place when the write's cleanup budget
+            // is exhausted. The next attempt starts with the remaining rows.
+            *batches_left = batches_left.checked_sub(1).ok_or_else(tree_busy)?;
             let fence = ConditionCheck::builder()
                 .table_name(&self.table.name)
                 .set_key(Some(key(pk, DELETE_INTENT)))
@@ -450,6 +494,24 @@ impl DynamoHistoryEvents {
         Delete::builder()
             .table_name(&self.table.name)
             .set_key(Some(key(pk, sk)))
+    }
+
+    async fn transact_tree_write(
+        &self,
+        pk: &str,
+        actions: Vec<TransactWriteItem>,
+    ) -> Result<super::Result<()>> {
+        // The tree fence is the final action. Keep it on the retry so a new
+        // deletion or a helper finishing concurrently cannot let writes slip in.
+        let fence_index = actions.len() - 1;
+        let result = self.table.transact(actions.clone()).await;
+        if matches!(&result, Err(error) if error.canceled_at(fence_index)) {
+            if let Some(intent) = self.pending_delete(pk).await? {
+                self.recover_delete(pk, &intent).await?;
+            }
+            return Ok(self.table.transact(actions).await);
+        }
+        Ok(result)
     }
 
     fn check_tree_writable(&self, pk: &str) -> Result<TransactWriteItem> {
