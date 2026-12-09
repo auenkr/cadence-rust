@@ -45,7 +45,7 @@ The execution condition needs the observed `next_event_id` for the conflict erro
 | Uncached workspace fmt, Clippy and tests | `7c9b828bd` | [48232168083](https://github.com/auenkr/cadence-rust/actions/runs/48232168083) | Success, 4,093 passed, 45 ignored, including the six-column equality regression |
 | MySQL mixed SDK gate with two History hosts | `c52384d68` | [48231958891](https://github.com/auenkr/cadence-rust/actions/runs/48231958891) | Success, 434 checks with zero failures |
 | MySQL History restart, DB outage and Matching kill | `c52384d68` | [48231958919](https://github.com/auenkr/cadence-rust/actions/runs/48231958919) | Pending |
-| Frozen echo SQL attribution | `4c1c0b724` | [48231703935](https://github.com/auenkr/cadence-rust/actions/runs/48231703935) | Pending |
+| Frozen echo SQL attribution | `7eea7c2a` | [48231703935](https://github.com/auenkr/cadence-rust/actions/runs/48231703935) | Success, identical Rust, Go and driver trees to `4c1c0b724` |
 | Echo, Go and two Rust arms, 1/16/64, five repeats, 1,000 workflows, uncached | `69babe9f4` | [48232031554](https://github.com/auenkr/cadence-rust/actions/runs/48232031554) | Pending |
 | Activities, same arms, 16/64, three repeats, 200 workflows, uncached | `69babe9f4` | [48232031708](https://github.com/auenkr/cadence-rust/actions/runs/48232031708) | Pending |
 | Echo three-arm SQL general log | `69babe9f4` | [48232031555](https://github.com/auenkr/cadence-rust/actions/runs/48232031555) | Pending |
@@ -54,3 +54,29 @@ The execution condition needs the observed `next_event_id` for the conflict erro
 The unprofiled benchmarks use the MySQL image defaults, closed loop, 1,024-byte payloads, and Rust Frontend, Matching, History and Worker in both Rust arms. Each unprofiled cell warms up 100 workflows. The diagnostic echo cells run 30 warmup and 100 measured workflows, and activities cells run 20 warmup and 50 measured workflows. SQL capture starts before the SDK driver, so normalize statement counts by successful warmup plus measured workflows. Resource counters and latency apply to the marker-bounded measured window. Use the diagnostic runs for statement and lock attribution. General logging and statement consumers perturb throughput. [Diagnostic overhead](mysql-sqltrace-overhead-20261203.md)
 
 The mixed gate covered SDK activity completion, execution reset, termination, retry and cron continue-as-new, and signaling and completing after service restart. Its Rust binary SHA256s were `5e2e4d8eb29d8595502457b7a3ec0f8904f679f961569592353cb28836090597` for History and `1d44d1de8df690605bc931400e5ef4b92aadad43cdcffc46d54d82621d7db431` for the server. [Mixed gate](https://github.com/auenkr/cadence-rust/actions/runs/48231958891)
+
+For each benchmark artifact, verify the source hashes, arm images in `identities-*.json` and zero failed workflows in every `result-*.json`. Compute ratios within each repetition at equal driver concurrency. Use `resources-*.json` for service CPU and `cgroup-extra-*.json` for MySQL CPU and throttling, and normalize CPU by measured successful completions. Use `sqldigest-reset-*.log` and `sqldigest-*.log` to difference cumulative MySQL metrics, and use the full general-log `Execute` statement groups for prepared SQL attribution. The performance-schema statement history is a bounded sample and prepared executes are absent from the digest summary. Shared-background SQL and instrumentation queries are included in the global totals.
+
+## Frozen echo counts
+
+The diagnostic dispatch targeted master shortly after its documentation-only update to `7eea7c2a6ba2248a085e41cef87d9cd833d6e1cc`. The paired workflow uses its checked-out branch head, and GitHub's source comparison shows only `memory/speed-work-20261208.md` changed from the requested frozen SHA. The diagnostic and exact-head c128 runs produced the same Go server and all three Rust binary hashes. All six diagnostic cells completed successfully. [Source comparison](https://github.com/auenkr/cadence-rust/compare/4c1c0b72405e9671200f344235df800824bad0fe...7eea7c2a6ba2248a085e41cef87d9cd833d6e1cc) · [Diagnostic](https://github.com/auenkr/cadence-rust/actions/runs/48231703935)
+
+| Echo SQL per workflow | Go c1 | Rust c1 | Go c16 | Rust c16 | Go c64 | Rust c64 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Prepared statement executions | 61.05 | 60.97 | 64.04 | 63.12 | 64.79 | 63.55 |
+| Transaction commits | 7.28 | 7.18 | 8.33 | 7.98 | 8.38 | 7.98 |
+| Current-row locks and, separately, updates | 5.00 | 5.00 | 5.09 | 5.08 | 5.19 | 5.11 |
+| Execution row locks and, separately, updates | 5.00 | 5.00 | 5.09 | 5.08 | 5.19 | 5.11 |
+| Range fence and, separately, history node inserts | 6.01 | 6.01 | 6.09 | 6.08 | 6.19 | 6.11 |
+| History node reads | 3.19 | 3.19 | 3.19 | 3.19 | 3.19 | 3.19 |
+
+The current-row update accounts for about 8% of prepared executions in these frozen Rust cells. This is the statement share before applying the equality guard. The candidate must still write transitions such as closing the workflow, so the measured savings will be smaller than that ceiling.
+
+At concurrency 128, run 48231377278 passed artifact verification at the exact frozen head with three repetitions and 1,000 measured workflows per cell. Runner CPU was AMD EPYC 9V74. Go/Rust median throughput was 36.612/55.309 workflows/s, p95 was 5,587.922/4,638.155 ms and p99 was 5,992.912/5,164.379 ms. Go/Rust used 14.472/8.800 History and 21.173/15.089 MySQL CPU-seconds per 1,000 completions. This comparison has no candidate arm. [Frozen c128 benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48231377278)
+
+| Frozen benchmark runtime | SHA256 |
+| --- | --- |
+| Go server | `1bacf2b3eb8ee224e235deb2f71b2178491f00cdc76cc986ea74e2a598aae98d` |
+| Rust Frontend and Matching | `2c8cb7d582386febedb713ddaf72c27154c114a9f0a72d424199ef35a79d1e26` |
+| Rust History | `83c9c4b91cd07ff6f7ee1d682ecbe70b18e6a1435def2a878fb70ea1d2628fee` |
+| Rust Worker | `b6ffe9cf82241dbcf8034556a6a96789b9162ad42578620ec8a19a12226bf026` |
