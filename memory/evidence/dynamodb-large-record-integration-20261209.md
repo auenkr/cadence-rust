@@ -155,8 +155,75 @@ restart. Evidence artifacts are retained for three days.
 | [Source clean workspace and DynamoDB Local](https://github.com/auenkr/cadence-rust/actions/runs/48220433558) | `9059302fa94883919cd2187d80df053acd5b13ea` | Success | `7b46fd398f887bbf101f1e0e26e6cd8034310b6075b31a641b9f81cda5298a19` |
 | [Large-record integration focused gate](https://github.com/auenkr/cadence-rust/actions/runs/48223755499) | `730f731ae20597ee8128a0dfad10068cd55edda5` | Success. DynamoDB Local build, write and read exited 0 | `690ae90d3e01e8f52616fd8eaab8d8e3304e8c4f4469b6f917cb70f9ec5faac6` |
 | [Combined focused gate](https://github.com/auenkr/cadence-rust/actions/runs/48224844169) | `a5dabb8bb1b8b7fc0bf7570bc974b66965b83353` | Format, Clippy, crate tests, and both restart test builds passed. Write phase exited 101 at a receipt fixture assertion on the old History batch partition. The public queue assertion immediately before it passed. The fixture now checks the ordered pending partition for exactly one row. | `5ce1925b13ff7eac6935fe6de39ce9f0d78e0ef5d85745e1873e07d95dae36f7` |
-| [Combined focused retry](https://github.com/auenkr/cadence-rust/actions/runs/48226179888) | `9be1ed13808e32acb7fdd215c1f33301f708cb45` | DynamoDB Local build, write, restart and read passed for both test binaries. | `95784c3c29da9f39da3c2cd4e8f3cc2a364cdcdef99c21e26a2a158516ac9dcc` |
+| [Combined focused retry](https://github.com/auenkr/cadence-rust/actions/runs/48226179888) | `9be1ed13808e32acb7fdd215c1f33301f708cb45` | Success. DynamoDB Local build, write, restart and read passed for both test binaries. | `95784c3c29da9f39da3c2cd4e8f3cc2a364cdcdef99c21e26a2a158516ac9dcc` |
+
+Fixture commit `9a495856fad66f917bab9e8d63aa0979c2cbde10` changes the
+lost-reply test's physical row assertion to use the ordered pending
+partition. It still asserts exactly one durable task after the retry.
 
 The combined retry's staging test binary SHA256 was
 `9dda8d2a0715744ca53ba4d3e16dc47b2ebba1eb48a1be9a55ffbab1fac80366`.
 Both fixtures' build, write and read exit codes were 0.
+
+## Final candidate validation
+
+Exact candidate `20526378fb95c2f103e9e6bf55c7a9e6f83e3ffd`. Latest Rust
+code commit `897a7685c243b9da7dc7a943265cdf82a5f830c8`. The three gates
+used that same candidate, with the commands below.
+
+```sh
+gh workflow run rust-ci.yml --repo auenkr/cadence-rust \
+  --ref t3/dynamodb-large-record-integration -f clean_target=true -f dynamodb_local=true
+gh workflow run sqlite-e2e.yml --repo auenkr/cadence-rust \
+  --ref t3/dynamodb-large-record-integration -f dynamodb_workflow_store=true
+gh workflow run dynamodb-failover.yml --repo auenkr/cadence-rust \
+  --ref t3/dynamodb-large-record-integration
+```
+
+| Gate | Run | Conclusion |
+| --- | --- | --- |
+| Fresh workspace format, Clippy, tests and DynamoDB Local | [48227316946](https://github.com/auenkr/cadence-rust/actions/runs/48227316946) | Success. Formatting, uncached workspace Clippy followed by workspace tests, both DynamoDB Local fixtures, and the remaining workflow checks passed. |
+| All-Rust native SDK restart | [48227317293](https://github.com/auenkr/cadence-rust/actions/runs/48227317293) | Success. Rust build, Go SDK samples and restart exited 0. |
+| Planned cross-cluster failover | [48227296782](https://github.com/auenkr/cadence-rust/actions/runs/48227296782) | Success. Build and gate exited 0. All 48 checks passed. |
+
+### Planned failover binary evidence
+
+The destination SDK signaled and completed source run
+`bd603c6a-bcb1-4221-a953-dc32306c72c6` on workflow
+`repl-failover-2db90a77-aafa-415e-8229-93a12a9c7a7d`. All eight launch
+hashes matched the build. Both clusters stayed healthy and the SQLite file
+check passed.
+
+| Rust binary | SHA256 |
+| --- | --- |
+| cadence-server | `ee6846c1b0fbb1cf47ed5ce1b64516f36197ed781e4dddfa3023c44f8fadd394` |
+| cadence-history | `270ac7fba18caa3c61e91c9b8716189c7d2334fbb0adae44c6f676ebe2969206` |
+| cadence-worker | `215fc5ffd535f23cfd1ff8ddd446868a3ef1d3739f5829205d81737f07060690` |
+
+### Native SDK restart binary evidence
+
+The Go SDK verified an activity completion, timer firing, child workflow
+and signals. Workflow `signal_counter_47645465-5fc8-464e-9739-f87eab493e1c`
+run `ca21e604-410d-48a6-99a1-a7090d490833` progressed after the SDK worker,
+database and Rust services restarted. The execution, History, Matching and
+visibility row counts matched across the database restart (18, 68, 33 and
+22 respectively). The SQLite database list was empty.
+
+| Rust binary | SHA256 |
+| --- | --- |
+| cadence-server | `3f2aa0b9ce4cfc2b1b3eded1afd7d725a0886c34f386c9044809e9328eb61dd5` |
+| cadence-history | `d5cf893e127e7d5a774372464d0910b112086b0ccc05347aec580405ca3bd099` |
+| cadence-worker | `4cded697f3f085f17f702cb334ad35b4d4a4a55f9d470c4f44b3467f9f07a938` |
+
+### Clean workspace and DynamoDB Local binary evidence
+
+Formatting passed. Clippy with warnings denied ran before the workspace
+tests in the fresh `cargo-target-final` runner directory. The combined
+restart fixture passed the write and read phases in 18.65 and 39.78 seconds.
+The abandoned-staging fixture passed those phases in 0.12 and 32.39 seconds.
+All six build, write and read exit files recorded 0.
+
+| Rust test binary | SHA256 |
+| --- | --- |
+| dynamodb_local | `bdfac1e8eef9e91210d34bedaae638f977a90e781f10ad80458233944964ca81` |
+| cadence_persistence staging fixture | `9dda8d2a0715744ca53ba4d3e16dc47b2ebba1eb48a1be9a55ffbab1fac80366` |
