@@ -174,6 +174,7 @@ func main() {
 	targetRate := flag.Float64("target-rate", 0, "optional cap on workflow start rate per second (0 = unpaced closed loop)")
 	shape := flag.String("shape", "echo", "workload shape: echo|activities|signal-timer|child|history")
 	sticky := flag.Bool("sticky", false, "enable worker sticky execution")
+	decisionPollers := flag.Int("decision-pollers", 0, "decision task pollers (0 uses the SDK default)")
 	output := flag.String("output", "benchmark.json", "JSON result path")
 	measurementStartFile := flag.String("measurement-start-file", "", "write when warmup is complete and the collector may start its baseline")
 	measurementEndFile := flag.String("measurement-end-file", "", "write after the last measured workflow (also written on failure)")
@@ -226,7 +227,10 @@ func main() {
 	defer d.Stop()
 	rpc := workflowserviceclient.New(d.ClientConfig("cadence-frontend"))
 	tl := "benchmark-" + uuid.NewString()
-	w := worker.New(rpc, *domain, tl, worker.Options{DisableStickyExecution: !*sticky})
+	w := worker.New(rpc, *domain, tl, worker.Options{
+		DisableStickyExecution:          !*sticky,
+		MaxConcurrentDecisionTaskPollers: *decisionPollers,
+	})
 	w.RegisterWorkflow(flow)
 	w.RegisterWorkflow(actFlow)
 	w.RegisterWorkflow(signalTimerFlow)

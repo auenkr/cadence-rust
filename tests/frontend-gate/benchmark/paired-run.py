@@ -141,7 +141,14 @@ def main():
                         help="capture MySQL status before SDK warmup and after history sampling")
     parser.add_argument("--matching-trace", action="store_true",
                         help="compare the same all-Rust image with Matching decision tracing off and on")
+    parser.add_argument("--decision-poller-ab", action="store_true",
+                        help="compare two versus four SDK decision pollers on the same all-Rust image")
     args = parser.parse_args()
+    if args.matching_trace and args.decision_poller_ab:
+        parser.error("select one Matching benchmark comparison")
+    same_image_ab = args.matching_trace or args.decision_poller_ab
+    ab_arms = ("rust-p2", "rust-p4") if args.decision_poller_ab else ("rust-off", "rust-on")
+    decision_pollers = dict(zip(ab_arms, (2, 4))) if args.decision_poller_ab else {}
     if args.mysql_status and (args.database != "mysql" or args.sql_digest):
         parser.error("--mysql-status requires MySQL and cannot be combined with --sql-digest")
     capture_sql_digest = args.database == "mysql" and args.sql_digest
@@ -157,12 +164,12 @@ def main():
     rust_services = {x for x in args.rust_services.split(",") if x}
     if not rust_services <= {"frontend", "matching", "history", "worker"}:
         parser.error("bad --rust-services")
-    if args.matching_trace and (
+    if same_image_ab and (
         three or capture_sql_digest or args.database != "mysql" or
         os.environ.get("PROFILE") != "0" or args.shape != "echo" or
         rust_services != {"frontend", "matching", "history", "worker"}
     ):
-        parser.error("--matching-trace requires all Rust services, MySQL, echo, no control image and no profiler")
+        parser.error("Matching comparisons require all Rust services, MySQL, echo, no control image and no profiler")
     profile_services = set()
     if os.environ.get("PROFILE") == "1":
         profile_services = set(os.environ.get("PROFILE_SERVICES", "history").split(","))
@@ -186,7 +193,7 @@ def main():
            if (name == "history" or os.environ.get("BENCH_TRACE_DECISION") == "true") and (os.environ.get("BENCH_MEM_REPORT") == "1" or os.environ.get("BENCH_HEAP_PROFILE") == "1" or os.environ.get("BENCH_SQL_SLOW_MS") or os.environ.get("BENCH_TRACE_DECISION") == "true") else "")
         for name in ("frontend", "matching", "history", "worker")))
     matching_trace_override = OUT / "matching-trace.yaml"
-    if args.matching_trace:
+    if same_image_ab:
         matching_trace_override.write_text(
             'services:\n'
             '  history:\n'
@@ -245,8 +252,8 @@ def main():
         f"rust_image={subprocess.check_output(['docker','image','inspect','cadence-rust:ci','--format','{{.Id}}'], text=True).strip()}\n"
         + (f"control_image={subprocess.check_output(['docker','image','inspect',args.control_image,'--format','{{.Id}}'], text=True).strip()}\n" if three else ""))
     images = {"go": "cadence-go:ci", "rust": "cadence-rust:ci"}
-    if args.matching_trace:
-        images = {"rust-off": "cadence-rust:ci", "rust-on": "cadence-rust:ci"}
+    if same_image_ab:
+        images = dict.fromkeys(ab_arms, "cadence-rust:ci")
     if three:
         images["control"] = args.control_image
         if os.environ.get("BENCH_AA_ARM") in ("1", "true"):
@@ -265,6 +272,7 @@ def main():
         "concurrency": concurrency, "sticky_execution": args.sticky, "shape": args.shape,
         "order": "three-arm: rotated go/control/rust per repetition" if three else "alternates by repetition; each arm gets a new database",
         "matching_trace": args.matching_trace,
+        **({"decision_pollers": decision_pollers} if decision_pollers else {}),
         "target_rate": float(args.target_rate) if args.target_rate else 0,
         "control_image": args.control_image or None,
         "cpu_profile_services": sorted(profile_services),
@@ -277,8 +285,8 @@ def main():
     }, indent=2) + "\n")
     try:
         for rep in range(args.repetitions):
-            if args.matching_trace:
-                order = ["rust-off", "rust-on"] if rep % 2 == 0 else ["rust-on", "rust-off"]
+            if same_image_ab:
+                order = ab_arms if rep % 2 == 0 else reversed(ab_arms)
             elif three:
                 # BENCH_AA_ARM=1 adds a fourth arm "aa": the candidate image again (A/A noise in the same job).
                 base = ["go", "control", "rust"] + (["aa"] if os.environ.get("BENCH_AA_ARM") in ("1", "true") else [])
@@ -292,7 +300,7 @@ def main():
                 arm_env = dict(base_env)
                 if arm in arm_compose:
                     arm_env["COMPOSE_FILE"] = os.pathsep.join(arm_compose[arm])
-                if args.matching_trace:
+                if same_image_ab:
                     arm_env["COMPOSE_FILE"] += os.pathsep + str(matching_trace_override)
                     arm_env["BENCH_MATCHING_TRACE_ON"] = "1" if arm == "rust-on" else "0"
                 for svc, image in service_images[arm].items():
@@ -380,6 +388,7 @@ def main():
                              "-requests", str(args.requests), "-warmup", str(args.warmup),
                              "-concurrency", str(conc), "-payload-bytes", str(args.payload_bytes),
                              f"-sticky={str(args.sticky).lower()}", "-shape", args.shape,
+                             *(["-decision-pollers", str(decision_pollers[arm])] if decision_pollers else []),
                              *(["-target-rate", args.target_rate] if args.target_rate else []),
                              "-measurement-start-file", start_marker, "-measurement-end-file", end_marker,
                              "-collector-ready-file", ready_marker,
@@ -423,7 +432,7 @@ def main():
                     f"down-after-{rep:02d}-{arm}", env=arm_env)
         if three:
             three_arm_report.write(OUT, args.repetitions, concurrency)
-        elif not args.matching_trace:
+        elif not same_image_ab:
             write_summary(args.repetitions, concurrency)
     finally:
         run(["docker", "compose", "-p", PROJECT, "logs", "--no-color"],

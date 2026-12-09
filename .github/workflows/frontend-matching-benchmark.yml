@@ -93,13 +93,13 @@ on:
         options: [mysql, postgres, cassandra]
         default: mysql
       trace_decision:
-        description: 'Diagnostic: true traces decisions, sql-digest-on captures statements, mysql-status snapshots MySQL, matching-ab compares the same Rust binary with Matching tracing off/on'
+        description: 'Diagnostic: true traces decisions, sql-digest-on captures statements, mysql-status snapshots MySQL, matching-ab compares tracing off/on, poller-ab compares two and four SDK decision pollers'
         type: choice
-        options: ['false', 'true', sql-digest-on, mysql-status, matching-ab]
+        options: ['false', 'true', sql-digest-on, mysql-status, matching-ab, poller-ab]
         default: 'false'
 concurrency:
-  # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
-  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.trace_decision == 'matching-ab' && 'matching-ab' || github.run_id }}
+  # Keep separate samples independent and cancel superseded Matching diagnostics on each ref.
+  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ (inputs.trace_decision == 'matching-ab' || inputs.trace_decision == 'poller-ab') && inputs.trace_decision || github.run_id }}
   cancel-in-progress: true
 jobs:
   sdk-service-smoke:
@@ -222,7 +222,7 @@ jobs:
     if: ${{ always() && inputs.sdk_openloop != true && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') }}
     needs: [build-control]
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.trace_decision == 'matching-ab' && 85 || 90 }}
+    timeout-minutes: ${{ inputs.trace_decision == 'poller-ab' && startsWith(inputs.source_ref, 'oci:') && 25 || (inputs.trace_decision == 'matching-ab' || inputs.trace_decision == 'poller-ab') && 85 || 90 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -365,8 +365,9 @@ jobs:
             --requests "$REQUESTS" --warmup "$WARMUP" \
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
-            ${{ (inputs.trace_decision == 'mysql-status' || inputs.trace_decision == 'matching-ab') && '--mysql-status' || '' }} \
+            ${{ (inputs.trace_decision == 'mysql-status' || inputs.trace_decision == 'matching-ab' || inputs.trace_decision == 'poller-ab') && '--mysql-status' || '' }} \
             ${{ inputs.trace_decision == 'matching-ab' && '--matching-trace' || '' }} \
+            ${{ inputs.trace_decision == 'poller-ab' && '--decision-poller-ab' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
@@ -383,7 +384,7 @@ jobs:
             jeprof --text --inuse_space --lines "$d/cadence-history" "$best" 2>&1 | head -80 > "$d/jeprof-top-lines.txt" || true
           done
       - name: Verify complete paired benchmark evidence
-        if: ${{ inputs.control_ref == '' && inputs.database == 'mysql' && inputs.trace_decision != 'matching-ab' }}
+        if: ${{ inputs.control_ref == '' && inputs.database == 'mysql' && inputs.trace_decision != 'matching-ab' && inputs.trace_decision != 'poller-ab' }}
         run: |
           set +e
           python3 tests/benchmark/verify_artifacts.py --out out --expected-head "$GITHUB_SHA" > out/artifact-verification.json
@@ -391,8 +392,8 @@ jobs:
           echo "$status" > out/artifact-verification.exit
           cat out/artifact-verification.json
           exit "$status"
-      - name: Verify Matching trace and summarize phases
-        if: ${{ inputs.trace_decision == 'matching-ab' }}
+      - name: Verify same-image Matching comparisons and summarize phases
+        if: ${{ inputs.trace_decision == 'matching-ab' || inputs.trace_decision == 'poller-ab' }}
         run: |
           python3 tests/frontend-gate/benchmark/matching-trace.py out "$GITHUB_SHA" > out/matching-trace.json
           cat out/matching-trace.json

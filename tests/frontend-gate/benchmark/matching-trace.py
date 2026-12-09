@@ -4,6 +4,7 @@
 from collections import Counter, defaultdict
 from hashlib import sha256
 import json
+import shlex
 from pathlib import Path
 from statistics import median
 import sys
@@ -146,7 +147,11 @@ def main(root, expected_head):
     meta = load(out / "host.json")
     source = dict(line.split("=", 1) for line in (out / "source.txt").read_text().splitlines())
     assert source["head"] == expected_head
-    assert meta["matching_trace"] and meta["shape"] == "echo"
+    poller_ab = meta.get("decision_pollers")
+    assert bool(poller_ab) != meta["matching_trace"] and meta["shape"] == "echo"
+    arms = ("rust-p2", "rust-p4") if poller_ab else ("rust-off", "rust-on")
+    if poller_ab:
+        assert poller_ab == dict(zip(arms, (2, 4)))
     assert meta["concurrency"] == [128] and meta["warmup"] == 100
     commands = {row["name"]: row for row in load(out / "commands.json")}
     assert commands["cleanup"]["exit_code"] == 0
@@ -157,11 +162,14 @@ def main(root, expected_head):
     )}
     cells = []
     for rep in range(meta["repetitions"]):
-        for arm in ("rust-off", "rust-on"):
+        for arm in arms:
             stem = f"{rep:02d}-{arm}"
             key = f"{stem}-c128"
             assert commands[f"down-after-{stem}"]["exit_code"] == 0
             assert commands[f"run-{key}"]["exit_code"] == 0
+            if poller_ab:
+                argv = shlex.split(commands[f"run-{key}"]["command"])
+                assert argv[argv.index("-decision-pollers") + 1] == str(poller_ab[arm])
             ids = load(out / f"identities-{stem}.json")
             assert all(ids[name]["image_id"] == source["rust_image"] for name in meta["rust_services"])
             mysql = ids["mysql"]
@@ -219,7 +227,9 @@ def main(root, expected_head):
         "measurement_input_sha256": evidence,
         "rust_binary_sha256": (root / "rust-binary.sha256").read_text().splitlines(),
         "driver_binary_sha256": (root / "drivers.sha256").read_text().splitlines(),
-        "cells": cells, "trace_on_vs_off_change_pct_by_pair": pair_overhead_pct,
+        "cells": cells,
+        ("four_vs_two_decision_pollers_change_pct_by_pair" if poller_ab else
+         "trace_on_vs_off_change_pct_by_pair"): pair_overhead_pct,
     }, indent=2))
 
 
