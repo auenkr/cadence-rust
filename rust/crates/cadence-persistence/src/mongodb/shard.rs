@@ -29,7 +29,10 @@ impl MongoShardStore {
     }
 
     fn read(shards: &Collection<ShardDocument>, shard_id: i32) -> Result<Option<ShardDocument>, E> {
-        shards.find_one(doc! { "_id": shard_id }).run().map_err(internal)
+        shards
+            .find_one(doc! { "_id": shard_id })
+            .run()
+            .map_err(internal)
     }
 }
 
@@ -67,8 +70,9 @@ impl ShardStore for MongoShardStore {
         let shards = self.shards.clone();
         blocking(
             move || {
-                let shard = Self::read(&shards, shard_id)?
-                    .ok_or_else(|| E::EntityNotExists(format!("shard {shard_id} does not exist")))?;
+                let shard = Self::read(&shards, shard_id)?.ok_or_else(|| {
+                    E::EntityNotExists(format!("shard {shard_id} does not exist"))
+                })?;
                 Ok(ShardRow {
                     shard_id: shard.shard_id,
                     range_id: shard.range_id,
@@ -99,9 +103,8 @@ impl ShardStore for MongoShardStore {
                 if result.matched_count == 1 {
                     return Ok(());
                 }
-                let current = Self::read(&shards, row.shard_id)?.ok_or_else(|| {
-                    E::Internal(format!("shard {} does not exist", row.shard_id))
-                })?;
+                let current = Self::read(&shards, row.shard_id)?
+                    .ok_or_else(|| E::Internal(format!("shard {} does not exist", row.shard_id)))?;
                 Err(E::ShardOwnershipLost {
                     shard_id: row.shard_id,
                     previous_range_id,

@@ -101,7 +101,9 @@ async fn blocking<T: Send + 'static, E: Send + 'static>(
     operation: impl FnOnce() -> Result<T, E> + Send + 'static,
     join_error: impl FnOnce(tokio::task::JoinError) -> E,
 ) -> Result<T, E> {
-    tokio::task::spawn_blocking(operation).await.map_err(join_error)?
+    tokio::task::spawn_blocking(operation)
+        .await
+        .map_err(join_error)?
 }
 
 /// Go `InternalConfigStoreEntry`: MongoDB stores the timestamp at Unix-second precision.

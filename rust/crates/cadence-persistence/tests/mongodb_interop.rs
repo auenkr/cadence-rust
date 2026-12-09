@@ -198,60 +198,121 @@ async fn mongodb_workflow_stores() {
     let db = connect(WORKFLOW_DB);
     let shards = MongoShardStore::new(&db);
     let history = MongoHistoryV2Store::open(&db, Encoding::ThriftRW).unwrap();
-    assert!(matches!(shards.get_shard(3).await, Err(HistoryPersistenceError::EntityNotExists(_))));
+    assert!(matches!(
+        shards.get_shard(3).await,
+        Err(HistoryPersistenceError::EntityNotExists(_))
+    ));
     shards.create_shard(shard(1)).await.unwrap();
-    assert!(matches!(shards.create_shard(shard(5)).await, Err(HistoryPersistenceError::AlreadyExists(_))));
+    assert!(matches!(
+        shards.create_shard(shard(5)).await,
+        Err(HistoryPersistenceError::AlreadyExists(_))
+    ));
     let concurrent_connection = connect(WORKFLOW_DB);
     let concurrent_shards = MongoShardStore::new(&concurrent_connection);
-    let (one, two) = tokio::join!(shards.update_shard(shard(2), 1), concurrent_shards.update_shard(shard(2), 1));
-    assert_eq!([&one, &two].into_iter().filter(|result| result.is_ok()).count(), 1);
+    let (one, two) = tokio::join!(
+        shards.update_shard(shard(2), 1),
+        concurrent_shards.update_shard(shard(2), 1)
+    );
+    assert_eq!(
+        [&one, &two]
+            .into_iter()
+            .filter(|result| result.is_ok())
+            .count(),
+        1
+    );
     assert_eq!(
         one.and(two).unwrap_err(),
-        HistoryPersistenceError::ShardOwnershipLost { shard_id: 3, previous_range_id: 1, current_range_id: 2 }
+        HistoryPersistenceError::ShardOwnershipLost {
+            shard_id: 3,
+            previous_range_id: 1,
+            current_range_id: 2
+        }
     );
     assert_eq!(shards.get_shard(3).await.unwrap(), shard(2));
 
     let root = history_request();
-    history.append_history_nodes(history_node(&root, 1, 1, true)).await.unwrap();
+    history
+        .append_history_nodes(history_node(&root, 1, 1, true))
+        .await
+        .unwrap();
     let duplicate_branch = history_node(&root, 50, 50, true);
-    assert!(history.append_history_nodes(duplicate_branch).await.is_err());
+    assert!(history
+        .append_history_nodes(duplicate_branch)
+        .await
+        .is_err());
     // The duplicate branch insert fails after the node insert in the same
     // transaction. Reading that node verifies the server rolled it back.
-    let absent = history.read_history_branch(
-        cadence_persistence::history_contract::HistoryBranchRequest { min_node_id: 50, ..root.clone() }
-    ).await.unwrap();
+    let absent = history
+        .read_history_branch(
+            cadence_persistence::history_contract::HistoryBranchRequest {
+                min_node_id: 50,
+                ..root.clone()
+            },
+        )
+        .await
+        .unwrap();
     assert!(absent.nodes.is_empty());
 
-    history.append_history_nodes(history_node(&root, 1, 2, false)).await.unwrap();
-    history.append_history_nodes(history_node(&root, 2, 3, false)).await.unwrap();
+    history
+        .append_history_nodes(history_node(&root, 1, 2, false))
+        .await
+        .unwrap();
+    history
+        .append_history_nodes(history_node(&root, 2, 3, false))
+        .await
+        .unwrap();
     let first = history.read_history_branch(root.clone()).await.unwrap();
     assert_eq!(first.nodes, vec![history_node(&root, 1, 2, false).data]);
-    let second = history.read_history_branch(cadence_persistence::history_contract::HistoryBranchRequest {
-        next_page_token: first.next_page_token,
-        last_node_id: first.last_node_id,
-        last_transaction_id: first.last_transaction_id,
-        ..root.clone()
-    }).await.unwrap();
+    let second = history
+        .read_history_branch(
+            cadence_persistence::history_contract::HistoryBranchRequest {
+                next_page_token: first.next_page_token,
+                last_node_id: first.last_node_id,
+                last_transaction_id: first.last_transaction_id,
+                ..root.clone()
+            },
+        )
+        .await
+        .unwrap();
     assert_eq!(second.nodes, vec![history_node(&root, 2, 3, false).data]);
 
-    let child = history.fork_history_branch(root.clone(), 2, CHILD_BRANCH.into()).await.unwrap();
+    let child = history
+        .fork_history_branch(root.clone(), 2, CHILD_BRANCH.into())
+        .await
+        .unwrap();
     assert!(matches!(
-        history.append_history_nodes(history_node(&child, 1, 4, false)).await,
+        history
+            .append_history_nodes(history_node(&child, 1, 4, false))
+            .await,
         Err(PersistenceError::InvalidPersistenceRequest(_))
     ));
-    history.append_history_nodes(history_node(&child, 2, 4, false)).await.unwrap();
-    let first_tree_page = history.get_all_history_tree_branches(0, 1, Vec::new()).await.unwrap();
+    history
+        .append_history_nodes(history_node(&child, 2, 4, false))
+        .await
+        .unwrap();
+    let first_tree_page = history
+        .get_all_history_tree_branches(0, 1, Vec::new())
+        .await
+        .unwrap();
     assert_eq!(first_tree_page.branches[0].branch_id, ROOT_BRANCH);
-    let second_tree_page = history.get_all_history_tree_branches(0, 1, first_tree_page.next_page_token).await.unwrap();
+    let second_tree_page = history
+        .get_all_history_tree_branches(0, 1, first_tree_page.next_page_token)
+        .await
+        .unwrap();
     assert_eq!(second_tree_page.branches[0].branch_id, CHILD_BRANCH);
 
     history.delete_history_branch(root.clone()).await.unwrap();
     let retained = history.read_history_branch(root.clone()).await.unwrap();
     assert_eq!(retained.nodes, vec![history_node(&root, 1, 2, false).data]);
-    let tail = history.read_history_branch(cadence_persistence::history_contract::HistoryBranchRequest {
-        min_node_id: 2,
-        ..root
-    }).await.unwrap();
+    let tail = history
+        .read_history_branch(
+            cadence_persistence::history_contract::HistoryBranchRequest {
+                min_node_id: 2,
+                ..root
+            },
+        )
+        .await
+        .unwrap();
     assert!(tail.nodes.is_empty());
 }
 
@@ -272,7 +333,10 @@ async fn mongodb_workflow_stores_after_restart() {
     let branches = history.get_history_tree(root.clone()).await.unwrap();
     assert_eq!(branches.len(), 1);
     assert_eq!(branches[0].branch_id, CHILD_BRANCH);
-    assert_eq!(branches[0].fork_time_unix_nanos, root.current_timestamp_unix_nanos);
+    assert_eq!(
+        branches[0].fork_time_unix_nanos,
+        root.current_timestamp_unix_nanos
+    );
     assert_eq!(branches[0].info, root.info);
     assert_eq!(branches[0].ancestors[0].branch_id, ROOT_BRANCH);
     assert_eq!(branches[0].ancestors[0].end_node_id, 2);
@@ -283,11 +347,20 @@ async fn mongodb_workflow_stores_after_restart() {
         ..root.clone()
     };
     assert_eq!(
-        history.read_history_branch(child.clone()).await.unwrap().nodes,
+        history
+            .read_history_branch(child.clone())
+            .await
+            .unwrap()
+            .nodes,
         vec![history_node(&child, 2, 4, false).data]
     );
     history.delete_history_branch(child).await.unwrap();
-    assert!(history.read_history_branch(root.clone()).await.unwrap().nodes.is_empty());
+    assert!(history
+        .read_history_branch(root.clone())
+        .await
+        .unwrap()
+        .nodes
+        .is_empty());
     assert!(history.get_history_tree(root).await.unwrap().is_empty());
     db.teardown_test_database().unwrap();
 }

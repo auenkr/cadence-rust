@@ -105,7 +105,9 @@ impl MongoHistoryV2Store {
             // The built-in _id uniqueness constraint is the only index needed here.
             match db.database.create_collection("history_tree_fences").run() {
                 Ok(()) => Ok(()),
-                Err(error) if matches!(error.kind.as_ref(), mongodb::error::ErrorKind::Command(command) if command.code == 48) => Ok(()),
+                Err(error) if matches!(error.kind.as_ref(), mongodb::error::ErrorKind::Command(command) if command.code == 48) => {
+                    Ok(())
+                }
                 Err(error) => Err(error.into()),
             }
         })?;
@@ -215,7 +217,9 @@ fn driver_error(error: DriverError) -> E {
         ErrorKind::Command(command) if matches!(command.code, 10334 | 257) => {
             E::TransactionSizeLimit(error.to_string())
         }
-        _ if error.contains_label("UnknownTransactionCommitResult") => E::Timeout(error.to_string()),
+        _ if error.contains_label("UnknownTransactionCommitResult") => {
+            E::Timeout(error.to_string())
+        }
         _ => internal(error),
     }
 }
@@ -223,12 +227,20 @@ fn driver_error(error: DriverError) -> E {
 #[async_trait]
 impl GoHistoryV2Store for MongoHistoryV2Store {
     async fn append_history_nodes(&self, request: HistoryBranchRequest) -> Result<(), E> {
-        if request.node_id < request.ancestors.last().map_or(1, |range| range.end_node_id) {
+        if request.node_id
+            < request
+                .ancestors
+                .last()
+                .map_or(1, |range| range.end_node_id)
+        {
             return Err(E::InvalidPersistenceRequest(
                 "cannot append to ancestors' nodes".into(),
             ));
         }
-        let branch = request.is_new_branch.then(|| self.branch(&request)).transpose()?;
+        let branch = request
+            .is_new_branch
+            .then(|| self.branch(&request))
+            .transpose()?;
         let store = self.clone();
         let node = Node {
             shard_id: request.shard_id,
@@ -254,7 +266,10 @@ impl GoHistoryV2Store for MongoHistoryV2Store {
         .await
     }
 
-    async fn read_history_branch(&self, request: HistoryBranchRequest) -> Result<HistoryBranchPage, E> {
+    async fn read_history_branch(
+        &self,
+        request: HistoryBranchRequest,
+    ) -> Result<HistoryBranchPage, E> {
         if request.page_size <= 0 {
             return Ok(HistoryBranchPage::default());
         }
@@ -341,7 +356,8 @@ impl GoHistoryV2Store for MongoHistoryV2Store {
         blocking(
             move || {
                 store.mutate(shard_id, &tree, |session| {
-                    let mut cursor = store.branches
+                    let mut cursor = store
+                        .branches
                         .find(doc! { "shard_id": shard_id, "tree_id": &tree })
                         .session(&mut *session)
                         .run()?;
@@ -349,18 +365,27 @@ impl GoHistoryV2Store for MongoHistoryV2Store {
                         .iter(&mut *session)
                         .map(|row| row?.decode().map_err(DriverError::custom))
                         .collect::<Result<Vec<_>, _>>()?;
-                    store.branches.delete_one(doc! {
-                        "shard_id": shard_id, "tree_id": &tree, "branch_id": &branch,
-                    }).session(&mut *session).run()?;
+                    store
+                        .branches
+                        .delete_one(doc! {
+                            "shard_id": shard_id, "tree_id": &tree, "branch_id": &branch,
+                        })
+                        .session(&mut *session)
+                        .run()?;
                     let referred = history_branch::max_referred_node_ids(&branches);
                     for range in history_branch::deletion_ranges(&request) {
                         let shared = referred.get(&range.branch_id);
                         let min = shared.copied().unwrap_or(range.begin_node_id);
-                        let branch = canonical_uuid(&range.branch_id).map_err(DriverError::custom)?;
-                        store.nodes.delete_many(doc! {
-                            "shard_id": shard_id, "tree_id": &tree, "branch_id": branch,
-                            "node_id": { "$gte": min },
-                        }).session(&mut *session).run()?;
+                        let branch =
+                            canonical_uuid(&range.branch_id).map_err(DriverError::custom)?;
+                        store
+                            .nodes
+                            .delete_many(doc! {
+                                "shard_id": shard_id, "tree_id": &tree, "branch_id": branch,
+                                "node_id": { "$gte": min },
+                            })
+                            .session(&mut *session)
+                            .run()?;
                         if shared.is_some() {
                             break;
                         }
@@ -373,12 +398,19 @@ impl GoHistoryV2Store for MongoHistoryV2Store {
         .await
     }
 
-    async fn get_history_tree(&self, request: HistoryBranchRequest) -> Result<Vec<HistoryTreeBranch>, E> {
+    async fn get_history_tree(
+        &self,
+        request: HistoryBranchRequest,
+    ) -> Result<Vec<HistoryTreeBranch>, E> {
         let branches = self.branches.clone();
-        let filter = doc! { "shard_id": request.shard_id, "tree_id": canonical_uuid(&request.tree_id)? };
+        let filter =
+            doc! { "shard_id": request.shard_id, "tree_id": canonical_uuid(&request.tree_id)? };
         blocking(
             move || {
-                branches.find(filter).sort(doc! { "branch_id": 1 }).run()
+                branches
+                    .find(filter)
+                    .sort(doc! { "branch_id": 1 })
+                    .run()
                     .map_err(driver_error)?
                     .map(|row| row.map_err(driver_error)?.decode())
                     .collect()
@@ -408,22 +440,34 @@ impl GoHistoryV2Store for MongoHistoryV2Store {
         let branches = self.branches.clone();
         blocking(
             move || {
-                let branches = branches.find(filter)
+                let branches = branches
+                    .find(filter)
                     .sort(doc! { "shard_id": 1, "tree_id": 1, "branch_id": 1 })
-                    .limit(i64::from(page_size)).run().map_err(driver_error)?
+                    .limit(i64::from(page_size))
+                    .run()
+                    .map_err(driver_error)?
                     .map(|row| row.map_err(driver_error)?.decode())
                     .collect::<Result<Vec<_>, _>>()?;
                 let next_page_token = if branches.len() == page_size as usize {
                     let last = &branches[branches.len() - 1];
                     history_tree_token::encode(&HistoryTreeCursor {
                         shard_id: last.shard_id,
-                        tree_id: uuid::Uuid::parse_str(&last.tree_id).map_err(internal)?.as_bytes().to_vec(),
-                        branch_id: uuid::Uuid::parse_str(&last.branch_id).map_err(internal)?.as_bytes().to_vec(),
+                        tree_id: uuid::Uuid::parse_str(&last.tree_id)
+                            .map_err(internal)?
+                            .as_bytes()
+                            .to_vec(),
+                        branch_id: uuid::Uuid::parse_str(&last.branch_id)
+                            .map_err(internal)?
+                            .as_bytes()
+                            .to_vec(),
                     })
                 } else {
                     Vec::new()
                 };
-                Ok(HistoryTreePage { branches, next_page_token })
+                Ok(HistoryTreePage {
+                    branches,
+                    next_page_token,
+                })
             },
             internal,
         )
