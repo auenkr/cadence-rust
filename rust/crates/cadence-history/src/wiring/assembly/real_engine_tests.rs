@@ -104,7 +104,10 @@ async fn child_start_history_carries_the_active_cluster_selection_policy() {
         .workflow_execution_started_event_attributes
         .as_ref()
         .unwrap();
-    assert_eq!(attrs.active_cluster_selection_policy.as_ref(), Some(&policy));
+    assert_eq!(
+        attrs.active_cluster_selection_policy.as_ref(),
+        Some(&policy)
+    );
     release(None);
 }
 
