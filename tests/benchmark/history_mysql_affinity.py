@@ -13,7 +13,7 @@ COUNTERS = (
     "Bytes_sent", "Bytes_received", "Questions", "Com_stmt_prepare", "Com_stmt_execute",
     "Com_select", "Com_insert", "Com_update", "Com_delete", "Com_commit",
     "Innodb_os_log_fsyncs", "Innodb_log_writes", "Innodb_log_waits",
-    "Innodb_data_fsyncs", "Innodb_row_lock_waits", "Innodb_deadlocks",
+    "Innodb_data_fsyncs", "Innodb_row_lock_waits",
 )
 SETTINGS = {"innodb_flush_log_at_trx_commit": 1, "sync_binlog": 1, "log_bin": 1,
             "innodb_flush_log_at_timeout": 1, "general_log": 0}
