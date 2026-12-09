@@ -495,7 +495,9 @@ fn child_execution_info(id: i64, p: &pc::ChildExecutionInfo) -> HResult<ChildExe
         InitiatedEvent: event(&p.initiated_event, &p.initiated_event_encoding)?,
         StartedID: p.started_id,
         StartedWorkflowID: p.started_workflow_id.clone(),
-        StartedRunID: crate::execution::mutable_state_bridge::child_run_id_string(&p.started_run_id),
+        StartedRunID: crate::execution::mutable_state_bridge::child_run_id_string(
+            &p.started_run_id,
+        ),
         StartedEvent: event(&p.started_event, &p.started_event_encoding)?,
         CreateRequestID: p.create_request_id.clone(),
         DomainID: p.domain_id.clone(),
