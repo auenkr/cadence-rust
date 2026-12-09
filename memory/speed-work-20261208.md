@@ -358,3 +358,12 @@ two-versus-four-poller trial raised MySQL CPU per completion in both
 pairs and had higher p99 in both. Keep the two-poller workload and measure
 MySQL connection churn and per-workflow statement work next.
 [Matching trace and poller comparison](evidence/matching-decision-trace-20261209.md)
+
+At c128 the published image with History default-store `maxIdleConns: 20`
+gained 43–89% in middle-half throughput across two 6,000-workflow pairs,
+with zero errors. History opened about 84% fewer MySQL connections, and
+both the mixed MySQL gate and the fault-and-restart soak passed. The
+configuration is opt-in and keeps the caller's max-open cap. Durable
+History appends and fenced execution-state mutations are the next
+recurring SQL costs to investigate.
+[Pool settings, limits and evidence](evidence/mysql-pool-churn-20261209.md)
