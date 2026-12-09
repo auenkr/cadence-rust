@@ -217,7 +217,7 @@ pub struct MongoWorkflowStore {
     requests: Collection<RequestRow>,
     policies: Collection<PolicyRow>,
     shards: MongoShardStore,
-    tasks: MongoHistoryTaskStore,
+    pub(super) tasks: MongoHistoryTaskStore,
     encoding: Encoding,
 }
 

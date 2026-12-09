@@ -319,7 +319,7 @@ fn read_range(query: &HistoryTaskQuery, scheduled: bool) -> Document {
         filter.insert("timestamp_key", 0_i64);
         filter.insert(
             "task_id",
-            doc! { "$gt": query.min_task_id, "$lte": query.max_task_id },
+            doc! { "$gte": query.min_task_id, "$lt": query.max_task_id },
         );
     }
     filter

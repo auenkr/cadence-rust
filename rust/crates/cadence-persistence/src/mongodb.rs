@@ -18,9 +18,11 @@ use crate::{
 };
 
 mod audit;
+mod cross_cluster;
 mod dlq;
 mod domain;
 mod domain_queue;
+mod execution;
 mod history;
 mod history_reader;
 mod history_tasks;
@@ -29,7 +31,9 @@ mod task;
 mod visibility;
 mod workflow;
 pub use dlq::MongoReplicationDlqStore;
+use cross_cluster::MongoCrossClusterTaskStore;
 pub use domain::MongoDomainStore;
+pub use execution::MongoExecutionStore;
 pub use history::MongoHistoryV2Store;
 pub use history_reader::MongoHistoryNodeStore;
 pub use history_tasks::MongoHistoryTaskStore;

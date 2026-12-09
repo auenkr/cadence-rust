@@ -316,8 +316,53 @@ async fn mongodb_workflow_stores() {
     assert!(tail.nodes.is_empty());
     exercise_history_tasks(&db).await;
     exercise_workflow_mutations(&db).await;
+    exercise_execution_contract(&db).await;
     exercise_visibility(&db);
     exercise_replication_dlq(&db).await;
+}
+
+async fn exercise_execution_contract(db: &MongoDb) {
+    use cadence_persistence::{
+        history_contract::{CrossClusterTask, GoExecutionStore, TimerTask, TransferTask},
+        mongodb::MongoExecutionStore,
+        sqlblobs::Encoding,
+    };
+    let first = MongoExecutionStore::open(db, Encoding::ThriftRW).unwrap()
+        .with_shard(3, 2).with_target_cluster("remote");
+    let second = first.clone().with_target_cluster("another");
+    let task = TransferTask {
+        domain_id: WORKFLOW_DOMAIN_ID.into(),
+        run_id: WORKFLOW_RUN_ID.into(),
+        workflow_id: WORKFLOW_ID.into(),
+        task_id: 60,
+        visibility_time_unix_nanos: 40,
+        ..Default::default()
+    };
+    first.create_transfer_tasks(3, vec![task.clone()]).await.unwrap();
+    assert_eq!(first.get_transfer_tasks(3, 60, 61, 1).await.unwrap(), std::slice::from_ref(&task));
+    assert!(first.get_transfer_tasks(3, 59, 60, 1).await.unwrap().is_empty());
+    first.complete_transfer_task(3, 60).await.unwrap();
+    let tasks = ["remote", "another"].map(|cluster| CrossClusterTask {
+        transfer_task: task.clone(), target_cluster: cluster.into(),
+    });
+    first.create_cross_cluster_tasks(3, tasks.to_vec()).await.unwrap();
+    assert_eq!(first.get_cross_cluster_tasks(3, 60, 61, 1).await.unwrap(),
+        std::slice::from_ref(&tasks[0]));
+    assert_eq!(second.get_cross_cluster_tasks(3, 60, 61, 1).await.unwrap(),
+        std::slice::from_ref(&tasks[1]));
+    second.complete_cross_cluster_task(3, 60).await.unwrap();
+    assert!(second.get_cross_cluster_tasks(3, 60, 61, 1).await.unwrap().is_empty());
+    let timer = TimerTask {
+        domain_id: WORKFLOW_DOMAIN_ID.into(),
+        run_id: WORKFLOW_RUN_ID.into(),
+        workflow_id: WORKFLOW_ID.into(),
+        task_id: 60,
+        visibility_timestamp_unix_nanos: 2000,
+        ..Default::default()
+    };
+    first.create_timer_tasks(3, vec![timer.clone()]).await.unwrap();
+    assert_eq!(first.select_timer_tasks(3, 2000, 2001, 1).await.unwrap(), [timer]);
+    first.complete_timer_task(3, 2000, 60).await.unwrap();
 }
 
 fn dlq_query() -> cadence_persistence::history_task_sql::ReplicationDlqQuery {
@@ -566,8 +611,8 @@ async fn mongodb_workflow_stores_after_restart() {
     let query = HistoryTaskQuery {
         shard_id: 3,
         category: VISIBILITY_TASK_CATEGORY,
-        min_task_id: 10,
-        max_task_id: 12,
+        min_task_id: 11,
+        max_task_id: 13,
         page_size: 1,
         ..Default::default()
     };
@@ -1246,7 +1291,7 @@ async fn exercise_workflow_mutations(db: &MongoDb) {
         .get_page(HistoryTaskQuery {
             shard_id: 3,
             category: transfer,
-            max_task_id: 31,
+            max_task_id: 32,
             page_size: 2,
             ..Default::default()
         })
