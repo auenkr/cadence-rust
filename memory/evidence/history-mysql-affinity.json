@@ -1,0 +1,2322 @@
+{
+  "source": "head=69a0e3c363621144622066bbf43fad6422dd95c3\ngo_tree=1942827eba428917911824b8b701d0ff9861fb73\nrust_tree=639998614d0c00c0b3943555dcbc35955f6fccd5\ndriver_tree=2ea7dc756931aef101dca99eb8ab3daa7256a11d\ngo_image=sha256:888f0865fc5c968a501a25a1c797e946e9463a519595f485992d597778a297e7\nrust_image=sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328\n",
+  "topology": {
+    "allowed": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "lscpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           48 bits physical, 48 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  4\nOn-line CPU(s) list:                     0-3\nVendor ID:                               AuthenticAMD\nModel name:                              AMD EPYC 9V45 96-Core Processor\nCPU family:                              26\nModel:                                   2\nThread(s) per core:                      2\nCore(s) per socket:                      2\nSocket(s):                               1\nStepping:                                1\nBogoMIPS:                                5192.24\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid extd_apicid aperfmperf tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt aes xsave avx f16c rdrand hypervisor lahf_lm cmp_legacy svm cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw topoext vmmcall fsgsbase bmi1 avx2 smep bmi2 erms invpcid avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves user_shstk avx_vnni avx512_bf16 clzero xsaveerptr rdpru arat npt nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold v_vmsave_vmload avx512vbmi umip avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid fsrm avx512_vp2intersect\nVirtualization:                          AMD-V\nHypervisor vendor:                       Microsoft\nVirtualization type:                     full\nL1d cache:                               96 KiB (2 instances)\nL1i cache:                               64 KiB (2 instances)\nL2 cache:                                2 MiB (2 instances)\nL3 cache:                                32 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-3\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Vulnerable: Safe RET, no microcode\nVulnerability Spec store bypass:         Vulnerable\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Retpolines; STIBP disabled; RSB filling; PBRSB-eIBRS Not affected; BHI Not affected\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected",
+    "logical_topology": "CPU CORE SOCKET NODE ONLINE\n  0    0      0    0    yes\n  1    0      0    0    yes\n  2    1      0    0    yes\n  3    1      0    0    yes",
+    "runner_cgroup": {
+      "cpuset.cpus.effective": "0-3",
+      "cpu.max": "max 100000",
+      "memory.max": "max",
+      "memory.swap.max": "max"
+    }
+  },
+  "images": {
+    "cadence-rust:ci": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+    "mysql:8.0": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b"
+  },
+  "rust_hashes": [
+    "5ca95c7d93eb691e07c72eb79260c1515f99b85a088f02336cc5bd297a90084a  target/release/cadence-server",
+    "174d6236b7cf2af6c442ee091b95c695a92839f464c390cc2197fe826b645a81  target/release/cadence-history",
+    "213f457606b16fcda50245b965c630ea146542b73be311957997dfc060833385  target/release/cadence-worker",
+    "d403e3e16557b7dc3869ccdeded44d7d302428a2ca502cd307fb63afacd525d1  /usr/local/bin/cadence-server",
+    "174d6236b7cf2af6c442ee091b95c695a92839f464c390cc2197fe826b645a81  /usr/local/bin/cadence-history",
+    "213f457606b16fcda50245b965c630ea146542b73be311957997dfc060833385  /usr/local/bin/cadence-worker",
+    "5ca95c7d93eb691e07c72eb79260c1515f99b85a088f02336cc5bd297a90084a  /usr/local/bin/cadence-server-real"
+  ],
+  "driver_hashes": {
+    "cadence-benchmark": "b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7",
+    "cadence-cli": "99fa6b519306aa8102d9dea7a898fbd784f558086355926b00b250016c06b8a9"
+  },
+  "cells": {
+    "00-control-c128": {
+      "limits": {
+        "frontend": {
+          "container_id": "fb0c80348abc739a3b1e5d5691d4a7a5b30e5705e30af19a275cceba7d8773f3",
+          "container_name": "cadence-fm-benchmark-frontend-1",
+          "pid": 39357,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          }
+        },
+        "matching": {
+          "container_id": "83a5ce402c67ce2ff47ea631043b9dcd1b20c16e968062792e2fd776c0f09369",
+          "container_name": "cadence-fm-benchmark-matching-1",
+          "pid": 39356,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          }
+        },
+        "history": {
+          "container_id": "9ee3d64efc82f1dc273251e4f86fc56858436bbcdf8b05cd6766cf710484636e",
+          "container_name": "cadence-fm-benchmark-history-1",
+          "pid": 39065,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "0,1,2,3",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          },
+          "rendered_pool_settings": "maxIdleConns: 20\n                databaseName: cadence\n                databaseName: cadence_visibility"
+        },
+        "worker": {
+          "container_id": "ce3b5da94ab32bf77206ff04195aa8b8a716dc21bac23d1e785378059e4ccf85",
+          "container_name": "cadence-fm-benchmark-worker-1",
+          "pid": 39347,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          }
+        },
+        "mysql": {
+          "container_id": "c9565a6f906082dd89cf116a5bbb8ccc9737837183f483f3aad88cdcce1b2211",
+          "container_name": "cadence-fm-benchmark-mysql-1",
+          "pid": 38725,
+          "image_id": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+          "docker": {
+            "CpusetCpus": "0,1,2,3",
+            "NanoCpus": 1500000000,
+            "Memory": 1887436800,
+            "MemorySwap": 1887436800,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "150000 100000",
+            "memory.max": "1887436800",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          },
+          "data_volume": "d51a793a793ffb46caf218da3e6997e4ef99786ab496fe545e4cd5676498c709",
+          "binary_sha256": "0cd129384163b5cfef7ac272dc1e7d8af2d106a0532d15f2c1abd336accf1f1d  /usr/sbin/mysqld"
+        }
+      },
+      "full_workflows_s": 124.69856443001076,
+      "middle_half_workflows_s": 120.59877803669247,
+      "latency_ms": {
+        "p50": 914.654984,
+        "p95": 1768.318395,
+        "p99": 1909.6224510000002
+      },
+      "measured_seconds": 48.116031066,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "mysql_counter_delta": {
+        "Bytes_sent": 130633000,
+        "Bytes_received": 144263233,
+        "Questions": 535975,
+        "Com_stmt_prepare": 6578,
+        "Com_stmt_execute": 424334,
+        "Com_select": 229758,
+        "Com_insert": 118374,
+        "Com_update": 61988,
+        "Com_delete": 6250,
+        "Com_commit": 48226,
+        "Innodb_os_log_fsyncs": 100289,
+        "Innodb_log_writes": 168872,
+        "Innodb_log_waits": 0,
+        "Innodb_data_fsyncs": 115770,
+        "Innodb_row_lock_waits": 3
+      },
+      "mysql_counters_per_start": {
+        "Bytes_sent": 21415.245901639344,
+        "Bytes_received": 23649.710327868852,
+        "Questions": 87.86475409836065,
+        "Com_stmt_prepare": 1.078360655737705,
+        "Com_stmt_execute": 69.56295081967212,
+        "Com_select": 37.665245901639345,
+        "Com_insert": 19.405573770491802,
+        "Com_update": 10.161967213114755,
+        "Com_delete": 1.0245901639344261,
+        "Com_commit": 7.905901639344262,
+        "Innodb_os_log_fsyncs": 16.44081967213115,
+        "Innodb_log_writes": 27.68393442622951,
+        "Innodb_log_waits": 0.0,
+        "Innodb_data_fsyncs": 18.978688524590165,
+        "Innodb_row_lock_waits": 0.0004918032786885246
+      },
+      "mysql_settings": {
+        "innodb_flush_log_at_trx_commit": 1,
+        "sync_binlog": 1,
+        "log_bin": 1,
+        "innodb_flush_log_at_timeout": 1,
+        "general_log": 0,
+        "version": "8.0.46"
+      },
+      "resources": {
+        "containers": {
+          "cadence-fm-benchmark-frontend-1": {
+            "average_cpu_cores": 0.30738765659580986,
+            "cgroup_version": "v2",
+            "cpu_seconds": 14.814067,
+            "final_cpu_ns": 15448585000,
+            "initial_cpu_ns": 634518000,
+            "peak_cgroup_anon_bytes": 30437376,
+            "peak_cgroup_file_bytes": 8192,
+            "peak_cgroup_memory_bytes": 32395264,
+            "peak_process_rss_bytes": 84254720
+          },
+          "cadence-fm-benchmark-history-1": {
+            "average_cpu_cores": 0.69128886761944,
+            "cgroup_version": "v2",
+            "cpu_seconds": 33.315585,
+            "final_cpu_ns": 34064442000,
+            "initial_cpu_ns": 748857000,
+            "peak_cgroup_anon_bytes": 138543104,
+            "peak_cgroup_file_bytes": 16384,
+            "peak_cgroup_memory_bytes": 142688256,
+            "peak_process_rss_bytes": 189263872
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "average_cpu_cores": 0.22369138109570033,
+            "cgroup_version": "v2",
+            "cpu_seconds": 10.780456,
+            "final_cpu_ns": 11561902000,
+            "initial_cpu_ns": 781446000,
+            "peak_cgroup_anon_bytes": 27590656,
+            "peak_cgroup_file_bytes": 8192,
+            "peak_cgroup_memory_bytes": 31993856,
+            "peak_process_rss_bytes": 71655424
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "average_cpu_cores": 1.1568244965411711,
+            "cgroup_version": "v2",
+            "cpu_seconds": 55.751346,
+            "final_cpu_ns": 61105368000,
+            "initial_cpu_ns": 5354022000,
+            "peak_cgroup_anon_bytes": 582307840,
+            "peak_cgroup_file_bytes": 675659776,
+            "peak_cgroup_memory_bytes": 1280380928,
+            "peak_process_rss_bytes": 617222144
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "average_cpu_cores": 0.003625327818312832,
+            "cgroup_version": "v2",
+            "cpu_seconds": 0.174717,
+            "final_cpu_ns": 452083000,
+            "initial_cpu_ns": 277366000,
+            "peak_cgroup_anon_bytes": 65269760,
+            "peak_cgroup_file_bytes": 12288,
+            "peak_cgroup_memory_bytes": 67231744,
+            "peak_process_rss_bytes": 97091584
+          }
+        },
+        "cpu_method": "exact delta of cumulative cgroup cpu usage counters",
+        "duration_seconds": 48.19343484399997,
+        "ended_at_utc": "2026-12-09T22:31:30.336893+00:00",
+        "interval_method": "start/end marker files",
+        "memory_method": "independent sampled peaks of cgroup total, anon and file (v1: total RSS and cache)",
+        "samples": 936,
+        "sampling_interval_seconds": 0.05,
+        "schema_version": 2,
+        "started_at_utc": "2026-12-09T22:30:42.143401+00:00"
+      },
+      "cgroup_extra": {
+        "after": {
+          "buildx_buildkit_builder-0374df1b-5883-4f3f-b1b9-13c749d0a9e30": {
+            "cpu_max": "max 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.00",
+                "avg300": "0.02",
+                "avg60": "0.04",
+                "total": "914672"
+              },
+              "some": {
+                "avg10": "0.00",
+                "avg300": "0.06",
+                "avg60": "0.10",
+                "total": "1566650"
+              }
+            },
+            "memory_bytes": 1821351936,
+            "nr_periods": 0,
+            "nr_throttled": 0,
+            "system_usec": 6190185,
+            "throttled_usec": 0,
+            "usage_usec": 13553295,
+            "user_usec": 7363109
+          },
+          "cadence-fm-benchmark-frontend-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "3.13",
+                "avg300": "0.46",
+                "avg60": "1.70",
+                "total": "1694012"
+              },
+              "some": {
+                "avg10": "3.20",
+                "avg300": "0.49",
+                "avg60": "1.79",
+                "total": "1768310"
+              }
+            },
+            "memory_bytes": 25505792,
+            "nr_periods": 512,
+            "nr_throttled": 0,
+            "system_usec": 3787202,
+            "throttled_usec": 0,
+            "usage_usec": 15448756,
+            "user_usec": 11661553
+          },
+          "cadence-fm-benchmark-history-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "11.09",
+                "avg300": "1.62",
+                "avg60": "5.96",
+                "total": "5432441"
+              },
+              "some": {
+                "avg10": "16.11",
+                "avg300": "2.36",
+                "avg60": "8.68",
+                "total": "7785745"
+              }
+            },
+            "memory_bytes": 134299648,
+            "nr_periods": 528,
+            "nr_throttled": 0,
+            "system_usec": 12947869,
+            "throttled_usec": 0,
+            "usage_usec": 34064703,
+            "user_usec": 21116834
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "3.04",
+                "avg300": "0.43",
+                "avg60": "1.59",
+                "total": "1608518"
+              },
+              "some": {
+                "avg10": "3.14",
+                "avg300": "0.48",
+                "avg60": "1.75",
+                "total": "1758256"
+              }
+            },
+            "memory_bytes": 31195136,
+            "nr_periods": 510,
+            "nr_throttled": 0,
+            "system_usec": 4553161,
+            "throttled_usec": 0,
+            "usage_usec": 11561902,
+            "user_usec": 7008741
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "cpu_max": "150000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "18.03",
+                "avg300": "2.65",
+                "avg60": "9.69",
+                "total": "8809474"
+              },
+              "some": {
+                "avg10": "29.76",
+                "avg300": "4.37",
+                "avg60": "16.03",
+                "total": "14381451"
+              }
+            },
+            "memory_bytes": 1280376832,
+            "nr_periods": 620,
+            "nr_throttled": 3,
+            "system_usec": 24226349,
+            "throttled_usec": 24280,
+            "usage_usec": 61106201,
+            "user_usec": 36879851
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.01",
+                "total": "74494"
+              },
+              "some": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.01",
+                "total": "81642"
+              }
+            },
+            "memory_bytes": 67219456,
+            "nr_periods": 309,
+            "nr_throttled": 0,
+            "system_usec": 223734,
+            "throttled_usec": 0,
+            "usage_usec": 452083,
+            "user_usec": 228348
+          }
+        },
+        "before": {
+          "buildx_buildkit_builder-0374df1b-5883-4f3f-b1b9-13c749d0a9e30": {
+            "cpu_max": "max 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.01",
+                "avg300": "0.03",
+                "avg60": "0.10",
+                "total": "912364"
+              },
+              "some": {
+                "avg10": "0.02",
+                "avg300": "0.08",
+                "avg60": "0.24",
+                "total": "1564343"
+              }
+            },
+            "memory_bytes": 1821351936,
+            "nr_periods": 0,
+            "nr_throttled": 0,
+            "system_usec": 6189120,
+            "throttled_usec": 0,
+            "usage_usec": 13549848,
+            "user_usec": 7360728
+          },
+          "cadence-fm-benchmark-frontend-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.36",
+                "avg300": "0.01",
+                "avg60": "0.06",
+                "total": "56821"
+              },
+              "some": {
+                "avg10": "0.36",
+                "avg300": "0.01",
+                "avg60": "0.06",
+                "total": "59835"
+              }
+            },
+            "memory_bytes": 22171648,
+            "nr_periods": 31,
+            "nr_throttled": 0,
+            "system_usec": 197670,
+            "throttled_usec": 0,
+            "usage_usec": 635645,
+            "user_usec": 437974
+          },
+          "cadence-fm-benchmark-history-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.36",
+                "avg300": "0.01",
+                "avg60": "0.06",
+                "total": "75516"
+              },
+              "some": {
+                "avg10": "0.54",
+                "avg300": "0.02",
+                "avg60": "0.09",
+                "total": "102257"
+              }
+            },
+            "memory_bytes": 40706048,
+            "nr_periods": 46,
+            "nr_throttled": 0,
+            "system_usec": 337626,
+            "throttled_usec": 0,
+            "usage_usec": 749266,
+            "user_usec": 411640
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.54",
+                "avg300": "0.02",
+                "avg60": "0.09",
+                "total": "75045"
+              },
+              "some": {
+                "avg10": "0.72",
+                "avg300": "0.02",
+                "avg60": "0.13",
+                "total": "91971"
+              }
+            },
+            "memory_bytes": 27672576,
+            "nr_periods": 28,
+            "nr_throttled": 0,
+            "system_usec": 380616,
+            "throttled_usec": 0,
+            "usage_usec": 781752,
+            "user_usec": 401135
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "cpu_max": "150000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.72",
+                "avg300": "0.02",
+                "avg60": "0.13",
+                "total": "239251"
+              },
+              "some": {
+                "avg10": "0.95",
+                "avg300": "0.03",
+                "avg60": "0.18",
+                "total": "332787"
+              }
+            },
+            "memory_bytes": 681906176,
+            "nr_periods": 139,
+            "nr_throttled": 1,
+            "system_usec": 2498652,
+            "throttled_usec": 8433,
+            "usage_usec": 5354546,
+            "user_usec": 2855894
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.18",
+                "avg300": "0.00",
+                "avg60": "0.03",
+                "total": "31938"
+              },
+              "some": {
+                "avg10": "0.18",
+                "avg300": "0.00",
+                "avg60": "0.03",
+                "total": "38313"
+              }
+            },
+            "memory_bytes": 66797568,
+            "nr_periods": 27,
+            "nr_throttled": 0,
+            "system_usec": 136161,
+            "throttled_usec": 0,
+            "usage_usec": 277366,
+            "user_usec": 141204
+          }
+        },
+        "delta": {
+          "buildx_buildkit_builder-0374df1b-5883-4f3f-b1b9-13c749d0a9e30": {
+            "nr_periods": 0,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 3447
+          },
+          "cadence-fm-benchmark-frontend-1": {
+            "nr_periods": 481,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 14813111
+          },
+          "cadence-fm-benchmark-history-1": {
+            "nr_periods": 482,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 33315437
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "nr_periods": 482,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 10780150
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "nr_periods": 481,
+            "nr_throttled": 2,
+            "throttled_usec": 15847,
+            "usage_usec": 55751655
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "nr_periods": 282,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 174717
+          }
+        }
+      },
+      "driver": {
+        "user_seconds": 7.08,
+        "system_seconds": 2.58,
+        "peak_rss_kib": 39284
+      },
+      "driver_allowed": "0-3"
+    },
+    "00-isolated-c128": {
+      "limits": {
+        "frontend": {
+          "container_id": "fce8a981f2d9e11937c9fc8a6c2124ae97e7a4ab3f9f28f78b9295ab5e1caae1",
+          "container_name": "cadence-fm-benchmark-frontend-1",
+          "pid": 42023,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          }
+        },
+        "matching": {
+          "container_id": "3f03b5e7062ff2cf528119057dbe556d4caf5f699d7e49560e4184df48c2daa9",
+          "container_name": "cadence-fm-benchmark-matching-1",
+          "pid": 42015,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          }
+        },
+        "history": {
+          "container_id": "46ec4af37d4636ce7257ecb24420d304d9617d33b99c031dbee9f642a82dccaa",
+          "container_name": "cadence-fm-benchmark-history-1",
+          "pid": 41737,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "0",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0"
+          },
+          "rendered_pool_settings": "maxIdleConns: 20\n                databaseName: cadence\n                databaseName: cadence_visibility"
+        },
+        "worker": {
+          "container_id": "99f92706a6eb255ad9087e7ba0fa452919c7fd6053d2d8f5695c181602719cfd",
+          "container_name": "cadence-fm-benchmark-worker-1",
+          "pid": 42022,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          }
+        },
+        "mysql": {
+          "container_id": "29f9812799a10c04992be3404b4130865785ef125df15e85d97d3e456d32c672",
+          "container_name": "cadence-fm-benchmark-mysql-1",
+          "pid": 41393,
+          "image_id": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+          "docker": {
+            "CpusetCpus": "1,2,3",
+            "NanoCpus": 1500000000,
+            "Memory": 1887436800,
+            "MemorySwap": 1887436800,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "1-3",
+            "cpu.max": "150000 100000",
+            "memory.max": "1887436800",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "1-3"
+          },
+          "data_volume": "6f40b299b3149004dd3be7d677d8c8ef7477c45a2b5ec5009e06a4956a4ababc",
+          "binary_sha256": "0cd129384163b5cfef7ac272dc1e7d8af2d106a0532d15f2c1abd336accf1f1d  /usr/sbin/mysqld"
+        }
+      },
+      "full_workflows_s": 116.83496787504818,
+      "middle_half_workflows_s": 115.66300396152663,
+      "latency_ms": {
+        "p50": 1258.947634,
+        "p95": 1450.6120010000002,
+        "p99": 1551.596516
+      },
+      "measured_seconds": 51.354488379,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "mysql_counter_delta": {
+        "Bytes_sent": 131910526,
+        "Bytes_received": 145425234,
+        "Questions": 540989,
+        "Com_stmt_prepare": 7406,
+        "Com_stmt_execute": 429908,
+        "Com_select": 231010,
+        "Com_insert": 121608,
+        "Com_update": 62280,
+        "Com_delete": 6306,
+        "Com_commit": 48672,
+        "Innodb_os_log_fsyncs": 107069,
+        "Innodb_log_writes": 179097,
+        "Innodb_log_waits": 0,
+        "Innodb_data_fsyncs": 123219,
+        "Innodb_row_lock_waits": 4
+      },
+      "mysql_counters_per_start": {
+        "Bytes_sent": 21624.676393442624,
+        "Bytes_received": 23840.202295081966,
+        "Questions": 88.68672131147541,
+        "Com_stmt_prepare": 1.2140983606557376,
+        "Com_stmt_execute": 70.47672131147542,
+        "Com_select": 37.87049180327869,
+        "Com_insert": 19.935737704918033,
+        "Com_update": 10.20983606557377,
+        "Com_delete": 1.0337704918032786,
+        "Com_commit": 7.979016393442623,
+        "Innodb_os_log_fsyncs": 17.552295081967213,
+        "Innodb_log_writes": 29.36016393442623,
+        "Innodb_log_waits": 0.0,
+        "Innodb_data_fsyncs": 20.19983606557377,
+        "Innodb_row_lock_waits": 0.0006557377049180328
+      },
+      "mysql_settings": {
+        "innodb_flush_log_at_trx_commit": 1,
+        "sync_binlog": 1,
+        "log_bin": 1,
+        "innodb_flush_log_at_timeout": 1,
+        "general_log": 0,
+        "version": "8.0.46"
+      },
+      "resources": {
+        "containers": {
+          "cadence-fm-benchmark-frontend-1": {
+            "average_cpu_cores": 0.29892077077353074,
+            "cgroup_version": "v2",
+            "cpu_seconds": 15.373644,
+            "final_cpu_ns": 16024528000,
+            "initial_cpu_ns": 650884000,
+            "peak_cgroup_anon_bytes": 30408704,
+            "peak_cgroup_file_bytes": 4096,
+            "peak_cgroup_memory_bytes": 32202752,
+            "peak_process_rss_bytes": 84369408
+          },
+          "cadence-fm-benchmark-history-1": {
+            "average_cpu_cores": 0.6689631749523626,
+            "cgroup_version": "v2",
+            "cpu_seconds": 34.405109,
+            "final_cpu_ns": 35114158000,
+            "initial_cpu_ns": 709049000,
+            "peak_cgroup_anon_bytes": 152289280,
+            "peak_cgroup_file_bytes": 8192,
+            "peak_cgroup_memory_bytes": 157609984,
+            "peak_process_rss_bytes": 202371072
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "average_cpu_cores": 0.22617583983450437,
+            "cgroup_version": "v2",
+            "cpu_seconds": 11.632336,
+            "final_cpu_ns": 12465067000,
+            "initial_cpu_ns": 832731000,
+            "peak_cgroup_anon_bytes": 30728192,
+            "peak_cgroup_file_bytes": 4096,
+            "peak_cgroup_memory_bytes": 35545088,
+            "peak_process_rss_bytes": 74698752
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "average_cpu_cores": 1.1224515342699581,
+            "cgroup_version": "v2",
+            "cpu_seconds": 57.728241,
+            "final_cpu_ns": 63046330000,
+            "initial_cpu_ns": 5318089000,
+            "peak_cgroup_anon_bytes": 592158720,
+            "peak_cgroup_file_bytes": 601522176,
+            "peak_cgroup_memory_bytes": 1216884736,
+            "peak_process_rss_bytes": 626696192
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "average_cpu_cores": 0.003580229793589765,
+            "cgroup_version": "v2",
+            "cpu_seconds": 0.184133,
+            "final_cpu_ns": 452567000,
+            "initial_cpu_ns": 268434000,
+            "peak_cgroup_anon_bytes": 65261568,
+            "peak_cgroup_file_bytes": 12288,
+            "peak_cgroup_memory_bytes": 67260416,
+            "peak_process_rss_bytes": 95985664
+          }
+        },
+        "cpu_method": "exact delta of cumulative cgroup cpu usage counters",
+        "duration_seconds": 51.43049765400019,
+        "ended_at_utc": "2026-12-09T22:32:51.722837+00:00",
+        "interval_method": "start/end marker files",
+        "memory_method": "independent sampled peaks of cgroup total, anon and file (v1: total RSS and cache)",
+        "samples": 1000,
+        "sampling_interval_seconds": 0.05,
+        "schema_version": 2,
+        "started_at_utc": "2026-12-09T22:32:00.292281+00:00"
+      },
+      "cgroup_extra": {
+        "after": {
+          "buildx_buildkit_builder-0374df1b-5883-4f3f-b1b9-13c749d0a9e30": {
+            "cpu_max": "max 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.00",
+                "total": "914701"
+              },
+              "some": {
+                "avg10": "0.00",
+                "avg300": "0.04",
+                "avg60": "0.02",
+                "total": "1566680"
+              }
+            },
+            "memory_bytes": 1811566592,
+            "nr_periods": 0,
+            "nr_throttled": 0,
+            "system_usec": 6192992,
+            "throttled_usec": 0,
+            "usage_usec": 13580419,
+            "user_usec": 7387426
+          },
+          "cadence-fm-benchmark-frontend-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "2.78",
+                "avg300": "0.45",
+                "avg60": "1.60",
+                "total": "1688217"
+              },
+              "some": {
+                "avg10": "2.79",
+                "avg300": "0.47",
+                "avg60": "1.65",
+                "total": "1767967"
+              }
+            },
+            "memory_bytes": 26034176,
+            "nr_periods": 547,
+            "nr_throttled": 0,
+            "system_usec": 3911226,
+            "throttled_usec": 0,
+            "usage_usec": 16024528,
+            "user_usec": 12113301
+          },
+          "cadence-fm-benchmark-history-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "7.00",
+                "avg300": "1.22",
+                "avg60": "4.28",
+                "total": "4162181"
+              },
+              "some": {
+                "avg10": "60.97",
+                "avg300": "9.57",
+                "avg60": "34.29",
+                "total": "30860223"
+              }
+            },
+            "memory_bytes": 153726976,
+            "nr_periods": 563,
+            "nr_throttled": 0,
+            "system_usec": 12987580,
+            "throttled_usec": 0,
+            "usage_usec": 35114506,
+            "user_usec": 22126925
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "2.35",
+                "avg300": "0.38",
+                "avg60": "1.35",
+                "total": "1534992"
+              },
+              "some": {
+                "avg10": "2.78",
+                "avg300": "0.46",
+                "avg60": "1.63",
+                "total": "1702149"
+              }
+            },
+            "memory_bytes": 35020800,
+            "nr_periods": 546,
+            "nr_throttled": 0,
+            "system_usec": 4813539,
+            "throttled_usec": 0,
+            "usage_usec": 12465067,
+            "user_usec": 7651527
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "cpu_max": "150000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "12.86",
+                "avg300": "2.08",
+                "avg60": "7.40",
+                "total": "7062798"
+              },
+              "some": {
+                "avg10": "29.42",
+                "avg300": "4.73",
+                "avg60": "16.88",
+                "total": "15580278"
+              }
+            },
+            "memory_bytes": 1213878272,
+            "nr_periods": 658,
+            "nr_throttled": 1,
+            "system_usec": 24821723,
+            "throttled_usec": 7463,
+            "usage_usec": 63047040,
+            "user_usec": 38225317
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.01",
+                "total": "68390"
+              },
+              "some": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.02",
+                "total": "88091"
+              }
+            },
+            "memory_bytes": 66748416,
+            "nr_periods": 310,
+            "nr_throttled": 0,
+            "system_usec": 224598,
+            "throttled_usec": 0,
+            "usage_usec": 452567,
+            "user_usec": 227968
+          }
+        },
+        "before": {
+          "buildx_buildkit_builder-0374df1b-5883-4f3f-b1b9-13c749d0a9e30": {
+            "cpu_max": "max 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.00",
+                "avg300": "0.01",
+                "avg60": "0.02",
+                "total": "914701"
+              },
+              "some": {
+                "avg10": "0.00",
+                "avg300": "0.06",
+                "avg60": "0.06",
+                "total": "1566680"
+              }
+            },
+            "memory_bytes": 1811566592,
+            "nr_periods": 0,
+            "nr_throttled": 0,
+            "system_usec": 6191310,
+            "throttled_usec": 0,
+            "usage_usec": 13576730,
+            "user_usec": 7385420
+          },
+          "cadence-fm-benchmark-frontend-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.36",
+                "avg300": "0.01",
+                "avg60": "0.06",
+                "total": "59882"
+              },
+              "some": {
+                "avg10": "0.36",
+                "avg300": "0.01",
+                "avg60": "0.06",
+                "total": "62330"
+              }
+            },
+            "memory_bytes": 22913024,
+            "nr_periods": 33,
+            "nr_throttled": 0,
+            "system_usec": 193514,
+            "throttled_usec": 0,
+            "usage_usec": 651094,
+            "user_usec": 457580
+          },
+          "cadence-fm-benchmark-history-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.18",
+                "avg300": "0.00",
+                "avg60": "0.03",
+                "total": "70351"
+              },
+              "some": {
+                "avg10": "1.54",
+                "avg300": "0.06",
+                "avg60": "0.29",
+                "total": "400781"
+              }
+            },
+            "memory_bytes": 61804544,
+            "nr_periods": 49,
+            "nr_throttled": 0,
+            "system_usec": 328764,
+            "throttled_usec": 0,
+            "usage_usec": 709119,
+            "user_usec": 380355
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.54",
+                "avg300": "0.02",
+                "avg60": "0.09",
+                "total": "85768"
+              },
+              "some": {
+                "avg10": "0.72",
+                "avg300": "0.02",
+                "avg60": "0.13",
+                "total": "103998"
+              }
+            },
+            "memory_bytes": 29073408,
+            "nr_periods": 32,
+            "nr_throttled": 0,
+            "system_usec": 413854,
+            "throttled_usec": 0,
+            "usage_usec": 832947,
+            "user_usec": 419093
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "cpu_max": "150000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.90",
+                "avg300": "0.03",
+                "avg60": "0.16",
+                "total": "229613"
+              },
+              "some": {
+                "avg10": "1.62",
+                "avg300": "0.07",
+                "avg60": "0.36",
+                "total": "396514"
+              }
+            },
+            "memory_bytes": 602902528,
+            "nr_periods": 144,
+            "nr_throttled": 0,
+            "system_usec": 2486025,
+            "throttled_usec": 0,
+            "usage_usec": 5318587,
+            "user_usec": 2832562
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.18",
+                "avg300": "0.00",
+                "avg60": "0.03",
+                "total": "37923"
+              },
+              "some": {
+                "avg10": "0.36",
+                "avg300": "0.01",
+                "avg60": "0.06",
+                "total": "56973"
+              }
+            },
+            "memory_bytes": 66621440,
+            "nr_periods": 28,
+            "nr_throttled": 0,
+            "system_usec": 128069,
+            "throttled_usec": 0,
+            "usage_usec": 268434,
+            "user_usec": 140364
+          }
+        },
+        "delta": {
+          "buildx_buildkit_builder-0374df1b-5883-4f3f-b1b9-13c749d0a9e30": {
+            "nr_periods": 0,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 3689
+          },
+          "cadence-fm-benchmark-frontend-1": {
+            "nr_periods": 514,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 15373434
+          },
+          "cadence-fm-benchmark-history-1": {
+            "nr_periods": 514,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 34405387
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "nr_periods": 514,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 11632120
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "nr_periods": 514,
+            "nr_throttled": 1,
+            "throttled_usec": 7463,
+            "usage_usec": 57728453
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "nr_periods": 282,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 184133
+          }
+        }
+      },
+      "driver": {
+        "user_seconds": 7.3,
+        "system_seconds": 2.7,
+        "peak_rss_kib": 39276
+      },
+      "driver_allowed": "0-3"
+    },
+    "01-isolated-c128": {
+      "limits": {
+        "frontend": {
+          "container_id": "60ad5018cfd4d5ee3450123ef18243877e1d1249e4c8ba9f22d6142c932becce",
+          "container_name": "cadence-fm-benchmark-frontend-1",
+          "pid": 44827,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          }
+        },
+        "matching": {
+          "container_id": "e5ef54f6454b27da31411968ad9076b10a23494ab262935979fbbd37ca2aebdb",
+          "container_name": "cadence-fm-benchmark-matching-1",
+          "pid": 44819,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          }
+        },
+        "history": {
+          "container_id": "1580afe1ebb0e39586481cbe46c430c741fc870735310d002859ea14b81265b6",
+          "container_name": "cadence-fm-benchmark-history-1",
+          "pid": 44539,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "1",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "1",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "1"
+          },
+          "rendered_pool_settings": "maxIdleConns: 20\n                databaseName: cadence\n                databaseName: cadence_visibility"
+        },
+        "worker": {
+          "container_id": "341d4d459ed69fc916c2480801bde734d4ef5666f09f78fed2ac57a893094581",
+          "container_name": "cadence-fm-benchmark-worker-1",
+          "pid": 44825,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          }
+        },
+        "mysql": {
+          "container_id": "37ab27ad5ede252a832874a8f80608c263cc3387de000b98fac7fded5cdf2c5c",
+          "container_name": "cadence-fm-benchmark-mysql-1",
+          "pid": 44199,
+          "image_id": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+          "docker": {
+            "CpusetCpus": "0,2,3",
+            "NanoCpus": 1500000000,
+            "Memory": 1887436800,
+            "MemorySwap": 1887436800,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0,2-3",
+            "cpu.max": "150000 100000",
+            "memory.max": "1887436800",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0,2-3"
+          },
+          "data_volume": "cafad9f193c31ee9b83456f45f16b11ed69840feae5a0255f1c72bc506dbef64",
+          "binary_sha256": "0cd129384163b5cfef7ac272dc1e7d8af2d106a0532d15f2c1abd336accf1f1d  /usr/sbin/mysqld"
+        }
+      },
+      "full_workflows_s": 118.77849465835456,
+      "middle_half_workflows_s": 116.02712034742669,
+      "latency_ms": {
+        "p50": 1280.5862960000002,
+        "p95": 1551.9755499999999,
+        "p99": 1636.939741
+      },
+      "measured_seconds": 50.514194655,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "mysql_counter_delta": {
+        "Bytes_sent": 131962849,
+        "Bytes_received": 145128728,
+        "Questions": 541948,
+        "Com_stmt_prepare": 7074,
+        "Com_stmt_execute": 430470,
+        "Com_select": 232200,
+        "Com_insert": 120826,
+        "Com_update": 62232,
+        "Com_delete": 6293,
+        "Com_commit": 49148,
+        "Innodb_os_log_fsyncs": 107280,
+        "Innodb_log_writes": 178750,
+        "Innodb_log_waits": 0,
+        "Innodb_data_fsyncs": 123426,
+        "Innodb_row_lock_waits": 3
+      },
+      "mysql_counters_per_start": {
+        "Bytes_sent": 21633.25393442623,
+        "Bytes_received": 23791.59475409836,
+        "Questions": 88.84393442622951,
+        "Com_stmt_prepare": 1.159672131147541,
+        "Com_stmt_execute": 70.5688524590164,
+        "Com_select": 38.0655737704918,
+        "Com_insert": 19.807540983606557,
+        "Com_update": 10.201967213114754,
+        "Com_delete": 1.031639344262295,
+        "Com_commit": 8.05704918032787,
+        "Innodb_os_log_fsyncs": 17.58688524590164,
+        "Innodb_log_writes": 29.30327868852459,
+        "Innodb_log_waits": 0.0,
+        "Innodb_data_fsyncs": 20.233770491803277,
+        "Innodb_row_lock_waits": 0.0004918032786885246
+      },
+      "mysql_settings": {
+        "innodb_flush_log_at_trx_commit": 1,
+        "sync_binlog": 1,
+        "log_bin": 1,
+        "innodb_flush_log_at_timeout": 1,
+        "general_log": 0,
+        "version": "8.0.46"
+      },
+      "resources": {
+        "containers": {
+          "cadence-fm-benchmark-frontend-1": {
+            "average_cpu_cores": 0.2955491782462277,
+            "cgroup_version": "v2",
+            "cpu_seconds": 14.959924,
+            "final_cpu_ns": 15597566000,
+            "initial_cpu_ns": 637642000,
+            "peak_cgroup_anon_bytes": 30466048,
+            "peak_cgroup_file_bytes": 16384,
+            "peak_cgroup_memory_bytes": 32280576,
+            "peak_process_rss_bytes": 84447232
+          },
+          "cadence-fm-benchmark-history-1": {
+            "average_cpu_cores": 0.6694302709849654,
+            "cgroup_version": "v2",
+            "cpu_seconds": 33.884804,
+            "final_cpu_ns": 34583442000,
+            "initial_cpu_ns": 698638000,
+            "peak_cgroup_anon_bytes": 151736320,
+            "peak_cgroup_file_bytes": 4096,
+            "peak_cgroup_memory_bytes": 156516352,
+            "peak_process_rss_bytes": 205922304
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "average_cpu_cores": 0.22433711123755512,
+            "cgroup_version": "v2",
+            "cpu_seconds": 11.355356,
+            "final_cpu_ns": 12177914000,
+            "initial_cpu_ns": 822558000,
+            "peak_cgroup_anon_bytes": 30896128,
+            "peak_cgroup_file_bytes": 16384,
+            "peak_cgroup_memory_bytes": 35762176,
+            "peak_process_rss_bytes": 74866688
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "average_cpu_cores": 1.1144931249340688,
+            "cgroup_version": "v2",
+            "cpu_seconds": 56.412718,
+            "final_cpu_ns": 61774437000,
+            "initial_cpu_ns": 5361719000,
+            "peak_cgroup_anon_bytes": 587202560,
+            "peak_cgroup_file_bytes": 605540352,
+            "peak_cgroup_memory_bytes": 1214148608,
+            "peak_process_rss_bytes": 623620096
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "average_cpu_cores": 0.0034324181211414975,
+            "cgroup_version": "v2",
+            "cpu_seconds": 0.17374,
+            "final_cpu_ns": 440790000,
+            "initial_cpu_ns": 267050000,
+            "peak_cgroup_anon_bytes": 65191936,
+            "peak_cgroup_file_bytes": 12288,
+            "peak_cgroup_memory_bytes": 67190784,
+            "peak_process_rss_bytes": 96038912
+          }
+        },
+        "cpu_method": "exact delta of cumulative cgroup cpu usage counters",
+        "duration_seconds": 50.61737640000001,
+        "ended_at_utc": "2026-12-09T22:34:16.157438+00:00",
+        "interval_method": "start/end marker files",
+        "memory_method": "independent sampled peaks of cgroup total, anon and file (v1: total RSS and cache)",
+        "samples": 985,
+        "sampling_interval_seconds": 0.05,
+        "schema_version": 2,
+        "started_at_utc": "2026-12-09T22:33:25.540005+00:00"
+      },
+      "cgroup_extra": {
+        "after": {
+          "buildx_buildkit_builder-0374df1b-5883-4f3f-b1b9-13c749d0a9e30": {
+            "cpu_max": "max 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.00",
+                "total": "918371"
+              },
+              "some": {
+                "avg10": "0.00",
+                "avg300": "0.02",
+                "avg60": "0.00",
+                "total": "1571200"
+              }
+            },
+            "memory_bytes": 1766240256,
+            "nr_periods": 0,
+            "nr_throttled": 0,
+            "system_usec": 6202022,
+            "throttled_usec": 0,
+            "usage_usec": 13620586,
+            "user_usec": 7418564
+          },
+          "cadence-fm-benchmark-frontend-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "2.83",
+                "avg300": "0.39",
+                "avg60": "1.44",
+                "total": "1557924"
+              },
+              "some": {
+                "avg10": "2.90",
+                "avg300": "0.43",
+                "avg60": "1.56",
+                "total": "1626790"
+              }
+            },
+            "memory_bytes": 26230784,
+            "nr_periods": 539,
+            "nr_throttled": 0,
+            "system_usec": 3904411,
+            "throttled_usec": 0,
+            "usage_usec": 15597566,
+            "user_usec": 11693155
+          },
+          "cadence-fm-benchmark-history-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "7.29",
+                "avg300": "1.13",
+                "avg60": "4.06",
+                "total": "3918989"
+              },
+              "some": {
+                "avg10": "60.03",
+                "avg300": "9.22",
+                "avg60": "33.35",
+                "total": "30210913"
+              }
+            },
+            "memory_bytes": 154415104,
+            "nr_periods": 554,
+            "nr_throttled": 0,
+            "system_usec": 12987912,
+            "throttled_usec": 0,
+            "usage_usec": 34583619,
+            "user_usec": 21595707
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "2.50",
+                "avg300": "0.36",
+                "avg60": "1.31",
+                "total": "1464819"
+              },
+              "some": {
+                "avg10": "2.85",
+                "avg300": "0.40",
+                "avg60": "1.46",
+                "total": "1630386"
+              }
+            },
+            "memory_bytes": 35065856,
+            "nr_periods": 538,
+            "nr_throttled": 0,
+            "system_usec": 4908019,
+            "throttled_usec": 0,
+            "usage_usec": 12177914,
+            "user_usec": 7269895
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "cpu_max": "150000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "12.74",
+                "avg300": "2.03",
+                "avg60": "7.25",
+                "total": "6771922"
+              },
+              "some": {
+                "avg10": "28.87",
+                "avg300": "4.56",
+                "avg60": "16.32",
+                "total": "14838661"
+              }
+            },
+            "memory_bytes": 1214148608,
+            "nr_periods": 650,
+            "nr_throttled": 1,
+            "system_usec": 24620117,
+            "throttled_usec": 1714,
+            "usage_usec": 61774934,
+            "user_usec": 37154816
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.01",
+                "total": "62351"
+              },
+              "some": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.02",
+                "total": "72712"
+              }
+            },
+            "memory_bytes": 67153920,
+            "nr_periods": 300,
+            "nr_throttled": 0,
+            "system_usec": 220395,
+            "throttled_usec": 0,
+            "usage_usec": 440790,
+            "user_usec": 220395
+          }
+        },
+        "before": {
+          "buildx_buildkit_builder-0374df1b-5883-4f3f-b1b9-13c749d0a9e30": {
+            "cpu_max": "max 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.00",
+                "total": "914701"
+              },
+              "some": {
+                "avg10": "0.00",
+                "avg300": "0.03",
+                "avg60": "0.01",
+                "total": "1566680"
+              }
+            },
+            "memory_bytes": 1811566592,
+            "nr_periods": 0,
+            "nr_throttled": 0,
+            "system_usec": 6193987,
+            "throttled_usec": 0,
+            "usage_usec": 13582601,
+            "user_usec": 7388613
+          },
+          "cadence-fm-benchmark-frontend-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.36",
+                "avg300": "0.01",
+                "avg60": "0.06",
+                "total": "51812"
+              },
+              "some": {
+                "avg10": "0.36",
+                "avg300": "0.01",
+                "avg60": "0.06",
+                "total": "54178"
+              }
+            },
+            "memory_bytes": 23941120,
+            "nr_periods": 33,
+            "nr_throttled": 0,
+            "system_usec": 201841,
+            "throttled_usec": 0,
+            "usage_usec": 637659,
+            "user_usec": 435817
+          },
+          "cadence-fm-benchmark-history-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.18",
+                "avg300": "0.00",
+                "avg60": "0.03",
+                "total": "61596"
+              },
+              "some": {
+                "avg10": "1.64",
+                "avg300": "0.06",
+                "avg60": "0.32",
+                "total": "404199"
+              }
+            },
+            "memory_bytes": 62595072,
+            "nr_periods": 48,
+            "nr_throttled": 0,
+            "system_usec": 343155,
+            "throttled_usec": 0,
+            "usage_usec": 698677,
+            "user_usec": 355521
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.54",
+                "avg300": "0.02",
+                "avg60": "0.09",
+                "total": "82760"
+              },
+              "some": {
+                "avg10": "0.72",
+                "avg300": "0.02",
+                "avg60": "0.13",
+                "total": "101735"
+              }
+            },
+            "memory_bytes": 29786112,
+            "nr_periods": 32,
+            "nr_throttled": 0,
+            "system_usec": 396078,
+            "throttled_usec": 0,
+            "usage_usec": 822590,
+            "user_usec": 426511
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "cpu_max": "150000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.95",
+                "avg300": "0.03",
+                "avg60": "0.18",
+                "total": "233344"
+              },
+              "some": {
+                "avg10": "1.75",
+                "avg300": "0.07",
+                "avg60": "0.37",
+                "total": "417869"
+              }
+            },
+            "memory_bytes": 606142464,
+            "nr_periods": 144,
+            "nr_throttled": 1,
+            "system_usec": 2469108,
+            "throttled_usec": 1714,
+            "usage_usec": 5362012,
+            "user_usec": 2892903
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.18",
+                "avg300": "0.00",
+                "avg60": "0.03",
+                "total": "34844"
+              },
+              "some": {
+                "avg10": "0.36",
+                "avg300": "0.01",
+                "avg60": "0.06",
+                "total": "44732"
+              }
+            },
+            "memory_bytes": 66756608,
+            "nr_periods": 26,
+            "nr_throttled": 0,
+            "system_usec": 127590,
+            "throttled_usec": 0,
+            "usage_usec": 267050,
+            "user_usec": 139459
+          }
+        },
+        "delta": {
+          "buildx_buildkit_builder-0374df1b-5883-4f3f-b1b9-13c749d0a9e30": {
+            "nr_periods": 0,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 37985
+          },
+          "cadence-fm-benchmark-frontend-1": {
+            "nr_periods": 506,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 14959907
+          },
+          "cadence-fm-benchmark-history-1": {
+            "nr_periods": 506,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 33884942
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "nr_periods": 506,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 11355324
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "nr_periods": 506,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 56412922
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "nr_periods": 274,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 173740
+          }
+        }
+      },
+      "driver": {
+        "user_seconds": 7.01,
+        "system_seconds": 2.66,
+        "peak_rss_kib": 39016
+      },
+      "driver_allowed": "0-3"
+    },
+    "01-control-c128": {
+      "limits": {
+        "frontend": {
+          "container_id": "65107fdaf1df468f80a77a888b83d46ffe27d5b0704caa85e7ac3b8896474aad",
+          "container_name": "cadence-fm-benchmark-frontend-1",
+          "pid": 47562,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          }
+        },
+        "matching": {
+          "container_id": "6d44d0e3a7edcfab085a53f721ba54c99186c5e87777ebbb97ed7561d7d11888",
+          "container_name": "cadence-fm-benchmark-matching-1",
+          "pid": 47575,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          }
+        },
+        "history": {
+          "container_id": "414bc9465ee9c172e966cb318853dd763cf4e57d3de16119fb059d9ad97c3bde",
+          "container_name": "cadence-fm-benchmark-history-1",
+          "pid": 47280,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "0,1,2,3",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          },
+          "rendered_pool_settings": "maxIdleConns: 20\n                databaseName: cadence\n                databaseName: cadence_visibility"
+        },
+        "worker": {
+          "container_id": "80f26fb711bb9e790ba722215b42cc2b0c6d648b8cab6a18137d00e8fd125567",
+          "container_name": "cadence-fm-benchmark-worker-1",
+          "pid": 47564,
+          "image_id": "sha256:40c188336fedf12a1025e73eb892a975372296e151d44799e5e68c17ea5c8328",
+          "docker": {
+            "CpusetCpus": "",
+            "NanoCpus": 1000000000,
+            "Memory": 1468006400,
+            "MemorySwap": 1468006400,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "100000 100000",
+            "memory.max": "1468006400",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          }
+        },
+        "mysql": {
+          "container_id": "3116f81cbf5a0176178c04d1a92c2217807eba1494906231346a76f41b8dc066",
+          "container_name": "cadence-fm-benchmark-mysql-1",
+          "pid": 46936,
+          "image_id": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+          "docker": {
+            "CpusetCpus": "0,1,2,3",
+            "NanoCpus": 1500000000,
+            "Memory": 1887436800,
+            "MemorySwap": 1887436800,
+            "PidsLimit": 2048
+          },
+          "cgroup": {
+            "cpuset.cpus.effective": "0-3",
+            "cpu.max": "150000 100000",
+            "memory.max": "1887436800",
+            "memory.swap.max": "0",
+            "pids.max": "2048",
+            "Cpus_allowed_list:": "0-3"
+          },
+          "data_volume": "d52beb37469fc1c3b33ddb1285b312e698a0bc2952af8083dbac24f53dce0788",
+          "binary_sha256": "0cd129384163b5cfef7ac272dc1e7d8af2d106a0532d15f2c1abd336accf1f1d  /usr/sbin/mysqld"
+        }
+      },
+      "full_workflows_s": 122.98334617395925,
+      "middle_half_workflows_s": 125.16768573000539,
+      "latency_ms": {
+        "p50": 1253.558931,
+        "p95": 1451.848636,
+        "p99": 1544.889951
+      },
+      "measured_seconds": 48.787093429,
+      "successful": 6000,
+      "failed": 0,
+      "errors": [],
+      "mysql_counter_delta": {
+        "Bytes_sent": 131818389,
+        "Bytes_received": 145014307,
+        "Questions": 540511,
+        "Com_stmt_prepare": 7427,
+        "Com_stmt_execute": 427699,
+        "Com_select": 231008,
+        "Com_insert": 120389,
+        "Com_update": 61976,
+        "Com_delete": 6292,
+        "Com_commit": 48644,
+        "Innodb_os_log_fsyncs": 102683,
+        "Innodb_log_writes": 172512,
+        "Innodb_log_waits": 0,
+        "Innodb_data_fsyncs": 118149,
+        "Innodb_row_lock_waits": 0
+      },
+      "mysql_counters_per_start": {
+        "Bytes_sent": 21609.571967213116,
+        "Bytes_received": 23772.837213114755,
+        "Questions": 88.6083606557377,
+        "Com_stmt_prepare": 1.2175409836065574,
+        "Com_stmt_execute": 70.11459016393442,
+        "Com_select": 37.87016393442623,
+        "Com_insert": 19.735901639344263,
+        "Com_update": 10.16,
+        "Com_delete": 1.0314754098360657,
+        "Com_commit": 7.974426229508197,
+        "Innodb_os_log_fsyncs": 16.83327868852459,
+        "Innodb_log_writes": 28.28065573770492,
+        "Innodb_log_waits": 0.0,
+        "Innodb_data_fsyncs": 19.368688524590166,
+        "Innodb_row_lock_waits": 0.0
+      },
+      "mysql_settings": {
+        "innodb_flush_log_at_trx_commit": 1,
+        "sync_binlog": 1,
+        "log_bin": 1,
+        "innodb_flush_log_at_timeout": 1,
+        "general_log": 0,
+        "version": "8.0.46"
+      },
+      "resources": {
+        "containers": {
+          "cadence-fm-benchmark-frontend-1": {
+            "average_cpu_cores": 0.328559951126901,
+            "cgroup_version": "v2",
+            "cpu_seconds": 16.056861,
+            "final_cpu_ns": 16892892000,
+            "initial_cpu_ns": 836031000,
+            "peak_cgroup_anon_bytes": 30633984,
+            "peak_cgroup_file_bytes": 4096,
+            "peak_cgroup_memory_bytes": 32464896,
+            "peak_process_rss_bytes": 84078592
+          },
+          "cadence-fm-benchmark-history-1": {
+            "average_cpu_cores": 0.7249607428493355,
+            "cgroup_version": "v2",
+            "cpu_seconds": 35.429132,
+            "final_cpu_ns": 36223935000,
+            "initial_cpu_ns": 794803000,
+            "peak_cgroup_anon_bytes": 124084224,
+            "peak_cgroup_file_bytes": 16384,
+            "peak_cgroup_memory_bytes": 128241664,
+            "peak_process_rss_bytes": 177405952
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "average_cpu_cores": 0.24649606767205687,
+            "cgroup_version": "v2",
+            "cpu_seconds": 12.046365,
+            "final_cpu_ns": 12791337000,
+            "initial_cpu_ns": 744972000,
+            "peak_cgroup_anon_bytes": 30806016,
+            "peak_cgroup_file_bytes": 16384,
+            "peak_cgroup_memory_bytes": 36233216,
+            "peak_process_rss_bytes": 74645504
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "average_cpu_cores": 1.1902188592816132,
+            "cgroup_version": "v2",
+            "cpu_seconds": 58.166489,
+            "final_cpu_ns": 63291649000,
+            "initial_cpu_ns": 5125160000,
+            "peak_cgroup_anon_bytes": 582770688,
+            "peak_cgroup_file_bytes": 599298048,
+            "peak_cgroup_memory_bytes": 1202425856,
+            "peak_process_rss_bytes": 617484288
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "average_cpu_cores": 0.0038150280062835243,
+            "cgroup_version": "v2",
+            "cpu_seconds": 0.186442,
+            "final_cpu_ns": 528642000,
+            "initial_cpu_ns": 342200000,
+            "peak_cgroup_anon_bytes": 65372160,
+            "peak_cgroup_file_bytes": 8192,
+            "peak_cgroup_memory_bytes": 67387392,
+            "peak_process_rss_bytes": 96464896
+          }
+        },
+        "cpu_method": "exact delta of cumulative cgroup cpu usage counters",
+        "duration_seconds": 48.87041450100014,
+        "ended_at_utc": "2026-12-09T22:35:35.210312+00:00",
+        "interval_method": "start/end marker files",
+        "memory_method": "independent sampled peaks of cgroup total, anon and file (v1: total RSS and cache)",
+        "samples": 950,
+        "sampling_interval_seconds": 0.05,
+        "schema_version": 2,
+        "started_at_utc": "2026-12-09T22:34:46.339836+00:00"
+      },
+      "cgroup_extra": {
+        "after": {
+          "buildx_buildkit_builder-0374df1b-5883-4f3f-b1b9-13c749d0a9e30": {
+            "cpu_max": "max 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.00",
+                "total": "919380"
+              },
+              "some": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.00",
+                "total": "1572226"
+              }
+            },
+            "memory_bytes": 1766240256,
+            "nr_periods": 0,
+            "nr_throttled": 0,
+            "system_usec": 6204461,
+            "throttled_usec": 0,
+            "usage_usec": 13625943,
+            "user_usec": 7421481
+          },
+          "cadence-fm-benchmark-frontend-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "2.94",
+                "avg300": "0.43",
+                "avg60": "1.57",
+                "total": "1594932"
+              },
+              "some": {
+                "avg10": "2.95",
+                "avg300": "0.44",
+                "avg60": "1.60",
+                "total": "1665732"
+              }
+            },
+            "memory_bytes": 25915392,
+            "nr_periods": 524,
+            "nr_throttled": 0,
+            "system_usec": 3928322,
+            "throttled_usec": 0,
+            "usage_usec": 16892892,
+            "user_usec": 12964569
+          },
+          "cadence-fm-benchmark-history-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "10.42",
+                "avg300": "1.49",
+                "avg60": "5.49",
+                "total": "5182800"
+              },
+              "some": {
+                "avg10": "15.00",
+                "avg300": "2.15",
+                "avg60": "7.92",
+                "total": "7283036"
+              }
+            },
+            "memory_bytes": 127406080,
+            "nr_periods": 541,
+            "nr_throttled": 1,
+            "system_usec": 13154096,
+            "throttled_usec": 0,
+            "usage_usec": 36224140,
+            "user_usec": 23070043
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "2.94",
+                "avg300": "0.43",
+                "avg60": "1.57",
+                "total": "1605035"
+              },
+              "some": {
+                "avg10": "3.12",
+                "avg300": "0.48",
+                "avg60": "1.72",
+                "total": "1776050"
+              }
+            },
+            "memory_bytes": 35110912,
+            "nr_periods": 523,
+            "nr_throttled": 0,
+            "system_usec": 4875589,
+            "throttled_usec": 0,
+            "usage_usec": 12791337,
+            "user_usec": 7915747
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "cpu_max": "150000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "17.83",
+                "avg300": "2.67",
+                "avg60": "9.72",
+                "total": "8791907"
+              },
+              "some": {
+                "avg10": "28.66",
+                "avg300": "4.29",
+                "avg60": "15.62",
+                "total": "14052546"
+              }
+            },
+            "memory_bytes": 1202425856,
+            "nr_periods": 627,
+            "nr_throttled": 2,
+            "system_usec": 24845574,
+            "throttled_usec": 14904,
+            "usage_usec": 63291985,
+            "user_usec": 38446411
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.01",
+                "total": "76365"
+              },
+              "some": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.02",
+                "total": "91479"
+              }
+            },
+            "memory_bytes": 67104768,
+            "nr_periods": 317,
+            "nr_throttled": 0,
+            "system_usec": 257963,
+            "throttled_usec": 0,
+            "usage_usec": 528642,
+            "user_usec": 270679
+          }
+        },
+        "before": {
+          "buildx_buildkit_builder-0374df1b-5883-4f3f-b1b9-13c749d0a9e30": {
+            "cpu_max": "max 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.00",
+                "avg300": "0.00",
+                "avg60": "0.00",
+                "total": "919380"
+              },
+              "some": {
+                "avg10": "0.00",
+                "avg300": "0.01",
+                "avg60": "0.00",
+                "total": "1572226"
+              }
+            },
+            "memory_bytes": 1766240256,
+            "nr_periods": 0,
+            "nr_throttled": 0,
+            "system_usec": 6202906,
+            "throttled_usec": 0,
+            "usage_usec": 13622527,
+            "user_usec": 7419621
+          },
+          "cadence-fm-benchmark-frontend-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.54",
+                "avg300": "0.02",
+                "avg60": "0.09",
+                "total": "69451"
+              },
+              "some": {
+                "avg10": "0.54",
+                "avg300": "0.02",
+                "avg60": "0.09",
+                "total": "72809"
+              }
+            },
+            "memory_bytes": 24203264,
+            "nr_periods": 36,
+            "nr_throttled": 0,
+            "system_usec": 294507,
+            "throttled_usec": 0,
+            "usage_usec": 836400,
+            "user_usec": 541893
+          },
+          "cadence-fm-benchmark-history-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.18",
+                "avg300": "0.00",
+                "avg60": "0.03",
+                "total": "54642"
+              },
+              "some": {
+                "avg10": "0.36",
+                "avg300": "0.01",
+                "avg60": "0.06",
+                "total": "76917"
+              }
+            },
+            "memory_bytes": 34140160,
+            "nr_periods": 53,
+            "nr_throttled": 0,
+            "system_usec": 340746,
+            "throttled_usec": 0,
+            "usage_usec": 795416,
+            "user_usec": 454670
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.36",
+                "avg300": "0.01",
+                "avg60": "0.06",
+                "total": "60568"
+              },
+              "some": {
+                "avg10": "0.54",
+                "avg300": "0.02",
+                "avg60": "0.09",
+                "total": "78459"
+              }
+            },
+            "memory_bytes": 29798400,
+            "nr_periods": 34,
+            "nr_throttled": 0,
+            "system_usec": 340680,
+            "throttled_usec": 0,
+            "usage_usec": 744983,
+            "user_usec": 404302
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "cpu_max": "150000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.72",
+                "avg300": "0.02",
+                "avg60": "0.13",
+                "total": "197592"
+              },
+              "some": {
+                "avg10": "1.13",
+                "avg300": "0.04",
+                "avg60": "0.22",
+                "total": "279366"
+              }
+            },
+            "memory_bytes": 602079232,
+            "nr_periods": 139,
+            "nr_throttled": 0,
+            "system_usec": 2323311,
+            "throttled_usec": 0,
+            "usage_usec": 5125858,
+            "user_usec": 2802546
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "cpu_max": "100000 100000",
+            "cpu_pressure": {
+              "full": {
+                "avg10": "0.18",
+                "avg300": "0.00",
+                "avg60": "0.03",
+                "total": "37705"
+              },
+              "some": {
+                "avg10": "0.36",
+                "avg300": "0.01",
+                "avg60": "0.06",
+                "total": "52494"
+              }
+            },
+            "memory_bytes": 66715648,
+            "nr_periods": 30,
+            "nr_throttled": 0,
+            "system_usec": 165738,
+            "throttled_usec": 0,
+            "usage_usec": 342200,
+            "user_usec": 176462
+          }
+        },
+        "delta": {
+          "buildx_buildkit_builder-0374df1b-5883-4f3f-b1b9-13c749d0a9e30": {
+            "nr_periods": 0,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 3416
+          },
+          "cadence-fm-benchmark-frontend-1": {
+            "nr_periods": 488,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 16056492
+          },
+          "cadence-fm-benchmark-history-1": {
+            "nr_periods": 488,
+            "nr_throttled": 1,
+            "throttled_usec": 0,
+            "usage_usec": 35428724
+          },
+          "cadence-fm-benchmark-matching-1": {
+            "nr_periods": 489,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 12046354
+          },
+          "cadence-fm-benchmark-mysql-1": {
+            "nr_periods": 488,
+            "nr_throttled": 2,
+            "throttled_usec": 14904,
+            "usage_usec": 58166127
+          },
+          "cadence-fm-benchmark-worker-1": {
+            "nr_periods": 287,
+            "nr_throttled": 0,
+            "throttled_usec": 0,
+            "usage_usec": 186442
+          }
+        }
+      },
+      "driver": {
+        "user_seconds": 7.74,
+        "system_seconds": 2.66,
+        "peak_rss_kib": 40076
+      },
+      "driver_allowed": "0-3"
+    }
+  }
+}
