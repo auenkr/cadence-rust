@@ -32,14 +32,15 @@ jobs:
   e2e:
     if: github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 75
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/cadence-target
       CARGO_BUILD_JOBS: 2
       DOMAIN: cadence-samples
       CLI_FLAGS: --address 127.0.0.1:7833 --transport grpc --domain cadence-samples
       WORK: /tmp/cadence-sqlite
-      CONFIG_ZONE: ${{ inputs.dynamodb_workflow_store && 'native_dynamodb' || 'sqlite' }}
+      CONFIG_ZONE: sqlite
+      BASELINE_IMAGE: auenkr/server@sha256:468bec75e8f77da46b9ac565a495b2b6d32f08e8949a647ac6a5136a6f60d4c8
       DYNAMODB_WORKFLOW_STORE: ${{ inputs.dynamodb_workflow_store }}
     steps:
       - uses: actions/checkout@v5
@@ -227,25 +228,40 @@ jobs:
           done
           cat out/dynamodb-ready.log
           exit 1
-      - name: Start the four Rust services
-        env:
-          RUST_BACKTRACE: 1
-          RUST_LOG: info
+      - name: Start the published v0.5.0 Rust services against the Go SQLite schema
         run: |
-          cd $WORK
-          T=$CARGO_TARGET_DIR/debug
-          common="--root $WORK --env development --zone $CONFIG_ZONE"
-          nohup $T/cadence-history $common start --services history > $GITHUB_WORKSPACE/out/history.log 2>&1 &
-          sleep 5
-          nohup $T/cadence-server $common start --services matching > $GITHUB_WORKSPACE/out/matching.log 2>&1 &
-          sleep 5
-          nohup $T/cadence-server $common start --services frontend > $GITHUB_WORKSPACE/out/frontend.log 2>&1 &
-          for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/7833) 2>/dev/null && break; sleep 3; done
-          sleep 5
-          nohup $T/cadence-worker $common start --services worker > $GITHUB_WORKSPACE/out/worker.log 2>&1 &
-          sleep 5
-          pgrep -af "cadence-(server|history|worker)" | tee out-ps.txt
-          test "$(pgrep -fc "$T/cadence-")" = 4
+          set -euo pipefail
+          test "${{ inputs.mongodb_config_store || inputs.mongodb_visibility_store || inputs.mongodb_workflow_store || inputs.dynamodb_workflow_store }}" = false
+          printf '%s\n' "$BASELINE_IMAGE" > out/baseline-image.txt
+          docker pull "$BASELINE_IMAGE"
+          docker run -d --name cadence-sqlite-baseline --init --network host \
+            --memory 1800m --memory-swap 1800m --cpus 1.5 --pids-limit 2048 \
+            --user "$(id -u):$(id -g)" -e RUST_LOG=info \
+            -v "$WORK:$WORK" -v "$GITHUB_WORKSPACE/out:/evidence" -w "$WORK" \
+            --entrypoint /bin/bash "$BASELINE_IMAGE" -ec '
+              trap '\''kill $(jobs -p) 2>/dev/null || true; wait || true; exit 0'\'' TERM
+              common=(--root "$PWD" --env development --zone sqlite start --services)
+              /usr/local/bin/cadence-history "${common[@]}" history > /evidence/history.log 2>&1 &
+              sleep 5
+              /usr/local/bin/cadence-server-real "${common[@]}" matching > /evidence/matching.log 2>&1 &
+              sleep 5
+              /usr/local/bin/cadence-server-real "${common[@]}" frontend > /evidence/frontend.log 2>&1 &
+              for attempt in {1..60}; do
+                if (echo > /dev/tcp/127.0.0.1/7833) 2>/dev/null; then break; fi
+                sleep 3
+              done
+              /usr/local/bin/cadence-worker "${common[@]}" worker > /evidence/worker.log 2>&1 &
+              wait -n
+            '
+          for attempt in {1..60}; do
+            docker top cadence-sqlite-baseline -eo pid,args > out/baseline-processes.txt
+            if awk '$2 ~ /^\/usr\/local\/bin\/cadence-(server-real|history|worker)$/ {count++} END {exit count != 4}' out/baseline-processes.txt; then
+              docker exec cadence-sqlite-baseline sha256sum /usr/local/bin/cadence-server-real /usr/local/bin/cadence-history /usr/local/bin/cadence-worker | tee out/baseline-binaries.sha256
+              break
+            fi
+            sleep 3
+          done
+          test -s out/baseline-binaries.sha256
       - name: Persist dynamic config through the Frontend admin API
         if: inputs.mongodb_config_store
         run: |
@@ -325,7 +341,6 @@ jobs:
           echo $fail > $GITHUB_WORKSPACE/out/samples.exit
           test "$fail" = 0
       - name: Stop the SDK worker and enqueue a signal for recovery
-        if: inputs.mongodb_workflow_store || inputs.dynamodb_workflow_store
         run: |
           set -euo pipefail
           cli="$GITHUB_WORKSPACE/out/cadence-cli"
@@ -374,7 +389,8 @@ jobs:
         run: |
           trap 'echo $? > "$GITHUB_WORKSPACE/out/restart.exit"' EXIT
           T=$CARGO_TARGET_DIR/debug
-          pkill -f "$T/cadence-" || true
+          docker stop --time 30 cadence-sqlite-baseline || exit 1
+          stat -c '%n %i' "$WORK/cadence.db" "$WORK/cadence_visibility.db" | tee out/sqlite-before-upgrade.txt
           sleep 5
           if [[ "$MONGODB_VISIBILITY_STORE" == true ]]; then
             docker exec cadence-sqlite-mongodb mongosh --quiet --authenticationDatabase admin -u root -p cadence \
@@ -443,7 +459,10 @@ jobs:
             cmp "$GITHUB_WORKSPACE/out/mongodb-workflow-before-restart.json" \
               "$GITHUB_WORKSPACE/out/mongodb-workflow-after-restart.json" || exit 1
           fi
-          if [[ "$MONGODB_WORKFLOW_STORE" == true || "$DYNAMODB_WORKFLOW_STORE" == true ]]; then
+          stat -c '%n %i' "$WORK/cadence.db" "$WORK/cadence_visibility.db" | tee "$GITHUB_WORKSPACE/out/sqlite-after-upgrade.txt"
+          cmp "$GITHUB_WORKSPACE/out/sqlite-before-upgrade.txt" "$GITHUB_WORKSPACE/out/sqlite-after-upgrade.txt" || exit 1
+          test -s "$GITHUB_WORKSPACE/out/recovery-run-id.txt" || exit 1
+          if [[ -s "$GITHUB_WORKSPACE/out/recovery-run-id.txt" ]]; then
             nohup $T/cadence-worker $common start --services worker > "$GITHUB_WORKSPACE/out/worker-2.log" 2>&1 &
             (
               cd /tmp/cs
@@ -455,7 +474,7 @@ jobs:
                 "$cli" $CLI_FLAGS workflow show -w "$id" -r "$run_id" > "$GITHUB_WORKSPACE/out/recovery-history-after.txt" 2>&1
                 after=$(grep -ci DecisionTaskCompleted "$GITHUB_WORKSPACE/out/recovery-history-after.txt" || true)
                 if [[ "$after" -gt "$before" ]]; then
-                  printf 'Workflow %s run %s progressed after SDK worker, database, and service restart\n' "$id" "$run_id"
+                  printf 'Workflow %s run %s progressed after the v0.5.0 SQLite database was reopened by patched services\n' "$id" "$run_id"
                   exit 0
                 fi
                 sleep 2
@@ -495,6 +514,9 @@ jobs:
           pkill -f /tmp/cs/bin || true
           pkill -f "$CARGO_TARGET_DIR/debug/cadence-" || true
           tail -50 out/*.log || true
+      - name: Remove the v0.5.0 container
+        if: always()
+        run: docker rm -f cadence-sqlite-baseline || true
       - name: Remove the MongoDB container
         if: always() && (inputs.mongodb_config_store || inputs.mongodb_visibility_store || inputs.mongodb_workflow_store)
         run: |
