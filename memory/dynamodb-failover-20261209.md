@@ -10,4 +10,8 @@ The lane runs in `.github/workflows/dynamodb-failover.yml` on standard hosted Ac
 | --- | --- | --- |
 | [Workflow registration](https://github.com/auenkr/cadence-rust/actions/runs/48223637660) | `e1c65ea8b7663dd70274fe6762c69e2ecc184d90` | Workflow file validation failed before runner allocation. |
 | [First build](https://github.com/auenkr/cadence-rust/actions/runs/48223714239) | `cc87f73f2b356fdac8b696ec0c68be267379148a` | Superseded by a correction assigning distinct Frontend HTTP listener ports. |
-| [Two-cluster gate](https://github.com/auenkr/cadence-rust/actions/runs/48223816079) | `b92ee3c8f6198c26e1bd5f31c92fd902ae54d78d` | In progress. |
+| [First two-cluster startup](https://github.com/auenkr/cadence-rust/actions/runs/48223816079) | `b92ee3c8f6198c26e1bd5f31c92fd902ae54d78d` | Failed before RPCs. History and Frontend each joined the other two core seeds, then hit the 30-second Ringpop timeout waiting for the Worker seed. |
+| [Three-core-seed gate](https://github.com/auenkr/cadence-rust/actions/runs/48225021350) | `6c633a4ea96a14513279bff33ec6d9f9e0be0320` | In progress. |
+
+The first startup built `cadence-server` SHA256 `445604a44ed6601808a108ee9569669c57129ab99ef8e788ad977a3138478ffb`, `cadence-history` SHA256 `5c28d2f2f733fb58552a9809ff9b7c598bc4f91256707c8bf5814deabc5095d1`, and `cadence-worker` SHA256 `6602883b41ef40dafc3cdf16c5bc350785fd14391a93fabf34a8db70742df917`. Source History and Matching process hashes matched their binaries. The source Frontend exited during bootstrap and neither Worker nor the destination cluster reached launch verification.
+
