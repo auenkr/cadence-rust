@@ -16,8 +16,8 @@ use crate::{
     matching_postgres::outside_runtime,
     semaphores::{
         AcquireError, GrantOutcome, SemaphoreBucketPage, SemaphoreError, SemaphoreMetadata,
-        SemaphorePersistence, SemaphoreRow, DEFAULT_BUCKET_SIZE,
-        MAX_BUCKET_SIZE, SEMAPHORE_SCAN_PAGE_SIZE_MESSAGE,
+        SemaphorePersistence, SemaphoreRow, DEFAULT_BUCKET_SIZE, MAX_BUCKET_SIZE,
+        SEMAPHORE_SCAN_PAGE_SIZE_MESSAGE,
     },
     semaphores_native::{SemaphoreBucketPageBytes, SemaphorePersistenceBytes, SemaphoreRowBytes},
 };
@@ -337,48 +337,147 @@ impl SemaphorePersistenceBytes for MongoSemaphoreStore {
 
 #[async_trait]
 impl SemaphorePersistence for MongoSemaphoreStore {
-    async fn create_semaphore(&self, domain: &str, name: &str, size: i32, bucket_size: i32)
-        -> Result<SemaphoreMetadata, SemaphoreError> {
-        SemaphorePersistenceBytes::create_semaphore(self, &domain.into(), &name.into(), size, bucket_size).await
+    async fn create_semaphore(
+        &self,
+        domain: &str,
+        name: &str,
+        size: i32,
+        bucket_size: i32,
+    ) -> Result<SemaphoreMetadata, SemaphoreError> {
+        SemaphorePersistenceBytes::create_semaphore(
+            self,
+            &domain.into(),
+            &name.into(),
+            size,
+            bucket_size,
+        )
+        .await
     }
 
-    async fn get_semaphore_metadata(&self, domain: &str, name: &str) -> Result<SemaphoreMetadata, AcquireError> {
+    async fn get_semaphore_metadata(
+        &self,
+        domain: &str,
+        name: &str,
+    ) -> Result<SemaphoreMetadata, AcquireError> {
         SemaphorePersistenceBytes::get_semaphore_metadata(self, &domain.into(), &name.into()).await
     }
 
     async fn scan_semaphore_bucket(
-        &self, domain: &str, name: &str, bucket: i32, page_size: usize, token: Option<&[u8]>,
+        &self,
+        domain: &str,
+        name: &str,
+        bucket: i32,
+        page_size: usize,
+        token: Option<&[u8]>,
     ) -> Result<SemaphoreBucketPage, AcquireError> {
-        let page = SemaphorePersistenceBytes::scan_semaphore_bucket(self, &domain.into(), &name.into(), bucket, page_size, token).await?;
-        let rows = page.rows.into_iter().map(|row| match row {
-            SemaphoreRowBytes::Token { token_id, holder } => holder.into_utf8()
-                .map(|holder| SemaphoreRow::Token { token_id, holder }).map_err(internal),
-            SemaphoreRowBytes::Owner { owner_id, held_token } => owner_id.into_utf8()
-                .map(|owner_id| SemaphoreRow::Owner { owner_id, held_token }).map_err(internal),
-            SemaphoreRowBytes::Unknown => Ok(SemaphoreRow::Unknown),
-        }).collect::<Result<_, _>>()?;
-        Ok(SemaphoreBucketPage { rows, next_page_token: page.next_page_token })
+        let page = SemaphorePersistenceBytes::scan_semaphore_bucket(
+            self,
+            &domain.into(),
+            &name.into(),
+            bucket,
+            page_size,
+            token,
+        )
+        .await?;
+        let rows = page
+            .rows
+            .into_iter()
+            .map(|row| match row {
+                SemaphoreRowBytes::Token { token_id, holder } => holder
+                    .into_utf8()
+                    .map(|holder| SemaphoreRow::Token { token_id, holder })
+                    .map_err(internal),
+                SemaphoreRowBytes::Owner {
+                    owner_id,
+                    held_token,
+                } => owner_id
+                    .into_utf8()
+                    .map(|owner_id| SemaphoreRow::Owner {
+                        owner_id,
+                        held_token,
+                    })
+                    .map_err(internal),
+                SemaphoreRowBytes::Unknown => Ok(SemaphoreRow::Unknown),
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(SemaphoreBucketPage {
+            rows,
+            next_page_token: page.next_page_token,
+        })
     }
 
-    async fn get_semaphore_ownership_by_token(&self, domain: &str, name: &str, bucket: i32, token: i32)
-        -> Result<String, AcquireError> {
-        SemaphorePersistenceBytes::get_semaphore_ownership_by_token(self, &domain.into(), &name.into(), bucket, token)
-            .await?.into_utf8().map_err(internal)
+    async fn get_semaphore_ownership_by_token(
+        &self,
+        domain: &str,
+        name: &str,
+        bucket: i32,
+        token: i32,
+    ) -> Result<String, AcquireError> {
+        SemaphorePersistenceBytes::get_semaphore_ownership_by_token(
+            self,
+            &domain.into(),
+            &name.into(),
+            bucket,
+            token,
+        )
+        .await?
+        .into_utf8()
+        .map_err(internal)
     }
 
-    async fn get_semaphore_ownership_by_owner(&self, domain: &str, name: &str, bucket: i32, owner: &str)
-        -> Result<i32, AcquireError> {
-        SemaphorePersistenceBytes::get_semaphore_ownership_by_owner(self, &domain.into(), &name.into(), bucket, &owner.into()).await
+    async fn get_semaphore_ownership_by_owner(
+        &self,
+        domain: &str,
+        name: &str,
+        bucket: i32,
+        owner: &str,
+    ) -> Result<i32, AcquireError> {
+        SemaphorePersistenceBytes::get_semaphore_ownership_by_owner(
+            self,
+            &domain.into(),
+            &name.into(),
+            bucket,
+            &owner.into(),
+        )
+        .await
     }
 
-    async fn grant_semaphore_token(&self, domain: &str, name: &str, bucket: i32, token: i32, owner: &str)
-        -> Result<GrantOutcome, AcquireError> {
-        SemaphorePersistenceBytes::grant_semaphore_token(self, &domain.into(), &name.into(), bucket, token, &owner.into()).await
+    async fn grant_semaphore_token(
+        &self,
+        domain: &str,
+        name: &str,
+        bucket: i32,
+        token: i32,
+        owner: &str,
+    ) -> Result<GrantOutcome, AcquireError> {
+        SemaphorePersistenceBytes::grant_semaphore_token(
+            self,
+            &domain.into(),
+            &name.into(),
+            bucket,
+            token,
+            &owner.into(),
+        )
+        .await
     }
 
-    async fn release_semaphore_token(&self, domain: &str, name: &str, bucket: i32, token: i32, owner: &str)
-        -> Result<bool, AcquireError> {
-        SemaphorePersistenceBytes::release_semaphore_token(self, &domain.into(), &name.into(), bucket, token, &owner.into()).await
+    async fn release_semaphore_token(
+        &self,
+        domain: &str,
+        name: &str,
+        bucket: i32,
+        token: i32,
+        owner: &str,
+    ) -> Result<bool, AcquireError> {
+        SemaphorePersistenceBytes::release_semaphore_token(
+            self,
+            &domain.into(),
+            &name.into(),
+            bucket,
+            token,
+            &owner.into(),
+        )
+        .await
     }
 }
 

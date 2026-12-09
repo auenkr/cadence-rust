@@ -82,38 +82,64 @@ enum HistoryTaskDlqStore {
 }
 
 impl HistoryTaskDlqStore {
-    async fn insert_task(&self, p: DlqPartition<'_>, row: DlqTaskWrite<'_>) -> std::result::Result<(), PersistenceError> {
+    async fn insert_task(
+        &self,
+        p: DlqPartition<'_>,
+        row: DlqTaskWrite<'_>,
+    ) -> std::result::Result<(), PersistenceError> {
         match self {
             Self::Cassandra(store) => store.insert_task(p, row).await,
             Self::Mongo(store) => store.insert_task(p, row).await,
         }
     }
 
-    async fn read_tasks(&self, p: DlqPartition<'_>, min: DlqKey, max: DlqKey, size: i32, token: &[u8])
-        -> std::result::Result<(Vec<DlqTask>, Vec<u8>), PersistenceError> {
+    async fn read_tasks(
+        &self,
+        p: DlqPartition<'_>,
+        min: DlqKey,
+        max: DlqKey,
+        size: i32,
+        token: &[u8],
+    ) -> std::result::Result<(Vec<DlqTask>, Vec<u8>), PersistenceError> {
         match self {
             Self::Cassandra(store) => store.read_tasks(p, min, max, size, token).await,
             Self::Mongo(store) => store.read_tasks(p, min, max, size, token).await,
         }
     }
 
-    async fn delete_tasks(&self, p: DlqPartition<'_>, max: DlqKey) -> std::result::Result<(), PersistenceError> {
+    async fn delete_tasks(
+        &self,
+        p: DlqPartition<'_>,
+        max: DlqKey,
+    ) -> std::result::Result<(), PersistenceError> {
         match self {
             Self::Cassandra(store) => store.delete_tasks(p, max).await,
             Self::Mongo(store) => store.delete_tasks(p, max).await,
         }
     }
 
-    async fn read_acks(&self, shard: i32, domain: &str, scope: &str, name: &str)
-        -> std::result::Result<Vec<cadence_persistence::history_task_dlq_cassandra::DlqAck>, PersistenceError> {
+    async fn read_acks(
+        &self,
+        shard: i32,
+        domain: &str,
+        scope: &str,
+        name: &str,
+    ) -> std::result::Result<
+        Vec<cadence_persistence::history_task_dlq_cassandra::DlqAck>,
+        PersistenceError,
+    > {
         match self {
             Self::Cassandra(store) => store.read_acks(shard, domain, scope, name).await,
             Self::Mongo(store) => store.read_acks(shard, domain, scope, name).await,
         }
     }
 
-    async fn write_ack(&self, p: DlqPartition<'_>, key: DlqKey, if_not_exists: bool)
-        -> std::result::Result<(), PersistenceError> {
+    async fn write_ack(
+        &self,
+        p: DlqPartition<'_>,
+        key: DlqKey,
+        if_not_exists: bool,
+    ) -> std::result::Result<(), PersistenceError> {
         match self {
             Self::Cassandra(store) => store.write_ack(p, key, if_not_exists).await,
             Self::Mongo(store) => store.write_ack(p, key, if_not_exists).await,
@@ -139,7 +165,11 @@ impl CassandraHistoryTaskDlqManager {
         limiter: Option<Arc<PersistenceLimiter>>,
         encoding: Prop<String>,
     ) -> Self {
-        Self { store: HistoryTaskDlqStore::Mongo(store), limiter, encoding }
+        Self {
+            store: HistoryTaskDlqStore::Mongo(store),
+            limiter,
+            encoding,
+        }
     }
 
     fn allow(&self) -> Result<()> {

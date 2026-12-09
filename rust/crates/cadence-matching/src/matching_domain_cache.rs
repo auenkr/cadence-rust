@@ -172,7 +172,10 @@ impl DomainMetadataSource for cadence_persistence::mongodb::MongoDomainStore {
     }
 
     fn list_domains(
-        &self, page_size: usize, next_page_token: Option<&[u8]>, _timeout: Duration,
+        &self,
+        page_size: usize,
+        next_page_token: Option<&[u8]>,
+        _timeout: Duration,
     ) -> Result<DomainMetadataPage, DomainMetadataSourceError> {
         use cadence_persistence::matching_domain_metadata::GoSqlDomainPersistence;
         let page_size = i32::try_from(page_size)
@@ -182,14 +185,21 @@ impl DomainMetadataSource for cadence_persistence::mongodb::MongoDomainStore {
         for domain in &page.domains {
             validate_typed_domain_config(domain)?;
         }
-        Ok(DomainMetadataPage { domains: page.domains, next_page_token: page.next_page_token })
+        Ok(DomainMetadataPage {
+            domains: page.domains,
+            next_page_token: page.next_page_token,
+        })
     }
 
     fn get_domain(
-        &self, name: Option<&str>, id: Option<&str>, _timeout: Duration,
+        &self,
+        name: Option<&str>,
+        id: Option<&str>,
+        _timeout: Duration,
     ) -> Result<MatchingDomainMetadata, DomainMetadataSourceError> {
         use cadence_persistence::matching_domain_metadata::GoSqlDomainPersistence;
-        let domain = GoSqlDomainPersistence::get_domain(self, name, id).map_err(metadata_source_error)?;
+        let domain =
+            GoSqlDomainPersistence::get_domain(self, name, id).map_err(metadata_source_error)?;
         validate_typed_domain_config(&domain)?;
         Ok(domain)
     }

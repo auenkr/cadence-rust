@@ -141,7 +141,9 @@ impl WorkerService {
             }))
         };
         let domain_stores = crate::persistence::open_async_with_limiter(svc, limiter).await?;
-        if domain_stores.raw.history_sql_backend.is_some() || domain_stores.raw.history_mongodb.is_some() {
+        if domain_stores.raw.history_sql_backend.is_some()
+            || domain_stores.raw.history_mongodb.is_some()
+        {
             tasks.push(crate::replicator::purge::start(
                 domain_stores.domain_metadata.clone(),
                 stop_rx.clone(),
@@ -800,7 +802,8 @@ fn start_scanner(
         .bool("worker.historyScannerEnabled", false)
         .then(|| membership.history_resolver(svc.persistence.num_history_shards))
         .transpose()?;
-    let supports_task_list_scans = stores.raw.history_sql_backend.is_some() || stores.raw.history_mongodb.is_some();
+    let supports_task_list_scans =
+        stores.raw.history_sql_backend.is_some() || stores.raw.history_mongodb.is_some();
     let mut handles = start_shard_scanners(
         svc,
         stores,

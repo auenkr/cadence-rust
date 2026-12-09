@@ -226,15 +226,20 @@ pub async fn open_configured_semaphore_stores(
                 let nosql = nosql.clone();
                 move || {
                     let db = open_mongodb(&nosql)?;
-                    let store = Arc::new(cadence_persistence::mongodb::MongoSemaphoreStore::open(&db)?);
+                    let store = Arc::new(cadence_persistence::mongodb::MongoSemaphoreStore::open(
+                        &db,
+                    )?);
                     let waiters = cadence_persistence::semaphore_tasks::SemaphoreTaskManager::new(
                         cadence_persistence::mongodb::MongoSemaphoreTaskStore::open(&db)?,
                     );
                     Ok(ConfiguredSemaphoreStores {
-                        legacy: store.clone(), native: store, waiters: Some(Arc::new(waiters)),
+                        legacy: store.clone(),
+                        native: store,
+                        waiters: Some(Arc::new(waiters)),
                     })
                 }
-            }).await?;
+            })
+            .await?;
         }
         if nosql.plugin_name != "cassandra" {
             anyhow::bail!("Matching NoSQL persistence does not support plugin {:?}; supported plugin is cassandra", nosql.plugin_name);
@@ -317,7 +322,8 @@ pub fn open_configured_default_store(
         read_closed_executions_v2,
     )?;
     if let Some(config) = persistence.mongodb_visibility_config()?.filter(|_| {
-        persistence.default_store != persistence.visibility_store || stores.mongodb_visibility.is_none()
+        persistence.default_store != persistence.visibility_store
+            || stores.mongodb_visibility.is_none()
     }) {
         let database = open_mongodb(config)?;
         let visibility = Arc::new(cadence_persistence::mongodb::MongoVisibilityStore::open(
@@ -330,9 +336,15 @@ pub fn open_configured_default_store(
     Ok(stores)
 }
 
-fn open_mongodb(config: &crate::config::NosqlConfig) -> anyhow::Result<cadence_persistence::mongodb::MongoDb> {
+fn open_mongodb(
+    config: &crate::config::NosqlConfig,
+) -> anyhow::Result<cadence_persistence::mongodb::MongoDb> {
     cadence_persistence::mongodb::MongoDb::connect(
-        &config.hosts, config.port, &config.user, &config.password, &config.keyspace,
+        &config.hosts,
+        config.port,
+        &config.user,
+        &config.password,
+        &config.keyspace,
     )
 }
 
@@ -342,7 +354,8 @@ fn open_mongodb_default_store(
 ) -> anyhow::Result<ConfiguredMatchingStores> {
     use cadence_persistence::{mongodb::*, sqlblobs::Encoding};
     let db = open_mongodb(config)?;
-    let executions = MongoExecutionStore::open(&db, Encoding::ThriftRW)?.with_target_cluster(active_cluster);
+    let executions =
+        MongoExecutionStore::open(&db, Encoding::ThriftRW)?.with_target_cluster(active_cluster);
     let history_v2 = MongoHistoryV2Store::open(&db, Encoding::ThriftRW)?;
     let history_node_store = Arc::new(executions.history_node_store(history_v2.clone()));
     let visibility = Arc::new(MongoVisibilityStore::open(&db)?);
@@ -354,8 +367,10 @@ fn open_mongodb_default_store(
         task_dlq: MongoHistoryTaskDlqStore::open(&db)?,
         semaphores: Arc::new(MongoSemaphoreStore::open(&db)?),
     };
-    let task_store = Arc::new(MongoMatchingTaskStore::open(&db, BlobEncoding::ThriftRW)?
-        .with_config_store(db.config_bindings()?));
+    let task_store = Arc::new(
+        MongoMatchingTaskStore::open(&db, BlobEncoding::ThriftRW)?
+            .with_config_store(db.config_bindings()?),
+    );
     Ok(ConfiguredMatchingStores {
         task_store: task_store.clone(),
         native_task_store: task_store,

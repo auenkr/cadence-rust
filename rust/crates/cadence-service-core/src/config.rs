@@ -976,19 +976,29 @@ pub struct ShardedNosqlConfig {
 
 impl PersistenceConfig {
     pub fn validate_mongodb_roles(&self) -> Result<(), MongoDatastoreError> {
-        if self.datastores.get(&self.advanced_visibility_store)
+        if self
+            .datastores
+            .get(&self.advanced_visibility_store)
             .and_then(|store| store.nosql.as_ref())
-            .is_some_and(|nosql| nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME) {
+            .is_some_and(|nosql| nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME)
+        {
             return Err(MongoDatastoreError::UnsupportedRole {
-                store: self.advanced_visibility_store.clone(), role: "advancedVisibilityStore",
+                store: self.advanced_visibility_store.clone(),
+                role: "advancedVisibilityStore",
             });
         }
         let visibility = self.mongodb_visibility_config()?;
-        if self.datastores.get(&self.default_store).and_then(|store| store.nosql.as_ref())
+        if self
+            .datastores
+            .get(&self.default_store)
+            .and_then(|store| store.nosql.as_ref())
             .is_some_and(|nosql| nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME)
-            && !self.visibility_store.is_empty() && visibility.is_none() {
+            && !self.visibility_store.is_empty()
+            && visibility.is_none()
+        {
             return Err(MongoDatastoreError::UnsupportedRole {
-                store: self.visibility_store.clone(), role: "visibilityStore",
+                store: self.visibility_store.clone(),
+                role: "visibilityStore",
             });
         }
         Ok(())

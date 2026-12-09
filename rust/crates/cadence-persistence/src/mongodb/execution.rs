@@ -67,7 +67,10 @@ impl MongoExecutionStore {
         self
     }
 
-    pub fn history_node_store(&self, history: super::MongoHistoryV2Store) -> super::MongoHistoryNodeStore {
+    pub fn history_node_store(
+        &self,
+        history: super::MongoHistoryV2Store,
+    ) -> super::MongoHistoryNodeStore {
         super::MongoHistoryNodeStore::new(history, self.workflow.clone())
     }
 

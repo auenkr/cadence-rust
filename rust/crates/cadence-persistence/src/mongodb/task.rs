@@ -135,13 +135,16 @@ impl MongoMatchingTaskStore {
 
 impl MatchingTaskStore for MongoMatchingTaskStore {
     fn fetch_latest_config(
-        &self, row_type: i32,
+        &self,
+        row_type: i32,
     ) -> std::result::Result<Option<crate::config_store::ConfigStoreRow>, String> {
         MatchingTaskStoreBytes::fetch_latest_config(self, row_type)
     }
 
     fn insert_config(
-        &self, row_type: i32, row: &crate::config_store::ConfigStoreRow,
+        &self,
+        row_type: i32,
+        row: &crate::config_store::ConfigStoreRow,
     ) -> std::result::Result<(), crate::config_store::ConfigWriteError> {
         MatchingTaskStoreBytes::insert_config(self, row_type, row)
     }
@@ -408,18 +411,26 @@ fn driver_error(error: DriverError) -> E {
 
 impl MatchingTaskStoreBytes for MongoMatchingTaskStore {
     fn fetch_latest_config(
-        &self, row_type: i32,
+        &self,
+        row_type: i32,
     ) -> std::result::Result<Option<crate::config_store::ConfigStoreRow>, String> {
-        let (fetch, _) = self.config.as_ref().ok_or_else(|| "MongoDB cluster configuration store is unavailable".to_owned())?;
+        let (fetch, _) = self
+            .config
+            .as_ref()
+            .ok_or_else(|| "MongoDB cluster configuration store is unavailable".to_owned())?;
         fetch(row_type)
     }
 
     fn insert_config(
-        &self, row_type: i32, row: &crate::config_store::ConfigStoreRow,
+        &self,
+        row_type: i32,
+        row: &crate::config_store::ConfigStoreRow,
     ) -> std::result::Result<(), crate::config_store::ConfigWriteError> {
-        let (_, insert) = self.config.as_ref().ok_or_else(|| crate::config_store::ConfigWriteError::Other(
-            "MongoDB cluster configuration store is unavailable".into(),
-        ))?;
+        let (_, insert) = self.config.as_ref().ok_or_else(|| {
+            crate::config_store::ConfigWriteError::Other(
+                "MongoDB cluster configuration store is unavailable".into(),
+            )
+        })?;
         insert(row_type, row)
     }
 
