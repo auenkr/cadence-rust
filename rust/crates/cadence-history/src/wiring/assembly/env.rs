@@ -138,13 +138,17 @@ async fn open_dynamo_execution_store(
         }
         Ok((
             Arc::new(DynamoShardStore::new(table.clone())),
-            Arc::new(DynamoExecutionStore::new(table).with_queue_scope(0, active_cluster.to_owned())),
+            Arc::new(
+                DynamoExecutionStore::new(table).with_queue_scope(0, active_cluster.to_owned()),
+            ),
         ))
     }
     #[cfg(not(feature = "dynamodb"))]
     {
         let _ = (config, active_cluster);
-        anyhow::bail!("historyExecutionDynamoDB requires a cadence-history build with the dynamodb feature")
+        anyhow::bail!(
+            "historyExecutionDynamoDB requires a cadence-history build with the dynamodb feature"
+        )
     }
 }
 
@@ -300,7 +304,9 @@ impl HistoryEnv {
             )
         };
         let (shard_rows, executions) = match history_execution_dynamodb {
-            Some(dynamo) => open_dynamo_execution_store(dynamo, &cluster.current_cluster_name).await?,
+            Some(dynamo) => {
+                open_dynamo_execution_store(dynamo, &cluster.current_cluster_name).await?
+            }
             None => (shard_rows, executions),
         };
         let visibility = super::visibility_wiring::build_visibility_writer(
