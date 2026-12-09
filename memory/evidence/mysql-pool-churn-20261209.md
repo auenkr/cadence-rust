@@ -1,6 +1,6 @@
 # v0.5.1 MySQL connection churn
 
-Run [48324180622](https://github.com/auenkr/cadence-rust/actions/runs/48324180622) at `5084943abe12b70cb00f7719a8d5a2b773c4eac3` failed before workload at the hosted Python import check. Run [48324451897](https://github.com/auenkr/cadence-rust/actions/runs/48324451897) at `8048654a2` reruns the diagnostic with the capture command corrected. Frozen run 48296733316 is independent.
+Run [48324180622](https://github.com/auenkr/cadence-rust/actions/runs/48324180622) at `5084943abe12b70cb00f7719a8d5a2b773c4eac3` failed before workload at the hosted Python import check. Run [48324451897](https://github.com/auenkr/cadence-rust/actions/runs/48324451897) at `8048654a2787172a5117b2f59c86e0c9833f92b3` reruns the diagnostic with the capture command corrected. Frozen run 48296733316 is independent.
 
 ## Source audit
 
@@ -20,3 +20,7 @@ gh workflow run frontend-matching-benchmark.yml --ref t3/mysql-pool-churn \
 ```
 
 The harness takes MySQL global counters, account lifetime and current connection totals, selected account statement counts, packet-limit digests, and rendered store limit fields at the workload boundary. It leaves the general log and Performance Schema consumers unchanged. Socket opens and disconnects are physical MySQL counts. Prepared executions and statements on already connected hosts indicate reuse but cannot give an exact Cadence checkout total or assign every disconnect to a reason. Account snapshots exclude non-Cadence diagnostic and health-check hosts when reporting service totals. CPU and memory follow the existing SDK-marker-based collector. Account snapshots include warmup and post-measurement history reads.
+
+## Remaining SQL work
+
+The old c128 digest has 2,440 History appends and 2,440 shard-range ownership reads for 400 starts. The 2,039 existing-execution updates each have an execution next-event read and a current-execution read/update. Across those workloads `INSERT INTO history_node` is the highest-frequency individual write. It usually commits independently in autocommit, while the execution mutation commits its branch of current, execution, timer and transfer rows in a separate fenced transaction. The cumulative digest cannot rank these statements by CPU or separate commit wait from SQL execution. The earlier current-row candidate removed roughly four prepared executions per workflow and worsened p99 at c16/c64. The next attribution target is durable History append plus fenced mutation work per completed workflow, with statement counts and append/transaction/commit elapsed time measured separately. Preserve the shard and event fences, durable append ordering and transaction boundaries. [Append implementation](../../rust/crates/cadence-persistence/src/sql_history_store.rs) · [Mutation implementation](../../rust/crates/cadence-persistence/src/sql_workflow_store.rs) · [Prior paired SQL experiment](https://github.com/auenkr/cadence-rust/blob/45179692f9d7dafdb46c01ce7288ab2988f5874e/memory/evidence/history-mysql-current-row-20261209.md)
