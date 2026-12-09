@@ -9,6 +9,6 @@ services:
     image: cadence-go:ci
   cadence-cluster1:
     build: !reset null
-    image: cadence-mixed-history:ci
+    image: ${CLUSTER1_IMAGE:-cadence-mixed-history:ci}
     environment:
       RUST_LOG: warn,cadence_history::engine::start_workflow_execution=info

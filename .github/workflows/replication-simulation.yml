@@ -12,9 +12,13 @@ on:
         description: Run Rust History only on cluster1, with pinned Go peers
         type: boolean
         default: false
+      go_baseline:
+        description: Run the mixed topology with pinned Go History on cluster1
+        type: boolean
+        default: false
 
 concurrency:
-  group: replication-sim-${{ github.ref }}${{ inputs.mixed_history && '-mixed-history' || '' }}
+  group: replication-sim-${{ github.ref }}${{ inputs.go_baseline && '-go-baseline' || inputs.mixed_history && '-mixed-history' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -27,10 +31,14 @@ jobs:
       matrix:
         scenario: ${{ fromJSON(inputs.scenarios) }}
     steps:
+      - name: Validate topology
+        if: inputs.go_baseline && inputs.mixed_history
+        run: exit 1
       - uses: actions/checkout@v4
         with:
           submodules: recursive
       - run: scripts/go-overlay.sh
+        if: '!inputs.go_baseline && !inputs.mixed_history'
       - uses: actions/setup-go@v5
         with:
           go-version-file: go/go.mod
@@ -43,13 +51,20 @@ jobs:
           git -C /tmp/gobuild add -A >/dev/null
           git -C /tmp/gobuild -c user.email=ci@example.com -c user.name=ci commit -qm ci
           docker build -f /tmp/gobuild/Dockerfile --target cadence-auto-setup -t cadence-go:ci /tmp/gobuild > out/go-build.log 2>&1 || { tail -40 out/go-build.log; exit 1; }
-      - name: Build the Rust image and selected simulation image
+      - name: Record reference and scenario
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          git rev-parse HEAD > out/head-sha.txt
+          git -C go rev-parse HEAD > out/go-head-sha.txt
+          sha256sum "go/simulation/replication/testdata/replication_simulation_${SCENARIO}.yaml" \
+            "go/config/dynamicconfig/replication_simulation_${SCENARIO}.yml" > out/scenario.sha256
+      - name: Build the selected Rust simulation image
+        if: '!inputs.go_baseline'
         env:
           MIXED_HISTORY: ${{ inputs.mixed_history }}
         run: |
           set -o pipefail
-          git rev-parse HEAD > out/head-sha.txt
-          git -C go rev-parse HEAD > out/go-head-sha.txt
           if [[ "$MIXED_HISTORY" == true ]]; then
             docker build -f tests/replication/Dockerfile.mixed-history -t cadence-mixed-history:ci . \
               > out/rust-build.log 2>&1 || { tail -40 out/rust-build.log; exit 1; }
@@ -69,14 +84,16 @@ jobs:
         env:
           SCENARIO: ${{ matrix.scenario }}
           MIXED_HISTORY: ${{ inputs.mixed_history }}
+          GO_BASELINE: ${{ inputs.go_baseline }}
         run: |
           cd go
           override=rust-override.yml
-          if [[ "$MIXED_HISTORY" == true ]]; then override=mixed-history-override.yml; fi
           simulation_timeout=240s
-          if [[ "$MIXED_HISTORY" == true && "$SCENARIO" == child_failover_activeactive ]]; then
-            simulation_timeout=300s
+          if [[ "$MIXED_HISTORY" == true || "$GO_BASELINE" == true ]]; then
+            override=mixed-history-override.yml
+            if [[ "$SCENARIO" == child_failover_activeactive ]]; then simulation_timeout=300s; fi
           fi
+          if [[ "$GO_BASELINE" == true ]]; then export CLUSTER1_IMAGE=cadence-go:ci; fi
           files=(-f docker/github_actions/docker-compose-local-replication-simulation.yml -f "../tests/replication/$override")
           export DOCKERFILE_SUFFIX=
           trap 'docker compose "${files[@]}" down --volumes --remove-orphans' EXIT
@@ -86,6 +103,7 @@ jobs:
             --rm --remove-orphans --service-ports --use-aliases replication-simulator \
             bash -o pipefail -c 'go test -timeout "$1" -run "^TestReplicationSimulation$" -count 1 -v github.com/uber/cadence/simulation/replication | tee test.log' _ "$simulation_timeout" || result=$?
           docker compose "${files[@]}" logs cadence-cluster0 cadence-cluster1 > ../out/clusters.log 2>&1 || result=1
+          docker compose "${files[@]}" logs cadence-worker0 cadence-worker1 > ../out/workers.log 2>&1
           if [[ -f test.log ]]; then
             cp test.log ../out/test.log
             sed -n '/Simulation Summary/,/End of Simulation Summary/p' test.log
