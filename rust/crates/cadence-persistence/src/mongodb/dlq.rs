@@ -188,18 +188,37 @@ impl MongoReplicationDlqStore {
         exclusive_max: i64,
         page_size: i32,
     ) -> Result<u64, E> {
-        self.delete_matching(shard_id, source_cluster,
-            doc! { "$gte": inclusive_min, "$lt": exclusive_max }, page_size).await
+        self.delete_matching(
+            shard_id,
+            source_cluster,
+            doc! { "$gte": inclusive_min, "$lt": exclusive_max },
+            page_size,
+        )
+        .await
     }
 
     pub(super) async fn range_delete_through(
-        &self, shard_id: i32, source_cluster: String, inclusive_max: i64, page_size: i32,
+        &self,
+        shard_id: i32,
+        source_cluster: String,
+        inclusive_max: i64,
+        page_size: i32,
     ) -> Result<u64, E> {
-        self.delete_matching(shard_id, source_cluster, doc! { "$lte": inclusive_max }, page_size).await
+        self.delete_matching(
+            shard_id,
+            source_cluster,
+            doc! { "$lte": inclusive_max },
+            page_size,
+        )
+        .await
     }
 
     async fn delete_matching(
-        &self, shard_id: i32, source_cluster: String, bounds: Document, page_size: i32,
+        &self,
+        shard_id: i32,
+        source_cluster: String,
+        bounds: Document,
+        page_size: i32,
     ) -> Result<u64, E> {
         let store = self.clone();
         blocking(

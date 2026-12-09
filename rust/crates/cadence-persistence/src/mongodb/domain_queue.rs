@@ -181,8 +181,11 @@ impl MongoDomainQueue {
                     return Ok(());
                 }
                 *level = id;
-                let levels: Document = metadata.ack_levels.into_iter()
-                    .map(|(cluster, level)| (cluster, Bson::Int64(level))).collect();
+                let levels: Document = metadata
+                    .ack_levels
+                    .into_iter()
+                    .map(|(cluster, level)| (cluster, Bson::Int64(level)))
+                    .collect();
                 self.metadata
                     .update_one(
                         doc! { "_id": queue_type },

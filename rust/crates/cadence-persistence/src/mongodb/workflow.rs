@@ -411,17 +411,31 @@ impl MongoWorkflowStore {
         request: SelectWorkflowTimerTasksRequest,
     ) -> Result<Vec<HistoryTaskKey>, PersistenceError> {
         let id = run_id_doc(&parse_workflow_key(
-            request.shard_id, &request.domain_id, &request.workflow_id, &request.run_id,
+            request.shard_id,
+            &request.domain_id,
+            &request.workflow_id,
+            &request.run_id,
         )?);
         let state = self.state.clone();
-        blocking(move || {
-            let filter = doc! { "run": id, "entry.kind": "WorkflowTimer" };
-            let mut timers = WorkflowSnapshot::default();
-            for row in state.find(filter).sort(doc! { "position": 1 }).run().map_err(history_driver_error)? {
-                row.map_err(history_driver_error)?.entry.restore(&mut timers);
-            }
-            Ok(timers.workflow_timer_tasks)
-        }, internal).await
+        blocking(
+            move || {
+                let filter = doc! { "run": id, "entry.kind": "WorkflowTimer" };
+                let mut timers = WorkflowSnapshot::default();
+                for row in state
+                    .find(filter)
+                    .sort(doc! { "position": 1 })
+                    .run()
+                    .map_err(history_driver_error)?
+                {
+                    row.map_err(history_driver_error)?
+                        .entry
+                        .restore(&mut timers);
+                }
+                Ok(timers.workflow_timer_tasks)
+            },
+            internal,
+        )
+        .await
     }
 
     pub async fn list_concrete_executions(
@@ -546,21 +560,36 @@ impl MongoWorkflowStore {
     ) -> Result<Option<DataBlob>, PersistenceError> {
         let id = run_id_doc(&key);
         transaction(&self.client, |session| {
-            if let Some(row) = self.policies.find_one(doc! { "_id": &id })
-                .session(&mut *session).run()? {
+            if let Some(row) = self
+                .policies
+                .find_one(doc! { "_id": &id })
+                .session(&mut *session)
+                .run()?
+            {
                 return Ok(Some(row.policy.into()));
             }
-            let row = self.executions.find_one(doc! { "_id": &id }).session(session).run()?;
+            let row = self
+                .executions
+                .find_one(doc! { "_id": &id })
+                .session(session)
+                .run()?;
             let Some(row) = row.filter(|row| !row.policy_stored_separately) else {
                 return Ok(None);
             };
-            Ok(decode_run(row, key.clone()).map_err(DriverError::custom)?
-                .execution_info.active_cluster_selection_policy)
-        }).map_err(history_driver_error)
+            Ok(decode_run(row, key.clone())
+                .map_err(DriverError::custom)?
+                .execution_info
+                .active_cluster_selection_policy)
+        })
+        .map_err(history_driver_error)
     }
 
     pub async fn get_active_cluster_selection_policy(
-        &self, shard_id: i32, domain_id: &str, workflow_id: &str, run_id: &str,
+        &self,
+        shard_id: i32,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
     ) -> Result<Option<DataBlob>, PersistenceError> {
         let key = parse_workflow_key(shard_id, domain_id, workflow_id, run_id)?;
         let store = self.clone();
@@ -568,18 +597,42 @@ impl MongoWorkflowStore {
     }
 
     pub async fn delete_active_cluster_selection_policy(
-        &self, shard_id: i32, domain_id: &str, workflow_id: &str, run_id: &str,
+        &self,
+        shard_id: i32,
+        domain_id: &str,
+        workflow_id: &str,
+        run_id: &str,
     ) -> Result<(), PersistenceError> {
-        let id = run_id_doc(&parse_workflow_key(shard_id, domain_id, workflow_id, run_id)?);
+        let id = run_id_doc(&parse_workflow_key(
+            shard_id,
+            domain_id,
+            workflow_id,
+            run_id,
+        )?);
         let store = self.clone();
-        blocking(move || transaction(&store.client, |session| {
-            store.executions.update_one(
-                doc! { "_id": &id },
-                doc! { "$set": { "policy_stored_separately": true } },
-            ).session(&mut *session).run()?;
-            store.policies.delete_one(doc! { "_id": &id }).session(session).run()?;
-            Ok(())
-        }).map_err(history_driver_error), internal).await
+        blocking(
+            move || {
+                transaction(&store.client, |session| {
+                    store
+                        .executions
+                        .update_one(
+                            doc! { "_id": &id },
+                            doc! { "$set": { "policy_stored_separately": true } },
+                        )
+                        .session(&mut *session)
+                        .run()?;
+                    store
+                        .policies
+                        .delete_one(doc! { "_id": &id })
+                        .session(session)
+                        .run()?;
+                    Ok(())
+                })
+                .map_err(history_driver_error)
+            },
+            internal,
+        )
+        .await
     }
 
     pub async fn update_workflow_execution(
@@ -975,10 +1028,13 @@ impl MongoWorkflowStore {
                 Err(error) => return Err(error),
             }
             if let Some(policy) = &info.active_cluster_selection_policy {
-                self.policies.insert_one(PolicyRow {
-                    id: run.id.clone(),
-                    policy: policy.into(),
-                }).session(&mut *session).run()?;
+                self.policies
+                    .insert_one(PolicyRow {
+                        id: run.id.clone(),
+                        policy: policy.into(),
+                    })
+                    .session(&mut *session)
+                    .run()?;
             }
         } else {
             let updated = self

@@ -81,7 +81,12 @@ impl MongoHistoryTaskStore {
     }
 
     pub async fn create_history_tasks(&self, request: CreateHistoryTasksRequest) -> Result<(), E> {
-        self.insert_tasks(request.shard_id, Some(request.range_id), request.tasks_by_category).await
+        self.insert_tasks(
+            request.shard_id,
+            Some(request.range_id),
+            request.tasks_by_category,
+        )
+        .await
     }
 
     pub(super) async fn insert_tasks(
@@ -222,18 +227,31 @@ impl MongoHistoryTaskStore {
         if keys.is_empty() {
             return Ok(());
         }
-        let alternatives = keys.into_iter().map(|(task_id, visibility_nanos)| {
-            let timestamp = if scheduled { visibility_nanos } else { 0 };
-            doc! { "timestamp_key": timestamp, "task_id": task_id }
-        }).collect::<Vec<_>>();
-        let filter = doc! { "shard_id": shard_id, "category_id": category.category_id, "$or": alternatives };
+        let alternatives = keys
+            .into_iter()
+            .map(|(task_id, visibility_nanos)| {
+                let timestamp = if scheduled { visibility_nanos } else { 0 };
+                doc! { "timestamp_key": timestamp, "task_id": task_id }
+            })
+            .collect::<Vec<_>>();
+        let filter =
+            doc! { "shard_id": shard_id, "category_id": category.category_id, "$or": alternatives };
         let store = self.clone();
-        blocking(move || {
-            transaction(&store.client, |session| {
-                store.tasks.delete_many(filter.clone()).session(session).run()?;
-                Ok(())
-            }).map_err(history_driver_error)
-        }, internal).await
+        blocking(
+            move || {
+                transaction(&store.client, |session| {
+                    store
+                        .tasks
+                        .delete_many(filter.clone())
+                        .session(session)
+                        .run()?;
+                    Ok(())
+                })
+                .map_err(history_driver_error)
+            },
+            internal,
+        )
+        .await
     }
 
     pub async fn range_complete(&self, request: HistoryTaskQuery) -> Result<u64, E> {
