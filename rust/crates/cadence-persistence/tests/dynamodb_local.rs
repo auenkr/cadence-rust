@@ -269,7 +269,10 @@ async fn recover_history_delete(history: &dyn GoHistoryV2Store) {
     let mut token = Vec::new();
     let mut branches = Vec::new();
     loop {
-        let page = history.get_all_history_tree_branches(0, 1, token).await.unwrap();
+        let page = history
+            .get_all_history_tree_branches(0, 1, token)
+            .await
+            .unwrap();
         assert!(page.branches.len() <= 1);
         branches.extend(page.branches);
         token = page.next_page_token;
@@ -288,7 +291,10 @@ async fn recover_history_delete(history: &dyn GoHistoryV2Store) {
         Err(PersistenceError::InvalidArgument(_))
     ));
 
-    let root = HistoryBranchRequest { page_size: 10, ..history_request() };
+    let root = HistoryBranchRequest {
+        page_size: 10,
+        ..history_request()
+    };
     let (first, second) = tokio::join!(
         history.delete_history_branch(root.clone()),
         history.delete_history_branch(root.clone()),
@@ -299,11 +305,17 @@ async fn recover_history_delete(history: &dyn GoHistoryV2Store) {
     assert_eq!(branches.len(), 1);
     assert_eq!(branches[0].branch_id, FORK);
     assert_eq!(
-        history.read_history_branch(root.clone()).await.unwrap().nodes,
+        history
+            .read_history_branch(root.clone())
+            .await
+            .unwrap()
+            .nodes,
         vec![event(1, EventType::WorkflowExecutionStarted)]
     );
     assert!(matches!(
-        history.fork_history_branch(root.clone(), 2, OTHER_TREE.into()).await,
+        history
+            .fork_history_branch(root.clone(), 2, OTHER_TREE.into())
+            .await,
         Err(PersistenceError::EntityNotExists(_))
     ));
     history
@@ -313,9 +325,21 @@ async fn recover_history_delete(history: &dyn GoHistoryV2Store) {
         })
         .await
         .unwrap();
-    assert!(history.get_history_tree(root.clone()).await.unwrap().is_empty());
-    assert!(history.read_history_branch(root).await.unwrap().nodes.is_empty());
-    let remaining = history.get_all_history_tree_branches(0, 10, Vec::new()).await.unwrap();
+    assert!(history
+        .get_history_tree(root.clone())
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(history
+        .read_history_branch(root)
+        .await
+        .unwrap()
+        .nodes
+        .is_empty());
+    let remaining = history
+        .get_all_history_tree_branches(0, 10, Vec::new())
+        .await
+        .unwrap();
     assert_eq!(remaining.branches.len(), 1);
     assert_eq!(remaining.branches[0].tree_id, OTHER_TREE);
 }

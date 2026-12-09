@@ -5,8 +5,7 @@ use uuid::Uuid;
 use crate::history_branch;
 use crate::history_contract::{
     DataBlob, GoHistoryV2Store, HistoryBranchPage, HistoryBranchRequest, HistoryTreeBranch,
-    HistoryTreeInfo, HistoryTreePage,
-    PersistenceError as Error,
+    HistoryTreeInfo, HistoryTreePage, PersistenceError as Error,
 };
 use crate::history_sql::{decode_history_tree_info, encode_history_tree_info};
 use crate::sqlblobs::Encoding;
@@ -255,8 +254,7 @@ impl DynamoHistoryEvents {
         // The exclusive intent keeps the branch catalog stable until the
         // tombstone commits. Restarting recomputes the same physical cutoffs.
         let branches = self.get_history_tree(request.clone()).await?;
-        let Some(target) = branches.iter().find(|row| row.branch_id == branch_id)
-        else {
+        let Some(target) = branches.iter().find(|row| row.branch_id == branch_id) else {
             // A concurrent retry completed this same deletion.
             return Ok(());
         };
@@ -270,7 +268,9 @@ impl DynamoHistoryEvents {
                 // Cassandra leaves a live ancestor for its own deletion.
                 break;
             }
-            let shared = referred.get(&range.branch_id).filter(|_| branches.len() > 1);
+            let shared = referred
+                .get(&range.branch_id)
+                .filter(|_| branches.len() > 1);
             let min = shared.copied().unwrap_or(range.begin_node_id);
             if !self
                 .delete_nodes(&pk, &generation, uuid(&range.branch_id)?, min)
@@ -314,7 +314,12 @@ impl DynamoHistoryEvents {
 
     async fn begin_delete(&self, pk: &str, branch: &str) -> Result<Option<String>> {
         for _ in 0..4 {
-            if let Some(intent) = self.table.get(pk, DELETE_INTENT).await.map_err(history_error)? {
+            if let Some(intent) = self
+                .table
+                .get(pk, DELETE_INTENT)
+                .await
+                .map_err(history_error)?
+            {
                 let owner = get_str(&intent, "branch").map_err(history_error)?;
                 if owner == branch {
                     let generation = get_str(&intent, "generation").map_err(history_error)?;
@@ -327,7 +332,11 @@ impl DynamoHistoryEvents {
             intent.insert("branch".into(), string(branch));
             intent.insert("generation".into(), string(&generation));
             let acquire = self.table.insert(intent).map_err(history_error)?;
-            match self.table.transact(vec![self.check_branch(pk, branch)?, acquire]).await {
+            match self
+                .table
+                .transact(vec![self.check_branch(pk, branch)?, acquire])
+                .await
+            {
                 Ok(()) => return Ok(Some(generation)),
                 Err(error) if error.canceled_at(0) => return Ok(None),
                 Err(error) if error.canceled_at(1) => continue,
@@ -350,10 +359,7 @@ impl DynamoHistoryEvents {
                 .query(pk)
                 .key_condition_expression("pk = :pk AND sk BETWEEN :lower AND :upper")
                 .expression_attribute_values(":lower", string(node_key(branch, min, i64::MAX)))
-                .expression_attribute_values(
-                    ":upper",
-                    string(node_key(branch, i64::MAX, i64::MIN)),
-                )
+                .expression_attribute_values(":upper", string(node_key(branch, i64::MAX, i64::MIN)))
                 .projection_expression("sk")
                 .limit(DELETE_BATCH)
                 .send()
@@ -403,7 +409,9 @@ impl DynamoHistoryEvents {
             .build()
             .map_err(DynamoError::from)
             .map_err(history_error)?;
-        Ok(TransactWriteItem::builder().condition_check(condition).build())
+        Ok(TransactWriteItem::builder()
+            .condition_check(condition)
+            .build())
     }
 
     fn encode_branch(&self, pk: &str, sk: &str, request: &HistoryBranchRequest) -> Result<Item> {
@@ -443,7 +451,10 @@ impl GoHistoryV2Store for DynamoHistoryEvents {
         Self::append_history_nodes(self, request).await
     }
 
-    async fn read_history_branch(&self, request: HistoryBranchRequest) -> Result<HistoryBranchPage> {
+    async fn read_history_branch(
+        &self,
+        request: HistoryBranchRequest,
+    ) -> Result<HistoryBranchPage> {
         Self::read_history_branch(self, request).await
     }
 
@@ -460,7 +471,10 @@ impl GoHistoryV2Store for DynamoHistoryEvents {
         self.delete_branch(request).await
     }
 
-    async fn get_history_tree(&self, request: HistoryBranchRequest) -> Result<Vec<HistoryTreeBranch>> {
+    async fn get_history_tree(
+        &self,
+        request: HistoryBranchRequest,
+    ) -> Result<Vec<HistoryTreeBranch>> {
         Self::get_history_tree(self, request).await
     }
 
@@ -471,7 +485,9 @@ impl GoHistoryV2Store for DynamoHistoryEvents {
         next_page_token: Vec<u8>,
     ) -> Result<HistoryTreePage> {
         if page_size <= 0 {
-            return Err(Error::InvalidArgument("history page size must be positive".into()));
+            return Err(Error::InvalidArgument(
+                "history page size must be positive".into(),
+            ));
         }
         let mut cursor = if next_page_token.is_empty() {
             None
