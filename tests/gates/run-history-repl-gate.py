@@ -88,6 +88,8 @@ keys = ['A_FE', 'A_FE_GRPC', 'A_HIST', 'A_HIST_GRPC', 'A_MATCH', 'A_MATCH_GRPC',
         'B_FE', 'B_FE_GRPC', 'B_HIST', 'B_HIST_GRPC', 'B_MATCH', 'B_MATCH_GRPC', 'B_WORKER', 'B_PPROF1', 'B_PPROF2', 'B_PPROF3', 'B_PPROF4']
 if args.worker_rebalance:
     keys.append('A_FE_METRICS')
+if args.dynamodb_failover:
+    keys.extend(['A_FE_HTTP', 'B_FE_HTTP'])
 socks = [socket.socket() for _ in keys]
 for s in socks:
     s.bind(('127.0.0.1', 0))
@@ -1228,21 +1230,23 @@ def dynamodb_failover_gate():
         'frontend': (args.rust_server_binary, 'FE_GRPC'),
         'worker': (args.rust_worker_binary, 'WORKER'),
     }
+    clusters = {}
     for side in 'BA':
         cluster = work / f'cluster-{side.lower()}'
+        clusters[side] = cluster
         config = cluster / 'config'
         config.mkdir(parents=True)
         (config / 'base.yaml').write_text((root / 'go/config/base.yaml').read_text())
         (config / 'development.yaml').write_text(rust_yaml(side))
-        for service, (binary, _) in services.items():
-            start(f'{side}-{service}', [binary, '--root', cluster, '--env', 'development',
-                                       'start', '--services', service],
-                  env={**os.environ, 'RUST_LOG': 'info'})
-
     hashes = {}
     for side in 'BA':
         for service, (binary, port) in services.items():
             name = f'{side}-{service}'
+            command = [binary, '--root', clusters[side], '--env', 'development',
+                       'start', '--services', service]
+            if service == 'frontend':
+                command.extend(['--port', P[f'{side}_FE_HTTP']])
+            start(name, command, env={**os.environ, 'RUST_LOG': 'info'})
             ready = wait_port(P[f'{side}_{port}'], 90, name)
             record(f'{name}-ready', ready, f'exit={procs[name].poll()}')
             if not ready:
@@ -1282,7 +1286,8 @@ def dynamodb_failover_gate():
         for side, table in DYNAMODB_TABLES.items():
             scan = subprocess.run(
                 ['aws', 'dynamodb', 'scan', '--table-name', table, '--consistent-read',
-                 '--projection-expression', 'pk, sk, revision, acks', '--output', 'json'],
+                 '--projection-expression', 'pk, sk, #revision, acks',
+                 '--expression-attribute-names', '{"#revision":"revision"}', '--output', 'json'],
                 capture_output=True, text=True, timeout=25,
             )
             snapshots[side] = (json.loads(scan.stdout)['Items'] if scan.returncode == 0
