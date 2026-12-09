@@ -34,3 +34,20 @@ gh workflow run frontend-matching-benchmark.yml --ref t3/optimize-history-sql-th
   -f requests=3000 -f warmup=100 -f repetitions=2 -f concurrency=128 -f mysql_args=none \
   -f fresh_build=true -f control_ref=5d022cca4602d2961c3c402b9270002bf6ee0c7c
 ```
+
+## Verified statement attribution at idle 20
+
+[Run 48342433947](https://github.com/auenkr/cadence-rust/actions/runs/48342433947) passed. The extraction matched the hosted JSON byte for byte, SHA256 `89166f8203e42931c6fa79ec1da4a0fb5885e3a47c2dc1a9f8e2472cc24305b0`. It includes binary and image hashes, exact pool configuration, and resource stats. The published image completed 2,000 of 2,000 measured workflows at c128 with zero errors, 73.55 full-window and 72.76 middle-half workflows/s, p95 2,421 ms and p99 2,494 ms. MySQL and History used 16.92 and 10.08 CPU-s per 1,000 successes. MySQL recorded 139,887 prepared executions, 1,917 prepares and 17,236 explicit commits. [Raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48342433947/artifacts/16303834461) · [Verified extraction](v051-throughput/history-idle20-sql.json)
+
+| Recurring operation | Calls observed | Summed server elapsed (s) |
+| --- | ---: | ---: |
+| History node insert | 12,745 | 19.292 |
+| Shard range shared read | 12,750 | 1.859 |
+| Execution next-event exclusive read | 10,671 | 1.954 |
+| Execution update | 10,671 | 2.929 |
+| Current execution exclusive read | 10,671 | 2.016 |
+| Current execution update | 10,671 | 2.024 |
+| History tree insert | 2,074 | 0.394 |
+| Default-store explicit COMMIT | 17,222 | 28.311 |
+
+Prepared rows are lower bounds from the selected statements still installed at the ending snapshot. The 2,100 combined measured and warmup starts explain roughly six observed appends and five updates per started workflow. The explicit COMMIT row is a digest count across default-store callers, including other services. The node insert timer combines inserts within new-branch transactions and independent autocommit appends. It does not isolate I/O time inside the statement or the autocommit durability cost. The server reported two row-lock waits totaling 1 ms and no redo log-buffer waits. Appends and execution updates carry the serialized write payloads while the repeated fence reads each have a small parameter set.
