@@ -627,15 +627,17 @@ fn matching_task(id: i64, size: usize) -> AllocatedTaskBytes {
 async fn leave_matching_stage(client: &Client) {
     let string = |value: &str| AttributeValue::S(value.into());
     let number = |value: i64| AttributeValue::N(value.to_string());
-    let keys = |pk: &str, sk: &str| std::collections::HashMap::from([
-        ("pk".into(), string(pk)),
-        ("sk".into(), string(sk)),
-    ]);
+    let keys = |pk: &str, sk: &str| {
+        std::collections::HashMap::from([("pk".into(), string(pk)), ("sk".into(), string(sk))])
+    };
     let queue = matching_key();
     let mut identity = queue.domain_id.as_bytes().to_vec();
     identity.extend_from_slice(&queue.task_type.to_be_bytes());
     identity.extend_from_slice(queue.name.as_bytes());
-    let digest: String = openssl::sha::sha256(&identity).iter().map(|byte| format!("{byte:02x}")).collect();
+    let digest: String = openssl::sha::sha256(&identity)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     let task = keys(&format!("matching#{digest}"), "task#8000000000000079");
     let mut row = task.clone();
     row.insert("stage".into(), string("interrupted-fixture"));
@@ -644,15 +646,29 @@ async fn leave_matching_stage(client: &Client) {
     guard.insert("phase".into(), string("pending"));
     guard.insert("created".into(), number(1));
     let mut refs = keys("matching-stage#interrupted-fixture", "0000000000000000");
-    refs.insert("rows".into(), AttributeValue::L(vec![AttributeValue::M(task)]));
+    refs.insert(
+        "rows".into(),
+        AttributeValue::L(vec![AttributeValue::M(task)]),
+    );
     for item in [guard, row, refs] {
-        client.put_item().table_name(TEST_TABLE).set_item(Some(item)).send().await.unwrap();
+        client
+            .put_item()
+            .table_name(TEST_TABLE)
+            .set_item(Some(item))
+            .send()
+            .await
+            .unwrap();
     }
 }
 
 async fn write_matching(store: &DynamoMatchingTaskStore) {
     let key = matching_key();
-    assert_eq!(MatchingTaskStoreBytes::lease(store, &key, 0, 0, 1).unwrap().range_id, 1);
+    assert_eq!(
+        MatchingTaskStoreBytes::lease(store, &key, 0, 0, 1)
+            .unwrap()
+            .range_id,
+        1
+    );
     let (a, b) = tokio::join!(
         tokio::task::spawn_blocking({
             let (store, key) = (store.clone(), key.clone());
@@ -665,9 +681,17 @@ async fn write_matching(store: &DynamoMatchingTaskStore) {
     );
     let (a, b) = (a.unwrap(), b.unwrap());
     assert_ne!(a.is_ok(), b.is_ok());
-    assert!(matches!(a.and(b), Err(MatchingTaskStoreBytesError::ConditionFailed { .. })));
-    let inputs = (1..=105).map(|id| matching_task(id, if id <= 15 { 300_000 } else { 0 })).collect::<Vec<_>>();
-    let batch = inputs.iter().map(|task| (key.domain_id, task)).collect::<Vec<_>>();
+    assert!(matches!(
+        a.and(b),
+        Err(MatchingTaskStoreBytesError::ConditionFailed { .. })
+    ));
+    let inputs = (1..=105)
+        .map(|id| matching_task(id, if id <= 15 { 300_000 } else { 0 }))
+        .collect::<Vec<_>>();
+    let batch = inputs
+        .iter()
+        .map(|task| (key.domain_id, task))
+        .collect::<Vec<_>>();
     assert!(matches!(
         MatchingTaskStoreBytes::create_tasks_with_domains(store, &key, 1, 4, &batch[..1]),
         Err(MatchingTaskStoreBytesError::ConditionFailed { .. })
@@ -679,11 +703,27 @@ async fn write_matching(store: &DynamoMatchingTaskStore) {
     let (a, b) = tokio::join!(
         tokio::task::spawn_blocking({
             let (store, key, other) = (store.clone(), key.clone(), other.clone());
-            move || MatchingTaskStoreBytes::create_tasks_with_domains(&store, &key, 2, 5, &[(key.domain_id, &other)])
+            move || {
+                MatchingTaskStoreBytes::create_tasks_with_domains(
+                    &store,
+                    &key,
+                    2,
+                    5,
+                    &[(key.domain_id, &other)],
+                )
+            }
         }),
         tokio::task::spawn_blocking({
             let (store, key, other) = (store.clone(), key.clone(), other.clone());
-            move || MatchingTaskStoreBytes::create_tasks_with_domains(&store, &key, 2, 7, &[(key.domain_id, &other)])
+            move || {
+                MatchingTaskStoreBytes::create_tasks_with_domains(
+                    &store,
+                    &key,
+                    2,
+                    7,
+                    &[(key.domain_id, &other)],
+                )
+            }
         }),
     );
     let (a, b) = (a.unwrap(), b.unwrap());
@@ -691,33 +731,92 @@ async fn write_matching(store: &DynamoMatchingTaskStore) {
     for error in [a, b].into_iter().filter_map(Result::err) {
         assert!(error.is_transient(), "{error}");
     }
-    MatchingTaskStoreBytes::create_tasks_with_domains(store, &key, 2, 9, &[(key.domain_id, &other)]).unwrap();
+    MatchingTaskStoreBytes::create_tasks_with_domains(
+        store,
+        &key,
+        2,
+        9,
+        &[(key.domain_id, &other)],
+    )
+    .unwrap();
     let conflict = matching_task(105, 1);
     let other_domain = Uuid::max();
-    let lower = TaskListKeyBytes { domain_id: other_domain, ..key.clone() };
+    let lower = TaskListKeyBytes {
+        domain_id: other_domain,
+        ..key.clone()
+    };
     let negative = (-16..0).map(|id| matching_task(id, 0)).collect::<Vec<_>>();
-    let mut conflicting = negative.iter().map(|task| (key.domain_id, task)).collect::<Vec<_>>();
+    let mut conflicting = negative
+        .iter()
+        .map(|task| (key.domain_id, task))
+        .collect::<Vec<_>>();
     conflicting.push((key.domain_id, &conflict));
-    assert!(MatchingTaskStoreBytes::create_tasks_with_domains(store, &key, 2, 9, &conflicting).is_err());
-    assert_eq!(MatchingTaskStoreBytes::task_list_size(store, &key, i64::MIN).unwrap(), 106);
-    assert_eq!(MatchingTaskStoreBytes::task_list_size(store, &lower, i64::MIN).unwrap(), 0);
-    assert_eq!(MatchingTaskStoreBytes::complete_tasks_less_than(store, &key, 50, 5).unwrap(), 5);
+    assert!(
+        MatchingTaskStoreBytes::create_tasks_with_domains(store, &key, 2, 9, &conflicting).is_err()
+    );
+    assert_eq!(
+        MatchingTaskStoreBytes::task_list_size(store, &key, i64::MIN).unwrap(),
+        106
+    );
+    assert_eq!(
+        MatchingTaskStoreBytes::task_list_size(store, &lower, i64::MIN).unwrap(),
+        0
+    );
+    assert_eq!(
+        MatchingTaskStoreBytes::complete_tasks_less_than(store, &key, 50, 5).unwrap(),
+        5
+    );
     MatchingTaskStoreBytes::complete_task(store, &key, 6).unwrap();
     MatchingTaskStoreBytes::create_tasks_with_domains(store, &key, 2, 12, &batch).unwrap();
-    assert_eq!(MatchingTaskStoreBytes::task_list_size(store, &key, i64::MIN).unwrap(), 100);
+    assert_eq!(
+        MatchingTaskStoreBytes::task_list_size(store, &key, i64::MIN).unwrap(),
+        100
+    );
 
-    let legacy_key = TaskListKey { domain_id: key.domain_id, name: "matching-utf8".into(), task_type: 1 };
+    let legacy_key = TaskListKey {
+        domain_id: key.domain_id,
+        name: "matching-utf8".into(),
+        task_type: 1,
+    };
     let lease = MatchingTaskStore::lease(store, &legacy_key, 1, 0, 1).unwrap();
-    MatchingTaskStore::update_task_list(store, &legacy_key, lease.range_id, TaskListData {
-        ack_level: 49,
-        kind: 1,
-        ..Default::default()
-    }, 19).unwrap();
-    let task = AllocatedTask { task_id: 50, data: TaskData { workflow_id: "cross-domain".into(), ..Default::default() } };
-    MatchingTaskStore::create_tasks_with_domains(store, &legacy_key, 1, 20, &[(other_domain, &task)]).unwrap();
-    assert!(MatchingTaskStore::get_tasks(store, &legacy_key, 0, 100, 10).unwrap().is_empty());
-    let orphan_key = TaskListKey { domain_id: other_domain, ..legacy_key.clone() };
-    assert_eq!(MatchingTaskStore::get_tasks(store, &orphan_key, 0, 100, 10).unwrap(), vec![task]);
+    MatchingTaskStore::update_task_list(
+        store,
+        &legacy_key,
+        lease.range_id,
+        TaskListData {
+            ack_level: 49,
+            kind: 1,
+            ..Default::default()
+        },
+        19,
+    )
+    .unwrap();
+    let task = AllocatedTask {
+        task_id: 50,
+        data: TaskData {
+            workflow_id: "cross-domain".into(),
+            ..Default::default()
+        },
+    };
+    MatchingTaskStore::create_tasks_with_domains(
+        store,
+        &legacy_key,
+        1,
+        20,
+        &[(other_domain, &task)],
+    )
+    .unwrap();
+    assert!(MatchingTaskStore::get_tasks(store, &legacy_key, 0, 100, 10)
+        .unwrap()
+        .is_empty());
+    let orphan_key = TaskListKey {
+        domain_id: other_domain,
+        ..legacy_key.clone()
+    };
+    assert_eq!(
+        MatchingTaskStore::get_tasks(store, &orphan_key, 0, 100, 10).unwrap(),
+        vec![task]
+    );
     let orphans = MatchingTaskStore::get_orphan_tasks(store, 2).unwrap();
     assert_eq!(orphans.len(), 1);
     assert_eq!(orphans[0].key, orphan_key);
@@ -727,23 +826,58 @@ async fn write_matching(store: &DynamoMatchingTaskStore) {
 fn read_matching(store: &DynamoMatchingTaskStore) {
     let key = matching_key();
     let rows = MatchingTaskStoreBytes::get_tasks(store, &key, 0, 200, 200).unwrap();
-    assert_eq!(rows.iter().map(|task| task.task_id).collect::<Vec<_>>(), (7..=105).chain([120]).collect::<Vec<_>>());
+    assert_eq!(
+        rows.iter().map(|task| task.task_id).collect::<Vec<_>>(),
+        (7..=105).chain([120]).collect::<Vec<_>>()
+    );
     assert_eq!(rows[0], matching_task(7, 300_000));
-    assert_eq!(MatchingTaskStoreBytes::lease(store, &key, 0, 0, 21).unwrap().range_id, 3);
+    assert_eq!(
+        MatchingTaskStoreBytes::lease(store, &key, 0, 0, 21)
+            .unwrap()
+            .range_id,
+        3
+    );
     let task = matching_task(121, 0);
     assert!(matches!(
-        MatchingTaskStoreBytes::create_tasks_with_domains(store, &key, 2, 21, &[(key.domain_id, &task)]),
+        MatchingTaskStoreBytes::create_tasks_with_domains(
+            store,
+            &key,
+            2,
+            21,
+            &[(key.domain_id, &task)]
+        ),
         Err(MatchingTaskStoreBytesError::ConditionFailed { .. })
     ));
     assert!(MatchingTaskStoreBytes::delete_task_list(store, &key, 2).is_err());
     MatchingTaskStoreBytes::delete_task_list(store, &key, 3).unwrap();
-    assert_eq!(MatchingTaskStoreBytes::lease(store, &key, 0, 0, 22).unwrap().range_id, 4);
-    assert!(MatchingTaskStoreBytes::update_task_list(store, &key, 3, Default::default(), 23).is_err());
+    assert_eq!(
+        MatchingTaskStoreBytes::lease(store, &key, 0, 0, 22)
+            .unwrap()
+            .range_id,
+        4
+    );
+    assert!(
+        MatchingTaskStoreBytes::update_task_list(store, &key, 3, Default::default(), 23).is_err()
+    );
     store.reap_expired_stages(2).unwrap();
     store.reap_expired_stages(2).unwrap();
-    MatchingTaskStoreBytes::create_tasks_with_domains(store, &key, 4, 23, &[(key.domain_id, &task)]).unwrap();
-    assert_eq!(MatchingTaskStoreBytes::get_tasks(store, &key, 120, 200, 2).unwrap(), vec![task]);
-    let legacy_key = TaskListKey { domain_id: key.domain_id, name: "matching-utf8".into(), task_type: 1 };
+    MatchingTaskStoreBytes::create_tasks_with_domains(
+        store,
+        &key,
+        4,
+        23,
+        &[(key.domain_id, &task)],
+    )
+    .unwrap();
+    assert_eq!(
+        MatchingTaskStoreBytes::get_tasks(store, &key, 120, 200, 2).unwrap(),
+        vec![task]
+    );
+    let legacy_key = TaskListKey {
+        domain_id: key.domain_id,
+        name: "matching-utf8".into(),
+        task_type: 1,
+    };
     let list = MatchingTaskStore::get_task_list(store, &legacy_key).unwrap();
     assert_eq!(list.data.ack_level, 49);
     assert_eq!(list.data.last_updated_nanos, 19);
@@ -751,10 +885,15 @@ fn read_matching(store: &DynamoMatchingTaskStore) {
     let page = MatchingTaskStore::list_task_list(store, 1, None).unwrap();
     assert_eq!(page.items.len(), 1);
     assert_eq!(page.items[0].key, legacy_key);
-    let orphan_key = TaskListKey { domain_id: Uuid::max(), ..legacy_key };
+    let orphan_key = TaskListKey {
+        domain_id: Uuid::max(),
+        ..legacy_key
+    };
     MatchingTaskStore::complete_task(store, &orphan_key, 50).unwrap();
     MatchingTaskStore::complete_task(store, &orphan_key, 50).unwrap();
-    assert!(MatchingTaskStore::get_orphan_tasks(store, 2).unwrap().is_empty());
+    assert!(MatchingTaskStore::get_orphan_tasks(store, 2)
+        .unwrap()
+        .is_empty());
     assert!(matches!(
         MatchingTaskStore::get_task_list(store, &orphan_key),
         Err(MatchingTaskStoreError::NotFound)
