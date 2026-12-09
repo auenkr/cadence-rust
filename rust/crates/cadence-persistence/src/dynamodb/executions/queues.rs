@@ -1,4 +1,4 @@
-use aws_sdk_dynamodb::types::{Delete, Put, TransactWriteItem};
+use aws_sdk_dynamodb::types::{Delete, TransactWriteItem};
 use cadence_thrift::value::Struct;
 
 use crate::history_contract::*;
@@ -9,8 +9,8 @@ use super::super::publish::{
     decode, delete, digest, encode, error, load, shard_range, Publication, Result,
 };
 use super::super::{get_str, key, ordered_i64, sdk_error, string, DynamoError, Item, SIGN_BIT};
-use super::{completion_partition, task_conflict, task_key, DynamoExecutionStore, MAX_ATTEMPTS};
-use std::collections::{BTreeMap, BTreeSet};
+use super::{task_conflict, DynamoExecutionStore, MAX_ATTEMPTS};
+use std::collections::BTreeMap;
 
 pub(super) const TRANSFER: HistoryTaskCategory = HistoryTaskCategory {
     category_type: 1,
@@ -154,37 +154,6 @@ impl DynamoExecutionStore {
             ..Default::default()
         })
         .await
-    }
-
-    pub(super) async fn complete_task_keys(
-        &self,
-        shard: i32,
-        category: &HistoryTaskCategory,
-        keys: Vec<(i64, i64)>,
-    ) -> Result<()> {
-        let pk = completion_partition(shard, category);
-        let keys: Vec<_> = keys
-            .into_iter()
-            .map(|(id, time)| (if category.category_type == 2 { time } else { 0 }, id))
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        for batch in keys.chunks(TRANSACTION_LIMIT) {
-            let writes = batch
-                .iter()
-                .map(|position| {
-                    let item = Put::builder()
-                        .table_name(&self.table.name)
-                        .set_item(Some(key(&pk, &task_key(*position))))
-                        .build()
-                        .map_err(DynamoError::from)
-                        .map_err(error)?;
-                    Ok(TransactWriteItem::builder().put(item).build())
-                })
-                .collect::<Result<Vec<_>>>()?;
-            self.table.transact(writes).await.map_err(error)?;
-        }
-        Ok(())
     }
 
     pub(super) async fn complete_task_range(&self, mut query: HistoryTaskQuery) -> Result<u64> {

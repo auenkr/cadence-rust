@@ -15,11 +15,11 @@ pub(super) type Result<T> = std::result::Result<T, Error>;
 const CHUNK_BYTES: usize = 256 * 1024;
 const CHUNKS_PER_WRITE: usize = 12;
 const MAX_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
-const GUARD: &str = "guard";
-const STAGING: &str = "staging";
-const COMMITTED: &str = "committed";
-const ABANDONED: &str = "abandoned";
-const REVISION: &str = "revision";
+pub(super) const GUARD: &str = "guard";
+pub(super) const STAGING: &str = "staging";
+pub(super) const COMMITTED: &str = "committed";
+pub(super) const ABANDONED: &str = "abandoned";
+pub(super) const REVISION: &str = "revision";
 
 #[derive(Serialize, Deserialize)]
 struct PayloadRef {
@@ -33,6 +33,7 @@ pub(super) struct Publication<'a> {
     table: &'a DynamoTable,
     stage: String,
     actions: Vec<TransactWriteItem>,
+    reservations: Vec<[TransactWriteItem; 3]>,
     payloads: Vec<Vec<u8>>,
 }
 
@@ -55,6 +56,7 @@ impl<'a> Publication<'a> {
             table,
             stage: format!("history-stage#{}", Uuid::new_v4()),
             actions: Vec::new(),
+            reservations: Vec::new(),
             payloads: Vec::new(),
         }
     }
@@ -70,23 +72,7 @@ impl<'a> Publication<'a> {
         old: Option<&Item>,
         payload: &T,
     ) -> Result<()> {
-        let bytes = encode(payload)?;
-        if bytes.len() > MAX_PAYLOAD_BYTES {
-            return Err(Error::TransactionSizeLimit(format!(
-                "encoded History payload is {} bytes, limit is {MAX_PAYLOAD_BYTES}",
-                bytes.len()
-            )));
-        }
-        let reference = PayloadRef {
-            stage: self.stage.clone(),
-            slot: self.payloads.len(),
-            bytes: bytes.len(),
-            checksum: openssl::sha::sha256(&bytes),
-        };
-        self.payloads.push(bytes);
-        let mut row = key(pk, sk);
-        row.insert(REVISION.into(), string(&self.stage));
-        row.insert("payload".into(), binary(encode(&reference)?));
+        let row = self.payload_row(key(pk, sk), payload)?;
         let put = Put::builder()
             .table_name(&self.table.name)
             .set_item(Some(row));
@@ -102,6 +88,38 @@ impl<'a> Publication<'a> {
                 .build(),
         );
         Ok(())
+    }
+
+    pub(super) fn stage(&self) -> &str {
+        &self.stage
+    }
+
+    pub(super) fn has_reservations(&self) -> bool {
+        !self.reservations.is_empty()
+    }
+
+    pub(super) fn reserve(&mut self, writes: [TransactWriteItem; 3]) {
+        self.reservations.push(writes);
+    }
+
+    pub(super) fn payload_row<T: Serialize>(&mut self, mut row: Item, payload: &T) -> Result<Item> {
+        let bytes = encode(payload)?;
+        if bytes.len() > MAX_PAYLOAD_BYTES {
+            return Err(Error::TransactionSizeLimit(format!(
+                "encoded History payload is {} bytes, limit is {MAX_PAYLOAD_BYTES}",
+                bytes.len()
+            )));
+        }
+        let reference = PayloadRef {
+            stage: self.stage.clone(),
+            slot: self.payloads.len(),
+            bytes: bytes.len(),
+            checksum: openssl::sha::sha256(&bytes),
+        };
+        self.payloads.push(bytes);
+        row.insert(REVISION.into(), string(&self.stage));
+        row.insert("payload".into(), binary(encode(&reference)?));
+        Ok(row)
     }
 
     pub(super) fn check(&mut self, pk: &str, sk: &str, old: Option<&Item>) -> Result<()> {
@@ -137,7 +155,13 @@ impl<'a> Publication<'a> {
             .transact(vec![self.table.insert(guard).map_err(error)?])
             .await
             .map_err(error)?;
-        self.stage_chunks().await?;
+        if let Err(err) = self.stage_data().await {
+            let _ = abandon(self.table, &self.stage).await;
+            return match err {
+                DynamoError::Canceled(_) => Ok(false),
+                _ => Err(error(err)),
+            };
+        }
 
         self.actions
             .push(phase_change(self.table, &self.stage, COMMITTED)?);
@@ -153,25 +177,40 @@ impl<'a> Publication<'a> {
         }
     }
 
-    async fn stage_chunks(&self) -> Result<()> {
-        for (slot, bytes) in self.payloads.iter().enumerate() {
-            let mut chunks = bytes.chunks(CHUNK_BYTES).enumerate().peekable();
-            while chunks.peek().is_some() {
-                let guard = ConditionCheck::builder()
-                    .table_name(&self.table.name)
-                    .set_key(Some(key(&self.stage, GUARD)))
-                    .condition_expression("phase = :staging")
-                    .expression_attribute_values(":staging", string(STAGING))
-                    .build()
-                    .map_err(build_error)?;
-                let mut batch = vec![TransactWriteItem::builder().condition_check(guard).build()];
-                for (part, bytes) in chunks.by_ref().take(CHUNKS_PER_WRITE) {
-                    let mut item = key(&self.stage, &chunk_key(slot, part));
-                    item.insert("data".into(), binary(bytes.to_vec()));
-                    batch.push(self.table.insert(item).map_err(error)?);
-                }
-                self.table.transact(batch).await.map_err(error)?;
+    fn staging_check(&self) -> std::result::Result<TransactWriteItem, DynamoError> {
+        let guard = ConditionCheck::builder()
+            .table_name(&self.table.name)
+            .set_key(Some(key(&self.stage, GUARD)))
+            .condition_expression("phase = :staging")
+            .expression_attribute_values(":staging", string(STAGING))
+            .build()?;
+        Ok(TransactWriteItem::builder().condition_check(guard).build())
+    }
+
+    async fn stage_data(&mut self) -> std::result::Result<(), DynamoError> {
+        let guard = self.staging_check()?;
+        // A reservation group must stay in the same transaction as its
+        // completion check. These rows contain keys, checksums and references.
+        let mut reservations = std::mem::take(&mut self.reservations).into_iter().peekable();
+        while reservations.peek().is_some() {
+            let mut writes = vec![guard.clone()];
+            writes.extend(reservations.by_ref().take(32).flatten());
+            self.table.transact(writes).await?;
+        }
+
+        let mut chunks = self.payloads.iter().enumerate().flat_map(|(slot, bytes)| {
+            bytes.chunks(CHUNK_BYTES).enumerate().map(move |(part, bytes)| {
+                let mut item = key(&self.stage, &chunk_key(slot, part));
+                item.insert("data".into(), binary(bytes.to_vec()));
+                item
+            })
+        }).peekable();
+        while chunks.peek().is_some() {
+            let mut writes = vec![guard.clone()];
+            for item in chunks.by_ref().take(CHUNKS_PER_WRITE) {
+                writes.push(self.table.insert(item)?);
             }
+            self.table.transact(writes).await?;
         }
         Ok(())
     }
@@ -195,7 +234,7 @@ fn phase_change(table: &DynamoTable, stage: &str, phase: &str) -> Result<Transac
     Ok(TransactWriteItem::builder().update(update).build())
 }
 
-async fn abandon(table: &DynamoTable, stage: &str) -> Result<()> {
+pub(super) async fn abandon(table: &DynamoTable, stage: &str) -> Result<()> {
     match table
         .transact(vec![phase_change(table, stage, ABANDONED)?])
         .await
