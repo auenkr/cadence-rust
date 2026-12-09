@@ -42,7 +42,10 @@ fn mongodb_config_bindings_preserve_versions_across_clients() {
     });
     assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
     assert_eq!(
-        results.iter().filter(|result| matches!(result, Err(ConfigWriteError::ConditionFailed(_)))).count(),
+        results
+            .iter()
+            .filter(|result| matches!(result, Err(ConfigWriteError::ConditionFailed(_))))
+            .count(),
         1
     );
     assert_eq!(other_read(1).unwrap(), Some(first));

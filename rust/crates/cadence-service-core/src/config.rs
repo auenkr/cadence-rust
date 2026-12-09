@@ -606,7 +606,9 @@ impl Config {
             }
             "filebased" => DynamicConfigProvider::FileBased(&modern.file_based),
             "configstore" => {
-                if modern.config_store.datastore.is_empty() && modern.config_store.validate().is_err() {
+                if modern.config_store.datastore.is_empty()
+                    && modern.config_store.validate().is_err()
+                {
                     DynamicConfigProvider::ConfigStore(ConfigStoreClientConfig::go_defaults())
                 } else {
                     modern.config_store.validate().map_err(anyhow::Error::msg)?;
@@ -994,12 +996,18 @@ impl PersistenceConfig {
         Ok(())
     }
 
-    fn mongodb_config_store(&self, name: &str) -> Result<Option<&NosqlConfig>, MongoDatastoreError> {
+    fn mongodb_config_store(
+        &self,
+        name: &str,
+    ) -> Result<Option<&NosqlConfig>, MongoDatastoreError> {
         if name.is_empty() {
             return Ok(None);
         }
         self.validate_mongodb_roles()?;
-        let store = self.datastores.get(name).ok_or_else(|| MongoDatastoreError::MissingConfigStore(name.into()))?;
+        let store = self
+            .datastores
+            .get(name)
+            .ok_or_else(|| MongoDatastoreError::MissingConfigStore(name.into()))?;
         if let Some(nosql) = store.nosql.as_ref().filter(|nosql| {
             nosql.plugin_name == cadence_persistence::mongodb::PLUGIN_NAME
                 && store.cassandra.is_none()
@@ -1164,7 +1172,9 @@ pub enum MongoDatastoreError {
     UnsupportedRole { store: String, role: &'static str },
     #[error("dynamicconfig.configstore.datastore {0:?} is missing from persistence.datastores")]
     MissingConfigStore(String),
-    #[error("dynamicconfig.configstore.datastore {0:?} must be a dedicated MongoDB NoSQL datastore")]
+    #[error(
+        "dynamicconfig.configstore.datastore {0:?} must be a dedicated MongoDB NoSQL datastore"
+    )]
     InvalidConfigStore(String),
 }
 
@@ -1875,24 +1885,36 @@ persistence:
 "#,
         )
         .unwrap();
-        let DynamicConfigProvider::ConfigStore(client) = config.dynamic_config_provider().unwrap() else {
+        let DynamicConfigProvider::ConfigStore(client) = config.dynamic_config_provider().unwrap()
+        else {
             panic!("expected the configstore provider");
         };
         assert_eq!(client.datastore, "settings");
         assert_eq!(
-            config.persistence.mongodb_config_store(&client.datastore).unwrap().unwrap().keyspace,
+            config
+                .persistence
+                .mongodb_config_store(&client.datastore)
+                .unwrap()
+                .unwrap()
+                .keyspace,
             "cadence_config",
         );
         let mut persistence = config.persistence;
         persistence.visibility_store = "settings".into();
         assert!(matches!(
             persistence.validate_mongodb_roles(),
-            Err(MongoDatastoreError::UnsupportedRole { role: "visibilityStore", .. })
+            Err(MongoDatastoreError::UnsupportedRole {
+                role: "visibilityStore",
+                ..
+            })
         ));
         persistence.default_store = "settings".into();
         assert!(matches!(
             persistence.validate_mongodb_roles(),
-            Err(MongoDatastoreError::UnsupportedRole { role: "defaultStore", .. })
+            Err(MongoDatastoreError::UnsupportedRole {
+                role: "defaultStore",
+                ..
+            })
         ));
     }
 

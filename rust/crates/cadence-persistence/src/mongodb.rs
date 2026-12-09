@@ -169,7 +169,13 @@ impl MongoDb {
             .map(ServerAddress::parse)
             .map(|address| {
                 let mut address = address?;
-                if let (ServerAddress::Tcp { port: seed_port, .. }, Some(port)) = (&mut address, port) {
+                if let (
+                    ServerAddress::Tcp {
+                        port: seed_port, ..
+                    },
+                    Some(port),
+                ) = (&mut address, port)
+                {
                     seed_port.get_or_insert(port.get());
                 }
                 Ok(address)
