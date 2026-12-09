@@ -319,6 +319,42 @@ async fn mongodb_workflow_stores() {
     exercise_execution_contract(&db).await;
     exercise_visibility(&db);
     exercise_replication_dlq(&db).await;
+    exercise_history_dlq(&db).await;
+}
+
+fn history_dlq_partition() -> cadence_persistence::history_task_dlq_cassandra::DlqPartition<'static> {
+    cadence_persistence::history_task_dlq_cassandra::DlqPartition {
+        shard_id: 3, domain_id: WORKFLOW_DOMAIN_ID, scope: "region", name: "remote", category: 2,
+    }
+}
+
+async fn exercise_history_dlq(db: &MongoDb) {
+    use cadence_persistence::{
+        history_contract::DataBlob,
+        history_task_dlq_cassandra::{DlqKey, DlqTask, DlqTaskWrite},
+        mongodb::MongoHistoryTaskDlqStore,
+    };
+    let store = MongoHistoryTaskDlqStore::open(db).unwrap();
+    let partition = history_dlq_partition();
+    let min = DlqKey::MINIMUM;
+    let epoch = DlqKey { scheduled_nanos: Some(0), task_id: 1 };
+    let max = DlqKey { scheduled_nanos: Some(1), task_id: 1 };
+    for key in [min, epoch, max] {
+        store.insert_task(partition, DlqTaskWrite {
+            task: DlqTask { key, payload: DataBlob { data: vec![0, 255], encoding: "thriftrw".into() } },
+            workflow_id: WORKFLOW_ID,
+            run_id: WORKFLOW_RUN_ID,
+            version: 1,
+        }).await.unwrap();
+    }
+    let (rows, next) = store.read_tasks(partition, min, max, 1, &[]).await.unwrap();
+    assert_eq!(rows[0].key, min);
+    let (rows, next) = store.read_tasks(partition, min, max, 1, &next).await.unwrap();
+    assert_eq!(rows[0].key, epoch);
+    assert!(next.is_empty());
+    store.write_ack(partition, epoch, false).await.unwrap();
+    store.write_ack(partition, min, true).await.unwrap();
+    store.delete_tasks(partition, epoch).await.unwrap();
 }
 
 async fn exercise_execution_contract(db: &MongoDb) {
@@ -716,6 +752,20 @@ async fn mongodb_workflow_stores_after_restart() {
     assert_eq!(dlq.count(3, "remote".into()).await.unwrap(), 2);
     dlq.delete(3, "remote".into(), 14).await.unwrap();
     assert!(dlq.get_page(query).await.unwrap().tasks.is_empty());
+    use cadence_persistence::{
+        history_task_dlq_cassandra::DlqKey, mongodb::MongoHistoryTaskDlqStore,
+    };
+    let history_dlq = MongoHistoryTaskDlqStore::open(&db).unwrap();
+    let partition = history_dlq_partition();
+    let checks = history_dlq.read_acks(3, partition.domain_id, partition.scope, partition.name)
+        .await.unwrap();
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0].key.scheduled_nanos, Some(0));
+    let (rows, _) = history_dlq.read_tasks(partition, DlqKey::MINIMUM,
+        DlqKey { scheduled_nanos: Some(1), task_id: 1 }, 2, &[],
+    ).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].key, checks[0].key);
     db.teardown_test_database().unwrap();
 }
 
