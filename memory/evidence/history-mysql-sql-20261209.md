@@ -69,3 +69,7 @@ The restart gate passed all 52 checks. The SDK started and completed all 2,700 w
 | --- | --- |
 | History | `30d5a9b9c7fbb9907a8873b6a4fbae110e86c42b1a0ada19329c7ed468b1f619` |
 | Frontend/Matching | `f1ecc7656b5460b1616f20996dd9e21bdf25c21fb246d60abe8e4d7ecf2b8eba` |
+
+## Workspace CI retry
+
+[Run 48342594948](https://github.com/auenkr/cadence-rust/actions/runs/48342594948) passed hosted formatting and fresh Clippy. The workspace test step was cancelled at the job's 90-minute limit after `mongodb::tests::database_is_required_but_connection_is_lazy` stalled. No assertion failure was logged for that test. [Run 48362096489](https://github.com/auenkr/cadence-rust/actions/runs/48362096489) repeats uncached Clippy and workspace tests at `fbfcf62e4e279706419074d984f0a955b517ee6e` with the same Rust source and no test filters.
