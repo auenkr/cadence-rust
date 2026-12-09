@@ -54,11 +54,14 @@ recovery is tracked separately.
   `a87ebb4e6bff53632ce07174f6bda2c0f0a1c68f`. The first attempt was
   cancelled after the existing
   `mongodb::tests::database_is_required_but_connection_is_lazy` test
-  stayed active for more than 26 minutes. The focused run below passed
-  the same test. A fresh-runner retry of the exact workspace SHA is
-  in progress.
+  stayed active for more than 26 minutes. The second attempt passed that
+  point and failed the existing
+  `matching_mysql::tests::timed_domain_query_cancels_a_stalled_mysql_handshake`
+  fixture while waiting for a loopback handshake. The focused run below
+  passed both tests. A third clean attempt uses the same source SHA.
   [Attempt 1](https://github.com/auenkr/cadence-rust/actions/runs/48218738678/attempts/1)
   [Attempt 2](https://github.com/auenkr/cadence-rust/actions/runs/48218738678/attempts/2)
+  [Attempt 3](https://github.com/auenkr/cadence-rust/actions/runs/48218738678/attempts/3)
 - The focused clean-target `cadence-persistence` run at
   `601b94de96d0a808d6b5d872deb793d0c808c128` finished successfully,
   including clippy, crate tests and the DynamoDB Local gate. The existing restart test and the staging
