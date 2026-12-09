@@ -4,7 +4,9 @@ Integration branch `t3/dynamodb-large-record-integration` starts at
 `fe27fdc0bcf63fdc8adfd07f8e7b7b8b127b0f04` from
 `t3/dynamodb-integration-ci`, which contains the topology, mutation receipts,
 and fenced History branch deletion recovery. The baseline's fixtures and
-evidence are inherited.
+evidence are inherited. The baseline's successful hosted validation was
+picked from `7fc7dedd71ee2925c4b3124df00f6281b100185e` as
+`c09ba779f633b44a3f02a375c8c115ea328fe81f`, with identical baseline code.
 
 ## Large config and domain records
 
@@ -83,6 +85,57 @@ focused DynamoDB Local restart and recovery race fixture in
   History guard discovery uses a charged table scan with application clocks
   and requires DynamoDB `Scan` permission.
 
+## Matching task-list catalog
+
+Source evidence head `60067ff5347e0f607cdb852fa34bd8959a7aee0d`.
+Tested head `29dccc27d38642b04a2c3b6646b8e5f4875e3072` passed workspace
+and DynamoDB Local validation in
+[48222276779](https://github.com/auenkr/cadence-rust/actions/runs/48222276779).
+The source restart binary SHA256 was
+`8aafe42b5d5957984bfacc71d3ef0c94fc21f4d7831da7f6e1d71ea271cf7017`.
+The net code and catalog notes come from `a4292fa9c93a82cbb83b19e696ddb5601431cb14`,
+`8b86323c89270b3720f9010ad1bafcf29a6790e8`, and
+`29dccc27d38642b04a2c3b6646b8e5f4875e3072`. The net integration is
+`897a7685c243b9da7dc7a943265cdf82a5f830c8` with the source evidence
+picked as `666a0d2cba416808b4614f355fabcf8064f4a1c2`.
+
+Use an ordered rollout on populated tables. Drain the pre-index History
+writers and reconcile any ambiguous v1 mutations against stored state.
+Replace the pre-catalog Matching writers before permitting the first catalog
+listing. The first indexed History operation scans each touched shard's
+retained batches. The first catalog listing backfills legacy Matching rows.
+Keep the upgraded writers in use after activation. An interrupted import or
+backfill may repeat its scan.
+
+The catalog queries up to 128 rows per request to DynamoDB and preserves the
+exclusive UUID, name bytes, and signed task type cursor. The 8 KiB task-list
+name limit remains in force. Names beyond 452 bytes with a shared domain and
+prefix use the same bucket. A continuation inside a large shared-prefix
+bucket can reread that bucket.
+
+## Planned cross-cluster failover gate
+
+Source checkpoint `ca6dc15046e92f7bc63699c790028a7c916f45ea`. The validated
+gate code at `6c633a4ea96a14513279bff33ec6d9f9e0be0320` passed all 48
+checks in [48225021350](https://github.com/auenkr/cadence-rust/actions/runs/48225021350).
+
+| Source commit | Integration commit | Change |
+| --- | --- | --- |
+| `e1c65ea8b7663dd70274fe6762c69e2ecc184d90` | `b327d19dc766ab3cb56dd13e3e104ffac87a4a35` | Gate harness and workflow |
+| `cc87f73f2b356fdac8b696ec0c68be267379148a` | `640d2ff3eea55f9f87e85636d8a9730a7e5b7916` | Fresh target workspace context |
+| `b92ee3c8f6198c26e1bd5f31c92fd902ae54d78d` | `52675dfc2299f71f4e8fb59118d0901752bbabd3` | Separate Frontend listeners |
+| `30248cc0c0e7a0ce5e09a4a04f92cdbe32bc2bfb` | `b728bea8a84afcb2628ca5a4e70cac5c47dd1dc1` | Gate and attempt evidence |
+| `6c633a4ea96a14513279bff33ec6d9f9e0be0320` | `c5a88d2e9390a6628af90819bc4219c794fd9069` | Three core Ringpop seeds |
+| `d7dcfd5ef3077ef19c003ecae2f27744d03d1f4a` | `f27da814f9a5dab5017883d41a6e20138b3b84e8` | First startup evidence |
+| `ca6dc15046e92f7bc63699c790028a7c916f45ea` | `17ae2848fc22338cdbc0eb5e36a4cf04b6e7a065` | Passing failover evidence |
+
+The gate runs two healthy Rust clusters on separate tables in the same
+DynamoDB Local process. It verifies registration and replication of a
+global domain, transfers ownership while the source stays healthy, and
+resumes and completes the original SDK execution by its exact run ID on the
+destination. Managed AWS DynamoDB, outage recovery, cross-cluster queue
+indexing, and committed-payload garbage collection remain open.
+
 ## Validation
 
 ```sh
@@ -102,3 +155,8 @@ restart. Evidence artifacts are retained for three days.
 | [Source clean workspace and DynamoDB Local](https://github.com/auenkr/cadence-rust/actions/runs/48220433558) | `9059302fa94883919cd2187d80df053acd5b13ea` | Success | `7b46fd398f887bbf101f1e0e26e6cd8034310b6075b31a641b9f81cda5298a19` |
 | [Large-record integration focused gate](https://github.com/auenkr/cadence-rust/actions/runs/48223755499) | `730f731ae20597ee8128a0dfad10068cd55edda5` | Success. DynamoDB Local build, write and read exited 0 | `690ae90d3e01e8f52616fd8eaab8d8e3304e8c4f4469b6f917cb70f9ec5faac6` |
 | [Combined focused gate](https://github.com/auenkr/cadence-rust/actions/runs/48224844169) | `a5dabb8bb1b8b7fc0bf7570bc974b66965b83353` | Format, Clippy, crate tests, and both restart test builds passed. Write phase exited 101 at a receipt fixture assertion on the old History batch partition. The public queue assertion immediately before it passed. The fixture now checks the ordered pending partition for exactly one row. | `5ce1925b13ff7eac6935fe6de39ce9f0d78e0ef5d85745e1873e07d95dae36f7` |
+| [Combined focused retry](https://github.com/auenkr/cadence-rust/actions/runs/48226179888) | `9be1ed13808e32acb7fdd215c1f33301f708cb45` | DynamoDB Local build, write, restart and read passed for both test binaries. | `95784c3c29da9f39da3c2cd4e8f3cc2a364cdcdef99c21e26a2a158516ac9dcc` |
+
+The combined retry's staging test binary SHA256 was
+`9dda8d2a0715744ca53ba4d3e16dc47b2ebba1eb48a1be9a55ffbab1fac80366`.
+Both fixtures' build, write and read exit codes were 0.
