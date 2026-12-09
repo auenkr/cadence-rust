@@ -294,7 +294,8 @@ jobs:
           cli=$GITHUB_WORKSPACE/out/cadence-cli
           tail -40 out/worker.log
           grep -qi panic out/worker.log && { echo "worker panicked"; exit 1; } || true
-          pgrep -f "$CARGO_TARGET_DIR/debug/cadence-worker" > /dev/null
+          docker top cadence-sqlite-baseline -eo pid,args |
+            awk '$2 == "/usr/local/bin/cadence-worker" {running=1} END {exit !running}'
           sleep 30
           $cli --address 127.0.0.1:7833 --transport grpc --domain cadence-system domain describe 2>&1 | tee out/system-domain.txt
           $cli --address 127.0.0.1:7833 --transport grpc --domain cadence-system workflow list --open --pagesize 50 2>&1 | tee out/system-wfs.txt || true
