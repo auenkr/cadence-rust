@@ -1,82 +1,206 @@
 name: Repro build hash check
 on:
-  push:
-    branches: [repro-build-hash, repro-build-8573c]
-    paths: [".github/workflows/repro-build-hash.yml"]
   workflow_dispatch:
     inputs:
       copies:
-        description: Parallel builds (matrix size 1-8 is fixed at 4 per kind)
-        default: "4"
+        description: Set to compatible-deps for targeted lock updates and audit
+        required: true
 concurrency:
-  group: repro-build-hash-${{ github.run_id }}
+  group: rust-release-cargo-audit-${{ github.ref }}
   cancel-in-progress: true
+permissions:
+  contents: read
 jobs:
-  docker:
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8]
-        vaddr: ["48"]
-        include:
-          - {n: 9, vaddr: ""}
-          - {n: 10, vaddr: ""}
+  rust-release-cargo-audit:
+    if: github.repository == 'auenkr/cadence-rust' && github.ref == 'refs/heads/t3/v051-compatible-deps-ci' && inputs.copies == 'compatible-deps'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 35
+    env:
+      CARGO_AUDIT_VERSION: '0.23.0'
+      AUDIT_TOOLCHAIN: '1.100.1'
+      TARGET_SHA: 5e2b2817cc6de73a9c923826e9ea783f39b915b6
+      RUST_TREE: b59f32d80e6e6b7df3c283c44cc16d254c47668a
+      LOCK_BLOB: 52eb744eccace4a3768f1c191705e3931637cc42
+      LOCK_SHA256: e75535c984951fb350be55ba61bb8a93e7c29cfb71c93fa8c54fc6bc53ffbfb8
+      PINNED_DB_SHA: 35cac1c5054654c38bccc4e77818412dd03f1f3d
+      DB_URL: https://github.com/RustSec/advisory-db.git
     steps:
+      - name: Initialize evidence
+        run: |
+          evidence_dir="$RUNNER_TEMP/rust-release-cargo-audit"
+          mkdir -p "$evidence_dir"
+          printf 'EVIDENCE_DIR=%s\n' "$evidence_dir" >> "$GITHUB_ENV"
+          {
+            printf 'run_url=%s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'workflow_sha=%s\n' "$GITHUB_WORKFLOW_SHA"
+            printf 'event_head_sha=%s\n' "$GITHUB_SHA"
+            printf 'runner_image=%s %s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+            printf 'host=%s\n' "$(uname -sm)"
+          } > "$evidence_dir/provenance.txt"
       - uses: actions/checkout@v5
         with:
-          submodules: recursive
-      - run: scripts/go-overlay.sh
-      - uses: docker/setup-buildx-action@v3.10.0
-      - name: Build benchmark-profile binaries (fresh, no layer cache)
+          persist-credentials: false
+          path: workflow
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+          path: release-source
+      - name: Verify the workflow and release checkouts
         run: |
-          mkdir -p out
-          { echo "cpu: $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"; echo "head: $(git rev-parse HEAD)"; } | tee out/info.txt
-          docker buildx build -f rust/Dockerfile --build-arg JE_LG_VADDR=${{ matrix.vaddr }} --target binaries --output type=local,dest=/tmp/rustbin . > out/build.log 2>&1 || { tail -60 out/build.log; exit 1; }
-          cp /tmp/rustbin/rustc-vV.txt /tmp/rustbin/jemalloc-defs.h out/; cat out/rustc-vV.txt; grep -n LG_VADDR out/jemalloc-defs.h || true
-          echo "vaddr_arg: '${{ matrix.vaddr }}'" >> out/info.txt
-          gzip -c /tmp/rustbin/src/rust/target/release/cadence-server > out/cadence-server.gz  # kept for diffing
-          cd /tmp/rustbin/src/rust/target/release && sha256sum cadence-server cadence-history | tee -a $GITHUB_WORKSPACE/out/sha256.txt
+          ci_head=$(git -C workflow rev-parse HEAD)
+          release_head=$(git -C release-source rev-parse HEAD)
+          rust_tree=$(git -C release-source rev-parse HEAD:rust)
+          lock_blob=$(git -C release-source rev-parse HEAD:rust/Cargo.lock)
+          worktree_lock_blob=$(git -C release-source hash-object rust/Cargo.lock)
+          lock_sha256=$(sha256sum release-source/rust/Cargo.lock | cut -d' ' -f1)
+          {
+            printf 'ci_checkout_sha=%s\n' "$ci_head"
+            printf 'target_sha=%s\n' "$release_head"
+            printf 'target_rust_tree=%s\n' "$rust_tree"
+            printf 'target_lock_git_blob=%s\n' "$lock_blob"
+            printf 'worktree_lock_git_blob=%s\n' "$worktree_lock_blob"
+            printf 'target_lock_sha256=%s\n' "$lock_sha256"
+          } >> "$EVIDENCE_DIR/provenance.txt"
+          test "$ci_head" = "$GITHUB_SHA"
+          test "$ci_head" = "$GITHUB_WORKFLOW_SHA"
+          test "$release_head" = "$TARGET_SHA"
+          test "$rust_tree" = "$RUST_TREE"
+          test "$lock_blob" = "$LOCK_BLOB"
+          test "$worktree_lock_blob" = "$LOCK_BLOB"
+          test "$lock_sha256" = "$LOCK_SHA256"
+          test -z "$(git -C release-source status --porcelain -- rust)"
+      - name: Update only the requested crates
+        working-directory: release-source/rust
+        run: |
+          rustup toolchain install "$AUDIT_TOOLCHAIN" --profile minimal
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/lock-update-target"
+          update() {
+            local result=0
+            cargo +"$AUDIT_TOOLCHAIN" update -p "$1" --precise "$2" > "$EVIDENCE_DIR/update-$1.log" 2>&1 || result=$?
+            printf '%s\n' "$result" > "$EVIDENCE_DIR/update-$1.exit"
+            cat "$EVIDENCE_DIR/update-$1.log"
+            return "$result"
+          }
+          update ctutils@0.4.3 0.4.4
+          update rustls-webpki@0.103.15 0.103.16
+          update serde_json@1.0.154 1.0.157
+          update url@2.5.8 2.5.9
+          update rustix@1.1.5 1.1.6
+          test "$(git diff --name-only)" = rust/Cargo.lock
+          git diff -- Cargo.lock > "$EVIDENCE_DIR/Cargo.lock.patch"
+          cp Cargo.lock "$EVIDENCE_DIR/Cargo.lock"
+          lock_sha256=$(sha256sum Cargo.lock | cut -d' ' -f1)
+          printf 'UPDATED_LOCK_SHA256=%s\n' "$lock_sha256" >> "$GITHUB_ENV"
+          printf 'updated_lock_sha256=%s\n' "$lock_sha256" >> "$EVIDENCE_DIR/provenance.txt"
+      - name: Install the official pinned scanner with its published lockfile
+        working-directory: ${{ runner.temp }}
+        run: |
+          rustup toolchain install "$AUDIT_TOOLCHAIN" --profile minimal
+          cargo_home="$RUNNER_TEMP/rust-audit-cargo-home"
+          bin_root="$RUNNER_TEMP/rust-audit-bin"
+          export CARGO_HOME="$cargo_home"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/rust-audit-target"
+          cargo +"$AUDIT_TOOLCHAIN" install --locked --version "=$CARGO_AUDIT_VERSION" --root "$bin_root" cargo-audit
+          printf 'CARGO_HOME=%s\n' "$cargo_home" >> "$GITHUB_ENV"
+          printf 'AUDIT_BIN=%s/bin/cargo-audit\n' "$bin_root" >> "$GITHUB_ENV"
+          {
+            "$bin_root/bin/cargo-audit" audit --version
+            cargo +"$AUDIT_TOOLCHAIN" --version --verbose
+            rustc +"$AUDIT_TOOLCHAIN" --version --verbose
+            sha256sum "$bin_root/bin/cargo-audit"
+          } >> "$EVIDENCE_DIR/provenance.txt"
+      - name: Snapshot the official RustSec advisory database
+        run: |
+          db_path="$RUNNER_TEMP/rustsec-advisory-db"
+          git init "$db_path"
+          git -C "$db_path" fetch --depth 1 "$DB_URL" "$PINNED_DB_SHA"
+          git -C "$db_path" checkout --detach FETCH_HEAD
+          db_sha=$(git -C "$db_path" rev-parse HEAD)
+          test "$db_sha" = "$PINNED_DB_SHA"
+          {
+            printf 'database_url=%s\n' "$DB_URL"
+            printf 'database_git_sha=%s\n' "$db_sha"
+            printf 'database_commit_time_utc=%s\n' "$(date -u -d "$(git -C "$db_path" log -1 --format=%cI)" +%FT%TZ)"
+            printf 'database_fetch_time_utc=%s\n' "$(date -u +%FT%TZ)"
+          } >> "$EVIDENCE_DIR/provenance.txt"
+          printf 'DB_PATH=%s\nDB_SHA=%s\n' "$db_path" "$db_sha" >> "$GITHUB_ENV"
+      - name: Run and validate both cargo audit reports
+        working-directory: release-source/rust
+        run: |
+          test "$(git -C "$DB_PATH" rev-parse HEAD)" = "$DB_SHA"
+          test -z "$(git -C "$DB_PATH" status --porcelain)"
+          audit_args=(audit --file Cargo.lock --db "$DB_PATH" --no-fetch --no-yanked --color never)
+          {
+            printf 'scan_started_utc=%s\n' "$(date -u +%FT%TZ)"
+            printf 'scope=all Rust workspace Cargo.lock package entries, with no feature, OS, architecture, or severity filter\n'
+            printf 'scanner_options=--file Cargo.lock --db <verified RustSec checkout> --no-fetch --no-yanked --color never\n'
+          } >> "$EVIDENCE_DIR/provenance.txt"
+
+          text_exit=0
+          "$AUDIT_BIN" "${audit_args[@]}" --format terminal > "$EVIDENCE_DIR/cargo-audit.txt" 2>&1 || text_exit=$?
+          json_exit=0
+          "$AUDIT_BIN" "${audit_args[@]}" --format json > "$EVIDENCE_DIR/cargo-audit.json" 2> "$EVIDENCE_DIR/cargo-audit-json.stderr" || json_exit=$?
+          {
+            printf 'terminal_exit=%s\n' "$text_exit"
+            printf 'json_exit=%s\n' "$json_exit"
+            printf 'scan_finished_utc=%s\n' "$(date -u +%FT%TZ)"
+            printf 'scan_status=unverified\n'
+          } > "$EVIDENCE_DIR/status.txt"
+
+          test "$(git -C "$DB_PATH" rev-parse HEAD)" = "$DB_SHA"
+          test -z "$(git -C "$DB_PATH" status --porcelain)"
+          printf '%s  Cargo.lock\n' "$UPDATED_LOCK_SHA256" | sha256sum --check
+          dependency_count=$(awk '/^\[\[package\]\]$/ { count++ } END { print count+0 }' Cargo.lock)
+          jq -e --arg db "$DB_SHA" --argjson dependencies "$dependency_count" '
+            # cargo-audit uses Database::open with --no-fetch, which omits Git metadata.
+            (.database["last-commit"] == null or .database["last-commit"] == $db) and
+            .database["advisory-count"] > 0 and
+            .lockfile["dependency-count"] == $dependencies and $dependencies > 0 and
+            (.settings | .target_arch == [] and .target_os == [] and .severity == null and .ignore == []) and
+            (.warnings | type == "object") and
+            (.vulnerabilities | .count == (.list | length) and .found == (.count > 0))
+          ' "$EVIDENCE_DIR/cargo-audit.json"
+          grep -Fq "($dependency_count crate dependencies)" "$EVIDENCE_DIR/cargo-audit.txt"
+          vulnerabilities=$(jq '.vulnerabilities.count' "$EVIDENCE_DIR/cargo-audit.json")
+          warnings=$(jq '[.warnings[] | length] | add // 0' "$EVIDENCE_DIR/cargo-audit.json")
+          expected_exit=$(( vulnerabilities > 0 ? 1 : 0 ))
+          test "$text_exit" -eq "$expected_exit"
+          test "$json_exit" -eq "$expected_exit"
+          jq -r '[.vulnerabilities.list[], .warnings[][]] | .[].advisory.id // empty' "$EVIDENCE_DIR/cargo-audit.json" |
+            sort -u | while IFS= read -r advisory_id; do
+              grep -Fq "$advisory_id" "$EVIDENCE_DIR/cargo-audit.txt"
+            done
+
+          jq -e '
+            [ .vulnerabilities.list[], .warnings[][] ] | map(.advisory.id) |
+            . - ["RUSTSEC-2026-0385", "RUSTSEC-2026-0382", "RUSTSEC-2026-0649",
+                 "RUSTSEC-2026-0650", "RUSTSEC-2026-0659", "RUSTSEC-2026-0592",
+                 "RUSTSEC-2026-0486"] == .
+          ' "$EVIDENCE_DIR/cargo-audit.json"
+
+          scan_status=complete_clean
+          if (( vulnerabilities > 0 || warnings > 0 )); then
+            scan_status=complete_with_findings
+          fi
+          sed -i "s/^scan_status=.*/scan_status=$scan_status/" "$EVIDENCE_DIR/status.txt"
+          {
+            printf 'lockfile_packages=%s\n' "$dependency_count"
+            printf 'vulnerability_count=%s\n' "$vulnerabilities"
+            printf 'warning_count=%s\n' "$warnings"
+          } >> "$EVIDENCE_DIR/status.txt"
+          cat "$EVIDENCE_DIR/status.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Checksum available evidence
+        if: always()
+        run: |
+          cd "$EVIDENCE_DIR"
+          if ! test -f status.txt; then printf 'scan_status=not_completed\n' > status.txt; fi
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: repro-docker-${{ matrix.n }}-v${{ matrix.vaddr || 'auto' }}
-          path: out/
+          name: rust-release-cargo-audit
+          path: ${{ env.EVIDENCE_DIR }}/
+          if-no-files-found: error
           retention-days: 3
-  native:
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4]
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          submodules: recursive
-      - run: scripts/go-overlay.sh
-      - name: Build release (fat LTO, cgu=1, fresh target)
-        env:
-          CARGO_PROFILE_RELEASE_LTO: fat
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
-          CARGO_TARGET_DIR: ${{ github.workspace }}/cadence-target
-        run: |
-          mkdir -p out
-          export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust/rust-toolchain.toml)
-          export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/build --remap-path-prefix=$HOME/.cargo=/cargo"
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal >/dev/null 2>&1
-          { echo "cpu: $(lscpu | sed -n 's/^Model name:[[:space:]]*//p')"; echo "head: $(git rev-parse HEAD)"; } | tee out/info.txt
-          rustc -vV | tee out/rustc-vV.txt
-          cargo build --locked --release --manifest-path rust/Cargo.toml -p cadence-server -p cadence-history -j2 > out/build.log 2>&1 || { tail -60 out/build.log; exit 1; }
-          sha256sum cadence-target/release/cadence-server cadence-target/release/cadence-history | tee out/sha256.txt
-      - uses: actions/upload-artifact@v5
-        if: always()
-        with:
-          name: repro-native-${{ matrix.n }}
-          path: out/
-          retention-days: 3
-# run 1
-# run 2
-# run 3
-# run 4
