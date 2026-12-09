@@ -62,7 +62,10 @@ impl DynamoError {
     }
 }
 
-fn sdk_error<E: ProvideErrorMetadata + std::error::Error>(error: SdkError<E>) -> DynamoError {
+fn sdk_error<E>(error: SdkError<E>) -> DynamoError
+where
+    E: ProvideErrorMetadata + std::error::Error + 'static,
+{
     let code = error
         .as_service_error()
         .and_then(ProvideErrorMetadata::code);
@@ -295,7 +298,8 @@ impl DynamoTable {
             .transact_write_items()
             .set_transact_items(Some(items))
             .client_request_token(Uuid::new_v4().to_string());
-        for attempt in 0.. {
+        let mut delays_ms = [20, 40, 80].into_iter();
+        loop {
             match request.clone().send().await {
                 Ok(_) => return Ok(()),
                 Err(error) => {
@@ -323,15 +327,14 @@ impl DynamoTable {
                             DisplayErrorContext(&error).to_string(),
                         ));
                     }
-                    if attempt == 3 {
+                    let Some(delay_ms) = delays_ms.next() else {
                         return Err(DynamoError::Busy(DisplayErrorContext(&error).to_string()));
-                    }
+                    };
                     let jitter = rand::random::<u64>() % 20;
-                    tokio::time::sleep(Duration::from_millis((20 << attempt) + jitter)).await;
+                    tokio::time::sleep(Duration::from_millis(delay_ms + jitter)).await;
                 }
             }
         }
-        unreachable!("bounded by the return on the last retry")
     }
 }
 
@@ -361,14 +364,11 @@ fn get_str<'a>(item: &'a Item, name: &str) -> Result<&'a str> {
 }
 
 fn get_i64(item: &Item, name: &str) -> Result<i64> {
-    if let Some(AttributeValue::N(value)) = item.get(name) {
-        if let Ok(value) = value.parse() {
-            return Ok(value);
-        }
-    }
-    Err(DynamoError::Data(format!(
-        "missing or invalid integer attribute {name}"
-    )))
+    let value = match item.get(name) {
+        Some(AttributeValue::N(value)) => value.parse().ok(),
+        _ => None,
+    };
+    value.ok_or_else(|| DynamoError::Data(format!("missing or invalid integer attribute {name}")))
 }
 
 fn take_bytes(item: &mut Item, name: &str) -> Result<Vec<u8>> {
