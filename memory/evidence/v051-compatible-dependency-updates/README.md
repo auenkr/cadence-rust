@@ -11,7 +11,7 @@ The update is based on `5e2b2817cc6de73a9c923826e9ea783f39b915b6`. Commit `752c6
 | `rustix` | 1.1.5 | 1.1.6 | RUSTSEC-2026-0486 |
 | `lru` | 0.12.5 and 0.18.5 | 0.18.5 | RUSTSEC-2026-0002, RUSTSEC-2026-0253 |
 
-`url 2.5.9` requires `form_urlencoded ^1.2.3`, so the lock also moves `form_urlencoded` from 1.2.2 to 1.2.3. The MySQL manifest retains its existing default-feature setting for `lru` and raises the minimum to 0.18.2. The async driver already uses 0.18.5. The synchronous driver's statement-cache call sites and eviction logic required no change. The branch makes no application source or JSON, TLS, or transport feature changes.
+`url 2.5.9` requires `form_urlencoded ^1.2.3`, so the lock also moves `form_urlencoded` from 1.2.2 to 1.2.3. The MySQL manifest retains its existing default-feature setting for `lru` and raises the minimum to 0.18.2. The async driver already uses 0.18.5 and enables the shared crate's `hashbrown` feature in the workspace. The synchronous driver's statement-cache call sites and eviction logic required no change.
 
 ## Reproducing the lock
 
@@ -32,7 +32,7 @@ For the LRU change, update the vendored synchronous MySQL driver's `[dependencie
 The official scanner is cargo-audit 0.23.0, installed from crates.io with its published lockfile. The audit uses the official RustSec database at `35cac1c5054654c38bccc4e77818412dd03f1f3d`, the same snapshot as the [release baseline](../rust-release-cargo-audit-48258146862/README.md). The terminal and JSON scans use `--no-fetch --no-yanked` and retain all advisory IDs. The original lock-only generation at workflow head `0a5120b32d1edc78478013bcf1f9690797b674d9` concluded success and confirmed 14 vulnerabilities and seven warnings after removing all six in-scope vulnerability findings and the `rustix` warning. [Lock-only generation and audit run](https://github.com/auenkr/cadence-rust/actions/runs/48262605106)
 
 - Exact-lock Linux and Windows Cargo resolution and audit concluded **success** at workflow head `f031b99e3f4ed601b68092d97a1a9708648307b8`. Both locked metadata commands exited 0. Both audit formats reported 14 vulnerabilities and five warnings across 501 package entries, with no remaining in-scope advisories. The downloaded artifact matched SHA-256 `467a3f5fece8fe481781684a438304185195d88e85fda8ffa816e2702b015537` and all extracted files passed the checksum manifest. [Run 48263187902](https://github.com/auenkr/cadence-rust/actions/runs/48263187902) · [Artifact 16263579397](https://github.com/auenkr/cadence-rust/actions/runs/48263187902/artifacts/16263579397) · [Raw evidence](audit/).
-- Fresh uncached workspace clippy, then workspace tests and SQL compatibility checks, source head `7ae90c4a2bec57e20b2e8928b6e3ceac61763c09`. [Run 48263125588](https://github.com/auenkr/cadence-rust/actions/runs/48263125588)
+- Fresh uncached workspace validation concluded **success** on `7ae90c4a2bec57e20b2e8928b6e3ceac61763c09`. Formatting, workspace Clippy, workspace tests, Worker queue housekeeping on Go MySQL and PostgreSQL schemas, PostgreSQL pool contention, the Go Frontend wire decoder, and the Matching metrics comparison all passed. The uploaded lockfile matched the exact audited lock. [Run 48263125588](https://github.com/auenkr/cadence-rust/actions/runs/48263125588) · [Exit codes, checksums, and test totals](workspace-ci.txt)
 
 ## Residual advisories
 
