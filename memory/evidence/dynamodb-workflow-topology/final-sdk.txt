@@ -1,0 +1,32 @@
+https://github.com/auenkr/cadence-rust/actions/runs/48221391411
+8d03ad5ee5f0ca5ba7485e0838c35edb0cf959bb
+1942827eba428917911824b8b701d0ff9861fb73
+samples cc365fe999740e61b1bca45816fedd5b6adaa876
+amazon/dynamodb-local:2.6.1@sha256:1856c05cc66a0e49dc1099e483ad2851477eeebe2135250ac11a1d1227db54b1
+e24d1925142468754a5085c2968bc08dc39d460e545182c6248af9cbef24094b  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-server
+a40cd9f001260d8a850025d75a7a4bd7bece0a813348c2be0427c08d26b33adb  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-history
+8311ad0a37657fa22537ef62f198308ec5787ab590b9f08e030e0d5bd209d3bd  /home/runner/work/cadence-rust/cadence-rust/cadence-target/debug/cadence-worker
+Run conclusion success
+Rust build exit 0
+SDK samples exit 0
+Restart exit 0
+DynamoDB row counts before and after the database restart
+execution 18
+history 68
+matching 33
+visibility 22
+Workflow signal_counter_a69ed4a1-e83d-4b2e-a174-4d005dbe3bfe run a335058f-7e79-4b8d-88e8-350ed0d04519 progressed after SDK worker, database, and service restart
+7 ActivityTaskCompleted
+8 TimerFired
+14 ActivityTaskCompleted
+18 ActivityTaskCompleted
+Recovery history before restart
+4 DecisionTaskCompleted
+5 WorkflowExecutionSignaled
+7 WorkflowExecutionSignaled
+Recovery history after restart
+4 DecisionTaskCompleted
+5 WorkflowExecutionSignaled
+7 WorkflowExecutionSignaled
+11 DecisionTaskCompleted
+SQLite file count zero.
