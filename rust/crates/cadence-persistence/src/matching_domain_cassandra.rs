@@ -21,7 +21,7 @@ use scylla::statement::{
     batch::{Batch, BatchType},
     Statement,
 };
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 use uuid::Uuid;
 
 fn queue_write_error(error: impl std::fmt::Display + std::any::Any) -> PersistenceError {
@@ -167,7 +167,7 @@ impl CassandraDomainMetadataPersistence {
         dlq: bool,
     ) -> Result<i64, PersistenceError> {
         let current_time = Utc::now();
-        let ack_levels = self.ensure_queue_ack_levels(queue_type, current_time)?;
+        let (ack_levels, _) = self.ensure_queue_metadata(queue_type, current_time)?;
         let last_id = self.queue_last_message_id(queue_type)?;
         let id = if dlq {
             last_id + 1
@@ -184,17 +184,7 @@ impl CassandraDomainMetadataPersistence {
                 session.query_unpaged(DOMAIN_QUEUE_INSERT, (queue_type, id, payload, current_time)),
             )
             .map_err(queue_write_error)?;
-        let rows = result.into_rows_result().map_err(queue_write_error)?;
-        let applied = rows
-            .maybe_first_row::<(bool,)>()
-            .map_err(queue_write_error)?
-            .map(|(value,)| value)
-            .ok_or_else(|| {
-                PersistenceError::Internal(
-                    "Cassandra queue insert LWT returned no result row".into(),
-                )
-            })?;
-        if applied {
+        if lwt_outcome(result).map_err(queue_execution_error)?.applied {
             Ok(id)
         } else {
             Err(PersistenceError::ConditionFailed(format!(
@@ -203,57 +193,46 @@ impl CassandraDomainMetadataPersistence {
         }
     }
 
-    fn ensure_queue_ack_levels(
+    fn queue_metadata(
         &self,
         queue_type: i32,
-        current_time: DateTime<Utc>,
-    ) -> Result<std::collections::HashMap<String, i64>, PersistenceError> {
-        use std::collections::HashMap;
+    ) -> Result<Option<(HashMap<String, i64>, i64)>, PersistenceError> {
         let session = self.driver.session();
-        let ack_result = self
+        let result = self
             .driver
             .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
             .map_err(queue_write_error)?;
-        let ack_rows = ack_result.into_rows_result().map_err(queue_write_error)?;
-        let mut ack_rows = ack_rows
-            .rows::<(Option<HashMap<String, i64>>, i64)>()
-            .map_err(queue_write_error)?;
-        if let Some(row) = ack_rows.next() {
-            Ok(row.map_err(queue_write_error)?.0.unwrap_or_default())
-        } else {
-            let empty = HashMap::<String, i64>::new();
-            let result = self
-                .driver
-                .run(session.query_unpaged(
-                    DOMAIN_QUEUE_METADATA_INSERT,
-                    (queue_type, empty, 0_i64, current_time),
-                ))
-                .map_err(queue_write_error)?;
-            let rows = result.into_rows_result().map_err(queue_write_error)?;
-            let applied = rows
-                .maybe_first_row::<(bool,)>()
-                .map_err(queue_write_error)?
-                .map(|(value,)| value)
-                .ok_or_else(|| {
-                    PersistenceError::Internal(
-                        "Cassandra queue metadata LWT returned no result row".into(),
-                    )
-                })?;
-            let _ = applied; // another writer may have initialized the row; the read below is authoritative.
-            let result = self
-                .driver
-                .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
-                .map_err(queue_write_error)?;
-            let rows = result.into_rows_result().map_err(queue_write_error)?;
-            rows.maybe_first_row::<(Option<HashMap<String, i64>>, i64)>()
-                .map_err(queue_write_error)?
-                .map(|(levels, _)| levels.unwrap_or_default())
-                .ok_or_else(|| {
-                    PersistenceError::Internal(
-                        "Cassandra queue metadata row was not created".into(),
-                    )
-                })
+        let rows = result.into_rows_result().map_err(queue_write_error)?;
+        Ok(rows
+            .maybe_first_row::<(Option<HashMap<String, i64>>, i64)>()
+            .map_err(queue_write_error)?
+            .map(|(levels, version)| (levels.unwrap_or_default(), version)))
+    }
+
+    fn ensure_queue_metadata(
+        &self,
+        queue_type: i32,
+        current_time: DateTime<Utc>,
+    ) -> Result<(HashMap<String, i64>, i64), PersistenceError> {
+        if let Some(metadata) = self.queue_metadata(queue_type)? {
+            return Ok(metadata);
         }
+
+        let session = self.driver.session();
+        let insert = self.driver.run(session.query_unpaged(
+            DOMAIN_QUEUE_METADATA_INSERT,
+            (queue_type, HashMap::<String, i64>::new(), 0_i64, current_time),
+        ));
+
+        // Go rereads even when the insert succeeds because a writer may
+        // already have updated the initialized row.
+        self.queue_metadata(queue_type)?
+            .ok_or_else(|| match insert {
+                Ok(_) => PersistenceError::Internal(
+                    "Cassandra queue metadata row was not created".into(),
+                ),
+                Err(error) => queue_write_error(error),
+            })
     }
 
     fn queue_last_message_id(&self, queue_type: i32) -> Result<i64, PersistenceError> {
@@ -291,7 +270,7 @@ impl CassandraDomainMetadataPersistence {
         // conditional batch commits invalidates this candidate even if its row
         // has already been deleted.
         let watermark = self.queue_watermark()?;
-        let levels = self.ensure_queue_ack_levels(DOMAIN_REPLICATION_QUEUE_TYPE, current_time)?;
+        let (levels, _) = self.ensure_queue_metadata(DOMAIN_REPLICATION_QUEUE_TYPE, current_time)?;
         let tail = self.queue_last_message_id(DOMAIN_REPLICATION_QUEUE_TYPE)?;
         let id = levels
             .into_values()
@@ -533,23 +512,10 @@ impl CassandraDomainMetadataPersistence {
         cluster_name: String,
         message_id: i64,
     ) -> Result<(), String> {
-        use std::collections::HashMap;
-        let session = self.driver.session();
-        let select = || {
-            self.driver
-                .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
-                .map_err(|error| error.to_string())
-        };
-        let result = select()?;
-        let rows = result
-            .into_rows_result()
-            .map_err(|error| error.to_string())?;
-        let current = rows
-            .maybe_first_row::<(Option<HashMap<String, i64>>, i64)>()
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| "Cassandra domain replication queue metadata is missing".to_string())?;
-        let (levels, version) = current;
-        let mut levels = levels.unwrap_or_default();
+        let now = Utc::now();
+        let (mut levels, version) = self
+            .ensure_queue_metadata(queue_type, now)
+            .map_err(queue_write_error_text)?;
         if levels
             .get(&cluster_name)
             .is_some_and(|old| *old >= message_id)
@@ -557,11 +523,12 @@ impl CassandraDomainMetadataPersistence {
             return Ok(());
         }
         levels.insert(cluster_name, message_id);
+        let session = self.driver.session();
         let result = self
             .driver
             .run(session.query_unpaged(
                 DOMAIN_QUEUE_METADATA_UPDATE,
-                (levels, version + 1, Utc::now(), queue_type, version),
+                (levels, version + 1, now, queue_type, version),
             ))
             .map_err(|error| error.to_string())?;
         let applied = lwt_outcome(result)
@@ -591,18 +558,10 @@ impl CassandraDomainMetadataPersistence {
     fn get_queue_ack_levels(
         &self,
         queue_type: i32,
-    ) -> Result<std::collections::HashMap<String, i64>, PersistenceError> {
-        use std::collections::HashMap;
-        let session = self.driver.session();
-        let result = self
-            .driver
-            .run(session.query_unpaged(DOMAIN_QUEUE_METADATA_SELECT, (queue_type,)))
-            .map_err(queue_write_error)?;
-        let rows = result.into_rows_result().map_err(queue_write_error)?;
-        Ok(rows
-            .maybe_first_row::<(Option<HashMap<String, i64>>, i64)>()
-            .map_err(queue_write_error)?
-            .and_then(|(levels, _)| levels)
+    ) -> Result<HashMap<String, i64>, PersistenceError> {
+        Ok(self
+            .queue_metadata(queue_type)?
+            .map(|(levels, _)| levels)
             .unwrap_or_default())
     }
 
@@ -1271,6 +1230,15 @@ mod tests {
         let delayed = writer(true);
         let active = writer(true);
         let legacy = writer(false);
+        // Go persists a standby's first acknowledgment even when the
+        // outbound queue contains no messages.
+        legacy
+            .update_domain_replication_ack_level("standby".into(), -1)
+            .unwrap();
+        assert_eq!(
+            active.get_domain_replication_ack_levels().unwrap()["standby"],
+            -1
+        );
         let now = Utc::now();
         assert_eq!(
             active.enqueue_domain_replication_message(vec![10]).unwrap(),
