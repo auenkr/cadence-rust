@@ -747,3 +747,32 @@ size, so their figures do not establish the impact of changing page size.
 [Release and profiling evidence](evidence/frontend-history-read-cpu-20261210.md) ·
 [Echo artifact](https://github.com/auenkr/cadence-rust/actions/runs/48525694590/artifacts/16405984029) ·
 [Long-history artifact](https://github.com/auenkr/cadence-rust/actions/runs/48525931335/artifacts/16408095635)
+
+The Matching baseline runs at harness head `710105fb489186f84ee48b89edcc8c355f8b43f1`
+completed all 30,000 measured c128 workflows with zero failures. Each
+run used identical Rust executable hashes between its two baseline arms.
+
+| Baseline | Control / second arm workflows/s | Control / second arm Matching CPU-ms per workflow | Artifact |
+| --- | ---: | ---: | --- |
+| Echo, unprofiled | 112.37 / 109.38 | 2.644 / 2.730 | [Report](https://github.com/auenkr/cadence-rust/actions/runs/48530317572/artifacts/16403512095) |
+| Echo, profiled | 140.30 / 133.78 | 2.058 / 2.039 | [Report](https://github.com/auenkr/cadence-rust/actions/runs/48530317580/artifacts/16401963548) |
+| Ten activities, fixed rate, unprofiled | 14.94 / 14.95 | 7.282 / 7.283 | [Report](https://github.com/auenkr/cadence-rust/actions/runs/48530317456/artifacts/16401672487) |
+| Ten activities, fixed rate, profiled | 14.95 / 14.95 | 8.438 / 8.428 | [Report](https://github.com/auenkr/cadence-rust/actions/runs/48530317543/artifacts/16401948401) |
+
+The Matching `cadence-server` SHA-256 was
+`bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa`
+for the unprofiled runs and
+`dbf29aa0a98aaef3d0c317489595fa4bf49172f9956d0de54f71c21f77a9762d`
+for the profiled runs. Per-cell rates and completion counts come from
+`paired-benchmark/result-*-c128.json`. Matching CPU comes from the
+Matching container's cumulative CPU delta in `resources-*-c128.json`,
+divided by successful workflows.
+
+In the 199 Hz Matching perf captures, 51.9–52.7% of echo sample weight
+and 60.0–63.7% of activity sample weight had an `h2::` frame anywhere
+in the stack. Matching HTTP/2 handling is a substantial area to
+investigate. The inclusive weight includes work performed under HTTP/2
+and cannot be interpreted as CPU recoverable by removing transport.
+Profiled and unprofiled runs used different runners, so the cross-run
+rates cannot establish profiler overhead. The source-level admission
+change still awaits its alternating release comparisons.
