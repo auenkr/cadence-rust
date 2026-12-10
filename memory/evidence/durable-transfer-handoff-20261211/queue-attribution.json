@@ -1,0 +1,230 @@
+{
+  "echo-stock": {
+    "ack": {
+      "samples": 12,
+      "cpu_ms_per_workflow": 0.020618556
+    },
+    "ack/lock_or_schedule": {
+      "samples": 6,
+      "cpu_ms_per_workflow": 0.010309278
+    },
+    "ack/sqlite": {
+      "samples": 6,
+      "cpu_ms_per_workflow": 0.010309278
+    },
+    "advance": {
+      "samples": 32,
+      "cpu_ms_per_workflow": 0.054982816
+    },
+    "advance/format": {
+      "samples": 9,
+      "cpu_ms_per_workflow": 0.015463916999999999
+    },
+    "advance/lock_or_schedule": {
+      "samples": 29,
+      "cpu_ms_per_workflow": 0.049828177
+    },
+    "any_queue": {
+      "samples": 210,
+      "cpu_ms_per_workflow": 0.36082473
+    },
+    "any_queue/format": {
+      "samples": 30,
+      "cpu_ms_per_workflow": 0.05154639
+    },
+    "any_queue/lock_or_schedule": {
+      "samples": 165,
+      "cpu_ms_per_workflow": 0.283505145
+    },
+    "any_queue/sqlite": {
+      "samples": 3,
+      "cpu_ms_per_workflow": 0.005154639
+    },
+    "history": {
+      "samples": 4582,
+      "cpu_ms_per_workflow": 7.872851966
+    },
+    "history/format": {
+      "samples": 176,
+      "cpu_ms_per_workflow": 0.302405488
+    },
+    "history/lock_or_schedule": {
+      "samples": 801,
+      "cpu_ms_per_workflow": 1.3762886129999998
+    },
+    "history/sqlite": {
+      "samples": 387,
+      "cpu_ms_per_workflow": 0.664948431
+    },
+    "history/sqlite_sync": {
+      "samples": 507,
+      "cpu_ms_per_workflow": 0.871133991
+    },
+    "history/wire": {
+      "samples": 542,
+      "cpu_ms_per_workflow": 0.931271446
+    },
+    "offer_adapter": {
+      "samples": 94,
+      "cpu_ms_per_workflow": 0.161512022
+    },
+    "offer_adapter/format": {
+      "samples": 37,
+      "cpu_ms_per_workflow": 0.063573881
+    },
+    "offer_adapter/wire": {
+      "samples": 26,
+      "cpu_ms_per_workflow": 0.044673538
+    },
+    "read": {
+      "samples": 56,
+      "cpu_ms_per_workflow": 0.096219928
+    },
+    "read/format": {
+      "samples": 11,
+      "cpu_ms_per_workflow": 0.018900343
+    },
+    "read/lock_or_schedule": {
+      "samples": 20,
+      "cpu_ms_per_workflow": 0.03436426
+    },
+    "transfer_executor": {
+      "samples": 90,
+      "cpu_ms_per_workflow": 0.15463917000000002
+    },
+    "transfer_executor/format": {
+      "samples": 7,
+      "cpu_ms_per_workflow": 0.012027491
+    },
+    "transfer_executor/lock_or_schedule": {
+      "samples": 1,
+      "cpu_ms_per_workflow": 0.001718213
+    },
+    "virtual_queue": {
+      "samples": 64,
+      "cpu_ms_per_workflow": 0.109965632
+    },
+    "virtual_queue/format": {
+      "samples": 9,
+      "cpu_ms_per_workflow": 0.015463916999999999
+    },
+    "virtual_queue/lock_or_schedule": {
+      "samples": 59,
+      "cpu_ms_per_workflow": 0.101374567
+    }
+  },
+  "activities-stock": {
+    "ack": {
+      "samples": 8,
+      "cpu_ms_per_workflow": 0.04581901333333334
+    },
+    "ack/lock_or_schedule": {
+      "samples": 3,
+      "cpu_ms_per_workflow": 0.01718213
+    },
+    "ack/sqlite": {
+      "samples": 4,
+      "cpu_ms_per_workflow": 0.02290950666666667
+    },
+    "advance": {
+      "samples": 37,
+      "cpu_ms_per_workflow": 0.21191293666666666
+    },
+    "advance/format": {
+      "samples": 5,
+      "cpu_ms_per_workflow": 0.028636883333333335
+    },
+    "advance/lock_or_schedule": {
+      "samples": 35,
+      "cpu_ms_per_workflow": 0.20045818333333332
+    },
+    "any_queue": {
+      "samples": 290,
+      "cpu_ms_per_workflow": 1.6609392333333335
+    },
+    "any_queue/format": {
+      "samples": 32,
+      "cpu_ms_per_workflow": 0.18327605333333336
+    },
+    "any_queue/lock_or_schedule": {
+      "samples": 232,
+      "cpu_ms_per_workflow": 1.3287513866666667
+    },
+    "any_queue/sqlite": {
+      "samples": 3,
+      "cpu_ms_per_workflow": 0.01718213
+    },
+    "history": {
+      "samples": 5648,
+      "cpu_ms_per_workflow": 32.348223413333336
+    },
+    "history/format": {
+      "samples": 206,
+      "cpu_ms_per_workflow": 1.1798395933333332
+    },
+    "history/lock_or_schedule": {
+      "samples": 970,
+      "cpu_ms_per_workflow": 5.555555366666666
+    },
+    "history/sqlite": {
+      "samples": 424,
+      "cpu_ms_per_workflow": 2.4284077066666665
+    },
+    "history/sqlite_sync": {
+      "samples": 667,
+      "cpu_ms_per_workflow": 3.8201602366666667
+    },
+    "history/wire": {
+      "samples": 731,
+      "cpu_ms_per_workflow": 4.186712343333333
+    },
+    "offer_adapter": {
+      "samples": 126,
+      "cpu_ms_per_workflow": 0.72164946
+    },
+    "offer_adapter/format": {
+      "samples": 48,
+      "cpu_ms_per_workflow": 0.27491408
+    },
+    "offer_adapter/lock_or_schedule": {
+      "samples": 1,
+      "cpu_ms_per_workflow": 0.005727376666666667
+    },
+    "offer_adapter/wire": {
+      "samples": 37,
+      "cpu_ms_per_workflow": 0.21191293666666666
+    },
+    "read": {
+      "samples": 77,
+      "cpu_ms_per_workflow": 0.44100800333333334
+    },
+    "read/format": {
+      "samples": 15,
+      "cpu_ms_per_workflow": 0.08591064999999999
+    },
+    "read/lock_or_schedule": {
+      "samples": 36,
+      "cpu_ms_per_workflow": 0.20618556
+    },
+    "transfer_executor": {
+      "samples": 74,
+      "cpu_ms_per_workflow": 0.4238258733333333
+    },
+    "transfer_executor/format": {
+      "samples": 12,
+      "cpu_ms_per_workflow": 0.06872852
+    },
+    "virtual_queue": {
+      "samples": 94,
+      "cpu_ms_per_workflow": 0.5383734066666667
+    },
+    "virtual_queue/format": {
+      "samples": 8,
+      "cpu_ms_per_workflow": 0.04581901333333334
+    },
+    "virtual_queue/lock_or_schedule": {
+      "samples": 84,
+      "cpu_ms_per_workflow": 0.48109964
+    }
+  }
+}
