@@ -93,7 +93,7 @@ impl PostgresDomainMetadataStore {
                     ))
                 })?
                 .unwrap_or_default();
-            let id = crate::matching_domain_mysql::next_domain_replication_message_id(
+            let id = crate::matching_domain_metadata::next_domain_replication_message_id(
                 last_id,
                 ack_levels.values().copied(),
             );

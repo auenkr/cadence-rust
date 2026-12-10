@@ -143,11 +143,12 @@ fn metadata_source_error(error: MatchingDomainMetadataError) -> DomainMetadataSo
         MatchingDomainMetadataError::Sqlite(_) => true,
         // Go's MySQL SQL plugin maps driver failures to timeout, throttled,
         // or internal service errors. Domain cache refresh retries those.
+        #[cfg(feature = "remote-sql")]
         MatchingDomainMetadataError::MySql(_)
         | MatchingDomainMetadataError::MySqlAsync(_)
         | MatchingDomainMetadataError::MySqlPool(_)
-        | MatchingDomainMetadataError::Postgres(_)
-        | MatchingDomainMetadataError::Cassandra(_) => true,
+        | MatchingDomainMetadataError::Postgres(_) => true,
+        MatchingDomainMetadataError::Cassandra(_) => true,
         #[cfg(feature = "mongodb")]
         MatchingDomainMetadataError::MongoDb(_) => true,
         _ => false,
@@ -259,6 +260,7 @@ impl DomainMetadataSource for cadence_persistence::dynamodb::DynamoDomainStore {
     }
 }
 
+#[cfg(feature = "remote-sql")]
 fn mysql_metadata_source_error(error: MatchingDomainMetadataError) -> DomainMetadataSourceError {
     if matches!(error, MatchingDomainMetadataError::OperationTimedOut) {
         // Go's SQL MySQL checker wraps context and driver deadlines in
@@ -435,6 +437,7 @@ fn cassandra_metadata_source_error(
     }
 }
 
+#[cfg(feature = "remote-sql")]
 impl DomainMetadataSource for cadence_persistence::matching_domain_mysql::MySqlDomainMetadataStore {
     fn metadata_version(&self, timeout: Duration) -> Result<i64, DomainMetadataSourceError> {
         self.get_metadata_version_with_timeout(timeout)
@@ -475,6 +478,7 @@ impl DomainMetadataSource for cadence_persistence::matching_domain_mysql::MySqlD
     }
 }
 
+#[cfg(feature = "remote-sql")]
 impl DomainMetadataSource
     for cadence_persistence::matching_domain_postgres::PostgresDomainMetadataStore
 {
@@ -517,6 +521,7 @@ impl DomainMetadataSource
     }
 }
 
+#[cfg(feature = "remote-sql")]
 fn postgres_metadata_source_error(error: MatchingDomainMetadataError) -> DomainMetadataSourceError {
     if matches!(error, MatchingDomainMetadataError::OperationTimedOut) {
         DomainMetadataSourceError::transient(error.to_string())
@@ -1265,6 +1270,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::mpsc::{Receiver, SyncSender};
 
+    #[cfg(feature = "remote-sql")]
     #[test]
     fn mysql_persistence_timeouts_are_transient_for_domain_refresh() {
         let error = mysql_metadata_source_error(MatchingDomainMetadataError::OperationTimedOut);

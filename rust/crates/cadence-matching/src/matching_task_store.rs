@@ -6,12 +6,15 @@
 use cadence_persistence::history_contract::{GoExecutionStore, GoHistoryV2Store};
 use cadence_persistence::{
     matching_blob::BlobEncoding,
+    matching_sqlite::SqliteTaskStore,
+    matching_task_store::MatchingTaskStore,
+};
+#[cfg(feature = "remote-sql")]
+use cadence_persistence::{
     matching_mysql::{MySqlTaskStore, MySqlTaskStoreConfig, MySqlTlsConfig},
     matching_postgres::{
         PostgresShardConfig, PostgresTaskStore, PostgresTaskStoreConfig, PostgresTlsConfig,
     },
-    matching_sqlite::SqliteTaskStore,
-    matching_task_store::MatchingTaskStore,
 };
 use std::{sync::Arc, time::Duration};
 
@@ -136,6 +139,7 @@ pub struct HistoryCassandraStores {
     pub visibility: cadence_persistence::history_visibility_cassandra::CassandraVisibilityStore,
 }
 
+#[cfg(feature = "remote-sql")]
 fn validate_sql_shards(sql: &crate::config::SqlConfig) -> anyhow::Result<()> {
     if sql.use_multiple_databases {
         if !sql.database_name.is_empty()
@@ -510,6 +514,8 @@ fn open_default_store(
     let (name, datastore) = configured_default_datastore(persistence)?;
     #[cfg(not(feature = "cassandra"))]
     let _ = (all_consistency_delete, read_closed_executions_v2);
+    #[cfg(not(any(feature = "remote-sql", feature = "cassandra")))]
+    let _ = serialization_encoding;
     if let Some(config) = persistence.dynamodb_default_config()? {
         anyhow::ensure!(
             datastore.sql.is_none() && datastore.sharded_nosql.is_none(),
@@ -541,8 +547,9 @@ fn open_default_store(
         #[cfg(feature = "cassandra")]
         {
             let config = cassandra_config(nosql)?;
-            let driver =
-                Arc::new(cadence_persistence::cassandra::CassandraBlockingSession::connect(&config)?);
+            let driver = Arc::new(
+                cadence_persistence::cassandra::CassandraBlockingSession::connect(&config)?,
+            );
             let visibility_driver = match separate_visibility_nosql(persistence, nosql) {
                 Some(v) => Arc::new(
                     cadence_persistence::cassandra::CassandraBlockingSession::connect(
@@ -552,13 +559,14 @@ fn open_default_store(
                 None => driver.clone(),
             };
             let history_visibility_driver = visibility_driver.clone();
-            let visibility: Arc<dyn cadence_persistence::visibility_reader::VisibilityStore> = Arc::new(
-                cadence_persistence::visibility_cassandra::CassandraVisibilityStore::new(
-                    visibility_driver,
-                    // Go factory evaluates system.enableReadFromClosedExecutionV2 once, at construction.
-                    read_closed_executions_v2,
-                ),
-            );
+            let visibility: Arc<dyn cadence_persistence::visibility_reader::VisibilityStore> =
+                Arc::new(
+                    cadence_persistence::visibility_cassandra::CassandraVisibilityStore::new(
+                        visibility_driver,
+                        // Go factory evaluates system.enableReadFromClosedExecutionV2 once, at construction.
+                        read_closed_executions_v2,
+                    ),
+                );
             let domain_all_consistency_delete = all_consistency_delete.clone();
             let queue_all_consistency_delete = all_consistency_delete.clone();
             let task_store = Arc::new(
@@ -693,6 +701,7 @@ fn open_default_store(
                 domain_metadata_persistence: Some(domain_metadata_persistence),
             })
         }
+        #[cfg(feature = "remote-sql")]
         "mysql" if !cfg!(feature = "sqlite-only-startup") => {
             validate_sql_shards(sql)?;
             if !sql.use_multiple_databases && sql.database_name.is_empty() {
@@ -790,6 +799,7 @@ fn open_default_store(
                 domain_metadata_persistence: Some(domain_metadata_persistence),
             })
         }
+        #[cfg(feature = "remote-sql")]
         "postgres" if !cfg!(feature = "sqlite-only-startup") => {
             validate_sql_shards(sql)?;
             if !sql.use_multiple_databases && sql.database_name.is_empty() {
@@ -894,6 +904,8 @@ fn open_default_store(
                 domain_metadata_persistence: Some(domain_metadata_persistence),
             })
         }
+        #[cfg(not(feature = "remote-sql"))]
+        "mysql" | "postgres" => anyhow::bail!("{} persistence is unavailable in this build", sql.plugin_name),
         cadence_persistence::cloudsql_mysql::PLUGIN_NAME
             if !cfg!(feature = "sqlite-only-startup") =>
         {
@@ -1230,6 +1242,7 @@ mod tests {
         assert_eq!(resolved.journal_mode, "wal");
     }
 
+    #[cfg(feature = "remote-sql")]
     #[test]
     fn configured_sql_shards_validate_go_endpoint_count_and_endpoint_fields() {
         let mut sql = SqlConfig {

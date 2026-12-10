@@ -5,7 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["mongodb"]
+default = ["mongodb", "remote-sql"]
+remote-sql = ["cadence-persistence/remote-sql"]
 mongodb = ["cadence-persistence/mongodb"]
 sqlite-only-startup = []
 sqlite-only-no-kafka = ["sqlite-only-startup"]

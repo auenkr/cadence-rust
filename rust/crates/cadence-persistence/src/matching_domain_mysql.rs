@@ -718,17 +718,7 @@ impl MySqlDomainMetadataStore {
     }
 }
 
-/// Go allocates a queue ID above both the last persisted row and every known
-/// consumer ack, preserving monotonic IDs even when queue rows were collected.
-pub fn next_domain_replication_message_id(
-    last_message_id: i64,
-    ack_levels: impl IntoIterator<Item = i64>,
-) -> i64 {
-    ack_levels
-        .into_iter()
-        .fold(last_message_id, i64::max)
-        .wrapping_add(1)
-}
+pub use crate::matching_domain_metadata::next_domain_replication_message_id;
 
 impl MySqlDomainMetadataStore {
     /// Insert one Go `domain_audit_log` row (`DATETIME(6)`, UTC wall clock).

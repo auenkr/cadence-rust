@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compact-relr-no-cassandra-${{ github.ref }}
+  group: compact-relr-sqlite-only-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -30,6 +30,7 @@ jobs:
       elf_sha: ${{ steps.measure.outputs.elf_sha }}
       archive_sha: ${{ steps.measure.outputs.archive_sha }}
     env:
+      RUST_IMAGE: docker.io/library/rust:1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
       TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
     steps:
       - uses: actions/checkout@v5
@@ -50,7 +51,7 @@ jobs:
           } > out/source.txt
           status=0
           docker build --no-cache --progress=plain --target compact --platform linux/amd64 -f rust/Dockerfile \
-            --build-arg "GO_IMAGE=$TOOLS_IMAGE" --build-arg STRIP_PACKAGED_TOOLS=1 \
+            --build-arg "GO_IMAGE=$TOOLS_IMAGE" --build-arg "RUST_IMAGE=$RUST_IMAGE" --build-arg STRIP_PACKAGED_TOOLS=1 \
             --build-arg COMPACT_LLD_RELR=1 --build-arg COMPACT_FEATURES=sqlite-only \
             -t cadence-compact-relr-base:ci . 2>&1 |
             tee out/build.log || status=$?

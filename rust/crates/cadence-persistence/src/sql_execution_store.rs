@@ -6,9 +6,13 @@ use crate::history_contract::{
 };
 use crate::history_sql::{ExecutionRow, WorkflowKey};
 use crate::history_sql_queries::{Dialect, Statement};
+#[cfg(feature = "remote-sql")]
 use crate::matching_mysql::{MySqlTaskStore, SyncConnectionPool};
+#[cfg(feature = "remote-sql")]
 use crate::matching_postgres::{PostgresConnectionPool, PostgresTaskStore};
+#[cfg(feature = "remote-sql")]
 use mysql::prelude::Queryable;
+#[cfg(feature = "remote-sql")]
 use std::sync::Arc;
 
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
@@ -336,9 +340,12 @@ pub fn decode_execution_info(
     execution_info_from_sql(sql, &row.key, row.next_event_id, row.last_write_version)
 }
 
+#[cfg(feature = "remote-sql")]
 type ExecutionDbRow = (i32, Vec<u8>, String, Vec<u8>, i64, i64, Vec<u8>, String);
+#[cfg(feature = "remote-sql")]
 type CurrentExecutionDbRow = (Vec<u8>, String, i32, i32, i64, i64);
 
+#[cfg(feature = "remote-sql")]
 pub struct CreateExecutionRowRequest<'a> {
     pub row: &'a ExecutionRow,
     pub info: &'a WorkflowExecutionInfo,
@@ -352,6 +359,7 @@ pub struct CreateExecutionRowRequest<'a> {
 /// Conditional execution-row update used by Go's `lockAndCheckNextEventID`
 /// followed by `updateExecution`. Higher-level mutation/map/task writes must
 /// run in this same transaction when they are supplied by the caller.
+#[cfg(feature = "remote-sql")]
 pub struct ConditionedExecutionUpdate<'a> {
     pub row: &'a ExecutionRow,
     pub condition: i64,
@@ -364,11 +372,13 @@ pub fn statement(dialect: Dialect, query: Statement) -> &'static str {
 }
 
 /// MySQL execution-row operations share Matching's existing SQL pool.
+#[cfg(feature = "remote-sql")]
 #[derive(Clone)]
 pub struct MySqlExecutionRows {
     pool: Arc<SyncConnectionPool>,
 }
 
+#[cfg(feature = "remote-sql")]
 impl MySqlExecutionRows {
     pub fn from_task_store(store: &MySqlTaskStore) -> Self {
         Self {
@@ -712,11 +722,13 @@ impl MySqlExecutionRows {
 }
 
 /// PostgreSQL execution-row operations share Matching's existing SQL pool.
+#[cfg(feature = "remote-sql")]
 #[derive(Clone)]
 pub struct PostgresExecutionRows {
     pool: Arc<PostgresConnectionPool>,
 }
 
+#[cfg(feature = "remote-sql")]
 impl PostgresExecutionRows {
     pub fn from_task_store(store: &PostgresTaskStore) -> Self {
         Self {
@@ -1027,6 +1039,7 @@ impl PostgresExecutionRows {
     }
 }
 
+#[cfg(feature = "remote-sql")]
 fn internal(error: impl std::fmt::Display) -> PersistenceError {
     PersistenceError::Internal(error.to_string())
 }

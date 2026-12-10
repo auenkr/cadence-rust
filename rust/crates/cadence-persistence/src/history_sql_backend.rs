@@ -1,22 +1,27 @@
 //! Small synchronous SQL transaction adapter shared by History stores.
 //! All writes supplied to `transaction` use one connection and one commit.
+use crate::{history_contract::PersistenceError, history_sql_queries::Dialect};
+#[cfg(feature = "remote-sql")]
 use crate::{
-    history_contract::PersistenceError,
-    history_sql_queries::Dialect,
     matching_mysql::{MySqlTaskStore, SyncConnectionPool},
     matching_postgres::{PostgresConnectionPool, PostgresTaskStore},
 };
+#[cfg(feature = "remote-sql")]
 use mysql::prelude::Queryable;
 use std::sync::Arc;
 
+#[cfg(feature = "remote-sql")]
 struct AssertSend<T>(T);
 // SAFETY: see `SqlBackend::transaction`; the value is only used while the owning thread is blocked.
+#[cfg(feature = "remote-sql")]
 unsafe impl<T> Send for AssertSend<T> {}
 #[derive(Clone)]
 pub struct SqlBackend(Backend);
 #[derive(Clone)]
 enum Backend {
+    #[cfg(feature = "remote-sql")]
     MySql(Arc<SyncConnectionPool>),
+    #[cfg(feature = "remote-sql")]
     Postgres(Arc<PostgresConnectionPool>),
     /// Go's sqlite plugin embeds the MySQL DB, so this backend reports the
     /// MySQL dialect; `history_sql_sqlite` applies Go's sqlite overrides.
@@ -117,6 +122,7 @@ pub mod sql_stats {
 pub fn internal(error: impl std::fmt::Display) -> PersistenceError {
     PersistenceError::Internal(error.to_string())
 }
+#[cfg(feature = "remote-sql")]
 fn mysql_error(error: mysql::Error) -> PersistenceError {
     match &error {
         mysql::Error::MySqlError(e) if e.code == 1062 => {
@@ -133,6 +139,7 @@ fn mysql_error(error: mysql::Error) -> PersistenceError {
         _ => internal(error),
     }
 }
+#[cfg(feature = "remote-sql")]
 fn postgres_error(error: postgres::Error) -> PersistenceError {
     match error.code().map(|code| code.code()) {
         Some("23505") => PersistenceError::ConditionFailed(error.to_string()),
@@ -140,6 +147,7 @@ fn postgres_error(error: postgres::Error) -> PersistenceError {
         _ => internal(error),
     }
 }
+#[cfg(feature = "remote-sql")]
 fn mysql_params(params: &[Value]) -> mysql::Params {
     mysql::Params::Positional(
         params
@@ -154,6 +162,7 @@ fn mysql_params(params: &[Value]) -> mysql::Params {
             .collect(),
     )
 }
+#[cfg(feature = "remote-sql")]
 fn postgres_params(params: &[Value]) -> Vec<&(dyn postgres::types::ToSql + Sync)> {
     params
         .iter()
@@ -168,10 +177,12 @@ fn postgres_params(params: &[Value]) -> Vec<&(dyn postgres::types::ToSql + Sync)
 }
 /// MySQL transaction that poisons its pooled connection on connectivity errors.
 /// Generic over a transaction or a bare autocommit connection.
+#[cfg(feature = "remote-sql")]
 struct MySqlTx<'a, Q: Queryable> {
     tx: &'a mut Q,
     discard: &'a std::sync::atomic::AtomicBool,
 }
+#[cfg(feature = "remote-sql")]
 impl<Q: Queryable> MySqlTx<'_, Q> {
     fn fail(&self, error: mysql::Error) -> PersistenceError {
         if error.is_connectivity_error() {
@@ -181,6 +192,7 @@ impl<Q: Queryable> MySqlTx<'_, Q> {
         mysql_error(error)
     }
 }
+#[cfg(feature = "remote-sql")]
 impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
     fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
         sql_stats::count(&sql_stats::STATEMENTS);
@@ -257,6 +269,7 @@ impl<Q: Queryable> SqlTx for MySqlTx<'_, Q> {
             .collect()
     }
 }
+#[cfg(feature = "remote-sql")]
 macro_rules! postgres_sql_tx {
     ($ty:ty) => {
         impl SqlTx for $ty {
@@ -299,7 +312,9 @@ macro_rules! postgres_sql_tx {
         }
     };
 }
+#[cfg(feature = "remote-sql")]
 postgres_sql_tx!(postgres::Transaction<'_>);
+#[cfg(feature = "remote-sql")]
 postgres_sql_tx!(postgres::Client);
 impl SqlBackend {
     pub fn delete_visibility(&self, domain_id: &str, run_id: &str) -> Result<(), PersistenceError> {
@@ -313,9 +328,11 @@ impl SqlBackend {
         self.autocommit(|tx| tx.execute(sql, &params)).map(|_| ())
     }
 
+    #[cfg(feature = "remote-sql")]
     pub fn mysql(store: &MySqlTaskStore) -> Self {
         Self(Backend::MySql(store.history_pool()))
     }
+    #[cfg(feature = "remote-sql")]
     pub fn postgres(store: &PostgresTaskStore) -> Self {
         Self(Backend::Postgres(store.history_pool()))
     }
@@ -326,11 +343,21 @@ impl SqlBackend {
         matches!(self.0, Backend::Sqlite(_))
     }
     pub(crate) fn is_mysql(&self) -> bool {
-        matches!(self.0, Backend::MySql(_))
+        #[cfg(feature = "remote-sql")]
+        {
+            matches!(self.0, Backend::MySql(_))
+        }
+        #[cfg(not(feature = "remote-sql"))]
+        {
+            false
+        }
     }
     pub fn dialect(&self) -> Dialect {
         match &self.0 {
-            Backend::MySql(_) | Backend::Sqlite(_) => Dialect::MySql,
+            Backend::Sqlite(_) => Dialect::MySql,
+            #[cfg(feature = "remote-sql")]
+            Backend::MySql(_) => Dialect::MySql,
+            #[cfg(feature = "remote-sql")]
             Backend::Postgres(_) => Dialect::Postgres,
         }
     }
@@ -379,9 +406,12 @@ impl SqlBackend {
         retries: u32,
         mut run: impl FnMut(&mut dyn SqlTx) -> Result<T, PersistenceError>,
     ) -> Result<T, PersistenceError> {
+        #[cfg(not(feature = "remote-sql"))]
+        let _ = retries;
         sql_stats::count(&sql_stats::AUTOCOMMITS);
         blocking(|| match &self.0 {
             Backend::Sqlite(pool) => pool.autocommit(&mut run),
+            #[cfg(feature = "remote-sql")]
             Backend::MySql(pool) => {
                 let mut attempt = 0;
                 loop {
@@ -402,6 +432,7 @@ impl SqlBackend {
                     }
                 }
             }
+            #[cfg(feature = "remote-sql")]
             Backend::Postgres(pool) => {
                 let job = AssertSend(&mut run);
                 crate::matching_postgres::outside_runtime(move || {
@@ -421,6 +452,7 @@ impl SqlBackend {
     ) -> Result<T, PersistenceError> {
         match &self.0 {
             Backend::Sqlite(pool) => pool.transaction(run),
+            #[cfg(feature = "remote-sql")]
             Backend::MySql(pool) => {
                 // A connection broken by a DB restart must not return to the pool
                 // (Go database/sql drops connections that report driver.ErrBadConn
@@ -456,6 +488,7 @@ impl SqlBackend {
                     return Ok(result);
                 }
             }
+            #[cfg(feature = "remote-sql")]
             Backend::Postgres(pool) => {
                 // The sync client must run outside the tokio runtime context. The
                 // calling thread blocks until the scoped thread finishes, so the
@@ -532,6 +565,7 @@ pub fn uuid_string(value: &Value) -> Result<String, PersistenceError> {
         .map_err(|e| PersistenceError::InternalDataInconsistency(e.to_string()))
 }
 
+#[cfg(feature = "remote-sql")]
 fn coerce_params(
     params: &[Value],
     types: &[postgres::types::Type],

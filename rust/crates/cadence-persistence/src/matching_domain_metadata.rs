@@ -27,6 +27,18 @@ pub(crate) fn decode_sql_queue_ack_levels(
     serde_json::from_slice::<Option<_>>(data).map(Option::unwrap_or_default)
 }
 
+/// Go allocates a queue ID above both the last persisted row and every known
+/// consumer ack, preserving monotonic IDs even when queue rows were collected.
+pub fn next_domain_replication_message_id(
+    last_message_id: i64,
+    ack_levels: impl IntoIterator<Item = i64>,
+) -> i64 {
+    ack_levels
+        .into_iter()
+        .fold(last_message_id, i64::max)
+        .wrapping_add(1)
+}
+
 mod sqlite_queue;
 
 const GO_DEFAULT_SHARD_ID: i64 = 54321;
@@ -93,12 +105,16 @@ pub enum MatchingDomainMetadataError {
     UnsupportedEncoding(String),
     #[error("Go domain metadata database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
+    #[cfg(feature = "remote-sql")]
     #[error("Go MySQL domain metadata database error: {0}")]
     MySql(#[from] mysql::Error),
+    #[cfg(feature = "remote-sql")]
     #[error("Go MySQL async domain metadata database error: {0}")]
     MySqlAsync(#[from] mysql_async::Error),
+    #[cfg(feature = "remote-sql")]
     #[error("Go MySQL domain metadata connection pool error: {0}")]
     MySqlPool(String),
+    #[cfg(feature = "remote-sql")]
     #[error("Go PostgreSQL domain metadata database error: {0}")]
     Postgres(#[from] postgres::Error),
     #[error("Go Cassandra domain metadata error: {0}")]

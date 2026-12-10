@@ -505,7 +505,10 @@ impl HistoryEnv {
         let (task_dlq_manager, task_dlq_writer): (
             Arc<dyn HistoryTaskDLQManager>,
             Arc<dyn TaskDLQWriter>,
-        ) = (Arc::new(SqlHistoryTaskDLQManager), Arc::new(SqlTaskDlqWriter));
+        ) = (
+            Arc::new(SqlHistoryTaskDLQManager),
+            Arc::new(SqlTaskDlqWriter),
+        );
         let persistence = HistoryPersistence {
             task_dlq_manager,
             task_dlq_writer,

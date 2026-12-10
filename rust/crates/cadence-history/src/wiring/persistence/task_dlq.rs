@@ -7,7 +7,9 @@ use cadence_persistence::history_contract::{DataBlob, PersistenceError};
 #[cfg(feature = "cassandra")]
 use cadence_persistence::history_task_dlq_cassandra::CassandraHistoryTaskDlqStore;
 #[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
-use cadence_persistence::history_task_dlq_cassandra::{DlqKey, DlqPartition, DlqTask, DlqTaskWrite};
+use cadence_persistence::history_task_dlq_cassandra::{
+    DlqKey, DlqPartition, DlqTask, DlqTaskWrite,
+};
 #[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
 use cadence_persistence::rate_limited::{PersistenceLimiter, PERSISTENCE_LIMIT_EXCEEDED};
 #[cfg(any(feature = "cassandra", feature = "mongodb", feature = "dynamodb"))]
@@ -566,7 +568,10 @@ impl HistoryTaskDLQManager for CassandraHistoryTaskDlqManager {
     }
 }
 
-#[cfg(all(test, any(feature = "cassandra", feature = "mongodb", feature = "dynamodb")))]
+#[cfg(all(
+    test,
+    any(feature = "cassandra", feature = "mongodb", feature = "dynamodb")
+))]
 mod tests {
     use super::*;
     use crate::task::deps::{CloseExecutionTask, UserTimerTask, WorkflowIdentifier};

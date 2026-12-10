@@ -40,6 +40,30 @@ for database in ("cadence.db", "cadence_visibility.db"):
 PY
 }
 
+check_visibility() {
+    python3 - "$workflow_id" "$run_id" <<'PY_VISIBILITY'
+import sqlite3
+import sys
+import time
+
+workflow_id, run_id = sys.argv[1:]
+with sqlite3.connect("file:cadence_visibility.db?mode=ro", uri=True) as connection:
+    for attempt in range(30):
+        row = connection.execute(
+            "SELECT workflow_id, run_id, close_status FROM executions_visibility "
+            "WHERE workflow_id = ? AND run_id = ?",
+            (workflow_id, run_id),
+        ).fetchone()
+        if row is not None:
+            assert row == (workflow_id, run_id, None), row
+            print(*row)
+            break
+        time.sleep(2)
+    else:
+        raise SystemExit(f"missing open visibility row for {workflow_id}/{run_id}")
+PY_VISIBILITY
+}
+
 cli() {
     "$out/cadence-cli" --address 127.0.0.1:7833 --transport grpc --domain "$domain" "$@"
 }
@@ -118,6 +142,7 @@ sdk -m signal -w "$workflow_id" -sig 3 > "$out/sdk-signal.log" 2>&1
 cli workflow show -w "$workflow_id" -r "$run_id" > "$out/history-before.txt"
 grep -qi WorkflowExecutionSignaled "$out/history-before.txt"
 before=$(grep -ci DecisionTaskCompleted "$out/history-before.txt")
+check_visibility | tee "$out/visibility-before.txt"
 stat -c '%n %i' cadence.db cadence_visibility.db > "$out/db-before.txt"
 stop_cluster
 
@@ -125,6 +150,8 @@ start_cluster restarted
 check_journals | tee "$out/restarted-journals.txt"
 stat -c '%n %i' cadence.db cadence_visibility.db > "$out/db-after.txt"
 cmp "$out/db-before.txt" "$out/db-after.txt"
+check_visibility | tee "$out/visibility-after.txt"
+cmp "$out/visibility-before.txt" "$out/visibility-after.txt"
 start_sdk restarted
 after=0
 for attempt in {1..30}; do

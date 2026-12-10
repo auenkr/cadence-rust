@@ -34,10 +34,13 @@ pub mod history_execution_cassandra_write;
 pub mod history_reader;
 #[cfg(feature = "cassandra")]
 pub mod history_shard_cassandra;
+#[cfg(feature = "remote-sql")]
 pub mod history_shard_sql;
 pub mod history_sql;
 pub mod history_sql_queries;
+#[cfg(feature = "remote-sql")]
 pub mod history_state_maps_sql;
+#[cfg(feature = "remote-sql")]
 pub mod history_state_non_maps_sql;
 pub mod history_task_dlq_cassandra;
 #[cfg(feature = "cassandra")]
@@ -78,9 +81,11 @@ pub mod matching_blob;
 pub mod matching_cassandra;
 #[cfg(feature = "cassandra")]
 pub mod matching_cassandra_exec;
+#[cfg(feature = "remote-sql")]
 pub mod matching_mysql;
 pub mod matching_native_queue;
 pub mod matching_native_task_store;
+#[cfg(feature = "remote-sql")]
 pub mod matching_postgres;
 pub mod matching_queue;
 pub mod matching_sqlite;
@@ -109,7 +114,9 @@ pub mod matching_gc;
 #[cfg(feature = "cassandra")]
 pub mod matching_domain_cassandra;
 pub mod matching_domain_metadata;
+#[cfg(feature = "remote-sql")]
 pub mod matching_domain_mysql;
+#[cfg(feature = "remote-sql")]
 pub mod matching_domain_postgres;
 pub mod matching_retry;
 

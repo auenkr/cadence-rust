@@ -8,7 +8,7 @@ use super::{
     decode_sql_queue_ack_levels, sqlite_operation_error, MatchingDomainMetadataStore,
     SqliteOperationDeadline,
 };
-use crate::matching_domain_mysql::next_domain_replication_message_id;
+use crate::matching_domain_metadata::next_domain_replication_message_id;
 
 pub(super) const OUTBOUND: i32 = 1;
 pub(super) const DLQ: i32 = -OUTBOUND;

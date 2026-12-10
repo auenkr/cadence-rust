@@ -10,8 +10,9 @@
 #   docker build -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust:ci .
 ARG GO_IMAGE=cadence-go:ci
 ARG ALPINE_IMAGE=alpine:3.24
+ARG RUST_IMAGE=rust:1-alpine
 
-FROM rust:1-alpine AS chef
+FROM ${RUST_IMAGE} AS chef
 # cmake/build-base/openssl-dev/cyrus-sasl-dev = alpine names of Debian cmake, build-essential, libssl-dev,
 # libsasl2-dev (needed by rdkafka in the Rust Worker); rdkafka-sys configure also needs bash + zlib.
 RUN apk add --no-cache musl-dev gcc g++ make build-base cmake perl git pkgconf openssl-dev openssl-libs-static linux-headers cyrus-sasl-dev bash zlib-dev zlib-static
@@ -102,10 +103,11 @@ RUN if [ "$COMPACT_LLD_RELR" = 1 ]; then \
     if [ "$COMPACT_FEATURES" = sqlite-only ]; then \
         cargo tree --locked -p cadence-server --no-default-features --features "$COMPACT_FEATURES" \
             --edges normal --prefix none > /tmp/compact-tree.txt && \
-        if grep -E '^(rdkafka|rdkafka-sys|rskafka|scylla|scylla-cql|scylla-cql-core) v' /tmp/compact-tree.txt; then \
-            echo 'Kafka or Cassandra dependency retained in SQLite-only deployment' >&2; exit 1; \
+        if grep -E '^(rdkafka|rdkafka-sys|rskafka|scylla|scylla-cql|scylla-cql-core|mysql|mysql_async|mysql_common|postgres|postgres-openssl|tokio-postgres) v' /tmp/compact-tree.txt; then \
+            echo 'Excluded backend client retained in SQLite-only deployment' >&2; exit 1; \
         fi || exit 1; \
-        echo 'No Kafka or Cassandra clients in the SQLite-only deployment dependency tree'; \
+        grep -E '^(libsqlite3-sys|rusqlite|openssl|openssl-sys|native-tls) v' /tmp/compact-tree.txt; \
+        echo 'No Kafka, Cassandra, MySQL or PostgreSQL clients in the SQLite-only deployment dependency tree'; \
     fi; \
     cargo build --locked --release -p cadence-server --no-default-features --features "$COMPACT_FEATURES"
 
