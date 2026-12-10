@@ -138,7 +138,9 @@ impl PriorityAssignerImpl {
         // synchronous admission boundary if the policy requires async I/O.
         let res = match (&mut lookup).now_or_never() {
             Some(result) => result,
-            None => tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(lookup)),
+            None => {
+                tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(lookup))
+            }
         };
         match res {
             Err(e) => {
