@@ -1,0 +1,2 @@
+history-metadata connection-wide case typed=false primary=ResourceExhausted primary_message="h2 protocol error: http2 error" sibling=Err((ResourceExhausted, "h2 protocol error: http2 error", [])) admitted=2 committed=2
+history-metadata connection-wide case typed=true primary=Internal primary_message="h2 protocol error: http2 error" sibling=Ok("probe-run") admitted=2 committed=2

@@ -50,7 +50,7 @@ a controlled handler for post-cancellation commit timing.
 | [48629428721](https://github.com/auenkr/cadence-rust/actions/runs/48629428721) | `e92ea422b` | Passed fresh workspace including the native Matching redirect fixture |
 | [48629622272](https://github.com/auenkr/cadence-rust/actions/runs/48629622272) | `6690a5811` | Compact feature build, role aliases and invalid-topology rejection passed on `t3/frontend-metadata-parity-compact` |
 | [48630070312](https://github.com/auenkr/cadence-rust/actions/runs/48630070312) | probe `5293dea17`, binary `b680e4983` | Expected differential failure. Wire persisted zero oversized runs and typed persisted one |
-| [48630453653](https://github.com/auenkr/cadence-rust/actions/runs/48630453653) | `ff9293ee4` | Workspace with the multiplexed-connection differential |
+| [48630453653](https://github.com/auenkr/cadence-rust/actions/runs/48630453653) | `ff9293ee4` | Passed fresh Clippy and workspace tests with the multiplexed-connection differential |
 | [48631368588](https://github.com/auenkr/cadence-rust/actions/runs/48631368588) | `4779c9d64` | Independent thin-LTO paired replay and expanded durable metadata gate |
 
 The first successful reproduction used the same archived binary for
@@ -93,6 +93,30 @@ co-location with only Frontend and Matching. Its SHA-256 was
 `b056f77349631cdd1ff17ab779de7e29626ae22d23e6e52aace6ac9ed5a15013`.
 This checks feature coexistence and entry-point routing.
 [Compact smoke logs](https://github.com/auenkr/cadence-rust/actions/runs/48629622272/artifacts/16451085524)
+
+## Remaining transport difference
+
+The final fresh workspace run at
+`ff9293ee4b0b0ef427d3dd39554f46f59c29ef08` passed Clippy, then 4,095
+tests across 59 suites (45 ignored). It verified an expected difference
+using a 70,000-byte error message and a second, already-admitted mutation on
+the same HTTP/2 channel. The wire returned `ResourceExhausted` for both
+the oversized response and the in-flight sibling. The typed arm returned
+`Internal` for the oversized response, and the sibling returned its run
+ID over the still-live channel. Each arm admitted two operations and the
+fixture observed exactly two simulated writes, including the detached
+sibling write after the wire failure.
+
+Keep this implementation eval-only. Matching and Frontend derive retry
+behavior from the wire status, so the response approximation can change
+what a caller retries. Matching the one oversized-error code would still
+leave the other in-flight call with a different outcome. Request metadata
+alone cannot identify this case before admission because the error is
+produced by the handler. The fixture uses the pinned HTTP/2 stack to
+exercise the failure and does not claim a real deployment has emitted
+a 70,000-byte History error.
+[Counter output](multiplexed-connection.txt) ·
+[Final workspace logs, ZIP SHA-256 `400fd56ecfa841310d097661dba0f8eb49a7cb7db819e76dc1de38e2ed5f8a7a`](https://github.com/auenkr/cadence-rust/actions/runs/48630453653/artifacts/16451119236)
 
 ## Reproduce
 
