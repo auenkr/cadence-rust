@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,6 +26,15 @@ import (
 )
 
 func echo(_ context.Context, payload string) (string, error) { return payload, nil }
+
+func processCPUSeconds() float64 {
+	var usage syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
+		panic(err)
+	}
+	return float64(usage.Utime.Nano()+usage.Stime.Nano()) / float64(time.Second)
+}
+
 func flow(ctx workflow.Context, payload string) (string, error) {
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{ScheduleToStartTimeout: time.Minute, StartToCloseTimeout: time.Minute})
 	var result string
@@ -346,7 +356,9 @@ func main() {
 		}
 	}
 	measuredStartUTC = time.Now().UTC().Format(time.RFC3339Nano)
+	cpuStart := processCPUSeconds()
 	latencies, failures, seconds, samples := run(*n)
+	cpuSeconds := processCPUSeconds() - cpuStart
 	measuredEndUTC = time.Now().UTC().Format(time.RFC3339Nano)
 	if *measurementEndFile != "" {
 		if err = writeMarker(*measurementEndFile); err != nil {
@@ -393,6 +405,7 @@ func main() {
 		return latencies[int(float64(len(latencies)-1)*p)]
 	}
 	result := map[string]interface{}{"label": *label, "shape": *shape, "target_rate": *targetRate, "endpoint": *peer, "requests": *n, "warmup": *warmup, "concurrency": *concurrency, "payload_bytes": *bytes, "successful": len(latencies), "failed": len(failures), "elapsed_seconds": seconds, "measured_start_utc": measuredStartUTC, "measured_end_utc": measuredEndUTC, "successful_workflows_per_second": float64(len(latencies)) / seconds, "latency_ms": map[string]interface{}{"p50": percentile(.50), "p95": percentile(.95), "p99": percentile(.99)}, "errors": failures, "successful_latency_samples_ms": latencies, "transport": "tchannel", "sticky_execution": *sticky}
+	result["sdk_cpu_seconds"] = cpuSeconds
 	f, err := os.Create(*output)
 	if err != nil {
 		panic(err)
