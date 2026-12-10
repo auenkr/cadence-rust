@@ -59,7 +59,7 @@ On the two 80 echo starts/s repeat runners, all cells sustained 79.999–80.000 
 
 The same probe ELF ran the split control with two jemalloc arenas and the alternate split arm with one. All three server processes confirmed the effective `narenas` in their startup logs. The separate Worker used its original allocator settings. This tests whether reducing the per-process arena count can reproduce the modest co-location CPU savings in a split deployment. One arena per process still leaves three separate allocator instances and independent SQLite global state.
 
-Echo throughput moved +0.46%/+3.32%, with CPU per completion +1.02%/−3.96%. Ten activities moved −1.41%/+1.81%, with CPU per completion −1.24%/−0.80%. Echo's baseline split cells differed 3.72%, and the faster activity pair's p99 improvement was accompanied by a p99 regression in the opposite order. The one-arena intervention does not establish a repeatable split optimization or explain the observed co-location savings. [Allocator control](https://github.com/auenkr/cadence-rust/actions/runs/48652490136) · [Retained cells and allocator banners](isolated-executor-qualification-20261211/allocator.json)
+Echo throughput moved +0.46%/+3.32%, with CPU per completion +1.02%/−3.96%. Ten activities moved −1.41%/+1.81%, with CPU per completion −1.24%/−0.80%. Echo's baseline split cells differed 3.72%. Activity p99 rose 15.35% and 4.59% in the two pairs. The one-arena intervention does not establish a repeatable split optimization or explain the observed co-location savings. [Allocator control](https://github.com/auenkr/cadence-rust/actions/runs/48652490136) · [Retained cells and allocator banners](isolated-executor-qualification-20261211/allocator.json)
 
 ## Replay
 
