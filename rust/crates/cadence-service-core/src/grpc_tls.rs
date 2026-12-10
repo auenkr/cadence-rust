@@ -308,7 +308,9 @@ pub fn unix_peer_listener(
     );
     let listener = tokio::net::UnixListener::bind(path)
         .with_context(|| format!("bind internal gRPC socket {}", path.display()))?;
-    Ok(Some(tokio_stream::wrappers::UnixListenerStream::new(listener)))
+    Ok(Some(tokio_stream::wrappers::UnixListenerStream::new(
+        listener,
+    )))
 }
 
 /// Build the tonic server, applying TLS when configured.

@@ -4168,11 +4168,9 @@ async fn serve_with_listener_tls_inner(
     let native = matching.native_service().cloned();
     let mut server =
         crate::grpc_tls::server_builder(tls)?.layer(tower::layer::layer_fn(CallerTypeScope));
-    let routes = tonic::service::Routes::new(reflection)
-        .add_service(
-            p::meta_api_server::MetaApiServer::new(matching.clone())
-                .max_decoding_message_size(limit),
-        );
+    let routes = tonic::service::Routes::new(reflection).add_service(
+        p::meta_api_server::MetaApiServer::new(matching.clone()).max_decoding_message_size(limit),
+    );
     let routes = if let Some(native) = native {
         routes.add_service(crate::matching_native_status::RawStatusService::new(
             cadence_proto::native_service::matching_api_server::MatchingApiServer::new(
@@ -4189,7 +4187,10 @@ async fn serve_with_listener_tls_inner(
     if let Some(config) = no_identity {
         let acceptor = tokio_rustls::TlsAcceptor::from(config);
         let incoming = no_identity_tls_incoming(listener, acceptor);
-        server.add_routes(routes).serve_with_incoming(incoming).await?;
+        server
+            .add_routes(routes)
+            .serve_with_incoming(incoming)
+            .await?;
     } else {
         use tokio_stream::StreamExt as _;
         let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener).map(|s| {
@@ -4204,7 +4205,10 @@ async fn serve_with_listener_tls_inner(
             tokio::try_join!(tcp, local)?;
             return Ok(());
         }
-        server.add_routes(routes).serve_with_incoming(incoming).await?;
+        server
+            .add_routes(routes)
+            .serve_with_incoming(incoming)
+            .await?;
     }
     Ok(())
 }
