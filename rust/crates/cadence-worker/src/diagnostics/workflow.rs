@@ -19,6 +19,7 @@ use cadence_service_core::matching_metrics::{
     HistogramSpec, CADENCE_CLIENT_ERRORS, CADENCE_CLIENT_LATENCY, CADENCE_CLIENT_LATENCY_NS,
     CADENCE_CLIENT_REQUESTS,
 };
+#[cfg(feature = "kafka")]
 use rdkafka::producer::Producer as _;
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +40,7 @@ pub const DIAGNOSTICS_WORKFLOW_EXECUTION_LATENCY: &str = "diagnostics_workflow_e
 pub const DIAGNOSTICS_WORKFLOW_EXECUTION_LATENCY_HISTOGRAM: &str =
     "diagnostics_workflow_execution_latency_ns";
 const HISTORY_SCOPE: &str = "FrontendClientGetWorkflowExecutionHistory";
+#[cfg(feature = "kafka")]
 const PUBLISH_SCOPE: &str = "MessagingClientPublish";
 const EMPTY_EVENT_ID: i64 = -23;
 
@@ -1249,6 +1251,7 @@ async fn root_cause_issues_activity(
         .map_err(|e| ActivityFailure::generic(e.to_string()))
 }
 
+#[cfg(feature = "kafka")]
 fn rfc3339_to_millis(s: &str) -> i64 {
     chrono::DateTime::parse_from_rfc3339(s)
         .map(|t| t.timestamp_millis())
@@ -1298,6 +1301,7 @@ fn record_client_result(
     }
 }
 
+#[cfg(feature = "kafka")]
 async fn emit_usage_logs_activity(
     dc: DiagnosticsContext,
     actx: ActivityContext,
@@ -1368,6 +1372,7 @@ async fn emit_usage_logs_activity(
 }
 
 /// Sarama's synchronous producer refreshes broker metadata before it is usable.
+#[cfg(feature = "kafka")]
 async fn new_producer(
     kafka: KafkaConfig,
     timeout: Duration,
@@ -1388,6 +1393,26 @@ async fn new_producer(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[cfg(not(feature = "kafka"))]
+async fn emit_usage_logs_activity(
+    dc: DiagnosticsContext,
+    _actx: ActivityContext,
+    raw: Vec<u8>,
+) -> ActivityOutput {
+    let info: UsageDataInput =
+        converter::decode(&raw).map_err(|e| ActivityFailure::generic(e.to_string()))?;
+    if dc.kafka.is_some() {
+        return Err(ActivityFailure::generic(
+            crate::messaging::kafka::KAFKA_UNAVAILABLE.to_owned(),
+        ));
+    }
+    eprintln!(
+        "messaging client is not provided, skipping emitting wf-diagnostics usage logs domain={}",
+        info.domain
+    );
+    Ok(None)
 }
 
 // ---------------------------------------------------------------- workflows
@@ -1791,6 +1816,7 @@ pub fn register_sdk(
 mod tests {
     use super::*;
 
+    #[cfg(feature = "kafka")]
     #[tokio::test]
     async fn optional_usage_producer_requires_broker_metadata() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

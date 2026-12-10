@@ -1747,6 +1747,8 @@ impl Config {
     pub fn validate(&self) -> anyhow::Result<()> {
         self.validate_metric_migrations()?;
         self.persistence.validate_sqlite_only_startup()?;
+        #[cfg(feature = "sqlite-only-no-kafka")]
+        self.validate_no_kafka()?;
         self.persistence.validate_mongodb_roles()?;
         self.persistence.dynamodb_default_config()?;
         if self.dynamic_config.client == "configstore" {
@@ -1767,6 +1769,21 @@ impl Config {
         self.shard_distributor_matching
             .validate_for_matching(&self.shard_distributor_client)?;
         self.shard_distributor_history.validate_for_history()?;
+        Ok(())
+    }
+
+    #[cfg(feature = "sqlite-only-no-kafka")]
+    fn validate_no_kafka(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.kafka == KafkaConfig::default(),
+            "SQLite-only package does not support Kafka configuration"
+        );
+        for (name, queue) in &self.async_workflow_queues {
+            anyhow::ensure!(
+                queue.queue_type != "kafka",
+                "SQLite-only package does not support Kafka asyncWorkflowQueues entry {name:?}"
+            );
+        }
         Ok(())
     }
 

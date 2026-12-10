@@ -8,6 +8,7 @@ license.workspace = true
 default = ["mongodb"]
 mongodb = ["cadence-persistence/mongodb"]
 sqlite-only-startup = []
+sqlite-only-no-kafka = ["sqlite-only-startup"]
 
 [dependencies]
 async-trait = "0.1"

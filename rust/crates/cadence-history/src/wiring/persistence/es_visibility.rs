@@ -6,14 +6,20 @@
 //! Wire format: Kafka record key = workflowID, value = ThriftRW (0x59 version prefix) encoded
 //! `indexer.Message` (`go/idls/thrift/indexer.thrift`); partition = Sarama default hash partitioner.
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(feature = "kafka")]
+use std::sync::Mutex;
 
 use cadence_persistence::history_contract::PersistenceError;
 use cadence_thrift::value::{write_struct, Struct, Value};
 use cadence_thrift::Writer;
+#[cfg(feature = "kafka")]
 use rskafka::client::partition::{Compression, PartitionClient, UnknownTopicHandling};
+#[cfg(feature = "kafka")]
 use rskafka::client::{Client, ClientBuilder};
+#[cfg(feature = "kafka")]
 use rskafka::record::Record;
+#[cfg(feature = "kafka")]
 use tokio::sync::OnceCell;
 
 use super::visibility::{VisibilityWriteRow, VisibilityWriter};
@@ -223,6 +229,7 @@ pub trait MessageProducer: Send + Sync {
     async fn publish(&self, key: &str, value: Vec<u8>) -> Result<(), PersistenceError>;
 }
 
+#[cfg(feature = "kafka")]
 struct Connected {
     client: Client,
     partitions: i32,
@@ -230,6 +237,7 @@ struct Connected {
 
 /// Go `kafka.producerImpl` (sync producer; the publish resolves after the broker acknowledged).
 /// The broker connection is established lazily on first publish.
+#[cfg(feature = "kafka")]
 pub struct KafkaProducer {
     brokers: Vec<String>,
     topic: String,
@@ -239,6 +247,7 @@ pub struct KafkaProducer {
     partition_clients: Mutex<HashMap<i32, Arc<PartitionClient>>>,
 }
 
+#[cfg(feature = "kafka")]
 impl KafkaProducer {
     pub fn new(brokers: Vec<String>, topic: String) -> Self {
         Self::with_auth(brokers, topic, None, None)
@@ -362,6 +371,7 @@ impl KafkaProducer {
 
 const KAFKA_PRODUCER_RETRY_MAX: u32 = 3;
 
+#[cfg(feature = "kafka")]
 #[async_trait::async_trait]
 impl MessageProducer for KafkaProducer {
     async fn publish(&self, key: &str, value: Vec<u8>) -> Result<(), PersistenceError> {

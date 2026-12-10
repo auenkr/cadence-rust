@@ -3,6 +3,7 @@
 #![allow(clippy::result_large_err)]
 
 use crate::async_history::{HistoryProducer, HistoryQueue, HistoryQueueClient};
+#[cfg(feature = "kafka")]
 use crate::async_kafka::KafkaTransport;
 use crate::async_queue::{
     resolve_domain_queue, AsyncWorkflowQueue, AsyncWorkflowQueueProvider,
@@ -17,7 +18,9 @@ use cadence_service_core::config::{
     AsyncWorkflowQueueProviderConfig, HISTORY_ASYNC_QUEUE_TYPE,
 };
 use cadence_service_core::matching_metrics::MetricSink;
+#[cfg(any(feature = "kafka", test))]
 use cadence_thrift::value::{write_struct, Struct, Value};
+#[cfg(any(feature = "kafka", test))]
 use cadence_thrift::Writer;
 use std::collections::HashMap;
 use std::future::Future;
@@ -38,6 +41,7 @@ pub struct ProducerMessage {
 }
 
 /// Versioned ThriftRW `sqlblobs.AsyncRequestMessage` (Go codec prefix 0x59).
+#[cfg(any(feature = "kafka", test))]
 pub(crate) fn encode_async_request_message(message: &ProducerMessage) -> Vec<u8> {
     let mut header_fields: Vec<(Value, Value)> = message
         .headers
@@ -320,7 +324,7 @@ impl AsyncWorkflowQueueProvider for ConfiguredQueueProvider {
     }
 }
 
-/// Until the Kafka client slice lands, queue types have no transport.
+/// Fails requests for async queue types without a compiled-in transport.
 pub struct UnsupportedTransport;
 
 impl AsyncWorkflowQueueProviderFactory for UnsupportedTransport {
@@ -329,7 +333,7 @@ impl AsyncWorkflowQueueProviderFactory for UnsupportedTransport {
         queue_type: &str,
         _config: Option<&serde_yaml::Value>,
     ) -> anyhow::Result<Arc<dyn AsyncWorkflowQueue>> {
-        anyhow::bail!("async workflow queue type {queue_type:?} has no Rust transport yet")
+        anyhow::bail!("async workflow queue type {queue_type:?} is unavailable in this build")
     }
 }
 
@@ -343,7 +347,7 @@ impl AsyncProducerFactory for UnsupportedTransport {
 }
 
 struct ProductionProducerFactory {
-    kafka: Arc<KafkaTransport>,
+    transport: Arc<dyn AsyncProducerFactory>,
     history_client: Option<Arc<dyn HistoryQueueClient>>,
     num_history_shards: i32,
     metrics: Arc<dyn MetricSink>,
@@ -361,7 +365,7 @@ impl AsyncProducerFactory for ProductionProducerFactory {
                 self.metrics.clone(),
             )?));
         }
-        AsyncProducerFactory::create(self.kafka.as_ref(), queue)
+        self.transport.create(queue)
     }
 }
 
@@ -372,13 +376,16 @@ pub fn production_publisher(
     num_history_shards: i32,
     metrics: Arc<dyn MetricSink>,
 ) -> anyhow::Result<Arc<dyn AsyncWorkflowPublisher>> {
-    let kafka = Arc::new(KafkaTransport::default());
-    let provider = ConfiguredQueueProvider::new(queues, kafka.clone())?;
+    #[cfg(feature = "kafka")]
+    let transport = Arc::new(KafkaTransport::default());
+    #[cfg(not(feature = "kafka"))]
+    let transport = Arc::new(UnsupportedTransport);
+    let provider = ConfiguredQueueProvider::new(queues, transport.clone())?;
     Ok(Arc::new(QueueAsyncPublisher::new(
         domains,
         Arc::new(provider),
         Arc::new(ProductionProducerFactory {
-            kafka,
+            transport,
             history_client,
             num_history_shards,
             metrics,

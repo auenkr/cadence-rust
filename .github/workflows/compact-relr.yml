@@ -1,11 +1,12 @@
-name: Compact Cadence SQLite-only startup measurement
+name: Compact Cadence SQLite-only deployment measurement
 
 on:
   push:
-    branches: [t3/compact-sqlite-only]
+    branches: [t3/trim-optional-backends]
     paths:
       - .github/workflows/compact-relr.yml
       - rust/Dockerfile
+      - rust/Cargo.lock
       - rust/crates/**
       - evals/e2e/gates/run-compact-sqlite-restart.sh
 
@@ -45,12 +46,12 @@ jobs:
           {
             git rev-parse HEAD
             sha256sum rust/Cargo.lock
-            echo 'Container build op: compact, COMPACT_LLD_RELR=1, COMPACT_FEATURES=sqlite-only-startup, panic=unwind'
+            echo 'Container build op: compact, COMPACT_LLD_RELR=1, COMPACT_FEATURES=sqlite-only, panic=unwind'
           } > out/source.txt
           status=0
           docker build --no-cache --progress=plain --target compact --platform linux/amd64 -f rust/Dockerfile \
             --build-arg "GO_IMAGE=$TOOLS_IMAGE" --build-arg STRIP_PACKAGED_TOOLS=1 \
-            --build-arg COMPACT_LLD_RELR=1 --build-arg COMPACT_FEATURES=sqlite-only-startup \
+            --build-arg COMPACT_LLD_RELR=1 --build-arg COMPACT_FEATURES=sqlite-only \
             -t cadence-compact-relr-base:ci . 2>&1 |
             tee out/build.log || status=$?
           echo "$status" > out/build.exit
@@ -163,8 +164,18 @@ jobs:
             file cadence-server-real
             readelf -lW -dW cadence-server-real
           ) | tee out/executables.txt
-      - name: Reject other backends through each native launch path
+      - name: Reject unavailable backends and Kafka through each native launch path
         run: |
+          mkdir -p "$RUNNER_TEMP/unsupported/config"
+          cp go/config/{development.yaml,development_sqlite.yaml} "$RUNNER_TEMP/unsupported/config/"
+          for unsupported in kafka kafka-queue; do
+            cfg="$RUNNER_TEMP/unsupported/config/development_$unsupported.yaml"
+            cp go/config/development_sqlite.yaml "$cfg"
+            case "$unsupported" in
+              kafka) printf '\nkafka: {clusters: {test: {brokers: ["localhost:9092"]}}}\n' >> "$cfg" ;;
+              kafka-queue) printf '\nasyncWorkflowQueues: {test: {type: kafka}}\n' >> "$cfg" ;;
+            esac
+          done
           for role in frontend matching history worker; do
             case "$role" in
               frontend|matching) name=cadence-server-real ;;
@@ -181,6 +192,15 @@ jobs:
               cat "$log"
               test "$status" = 1
               grep -E "SQLite-only package .*backend \"$backend\"" "$log"
+            done
+            for unsupported in kafka kafka-queue; do
+              log="out/unsupported-$role-$unsupported.log"
+              status=0
+              timeout 10 "$RUNNER_TEMP/compact/$name" --root "$RUNNER_TEMP/unsupported" \
+                --env development --zone "$unsupported" start --services "$role" > "$log" 2>&1 || status=$?
+              cat "$log"
+              test "$status" = 1
+              grep -F 'SQLite-only package does not support Kafka' "$log"
             done
           done
       - name: Build the SQLite schema tool, CLI and existing SDK drivers

@@ -7,7 +7,9 @@
 
 pub mod archive_readers;
 mod async_history;
+#[cfg(feature = "kafka")]
 pub mod async_kafka;
+#[cfg(feature = "kafka")]
 pub mod async_kafka_tls;
 pub mod async_publisher;
 pub mod async_queue;

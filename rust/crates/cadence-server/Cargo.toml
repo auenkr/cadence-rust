@@ -9,14 +9,17 @@ name = "cadence-server"
 path = "src/main.rs"
 
 [features]
-default = ["mongodb"]
+default = ["mongodb", "kafka"]
+kafka = ["cadence-frontend/kafka", "cadence-history?/kafka", "cadence-worker?/kafka"]
 mongodb = ["cadence-frontend/mongodb", "cadence-service-core/mongodb", "cadence-matching/mongodb", "cadence-persistence/mongodb", "cadence-history?/mongodb", "cadence-worker?/mongodb"]
 dynamodb = ["cadence-matching/dynamodb", "cadence-history?/dynamodb", "cadence-worker?/dynamodb"]
 jemalloc-default = ["dep:tikv-jemallocator"]
 system-allocator = []
 combined-history = ["dep:cadence-history", "jemalloc-default", "cadence-history/jemalloc-default"]
-compact-roles = ["combined-history", "dep:cadence-worker"]
+compact-service-roles = ["combined-history", "dep:cadence-worker"]
+compact-roles = ["compact-service-roles", "kafka"]
 sqlite-only-startup = ["compact-roles", "cadence-matching/sqlite-only-startup"]
+sqlite-only = ["compact-service-roles", "cadence-matching/sqlite-only-startup", "cadence-service-core/sqlite-only-no-kafka"]
 system-heap-profile = ["dep:backtrace", "system-allocator"]
 heap-profile = ["jemalloc-default", "tikv-jemallocator/profiling", "dep:tikv-jemalloc-ctl"]
 

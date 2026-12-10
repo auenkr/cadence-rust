@@ -3,6 +3,7 @@
 pub mod domain_dlq;
 pub mod engine_ndc;
 pub mod es_visibility;
+#[cfg(feature = "kafka")]
 pub mod kafka_auth;
 pub mod pinot_visibility;
 pub mod queues;

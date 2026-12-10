@@ -800,6 +800,7 @@ pub struct HandlerApi {
     schedule_redirect: Option<crate::wrappers::redirection_runtime::ScheduleRedirect>,
     domain_guard: crate::domain_guard::DomainGuard,
     admin_metrics: crate::wrappers::metrics_sink::SinkAdminMetrics,
+    #[cfg(feature = "kafka")]
     visibility_producer: Option<(crate::async_kafka::KafkaProducer, bool)>,
     matching_backend: ProductionBackend,
     dynamic_config:
@@ -953,6 +954,7 @@ impl cadence_service_core::workflow_api::WorkflowApi for HandlerApi {
         })
     }
 
+    #[cfg(feature = "kafka")]
     fn admin_delete_visibility<'a>(
         &'a self,
         domain_id: &'a str,
@@ -2090,6 +2092,7 @@ pub fn build_workflow_api(
             Some(schedule_redirect),
         )
     };
+    #[cfg(feature = "kafka")]
     let visibility_producer = match ctx.config.persistence.advanced_visibility_store.as_str() {
         "es-visibility" | "os-visibility" => Some(("visibility", false)),
         "pinot-visibility" => Some(("pinot-visibility", true)),
@@ -2112,6 +2115,7 @@ pub fn build_workflow_api(
         matching_backend,
         dynamic_config: ctx.state.admin.dynamic_config.clone(),
         admin_auth: AdminAccessControl(selected_authorizer),
+        #[cfg(feature = "kafka")]
         visibility_producer,
         schedule_redirect,
         domain_guard,

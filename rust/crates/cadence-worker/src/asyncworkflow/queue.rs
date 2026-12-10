@@ -11,7 +11,11 @@ use cadence_service_core::config::{
 };
 use serde::Deserialize;
 
-use crate::messaging::kafka::{AppTopics, KafkaConsumer};
+#[cfg(feature = "kafka")]
+use crate::messaging::kafka::AppTopics;
+use crate::messaging::kafka::KafkaConsumer;
+#[cfg(not(feature = "kafka"))]
+use crate::messaging::kafka::KAFKA_UNAVAILABLE;
 
 /// Go kafka `init.go` registered queue type.
 pub const KAFKA_QUEUE_TYPE: &str = "kafka";
@@ -67,6 +71,7 @@ impl Queue {
 
     /// Go `queueImpl.CreateConsumer`: consumer group `<topic>-asyncwf-consumer`,
     /// DLQ `<topic>-dlq` on the same brokers.
+    #[cfg(feature = "kafka")]
     pub fn create_consumer(&self) -> Result<Option<KafkaConsumer>, String> {
         let Self::Kafka(c) = self else {
             eprintln!(
@@ -95,9 +100,17 @@ impl Queue {
         .map(Some)
         .map_err(|e| format!("failed to create kafka consumer: {e}"))
     }
+    #[cfg(not(feature = "kafka"))]
+    pub fn create_consumer(&self) -> Result<Option<KafkaConsumer>, String> {
+        match self {
+            Self::History => Ok(None),
+            Self::Kafka(_) => Err(KAFKA_UNAVAILABLE.into()),
+        }
+    }
 }
 
 /// Go `newSaramaConfigWithAuth` SASL algorithm check.
+#[cfg(feature = "kafka")]
 fn validate_sasl(sasl: &KafkaSasl) -> Result<(), String> {
     if sasl.enabled && !matches!(sasl.algorithm.as_str(), "sha512" | "sha256" | "plain") {
         return Err(format!("unknown SASL algorithm {}", sasl.algorithm));

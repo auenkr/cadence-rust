@@ -2,6 +2,10 @@
 //! domain replicator).
 
 pub mod ack_manager;
+#[cfg(feature = "kafka")]
+pub mod kafka;
+#[cfg(not(feature = "kafka"))]
+#[path = "kafka_disabled.rs"]
 pub mod kafka;
 
 use std::future::Future;

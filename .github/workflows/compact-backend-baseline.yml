@@ -41,9 +41,9 @@ jobs:
           size -A -d "$elf" | tee evidence/sections.txt
           strings "$elf" | awk '/(rdkafka|rskafka|scylla|mysql_async|tokio-postgres|OpenSSL)/ { if (!seen[$0]++ && length($0) < 180) print }' > evidence/backend-strings.txt
           cd rust
-          cargo tree --locked --target x86_64-unknown-linux-musl -p cadence-server \
+          cargo tree --color never --locked --target x86_64-unknown-linux-musl -p cadence-server \
             --no-default-features --features sqlite-only-startup -e normal > ../evidence/normal-tree.txt
-          rg -n 'rdkafka|rskafka|scylla|mysql|postgres|openssl' ../evidence/normal-tree.txt | head -80
+          grep -nE 'rdkafka|rskafka|scylla|mysql|postgres|openssl' ../evidence/normal-tree.txt
       - uses: actions/upload-artifact@v5
         if: always()
         with:

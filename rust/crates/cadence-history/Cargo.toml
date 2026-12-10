@@ -5,7 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["mongodb"]
+default = ["mongodb", "kafka"]
+kafka = ["dep:rskafka"]
 mongodb = ["cadence-persistence/mongodb", "cadence-service-core/mongodb", "cadence-matching/mongodb"]
 dynamodb = ["cadence-matching/dynamodb", "cadence-persistence/dynamodb"]
 heap-profile = ["jemalloc-default", "tikv-jemallocator/profiling"]
@@ -50,6 +51,6 @@ bytes = "1"
 tokio-stream = { version = "0.1", features = ["net"] }
 crc32fast = "1"
 crc32c = "0.6"
-rskafka = { version = "0.6", default-features = false, features = ["transport-tls"] }
+rskafka = { optional = true, version = "0.6", default-features = false, features = ["transport-tls"] }
 rustls-pemfile = "2"
 rustls-native-certs = "0.8"
