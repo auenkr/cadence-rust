@@ -32,12 +32,20 @@ def summarize(path):
             if query:
                 if any("::advance" in frame and "rusqlite::row::Rows" in frame for frame in downstream):
                     count["SQLite row advancement"] += weight
+                    if "sqlite3_step" in downstream:
+                        count["  SQLite sqlite3_step"] += weight
                 else:
                     count["Other SQL query and column materialization"] += weight
             elif any(NODE_STORE in frame for frame in downstream):
                 count["Store call and row conversion outside SQL query"] += weight
             elif any(HISTORY_BLOB in frame for frame in downstream):
                 count["History blob decode"] += weight
+                if any("History as cadence_thrift::value::FromThrift" in frame for frame in downstream):
+                    count["  Typed event conversion"] += weight
+                elif "cadence_thrift::value::read_struct" in downstream:
+                    count["  Generic Thrift structure parsing"] += weight
+                else:
+                    count["  Other decoder samples"] += weight
             elif PAGING in downstream or FILTERING in downstream:
                 count["Branch and store paging outside selector"] += weight
             else:
@@ -48,9 +56,13 @@ def summarize(path):
         "Frontend",
         "Branch read",
         "SQLite row advancement",
+        "  SQLite sqlite3_step",
         "Other SQL query and column materialization",
         "Store call and row conversion outside SQL query",
         "History blob decode",
+        "  Typed event conversion",
+        "  Generic Thrift structure parsing",
+        "  Other decoder samples",
         "Branch and store paging outside selector",
         "Reader self and unattributed descendants",
     ):
