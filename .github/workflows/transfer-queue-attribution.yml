@@ -1,0 +1,36 @@
+name: Durable transfer queue CPU attribution
+on:
+  push:
+    branches: [t3/durable-transfer-stock-profile]
+    paths:
+      - .github/workflows/transfer-queue-attribution.yml
+      - evals/benchmark/attribute-transfer-queue.py
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: transfer-queue-attribution-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  attribute:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify and reduce the stock CPU-clock profiles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out
+          gh api repos/auenkr/cadence-rust/actions/artifacts/16458639060/zip > "$RUNNER_TEMP/profile.zip"
+          echo "ffce8bd249462941b5067d965c17bb7811d7ea9910ce53826445d832faec98ab  $RUNNER_TEMP/profile.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/profile.zip" -d "$RUNNER_TEMP/profile"
+          test "$(cat "$RUNNER_TEMP/profile/harness-head.txt")" = "483dbe50117fd33d5a336fb3e95f683c228d7ad3"
+          python3 evals/benchmark/attribute-transfer-queue.py "$RUNNER_TEMP/profile" > out/queue-attribution.json
+          cat out/queue-attribution.json
+      - uses: actions/upload-artifact@v5
+        with:
+          name: transfer-queue-attribution
+          path: out/
+          retention-days: 3
