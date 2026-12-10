@@ -1,0 +1,14 @@
+b796c7fd46bb8577d9a8adafb6b20d5baab8cc2d
+/home/runner/work/_temp/cargo-target-final
+workspace-format=0
+clippy=0
+test=0
+test frontend_remote_grpc::authorization_tests::decorate_adds_authorization_header_only_when_present ... ok
+test frontend_remote_grpc::authorization_tests::decorate_adds_forwarded_headers_without_overwriting ... ok
+test frontend_remote_grpc::tests::domain_not_active_detail_is_decoded ... ok
+test frontend_remote_grpc::tests::entity_not_exists_preserves_cluster_context ... ok
+test frontend_remote_grpc::tests::signal_request_maps_to_proto ... ok
+test frontend_remote_grpc::tests::start_request_maps_durations_and_enums ... ok
+test frontend_remote_grpc::tests::status_codes_map_to_cadence_errors ... ok
+test frontend_remote_grpc::tests::typed_decoder_maps_details_like_go_to_error ... ok
+test frontend_remote_grpc::tests::forwarded_routes_match_the_proto_descriptor ... ok

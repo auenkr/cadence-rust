@@ -1,0 +1,9 @@
+{
+  "failedSteps": [
+    "selected-forward-schedule-create-on-A",
+    "selected-forward-schedule-lives-on-B",
+    "selected-forward-schedule-pause-on-A",
+    "selected-forward-schedule-paused-on-B"
+  ],
+  "stepCount": 51
+}
