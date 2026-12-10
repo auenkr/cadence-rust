@@ -119,6 +119,8 @@ pub(crate) fn service_busy(error: &Status) -> bool {
         })
 }
 
+use cadence_service_core::local_history::LocalHistory;
+
 #[derive(Clone)]
 pub struct MatchingHistoryClient {
     history: h::history_api_client::HistoryApiClient<Channel>,
@@ -128,6 +130,7 @@ pub struct MatchingHistoryClient {
     /// Go factory History timeout, applied afresh for each resource retry.
     history_rpc_timeout: Duration,
     max_message_size: usize,
+    allow_local_task_starts: bool,
     /// Go `cfg.RecordTaskStartedTimeout(domain)` (`matching.recordTaskStartedTimeout`,
     /// a domain-filtered duration, default 1s): the operation timeout of each
     /// RecordDecisionTaskStarted/RecordActivityTaskStarted attempt. It is read
@@ -150,6 +153,7 @@ enum HistoryConnection {
         Box<h::history_api_client::HistoryApiClient<Channel>>,
         Channel,
     ),
+    Local(&'static LocalHistory, String),
     Tchannel(
         crate::matching_history_tchannel::TChannelHistoryClient,
         Duration,
@@ -175,6 +179,7 @@ impl MatchingHistoryClient {
             operation_timeout,
             history_rpc_timeout: DEFAULT_HISTORY_RPC_TIMEOUT,
             max_message_size,
+            allow_local_task_starts: false,
             record_started_timeout: None,
             record_started_timeout_bytes: None,
             peer_resolver: None,
@@ -531,8 +536,20 @@ impl MatchingHistoryClient {
                 ))
             }
             (false, Some(peer)) => {
-                let (client, channel) = self.client_for_peer(peer)?;
-                HistoryConnection::Grpc(Box::new(client), channel)
+                let local = if self.allow_local_task_starts && self.tls.is_none() {
+                    LocalHistory::for_peer(peer, None).filter(|local| {
+                        std::str::from_utf8(workflow_id.as_ref())
+                            .is_ok_and(|workflow_id| local.owns(workflow_id))
+                    })
+                } else {
+                    None
+                };
+                if let Some(local) = local {
+                    HistoryConnection::Local(local, peer.to_owned())
+                } else {
+                    let (client, channel) = self.client_for_peer(peer)?;
+                    HistoryConnection::Grpc(Box::new(client), channel)
+                }
             }
             (false, None) => {
                 HistoryConnection::Grpc(Box::new(self.history.clone()), self.channel.clone())
@@ -550,6 +567,7 @@ impl MatchingHistoryClient {
                 HistoryConnection::Grpc(client, channel) => {
                     HistoryConnection::Grpc(client.clone(), channel.clone())
                 }
+                HistoryConnection::Local(local, peer) => HistoryConnection::Local(local, peer.clone()),
                 HistoryConnection::Tchannel(client, _) => HistoryConnection::Tchannel(
                     client.clone(),
                     remaining.unwrap_or(self.history_rpc_timeout),
@@ -642,7 +660,8 @@ impl MatchingHistoryClient {
                             HistoryConnection::Grpc(mut client, _) => {
                                 client.refresh_workflow_tasks(request).await.map(|_| ())
                             }
-                            HistoryConnection::Tchannel(client, timeout) => {
+                            HistoryConnection::Local(..) => unreachable!("only native task starts use local History"),
+                        HistoryConnection::Tchannel(client, timeout) => {
                                 client
                                     .refresh_workflow_tasks(request.get_ref(), timeout)
                                     .await
@@ -714,6 +733,7 @@ impl MatchingHistoryClient {
                             .describe_workflow_execution(request)
                             .await
                             .map(tonic::Response::into_inner),
+                        HistoryConnection::Local(..) => unreachable!("only native task starts use local History"),
                         HistoryConnection::Tchannel(client, timeout) => {
                             client
                                 .describe_workflow_execution(request.get_ref(), timeout)
@@ -763,6 +783,7 @@ impl MatchingHistoryClient {
                             .get_mutable_state(request)
                             .await
                             .map(tonic::Response::into_inner),
+                        HistoryConnection::Local(..) => unreachable!("only native task starts use local History"),
                         HistoryConnection::Tchannel(client, timeout) => {
                             client.get_mutable_state(request.get_ref(), timeout).await
                         }
@@ -813,7 +834,8 @@ impl MatchingHistoryClient {
                                 .record_decision_task_started(request)
                                 .await
                                 .map(tonic::Response::into_inner),
-                            HistoryConnection::Tchannel(client, timeout) => {
+                            HistoryConnection::Local(..) => unreachable!("only native task starts use local History"),
+                        HistoryConnection::Tchannel(client, timeout) => {
                                 client
                                     .record_decision_task_started(request.get_ref(), timeout)
                                     .await
@@ -894,7 +916,8 @@ impl MatchingHistoryClient {
                                 .record_activity_task_started(request)
                                 .await
                                 .map(tonic::Response::into_inner),
-                            HistoryConnection::Tchannel(client, timeout) => {
+                            HistoryConnection::Local(..) => unreachable!("only native task starts use local History"),
+                        HistoryConnection::Tchannel(client, timeout) => {
                                 client
                                     .record_activity_task_started(request.get_ref(), timeout)
                                     .await
@@ -1514,7 +1537,7 @@ mod tests {
                 &mut move |connection, _| {
                     let debug = match &connection {
                         HistoryConnection::Tchannel(client, _) => format!("{client:?}"),
-                        HistoryConnection::Grpc(..) => panic!("TChannel resolver selected gRPC"),
+                        HistoryConnection::Grpc(..) | HistoryConnection::Local(..) => panic!("TChannel resolver selected gRPC"),
                     };
                     observed_peers.lock().unwrap().push(debug);
                     let attempt = attempts.fetch_add(1, Ordering::SeqCst);

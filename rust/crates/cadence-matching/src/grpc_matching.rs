@@ -4247,15 +4247,7 @@ where
 pub fn inbound_headers(
     headers: &axum::http::HeaderMap,
 ) -> std::collections::HashMap<String, String> {
-    headers
-        .iter()
-        .filter_map(|(name, value)| {
-            Some((
-                name.as_str().to_ascii_lowercase(),
-                value.to_str().ok()?.to_owned(),
-            ))
-        })
-        .collect()
+    cadence_service_core::local_history::inbound_headers(headers)
 }
 
 #[cfg(test)]

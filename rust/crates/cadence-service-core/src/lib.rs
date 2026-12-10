@@ -15,6 +15,7 @@ pub mod grpc_shard;
 pub mod grpc_tls;
 pub mod handlers;
 pub mod header_forwarding;
+pub mod local_history;
 pub mod matching_metrics;
 pub mod matching_metrics_m3;
 pub mod matching_metrics_migration;

@@ -192,7 +192,7 @@ fn exception_to_error(name: &str, exception: &Struct, details: &str) -> CadenceE
 
 /// Decode only the routing selector from the already validated History envelope.
 /// Field IDs mirror history.thrift and shared.thrift; task tokens use Go JSON.
-fn history_workflow_id(method: &str, envelope: &Struct) -> Result<String, CadenceError> {
+pub(crate) fn history_workflow_id(method: &str, envelope: &Struct) -> Result<String, CadenceError> {
     let Some(Value::Struct(request)) = envelope.get(20) else {
         return Err(bad_request("History request is missing"));
     };
@@ -2484,6 +2484,10 @@ fn jitter_sample() -> u64 {
 /// ShardOwnershipLost is followed immediately to the owner named in the error
 /// (no backoff); other retryable errors back off and re-resolve the owner.
 /// `caller_timeout` bounds the whole call like the incoming context deadline.
+tokio::task_local! {
+    pub(crate) static HISTORY_REDIRECT: ();
+}
+
 pub(crate) async fn retry_history_call<R, C, Fut, T>(
     mut resolve: R,
     mut call: C,
@@ -2499,8 +2503,14 @@ where
     let mut prev_err: Option<CadenceError> = None;
     loop {
         let mut address = resolve()?;
+        let mut redirected = false;
         let result = loop {
-            let result = call(address.clone()).await;
+            let attempt = call(address.clone());
+            let result = if redirected {
+                HISTORY_REDIRECT.scope((), attempt).await
+            } else {
+                attempt.await
+            };
             match &result {
                 Err(CadenceError::ShardOwnershipLost(lost))
                     if started.elapsed() < caller_timeout =>
@@ -2511,6 +2521,7 @@ where
                         ));
                     }
                     address = lost.owner.clone();
+                    redirected = true;
                 }
                 _ => break result,
             }

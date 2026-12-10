@@ -552,13 +552,53 @@ async fn run_start(cli: Cli, colocated: Option<ColocatedHistory>) -> anyhow::Res
         })
     };
 
+    let local = if ready.is_some()
+        && std::env::var_os("CADENCE_LOCAL_HISTORY").as_deref() == Some("1".as_ref())
+        && !cfg.authorization.oauth_authorizer.enable
+        && !rpc.tls.enabled
+    {
+        let advertised: SocketAddr = provider.local_identity().parse()?;
+        let registry = registry.clone();
+        let handler = service.grpc_handler().expect("History gRPC started");
+        Some(cadence_service_core::local_history::LocalHistory::register(
+            advertised.to_string(),
+            SocketAddr::new(advertised.ip(), grpc_addr.port()).to_string(),
+            Arc::new(handler),
+            max_message_size,
+            move |workflow_id| {
+                let shard = registry.shard_id_for_workflow(workflow_id);
+                let membership = &registry.env().membership;
+                membership
+                    .lookup(&crate::lookup::shard_key(shard as i32))
+                    .is_some_and(|host| host.identity() == membership.who_am_i())
+            },
+        )?)
+    } else {
+        None
+    };
+    let mut report_signal = if local.is_some() {
+        Some(tokio::signal::unix::signal(tokio::signal::unix::SignalKind::user_defined1())?)
+    } else {
+        None
+    };
+    // The benchmark asks for a snapshot after its measurement window.
+    let report_calls = async {
+        if let (Some(local), Some(signal)) = (&local, &mut report_signal) {
+            while signal.recv().await.is_some() {
+                local.report();
+            }
+        }
+        std::future::pending::<()>().await
+    };
     if let Some(ready) = ready {
         let _ = ready.send(());
     }
     tokio::select! {
         r = colocated_stop(&mut stop) => r?,
         _ = service.wait_stopped() => {}
+        _ = report_calls => {}
     }
+    drop(local);
     tracing::info!("History shutdown: stopping service");
     service.stop().await;
     tracing::info!("History shutdown: stopping task processor");

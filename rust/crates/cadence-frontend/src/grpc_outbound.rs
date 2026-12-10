@@ -20,6 +20,7 @@ use cadence_api::errors::{CadenceError, InternalServiceError};
 use cadence_api::{service_types as st, tasks as tk, types as ty};
 use cadence_proto::convert::{self, client as cv};
 use cadence_proto::{api, history as h, matching as m, shared};
+use cadence_service_core::local_history::LocalHistory;
 use cadence_thrift::value::{Fields, FromThrift, Struct, ToThrift, Value};
 use tonic::transport::Channel;
 use tonic::Request;
@@ -281,8 +282,28 @@ impl GrpcOutbound {
         let (target, result) = match service {
             "cadence-history" => {
                 let target = resolve_grpc_target(addr, member_grpc, self.history_port);
+                let local = member_grpc
+                    .and_then(|grpc| LocalHistory::for_peer(grpc, Some(addr)))
+                    .filter(|local| {
+                        if crate::workflow_backend::HISTORY_REDIRECT.try_with(|_| ()).is_ok() {
+                            return false;
+                        }
+                        let workflow_id = match method {
+                            "StartWorkflowExecution" | "RespondDecisionTaskCompleted"
+                            | "RespondActivityTaskCompleted" => {
+                                crate::workflow_backend::history_workflow_id(method, envelope).ok()
+                            }
+                            "PollMutableState" => envelope
+                                .opt_struct::<ty::WorkflowExecution>(20)
+                                .ok()
+                                .flatten()
+                                .map(|execution| execution.workflow_id),
+                            _ => None,
+                        };
+                        workflow_id.is_some_and(|id| local.owns(&id))
+                    });
                 let r = self
-                    .history(&target, method, envelope, timeout, &forwarded)
+                    .history(&target, local, method, envelope, timeout, &forwarded)
                     .await;
                 (target, r)
             }
@@ -313,12 +334,18 @@ impl GrpcOutbound {
     async fn history(
         &self,
         target: &str,
+        local: Option<&LocalHistory>,
         method: &str,
         env: &Struct,
         timeout: Duration,
         fwd: &[(String, String)],
     ) -> Result<Struct, CadenceError> {
-        let mut client = crate::history_client::generated(self.channel(target)?, 64 << 20);
+        const MAX_MESSAGE_SIZE: usize = 64 << 20;
+        macro_rules! client {
+            () => {
+                crate::history_client::generated(self.channel(target)?, MAX_MESSAGE_SIZE)
+            };
+        }
         let domain_id = if method == "RatelimitUpdate" {
             String::new()
         } else {
@@ -329,22 +356,30 @@ impl GrpcOutbound {
                 Self::request("cadence-history", $p, timeout, fwd)
             };
         }
+        macro_rules! call {
+            ($method:ident, $msg:expr) => {{
+                let request = r!($msg);
+                if let Some(local) = local.filter(|local| local.accepts(request.get_ref(), MAX_MESSAGE_SIZE)) {
+                    local.call(request, MAX_MESSAGE_SIZE, Some(timeout)).await
+                } else {
+                    client!().$method(request).await
+                }
+            }};
+        }
         let st_err = |s: tonic::Status| {
             cadence_service_core::frontend_remote_grpc::error_from_status_typed(&s)
         };
         match method {
             "StartWorkflowExecution" => {
                 let msg = start_workflow_request(env, domain_id)?;
-                let resp = client
-                    .start_workflow_execution(r!(msg))
-                    .await
+                let resp = call!(start_workflow_execution, msg)
                     .map_err(st_err)?
                     .into_inner();
                 Ok(start_workflow_response(resp))
             }
             "SignalWithStartWorkflowExecution" => {
                 let msg = signal_with_start_request(env, domain_id)?;
-                let resp = client
+                let resp = client!()
                     .signal_with_start_workflow_execution(r!(msg))
                     .await
                     .map_err(st_err)?
@@ -358,7 +393,7 @@ impl GrpcOutbound {
                     domain_id,
                     ..Default::default()
                 };
-                client
+                client!()
                     .signal_workflow_execution(r!(msg))
                     .await
                     .map_err(st_err)?;
@@ -371,7 +406,7 @@ impl GrpcOutbound {
                     domain_id,
                     ..Default::default()
                 };
-                client
+                client!()
                     .terminate_workflow_execution(r!(msg))
                     .await
                     .map_err(st_err)?;
@@ -384,7 +419,7 @@ impl GrpcOutbound {
                     domain_id,
                     ..Default::default()
                 };
-                client
+                client!()
                     .request_cancel_workflow_execution(r!(msg))
                     .await
                     .map_err(st_err)?;
@@ -392,7 +427,7 @@ impl GrpcOutbound {
             }
             "ResetWorkflowExecution" => {
                 let msg = reset_workflow_request(env, domain_id)?;
-                let resp = client
+                let resp = client!()
                     .reset_workflow_execution(r!(msg))
                     .await
                     .map_err(st_err)?
@@ -401,7 +436,7 @@ impl GrpcOutbound {
             }
             "QueryWorkflow" => {
                 let msg = query_workflow_request(env, domain_id)?;
-                let resp = client
+                let resp = client!()
                     .query_workflow(r!(msg))
                     .await
                     .map_err(st_err)?
@@ -417,7 +452,7 @@ impl GrpcOutbound {
                     }),
                     domain_id,
                 };
-                client
+                client!()
                     .reset_sticky_task_list(r!(msg))
                     .await
                     .map_err(st_err)?;
@@ -431,7 +466,7 @@ impl GrpcOutbound {
                     workflow_execution: base.workflow_execution,
                     domain_id,
                 };
-                client
+                client!()
                     .refresh_workflow_tasks(r!(msg))
                     .await
                     .map_err(st_err)?;
@@ -439,7 +474,7 @@ impl GrpcOutbound {
             }
             "RecordActivityTaskHeartbeat" => {
                 let msg = heartbeat_request(env, domain_id)?;
-                let resp = client
+                let resp = client!()
                     .record_activity_task_heartbeat(r!(msg))
                     .await
                     .map_err(st_err)?
@@ -452,9 +487,7 @@ impl GrpcOutbound {
                     request: Some(cv::respond_activity_completed_request_out(req)),
                     domain_id,
                 };
-                client
-                    .respond_activity_task_completed(r!(msg))
-                    .await
+                call!(respond_activity_task_completed, msg)
                     .map_err(st_err)?;
                 Ok(Struct::default())
             }
@@ -464,7 +497,7 @@ impl GrpcOutbound {
                     request: Some(cv::respond_activity_failed_request_out(req)),
                     domain_id,
                 };
-                client
+                client!()
                     .respond_activity_task_failed(r!(msg))
                     .await
                     .map_err(st_err)?;
@@ -476,7 +509,7 @@ impl GrpcOutbound {
                     request: Some(cv::respond_activity_canceled_request_out(req)),
                     domain_id,
                 };
-                client
+                client!()
                     .respond_activity_task_canceled(r!(msg))
                     .await
                     .map_err(st_err)?;
@@ -488,44 +521,38 @@ impl GrpcOutbound {
                     request: Some(cv::respond_decision_failed_request_out(req)),
                     domain_id,
                 };
-                client
+                client!()
                     .respond_decision_task_failed(r!(msg))
                     .await
                     .map_err(st_err)?;
                 Ok(Struct::default())
             }
             "GetMutableState" => {
-                let reply = client
+                let reply = client!()
                     .get_mutable_state(r!(get_mutable_state_request(env, domain_id)?))
                     .await
                     .map_err(st_err)?;
                 get_mutable_state_response(reply.into_inner()).map_err(st_err)
             }
             "PollMutableState" => {
-                let reply = client
-                    .poll_mutable_state(r!(poll_mutable_state_request(env, domain_id)?))
-                    .await
+                let reply = call!(poll_mutable_state, poll_mutable_state_request(env, domain_id)?)
                     .map_err(st_err)?;
                 poll_mutable_state_response(reply.into_inner()).map_err(st_err)
             }
             "RespondDecisionTaskCompleted" => {
-                let reply = client
-                    .respond_decision_task_completed(r!(decision_completed_request(
-                        env, domain_id
-                    )?))
-                    .await
+                let reply = call!(respond_decision_task_completed, decision_completed_request(env, domain_id)?)
                     .map_err(st_err)?;
                 decision_completed_response(reply.into_inner()).map_err(st_err)
             }
             "DescribeWorkflowExecution" => {
-                let reply = client
+                let reply = client!()
                     .describe_workflow_execution(r!(describe_workflow_request(env, domain_id)?))
                     .await
                     .map_err(st_err)?;
                 describe_workflow_response(reply.into_inner()).map_err(st_err)
             }
             "RatelimitUpdate" => {
-                let reply = client
+                let reply = client!()
                     .ratelimit_update(r!(ratelimit_request(env)?))
                     .await
                     .map_err(st_err)?;
