@@ -19,10 +19,10 @@ and use Frontend's existing forwarding rules and clamped timeout. The local
 client calls the same generated native Matching service and caller-type
 middleware as the listener. This retains protobuf encoding/decoding,
 size limits, the typed status envelope, and Matching-side admission,
-persistence and metrics. A timeout or caller cancellation drops the request
-future, and Frontend's explicit outstanding poll cancellation continues
-through Matching's listener. The experiment removes the TCP/HTTP2 hop and
-associated channel scheduling. History dispatch to Matching and workflow
+persistence and metrics. It dispatches each poll on its own Tokio task, with
+an abort guard for a timeout or caller cancellation. Frontend's explicit
+outstanding poll cancellation continues through Matching's listener. The
+experiment removes the TCP/HTTP2 hop and associated channel scheduling. History dispatch to Matching and workflow
 completion still cross the normal service boundaries. A one-time log confirms
 actual local polling during the gate.
 
@@ -50,15 +50,23 @@ gh workflow run frontend-mixed-gate.yml --ref t3/co-located-matching-dispatch \
 ```
 
 The qualifying runs below are at
-`abd05a7bfb28432473ed58774d61456533e9ed99`. Conclusions and binary hashes
+`a275680da86c3e8ec73f91e2a37fe5bdf0065749`. Conclusions and binary hashes
 are pending.
 
-- [Paired SQLite SDK benchmark and crash/recovery](https://github.com/auenkr/cadence-rust/actions/runs/48501493928)
-- [Fresh workspace formatting, Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/48501501837)
-- [Co-located mixed SDK gate with Go History and Go Worker](https://github.com/auenkr/cadence-rust/actions/runs/48501506704)
+- [Paired SQLite SDK benchmark and crash/recovery](https://github.com/auenkr/cadence-rust/actions/runs/48504877247)
+- [Fresh workspace formatting, Clippy and tests](https://github.com/auenkr/cadence-rust/actions/runs/48504876065)
+- [Co-located mixed SDK gate with Go History and Go Worker](https://github.com/auenkr/cadence-rust/actions/runs/48504881470)
 
 The first mixed build exposed a partial move of the Frontend hook context.
 The qualifying head takes the optional handle from the context before
 building the rest of the Frontend API. The first benchmark workflow could
 not resolve the target path from job context. The qualifying workflow
 uses a new target directory under `github.workspace`.
+
+The first runnable candidate at `abd05a7bf` passed fresh workspace CI, but
+the mixed gate exercised a local poll and then aborted on a Tokio worker
+stack overflow. The debug server SHA256 was
+`64249ab20dfbf0d3f17921eeda801be4e4aa4bf35a126a8ab1d42d90139b1194`.
+The revised candidate separates the Frontend and Matching async call stacks
+and task-local state with one cancellable Tokio task per local poll.
+[First workspace run](https://github.com/auenkr/cadence-rust/actions/runs/48501501837) · [First mixed artifact](https://github.com/auenkr/cadence-rust/actions/runs/48501506704/artifacts/16381199117)
