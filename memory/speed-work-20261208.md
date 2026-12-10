@@ -486,12 +486,13 @@ installed target. The package passed native four-service SQLite SIGKILL
 and recovery, preserving both WAL database inodes, and the SDK completed
 20 fresh echo workflows. Fresh workspace CI passed 4,093 tests and the
 mixed Go/Rust gate passed all 299 single-cluster checks. The package
-evidence ZIP matched GitHub's SHA-256. The rebuilt baseline and three-arm
-throughput measurement are still running.
+evidence ZIP matched GitHub's SHA-256. Both pinned input builds passed,
+and the three-arm comparison began assembling the runtime images.
 [Package evidence](https://github.com/auenkr/cadence-rust/actions/runs/48492381062/artifacts/16376612750) ·
 [Native recovery](https://github.com/auenkr/cadence-rust/actions/runs/48492381062) ·
 [Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48492380863) ·
 [Mixed gate](https://github.com/auenkr/cadence-rust/actions/runs/48492533259) ·
+[Pinned input builds](https://github.com/auenkr/cadence-rust/actions/runs/48492606403) ·
 [Throughput comparison](https://github.com/auenkr/cadence-rust/actions/runs/48493670238)
 
 The final binary-size experiment compiled Kafka clients and the Cassandra,
@@ -560,3 +561,13 @@ host. The stock seed list blocked startup when both roles shared a
 process. The paired two-CPU capacity run lowered peak Cadence memory
 by 5.2 and 10.6 MiB, while throughput changed by −0.5% and +2.4%.
 All 24,000 workflows passed. [Startup and capacity evidence](evidence/frontend-matching-colocation-20261210.md)
+
+The local Matching dispatch candidate removes the loopback socket and
+HTTP/2 from decision and activity polls when Ringpop routes them to the
+co-located Matching service. The candidate uses the existing gRPC codecs,
+metadata middleware, and Matching handler. The replacement benchmark,
+workspace CI, and mixed SDK gate were dispatched at `abd05a7bfb28432473ed58774d61456533e9ed99`.
+The original benchmark was cancelled during the build before measurement.
+[Same-binary benchmark and SQLite recovery](https://github.com/auenkr/cadence-rust/actions/runs/48501493928) ·
+[Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48501501837) ·
+[Mixed Go/Rust SDK gate](https://github.com/auenkr/cadence-rust/actions/runs/48501506704)
