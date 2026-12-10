@@ -1,0 +1,22 @@
+[
+  {
+    "name": "run-00-unprofiled-c128",
+    "command": "taskset -c 2,3 /home/runner/work/cadence-rust/cadence-rust/out/cadence-benchmark -endpoint 127.0.0.1:7933 -domain benchmark -label unprofiled -requests 6000 -warmup 200 -concurrency 128 -payload-bytes 1024 -sticky=false -shape echo -skip-history-gaps -measurement-start-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-00-unprofiled-c128.start -measurement-end-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-00-unprofiled-c128.end -collector-ready-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-00-unprofiled-c128.ready -output /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/result-00-unprofiled-c128.json",
+    "exit_code": 0
+  },
+  {
+    "name": "run-00-profiled-c128",
+    "command": "taskset -c 2,3 /home/runner/work/cadence-rust/cadence-rust/out/cadence-benchmark -endpoint 127.0.0.1:7933 -domain benchmark -label profiled -requests 6000 -warmup 200 -concurrency 128 -payload-bytes 1024 -sticky=false -shape echo -skip-history-gaps -measurement-start-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-00-profiled-c128.start -measurement-end-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-00-profiled-c128.end -collector-ready-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-00-profiled-c128.ready -output /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/result-00-profiled-c128.json",
+    "exit_code": 0
+  },
+  {
+    "name": "run-01-profiled-c128",
+    "command": "taskset -c 2,3 /home/runner/work/cadence-rust/cadence-rust/out/cadence-benchmark -endpoint 127.0.0.1:7933 -domain benchmark -label profiled -requests 6000 -warmup 200 -concurrency 128 -payload-bytes 1024 -sticky=false -shape echo -skip-history-gaps -measurement-start-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-01-profiled-c128.start -measurement-end-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-01-profiled-c128.end -collector-ready-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-01-profiled-c128.ready -output /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/result-01-profiled-c128.json",
+    "exit_code": 0
+  },
+  {
+    "name": "run-01-unprofiled-c128",
+    "command": "taskset -c 2,3 /home/runner/work/cadence-rust/cadence-rust/out/cadence-benchmark -endpoint 127.0.0.1:7933 -domain benchmark -label unprofiled -requests 6000 -warmup 200 -concurrency 128 -payload-bytes 1024 -sticky=false -shape echo -skip-history-gaps -measurement-start-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-01-unprofiled-c128.start -measurement-end-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-01-unprofiled-c128.end -collector-ready-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-01-unprofiled-c128.ready -output /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/result-01-unprofiled-c128.json",
+    "exit_code": 0
+  }
+]

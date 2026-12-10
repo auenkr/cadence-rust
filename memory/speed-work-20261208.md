@@ -734,3 +734,16 @@ The release performance comparisons are pending.
 [Recovery evidence](https://github.com/auenkr/cadence-rust/actions/runs/48535076968/artifacts/16401515538) ·
 [Echo comparison](https://github.com/auenkr/cadence-rust/actions/runs/48531234647) ·
 [Activity comparison](https://github.com/auenkr/cadence-rust/actions/runs/48531234425)
+
+The Frontend History-read candidate removed three payload copies, and
+all 48,128 release benchmark workflows passed. Median Frontend CPU per
+completion rose 0.13% in echo and 0.41% in long history. Echo throughput
+and tail changes varied substantially, and middle-half throughput fell
+in both long-history pairs. The candidate stays archived. In profiled
+long histories, decoding accounted for 13.4–15.6% of Frontend CPU sample
+weight, making it a larger measured cost than materializing SQL rows
+outside SQLite. The profiling runs used separate runners for each page
+size, so their figures do not establish the impact of changing page size.
+[Release and profiling evidence](evidence/frontend-history-read-cpu-20261210.md) ·
+[Echo artifact](https://github.com/auenkr/cadence-rust/actions/runs/48525694590/artifacts/16405984029) ·
+[Long-history artifact](https://github.com/auenkr/cadence-rust/actions/runs/48525931335/artifacts/16408095635)

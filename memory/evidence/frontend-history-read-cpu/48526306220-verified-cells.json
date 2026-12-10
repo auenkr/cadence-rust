@@ -1,0 +1,503 @@
+{
+  "run_id": "48526306220",
+  "artifact_id": "16401761383",
+  "artifact_sha256": "26d8751f1282714906abd0c0a5a090801fb4f3cd7c21446bd825fdb6bbb14248",
+  "page_size": 1000,
+  "source": {
+    "head": "fd5a62c425c6eb883b890fa85f8fc3f899f385b5",
+    "go_tree": "1942827eba428917911824b8b701d0ff9861fb73",
+    "rust_tree": "56b5e42727a7651f37184dbe3844e174cb3c4e58",
+    "driver_tree": "84d490517f0b568519b2a85b846af49cc544cced",
+    "go_image": "sha256:578fae7770e289b934fdec8eba9430811f93c533a65642c84a8ceddaf1afae75",
+    "rust_image": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d"
+  },
+  "host": {
+    "runner_os": "Linux",
+    "runner_arch": "X64",
+    "github_runner": "ubuntu26",
+    "requests": 32,
+    "warmup": 4,
+    "repetitions": 2,
+    "payload_bytes": 1024,
+    "concurrency": [
+      8
+    ],
+    "sticky_execution": false,
+    "shape": "history",
+    "order": "alternates by repetition; each arm gets a new database",
+    "target_rate": 0,
+    "control_image": null,
+    "cpu_profile_services": [
+      "frontend"
+    ],
+    "sql_digest": false,
+    "database": {
+      "sqlite": "bundled SQLite"
+    },
+    "rust_services": [
+      "frontend",
+      "history",
+      "matching",
+      "worker"
+    ],
+    "service_images": {
+      "unprofiled": {
+        "frontend": "cadence-rust:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust:ci"
+      },
+      "profiled": {
+        "frontend": "cadence-rust:ci",
+        "matching": "cadence-rust:ci",
+        "history": "cadence-rust:ci",
+        "worker": "cadence-rust:ci"
+      }
+    },
+    "transport": "TChannel",
+    "low_end_cpu_sets": {
+      "stack": [
+        0,
+        1
+      ],
+      "sdk_and_sampler": [
+        2,
+        3
+      ]
+    },
+    "cpu_memory_limits": "Two shared CPUs, 896 MiB total, no swap"
+  },
+  "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+  "driver_binaries": {
+    "/home/runner/work/cadence-rust/cadence-rust/out/cadence-benchmark": "94a4d8f1823f16ce85cc57285ac6462c69af0747904158eb5e9ab6cf5b3eabbb",
+    "/home/runner/work/cadence-rust/cadence-rust/out/cadence-cli": "99fa6b519306aa8102d9dea7a898fbd784f558086355926b00b250016c06b8a9"
+  },
+  "cells": [
+    {
+      "cell": "00-unprofiled-c8",
+      "runtime": {
+        "frontend": {
+          "container_id": "69279ff25aac1049b29cff26c3073c7bb2fa71cafef324fb44f4de0fe4fd22db",
+          "container_name": "cadence-fm-benchmark-frontend-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "b2b9f9ef0ed8aa5841ebfb1b54f6778922900cea5d6bd64e5de53e88117eaf49",
+          "pid": 40675
+        },
+        "matching": {
+          "container_id": "cb95a6625b4f0cfa12dcf4fbf071ee367f4683c25e251830b50b61f1efacd6b6",
+          "container_name": "cadence-fm-benchmark-matching-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "b2b9f9ef0ed8aa5841ebfb1b54f6778922900cea5d6bd64e5de53e88117eaf49",
+          "pid": 40677
+        },
+        "history": {
+          "container_id": "fbdd188ee968b7adcf0ad80d45807e9bed62ea20afcabca1045c44c054593822",
+          "container_name": "cadence-fm-benchmark-history-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "b53ae72cac8b2ebc296c12e452caf34395082265cc41f2107f956627546483d0",
+          "pid": 40481
+        },
+        "worker": {
+          "container_id": "c24e1cbc4b484175c3ae135e6f038dd46b23df51a0acc219a7a4e8303dc51ba3",
+          "container_name": "cadence-fm-benchmark-worker-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "c87b26debd8411b3595d4e3aa1f10090a63720fd76c624d3d3a2e87c313d025f",
+          "pid": 40668
+        }
+      },
+      "metrics": {
+        "repetition": 1,
+        "arm": "unprofiled",
+        "database": "sqlite",
+        "concurrency": 8,
+        "successful": 32,
+        "failed": 0,
+        "errors": [],
+        "elapsed_seconds": 49.114301711,
+        "full_workflows_per_second": 0.6515413817404034,
+        "middle_half_workflows_per_second": 0.5999238872439777,
+        "latency_ms": {
+          "p50": 11449.605774,
+          "p95": 15214.208508,
+          "p99": 15240.988614000002
+        },
+        "cpu_s_per_1000": {
+          "frontend": 1074.8500000000001,
+          "matching": 413.345,
+          "history": 743.7381875,
+          "worker": 5.37378125,
+          "sdk": 596.13978125
+        },
+        "cpu_quota_counters": {
+          "frontend": {
+            "nr_periods": 492,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "matching": {
+            "nr_periods": 492,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "history": {
+            "nr_periods": 492,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "worker": {
+            "nr_periods": 285,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          }
+        },
+        "peak_cgroup_anon_bytes": {
+          "frontend": 74260480,
+          "matching": 42549248,
+          "history": 80220160,
+          "worker": 67670016
+        },
+        "peak_total_sampled_cgroup_memory_bytes": 298639360,
+        "process_rss_high_water_bytes": {
+          "frontend": 117858304,
+          "matching": 73105408,
+          "history": 117116928,
+          "worker": 87826432
+        }
+      },
+      "sdk_command": {
+        "name": "run-00-unprofiled-c8",
+        "command": "taskset -c 2,3 /home/runner/work/cadence-rust/cadence-rust/out/cadence-benchmark -endpoint 127.0.0.1:7933 -domain benchmark -label unprofiled -requests 32 -warmup 4 -concurrency 8 -payload-bytes 1024 -sticky=false -shape history -skip-history-gaps -measurement-start-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-00-unprofiled-c8.start -measurement-end-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-00-unprofiled-c8.end -collector-ready-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-00-unprofiled-c8.ready -output /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/result-00-unprofiled-c8.json",
+        "exit_code": 0,
+        "log": "out/paired-benchmark/run-00-unprofiled-c8.log",
+        "started_unix": 1796902502.2786112,
+        "elapsed_seconds": 55.206316232681274
+      },
+      "profile": null
+    },
+    {
+      "cell": "00-profiled-c8",
+      "runtime": {
+        "frontend": {
+          "container_id": "8922b03bed96bbd4a6c9682ba24e9f4c1aea8e04c28ddc10c6430526018f08a9",
+          "container_name": "cadence-fm-benchmark-frontend-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "b2b9f9ef0ed8aa5841ebfb1b54f6778922900cea5d6bd64e5de53e88117eaf49",
+          "pid": 42835
+        },
+        "matching": {
+          "container_id": "6be524c9a8bdf31ae8cfb1c0d88061db10c185d1db1362a8dc77adc44c53cabb",
+          "container_name": "cadence-fm-benchmark-matching-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "b2b9f9ef0ed8aa5841ebfb1b54f6778922900cea5d6bd64e5de53e88117eaf49",
+          "pid": 42826
+        },
+        "history": {
+          "container_id": "c4b25968367059ca30f847b700db787d2c3d1c75e07f392217642a64a92218f1",
+          "container_name": "cadence-fm-benchmark-history-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "b53ae72cac8b2ebc296c12e452caf34395082265cc41f2107f956627546483d0",
+          "pid": 42640
+        },
+        "worker": {
+          "container_id": "9f3fc79441750f2876dc4b75e8ff98c167035fa4b879ca800579ea967c603aa9",
+          "container_name": "cadence-fm-benchmark-worker-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "c87b26debd8411b3595d4e3aa1f10090a63720fd76c624d3d3a2e87c313d025f",
+          "pid": 42836
+        }
+      },
+      "metrics": {
+        "repetition": 1,
+        "arm": "profiled",
+        "database": "sqlite",
+        "concurrency": 8,
+        "successful": 32,
+        "failed": 0,
+        "errors": [],
+        "elapsed_seconds": 56.305965807,
+        "full_workflows_per_second": 0.5683234368039511,
+        "middle_half_workflows_per_second": 0.5064150700455778,
+        "latency_ms": {
+          "p50": 11046.628007000001,
+          "p95": 20757.575558,
+          "p99": 20947.502457
+        },
+        "cpu_s_per_1000": {
+          "frontend": 1121.1896875,
+          "matching": 410.46103125,
+          "history": 732.50753125,
+          "worker": 6.1705625,
+          "sdk": 596.5849062499999
+        },
+        "cpu_quota_counters": {
+          "frontend": {
+            "nr_periods": 563,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "matching": {
+            "nr_periods": 564,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "history": {
+            "nr_periods": 563,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "worker": {
+            "nr_periods": 313,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          }
+        },
+        "peak_cgroup_anon_bytes": {
+          "frontend": 84127744,
+          "matching": 42020864,
+          "history": 99622912,
+          "worker": 67903488
+        },
+        "peak_total_sampled_cgroup_memory_bytes": 327598080,
+        "process_rss_high_water_bytes": {
+          "frontend": 123613184,
+          "matching": 72974336,
+          "history": 137089024,
+          "worker": 87953408
+        }
+      },
+      "sdk_command": {
+        "name": "run-00-profiled-c8",
+        "command": "taskset -c 2,3 /home/runner/work/cadence-rust/cadence-rust/out/cadence-benchmark -endpoint 127.0.0.1:7933 -domain benchmark -label profiled -requests 32 -warmup 4 -concurrency 8 -payload-bytes 1024 -sticky=false -shape history -skip-history-gaps -measurement-start-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-00-profiled-c8.start -measurement-end-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-00-profiled-c8.end -collector-ready-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-00-profiled-c8.ready -output /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/result-00-profiled-c8.json",
+        "exit_code": 0,
+        "log": "out/paired-benchmark/run-00-profiled-c8.log",
+        "started_unix": 1796902592.2394826,
+        "elapsed_seconds": 65.52668881416321
+      },
+      "profile": {
+        "folded_sha256": "86a03ab28e23dbf678d1adbc39647796201d1657e819f4e0a9405bb60ae74597",
+        "perf_log": "[ perf record: Woken up 6 times to write data ]\n[ perf record: Captured and wrote 1.527 MB /tmp/profile-00-profiled-c8-frontend.perf.data (6898 samples) ]\n"
+      }
+    },
+    {
+      "cell": "01-profiled-c8",
+      "runtime": {
+        "frontend": {
+          "container_id": "bdc767d00e594d40ccb7b5c0548fb112aad2cccaabd6a23e91b1229fc9214045",
+          "container_name": "cadence-fm-benchmark-frontend-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "b2b9f9ef0ed8aa5841ebfb1b54f6778922900cea5d6bd64e5de53e88117eaf49",
+          "pid": 45045
+        },
+        "matching": {
+          "container_id": "c7c17d04a4cc556db00c7b110364aeffb59240b72a6b22e257f89e7976ff60c3",
+          "container_name": "cadence-fm-benchmark-matching-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "b2b9f9ef0ed8aa5841ebfb1b54f6778922900cea5d6bd64e5de53e88117eaf49",
+          "pid": 45056
+        },
+        "history": {
+          "container_id": "2281238b0eb662ccef109e68cc39ab9c133a3a810320f650088b218539bb29c7",
+          "container_name": "cadence-fm-benchmark-history-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "b53ae72cac8b2ebc296c12e452caf34395082265cc41f2107f956627546483d0",
+          "pid": 44860
+        },
+        "worker": {
+          "container_id": "1f427052bf4454b0ff5df9507f02f0a9252aa286beaf884cb8dada0c9730ce95",
+          "container_name": "cadence-fm-benchmark-worker-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "c87b26debd8411b3595d4e3aa1f10090a63720fd76c624d3d3a2e87c313d025f",
+          "pid": 45043
+        }
+      },
+      "metrics": {
+        "repetition": 2,
+        "arm": "profiled",
+        "database": "sqlite",
+        "concurrency": 8,
+        "successful": 32,
+        "failed": 0,
+        "errors": [],
+        "elapsed_seconds": 48.234355739,
+        "full_workflows_per_second": 0.6634275405927382,
+        "middle_half_workflows_per_second": 0.6030804822811804,
+        "latency_ms": {
+          "p50": 11110.460147,
+          "p95": 13339.887752999999,
+          "p99": 13346.031497
+        },
+        "cpu_s_per_1000": {
+          "frontend": 1105.2540625,
+          "matching": 423.25240625,
+          "history": 787.2246250000001,
+          "worker": 5.49075,
+          "sdk": 581.4019375
+        },
+        "cpu_quota_counters": {
+          "frontend": {
+            "nr_periods": 483,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "matching": {
+            "nr_periods": 483,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "history": {
+            "nr_periods": 484,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "worker": {
+            "nr_periods": 283,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          }
+        },
+        "peak_cgroup_anon_bytes": {
+          "frontend": 75513856,
+          "matching": 43503616,
+          "history": 103301120,
+          "worker": 67665920
+        },
+        "peak_total_sampled_cgroup_memory_bytes": 332029952,
+        "process_rss_high_water_bytes": {
+          "frontend": 117084160,
+          "matching": 74891264,
+          "history": 139563008,
+          "worker": 87187456
+        }
+      },
+      "sdk_command": {
+        "name": "run-01-profiled-c8",
+        "command": "taskset -c 2,3 /home/runner/work/cadence-rust/cadence-rust/out/cadence-benchmark -endpoint 127.0.0.1:7933 -domain benchmark -label profiled -requests 32 -warmup 4 -concurrency 8 -payload-bytes 1024 -sticky=false -shape history -skip-history-gaps -measurement-start-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-01-profiled-c8.start -measurement-end-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-01-profiled-c8.end -collector-ready-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-01-profiled-c8.ready -output /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/result-01-profiled-c8.json",
+        "exit_code": 0,
+        "log": "out/paired-benchmark/run-01-profiled-c8.log",
+        "started_unix": 1796902692.7763608,
+        "elapsed_seconds": 54.046268701553345
+      },
+      "profile": {
+        "folded_sha256": "e7801c031204e87bc907fa69d3b71ea8a751029ee4a22deef9fe853c994887a3",
+        "perf_log": "[ perf record: Woken up 7 times to write data ]\n[ perf record: Captured and wrote 1.532 MB /tmp/profile-01-profiled-c8-frontend.perf.data (6953 samples) ]\n"
+      }
+    },
+    {
+      "cell": "01-unprofiled-c8",
+      "runtime": {
+        "frontend": {
+          "container_id": "32ac1d65ab023c0099ddb6f11bd5e56aed163a8fae7a43bcbc313b2eebb7d131",
+          "container_name": "cadence-fm-benchmark-frontend-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "b2b9f9ef0ed8aa5841ebfb1b54f6778922900cea5d6bd64e5de53e88117eaf49",
+          "pid": 47326
+        },
+        "matching": {
+          "container_id": "f06e84de6f564f13a7d6aabce9c221b5fdc86a4d11ea1d2ef88f518cebaca453",
+          "container_name": "cadence-fm-benchmark-matching-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "b2b9f9ef0ed8aa5841ebfb1b54f6778922900cea5d6bd64e5de53e88117eaf49",
+          "pid": 47318
+        },
+        "history": {
+          "container_id": "bd8cde2be8beff11a04f254ccfd8bf40c61cb30282b483678cae0c99240a23fd",
+          "container_name": "cadence-fm-benchmark-history-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "b53ae72cac8b2ebc296c12e452caf34395082265cc41f2107f956627546483d0",
+          "pid": 47131
+        },
+        "worker": {
+          "container_id": "d5aebc8e7ee7218f2162686174bce1d3a6e76f7a9df791054a5320972f83a4b5",
+          "container_name": "cadence-fm-benchmark-worker-1",
+          "image": "cadence-rust:ci",
+          "image_id": "sha256:110119022bd4c904c7912ccb88b2a01921931e859b2c58d5a7b50f547a6eaf9d",
+          "executable_sha256": "c87b26debd8411b3595d4e3aa1f10090a63720fd76c624d3d3a2e87c313d025f",
+          "pid": 47328
+        }
+      },
+      "metrics": {
+        "repetition": 2,
+        "arm": "unprofiled",
+        "database": "sqlite",
+        "concurrency": 8,
+        "successful": 32,
+        "failed": 0,
+        "errors": [],
+        "elapsed_seconds": 44.976270424,
+        "full_workflows_per_second": 0.7114862948468117,
+        "middle_half_workflows_per_second": 0.7335251663569037,
+        "latency_ms": {
+          "p50": 10816.820059,
+          "p95": 12509.847295,
+          "p99": 12528.031468
+        },
+        "cpu_s_per_1000": {
+          "frontend": 1048.10275,
+          "matching": 404.8973125,
+          "history": 756.1189687499999,
+          "worker": 4.84975,
+          "sdk": 571.49975
+        },
+        "cpu_quota_counters": {
+          "frontend": {
+            "nr_periods": 451,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "matching": {
+            "nr_periods": 450,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "history": {
+            "nr_periods": 450,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          },
+          "worker": {
+            "nr_periods": 254,
+            "nr_throttled": 0,
+            "throttled_usec": 0
+          }
+        },
+        "peak_cgroup_anon_bytes": {
+          "frontend": 79327232,
+          "matching": 44658688,
+          "history": 101179392,
+          "worker": 67588096
+        },
+        "peak_total_sampled_cgroup_memory_bytes": 328531968,
+        "process_rss_high_water_bytes": {
+          "frontend": 120418304,
+          "matching": 76021760,
+          "history": 138743808,
+          "worker": 87437312
+        }
+      },
+      "sdk_command": {
+        "name": "run-01-unprofiled-c8",
+        "command": "taskset -c 2,3 /home/runner/work/cadence-rust/cadence-rust/out/cadence-benchmark -endpoint 127.0.0.1:7933 -domain benchmark -label unprofiled -requests 32 -warmup 4 -concurrency 8 -payload-bytes 1024 -sticky=false -shape history -skip-history-gaps -measurement-start-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-01-unprofiled-c8.start -measurement-end-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-01-unprofiled-c8.end -collector-ready-file /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/measurement-01-unprofiled-c8.ready -output /home/runner/work/cadence-rust/cadence-rust/out/paired-benchmark/result-01-unprofiled-c8.json",
+        "exit_code": 0,
+        "log": "out/paired-benchmark/run-01-unprofiled-c8.log",
+        "started_unix": 1796902778.1321027,
+        "elapsed_seconds": 50.9447979927063
+      },
+      "profile": null
+    }
+  ]
+}
