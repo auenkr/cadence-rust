@@ -4,6 +4,7 @@ set -euo pipefail
 
 source_dir=${1:?compact source checkout required}
 out=${2:?output directory required}
+shift 2
 tools_image=${TOOLS_IMAGE:?pinned Go tools image required}
 rust_image=rust:1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915
 mkdir -p "$out"
@@ -32,13 +33,15 @@ recipe = recipe.replace(build, r"""    case "$COMPACT_COMPILER_POLICY" in \
         history-persistence-o3) set -- \
             --config 'profile.release.package.cadence-history.opt-level=3' \
             --config 'profile.release.package.cadence-persistence.opt-level=3' ;; \
+        persistence-o2) set -- \
+            --config 'profile.release.package.cadence-persistence.opt-level=2' ;; \
         *) exit 1 ;; \
     esac; \
     rustc -vV && cargo build -v --locked --release -p cadence-server --no-default-features --features compact-roles "$@" """.rstrip())
 Path(output).write_text(recipe)
 PY
 
-for policy in z history-persistence-o3; do
+for policy in "$@"; do
     status=0
     docker build --progress=plain --target compact --platform linux/amd64 -f "$dockerfile" \
         --build-arg "GO_IMAGE=$tools_image" --build-arg STRIP_PACKAGED_TOOLS=1 \
@@ -52,6 +55,8 @@ for policy in z history-persistence-o3; do
         level=z
         if [[ "$policy" == history-persistence-o3 && "$crate" != cadence_server ]]; then
             level=3
+        elif [[ "$policy" == persistence-o2 && "$crate" == cadence_persistence ]]; then
+            level=2
         fi
         grep -E -- "--crate-name $crate .* -C opt-level=$level " "$out/$policy-build.log" \
             >> "$out/$policy-rustc-flags.txt"

@@ -3,6 +3,16 @@ name: Compact Cadence compiler policy
 on:
   workflow_dispatch:
     inputs:
+      treatment:
+        description: Package compiler policy to compare with opt-z
+        type: choice
+        options:
+          - history-persistence-o3
+          - persistence-o2
+      control_run_id:
+        description: Reuse the verified RELR opt-z archive from this workflow run
+        type: string
+        default: ""
       archive_run_id:
         description: Reuse compiler archives from this workflow run
         type: string
@@ -18,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compact-compiler-policy-${{ github.ref }}
+  group: compact-compiler-policy-${{ github.ref }}-${{ inputs.treatment || 'history-persistence-o3' }}
   cancel-in-progress: true
 
 defaults:
@@ -26,6 +36,7 @@ defaults:
     shell: bash
 
 env:
+  TREATMENT: ${{ inputs.treatment || 'history-persistence-o3' }}
   COMPACT_SOURCE: da97f8500a0b45c76318eed2692212b047e9e460
   PAIRED_SOURCE: 32ee56c5ecd5dcad23e14bb26764645e9655cff5
   TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
@@ -43,15 +54,34 @@ jobs:
           ref: ${{ env.COMPACT_SOURCE }}
           path: compact-source
           submodules: recursive
-      - name: Build and measure both compact compiler policies
+      - uses: actions/download-artifact@v5
+        if: inputs.control_run_id != ''
+        with:
+          name: compact-compiler-archives
+          path: prior-archives
+          run-id: ${{ inputs.control_run_id }}
+          github-token: ${{ github.token }}
+      - name: Build and measure the compact compiler policies
+        env:
+          CONTROL_RUN_ID: ${{ inputs.control_run_id }}
         run: |
           (cd compact-source && scripts/go-overlay.sh)
           mkdir -p out
           git rev-parse HEAD > out/workflow-head.txt
-          bash evals/benchmark/compact-compiler/build.sh compact-source "$GITHUB_WORKSPACE/out"
+          policies=(z "$TREATMENT")
+          if [[ -n "$CONTROL_RUN_ID" ]]; then
+            files="$RUNNER_TEMP/verified-control"
+            bash evals/benchmark/compact-compiler/verify-archive.sh prior-archives z "$files"
+            printf '%s  %s\n' 64d536acafad536185d055394f8cb0cc78ad6d57f522a235e60b28d85128806d prior-archives/z.tar.xz | sha256sum -c
+            printf '%s  %s\n' 587eaef1a8d6c13bcb21d81d335723e761b345f589c12d2aaa54180f1177fb0e "$files/cadence-server-real" | sha256sum -c
+            printf 'control_run_id=%s\n' "$CONTROL_RUN_ID" > out/z-origin.txt
+            cp prior-archives/z{.tar.xz,-manifest.txt} out/
+            policies=("$TREATMENT")
+          fi
+          bash evals/benchmark/compact-compiler/build.sh compact-source "$GITHUB_WORKSPACE/out" "${policies[@]}"
           cat out/*-manifest.txt >> "$GITHUB_STEP_SUMMARY"
           baseline=$(sed -n 's/^elf_sha256=//p' out/z-manifest.txt)
-          candidate=$(sed -n 's/^elf_sha256=//p' out/history-persistence-o3-manifest.txt)
+          candidate=$(sed -n 's/^elf_sha256=//p' "out/$TREATMENT-manifest.txt")
           test "$baseline" != "$candidate"
       - uses: actions/upload-artifact@v5
         with:
@@ -131,7 +161,7 @@ jobs:
               policy=z
               image=cadence-rust-control:ci
             else
-              policy=history-persistence-o3
+              policy="$TREATMENT"
               image=cadence-rust:ci
             fi
             files="$RUNNER_TEMP/$arm"
@@ -221,7 +251,7 @@ jobs:
       - name: Verify candidate archive and exercise native SQLite crash recovery
         working-directory: compact-source
         run: |
-          policy=history-persistence-o3
+          policy="$TREATMENT"
           files="$RUNNER_TEMP/$policy"
           bash ../evals/benchmark/compact-compiler/verify-archive.sh ../archives "$policy" "$files" |
             tee out/archive-check.txt
