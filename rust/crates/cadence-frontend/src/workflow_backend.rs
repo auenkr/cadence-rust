@@ -1393,7 +1393,8 @@ pub fn build_workflow_api(
         },
         grpc_port("history", "CADENCE_HISTORY_GRPC_PORT", 7834),
         grpc_port("matching", "CADENCE_MATCHING_GRPC_PORT", 7835),
-    );
+    )
+    .with_local_matching(ctx.local_matching);
     println!(
         "Cadence frontend outbound transport to History/Matching: {:?} (system.enableGRPCOutbound)",
         grpc_outbound.transport()

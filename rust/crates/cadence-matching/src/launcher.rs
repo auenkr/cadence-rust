@@ -551,6 +551,7 @@ pub async fn run_frontend(
 
 /// Inputs the Frontend gets when it builds its production WorkflowService.
 pub struct FrontendHookContext {
+    pub local_matching: Option<crate::grpc_matching::LocalMatchingGrpc>,
     pub state: handlers::AppState,
     pub config: cadence_service_core::config::Config,
 }
@@ -2490,7 +2491,26 @@ async fn run_with_lifecycle(
             let (mut grpc_state, mut tchannel_state) = (grpc_state, tchannel_state);
             if run_frontend {
                 if let Some(factory) = frontend_hook.take() {
+                    let local_matching = if std::env::var("CADENCE_FRONTEND_LOCAL_MATCHING")
+                        .as_deref()
+                        == Ok("1")
+                        && matching_server_tls.is_none()
+                        && matching_server_tls_custom_incoming.is_none()
+                        && matching_peer_tls.is_none()
+                        && !cfg.authorization.oauth_authorizer.enable
+                    {
+                        matching_ringpop_provider.as_ref().and_then(|provider| {
+                            crate::grpc_matching::LocalMatchingGrpc::new(
+                                &matching_service,
+                                provider.local_identity().parse().ok()?,
+                                matching_addr.port(),
+                            )
+                        })
+                    } else {
+                        None
+                    };
                     let api = factory(FrontendHookContext {
+                        local_matching,
                         state: state.clone(),
                         config: cfg.clone(),
                     })?;
