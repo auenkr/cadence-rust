@@ -7,13 +7,15 @@ The test branch is `t3/compact-sqlite-benchmark`. Its Rust tree is `e891d86ccaf4
 | Run | Head | Scope | Conclusion |
 | --- | --- | --- | --- |
 | [48492381062](https://github.com/auenkr/cadence-rust/actions/runs/48492381062) | `e156f73d5` | Integrated package, unsupported-backend checks, native SQLite SIGKILL and reopen | In progress |
-| [48492380863](https://github.com/auenkr/cadence-rust/actions/runs/48492380863) | `e156f73d5` | Fresh uncached default workspace, formatting, Clippy then tests | In progress |
+| [48492380863](https://github.com/auenkr/cadence-rust/actions/runs/48492380863) | `e156f73d5` | Fresh uncached default workspace, formatting, Clippy then tests | Success, 4,093 passed and 45 ignored |
 | [48492533259](https://github.com/auenkr/cadence-rust/actions/runs/48492533259) | `e156f73d5` | Single-cluster MySQL with Rust Frontend and Go Matching, History and Worker | Success, 299 checks |
 | [48492537543](https://github.com/auenkr/cadence-rust/actions/runs/48492537543) | `e156f73d5` | Two-cluster MySQL redirection with separate TChannel and gRPC forwarding phases | 47 passed, 4 known TChannel schedule failures |
 | [48492606403](https://github.com/auenkr/cadence-rust/actions/runs/48492606403) | `7c2e9ebff` | Optimized control binaries at original study head and full-feature binaries at integrated head | In progress |
 | [48493670238](https://github.com/auenkr/cadence-rust/actions/runs/48493670238) | `3096763fb` | Same-runner alternating MySQL control, compact SQLite and full-feature SQLite | In progress |
 
-The first benchmark submission, [48493110554](https://github.com/auenkr/cadence-rust/actions/runs/48493110554), stopped at the SDK hash check before taking measurements. The study applied `gofmt` and exported `GOFLAGS=-buildvcs=false` before the SDK build. The replacement workflow reproduces both settings. The intermediate [48493514082](https://github.com/auenkr/cadence-rust/actions/runs/48493514082) was superseded before measurement.
+The first benchmark submission, [48493110554](https://github.com/auenkr/cadence-rust/actions/runs/48493110554), stopped at the SDK hash check before taking measurements. The study applied `gofmt` and exported `GOFLAGS=-buildvcs=false` before the SDK build. The replacement workflow reproduces both settings and matched the original SDK SHA256 `b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7`. The intermediate [48493514082](https://github.com/auenkr/cadence-rust/actions/runs/48493514082) was superseded before measurement.
+
+Formatting, Clippy with warnings denied, workspace tests and the additional Worker SQL queue check all passed. Clippy ran before the tests in the fresh target directory `/home/runner/work/_temp/cargo-target-final`. The 59 workspace suites reported 4,093 passed, zero failed and 45 ignored, including the new Frontend route descriptor test. The separate Worker queue regression also passed. [Workspace logs](https://github.com/auenkr/cadence-rust/actions/runs/48492380863/artifacts/16377031340)
 
 The integrated single-cluster gate exited 0 with all 299 checks passing. The fresh build and running Frontend both recorded SHA256 `c2e07690d5513d64f1e2db5e898f0f890ce77bc5237a369b4723deb70710ab7c`. [Single-cluster artifact](https://github.com/auenkr/cadence-rust/actions/runs/48492533259/artifacts/16375801907)
 
