@@ -1,0 +1,20 @@
+# Evaluation tooling layout validation
+
+Branch `t3/organize-evaluation-tooling` builds on `6fc806df4400246cf9a8f023c57154ce9345fe4f`, which removed the Cadence Web submodule. The [evaluation directory map](../../evals/README.md) covers the relocated workflows' inputs, compatibility oracles, fixtures, and benchmarks.
+
+## Checks
+
+Local checks covered 37 paired-tool and 15 fixed-arrival Python tests, the Matching MySQL probe's offline self-check, evaluation Bash/Node/Python/JSON syntax, 40 YAML files, 255 shell workflow steps, and relative Markdown links and Rust fixture includes. Cargo, Go, and Docker validation ran through GitHub Actions.
+
+| Hosted check | Head SHA | Inputs | Conclusion |
+| --- | --- | --- | --- |
+| [Fixed-arrival SDK benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48462850934) | `b1e41203bc748d662508d0c71b7c641e52cd518a` | `service=matching, source_ref=a43681e9bdd025dc644827884647b971f8d69809, fresh_build=true, duration=6, warmup=2, rate=5` | Running |
+| [MySQL mixed Matching and SDK gate](https://github.com/auenkr/cadence-rust/actions/runs/48462850651) | `b1e41203bc748d662508d0c71b7c641e52cd518a` | `fresh=true`; default restart, failure recovery, and idle checks | Node installation and static checks passed. Gate running. |
+| [Fresh Rust workspace](https://github.com/auenkr/cadence-rust/actions/runs/48462851953) | `b1e41203bc748d662508d0c71b7c641e52cd518a` | `clean_target=true`; full-workspace clippy and tests | Format check passed. Clippy and tests pending. |
+
+The three workflows exercise the paths introduced at the head recorded above. The later watcher-path correction is in `d22212e6b08968cd8aff3533db625eea0e821b4a` and affects the local artifact watcher only.
+
+## Performance branch integration
+
+- `t3/postgres-mysql-capacity-compare` at `25ff26c0b` adds `tests/benchmark/sql_backend_pair.py` and edits `tests/frontend-gate/benchmark/{main.go,paired-run.py}`. After its current run, move the added reporter to `evals/benchmark/paired/` and carry the driver edits into `evals/e2e/frontend-gate/benchmark/`. Reconcile its workflow's added inputs and commands against the relocated paths. [Current run](https://github.com/auenkr/cadence-rust/actions/runs/48463155544)
+- `t3/low-end-throughput-memory` at `ee30505d7` adds `tests/benchmark/low_end_runtime.py` and edits `tests/benchmark/collect_resources.py` and `tests/frontend-gate/benchmark/paired-run.py`. Carry the runtime helper and resource changes into `evals/benchmark/paired/` and the runner changes into `evals/e2e/frontend-gate/benchmark/` after its current run. Check import paths and workflow cache/artifact inputs during the rebase. [Current run](https://github.com/auenkr/cadence-rust/actions/runs/48459862965)

@@ -4,6 +4,8 @@
 
 ## Current and reference notes
 
+The [evaluation directory map](../evals/README.md) lists current locations for benchmark, compatibility, and mixed-service harnesses. Use the recorded revision for paths in archived runs.
+
 | File | Summary |
 | --- | --- |
 | [progress.md](progress.md) | Chronological record of significant implementation and validation milestones. |

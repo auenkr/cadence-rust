@@ -1,6 +1,7 @@
 # Matching StatsD oracle
 
-`../../../../evals/compat/tools/emit-matching-statsd-go-oracle.sh` runs Cadence's pinned
+From the repository root, run `evals/compat/tools/emit-matching-statsd-go-oracle.sh`
+to use Cadence's pinned
 Go StatsD wrapper, Tally v3.5.8, and cactus UDP client against a loopback UDP
 listener. It records repeated counters, repeated gauges, a timer, and repeated
 histogram durations, waits through one explicit 100 ms Tally reporting
