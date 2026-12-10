@@ -13,3 +13,15 @@ Matching resolves History ownership on every call. The resolved gRPC path curren
 | Initial channel-cache workspace check | `ca685e0dcf81e94e52d54d1ba21c099dd9aa1480` | [48535886375](https://github.com/auenkr/cadence-rust/actions/runs/48535886375) | Hosted rustfmt reported one line wrap. Clippy and tests did not start. |
 | Initial channel-cache matched release pairs | `ca685e0dcf81e94e52d54d1ba21c099dd9aa1480` | [48535886180](https://github.com/auenkr/cadence-rust/actions/runs/48535886180) | Superseded by exact formatted source |
 | Initial mixed Go History restart gate | `ca685e0dcf81e94e52d54d1ba21c099dd9aa1480` | [48535886244](https://github.com/auenkr/cadence-rust/actions/runs/48535886244) | Superseded by exact formatted source |
+| Channel-cache fresh Clippy and workspace tests | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270766](https://github.com/auenkr/cadence-rust/actions/runs/48536270766) | Dispatched |
+| Channel-cache alternating isolated Matching release pairs | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270990](https://github.com/auenkr/cadence-rust/actions/runs/48536270990) | Dispatched |
+| Channel-cache Go History churn with Rust Frontend and Matching | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270769](https://github.com/auenkr/cadence-rust/actions/runs/48536270769) | Dispatched |
+
+The cache holds up to 64 peer addresses with least-recently-used eviction. Client clones share it, and changing the History TLS configuration starts a new cache. Resolve and retry still use live Ringpop ownership. Reuse keeps the existing Tonic connector, gRPC headers and codecs, message limits, per-call admission and attempt logic. Tonic reconnects a failed connection on a subsequent invocation without adding an application-level retry. TChannel selection and bootstrap routing continue through their existing branches. The native control fixture checks that three different RPC methods through one client and a clone use one actual accepted TCP connection.
+
+After downloading an artifact, run the paired reducer on its `paired-benchmark` directory. It computes per-pair relative changes and medians, normalizes perf's CPU-clock period by successful completions, and reports overlapping groups as inclusive measurements. History-specific groups identify typed call sites and visible codec frames. Shared HTTP/2 and kernel groups can include other upstream or downstream traffic, and asynchronous wakeups outside a transport stack stay in the role-wide scheduler measurement. A symbol sample shows where CPU ran and the wire observer identifies who sent the traffic.
+
+```bash
+python3 memory/evidence/history-link-transport-summarize.py PROFILE/paired-benchmark unprofiled profiled
+python3 memory/evidence/history-link-transport-summarize.py RELEASE/paired-benchmark control candidate
+```
