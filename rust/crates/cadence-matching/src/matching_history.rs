@@ -1537,7 +1537,10 @@ mod tests {
             workflow_id,
             run_id: "run".into(),
         };
-        let response = history.mutable_state("domain-id", &execution).await.unwrap();
+        let response = history
+            .mutable_state("domain-id", &execution)
+            .await
+            .unwrap();
         assert_eq!(
             response.next_event_id, 77,
             "the response must come from peer B after A redirects"
@@ -1567,7 +1570,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.next_event_id, 88);
-        let response = history.mutable_state("domain-id", &execution).await.unwrap();
+        let response = history
+            .mutable_state("domain-id", &execution)
+            .await
+            .unwrap();
         assert_eq!(response.next_event_id, 88);
         assert_eq!(peer_a.connections(), 1);
         assert_eq!(peer_b.connections(), 1);
