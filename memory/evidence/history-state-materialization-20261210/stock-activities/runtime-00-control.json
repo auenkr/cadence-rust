@@ -1,0 +1,6 @@
+{
+  "/usr/local/bin/cadence-server-real 00-control frontend": "dbf29aa0a98aaef3d0c317489595fa4bf49172f9956d0de54f71c21f77a9762d",
+  "/usr/local/bin/cadence-server-real 00-control matching": "dbf29aa0a98aaef3d0c317489595fa4bf49172f9956d0de54f71c21f77a9762d",
+  "/usr/local/bin/cadence-history 00-control history": "4df1e46ac39dccaef4ab0182a4fd748debc44ae46e552de102d873ce14657703",
+  "/usr/local/bin/cadence-worker 00-control worker": "a25997ca6a0469be8ad3c3a1bbc8ac10a49bb29640d6b57296fdbea639d6a449"
+}
