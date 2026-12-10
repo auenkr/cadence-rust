@@ -28,6 +28,10 @@ on:
         description: "Use a fresh uncached target for final validation"
         type: boolean
         default: false
+      history_blob_measurement:
+        description: "Measure old and streaming History batch codec CPU on this runner"
+        type: boolean
+        default: false
       dynamodb_local:
         description: "Verify DynamoDB persistence across a DynamoDB Local restart"
         type: boolean
@@ -102,6 +106,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  history-blob-measurement:
+    if: github.repository == 'auenkr/cadence-rust' && inputs.history_blob_measurement == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Measure paired codec CPU per batch
+        working-directory: rust
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/history-blob-target
+          EVIDENCE: ${{ runner.temp }}/history-blob-evidence
+        run: |
+          mkdir -p "$EVIDENCE"
+          git rev-parse HEAD > "$EVIDENCE/head.txt"
+          rustc -vV > "$EVIDENCE/rustc.txt"
+          lscpu > "$EVIDENCE/runner.txt"
+          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          printf '%s\n' "$cpu" > "$EVIDENCE/measurement-cpu.txt"
+          status=0
+          cargo bench --locked -p cadence-thrift --bench history_blob --no-run --message-format=json-render-diagnostics \
+            > "$RUNNER_TEMP/history-blob-build.jsonl" 2> "$EVIDENCE/build.log" || status=$?
+          echo "$status" > "$EVIDENCE/build.exit"
+          cat "$EVIDENCE/build.log"
+          test "$status" = 0
+          binary=$(jq -er 'select(.reason == "compiler-artifact" and .target.name == "history_blob" and .executable != null) | .executable' "$RUNNER_TEMP/history-blob-build.jsonl")
+          sha256sum "$binary" > "$EVIDENCE/benchmark.sha256"
+          taskset --cpu-list "$cpu" "$binary" > "$EVIDENCE/measurement.txt" 2>&1 || status=$?
+          echo "$status" > "$EVIDENCE/measurement.exit"
+          cat "$EVIDENCE/measurement.txt"
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: history-blob-measurement
+          path: ${{ runner.temp }}/history-blob-evidence
+          retention-days: 3
   worker-cloud-checkpoint:
     if: github.event_name == 'workflow_dispatch' && (inputs.worker_s3_checkpoint == true || inputs.worker_gcs_checkpoint == true)
     name: worker-${{ matrix.backend }}-checkpoint
@@ -225,7 +266,7 @@ jobs:
           retention-days: 3
   clippy-test:
     needs: fmt
-    if: inputs.format_all != true && inputs.mongodb_persistence != true
+    if: inputs.format_all != true && inputs.mongodb_persistence != true && inputs.history_blob_measurement != true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
