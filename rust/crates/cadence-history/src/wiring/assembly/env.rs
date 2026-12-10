@@ -295,17 +295,19 @@ impl HistoryEnv {
             }
             #[cfg(feature = "mongodb")]
             {
-            let visibility = stores
-                .mongodb_visibility
-                .clone()
-                .ok_or_else(|| anyhow::anyhow!("MongoDB requires a basic visibility store"))?;
-            (
-                m.executions.clone(),
-                m.history_v2.clone(),
-                Arc::new(
-                    crate::wiring::persistence::visibility::MongoVisibilityWriter::new(visibility),
-                ),
-            )
+                let visibility = stores
+                    .mongodb_visibility
+                    .clone()
+                    .ok_or_else(|| anyhow::anyhow!("MongoDB requires a basic visibility store"))?;
+                (
+                    m.executions.clone(),
+                    m.history_v2.clone(),
+                    Arc::new(
+                        crate::wiring::persistence::visibility::MongoVisibilityWriter::new(
+                            visibility,
+                        ),
+                    ),
+                )
             }
         } else if let Some(c) = stores.history_cassandra.clone() {
             (
