@@ -1,8 +1,10 @@
 """Evidence for alternating all-Rust MySQL and PostgreSQL benchmark cells."""
 import json
 import os
+from pathlib import Path
 import subprocess
 
+from collect_resources import parse_cgroups
 
 BINARIES = {
     "frontend": "cadence-server-real",
@@ -13,9 +15,53 @@ BINARIES = {
 SERVICES = tuple(BINARIES)
 IMAGES = {"mysql": "mysql:8.0", "postgres": "postgres:13"}
 POOL = ('maxConns: 20', 'maxIdleConns: 20', 'maxConnLifetime: "1h"')
+LOW_END_MEMORY_MIB = {"frontend": 192, "matching": 192, "history": 384, "worker": 128}
 
 
-def compose_envs(root, out, limits, env):
+def low_end_cpus():
+    allowed = sorted(os.sched_getaffinity(0))
+    if len(allowed) < 3:
+        raise RuntimeError("need two stack CPUs and at least one SDK and collector CPU")
+    return allowed[:2], allowed[2:]
+
+
+def low_end_limits(backend):
+    return {**LOW_END_MEMORY_MIB, backend: 1024}
+
+
+def set_low_end_compose(out, backend, cpus):
+    stack, _ = cpus
+    path = out / f"resources-low-end-{backend}.yaml"
+    path.write_text("services:\n" + "".join(
+        f"  {name}:\n    mem_limit: {memory}m\n    memswap_limit: {memory}m\n"
+        f"    cpus: {1.5 if name == backend else 2.0}\n    pids_limit: 2048\n"
+        f'    cpuset: "{",".join(map(str, stack))}"\n'
+        for name, memory in low_end_limits(backend).items()))
+    return path
+
+
+def check_low_end_cgroup(container, name, backend, cpus):
+    pid = container["State"]["Pid"]
+    groups = parse_cgroups(Path(f"/proc/{pid}/cgroup").read_text().splitlines())
+    cgroup = Path("/sys/fs/cgroup") / groups[""]
+    cpuset = (cgroup / "cpuset.cpus.effective").read_text().strip()
+    cpu_list = set()
+    for entry in cpuset.split(","):
+        start, sep, end = entry.partition("-")
+        cpu_list.update(range(int(start), int(end if sep else start) + 1))
+    quota, period = map(int, (cgroup / "cpu.max").read_text().split())
+    events = dict(line.split() for line in (cgroup / "memory.events").read_text().splitlines())
+    if (cpu_list != set(cpus[0]) or quota / period != (1.5 if name == backend else 2.0)
+            or int((cgroup / "memory.max").read_text()) != low_end_limits(backend)[name] * 1024**2
+            or int((cgroup / "memory.swap.max").read_text()) != 0
+            or container["HostConfig"]["PidsLimit"] != 2048
+            or int(events["oom"]) or int(events["oom_kill"])
+            or container["State"]["OOMKilled"] or container["RestartCount"]):
+        raise RuntimeError(f"{name} does not match the constrained resource profile")
+    return {"pid": pid, "cpu_quota": quota / period, "cpuset": cpuset, "memory_events": events}
+
+
+def compose_envs(root, out, limits, env, cpus=None):
     template_path = "/etc/cadence/config_template.yaml"
     template = subprocess.check_output(
         ["docker", "run", "--rm", "--entrypoint", "cat", "cadence-rust:ci", template_path],
@@ -37,12 +83,14 @@ def compose_envs(root, out, limits, env):
         f"  {svc}:\n    volumes:\n      - {shared_template}:{template_path}:ro\n"
         for svc in SERVICES))
     files = root / "evals/e2e/docker-drop-in"
-    return {
-        "mysql": {**env, "COMPOSE_FILE": os.pathsep.join(map(str, (
-            files / "docker-compose.split.yml", limits, mount)))},
-        "postgres": {**env, "COMPOSE_FILE": os.pathsep.join(map(str, (
-            files / "docker-compose.split.postgres.yml", limits, mount)))},
-    }
+    compose = {"mysql": "docker-compose.split.yml", "postgres": "docker-compose.split.postgres.yml"}
+    envs = {}
+    for backend, filename in compose.items():
+        overlays = [files / filename, limits, mount]
+        if cpus:
+            overlays.append(set_low_end_compose(out, backend, cpus))
+        envs[backend] = {**env, "COMPOSE_FILE": os.pathsep.join(map(str, overlays))}
+    return envs
 
 
 def sql_command(backend, container, database, query):
@@ -78,7 +126,7 @@ def inspect(container):
     return json.loads(subprocess.check_output(["docker", "inspect", container], text=True))[0]
 
 
-def check_runtime(out, backend, db, identities, tag, run):
+def check_runtime(out, backend, db, identities, tag, run, cpus=None):
     expected_bins = {
         file.rsplit("/", 1)[-1]: digest
         for line in (out.parent / "rust-binary.sha256").read_text().splitlines()
@@ -90,11 +138,15 @@ def check_runtime(out, backend, db, identities, tag, run):
               ("Memory", 1400 * 1024**2, 1800 * 1024**2),
               ("MemorySwap", 1400 * 1024**2, 1800 * 1024**2),
               ("PidsLimit", 2048, 2048))
+    cgroups = {}
     for service in (*SERVICES, backend):
         data = db if service == backend else inspect(identities[service]["container_id"])
-        for key, app_value, db_value in quotas:
-            if data["HostConfig"][key] != (db_value if service == backend else app_value):
-                raise RuntimeError(f"{tag} {service} has unexpected {key}")
+        if cpus:
+            cgroups[service] = check_low_end_cgroup(data, service, backend, cpus)
+        else:
+            for key, app_value, db_value in quotas:
+                if data["HostConfig"][key] != (db_value if service == backend else app_value):
+                    raise RuntimeError(f"{tag} {service} has unexpected {key}")
         if service == backend:
             if data["Config"]["Image"] != IMAGES[backend]:
                 raise RuntimeError(f"{tag} wrong database image")
@@ -114,6 +166,8 @@ def check_runtime(out, backend, db, identities, tag, run):
             if config.count(setting) != 2:
                 raise RuntimeError(f"{tag} {service} expected {setting} in both datastores")
 
+    if cpus:
+        (out / f"cgroups-{tag}.json").write_text(json.dumps(cgroups, indent=2) + "\n")
     query, expected = SETTINGS[backend]
     run(sql_command(backend, db["Id"], "cadence", query), f"durability-{tag}")
     results = (out / f"durability-{tag}.log").read_text().splitlines()
@@ -151,14 +205,15 @@ def write_summary(out, repetitions, concurrency):
                 completions = sorted((s["start_unix_nano"] - origin) / 1e9 + s["latency_ms"] / 1000
                                      for s in samples)
                 lo, hi = success // 4, 3 * success // 4
-                resources = read(f"resources-{tag}.json")["containers"]
+                resources = read(f"resources-{tag}.json")
                 throttling = read(f"cgroup-extra-{tag}.json")["delta"]
                 cpu, quota = {}, {}
                 for service in (*SERVICES, backend):
                     name = (identities[service]["Name"].lstrip("/") if service == backend
                             else identities[service]["container_name"])
                     component = "database" if service == backend else service
-                    cpu[component] = resources[name]["cpu_seconds"] * 1000 / success
+                    container = resources["containers"][name]
+                    cpu[component] = container["cpu_seconds"] * 1000 / success
                     quota[component] = {key: throttling[name][key] for key in
                                         ("nr_periods", "nr_throttled", "throttled_usec")}
                 cpu["sdk"] = result["sdk_cpu_seconds"] * 1000 / success
@@ -168,6 +223,7 @@ def write_summary(out, repetitions, concurrency):
                     "full_workflows_per_second": result["successful_workflows_per_second"],
                     "middle_half_workflows_per_second": (hi - lo) / (completions[hi] - completions[lo]),
                     "latency_ms": result["latency_ms"], "cpu_s_per_1000": cpu, "cpu_quota_counters": quota,
+                    "peak_total_sampled_cgroup_memory_bytes": resources["peak_total_sampled_cgroup_memory_bytes"],
                 })
     (out / "sql-backend-summary.json").write_text(json.dumps(cells, indent=2) + "\n")
     for cell in cells:

@@ -93,9 +93,9 @@ on:
         options: [mysql, postgres, cassandra, sql-compare]
         default: mysql
       trace_decision:
-        description: 'Diagnostic - true enables decision tracing, sql-digest-on enables MySQL statement capture (off by default, it inflates A/A noise; see memory/evidence/mysql-sqltrace-overhead-20261203.md)'
+        description: Decision tracing, MySQL statement capture, or the two-CPU SQL backend comparison
         type: choice
-        options: ['false', 'true', sql-digest-on]
+        options: ['false', 'true', sql-digest-on, low-end-sql]
         default: 'false'
 concurrency:
   # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
@@ -331,6 +331,7 @@ jobs:
         run: |
           test "$MYSQL_ARGS" = none
           python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py --database sql-compare \
+            ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
             --rust-services all --requests 20 --warmup 5 --concurrency 4 --repetitions 1 \
             --output-dir out/sql-preflight
       - name: Run paired workload
@@ -356,6 +357,7 @@ jobs:
             --requests "$REQUESTS" --warmup "$WARMUP" \
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
+            ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit

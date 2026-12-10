@@ -123,6 +123,8 @@ def main():
     parser.add_argument("--rust-services", default="frontend,matching",
                         help="comma list of services run from the Rust image in the rust arm")
     parser.add_argument("--database", choices=["mysql", "postgres", "cassandra", "sql-compare"], default="mysql")
+    parser.add_argument("--low-end-sql", action="store_true",
+                        help="run the paired SQL comparison on two CPUs and 1920 MiB of combined memory caps")
     parser.add_argument("--output-dir", type=Path, default=OUT)
     parser.add_argument("--control-image", default="",
                         help="enables three-arm mode (go, control, rust candidate); docker tag of the control Rust image")
@@ -131,6 +133,10 @@ def main():
     args = parser.parse_args()
     OUT = args.output_dir.resolve()
     sql_pair = args.database == "sql-compare"
+    if args.low_end_sql and not sql_pair:
+        parser.error("--low-end-sql requires --database sql-compare")
+    cpus = sql_backend_pair.low_end_cpus() if args.low_end_sql else None
+    driver_prefix = ["taskset", "-c", ",".join(map(str, cpus[1]))] if cpus else []
     capture_sql_digest = args.database == "mysql" and args.sql_digest
     three = bool(args.control_image)
     db_service = args.database
@@ -212,7 +218,7 @@ def main():
     for service in ("FRONTEND", "MATCHING", "HISTORY", "WORKER"):
         env[f"CADENCE_IMAGE_{service}"] = "cadence-go:ci"
     base_env = dict(env)
-    sql_envs = sql_backend_pair.compose_envs(ROOT, OUT, override, base_env) if sql_pair else {}
+    sql_envs = sql_backend_pair.compose_envs(ROOT, OUT, override, base_env, cpus) if sql_pair else {}
     (OUT / "source.txt").write_text(
         f"head={subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip()}\n"
         f"go_tree={subprocess.check_output(['git','rev-parse','HEAD:go'], cwd=ROOT, text=True).strip()}\n"
@@ -250,7 +256,11 @@ def main():
         "rust_services": sorted(rust_services),
         "service_images": service_images,
         "transport": "TChannel",
-        "cpu_memory_limits": "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs",
+        "low_end_cpu_sets": {"stack": cpus[0], "sdk_and_sampler": cpus[1]} if cpus else None,
+        "cpu_memory_limits": (
+            "Two shared CPUs, 1920 MiB total, no swap; see resolved compose configs"
+            if cpus else "Each service: 1 CPU/1400 MiB, DB: 1.5 CPU/1800 MiB; see resolved compose configs"
+        ),
     }, indent=2) + "\n")
     cleanup_env = base_env
     volumes = set()
@@ -314,7 +324,7 @@ def main():
                 if sql_pair:
                     tag = f"{rep:02d}-{arm}"
                     db_info = identities[db_service]
-                    volume = sql_backend_pair.check_runtime(OUT, db_service, db_info, identities, tag, run)
+                    volume = sql_backend_pair.check_runtime(OUT, db_service, db_info, identities, tag, run, cpus)
                     if volume in volumes:
                         raise RuntimeError(f"reused database volume {volume} in {tag}")
                     volumes.add(volume)
@@ -347,14 +357,14 @@ def main():
                         profiler = subprocess.Popen([sys.executable, str(ROOT / "evals/benchmark/fixed-arrival/profile.py"), "--start", start_marker, "--end", end_marker,
                             "--output-prefix", str(OUT / f"profile-{rep:02d}-{arm}-c{conc}"), "--flamegraph-dir", os.environ["FLAMEGRAPH_DIR"],
                             "--max-seconds", "1800", "--pids", *pids], stdout=(OUT / f"profile-{rep:02d}-{arm}-c{conc}.log").open("w"), stderr=subprocess.STDOUT)
-                    monitor = subprocess.Popen(collector_command, cwd=ROOT, stdout=collector_stream, stderr=subprocess.STDOUT)
+                    monitor = subprocess.Popen(driver_prefix + collector_command, cwd=ROOT, stdout=collector_stream, stderr=subprocess.STDOUT)
                     snap_name = f"cass-{rep:02d}-{arm}-c{conc}"
                     if db_service == "cassandra":
                         run(["docker", "exec", database, "nodetool", "tablestats", "-F", "json"], snap_name + "-before", check=False)
                     if capture_sql_digest:
                         sql_digest(database, f"sqldigest-reset-{rep:02d}-{arm}-c{conc}", True)
                     try:
-                        run([str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
+                        run(driver_prefix + [str(ROOT / "out/cadence-benchmark"), "-endpoint", "127.0.0.1:7933",
                              "-domain", "benchmark", "-label", arm,
                              "-requests", str(args.requests), "-warmup", str(args.warmup),
                              "-concurrency", str(conc), "-payload-bytes", str(args.payload_bytes),
@@ -370,6 +380,10 @@ def main():
                             sql_digest(database, f"sqldigest-{rep:02d}-{arm}-c{conc}", False)
                         if monitor.wait(timeout=15) != 0:
                             raise RuntimeError(f"resource collector failed; see {collector_log}")
+                        if cpus:
+                            sql_backend_pair.check_runtime(
+                                OUT, db_service, sql_backend_pair.inspect(database), identities,
+                                f"{rep:02d}-{arm}-c{conc}-after", run, cpus)
                         print(f"[progress] rep {rep + 1}/{args.repetitions} arm={arm} c{conc} done "
                               f"({time.time() - collector_started:.0f}s)", flush=True)
                         if profiler is not None and profiler.wait(timeout=1200):
