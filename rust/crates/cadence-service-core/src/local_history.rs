@@ -263,7 +263,12 @@ fn check_response_headers(headers: &axum::http::HeaderMap) -> Result<(), Status>
 fn wire_status(status: Status) -> Status {
     // Generated unary handlers send errors in trailers-only responses. Use
     // tonic's encoder to account for percent escaping and binary base64.
-    let response = status.clone().into_http();
+    let mut response = status.clone().into_http();
+    // The tonic router (axum 0.7) adds content-length for this empty body.
+    response
+        .headers_mut()
+        .entry("content-length")
+        .or_insert(axum::http::HeaderValue::from_static("0"));
     match check_response_headers(response.headers()) {
         Ok(()) => status,
         Err(error) => error,

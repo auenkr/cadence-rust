@@ -75,10 +75,11 @@ fn at_request_size(authority: &str, bytes: usize) -> Request<StartWorkflowExecut
 }
 
 fn at_status_size(bytes: usize) -> Request<StartWorkflowExecutionRequest> {
-    let empty = super::errors::grpc_status(&crate::engine::deps::HistoryError::internal("x"))
-        .into_http();
+    let empty =
+        super::errors::grpc_status(&crate::engine::deps::HistoryError::internal("x")).into_http();
     let overhead = field(":status", "200")
         + field("date", "Thu, 10 Dec 2026 19:00:00 GMT")
+        + field("content-length", "0")
         + empty
             .headers()
             .iter()
@@ -186,10 +187,8 @@ async fn local_history_metadata_wire_differential() {
             {
                 let mut r = defaults("success");
                 for _ in 0..2 {
-                    r.metadata_mut().append(
-                        "cadence-client-name",
-                        "x".repeat(8200).parse().unwrap(),
-                    );
+                    r.metadata_mut()
+                        .append("cadence-client-name", "x".repeat(8200).parse().unwrap());
                 }
                 r
             },
@@ -242,11 +241,22 @@ async fn local_history_metadata_wire_differential() {
             "{name} wire: {wire:?}"
         );
         if name == "status-below" {
-            assert_eq!(wire.as_ref().unwrap_err().1.len(), at_status_size(HTTP2_LIMIT - 1)
-                .get_ref().domain_id.strip_prefix("error:").unwrap().parse::<usize>().unwrap());
+            assert_eq!(
+                wire.as_ref().unwrap_err().1.len(),
+                at_status_size(HTTP2_LIMIT - 1)
+                    .get_ref()
+                    .domain_id
+                    .strip_prefix("error:")
+                    .unwrap()
+                    .parse::<usize>()
+                    .unwrap()
+            );
         }
         if matches!(name, "status-equal" | "status-above") {
-            assert_eq!(wire.as_ref().unwrap_err().1, "h2 protocol error: http2 error");
+            assert_eq!(
+                wire.as_ref().unwrap_err().1,
+                "h2 protocol error: http2 error"
+            );
         }
         let timeout = local.eligible_timeout(request.metadata());
         assert_eq!(timeout.is_some(), typed, "{name}");

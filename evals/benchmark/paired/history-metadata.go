@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"go.uber.org/cadence/.gen/go/cadence/workflowserviceclient"
 	"go.uber.org/cadence/.gen/go/shared"
 	"go.uber.org/yarpc"
@@ -66,7 +67,7 @@ func main() {
 			TaskList:                            &shared.TaskList{Name: ptr("metadata-no-pollers")},
 			ExecutionStartToCloseTimeoutSeconds: ptr(int32(3600)),
 			TaskStartToCloseTimeoutSeconds:      ptr(int32(10)),
-			RequestId:                           ptr(id),
+			RequestId:                           ptr(uuid.NewString()),
 		}, probe.opts...)
 		cancel()
 		entry := observation{Case: probe.name, WorkflowID: id}
