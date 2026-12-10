@@ -869,3 +869,17 @@ workflows/s needs confirmed client headroom while preserving the
 public SDK calls and reserving the same two CPUs for Cadence.
 [SQLite contention](evidence/sqlite-contention-20261210.md) ·
 [SDK capacity and target](evidence/low-end-sqlite-capacity-20261210.md)
+
+The durable Go/MySQL SDK CPU intervention completed 16,000 workflows
+without errors across its four completed cells. With two stack CPUs,
+reducing the client from two CPUs to one changed full throughput from
+45.04 to 43.34 workflows/s, with the single SDK CPU at 7.3% utilization.
+With two client CPUs and one stack CPU, throughput was 21.94 workflows/s
+and the stack was 99.3% busy. The overall job failed after a separate
+repeat recorded one `START_TO_CLOSE` timeout. These cells establish
+the bottleneck at the observed rate. The clean Go/MySQL client costs
+project 6.55–7.85 SDK CPU equivalents at 3,899 workflows/s if the
+cost per completion holds. Target-rate client capacity is still to be
+measured, and the unchanged-runtime SDK comparison is running.
+[Verified CPU intervention artifact](https://github.com/auenkr/cadence-rust/actions/runs/48591003531/artifacts/16427716799) ·
+[SDK comparison](https://github.com/auenkr/cadence-rust/actions/runs/48594731723)
