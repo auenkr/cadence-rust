@@ -1,6 +1,14 @@
 name: Compact SQLite adapter benchmark
 
 on:
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: Compact package build run ID
+        required: true
+      candidate_source:
+        description: Exact source SHA of the compact package build
+        required: true
   push:
     branches: [t3/sqlite-adapter-compact]
     paths:
@@ -22,12 +30,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
-      CONTROL_RUN: '48495313431'
-      CONTROL_SOURCE: 14fce2a342f0d6f0cf89b336172a2a17001b48c6
-      CONTROL_ELF: 38bf8837685f2ba539b97a41d5ee572ad7585c6e94e732dc1128f50fea3c56db
-      CONTROL_ARCHIVE: e41613385afc7294d158caf83a7fa6fca184cb080d3e21cb36eda4571b761be8
-      CANDIDATE_RUN: '48523451292'
-      CANDIDATE_SOURCE: 9795a6f2ba8697e22ea0af0890d17c0c3dfe8fa8
+      CONTROL_RUN: '48523451292'
+      CONTROL_SOURCE: 9795a6f2ba8697e22ea0af0890d17c0c3dfe8fa8
+      CONTROL_ELF: bfa1c91598fcbf679d7fb457221fad230a3ddb1ed9b139e03266a272922aeb57
+      CONTROL_ARCHIVE: 919fd53137c706273d9a803e10b3936fe45a90c3b74da0d233982416a3ebe9cd
+      CANDIDATE_RUN: ${{ inputs.candidate_run }}
+      CANDIDATE_SOURCE: ${{ inputs.candidate_source }}
       TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
       ALPINE_IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
       GOFLAGS: -buildvcs=false
@@ -46,7 +54,10 @@ jobs:
           mkdir -p out
           git fetch --depth=1 origin "$CONTROL_SOURCE" "$CANDIDATE_SOURCE"
           test "$(git rev-parse HEAD:rust)" = "$(git rev-parse "$CANDIDATE_SOURCE:rust")"
-          test "$(git diff --name-only "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- rust)" = rust/crates/cadence-persistence/src/history_sql_sqlite.rs
+          git diff --name-only "$CONTROL_SOURCE" "$CANDIDATE_SOURCE" -- rust > out/rust-delta.txt
+          diff -u out/rust-delta.txt <(printf '%s\n' \
+            rust/crates/cadence-persistence/src/history_sqlite_stores.rs \
+            rust/crates/cadence-persistence/src/history_task_sql.rs)
           git rev-parse HEAD HEAD:rust "$CONTROL_SOURCE:rust" "$CANDIDATE_SOURCE:rust" HEAD:go > out/source-shas.txt
           (
             cd evals/e2e/frontend-gate
@@ -152,6 +163,20 @@ jobs:
           "${benchmark[@]}" --requests 6000 --warmup 200 --concurrency 128 --repetitions 4 \
             2>&1 | tee out/paired-runner.log || status=$?
           echo "$status" > out/paired-runner.exit
+          exit "$status"
+      - name: Run two alternating activity pairs on the same runner and images
+        env:
+          MYSQL_ARGS: none
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          status=0
+          python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py \
+            --database sqlite-compare --control-image cadence-control:ci --rust-services all \
+            --low-end-sql --shape activities --payload-bytes 1024 --requests 1600 --warmup 80 \
+            --concurrency 128 --repetitions 2 --output-dir out/paired-activities \
+            2>&1 | tee out/paired-activities-runner.log || status=$?
+          echo "$status" > out/paired-activities-runner.exit
           exit "$status"
       - uses: actions/upload-artifact@v5
         if: always()
