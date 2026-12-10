@@ -90,12 +90,12 @@ on:
       database:
         description: Persistence for the paired benchmark (mysql = unchanged default)
         type: choice
-        options: [mysql, postgres, cassandra]
+        options: [mysql, postgres, cassandra, sql-compare, sqlite-compare]
         default: mysql
       trace_decision:
-        description: 'Diagnostic - true enables decision tracing, sql-digest-on enables MySQL statement capture (off by default, it inflates A/A noise; see memory/evidence/mysql-sqltrace-overhead-20261203.md)'
+        description: Decision tracing, MySQL statement capture, or the two-CPU SQL backend comparison
         type: choice
-        options: ['false', 'true', sql-digest-on]
+        options: ['false', 'true', sql-digest-on, low-end-sql]
         default: 'false'
 concurrency:
   # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
@@ -303,6 +303,7 @@ jobs:
             mkdir -p /tmp/ctrlbin/bin && tar -C /tmp/ctrlbin/bin -xzf /tmp/ctrlbin/bin.tgz
             docker buildx build --builder default --load --pull=false -f rust/Dockerfile --build-context builder=/tmp/ctrlbin/bin --build-arg GO_IMAGE=cadence-go:ci -t cadence-rust-control:ci . > out/control-image-build.log 2>&1 || { tail -80 out/control-image-build.log; exit 1; }
           fi
+          docker image inspect cadence-rust-control:ci --format '{{.Id}} {{.Size}}' > out/control-image.txt
           docker run --entrypoint cat cadence-rust-control:ci /etc/cadence/cadence-server.sha256 > out/control-binary.sha256
           docker run --entrypoint sha256sum cadence-rust-control:ci /usr/local/bin/cadence-history >> out/control-binary.sha256
           docker run --entrypoint sha256sum cadence-rust-control:ci /usr/local/bin/cadence-server-real >> out/control-binary.sha256
@@ -324,7 +325,19 @@ jobs:
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 || sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           git clone -q --depth 1 https://github.com/brendangregg/FlameGraph /tmp/FlameGraph
-      - name: Run paired Go and Rust workload
+      - name: Verify both durable SQL schemas and all-Rust service sets
+        if: ${{ inputs.database == 'sql-compare' || inputs.database == 'sqlite-compare' }}
+        env:
+          MYSQL_ARGS: ${{ inputs.mysql_args }}
+          SQL_BACKENDS: ${{ inputs.database }}
+        run: |
+          test "$MYSQL_ARGS" = none
+          python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py --database "$SQL_BACKENDS" \
+            ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
+            --rust-services all --requests 20 --warmup 5 --concurrency 4 --repetitions 1 \
+            ${{ inputs.database == 'sqlite-compare' && inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} \
+            --output-dir out/sql-preflight
+      - name: Run paired workload
         env:
           PROFILE: ${{ inputs.profile == '2' && '2' || (inputs.profile != '0' && '1') || '0' }}
           PROFILE_SERVICES: ${{ inputs.profile == '1' && 'history' || inputs.profile }}
@@ -340,12 +353,14 @@ jobs:
           BENCH_AA_ARM: ${{ endsWith(inputs.control_ref, '+aa') }}
           BENCH_DYNAMIC_CONFIG_EXTRA: ${{ inputs.dynamic_config_extra }}
           TARGET_RATE: ${{ inputs.target_rate }}
+          MYSQL_ARGS: ${{ inputs.mysql_args }}
         run: |
           set +e
           python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py \
             --requests "$REQUESTS" --warmup "$WARMUP" \
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
+            ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
@@ -386,7 +401,7 @@ jobs:
             echo "- Kernel: $(uname -r)"
             echo "- OS: $(. /etc/os-release; echo "$PRETTY_NAME")"
             echo "- Runner image: ${ImageOS:-?} ${ImageVersion:-?}; runner name: ${RUNNER_NAME:-?}"
-            echo "- Database: $(docker image inspect ${{ inputs.database == 'postgres' && 'postgres:13' || inputs.database == 'cassandra' && 'cassandra:4.1' || 'mysql:8.0' }} --format '{{index .RepoTags 0}} {{.Id}}' 2>/dev/null)"
+            echo "- Database: $(docker image inspect ${{ inputs.database == 'sql-compare' && 'mysql:8.0 postgres:13' || (inputs.database == 'postgres' || inputs.database == 'sqlite-compare') && 'postgres:13' || inputs.database == 'cassandra' && 'cassandra:4.1' || 'mysql:8.0' }} --format '{{index .RepoTags 0}} {{.Id}} {{json .RepoDigests}}' 2>/dev/null)"
             echo "- Container limits (mem/cpu per service):"
             for f in out/paired-benchmark/compose-*-rust.yaml; do [ -f "$f" ] && grep -E 'mem_limit|cpus:' "$f" | sort | uniq -c | sed 's/^/    /' && break; done
             echo "- rust_services: ${{ inputs.rust_services || 'frontend,matching' }}"
@@ -394,6 +409,14 @@ jobs:
           cat out/machine-spec.md
           {
             echo "# Benchmark report ($(git rev-parse --short HEAD))"
+            if [ -f out/paired-benchmark/sql-backend-summary.json ]; then
+              echo
+              echo 'Full and middle-half throughput, tail latency and CPU by backend'
+              echo
+              echo '```json'
+              cat out/paired-benchmark/sql-backend-summary.json
+              echo '```'
+            fi
             for f in out/paired-benchmark/three-arm-report.md out/three-arm-report.md out/paired-benchmark/comparison-c*.md out/comparison-c*.md; do
               [ -f "$f" ] && { echo; cat "$f"; }
             done
