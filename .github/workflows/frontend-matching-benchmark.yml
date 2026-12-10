@@ -101,7 +101,7 @@ on:
         options: ['false', 'true', sql-digest-on, low-end-sql, history-scheduler, sqlite-executor-ab, sqlite-executor-probe]
         default: 'false'
 concurrency:
-  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}-${{ inputs.trace_decision }}
+  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}-${{ inputs.trace_decision }}-${{ inputs.requests }}
   cancel-in-progress: true
 jobs:
   sdk-service-smoke:
