@@ -81,7 +81,7 @@ on:
         description: 'Build Rust History with jemalloc heap profiling and attach jeprof --text of the peak dump (1 = on)'
         default: '0'
       control_ref:
-        description: Enables three-arm mode (Go, Rust control built from this ref, Rust candidate = dispatched ref), same job/runner, interleaved. Empty = two-arm. Use 'origin/master' for A/B. Suffix '+aa' adds a 4th arm (candidate again, A/A).
+        description: 'For sqlite-compare, alternate Rust control and candidate on one runner. Otherwise, add a Rust control to the Go/Rust comparison. Suffix +aa adds a second candidate in Go/Rust mode.'
         default: ''
       sticky:
         description: Enable SDK worker sticky execution in both benchmark arms
@@ -333,6 +333,10 @@ jobs:
           SQL_BACKENDS: ${{ inputs.database }}
         run: |
           test "$MYSQL_ARGS" = none
+          if [[ "$SQL_BACKENDS" == sqlite-compare ]]; then
+            findmnt -n -T "${TMPDIR:-/tmp}" -o TARGET,SOURCE,FSTYPE | tee out/sqlite-filesystem.txt
+            test "$(findmnt -n -T "${TMPDIR:-/tmp}" -o FSTYPE)" != tmpfs
+          fi
           python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py --database "$SQL_BACKENDS" \
             ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
             --rust-services all --requests 20 --warmup 5 --concurrency 4 --repetitions 1 \
