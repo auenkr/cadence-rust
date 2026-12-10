@@ -454,6 +454,16 @@ identical bytes to the lld control with folding disabled. The reported
 symbol sizes provide candidates for reducing Rust code duplication.
 [Linker comparison and symbol attribution](evidence/compact-binary-size-attribution-20261210/README.md)
 
+The combined MongoDB-free compact package with packed relocations
+measured 54.26 MiB installed and 16.53 MiB compressed. The SQLite-only
+startup package measured 51.94 MiB installed and 15.88 MiB compressed,
+leaving 18.01 MiB to cut to the installed-size target. Both packages
+passed native SQLite restart, preserving the original run and both WAL
+database files. The combined image also passed the MySQL TChannel SDK
+smoke. Fresh default-feature workspace validation passed on both
+branches. These measurements apply to opt-in Linux amd64 packages.
+[Combined and SQLite-only package evidence](evidence/compact-relr-20261210.md)
+
 The [two-CPU SQLite comparison](https://github.com/auenkr/cadence-rust/actions/runs/48473250796)
 passed at `7a4f2b261` with the same all-Rust image and SDK driver in both
 arms. Two alternating pairs of 6,000 measured c128 workflows per arm
