@@ -539,6 +539,24 @@ def record_services_alive(phase):
     for name in service_names:
         exit_code = procs[name].poll()
         record(f'{name}-alive-{phase}', exit_code is None, f'exit={exit_code}')
+    if (args.two_history and not args.rust_history_binary and not args.rust_worker_binary
+            and phase in ('before-sdk', 'after-sdk')):
+        # Bind the remote-ownership recovery evidence to the exact live
+        # Rust and Go executables, including the restarted second History.
+        expected = {}
+        for name in service_names:
+            process = procs[name]
+            if process.poll() is not None:
+                continue
+            binary = args.rust_binary if name.startswith('rust-') else args.go_server
+            if binary not in expected:
+                expected[binary] = subprocess.check_output(['sha256sum', binary], text=True).split()[0]
+            live = f'/proc/{process.pid}/exe'
+            digest = subprocess.check_output(['sha256sum', live], text=True)
+            (work / f'{phase}-{name}-running.sha256').write_text(digest)
+            record(f'{name}-binary-{phase}', digest.split()[0] == expected[binary], live)
+
+
 def wait_service_markers(name, markers, step=None):
     deadline = time.monotonic() + 120
     with (work / f'{name}.log').open() as log:
