@@ -1,0 +1,52 @@
+name: Compact backend baseline attribution
+
+on:
+  push:
+    branches: [t3/trim-optional-backends]
+    paths: [.github/workflows/compact-backend-baseline.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: compact-backend-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  baseline:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ab6695376db7982a0f694e7c981903e9785694c2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v5
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48487412274
+          name: cadence-compact-relr-linux-amd64
+          path: baseline
+      - name: Inspect the original dependency tree and retained ELF strings
+        shell: bash
+        run: |
+          mkdir evidence
+          archive=baseline/cadence-compact-relr-linux-amd64.tar.xz
+          echo "186c097059e50e3c1b5130f096a0612f083f00bdc82bc097886111d31cead766  $archive" | sha256sum -c
+          tar -xf "$archive" -C baseline
+          elf=baseline/cadence-server-real
+          echo "800d924c2b8bcb352a737c78f737fd2703b852b4c2c4dcd30f6a4040cdbfbe6d  $elf" | sha256sum -c
+          size -A -d "$elf" | tee evidence/sections.txt
+          strings "$elf" | awk '/(rdkafka|rskafka|scylla|mysql_async|tokio-postgres|OpenSSL)/ { if (!seen[$0]++ && length($0) < 180) print }' > evidence/backend-strings.txt
+          cd rust
+          cargo tree --locked --target x86_64-unknown-linux-musl -p cadence-server \
+            --no-default-features --features sqlite-only-startup -e normal > ../evidence/normal-tree.txt
+          rg -n 'rdkafka|rskafka|scylla|mysql|postgres|openssl' ../evidence/normal-tree.txt | head -80
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: baseline-attribution
+          path: evidence/
+          retention-days: 3
