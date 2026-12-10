@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Measure stack CPU for branch reads using the pinned SQLite WAL/FULL SDK lane."""
 import argparse
+from collections import Counter, defaultdict
 import importlib.util
 import json
 import os
@@ -21,13 +22,50 @@ def load(out, filename):
     if path.suffix == ".py":
         spec = importlib.util.spec_from_file_location(path.stem, path)
         module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        if filename == "run.py":
+            source = path.read_text()
+            expected = "self.expected[expected_exe]"
+            if source.count(expected) != 1:
+                raise RuntimeError("pinned media runtime verification has changed")
+            # The diagnostic executable is mounted on only the Frontend role.
+            exec(compile(source.replace(expected, "self.expected.get(role, " + expected + ")"),
+                         str(path), "exec"), module.__dict__)
+        else:
+            spec.loader.exec_module(module)
         return module
+
+def collect_counts(media, cell, requests):
+    def marker(name):
+        ns = (cell.out / name).stat().st_mtime_ns
+        return f"{ns // 10**9}.{ns % 10**9:09d}"
+
+    container = media.output(*cell.compose, "ps", "-q", "frontend")
+    logs = subprocess.check_output(
+        ["docker", "logs", "--since", marker("ready"), "--until", marker("end"), container],
+        stderr=subprocess.STDOUT, text=True)
+    counts = defaultdict(Counter)
+    for line in logs.splitlines():
+        if "history page counts" not in line:
+            continue
+        kind = re.search(r"\bkind=(\w+)", line)[1]
+        row = counts[kind]
+        row["pages"] += 1
+        for key, value in re.findall(r"\b([a-z_]+)=(\d+)\b", line):
+            row[key] += int(value)
+    if not counts["DecisionPoll"]["pages"] or not (
+            counts["CloseEvent"]["pages"] or counts["RawCloseEvent"]["pages"]):
+        raise RuntimeError(f"incomplete decision / SDK result counts: {dict(counts)}")
+    if any(row["skipped_keys"] for row in counts.values()):
+        raise RuntimeError("the diagnostic deduplication tracker saturated")
+    return {kind: {"totals": row, "per_completion": {k: v / requests for k, v in row.items()}}
+            for kind, row in counts.items() if row["pages"]}
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--frontend", type=Path)
     args = parser.parse_args()
     media = load(args.out, "run.py")
     report = load(args.out, "report.py")
@@ -49,28 +87,43 @@ def main():
         if mount["fstype"] != "ext4":
             raise RuntimeError(f"ext4 unavailable: {mount}")
         media.save(args.out / "conditions.json", {"mount": mount, "cpus": cpus})
-        for shape, requests, concurrency in (("echo", 6000, 128), ("activities", 1800, 128), ("history", 64, 8)):
+        cells = (("echo", 6000, 128), ("activities", 1800, 128), ("history", 64, 8))
+        if args.frontend:
+            cells = (("echo", 1800, 128), ("activities", 500, 128), ("history", 32, 8))
+        for shape, requests, concurrency in cells:
             out = args.out / shape
             out.mkdir()
             data = Path(work) / shape
             data.mkdir()
-            cell = media.Cell(out, data, args.bundle, cpus[:2], cpus[2:], "perf")
+            cell = media.Cell(out, data, args.bundle, cpus[:2], cpus[2:],
+                              None if args.frontend else "perf")
             try:
                 cell.setup()
+                if args.frontend:
+                    path = out / "compose.json"
+                    compose = json.loads(path.read_text())
+                    frontend = compose["services"]["frontend"]
+                    frontend["environment"]["RUST_LOG"] = "warn,decision_history_reads=info"
+                    frontend["volumes"].append(f"{args.frontend}:/usr/local/bin/cadence-server-real:ro")
+                    media.save(path, compose)
+                    cell.expected["frontend"] = media.output("sha256sum", args.frontend).split()[0]
                 identities, groups = cell.launch("initial")
                 cell.register()
                 cell.databases("initial")
                 summary.append(media.benchmark(cell, shape, identities, groups, False, requests, concurrency))
+                if args.frontend:
+                    summary[-1]["history_pages"] = collect_counts(media, cell, requests)
                 cell.verify("measured")
                 media.save(args.out / "summary.json", summary)
                 print(json.dumps(summary[-1]), flush=True)
             finally:
                 cell.close()
                 subprocess.run(["sudo", "-n", "rm", "-rf", "--", data], check=True)
-            profile = report.perf(args.out)
-            if not profile.get(shape, {}).get("frontend", {}).get("inclusive_branch_read_ns"):
-                raise RuntimeError(f"missing attributed Frontend history reads for {shape}")
-            media.save(args.out / "profile-summary.json", profile)
+            if not args.frontend:
+                profile = report.perf(args.out)
+                if not profile.get(shape, {}).get("frontend", {}).get("inclusive_branch_read_ns"):
+                    raise RuntimeError(f"missing attributed Frontend history reads for {shape}")
+                media.save(args.out / "profile-summary.json", profile)
 
 if __name__ == "__main__":
     main()

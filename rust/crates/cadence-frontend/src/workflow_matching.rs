@@ -33,6 +33,91 @@ const HISTORY_MAX_PAGE_SIZE: i32 = 1000;
 const FIRST_EVENT_ID: i64 = 1;
 const END_EVENT_ID: i64 = i64::MAX;
 
+#[derive(Clone, Copy, Debug)]
+enum HistoryReadKind {
+    DecisionPoll,
+    EagerDecision,
+    QueryDecision,
+    PublicHistory,
+    CloseEvent,
+    RawHistory,
+    RawCloseEvent,
+}
+
+fn trace_history_page(
+    kind: HistoryReadKind,
+    request: &ReadHistoryBranchRequest,
+    response: &cadence_persistence::history_reader::ReadHistoryBranchResponse,
+) {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    use std::sync::OnceLock;
+
+    if !tracing::enabled!(target: "decision_history_reads", tracing::Level::INFO) {
+        return;
+    }
+    // Diagnostic only. Key accepted durable batches by shard, branch and exact encoded bytes.
+    // A full map or an ancestor read through a different branch can only miss repeats.
+    static SEEN: OnceLock<Mutex<HashMap<u64, u8>>> = OnceLock::new();
+    const MAX_KEYS: usize = 500_000;
+    const DECISION_KINDS: u8 = (1 << HistoryReadKind::DecisionPoll as u8)
+        | (1 << HistoryReadKind::EagerDecision as u8)
+        | (1 << HistoryReadKind::QueryDecision as u8);
+
+    let mut branch = DefaultHasher::new();
+    request.shard_id.hash(&mut branch);
+    request.branch_token.hash(&mut branch);
+    let keys = response.raw_blobs.iter().map(|blob| {
+        let mut key = branch.clone();
+        blob.hash(&mut key);
+        key.finish()
+    });
+
+    let mut events = 0;
+    let mut repeated_batches = 0;
+    let mut repeated_events = 0;
+    let mut repeated_bytes = 0;
+    let mut seen_in_decision_batches = 0;
+    let mut seen_in_decision_events = 0;
+    let mut skipped_keys = 0;
+    {
+        let mut seen = SEEN.get_or_init(Mutex::default).lock().unwrap();
+        for ((key, batch), blob) in keys.zip(&response.batches).zip(&response.raw_blobs) {
+            events += batch.len();
+            if let Some(previous) = seen.get_mut(&key) {
+                repeated_batches += 1;
+                repeated_events += batch.len();
+                repeated_bytes += blob.len();
+                if *previous & DECISION_KINDS != 0 {
+                    seen_in_decision_batches += 1;
+                    seen_in_decision_events += batch.len();
+                }
+                *previous |= 1 << kind as u8;
+            } else if seen.len() < MAX_KEYS {
+                seen.insert(key, 1 << kind as u8);
+            } else {
+                skipped_keys += 1;
+            }
+        }
+    }
+    tracing::info!(
+        target: "decision_history_reads",
+        ?kind,
+        continuation = u8::from(!request.next_page_token.is_empty()),
+        more = u8::from(!response.next_page_token.is_empty()),
+        accepted_batches = response.batches.len(),
+        decoded_bytes = response.size,
+        events,
+        repeated_batches,
+        repeated_events,
+        repeated_bytes,
+        seen_in_decision_batches,
+        seen_in_decision_events,
+        skipped_keys,
+        "history page counts"
+    );
+}
+
 /// Persistence-backed history reader (Go `HistoryManager` on the Frontend).
 #[derive(Clone, Debug)]
 pub struct HistoryAccess {
@@ -118,6 +203,7 @@ impl HistoryAccess {
     async fn read_full_page(
         &self,
         request: ReadHistoryBranchRequest,
+        kind: HistoryReadKind,
     ) -> Result<(Vec<st::HistoryEvent>, Vec<u8>), CadenceError> {
         let mut request = request;
         let mut events = Vec::new();
@@ -125,7 +211,11 @@ impl HistoryAccess {
             let store = self.store.clone();
             let req = request.clone();
             let response =
-                tokio::task::spawn_blocking(move || read_history_branch(store.as_ref(), &req))
+                tokio::task::spawn_blocking(move || {
+                    let response = read_history_branch(store.as_ref(), &req)?;
+                    trace_history_page(kind, &req, &response);
+                    Ok(response)
+                })
                     .await
                     .map_err(|e| internal(format!("history read task failed: {e}")))?
                     .map_err(read_error)?;
@@ -149,6 +239,7 @@ impl HistoryAccess {
         next_page_token: Vec<u8>,
         transient: Option<&TransientDecision>,
         branch_token: &[u8],
+        kind: HistoryReadKind,
     ) -> Result<(Vec<ty::DataBlob>, Vec<u8>), CadenceError> {
         let shard_id = workflow_id_to_history_shard(&execution.workflow_id, self.num_shards);
         let store = self.store.clone();
@@ -161,7 +252,11 @@ impl HistoryAccess {
             shard_id,
         };
         let response =
-            tokio::task::spawn_blocking(move || read_history_branch(store.as_ref(), &request))
+            tokio::task::spawn_blocking(move || {
+                let response = read_history_branch(store.as_ref(), &request)?;
+                trace_history_page(kind, &request, &response);
+                Ok(response)
+            })
                 .await
                 .map_err(|e| internal(format!("history read task failed: {e}")))?
                 .map_err(read_error)?;
@@ -191,6 +286,7 @@ impl HistoryAccess {
     async fn get_history_or_raw(
         &self,
         raw: bool,
+        close_only: bool,
         execution: &ty::WorkflowExecution,
         first_event_id: i64,
         next_event_id: i64,
@@ -209,6 +305,11 @@ impl HistoryAccess {
                     next_page_token,
                     transient,
                     branch_token,
+                    if close_only {
+                        HistoryReadKind::RawCloseEvent
+                    } else {
+                        HistoryReadKind::RawHistory
+                    },
                 )
                 .await?;
             Ok((st::History { events: vec![] }, blobs, token))
@@ -222,6 +323,11 @@ impl HistoryAccess {
                     next_page_token,
                     transient,
                     branch_token,
+                    if close_only {
+                        HistoryReadKind::CloseEvent
+                    } else {
+                        HistoryReadKind::PublicHistory
+                    },
                 )
                 .await?;
             Ok((history, Vec::new(), token))
@@ -239,18 +345,22 @@ impl HistoryAccess {
         next_page_token: Vec<u8>,
         transient: Option<&TransientDecision>,
         branch_token: &[u8],
+        kind: HistoryReadKind,
     ) -> Result<(st::History, Vec<u8>), CadenceError> {
         let is_first_page = next_page_token.is_empty();
         let shard_id = workflow_id_to_history_shard(&execution.workflow_id, self.num_shards);
         let (mut events, next_token) = self
-            .read_full_page(ReadHistoryBranchRequest {
-                branch_token: branch_token.to_vec(),
-                min_event_id: first_event_id,
-                max_event_id: next_event_id,
-                page_size: i64::from(page_size),
-                next_page_token,
-                shard_id,
-            })
+            .read_full_page(
+                ReadHistoryBranchRequest {
+                    branch_token: branch_token.to_vec(),
+                    min_event_id: first_event_id,
+                    max_event_id: next_event_id,
+                    page_size: i64::from(page_size),
+                    next_page_token,
+                    shard_id,
+                },
+                kind,
+            )
             .await?;
         let is_last_page = next_token.is_empty();
         verify_history_is_complete(
@@ -470,6 +580,7 @@ impl ProductionBackend {
         &self,
         domain_id: &str,
         task: DecisionTask,
+        kind: HistoryReadKind,
     ) -> Result<tk::PollForDecisionTaskResponse, CadenceError> {
         let page_size = self.history_page_size(domain_id);
         let (history, continuation) = if task.sticky && task.query.is_some() {
@@ -491,6 +602,11 @@ impl ProductionBackend {
                     Vec::new(),
                     task.transient.as_ref(),
                     &task.branch_token,
+                    if task.query.is_some() {
+                        HistoryReadKind::QueryDecision
+                    } else {
+                        kind
+                    },
                 )
                 .await?;
             let continuation = if token.is_empty() {
@@ -770,7 +886,11 @@ impl ProductionBackend {
             });
         };
         let response = self
-            .decision_response(&str_field(request, "domainUUID"), task)
+            .decision_response(
+                &str_field(request, "domainUUID"),
+                task,
+                HistoryReadKind::DecisionPoll,
+            )
             .await;
         let response = response?;
         to_json(&response)
@@ -868,8 +988,10 @@ impl ProductionBackend {
                     run_id: token.run_id,
                 };
                 let task = DecisionTask::from_started(started, execution, bytes)?;
-                response.decision_task =
-                    Some(self.decision_response(&token.domain_id, task).await?);
+                response.decision_task = Some(
+                    self.decision_response(&token.domain_id, task, HistoryReadKind::EagerDecision)
+                        .await?,
+                );
             }
         }
         to_json(&response)
@@ -1222,6 +1344,7 @@ impl ProductionBackend {
                 let (h, blobs, _) = access
                     .get_history_or_raw(
                         raw_enabled,
+                        true,
                         &execution,
                         last_first_event_id,
                         next_event_id,
@@ -1258,6 +1381,7 @@ impl ProductionBackend {
                 let (h, blobs, persistence_token) = access
                     .get_history_or_raw(
                         raw_enabled,
+                        false,
                         &execution,
                         t.first_event_id,
                         t.next_event_id,
