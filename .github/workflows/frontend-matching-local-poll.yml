@@ -1,6 +1,12 @@
 name: Co-located Frontend to Matching poll benchmark
 on:
   workflow_dispatch:
+  push:
+    branches: [t3/co-located-matching-dispatch]
+    paths:
+      - .github/workflows/frontend-matching-local-poll.yml
+      - evals/benchmark/paired/frontend-matching-local-poll.sh
+      - rust/**
 
 permissions:
   contents: read
