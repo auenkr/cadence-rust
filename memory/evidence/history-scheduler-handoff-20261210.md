@@ -80,3 +80,19 @@ At concurrency 128, 10.9–11.4% of immediate notification turns found the read 
 | 2 | 128 | 190.71 / 185.67 | 191.48 / 186.82 | 4.639 / 4.772 | 8.827 / 8.992 | 1162.0 / 1441.6 | 334.7 / 337.2 |
 
 At concurrency 128 the recorder changed full throughput by −0.90% and −2.65% versus the adjacent byte-identical arm and History CPU per completion by +1.22% and +2.86%. Probe-off History process peak RSS was 165.8–170.1 MiB. The probe-off saturated stack used about 8.8 CPU-ms per completion. At that cost, supplying two fully utilized CPUs implies approximately 227 completions/s. The 3,899 goal requires around 17× lower CPU per completion at the observed workload shape. In those two probe-off cells, Frontend alone used 2.64–2.65 CPU-ms and Matching alone used 1.51–1.53 CPU-ms per completion. Even eliminating the entire measured History CPU leaves 4.17–4.19 stack CPU-ms per workflow, equivalent to about 478 workflows/s on two fully utilized CPUs at the remaining cost.
+
+## Reproduction
+
+Run the paired benchmark from a branch at the recorded candidate head. The workflow builds the pinned control separately, builds the candidate fresh, verifies the live image and binary identities, then runs both SDK workloads on one measurement runner.
+
+```sh
+gh workflow run frontend-matching-benchmark.yml --ref t3/history-scheduler-handoff \
+  -f service=history -f database=sqlite-compare -f rust_services=all \
+  -f control_ref=7145ea38b -f trace_decision=history-priority-ab \
+  -f mysql_args=none -f shape=echo -f requests=6000 -f warmup=200 \
+  -f concurrency=128 -f repetitions=4 -f profile=0 -f fresh_build=true
+```
+
+Reproduce the scheduler diagnostic from `841d172a848b2f23cf6557712916fb8a62fb0f21` with `trace_decision=history-scheduler`, `concurrency=1,128`, `requests=2400`, `warmup=150`, and `repetitions=2`. The workflow requires the control to have identical source inputs before applying the temporary Docker build instrumentation. Run `python3 evals/benchmark/history-scheduler/report.py <extracted-artifact>/paired-benchmark` to reduce the downloaded observations.
+
+The exact candidate and control release builds and the SQLite smoke preflight completed successfully in [48541881023](https://github.com/auenkr/cadence-rust/actions/runs/48541881023) before the echo measurement began.
