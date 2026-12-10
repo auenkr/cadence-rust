@@ -6,7 +6,7 @@ The investigation starts from master `872ce1c29a1957a4f62b9d3a4657f054aefa6d05`.
 
 | Experiment | Head | Run | State |
 | --- | --- | --- | --- |
-| Stock, recorder disabled, and timing 1 in 32 events | `36ddcf58a0452714c41093f051b3fdf4566d303c` | [48518166833](https://github.com/auenkr/cadence-rust/actions/runs/48518166833) | In progress |
+| Stock, recorder disabled, and timing 1 in 32 events | `36ddcf58a0452714c41093f051b3fdf4566d303c` | [48518166833](https://github.com/auenkr/cadence-rust/actions/runs/48518166833) | Success |
 | Stock, same-byte A/A arm, and syscall observer | `d63e5302963f9296351ce49d7e9640fc9caba3a2` | [48521447226](https://github.com/auenkr/cadence-rust/actions/runs/48521447226) | Success |
 | Stock A/A and kernel observer at SDK concurrency 1 and 128 | `fc634e296af62152104ee8b4ed7838a92274ebd9` | [48525964117](https://github.com/auenkr/cadence-rust/actions/runs/48525964117) | Success |
 | Initial direct VFS sync probe | `59b5bad5a64b54ca89c80739f94ca6e63739ba66` | [48517948698](https://github.com/auenkr/cadence-rust/actions/runs/48517948698) | Recorded POSIX lock calls. Direct VFS probe missed sync calls. |
@@ -60,6 +60,39 @@ A follow-up on one AMD EPYC 7763 runner measured 1,200 successes per cell with z
 
 The sync count per completion grew about 1%, while sync wall time per completion grew 53–58%. Scheduling and I/O can both extend the measured syscall interval. History and Matching rarely conflicted at concurrency 1. At 128, the 1,200-request cells reproduced the WAL write-lock conflict pattern from the full-length saturation experiment. The stock stack used 13.76–13.86 CPU s per 1,000 with 211.00–215.65 MiB peak at concurrency 1, and 14.13–14.24 CPU s per 1,000 with 283.27–286.01 MiB peak at 128. The downloaded archive matched SHA-256 `dfeedc79a6ba910af680d5cbfc0393fd276c06248e44a287a68f31d7f879c71a`. [Archive](https://github.com/auenkr/cadence-rust/actions/runs/48525964117/artifacts/16398317976) · [Retained observations](sqlite-contention-20261210/kernel-concurrency/)
 
+## Connection mutex and transaction timing
+
+The recorder experiment completed 36,000 measured SDK workflow echoes on another AMD EPYC 7763 runner with zero SDK errors.
+
+| Pair | Arm | Full workflows/s | Middle-half workflows/s | SDK p99 ms | Stack CPU s/1,000 | SDK CPU s/1,000 | Peak cgroup MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Stock | 99.47 | 98.11 | 1,956.4 | 16.86 | 2.46 | 352.69 |
+| 1 | Recorder disabled | 98.33 | 97.64 | 2,091.4 | 17.13 | 2.53 | 355.66 |
+| 1 | Timing 1 in 32 | 98.29 | 98.27 | 2,110.1 | 17.23 | 2.59 | 352.72 |
+| 2 | Timing 1 in 32 | 96.71 | 96.10 | 2,055.4 | 17.55 | 2.55 | 355.25 |
+| 2 | Recorder disabled | 98.63 | 97.92 | 2,194.2 | 17.18 | 2.49 | 352.85 |
+| 2 | Stock | 97.50 | 95.60 | 2,350.0 | 17.32 | 2.58 | 352.04 |
+
+Relative to the identical recorder-disabled binary, enabling sampling changed full throughput by −0.04% and −1.95%, and middle-half throughput by +0.64% and −1.85%. Compared with stock the recorder-disabled binary changed full throughput by −1.15% and +1.17%. Timing rows are diagnostics. The stock cells give the uninstrumented throughput.
+
+| Phase | Calls per successful workflow | Estimated phase wall ms per successful workflow | Sampled per-call p99 bucket |
+| --- | ---: | ---: | ---: |
+| History autocommit mutex wait | 22.57–22.72 | 20.18–20.34 | ≥8.39 ms |
+| History autocommit lock hold | 22.57–22.72 | 5.64–5.67 | 1.05–2.10 ms |
+| History transaction mutex wait | 7.01–7.11 | 7.85–8.71 | 4.19–8.39 ms |
+| History transaction lock hold | 7.01–7.11 | 5.68–5.81 | 2.10–4.19 ms |
+| History explicit BEGIN | 7.01–7.11 | 0.27–0.32 | 1.05–2.10 ms |
+| History transaction body | 7.01–7.11 | 1.28–1.30 | 0.52–1.05 ms |
+| History explicit COMMIT | 7.01–7.11 | 3.70–3.86 | 2.10–4.19 ms |
+| History all queries, including transactional reads | 32.64–32.92 | 0.97–1.02 | 0.13–0.52 ms |
+| Frontend autocommit mutex wait | 2.99–3.00 | 0.009–0.012 | 0.066–0.131 ms |
+| Matching native task-store mutex wait | 0.69–0.72 | 2.35–11.33 | ≥8.39 ms |
+| Matching explicit BEGIN | 0.34–0.35 | 6.77–9.29 | ≥8.39 ms |
+
+The History window contained 83,297 successful commits and zero returned busy or locked errors across both repetitions. The Matching gate observed 4,051 successful explicit commits and zero busy or locked errors returned by its measured BEGIN or COMMIT calls. The kernel observer shows retries that these returned-error counts exclude. History timing estimates draw on 1,312–6,018 samples per phase per cell. Matching BEGIN has only 60–63 samples per cell, so the normalized estimate is noisy. The overlapping intervals and timing of multiple SQLite files explain why cumulative phase time can exceed one elapsed second per wall second. Mutex wait sums count time across concurrent callers. The histogram's last bucket starts at 8.39 ms.
+
+The recorder build used Server `9202fbf5f3fde7b51f6509d25b46c9ddce7ce2322dcec06f39886fbba24b0ba9`, History `20b76c3386fa63da5a3eabd23d6ca746d63e8115d10edde6e5c093fcbf3c0a82`, and Worker `5fb47b92e24f2e9aa41befc197aca66799e4c382e5dca61df588d2d58a6e8470`. The uninstrumented control and SDK driver matched the kernel experiments' hashes. The archive matched SHA-256 `3af465df67f75b9744e2736f8b3c2d32b5e390862253f4a9bbb9b342c2c3d3c0`. [Archive](https://github.com/auenkr/cadence-rust/actions/runs/48518166833/artifacts/16399830586) · [Retained phase counts, overhead, and hashes](sqlite-contention-20261210/recorder/)
+
 ## Read-routing audit
 
 The generic `SqlBackend::autocommit` API accepts both reads and writes. Its SQLite closure has the same statement connection for its entire call. The write-transaction API uses `BEGIN IMMEDIATE`, and its caller reads the shard fence and current execution on that transaction when required. Queue readers also advance their position based on query results up to a commit-aware read level. A candidate needs individually reviewed read call sites and evidence that older snapshots during concurrent writes cannot affect queue progress, fencing, or error ordering. History node and visibility SELECTs are standalone reads, with conversion of the resulting rows outside the pool guard. [History SQL backend](../../rust/crates/cadence-persistence/src/history_sql_backend.rs) · [SQLite readers](../../rust/crates/cadence-persistence/src/history_sqlite_stores.rs) · [Transfer queue checkpointing](../../rust/crates/cadence-history/src/queue/transfer_queue_processor_base.rs)
@@ -67,6 +100,14 @@ The generic `SqlBackend::autocommit` API accepts both reads and writes. Its SQLi
 The stock History perf arm from the neighboring SQL-adapter experiment provides independent CPU attribution for the same Rust source tree. Among its sampled stacks, SQLite VM frames accounted for 19.00% of inclusive weight, VFS and kernel sync frames 6.47%, checkpoint frames 1.17%, and named WAL-write-lock and SQLite busy callback frames 0.10%. Mutex and futex frames accounted for 5.24% across the entire History process, including Tokio. The stacks exclude time asleep and inclusive buckets can overlap. [Folded-stack calculation](sqlite-contention-20261210/history-stock-profile.txt)
 
 The first kernel capture completed all 6,000 workflows in the observed cell with zero SDK errors. It recorded 1,578 History, 2,454 Matching and 413 Frontend nonblocking POSIX lock conflicts returning `EAGAIN`. The lock probe in that run did not classify byte ranges. The observer attached successfully but `vfs_fsync_range` produced no observations on the runner’s kernel. The revised capture uses syscall entry and exit tracepoints and attributes ext4 filenames separately. The first archive matched SHA-256 `9d7cdc58344b9b01564a87ee3d174b4a09c489e0d161a16eff2f57f929d1ac93`. [Initial artifact](https://github.com/auenkr/cadence-rust/actions/runs/48517948698/artifacts/16390458460)
+
+## Engine decision
+
+The History mutex queues callers under saturated echo load. Explicit commits account for roughly two-thirds of sampled transaction lock-hold time, and the kernel observer identifies workflow WAL sync as the largest measured sync class. Busy retries also account for contention between History and Matching. Main database-file checkpoint syncs have much lower cumulative wall time. Moving reads leaves the measured durable writer and interprocess WAL lock work in place.
+
+All measured History queries together accounted for 0.97–1.02 ms per successful workflow, about 9% of the summed autocommit and transaction lock-hold estimates across History's SQLite pools. This is a deliberately generous ceiling on the observed query execution time a read-routing patch could remove from writer guards, since that total includes shard fences and other transactional reads. It is neither a throughput prediction nor a bound on the tail of an individual RPC. The standalone reads in the Frontend already incurred only 0.009–0.012 ms of total mutex wait per completion. Queue reads and multi-statement workflow loads require preservation of their snapshot, ordering, and error behavior. The measurements do not justify a connection topology change for this workload. The branch therefore contains only the evaluation harness, the recovery gate, and evidence. Its production Rust tree is identical to the starting master.
+
+The stock recorder comparison consumed 16.86–17.32 stack CPU-ms per workflow, an approximate 115–119 workflows/s at two fully utilized logical CPUs if the observed CPU cost stays constant. The 3,899 workflows/s target requires 0.513 stack CPU-ms per workflow. Even the earlier faster runner's 9.10–9.12 stack CPU-ms per workflow exceeded that budget by about 18×. These bounds are specific to the durable echo workload and the measured resource profiles.
 
 ## Recovery qualification
 
