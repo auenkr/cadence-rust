@@ -479,6 +479,21 @@ builds because of reserved headers. Forwarding throughput under load
 remains unmeasured.
 [Frontend RPC size and compatibility evidence](evidence/frontend-grpc-compact-size-20261210/README.md)
 
+Combining the SQLite-only startup build and shared Frontend gRPC path at
+`e156f73d5` produced a 53,964,944-byte installed ELF (51.46 MiB) and a
+16,551,072-byte archive (15.78 MiB). The file is 18,386,761 bytes above the
+installed target. The package passed native four-service SQLite SIGKILL
+and recovery, preserving both WAL database inodes, and the SDK completed
+20 fresh echo workflows. Fresh workspace CI passed 4,093 tests and the
+mixed Go/Rust gate passed all 299 single-cluster checks. The package
+evidence ZIP matched GitHub's SHA-256. The rebuilt baseline and three-arm
+throughput measurement are still running.
+[Package evidence](https://github.com/auenkr/cadence-rust/actions/runs/48492381062/artifacts/16376612750) ·
+[Native recovery](https://github.com/auenkr/cadence-rust/actions/runs/48492381062) ·
+[Workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48492380863) ·
+[Mixed gate](https://github.com/auenkr/cadence-rust/actions/runs/48492533259) ·
+[Throughput comparison](https://github.com/auenkr/cadence-rust/actions/runs/48493670238)
+
 The [two-CPU SQLite comparison](https://github.com/auenkr/cadence-rust/actions/runs/48473250796)
 passed at `7a4f2b261` with the same all-Rust image and SDK driver in both
 arms. Two alternating pairs of 6,000 measured c128 workflows per arm
