@@ -11,7 +11,7 @@ The test branch is `t3/compact-sqlite-benchmark`. Its Rust tree is `e891d86ccaf4
 | [48492533259](https://github.com/auenkr/cadence-rust/actions/runs/48492533259) | `e156f73d5` | Single-cluster MySQL with Rust Frontend and Go Matching, History and Worker | Success, 299 checks |
 | [48492537543](https://github.com/auenkr/cadence-rust/actions/runs/48492537543) | `e156f73d5` | Two-cluster MySQL redirection with separate TChannel and gRPC forwarding phases | 47 passed, 4 known TChannel schedule failures |
 | [48492606403](https://github.com/auenkr/cadence-rust/actions/runs/48492606403) | `7c2e9ebff` | Optimized control binaries at original study head and full-feature binaries at integrated head | Success |
-| [48493670238](https://github.com/auenkr/cadence-rust/actions/runs/48493670238) | `3096763fb` | Same-runner alternating MySQL control, compact SQLite and full-feature SQLite | In progress |
+| [48493670238](https://github.com/auenkr/cadence-rust/actions/runs/48493670238) | `3096763fb` | Same-runner alternating MySQL control, compact SQLite and full-feature SQLite | Success, 54,000 measured workflows |
 
 The first benchmark submission, [48493110554](https://github.com/auenkr/cadence-rust/actions/runs/48493110554), stopped at the SDK hash check before taking measurements. The study applied `gofmt` and exported `GOFLAGS=-buildvcs=false` before the SDK build. The replacement workflow reproduces both settings and matched the original SDK SHA256 `b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7`. The intermediate [48493514082](https://github.com/auenkr/cadence-rust/actions/runs/48493514082) was superseded before measurement.
 
@@ -46,3 +46,44 @@ Each cell uses the same TChannel SDK driver and c128 closed-loop echo workload w
 All four Cadence role cgroups use the same CPU affinity and memory caps across the three arms. MySQL adds its original 1.5-CPU quota and 1,024 MiB cap within the shared two-CPU mask, for 1,920 MiB total. SQLite keeps the same four service caps totaling 896 MiB. Each arm has zero container swap. The artifact records effective cgroup limits, CPU-ms per successful workflow, sampled aggregate cgroup memory, measured elapsed time, p95/p99, same-runner ratios and comparable tool-free installed and archive sizes. The SDK and collector run on separate eligible logical CPUs.
 
 To repeat the exact runs while their input artifacts are retained, rerun the linked benchmark and inputs on GitHub Actions. The benchmark workflow pins the input run IDs so it verifies the same package and source. After artifact expiration, rerun Actions runs `48492606403` and `48492381062` to publish fresh input artifacts under the same run IDs, then rerun the measurement.
+
+## Same-runner results
+
+The nine cells completed all 54,000 measured workflows with zero failures on one AMD EPYC 9V74 runner with four logical CPUs. The Cadence stacks used CPUs 0–1, and the SDK and collector used CPUs 2–3. The MySQL control median was 30.49 workflows/s on this runner. The 38.99 workflows/s study median came from a separate runner. The paired ratios below use the measured same-runner denominator.
+
+| Round | Arm in execution order | Measured seconds | Workflows/s full / middle half | p95 / p99 ms | Stack CPU ms/success | Cap / peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | MySQL study control | 205.25 | 29.23 / 27.96 | 8,407 / 10,649 | 40.53 | 1,920 / 1,272.7 |
+| 1 | Compact SQLite | 92.81 | 64.65 / 69.00 | 4,734 / 7,167 | 14.31 | 896 / 367.2 |
+| 1 | Full-feature SQLite | 72.00 | 83.33 / 87.76 | 3,218 / 4,315 | 11.92 | 896 / 349.3 |
+| 2 | Full-feature SQLite | 98.28 | 61.05 / 68.92 | 4,604 / 6,997 | 13.15 | 896 / 346.1 |
+| 2 | Compact SQLite | 95.27 | 62.98 / 65.29 | 3,872 / 4,598 | 14.03 | 896 / 358.1 |
+| 2 | MySQL study control | 196.76 | 30.49 / 32.01 | 8,190 / 9,789 | 41.58 | 1,920 / 1,272.9 |
+| 3 | MySQL study control | 189.60 | 31.65 / 31.12 | 7,433 / 8,307 | 38.18 | 1,920 / 1,281.8 |
+| 3 | Compact SQLite | 103.82 | 57.79 / 54.75 | 4,829 / 5,951 | 15.58 | 896 / 359.9 |
+| 3 | Full-feature SQLite | 121.60 | 49.34 / 48.53 | 6,995 / 8,850 | 15.08 | 896 / 340.9 |
+
+| Compact throughput ratio | Round 1 | Round 2 | Round 3 |
+| --- | ---: | ---: | ---: |
+| MySQL study control, full | 2.21× | 2.07× | 1.83× |
+| MySQL study control, middle half | 2.47× | 2.04× | 1.76× |
+| Full-feature SQLite, full | 0.78× | 1.03× | 1.17× |
+| Full-feature SQLite, middle half | 0.79× | 0.95× | 1.13× |
+
+Compact SQLite completed a median 62.98 workflows/s. It used 59.2–66.3% less CPU per success and 71.1–71.9% less peak stack memory than the paired MySQL control. Its p95 and p99 were lower in all three rounds. Against full-feature SQLite, the compact build used 3.3–20.0% more CPU per success and 3.5–5.6% more peak stack memory. Its installed server ELF bytes were 80.8% smaller.
+
+| Arm | Benchmark image ID | Unique installed ELF bytes | Tool-free archive bytes |
+| --- | --- | ---: | ---: |
+| MySQL study control | `sha256:a8360f6967b270871b341c84e93650ca5bdae30e3f8bff8c72fbe188532fd363` | 283,117,120 | 71,067,556 |
+| Compact SQLite | `sha256:6fde7779eb53953e8b29d4e948e24dc754e5304db51688854462fef3056df918` | 53,964,944 | 16,551,072 |
+| Full-feature SQLite | `sha256:968a9509341480847f2b5ff3ecb4dbfcc81a526a463f8bbc3cc591d97c47b6d2` | 280,638,848 | 70,456,436 |
+
+| Arm | Frontend and Matching SHA256 | History SHA256 | Worker SHA256 | Archive SHA256 |
+| --- | --- | --- | --- | --- |
+| MySQL study control | `a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae` | `240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132` | `9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7` | `cb6e05b2bf4aefbdb54225ab7681bc98db106538b1264558dbbebdf91f7f8bd9` |
+| Compact SQLite | `1ad4421813a6e55481ac48e8e71ae6eb6d86125e8ed55e9af79b66b8cf87c8a3` | `1ad4421813a6e55481ac48e8e71ae6eb6d86125e8ed55e9af79b66b8cf87c8a3` | `1ad4421813a6e55481ac48e8e71ae6eb6d86125e8ed55e9af79b66b8cf87c8a3` | `fe4f4fbccbfdc3b6880797b8722b738d13b2db062af3c3755dcb22a39ed1c39b` |
+| Full-feature SQLite | `1cd03a9f23d321be34e493baf37e641d785b60ce454543afa499de219e4e74b3` | `918358b00f05174fcdbaa121ab4860948fc2ae9717c75844021081dffcc63583` | `18e64ba0045a1593f6ee592dac86477f42ec3bf4a050a95e4afee713e159dc9a` | `25b51941375c215d178ca6a04e6983470610047abc64eb279eead79668a10c77` |
+
+The resolved MySQL Compose configuration matched the original study after substituting the pinned amd64 platform image reference. All three MySQL volumes were distinct. The observed MySQL application sessions used TCP and the server reported durability settings `1/1/1` before and after each cell. Both SQLite stores reported WAL before and after all six SQLite cells. The runner used a disk-backed ext4 root mount with `nobarrier`. The benchmarks exercised durable database settings and the separate native gate exercised process loss. The evidence covers neither power-loss behavior nor other host filesystems.
+
+The raw artifact matched its registered SHA256 `eb5ee3f2951dfcb47a83da539742de3460eafaa7ad54ce7cd7423755d63eb27f`. Checks confirmed the alternate order, original SDK and control executable hashes, stable role PIDs and matching live ELF hashes, CPU masks and memory caps, no OOM events, result counts, cgroup CPU deltas, measured memory peaks and all teardowns. [Machine-readable extraction](compact-sqlite-benchmark-20261210.json) · [Raw benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48493670238/artifacts/16384275742)
