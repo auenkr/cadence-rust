@@ -1,0 +1,174 @@
+[
+  {
+    "profile": "profile-00-control-c128.folded",
+    "total_weight": 108760171499,
+    "categories": {
+      "append_history": {
+        "weight": 10491920600,
+        "distinct_folded_lines": 710,
+        "share": 0.09646840801548817
+      },
+      "append_history_scheduler": {
+        "weight": 2216901461,
+        "distinct_folded_lines": 168,
+        "share": 0.02038339431103585
+      },
+      "block_in_place_named_ancestry": {
+        "weight": 92370762644,
+        "distinct_folded_lines": 5562,
+        "share": 0.8493068866193293
+      },
+      "blocking_pool_spawn_task_subtree": {
+        "weight": 563455980,
+        "distinct_folded_lines": 41,
+        "share": 0.005180719855753268
+      },
+      "immediate_queue_subtree": {
+        "weight": 1217639305,
+        "distinct_folded_lines": 82,
+        "share": 0.011195636125042296
+      },
+      "kernel_scheduler_subtree": {
+        "weight": 9233337262,
+        "distinct_folded_lines": 662,
+        "share": 0.08489631024611703
+      },
+      "priority_lookup_scheduler_union": {
+        "weight": 284464528,
+        "distinct_folded_lines": 20,
+        "share": 0.00261552114233854
+      },
+      "priority_lookup_subtree": {
+        "weight": 778661334,
+        "distinct_folded_lines": 51,
+        "share": 0.007159434591431841
+      },
+      "scheduler_union": {
+        "weight": 11720001943,
+        "distinct_folded_lines": 795,
+        "share": 0.10776005390086903
+      },
+      "scheduler_union_with_sql_ancestor": {
+        "weight": 9135335664,
+        "distinct_folded_lines": 632,
+        "share": 0.08399523040549817
+      },
+      "tokio_runtime_nonpoll_leaf": {
+        "weight": 2486664681,
+        "distinct_folded_lines": 133,
+        "share": 0.022863743654751995
+      },
+      "virtual_queue_subtree": {
+        "weight": 1881636992,
+        "distinct_folded_lines": 125,
+        "share": 0.017300790961122206
+      },
+      "workflow_load": {
+        "weight": 5526342844,
+        "distinct_folded_lines": 344,
+        "share": 0.050812193175429225
+      },
+      "workflow_load_scheduler": {
+        "weight": 691937714,
+        "distinct_folded_lines": 39,
+        "share": 0.006362050596861757
+      },
+      "workflow_write": {
+        "weight": 19078695859,
+        "distinct_folded_lines": 1245,
+        "share": 0.1754198765600091
+      },
+      "workflow_write_scheduler": {
+        "weight": 1363863587,
+        "distinct_folded_lines": 106,
+        "share": 0.012540101474670258
+      }
+    }
+  },
+  {
+    "profile": "profile-00-rust-c128.folded",
+    "total_weight": 105098709182,
+    "categories": {
+      "append_history": {
+        "weight": 9674244580,
+        "distinct_folded_lines": 639,
+        "share": 0.09204912843645928
+      },
+      "append_history_scheduler": {
+        "weight": 2218293206,
+        "distinct_folded_lines": 158,
+        "share": 0.0211067597619926
+      },
+      "block_in_place_named_ancestry": {
+        "weight": 89372424885,
+        "distinct_folded_lines": 5393,
+        "share": 0.850366532382746
+      },
+      "blocking_pool_spawn_task_subtree": {
+        "weight": 484630744,
+        "distinct_folded_lines": 36,
+        "share": 0.004611195967790264
+      },
+      "immediate_queue_subtree": {
+        "weight": 1584458061,
+        "distinct_folded_lines": 101,
+        "share": 0.015075904103219627
+      },
+      "kernel_scheduler_subtree": {
+        "weight": 9349918095,
+        "distinct_folded_lines": 652,
+        "share": 0.08896320580692096
+      },
+      "priority_lookup_scheduler_union": {
+        "weight": 262118418,
+        "distinct_folded_lines": 19,
+        "share": 0.002494021287607711
+      },
+      "priority_lookup_subtree": {
+        "weight": 554697206,
+        "distinct_folded_lines": 40,
+        "share": 0.005277868875053716
+      },
+      "scheduler_union": {
+        "weight": 12248770473,
+        "distinct_folded_lines": 780,
+        "share": 0.11654539402371478
+      },
+      "scheduler_union_with_sql_ancestor": {
+        "weight": 9525174424,
+        "distinct_folded_lines": 622,
+        "share": 0.09063074606849075
+      },
+      "tokio_runtime_nonpoll_leaf": {
+        "weight": 2898852378,
+        "distinct_folded_lines": 128,
+        "share": 0.027582188216793813
+      },
+      "virtual_queue_subtree": {
+        "weight": 1825462453,
+        "distinct_folded_lines": 127,
+        "share": 0.017369028289765547
+      },
+      "workflow_load": {
+        "weight": 2759998054,
+        "distinct_folded_lines": 182,
+        "share": 0.02626100810829652
+      },
+      "workflow_load_scheduler": {
+        "weight": 538574980,
+        "distinct_folded_lines": 39,
+        "share": 0.005124468075695838
+      },
+      "workflow_write": {
+        "weight": 17294112121,
+        "distinct_folded_lines": 1125,
+        "share": 0.1645511372651751
+      },
+      "workflow_write_scheduler": {
+        "weight": 1373756980,
+        "distinct_folded_lines": 103,
+        "share": 0.013071111821374111
+      }
+    }
+  }
+]

@@ -10,6 +10,18 @@ A single admission permit covers queued and running work. A task cancelled while
 
 A similar change to write closures needs an ownership design above persistence. The History execution context appends events, persists the execution mutation and completes the mutable-state transition. The write side also holds a shard task-write guard while allocating task IDs and advancing the read watermark. The commit result drives transfer and timer notification, shard closure on ownership loss, range renewal on an unknown write outcome, and finalization of the cached transaction. A durable background transaction can still finish when its async caller is cancelled. In that case dropping the caller early can discard commit-dependent state or release the write guard. Joining the SQL call in the persistence future's destructor alone cannot execute the caller's acknowledgement logic. This prototype confines the added cancellation point to a read. [History write and acknowledgement](../../rust/crates/cadence-history/src/wiring/assembly/engine_cache.rs#L665) · [SQLite busy and transaction behavior](../../rust/crates/cadence-persistence/src/history_sql_sqlite.rs#L104)
 
+## Selected path in the archived on-CPU samples
+
+The previous durable echo profile ran on two CPUs at concurrency 128, with 6,000 successes in each arm. I verified the archive SHA-256 `0b3426f0fde677a93663b9e3eda52d89964b972bd25b369ad86727175d909ae5` and reduced each folded file using named SQL call paths and the prior kernel/Tokio scheduler criteria. History cost 6.664 and 6.332 CPU-ms per success. [Hosted profile](https://github.com/auenkr/cadence-rust/actions/runs/48509178537/artifacts/16391581977) · [Reduction](../../evals/benchmark/history-scheduler/folded.py) · [Exact weights](history-sqlite-executor-20261210/prior-folded-attribution.json)
+
+| Named SQL path | Share of History samples, control / adapter | Share of History samples in scheduler frames, control / adapter | Attributed scheduler CPU-ms per success, control / adapter |
+| --- | ---: | ---: | ---: |
+| Mutable-state load | 5.08% / 2.63% | 0.64% / 0.51% | 0.042 / 0.032 |
+| Execution create/update | 17.54% / 16.46% | 1.25% / 1.31% | 0.084 / 0.083 |
+| History append | 9.65% / 9.20% | 2.04% / 2.11% | 0.136 / 0.134 |
+
+Only 0.30–0.38% of stack CPU was directly attributed to scheduler frames under mutable-state-load symbols. These shares describe visible ancestry. Work scheduled on the replacement thread may carry no initiating SQL frame, and inlining can hide some symbols. The exact handoff counts provide the independent estimate of how many Tokio transfers the executor removes. The earlier WAL study measured 4.85 ms of History workflow WAL sync wall time per completion in each probed cell. The executor leaves that serialized durability work intact. [WAL measurements](sqlite-contention-20261210.md)
+
 ## Hosted runs
 
 | Experiment | Head | Run | Conclusion |
