@@ -1,0 +1,14 @@
+{"case":"ordering_fence_duplicate","initial_b_retained":true,"mutation_a":"ok","mutation_b":"fence"}
+{"arm":"shared","case":"targeted_b_write_eio","statuses":["ok","write EIO","ok"],"syncs":1}
+{"arm":"shared","case":"short_write_retry","statuses":["ok","ok"]}
+{"arm":"shared","b_retry":"ok","case":"partial_b_then_eio","statuses":["ok","unknown write","stopped"]}
+{"a_recovered":true,"arm":"shared","b_recovered":false,"case":"sync_eio_counterexample","statuses":["unknown sync","unknown sync"]}
+{"a_recovered":false,"arm":"shared","b_recovered":false,"case":"sync_eio_counterexample","statuses":["unknown sync","unknown sync"]}
+{"arm":"independent_files","b_recovered":false,"case":"targeted_b_write_eio","statuses":["ok","unknown write"]}
+{"arm":"independent_files","b_recovered":true,"case":"targeted_b_sync_eio","statuses":["ok","unknown sync"]}
+{"action":"fail_closed","case":"corrupt_complete_slot","tail":false}
+{"action":"fail_closed","case":"corrupt_complete_slot","tail":true}
+{"acknowledged":["a"],"b_recovered":false,"b_retry":"ok","case":"sigkill","point":"before_write"}
+{"acknowledged":["a"],"b_recovered":false,"b_retry":"ok","case":"sigkill","point":"partial_tail"}
+{"acknowledged":["a"],"b_recovered":true,"b_retry":"duplicate","case":"sigkill","point":"complete_before_sync"}
+{"acknowledged":["a"],"b_recovered":true,"b_retry":"duplicate","case":"sigkill","point":"after_sync_before_ack"}

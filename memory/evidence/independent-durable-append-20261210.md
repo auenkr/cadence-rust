@@ -19,3 +19,40 @@ The fault hooks are deterministic software injection around actual file I/O. SIG
 The workflow runs on public standard `ubuntu-latest` with a 15-minute timeout, branch concurrency cancellation and three-day artifacts. The fault gate precedes the controls and benchmark. No runtime source changed, so the results do not establish SDK/Go compatibility for a new backend. Existing production storage, wire behavior and SDK settings are unaffected. No Cargo or Go validation ran on the dev host.
 
 The first run, [48613106582](https://github.com/auenkr/cadence-rust/actions/runs/48613106582) at `db4b7c63890949fffcc894e4684bf0144283530a`, failed at compile because a variable was redeclared. No fault or throughput results came from that run. Hosted formatting output from that attempt was applied before the retry. [Workflow](../../.github/workflows/independent-durable-append.yml) · [Probe](../../evals/benchmark/independent-durable-append/)
+
+## Failure oracle
+
+| Case | Required observation |
+| --- | --- |
+| Append and fenced mutation | Mutation before its node fails. Duplicate initial append fails. After B loses its range fence, B's initial history remains, B's execution fails, and A's valid mutation succeeds. |
+| Shared barrier, B write EIO with no bytes written | A and C acknowledge after one barrier and replay. B fails individually, with no B record on reopen. |
+| Shared barrier, positive B short write | The remainder is written at the original offset. Both records acknowledge and replay. |
+| Shared barrier, B short write then EIO | A acknowledges and replays. B reports unknown, C sees the stopped writer, reopen removes the short EOF tail and retrying B succeeds. |
+| Shared barrier, B-only loss versus A-and-B loss at sync | A and B both report unknown in both worlds. Reopen retains A only in the first. This disproves independent success under a shared barrier. |
+| Independent files, targeted B write and sync EIO | A reports success while B's fault hook is blocked. B subsequently reports an independent unknown. Reopen always retains A. B's complete frame in the simulated after-writeback sync error is visible only after replay. |
+| Corrupt complete frame at middle or tail | Recovery fails closed. |
+| SIGKILL before B write or with a short B tail | Previously acknowledged A replays, B is absent and retrying B succeeds. |
+| SIGKILL before B sync with a complete frame, or after B sync and before reply | A replays, B is observed in same-mount recovery, and retrying B reports duplicate. |
+
+All 14 cases in the raw fault and crash oracle passed on [run 48613389014](https://github.com/auenkr/cadence-rust/actions/runs/48613389014) at head `90ec8acfeffa9fe3843cc7b7797e1f8ed0c48ff4`, conclusion **success**. The run completed hosted `gofmt -d`, `go vet` and the standalone Go build. The runner exposed AMD EPYC 9V74, logical CPUs 0 and 1 were used for both probes, and the ext4 mount used `journal_async_commit,nobarrier,data=writeback`. In particular, the host can acknowledge sync without the device barriers that a power-loss-qualified installation would need. The checks certify this runner's process-crash and injected error behavior. [Fault JSONL](independent-durable-append-20261210/faults.jsonl) · [Runner and source](independent-durable-append-20261210/source.txt)
+
+The replay ELF SHA-256 is `53e1dbc55de86020ba4c9b920ba4d89f295f609dc75b677604bda0538e177b58`. The FULL WAL control verified the locked SQLite source ID and used ELF SHA-256 `ca7b3ca11823412bd7fefcd35d256a42d62258619b98b1f23684e2ff0ae44e07` against the pinned Go schema. The downloaded ZIP matched GitHub's SHA-256 `ed988ae0b8238e4783a50127550fa148a1e8f4d1247d7a4a5e16d21862a6f589`. [Workflow artifact](https://github.com/auenkr/cadence-rust/actions/runs/48613389014/artifacts/16436948968) · [Probe hashes](independent-durable-append-20261210/sha256.txt) · [SQLite hashes](independent-durable-append-20261210/sqlite/sha256.txt)
+
+## Hosted performance
+
+Both journal arms use 32 closed-loop clients, a 15-second admission window, drain, and a fresh set of files per cell. The timed interval includes all admitted completions and excludes post-run verification. Every reported completion replayed six history and six execution records. Frame checksums cover the encoded branch and task payloads. The replay projects only history steps, execution steps and shard fences. CPU is the replay process's user and system time, excluding filesystem work attributed to other kernel threads. The latency is the client's time from first append submission through its last mutation's acknowledgment.
+
+| Cell order | Arm | Recovered completions | Per second | Middle half per second | CPU-ms/completion | p50 / p95 / p99 ms | `fdatasync` calls |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pair 1, first | Serial | 3,264 | 211.3 | 236.2 | 0.528 | 118.3 / 375.7 / 435.0 | 39,168 |
+| Pair 1, second | Parallel shards | 5,278 | 351.0 | 292.6 | 0.550 | 34.5 / 335.8 / 591.4 | 63,336 |
+| Pair 2, first | Parallel shards | 6,257 | 415.6 | 432.7 | 0.553 | 17.7 / 297.3 / 626.4 | 75,084 |
+| Pair 2, second | Serial | 2,336 | 154.0 | 143.4 | 0.548 | 148.2 / 583.2 / 1,381.0 | 28,032 |
+
+Parallel shard writers improved whole-window throughput by 1.66× and 2.70× in the two pairs, and middle-half throughput by 1.24× and 3.02×. The first pair's p99 worsened and the second's improved. The single-client calibration completed 384 echoes in each arm at 290.9 and 350.2 echoes/s, with p99 of 38.2 and 22.7 ms. There is no operation overlap at one client, so that difference shows the scale of run-to-run variation. The SQLite contextual control's two uncounted 384-echo cells at 32 clients completed 194.7 and 157.5 echoes/s at 1.255 and 1.250 process CPU-ms/completion, with 490.7 and 441.0 ms p99. The separate counted SQLite cells requested 12.091 WAL syncs per echo. The two journal arms always requested 12 distinct per-record barriers. [Journal timings](independent-durable-append-20261210/measure.jsonl) · [SQLite timings](independent-durable-append-20261210/sqlite/replay.jsonl)
+
+The parallel journal reached 4,212–4,988 barrier calls/s over the full windows, about one-tenth of the 46,788 calls/s implied by the target. It would need 9.38–11.11× its measured replay throughput to carry the target at the same logical operation count. At the measured CPU cost, replay alone would consume about 2.145–2.155 logical CPUs at 3,899 completions/s, leaving a deficit of 0.037–0.040 CPU-ms/echo before Cadence server work. Its extrapolated two-CPU, CPU-only ceiling is 3,619–3,636 replay completions/s even if all storage waiting disappears. These projections assume constant CPU cost per completion and are separate from the observed storage-bound result. A single replay does not establish Cadence SDK throughput or comparable hardware durability.
+
+## Decision
+
+Reject common-file shared sync on the operation-level failure counterexample. Keep independent shard logs as a feasibility result. They preserve A's success under the targeted B faults and improve sustained replay throughput, but the resulting CPU and barrier costs do not support the 3,899/s objective. The experiment does not justify a new production durability format or a live SDK migration gate. Replacing existing cross-shard storage for this design would also require addressing all higher-level History consistency and query behavior absent from the replay.
