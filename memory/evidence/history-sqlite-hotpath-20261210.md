@@ -75,3 +75,25 @@ The original release diagnostic attempts were cancelled after the debug attribut
 The workspace run at `8cfd53ad3aac3d5478706ca36f899198e69b9828` stopped at the hosted formatter because of one method chain in the new test. Commit `984c70315` applies that exact formatter diff to the test. [Initial workspace formatting result](https://github.com/auenkr/cadence-rust/actions/runs/48534300714) · [Fresh workspace rerun](https://github.com/auenkr/cadence-rust/actions/runs/48534687829)
 
 The benchmark runs at `d40a71fd224ce09d7036f16b3aa5dae2cab4173f`, the temporary candidate diagnostic at `e6ff4e63ae3ba83fc1a39118f25f74f1307ba55d`, and the compatibility gates at `8cfd53ad3aac3d5478706ca36f899198e69b9828`. Their timer read queries match the formatted candidate exactly. The debug diagnostic build additionally contains the temporary VM recorder. The only later Rust change is test formatting.
+
+## Candidate query plan and VM work
+
+The candidate diagnostic completed all 600 SDK activity workflows with zero errors on SQLite 3.54.1. It used the same SDK binary SHA256 as both control attribution runs. Its History SHA256 was `e45b3eb992bf4d1fb43fffc85cea1fa1066a3a62d0104f19af3c4bffd2bbc580`. The plan on the live file is `SEARCH timer_tasks USING INDEX sqlite_autoindex_timer_tasks_1 (shard_id=? AND (visibility_timestamp,task_id)>(?,?) AND visibility_timestamp<?)`. The captured plan now seeks to the composite cursor and applies the upper bound in the same index.
+
+| SDK activity VM counts | Original | Candidate |
+| --- | ---: | ---: |
+| Timer reads | 60 | 26 |
+| Rows returned | 1,331 | 359 |
+| Timer-read VM steps | 349,470 | 5,247 |
+| VM steps per timer read | 5,824.5 | 201.8 |
+| VM steps per result row | 262.6 | 14.6 |
+| Largest observed timer-read VM count | 9,367 | 1,338 |
+| Timer-read fraction of statement VM steps | 7.12% | 0.12% |
+
+These diagnostic cells ran on separate runners and processed different background queue work. The per-call and per-row figures describe each cell's observed statements. The cheaper search plan is reproducible on the Go schema. The A/B runner measures end-to-end performance without the recorder. The candidate archive matched SHA256 `a36c0e372c532b2455a645ceba8625c9c5fcc1d6f430fce7d51da8f550258e90`. [Candidate live plan and SDK artifact](https://github.com/auenkr/cadence-rust/actions/runs/48534474983/artifacts/16401143156)
+
+## Candidate compatibility
+
+- SDK SIGKILL and restart passed. The runner killed all four services. The workflow and visibility device/inode records matched after restart. The same SDK run `be4ddb71-dc5f-4ab0-a66c-b662783c542b` processed a previously acknowledged signal and gained another completed decision. The archive matched `370c988fdf090a3494597b672de7be93697a1d4bdaa200ff2f1a5de572f2b57b`. [SIGKILL artifact](https://github.com/auenkr/cadence-rust/actions/runs/48534309601/artifacts/16401565211)
+- Reopening the SQLite files from the pinned v0.5.0 image passed. Both inodes matched, and SDK run `6607fd02-6f91-4ddf-b922-544b03793898` progressed. The fresh candidate History SHA256 was identical in both SQLite gates, `675d2810c08022b1d311fae090c355a3cae5d75937b8ed62191f29a8df1d0393`. The signal-counter SDK SHA256 was `8edce2091c9fdf542117db3908a7f471577bc35d7c3d72bbf7453ed2eb12f273`. The archive matched `3e964921c091a698fe2c39ba7184658d1ad29a502047d814478fe2896e91ca57`. [v0.5.0 reopen artifact](https://github.com/auenkr/cadence-rust/actions/runs/48534316418/artifacts/16400294216)
+- The MySQL compatibility gate passed with one Rust History and original Go Frontend, Matching, and Worker. The carried-state, History SIGKILL, History SIGTERM, MySQL restart and TCP fallback phases each recorded one SDK workflow and activity completion on their original run. History SHA256 was `7db271886ab00ba94db3b8951dab1612940284e4bb58459fb5c00df27ca98d45`, Go source was `1942827eba428917911824b8b701d0ff9861fb73`, and the driver SHA256 was `38e045f861f00ff2564b8beadacbfc049215a5b93e052152f4fb0e320fed7e51`. The archive matched `aa1e67dd5a0b3efd7e4798df4aa53a83e3b480a27e843bb9acbe54f7157d5823`. [Mixed Go recovery artifact](https://github.com/auenkr/cadence-rust/actions/runs/48534323366/artifacts/16400808561)

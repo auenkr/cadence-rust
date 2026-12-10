@@ -1,0 +1,110 @@
+{
+  "goServices": [
+    "frontend",
+    "matching",
+    "worker"
+  ],
+  "historyHosts": 1,
+  "phases": {
+    "carried": {
+      "domain": "socket-carried-f570f158e80e",
+      "workflowId": "echo-0651f87cf8a04c11aeb1ef4c0cd790c7",
+      "runId": "8ff42be2-bfe3-44d3-8ec5-777fab40f5b2",
+      "workflowCompletions": 1,
+      "activityCompletions": 1
+    },
+    "sigkill": {
+      "domain": "socket-sigkill-1b6f47adf05e",
+      "workflowId": "echo-3d475e72b4cd459ab7e1a4d77dea3e1e",
+      "runId": "8a4783fc-ad95-404c-b6ae-0213636bdb22",
+      "workflowCompletions": 1,
+      "activityCompletions": 1
+    },
+    "sigterm": {
+      "domain": "socket-sigterm-d8d7c8cc52ca",
+      "workflowId": "echo-187d469b64b94f60a789cd22ef063a42",
+      "runId": "2f0e274a-1eee-47e6-8d71-29af64240076",
+      "workflowCompletions": 1,
+      "activityCompletions": 1
+    },
+    "mysql": {
+      "domain": "socket-mysql-11c723224fbb",
+      "workflowId": "echo-13fda40f8472454185af6c5fc1f44bdb",
+      "runId": "0e56d9fe-c3f5-4e9b-a820-3e22e97fe3f7",
+      "workflowCompletions": 1,
+      "activityCompletions": 1
+    },
+    "fallback": {
+      "domain": "socket-fallback-07b2e15679f3",
+      "workflowId": "echo-62341af29cdb482a985833f91d0d7e82",
+      "runId": "27448868-4742-48f5-886d-78f6ff1f4c7a",
+      "workflowCompletions": 1,
+      "activityCompletions": 1
+    }
+  },
+  "mysqlSettings": [
+    "8.0.46",
+    "/cadence-mysql-server/mysql.sock",
+    "1",
+    "1",
+    "1"
+  ],
+  "socketBefore": {
+    "/home/runner/work/cadence-rust/cadence-rust/history-mysql-socket": {
+      "uid": 999,
+      "gid": 1001,
+      "mode": "0o2750",
+      "inode": 9533441
+    },
+    "/home/runner/work/cadence-rust/cadence-rust/history-mysql-socket/mysql.sock": {
+      "uid": 999,
+      "gid": 1001,
+      "mode": "0o777",
+      "inode": 9533528
+    }
+  },
+  "mysqlImage": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+  "mounts": [
+    {
+      "Type": "bind",
+      "Source": "/home/runner/work/cadence-rust/cadence-rust/history-mysql-socket",
+      "Destination": "/cadence-mysql-server",
+      "Mode": "",
+      "RW": true,
+      "Propagation": "rprivate"
+    },
+    {
+      "Type": "volume",
+      "Name": "cadence-rust-gate-mysql-lane-20261210T112755-19922-data",
+      "Source": "/var/lib/docker/volumes/cadence-rust-gate-mysql-lane-20261210T112755-19922-data/_data",
+      "Destination": "/var/lib/mysql",
+      "Driver": "local",
+      "Mode": "z",
+      "RW": true,
+      "Propagation": ""
+    }
+  ],
+  "mysqlLimits": [
+    1500000000,
+    1887436800,
+    1887436800,
+    2048
+  ],
+  "failedSocketConnect": "20989 connect(32, {sa_family=AF_UNIX, sun_path=\"/home/runner/work/cadence-rust/cadence-rust/history-mysql-socket/mysql.sock\"}, 78) = -1 ENOENT (No such file or directory)",
+  "mysqlRecoveryHistoryPid": 20983,
+  "socketAfter": {
+    "/home/runner/work/cadence-rust/cadence-rust/history-mysql-socket": {
+      "uid": 999,
+      "gid": 1001,
+      "mode": "0o2750",
+      "inode": 9533441
+    },
+    "/home/runner/work/cadence-rust/cadence-rust/history-mysql-socket/mysql.sock": {
+      "uid": 999,
+      "gid": 1001,
+      "mode": "0o777",
+      "inode": 9533550
+    }
+  },
+  "conclusion": "passed"
+}

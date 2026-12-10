@@ -1,0 +1,25 @@
+{
+  "concurrency": 128,
+  "elapsed_seconds": 40.875569801,
+  "endpoint": "127.0.0.1:7933",
+  "errors": [],
+  "failed": 0,
+  "label": "sqlite-vm-activities",
+  "latency_ms": {
+    "p50": 1898.456734,
+    "p95": 3237.963668,
+    "p99": 4080.6424420000003
+  },
+  "measured_end_utc": "2026-12-10T11:29:47.391377758Z",
+  "measured_start_utc": "2026-12-10T11:29:06.515795899Z",
+  "payload_bytes": 1024,
+  "requests": 600,
+  "sdk_cpu_seconds": 6.501797,
+  "shape": "activities",
+  "sticky_execution": false,
+  "successful": 600,
+  "successful_workflows_per_second": 14.67869446031114,
+  "target_rate": 15,
+  "transport": "tchannel",
+  "warmup": 40
+}

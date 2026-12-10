@@ -1,0 +1,2 @@
+/tmp/cadence-sqlite/cadence_visibility.db wal [('0.1',)]
+/tmp/cadence-sqlite/cadence.db wal [('0.1',)]
