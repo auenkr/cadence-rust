@@ -152,3 +152,15 @@ sections do not occupy mapped process memory.
 · [Stripped sizes and hashes](release-footprint-20261210/paired/stripped/sizes.json)
 · [Packaged Rust SHA-256](release-footprint-20261210/paired/stripped/release-binary.sha256)
 · [Go SDK, benchmark and RSS data](release-footprint-20261210/paired/)
+
+## Workspace CI
+
+The fresh default-feature [workspace run](https://github.com/auenkr/cadence-rust/actions/runs/48459742352)
+at `0eb6aff4cde63b9a6478ea4b8e42b7b96aef2ae8` passed formatting and Clippy.
+I cancelled the run after 61 minutes. Its test log shows
+`mongodb::tests::database_is_required_but_connection_is_lazy` stalled
+for the rest of the run. The same stall appears on the independent
+[capacity branch run](https://github.com/auenkr/cadence-rust/actions/runs/48451110897),
+and the packaging changes leave this test and the Rust dependency graph
+untouched. [Uncached DynamoDB-enabled workspace retry](https://github.com/auenkr/cadence-rust/actions/runs/48465293665)
+at `5056b683d807233fa40b39925c6a7b0a68d49764` started before the cancellation.
