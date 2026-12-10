@@ -9,8 +9,8 @@ The adapter preserves the order of SQL substitutions and the limited-delete rewr
 | Fresh workspace formatting, uncached Clippy then workspace tests | `f23906b28` | [48523276768](https://github.com/auenkr/cadence-rust/actions/runs/48523276768) |
 | v0.5.0 data reopen on the integration head | `f23906b28` | [48523324962](https://github.com/auenkr/cadence-rust/actions/runs/48523324962), success |
 | Native SDK SIGKILL with the identical Rust, Go and fixture inputs | `22f7f8f29` | [48486352703](https://github.com/auenkr/cadence-rust/actions/runs/48486352703), success |
-| Smallest compact package build and native SIGKILL recovery | `9795a6f2b` | [48523451292](https://github.com/auenkr/cadence-rust/actions/runs/48523451292) |
-| Same-runner compact echo A/B | `6e490144c` | [48523672102](https://github.com/auenkr/cadence-rust/actions/runs/48523672102) |
+| Smallest compact package build and native SIGKILL recovery | `9795a6f2b` | [48523451292](https://github.com/auenkr/cadence-rust/actions/runs/48523451292), success |
+| Same-runner compact echo A/B | `b0edf84b1` | [48526487120](https://github.com/auenkr/cadence-rust/actions/runs/48526487120) |
 
 The tested SIGKILL workflow adds an explicit all-four-process kill, a nonempty workflow WAL assertion and device/inode comparisons. Its original debug History SHA256 was `5d54b7605247faa8dd27bd5c48cba373db6e89b18f6c72b093cd1629d43d2dcd`. The integration branch retains a single Rust source commit and reuses this precise gate evidence. The integration-head upgrade passed with the same pinned v0.5.0 image and SDK samples. It preserved workflow database inode `9541193` and visibility database inode `9541194`. Workflow `signal_counter_d1fcef50-ec26-4627-a998-0c5e5d009a88`, run `2d6e3123-f85a-4ce5-b615-00d692cb5f1d`, advanced from one to two completed decisions after reopening those files. Samples and restart both exited 0. All three integration binary SHA256s byte-match the previous SIGKILL and upgrade manifests, so the earlier WAL recovery applies to the exact executables built on the integration head. [Integration upgrade artifact](https://github.com/auenkr/cadence-rust/actions/runs/48523324962/artifacts/16394401834) · [Matching SIGKILL hashes](low-end-sqlite-adapter-20261210/sigkill/rust-binaries.sha256)
 
@@ -19,6 +19,15 @@ The tested SIGKILL workflow adds an explicit all-four-process kill, a nonempty w
 Experiment branch `t3/sqlite-adapter-compact` starts from exact accepted package head `14fce2a342f0d6f0cf89b336172a2a17001b48c6` and carries the same Rust adapter as commit `34c28ffd9be12a3370466d7affa905f764802095`. Its Rust tree is `e1f8c8cf830a201c8eb9fd719f5f17bb8559cde5`. The package build uses the accepted pinned Rust image, compact target, `COMPACT_FEATURES=sqlite-only`, `COMPACT_LLD_RELR=1`, stripped packaged tools, and the original native recovery gate. The paired workflow uses the accepted control package from [48495313431](https://github.com/auenkr/cadence-rust/actions/runs/48495313431), with control ELF SHA256 `38bf8837685f2ba539b97a41d5ee572ad7585c6e94e732dc1128f50fea3c56db` and archive SHA256 `e41613385afc7294d158caf83a7fa6fca184cb080d3e21cb36eda4571b761be8`. The packages use the same profile and differ in the SQLite adapter. [Accepted control evidence](compact-sqlite-driver-pruning-20261210.md)
 
 The benchmark imports the tested SQLite A/B runner and SDK workload at `e38ad09f3`. It verifies both archive and ELF checksums and uses one runtime base for both images. It runs a 20-workflow smoke on each package, then four reversed-order pairs with a fresh durable SQLite workflow and visibility database in each cell. The c128 TChannel echo workload uses 200 warmups, 6,000 measured completions and a 1,024-byte payload with sticky execution off. The four Cadence processes share two logical CPUs and 896 MiB of memory caps with swap disabled. Collection records both database WAL modes, the linked ELF, actual cgroup constraints, CPU per completion, aggregate sampled peak memory, p99, errors, and package sizes.
+
+The first benchmark preflight stopped when the stock Docker template's unconditional Kafka configuration caused the SQLite-only control to exit. Benchmark commit `b0edf84b1` removes that stanza from the shared SQLite fixture for both arms. Both archives passed verification in the first run and the retry reuses them. [First preflight evidence](https://github.com/auenkr/cadence-rust/actions/runs/48523672102/artifacts/16394234089)
+
+| Compact SQLite package | Installed ELF bytes | Tool-free tar.xz bytes | ELF SHA256 | tar.xz SHA256 |
+| --- | ---: | ---: | --- | --- |
+| Control | 46,668,048 | 14,182,280 | `38bf8837685f2ba539b97a41d5ee572ad7585c6e94e732dc1128f50fea3c56db` | `e41613385afc7294d158caf83a7fa6fca184cb080d3e21cb36eda4571b761be8` |
+| Adapter | 46,668,816 | 14,180,644 | `bfa1c91598fcbf679d7fb457221fad230a3ddb1ed9b139e03266a272922aeb57` | `919fd53137c706273d9a803e10b3936fe45a90c3b74da0d233982416a3ebe9cd` |
+
+The installed ELF grew by 768 bytes and the archive shrank by 1,636 bytes. The candidate retained lld 22.1.3, RELR and unwind metadata. Its packaged ELF passed SHA256 verification at all four live process paths both before and after SIGKILL. The workflow and visibility databases retained inodes `4292998` and `4292999` and both stayed in WAL mode. The open visibility row survived. Workflow `signal_counter_d04f80d6-0f08-4128-b253-9c71a83e4fa6`, run `3f0415b6-b8ad-4006-986e-d08056870047`, advanced from one to two completed decisions after restart. All 20 fresh TChannel Go SDK echoes succeeded. [Package manifest](https://github.com/auenkr/cadence-rust/actions/runs/48523451292/artifacts/16395995715) · [Native recovery evidence](https://github.com/auenkr/cadence-rust/actions/runs/48523451292/artifacts/16396295983)
 
 Reproduce the fresh integration runs while the branch refers to the same Rust tree.
 
@@ -32,5 +41,5 @@ Rerun the original package runs to restore the pinned artifacts after their thre
 ```sh
 gh run rerun 48495313431 --repo auenkr/cadence-rust
 gh run rerun 48523451292 --repo auenkr/cadence-rust
-gh run rerun 48523672102 --repo auenkr/cadence-rust
+gh run rerun 48526487120 --repo auenkr/cadence-rust
 ```
