@@ -12,12 +12,12 @@ The paired harness is pinned at `32ee56c5ecd5dcad23e14bb26764645e9655cff5`. Its 
 | --- | --- | --- | --- |
 | [48494427966](https://github.com/auenkr/cadence-rust/actions/runs/48494427966) | `501f6fb549c4021807f7d46585760446c7b86d2e` | Compiler flags, package byte counts and hashes, paired c128 MySQL and candidate SQLite crash recovery | Packages and SQLite succeeded. The MySQL job stopped at the hard-link check before measurement. |
 | [48502444583](https://github.com/auenkr/cadence-rust/actions/runs/48502444583) | `2f0a978e74900b38f2f4f70ae4c4ee9ab874d2a3` | MySQL retry and SQLite recovery using the original packages | Success. All 36,000 measured MySQL workflows and SQLite recovery passed. |
-| [48502653891](https://github.com/auenkr/cadence-rust/actions/runs/48502653891) | `b0b987c6c94f33c84a3bf4c3b23273c2bdfaf04a` | Persistence-only opt-2 package, paired c128 MySQL and SQLite recovery | In progress |
-| [48502704194](https://github.com/auenkr/cadence-rust/actions/runs/48502704194) | `b0b987c6c94f33c84a3bf4c3b23273c2bdfaf04a` | Fresh uncached default workspace validation on revised experiment head | In progress |
+| [48502653891](https://github.com/auenkr/cadence-rust/actions/runs/48502653891) | `b0b987c6c94f33c84a3bf4c3b23273c2bdfaf04a` | Persistence-only opt-2 package, paired c128 MySQL and SQLite recovery | Package and SQLite passed. MySQL in progress. |
+| [48502704194](https://github.com/auenkr/cadence-rust/actions/runs/48502704194) | `b0b987c6c94f33c84a3bf4c3b23273c2bdfaf04a` | Fresh uncached default workspace validation on revised experiment head | Success. 4,092 passed and 45 ignored. Separate Worker SQL regression passed. |
 | [48494435258](https://github.com/auenkr/cadence-rust/actions/runs/48494435258) | `501f6fb549c4021807f7d46585760446c7b86d2e` | Fresh uncached default workspace formatting, Clippy, and tests on the experiment branch | Success. 4,092 passed and 45 ignored. Separate Worker SQL regression passed. |
 | [48486997455](https://github.com/auenkr/cadence-rust/actions/runs/48486997455) | `da97f8500a0b45c76318eed2692212b047e9e460` | Fresh uncached default workspace formatting, Clippy, and tests on the exact package source | Success |
 
-The experiment branch workflow used the fresh target `/home/runner/work/_temp/cargo-target-final` and recorded exit code 0 for Clippy, workspace tests and the separate Worker SQL regression. [Workspace logs](https://github.com/auenkr/cadence-rust/actions/runs/48494435258/artifacts/16378080021)
+Both experiment branch validations used the fresh target `/home/runner/work/_temp/cargo-target-final` and recorded exit code 0 for Clippy, workspace tests and the separate Worker SQL regression. [Initial workspace logs](https://github.com/auenkr/cadence-rust/actions/runs/48494435258/artifacts/16378080021) · [Final workflow revision workspace logs](https://github.com/auenkr/cadence-rust/actions/runs/48502704194/artifacts/16384375592)
 
 ## History and persistence opt-3 package
 
@@ -48,6 +48,8 @@ Median paired changes were +10.5% full throughput, +11.2% middle-half throughput
 ## Persistence-only opt-2 package
 
 Persistence-only opt-2 measured 62,635,408 installed bytes and 18,876,404 compressed bytes. It added **5,744,128 installed bytes (+10.1%)** and **1,538,200 compressed bytes (+8.9%)** versus opt-z. Its installed size exceeds the target by 27,057,225 bytes. The build logs show the same Rust 1.100.1 and lld 22.1.3 and the same Rust crate optimization flags except for `cadence_persistence`, which used opt-2. The archives record the ELF SHA256 `3bf398932a55a2cb2f7243742c75b46d67aabccffcfc5f4b3b18fd1ffd4bb425` and tar.xz SHA256 `68c58a42f39b655e5be58255e6f5adc6cd46765ca2ae142073110195eca3b010`. [Package evidence](https://github.com/auenkr/cadence-rust/actions/runs/48502653891/artifacts/16384965010) · [Verified archives](https://github.com/auenkr/cadence-rust/actions/runs/48502653891/artifacts/16384790060)
+
+The opt-2 candidate passed the native Ubuntu SQLite recovery job. Workflow `signal_counter_cd203994-da5b-4c6e-a969-cc8218707b32`, run `d7a2062d-8d41-4ce3-8766-fa8ff202de67`, advanced from one to two completed decisions after SIGKILL of all four Rust roles. Both database inodes and both WAL modes were preserved. All eight process hashes matched the candidate ELF. All 20 new TChannel SDK echo workflows succeeded. [SQLite recovery artifact](https://github.com/auenkr/cadence-rust/actions/runs/48502653891/artifacts/16383861874)
 
 Re-run the experiment and workspace checks from the branch with GitHub Actions.
 
