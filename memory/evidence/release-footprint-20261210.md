@@ -165,6 +165,16 @@ passed formatting, Clippy, and 526 persistence tests at
 
 The packaging change and test fix are staged with the `evals/` move.
 [Combined fresh workspace and DynamoDB Local CI](https://github.com/auenkr/cadence-rust/actions/runs/48467264550)
-is running at `182e66636807179096b6484c9889f017883ce9e5`. The
+passed at `182e66636807179096b6484c9889f017883ce9e5` with 4,092 tests
+passed, zero failed, and 47 ignored. DynamoDB Local write/read and recovery
+also passed. The fixture hashes were
+`ede6d825afce1f2f21eab2ae291251a37ee9f596c494960ca95daf16d0c6a3a3`
+for persistence and `c1d1450294999641aa8c7314a0880872337a81b91007c4f6ef1706e518cb7108`
+for staging. [DynamoDB artifact](https://github.com/auenkr/cadence-rust/actions/runs/48467264550/artifacts/16365549577)
+
+[Fresh profiler CI](https://github.com/auenkr/cadence-rust/actions/runs/48469109892)
+passed at `e34b975d2`, including the jemalloc profiler, both profiler
+features built together, the System-profiler test, and normal server Clippy
+and tests. The
 [ThinLTO comparison](https://github.com/auenkr/cadence-rust/actions/runs/48466706243)
 is independent and compares equally stripped full-feature release builds.
