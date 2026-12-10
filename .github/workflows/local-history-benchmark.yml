@@ -212,6 +212,14 @@ jobs:
           tail -30 out/go-history-build.log
           test "$status" = 0
           sha256sum "$binary" > out/go-history-built.sha256
+          checker="$GITHUB_WORKSPACE/evals/benchmark/paired/runtime-scheduling-shards.go"
+          test -z "$(gofmt -l "$checker")"
+          status=0
+          (cd go && go build -trimpath -p 2 -o "$(dirname "$binary")/runtime-scheduling-shards" "$checker") \
+            > out/go-coverage-build.log 2>&1 || status=$?
+          echo "$status" > out/go-coverage-build.exit
+          tail -30 out/go-coverage-build.log
+          test "$status" = 0
       - name: Measure alternating cells
         env:
           SHAPE: ${{ matrix.shape }}

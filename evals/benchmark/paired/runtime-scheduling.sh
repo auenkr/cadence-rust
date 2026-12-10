@@ -208,15 +208,18 @@ run_mixed() {
     }
     run_phase() {
         local phase=$1
+        shift
         run_sdk -shape echo -label "$phase" -requests "$requests" -warmup 0 -concurrency 16 \
             -output "$cell/$phase-sdk.json" > "$cell/$phase-sdk.log" 2>&1
         jq -e --argjson requests "$requests" '.successful == $requests and .failed == 0' "$cell/$phase-sdk.json"
+        "$binaries/runtime-scheduling-shards" "$cell/$phase-sdk-samples.json" "$@" > "$cell/$phase-coverage.json"
+        jq -e --argjson requests "$requests" '([.[]] | add) == $requests' "$cell/$phase-coverage.json"
     }
 
     start_go_history initial
     first_pid=$(cat "$cell/initial-go-history.pid")
     wait_split initial
-    run_phase with-go-history
+    run_phase with-go-history "$cell/"{go,rust}-owner-initial.json
     docker exec "$container" /bin/bash -c 'kill -KILL "$1"' stop "$first_pid"
     # Ringpop must remove the dead remote owner before the local-only arm.
     for ((attempt = 0; attempt < 65; attempt++)); do
@@ -227,12 +230,12 @@ run_mixed() {
         sleep 2
     done
     jq -e '(.shardIDs | sort) == [range(16)]' "$cell/rust-owner-promoted.json"
-    run_phase local-after-go-kill
+    run_phase local-after-go-kill "$cell/rust-owner-promoted.json"
     start_go_history restarted
     second_pid=$(cat "$cell/restarted-go-history.pid")
     test "$first_pid" != "$second_pid"
     wait_split restarted
-    run_phase with-go-history-restarted
+    run_phase with-go-history-restarted "$cell/"{go,rust}-owner-restarted.json
     check_databases > "$cell/db-after.txt"
     cmp "$cell/db-before.txt" "$cell/db-after.txt"
     docker rm -f "$container"
