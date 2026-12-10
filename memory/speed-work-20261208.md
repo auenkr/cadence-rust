@@ -999,3 +999,17 @@ This gate covers remote peers. Local dispatch throughput, CPU and
 crash recovery are measured in the separate release benchmark.
 [Mixed gate artifact](https://github.com/auenkr/cadence-rust/actions/runs/48611178760/artifacts/16435294833) ·
 [Local dispatch benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48610801730)
+
+The History mutation evaluation tested folding a concrete generation read
+into the guarded SQLite UPDATE under the existing writer lock. The
+synthetic WAL/FULL probe preserved the modeled stale, missing, encoding
+failure, and reopen outcomes. In two alternating pairs, candidate CPU
+changed from 83.86 to 85.19 and from 83.67 to 81.74 µs per mutation.
+The probe found no repeatable CPU saving, so it remains outside the
+runtime patch. Verified artifact SHA-256
+`2f4ffa1cdfc6c2d26a40c07c464dcfb11a12ef351498c3a475d95c349de7f466`.
+The History-only state-copy patch passed targeted Clippy and tests and
+has one release comparison for both echo and ten-activity workflows.
+[Guarded UPDATE evidence](https://github.com/auenkr/cadence-rust/blob/b89b733ec/memory/evidence/history-state-materialization-20261210.md) ·
+[Targeted CI](https://github.com/auenkr/cadence-rust/actions/runs/48618175780) ·
+[Release comparison](https://github.com/auenkr/cadence-rust/actions/runs/48619797183)
