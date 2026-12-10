@@ -1256,3 +1256,54 @@ supports SQLite. The Go archive SHA-256 is
 [Footprint artifact](https://github.com/auenkr/cadence-rust/actions/runs/48666427879/artifacts/16466110360) ·
 [Published Rust package control](evidence/compact-package-baseline-20261210/README.md) ·
 [Compact SQLite package](evidence/compact-sqlite-driver-pruning-20261210.md)
+
+## Matching-to-History gRPC connection reuse qualification
+
+The four-channel pool keeps the existing ownership lookup and gRPC
+route. The mechanism run observed four warm connections and zero new
+Matching-to-History TCP connections in each pooled measurement window.
+Stock Matching opened 5,181 and 5,196. The separate recorder-free echo
+run completed all 48,000 SDK workflows. Full throughput improved
+5.31% to 11.19% across four alternating pairs, with a median gain of
+7.12%. Median stack CPU per completion fell 7.82%, Matching CPU fell
+25.27%, and p99 fell 9.80%. One pair's p99 increased from 1,479 to
+1,642 ms. The benchmark ZIP matched its registered SHA-256
+`724a80143feb28d83a891e3155eeacbe32ae7f2c3f90e164c43bb375caa10a2e`.
+[Recorder-free echo](https://github.com/auenkr/cadence-rust/actions/runs/48667344448) ·
+[Wire mechanism](https://github.com/auenkr/cadence-rust/actions/runs/48657738314)
+
+The same Rust source passed the two-member Matching SQLite gate.
+All three durable activity rows survived SIGKILL, drained once, and
+the recovered partitions advanced their persisted range from 1 to 2.
+The original Go History mixed gate passed 317 assertions and completed
+1,234 workflows while ownership moved from 6/10 shards to 16 and
+back to 6/10. Final release ten-activity pairs and fresh workspace
+validation are still in flight. The compact qualification branch
+layers only the measured Matching source over the qualified compact
+History SQLite adapter. Its packaging and paired runs verify the
+artifact identities and measure size, restart, throughput, CPU and
+tail effects on that deployment.
+[Queued recovery](https://github.com/auenkr/cadence-rust/actions/runs/48660738917) ·
+[Go History ownership](https://github.com/auenkr/cadence-rust/actions/runs/48661553030) ·
+[Activities](https://github.com/auenkr/cadence-rust/actions/runs/48667344518) ·
+[Fresh workspace](https://github.com/auenkr/cadence-rust/actions/runs/48669678502) ·
+[Compact package](https://github.com/auenkr/cadence-rust/actions/runs/48669912655) ·
+[Compact pairs](https://github.com/auenkr/cadence-rust/actions/runs/48670083508)
+
+The fastest candidate reached 198.61 echoes/s. In the four pooled
+cells, the median stack used 7.917 CPU-ms per completion, including
+about 4.358 ms in History, 2.437 in Frontend, 1.094 in Matching and
+0.016 in Worker. At fixed per-role costs, removing all remaining
+Matching CPU would still leave about 6.8 CPU-ms, and removing all
+History CPU would still leave about 3.55 CPU-ms. The target allows
+0.513 CPU-ms for the whole stack. The decision-history investigation
+found that the normal decision-start route passes metadata and branch
+bounds to Frontend without reading the same persisted event page.
+On its separate stock runner, the generous overlapping estimate for
+all named Frontend branch reads and decoding was 1.11% of stack CPU
+for echo, 1.24% for ten activities and 3.37% for 400-activity replay.
+Repeated-batch counts still need the route diagnostic. These CPU
+measurements put the next high-impact effort across service boundaries
+and the durable execution path.
+[Decision-history source audit and stock profile](https://github.com/auenkr/cadence-rust/blob/2012fe6ff/memory/evidence/decision-history-read-dedup-20261211.md) ·
+[Repeated-batch diagnostic](https://github.com/auenkr/cadence-rust/actions/runs/48668314260)
