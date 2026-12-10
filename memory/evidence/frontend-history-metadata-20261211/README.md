@@ -49,17 +49,20 @@ a controlled handler for post-cancellation commit timing.
 | [48628783055](https://github.com/auenkr/cadence-rust/actions/runs/48628783055) | `7f5c5ec4d` | Guarded immutable release binaries, echo, activities, SIGKILL, mixed History and metadata |
 | [48629428721](https://github.com/auenkr/cadence-rust/actions/runs/48629428721) | `e92ea422b` | Fresh workspace including the native Matching redirect fixture |
 | [48629622272](https://github.com/auenkr/cadence-rust/actions/runs/48629622272) | `6690a5811` | Compact role coexistence only, on `t3/frontend-metadata-parity-compact` |
-| [48630070312](https://github.com/auenkr/cadence-rust/actions/runs/48630070312) | probe `5293dea17`, binary `b680e4983` | Historical executable regression with persisted rows checked across both arms |
+| [48630070312](https://github.com/auenkr/cadence-rust/actions/runs/48630070312) | probe `5293dea17`, binary `b680e4983` | Expected differential failure. Wire persisted zero oversized runs and typed persisted one |
+| [48630453653](https://github.com/auenkr/cadence-rust/actions/runs/48630453653) | `ff9293ee4` | Workspace with the multiplexed-connection differential |
 
 The first successful reproduction used the same archived binary for
 both arms. The 17,000-byte `cadence-client-name` reached the public
 TChannel API. With the wire History link, the SDK returned
 `deadline-exceeded` and SQLite contained zero rows for the requested
-start. The same SDK call on the original typed arm returned a run ID.
-The other accepted wire calls each had one execution and one current
-execution row. The harness treats this historical divergence as an
-expected failing comparison.
-[Archived binary reproduction](https://github.com/auenkr/cadence-rust/actions/runs/48628798519)
+start. The same SDK call on the original typed arm returned a run ID which
+matched one execution and one current execution row. The other
+accepted calls each had exactly one row in both tables. The harness
+treats this historical divergence as an expected failing comparison.
+Both live role hashes matched [the manifest](original-binaries.sha256).
+[Wire results](original-wire.json) · [Typed results](original-typed.json) ·
+[Hosted artifact, ZIP SHA-256 `c79d21b587eb56c69d517fead0e156e0b0bc66b853c3634ccfea2aff018e2fc8`](https://github.com/auenkr/cadence-rust/actions/runs/48630070312/artifacts/16448880576)
 
 ## Reproduce
 

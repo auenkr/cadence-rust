@@ -1,0 +1,44 @@
+[
+  {
+    "case": "defaults",
+    "committed": true,
+    "error_code": "",
+    "error_type": ""
+  },
+  {
+    "case": "known-small",
+    "committed": true,
+    "error_code": "",
+    "error_type": ""
+  },
+  {
+    "case": "known-large",
+    "committed": true,
+    "error_code": "",
+    "error_type": ""
+  },
+  {
+    "case": "unknown",
+    "committed": true,
+    "error_code": "",
+    "error_type": ""
+  },
+  {
+    "case": "oversized",
+    "committed": true,
+    "error_code": "",
+    "error_type": ""
+  },
+  {
+    "case": "expired",
+    "committed": false,
+    "error_code": "deadline-exceeded",
+    "error_type": "*yarpcerrors.Status"
+  },
+  {
+    "case": "recovery",
+    "committed": true,
+    "error_code": "",
+    "error_type": ""
+  }
+]
