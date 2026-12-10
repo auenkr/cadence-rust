@@ -1464,6 +1464,13 @@ try:
     record('rust-frontend-grpc-listening', fe_g)
     if not (history_ready and h2 and matching_ready and fe_t and fe_g):
         raise SystemExit(1)
+    if not args.go_matching:
+        executable = f'/proc/{procs[matching_name].pid}/exe'
+        built, runtime = [subprocess.check_output(['sha256sum', str(path)], text=True)
+                          for path in (args.rust_binary, executable)]
+        (work / 'matching-runtime.sha256').write_text(built + runtime)
+        if built.split()[0] != runtime.split()[0]:
+            raise RuntimeError('running Matching executable differs from the gate binary')
     time.sleep(20)  # ring convergence
     if args.rust_s3_archival_only:
         # ---- Rust History S3 archival end-to-end (MinIO): Rust History archives to s3store at close, Rust Frontend

@@ -860,6 +860,7 @@ mod tests {
 
     #[derive(Default)]
     struct ControlCaptured {
+        connections: usize,
         mutable: Vec<n::history::GetMutableStateRequest>,
         describe: Vec<n::history::DescribeWorkflowExecutionRequest>,
         refresh: Vec<n::history::RefreshWorkflowTasksRequest>,
@@ -995,14 +996,21 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let server = tokio::spawn(async move {
+            let connections = captured.clone();
+            let incoming = tokio_stream::StreamExt::map(
+                tokio_stream::wrappers::TcpListenerStream::new(listener),
+                move |connection| {
+                    if connection.is_ok() {
+                        connections.lock().unwrap().connections += 1;
+                    }
+                    connection
+                },
+            );
             let _ = tonic::transport::Server::builder()
                 .add_service(ScriptedControl(captured))
-                .serve_with_incoming_shutdown(
-                    tokio_stream::wrappers::TcpListenerStream::new(listener),
-                    async {
-                        let _ = stopped.await;
-                    },
-                )
+                .serve_with_incoming_shutdown(incoming, async {
+                    let _ = stopped.await;
+                })
                 .await;
         });
         let resolver = Arc::new(
@@ -1061,6 +1069,7 @@ mod tests {
                 b"mutable-\xff"
             );
             let described = client
+                .clone()
                 .describe_execution_native(&domain, &name, &task)
                 .await
                 .unwrap();
@@ -1081,6 +1090,7 @@ mod tests {
 
             {
                 let seen = captured.lock().unwrap();
+                assert_eq!(seen.connections, 1);
                 assert_eq!(seen.mutable.len(), 1);
                 assert_eq!(seen.describe.len(), 1);
                 assert_eq!(seen.refresh.len(), 1, "refresh must be one attempt");
