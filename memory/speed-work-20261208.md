@@ -408,15 +408,13 @@ The stock control reached 74.39–76.03 workflows/s on that Intel runner.
 At the equal per-container quotas, the durable PostgreSQL comparison
 completed 2.51× and 2.59× as many workflows per second as MySQL. Its database
 CPU per 1,000 completions fell from 25.8–26.0 seconds to 9.4–9.5 seconds.
-The [two-CPU SQL comparison](https://github.com/auenkr/cadence-rust/actions/runs/48471464676)
-uses the relocated harness and is running. The experimental History
-prepared-statement cache passed [focused CI](https://github.com/auenkr/cadence-rust/actions/runs/48470472322).
-Its [PostgreSQL fault gate](https://github.com/auenkr/cadence-rust/actions/runs/48470420198)
-passed all 52 checks at `68941059e` with 2,700 successful SDK workflows,
-zero failed and zero in flight. The Rust History SHA-256 was
-`47c819fb99d401d56607b6c3e74a033c65ce1e2097a6828fd494534a67ea9cbf`.
-The [throughput comparison](https://github.com/auenkr/cadence-rust/actions/runs/48470303829)
-is running. [Backend comparison and caveats](evidence/sql-backend-capacity-20261210.md)
+The shared two-CPU comparison completed all 24,000 workflows. PostgreSQL
+throughput changed +6.80% and −22.83% in the two pairs, while sampled peak
+stack memory fell in both. The experimental PostgreSQL History statement
+cache reduced History CPU per completion and increased throughput in all
+three pairs on the per-container quota fixture. It passed focused CI and
+the PostgreSQL fault gate. This is a candidate for a fresh two-CPU
+comparison on current source. [Backend and cache evidence](evidence/sql-backend-capacity-20261210.md)
 
 Full-feature release packaging on master strips the distribution
 executables after linking. The tested control and stripped build used

@@ -75,3 +75,65 @@ allocation. Its container quotas differ from the two-CPU shared envelope.
 
 The downloaded [raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48463155544/artifacts/16365207215)
 matched GitHub's SHA256 `f02fe03e15023f2563fd8c1ed9bfad9bdc6bf2220f0e3d93470f0f51386f6cfb`.
+
+## Shared two-CPU backend comparison
+
+The comparison at `0b458f9f6f71dc0856dd08d1f58548c0cab7c6c0` assigned
+all four services and either database to logical CPUs 0 and 1 on one
+AMD EPYC 9V74 runner. Both stacks had a combined 1,920 MiB container
+limit. The Rust and SDK SHA-256 values match the preceding table. All
+24,000 measured echoes completed without SDK errors.
+[Hosted run](https://github.com/auenkr/cadence-rust/actions/runs/48471464676)
+
+| Pair | Backend | Full / middle workflows/s | p99 ms | Peak sampled stack MiB |
+| --- | --- | ---: | ---: | ---: |
+| 1 | MySQL | 36.94 / 36.95 | 6,986 | 1,279.65 |
+| 1 | PostgreSQL | 39.46 / 43.16 | 6,106 | 807.38 |
+| 2 | PostgreSQL | 36.51 / 34.14 | 7,755 | 881.11 |
+| 2 | MySQL | 47.31 / 48.56 | 6,123 | 1,276.75 |
+
+PostgreSQL full throughput changed +6.80% and −22.83% within the two
+pairs. It used 31–37% less sampled stack memory. The larger throughput
+gain in the per-container quota comparison did not reproduce in the
+shared two-CPU envelope. These are the unmodified drivers. The ZIP
+matched SHA-256 `44eddc34100146d02b208b6655c392103a65f54b52c8362eb78d352f05998529`.
+[Raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48471464676/artifacts/16369896026)
+
+## PostgreSQL History statement cache
+
+The separate three-arm benchmark on an AMD EPYC 7763 used the existing
+1 CPU quota per Cadence role and 1.5 CPU database quota on a four-vCPU
+runner. The Go, Rust control `25ff26c0`, and cache candidate `68941059e`
+rotated through three rounds. All 54,000 measured SDK workflows
+succeeded. The table compares the two Rust arms. The candidate caches
+five fixed-shape statements per PostgreSQL connection and retains the
+existing bindings and transaction boundaries.
+[Hosted run](https://github.com/auenkr/cadence-rust/actions/runs/48470303829)
+
+| Round | Full workflows/s, control / cache | History CPU-ms per success, control / cache | p99 ms, control / cache |
+| --- | ---: | ---: | ---: |
+| 1 | 74.82 / 88.02 | 12.836 / 11.004 | 2,503 / 2,250 |
+| 2 | 74.83 / 85.95 | 12.934 / 11.342 | 2,637 / 2,198 |
+| 3 | 75.99 / 86.63 | 12.747 / 11.311 | 2,510 / 2,416 |
+
+Median paired full throughput rose 14.9%, History CPU per success fell
+12.3%, and p99 fell 10.1%. The benchmark records a different full image
+in each Rust arm. Only the two PostgreSQL adapter source files changed
+between the tested Rust trees. The reported CPU delta includes the
+History container only. This benchmark uses per-container quotas and
+does not establish a gain on two shared CPUs. The fresh current-source
+experiment should isolate the History binary, share the same two CPUs
+with PostgreSQL, and verify the result on echo and ten-activity workloads.
+
+The control and candidate History SHA-256 values were
+`240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132`
+and `acd0f062d44fcded77b167c1405f6d5ad26e38a8f9529dcd9ab5e1a58b232bcb`.
+The SDK driver hash matches the preceding table. The ZIP matched
+`7291291763a1a56765cddb00b85215c33fc826f21aa6f3b496b635c2c088b5ea`.
+The PostgreSQL recovery gate passed at `68941059e` with 2,700
+SDK successes and 52 checks. The separately built fault-gate History
+SHA-256 was `47c819fb99d401d56607b6c3e74a033c65ce1e2097a6828fd494534a67ea9cbf`.
+Focused CI passed at formatted head `653b52972`.
+[Benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48470303829/artifacts/16372912674) ·
+[Recovery gate](https://github.com/auenkr/cadence-rust/actions/runs/48470420198) ·
+[Focused CI](https://github.com/auenkr/cadence-rust/actions/runs/48470472322)
