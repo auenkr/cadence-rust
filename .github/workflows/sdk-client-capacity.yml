@@ -7,7 +7,7 @@ on:
       - evals/benchmark/sdk-capacity/**
       - evals/e2e/frontend-gate/benchmark/capacity*.go
 concurrency:
-  group: sdk-client-capacity-${{ github.ref }}
+  group: sdk-client-capacity-validation-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -46,8 +46,9 @@ jobs:
           git diff -- benchmark/main.go > "$GITHUB_WORKSPACE/out/frozen-format.diff"
           go build -trimpath -o "$GITHUB_WORKSPACE/out/frozen" ./benchmark
           sha256sum "$GITHUB_WORKSPACE/out/frozen" > "$GITHUB_WORKSPACE/out/frozen.sha256"
-          gofmt -w benchmark/capacity.go
-          git diff -- benchmark/capacity.go > "$GITHUB_WORKSPACE/out/capacity-format.diff"
+          gofmt -w benchmark/capacity*.go
+          git diff -- benchmark/capacity*.go > "$GITHUB_WORKSPACE/out/capacity-format.diff"
+          go vet -tags sdkcapacity ./benchmark
           go test -tags sdkcapacity ./benchmark
           go build -trimpath -tags sdkcapacity -o "$GITHUB_WORKSPACE/out/capacity" ./benchmark
           sha256sum "$GITHUB_WORKSPACE/out/capacity" > "$GITHUB_WORKSPACE/out/capacity.sha256"
@@ -57,12 +58,13 @@ jobs:
           sha256sum "$GITHUB_WORKSPACE/out/profiled" > "$GITHUB_WORKSPACE/out/profiled.sha256"
       - name: Measure frozen SDK against durable Go/MySQL
         run: |
+          python3 -m unittest discover -s evals/benchmark/sdk-capacity > out/python-tests.log 2>&1
           python3 -u evals/benchmark/sdk-capacity/probe.py > out/probe.log 2>&1 || { cat out/probe.log; exit 1; }
           cat out/probe.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: sdk-client-capacity
+          name: sdk-client-probe
           path: |
             out/
             !out/frozen
@@ -70,4 +72,30 @@ jobs:
             !out/capacity
             !out/**/*-samples.json
             !out/**/*-tail-history.json
+          retention-days: 3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build current Rust source with a fresh target
+        run: |
+          git rev-parse HEAD:rust > out/rust-tree.txt
+          docker buildx build --no-cache -f rust/Dockerfile --target binaries --build-arg RELEASE_LTO=thin \
+            --build-arg RELEASE_CODEGEN_UNITS=16 --output type=local,dest=/tmp/sdk-capacity-rust . > out/rust-image-build.log 2>&1
+          docker buildx build --builder default --load --pull=false -f rust/Dockerfile \
+            --build-context builder=/tmp/sdk-capacity-rust --build-arg GO_IMAGE=cadence-go:ci \
+            -t cadence-rust:ci . >> out/rust-image-build.log 2>&1
+          docker run --rm --entrypoint sha256sum cadence-rust:ci /usr/local/bin/cadence-server-real \
+            /usr/local/bin/cadence-history /usr/local/bin/cadence-worker > out/rust-binaries.sha256
+      - name: Compare the real Go and Rust SDK workloads
+        run: |
+          python3 -u evals/benchmark/sdk-capacity/validate.py > out/compatibility.log 2>&1 || { tail -70 out/compatibility.log; exit 1; }
+          tail -30 out/compatibility.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sdk-client-comparison
+          path: |
+            out/
+            !out/frozen
+            !out/profiled
+            !out/capacity
+            !out/**/*-samples.json
           retention-days: 3

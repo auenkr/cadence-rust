@@ -1,4 +1,5 @@
 """Isolate the stack and SDK on disjoint hosted-runner logical CPUs."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -31,23 +32,36 @@ def wait(command, attempts, delay):
     raise RuntimeError(f"never ready: {command!r}")
 
 
-def stack_counters(compose):
-    snapshots = {}
+def cgroup_paths(compose):
+    paths = {}
     for service in SERVICES:
-        lines = capture(compose + ["exec", "-T", service, "cat", "/sys/fs/cgroup/cpu.stat"])
-        snapshots[service] = {key: int(value) for key, value in (row.split() for row in lines.splitlines())}
-    return snapshots
+        container = capture(compose + ["ps", "-q", service])
+        pid = capture(["docker", "inspect", "--format", "{{.State.Pid}}", container])
+        value = Path(f"/proc/{pid}/cgroup").read_text().strip().removeprefix("0::/")
+        paths[service] = Path("/sys/fs/cgroup") / value
+    return paths
 
 
-def probe():
+def stack_counters(paths):
+    return {service: {key: int(value) for key, value in
+                      (row.split() for row in (path / "cpu.stat").read_text().splitlines())}
+            for service, path in paths.items()}
+
+
+def isolated_cpus():
     cpus = sorted(os.sched_getaffinity(0))
     if len(cpus) < 4:
         raise RuntimeError("need four disjoint logical CPUs")
-    stack, clients = cpus[:2], cpus[2:4]
+    return cpus[:2], cpus[2:4]
+
+
+@contextmanager
+def pinned_stack(stack, image, output):
+    output.mkdir(parents=True, exist_ok=True)
     stack_spec = ",".join(map(str, stack))
-    override = OUT / "isolation.yml"
+    override = output / "isolation.yml"
     override.write_text("services:\n" + "".join(
-        f"  {svc}:\n    cpuset: '{stack_spec}'\n    mem_limit: 1400m\n"
+        f"  {svc}:\n    cpuset: '{stack_spec}'\n    image: {image}\n    mem_limit: 1400m\n"
         "    memswap_limit: 1400m\n    pids_limit: 2048\n"
         + ("    ports: !override ['127.0.0.1:7933:7933']\n" if svc == "frontend" else "")
         for svc in SERVICES if svc != "mysql") + f"  mysql:\n    cpuset: '{stack_spec}'\n")
@@ -55,11 +69,35 @@ def probe():
                "evals/e2e/docker-drop-in/docker-compose.split.yml", "-f", str(override)]
     cli = compose + ["exec", "-T", "frontend", "cadence", "--address", "127.0.0.1:7933",
                      "--domain", "benchmark", "domain"]
-    summary = []
     try:
         run(compose + ["up", "-d"], timeout=480)
         wait(cli + ["register", "--rd", "1"], 60, 2)
-        run(compose + ["config"], stdout=(OUT / "resolved-compose.yml").open("w"))
+        with (output / "resolved-compose.yml").open("w") as resolved:
+            run(compose + ["config"], stdout=resolved)
+        ids = capture(compose + ["ps", "-q"]).splitlines()
+        identities = json.loads(capture(["docker", "inspect", *ids]))
+        for item in identities:
+            if item["HostConfig"]["CpusetCpus"] != stack_spec:
+                raise RuntimeError("unexpected server CPU affinity")
+        (output / "stack-identities.json").write_text(json.dumps([
+            {"service": item["Config"]["Labels"]["com.docker.compose.service"],
+             "image": item["Config"]["Image"], "image_id": item["Image"],
+             "affinity": item["HostConfig"]["CpusetCpus"]} for item in identities
+        ], indent=2) + "\n")
+        yield compose, ids
+    finally:
+        try:
+            with (output / "stack.log").open("w") as stream:
+                run(compose + ["logs", "--tail", "100"], stdout=stream, stderr=subprocess.STDOUT)
+        finally:
+            run(compose + ["down", "-v", "--remove-orphans"])
+
+
+def probe():
+    stack, clients = isolated_cpus()
+    summary = []
+    with pinned_stack(stack, "cadence-go:ci", OUT) as (compose, ids):
+        paths = cgroup_paths(compose)
         for name, active_stack, active_clients, profile in (
             ("stack2-sdk2", stack, clients, False),
             ("stack2-sdk1", stack, clients[:1], False),
@@ -69,7 +107,6 @@ def probe():
         ):
             stack_affinity = ",".join(map(str, active_stack))
             client_affinity = ",".join(map(str, active_clients))
-            ids = capture(compose + ["ps", "-q"]).splitlines()
             run(["docker", "update", "--cpuset-cpus", stack_affinity, *ids])
             identities = json.loads(capture(["docker", "inspect", *ids]))
             for item in identities:
@@ -97,11 +134,11 @@ def probe():
                     affinity = re.search(r"^Cpus_allowed_list:\s*(.+)$", status, re.M).group(1)
                     if set(os.sched_getaffinity(process.pid)) != set(active_clients):
                         raise RuntimeError("unexpected client CPU affinity")
-                    before = stack_counters(compose)
+                    before = stack_counters(paths)
                     ready.touch()
                     while not end.exists() and process.poll() is None and time.monotonic() < deadline:
                         time.sleep(.05)
-                    after = stack_counters(compose)
+                    after = stack_counters(paths)
                     if process.wait(timeout=max(1, deadline - time.monotonic())):
                         raise RuntimeError(f"{name} failed; see {log}")
                 finally:
@@ -127,10 +164,6 @@ def probe():
                     with (OUT / f"{name}{mode.replace(' ', '')}.txt").open("w") as stream:
                         run(["go", "tool", "pprof", *mode.split(), str(OUT / "profiled"),
                              str(OUT / f"{name}.pprof")], stdout=stream)
-    finally:
-        with (OUT / "stack.log").open("w") as stream:
-            run(compose + ["logs", "--tail", "100"], stdout=stream, stderr=subprocess.STDOUT)
-        run(compose + ["down", "-v", "--remove-orphans"])
 
 
 if __name__ == "__main__":

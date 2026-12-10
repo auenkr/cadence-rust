@@ -114,7 +114,6 @@ func capacityMain(args []string) int {
 			s.Lag = started.Sub(scheduled).Nanoseconds()
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
 		s.Workflow = uuid.NewString()
 		wf, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
 			ID: s.Workflow, TaskList: *queue, ExecutionStartToCloseTimeout: time.Minute,
@@ -128,6 +127,7 @@ func capacityMain(args []string) int {
 				err = fmt.Errorf("activity output differs from input")
 			}
 		}
+		cancel()
 		completed := time.Now()
 		s.Completed = completed.UnixNano()
 		s.Latency = completed.Sub(started).Nanoseconds()
