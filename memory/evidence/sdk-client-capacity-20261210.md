@@ -32,7 +32,7 @@ bounded scheduler assigns one global sequence and deadline to every offer.
 | [48589197019](https://github.com/auenkr/cadence-rust/actions/runs/48589197019) | `b80b8daeeb6d03f911d20b592251f2359d287ca9` | Failure | Go image and Go SDK drivers built. Domain registration used container-local loopback while Frontend bound to the container's network address. No workflow measurements. |
 | [48590120648](https://github.com/auenkr/cadence-rust/actions/runs/48590120648) | `e92ec07dbbcee8bd54ebebc4e7504d682f30ec3c` | Cancelled | Superseded by the domain registration fix. |
 | [48591003531](https://github.com/auenkr/cadence-rust/actions/runs/48591003531) | `07d6999d1880d4b7aad59244961461899816d378` | Failure | Four complete CPU attribution cells and one timeout in the saturation repeat. |
-| [48594731723](https://github.com/auenkr/cadence-rust/actions/runs/48594731723) | `4819a0db0bb03dbdf010aea7fc24a2a0154c7479` | In progress | Current Go/Rust SDK comparison and two-shard pacing with both task-list policies. |
+| [48594731723](https://github.com/auenkr/cadence-rust/actions/runs/48594731723) | `4819a0db0bb03dbdf010aea7fc24a2a0154c7479` | Success | Current Go/Rust SDK comparison and two-shard pacing with both task-list policies. |
 
 ## Go/MySQL CPU intervention
 
@@ -88,6 +88,66 @@ The downloaded probe archive matched the registered SHA-256
 It contains the executable digests, Go toolchain and SDK results, cgroup
 counters, exact commands, and the pprof sample and text reports.
 [Probe artifact](https://github.com/auenkr/cadence-rust/actions/runs/48591003531/artifacts/16427716799)
+
+## Current Go and Rust compatibility
+
+The successful comparison ran Go 1.26.2 and the public Cadence Go SDK
+v1.4.0-rc.3 against the exact Go source and Rust tree from the starting
+revision. The AMD EPYC 9V74 runner assigned both hardware threads of one
+guest core (logical CPUs 0–1) to the stack and both of the other (2–3) to
+the SDK. Both deployments used MySQL. Every closed-loop cell used 200
+warmup workflows, 1,200 measured workflows, concurrency 32 and the same
+1,024-byte, non-sticky TChannel echo. All 7,200 measured workflows succeeded.
+
+| Deployment | Driver | Workflows/s | SDK CPU-ms/workflow | p99 ms |
+| --- | --- | ---: | ---: | ---: |
+| Go | Frozen | 34.28 | — | 1,719 |
+| Go | Frozen with CPU accounting | 26.43 | 2.113 | 2,389 |
+| Go | Tagged | 26.00 | 2.100 | 1,999 |
+| Rust | Frozen | 54.37 | — | 807 |
+| Rust | Frozen with CPU accounting | 54.48 | 2.008 | 814 |
+| Rust | Tagged | 49.71 | 2.085 | 861 |
+
+Removing the shared result accumulator and closed-loop dispatch channel
+did not produce consistent CPU savings in these single runs. The tagged
+closed-loop SDK costs project about 8.13–8.19 client CPU equivalents at
+3,899 completions/s. The two logical client CPUs on this runner remain
+insufficient at the measured cost. Five two-CPU shards provision about
+18% budget above observed projected use. The Rust/SQLite estimate from
+the frozen driver remains 6.27–6.30 CPU equivalents for that specific
+backend and workload.
+
+The fixed-arrival cells used two SDK shards pinned to one logical CPU each.
+The common offered rate was 22 starts/s for 20 seconds. Both SDK shards
+completed all 220 arrivals per cell. There were zero SDK errors and zero
+generator drops across all 1,760 workflows. Each cell audited every history
+gap for 22 slow and 20 fast workflows. The shared Go task list had one
+successful completion after the window, counted in the drain totals.
+
+| Deployment | Queue policy | In-window / drained | In-window workflows/s | Middle-half workflows/s | Global p99 ms | Generator lag p99 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Go | Unique | 440 / 440 | 22.00 | 22.10 | 105.29 | 1.07 |
+| Go | Shared | 439 / 440 | 21.95 | 21.90 | 128.08 | 1.07 |
+| Rust | Unique | 440 / 440 | 22.00 | 22.00 | 77.60 | 1.05 |
+| Rust | Shared | 440 / 440 | 22.00 | 22.00 | 96.20 | 1.07 |
+
+The compatibility workflow passed Go vet, tagged Go tests and four Python
+accounting tests. The Rust binaries came from a fresh Docker build using
+thin LTO and 16 codegen units. The Rust source tree ID was
+`cfe29815aab3dab05b81c2a77f2b0819e584e8b6`. The downloaded artifact matched
+the registered SHA-256
+`098d632e4dce3cdc42e68a572029c0aedde02ab45a6b75371ddad23a59755f4b`.
+[Compatibility artifact](https://github.com/auenkr/cadence-rust/actions/runs/48594731723/artifacts/16433448981)
+
+| Comparison executable | SHA-256 |
+| --- | --- |
+| Go server | `62018e9ee0ab8ad472a2540823d14cfe17ba592f427c7d636832c73b9e8813d1` |
+| Rust server | `fde3265e5ae03445ed5e447fcbe73e44c531b813dd2270878aa180997ca20d81` |
+| Rust History | `a1f7b7fa5349b894ef5e481fa5aa450afa05daba7cb960945d19675df309cef7` |
+| Rust Worker | `9ca82f5b5da9aa424a3b2d21fdca89f7caaf30cad31c1298a747822771119b30` |
+| Frozen echo | `b077a3861ac60106adfdb8f727d331e824522c05ada5d8a14bef89aff983762d` |
+| Echo with CPU accounting | `4f4b220c8dca843977fc94592e530128a31ff07252adecac2b08af62861a4d1e` |
+| Tagged echo | `c552ac5dd740258be7738c3cca17c8f6b1cd8562236d4cda04113ca6ce2c012a` |
 
 The target-rate launch recipe, global accounting and private client topology
 are described in the [SDK capacity README](../../evals/benchmark/sdk-capacity/README.md).
