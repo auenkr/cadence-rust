@@ -246,21 +246,36 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q tcpdump tshark
           python3 - <<'PY'
           import os
+          import socket
           import subprocess
           from pathlib import Path
           from tempfile import TemporaryDirectory
 
-          from history_wire import capture_rows
+          from history_wire import capture_rows, starts_connection
 
-          with TemporaryDirectory(dir="/dev/shm") as directory:
+          with TemporaryDirectory(dir="/dev/shm") as directory, socket.socket() as listener:
+              listener.bind(("127.0.0.1", 0))
+              listener.listen()
+              address = listener.getsockname()
               capture = Path(directory) / "preflight.pcap"
               capture.touch(mode=0o600)
-              subprocess.run([
-                  "sudo", "-n", "timeout", "--preserve-status", "--signal=INT", "2s",
+              command = [
+                  "sudo", "-n", "timeout", "--preserve-status", "--signal=INT", "5s",
                   "tcpdump", "-i", "lo", "-Z", os.environ["USER"], "-p",
-                  "-w", str(capture), "udp and port 9",
-              ], check=True)
-              list(capture_rows(capture, [], ["frame.time_epoch"]))
+                  "-c", "1", "-w", str(capture), f"tcp dst port {address[1]}",
+              ]
+              with subprocess.Popen(command, stderr=subprocess.PIPE, text=True) as recorder:
+                  for line in recorder.stderr:
+                      if "listening on " in line:
+                          break
+                  else:
+                      raise RuntimeError("loopback tcpdump did not start")
+                  with socket.create_connection(address, timeout=2):
+                      if recorder.wait():
+                          raise RuntimeError("loopback tcpdump failed")
+              flags, = list(capture_rows(capture, [], ["tcp.flags"]))
+              if not starts_connection(flags.strip()):
+                  raise RuntimeError(f"could not detect the loopback SYN: {flags!r}")
           PY
       - name: Build Go server image
         env:
