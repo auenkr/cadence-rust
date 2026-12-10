@@ -1,0 +1,6 @@
+PID                 COMMAND
+20884               cadence-history --root /etc/cadence --env docker --config config start --services=history
+21428               cadence-server-real --root /etc/cadence --env docker --config config start --services=matching
+21429               cadence-server-real --root /etc/cadence --env docker --config config start --services=frontend
+21430               cadence-worker --root /etc/cadence --env docker --config config start --services=worker
+true

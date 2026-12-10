@@ -1,8 +1,24 @@
 # Frontend gRPC compact binary
 
-The [compact ELF attribution](https://github.com/auenkr/cadence-rust/blob/5b72d03692bf1e89b1430c9184c0a761dea96554/memory/evidence/compact-binary-size-attribution-20261210/README.md) measured 423,753 bytes for the remote Frontend's forwarded-call async closure. That closure awaited a different typed tonic unary future for every operation. The candidate uses one unary future and routes 45 operations through a private codec. The codec uses tonic's ordinary Prost encoding and decoding for the exact request and response type at each IDL path. The existing JSON converters and metadata, status, retry and timeout handling stay on the same request path. The descriptor test checks each method path and both protobuf types, including the IDL's `ByID` spelling.
+The [compact ELF attribution](https://github.com/auenkr/cadence-rust/blob/5b72d03692bf1e89b1430c9184c0a761dea96554/memory/evidence/compact-binary-size-attribution-20261210/README.md) measured 423,753 bytes for the remote Frontend's forwarded-call async closure. That closure awaited a different typed tonic unary future for every operation. The candidate uses one unary future and routes 45 operations through a private codec. The codec uses tonic's ordinary Prost encoding and decoding for the exact request and response type at each IDL path. The shared request path uses the original JSON converters, metadata, and status mapping. The caller supplies the same deadline and retry policy. The descriptor test checks each method path and both protobuf types, including the IDL's `ByID` spelling.
 
 The request and response enums carry messages inline. Encoding still targets tonic's existing buffer and decoding still runs before trailers are consumed. The enum discriminants make the encode/decode dispatch dynamic and can increase the inline body size for smaller message types. This path is for cross-cluster Frontend forwarding. Forwarding throughput and latency under load were outside the functional gates.
+
+## Compact size
+
+The same-profile candidate saves **503,808 installed bytes (0.77%)** and **90,636 compressed bytes (0.48%)**. The control reproduced the original compact build's byte count and ELF SHA256. Both measured images passed one warmup and one measured Go SDK echo workflow on MySQL with all four Rust roles running. The workflow verified the three launch names shared an inode before measuring the installed ELF and archive. The candidate is retained on the isolated branch. [Hosted comparison and SDK smokes](https://github.com/auenkr/cadence-rust/actions/runs/48487490864)
+
+| Metric | Control bytes | Candidate bytes | Change |
+| --- | ---: | ---: | ---: |
+| Unique Rust ELF | 65,093,488 | 64,589,680 | -503,808 |
+| `.text` | 44,605,047 | 44,197,879 | -407,168 |
+| `.eh_frame_hdr` | 809,572 | 806,132 | -3,440 |
+| `.eh_frame` | 6,668,696 | 6,626,624 | -42,072 |
+| `.gcc_except_table` | 2,861,420 | 2,819,408 | -42,012 |
+| Unwind and exception total | 10,339,688 | 10,252,164 | -87,524 |
+| Compressed tool-free tar.xz | 18,999,852 | 18,909,216 | -90,636 |
+
+The candidate ELF SHA256 is `eb97e25e9afe4231a84439fde0ebf9c5e1b06e8101c503f91b9ce43a49e490ed`. The control ELF SHA256 is `f72d88dae520f5ca1e9994a5e94e4f7e01383d86fe1256eb435acba3428a1c6f`. The two arms used the same build image digests and Cargo.lock. [Candidate ELF sections](compact-candidate/section-bytes.txt) · [Control ELF sections](compact-control/section-bytes.txt) · [Image digests](compact-images.txt)
 
 ## Hosted validation
 
@@ -21,6 +37,12 @@ gh workflow run frontend-grpc-compact-size.yml --ref t3/frontend-grpc-compact-si
 gh workflow run rust-ci.yml --ref t3/frontend-grpc-compact-size -f clean_target=true
 gh workflow run frontend-mixed-gate.yml --ref t3/frontend-grpc-compact-size \
   -f fresh=true -f database=mysql -f two_cluster=true -f outbound_transport=grpc \
+  -f rust_ref=b796c7fd46bb8577d9a8adafb6b20d5baab8cc2d
+gh workflow run frontend-mixed-gate.yml --ref t3/frontend-grpc-compact-size \
+  -f fresh=true -f database=mysql -f two_cluster=true -f outbound_transport=grpc \
+  -f rust_ref=5609836e6d2b11c6fdf6a1c39e01b572160e96ee
+gh workflow run frontend-mixed-gate.yml --ref t3/frontend-grpc-compact-size \
+  -f fresh=true -f database=mysql -f outbound_transport=grpc -f go_matching=true -f kafka=false \
   -f rust_ref=b796c7fd46bb8577d9a8adafb6b20d5baab8cc2d
 ```
 

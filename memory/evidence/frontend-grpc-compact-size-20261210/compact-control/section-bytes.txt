@@ -1,0 +1,27 @@
+/home/runner/work/_temp/compact/cadence-server-real  :
+section                  size       addr
+.note.gnu.build-id         36        624
+.gnu.hash                  28        664
+.dynsym                    24        696
+.dynstr                     1        720
+.rela.dyn             3091128        728
+.init                       8    3092480
+.plt                       16    3092496
+.plt.got                   16    3092512
+.text                44605047    3092544
+.fini                       3   47697591
+.rodata               4076816   47697920
+.eh_frame_hdr          809572   51774736
+.eh_frame             6668696   52584312
+.gcc_except_table     2861420   59253008
+.tdata                   3416   62116944
+.tbss                   16280   62120360
+.init_array                16   62120360
+.fini_array                 8   62120376
+.data.rel.ro          2887248   62120384
+.dynamic                  384   65007632
+.got                     3672   65008016
+.data                   79792   65011712
+.bss                  2210368   65091584
+.comment                   90          0
+Total                67314085
