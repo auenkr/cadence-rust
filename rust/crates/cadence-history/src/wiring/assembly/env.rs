@@ -288,6 +288,13 @@ impl HistoryEnv {
         ) = if let Some(dynamo) = dynamodb {
             dynamo
         } else if let Some(m) = stores.history_mongodb.as_ref() {
+            #[cfg(not(feature = "mongodb"))]
+            {
+                let _ = m;
+                anyhow::bail!("MongoDB backend is disabled in this build");
+            }
+            #[cfg(feature = "mongodb")]
+            {
             let visibility = stores
                 .mongodb_visibility
                 .clone()
@@ -299,6 +306,7 @@ impl HistoryEnv {
                     crate::wiring::persistence::visibility::MongoVisibilityWriter::new(visibility),
                 ),
             )
+            }
         } else if let Some(c) = stores.history_cassandra.clone() {
             (
                 c.executions,
@@ -332,6 +340,7 @@ impl HistoryEnv {
                 ),
             )
         };
+        #[cfg(feature = "mongodb")]
         let visibility = stores
             .mongodb_visibility
             .as_ref()
@@ -442,13 +451,20 @@ impl HistoryEnv {
             let dynamodb_dlq = None;
             let manager = dynamodb_dlq
                 .or_else(|| {
-                    stores.history_mongodb.as_ref().map(|mongodb| {
-                        CassandraHistoryTaskDlqManager::mongodb(
-                            mongodb.task_dlq.clone(),
-                            persistence_limiter.clone(),
-                            encoding.clone(),
-                        )
-                    })
+                    #[cfg(feature = "mongodb")]
+                    {
+                        stores.history_mongodb.as_ref().map(|mongodb| {
+                            CassandraHistoryTaskDlqManager::mongodb(
+                                mongodb.task_dlq.clone(),
+                                persistence_limiter.clone(),
+                                encoding.clone(),
+                            )
+                        })
+                    }
+                    #[cfg(not(feature = "mongodb"))]
+                    {
+                        None
+                    }
                 })
                 .or_else(|| {
                     stores.history_cassandra.as_ref().map(|cassandra| {

@@ -78,6 +78,7 @@ pub struct CassandraHistoryTaskDlqManager {
 
 enum HistoryTaskDlqStore {
     Cassandra(CassandraHistoryTaskDlqStore),
+    #[cfg(feature = "mongodb")]
     Mongo(cadence_persistence::mongodb::MongoHistoryTaskDlqStore),
     #[cfg(feature = "dynamodb")]
     Dynamo(cadence_persistence::dynamodb::DynamoHistoryTaskDlqStore),
@@ -91,6 +92,7 @@ impl HistoryTaskDlqStore {
     ) -> std::result::Result<(), PersistenceError> {
         match self {
             Self::Cassandra(store) => store.insert_task(p, row).await,
+            #[cfg(feature = "mongodb")]
             Self::Mongo(store) => store.insert_task(p, row).await,
             #[cfg(feature = "dynamodb")]
             Self::Dynamo(store) => store.insert_task(p, row).await,
@@ -107,6 +109,7 @@ impl HistoryTaskDlqStore {
     ) -> std::result::Result<(Vec<DlqTask>, Vec<u8>), PersistenceError> {
         match self {
             Self::Cassandra(store) => store.read_tasks(p, min, max, size, token).await,
+            #[cfg(feature = "mongodb")]
             Self::Mongo(store) => store.read_tasks(p, min, max, size, token).await,
             #[cfg(feature = "dynamodb")]
             Self::Dynamo(store) => store.read_tasks(p, min, max, size, token).await,
@@ -120,6 +123,7 @@ impl HistoryTaskDlqStore {
     ) -> std::result::Result<(), PersistenceError> {
         match self {
             Self::Cassandra(store) => store.delete_tasks(p, max).await,
+            #[cfg(feature = "mongodb")]
             Self::Mongo(store) => store.delete_tasks(p, max).await,
             #[cfg(feature = "dynamodb")]
             Self::Dynamo(store) => store.delete_tasks(p, max).await,
@@ -138,6 +142,7 @@ impl HistoryTaskDlqStore {
     > {
         match self {
             Self::Cassandra(store) => store.read_acks(shard, domain, scope, name).await,
+            #[cfg(feature = "mongodb")]
             Self::Mongo(store) => store.read_acks(shard, domain, scope, name).await,
             #[cfg(feature = "dynamodb")]
             Self::Dynamo(store) => store.read_acks(shard, domain, scope, name).await,
@@ -152,6 +157,7 @@ impl HistoryTaskDlqStore {
     ) -> std::result::Result<(), PersistenceError> {
         match self {
             Self::Cassandra(store) => store.write_ack(p, key, if_not_exists).await,
+            #[cfg(feature = "mongodb")]
             Self::Mongo(store) => store.write_ack(p, key, if_not_exists).await,
             #[cfg(feature = "dynamodb")]
             Self::Dynamo(store) => store.write_ack(p, key, if_not_exists).await,
@@ -172,6 +178,7 @@ impl CassandraHistoryTaskDlqManager {
         }
     }
 
+    #[cfg(feature = "mongodb")]
     pub fn mongodb(
         store: cadence_persistence::mongodb::MongoHistoryTaskDlqStore,
         limiter: Option<Arc<PersistenceLimiter>>,

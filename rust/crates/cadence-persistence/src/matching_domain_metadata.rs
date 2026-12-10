@@ -103,6 +103,7 @@ pub enum MatchingDomainMetadataError {
     Postgres(#[from] postgres::Error),
     #[error("Go Cassandra domain metadata error: {0}")]
     Cassandra(String),
+    #[cfg(feature = "mongodb")]
     #[error("MongoDB domain metadata error: {0}")]
     MongoDb(#[source] mongodb::error::Error),
     #[error("domain page size must be positive")]
