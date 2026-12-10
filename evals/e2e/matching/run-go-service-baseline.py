@@ -574,14 +574,17 @@ if args.probe_adaptive_scaler or args.adaptive_go_control:
                        ('matching.adaptiveScalerUpdateInterval', '1s'),
                        ('matching.qpsTrackerInterval', '1s')):
         dynamic_text += f'\n{key}:\n  - value: {value}\n    constraints: {{taskListName: production-adaptive-scaler-probe, taskType: 0}}\n'
+partition_fixtures = []
 if args.probe_list_partitions:
-    # Go engine.go getAllPartitions reads this key to build the ListTaskListPartitions answer.
-    # Only the listing fixture needs three partitions. A global override also
-    # routes crash/restart workflows to random child partitions while their
-    # persistence checkpoints deliberately observe the root owner.
+    partition_fixtures.extend(('probe-list-partitions-root', 'probe-list-partitions-child'))
+if args.probe_durable_restart:
+    partition_fixtures.append('probe-durable-restart-root')
+if partition_fixtures:
+    # ListTaskListPartitions reads the static counts. Scope the overrides to
+    # these fixtures so unrelated recovery tasks keep their normal routing.
     for key in ('matching.numTasklistWritePartitions', 'matching.numTasklistReadPartitions'):
         dynamic_text += f'\n{key}:\n'
-        for task_list in ('probe-list-partitions-root', 'probe-list-partitions-child', 'probe-durable-restart-root'):
+        for task_list in partition_fixtures:
             dynamic_text += f'  - value: 3\n    constraints: {{taskListName: {task_list}}}\n'
 if args.probe_auto_config_hint:
     # go/config/dynamicconfig/development.yaml sets matching.enableClientAutoConfig to true; the probe asserts false,
