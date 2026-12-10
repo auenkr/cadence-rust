@@ -432,8 +432,16 @@ async function durableRestart(ctx) {
   const victimIndex = hostIndexOf(queued[0].owner);
   assert(victimIndex >= 0, `owner ${queued[0].owner} of ${queued[0].partition} is not a known Rust Matching member`);
   const victimPartitions = queued.filter(entry => entry.owner === addressOf(victimIndex)).map(entry => entry.partition);
+  const sqlitePath = process.env.CADENCE_MATCHING_SQLITE_DB;
+  const sqliteFile = () => {
+    const { dev, ino } = fs.statSync(sqlitePath, { bigint: true });
+    return { device: String(dev), inode: String(ino) };
+  };
+  const sqliteBefore = sqlitePath ? sqliteFile() : null;
   const restart = await ctx.restartRust(victimIndex);
   assert.equal(restart.killSignal, 'SIGKILL', 'queued-partition owner was not SIGKILLed');
+  const sqliteAfter = sqlitePath ? sqliteFile() : null;
+  assert.deepEqual(sqliteAfter, sqliteBefore, 'restart must reopen the same SQLite persistence file');
   // Membership needs a moment to converge after the SIGKILL and restart: both members must agree again, and the
   // consistent ring (same member set as before) must hand every partition back to its original owner.
   let ownersAfter;
@@ -476,7 +484,8 @@ async function durableRestart(ctx) {
   for (const entry of rangeAfter.filter(entry => restartedOwned.includes(entry.partition))) {
     assert(entry.rangeAfter > entry.rangeBefore, `restarted member did not acquire a higher persisted range for ${entry.partition}`);
   }
-  return { result: 'passed', rootPartition: rootName, crossMemberTopology: new Set(queued.map(entry => entry.owner)).size > 1, queuedBeforeRestart: queued, ownersBefore, ownersAfter, victimPartitions, restart, drainedAfterRestart: drained, rangeAfter };
+  return { result: 'passed', rootPartition: rootName, crossMemberTopology: new Set(queued.map(entry => entry.owner)).size > 1, queuedBeforeRestart: queued, ownersBefore, ownersAfter, victimPartitions, restart, drainedAfterRestart: drained, rangeAfter,
+    ...(sqlitePath ? { sqliteBefore, sqliteAfter } : {}) };
 }
 
 // CADENCE_PROBE_AUTO_CONFIG_HINT: the poll responses that Go Frontend forwards from Rust Matching carry autoConfigHint.
