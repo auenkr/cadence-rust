@@ -8,7 +8,7 @@ import subprocess
 import time
 import uuid
 
-from aggregate import aggregate
+from aggregate import aggregate, check_thresholds
 
 
 def launch(driver, output, cpu_sets, *, rate, seconds, concurrency, warmup, queues,
@@ -68,26 +68,21 @@ def launch(driver, output, cpu_sets, *, rate, seconds, concurrency, warmup, queu
     summary, tail = aggregate(reports, queues)
     if summary["window_start_ns"] != epoch:
         raise RuntimeError("ledger epoch does not match the launch file")
+    failures = check_thresholds(summary, minimum_rate, max_lag)
+    if any(exits) and "SDK or generator failures" not in failures:
+        failures.append("nonzero SDK process exit")
     selected = output / "tail-selection.json"
     selected.write_text(json.dumps(tail) + "\n")
-    result = subprocess.run([
-        str(driver), "capacity", "-endpoint", endpoint, "-domain", domain,
-        "-audit", str(selected), "-output", str(output / "tail-history.json"),
-    ], timeout=600)
-    failures = []
-    if any(exits) or summary["failed"] or summary["dropped"]:
-        failures.append("SDK or generator failures")
-    if result.returncode:
-        failures.append("tail audit failed")
-    if minimum_rate is not None and (summary["in_window_completion_per_s"] < minimum_rate
-                                     or summary["middle_half_completion_per_s"] < minimum_rate):
-        failures.append("durable completion rate below minimum")
-    lag = summary["generator_lag_ms"]["p99"]
-    if max_lag is not None and (lag is None or lag > max_lag):
-        failures.append("generator lag exceeds limit")
-    summary["minimum_completion_per_s"] = minimum_rate
-    summary["max_generator_p99_ms"] = max_lag
-    summary["qualification_errors"] = failures
+    try:
+        result = subprocess.run([
+            str(driver), "capacity", "-endpoint", endpoint, "-domain", domain,
+            "-audit", str(selected), "-output", str(output / "tail-history.json"),
+        ], timeout=600)
+    except subprocess.TimeoutExpired:
+        failures.append("tail audit timed out")
+    else:
+        if result.returncode:
+            failures.append("tail audit failed")
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     if failures:
         raise RuntimeError(f"{output}: {', '.join(failures)}")

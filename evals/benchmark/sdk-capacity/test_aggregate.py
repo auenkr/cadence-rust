@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from aggregate import SECOND, aggregate
+from aggregate import SECOND, aggregate, check_thresholds
 
 
 def fixture():
@@ -34,6 +34,7 @@ class AggregateTest(unittest.TestCase):
         self.assertEqual((summary["scheduled"], summary["successful"]), (6, 6))
         self.assertEqual((summary["completed_in_window"], summary["completed_after_window"]), (5, 1))
         self.assertEqual(summary["in_window_completion_per_s"], 2.5)
+        self.assertEqual(summary["middle_half_completion_per_s"], 3)
         self.assertEqual(summary["latency_ms"], {"p50": 300, "p95": 500, "p99": 500})
         self.assertEqual([row["seq"] for row in tail["slow"]], [5])
         self.assertEqual(len(tail["fast"]), 5)
@@ -46,6 +47,11 @@ class AggregateTest(unittest.TestCase):
         summary, _ = aggregate(reports, "unique")
         self.assertEqual((summary["scheduled"], summary["successful"], summary["failed"], summary["dropped"]),
                          (6, 4, 1, 1))
+
+    def test_qualification_uses_the_window_and_middle_half(self):
+        summary, _ = aggregate(fixture(), "unique")
+        self.assertEqual(check_thresholds(summary, 2.5, 1), [])
+        self.assertEqual(check_thresholds(summary, 2.6, 1), ["durable completion rate below minimum"])
 
     def test_requires_all_shards_and_consistent_schedule(self):
         reports = fixture()

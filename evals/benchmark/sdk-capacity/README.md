@@ -86,12 +86,12 @@ and perform the global history audit through the same private Frontend.
 
 ```bash
 python3 evals/benchmark/sdk-capacity/aggregate.py --queues unique \
-  --summary summary.json --tail-selection tail-selection.json shard-*.json
+  --summary summary.json --tail-selection tail-selection.json \
+  --minimum-rate 3899 --max-generator-p99-ms 10 shard-*.json
 /tmp/cadence-sdk-capacity capacity -endpoint "$PRIVATE_FRONTEND" \
   -audit tail-selection.json -output tail-history.json
 ```
 
-Use the recorded window rates and generator lag to apply the same thresholds
-as the local launcher. Record the fixed two-CPU server configuration, its
-binary digests, and its stack and persistence counters independently of
-client resource use.
+Require successful aggregation and history audit. Record the fixed two-CPU
+server configuration, its binary digests, and its stack and persistence
+counters independently of client resource use.

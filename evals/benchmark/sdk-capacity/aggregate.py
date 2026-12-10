@@ -95,7 +95,7 @@ def aggregate(reports, queues):
 
     seconds = duration / SECOND
     in_window = sum(x["completed"] for x in per_second)
-    offered_in_window = sum(x["started"] for x in per_second)
+    started_in_window = sum(x["started"] for x in per_second)
     last_result = max([end] + [row["completed_ns"] for row in started])
     # Exactly the same slow fraction and fast sample count as the frozen driver,
     # applied once to the merged results, with a reproducible fast sample.
@@ -104,16 +104,18 @@ def aggregate(reports, queues):
     fast = ordered[slow_count:]
     selected = {"slow": ordered[:slow_count], "fast": random.Random(0).sample(fast, min(20, len(fast)))}
     lag = quantiles_ns(row.get("lag_ns", 0) for row in started)
-    steady = per_second[len(per_second) // 4:len(per_second) - len(per_second) // 4]
+    middle_start, middle_end = start + duration // 4, end - duration // 4
+    middle_completions = sum(middle_start <= row["completed_ns"] < middle_end for row in successful)
     summary = {
         "global_rate": rate, "duration_s": seconds, "window_start_ns": start, "window_end_ns": end,
         "shards": n, "queue_policy": queues, "payload_bytes": first["payload_bytes"], "sticky": first["sticky"],
-        "scheduled": total, "starts_in_window": offered_in_window, "started": len(started),
+        "scheduled": total, "starts_in_window": started_in_window, "started": len(started),
+        "starts_after_window": len(started) - started_in_window,
         "successful": len(successful), "failed": len(failed), "dropped": len(dropped),
         "completed_in_window": in_window, "completed_after_window": len(successful) - in_window,
-        "in_window_started_per_s": offered_in_window / seconds,
+        "in_window_started_per_s": started_in_window / seconds,
         "in_window_completion_per_s": in_window / seconds,
-        "middle_half_completion_per_s": sum(x["completed"] for x in steady) / len(steady),
+        "middle_half_completion_per_s": middle_completions * SECOND / (middle_end - middle_start),
         "drained_completion_per_s": len(successful) * SECOND / (last_result - start),
         "latency_ms": quantiles_ns(row["latency_ns"] for row in successful),
         "scheduled_to_completion_ms": quantiles_ns(row["completed_ns"] - row["scheduled_ns"] for row in successful),
@@ -123,17 +125,36 @@ def aggregate(reports, queues):
     return summary, selected
 
 
+def check_thresholds(summary, minimum_rate, max_lag):
+    failures = []
+    if summary["failed"] or summary["dropped"]:
+        failures.append("SDK or generator failures")
+    if minimum_rate is not None and (summary["in_window_completion_per_s"] < minimum_rate
+                                     or summary["middle_half_completion_per_s"] < minimum_rate):
+        failures.append("durable completion rate below minimum")
+    lag = summary["generator_lag_ms"]["p99"]
+    if max_lag is not None and (lag is None or lag > max_lag):
+        failures.append("generator lag exceeds limit")
+    summary["minimum_completion_per_s"] = minimum_rate
+    summary["max_generator_p99_ms"] = max_lag
+    summary["qualification_errors"] = failures
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--queues", required=True, choices=["shared", "unique"])
     parser.add_argument("--summary", type=Path, required=True)
     parser.add_argument("--tail-selection", type=Path, required=True)
+    parser.add_argument("--minimum-rate", type=float)
+    parser.add_argument("--max-generator-p99-ms", type=float)
     parser.add_argument("ledgers", type=Path, nargs="+")
     args = parser.parse_args()
     summary, tail = aggregate([json.loads(path.read_text()) for path in args.ledgers], args.queues)
+    failures = check_thresholds(summary, args.minimum_rate, args.max_generator_p99_ms)
     args.summary.write_text(json.dumps(summary, indent=2) + "\n")
     args.tail_selection.write_text(json.dumps(tail) + "\n")
-    if summary["failed"] or summary["dropped"]:
+    if failures:
         raise SystemExit(1)
 
 
