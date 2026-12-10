@@ -8,6 +8,7 @@ data=$(mktemp -d "$RUNNER_TEMP/cadence-runtime-scheduling.XXXXXX")
 cell=$out
 sampler=
 sdk_pid=
+binder=
 domain=benchmark
 shape=${1:?workflow shape required}
 tune=0
@@ -19,6 +20,7 @@ cleanup() {
     status=$?
     if [[ -n "$sampler" ]]; then kill "$sampler" 2>/dev/null || true; fi
     if [[ -n "$sdk_pid" ]]; then kill "$sdk_pid" 2>/dev/null || true; fi
+    if [[ -n "$binder" ]]; then kill "$binder" 2>/dev/null || true; fi
     if (( status != 0 )); then
         docker logs --tail 80 "$container" > "$cell/container.log" 2>&1 || true
         tail -n 40 "$cell"/*.log || true
@@ -78,7 +80,8 @@ for name in ("cadence.db", "cadence_visibility.db"):
         journal = db.execute("pragma journal_mode").fetchone()[0]
         schema = db.execute("select curr_version from schema_version").fetchone()[0]
     assert journal == "wal" and schema != "0.0", (name, journal, schema)
-    print(name, path.stat().st_ino, journal, schema)
+    identity = path.stat()
+    print(name, identity.st_dev, identity.st_ino, journal, schema)
 PY
 }
 
@@ -325,6 +328,8 @@ recover() {
     test "$before" = "$(grep -ci DecisionTaskCompleted "$cell/history-ready.txt")"
     test "$(grep -ci DecisionTaskScheduled "$cell/history-before.txt")" -gt "$before"
     check_databases > "$cell/db-before.txt"
+    stat -c '%n %s' "$work/cadence.db-wal" > "$cell/queued-wal.txt"
+    test -s "$work/cadence.db-wal"
     if [[ "$restart" == crash ]]; then
         docker kill --signal KILL "$container"
         test "$(docker inspect --format '{{.State.ExitCode}} {{.State.OOMKilled}}' "$container")" = '137 false'
@@ -357,7 +362,49 @@ recover() {
     jq -e '.successful == 20 and .failed == 0' "$cell/sdk.json"
     docker rm -f "$container"
 }
+check_startup_failure() {
+    cell=$out/shared-startup-failure
+    work=$data/startup-failure
+    mkdir -p "$cell"
+    create_schema
+    taskset -c "$driver_cpus" python3 -u -c '
+import socket
+import time
+with socket.socket() as listener:
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("0.0.0.0", 7835))
+    listener.listen()
+    print("ready", flush=True)
+    time.sleep(120)
+' > "$cell/port-blocker.log" 2>&1 &
+    binder=$!
+    for ((attempt = 0; attempt < 30; attempt++)); do
+        kill -0 "$binder"
+        if grep -qx ready "$cell/port-blocker.log"; then break; fi
+        sleep 0.1
+    done
+    grep -qx ready "$cell/port-blocker.log"
+    local status=0
+    timeout 90 docker run --rm --name "$container" --network host --cpuset-cpus "$server_cpus" \
+        --memory 896m --memory-swap 896m --pids-limit 2048 --user "$(id -u):$(id -g)" \
+        -e TOKIO_WORKER_THREADS=2 -e CADENCE_RUNTIME_LAYOUT=shared \
+        -e RUST_LOG=warn,cadence_history::launcher=info \
+        -v "$binaries:/binaries:ro" -v "$work:/work" -w /work \
+        --entrypoint /binaries/cadence-server cadence-runtime-scheduling-ci \
+        --root /work --env development --zone sqlite start --services frontend,matching,history \
+        > "$cell/startup.log" 2>&1 || status=$?
+    echo "$status" > "$cell/startup.exit"
+    test "$status" = 1
+    grep -q 'Matching failed' "$cell/startup.log"
+    grep -qi 'address already in use' "$cell/startup.log"
+    grep -q 'History shutdown complete' "$cell/startup.log"
+    kill "$binder"
+    wait "$binder" || true
+    binder=
+}
+
 recover split crash
 recover isolated crash
 recover shared crash
 recover shared graceful
+check_startup_failure
