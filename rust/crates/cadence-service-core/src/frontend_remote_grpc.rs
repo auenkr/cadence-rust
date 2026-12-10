@@ -556,7 +556,9 @@ pub async fn call(
     // Match the generated tonic clients' readiness error and request extensions.
     let mut client = tonic::client::Grpc::new(channel);
     client.ready().await.map_err(|error| {
-        error_from_status(&tonic::Status::unknown(format!("Service was not ready: {error}")))
+        error_from_status(&tonic::Status::unknown(format!(
+            "Service was not ready: {error}"
+        )))
     })?;
     let (service, method, path) = operation.route();
     request
