@@ -50,3 +50,22 @@ expected service selector. Registry alias digests matched preflight.
 | `cadence-server` | `cd7e1bc3d149a74089ca7a0b34847544a89868e8d848dbbccd50e01c64f4e052` |
 | `cadence-history` | `ae463f6090b79200008ed4a514a1bb9eab84631213401155c9dedf28abb0795e` |
 | `cadence-worker` | `3aca7e6dd20afcaace5755e5e6a077b0c396264bbef6852dac887946fb34b8cf` |
+
+## Shipped binary footprint
+
+The Linux amd64 all-in-one image manifest and configuration matched their
+published SHA-256 digests. The binary file sizes come from the tar headers
+of the corresponding OCI layers. The compressed sizes come from the
+manifest's layer descriptors.
+
+| Installed Rust executable | File bytes | Compressed layer bytes |
+| --- | ---: | ---: |
+| `/usr/local/bin/cadence-server-real` | 179,713,192 | 56,457,905 |
+| `/usr/local/bin/cadence-history` | 189,658,696 | 59,856,141 |
+| `/usr/local/bin/cadence-worker` | 137,343,192 | 44,497,272 |
+| **Total** | **506,715,080** | **160,811,318** |
+
+All compressed image layers total 264,052,793 bytes. This includes the
+base image, installed Go tools, and configuration and schema files. File
+size and layer size measure storage and transfer. Runtime memory is
+measured separately in the low-end throughput comparison.
