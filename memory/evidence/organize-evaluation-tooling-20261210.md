@@ -9,12 +9,13 @@ Local checks covered 37 paired-tool and 15 fixed-arrival Python tests, the Match
 | Hosted check | Head SHA | Inputs | Conclusion |
 | --- | --- | --- | --- |
 | [Fixed-arrival SDK benchmark](https://github.com/auenkr/cadence-rust/actions/runs/48462850934) | `b1e41203bc748d662508d0c71b7c641e52cd518a` | `service=matching, source_ref=a43681e9bdd025dc644827884647b971f8d69809, fresh_build=true, duration=6, warmup=2, rate=5` | Failed during the Rust image build. The Python preflight, Go driver build, and Go image build passed. Vendored librdkafka needed Bash in the Alpine builder. |
+| [Fixed-arrival SDK benchmark retry](https://github.com/auenkr/cadence-rust/actions/runs/48464943750) | `ebd0b36d2bfd85c074e08c0dbc5e0dbd037c2297` | Same benchmark inputs, with Bash and zlib added to the benchmark-only image build | Running |
 | [MySQL mixed Matching and SDK gate](https://github.com/auenkr/cadence-rust/actions/runs/48462850651) | `b1e41203bc748d662508d0c71b7c641e52cd518a` | `fresh=true`; default restart, failure recovery, and idle checks | Success. Locked npm installation, Node probe checks, SDK workflows, restart, failure recovery, and idle checks passed. |
 | [Fresh Rust workspace](https://github.com/auenkr/cadence-rust/actions/runs/48462851953) | `b1e41203bc748d662508d0c71b7c641e52cd518a` | `clean_target=true`; full-workspace clippy and tests | Format and clippy passed. Workspace tests running. |
 
 The mixed gate recorded Rust Matching binary SHA256 `1c5d037d706486c1f04d1425823b0e18fc6dfa5e6a42c4f67b369b2f61bcb7ff` and reported `GATE SUMMARY failed: []`. The `matching-mixed-gate` artifact contains the hash and gate logs.
 
-The three workflows exercise the paths introduced at the head recorded above. The later watcher-path correction is in `d22212e6b08968cd8aff3533db625eea0e821b4a` and affects the local artifact watcher only.
+The workspace and mixed gate exercise the same evaluation paths as the benchmark retry. The watcher-path correction is in `d22212e6b08968cd8aff3533db625eea0e821b4a` and affects the local artifact watcher only.
 
 ## Performance branch integration
 
