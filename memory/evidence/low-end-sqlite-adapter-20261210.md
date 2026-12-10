@@ -21,6 +21,25 @@ The first echo preflight rejected its control cell because the imported SQLite C
 
 The next preflight completed 20 SDK echo workflows per arm with zero errors, verified both image and binary identities, and recorded the ext4-backed SQLite setup on `/dev/nvme0n1p1`. Report generation exposed the two missing fields on the newer branch base. The candidate benchmark tooling now includes the historical SDK process CPU and concurrent stack memory samplers. Its reporter consumed both captured smoke cells when the two fields were supplied with placeholders for that schema check. The smoke download matched SHA-256 `cc1ae8ce45f9e45c67c5047dd28a025c3388fa37bee63d521f4255f584592016`. [Second preflight](https://github.com/auenkr/cadence-rust/actions/runs/48500730417) · [Smoke artifact](https://github.com/auenkr/cadence-rust/actions/runs/48500730417/artifacts/16384008644)
 
+## Two-CPU echo capacity
+
+The four alternating pairs completed 48,000 measured workflows with zero errors. Each cell used a fresh SQLite database on ext4, 6,000 measured workflows, 200 warmup workflows, closed-loop concurrency 128, and the same SDK driver. All four Rust services shared logical CPUs 0 and 1 and 896 MiB of caps with swap disabled. The runner used an AMD EPYC 7763 and the SDK and sampler used CPUs 2 and 3. The harness verified WAL on both SQLite files and the bundled full-sync default on the executables. [Hosted run](https://github.com/auenkr/cadence-rust/actions/runs/48509172656) · [Exact results](low-end-sqlite-adapter-20261210/echo/sql-backend-summary.json)
+
+| Pair | Arm | Full / middle wf/s | p95 / p99 ms | Stack / History CPU s per 1,000 | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Control | 106.92 / 106.11 | 1,899 / 2,006 | 15.01 / 8.28 | 354.95 |
+| 1 | Candidate | 116.28 / 116.30 | 1,730 / 2,009 | 14.01 / 7.54 | 358.67 |
+| 2 | Candidate | 117.10 / 115.11 | 1,612 / 1,677 | 14.00 / 7.50 | 356.46 |
+| 2 | Control | 110.85 / 109.52 | 1,747 / 1,828 | 14.65 / 8.08 | 357.10 |
+| 3 | Control | 111.44 / 109.41 | 1,843 / 1,924 | 14.67 / 8.12 | 354.25 |
+| 3 | Candidate | 115.31 / 115.44 | 1,695 / 1,788 | 14.06 / 7.55 | 360.59 |
+| 4 | Candidate | 116.02 / 114.95 | 1,548 / 1,636 | 14.18 / 7.62 | 356.28 |
+| 4 | Control | 107.43 / 106.45 | 1,853 / 1,972 | 15.09 / 8.34 | 354.56 |
+
+The median paired gains were 6.82% on the full measurement window and 6.75% on the middle half. The full-window gain ranged from 3.47% to 8.76%. Stack CPU per 1,000 dropped by a median 5.23% and History CPU by 7.93%, with reductions in every pair. The median p95 and p99 changes were −8.47% and −7.65%. One p99 rose by 0.13%. Peak sampled stack memory moved between −0.18% and +1.79% with a median increase of 0.77%. The earlier ~185 wf/s measurement used an Intel runner. The improvement here is relative to the same AMD runner's control.
+
+The downloaded 4,106,043-byte archive matched SHA-256 `0cd18b39e32f6bdd33db7f728349e09bff16b0ce6557587de9b3a9709cc3e352`. The optimized candidate and control hashes match their activity-heavy binaries. [Raw artifact](https://github.com/auenkr/cadence-rust/actions/runs/48509172656/artifacts/16393601127) · [Candidate hashes](low-end-sqlite-adapter-20261210/echo/rust-binary.sha256) · [Control hashes](low-end-sqlite-adapter-20261210/echo/control-binary.sha256)
+
 ## Activity-heavy workload
 
 Both alternating pairs passed with 1,500 successes per cell and zero errors. The stack used logical CPUs 0 and 1 of an Intel Xeon 6975P-C and disk-backed ext4 SQLite. At a 15 starts/s cap, the middle half sustained 14.93–15.01 completions/s. Candidate History CPU per 1,000 workflows fell 8.41% and 2.38% in the two pairs. Stack CPU fell 6.39% and 0.88%. The p95 changes were +0.24% and −0.66%. Peak sampled stack memory rose 2.4–2.6 MiB. [Hosted run](https://github.com/auenkr/cadence-rust/actions/runs/48509184469) · [Exact results](low-end-sqlite-adapter-20261210/activity/sql-backend-summary.json)
