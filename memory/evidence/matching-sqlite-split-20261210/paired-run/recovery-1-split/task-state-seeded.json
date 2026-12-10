@@ -1,0 +1,22 @@
+{
+  "cadence.db": {
+    "tasks_by_type": {},
+    "lease_ranges": [],
+    "journal": "wal",
+    "inode": 10036800
+  },
+  "cadence_matching.db": {
+    "tasks_by_type": {
+      "0": 24
+    },
+    "lease_ranges": [
+      [
+        0,
+        1,
+        1
+      ]
+    ],
+    "journal": "wal",
+    "inode": 10036789
+  }
+}

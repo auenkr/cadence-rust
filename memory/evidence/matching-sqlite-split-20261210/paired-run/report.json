@@ -1,0 +1,985 @@
+{
+  "plan": {
+    "lanes": [
+      [
+        "recovery",
+        "echo",
+        24,
+        0,
+        null,
+        true,
+        false,
+        true
+      ],
+      [
+        "echo",
+        "echo",
+        6000,
+        160,
+        null,
+        false,
+        false,
+        false
+      ],
+      [
+        "activities",
+        "activities",
+        1000,
+        40,
+        null,
+        false,
+        false,
+        false
+      ],
+      [
+        "backlog",
+        "activities",
+        384,
+        0,
+        null,
+        true,
+        false,
+        false
+      ],
+      [
+        "fixed-echo",
+        "echo",
+        1600,
+        100,
+        45,
+        false,
+        false,
+        false
+      ],
+      [
+        "fixed-activities",
+        "activities",
+        400,
+        15,
+        8,
+        false,
+        false,
+        false
+      ],
+      [
+        "lock-observer",
+        "echo",
+        1500,
+        0,
+        null,
+        false,
+        true,
+        false
+      ]
+    ],
+    "stack_cpus": [
+      0,
+      1
+    ],
+    "sdk_cpus": [
+      2,
+      3
+    ]
+  },
+  "live_rust_sha256": {
+    "frontend": "92bf9a3a40b8c43f7c480f35b2ee391e76c75888f1f42b2df7e4cfd742127f85",
+    "matching": "92bf9a3a40b8c43f7c480f35b2ee391e76c75888f1f42b2df7e4cfd742127f85",
+    "history": "e67a6d4c3b3db6ae0d7eda5d02596593658e0fc2526b6da115901a5989730ae8",
+    "worker": "59747194f940ec7f0cc061284dc10daa39a068360d079578ac11efbd9b681954"
+  },
+  "results": {
+    "activities": {
+      "1": {
+        "combined": {
+          "successful": 1000,
+          "failed": 0,
+          "elapsed_seconds": 28.937284414,
+          "latency_ms": {
+            "p50": 3687.447874,
+            "p95": 5073.396761999999,
+            "p99": 5633.556199
+          },
+          "successful_workflows_per_second": 34.55749287642883,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 34.40861240356416,
+          "stack_cpu_ms_per_success": 43.876706,
+          "sdk_cpu_ms_per_success": 6.828394,
+          "peak_cgroup_mib": 341.2109375,
+          "peak_rss_bytes": {
+            "frontend": 68005888,
+            "matching": 68866048,
+            "history": 185417728,
+            "worker": 90185728
+          },
+          "backlog_activity_verification": null
+        },
+        "split": {
+          "successful": 1000,
+          "failed": 0,
+          "elapsed_seconds": 27.243822381,
+          "latency_ms": {
+            "p50": 3426.016278,
+            "p95": 4479.499,
+            "p99": 4630.359585
+          },
+          "successful_workflows_per_second": 36.70556891816347,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 37.0875064768314,
+          "stack_cpu_ms_per_success": 46.006349,
+          "sdk_cpu_ms_per_success": 6.689322000000001,
+          "peak_cgroup_mib": 356.00390625,
+          "peak_rss_bytes": {
+            "frontend": 69091328,
+            "matching": 70447104,
+            "history": 186290176,
+            "worker": 88829952
+          },
+          "backlog_activity_verification": null
+        }
+      },
+      "2": {
+        "combined": {
+          "successful": 1000,
+          "failed": 0,
+          "elapsed_seconds": 28.815523485,
+          "latency_ms": {
+            "p50": 3601.332841,
+            "p95": 5373.992313000001,
+            "p99": 5929.413509
+          },
+          "successful_workflows_per_second": 34.7035166833097,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 34.056573532118705,
+          "stack_cpu_ms_per_success": 44.123641,
+          "sdk_cpu_ms_per_success": 6.640244,
+          "peak_cgroup_mib": 345.859375,
+          "peak_rss_bytes": {
+            "frontend": 69066752,
+            "matching": 74227712,
+            "history": 180948992,
+            "worker": 90628096
+          },
+          "backlog_activity_verification": null
+        },
+        "split": {
+          "successful": 1000,
+          "failed": 0,
+          "elapsed_seconds": 27.152445365,
+          "latency_ms": {
+            "p50": 3439.404413,
+            "p95": 4853.1971220000005,
+            "p99": 5026.453153
+          },
+          "successful_workflows_per_second": 36.829095374555784,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 36.405408082434775,
+          "stack_cpu_ms_per_success": 45.818844000000006,
+          "sdk_cpu_ms_per_success": 6.59443,
+          "peak_cgroup_mib": 356.03515625,
+          "peak_rss_bytes": {
+            "frontend": 69693440,
+            "matching": 70823936,
+            "history": 188309504,
+            "worker": 89100288
+          },
+          "backlog_activity_verification": null
+        }
+      }
+    },
+    "backlog": {
+      "1": {
+        "combined": {
+          "successful": 384,
+          "failed": 0,
+          "elapsed_seconds": 8.524360893,
+          "latency_ms": {
+            "p50": 5484.453287,
+            "p95": 8226.818796,
+            "p99": 8512.75184
+          },
+          "successful_workflows_per_second": 45.04736540604839,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 58.967110296640456,
+          "stack_cpu_ms_per_success": 34.4875859375,
+          "sdk_cpu_ms_per_success": 4.064838541666667,
+          "peak_cgroup_mib": 262.7421875,
+          "peak_rss_bytes": {
+            "frontend": 66846720,
+            "matching": 86159360,
+            "history": 133152768,
+            "worker": 89337856
+          },
+          "backlog_activity_verification": {
+            "missing": 0,
+            "duplicates": 0,
+            "unexpected": 0
+          }
+        },
+        "split": {
+          "successful": 384,
+          "failed": 0,
+          "elapsed_seconds": 8.480092894,
+          "latency_ms": {
+            "p50": 5182.674317,
+            "p95": 8177.734507,
+            "p99": 8426.876044
+          },
+          "successful_workflows_per_second": 45.28252282138267,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 56.38431812244666,
+          "stack_cpu_ms_per_success": 34.9759765625,
+          "sdk_cpu_ms_per_success": 3.998213541666667,
+          "peak_cgroup_mib": 269.28515625,
+          "peak_rss_bytes": {
+            "frontend": 66035712,
+            "matching": 78028800,
+            "history": 144617472,
+            "worker": 88969216
+          },
+          "backlog_activity_verification": {
+            "missing": 0,
+            "duplicates": 0,
+            "unexpected": 0
+          }
+        }
+      },
+      "2": {
+        "combined": {
+          "successful": 384,
+          "failed": 0,
+          "elapsed_seconds": 8.879579018,
+          "latency_ms": {
+            "p50": 5684.348094999999,
+            "p95": 8578.610807000001,
+            "p99": 8827.951285
+          },
+          "successful_workflows_per_second": 43.245293411048515,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 55.569078908342114,
+          "stack_cpu_ms_per_success": 35.62540104166667,
+          "sdk_cpu_ms_per_success": 4.2322291666666665,
+          "peak_cgroup_mib": 274.55078125,
+          "peak_rss_bytes": {
+            "frontend": 67690496,
+            "matching": 89292800,
+            "history": 142401536,
+            "worker": 90050560
+          },
+          "backlog_activity_verification": {
+            "missing": 0,
+            "duplicates": 0,
+            "unexpected": 0
+          }
+        },
+        "split": {
+          "successful": 384,
+          "failed": 0,
+          "elapsed_seconds": 8.856860003,
+          "latency_ms": {
+            "p50": 5484.300725,
+            "p95": 8506.077001,
+            "p99": 8782.467796
+          },
+          "successful_workflows_per_second": 43.35622329696206,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 55.363798505878655,
+          "stack_cpu_ms_per_success": 35.4239140625,
+          "sdk_cpu_ms_per_success": 4.075572916666666,
+          "peak_cgroup_mib": 268.94140625,
+          "peak_rss_bytes": {
+            "frontend": 66928640,
+            "matching": 78204928,
+            "history": 143065088,
+            "worker": 89108480
+          },
+          "backlog_activity_verification": {
+            "missing": 0,
+            "duplicates": 0,
+            "unexpected": 0
+          }
+        }
+      }
+    },
+    "echo": {
+      "1": {
+        "combined": {
+          "successful": 6000,
+          "failed": 0,
+          "elapsed_seconds": 38.714288978,
+          "latency_ms": {
+            "p50": 780.201062,
+            "p95": 1578.792216,
+            "p99": 1690.854346
+          },
+          "successful_workflows_per_second": 154.98153675015428,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 154.57239491570348,
+          "stack_cpu_ms_per_success": 9.977538666666666,
+          "sdk_cpu_ms_per_success": 1.229076,
+          "peak_cgroup_mib": 380.34375,
+          "peak_rss_bytes": {
+            "frontend": 66736128,
+            "matching": 72110080,
+            "history": 193576960,
+            "worker": 90267648
+          },
+          "backlog_activity_verification": null
+        },
+        "split": {
+          "successful": 6000,
+          "failed": 0,
+          "elapsed_seconds": 37.727716465,
+          "latency_ms": {
+            "p50": 726.822235,
+            "p95": 1368.730681,
+            "p99": 1445.382223
+          },
+          "successful_workflows_per_second": 159.0342740612515,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 157.750423234605,
+          "stack_cpu_ms_per_success": 10.164388333333333,
+          "sdk_cpu_ms_per_success": 1.1927843333333334,
+          "peak_cgroup_mib": 385.03125,
+          "peak_rss_bytes": {
+            "frontend": 68575232,
+            "matching": 67850240,
+            "history": 196812800,
+            "worker": 88924160
+          },
+          "backlog_activity_verification": null
+        }
+      },
+      "2": {
+        "combined": {
+          "successful": 6000,
+          "failed": 0,
+          "elapsed_seconds": 38.926405178,
+          "latency_ms": {
+            "p50": 833.606993,
+            "p95": 1653.713282,
+            "p99": 1910.9563540000001
+          },
+          "successful_workflows_per_second": 154.13701759932906,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 150.48854380394798,
+          "stack_cpu_ms_per_success": 10.015438333333332,
+          "sdk_cpu_ms_per_success": 1.225854,
+          "peak_cgroup_mib": 378.97265625,
+          "peak_rss_bytes": {
+            "frontend": 68714496,
+            "matching": 70447104,
+            "history": 199745536,
+            "worker": 89845760
+          },
+          "backlog_activity_verification": null
+        },
+        "split": {
+          "successful": 6000,
+          "failed": 0,
+          "elapsed_seconds": 36.30502335,
+          "latency_ms": {
+            "p50": 716.878256,
+            "p95": 1354.368355,
+            "p99": 1416.378325
+          },
+          "successful_workflows_per_second": 165.26638592562702,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 167.02457511041746,
+          "stack_cpu_ms_per_success": 10.086180166666667,
+          "sdk_cpu_ms_per_success": 1.190492,
+          "peak_cgroup_mib": 382.2734375,
+          "peak_rss_bytes": {
+            "frontend": 68931584,
+            "matching": 67301376,
+            "history": 198893568,
+            "worker": 89493504
+          },
+          "backlog_activity_verification": null
+        }
+      }
+    },
+    "fixed-activities": {
+      "1": {
+        "combined": {
+          "successful": 400,
+          "failed": 0,
+          "elapsed_seconds": 50.134490185,
+          "latency_ms": {
+            "p50": 82.202724,
+            "p95": 408.27317899999997,
+            "p99": 434.428372
+          },
+          "successful_workflows_per_second": 7.978539295482417,
+          "target_rate": 8,
+          "middle_half_workflows_per_second": 8.014433520315624,
+          "stack_cpu_ms_per_success": 40.73096,
+          "sdk_cpu_ms_per_success": 7.187822500000001,
+          "peak_cgroup_mib": 204.45703125,
+          "peak_rss_bytes": {
+            "frontend": 58941440,
+            "matching": 57282560,
+            "history": 99201024,
+            "worker": 89141248
+          },
+          "backlog_activity_verification": null,
+          "observed_workflow_starts_per_second": 7.999896185487549,
+          "median_start_spacing_ms": 125.003324,
+          "maximum_start_spacing_ms": 125.985028
+        },
+        "split": {
+          "successful": 400,
+          "failed": 0,
+          "elapsed_seconds": 49.983389714,
+          "latency_ms": {
+            "p50": 65.436147,
+            "p95": 401.347051,
+            "p99": 438.233339
+          },
+          "successful_workflows_per_second": 8.00265852893852,
+          "target_rate": 8,
+          "middle_half_workflows_per_second": 8.041327110857384,
+          "stack_cpu_ms_per_success": 41.07113749999999,
+          "sdk_cpu_ms_per_success": 7.174077499999999,
+          "peak_cgroup_mib": 205.390625,
+          "peak_rss_bytes": {
+            "frontend": 57733120,
+            "matching": 56512512,
+            "history": 99721216,
+            "worker": 90509312
+          },
+          "backlog_activity_verification": null,
+          "observed_workflow_starts_per_second": 7.999872171426009,
+          "median_start_spacing_ms": 124.998099,
+          "maximum_start_spacing_ms": 126.00309
+        }
+      },
+      "2": {
+        "combined": {
+          "successful": 400,
+          "failed": 0,
+          "elapsed_seconds": 50.136143637,
+          "latency_ms": {
+            "p50": 81.819157,
+            "p95": 413.189772,
+            "p99": 444.36506399999996
+          },
+          "successful_workflows_per_second": 7.978276169306404,
+          "target_rate": 8,
+          "middle_half_workflows_per_second": 8.027349397742011,
+          "stack_cpu_ms_per_success": 42.833282499999996,
+          "sdk_cpu_ms_per_success": 7.457064999999999,
+          "peak_cgroup_mib": 202.99609375,
+          "peak_rss_bytes": {
+            "frontend": 58195968,
+            "matching": 52457472,
+            "history": 101867520,
+            "worker": 90439680
+          },
+          "backlog_activity_verification": null,
+          "observed_workflow_starts_per_second": 7.999892629330802,
+          "median_start_spacing_ms": 124.999904,
+          "maximum_start_spacing_ms": 125.950486
+        },
+        "split": {
+          "successful": 400,
+          "failed": 0,
+          "elapsed_seconds": 49.915369252,
+          "latency_ms": {
+            "p50": 82.369424,
+            "p95": 409.82255000000004,
+            "p99": 439.828196
+          },
+          "successful_workflows_per_second": 8.013563878102993,
+          "target_rate": 8,
+          "middle_half_workflows_per_second": 8.040066979775126,
+          "stack_cpu_ms_per_success": 43.375687500000005,
+          "sdk_cpu_ms_per_success": 7.578785,
+          "peak_cgroup_mib": 205.02734375,
+          "peak_rss_bytes": {
+            "frontend": 57479168,
+            "matching": 56717312,
+            "history": 98742272,
+            "worker": 89640960
+          },
+          "backlog_activity_verification": null,
+          "observed_workflow_starts_per_second": 7.999965294666849,
+          "median_start_spacing_ms": 124.986122,
+          "maximum_start_spacing_ms": 125.976987
+        }
+      }
+    },
+    "fixed-echo": {
+      "1": {
+        "combined": {
+          "successful": 1600,
+          "failed": 0,
+          "elapsed_seconds": 35.61634971,
+          "latency_ms": {
+            "p50": 77.80492,
+            "p95": 104.91853499999999,
+            "p99": 107.80218900000001
+          },
+          "successful_workflows_per_second": 44.923188732919705,
+          "target_rate": 45,
+          "middle_half_workflows_per_second": 45.062596700639496,
+          "stack_cpu_ms_per_success": 9.6720625,
+          "sdk_cpu_ms_per_success": 1.44324125,
+          "peak_cgroup_mib": 231.125,
+          "peak_rss_bytes": {
+            "frontend": 55508992,
+            "matching": 52453376,
+            "history": 139653120,
+            "worker": 82059264
+          },
+          "backlog_activity_verification": null,
+          "observed_workflow_starts_per_second": 44.99898859201032,
+          "median_start_spacing_ms": 22.240092,
+          "maximum_start_spacing_ms": 23.433068
+        },
+        "split": {
+          "successful": 1600,
+          "failed": 0,
+          "elapsed_seconds": 35.61137399,
+          "latency_ms": {
+            "p50": 78.076781,
+            "p95": 104.95777700000001,
+            "p99": 108.96151
+          },
+          "successful_workflows_per_second": 44.92946552551707,
+          "target_rate": 45,
+          "middle_half_workflows_per_second": 44.938405273115166,
+          "stack_cpu_ms_per_success": 9.82392875,
+          "sdk_cpu_ms_per_success": 1.4326274999999997,
+          "peak_cgroup_mib": 235.765625,
+          "peak_rss_bytes": {
+            "frontend": 58314752,
+            "matching": 57413632,
+            "history": 135393280,
+            "worker": 89366528
+          },
+          "backlog_activity_verification": null,
+          "observed_workflow_starts_per_second": 44.99911332370961,
+          "median_start_spacing_ms": 22.234683,
+          "maximum_start_spacing_ms": 23.305053
+        }
+      },
+      "2": {
+        "combined": {
+          "successful": 1600,
+          "failed": 0,
+          "elapsed_seconds": 35.599535252,
+          "latency_ms": {
+            "p50": 78.613158,
+            "p95": 104.54928,
+            "p99": 128.275856
+          },
+          "successful_workflows_per_second": 44.94440696132715,
+          "target_rate": 45,
+          "middle_half_workflows_per_second": 44.975372340919286,
+          "stack_cpu_ms_per_success": 9.053535625,
+          "sdk_cpu_ms_per_success": 1.3128556249999996,
+          "peak_cgroup_mib": 235.390625,
+          "peak_rss_bytes": {
+            "frontend": 56123392,
+            "matching": 56233984,
+            "history": 135585792,
+            "worker": 90656768
+          },
+          "backlog_activity_verification": null,
+          "observed_workflow_starts_per_second": 44.99902130716759,
+          "median_start_spacing_ms": 22.274818,
+          "maximum_start_spacing_ms": 23.258503
+        },
+        "split": {
+          "successful": 1600,
+          "failed": 0,
+          "elapsed_seconds": 35.600325295,
+          "latency_ms": {
+            "p50": 81.66667,
+            "p95": 107.940468,
+            "p99": 114.167059
+          },
+          "successful_workflows_per_second": 44.9434095543143,
+          "target_rate": 45,
+          "middle_half_workflows_per_second": 44.96426530185217,
+          "stack_cpu_ms_per_success": 10.367090624999998,
+          "sdk_cpu_ms_per_success": 1.5247875,
+          "peak_cgroup_mib": 241.2109375,
+          "peak_rss_bytes": {
+            "frontend": 58359808,
+            "matching": 57425920,
+            "history": 137904128,
+            "worker": 89579520
+          },
+          "backlog_activity_verification": null,
+          "observed_workflow_starts_per_second": 44.99943489068021,
+          "median_start_spacing_ms": 22.224336,
+          "maximum_start_spacing_ms": 23.258397
+        }
+      }
+    },
+    "lock-observer": {
+      "1": {
+        "combined": {
+          "successful": 1500,
+          "failed": 0,
+          "elapsed_seconds": 9.357951879,
+          "latency_ms": {
+            "p50": 745.1227719999999,
+            "p95": 1438.5902320000002,
+            "p99": 1494.560787
+          },
+          "successful_workflows_per_second": 160.29148465340168,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 165.54607461904556,
+          "stack_cpu_ms_per_success": 9.615887333333333,
+          "sdk_cpu_ms_per_success": 1.19565,
+          "peak_cgroup_mib": 275.09765625,
+          "peak_rss_bytes": {
+            "frontend": 66027520,
+            "matching": 62136320,
+            "history": 157659136,
+            "worker": 89796608
+          },
+          "backlog_activity_verification": null,
+          "lock_syscall_returns": {
+            "frontend": {
+              "0": 2,
+              "-11": 2
+            },
+            "matching": {
+              "0": 216,
+              "-11": 427
+            },
+            "history": {
+              "-11": 108,
+              "0": 21234
+            },
+            "worker": {}
+          },
+          "write_lock_eagain_pct": {
+            "frontend": 50.0,
+            "matching": 66.40746500777605,
+            "history": 0.5060444194545966
+          }
+        },
+        "split": {
+          "successful": 1500,
+          "failed": 0,
+          "elapsed_seconds": 9.834622106,
+          "latency_ms": {
+            "p50": 724.975957,
+            "p95": 1343.3415909999999,
+            "p99": 1445.0704560000001
+          },
+          "successful_workflows_per_second": 152.52238304966144,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 157.13515420699403,
+          "stack_cpu_ms_per_success": 10.212603333333332,
+          "sdk_cpu_ms_per_success": 1.2407573333333335,
+          "peak_cgroup_mib": 282.49609375,
+          "peak_rss_bytes": {
+            "frontend": 67293184,
+            "matching": 63729664,
+            "history": 158482432,
+            "worker": 90173440
+          },
+          "backlog_activity_verification": null,
+          "lock_syscall_returns": {
+            "frontend": {
+              "-11": 3
+            },
+            "matching": {
+              "0": 1252
+            },
+            "history": {
+              "0": 21305
+            },
+            "worker": {}
+          },
+          "write_lock_eagain_pct": {
+            "frontend": 100.0,
+            "matching": 0.0,
+            "history": 0.0
+          }
+        }
+      }
+    },
+    "recovery": {
+      "1": {
+        "combined": {
+          "successful": 24,
+          "failed": 0,
+          "elapsed_seconds": 0.202838635,
+          "latency_ms": {
+            "p50": 160.830594,
+            "p95": 199.621291,
+            "p99": 202.819956
+          },
+          "successful_workflows_per_second": 118.32065424814164,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 207.00650787059453,
+          "stack_cpu_ms_per_success": 7.708916666666666,
+          "sdk_cpu_ms_per_success": 3.0026666666666664,
+          "peak_cgroup_mib": 132.5078125,
+          "peak_rss_bytes": {
+            "frontend": 56201216,
+            "matching": 54562816,
+            "history": 52445184,
+            "worker": 90099712
+          },
+          "backlog_activity_verification": {
+            "missing": 0,
+            "duplicates": 0,
+            "unexpected": 0
+          },
+          "sigkill_wal_bytes": {
+            "before-kill": 1899352,
+            "after-kill": 1899352
+          },
+          "seeded_queue": {
+            "cadence.db": {
+              "tasks_by_type": {
+                "0": 24
+              },
+              "lease_ranges": [
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ],
+              "journal": "wal",
+              "inode": 10036780
+            }
+          },
+          "reopened_queue": {
+            "cadence.db": {
+              "tasks_by_type": {
+                "0": 24
+              },
+              "lease_ranges": [
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ],
+              "journal": "wal",
+              "inode": 10036780
+            }
+          },
+          "recovered_queue": {
+            "cadence.db": {
+              "tasks_by_type": {},
+              "lease_ranges": [
+                [
+                  0,
+                  2,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ],
+              "journal": "wal",
+              "inode": 10036780
+            }
+          }
+        },
+        "split": {
+          "successful": 24,
+          "failed": 0,
+          "elapsed_seconds": 0.174626169,
+          "latency_ms": {
+            "p50": 133.77914199999998,
+            "p95": 173.445529,
+            "p99": 173.786566
+          },
+          "successful_workflows_per_second": 137.4364457368357,
+          "target_rate": 0,
+          "middle_half_workflows_per_second": 207.2662754504203,
+          "stack_cpu_ms_per_success": 8.127374999999999,
+          "sdk_cpu_ms_per_success": 2.9933750000000003,
+          "peak_cgroup_mib": 134.99609375,
+          "peak_rss_bytes": {
+            "frontend": 54792192,
+            "matching": 56172544,
+            "history": 53268480,
+            "worker": 89608192
+          },
+          "backlog_activity_verification": {
+            "missing": 0,
+            "duplicates": 0,
+            "unexpected": 0
+          },
+          "sigkill_wal_bytes": {
+            "before-kill": 469712,
+            "after-kill": 469712
+          },
+          "seeded_queue": {
+            "cadence.db": {
+              "tasks_by_type": {},
+              "lease_ranges": [],
+              "journal": "wal",
+              "inode": 10036800
+            },
+            "cadence_matching.db": {
+              "tasks_by_type": {
+                "0": 24
+              },
+              "lease_ranges": [
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ],
+              "journal": "wal",
+              "inode": 10036789
+            }
+          },
+          "reopened_queue": {
+            "cadence.db": {
+              "tasks_by_type": {},
+              "lease_ranges": [],
+              "journal": "wal",
+              "inode": 10036800
+            },
+            "cadence_matching.db": {
+              "tasks_by_type": {
+                "0": 24
+              },
+              "lease_ranges": [
+                [
+                  0,
+                  1,
+                  1
+                ]
+              ],
+              "journal": "wal",
+              "inode": 10036789
+            }
+          },
+          "recovered_queue": {
+            "cadence.db": {
+              "tasks_by_type": {},
+              "lease_ranges": [],
+              "journal": "wal",
+              "inode": 10036800
+            },
+            "cadence_matching.db": {
+              "tasks_by_type": {
+                "0": 1
+              },
+              "lease_ranges": [
+                [
+                  0,
+                  2,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ],
+              "journal": "wal",
+              "inode": 10036789
+            }
+          }
+        }
+      }
+    }
+  },
+  "split_vs_combined_pct": {
+    "activities": {
+      "1": {
+        "successful_workflows_per_second": 6.2159487362574595,
+        "middle_half_workflows_per_second": 7.78553358051064,
+        "stack_cpu_ms_per_success": 4.853698452203781,
+        "peak_cgroup_mib": 4.3354321694333064
+      },
+      "2": {
+        "successful_workflows_per_second": 6.124966269681709,
+        "middle_half_workflows_per_second": 6.896861036536417,
+        "stack_cpu_ms_per_success": 3.8419381573701283,
+        "peak_cgroup_mib": 2.942173029139372
+      }
+    },
+    "backlog": {
+      "1": {
+        "successful_workflows_per_second": 0.5220225716079385,
+        "middle_half_workflows_per_second": -4.380055527904936,
+        "stack_cpu_ms_per_success": 1.4161345647244916,
+        "peak_cgroup_mib": 2.4902619606910203
+      },
+      "2": {
+        "successful_workflows_per_second": 0.256513199850783,
+        "middle_half_workflows_per_second": -0.3694148013539289,
+        "stack_cpu_ms_per_success": -0.5655711185707402,
+        "peak_cgroup_mib": -2.0431101942092855
+      }
+    },
+    "echo": {
+      "1": {
+        "successful_workflows_per_second": 2.6149807235623435,
+        "middle_half_workflows_per_second": 2.0560128609216743,
+        "stack_cpu_ms_per_success": 1.8727030073148354,
+        "peak_cgroup_mib": 1.2324377618930349
+      },
+      "2": {
+        "successful_workflows_per_second": 7.22043834741124,
+        "middle_half_workflows_per_second": 10.988232651126006,
+        "stack_cpu_ms_per_success": 0.7063278808066897,
+        "peak_cgroup_mib": 0.8709813743982942
+      }
+    },
+    "fixed-activities": {
+      "1": {
+        "successful_workflows_per_second": 0.3023013682436737,
+        "middle_half_workflows_per_second": 0.33556445971618665,
+        "stack_cpu_ms_per_success": 0.8351816406978685,
+        "peak_cgroup_mib": 0.45662100456620447
+      },
+      "2": {
+        "successful_workflows_per_second": 0.44229740921160055,
+        "middle_half_workflows_per_second": 0.15842816106512725,
+        "stack_cpu_ms_per_success": 1.266316677924495,
+        "peak_cgroup_mib": 1.0006350183770385
+      }
+    },
+    "fixed-echo": {
+      "1": {
+        "successful_workflows_per_second": 0.013972277512808162,
+        "middle_half_workflows_per_second": -0.2755975834001778,
+        "stack_cpu_ms_per_success": 1.570153728845325,
+        "peak_cgroup_mib": 2.007842076798272
+      },
+      "2": {
+        "successful_workflows_per_second": -0.002219201632147616,
+        "middle_half_workflows_per_second": -0.024695824601339567,
+        "stack_cpu_ms_per_success": 14.508751656897555,
+        "peak_cgroup_mib": 2.472618652505809
+      }
+    },
+    "lock-observer": {
+      "1": {
+        "successful_workflows_per_second": -4.846858596724191,
+        "middle_half_workflows_per_second": -5.080712684614674,
+        "stack_cpu_ms_per_success": 6.205521958763915,
+        "peak_cgroup_mib": 2.6893858714944985
+      }
+    },
+    "recovery": {
+      "1": {
+        "successful_workflows_per_second": 16.155921052130505,
+        "middle_half_workflows_per_second": 0.12548763925246398,
+        "stack_cpu_ms_per_success": 5.4282378630806205,
+        "peak_cgroup_mib": 1.8778373916632285
+      }
+    }
+  }
+}

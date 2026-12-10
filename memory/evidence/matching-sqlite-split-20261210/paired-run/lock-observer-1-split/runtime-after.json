@@ -1,0 +1,114 @@
+{
+  "frontend": {
+    "container_id": "0a29e7be2136805c8b750595e47cb603b67b92f89733ccb2e32a8b76d3ae5374",
+    "container_name": "matching-sqlite-split-frontend-1",
+    "resources": {
+      "pid": 56928,
+      "cpu_quota": 2.0,
+      "cpuset": "0-1",
+      "memory_events": {
+        "low": "0",
+        "high": "0",
+        "max": "0",
+        "oom": "0",
+        "oom_kill": "0",
+        "oom_group_kill": "0",
+        "sock_throttled": "0"
+      }
+    },
+    "pid": 56928,
+    "sha256": "92bf9a3a40b8c43f7c480f35b2ee391e76c75888f1f42b2df7e4cfd742127f85",
+    "database_fds": [
+      "cadence.db",
+      "cadence.db-shm",
+      "cadence.db-wal",
+      "cadence_visibility.db",
+      "cadence_visibility.db-shm",
+      "cadence_visibility.db-wal"
+    ]
+  },
+  "matching": {
+    "container_id": "52299b4649fca976e80cc23ae41d51db9a6e1dfb6a997cedfd95068602a6948e",
+    "container_name": "matching-sqlite-split-matching-1",
+    "resources": {
+      "pid": 56941,
+      "cpu_quota": 2.0,
+      "cpuset": "0-1",
+      "memory_events": {
+        "low": "0",
+        "high": "0",
+        "max": "0",
+        "oom": "0",
+        "oom_kill": "0",
+        "oom_group_kill": "0",
+        "sock_throttled": "0"
+      }
+    },
+    "pid": 56941,
+    "sha256": "92bf9a3a40b8c43f7c480f35b2ee391e76c75888f1f42b2df7e4cfd742127f85",
+    "database_fds": [
+      "cadence.db",
+      "cadence.db-shm",
+      "cadence.db-wal",
+      "cadence_matching.db",
+      "cadence_matching.db-shm",
+      "cadence_matching.db-wal",
+      "cadence_visibility.db",
+      "cadence_visibility.db-shm",
+      "cadence_visibility.db-wal"
+    ]
+  },
+  "history": {
+    "container_id": "e2d89055e65faff6c82866614103e57994fa5ccbf77a6d229841bcd716d43b4f",
+    "container_name": "matching-sqlite-split-history-1",
+    "resources": {
+      "pid": 56748,
+      "cpu_quota": 2.0,
+      "cpuset": "0-1",
+      "memory_events": {
+        "low": "0",
+        "high": "0",
+        "max": "0",
+        "oom": "0",
+        "oom_kill": "0",
+        "oom_group_kill": "0",
+        "sock_throttled": "0"
+      }
+    },
+    "pid": 56748,
+    "sha256": "e67a6d4c3b3db6ae0d7eda5d02596593658e0fc2526b6da115901a5989730ae8",
+    "database_fds": [
+      "cadence.db",
+      "cadence.db-shm",
+      "cadence.db-wal",
+      "cadence_visibility.db",
+      "cadence_visibility.db-shm",
+      "cadence_visibility.db-wal"
+    ]
+  },
+  "worker": {
+    "container_id": "d1eeaf0ae7c097b3b19a052d153ef8319f89ce4815c55d573333d9f3bc8d2cb1",
+    "container_name": "matching-sqlite-split-worker-1",
+    "resources": {
+      "pid": 56930,
+      "cpu_quota": 2.0,
+      "cpuset": "0-1",
+      "memory_events": {
+        "low": "0",
+        "high": "0",
+        "max": "0",
+        "oom": "0",
+        "oom_kill": "0",
+        "oom_group_kill": "0",
+        "sock_throttled": "0"
+      }
+    },
+    "pid": 56930,
+    "sha256": "59747194f940ec7f0cc061284dc10daa39a068360d079578ac11efbd9b681954",
+    "database_fds": [
+      "cadence.db",
+      "cadence.db-shm",
+      "cadence.db-wal"
+    ]
+  }
+}

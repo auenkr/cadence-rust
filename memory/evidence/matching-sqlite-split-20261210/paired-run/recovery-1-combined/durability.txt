@@ -1,0 +1,9 @@
+SQLite fixture task-store /cadence-data/cadence.db journal=wal synchronous=2
+SQLite fixture sql-pool /cadence-data/cadence.db journal=wal synchronous=2
+SQLite fixture sql-pool /cadence-data/cadence_visibility.db journal=wal synchronous=2
+SQLite fixture task-store /cadence-data/cadence.db journal=wal synchronous=2
+SQLite fixture sql-pool /cadence-data/cadence.db journal=wal synchronous=2
+SQLite fixture sql-pool /cadence-data/cadence_visibility.db journal=wal synchronous=2
+SQLite fixture task-store /cadence-data/cadence.db journal=wal synchronous=2
+SQLite fixture sql-pool /cadence-data/cadence.db journal=wal synchronous=2
+SQLite fixture sql-pool /cadence-data/cadence_visibility.db journal=wal synchronous=2

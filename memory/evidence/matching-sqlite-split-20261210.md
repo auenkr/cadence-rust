@@ -13,7 +13,7 @@ The experiment starts from origin/master `009acd3995e218517a4fd8d21c62fb1cc5e0a7
 
 | Run | Head | State |
 | --- | --- | --- |
-| Paired measurement and SIGKILL retry | `6a5c1861dc66772df19614df3c4edadc8fd05f6f` | [48606669647](https://github.com/auenkr/cadence-rust/actions/runs/48606669647), in progress |
+| Paired measurement and SIGKILL retry | `6a5c1861dc66772df19614df3c4edadc8fd05f6f` | [48606669647](https://github.com/auenkr/cadence-rust/actions/runs/48606669647), success |
 | First measurement and Matching SIGKILL | `182bdeb421c0af044fd63c4cdd24593bab83f414` | [48604605908](https://github.com/auenkr/cadence-rust/actions/runs/48604605908), combined recovery passed; split fixture setup left the workflow file read-only for the container |
 | Optimized fixture archive | `2838431345af7f98964d1d16f81500b9a5558cbb` | [48592652398](https://github.com/auenkr/cadence-rust/actions/runs/48592652398), build passed, superseded measurement job cancelled |
 | Superseded single-job benchmarks | `5ce80de3e`, `b94e07def` | [48589517082](https://github.com/auenkr/cadence-rust/actions/runs/48589517082), [48592530858](https://github.com/auenkr/cadence-rust/actions/runs/48592530858), cancelled before measurement |
@@ -42,3 +42,40 @@ The optimized fixture build finished after approximately 62 minutes. The measure
 The first paired measurement recovered 24 combined-file workflows with zero missing, duplicate, or unexpected activity invocations after Matching SIGKILL. During split setup, the host SQLite read opened the WAL sidecars under the runner account and History and Worker then reported a read-only workflow database. The fixture now aligns database and sidecar ownership with the container user in both arms. The retry reuses the same release archive. [First measurement artifact](https://github.com/auenkr/cadence-rust/actions/runs/48604605908/artifacts/16434091014)
 
 The first measurement archive verified against SHA-256 `a2be41c06cad2af45700b61fc3e182e201074b6223a3bb35e29e9e44d5048778`. [Retained recovery and startup evidence](matching-sqlite-split-20261210/setup-failure/)
+
+## Paired measurement result
+
+The AMD EPYC 9V45 runner completed 40,584 measured Go SDK workflows across 24 cells with zero SDK failures. Stack processes shared logical CPUs 0 and 1 with 896 MiB of aggregate container caps, and the Go SDK and collector used CPUs 2 and 3. SQLite was on ext4. The live Matching connection used `cadence.db` in the combined arm and `cadence_matching.db` in the split arm. Only Matching held the split file open, and History retained its workflow and visibility files. The relevant live connections reported `journal=wal synchronous=2`. All cells used the same process hashes and the same SDK driver.
+
+| Workload | Pair | Layout | Full workflows/s | Middle-half workflows/s | SDK p95 ms | SDK p99 ms | Stack CPU ms/success | Peak cgroup MiB |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| echo | 1 | combined | 154.98 | 154.57 | 1578.8 | 1690.9 | 9.98 | 380.34 |
+| echo | 1 | split | 159.03 | 157.75 | 1368.7 | 1445.4 | 10.16 | 385.03 |
+| echo | 2 | combined | 154.14 | 150.49 | 1653.7 | 1911.0 | 10.02 | 378.97 |
+| echo | 2 | split | 165.27 | 167.02 | 1354.4 | 1416.4 | 10.09 | 382.27 |
+| activities | 1 | combined | 34.56 | 34.41 | 5073.4 | 5633.6 | 43.88 | 341.21 |
+| activities | 1 | split | 36.71 | 37.09 | 4479.5 | 4630.4 | 46.01 | 356.00 |
+| activities | 2 | combined | 34.70 | 34.06 | 5374.0 | 5929.4 | 44.12 | 345.86 |
+| activities | 2 | split | 36.83 | 36.41 | 4853.2 | 5026.5 | 45.82 | 356.04 |
+| backlog | 1 | combined | 45.05 | 58.97 | 8226.8 | 8512.8 | 34.49 | 262.74 |
+| backlog | 1 | split | 45.28 | 56.38 | 8177.7 | 8426.9 | 34.98 | 269.29 |
+| backlog | 2 | combined | 43.25 | 55.57 | 8578.6 | 8828.0 | 35.63 | 274.55 |
+| backlog | 2 | split | 43.36 | 55.36 | 8506.1 | 8782.5 | 35.42 | 268.94 |
+| fixed-echo | 1 | combined | 44.92 | 45.06 | 104.9 | 107.8 | 9.67 | 231.12 |
+| fixed-echo | 1 | split | 44.93 | 44.94 | 105.0 | 109.0 | 9.82 | 235.77 |
+| fixed-echo | 2 | combined | 44.94 | 44.98 | 104.5 | 128.3 | 9.05 | 235.39 |
+| fixed-echo | 2 | split | 44.94 | 44.96 | 107.9 | 114.2 | 10.37 | 241.21 |
+| fixed-activities | 1 | combined | 7.98 | 8.01 | 408.3 | 434.4 | 40.73 | 204.46 |
+| fixed-activities | 1 | split | 8.00 | 8.04 | 401.3 | 438.2 | 41.07 | 205.39 |
+| fixed-activities | 2 | combined | 7.98 | 8.03 | 413.2 | 444.4 | 42.83 | 203.00 |
+| fixed-activities | 2 | split | 8.01 | 8.04 | 409.8 | 439.8 | 43.38 | 205.03 |
+
+The split improved saturated echo full throughput by 2.6% and 7.2% and middle-half throughput by 2.1% and 11.0%. Saturated activity throughput improved 6.2% and 6.1%, with middle-half gains of 7.8% and 6.9%. SDK p99 fell in both pairs for both saturated workloads. Stack CPU per success rose 0.7–1.9% on echo and 3.8–4.9% on activities. In the preseeded durable activity backlog, full drain throughput rose 0.3–0.5% while middle-half throughput fell 0.4–4.4%. Both fixed-rate echo arms averaged 45.00 actual starts/s, and both fixed-rate activity arms averaged 8.00. Fixed-rate p99 moved in both directions across the two pairs.
+
+The separate kernel-observer echo cells had 1,500 successes each. Matching received `EAGAIN` on 427 of 643 WAL write-lock calls in the combined arm (66.4%) and zero of 1,252 in the split arm. History went from 108 conflicts in 21,342 calls to none in 21,305. The observer arms are diagnostic. They ran at 160.29 and 152.52 workflows/s respectively, and the observer windows include SDK startup and tail-history collection around the measured workload. POSIX lock outcomes omit SQLite's in-process locking.
+
+Each recovery arm preserved 24 durable decision tasks and its database inode through Matching-only SIGKILL. The combined WAL was 1,899,352 bytes immediately before and after the kill, and the split WAL was 469,712 bytes at both points. The reopened queues initially retained range 1 and all 24 tasks. Both completed 24 Go SDK workflows and every indexed activity invocation occurred exactly once, with zero missing or unexpected invocations. The persisted decision range advanced to 2 after processing. The immediate post-drain snapshots still showed one physical decision-task row in the split file and zero in the combined file. Those snapshots precede an eventual cleanup check. The split arm's combined file had zero task or task-list rows.
+
+The launched release Matching SHA-256 was `92bf9a3a40b8c43f7c480f35b2ee391e76c75888f1f42b2df7e4cfd742127f85`. The benchmark SDK driver SHA-256 was `a9d66125d163af9098fb27eb1a5e5794037cbc2446653bca8b46c7d281d10f10`. The downloaded measurement archive verified against SHA-256 `743e9d413f735ace6cd6031e4d3b2d8bd3c0c27f2503621fa6701e1d72d109d5`. [Archive](https://github.com/auenkr/cadence-rust/actions/runs/48606669647/artifacts/16435557801) · [Retained measurement, routing and recovery evidence](matching-sqlite-split-20261210/paired-run/)
+
+The second WAL reduced measurable contention and improved throughput under two saturation shapes. The backlog, fixed-rate and CPU measurements limit the case for changing production topology. The branch retains the isolated evaluation and evidence, with an unchanged production Rust tree and no operator-facing switch. Migrating an existing combined database would require a separate ownership and data-transfer protocol.
