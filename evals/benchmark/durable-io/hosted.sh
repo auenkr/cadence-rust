@@ -20,3 +20,21 @@ cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinit
   lsblk -o NAME,MAJ:MIN,TYPE,FSTYPE,ROTA,SIZE,MOUNTPOINTS
   printf 'Probe CPU IDs: %s\n' "$cpus"
 } > "$evidence/source.txt"
+export GOMAXPROCS=2
+mount_type=$(findmnt -n -o FSTYPE -T "$data")
+case "$mount_type" in ext4|xfs) ;; *) exit 1 ;; esac
+device=$(findmnt -n -o MAJ:MIN -T "$data")
+export DURABLE_IO_DISK_STAT="/sys/dev/block/$device/stat"
+test -r "$DURABLE_IO_DISK_STAT"
+{
+  printf 'Block stat: %s\n' "$DURABLE_IO_DISK_STAT"
+  cat /sys/fs/cgroup/cpu.max
+  cat "$DURABLE_IO_DISK_STAT"
+} >> "$evidence/source.txt"
+
+taskset -c "$cpus" "$binary" faults "$data/faults" | tee "$evidence/faults.jsonl"
+command -v strace || (sudo apt-get update && sudo apt-get install -y strace)
+strace -f -qq -yy -s 0 -e trace=openat,fcntl,pwrite64,fdatasync,fsync \
+  -o "$evidence/syscalls.txt" taskset -c "$cpus" "$binary" trace "$data/trace"
+python3 "$probe/verify-trace.py" "$evidence/syscalls.txt" | tee "$evidence/syscall-summary.txt"
+taskset -c "$cpus" "$binary" measure "$data/measure" | tee "$evidence/measure.jsonl"

@@ -22,218 +22,237 @@ func must(err error) {
 	}
 }
 
-func opened(path string) *journal {
-	j, err := openJournal(path, true)
+func opened(path string, mode durability, shards int) *journal {
+	j, err := openJournal(path, true, mode, shards)
 	must(err)
 	return j
 }
 
-func reopened(path string, expected view) {
+func expected(ops ...operation) view {
+	v := newView(baseShards)
+	for _, op := range ops {
+		require(v.validate(op), "")
+		v.apply(op)
+	}
+	return v
+}
+
+func reopened(path string, mode durability, want view) {
 	for i := 0; i < 2; i++ {
-		j := opened(path)
-		require(j.state, expected)
+		j := opened(path, mode, baseShards)
+		require(j.state, want)
 		must(j.file.Close())
 	}
 }
 
-func fault(root string) {
+func faults(root string, mode durability) {
 	a := operation{appendNode, 1, 1, 0}
 	b := operation{appendNode, 1, 2, 0}
-	c := operation{appendNode, 1, 3, 0}
+	c := operation{appendNode, 1, 6, 0}
 	aMutation := operation{execution, 1, 1, 7}
 	bMutation := operation{execution, 1, 2, 7}
-	onlyA := newView()
-	onlyA.apply(a)
-
-	path := filepath.Join(root, "semantic")
-	j := opened(path)
+	renewB := operation{renew, 0, 2, 8}
 	frame := make([]byte, slot)
-	require(j.commit(aMutation, frame), "condition")
-	require(j.commit(a, frame), "ok")
-	require(j.commit(a, frame), "duplicate")
-	require(j.commit(b, frame), "ok")
-	require(j.commit(operation{renew, 0, 2, 8}, frame), "ok")
-	require(j.commit(bMutation, frame), "fence")
-	require(j.commit(aMutation, frame), "ok")
-	require(j.commit(aMutation, frame), "condition")
-	require(j.commit(operation{execution, 2, 1, 7}, frame), "condition")
-	require(j.state.workflows[2], workflowState{nodes: 2})
-	require(j.state.workflows[1], workflowState{nodes: 2, executed: 1})
-	require(j.syncs, uint64(4))
-	expected := j.state
-	must(j.file.Close())
-	reopened(path, expected)
-	emit("case", "ordering_fence_duplicate", "initial_b_retained", true, "mutation_b", "fence", "mutation_a", "ok")
 
-	path = filepath.Join(root, "write-eio")
-	j = opened(path)
-	write := j.write
-	hits := 0
-	j.write = func(op operation, data []byte, off int64) (int, error) {
-		if op == b {
-			hits++
-			return 0, knownUnwritten
+	pathA := filepath.Join(root, "fence-a")
+	pathB := filepath.Join(root, "fence-b")
+	ja, jb := opened(pathA, mode, baseShards), opened(pathB, mode, baseShards)
+	require(ja.commit(aMutation, frame), "condition")
+	require(ja.commit(a, frame), "ok")
+	require(ja.commit(a, frame), "duplicate")
+	require(jb.commit(b, frame), "ok")
+	require(jb.commit(renewB, frame), "ok")
+	require(jb.commit(bMutation, frame), "fence")
+	require(ja.commit(aMutation, frame), "ok")
+	require(ja.commit(aMutation, frame), "condition")
+	require(ja.commit(operation{execution, 2, 1, 7}, frame), "condition")
+	must(ja.file.Close())
+	must(jb.file.Close())
+	reopened(pathA, mode, expected(a, aMutation))
+	reopened(pathB, mode, expected(b, renewB))
+	jb = opened(pathB, mode, baseShards)
+	require(jb.commit(bMutation, frame), "fence")
+	bMutation.fence = 8
+	require(jb.commit(bMutation, frame), "ok")
+	must(jb.file.Close())
+	reopened(pathB, mode, expected(b, renewB, bMutation))
+	emit("case", "ordering_fence_duplicate", "arm", mode, "stale_fence_rejected_after_reopen", true)
+
+	for _, point := range []string{"certified_unwritten", "ambiguous_before_io", "ambiguous_after_durable_io", "short_retry", "short_eio", "full_before_ack"} {
+		pathA = filepath.Join(root, point+"-a")
+		pathB = filepath.Join(root, point+"-b")
+		ja, jb = opened(pathA, mode, baseShards), opened(pathB, mode, baseShards)
+		entered, release := make(chan struct{}), make(chan struct{})
+		pause := func() {
+			require(jb.state, expected())
+			close(entered)
+			<-release
 		}
-		return write(op, data, off)
-	}
-	require(j.share(a, b, c), []string{"ok", "write EIO", "ok"})
-	require(hits, 1)
-	require(j.syncs, uint64(1))
-	expected = newView()
-	expected.apply(a)
-	expected.apply(c)
-	require(j.state, expected)
-	must(j.file.Close())
-	reopened(path, expected)
-	emit("case", "targeted_b_write_eio", "arm", "shared", "statuses", []string{"ok", "write EIO", "ok"}, "syncs", 1)
-
-	path = filepath.Join(root, "short-retry")
-	j = opened(path)
-	write = j.write
-	hits = 0
-	j.write = func(op operation, data []byte, off int64) (int, error) {
-		if op == b && len(data) == slot {
-			hits++
-			return write(op, data[:137], off)
+		write := jb.write
+		flush := jb.flush
+		if mode == barrier && (point == "ambiguous_after_durable_io" || point == "full_before_ack") {
+			jb.flush = func() error {
+				must(flush())
+				pause()
+				if point == "ambiguous_after_durable_io" {
+					return syscall.EIO
+				}
+				return nil
+			}
+		} else {
+			jb.write = func(op operation, data []byte, off int64) (int, error) {
+				require(op, b)
+				switch point {
+				case "certified_unwritten":
+					pause()
+					return 0, knownUnwritten
+				case "ambiguous_before_io":
+					pause()
+					return -1, syscall.EIO
+				case "ambiguous_after_durable_io", "full_before_ack":
+					n, err := write(op, data, off)
+					must(err)
+					require(n, slot)
+					pause()
+					if point == "ambiguous_after_durable_io" {
+						return -1, syscall.EIO
+					}
+					return n, nil
+				case "short_retry", "short_eio":
+					if len(data) == slot {
+						return write(op, data[:137], off)
+					}
+					require(off, int64(137))
+					require(len(data), slot-137)
+					pause()
+					if point == "short_eio" {
+						return -1, syscall.EIO
+					}
+					return write(op, data, off)
+				}
+				panic(point)
+			}
 		}
-		return write(op, data, off)
+		result := make(chan string, 1)
+		go func() { result <- jb.commit(b, make([]byte, slot)) }()
+		<-entered
+		require(ja.commit(a, frame), "ok")
+		require(len(result), 0)
+		close(release)
+		status := <-result
+		wantStatus, wantB := "ok", expected(b)
+		switch point {
+		case "certified_unwritten":
+			wantStatus, wantB = "write EIO", expected()
+		case "ambiguous_before_io", "short_eio":
+			wantStatus, wantB = "unknown write", expected()
+		case "ambiguous_after_durable_io":
+			wantStatus = "unknown write"
+			if mode == barrier {
+				wantStatus = "unknown sync"
+			}
+		}
+		require(status, wantStatus)
+		if status == "ok" {
+			require(jb.state, wantB)
+			if point == "short_retry" {
+				require(jb.writes, uint64(2))
+			}
+			require(jb.bytes, uint64(slot))
+		} else {
+			require(jb.state, expected())
+			if status == "write EIO" {
+				jb.write = write
+				require(jb.commit(c, frame), "ok")
+				wantB = expected(c)
+			} else {
+				require(jb.commit(c, frame), "stopped")
+			}
+		}
+		if point == "short_eio" {
+			info, err := jb.file.Stat()
+			must(err)
+			require(info.Size(), int64(137))
+		}
+		must(ja.file.Close())
+		must(jb.file.Close())
+		reopened(pathA, mode, expected(a))
+		reopened(pathB, mode, wantB)
+		jb = opened(pathB, mode, baseShards)
+		retry := jb.commit(b, frame)
+		_, present := wantB.workflows[b.workflow]
+		if present {
+			require(retry, "duplicate")
+		} else {
+			require(retry, "ok")
+		}
+		must(jb.file.Close())
+		emit("case", point, "arm", mode, "a_acknowledged_while_b_blocked", true, "b_result", status, "b_recovered_before_retry", present, "b_retry", retry)
 	}
-	require(j.share(a, b), []string{"ok", "ok"})
-	require(hits, 1)
-	expected = newView()
-	expected.apply(a)
-	expected.apply(b)
-	must(j.file.Close())
-	reopened(path, expected)
-	emit("case", "short_write_retry", "arm", "shared", "statuses", []string{"ok", "ok"})
 
-	path = filepath.Join(root, "partial-then-eio")
-	j = opened(path)
-	write = j.write
-	hits = 0
-	j.write = func(op operation, data []byte, off int64) (int, error) {
-		if op == b {
-			hits++
-			if len(data) == slot {
-				return write(op, data[:137], off)
+	// Two independent requests can still share a filesystem/device failure.
+	// Supply identical EIO results with different durable outcomes.
+	for _, keepA := range []bool{false, true} {
+		pathA = filepath.Join(root, fmt.Sprintf("shared-error-%t-a", keepA))
+		pathB = filepath.Join(root, fmt.Sprintf("shared-error-%t-b", keepA))
+		ja, jb = opened(pathA, mode, baseShards), opened(pathB, mode, baseShards)
+		realWrite, realFlush := ja.write, ja.flush
+		ja.write = func(op operation, data []byte, off int64) (int, error) {
+			if keepA {
+				n, err := realWrite(op, data, off)
+				must(err)
+				require(n, slot)
+				if mode == barrier {
+					must(realFlush())
+				}
 			}
 			return -1, syscall.EIO
 		}
-		return write(op, data, off)
-	}
-	require(j.share(a, b, c), []string{"ok", "unknown write", "stopped"})
-	require(hits, 2)
-	require(j.state, onlyA)
-	info, err := j.file.Stat()
-	must(err)
-	require(info.Size(), int64(slot+137))
-	must(j.file.Close())
-	reopened(path, onlyA)
-	j = opened(path)
-	require(j.commit(b, frame), "ok")
-	must(j.file.Close())
-	expected = newView()
-	expected.apply(a)
-	expected.apply(b)
-	reopened(path, expected)
-	emit("case", "partial_b_then_eio", "arm", "shared", "statuses", []string{"ok", "unknown write", "stopped"}, "b_retry", "ok")
-
-	// The injector delivers the same file-level EIO in two worlds. In the first,
-	// an independent A reached storage and B's frame was lost. In the second,
-	// neither frame reached storage. The writer has the same inputs in both.
-	for _, keepA := range []bool{true, false} {
-		path = filepath.Join(root, fmt.Sprintf("shared-sync-eio-%t", keepA))
-		j = opened(path)
-		realFlush := j.flush
-		j.flush = func() error {
-			require(j.state, newView())
-			end := int64(0)
-			if keepA {
-				end = slot
-			}
-			must(j.file.Truncate(end))
-			must(realFlush())
-			return syscall.EIO
-		}
-		statuses := j.share(a, b)
-		require(statuses, []string{"unknown sync", "unknown sync"})
-		require(j.commit(c, frame), "stopped")
-		require(j.state, newView())
-		must(j.file.Close())
-		expected = newView()
-		if keepA {
-			expected = onlyA
-		}
-		reopened(path, expected)
-		emit("case", "sync_eio_counterexample", "arm", "shared", "statuses", statuses, "a_recovered", keepA, "b_recovered", false)
-	}
-
-	for _, kind := range []string{"write", "sync"} {
-		pathA := filepath.Join(root, "isolated-"+kind+"-a")
-		pathB := filepath.Join(root, "isolated-"+kind+"-b")
-		ja, jb := opened(pathA), opened(pathB)
-		bReachedFault, aAcknowledged := make(chan struct{}), make(chan struct{})
-		awaitA := func() {
-			close(bReachedFault)
-			<-aAcknowledged
-		}
-		if kind == "write" {
-			jb.write = func(op operation, data []byte, off int64) (int, error) {
-				require(op, b)
-				awaitA()
-				return -1, syscall.EIO
-			}
-		} else {
-			flush := jb.flush
-			jb.flush = func() error {
-				require(jb.state, newView())
-				awaitA()
-				// Keep the complete frame, modeling an ambiguous failure after data landed.
-				must(flush())
-				return syscall.EIO
-			}
-		}
-		bResult := make(chan string, 1)
-		go func() { bResult <- jb.commit(b, make([]byte, slot)) }()
-		<-bReachedFault
-		require(ja.commit(a, frame), "ok")
-		close(aAcknowledged)
-		status := <-bResult
-		require(status, "unknown "+kind)
-		require(jb.state, newView())
+		jb.write = func(operation, []byte, int64) (int, error) { return -1, syscall.EIO }
+		var aResult, bResult string
+		ended := make(chan struct{})
+		go func() {
+			aResult = ja.commit(a, make([]byte, slot))
+			close(ended)
+		}()
+		bResult = jb.commit(b, frame)
+		<-ended
+		require(aResult, "unknown write")
+		require(bResult, "unknown write")
 		must(ja.file.Close())
 		must(jb.file.Close())
-		reopened(pathA, onlyA)
-		expected = newView()
-		if kind == "sync" {
-			expected.apply(b)
+		wantA := expected()
+		if keepA {
+			wantA = expected(a)
 		}
-		reopened(pathB, expected)
-		emit("case", "targeted_b_"+kind+"_eio", "arm", "independent_files", "statuses", []string{"ok", status}, "b_recovered", kind == "sync")
+		reopened(pathA, mode, wantA)
+		reopened(pathB, mode, expected())
+		emit("case", "shared_device_eio_model", "arm", mode, "a_result", aResult, "b_result", bResult, "a_recovered", keepA)
 	}
 
 	for _, corrupt := range []int64{header, slot + header} {
-		path = filepath.Join(root, fmt.Sprintf("damaged-slot-%d", corrupt))
-		j = opened(path)
+		path := filepath.Join(root, fmt.Sprintf("damaged-slot-%d", corrupt))
+		j := opened(path, mode, baseShards)
 		require(j.commit(a, frame), "ok")
-		require(j.commit(b, frame), "ok")
-		_, err = j.file.WriteAt([]byte{0}, corrupt)
+		require(j.commit(operation{appendNode, 1, 5, 0}, frame), "ok")
+		_, err := j.file.WriteAt([]byte{0}, corrupt)
 		must(err)
+		must(j.flush())
 		must(j.file.Close())
-		j, err = openJournal(path, true)
+		j, err = openJournal(path, true, mode, baseShards)
 		if err == nil {
 			j.file.Close()
 			panic("corrupt complete slot must fail closed")
 		}
-		emit("case", "corrupt_complete_slot", "tail", corrupt >= slot, "action", "fail_closed")
+		emit("case", "torn_complete_slot", "arm", mode, "tail", corrupt >= slot, "action", "fail_closed")
 	}
 }
 
-func crashChild(path, point string) {
-	j := opened(path)
+func crashChild(path string, mode durability, point string) {
+	j := opened(path, mode, baseShards)
 	frame := make([]byte, slot)
 	a := operation{appendNode, 1, 1, 0}
-	b := operation{appendNode, 1, 2, 0}
+	b := operation{appendNode, 1, 5, 0}
 	require(j.commit(a, frame), "ok")
 	fmt.Println("ack-a")
 
@@ -242,30 +261,44 @@ func crashChild(path, point string) {
 		must(syscall.Kill(os.Getpid(), syscall.SIGSTOP))
 		panic("child must be killed at checkpoint")
 	}
+	write, flush := j.write, j.flush
 	switch point {
 	case "before_write":
 		stop()
 	case "partial_tail":
-		write := j.write
 		j.write = func(op operation, data []byte, off int64) (int, error) {
 			n, err := write(op, data[:137], off)
 			must(err)
 			require(n, 137)
 			stop()
-			return 0, nil
+			return n, nil
 		}
 	case "complete_before_sync":
+		require(mode, barrier)
 		j.flush = func() error {
 			stop()
 			return nil
 		}
-	case "after_sync_before_ack":
-		flush := j.flush
-		j.flush = func() error {
-			must(flush())
-			stop()
-			return nil
+	case "after_durable_io_before_ack":
+		if mode == dsync {
+			j.write = func(op operation, data []byte, off int64) (int, error) {
+				n, err := write(op, data, off)
+				must(err)
+				require(n, slot)
+				stop()
+				return n, nil
+			}
+		} else {
+			j.flush = func() error {
+				must(flush())
+				stop()
+				return nil
+			}
 		}
+	case "after_ack":
+		require(j.commit(b, frame), "ok")
+		fmt.Println("ack-b")
+		stop()
 	default:
 		panic(point)
 	}
@@ -273,10 +306,14 @@ func crashChild(path, point string) {
 	panic("missed checkpoint")
 }
 
-func crashes(root string) {
-	for _, point := range []string{"before_write", "partial_tail", "complete_before_sync", "after_sync_before_ack"} {
+func crashes(root string, mode durability) {
+	points := []string{"before_write", "partial_tail", "after_durable_io_before_ack", "after_ack"}
+	if mode == barrier {
+		points = append(points, "complete_before_sync")
+	}
+	for _, point := range points {
 		path := filepath.Join(root, "kill-"+point)
-		child := exec.Command(os.Args[0], "child", path, point)
+		child := exec.Command(os.Args[0], "child", path, string(mode), point)
 		child.Stderr = os.Stderr
 		out, err := child.StdoutPipe()
 		must(err)
@@ -285,6 +322,10 @@ func crashes(root string) {
 		lines := bufio.NewScanner(out)
 		require(lines.Scan(), true)
 		require(lines.Text(), "ack-a")
+		if point == "after_ack" {
+			require(lines.Scan(), true)
+			require(lines.Text(), "ack-b")
+		}
 		require(lines.Scan(), true)
 		require(lines.Text(), point)
 		var status syscall.WaitStatus
@@ -294,20 +335,34 @@ func crashes(root string) {
 		must(child.Process.Kill())
 		err = child.Wait()
 		require(err.(*exec.ExitError).Sys().(syscall.WaitStatus).Signal(), syscall.SIGKILL)
-		expected := newView()
-		expected.apply(operation{appendNode, 1, 1, 0})
-		if point == "complete_before_sync" || point == "after_sync_before_ack" {
-			expected.apply(operation{appendNode, 1, 2, 0})
+		a := operation{appendNode, 1, 1, 0}
+		b := operation{appendNode, 1, 5, 0}
+		keptB := point == "complete_before_sync" || point == "after_durable_io_before_ack" || point == "after_ack"
+		want := expected(a)
+		if keptB {
+			want.apply(b)
 		}
-		reopened(path, expected)
-		j := opened(path)
-		retry := j.commit(operation{appendNode, 1, 2, 0}, make([]byte, slot))
-		if _, present := expected.workflows[2]; present {
+		reopened(path, mode, want)
+		j := opened(path, mode, baseShards)
+		retry := j.commit(b, make([]byte, slot))
+		if keptB {
 			require(retry, "duplicate")
 		} else {
 			require(retry, "ok")
 		}
 		must(j.file.Close())
-		emit("case", "sigkill", "point", point, "acknowledged", []string{"a"}, "b_recovered", retry == "duplicate", "b_retry", retry)
+		reopened(path, mode, expected(a, b))
+		emit("case", "sigkill", "arm", mode, "point", point, "a_recovered", true, "b_acknowledged", point == "after_ack", "b_recovered", keptB, "b_retry", retry)
+	}
+}
+
+func trace(root string) {
+	for _, mode := range []durability{barrier, dsync} {
+		path := filepath.Join(root, "trace-"+string(mode))
+		j := opened(path, mode, baseShards)
+		frame := make([]byte, slot)
+		require(j.commit(operation{appendNode, 1, 1, 0}, frame), "ok")
+		require(j.commit(operation{execution, 1, 1, 7}, frame), "ok")
+		must(j.file.Close())
 	}
 }
