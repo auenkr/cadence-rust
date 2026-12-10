@@ -221,13 +221,18 @@ fn eligible_timeout(metadata: &MetadataMap) -> Option<Option<Duration>> {
                 }
                 timeout = Some(duration);
             }
-            "rpc-service"
+            // The Frontend also forwards these two TChannel transport
+            // headers as ordinary gRPC metadata.
+            "as"
+            | "cn"
+            | "rpc-service"
             | "rpc-caller"
             | "rpc-encoding"
             | "cadence-caller-type"
             | "cadence-client-name"
             | "cadence-client-library-version"
             | "cadence-client-feature-version"
+            | "cadence-client-feature-flags"
             | "content-type"
             | "te"
             | "user-agent" => {}
