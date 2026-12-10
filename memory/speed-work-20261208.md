@@ -1316,8 +1316,18 @@ for echo, 1.24% for ten activities and 3.37% for 400-activity replay.
 Repeated-batch counts still need the route diagnostic. These CPU
 measurements put the next high-impact effort across service boundaries
 and the durable execution path.
-[Decision-history source audit and stock profile](https://github.com/auenkr/cadence-rust/blob/2012fe6ff/memory/evidence/decision-history-read-dedup-20261211.md) ·
+[Decision-history source audit and stock profile](evidence/decision-history-read-dedup-20261211.md) ·
 [Repeated-batch diagnostic](https://github.com/auenkr/cadence-rust/actions/runs/48668314260)
+
+The repeat diagnostic then completed 2,332 workflows. Each echo
+reread three events. Ten-activity workflows reread 70.9% of their
+decision batches, and the long replay shape reread 96.3%. Every
+measured decision page still contained newly seen batches. All 32
+post-close replay queries repeated their entire page, while the
+close-only SDK result pages contained no repeats when read. The
+CPU profile and diagnostic together completed 10,196 workflows.
+The measured CPU ceiling and the need for a new committed range and
+cursor contract led to stopping before a runtime cache prototype.
 
 The compact-to-frozen comparison was dispatched at `a4b4975f9` on
 `t3/compact-peer-pool-frozen-comparison`. Four alternating c128 pairs
@@ -1332,3 +1342,20 @@ backend change. The separate SQLite-to-SQLite pairs isolate the pool
 within the compact package.
 [Frozen control comparison](https://github.com/auenkr/cadence-rust/actions/runs/48673832392) ·
 [Frozen executable inputs](https://github.com/auenkr/cadence-rust/actions/runs/48492606403/artifacts/16379603282)
+
+The compact peer-pool package and its native recovery job passed
+at `cbfaef1cf`, Rust tree `a9204b143dbbbaa65440cdf9fc93e4400c2ba367`.
+The single hard-linked ELF is 46,683,920 installed bytes (44.52 MiB)
+and the tool-free archive is 14,190,520 bytes (13.53 MiB). Relative
+to the compact History adapter control, these are increases of
+15,104 and 9,876 bytes. The installed package still exceeds the
+earlier 35,578,183-byte footprint target. ELF SHA-256 is
+`8867b7f47225668d63d6f9d445f099006b85bd2506d6fdddc62c01f7b51e4f57`
+and archive SHA-256 is
+`ddb2a2a2b79402155fc08711d121ddb5def08837a25e64310d981c367cc45222`.
+Native recovery killed all four services, kept both database inodes
+and WAL mode, resumed the original signal-counter run from one to
+two completed decisions, and then completed 20 fresh SDK echoes.
+Both compact performance comparisons are in flight.
+[Size and hashes](https://github.com/auenkr/cadence-rust/actions/runs/48669912655/artifacts/16469210915) ·
+[Native recovery](https://github.com/auenkr/cadence-rust/actions/runs/48669912655/artifacts/16469086411)

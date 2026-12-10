@@ -1,0 +1,646 @@
+{
+  "run_id": 48666434549,
+  "conclusion": "success",
+  "head": "1632eca86c7128d51a3fd9dae4de6df8b0aa3f50",
+  "artifact_id": 16465796133,
+  "artifact_sha256": "bbc859bd0e004fa2ffbbe2aaec40adc8fd6ec16e4a46b6c61e94e68e3cb3c39a",
+  "source_trees": {
+    "rust": "cfe29815aab3dab05b81c2a77f2b0819e584e8b6",
+    "go": "1942827eba428917911824b8b701d0ff9861fb73",
+    "go-overlay": "1d104a2efe6ef478c8a9d0f5e9844d57e3195d9d",
+    "sdk_driver_tree": "ca0ec6f7d537265aa50349cf03075e7f05963d88"
+  },
+  "conditions": {
+    "mount": {
+      "target": "/",
+      "source": "/dev/sda1",
+      "fstype": "ext4",
+      "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+    },
+    "cpus": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "runner_cpu": "Intel Xeon Platinum 8370C",
+  "cells": [
+    {
+      "cell": "echo",
+      "shape": "echo",
+      "requests": 6000,
+      "failed": 0,
+      "wp_s": 127.63660175086821,
+      "latency_ms": {
+        "p50": 882.430299,
+        "p95": 1679.736835,
+        "p99": 1837.365496
+      },
+      "middle_half_wp_s": 125.68454304221149,
+      "stack_cpu_ms": 13.798711333333333,
+      "cpu_ms": {
+        "frontend": {
+          "usage": 4.023742,
+          "user": 2.9184401666666666,
+          "system": 1.1053016666666666
+        },
+        "history": {
+          "usage": 7.314931166666666,
+          "user": 4.8252225,
+          "system": 2.4897085000000003
+        },
+        "matching": {
+          "usage": 2.4324285,
+          "user": 1.5414305,
+          "system": 0.8909981666666666
+        },
+        "worker": {
+          "usage": 0.027609666666666664,
+          "user": 0.013851666666666667,
+          "system": 0.013758166666666667
+        }
+      },
+      "stack_cpu_ceiling_at_observed_cost": 144.94107106716777,
+      "stack_cpu_cores": 1.7612206231278582,
+      "sdk_cpu_ms": 1.7783333333333333,
+      "sdk_cpu_share": 0.11349021172348031,
+      "peak_cgroup_bytes": {
+        "frontend": 32333824,
+        "history": 252043264,
+        "matching": 40849408,
+        "worker": 70397952
+      },
+      "peak_tmpfs_bytes": 0,
+      "peak_stack_bytes": 385650688,
+      "peak_stack_plus_tmpfs_upper_bound_bytes": 385650688,
+      "peak_stack_excluding_shmem_plus_tmpfs_bytes": 385650688,
+      "live": {
+        "frontend": {
+          "pid": 3579,
+          "sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "history": {
+          "pid": 3374,
+          "sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "matching": {
+          "pid": 3565,
+          "sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "worker": {
+          "pid": 3567,
+          "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        }
+      },
+      "driver": {
+        "pid": 3928,
+        "sha256": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970",
+        "affinity": [
+          2,
+          3
+        ],
+        "cgroup": "/sys/fs/cgroup/system.slice/hosted-compute-agent.service",
+        "GOMAXPROCS": "2",
+        "clock_ticks_per_sec": 100
+      },
+      "command": [
+        "taskset",
+        "-c",
+        "2,3",
+        "/home/runner/work/_temp/bundle/cadence-benchmark",
+        "-endpoint",
+        "127.0.0.1:7933",
+        "-domain",
+        "benchmark",
+        "-label",
+        "echo",
+        "-shape",
+        "echo",
+        "-payload-bytes",
+        "1024",
+        "-sticky=false",
+        "-concurrency",
+        "128",
+        "-warmup",
+        "200",
+        "-requests",
+        "6000",
+        "-measurement-start-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo/start",
+        "-collector-ready-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo/ready",
+        "-measurement-end-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo/end",
+        "-output",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo/sdk.json"
+      ],
+      "databases": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 2049,
+          "inode": 8544755
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 2049,
+          "inode": 8546838
+        }
+      },
+      "perf": {
+        "frontend": {
+          "samples": 2266,
+          "period_ns": 23360823948,
+          "leaf_kernel_ns": 6350515248,
+          "leaf_unresolved_ns": 61855668,
+          "inclusive_tchannel_ns": 2381443218,
+          "inclusive_http2_rpc_ns": 2927834952,
+          "leaf_http2_rpc_ns": 2051546322,
+          "inclusive_scheduler_mutex_ns": 2556700944,
+          "leaf_scheduler_mutex_ns": 577319568,
+          "leaf_tchannel_ns": 659793792,
+          "inclusive_sqlite_vm_btree_pager_ns": 845360796,
+          "inclusive_sqlite_without_sync_ns": 845360796,
+          "inclusive_branch_read_ns": 371134008,
+          "inclusive_branch_select_ns": 402061842,
+          "leaf_sqlite_vm_btree_pager_ns": 175257726,
+          "leaf_branch_select_ns": 30927834,
+          "inclusive_history_decode_ns": 113402058,
+          "leaf_branch_read_ns": 10309278,
+          "represented_fraction_of_cgroup_cpu": 0.9676243302875781
+        },
+        "matching": {
+          "samples": 1327,
+          "period_ns": 13680411906,
+          "leaf_kernel_ns": 5103092610,
+          "leaf_unresolved_ns": 123711336,
+          "inclusive_http2_rpc_ns": 3649484412,
+          "inclusive_scheduler_mutex_ns": 2134020546,
+          "leaf_scheduler_mutex_ns": 412371120,
+          "leaf_http2_rpc_ns": 2164948380,
+          "inclusive_tchannel_ns": 41237112,
+          "inclusive_sqlite_vm_btree_pager_ns": 41237112,
+          "inclusive_sqlite_without_sync_ns": 41237112,
+          "inclusive_sqlite_sync_ns": 30927834,
+          "leaf_tchannel_ns": 20618556,
+          "leaf_sqlite_vm_btree_pager_ns": 10309278,
+          "represented_fraction_of_cgroup_cpu": 0.9373630719258552
+        },
+        "history": {
+          "samples": 3963,
+          "period_ns": 40855668714,
+          "leaf_kernel_ns": 12958762446,
+          "leaf_unresolved_ns": 639175236,
+          "inclusive_scheduler_mutex_ns": 6546391530,
+          "inclusive_sqlite_vm_btree_pager_ns": 3701030802,
+          "inclusive_sqlite_without_sync_ns": 3670102968,
+          "inclusive_sqlite_sync_ns": 2711340114,
+          "inclusive_http2_rpc_ns": 4999999830,
+          "leaf_http2_rpc_ns": 3051546288,
+          "leaf_scheduler_mutex_ns": 999999966,
+          "leaf_sqlite_vm_btree_pager_ns": 1432989642,
+          "leaf_sqlite_sync_ns": 72164946,
+          "represented_fraction_of_cgroup_cpu": 0.930873847457257
+        },
+        "worker": {
+          "samples": 13,
+          "period_ns": 134020614,
+          "leaf_kernel_ns": 51546390,
+          "leaf_unresolved_ns": 0,
+          "inclusive_scheduler_mutex_ns": 41237112,
+          "leaf_scheduler_mutex_ns": 10309278,
+          "represented_fraction_of_cgroup_cpu": 0.8090198722669596
+        }
+      }
+    },
+    {
+      "cell": "activities",
+      "shape": "activities",
+      "requests": 1800,
+      "failed": 0,
+      "wp_s": 26.07126234349112,
+      "latency_ms": {
+        "p50": 4871.7431050000005,
+        "p95": 7149.427435,
+        "p99": 8573.295263
+      },
+      "middle_half_wp_s": 26.558100739139565,
+      "stack_cpu_ms": 67.76502444444444,
+      "cpu_ms": {
+        "frontend": {
+          "usage": 19.104657222222222,
+          "user": 14.328887222222221,
+          "system": 4.7757700000000005
+        },
+        "history": {
+          "usage": 30.06714222222222,
+          "user": 19.763838333333332,
+          "system": 10.30330388888889
+        },
+        "matching": {
+          "usage": 18.45508611111111,
+          "user": 8.213334999999999,
+          "system": 10.241751666666667
+        },
+        "worker": {
+          "usage": 0.1381388888888889,
+          "user": 0.057175,
+          "system": 0.08096333333333333
+        }
+      },
+      "stack_cpu_ceiling_at_observed_cost": 29.51375014465837,
+      "stack_cpu_cores": 1.7667197300041997,
+      "sdk_cpu_ms": 10.261111111111111,
+      "sdk_cpu_share": 0.13376005985674472,
+      "peak_cgroup_bytes": {
+        "frontend": 33333248,
+        "history": 269201408,
+        "matching": 44130304,
+        "worker": 70987776
+      },
+      "peak_tmpfs_bytes": 0,
+      "peak_stack_bytes": 406589440,
+      "peak_stack_plus_tmpfs_upper_bound_bytes": 406589440,
+      "peak_stack_excluding_shmem_plus_tmpfs_bytes": 406589440,
+      "live": {
+        "frontend": {
+          "pid": 5264,
+          "sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "history": {
+          "pid": 5064,
+          "sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "matching": {
+          "pid": 5259,
+          "sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "worker": {
+          "pid": 5252,
+          "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        }
+      },
+      "driver": {
+        "pid": 5615,
+        "sha256": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970",
+        "affinity": [
+          2,
+          3
+        ],
+        "cgroup": "/sys/fs/cgroup/system.slice/hosted-compute-agent.service",
+        "GOMAXPROCS": "2",
+        "clock_ticks_per_sec": 100
+      },
+      "command": [
+        "taskset",
+        "-c",
+        "2,3",
+        "/home/runner/work/_temp/bundle/cadence-benchmark",
+        "-endpoint",
+        "127.0.0.1:7933",
+        "-domain",
+        "benchmark",
+        "-label",
+        "activities",
+        "-shape",
+        "activities",
+        "-payload-bytes",
+        "1024",
+        "-sticky=false",
+        "-concurrency",
+        "128",
+        "-warmup",
+        "100",
+        "-requests",
+        "1800",
+        "-measurement-start-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities/start",
+        "-collector-ready-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities/ready",
+        "-measurement-end-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities/end",
+        "-output",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities/sdk.json"
+      ],
+      "databases": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 2049,
+          "inode": 8780825
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 2049,
+          "inode": 8780828
+        }
+      },
+      "perf": {
+        "frontend": {
+          "samples": 3286,
+          "period_ns": 33876287508,
+          "leaf_kernel_ns": 8639174964,
+          "leaf_unresolved_ns": 103092780,
+          "inclusive_http2_rpc_ns": 4226803980,
+          "leaf_http2_rpc_ns": 2969072064,
+          "inclusive_scheduler_mutex_ns": 3484535964,
+          "leaf_scheduler_mutex_ns": 680412348,
+          "inclusive_tchannel_ns": 3226804014,
+          "inclusive_sqlite_vm_btree_pager_ns": 1041237078,
+          "inclusive_sqlite_without_sync_ns": 1041237078,
+          "inclusive_branch_read_ns": 618556680,
+          "inclusive_history_decode_ns": 350515452,
+          "leaf_tchannel_ns": 742268016,
+          "inclusive_branch_select_ns": 515463900,
+          "leaf_sqlite_vm_btree_pager_ns": 206185560,
+          "leaf_branch_select_ns": 61855668,
+          "leaf_branch_read_ns": 20618556,
+          "represented_fraction_of_cgroup_cpu": 0.9851084742193316
+        },
+        "matching": {
+          "samples": 3142,
+          "period_ns": 32391751476,
+          "leaf_kernel_ns": 17690721048,
+          "leaf_unresolved_ns": 123711336,
+          "inclusive_scheduler_mutex_ns": 3917525640,
+          "inclusive_http2_rpc_ns": 6494845140,
+          "leaf_http2_rpc_ns": 3948453474,
+          "leaf_scheduler_mutex_ns": 701030904,
+          "inclusive_sqlite_vm_btree_pager_ns": 226804116,
+          "inclusive_sqlite_without_sync_ns": 226804116,
+          "inclusive_sqlite_sync_ns": 123711336,
+          "leaf_sqlite_vm_btree_pager_ns": 51546390,
+          "represented_fraction_of_cgroup_cpu": 0.975092577640822
+        },
+        "history": {
+          "samples": 4990,
+          "period_ns": 51443297220,
+          "leaf_kernel_ns": 17319587040,
+          "leaf_unresolved_ns": 814432962,
+          "inclusive_http2_rpc_ns": 7329896658,
+          "leaf_http2_rpc_ns": 4505154486,
+          "inclusive_scheduler_mutex_ns": 9391752258,
+          "inclusive_sqlite_sync_ns": 3257731848,
+          "inclusive_sqlite_vm_btree_pager_ns": 3381443184,
+          "leaf_sqlite_vm_btree_pager_ns": 1494845310,
+          "inclusive_sqlite_without_sync_ns": 3360824628,
+          "leaf_scheduler_mutex_ns": 1690721592,
+          "leaf_sqlite_sync_ns": 51546390,
+          "inclusive_branch_read_ns": 20618556,
+          "inclusive_branch_select_ns": 10309278,
+          "inclusive_history_decode_ns": 10309278,
+          "represented_fraction_of_cgroup_cpu": 0.9505263039446384
+        },
+        "worker": {
+          "samples": 21,
+          "period_ns": 216494838,
+          "leaf_kernel_ns": 92783502,
+          "leaf_unresolved_ns": 0,
+          "inclusive_tchannel_ns": 30927834,
+          "leaf_tchannel_ns": 10309278,
+          "inclusive_scheduler_mutex_ns": 72164946,
+          "leaf_scheduler_mutex_ns": 10309278,
+          "inclusive_http2_rpc_ns": 10309278,
+          "leaf_http2_rpc_ns": 10309278,
+          "represented_fraction_of_cgroup_cpu": 0.870681029559622
+        }
+      }
+    },
+    {
+      "cell": "history",
+      "shape": "history",
+      "requests": 64,
+      "failed": 0,
+      "wp_s": 0.6759200612245452,
+      "latency_ms": {
+        "p50": 11552.194269,
+        "p95": 13660.005593,
+        "p99": 14303.200406
+      },
+      "middle_half_wp_s": 0.6552922162141596,
+      "stack_cpu_ms": 2658.40365625,
+      "cpu_ms": {
+        "frontend": {
+          "usage": 1225.367859375,
+          "user": 904.695140625,
+          "system": 320.67271875
+        },
+        "history": {
+          "usage": 875.37746875,
+          "user": 595.824171875,
+          "system": 279.553296875
+        },
+        "matching": {
+          "usage": 552.157640625,
+          "user": 296.734765625,
+          "system": 255.422875
+        },
+        "worker": {
+          "usage": 5.5006875,
+          "user": 2.763109375,
+          "system": 2.73759375
+        }
+      },
+      "stack_cpu_ceiling_at_observed_cost": 0.7523311951884847,
+      "stack_cpu_cores": 1.7968683620920547,
+      "sdk_cpu_ms": 686.71875,
+      "sdk_cpu_share": 0.23208348977202156,
+      "peak_cgroup_bytes": {
+        "frontend": 90927104,
+        "history": 324186112,
+        "matching": 58757120,
+        "worker": 70864896
+      },
+      "peak_tmpfs_bytes": 0,
+      "peak_stack_bytes": 512655360,
+      "peak_stack_plus_tmpfs_upper_bound_bytes": 512655360,
+      "peak_stack_excluding_shmem_plus_tmpfs_bytes": 512655360,
+      "live": {
+        "frontend": {
+          "pid": 7003,
+          "sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "history": {
+          "pid": 6810,
+          "sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "matching": {
+          "pid": 7010,
+          "sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "worker": {
+          "pid": 6994,
+          "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        }
+      },
+      "driver": {
+        "pid": 7354,
+        "sha256": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970",
+        "affinity": [
+          2,
+          3
+        ],
+        "cgroup": "/sys/fs/cgroup/system.slice/hosted-compute-agent.service",
+        "GOMAXPROCS": "2",
+        "clock_ticks_per_sec": 100
+      },
+      "command": [
+        "taskset",
+        "-c",
+        "2,3",
+        "/home/runner/work/_temp/bundle/cadence-benchmark",
+        "-endpoint",
+        "127.0.0.1:7933",
+        "-domain",
+        "benchmark",
+        "-label",
+        "history",
+        "-shape",
+        "history",
+        "-payload-bytes",
+        "1024",
+        "-sticky=false",
+        "-concurrency",
+        "8",
+        "-warmup",
+        "100",
+        "-requests",
+        "64",
+        "-measurement-start-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/history/start",
+        "-collector-ready-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/history/ready",
+        "-measurement-end-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/history/end",
+        "-output",
+        "/home/runner/work/cadence-rust/cadence-rust/out/history/sdk.json"
+      ],
+      "databases": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 2049,
+          "inode": 8780834
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 2049,
+          "inode": 8780837
+        }
+      },
+      "perf": {
+        "frontend": {
+          "samples": 7551,
+          "period_ns": 77845358178,
+          "leaf_kernel_ns": 21371133294,
+          "leaf_unresolved_ns": 92783502,
+          "inclusive_http2_rpc_ns": 3814432860,
+          "leaf_http2_rpc_ns": 2783505060,
+          "inclusive_scheduler_mutex_ns": 2886597840,
+          "inclusive_tchannel_ns": 6061855464,
+          "inclusive_branch_read_ns": 2731958670,
+          "inclusive_history_decode_ns": 2185566936,
+          "leaf_tchannel_ns": 690721626,
+          "leaf_scheduler_mutex_ns": 577319568,
+          "inclusive_sqlite_vm_btree_pager_ns": 773195850,
+          "inclusive_sqlite_without_sync_ns": 773195850,
+          "inclusive_branch_select_ns": 773195850,
+          "leaf_sqlite_vm_btree_pager_ns": 257731950,
+          "leaf_history_decode_ns": 10309278,
+          "leaf_branch_select_ns": 51546390,
+          "leaf_branch_read_ns": 30927834,
+          "represented_fraction_of_cgroup_cpu": 0.9926274075375554
+        },
+        "history": {
+          "samples": 5187,
+          "period_ns": 53474224986,
+          "leaf_kernel_ns": 16773195306,
+          "leaf_unresolved_ns": 443298954,
+          "inclusive_sqlite_vm_btree_pager_ns": 3742267914,
+          "inclusive_sqlite_without_sync_ns": 3742267914,
+          "inclusive_http2_rpc_ns": 8061855396,
+          "leaf_http2_rpc_ns": 4958762718,
+          "inclusive_scheduler_mutex_ns": 6896906982,
+          "leaf_sqlite_vm_btree_pager_ns": 1639175202,
+          "inclusive_sqlite_sync_ns": 2896907118,
+          "leaf_scheduler_mutex_ns": 1567010256,
+          "inclusive_tchannel_ns": 20618556,
+          "leaf_tchannel_ns": 10309278,
+          "inclusive_branch_read_ns": 1113402024,
+          "inclusive_history_decode_ns": 1010309244,
+          "inclusive_branch_select_ns": 144329892,
+          "leaf_branch_select_ns": 20618556,
+          "represented_fraction_of_cgroup_cpu": 0.9544851166884114
+        },
+        "matching": {
+          "samples": 3326,
+          "period_ns": 34288658628,
+          "leaf_kernel_ns": 15113401548,
+          "leaf_unresolved_ns": 154639170,
+          "inclusive_http2_rpc_ns": 8154638898,
+          "leaf_http2_rpc_ns": 4948453440,
+          "inclusive_scheduler_mutex_ns": 5144329722,
+          "leaf_scheduler_mutex_ns": 948453576,
+          "inclusive_sqlite_vm_btree_pager_ns": 237113394,
+          "inclusive_sqlite_without_sync_ns": 237113394,
+          "leaf_sqlite_vm_btree_pager_ns": 82474224,
+          "inclusive_sqlite_sync_ns": 51546390,
+          "inclusive_tchannel_ns": 41237112,
+          "leaf_tchannel_ns": 20618556,
+          "represented_fraction_of_cgroup_cpu": 0.9703031374446989
+        },
+        "worker": {
+          "samples": 30,
+          "period_ns": 309278340,
+          "leaf_kernel_ns": 185567004,
+          "leaf_unresolved_ns": 0,
+          "inclusive_tchannel_ns": 20618556,
+          "inclusive_scheduler_mutex_ns": 30927834,
+          "leaf_scheduler_mutex_ns": 10309278,
+          "leaf_tchannel_ns": 10309278,
+          "represented_fraction_of_cgroup_cpu": 0.8785218324982105
+        }
+      }
+    }
+  ]
+}
