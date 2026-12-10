@@ -98,10 +98,10 @@ on:
       trace_decision:
         description: Decision tracing, SQL backend comparison, or History scheduler diagnostics
         type: choice
-        options: ['false', 'true', sql-digest-on, low-end-sql, history-scheduler]
+        options: ['false', 'true', sql-digest-on, low-end-sql, history-scheduler, history-priority-ab]
         default: 'false'
 concurrency:
-  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}
+  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}-${{ inputs.trace_decision }}
   cancel-in-progress: true
 jobs:
   sdk-service-smoke:
@@ -411,6 +411,22 @@ jobs:
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
+          exit "$status"
+      - name: Repeat the SDK activity workload on the same control and candidate
+        if: ${{ inputs.trace_decision == 'history-priority-ab' }}
+        env:
+          MYSQL_ARGS: none
+        run: |
+          test "${{ inputs.database }}" = sqlite-compare
+          test "${{ needs.build-control.outputs.same }}" = 0
+          test "${{ inputs.profile }}" = 0
+          set +e
+          python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py \
+            --database sqlite-compare --rust-services all --control-image cadence-rust-control:ci \
+            --shape activities --requests 1500 --warmup 80 --concurrency 128 --repetitions 3 \
+            --target-rate 15 --output-dir out/activity-benchmark 2>&1 | tee out/activity-runner.log
+          status=${PIPESTATUS[0]}
+          echo "$status" > out/activity-runner.exit
           exit "$status"
       - name: jeprof heap profile text
         if: ${{ always() && inputs.heap_profile == '1' }}
