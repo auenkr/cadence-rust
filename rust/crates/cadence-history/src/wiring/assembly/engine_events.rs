@@ -156,17 +156,15 @@ impl Inner {
     /// flight, assigns ids to them and patches the started ids of later events.
     pub(super) fn flush_buffered(&mut self) {
         let in_flight = self.in_flight();
-        let mut committed = std::mem::take(&mut self.hist);
+        let mut committed = Vec::new();
         let mut new_buffered = Vec::new();
-        // Keep already assigned events in place. Keeping their allocation
-        // also lets the next transaction reuse it after cleanup.
-        committed.retain_mut(|event| {
-            if event.event_id != BUFFERED_EVENT_ID {
-                return true;
+        for e in std::mem::take(&mut self.hist) {
+            if e.event_id == BUFFERED_EVENT_ID {
+                new_buffered.push(e);
+            } else {
+                committed.push(e);
             }
-            new_buffered.push(std::mem::take(event));
-            false
-        });
+        }
         if in_flight {
             self.update_buffered.extend(new_buffered);
             self.hist = committed;

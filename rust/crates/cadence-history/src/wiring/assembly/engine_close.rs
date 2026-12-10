@@ -1067,44 +1067,6 @@ mod tests {
     }
 
     #[test]
-    fn flushing_keeps_assigned_storage_and_preserves_buffered_event_order() {
-        use super::super::engine_state::BUFFERED_EVENT_ID;
-
-        let s = state(true, 0, 100);
-        let mut g = s.inner.lock().unwrap();
-        for (event_id, timestamp) in [
-            (3, 1),
-            (BUFFERED_EVENT_ID, 2),
-            (4, 3),
-            (BUFFERED_EVENT_ID, 4),
-        ] {
-            g.hist.push(HistoryEvent {
-                event_id,
-                timestamp: Some(timestamp),
-                ..Default::default()
-            });
-        }
-        let allocation = g.hist.as_ptr();
-        g.flush_buffered();
-
-        assert_eq!(g.hist.as_ptr(), allocation);
-        assert_eq!(
-            g.hist
-                .iter()
-                .map(|event| event.event_id)
-                .collect::<Vec<_>>(),
-            [3, 4]
-        );
-        assert_eq!(
-            g.update_buffered
-                .iter()
-                .map(|event| event.timestamp)
-                .collect::<Vec<_>>(),
-            [Some(2), Some(4)]
-        );
-    }
-
-    #[test]
     fn buffered_limit_without_in_flight_decision_is_noop() {
         let s = state(false, 3, 3);
         let c = s

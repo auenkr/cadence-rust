@@ -49,15 +49,19 @@ The follow-up bench sets `service=history`. All three peers retain the control i
 | [48617897272](https://github.com/auenkr/cadence-rust/actions/runs/48617897272) | `2002fcf7706f747f3b1eac03ff8f30e12685ba59` | Hosted formatting patch for the buffered extraction test | Success, patch applied at `1a2be2388` |
 | [48618175780](https://github.com/auenkr/cadence-rust/actions/runs/48618175780) | `1a2be2388214abf243e8cc6a3c0e03a03e59a881` | History crate format, Clippy and tests after formatting | Success |
 | [48619797183](https://github.com/auenkr/cadence-rust/actions/runs/48619797183) | `ffffd2c6eafcbe411f9ada922d929516f0fc05e1` | History-only echo and activities on one runner, exact running executable checks | Cancelled during release build, superseded by the append ownership candidate |
-| [48621643044](https://github.com/auenkr/cadence-rust/actions/runs/48621643044) | `0273d3472343d8eca12516ac08bdf24d0878cc86` | History-only echo and activities, including the append ownership change, fresh release candidate build | In progress |
+| [48621643044](https://github.com/auenkr/cadence-rust/actions/runs/48621643044) | `0273d3472343d8eca12516ac08bdf24d0878cc86` | History-only echo and activities, including the append ownership change, fresh release candidate build | Success, 30,400 SDK workflows with zero errors. The performance candidate was rejected. |
 | [48621643325](https://github.com/auenkr/cadence-rust/actions/runs/48621643325) | `0273d3472343d8eca12516ac08bdf24d0878cc86` | History crate format, Clippy and tests including the append ownership change | Success, 1,003 passed and 1 ignored. [Verified logs](https://github.com/auenkr/cadence-rust/actions/runs/48621643325/artifacts/16444890862) |
 | [48616096659](https://github.com/auenkr/cadence-rust/actions/runs/48616096659) | `b2e415beb200dc5ac5b8ade340afbd0c07235657` | Persistence crate Clippy and tests, clone-only pilot | Success, 527 passed and 25 ignored |
 | [48615389341](https://github.com/auenkr/cadence-rust/actions/runs/48615389341) | `1989b2719e8d7aab841329997488353c4aff01b6` | Workspace formatting on Ubuntu | Success, empty format patch |
 
 Dispatch `frontend-matching-benchmark.yml` in the public repo with `database=sqlite-compare`, `trace_decision=low-end-sql`, `rust_services=all`, `mysql_args=none`, `concurrency=128`, and the pinned baseline as `control_ref`. Set `profile=history` for stock attribution and `profile=0` for throughput. The harness pins all server roles to the same two CPUs, puts the SDK driver and collector on the other CPUs, and alternates arm order with fresh disk-backed WAL files. The profile runs pin the built images and hash the executables at their container paths. The follow-up harness hashes `/proc/<pid>/exe` at both sides of the measurement window.
 
+For a new dispatch, push a replay branch starting at the tested candidate `0273d3472343d8eca12516ac08bdf24d0878cc86`.
+
 ```sh
-gh workflow run frontend-matching-benchmark.yml --ref t3/history-state-materialization \
+git branch t3/history-state-materialization-replay 0273d3472343d8eca12516ac08bdf24d0878cc86
+git push origin t3/history-state-materialization-replay
+gh workflow run frontend-matching-benchmark.yml --ref t3/history-state-materialization-replay \
   -f database=sqlite-compare -f service=history -f rust_services=all \
   -f control_ref=bb2d5c49caebc2828e37eb9ad77b74f5e62e8370+run:48615389216 \
   -f trace_decision=low-end-history-pair -f mysql_args=none -f profile=0 \
@@ -68,6 +72,25 @@ gh workflow run frontend-matching-benchmark.yml --ref t3/history-state-materiali
 The combined job reuses the pinned control build and disables build-cache export for its candidate. The recorded archive SHA-256 for the control build is `2a6c0ef7a30c4167a29ee2ff75bcc1e59cc994219cf78fa442142fd29e35eff4`. It runs two pairs of 1,600 ten-activity workflows with 80 warmups per cell after the echo pairs, using the same two binaries and runner. Remove the `+run:...` suffix to rebuild the pinned control if the original artifact has expired. [Control binaries](https://github.com/auenkr/cadence-rust/actions/runs/48615389216/artifacts/16445805155)
 
 Compare History CPU per success within each alternating pair, then check full and middle-half throughput, p95 and p99, and total sampled cgroup memory. The prior echo profile already puts the target in perspective. Its control used 6.66 History CPU-ms and 11.14 total stack CPU-ms per workflow. Even removing every History CPU sample would leave 4.48 CPU-ms in the three peer processes, about 8.7 times the target budget. That older SQLite adapter profile ranks where to investigate. The live History-only pair measures the current tree's improvement.
+
+## Release A/B outcome
+
+The alternating pairs used the original Go SDK v1.4.0-rc.3 on one AMD EPYC 9V74 runner. The four Cadence roles shared logical CPUs 0–1. The SDK and collector used CPUs 2–3. Each cell opened fresh disk-backed SQLite WAL files on ext4. The retained executable hashes were taken via `/proc/<pid>/exe` before and after each cell. Frontend, Matching, and Worker used the control images and had identical executable hashes in every cell. History used `a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962` in control cells and `51b5d7cbcc992861dbaa599db77d5a31538cdafaeb8ce4e3369b9a18de41c05f` in candidate cells. The downloaded archive verified against the registered SHA-256 `1325f6c5b5766d1dd45e7e19e0c9bde22510e52a3f313d286c067260898ab456`. [Verified archive](https://github.com/auenkr/cadence-rust/actions/runs/48621643044/artifacts/16449169618) · [SDK outputs and executable evidence](history-state-materialization-20261210/candidate/)
+
+| Workload | Pair | Arm | Full / middle-half workflows/s | History / stack CPU-ms per workflow | SDK p95 / p99 ms | Peak stack cgroup MiB |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Echo | 1 | Control | 147.49 / 148.44 | 6.002 / 11.030 | 1,513 / 1,643 | 374.74 |
+| Echo | 1 | Candidate | 131.98 / 137.94 | 6.044 / 11.111 | 1,942 / 2,414 | 375.59 |
+| Echo | 2 | Candidate | 134.70 / 130.70 | 5.920 / 10.906 | 1,897 / 2,197 | 370.93 |
+| Echo | 2 | Control | 143.62 / 140.64 | 6.056 / 11.154 | 1,667 / 2,090 | 371.69 |
+| Ten activities | 1 | Control | 30.10 / 32.26 | 24.394 / 53.773 | 6,046 / 7,004 | 372.56 |
+| Ten activities | 1 | Candidate | 29.61 / 32.66 | 23.954 / 52.816 | 6,160 / 6,981 | 375.92 |
+| Ten activities | 2 | Candidate | 29.88 / 32.26 | 23.818 / 52.824 | 5,932 / 6,569 | 379.62 |
+| Ten activities | 2 | Control | 25.62 / 25.26 | 25.541 / 54.165 | 7,559 / 8,558 | 371.19 |
+
+Echo full throughput fell 10.51% and 6.21%, middle-half throughput fell 7.07% in both pairs, and p99 rose 46.90% and 5.12%. History CPU changed +0.68% and −2.25%. On ten activities, History CPU fell 1.80% and 6.74%, total stack CPU fell 1.78% and 2.48%, and throughput changed −1.62% and +16.62%. Peak cgroup memory rose 0.90% and 2.27% for activities. The stock activity A/A had substantial spread, and the alternating candidate pairs show no consistent activity throughput improvement. The best candidate echo delivered 134.70 workflows/s and used 10.906 stack CPU-ms per workflow, versus the target of 3,899 workflows/s and 0.513 CPU-ms.
+
+The measured echo regressions outweigh the activity CPU reduction. The runtime prototype was removed from the evaluation branch tip and remains reproducible at the tested candidate SHA. The fresh workspace, SQLite SIGKILL/reopen, and mixed Go peer qualification gates were conditional on retaining a candidate, so this lane stopped after the targeted hosted checks and A/B. The guarded generation-read probe targeted the larger measured SQLite work under the mutation fence and also produced no repeatable CPU saving.
 
 ## SQLite generation-check follow-up
 

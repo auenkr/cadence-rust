@@ -260,28 +260,10 @@ pub fn encode_execution_info(
     start_version: i64,
     encoding: crate::sqlblobs::Encoding,
 ) -> Result<DataBlob, PersistenceError> {
-    encode_execution_blob(info, start_version, None, None, encoding)
-}
-
-pub(crate) fn encode_execution_blob(
-    info: &WorkflowExecutionInfo,
-    start_version: i64,
-    version_histories: Option<&DataBlob>,
-    checksum: Option<&DataBlob>,
-    encoding: crate::sqlblobs::Encoding,
-) -> Result<DataBlob, PersistenceError> {
-    let mut sql = execution_info_to_sql(info, start_version)?;
-    if let Some(blob) = version_histories {
-        sql.version_histories.clone_from(&blob.data);
-        sql.version_histories_encoding.clone_from(&blob.encoding);
-    }
-    if let Some(blob) = checksum {
-        sql.checksum.clone_from(&blob.data);
-        sql.checksum_encoding.clone_from(&blob.encoding);
-    }
+    let sql = execution_info_to_sql(info, start_version)?;
     // Go leaves the deprecated LastWriteEventID pointer nil for NDC writes.
     // Emitting even zero would make Go reconstruct a legacy ReplicationState.
-    let mut value = crate::sqlblobs::into_sql_workflow_execution_struct(sql);
+    let mut value = crate::sqlblobs::sql_workflow_execution_info_to_struct(&sql);
     value.fields.retain(|(id, _)| *id != 44);
     let data = encoding
         .encode(&value)
@@ -303,13 +285,22 @@ pub fn snapshot_to_execution_row(
         .map_err(|e| PersistenceError::InvalidArgument(format!("domain_id: {e}")))?;
     let run_id = uuid::Uuid::parse_str(&snapshot.execution_info.run_id)
         .map_err(|e| PersistenceError::InvalidArgument(format!("run_id: {e}")))?;
-    let blob = encode_execution_blob(
-        &snapshot.execution_info,
-        snapshot.start_version,
-        snapshot.version_histories.as_ref(),
-        snapshot.checksum.as_ref(),
-        encoding,
-    )?;
+    let mut sql = execution_info_to_sql(&snapshot.execution_info, snapshot.start_version)?;
+    if let Some(blob) = &snapshot.version_histories {
+        sql.version_histories.clone_from(&blob.data);
+        sql.version_histories_encoding.clone_from(&blob.encoding);
+    }
+    if let Some(blob) = &snapshot.checksum {
+        sql.checksum.clone_from(&blob.data);
+        sql.checksum_encoding.clone_from(&blob.encoding);
+    }
+    // Go leaves the deprecated LastWriteEventID pointer nil for NDC writes.
+    // Emitting even zero would make Go reconstruct a legacy ReplicationState.
+    let mut value = crate::sqlblobs::sql_workflow_execution_info_to_struct(&sql);
+    value.fields.retain(|(id, _)| *id != 44);
+    let data = encoding
+        .encode(&value)
+        .map_err(|e| PersistenceError::InvalidArgument(e.to_string()))?;
     Ok(ExecutionRow {
         key: WorkflowKey {
             shard_id,
@@ -319,8 +310,8 @@ pub fn snapshot_to_execution_row(
         },
         next_event_id: snapshot.execution_info.next_event_id,
         last_write_version: snapshot.last_write_version,
-        data: blob.data,
-        data_encoding: blob.encoding,
+        data,
+        data_encoding: encoding.as_str().into(),
     })
 }
 

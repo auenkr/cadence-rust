@@ -320,14 +320,14 @@ impl SqlHistoryManager {
         let mut request = branch_request(self.shard_id, token)?;
         request.node_id = first.event_id;
         request.transaction_id = transaction_id;
-        request.data = blob;
+        request.data = blob.clone();
         request.is_new_branch = new_branch;
         if new_branch {
             request.info = info.to_string();
         }
         request.current_timestamp_unix_nanos = now_unix_nanos();
         retry_transient_read(|| self.store.append_history_nodes(request.clone())).await?;
-        Ok(request.data)
+        Ok(blob)
     }
 }
 

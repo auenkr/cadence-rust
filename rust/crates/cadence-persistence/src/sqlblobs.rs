@@ -447,34 +447,31 @@ pub fn timer_info_from_struct(v: &Struct) -> Result<TimerInfo> {
 }
 
 pub fn sql_workflow_execution_info_to_struct(x: &SqlWorkflowExecutionInfo) -> Struct {
-    into_sql_workflow_execution_struct(x.clone())
-}
-
-pub(crate) fn into_sql_workflow_execution_struct(x: SqlWorkflowExecutionInfo) -> Struct {
     use Value::*;
-    let text = |s: String| Bytes(s.into_bytes());
-    let strings = |xs: Vec<String>| List(xs.into_iter().map(text).collect());
-    let blobmap = |m: std::collections::BTreeMap<String, Vec<u8>>| {
-        Map(m.into_iter().map(|(k, v)| (text(k), Bytes(v))).collect())
+    let text = |s: &str| Bytes(s.as_bytes().to_vec());
+    let data = |b: &[u8]| Bytes(b.to_vec());
+    let strings = |xs: &[String]| List(xs.iter().map(|s| text(s)).collect());
+    let blobmap = |m: &std::collections::BTreeMap<String, Vec<u8>>| {
+        Map(m.iter().map(|(k, v)| (text(k), data(v))).collect())
     };
-    let stringmap = |m: std::collections::BTreeMap<String, String>| {
-        Map(m.into_iter().map(|(k, v)| (text(k), text(v))).collect())
+    let stringmap = |m: &std::collections::BTreeMap<String, String>| {
+        Map(m.iter().map(|(k, v)| (text(k), text(v))).collect())
     };
     let mut wire = cadence_thrift::Struct {
         fields: vec![
-            (10, Bytes(x.parent_domain_id)),
-            (12, text(x.parent_workflow_id)),
-            (14, Bytes(x.parent_run_id)),
+            (10, data(&x.parent_domain_id)),
+            (12, text(&x.parent_workflow_id)),
+            (14, data(&x.parent_run_id)),
             (16, I64(x.initiated_id)),
             (18, I64(x.completion_event_batch_id)),
-            (20, Bytes(x.completion_event)),
-            (22, text(x.completion_event_encoding)),
-            (24, text(x.task_list)),
+            (20, data(&x.completion_event)),
+            (22, text(&x.completion_event_encoding)),
+            (24, text(&x.task_list)),
             (25, I32(x.task_list_kind)),
-            (26, text(x.workflow_type_name)),
+            (26, text(&x.workflow_type_name)),
             (28, I32(x.workflow_timeout_seconds)),
             (30, I32(x.decision_task_timeout_seconds)),
-            (32, Bytes(x.execution_context)),
+            (32, data(&x.execution_context)),
             (34, I32(x.state)),
             (36, I32(x.close_status)),
             (38, I64(x.start_version)),
@@ -493,10 +490,10 @@ pub(crate) fn into_sql_workflow_execution_struct(x: SqlWorkflowExecutionInfo) ->
             (69, I64(x.decision_scheduled_timestamp_unix_nanos)),
             (70, Bool(x.cancel_requested)),
             (71, I64(x.decision_original_scheduled_timestamp_unix_nanos)),
-            (72, text(x.create_request_id)),
-            (74, text(x.decision_request_id)),
-            (76, text(x.cancel_request_id)),
-            (78, text(x.sticky_task_list)),
+            (72, text(&x.create_request_id)),
+            (74, text(&x.decision_request_id)),
+            (76, text(&x.cancel_request_id)),
+            (78, text(&x.sticky_task_list)),
             (80, I64(x.sticky_schedule_to_start_timeout_seconds)),
             (82, I64(x.retry_attempt)),
             (84, I32(x.retry_initial_interval_seconds)),
@@ -506,36 +503,36 @@ pub(crate) fn into_sql_workflow_execution_struct(x: SqlWorkflowExecutionInfo) ->
             (92, F64(x.retry_backoff_coefficient)),
             (93, F64(x.retry_jitter_coefficient)),
             (94, I64(x.retry_expiration_time_unix_nanos)),
-            (96, strings(x.retry_non_retryable_errors)),
+            (96, strings(&x.retry_non_retryable_errors)),
             (98, Bool(x.has_retry_policy)),
-            (100, text(x.cron_schedule)),
+            (100, text(&x.cron_schedule)),
             (102, I32(x.event_store_version)),
-            (104, Bytes(x.event_branch_token)),
+            (104, data(&x.event_branch_token)),
             (106, I64(x.signal_count)),
             (108, I64(x.history_size)),
-            (110, text(x.client_library_version)),
-            (112, text(x.client_feature_version)),
-            (114, text(x.client_impl)),
-            (115, Bytes(x.auto_reset_points)),
-            (116, text(x.auto_reset_points_encoding)),
-            (118, blobmap(x.search_attributes)),
-            (120, blobmap(x.memo)),
-            (122, Bytes(x.version_histories)),
-            (124, text(x.version_histories_encoding)),
-            (126, Bytes(x.first_execution_run_id)),
-            (128, stringmap(x.partition_config)),
-            (130, Bytes(x.checksum)),
-            (132, text(x.checksum_encoding)),
+            (110, text(&x.client_library_version)),
+            (112, text(&x.client_feature_version)),
+            (114, text(&x.client_impl)),
+            (115, data(&x.auto_reset_points)),
+            (116, text(&x.auto_reset_points_encoding)),
+            (118, blobmap(&x.search_attributes)),
+            (120, blobmap(&x.memo)),
+            (122, data(&x.version_histories)),
+            (124, text(&x.version_histories_encoding)),
+            (126, data(&x.first_execution_run_id)),
+            (128, stringmap(&x.partition_config)),
+            (130, data(&x.checksum)),
+            (132, text(&x.checksum_encoding)),
             (134, I32(x.cron_overlap_policy)),
-            (137, Bytes(x.active_cluster_selection_policy)),
-            (138, text(x.active_cluster_selection_policy_encoding)),
+            (137, data(&x.active_cluster_selection_policy)),
+            (138, text(&x.active_cluster_selection_policy_encoding)),
         ],
     };
-    if let Some(source) = x.import_source_execution {
+    if let Some(source) = &x.import_source_execution {
         wire.fields.push((
             140,
             Value::Struct(cadence_thrift::Struct {
-                fields: vec![(10, text(source.workflow_id)), (20, text(source.run_id))],
+                fields: vec![(10, text(&source.workflow_id)), (20, text(&source.run_id))],
             }),
         ));
     }

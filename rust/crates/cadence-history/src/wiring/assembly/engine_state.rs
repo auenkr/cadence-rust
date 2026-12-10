@@ -474,14 +474,15 @@ impl EngineMutableState {
             import_in_progress: i.import_in_progress,
         };
         let mut activities = BTreeMap::new();
-        let pc_acts = envelope.activities;
-        for (schedule_id, a) in &pc_acts {
+        let mut pc_acts = BTreeMap::new();
+        for (schedule_id, a) in &envelope.activities {
             let details = snapshot
                 .activity_heartbeats
                 .get(schedule_id)
                 .map(|h| h.details.clone())
                 .unwrap_or_default();
             activities.insert(*schedule_id, engine_activity(*schedule_id, a, details));
+            pc_acts.insert(*schedule_id, a.clone());
         }
         let mut children = BTreeMap::new();
         for (initiated_id, c) in &envelope.children {
@@ -496,14 +497,14 @@ impl EngineMutableState {
                 },
             );
         }
-        let pc_children = envelope.children;
-        let timers = envelope.timers;
-        let version_histories = envelope.version_histories;
+        let pc_children = envelope.children.clone();
+        let timers = envelope.timers.clone();
+        let version_histories = envelope.version_histories.clone();
         let current_version = envelope.current_version;
         // Go Load: reorderAndFilterDuplicateEvents(state.BufferedEvents, "load").
         let buffered =
             crate::execution::mutable_state_builder::reorder_and_filter_duplicate_events(
-                envelope.buffered_events,
+                envelope.buffered_events.clone(),
             )
             .0;
         let mut pc_cancels = BTreeMap::new();
