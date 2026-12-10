@@ -1,0 +1,230 @@
+name: Compact Cadence compiler policy
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [t3/compare-compiler-policy]
+    paths:
+      - .github/workflows/compact-compiler-policy.yml
+      - evals/benchmark/compact-compiler/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compact-compiler-policy-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  COMPACT_SOURCE: da97f8500a0b45c76318eed2692212b047e9e460
+  PAIRED_SOURCE: 32ee56c5ecd5dcad23e14bb26764645e9655cff5
+  TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+  SAMPLES_SHA: cc365fe999740e61b1bca45816fedd5b6adaa876
+
+jobs:
+  package:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.COMPACT_SOURCE }}
+          path: compact-source
+          submodules: recursive
+      - name: Build and measure both compact compiler policies
+        run: |
+          (cd compact-source && scripts/go-overlay.sh)
+          mkdir -p out
+          git rev-parse HEAD > out/workflow-head.txt
+          bash evals/benchmark/compact-compiler/build.sh compact-source "$GITHUB_WORKSPACE/out"
+          cat out/*-manifest.txt >> "$GITHUB_STEP_SUMMARY"
+          baseline=$(sed -n 's/^elf_sha256=//p' out/z-manifest.txt)
+          candidate=$(sed -n 's/^elf_sha256=//p' out/history-persistence-o3-manifest.txt)
+          test "$baseline" != "$candidate"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: compact-compiler-archives
+          path: |
+            out/*.tar.xz
+            out/*-manifest.txt
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: compact-compiler-package-evidence
+          path: |
+            out/*.txt
+            out/*.exit
+            out/*.log
+            out/Dockerfile.compiler-policy
+          retention-days: 3
+
+  mysql:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.PAIRED_SOURCE }}
+          path: paired
+          submodules: recursive
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.COMPACT_SOURCE }}
+          path: compact-source
+          submodules: recursive
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: paired/go/go.mod
+          cache: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: compact-compiler-archives
+          path: archives
+      - name: Build the common SDK driver and CLI
+        working-directory: paired
+        run: |
+          scripts/go-overlay.sh
+          mkdir -p out
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("evals/benchmark/paired/low_end_runtime.py")
+          text = path.read_text()
+          original = '!= (1 if arm == "compact" else 3)'
+          assert text.count(original) == 1
+          path.write_text(text.replace(original, '!= 1'))
+          PY
+          git diff -- evals/benchmark/paired/low_end_runtime.py > out/shared-topology.patch
+          python3 -m unittest discover -s evals/benchmark/paired > out/python-tests.log 2>&1
+          (cd evals/e2e/frontend-gate && go build -p 2 -trimpath -o ../../../out/cadence-benchmark ./benchmark)
+          (cd go && go build -p 2 -ldflags='-s -w' -o ../out/cadence-cli ./cmd/tools/cli)
+          sha256sum out/cadence-benchmark out/cadence-cli > out/drivers.sha256
+          { uname -a; lscpu; go version; docker version; } > out/runner.txt
+      - name: Package both archives on the same runtime base
+        run: |
+          docker pull "$TOOLS_IMAGE"
+          docker tag "$TOOLS_IMAGE" cadence-go:ci
+          docker build --platform linux/amd64 --target runtime-base -f compact-source/rust/Dockerfile \
+            --build-arg "GO_IMAGE=$TOOLS_IMAGE" --build-arg STRIP_PACKAGED_TOOLS=1 \
+            -t cadence-compiler-runtime:ci compact-source
+          for arm in baseline compact; do
+            if [[ "$arm" == baseline ]]; then
+              policy=z
+              image=cadence-rust-control:ci
+            else
+              policy=history-persistence-o3
+              image=cadence-rust:ci
+            fi
+            files="$RUNNER_TEMP/$arm"
+            bash evals/benchmark/compact-compiler/verify-archive.sh archives "$policy" "$files"
+            docker build -t "$image" -f - "$files" <<'DOCKERFILE'
+          FROM cadence-compiler-runtime:ci
+          LABEL io.cadence.distribution=compact io.cadence.dynamodb=false io.cadence.mongodb=false
+          COPY --chown=cadence:cadence cadence-server-real /usr/local/bin/cadence-server-real
+          RUN cd /usr/local/bin && ln cadence-server-real cadence-history && ln cadence-server-real cadence-worker \
+              && sha256sum cadence-server-real cadence-history cadence-worker > /etc/cadence/cadence-server.sha256
+          USER cadence
+          DOCKERFILE
+            docker run --rm --entrypoint sh "$image" -ec '
+              cd /usr/local/bin
+              test cadence-server-real -ef cadence-history
+              test cadence-server-real -ef cadence-worker
+              sha256sum cadence-server-real cadence-history cadence-worker
+            ' > "paired/out/$arm-binary.sha256"
+            test "$(cut -d' ' -f1 "paired/out/$arm-binary.sha256" | sort -u)" = \
+              "$(sed -n 's/^elf_sha256=//p' "archives/$policy-manifest.txt")"
+            cp "archives/$policy-manifest.txt" "paired/out/$arm-manifest.txt"
+          done
+      - name: Run alternating c128 two-CPU durable MySQL SDK cells
+        working-directory: paired
+        run: |
+          status=0
+          python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py --low-end-runtime \
+            --control-image cadence-rust-control:ci --rust-services frontend,matching,history,worker \
+            --concurrency 128 --requests 6000 --warmup 200 --repetitions 3 --shape echo \
+            > out/paired-runner.log 2>&1 || status=$?
+          echo "$status" > out/paired-runner.exit
+          tail -80 out/paired-runner.log
+          if [[ -f out/paired-benchmark/low-end-report.md ]]; then
+            cat out/paired-benchmark/low-end-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: compact-compiler-mysql-evidence
+          path: |
+            paired/out/*.txt
+            paired/out/*.sha256
+            paired/out/*.patch
+            paired/out/*.log
+            paired/out/*.exit
+            paired/out/paired-benchmark/
+          retention-days: 3
+
+  sqlite-recovery:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.COMPACT_SOURCE }}
+          path: compact-source
+          submodules: recursive
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: compact-source/go/go.mod
+          cache: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: compact-compiler-archives
+          path: archives
+      - name: Build the common tools and pinned signal sample
+        working-directory: compact-source
+        run: |
+          scripts/go-overlay.sh
+          mkdir -p out
+          (cd go && go build -p 2 -o ../out/cadence-sql-tool ./cmd/tools/sql &&
+            go build -p 2 -o ../out/cadence-cli ./cmd/tools/cli)
+          (cd evals/e2e/frontend-gate && go build -p 2 -o ../../../out/cadence-benchmark ./benchmark)
+          git clone -q https://github.com/cadence-workflow/cadence-samples "$RUNNER_TEMP/samples"
+          git -C "$RUNNER_TEMP/samples" checkout -q "$SAMPLES_SHA"
+          (cd "$RUNNER_TEMP/samples" && go build -p 2 -o "$GITHUB_WORKSPACE/compact-source/out/signalcounter" ./cmd/samples/recipes/signalcounter)
+          sha256sum out/{cadence-sql-tool,cadence-cli,cadence-benchmark,signalcounter} > out/tools.sha256
+          git rev-parse HEAD > out/source.txt
+          git -C "$RUNNER_TEMP/samples" rev-parse HEAD > out/samples-source.txt
+      - name: Verify candidate archive and exercise native SQLite crash recovery
+        working-directory: compact-source
+        run: |
+          policy=history-persistence-o3
+          files="$RUNNER_TEMP/$policy"
+          bash ../evals/benchmark/compact-compiler/verify-archive.sh ../archives "$policy" "$files" |
+            tee out/archive-check.txt
+          export COMPACT_ELF_SHA=$(sed -n 's/^elf_sha256=//p' "../archives/$policy-manifest.txt")
+          status=0
+          bash evals/e2e/gates/run-compact-sqlite-restart.sh "$files" "$RUNNER_TEMP/cadence-db" "$RUNNER_TEMP/samples" || status=$?
+          echo "$status" > out/restart.exit
+          exit "$status"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: compact-compiler-sqlite-evidence
+          path: |
+            compact-source/out/*.txt
+            compact-source/out/*.sha256
+            compact-source/out/*.log
+            compact-source/out/*.json
+            compact-source/out/*.exit
+          retention-days: 3
