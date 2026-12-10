@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-image=${1:?usage: run-release-image-smoke.sh IMAGE}
+image=${1:?usage: run-release-image-smoke.sh IMAGE [--mysql-only]}
+case ${2:-} in
+  ""|--mysql-only) ;;
+  *) echo 'usage: run-release-image-smoke.sh IMAGE [--mysql-only]' >&2; exit 2 ;;
+esac
 work=$(mktemp -d)
 cleanup() {
   status=$?
@@ -53,6 +57,9 @@ docker run -d --name db --network release-smoke \
   --memory=1800m --memory-swap=1800m --cpus=1.5 --pids-limit=2048 \
   -e MYSQL_ROOT_PASSWORD=root mysql:8.0
 smoke MySQL -e DB=mysql -e MYSQL_SEEDS=db -e MYSQL_USER=root -e MYSQL_PWD=root
+if [[ ${2:-} == --mysql-only ]]; then
+  exit 0
+fi
 
 # Use the usual template for listeners and membership, and substitute the native datastore.
 {
