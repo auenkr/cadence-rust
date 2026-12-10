@@ -7,6 +7,9 @@ on:
         type: choice
         options: [placement, stock, diagnostic, fixed-echo, recovery, mixed]
         default: placement
+      stock_artifact_run_id:
+        description: Optional prior stock build run for a crossover replay
+        default: ""
 
 permissions:
   contents: read
@@ -23,7 +26,7 @@ env:
 
 jobs:
   stock:
-    if: github.repository == 'auenkr/cadence-rust' && inputs.cohort == 'stock'
+    if: github.repository == 'auenkr/cadence-rust' && inputs.cohort == 'stock' && inputs.stock_artifact_run_id == ''
     runs-on: ubuntu-latest
     timeout-minutes: 89
     env:
@@ -95,6 +98,8 @@ jobs:
         with:
           name: stock-history
           path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.stock_artifact_run_id || github.run_id }}
       - name: Verify exact archived release and runner inputs
         env:
           GH_TOKEN: ${{ github.token }}
