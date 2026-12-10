@@ -19,7 +19,7 @@ on:
         default: grpc
 
 concurrency:
-  group: history-swap-${{ github.ref }}-${{ github.run_id }}
+  group: history-swap-${{ github.ref }}-${{ inputs.database }}-${{ inputs.outbound }}
   cancel-in-progress: true
 
 jobs:
@@ -76,6 +76,8 @@ jobs:
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-go-server" ./cmd/server)
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
           (cd evals/e2e/history-swap && go build -o "$GITHUB_WORKSPACE/out/history-swap-driver" .)
+          sha256sum out/{cadence-go-server,cadence-cli,history-swap-driver} > out/go-binaries.sha256
+          go version -m out/history-swap-driver > out/sdk-driver-build.txt
       - name: Swap History implementation mid-workflow
         env:
           CADENCE_GATE_SCRIPT: run-history-swap.py
@@ -98,7 +100,7 @@ jobs:
           for f in out/gate/run/*.log; do [ -f "$f" ] && tail -n 400 "$f" > "out/up/logs/$(basename "$f")"; done
           cp out/gate/run/{steps.json,summary.json,swap-result.json,rust-binary.sha256,rust-history-binary.sha256} out/up/ 2>/dev/null || true
           cp out/gate/run/ctl/dump-*.json out/up/ 2>/dev/null || true
-          cp out/head-sha.txt out/rust-binaries.sha256 out/gate.exit out/up/
+          cp out/head-sha.txt out/{go,rust}-binaries.sha256 out/sdk-driver-build.txt out/gate.exit out/up/
           exit "$result"
       - name: Upload reproducible evidence
         if: always()

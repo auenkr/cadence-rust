@@ -100,6 +100,8 @@ jobs:
           fi
           export GOTOOLCHAIN=auto
           for s in helloworld signalcounter timer childworkflow; do go build -p 2 -o bin/$s ./cmd/samples/recipes/$s; done
+          sha256sum bin/{helloworld,signalcounter,timer,childworkflow} > "$GITHUB_WORKSPACE/out/sdk-binaries.sha256"
+          go version -m bin/signalcounter > "$GITHUB_WORKSPACE/out/recovery-sdk-build.txt"
       - name: Stage service configuration
         run: |
           mkdir -p $WORK
