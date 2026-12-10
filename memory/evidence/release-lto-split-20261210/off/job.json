@@ -1,0 +1,32 @@
+{
+  "conclusion": "success",
+  "head_sha": "a3c56160c0db890538d87f3d3b38a3fc3b811dba",
+  "id": 148919200143,
+  "name": "measure (off)",
+  "steps": [
+    {
+      "completed_at": "2026-12-10T05:47:41Z",
+      "conclusion": "success",
+      "name": "Build one stripped full-feature variant on a fresh runner",
+      "started_at": "2026-12-10T05:16:55Z"
+    },
+    {
+      "completed_at": "2026-12-10T05:48:22Z",
+      "conclusion": "success",
+      "name": "Measure raw executables, deterministic archive and compressed layers",
+      "started_at": "2026-12-10T05:47:41Z"
+    },
+    {
+      "completed_at": "2026-12-10T05:49:28Z",
+      "conclusion": "success",
+      "name": "Check the packaged SDK on MySQL and DynamoDB Local",
+      "started_at": "2026-12-10T05:48:22Z"
+    },
+    {
+      "completed_at": "2026-12-10T05:49:29Z",
+      "conclusion": "success",
+      "name": "Run actions/upload-artifact@v5",
+      "started_at": "2026-12-10T05:49:28Z"
+    }
+  ]
+}
