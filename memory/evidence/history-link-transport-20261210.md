@@ -35,10 +35,14 @@ The recovery branch adds a test-only extension to the two-peer typed redirect fi
 | Supplemental check | Source | Hosted run | Status |
 | --- | --- | --- | --- |
 | Extended redirect/reconnect fixture, first pass | `f9878f37786b309aa5ac91673f92a0ace51fae61` | [48537802045](https://github.com/auenkr/cadence-rust/actions/runs/48537802045) | Hosted formatting requested two call-chain wraps. Clippy and tests did not start. |
-| Extended redirect/reconnect fixture, hosted formatting applied | `ec6f8b4ff725e8ed8e618d6d14003fdccaef8f88` | [48538017796](https://github.com/auenkr/cadence-rust/actions/runs/48538017796) | Dispatched for `cadence-matching`. |
+| Extended redirect/reconnect fixture, hosted formatting applied | `ec6f8b4ff725e8ed8e618d6d14003fdccaef8f88` | [48538017796](https://github.com/auenkr/cadence-rust/actions/runs/48538017796) | Success, 1,136 tests passed, 14 ignored |
 
 ### MySQL mixed SDK gate
 
 [Run 48536270769](https://github.com/auenkr/cadence-rust/actions/runs/48536270769) passed on hosted Ubuntu. The artifact `frontend-mixed-gate` (ID `16403111602`) ZIP SHA-256 matched GitHub's digest `f710527ce1249e925dc53cf1b436a1442a9d06283000a1b5603756e2ea41fedf`. Both the Rust and gate checkout in `commit.txt` are `abd777def31280f1c0cbd13ba2b61f56e0e7742b`. The build, gate and lane exit files are zero. `binary.sha256`, `logs/rust-binary.sha256` and the build and live `/proc/15946/exe` hashes in `logs/matching-runtime.sha256` agree at `8d3241c884acc897613f1dc53ad61bf170c704171f4cdbf3a750e97d4c7fba68`.
 
 The service stack and command files show Rust Matching, Rust Frontend, one Go History/Worker process and a second Go History process. The mixed artifact hashes the live Rust Matching process. It identifies the other roles by executable path, service arguments and service health checks. During active SDK traffic the second Go History host was killed, the primary stayed live, the secondary listened after restart and the churn handshake completed. The SDK recorded 1,373 completed workflows during churn, cancellation checks passed, and the Rust Frontend restart was followed by a successful signal and workflow completion. Matching and both Go History processes were live after the SDK driver returned zero. The gate summary has 312 checks and zero failures. The churn probe reports total workflows across the fault window. It does not count reuse or reconnects per History peer.
+
+### Focused redirect and same-address reconnect
+
+[Run 48538017796](https://github.com/auenkr/cadence-rust/actions/runs/48538017796) passed workspace formatting, Matching Clippy and Matching tests. `rust-ci-logs` (artifact `16403382726`) matched the published ZIP SHA-256 `5e444d51b7bfd4920ce122eeecfa7761c34ee49ae25a4625e6223d89073326a6`. The artifact pins source `ec6f8b4ff725e8ed8e618d6d14003fdccaef8f88` and contains zero exits for Clippy and tests. It reports 1,136 passes, zero failures and 14 ignored tests across 22 summaries. The enhanced redirect test passed, as did the existing shared attempt-budget, deadline cancellation, terminal status, and byte-preserving single-attempt control tests.
