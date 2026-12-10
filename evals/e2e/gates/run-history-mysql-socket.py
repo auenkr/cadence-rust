@@ -287,6 +287,21 @@ def main():
                           for path in out.glob("history-*.log")}
             assert sum(extensions.values()) > 0, extensions
             results["transferSliceExtensions"] = extensions
+        if env.get("CADENCE_EXPERIMENT_TRANSFER_CACHE_PAGES") == "1":
+            output = out / "cache-page-sdk.json"
+            proof_domain = results["phases"]["fallback"]["domain"]
+            burst = start("cache-page-sdk", [
+                env["CADENCE_TRANSFER_CACHE_PAGE_DRIVER"], "-endpoint", "127.0.0.1:7933",
+                "-label", "cache-page-mixed", "-shape", "echo", "-domain", proof_domain,
+                "-sticky=false", "-concurrency", "64", "-warmup", "16", "-requests", "256",
+                "-output", output,
+            ])
+            assert burst.wait(timeout=120) == 0
+            summary = json.loads(output.read_text())
+            assert summary["successful"] == 256 and summary["failed"] == 0
+            batches = (out / "history-fallback.log").read_text().count("stage=transfer_cached_page_batch")
+            assert batches > 0, "SDK burst did not exercise the transfer cache-page path"
+            results["transferCachePageBatches"] = batches
         results["conclusion"] = "passed"
         save()
     finally:
