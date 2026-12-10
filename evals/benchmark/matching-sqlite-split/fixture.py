@@ -30,22 +30,18 @@ def low_end_cpus():
     return allowed[:2], allowed[2:]
 
 
-def low_end_limits(backend):
-    return dict(LOW_END_MEMORY_MIB) if backend == "sqlite" else {**LOW_END_MEMORY_MIB, backend: 1024}
-
-
-def set_low_end_compose(out, backend, cpus):
+def set_low_end_compose(out, cpus):
     stack, _ = cpus
-    path = out / f"resources-low-end-{backend}.yaml"
+    path = out / "resources-low-end-sqlite.yaml"
     path.write_text("services:\n" + "".join(
         f"  {name}:\n    mem_limit: {memory}m\n    memswap_limit: {memory}m\n"
-        f"    cpus: {1.5 if name == backend else 2.0}\n    pids_limit: 2048\n"
+        "    cpus: 2.0\n    pids_limit: 2048\n"
         f'    cpuset: "{",".join(map(str, stack))}"\n'
-        for name, memory in low_end_limits(backend).items()))
+        for name, memory in LOW_END_MEMORY_MIB.items()))
     return path
 
 
-def check_low_end_cgroup(container, name, backend, cpus):
+def check_low_end_cgroup(container, name, cpus):
     pid = container["State"]["Pid"]
     groups = parse_cgroups(Path(f"/proc/{pid}/cgroup").read_text().splitlines())
     cgroup = Path("/sys/fs/cgroup") / groups[""]
@@ -56,8 +52,8 @@ def check_low_end_cgroup(container, name, backend, cpus):
         cpu_list.update(range(int(start), int(end if sep else start) + 1))
     quota, period = map(int, (cgroup / "cpu.max").read_text().split())
     events = dict(line.split() for line in (cgroup / "memory.events").read_text().splitlines())
-    if (cpu_list != set(cpus[0]) or quota / period != (1.5 if name == backend else 2.0)
-            or int((cgroup / "memory.max").read_text()) != low_end_limits(backend)[name] * 1024**2
+    if (cpu_list != set(cpus[0]) or quota / period != 2.0
+            or int((cgroup / "memory.max").read_text()) != LOW_END_MEMORY_MIB[name] * 1024**2
             or int((cgroup / "memory.swap.max").read_text()) != 0
             or container["HostConfig"]["PidsLimit"] != 2048
             or int(events["oom"]) or int(events["oom_kill"])
@@ -145,7 +141,7 @@ persistence:
            '    depends_on: { history: { condition: service_healthy } }\n')
         + ('    ports: ["7933:7933", "7833:7833"]\n' if role == "frontend" else "")
         for role in SERVICES))
-    limits = set_low_end_compose(out, "sqlite", cpus)
+    limits = set_low_end_compose(out, cpus)
     return {**env, "COMPOSE_FILE": os.pathsep.join(map(str, (compose, limits)))}
 
 

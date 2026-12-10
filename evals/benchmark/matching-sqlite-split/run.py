@@ -93,7 +93,7 @@ class Cell:
                 raise RuntimeError(f"{service} running unexpected image")
             self.identities[service] = {"container_id": container,
                                          "container_name": state["Name"].lstrip("/"),
-                                         "resources": fixture.check_low_end_cgroup(state, service, "sqlite", self.cpus)}
+                                         "resources": fixture.check_low_end_cgroup(state, service, self.cpus)}
         for service, identity in self.identities.items():
             if service == "history":
                 for name in (DB, VISIBILITY):
