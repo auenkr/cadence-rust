@@ -1,0 +1,108 @@
+[
+  {
+    "repetition": 1,
+    "database": "sqlite",
+    "arm": "control",
+    "concurrency": 128,
+    "successful": 6000,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 36.379199911,
+    "full_workflows_per_second": 164.9294106159211,
+    "middle_half_workflows_per_second": 161.74575923704188,
+    "latency_ms": {
+      "p50": 685.258784,
+      "p95": 1228.3532639999999,
+      "p99": 1531.797816
+    },
+    "cpu_s_per_1000": {
+      "frontend": 2.600827333333333,
+      "matching": 1.6132681666666664,
+      "history": 5.183307,
+      "worker": 0.018614166666666668,
+      "sdk": 1.0947896666666668
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 365,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 364,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 364,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 199,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 397774848,
+    "process_rss_high_water_bytes": {
+      "frontend": 68689920,
+      "matching": 74514432,
+      "history": 185393152,
+      "worker": 89391104
+    }
+  },
+  {
+    "repetition": 1,
+    "database": "sqlite",
+    "arm": "rust",
+    "concurrency": 128,
+    "successful": 6000,
+    "failed": 0,
+    "errors": [],
+    "elapsed_seconds": 36.007621223,
+    "full_workflows_per_second": 166.63139069479763,
+    "middle_half_workflows_per_second": 167.13021515027248,
+    "latency_ms": {
+      "p50": 677.68916,
+      "p95": 1272.296908,
+      "p99": 1469.832377
+    },
+    "cpu_s_per_1000": {
+      "frontend": 2.580995333333333,
+      "matching": 1.5985608333333332,
+      "history": 5.163047166666667,
+      "worker": 0.018325333333333332,
+      "sdk": 1.0938173333333334
+    },
+    "cpu_quota_counters": {
+      "frontend": {
+        "nr_periods": 360,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "matching": {
+        "nr_periods": 361,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "history": {
+        "nr_periods": 361,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      },
+      "worker": {
+        "nr_periods": 189,
+        "nr_throttled": 0,
+        "throttled_usec": 0
+      }
+    },
+    "peak_total_sampled_cgroup_memory_bytes": 396611584,
+    "process_rss_high_water_bytes": {
+      "frontend": 68837376,
+      "matching": 73175040,
+      "history": 183037952,
+      "worker": 89014272
+    }
+  }
+]
