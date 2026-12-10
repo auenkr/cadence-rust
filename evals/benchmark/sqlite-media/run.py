@@ -60,10 +60,25 @@ def counters(path):
     return dict((key, int(value)) for key, value in (line.split() for line in path.read_text().splitlines()))
 
 
+def optional_text(path):
+    return path.read_text().strip() if path.is_file() else None
+
+
 def filesystem_usage(path):
     stat = os.statvfs(path)
     return {"used_bytes": (stat.f_blocks - stat.f_bfree) * stat.f_frsize,
             "capacity_bytes": stat.f_blocks * stat.f_frsize}
+
+
+def block_stats(path):
+    device = Path(output("findmnt", "-nro", "SOURCE", "-T", path))
+    if not device.is_block_device():
+        return {}
+    names = {device.name}
+    parent = output("lsblk", "-ndo", "PKNAME", device)
+    if parent:
+        names.add(parent)
+    return {name: optional_text(Path("/sys/class/block") / name / "stat") for name in sorted(names)}
 
 
 def cgroup_for(pid):
@@ -238,7 +253,7 @@ persistence:
                                 check=False, timeout=20).returncode == 0)
         wait_until(ready, 90)
 
-    def recovery(self, identities, old_databases):
+    def recovery(self, identities, old_databases, activities):
         samples = json.loads((self.out / "sdk-samples.json").read_text())
         sample = samples[-1]
         def read_history(phase):
@@ -248,9 +263,10 @@ persistence:
             wait_until(lambda: self.run(args, phase, check=False, timeout=20).returncode == 0, 90)
             history = json.loads(path.read_text())
             events = history["events"] if isinstance(history, dict) else history
-            last = {key.lower(): value for key, value in events[-1].items()}
-            if last["eventtype"] != "WorkflowExecutionCompleted":
-                raise RuntimeError(f"SDK sample lacks completed history in {phase}")
+            kinds = [next(value for key, value in event.items() if key.lower() == "eventtype")
+                     for event in events]
+            if kinds[-1] != "WorkflowExecutionCompleted" or kinds.count("ActivityTaskCompleted") != activities:
+                raise RuntimeError(f"SDK sample has unexpected completion history in {phase}: {kinds}")
             return history
         before = read_history("before-kill")
         self.run(["docker", "kill", "--signal", "KILL", *(r["container"] for r in identities.values())],
@@ -354,6 +370,7 @@ def benchmark(cell, shape, identities, groups, tmpfs, requests, concurrency):
             if cell.profile:
                 profiles = start_profiles(cell, identities)
             first = extra_snapshot(groups)
+            device_before = block_stats(cell.data) if not tmpfs else {}
             initial = sample(cell, groups, sdk.pid, tmpfs)
             if initial is None:
                 raise RuntimeError("SDK exited before baseline")
@@ -370,6 +387,7 @@ def benchmark(cell, shape, identities, groups, tmpfs, requests, concurrency):
                     if time.monotonic() >= deadline:
                         raise RuntimeError("SDK measurement budget exceeded")
             last = extra_snapshot(groups)
+            device_after = block_stats(cell.data) if not tmpfs else {}
             if cell.profile:
                 stop_profiles(cell, profiles)
                 profiles = {}
@@ -385,6 +403,7 @@ def benchmark(cell, shape, identities, groups, tmpfs, requests, concurrency):
     if result["successful"] != requests or result["failed"]:
         raise RuntimeError(f"{cell.out.name} did not complete all requests")
     save(cell.out / "cpu-counters.json", {"before": first, "after": last})
+    save(cell.out / "block-stats.json", {"before": device_before, "after": device_after})
     cpu = {name: {key: (last[name][f"{key}_usec"] - first[name][f"{key}_usec"]) / requests / 1000
                   for key in ("usage", "user", "system")} for name in ROLES}
     stack_cost = sum(role["usage"] for role in cpu.values())
@@ -398,10 +417,15 @@ def benchmark(cell, shape, identities, groups, tmpfs, requests, concurrency):
         raise RuntimeError("tmpfs is too close to its capacity")
     if sdk_cpu_share >= 0.8:
         raise RuntimeError(f"SDK CPU lacks measured headroom: {sdk_cpu_share:.2%}")
+    samples = json.loads((cell.out / "sdk-samples.json").read_text())
+    finishes = sorted(s["start_unix_nano"] + s["latency_ms"] * 1e6 for s in samples)
+    lower, upper = requests // 4, (requests * 3) // 4
     return {
         "cell": cell.out.name, "shape": shape, "requests": requests, "failed": result["failed"],
         "wp_s": result["successful_workflows_per_second"], "latency_ms": result["latency_ms"],
+        "middle_half_wp_s": (upper - lower) * 1e9 / (finishes[upper] - finishes[lower]),
         "stack_cpu_ms": stack_cost, "cpu_ms": cpu, "stack_cpu_ceiling_at_observed_cost": 2000 / stack_cost,
+        "stack_cpu_cores": stack_cost * result["successful_workflows_per_second"] / 1000,
         "sdk_cpu_ms": sdk_seconds * 1000 / requests, "sdk_cpu_share": sdk_cpu_share,
         "peak_cgroup_bytes": highwater, "peak_tmpfs_bytes": peak_tmpfs,
         "peak_stack_bytes": max(sum(cg["memory_bytes"] for cg in row["cgroups"].values()) for row in timeline),
@@ -440,7 +464,7 @@ def main():
                 raise RuntimeError(f"unexpected diagnostic mount: {mounted}")
             save(args.out / "conditions.json", {"stack": cpus[:2], "driver": cpus[2:], "ext4": find_mount(work),
                  "tmpfs": mounted, "mount_budget_mib": TMPFS_MIB, "role_caps_mib": {r: v[1] for r, v in ROLES.items()},
-                 "driver_cgroup": (cgroup_for(os.getpid()) / "cpu.max").read_text().strip(),
+                 "driver_cgroup": optional_text(cgroup_for(os.getpid()) / "cpu.max"),
                  "swaps": Path("/proc/swaps").read_text(), "host_memory": Path("/proc/meminfo").read_text()})
             shapes = [("echo", 6000), ("activities", 1800)]
             if args.profile or args.smoke:
@@ -470,7 +494,7 @@ def main():
                             if cell.databases("measured") != original:
                                 raise RuntimeError("measurement changed database identity")
                             if not args.profile:
-                                cell.recovery(identities, original)
+                                cell.recovery(identities, original, 1 if shape == "echo" else 10)
                             summary.append(result)
                             save(args.out / "summary.json", summary)
                         finally:
