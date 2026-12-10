@@ -1637,20 +1637,6 @@ async fn run_with_lifecycle(
                 .map_err(|error| anyhow::anyhow!("joining Matching store startup: {error}"))??;
                 eprintln!("Matching startup: configured stores opened");
                 isolation_task_store = Some(stores.task_store.clone());
-                if let Some(fixture) = std::env::var_os("CADENCE_EVAL_MATCHING_SQLITE_SPLIT") {
-                    anyhow::ensure!(
-                        run_matching && wanted.len() == 1,
-                        "SQLite split fixture requires a standalone Matching process"
-                    );
-                    let persistence = cfg.persistence.clone();
-                    stores.native_task_store = tokio::task::spawn_blocking(move || {
-                        crate::matching_task_store::open_sqlite_split_fixture(
-                            &persistence,
-                            std::path::Path::new(&fixture),
-                        )
-                    })
-                    .await??;
-                }
                 #[cfg(feature = "dynamodb")]
                 if let Some(queue) = cfg.persistence.matching_queue_dynamodb.clone() {
                     let adapter = tokio::task::spawn_blocking(move || {

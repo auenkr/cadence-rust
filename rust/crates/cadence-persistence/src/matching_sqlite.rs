@@ -305,13 +305,6 @@ impl SqliteTaskStore {
             )));
         }
         Self::validate_schema(&connection)?;
-        if std::env::var_os("CADENCE_EVAL_SQLITE_DURABILITY").is_some() {
-            let synchronous: i64 =
-                connection.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
-            eprintln!(
-                "SQLite fixture task-store {database_name} journal={actual_mode} synchronous={synchronous}"
-            );
-        }
         Ok(Self {
             connection: Mutex::new(connection),
             encoding,

@@ -79,21 +79,13 @@ impl SqlitePool {
         connection
             .busy_timeout(busy_timeout)
             .map_err(|e| e.to_string())?;
-        let actual_mode: String = connection
+        let _: String = connection
             .query_row(
                 &format!("PRAGMA journal_mode = {journal_mode}"),
                 [],
                 |row| row.get(0),
             )
             .map_err(|e| e.to_string())?;
-        if std::env::var_os("CADENCE_EVAL_SQLITE_DURABILITY").is_some() {
-            let synchronous: i64 = connection
-                .query_row("PRAGMA synchronous", [], |row| row.get(0))
-                .map_err(|e| e.to_string())?;
-            eprintln!(
-                "SQLite fixture sql-pool {database_name} journal={actual_mode} synchronous={synchronous}"
-            );
-        }
         connection.set_prepared_statement_cache_capacity(STATEMENT_CACHE_CAPACITY);
         Ok(Self::from_connection(connection))
     }

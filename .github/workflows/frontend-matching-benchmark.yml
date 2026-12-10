@@ -262,6 +262,13 @@ jobs:
           docker run --entrypoint sha256sum cadence-go:ci /usr/local/bin/cadence-server > out/go-binary.sha256
       - uses: docker/setup-buildx-action@v3.10.0
       - uses: crazy-max/ghaction-github-runtime@v3.0.0
+      - name: Apply the evaluation-only SQLite routing and connection probes
+        if: inputs.database == 'matching-sqlite-split'
+        run: |
+          patch=evals/benchmark/matching-sqlite-split/runtime.patch
+          sha256sum "$patch" > out/sqlite-fixture-runtime.sha256
+          git apply --check "$patch"
+          git apply "$patch"
       - name: Build optimized Rust server image
         env:
           PROFILE_BUILD: ${{ inputs.profile != '0' && inputs.profile != '2' && '1' || '0' }}

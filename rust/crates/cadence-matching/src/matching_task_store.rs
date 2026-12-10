@@ -881,58 +881,6 @@ pub struct SqliteTaskStoreConfig {
     pub journal_mode: String,
 }
 
-// Evaluation-only routing, restricted to pre-provisioned disposable stores.
-pub(crate) fn open_sqlite_split_fixture(
-    persistence: &crate::config::PersistenceConfig,
-    marker: &std::path::Path,
-) -> anyhow::Result<Arc<SqliteTaskStore>> {
-    let mut config = SqliteTaskStoreConfig::from_default_store(persistence)?;
-    let parent = marker
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("SQLite split fixture requires a marker path"))?;
-    let source = parent.join("cadence.db");
-    let target = parent.join("cadence_matching.db");
-    anyhow::ensure!(
-        marker == parent.join(".matching-split-fixture")
-            && std::fs::read_to_string(marker)? == "cadence matching split fixture v1\n"
-            && std::path::Path::new(&config.database_name) == source
-            && config.journal_mode == "wal"
-            && !config.database_name.contains('%'),
-        "SQLite split fixture requires an explicitly provisioned WAL dataset"
-    );
-    let source_meta = std::fs::symlink_metadata(&source)?;
-    let target_meta = std::fs::symlink_metadata(&target)?;
-    anyhow::ensure!(
-        source_meta.is_file() && target_meta.is_file(),
-        "SQLite split fixture files must be regular files"
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        anyhow::ensure!(
-            source_meta.nlink() == 1 && target_meta.nlink() == 1,
-            "SQLite split fixture rejects hard links"
-        );
-    }
-    let old =
-        rusqlite::Connection::open_with_flags(&source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let old_queues: bool = old.query_row(
-        "SELECT EXISTS(SELECT 1 FROM task_lists) OR EXISTS(SELECT 1 FROM tasks)",
-        [],
-        |row| row.get(0),
-    )?;
-    anyhow::ensure!(
-        !old_queues,
-        "SQLite split fixture refuses existing combined Matching state"
-    );
-    config.database_name = target
-        .to_str()
-        .ok_or_else(|| anyhow::anyhow!("SQLite split fixture path must be UTF-8"))?
-        .to_owned();
-    config.mode = "rw".to_owned();
-    config.open_store()
-}
-
 impl SqliteTaskStoreConfig {
     pub fn from_default_store(
         persistence: &crate::config::PersistenceConfig,
