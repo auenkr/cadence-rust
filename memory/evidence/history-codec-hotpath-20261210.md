@@ -15,7 +15,7 @@ The benchmark borrows the durable SQLite control/candidate workflow and the SIGK
 | [48510352484](https://github.com/auenkr/cadence-rust/actions/runs/48510352484) | `70c9ef14c4bda4f2b5c9e316eafcbcf8fd0b12d8` | Initial duplicate baseline profile | Cancelled after verifying equivalent stock profile |
 | [48510688354](https://github.com/auenkr/cadence-rust/actions/runs/48510688354) | `e719b8f0cb9ecdf1113339922aed7ee9d94890d3` | Hosted Cargo fmt patch, applied at `d1902ca2a` | Success |
 | [48510688082](https://github.com/auenkr/cadence-rust/actions/runs/48510688082) | `e719b8f0cb9ecdf1113339922aed7ee9d94890d3` | Unprofiled echo c128, 2 × 6,000 per arm, 200 warmups per cell | Pending |
-| [48510961387](https://github.com/auenkr/cadence-rust/actions/runs/48510961387) | `2362c942596f342ff82728de2f6174580c4ac62a` | Unprofiled 10-activity SDK shape c128, 2 × 1,600 per arm, 80 warmups per cell | Pending |
+| [48510961387](https://github.com/auenkr/cadence-rust/actions/runs/48510961387) | `2362c942596f342ff82728de2f6174580c4ac62a` | Unprofiled 10-activity SDK shape c128, 2 × 1,600 per arm, 80 warmups per cell | Success |
 | [48510960673](https://github.com/auenkr/cadence-rust/actions/runs/48510960673) | `2362c942596f342ff82728de2f6174580c4ac62a` | Initial workspace validation, superseded by corrected test imports | Cancelled |
 | [48510961375](https://github.com/auenkr/cadence-rust/actions/runs/48510961375) | `2362c942596f342ff82728de2f6174580c4ac62a` | All Rust services SIGKILL and SQLite reopen on the same files | Success |
 | [48510960846](https://github.com/auenkr/cadence-rust/actions/runs/48510960846) | `2362c942596f342ff82728de2f6174580c4ac62a` | Reopen the pinned v0.5.0 SQLite database and resume its SDK run | Success |
@@ -57,6 +57,28 @@ Count each line of `paired-benchmark/profile-00-control-c128.folded` once per bu
 | `sqlite3_step` | 20,636,927,611 | 18.975% |
 
 Assigning the entire named encode bucket to the optimization would account for about 0.023 CPU-ms per completion in that profile. The broader named codec union, including SQL task codecs, represents about 0.132 CPU-ms per completion. These are weighted estimates for the visible stacks in the recorder-on experiment. They provide scale for interpreting the smaller batch savings and bound what the sampled named work could explain.
+
+## Two-CPU activity comparison
+
+The SDK ran five sequential and five parallel activities per workflow. The four cells completed 6,400 of 6,400 measured workflows with zero errors. The runner was Intel Xeon 6975P-C with stack CPUs 0 and 1, SDK CPUs 2 and 3, ext4-backed WAL files, and zero History CPU quota throttling. Throughput covers the full SDK measurement window. History RSS is process peak RSS through the end of the cell, and stack memory is the simultaneous sampled cgroup peak across the four roles. [Activity artifact](https://github.com/auenkr/cadence-rust/actions/runs/48510961387/artifacts/16396262297) · [Activity summary](history-codec-hotpath-20261210/activities.json)
+
+| Pair | Arm | Workflows/s | Middle-half workflows/s | p99 ms | History CPU-ms / success | History RSS MiB | Peak stack MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Control | 41.40 | 42.13 | 4,902 | 19.394 | 189.18 | 389.88 |
+| 1 | Streaming | 41.02 | 42.74 | 4,706 | 19.199 | 188.51 | 384.55 |
+| 2 | Streaming | 41.34 | 41.84 | 5,414 | 18.825 | 190.91 | 392.58 |
+| 2 | Control | 41.83 | 42.86 | 5,520 | 18.694 | 189.30 | 388.34 |
+
+Streaming changed full-window throughput by −0.92% and −1.17%, p99 by −4.01% and −1.91%, and History CPU per success by −1.01% and +0.70%. The direction of the History CPU difference changed when the arm order reversed. These pairs show similar service cost and throughput for the activity workload.
+
+| Executable | Control SHA256 | Streaming SHA256 |
+| --- | --- | --- |
+| Rust server | `a00132b43bf2500110ff2af900a51619417307dfed08ce7823af6cd93b98d1ae` | `ed1e65111cfecd404741633181aa910c3b63a3eb50070115430712dd7ccc2be1` |
+| Rust History | `240a9c343d853cc598f94b068c68f4682a052eb09ed467a4bd33d024dae1f132` | `39b4751124d6ca3168cc9ff405342d7982dce9ab200a75f25f7b73fcb91d0c76` |
+| Rust Worker | `9dfe36b9c659231ad57bf8bceeb7929d83daf1d36ee17afa1a9c17a521fe7ec7` | `32e2175168bc307af722e83df2899e18dec1ae92a6839ff15d3e94aa4ddcca1b` |
+| Go SDK benchmark driver | `82c24d811f95644ca5680f2c615ef6058f505449da447d3ba8c666102b237277` | Same binary |
+
+The archive SHA256 matched the registered digest `b0b6f67cc788820422c106fc5e10c1b4e36d7ac3f8ccf9a5bc1f34459ad9c49c`. The SDK driver uses Cadence Go SDK v1.4.0-rc.3.
 
 ## Persistence compatibility
 
