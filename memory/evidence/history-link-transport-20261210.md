@@ -13,7 +13,7 @@ Matching resolves History ownership on every call. The resolved gRPC path curren
 | Initial channel-cache workspace check | `ca685e0dcf81e94e52d54d1ba21c099dd9aa1480` | [48535886375](https://github.com/auenkr/cadence-rust/actions/runs/48535886375) | Hosted rustfmt reported one line wrap. Clippy and tests did not start. |
 | Initial channel-cache matched release pairs | `ca685e0dcf81e94e52d54d1ba21c099dd9aa1480` | [48535886180](https://github.com/auenkr/cadence-rust/actions/runs/48535886180) | Superseded by exact formatted source |
 | Initial mixed Go History restart gate | `ca685e0dcf81e94e52d54d1ba21c099dd9aa1480` | [48535886244](https://github.com/auenkr/cadence-rust/actions/runs/48535886244) | Superseded by exact formatted source |
-| Channel-cache fresh Clippy and workspace tests | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270766](https://github.com/auenkr/cadence-rust/actions/runs/48536270766) | Dispatched |
+| Channel-cache fresh Clippy and workspace tests | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270766](https://github.com/auenkr/cadence-rust/actions/runs/48536270766) | Success, 4,093 tests passed, 45 ignored |
 | Channel-cache alternating isolated Matching release pairs | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270990](https://github.com/auenkr/cadence-rust/actions/runs/48536270990) | Dispatched |
 | Channel-cache Go History churn with Rust Frontend and Matching | `abd777def31280f1c0cbd13ba2b61f56e0e7742b` | [48536270769](https://github.com/auenkr/cadence-rust/actions/runs/48536270769) | Success, 312 checks |
 
@@ -46,3 +46,7 @@ The service stack and command files show Rust Matching, Rust Frontend, one Go Hi
 ### Focused redirect and same-address reconnect
 
 [Run 48538017796](https://github.com/auenkr/cadence-rust/actions/runs/48538017796) passed workspace formatting, Matching Clippy and Matching tests. `rust-ci-logs` (artifact `16403382726`) matched the published ZIP SHA-256 `5e444d51b7bfd4920ce122eeecfa7761c34ee49ae25a4625e6223d89073326a6`. The artifact pins source `ec6f8b4ff725e8ed8e618d6d14003fdccaef8f88` and contains zero exits for Clippy and tests. It reports 1,136 passes, zero failures and 14 ignored tests across 22 summaries. The enhanced redirect test passed, as did the existing shared attempt-budget, deadline cancellation, terminal status, and byte-preserving single-attempt control tests.
+
+### Fresh workspace validation
+
+[Run 48536270766](https://github.com/auenkr/cadence-rust/actions/runs/48536270766) passed formatting, then Clippy and workspace tests at `abd777def31280f1c0cbd13ba2b61f56e0e7742b`. The run selected the dedicated `/home/runner/work/_temp/cargo-target-final` directory and the cache step was skipped. The `rust-ci-logs` ZIP (artifact `16402844452`) matched the published SHA-256 `f4a4978f0510cf9a293108477fdf8314bd4873e57ccfe12579e36a619be70f01`. Clippy and tests exited zero. The test log reports 4,093 passes, zero failures and 45 ignored tests across 59 summaries. The `workspace-format` ZIP (artifact `16401255812`) matched the published SHA-256 `4e1592b031f5c101350e3569e73a8345ffd31449ed969aebca913796ecd5c64d` and records exit zero.
