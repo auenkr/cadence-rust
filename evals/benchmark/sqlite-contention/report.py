@@ -14,6 +14,9 @@ import sys
 
 LINE = re.compile(r"^(?:[\w-]+-)?(?P<role>frontend|history|matching|worker)-\d+\s*\|\s+SQLITE_CONTENTION (?P<time>\d+) (?P<rate>\d+) (?P<metrics>.*)$")
 REQUIRED_ROLES = {"frontend", "history", "matching"}
+SYNC_CALLS = re.compile(r"^@sync_calls\[(\d+), (.*), (-?\d+)\]: (\d+)$", re.M)
+SYNC_NS = re.compile(r"^@sync_ns\[(\d+), (.*)\]: (\d+)$", re.M)
+LOCK_CALLS = re.compile(r"^@posix_lock_calls\[(\d+), (-?\d+)\]: (\d+)$", re.M)
 
 
 def timestamp_ns(text):
@@ -120,13 +123,58 @@ def summarize(directory):
     return output
 
 
+def summarize_kernel(directory):
+    cells = json.loads((directory / "sql-backend-summary.json").read_text())
+    output = {"measurement": cells, "kernel": []}
+    for cell in cells:
+        if cell["arm"] != "kernel":
+            continue
+        tag = f'{cell["repetition"] - 1:02d}-kernel-c{cell["concurrency"]}'
+        meta = json.loads((directory / f"kernel-{tag}.json").read_text())
+        log = (directory / f"kernel-{tag}.log").read_text()
+        roles = {pid: name for name, pid in meta["pids"].items()}
+        seconds = (meta["end_unix_nano"] - meta["start_unix_nano"]) / 1e9
+        success = cell["successful"]
+        syncs = defaultdict(lambda: {"calls": 0, "failed": 0})
+        for pid, file, result, count in SYNC_CALLS.findall(log):
+            key = (roles[int(pid)], file)
+            syncs[key]["calls"] += int(count)
+            if int(result):
+                syncs[key]["failed"] += int(count)
+        for pid, file, nanos in SYNC_NS.findall(log):
+            key = (roles[int(pid)], file)
+            syncs[key]["elapsed_ns"] = int(nanos)
+        if not syncs or any(not activity["calls"] or "elapsed_ns" not in activity for activity in syncs.values()):
+            raise ValueError(f"{tag}: incomplete sync counters")
+        locks = [{"role": roles[int(pid)], "result": int(result), "calls": int(count)}
+                 for pid, result, count in LOCK_CALLS.findall(log)]
+        if not locks:
+            raise ValueError(f"{tag}: no POSIX lock attempts were recorded")
+        output["kernel"].append({
+            "repetition": cell["repetition"], "concurrency": cell["concurrency"],
+            "observed_seconds": seconds, "measurement_seconds": cell["elapsed_seconds"],
+            "successful_sdk_workflows": success,
+            "syncs": [{"role": role, "file": file, **activity,
+                       "elapsed_ms_per_successful_sdk_workflow": activity["elapsed_ns"] / success / 1e6,
+                       "mean_us": activity["elapsed_ns"] / activity["calls"] / 1000}
+                      for (role, file), activity in sorted(syncs.items())],
+            "posix_lock_calls": locks,
+        })
+    if not output["kernel"]:
+        raise ValueError("empty kernel observer report")
+    return output
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--kernel", action="store_true")
     args = parser.parse_args()
-    report = summarize(args.directory)
+    report = summarize_kernel(args.directory) if args.kernel else summarize(args.directory)
     print(json.dumps(report, indent=2))
-    overhead = report["sampling_overhead"]
+    overhead = report.get("sampling_overhead")
+    if not overhead:
+        return
     for key in overhead[0]:
         if key.endswith("_pct"):
             median = statistics.median(row[key] for row in overhead)

@@ -428,9 +428,10 @@ jobs:
           echo "$status" > out/paired-runner.exit
           exit "$status"
       - name: Summarize SQLite contention and recorder overhead
-        if: ${{ inputs.trace_decision == 'sqlite-contention' }}
+        if: ${{ inputs.trace_decision == 'sqlite-contention' || inputs.trace_decision == 'sqlite-kernel' }}
         run: |
-          python3 evals/benchmark/sqlite-contention/report.py out/paired-benchmark > out/sqlite-contention-report.json
+          python3 evals/benchmark/sqlite-contention/report.py out/paired-benchmark \
+            ${{ inputs.trace_decision == 'sqlite-kernel' && '--kernel' || '' }} > out/sqlite-contention-report.json
       - name: jeprof heap profile text
         if: ${{ always() && inputs.heap_profile == '1' }}
         run: |
