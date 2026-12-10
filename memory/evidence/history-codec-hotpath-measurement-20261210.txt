@@ -1,0 +1,28 @@
+echo-sized 3 events, 2345 bytes, 50000 batches per cell
+arm      CPU ns/b  wall ns/b
+original     759.9     763.1
+stream       440.0     436.3
+decode      4339.8    4343.5
+stream       460.0     456.6
+original     760.0     768.5
+decode      4199.5    4200.9
+original     820.0     804.6
+stream       459.8     457.1
+decode      4292.2    4301.9
+stream       460.1     461.6
+original     760.0     767.2
+decode      4179.5    4167.7
+activity-sized 7 events, 6881 bytes, 50000 batches per cell
+arm      CPU ns/b  wall ns/b
+original    1680.0    1690.2
+stream      1000.0     993.7
+decode      9479.6    9471.0
+stream      1000.1    1005.6
+original    1731.1    1734.8
+decode      9559.6    9568.6
+original    1719.8    1714.2
+stream      1020.0    1007.3
+decode      9951.6    9967.4
+stream       999.9     991.6
+original    1700.0    1698.1
+decode      9459.7    9467.1
