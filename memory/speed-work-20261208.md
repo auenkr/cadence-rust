@@ -1272,13 +1272,22 @@ run completed all 48,000 SDK workflows. Full throughput improved
 [Recorder-free echo](https://github.com/auenkr/cadence-rust/actions/runs/48667344448) ·
 [Wire mechanism](https://github.com/auenkr/cadence-rust/actions/runs/48657738314)
 
+The recorder-free ten-activity run completed all 12,000 SDK workflows.
+Full throughput rose 9.23% to 11.13% in the four pairs, a median gain
+of 10.47%. Stack CPU per completion fell 12.71% and p99 fell 7.43%
+at the median, with both improving in every pair. The benchmark ZIP
+matched its registered SHA-256
+`73823ff3c6bd839f4d9734ea9cf25df6da97e0a3c22bfa71bf80ee1bbbee22b2`.
+
 The same Rust source passed the two-member Matching SQLite gate.
 All three durable activity rows survived SIGKILL, drained once, and
 the recovered partitions advanced their persisted range from 1 to 2.
 The original Go History mixed gate passed 317 assertions and completed
 1,234 workflows while ownership moved from 6/10 shards to 16 and
-back to 6/10. Final release ten-activity pairs and fresh workspace
-validation are still in flight. The compact qualification branch
+back to 6/10. The integration branch at `8eb5faed7` carries one
+Matching source file and exactly reproduces tested Rust tree
+`2f9ff9347f9490ebfccb294c7ce3fcbc1f46c127`. Fresh workspace validation
+for that tree is still in flight. The compact qualification branch
 layers only the measured Matching source over the qualified compact
 History SQLite adapter. Its packaging and paired runs verify the
 artifact identities and measure size, restart, throughput, CPU and
