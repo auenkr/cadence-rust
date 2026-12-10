@@ -6,6 +6,10 @@ name: SQLite e2e (Rust frontend+history+matching on Go development_sqlite config
 on:
   workflow_dispatch:
     inputs:
+      mixed_go_peers:
+        description: Run Rust History with Go Frontend, Matching and Worker on SQLite
+        type: boolean
+        default: false
       sqlite_v050_upgrade:
         description: Recover existing v0.5.0 SQLite state in the candidate
         type: boolean
@@ -34,7 +38,7 @@ on:
         type: boolean
         default: false
 concurrency:
-  group: sqlite-e2e-${{ github.ref }}-${{ inputs.sqlite_v050_upgrade }}-${{ inputs.sqlite_sigkill_restart }}-${{ inputs.mongodb_config_store }}-${{ inputs.mongodb_visibility_store }}-${{ inputs.mongodb_workflow_store }}-${{ inputs.dynamodb_workflow_store }}
+  group: sqlite-e2e-${{ github.ref }}-${{ inputs.sqlite_v050_upgrade }}-${{ inputs.sqlite_sigkill_restart }}-${{ inputs.mongodb_config_store }}-${{ inputs.mongodb_visibility_store }}-${{ inputs.mongodb_workflow_store }}-${{ inputs.dynamodb_workflow_store }}-${{ inputs.mixed_go_peers }}
   cancel-in-progress: true
 jobs:
   e2e:
@@ -83,11 +87,16 @@ jobs:
       - name: Build Go tools (sql-tool, CLI) and samples
         env:
           MONGODB_WORKFLOW_STORE: ${{ inputs.mongodb_workflow_store }}
+          MIXED_GO_PEERS: ${{ inputs.mixed_go_peers }}
         run: |
           if [[ "$MONGODB_WORKFLOW_STORE" != true && "$DYNAMODB_WORKFLOW_STORE" != true ]]; then
             (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-sql-tool" ./cmd/tools/sql)
           fi
           (cd go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
+          if [[ "$MIXED_GO_PEERS" == true ]]; then
+            (cd go && go build -p 2 -ldflags='-s -w' -o "$RUNNER_TEMP/cadence-go-peers" ./cmd/server)
+            sha256sum "$RUNNER_TEMP/cadence-go-peers" > out/go-peer-binary.sha256
+          fi
           git clone -q https://github.com/cadence-workflow/cadence-samples /tmp/cs
           git -C /tmp/cs checkout -q "${{ inputs.samples_ref || 'cc365fe999740e61b1bca45816fedd5b6adaa876' }}"
           git -C /tmp/cs log -1 --format='samples %H' | tee out/samples.txt
@@ -244,7 +253,7 @@ jobs:
           cat out/dynamodb-ready.log
           exit 1
       - name: Start the four Rust services
-        if: ${{ !inputs.sqlite_v050_upgrade }}
+        if: ${{ !inputs.sqlite_v050_upgrade && !inputs.mixed_go_peers }}
         env:
           RUST_BACKTRACE: 1
           RUST_LOG: info
@@ -263,6 +272,29 @@ jobs:
           sleep 5
           pgrep -af "cadence-(server|history|worker)" | tee out-ps.txt
           test "$(pgrep -fc "$T/cadence-")" = 4
+      - name: Start Rust History and Go peers on the same SQLite files
+        if: inputs.mixed_go_peers
+        env:
+          RUST_LOG: info
+        run: |
+          set -euo pipefail
+          cd "$WORK"
+          evidence="$GITHUB_WORKSPACE/out"
+          common=(--root "$WORK" --env development --zone sqlite start)
+          nohup "$CARGO_TARGET_DIR/debug/cadence-history" "${common[@]}" --services history > "$evidence/history.log" 2>&1 &
+          echo "$!" > "$evidence/mixed-history.pid"
+          nohup "$RUNNER_TEMP/cadence-go-peers" "${common[@]}" --services frontend,matching,worker > "$evidence/worker.log" 2>&1 &
+          echo "$!" > "$evidence/mixed-go.pid"
+          for attempt in {1..40}; do
+            if (echo > /dev/tcp/127.0.0.1/7833) 2>/dev/null; then
+              ps -o pid,args -p "$(cat "$evidence/mixed-history.pid")" -p "$(cat "$evidence/mixed-go.pid")" > "$evidence/mixed-processes.txt"
+              grep -E '/cadence-history .+ --services history$' "$evidence/mixed-processes.txt"
+              grep -E '/cadence-go-peers .+ --services frontend,matching,worker$' "$evidence/mixed-processes.txt"
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1
       - name: Start the published v0.5.0 Rust services against the Go SQLite schema
         if: inputs.sqlite_v050_upgrade
         run: |
@@ -333,6 +365,8 @@ jobs:
           if [[ "$SQLITE_V050_UPGRADE" == true ]]; then
             docker top cadence-sqlite-baseline -eo pid,args |
               awk '$2 == "/usr/local/bin/cadence-worker" {running=1} END {exit !running}' || exit 1
+          elif [[ "${{ inputs.mixed_go_peers }}" == true ]]; then
+            kill -0 "$(cat out/mixed-go.pid)"
           else
             pgrep -f "$CARGO_TARGET_DIR/debug/cadence-worker" > /dev/null || exit 1
           fi
@@ -428,6 +462,7 @@ jobs:
           "$cli" $CLI_FLAGS workflow show -w "$id" -r "$run_id" > "$evidence/recovery-history-before.txt"
           grep -i WorkflowExecutionSignaled "$evidence/recovery-history-before.txt"
       - name: Restart services and run again
+        if: ${{ !inputs.mixed_go_peers }}
         env:
           MONGODB_CONFIG_STORE: ${{ inputs.mongodb_config_store }}
           MONGODB_VISIBILITY_STORE: ${{ inputs.mongodb_visibility_store }}
@@ -587,6 +622,7 @@ jobs:
         run: |
           pkill -f /tmp/cs/bin || true
           pkill -f "$CARGO_TARGET_DIR/debug/cadence-" || true
+          if [[ -s out/mixed-go.pid ]]; then kill "$(cat out/mixed-go.pid)" || true; fi
           tail -50 out/*.log || true
       - name: Remove the v0.5.0 container
         if: always() && inputs.sqlite_v050_upgrade
