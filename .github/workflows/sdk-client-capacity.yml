@@ -1,0 +1,60 @@
+name: SDK client capacity
+on:
+  push:
+    branches: ['t3/benchmark-client-capacity']
+    paths:
+      - .github/workflows/sdk-client-capacity.yml
+      - evals/benchmark/sdk-capacity/**
+      - evals/e2e/frontend-gate/benchmark/capacity*.go
+concurrency:
+  group: sdk-client-capacity-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  capacity:
+    if: github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build exact Go source and frozen SDK driver
+        run: |
+          mkdir -p out
+          git rev-parse HEAD > out/head-sha.txt
+          git -C go rev-parse HEAD > out/go-source.txt
+          lscpu > out/cpu.txt
+          go version > out/go-version.txt
+          scripts/go-overlay.sh
+          docker build --target cadence-auto-setup -t cadence-go:ci go > out/go-image-build.log 2>&1
+          docker run --rm --entrypoint sha256sum cadence-go:ci /usr/local/bin/cadence-server > out/go-server.sha256
+          cd evals/e2e/frontend-gate
+          gofmt -w benchmark/main.go
+          git diff -- benchmark/main.go > "$GITHUB_WORKSPACE/out/frozen-format.diff"
+          go build -trimpath -o "$GITHUB_WORKSPACE/out/frozen" ./benchmark
+          sha256sum "$GITHUB_WORKSPACE/out/frozen" > "$GITHUB_WORKSPACE/out/frozen.sha256"
+          python3 ../../benchmark/sdk-capacity/instrument.py benchmark/main.go
+          gofmt -w benchmark/main.go
+          go build -trimpath -o "$GITHUB_WORKSPACE/out/profiled" ./benchmark
+          sha256sum "$GITHUB_WORKSPACE/out/profiled" > "$GITHUB_WORKSPACE/out/profiled.sha256"
+      - name: Measure frozen SDK against durable Go/MySQL
+        run: |
+          python3 -u evals/benchmark/sdk-capacity/probe.py > out/probe.log 2>&1 || { cat out/probe.log; exit 1; }
+          cat out/probe.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sdk-client-capacity
+          path: |
+            out/
+            !out/frozen
+            !out/profiled
+            !out/**/*-samples.json
+            !out/**/*-tail-history.json
+          retention-days: 3
