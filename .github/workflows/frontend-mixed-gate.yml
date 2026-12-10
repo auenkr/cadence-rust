@@ -95,9 +95,9 @@ on:
         type: boolean
         default: false
       outbound_transport:
-        description: Outbound transport (local-grpc co-locates Rust Frontend and Matching with Go History and Worker)
+        description: Outbound transport (colocated-grpc keeps network polls, local-grpc dispatches polls within the same process)
         type: choice
-        options: [grpc, tchannel, local-grpc]
+        options: [grpc, tchannel, colocated-grpc, local-grpc]
         default: grpc
       rust_ref:
         description: branch/ref of the Rust sources to build cadence-server from
@@ -195,8 +195,11 @@ jobs:
             MATCHING_ARGS=(--go-matching)
           fi
           outbound="${{ inputs.outbound_transport || 'grpc' }}"
-          if [ "$outbound" = local-grpc ]; then
-            MATCHING_ARGS+=(--local-matching)
+          if [ "$outbound" = local-grpc ] || [ "$outbound" = colocated-grpc ]; then
+            MATCHING_ARGS+=(--co-locate-matching)
+            if [ "$outbound" = local-grpc ]; then
+              MATCHING_ARGS+=(--local-matching)
+            fi
             outbound=grpc
           fi
           if [ "${{ inputs.database }}" = postgres-scan-count ]; then

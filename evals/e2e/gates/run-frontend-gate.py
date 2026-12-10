@@ -58,8 +58,10 @@ ap.add_argument('--worker-cloud-rust-restart', action='store_true',
 ap.add_argument('--worker-scheduler', choices=['go', 'rust'],
                 help='run the scheduler timer restart gate, with Go Frontend, Matching and History')
 ap.add_argument('--es-url', help='http://host:port of Elasticsearch; enables advanced visibility (needs --kafka-broker for the Go indexer)')
+ap.add_argument('--co-locate-matching', action='store_true',
+                help='start Rust Frontend and Matching in the same process')
 ap.add_argument('--local-matching', action='store_true',
-                help='co-locate Rust Frontend and Matching with local gRPC polls')
+                help='dispatch eligible gRPC polls within the co-located process')
 ap.add_argument('--go-matching', action='store_true', help='run only Rust Frontend with Go Matching, History and Worker')
 ap.add_argument('--pinot-parity', action='store_true', help='compare Kafka-backed Pinot visibility on all-Go and all-Rust clusters')
 ap.add_argument('--scan-count-parity', action='store_true',
@@ -91,9 +93,11 @@ if args.scan_count_parity and (args.database != 'postgres' or not args.go_matchi
     ap.error('--scan-count-parity requires PostgreSQL and single-host Go peers')
 if args.go_matching and (args.rust_history_binary or args.rust_worker_binary):
     ap.error('--go-matching requires Go History and Worker')
-if args.local_matching and (args.go_matching or args.rust_history_binary
-                            or args.rust_worker_binary or args.rust_outbound != 'grpc'):
-    ap.error('--local-matching requires Rust Frontend and Matching, gRPC outbound, and Go History and Worker')
+if args.local_matching and not args.co_locate_matching:
+    ap.error('--local-matching requires --co-locate-matching')
+if args.co_locate_matching and (args.go_matching or args.rust_history_binary
+                                or args.rust_worker_binary or args.rust_outbound != 'grpc'):
+    ap.error('--co-locate-matching requires Rust Frontend and Matching, gRPC outbound, and Go History and Worker')
 isolated_history = args.history_visibility_fixture or args.history_semaphore or args.history_preparing
 if sum(map(bool, (args.go_rebalance_capture, args.worker_rebalance_live,
                   args.worker_parent_close, args.worker_domain_deprecation, args.worker_cassandra_scanner,
@@ -313,7 +317,7 @@ if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'off':
 (work / 'rust-dynamic-config.yaml').write_text(rust_dyn + f'\nsystem.enableGRPCOutbound:\n  - value: {str(args.rust_outbound == "grpc").lower()}\nfrontend.sendRawWorkflowHistory:\n  - value: true\n' + (''.join(f'\n{k}:\n  - value: true\n' for k in ('history.enableTimerQueueV2', 'history.enableTransferQueueV2') if k + ':' not in dyn) if os.environ.get('CADENCE_GATE_QUEUE_V2') == 'true' else ''))
 (work / 'config/base.yaml').write_text((root / 'go/config/base.yaml').read_text())
 matching_seed = 'MATCHING_PORT' if args.go_matching or args.go_rebalance_capture or args.worker_parent_close or isolated_history else 'RUST_MATCHING_PORT'
-if args.local_matching:
+if args.co_locate_matching:
     seed_keys = ['HISTORY_PORT']
 elif (args.worker_async_recovery or args.worker_rebalance_live or worker_archival_recovery
         or args.worker_scheduler or args.worker_domain_deprecation or args.worker_cassandra_scanner):
@@ -480,10 +484,10 @@ if args.rust_history_binary and args.two_history:
 worker_name = ('rust-worker' if args.rust_worker_binary else 'go-worker') if args.rust_history_binary else 'go-history-worker'
 history_name = 'rust-history' if args.rust_history_binary else worker_name
 history2_name = 'rust-history-2' if args.rust_history_binary else 'go-history-2'
-matching_name = 'rust-frontend' if args.local_matching else worker_name if args.go_matching else 'rust-matching'
+matching_name = 'rust-frontend' if args.co_locate_matching else worker_name if args.go_matching else 'rust-matching'
 matching_grpc = ports[matching_seed + '_GRPC']
 service_names = [worker_name, 'rust-frontend']
-if not args.go_matching and not args.local_matching:
+if not args.go_matching and not args.co_locate_matching:
     service_names.insert(1, matching_name)
 if args.rust_history_binary:
     service_names.append(history_name)
@@ -582,8 +586,8 @@ frontend_env = {
     'CADENCE_HISTORY_GRPC_PORT': ports['HISTORY_PORT_GRPC'],
     'CADENCE_MATCHING_GRPC_PORT': matching_grpc,
 }
-if args.local_matching:
-    frontend_env['CADENCE_FRONTEND_LOCAL_MATCHING'] = '1'
+if args.co_locate_matching:
+    frontend_env['CADENCE_FRONTEND_LOCAL_MATCHING'] = '1' if args.local_matching else '0'
 
     def rust_frontend():
         return [args.rust_binary, 'start', '--config', work / 'rust.yaml', '--root', work,
@@ -1460,11 +1464,11 @@ try:
         'history': 'rust' if args.rust_history_binary else 'go', 'frontend': 'rust',
         'matching': 'go' if args.go_matching else 'rust', 'worker': 'rust' if args.rust_worker_binary else 'go',
         'goServices': go_services, 'historyHosts': 2 if args.two_history else 1,
-        'localMatching': args.local_matching,
+        'coLocatedMatching': args.co_locate_matching, 'localMatching': args.local_matching,
     }, indent=2))
     # Matching opens gRPC only after Ringpop bootstrap. Launch its Frontend
     # seed before waiting for Matching readiness so both can join the ring.
-    if not args.go_matching and not args.local_matching:
+    if not args.go_matching and not args.co_locate_matching:
         start(matching_name, rust_matching())
     start('rust-frontend', rust_frontend(), env=frontend_env)
     history_ready = wait_port(ports['HISTORY_PORT_GRPC'], 240, history_name)
@@ -1744,10 +1748,13 @@ try:
     print('SDK LOG TAIL\n' + '\n'.join((work / 'sdk.log').read_text().splitlines()[-40:]), flush=True)
     record('sdk-driver-exit', drv.returncode == 0, f'exit={drv.returncode}')
     record_services_alive('after-sdk')
-    if args.local_matching:
+    if args.co_locate_matching:
         used_local = (work / 'rust-frontend.log').read_text(errors='replace').count(
             'Frontend dispatched a poll through co-located Matching gRPC')
-        record('co-located-matching-polls', used_local >= (2 if restarted else 1))
+        if args.local_matching:
+            record('co-located-matching-polls', used_local >= (2 if restarted else 1))
+        else:
+            record('co-located-network-matching-polls', used_local == 0)
     # ---- metrics parity: scrape Rust Frontend Prometheus, compare names/tags with Go's metered wrapper
     # (go/service/frontend/wrappers/metered: scope tagged operation=<Scope>+domain; cadence_requests,
     # cadence_latency timer, cadence_latency_ns histogram, cadence_errors* counters).
