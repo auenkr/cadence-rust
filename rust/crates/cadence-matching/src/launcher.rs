@@ -537,7 +537,7 @@ pub async fn run(
     bin_name: &'static str,
     only: Option<&'static [service::ServiceName]>,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(bin_name, only, false, None).await
+    run_with_lifecycle(Cli::parse_as(bin_name), only, false, None, None).await
 }
 
 /// Run the shared launcher with Go Frontend's readiness and request-drain
@@ -546,7 +546,7 @@ pub async fn run_frontend(
     bin_name: &'static str,
     only: Option<&'static [service::ServiceName]>,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(bin_name, only, true, None).await
+    run_with_lifecycle(Cli::parse_as(bin_name), only, true, None, None).await
 }
 
 /// Inputs the Frontend gets when it builds its production WorkflowService.
@@ -569,7 +569,25 @@ pub async fn run_frontend_with_hook(
     only: Option<&'static [service::ServiceName]>,
     factory: FrontendHookFactory,
 ) -> anyhow::Result<()> {
-    run_with_lifecycle(bin_name, only, true, Some(factory)).await
+    run_with_lifecycle(Cli::parse_as(bin_name), only, true, Some(factory), None).await
+}
+
+pub async fn run_supervised(
+    cli: Cli,
+    frontend: Option<FrontendHookFactory>,
+    stop: tokio::sync::watch::Receiver<bool>,
+) -> anyhow::Result<()> {
+    run_with_lifecycle(cli, None, frontend.is_some(), frontend, Some(stop)).await
+}
+
+async fn launcher_stop(stop: &mut Option<tokio::sync::watch::Receiver<bool>>) -> anyhow::Result<()> {
+    match stop {
+        Some(stop) => {
+            let _ = stop.wait_for(|stop| *stop).await;
+            Ok(())
+        }
+        None => shutdown_signal().await,
+    }
 }
 
 async fn abort_and_join_frontend_tchannel(
@@ -622,13 +640,13 @@ fn run_schema_helper(_setup_option: &[String]) -> anyhow::Result<()> {
 }
 
 async fn run_with_lifecycle(
-    bin_name: &'static str,
+    cli: Cli,
     only: Option<&'static [service::ServiceName]>,
     frontend_lifecycle: bool,
     mut frontend_hook: Option<FrontendHookFactory>,
+    mut stop: Option<tokio::sync::watch::Receiver<bool>>,
 ) -> anyhow::Result<()> {
     crate::grpc_tls::install_tls_crypto_provider();
-    let cli = Cli::parse_as(bin_name);
     let (config, env, zone, root) = (cli.config, cli.env, cli.zone, cli.root);
     match cli.command {
         Command::Start {
@@ -693,6 +711,12 @@ async fn run_with_lifecycle(
             cfg.validate()?;
             cfg.persistence.validate_go().map_err(anyhow::Error::msg)?;
             let dynamic_config_provider = cfg.dynamic_config_provider()?;
+            if stop.is_some() {
+                anyhow::ensure!(
+                    !matches!(dynamic_config_provider, config::DynamicConfigProvider::OpenFeature(_)),
+                    "supervised roles cannot share the OpenFeature provider"
+                );
+            }
             let mut openfeature_lifecycle: Option<OpenFeatureLifecycle> = None;
             let mut runtime_property_provider: Option<
                 std::sync::Arc<dyn cadence_persistence::dynamic_config::RuntimePropertyProvider>,
@@ -2392,7 +2416,7 @@ async fn run_with_lifecycle(
                 eprintln!("Matching startup: starting Ringpop membership");
                 let start_result = tokio::select! {
                     result = lifecycle.start() => result.map_err(anyhow::Error::new),
-                    signal = shutdown_signal() => { shutdown_during_start = signal.is_ok(); Err(signal.err().unwrap_or_else(|| anyhow::anyhow!("shutdown requested during Matching Ringpop bootstrap"))) },
+                    signal = launcher_stop(&mut stop) => { shutdown_during_start = signal.is_ok(); Err(signal.err().unwrap_or_else(|| anyhow::anyhow!("shutdown requested during Matching Ringpop bootstrap"))) },
                     result = async { match matching_tchannel_done.as_mut() { Some(listener_done) => listener_done.await, None => std::future::pending().await } } => Err(anyhow::anyhow!("shared Matching TChannel/Ringpop listener stopped during Ringpop bootstrap: {result:?}")),
                 };
                 if let Err(start_error) = start_result {
@@ -2733,7 +2757,7 @@ async fn run_with_lifecycle(
                     };
                     (Some(result), None)
                 },
-                signal = shutdown_signal() => (None, Some(signal)),
+                signal = launcher_stop(&mut stop) => (None, Some(signal)),
                 fatal = fatal_writer_rx.recv() => {
                     let fatal = fatal
                         .map(|cause| FatalExit::from_cause(&cause))

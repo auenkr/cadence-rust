@@ -1,0 +1,172 @@
+name: Shared Tokio runtime scheduling benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      shape:
+        description: Workload cells to run on the immutable binary set
+        type: choice
+        options: [build, all, echo, activities]
+        default: all
+      build_profile:
+        description: Use workspace release optimizations or the thin-LTO diagnostic fallback
+        type: choice
+        options: [release, thin]
+        default: release
+      artifact_run_id:
+        description: Reuse a completed immutable binary build
+        default: ""
+      binary_source:
+        description: Full source SHA expected inside a replayed binary artifact
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: local-history-${{ github.ref }}-${{ inputs.artifact_run_id || inputs.build_profile }}-${{ inputs.shape }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'auenkr/cadence-rust' && inputs.artifact_run_id == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 89
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/local-history-target
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_RELEASE_LTO: ${{ inputs.build_profile == 'thin' && 'thin' || 'fat' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ inputs.build_profile == 'thin' && '16' || '1' }}
+      CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+      RUSTFLAGS: -C force-frame-pointers=yes
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build one release binary set
+        run: |
+          mkdir -p out release
+          git rev-parse HEAD > out/head.txt
+          git -C go rev-parse HEAD > out/go-head.txt
+          rustc -vV > out/rustc.txt
+          printf 'lto=%s codegen_units=%s debug=%s rustflags=%s\n' \
+            "$CARGO_PROFILE_RELEASE_LTO" "$CARGO_PROFILE_RELEASE_CODEGEN_UNITS" "$CARGO_PROFILE_RELEASE_DEBUG" "$RUSTFLAGS" > out/profile.txt
+          test ! -e "$CARGO_TARGET_DIR"
+          for package in cadence-server cadence-worker; do
+            features=()
+            if [ "$package" = cadence-server ]; then features=(--features jemalloc-default,runtime-scheduling-probe); fi
+            status=0
+            cargo build --locked --manifest-path rust/Cargo.toml --release -p "$package" "${features[@]}" > "out/$package.log" 2>&1 || status=$?
+            echo "$status" > "out/$package.exit"
+            tail -50 "out/$package.log"
+            test "$status" = 0
+            cp "$CARGO_TARGET_DIR/release/$package" release/
+          done
+          grep -aq DEFAULT_WAL_SYNCHRONOUS=2 release/cadence-server
+          (cd release && sha256sum cadence-server cadence-worker) > out/rust-binaries.sha256
+      - name: Build SDK and recovery fixtures
+        run: |
+          (cd go && go build -trimpath -p 2 -o "$GITHUB_WORKSPACE/release/cadence-sql-tool" ./cmd/tools/sql)
+          (cd go && go build -trimpath -p 2 -o "$GITHUB_WORKSPACE/release/cadence-cli" ./cmd/tools/cli)
+          (cd evals/e2e/frontend-gate && go build -mod=readonly -trimpath -p 2 -o "$GITHUB_WORKSPACE/release/sdk" ./benchmark)
+          git clone -q https://github.com/cadence-workflow/cadence-samples "$RUNNER_TEMP/samples"
+          git -C "$RUNNER_TEMP/samples" checkout -q cc365fe999740e61b1bca45816fedd5b6adaa876
+          git -C "$RUNNER_TEMP/samples" rev-parse HEAD > out/samples-head.txt
+          (cd "$RUNNER_TEMP/samples" && go build -trimpath -p 2 -o "$GITHUB_WORKSPACE/release/signalcounter" ./cmd/samples/recipes/signalcounter)
+          (cd release && sha256sum cadence-sql-tool cadence-cli sdk signalcounter) > out/go-binaries.sha256
+      - name: Pack immutable binary set
+        run: |
+          tar -cf - release out/{head,go-head,samples-head,rustc,profile}.txt out/*.sha256 | zstd -T2 -3 -o local-history.tar.zst
+          sha256sum local-history.tar.zst > local-history.tar.zst.sha256
+      - uses: actions/upload-artifact@v5
+        with:
+          name: local-history-binaries
+          path: local-history.tar.zst*
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: local-history-build-evidence
+          path: out/
+          retention-days: 3
+
+  paired:
+    needs: build
+    if: always() && github.repository == 'auenkr/cadence-rust' && inputs.shape != 'build' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.artifact_run_id != ''))
+    strategy:
+      fail-fast: false
+      matrix:
+        shape: ${{ fromJSON(inputs.shape == 'all' && '["echo","activities"]' || format('["{0}"]', inputs.shape)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/download-artifact@v5
+        with:
+          name: local-history-binaries
+          path: ${{ runner.temp }}/local-history-bin
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.artifact_run_id || github.run_id }}
+      - name: Verify binaries and benchmark filesystem
+        env:
+          BINARY_SOURCE: ${{ inputs.binary_source || github.sha }}
+        run: |
+          temp="$RUNNER_TEMP/local-history-bin"
+          (cd "$temp" && sha256sum -c local-history.tar.zst.sha256 && tar --zstd -xf local-history.tar.zst)
+          (cd "$temp/release" && sha256sum -c ../out/rust-binaries.sha256 && sha256sum -c ../out/go-binaries.sha256)
+          source_sha=$(cat "$temp/out/head.txt")
+          [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]]
+          test "$source_sha" = "$BINARY_SOURCE"
+          if [ "$source_sha" != "$(git rev-parse HEAD)" ]; then
+            git fetch --no-tags --depth=1 origin "$source_sha"
+            for path in go go-overlay evals/e2e/frontend-gate; do
+              test "$(git rev-parse "$source_sha:$path")" = "$(git rev-parse "HEAD:$path")"
+            done
+          fi
+          git rev-parse HEAD > "$temp/out/harness-head.txt"
+          mv "$temp/out" out
+          for name in cadence-sql-tool cadence-cli sdk signalcounter; do ln -s "$temp/release/$name" "out/$name"; done
+          lscpu > out/cpu.txt
+          findmnt -T "$RUNNER_TEMP" -o TARGET,SOURCE,FSTYPE,OPTIONS > out/filesystem.txt
+          test "$(findmnt -T "$RUNNER_TEMP" -n -o FSTYPE)" != tmpfs
+          test "$(findmnt -T "$RUNNER_TEMP" -n -o FSTYPE)" != ramfs
+          if [ "${{ matrix.shape }}" = echo ]; then
+            git clone -q https://github.com/cadence-workflow/cadence-samples "$RUNNER_TEMP/samples"
+            git -C "$RUNNER_TEMP/samples" checkout -q "$(cat out/samples-head.txt)"
+          fi
+          docker build -t cadence-local-history-ci - <<'DOCKER'
+          FROM ubuntu:24.04
+          RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          docker image inspect cadence-local-history-ci --format '{{.Id}}' > out/image.txt
+      - name: Measure alternating cells
+        env:
+          SHAPE: ${{ matrix.shape }}
+        run: |
+          status=0
+          bash evals/benchmark/paired/runtime-scheduling.sh "$SHAPE" > out/runner.log 2>&1 || status=$?
+          echo "$status" > out/runner.exit
+          tail -80 out/runner.log
+          if test -f out/report.md; then cat out/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+          test "$status" = 0
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: local-history-${{ matrix.shape }}
+          path: |
+            out/
+            !out/cadence-cli
+            !out/cadence-sql-tool
+            !out/sdk
+            !out/signalcounter
+          retention-days: 3
