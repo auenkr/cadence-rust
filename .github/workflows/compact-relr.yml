@@ -1,8 +1,8 @@
-name: Compact SQLite adapter package and recovery
+name: Compact SQLite gRPC pool package and recovery
 
 on:
   push:
-    branches: [t3/sqlite-adapter-compact]
+    branches: [t3/grpc-peer-pool-compact]
     paths:
       - .github/workflows/compact-relr.yml
       - rust/**
