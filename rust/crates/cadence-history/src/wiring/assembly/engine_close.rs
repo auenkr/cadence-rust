@@ -1072,8 +1072,12 @@ mod tests {
 
         let s = state(true, 0, 100);
         let mut g = s.inner.lock().unwrap();
-        for (event_id, timestamp) in [(3, 1), (BUFFERED_EVENT_ID, 2), (4, 3), (BUFFERED_EVENT_ID, 4)]
-        {
+        for (event_id, timestamp) in [
+            (3, 1),
+            (BUFFERED_EVENT_ID, 2),
+            (4, 3),
+            (BUFFERED_EVENT_ID, 4),
+        ] {
             g.hist.push(HistoryEvent {
                 event_id,
                 timestamp: Some(timestamp),
@@ -1085,7 +1089,10 @@ mod tests {
 
         assert_eq!(g.hist.as_ptr(), allocation);
         assert_eq!(
-            g.hist.iter().map(|event| event.event_id).collect::<Vec<_>>(),
+            g.hist
+                .iter()
+                .map(|event| event.event_id)
+                .collect::<Vec<_>>(),
             [3, 4]
         );
         assert_eq!(
