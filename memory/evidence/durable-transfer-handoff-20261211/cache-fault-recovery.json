@@ -1,0 +1,65 @@
+{
+  "commit": {
+    "task": {
+      "phase": "commit",
+      "run_id": "e9171229-62aa-4049-a6e0-897ff8df7022",
+      "schedule_id": 8,
+      "shard_id": 3,
+      "task_id": 2097169,
+      "workflow_id": "1cc3fce8-9ab0-412d-a364-b7a67f0a4938"
+    },
+    "before": {
+      "range_id": 2,
+      "transfer_sha256": "56745695834fea10a7502fed17080d407d1e3efe820be465b6fb8d50492eda11",
+      "encoding": "thriftrw"
+    },
+    "after": {
+      "range_id": 3,
+      "transfer_sha256": null,
+      "encoding": null
+    },
+    "sdk_elapsed_seconds": 1.517234921
+  },
+  "dispatch": {
+    "task": {
+      "phase": "dispatch",
+      "run_id": "313fa951-05c2-4b92-98ae-830754c5c098",
+      "schedule_id": 8,
+      "shard_id": 1,
+      "task_id": 2097169,
+      "workflow_id": "d29e6cc4-0ca5-44c1-a084-d91b6e50a15e"
+    },
+    "before": {
+      "range_id": 2,
+      "transfer_sha256": "0576ef1f17f3b1430e8986076e33560dc1dc86a47c8716179c8761a0f9d3eb87",
+      "encoding": "thriftrw"
+    },
+    "after": {
+      "range_id": 3,
+      "transfer_sha256": null,
+      "encoding": null
+    },
+    "sdk_elapsed_seconds": 1.475900582
+  },
+  "fence": {
+    "task": {
+      "phase": "fence",
+      "run_id": "3fcd70b1-e6cf-4d6c-b2f0-66c22dd94c1c",
+      "schedule_id": 8,
+      "shard_id": 0,
+      "task_id": 2097169,
+      "workflow_id": "75b2237a-a945-4879-8b36-e8ffb95c59cb"
+    },
+    "before": {
+      "range_id": 2,
+      "transfer_sha256": "0b3217f28ca24b8fa9350d568e4f623b5311e4f6fc730664adb35a8a287c0dce",
+      "encoding": "thriftrw"
+    },
+    "after": {
+      "range_id": 4,
+      "transfer_sha256": null,
+      "encoding": null
+    },
+    "sdk_elapsed_seconds": 20.664880325
+  }
+}
