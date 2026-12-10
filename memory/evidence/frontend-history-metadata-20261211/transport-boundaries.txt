@@ -1,0 +1,20 @@
+history-metadata case=defaults typed=true admitted_per_arm=1 committed_per_arm=1
+history-metadata case=below typed=false admitted_per_arm=1 committed_per_arm=1
+history-metadata case=equal typed=false admitted_per_arm=0 committed_per_arm=0
+history-metadata case=above typed=false admitted_per_arm=0 committed_per_arm=0
+history-metadata case=binary typed=false admitted_per_arm=1 committed_per_arm=1
+history-metadata case=repeated typed=false admitted_per_arm=1 committed_per_arm=1
+history-metadata case=binary-oversized-after-base64 typed=false admitted_per_arm=0 committed_per_arm=0
+history-metadata case=repeated-oversized-in-aggregate typed=false admitted_per_arm=0 committed_per_arm=0
+history-metadata case=malformed-deadline typed=false admitted_per_arm=1 committed_per_arm=1
+history-metadata case=unknown-header typed=false admitted_per_arm=1 committed_per_arm=1
+history-metadata case=ownership-detail typed=true admitted_per_arm=1 committed_per_arm=0
+history-metadata case=unknown-outcome typed=true admitted_per_arm=1 committed_per_arm=0
+history-metadata case=body-limit typed=true admitted_per_arm=1 committed_per_arm=1
+history-metadata case=status-below typed=true admitted_per_arm=1 committed_per_arm=1
+history-metadata case=status-equal typed=true admitted_per_arm=1 committed_per_arm=1
+history-metadata case=status-above typed=true admitted_per_arm=1 committed_per_arm=1
+history-metadata case=recovery typed=true admitted_per_arm=1 committed_per_arm=1
+history-metadata deadline_ms=80 typed=false admitted_per_arm=1 committed_per_arm=1 after cancellation
+history-metadata deadline_ms=180 typed=true admitted_per_arm=1 committed_per_arm=1 after cancellation
+history-metadata redirect: one admission on old owner and one wire admission on new owner per arm

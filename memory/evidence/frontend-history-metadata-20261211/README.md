@@ -43,14 +43,15 @@ a controlled handler for post-cancellation commit timing.
 
 | Run | Source | Evidence |
 | --- | --- | --- |
-| [48626182975](https://github.com/auenkr/cadence-rust/actions/runs/48626182975) | `12b7b21a1` | Restored prototype workspace checkpoint |
+| [48626182975](https://github.com/auenkr/cadence-rust/actions/runs/48626182975) | `12b7b21a1` | Restored prototype workspace checkpoint passed |
 | [48628798519](https://github.com/auenkr/cadence-rust/actions/runs/48628798519) | probe `7f5c5ec4d`, binary `b680e4983` | Regression reproduced on prior executable |
 | [48628791129](https://github.com/auenkr/cadence-rust/actions/runs/48628791129) | `7f5c5ec4d` | Fresh target with opt-in configuration |
 | [48628783055](https://github.com/auenkr/cadence-rust/actions/runs/48628783055) | `7f5c5ec4d` | Guarded immutable release binaries, echo, activities, SIGKILL, mixed History and metadata |
-| [48629428721](https://github.com/auenkr/cadence-rust/actions/runs/48629428721) | `e92ea422b` | Fresh workspace including the native Matching redirect fixture |
-| [48629622272](https://github.com/auenkr/cadence-rust/actions/runs/48629622272) | `6690a5811` | Compact role coexistence only, on `t3/frontend-metadata-parity-compact` |
+| [48629428721](https://github.com/auenkr/cadence-rust/actions/runs/48629428721) | `e92ea422b` | Passed fresh workspace including the native Matching redirect fixture |
+| [48629622272](https://github.com/auenkr/cadence-rust/actions/runs/48629622272) | `6690a5811` | Compact feature build, role aliases and invalid-topology rejection passed on `t3/frontend-metadata-parity-compact` |
 | [48630070312](https://github.com/auenkr/cadence-rust/actions/runs/48630070312) | probe `5293dea17`, binary `b680e4983` | Expected differential failure. Wire persisted zero oversized runs and typed persisted one |
 | [48630453653](https://github.com/auenkr/cadence-rust/actions/runs/48630453653) | `ff9293ee4` | Workspace with the multiplexed-connection differential |
+| [48631368588](https://github.com/auenkr/cadence-rust/actions/runs/48631368588) | `4779c9d64` | Independent thin-LTO paired replay and expanded durable metadata gate |
 
 The first successful reproduction used the same archived binary for
 both arms. The 17,000-byte `cadence-client-name` reached the public
@@ -63,6 +64,35 @@ treats this historical divergence as an expected failing comparison.
 Both live role hashes matched [the manifest](original-binaries.sha256).
 [Wire results](original-wire.json) · [Typed results](original-typed.json) ·
 [Hosted artifact, ZIP SHA-256 `c79d21b587eb56c69d517fead0e156e0b0bc66b853c3634ccfea2aff018e2fc8`](https://github.com/auenkr/cadence-rust/actions/runs/48630070312/artifacts/16448880576)
+
+## Transport boundary and compact results
+
+At `e92ea422bc0d5e1553ce5af26cf719f27741029d`, fresh-target Clippy
+exited zero before the workspace tests. The run passed 4,095 tests
+across 59 suites, with 45 ignored. It also passed the Worker SQL schema
+and PostgreSQL pool checks. Exactly 16,383 request header bytes reached
+History once per arm. At 16,384 and 16,385, both arms had zero entries
+and zero simulated writes. A 12,300-byte binary value exceeded the
+limit after base64, and two repeated ASCII values exceeded it together.
+Both were rejected before admission. Small binary and repeated cases
+used the wire and admitted once. For an admitted request, the body and
+trailers-only response limits were observed after one simulated write,
+including below, at and above the response header threshold. The
+80 ms fallback case and 180 ms typed case both returned the same
+cancellation as the control and completed their one detached write.
+Native Matching ran one attempt at the old owner and then exactly one
+wire attempt at the new owner in both arms.
+[Counter output](transport-boundaries.txt) ·
+[Workspace logs, ZIP SHA-256 `1c5e5d76de4b7584f5c82b31c38977dd8025fd6bc00cd241273dd603aab11ecd`](https://github.com/auenkr/cadence-rust/actions/runs/48629428721/artifacts/16449221951)
+
+The optional compact build was exercised on a separate validation branch
+with both `compact-roles` and `colocated-history` configured. The same
+debug ELF identified itself as `cadence-server`, `cadence-history` and
+`cadence-worker` through the three role entry points. It rejected
+co-location with only Frontend and Matching. Its SHA-256 was
+`b056f77349631cdd1ff17ab779de7e29626ae22d23e6e52aace6ac9ed5a15013`.
+This checks feature coexistence and entry-point routing.
+[Compact smoke logs](https://github.com/auenkr/cadence-rust/actions/runs/48629622272/artifacts/16451085524)
 
 ## Reproduce
 
