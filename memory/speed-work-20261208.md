@@ -663,3 +663,16 @@ unverified. The candidate measured 62,635,408 installed bytes and
 [Benchmark and recovery](https://github.com/auenkr/cadence-rust/actions/runs/48502653891) ·
 [Benchmark artifact](https://github.com/auenkr/cadence-rust/actions/runs/48502653891/artifacts/16385174332) ·
 [Fresh workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48502704194)
+
+Frontend CPU profiling attributed about 16% of sampled weight to shared
+outbound HTTP/2 and 13–14% to History branch reads inside Frontend.
+The two profiled cells added 3.4% and 6.2% Frontend CPU per completion,
+so a separate unprofiled release comparison measured the candidate.
+Deferring the Thrift schedule callback had a median throughput change
+of −0.09% and raised Frontend CPU per completion by 0.49% across four
+alternating pairs. All 48,000 workflows succeeded, fresh workspace CI
+passed, and the 299-step mixed Go SDK gate was green. The branch retired
+the candidate. Its Rust tree matches the pinned master control.
+[Profile and release results](evidence/frontend-throughput-profile-20261210.md) ·
+[Profile artifact](https://github.com/auenkr/cadence-rust/actions/runs/48507262660/artifacts/16390552720) ·
+[Release A/B artifact](https://github.com/auenkr/cadence-rust/actions/runs/48508200100/artifacts/16392163942)
