@@ -10,6 +10,7 @@ on:
 
 permissions:
   actions: read
+  checks: read
   contents: read
 
 concurrency:
@@ -41,6 +42,8 @@ jobs:
           go-version: '1.26.2'
           cache: false
       - name: Build the original SDK driver and schema tools
+        env:
+          GOFLAGS: -buildvcs=false
         run: |
           set -euo pipefail
           mkdir out
@@ -55,7 +58,13 @@ jobs:
           cmp evals/e2e/docker-drop-in/docker-compose.split.yml study/tests/docker-drop-in/docker-compose.split.yml
           cmp go/docker/config_template.yaml study/go/docker/config_template.yaml
           (cd study && scripts/go-overlay.sh)
-          (cd study/tests/frontend-gate && go build -trimpath -o "$GITHUB_WORKSPACE/out/cadence-benchmark" ./benchmark)
+          (
+            cd study/tests/frontend-gate
+            gofmt -w benchmark/main.go
+            git diff -- benchmark/main.go > "$GITHUB_WORKSPACE/out/benchmark-format.diff"
+            go vet ./benchmark
+            go build -trimpath -o "$GITHUB_WORKSPACE/out/cadence-benchmark" ./benchmark
+          )
           (cd study/go && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
           sha256sum out/cadence-benchmark out/cadence-cli | tee out/drivers.sha256
           test "$(cut -d' ' -f1 < out/drivers.sha256 | head -1)" = b230515c78ee4dcacad99ab3c3bba4ea8da29b9d566f80a028a4bff850fe6aa7
