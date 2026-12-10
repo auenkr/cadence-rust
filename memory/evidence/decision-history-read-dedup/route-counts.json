@@ -1,0 +1,713 @@
+{
+  "run_id": 48668314260,
+  "head": "eb715dff0b87eafe80af2b0381c4dee520a9fede",
+  "conclusion": "success",
+  "artifact_id": 16469296462,
+  "artifact_sha256": "cb7fb351f2df927d53a78db7f3647f4beca499208a174674b80d09ad785a9b1c",
+  "source_trees": {
+    "rust": "cff4475a68545d7a0f05e10568e34c8f8f4df365",
+    "go": "1942827eba428917911824b8b701d0ff9861fb73",
+    "go-overlay": "1d104a2efe6ef478c8a9d0f5e9844d57e3195d9d",
+    "sdk_driver_tree": "ca0ec6f7d537265aa50349cf03075e7f05963d88"
+  },
+  "conditions": {
+    "mount": {
+      "target": "/",
+      "source": "/dev/nvme0n1p1",
+      "fstype": "ext4",
+      "options": "rw,relatime,discard,journal_async_commit,nobarrier,errors=remount-ro,commit=30,data=writeback"
+    },
+    "cpus": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "diagnostic_frontend_sha256": "75cb450f456430d08178779eb73aa31ef02b26cb40bbb380bbe5e205315785a7",
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-musl\nrelease: 1.100.1\nLLVM version: 23.1.5",
+  "cells": [
+    {
+      "cell": "echo",
+      "shape": "echo",
+      "requests": 1800,
+      "failed": 0,
+      "wp_s": 148.5321042488747,
+      "latency_ms": {
+        "p50": 753.445732,
+        "p95": 1321.9289729999998,
+        "p99": 1359.8716749999999
+      },
+      "middle_half_wp_s": 142.44130324357155,
+      "stack_cpu_ms": 10.141372222222222,
+      "cpu_ms": {
+        "frontend": {
+          "usage": 2.9080855555555556,
+          "user": 2.0352433333333333,
+          "system": 0.8728422222222222
+        },
+        "history": {
+          "usage": 5.3823566666666665,
+          "user": 3.484782777777778,
+          "system": 1.897573888888889
+        },
+        "matching": {
+          "usage": 1.8282077777777777,
+          "user": 1.0787716666666667,
+          "system": 0.7494366666666666
+        },
+        "worker": {
+          "usage": 0.02272222222222222,
+          "user": 0.010199444444444443,
+          "system": 0.012522222222222223
+        }
+      },
+      "stack_cpu_ceiling_at_observed_cost": 197.21197054748782,
+      "stack_cpu_cores": 1.5063193561377533,
+      "sdk_cpu_ms": 1.3444444444444446,
+      "sdk_cpu_share": 0.09984658118952133,
+      "peak_cgroup_bytes": {
+        "frontend": 31903744,
+        "history": 174006272,
+        "matching": 45490176,
+        "worker": 72376320
+      },
+      "peak_tmpfs_bytes": 0,
+      "peak_stack_bytes": 316329984,
+      "peak_stack_plus_tmpfs_upper_bound_bytes": 316329984,
+      "peak_stack_excluding_shmem_plus_tmpfs_bytes": 316329984,
+      "history_pages": {
+        "window": {
+          "measured_start_utc": "2026-12-10T23:35:27.635045887Z",
+          "measured_end_utc": "2026-12-10T23:35:39.753655803Z"
+        },
+        "by_route": {
+          "DecisionPoll": {
+            "totals": {
+              "pages": 3600,
+              "continuation": 0,
+              "more": 0,
+              "accepted_batches": 12739,
+              "decoded_bytes": 12030790,
+              "events": 21600,
+              "repeated_batches": 3600,
+              "repeated_events": 5400,
+              "repeated_bytes": 3114000,
+              "seen_in_decision_batches": 3600,
+              "seen_in_decision_events": 5400,
+              "skipped_keys": 0,
+              "entirely_repeated_pages": 0,
+              "entirely_seen_in_decision_pages": 0
+            },
+            "per_completion": {
+              "pages": 2.0,
+              "continuation": 0.0,
+              "more": 0.0,
+              "accepted_batches": 7.077222222222222,
+              "decoded_bytes": 6683.772222222222,
+              "events": 12.0,
+              "repeated_batches": 2.0,
+              "repeated_events": 3.0,
+              "repeated_bytes": 1730.0,
+              "seen_in_decision_batches": 2.0,
+              "seen_in_decision_events": 3.0,
+              "skipped_keys": 0.0,
+              "entirely_repeated_pages": 0.0,
+              "entirely_seen_in_decision_pages": 0.0
+            }
+          },
+          "CloseEvent": {
+            "totals": {
+              "pages": 1800,
+              "continuation": 0,
+              "more": 0,
+              "accepted_batches": 1800,
+              "decoded_bytes": 2368800,
+              "events": 3600,
+              "repeated_batches": 0,
+              "repeated_events": 0,
+              "repeated_bytes": 0,
+              "seen_in_decision_batches": 0,
+              "seen_in_decision_events": 0,
+              "skipped_keys": 0,
+              "entirely_repeated_pages": 0,
+              "entirely_seen_in_decision_pages": 0
+            },
+            "per_completion": {
+              "pages": 1.0,
+              "continuation": 0.0,
+              "more": 0.0,
+              "accepted_batches": 1.0,
+              "decoded_bytes": 1316.0,
+              "events": 2.0,
+              "repeated_batches": 0.0,
+              "repeated_events": 0.0,
+              "repeated_bytes": 0.0,
+              "seen_in_decision_batches": 0.0,
+              "seen_in_decision_events": 0.0,
+              "skipped_keys": 0.0,
+              "entirely_repeated_pages": 0.0,
+              "entirely_seen_in_decision_pages": 0.0
+            }
+          }
+        }
+      },
+      "live": {
+        "frontend": {
+          "pid": 17408,
+          "sha256": "75cb450f456430d08178779eb73aa31ef02b26cb40bbb380bbe5e205315785a7",
+          "container": "b4b5202742d18cc50f1692fb5b2b17422a8e469c71e4bae433fe8053ad5c134b",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "history": {
+          "pid": 17211,
+          "sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962",
+          "container": "0de7c54a0afb3598cac3e9507fdfb6c943ca720fb68e452e9ade3e2d301da69f",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "matching": {
+          "pid": 17401,
+          "sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+          "container": "8e0d2bcf7c5447c7c082b6790c53cbd8689567900688863d65ecf12fc6b71f2f",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "worker": {
+          "pid": 17410,
+          "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+          "container": "d74e288bd280bd73ec3cf2aeeb403dfa60f49a345bb70ed59d6dc1a922de9394",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        }
+      },
+      "driver": {
+        "pid": 17740,
+        "sha256": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970",
+        "affinity": [
+          2,
+          3
+        ],
+        "cgroup": "/sys/fs/cgroup/system.slice/hosted-compute-agent.service",
+        "GOMAXPROCS": "2",
+        "clock_ticks_per_sec": 100
+      },
+      "databases": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 66305,
+          "inode": 9286155
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 66305,
+          "inode": 9286158
+        }
+      },
+      "command": [
+        "taskset",
+        "-c",
+        "2,3",
+        "/home/runner/work/_temp/bundle/cadence-benchmark",
+        "-endpoint",
+        "127.0.0.1:7933",
+        "-domain",
+        "benchmark",
+        "-label",
+        "echo",
+        "-shape",
+        "echo",
+        "-payload-bytes",
+        "1024",
+        "-sticky=false",
+        "-concurrency",
+        "128",
+        "-warmup",
+        "200",
+        "-requests",
+        "1800",
+        "-measurement-start-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo/start",
+        "-collector-ready-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo/ready",
+        "-measurement-end-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo/end",
+        "-output",
+        "/home/runner/work/cadence-rust/cadence-rust/out/echo/sdk.json"
+      ]
+    },
+    {
+      "cell": "activities",
+      "shape": "activities",
+      "requests": 500,
+      "failed": 0,
+      "wp_s": 32.07473035692809,
+      "latency_ms": {
+        "p50": 3855.660558,
+        "p95": 5390.933176,
+        "p99": 5901.415389000001
+      },
+      "middle_half_wp_s": 30.01093446716699,
+      "stack_cpu_ms": 47.174568,
+      "cpu_ms": {
+        "frontend": {
+          "usage": 14.011772,
+          "user": 10.256176,
+          "system": 3.755598
+        },
+        "history": {
+          "usage": 22.889682,
+          "user": 14.594556,
+          "system": 8.295126
+        },
+        "matching": {
+          "usage": 10.167898,
+          "user": 6.025064,
+          "system": 4.142834
+        },
+        "worker": {
+          "usage": 0.10521599999999999,
+          "user": 0.043546,
+          "system": 0.061672
+        }
+      },
+      "stack_cpu_ceiling_at_observed_cost": 42.395724747283325,
+      "stack_cpu_cores": 1.5131115483045687,
+      "sdk_cpu_ms": 7.54,
+      "sdk_cpu_share": 0.1209217334456189,
+      "peak_cgroup_bytes": {
+        "frontend": 33644544,
+        "history": 166408192,
+        "matching": 51486720,
+        "worker": 72392704
+      },
+      "peak_tmpfs_bytes": 0,
+      "peak_stack_bytes": 314974208,
+      "peak_stack_plus_tmpfs_upper_bound_bytes": 314974208,
+      "peak_stack_excluding_shmem_plus_tmpfs_bytes": 314974208,
+      "history_pages": {
+        "window": {
+          "measured_start_utc": "2026-12-10T23:36:03.657005736Z",
+          "measured_end_utc": "2026-12-10T23:36:19.245608681Z"
+        },
+        "by_route": {
+          "DecisionPoll": {
+            "totals": {
+              "pages": 3749,
+              "continuation": 0,
+              "more": 0,
+              "accepted_batches": 50468,
+              "decoded_bytes": 52404214,
+              "events": 91847,
+              "repeated_batches": 35794,
+              "repeated_events": 65600,
+              "repeated_bytes": 36371008,
+              "seen_in_decision_batches": 35794,
+              "seen_in_decision_events": 65600,
+              "skipped_keys": 0,
+              "entirely_repeated_pages": 0,
+              "entirely_seen_in_decision_pages": 0
+            },
+            "per_completion": {
+              "pages": 7.498,
+              "continuation": 0.0,
+              "more": 0.0,
+              "accepted_batches": 100.936,
+              "decoded_bytes": 104808.428,
+              "events": 183.694,
+              "repeated_batches": 71.588,
+              "repeated_events": 131.2,
+              "repeated_bytes": 72742.016,
+              "seen_in_decision_batches": 71.588,
+              "seen_in_decision_events": 131.2,
+              "skipped_keys": 0.0,
+              "entirely_repeated_pages": 0.0,
+              "entirely_seen_in_decision_pages": 0.0
+            }
+          },
+          "CloseEvent": {
+            "totals": {
+              "pages": 500,
+              "continuation": 0,
+              "more": 0,
+              "accepted_batches": 500,
+              "decoded_bytes": 658000,
+              "events": 1000,
+              "repeated_batches": 0,
+              "repeated_events": 0,
+              "repeated_bytes": 0,
+              "seen_in_decision_batches": 0,
+              "seen_in_decision_events": 0,
+              "skipped_keys": 0,
+              "entirely_repeated_pages": 0,
+              "entirely_seen_in_decision_pages": 0
+            },
+            "per_completion": {
+              "pages": 1.0,
+              "continuation": 0.0,
+              "more": 0.0,
+              "accepted_batches": 1.0,
+              "decoded_bytes": 1316.0,
+              "events": 2.0,
+              "repeated_batches": 0.0,
+              "repeated_events": 0.0,
+              "repeated_bytes": 0.0,
+              "seen_in_decision_batches": 0.0,
+              "seen_in_decision_events": 0.0,
+              "skipped_keys": 0.0,
+              "entirely_repeated_pages": 0.0,
+              "entirely_seen_in_decision_pages": 0.0
+            }
+          }
+        }
+      },
+      "live": {
+        "frontend": {
+          "pid": 18934,
+          "sha256": "75cb450f456430d08178779eb73aa31ef02b26cb40bbb380bbe5e205315785a7",
+          "container": "877a715b21631d97f2558571cfc046df3302d3d83c2a03efd282904caac2dcc7",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "history": {
+          "pid": 18753,
+          "sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962",
+          "container": "f27f6a9cc958bf179e9008f4d1f7f892c61f808a25b28a57513db6ad83d512c4",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "matching": {
+          "pid": 18936,
+          "sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+          "container": "ce10a9df4b6a889af0e6a395fd0260b0a407b4e0e137ad4a6985eae451903777",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "worker": {
+          "pid": 18943,
+          "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+          "container": "f8bdbdcce33c8b9e080a730cb9042d58a6faeddac943055a9e6edc5065a2ab8f",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        }
+      },
+      "driver": {
+        "pid": 19281,
+        "sha256": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970",
+        "affinity": [
+          2,
+          3
+        ],
+        "cgroup": "/sys/fs/cgroup/system.slice/hosted-compute-agent.service",
+        "GOMAXPROCS": "2",
+        "clock_ticks_per_sec": 100
+      },
+      "databases": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 66305,
+          "inode": 9286164
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 66305,
+          "inode": 9286167
+        }
+      },
+      "command": [
+        "taskset",
+        "-c",
+        "2,3",
+        "/home/runner/work/_temp/bundle/cadence-benchmark",
+        "-endpoint",
+        "127.0.0.1:7933",
+        "-domain",
+        "benchmark",
+        "-label",
+        "activities",
+        "-shape",
+        "activities",
+        "-payload-bytes",
+        "1024",
+        "-sticky=false",
+        "-concurrency",
+        "128",
+        "-warmup",
+        "100",
+        "-requests",
+        "500",
+        "-measurement-start-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities/start",
+        "-collector-ready-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities/ready",
+        "-measurement-end-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities/end",
+        "-output",
+        "/home/runner/work/cadence-rust/cadence-rust/out/activities/sdk.json"
+      ]
+    },
+    {
+      "cell": "history",
+      "shape": "history",
+      "requests": 32,
+      "failed": 0,
+      "wp_s": 0.8303474968460375,
+      "latency_ms": {
+        "p50": 9366.931768,
+        "p95": 10045.441916,
+        "p99": 10356.290632
+      },
+      "middle_half_wp_s": 0.8589827294306793,
+      "stack_cpu_ms": 2031.598125,
+      "cpu_ms": {
+        "frontend": {
+          "usage": 903.99521875,
+          "user": 632.45775,
+          "system": 271.5374375
+        },
+        "history": {
+          "usage": 671.24040625,
+          "user": 425.1965625,
+          "system": 246.04384375
+        },
+        "matching": {
+          "usage": 452.42784375,
+          "user": 204.29025,
+          "system": 248.1375625
+        },
+        "worker": {
+          "usage": 3.93465625,
+          "user": 2.0155,
+          "system": 1.91915625
+        }
+      },
+      "stack_cpu_ceiling_at_observed_cost": 0.9844466656022337,
+      "stack_cpu_cores": 1.6869324176908531,
+      "sdk_cpu_ms": 488.75,
+      "sdk_cpu_share": 0.2029161695417504,
+      "peak_cgroup_bytes": {
+        "frontend": 90873856,
+        "history": 297906176,
+        "matching": 67440640,
+        "worker": 72863744
+      },
+      "peak_tmpfs_bytes": 0,
+      "peak_stack_bytes": 492548096,
+      "peak_stack_plus_tmpfs_upper_bound_bytes": 492548096,
+      "peak_stack_excluding_shmem_plus_tmpfs_bytes": 492548096,
+      "history_pages": {
+        "window": {
+          "measured_start_utc": "2026-12-10T23:38:48.636924486Z",
+          "measured_end_utc": "2026-12-10T23:39:27.175017116Z"
+        },
+        "by_route": {
+          "DecisionPoll": {
+            "totals": {
+              "pages": 1642,
+              "continuation": 0,
+              "more": 0,
+              "accepted_batches": 319685,
+              "decoded_bytes": 857910798,
+              "events": 1033646,
+              "repeated_batches": 307785,
+              "repeated_events": 990320,
+              "repeated_bytes": 822819962,
+              "seen_in_decision_batches": 307785,
+              "seen_in_decision_events": 990320,
+              "skipped_keys": 0,
+              "entirely_repeated_pages": 0,
+              "entirely_seen_in_decision_pages": 0
+            },
+            "per_completion": {
+              "pages": 51.3125,
+              "continuation": 0.0,
+              "more": 0.0,
+              "accepted_batches": 9990.15625,
+              "decoded_bytes": 26809712.4375,
+              "events": 32301.4375,
+              "repeated_batches": 9618.28125,
+              "repeated_events": 30947.5,
+              "repeated_bytes": 25713123.8125,
+              "seen_in_decision_batches": 9618.28125,
+              "seen_in_decision_events": 30947.5,
+              "skipped_keys": 0.0,
+              "entirely_repeated_pages": 0.0,
+              "entirely_seen_in_decision_pages": 0.0
+            }
+          },
+          "CloseEvent": {
+            "totals": {
+              "pages": 32,
+              "continuation": 0,
+              "more": 0,
+              "accepted_batches": 32,
+              "decoded_bytes": 42112,
+              "events": 64,
+              "repeated_batches": 0,
+              "repeated_events": 0,
+              "repeated_bytes": 0,
+              "seen_in_decision_batches": 0,
+              "seen_in_decision_events": 0,
+              "skipped_keys": 0,
+              "entirely_repeated_pages": 0,
+              "entirely_seen_in_decision_pages": 0
+            },
+            "per_completion": {
+              "pages": 1.0,
+              "continuation": 0.0,
+              "more": 0.0,
+              "accepted_batches": 1.0,
+              "decoded_bytes": 1316.0,
+              "events": 2.0,
+              "repeated_batches": 0.0,
+              "repeated_events": 0.0,
+              "repeated_bytes": 0.0,
+              "seen_in_decision_batches": 0.0,
+              "seen_in_decision_events": 0.0,
+              "skipped_keys": 0.0,
+              "entirely_repeated_pages": 0.0,
+              "entirely_seen_in_decision_pages": 0.0
+            }
+          },
+          "QueryDecision": {
+            "totals": {
+              "pages": 32,
+              "continuation": 0,
+              "more": 0,
+              "accepted_batches": 11932,
+              "decoded_bytes": 35132948,
+              "events": 43390,
+              "repeated_batches": 11932,
+              "repeated_events": 43390,
+              "repeated_bytes": 35132948,
+              "seen_in_decision_batches": 11900,
+              "seen_in_decision_events": 43326,
+              "skipped_keys": 0,
+              "entirely_repeated_pages": 32,
+              "entirely_seen_in_decision_pages": 0
+            },
+            "per_completion": {
+              "pages": 1.0,
+              "continuation": 0.0,
+              "more": 0.0,
+              "accepted_batches": 372.875,
+              "decoded_bytes": 1097904.625,
+              "events": 1355.9375,
+              "repeated_batches": 372.875,
+              "repeated_events": 1355.9375,
+              "repeated_bytes": 1097904.625,
+              "seen_in_decision_batches": 371.875,
+              "seen_in_decision_events": 1353.9375,
+              "skipped_keys": 0.0,
+              "entirely_repeated_pages": 1.0,
+              "entirely_seen_in_decision_pages": 0.0
+            }
+          }
+        }
+      },
+      "live": {
+        "frontend": {
+          "pid": 20509,
+          "sha256": "75cb450f456430d08178779eb73aa31ef02b26cb40bbb380bbe5e205315785a7",
+          "container": "480c13e7ae066f350220546bcb45d46c4c5076762a16d83bbab9d96ab318c3c1",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "history": {
+          "pid": 20326,
+          "sha256": "a59248a81692d4b3a1d8b9619e9e6d40eacfc99ec05b7fc3c80ae40e9584d962",
+          "container": "3ed0fc0d4d409f093cd401e9c1a9e626bf90f791b14acb9dc163719353747c22",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "matching": {
+          "pid": 20516,
+          "sha256": "bb3d040a9bcfa092c55f60629b8f8002f441fd91cdde85ae0698c4863b0562aa",
+          "container": "80f79588e81d8444377dad7ed2e19ff99f9d06f11e8c8e4288527544e9747980",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        },
+        "worker": {
+          "pid": 20518,
+          "sha256": "f36250ef188ca6b120417406befea0dfefed38a7086cafafaa8379c466c3a11a",
+          "container": "c536b73335fa40aa579ae321f548ff718479fe383f42b3bceff1c7927975596f",
+          "image": "sha256:edf1d2b75ba9f6048be38944c8cc78aef6f436ed317a40b6aee3ca7835ac7359",
+          "cpuset.cpus.effective": "0-1",
+          "sqlite_wal_default_is_full": true
+        }
+      },
+      "driver": {
+        "pid": 20851,
+        "sha256": "e5960fed7e3d5289629f1b7867b619c8e06b80a1332e0dd07e327e8beb46b970",
+        "affinity": [
+          2,
+          3
+        ],
+        "cgroup": "/sys/fs/cgroup/system.slice/hosted-compute-agent.service",
+        "GOMAXPROCS": "2",
+        "clock_ticks_per_sec": 100
+      },
+      "databases": {
+        "cadence.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 66305,
+          "inode": 9286174
+        },
+        "cadence_visibility.db": {
+          "journal": "wal",
+          "schema": "0.1",
+          "dev": 66305,
+          "inode": 9286177
+        }
+      },
+      "command": [
+        "taskset",
+        "-c",
+        "2,3",
+        "/home/runner/work/_temp/bundle/cadence-benchmark",
+        "-endpoint",
+        "127.0.0.1:7933",
+        "-domain",
+        "benchmark",
+        "-label",
+        "history",
+        "-shape",
+        "history",
+        "-payload-bytes",
+        "1024",
+        "-sticky=false",
+        "-concurrency",
+        "8",
+        "-warmup",
+        "100",
+        "-requests",
+        "32",
+        "-measurement-start-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/history/start",
+        "-collector-ready-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/history/ready",
+        "-measurement-end-file",
+        "/home/runner/work/cadence-rust/cadence-rust/out/history/end",
+        "-output",
+        "/home/runner/work/cadence-rust/cadence-rust/out/history/sdk.json"
+      ]
+    }
+  ]
+}
