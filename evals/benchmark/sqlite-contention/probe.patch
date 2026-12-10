@@ -1,7 +1,7 @@
-diff --git i/rust/crates/cadence-persistence/src/history_sql_sqlite.rs w/rust/crates/cadence-persistence/src/history_sql_sqlite.rs
-index 5b0b7f0fc..e8d5365d2 100644
---- i/rust/crates/cadence-persistence/src/history_sql_sqlite.rs
-+++ w/rust/crates/cadence-persistence/src/history_sql_sqlite.rs
+diff --git a/rust/crates/cadence-persistence/src/history_sql_sqlite.rs b/rust/crates/cadence-persistence/src/history_sql_sqlite.rs
+index 5b0b7f0fc..0b5e554fc 100644
+--- a/rust/crates/cadence-persistence/src/history_sql_sqlite.rs
++++ b/rust/crates/cadence-persistence/src/history_sql_sqlite.rs
 @@ -12,6 +12,7 @@ use crate::{
      history_contract::PersistenceError,
      history_sql_backend::{internal, Column, SqlTx, Value},
@@ -19,7 +19,7 @@ index 5b0b7f0fc..e8d5365d2 100644
          let mut tx = SqliteTx {
              connection: &connection,
          };
-@@ -109,23 +110,26 @@ impl SqlitePool {
+@@ -109,23 +110,28 @@ impl SqlitePool {
          &self,
          run: impl FnOnce(&mut dyn SqlTx) -> Result<T, PersistenceError>,
      ) -> Result<T, PersistenceError> {
@@ -37,9 +37,11 @@ index 5b0b7f0fc..e8d5365d2 100644
 -        Ok(result)
 +        let mut connection = probe::lock(&self.connection, Phase::PoolTxWait, Phase::PoolTxHold, true);
 +        probe::measure(Phase::PoolOutcome, || {
-+            let transaction = probe::measure(Phase::PoolBegin, || {
-+                connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-+            }).map_err(sqlite_error)?;
++            let begin = probe::Sample::start(Phase::PoolBegin);
++            let transaction =
++                connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate);
++            begin.finish(transaction.is_ok());
++            let transaction = transaction.map_err(sqlite_error)?;
 +            let result = probe::measure(Phase::PoolBody, || {
 +                let mut tx = SqliteTx {
 +                    connection: &transaction,
@@ -58,7 +60,7 @@ index 5b0b7f0fc..e8d5365d2 100644
      if let rusqlite::Error::SqliteFailure(failure, _) = &error {
          match failure.extended_code {
              rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
-@@ -239,13 +243,15 @@ struct SqliteTx<'a> {
+@@ -239,13 +245,15 @@ struct SqliteTx<'a> {
  
  impl SqlTx for SqliteTx<'_> {
      fn execute(&mut self, sql: &str, params: &[Value]) -> Result<u64, PersistenceError> {
@@ -81,7 +83,7 @@ index 5b0b7f0fc..e8d5365d2 100644
      }
  
      fn query(
-@@ -254,25 +260,27 @@ impl SqlTx for SqliteTx<'_> {
+@@ -254,25 +262,27 @@ impl SqlTx for SqliteTx<'_> {
          params: &[Value],
          columns: &[Column],
      ) -> Result<Vec<Vec<Value>>, PersistenceError> {
@@ -127,10 +129,10 @@ index 5b0b7f0fc..e8d5365d2 100644
      }
  }
  
-diff --git i/rust/crates/cadence-persistence/src/lib.rs w/rust/crates/cadence-persistence/src/lib.rs
+diff --git a/rust/crates/cadence-persistence/src/lib.rs b/rust/crates/cadence-persistence/src/lib.rs
 index 993a2a3c4..dc7c4389e 100644
---- i/rust/crates/cadence-persistence/src/lib.rs
-+++ w/rust/crates/cadence-persistence/src/lib.rs
+--- a/rust/crates/cadence-persistence/src/lib.rs
++++ b/rust/crates/cadence-persistence/src/lib.rs
 @@ -87,6 +87,7 @@ pub mod matching_retry;
  
  pub mod history_sql_backend;
@@ -139,10 +141,10 @@ index 993a2a3c4..dc7c4389e 100644
  pub mod history_sqlite_stores;
  pub mod history_tree_token;
  pub mod sql_history_store;
-diff --git i/rust/crates/cadence-persistence/src/matching_sqlite.rs w/rust/crates/cadence-persistence/src/matching_sqlite.rs
+diff --git a/rust/crates/cadence-persistence/src/matching_sqlite.rs b/rust/crates/cadence-persistence/src/matching_sqlite.rs
 index 9e9be135c..65fbe287d 100644
---- i/rust/crates/cadence-persistence/src/matching_sqlite.rs
-+++ w/rust/crates/cadence-persistence/src/matching_sqlite.rs
+--- a/rust/crates/cadence-persistence/src/matching_sqlite.rs
++++ b/rust/crates/cadence-persistence/src/matching_sqlite.rs
 @@ -7,9 +7,10 @@ use crate::matching_blob::{self as blob, BlobEncoding, TaskListData};
  pub use crate::matching_task_store::{
      AllocatedTask, MatchingTaskStoreError as StorageError, Result, TaskListKey, TaskListRecord,
@@ -291,10 +293,10 @@ index 9e9be135c..65fbe287d 100644
              params![key.domain_id.as_bytes().as_slice(),key.name,key.task_type,range])?;
          if count != 1 {
              return Err(StorageError::DeleteCount(count));
-diff --git i/rust/crates/cadence-persistence/src/matching_sqlite_native.rs w/rust/crates/cadence-persistence/src/matching_sqlite_native.rs
+diff --git a/rust/crates/cadence-persistence/src/matching_sqlite_native.rs b/rust/crates/cadence-persistence/src/matching_sqlite_native.rs
 index c54be2695..3b20b66b0 100644
---- i/rust/crates/cadence-persistence/src/matching_sqlite_native.rs
-+++ w/rust/crates/cadence-persistence/src/matching_sqlite_native.rs
+--- a/rust/crates/cadence-persistence/src/matching_sqlite_native.rs
++++ b/rust/crates/cadence-persistence/src/matching_sqlite_native.rs
 @@ -7,13 +7,14 @@
  //! reinterprets the exact bytes as TEXT in SQLite. Key lookups therefore hit
  //! the same rows as rows written by the legacy (valid UTF-8) API and by Go.
@@ -442,12 +444,12 @@ index c54be2695..3b20b66b0 100644
              &format!("DELETE FROM task_lists WHERE {LIST_KEY} AND range_id=?"),
              params![
                  key.domain_id.as_bytes().as_slice(),
-diff --git i/rust/crates/cadence-persistence/src/sqlite_contention_probe.rs w/rust/crates/cadence-persistence/src/sqlite_contention_probe.rs
+diff --git a/rust/crates/cadence-persistence/src/sqlite_contention_probe.rs b/rust/crates/cadence-persistence/src/sqlite_contention_probe.rs
 new file mode 100644
-index 000000000..854083c59
+index 000000000..6958577ff
 --- /dev/null
-+++ w/rust/crates/cadence-persistence/src/sqlite_contention_probe.rs
-@@ -0,0 +1,189 @@
++++ b/rust/crates/cadence-persistence/src/sqlite_contention_probe.rs
+@@ -0,0 +1,191 @@
 +//! Hosted SDK benchmark instrumentation. Applied only to the diagnostic build.
 +use rusqlite::{Connection, Error, ErrorCode, Transaction, TransactionBehavior};
 +use std::{
@@ -541,11 +543,12 @@ index 000000000..854083c59
 +            counter.set(value.wrapping_add(1));
 +
 +            // Mix successive operations so periodic SQL patterns share the samples.
-+            (value ^ (value >> 7)).wrapping_mul(0x9e3779b97f4a7c15) >> (64 - rate.trailing_zeros()).min(63) == 0
++            let hash = (value ^ (value >> 7)).wrapping_mul(0x9e3779b97f4a7c15);
++            rate == 1 || hash >> (64 - rate.trailing_zeros()) == 0
 +        });
 +        Self {
 +            metric: Some(&METRICS[index]),
-+            start: (rate == 1 || sampled).then(Instant::now),
++            start: sampled.then(Instant::now),
 +        }
 +    }
 +
@@ -581,9 +584,10 @@ index 000000000..854083c59
 +}
 +
 +pub(crate) fn matching_begin(connection: &mut Connection) -> rusqlite::Result<Transaction<'_>> {
-+    measure(Phase::MatchingBegin, || {
-+        connection.transaction_with_behavior(TransactionBehavior::Immediate)
-+    }).inspect_err(|error| busy(Phase::MatchingBusy, error))
++    let begin = Sample::start(Phase::MatchingBegin);
++    let result = connection.transaction_with_behavior(TransactionBehavior::Immediate);
++    begin.finish(result.is_ok());
++    result.inspect_err(|error| busy(Phase::MatchingBusy, error))
 +}
 +
 +pub(crate) fn matching_commit(tx: Transaction<'_>) -> rusqlite::Result<()> {

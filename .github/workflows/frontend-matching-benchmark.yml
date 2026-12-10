@@ -101,7 +101,7 @@ on:
         options: ['false', 'true', sql-digest-on, low-end-sql, sqlite-contention, sqlite-kernel]
         default: 'false'
 concurrency:
-  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}
+  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}-${{ inputs.trace_decision }}
   cancel-in-progress: true
 jobs:
   sdk-service-smoke:
@@ -427,6 +427,10 @@ jobs:
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
           exit "$status"
+      - name: Summarize SQLite contention and recorder overhead
+        if: ${{ inputs.trace_decision == 'sqlite-contention' }}
+        run: |
+          python3 evals/benchmark/sqlite-contention/report.py out/paired-benchmark > out/sqlite-contention-report.json
       - name: jeprof heap profile text
         if: ${{ always() && inputs.heap_profile == '1' }}
         run: |
