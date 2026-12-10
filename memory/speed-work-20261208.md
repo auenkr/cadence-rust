@@ -422,7 +422,11 @@ Full-feature release packaging on master strips the distribution
 executables after linking. The tested control and stripped build used
 483.2 and 339.3 MiB of raw binaries, a 29.8% reduction. All packaged
 SDK smoke checks passed. The [ThinLTO comparison](https://github.com/auenkr/cadence-rust/actions/runs/48466706243)
-compares equally stripped builds and is running.
+built both variants before the 90-minute limit cancelled the measurement
+step. The [follow-up](https://github.com/auenkr/cadence-rust/actions/runs/48478297717)
+uses separate hosted jobs at `a3c56160c` for the off and ThinLTO builds,
+with matching strip flags, codegen units, and backend features. It measures
+size and runs packaged SDK smokes. A paired throughput result is still open.
 [Size and checksum evidence](evidence/release-footprint-20261210.md)
 
 The [shared executable experiment](https://github.com/auenkr/cadence-rust/actions/runs/48472228076)
@@ -456,5 +460,6 @@ build flag for future packages.
 Frontend and Matching passed the packaged MySQL and DynamoDB Local SDK
 smoke in one process using History as the bootstrap seed on a single
 host. The stock seed list blocked startup when both roles shared a
-process. A paired two-CPU capacity run is measuring the working
-configuration. [Startup and capacity evidence](evidence/frontend-matching-colocation-20261210.md)
+process. The paired two-CPU capacity run lowered peak Cadence memory
+by 5.2 and 10.6 MiB, while throughput changed by −0.5% and +2.4%.
+All 24,000 workflows passed. [Startup and capacity evidence](evidence/frontend-matching-colocation-20261210.md)

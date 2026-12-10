@@ -44,3 +44,10 @@ recomputed from the ZIP. The release workflow uses the verified flag at
 the next build. Its build also strips the Rust binaries, which makes the
 combined release size a separate measurement.
 [Assembled image evidence](https://github.com/auenkr/cadence-rust/actions/runs/48474321183/artifacts/16367935691)
+
+The release packaging change landed at `c209c07e3`. The automatic
+[master workspace CI](https://github.com/auenkr/cadence-rust/actions/runs/48475084540)
+passed formatting, Clippy, and tests. The
+[uncached workspace repeat](https://github.com/auenkr/cadence-rust/actions/runs/48477765001)
+was dispatched on `391ae4168`, which adds evidence to the same runtime and
+packaging source.

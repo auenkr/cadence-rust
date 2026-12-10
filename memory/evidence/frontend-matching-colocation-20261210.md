@@ -24,8 +24,29 @@ separate History and Worker processes. The downloaded evidence ZIP
 matched GitHub's SHA-256. [SDK smoke logs and executable hashes](https://github.com/auenkr/cadence-rust/actions/runs/48475964017/artifacts/16366759701)
 
 The [paired capacity run](https://github.com/auenkr/cadence-rust/actions/runs/48476577357)
-at `77dba3a0e` alternates the layouts across two pairs, each with 6,000
+passed at `77dba3a0ec98ecee72e361c2f39e236f544c8b5c`. It alternated the
+layouts across two pairs, each with 6,000
 measured c128 workflows per arm after 200 warmups. The two layouts use
 the same seed, binaries and durable MySQL settings. The stack shares two
 logical CPUs and 1,920 MiB of container memory caps, with the SDK and
-resource sampler on the other CPUs. The capacity run is in progress.
+resource sampler on the other CPUs. All 24,000 measured workflows
+completed with zero errors.
+
+| Pair | Layout | Full / middle-half workflows/s | p99 ms | Peak Cadence cgroup MiB |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Separate | 41.24 / 40.72 | 3,927 | 261.9 |
+| 1 | Combined | 41.03 / 40.56 | 3,951 | 256.7 |
+| 2 | Combined | 41.66 / 41.19 | 3,822 | 249.4 |
+| 2 | Separate | 40.67 / 39.64 | 4,039 | 260.0 |
+
+The combined layout saved 5.2 and 10.6 MiB of peak memory in the Cadence
+container. MySQL peaked around 1,024 MiB in every cell. Throughput changed
+by −0.5% and +2.4%, and p99 also moved in both directions. The experiment
+keeps the process layout off the release path. The dataset covers a
+single host using History as the only Ringpop seed.
+
+The downloaded ZIP matched GitHub's SHA-256
+`d3235e6d8584f9285740972cd17de6067c4fd986b85930aff4b7076c211a1833`.
+The table uses raw SDK outputs and sample completion times. Docker
+metadata verified CPU eligibility, container caps and zero OOMs in
+every cell. [Raw benchmark evidence](https://github.com/auenkr/cadence-rust/actions/runs/48476577357/artifacts/16368189473)
