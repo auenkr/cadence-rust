@@ -406,6 +406,9 @@ def main():
                             sql_digest(database, f"sqldigest-{rep:02d}-{arm}-c{conc}", False)
                         if monitor.wait(timeout=15) != 0:
                             raise RuntimeError(f"resource collector failed; see {collector_log}")
+                        if sqlite_ab:
+                            rss = sql_backend_pair.process_rss_high_water(identities)
+                            (OUT / f"rss-{rep:02d}-{arm}-c{conc}.json").write_text(json.dumps(rss, indent=2) + "\n")
                         if sqlite_data:
                             sql_backend_pair.check_sqlite(
                                 OUT, identities, f"{rep:02d}-{arm}-c{conc}-after", sqlite_data, cpus, run,

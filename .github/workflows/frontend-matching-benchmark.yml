@@ -101,8 +101,7 @@ on:
         options: ['false', 'true', sql-digest-on, low-end-sql]
         default: 'false'
 concurrency:
-  # Dispatches are independent samples: include run_id so parallel workers never cancel each other.
-  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ github.run_id }}
+  group: frontend-matching-benchmark-${{ github.ref }}-${{ inputs.sdk_openloop && inputs.service || 'legacy' }}-${{ inputs.database }}-${{ inputs.profile }}-${{ inputs.shape }}
   cancel-in-progress: true
 jobs:
   sdk-service-smoke:
@@ -233,7 +232,7 @@ jobs:
           path: |
             /tmp/ctrlbin/bin.tgz
             /tmp/ctrlbin/control-head.txt
-          retention-days: 1
+          retention-days: 3
   paired-benchmark:
     if: ${{ always() && inputs.sdk_openloop != true && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') }}
     needs: [build-control]
