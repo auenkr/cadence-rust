@@ -8,6 +8,7 @@ The investigation starts from master `872ce1c29a1957a4f62b9d3a4657f054aefa6d05`.
 | --- | --- | --- | --- |
 | Stock, recorder disabled, and timing 1 in 32 events | `36ddcf58a0452714c41093f051b3fdf4566d303c` | [48518166833](https://github.com/auenkr/cadence-rust/actions/runs/48518166833) | In progress |
 | Stock, same-byte A/A arm, and syscall observer | `d63e5302963f9296351ce49d7e9640fc9caba3a2` | [48521447226](https://github.com/auenkr/cadence-rust/actions/runs/48521447226) | Success |
+| Stock A/A and kernel observer at SDK concurrency 1 and 128 | `fc634e296` | [48525964117](https://github.com/auenkr/cadence-rust/actions/runs/48525964117) | Queued |
 | Initial direct VFS sync probe | `59b5bad5a64b54ca89c80739f94ca6e63739ba66` | [48517948698](https://github.com/auenkr/cadence-rust/actions/runs/48517948698) | Recorded POSIX lock calls. Direct VFS probe missed sync calls. |
 | Superseded kernel observer revisions | `1283de878`, `4445867ae`, `19709a211` | [48519945804](https://github.com/auenkr/cadence-rust/actions/runs/48519945804), [48520097994](https://github.com/auenkr/cadence-rust/actions/runs/48520097994), [48520199669](https://github.com/auenkr/cadence-rust/actions/runs/48520199669) | Superseded before measured results |
 | Earlier recorder dispatches | `07a3ed534`, `d2df43dce` | [48517131143](https://github.com/auenkr/cadence-rust/actions/runs/48517131143), [48517191017](https://github.com/auenkr/cadence-rust/actions/runs/48517191017) | Cancelled before measurements |
