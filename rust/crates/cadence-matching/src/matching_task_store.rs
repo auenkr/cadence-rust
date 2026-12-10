@@ -914,10 +914,8 @@ pub(crate) fn open_sqlite_split_fixture(
             "SQLite split fixture rejects hard links"
         );
     }
-    let old = rusqlite::Connection::open_with_flags(
-        &source,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?;
+    let old =
+        rusqlite::Connection::open_with_flags(&source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let old_queues: bool = old.query_row(
         "SELECT EXISTS(SELECT 1 FROM task_lists) OR EXISTS(SELECT 1 FROM tasks)",
         [],
