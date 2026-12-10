@@ -1,0 +1,71 @@
+name: Experimental MySQL package footprint
+on:
+  push:
+    branches: [t3/reduce-binary-size]
+    paths: ['.github/workflows/release-footprint-lean.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: release-footprint-lean-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mysql-experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    env:
+      BASELINE_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+      FULL_FEATURES: jemalloc-default,cadence-history/jemalloc-default,cadence-server/dynamodb,cadence-history/dynamodb,cadence-worker/dynamodb
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Compare full and experimental release dependency graphs
+        working-directory: rust
+        run: |
+          mkdir -p ../out/graph
+          for arm in full mysql; do
+            features="$FULL_FEATURES"
+            if [[ "$arm" = mysql ]]; then features=jemalloc-default,cadence-history/jemalloc-default; fi
+            cargo tree --locked -e normal -p cadence-server -p cadence-history -p cadence-worker \
+              --features "$features" --prefix none --format '{p}' |
+              sed 's/ (\*)$//' | LC_ALL=C sort -u > "../out/graph/$arm.txt"
+          done
+          LC_ALL=C comm -23 ../out/graph/full.txt ../out/graph/mysql.txt > ../out/graph/full-only.txt
+          grep '^aws-sdk-dynamodb ' ../out/graph/full-only.txt
+          test "$(git diff --name-only -- Cargo.lock)" = ""
+      - name: Build and measure an explicitly labeled non-DynamoDB prototype
+        run: |
+          git rev-parse HEAD > out/head.txt
+          sha256sum rust/Cargo.lock > out/lock.sha256
+          docker build --platform linux/amd64 -f rust/Dockerfile \
+            --build-arg GO_IMAGE="$BASELINE_IMAGE" \
+            --build-arg RELEASE_LTO=off --build-arg RELEASE_CODEGEN_UNITS=16 \
+            --build-arg DISTRIBUTION_STRIP=1 -t cadence-rust:ci . 2>&1 | tee out/build.log
+          docker build -f rust/docker/Dockerfile.auto-setup \
+            --label 'org.opencontainers.image.description=Experimental MySQL-qualified Cadence distribution. DynamoDB support is excluded. Same non-DynamoDB code and features as the full package.' \
+            --label 'io.cadence.persistence.dynamodb=disabled' \
+            --label 'io.cadence.footprint.sdk-smoke-backend=mysql' \
+            -t cadence-footprint:mysql-experimental .
+          docker image inspect --format '{{json .Config.Labels}}' cadence-footprint:mysql-experimental | tee out/capabilities.json
+          command -v skopeo || sudo apt-get install -y --no-install-recommends skopeo
+          skopeo copy --dest-compress docker-daemon:cadence-footprint:mysql-experimental "dir:$RUNNER_TEMP/mysql-experimental"
+          python3 tests/gates/measure-release-footprint.py "$RUNNER_TEMP/mysql-experimental" out/mysql-experimental | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Qualify the prototype on MySQL with the Go SDK
+        run: |
+          RELEASE_SMOKE_MYSQL_ONLY=1 RELEASE_SMOKE_OUTPUT="$PWD/out/smoke" \
+            bash tests/gates/run-release-image-smoke.sh cadence-footprint:mysql-experimental 2>&1 | tee out/smoke.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: experimental-mysql-footprint
+          path: out/
+          retention-days: 3
