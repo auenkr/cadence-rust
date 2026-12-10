@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
+
 use super::constants::NO_PRIORITY;
 use super::deps::*;
 use super::deps_exec::*;
@@ -57,8 +59,9 @@ pub fn new_priority_assigner(
     })
 }
 
+#[async_trait]
 impl PriorityAssigner for PriorityAssignerImpl {
-    fn assign(&self, queue_task: &dyn Task) -> Result<()> {
+    async fn assign(&self, queue_task: &dyn Task) -> Result<()> {
         let priority = queue_task.priority();
         if priority != NO_PRIORITY {
             // already assigned: drop to low priority when retried too many times
@@ -78,11 +81,13 @@ impl PriorityAssigner for PriorityAssignerImpl {
 
         let is_active_task =
             queue_type == QueueType::ActiveTimer || queue_type == QueueType::ActiveTransfer;
-        let (domain_name, is_active_domain) = self.get_domain_info(
-            queue_task.get_domain_id(),
-            queue_task.get_workflow_id(),
-            queue_task.get_run_id(),
-        )?;
+        let (domain_name, is_active_domain) = self
+            .get_domain_info(
+                queue_task.get_domain_id(),
+                queue_task.get_workflow_id(),
+                queue_task.get_run_id(),
+            )
+            .await?;
 
         if !is_active_task && !is_active_domain {
             queue_task.set_priority(LOW_TASK_PRIORITY);
@@ -110,9 +115,13 @@ impl PriorityAssigner for PriorityAssignerImpl {
 }
 
 impl PriorityAssignerImpl {
-    /// Go's `getDomainInfo` (name, isActiveDomain, err). The active-cluster lookup is async in
-    /// Rust; it is driven with `block_in_place` to keep the sync `Assign` signature.
-    fn get_domain_info(&self, domain_id: &str, wf_id: &str, r_id: &str) -> Result<(String, bool)> {
+    /// Go's `getDomainInfo` (name, isActiveDomain, err).
+    async fn get_domain_info(
+        &self,
+        domain_id: &str,
+        wf_id: &str,
+        r_id: &str,
+    ) -> Result<(String, bool)> {
         let domain_entry = match self.domain_cache.get_domain_by_id(domain_id) {
             Ok(e) => e,
             Err(e) => {
@@ -130,12 +139,10 @@ impl PriorityAssignerImpl {
             }
         };
 
-        let mgr = self.active_cluster_mgr.clone();
-        let (d, w, r) = (domain_id.to_string(), wf_id.to_string(), r_id.to_string());
-        let res = tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current()
-                .block_on(async move { mgr.get_active_cluster_info_by_workflow(&d, &w, &r).await })
-        });
+        let res = self
+            .active_cluster_mgr
+            .get_active_cluster_info_by_workflow(domain_id, wf_id, r_id)
+            .await;
         match res {
             Err(e) => {
                 self.logger.warn_tags(

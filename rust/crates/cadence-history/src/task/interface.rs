@@ -95,8 +95,9 @@ pub type Filter = Arc<dyn Fn(&dyn PersistenceTask) -> Result<bool> + Send + Sync
 pub type Initializer = Arc<dyn Fn(Arc<dyn PersistenceTask>) -> Arc<dyn Task> + Send + Sync>;
 
 /// `PriorityAssigner` assigns priority to Tasks.
+#[async_trait]
 pub trait PriorityAssigner: Send + Sync {
-    fn assign(&self, task: &dyn Task) -> Result<()>;
+    async fn assign(&self, task: &dyn Task) -> Result<()>;
 }
 
 /// `Processor` is the worker pool for processing Tasks.
