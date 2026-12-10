@@ -368,6 +368,8 @@ def sql_store(name, db, conns):
     return (f'    {name}:\n      sql:\n        pluginName: {plugin}\n        databaseName: {json.dumps(db)}\n'
             f'        connectAddr: {json.dumps(my_addr)}\n        connectProtocol: tcp\n        user: {json.dumps(my_user)}\n'
             f'        password: {json.dumps(my_pass)}\n        nShards: 1\n        maxConns: {conns}\n        maxIdleConns: {conns}\n')
+verify_go_history_owners = args.two_history and not args.rust_history_binary
+history_shards = 16 if args.worker_parent_close or verify_go_history_owners else 4
 if plugin == 'cassandra':
     cassandra_hosts = os.environ.get('CADENCE_CASSANDRA_CONTACT_POINTS', '127.0.0.1')
     cassandra_port = int(os.environ.get('CADENCE_CASSANDRA_PORT', '9042'))
@@ -386,11 +388,10 @@ if plugin == 'cassandra':
                 f'        keyspace: {json.dumps(keyspace)}\n        connectTimeout: 2s\n        timeout: 5s\n'
                 '        consistency: LOCAL_QUORUM\n        serialConsistency: LOCAL_SERIAL\n')
     persistence = ('persistence:\n  defaultStore: cass-default\n  visibilityStore: cass-visibility\n'
-                   '  numHistoryShards: 4\n  datastores:\n'
+                   f'  numHistoryShards: {history_shards}\n  datastores:\n'
                    + cassandra_store('cass-default', cassandra_keyspace)
                    + cassandra_store('cass-visibility', cassandra_visibility_keyspace))
 else:
-    history_shards = 16 if args.worker_parent_close else 4
     persistence = (f'persistence:\n  defaultStore: {plugin}-default\n  visibilityStore: {plugin}-visibility\n  numHistoryShards: {history_shards}\n  datastores:\n'
                    + sql_store(plugin + '-default', 'cadence', 20) + sql_store(plugin + '-visibility', 'cadence_visibility', 2))
     (work / f'config/development_{plugin}.yaml').write_text(persistence)
@@ -405,7 +406,7 @@ if args.es_url:
     kafka_yaml = ('kafka:\n' + kafka_tls + kafka_sasl + '  clusters:\n    test:\n      brokers:\n'
                   f'        - {args.kafka_broker}\n  topics:\n    {vis_topic}:\n      cluster: test\n    {vis_topic}-dlq:\n      cluster: test\n'
                   f'  applications:\n    visibility:\n      topic: {vis_topic}\n      dlq-topic: {vis_topic}-dlq\n')
-    persistence = persistence.replace('  numHistoryShards: 4\n', '  advancedVisibilityStore: es-visibility\n  numHistoryShards: 4\n', 1) + es_yaml + kafka_yaml
+    persistence = persistence.replace('  numHistoryShards:', '  advancedVisibilityStore: es-visibility\n  numHistoryShards:', 1) + es_yaml + kafka_yaml
     (work / f'config/development_{plugin}.yaml').write_text(persistence)
     if args.two_history:
         (work / f'config2/development_{plugin}.yaml').write_text(persistence)
@@ -577,6 +578,39 @@ frontend_env = {
 }
 cli_t = [args.go_cli, '--address', f'127.0.0.1:{ports["FRONTEND_PORT"]}', '--transport', 'tchannel']
 cli_g = [args.go_cli, '--address', f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}', '--transport', 'grpc']
+
+
+def wait_history_owners(phase, port_names):
+    addresses = [f'127.0.0.1:{ports[name]}' for name in port_names]
+    deadline = time.monotonic() + 90
+    snapshot = {}
+    detail = ''
+    ready = False
+    while time.monotonic() < deadline:
+        try:
+            snapshot = {}
+            shards = []
+            for address in addresses:
+                raw = subprocess.check_output(
+                    [*cli_t, 'admin', 'history_host', 'describe', '--had', address, '--pf'],
+                    text=True, stderr=subprocess.STDOUT, timeout=10,
+                )
+                response = json.loads(raw)
+                snapshot[address] = response
+                if response.get('address') != address or not response.get('shardIDs'):
+                    break
+                shards.extend(response['shardIDs'])
+            else:
+                ready = sorted(shards) == list(range(history_shards))
+                if ready:
+                    break
+        except subprocess.CalledProcessError as error:
+            detail = error.output
+        except (ValueError, subprocess.TimeoutExpired) as error:
+            detail = str(error)
+        time.sleep(2)
+    (work / f'history-owners-{phase}.json').write_text(json.dumps(snapshot, indent=2))
+    record(f'history-owners-{phase}', ready, json.dumps(snapshot) if ready else detail)
 
 
 def worker_rebalance_gate():
@@ -1690,6 +1724,14 @@ try:
     record(f'rust-frontend-outbound-runtime-{args.rust_outbound}',
            f'outbound transport to History/Matching: {_label} ' in _fe_log)
     record_services_alive('before-sdk')
+    if verify_go_history_owners:
+        go_history_paths = [args.go_server, *(f'/proc/{procs[name].pid}/exe'
+                            for name in (history_name, history2_name))]
+        hashes = [subprocess.check_output(['sha256sum', str(path)], text=True)
+                  for path in go_history_paths]
+        (work / 'go-history-live-before.sha256').write_text(''.join(hashes))
+        record('go-history-original-binaries', len({line.split()[0] for line in hashes}) == 1)
+        wait_history_owners('before-kill', ['HISTORY_PORT', 'HISTORY2_PORT'])
     marks = work / 'marks'; marks.mkdir(exist_ok=True)
     env = {**os.environ, **({'FE_CHURN': '1'} if args.two_history else {}), 'FE_TCHANNEL': f'127.0.0.1:{ports["FRONTEND_PORT"]}', 'FE_DOMAIN': dom_t, 'FE_MARK_DIR': str(marks), 'FE_CLI': str(args.go_cli), 'FE_GRPC': f'127.0.0.1:{ports["FRONTEND_PORT_GRPC"]}'}
     drv = subprocess.Popen([str(args.driver)], cwd=work, stdout=(work / 'sdk.log').open('w'), stderr=subprocess.STDOUT, env=env, start_new_session=True)
@@ -1700,15 +1742,25 @@ try:
     while drv.poll() is None:
         if (marks / 'history-churn-request').exists() and not churned:
             churned = True
+            victim = procs[history2_name]
             kill(history2_name)
-            record(f'{history2_name}-killed', True)
+            record(f'{history2_name}-killed', victim.returncode == -signal.SIGKILL)
             time.sleep(20)  # shard ownership moves to the surviving host while SDK traffic continues
+            if verify_go_history_owners:
+                wait_history_owners('survivor', ['HISTORY_PORT'])
             record(f'{history_name}-alive-during-churn', procs[history_name].poll() is None)
             record('rust-frontend-alive-during-churn', procs['rust-frontend'].poll() is None)
             start(history2_name, history2_cmd())
             ok = wait_port(ports['HISTORY2_PORT_GRPC'], 240, history2_name)
             record(f'{history2_name}-restarted-listening', ok)
             time.sleep(30)  # ring reconvergence, shards move back
+            if verify_go_history_owners and ok:
+                restarted_pid = procs[history2_name].pid
+                runtime_hash = subprocess.check_output(['sha256sum', f'/proc/{restarted_pid}/exe'], text=True)
+                (work / 'go-history-live-restarted.sha256').write_text(runtime_hash)
+                record('go-history-restarted-original-binary',
+                       restarted_pid != victim.pid and runtime_hash.split()[0] == hashes[0].split()[0])
+                wait_history_owners('after-restart', ['HISTORY_PORT', 'HISTORY2_PORT'])
             (marks / 'history-churn-done').write_text('x')
         if time.monotonic() >= sdk_deadline:
             record('sdk-driver-timeout', False, f'exceeded {args.sdk_timeout_seconds}s wall-clock limit')
