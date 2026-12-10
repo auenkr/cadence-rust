@@ -10,6 +10,10 @@ on:
         description: Recover existing v0.5.0 SQLite state in the candidate
         type: boolean
         default: false
+      sqlite_sigkill_restart:
+        description: SIGKILL the Rust stack and recover an acknowledged SDK signal on the same SQLite files
+        type: boolean
+        default: false
       samples_ref:
         description: cadence-samples commit
         default: cc365fe999740e61b1bca45816fedd5b6adaa876
@@ -30,7 +34,7 @@ on:
         type: boolean
         default: false
 concurrency:
-  group: sqlite-e2e-${{ github.ref }}-${{ inputs.sqlite_v050_upgrade }}-${{ inputs.mongodb_config_store }}-${{ inputs.mongodb_visibility_store }}-${{ inputs.mongodb_workflow_store }}-${{ inputs.dynamodb_workflow_store }}
+  group: sqlite-e2e-${{ github.ref }}-${{ inputs.sqlite_v050_upgrade }}-${{ inputs.sqlite_sigkill_restart }}-${{ inputs.mongodb_config_store }}-${{ inputs.mongodb_visibility_store }}-${{ inputs.mongodb_workflow_store }}-${{ inputs.dynamodb_workflow_store }}
   cancel-in-progress: true
 jobs:
   e2e:
@@ -45,6 +49,7 @@ jobs:
       WORK: /tmp/cadence-sqlite
       CONFIG_ZONE: ${{ inputs.dynamodb_workflow_store && 'native_dynamodb' || 'sqlite' }}
       SQLITE_V050_UPGRADE: ${{ inputs.sqlite_v050_upgrade }}
+      SQLITE_SIGKILL_RESTART: ${{ inputs.sqlite_sigkill_restart }}
       BASELINE_IMAGE: auenkr/server@sha256:468bec75e8f77da46b9ac565a495b2b6d32f08e8949a647ac6a5136a6f60d4c8
       DYNAMODB_WORKFLOW_STORE: ${{ inputs.dynamodb_workflow_store }}
     steps:
@@ -52,6 +57,9 @@ jobs:
         with:
           submodules: recursive
       - run: scripts/go-overlay.sh
+      - name: Verify SIGKILL gate inputs
+        if: inputs.sqlite_sigkill_restart
+        run: test "${{ inputs.sqlite_v050_upgrade || inputs.mongodb_config_store || inputs.mongodb_visibility_store || inputs.mongodb_workflow_store || inputs.dynamodb_workflow_store }}" = false
       - uses: actions/setup-go@v6
         with:
           go-version-file: go/go.mod
@@ -376,7 +384,7 @@ jobs:
           echo $fail > $GITHUB_WORKSPACE/out/samples.exit
           test "$fail" = 0
       - name: Stop the SDK worker and enqueue a signal for recovery
-        if: inputs.sqlite_v050_upgrade || inputs.mongodb_workflow_store || inputs.dynamodb_workflow_store
+        if: inputs.sqlite_v050_upgrade || inputs.sqlite_sigkill_restart || inputs.mongodb_workflow_store || inputs.dynamodb_workflow_store
         run: |
           set -euo pipefail
           cli="$GITHUB_WORKSPACE/out/cadence-cli"
@@ -429,10 +437,20 @@ jobs:
           if [[ "$SQLITE_V050_UPGRADE" == true ]]; then
             docker stop --time 30 cadence-sqlite-baseline || exit 1
             stat -c '%n %i' "$WORK/cadence.db" "$WORK/cadence_visibility.db" | tee out/sqlite-before-upgrade.txt
+          elif [[ "$SQLITE_SIGKILL_RESTART" == true ]]; then
+            stat -c '%n %d:%i' "$WORK/cadence.db" "$WORK/cadence_visibility.db" | tee out/sqlite-before-crash.txt || exit 1
+            pgrep -af "^${T}/cadence-(server|history|worker) " | tee out/sqlite-crashed-processes.txt || exit 1
+            test "$(wc -l < out/sqlite-crashed-processes.txt)" = 4 || exit 1
+            while read -r pid args; do kill -KILL "$pid" || exit 1; done < out/sqlite-crashed-processes.txt
+            printf '%s\n' SIGKILL > out/sqlite-crash-signal.txt
           else
             pkill -f "$T/cadence-" || true
           fi
           sleep 5
+          if [[ "$SQLITE_SIGKILL_RESTART" == true ]]; then
+            if pgrep -af "^${T}/cadence-(server|history|worker) "; then exit 1; fi
+            test -s "$WORK/cadence.db-wal" || exit 1
+          fi
           if [[ "$MONGODB_VISIBILITY_STORE" == true ]]; then
             docker exec cadence-sqlite-mongodb mongosh --quiet --authenticationDatabase admin -u root -p cadence \
               cadence_visibility --eval 'const row = db.workflow_visibility.findOne({workflow_id:/^helloworld_/, closed: true}); if (!row || !row.closure || !row.closure.history_length) quit(1); printjson({run_id: row.run_id, closed: row.closed, history_length: row.closure.history_length})' \
@@ -504,7 +522,11 @@ jobs:
             stat -c '%n %i' "$WORK/cadence.db" "$WORK/cadence_visibility.db" | tee "$GITHUB_WORKSPACE/out/sqlite-after-upgrade.txt"
             cmp "$GITHUB_WORKSPACE/out/sqlite-before-upgrade.txt" "$GITHUB_WORKSPACE/out/sqlite-after-upgrade.txt" || exit 1
           fi
-          if [[ "$SQLITE_V050_UPGRADE" == true || "$MONGODB_WORKFLOW_STORE" == true || "$DYNAMODB_WORKFLOW_STORE" == true ]]; then
+          if [[ "$SQLITE_SIGKILL_RESTART" == true ]]; then
+            stat -c '%n %d:%i' "$WORK/cadence.db" "$WORK/cadence_visibility.db" | tee "$GITHUB_WORKSPACE/out/sqlite-after-crash.txt" || exit 1
+            cmp "$GITHUB_WORKSPACE/out/sqlite-before-crash.txt" "$GITHUB_WORKSPACE/out/sqlite-after-crash.txt" || exit 1
+          fi
+          if [[ "$SQLITE_V050_UPGRADE" == true || "$SQLITE_SIGKILL_RESTART" == true || "$MONGODB_WORKFLOW_STORE" == true || "$DYNAMODB_WORKFLOW_STORE" == true ]]; then
             test -s "$GITHUB_WORKSPACE/out/recovery-run-id.txt" || exit 1
             nohup $T/cadence-worker $common start --services worker > "$GITHUB_WORKSPACE/out/worker-2.log" 2>&1 &
             (
@@ -519,6 +541,9 @@ jobs:
                 if [[ "$after" -gt "$before" ]]; then
                   if [[ "$SQLITE_V050_UPGRADE" == true ]]; then
                     printf 'Workflow %s run %s progressed after the v0.5.0 SQLite database was reopened by patched services\n' "$id" "$run_id"
+                  elif [[ "$SQLITE_SIGKILL_RESTART" == true ]]; then
+                    grep -qi WorkflowExecutionSignaled "$GITHUB_WORKSPACE/out/recovery-history-after.txt" || exit 1
+                    printf 'Workflow %s run %s processed its persisted signal after SIGKILL and restart\n' "$id" "$run_id"
                   else
                     printf 'Workflow %s run %s progressed after SDK worker, database, and service restart\n' "$id" "$run_id"
                   fi
