@@ -27,7 +27,7 @@ COPY rust rust
 WORKDIR /src/rust
 RUN cargo chef prepare --recipe-path /recipe.json
 
-FROM chef AS builder
+FROM chef AS compile
 COPY go/idls go/idls
 COPY go/proto go/proto
 WORKDIR /src/rust
@@ -56,8 +56,21 @@ RUN if [ -n "$JE_LG_VADDR" ]; then export je_cv_lg_vaddr=$JE_LG_VADDR; fi; \
     if [ "$PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none RUSTFLAGS="$RUSTFLAGS -C force-frame-pointers=yes"; fi; \
     HF=""; if [ "$HEAP_PROFILE" = 1 ]; then export CARGO_PROFILE_RELEASE_STRIP=none; HF=",cadence-history/heap-profile"; fi; \
     rustc -vV > /rustc-vV.txt && cargo build --locked --release -p cadence-server -p cadence-history -p cadence-worker --features "jemalloc-default,cadence-history/jemalloc-default${RUST_EXTRA_FEATURES:+,$RUST_EXTRA_FEATURES}$HF" \
-    && sha256sum target/release/cadence-server target/release/cadence-history target/release/cadence-worker > /cadence-server.sha256 \
     && (find target/release/build -path "*tikv-jemalloc-sys*" -name jemalloc_internal_defs.h -exec cat {} + > /jemalloc-defs.h 2>/dev/null; true)
+
+FROM compile AS builder
+# Post-link packaging shares the exact compiled code with the unstripped build.
+# Keep symbols for perf and heap profiling, including opt-in Cargo features.
+ARG DISTRIBUTION_STRIP=0
+RUN set -eu; \
+    set -- target/release/cadence-server target/release/cadence-history target/release/cadence-worker; \
+    if [ "$DISTRIBUTION_STRIP" = 1 ] && [ "$PROFILE" != 1 ] && [ "$HEAP_PROFILE" != 1 ]; then \
+        case "$RUST_EXTRA_FEATURES" in \
+            *heap-profile*) ;; \
+            *) strip --strip-all "$@" ;; \
+        esac; \
+    fi; \
+    sha256sum "$@" > /cadence-server.sha256
 
 # Exportable binaries (same paths as the builder stage): `buildx build --target binaries --output type=local,dest=DIR`
 # with a gha layer cache, then `--build-context builder=DIR` for the final image (GO_IMAGE stays in the local daemon).

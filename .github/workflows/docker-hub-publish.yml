@@ -75,6 +75,7 @@ jobs:
           set -euo pipefail
           docker build --pull=false -f rust/Dockerfile --build-arg GO_IMAGE=cadence-go:ci \
             --build-arg RELEASE_LTO=off --build-arg RELEASE_CODEGEN_UNITS=16 \
+            --build-arg DISTRIBUTION_STRIP=1 \
             --build-arg RUST_EXTRA_FEATURES=cadence-server/dynamodb,cadence-history/dynamodb,cadence-worker/dynamodb \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" -t cadence-rust:ci .
           docker build -f rust/docker/Dockerfile.auto-setup -t "$NS/server:$TAG-auto-setup" .
