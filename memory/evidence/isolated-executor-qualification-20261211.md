@@ -22,7 +22,7 @@ The stock crossover uses standalone `cadence-history` from the same source and r
 | [48649059456](https://github.com/auenkr/cadence-rust/actions/runs/48649059456) | `8e6463910` | Corrected stock crossover | Running |
 | [48649823129](https://github.com/auenkr/cadence-rust/actions/runs/48649823129) | `bb9810fef` | Saturation replication with stack CPU and I/O wait accounting | Success |
 | [48650002315](https://github.com/auenkr/cadence-rust/actions/runs/48650002315) | `1ea0ecbdc` | Isolated executors with original Go History in a separate container | Success |
-| [48650257521](https://github.com/auenkr/cadence-rust/actions/runs/48650257521) | `0bfe694dd` | Fixed-rate echo replay at 80/s in both orders | Running |
+| [48650257521](https://github.com/auenkr/cadence-rust/actions/runs/48650257521) | `0bfe694dd` | Fixed-rate echo replay at 80/s in both orders | Success |
 
 ## Lifecycle and process scope
 
@@ -48,3 +48,6 @@ At 12 ten-activity starts/s, all four pairs reached the offered load. Isolated p
 ## Live Go History peer
 
 The exact measured isolated ELF completed 2,400 SDK echoes with a separately managed Go History container on a distinct gRPC and TChannel address. The SDK workflow IDs map to 335 Rust-owned and 465 Go-owned successes before Go SIGKILL, 800 Rust-owned successes after failover, and 359 Rust-owned plus 441 Go-owned successes after rejoin. The gate verified full and disjoint ownership in each mixed phase and stable WAL mode and database inodes. Go source `1942827eba428917911824b8b701d0ff9861fb73` built live SHA-256 `713c0a1de793304b5cd51d0c667753809bab60bff3560faf4ef445b25feddb9c`, verified on both Go container lifetimes. The Rust server and Worker retained the same immutable hashes as the benchmark. The Go container shares the host and SQLite files while maintaining its own lifecycle and service address. The smoke exercises a remote member relative to the Rust process with real TCP service calls. Deployment across independent hosts and Go Frontend/Matching/Worker configurations would require a networked datastore and separate gates. [Mixed artifact](https://github.com/auenkr/cadence-rust/actions/runs/48650002315/artifacts/16457361940) · [Retained live hashes and ownership](isolated-executor-qualification-20261211/mixed/)
+
+
+On the two 80 echo starts/s repeat runners, all cells sustained 79.999–80.000 starts/s. Isolated changed p99 by −4.57%, −4.10%, +4.88%, and −2.84%, and reduced CPU per completion by 1.44–3.86%. This shows a small CPU benefit at the lower offered load on these AMD runners. It does not repeat the 120/s tail regression at 80/s. [80/s fixed-rate replay](https://github.com/auenkr/cadence-rust/actions/runs/48650257521) · [Retained cells](isolated-executor-qualification-20261211/fixed-echo.json)
