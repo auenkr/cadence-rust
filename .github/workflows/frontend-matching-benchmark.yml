@@ -90,7 +90,7 @@ on:
       database:
         description: Persistence for paired runs (matching-sqlite-split uses the hosted fixture suite)
         type: choice
-        options: [mysql, postgres, cassandra, matching-sqlite-split]
+        options: [mysql, postgres, cassandra, matching-sqlite-split, matching-sqlite-driver-check]
         default: mysql
       trace_decision:
         description: 'Diagnostic - true enables decision tracing, sql-digest-on enables MySQL statement capture (off by default, it inflates A/A noise; see memory/evidence/mysql-sqltrace-overhead-20261203.md)'
@@ -218,6 +218,27 @@ jobs:
             /tmp/ctrlbin/bin.tgz
             /tmp/ctrlbin/control-head.txt
           retention-days: 1
+  sqlite-fixture-driver-check:
+    if: inputs.database == 'matching-sqlite-driver-check' && !inputs.sdk_openloop && github.repository == 'auenkr/cadence-rust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: evals/e2e/frontend-gate/go.mod
+          cache: false
+      - name: Check the evaluation harness while the release image builds
+        run: |
+          python3 -m py_compile evals/benchmark/matching-sqlite-split/*.py
+          python3 -m unittest discover -s evals/benchmark/paired -p 'test_*.py'
+          cd evals/e2e/frontend-gate
+          export GOFLAGS=-buildvcs=false
+          gofmt -d benchmark/main.go benchmark/backlog.go
+          go list -m go.uber.org/cadence
+          go vet ./benchmark
+          go build -trimpath -o "$RUNNER_TEMP/cadence-benchmark" ./benchmark
+          sha256sum "$RUNNER_TEMP/cadence-benchmark"
   sqlite-fixture-build:
     if: inputs.database == 'matching-sqlite-split' && !inputs.sdk_openloop && inputs.control_ref == '' && github.repository == 'auenkr/cadence-rust'
     runs-on: ubuntu-latest
@@ -254,7 +275,7 @@ jobs:
           path: out/sqlite-fixture-build.*
           retention-days: 3
   paired-benchmark:
-    if: ${{ always() && inputs.sdk_openloop != true && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') && (inputs.database != 'matching-sqlite-split' || needs.sqlite-fixture-build.result == 'success' || startsWith(inputs.control_ref, 'fixture-run:')) }}
+    if: ${{ always() && inputs.sdk_openloop != true && inputs.database != 'matching-sqlite-driver-check' && (needs.build-control.result == 'success' || needs.build-control.result == 'skipped') && (inputs.database != 'matching-sqlite-split' || needs.sqlite-fixture-build.result == 'success' || startsWith(inputs.control_ref, 'fixture-run:')) }}
     needs: [build-control, sqlite-fixture-build]
     runs-on: ubuntu-latest
     timeout-minutes: 90
