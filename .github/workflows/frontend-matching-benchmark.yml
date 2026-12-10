@@ -383,6 +383,7 @@ jobs:
           fi
           python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py --database "$SQL_BACKENDS" \
             ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
+            ${{ inputs.trace_decision == 'sqlite-executor-ab' && '--history-role-ab' || '' }} \
             --rust-services all --requests 20 --warmup 5 --concurrency 4 --repetitions 1 \
             ${{ inputs.database == 'sqlite-compare' && inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} \
             --output-dir out/sql-preflight
@@ -413,6 +414,7 @@ jobs:
             --repetitions "$REPETITIONS" --concurrency "$CONCURRENCY" \
             ${{ inputs.trace_decision == 'sql-digest-on' && '--sql-digest' || '' }} \
             ${{ inputs.trace_decision == 'low-end-sql' && '--low-end-sql' || '' }} \
+            ${{ inputs.trace_decision == 'sqlite-executor-ab' && '--history-role-ab' || '' }} \
             --payload-bytes "$PAYLOAD_BYTES" --shape "${{ inputs.shape }}" ${TARGET_RATE:+--target-rate "$TARGET_RATE"} ${{ inputs.sticky && '--sticky' || '' }} ${{ inputs.control_ref != '' && '--control-image cadence-rust-control:ci' || '' }} ${{ inputs.database != 'mysql' && format('--database {0}', inputs.database) || '' }} --rust-services "${{ inputs.rust_services || 'frontend,matching' }}" 2>&1 | tee out/paired-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/paired-runner.exit
@@ -434,7 +436,7 @@ jobs:
           set +e
           python3 -u evals/e2e/frontend-gate/benchmark/paired-run.py \
             --database sqlite-compare --rust-services all --control-image cadence-rust-control:ci \
-            --shape activities --requests 1500 --warmup 80 --concurrency 128 --repetitions 3 \
+            --history-role-ab --shape activities --requests 1500 --warmup 80 --concurrency 128 --repetitions 3 \
             --target-rate 15 --output-dir out/activity-benchmark 2>&1 | tee out/activity-runner.log
           status=${PIPESTATUS[0]}
           echo "$status" > out/activity-runner.exit

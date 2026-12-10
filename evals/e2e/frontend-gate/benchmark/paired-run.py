@@ -126,6 +126,8 @@ def main():
     parser.add_argument("--database", choices=["mysql", "postgres", "cassandra", "sql-compare", "sqlite-compare"], default="mysql")
     parser.add_argument("--low-end-sql", action="store_true",
                         help="run the paired SQL comparison on two CPUs and 1920 MiB of combined memory caps")
+    parser.add_argument("--history-role-ab", action="store_true",
+                        help="run the SQLite candidate only in History, with control binaries for all peers")
     parser.add_argument("--output-dir", type=Path, default=OUT)
     parser.add_argument("--control-image", default="",
                         help="enables three-arm mode (go, control, rust candidate); docker tag of the control Rust image")
@@ -135,6 +137,8 @@ def main():
     OUT = args.output_dir.resolve()
     sqlite_pair = args.database == "sqlite-compare"
     sqlite_ab = sqlite_pair and bool(args.control_image)
+    if args.history_role_ab and not sqlite_ab:
+        parser.error("--history-role-ab requires SQLite and a control image")
     scheduler_probe = os.environ.get("HISTORY_SCHEDULER_PROBE") == "true"
     executor_probe = os.environ.get("HISTORY_SQLITE_EXECUTOR_PROBE") == "true"
     if (scheduler_probe or executor_probe) and not sqlite_ab:
@@ -252,6 +256,8 @@ def main():
               for service in ("frontend", "matching", "history", "worker")}
         for arm, image in images.items()
     }
+    if args.history_role_ab:
+        service_images["rust"] = {**service_images["control"], "history": images["rust"]}
     (OUT / "host.json").write_text(json.dumps({
         "runner_os": os.environ.get("RUNNER_OS"),
         "runner_arch": os.environ.get("RUNNER_ARCH"),
@@ -294,7 +300,10 @@ def main():
                 order = ["go", "rust"] if rep % 2 == 0 else ["rust", "go"]
             for arm in order:
                 sqlite_data = None
-                image_files = "control" if sqlite_ab and arm == "control" else "rust"
+                image_files = {
+                    role: "control" if sqlite_ab and image == args.control_image else "rust"
+                    for role, image in service_images[arm].items()
+                }
                 if sql_pair:
                     db_service = "sqlite" if sqlite_ab else arm
                 if db_service == "sqlite":
