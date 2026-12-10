@@ -1340,8 +1340,14 @@ mod tests {
             };
             starts.fetch_add(1, Ordering::SeqCst);
             assert_eq!(request.metadata().get("te").unwrap(), "trailers");
-            assert_eq!(request.metadata().get("content-type").unwrap(), "application/grpc");
-            assert_eq!(request.metadata().get("user-agent").unwrap(), "tonic/0.12.3");
+            assert_eq!(
+                request.metadata().get("content-type").unwrap(),
+                "application/grpc"
+            );
+            assert_eq!(
+                request.metadata().get("user-agent").unwrap(),
+                "tonic/0.12.3"
+            );
             assert!(request.metadata().get("grpc-timeout").is_some());
             if let Some(owner) = &self.redirect_owner {
                 return Err(ownership_status(owner));

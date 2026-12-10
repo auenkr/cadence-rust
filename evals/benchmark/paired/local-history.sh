@@ -279,9 +279,11 @@ with sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True) as db:
 PY_PROBE
         docker rm -f "$container"
     done
-    jq -sS 'map({case, error_type, error, committed: (.run_id != "")})' "$out/metadata-0/results.jsonl" > "$out/wire.json"
-    jq -sS 'map({case, error_type, error, committed: (.run_id != "")})' "$out/metadata-1/results.jsonl" > "$out/selected.json"
+    jq -sS 'map({case, error_type, error_code, committed: (.run_id != "")})' "$out/metadata-0/results.jsonl" > "$out/wire.json"
+    jq -sS 'map({case, error_type, error_code, committed: (.run_id != "")})' "$out/metadata-1/results.jsonl" > "$out/selected.json"
     diff -u "$out/wire.json" "$out/selected.json"
+    jq -e 'map(.committed) == [true, true, true, true, false, false, true]
+        and (map(select(.error_code == "deadline-exceeded")) | length) == 2' "$out/selected.json"
     read -r before after < <(awk '$2 == "method=StartWorkflowExecution" { print substr($3,7) }' "$out/metadata-1/"{before,after}-local-calls.txt | xargs)
     test "$((after - before))" = 3
     exit 0
