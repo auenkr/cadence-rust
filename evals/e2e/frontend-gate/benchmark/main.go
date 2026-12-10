@@ -12,11 +12,13 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/cadence/.gen/go/cadence/workflowserviceclient"
 	"go.uber.org/cadence/.gen/go/shared"
+	"go.uber.org/cadence/activity"
 	"go.uber.org/cadence/client"
 	"go.uber.org/cadence/worker"
 	"go.uber.org/cadence/workflow"
@@ -25,6 +27,15 @@ import (
 )
 
 func echo(_ context.Context, payload string) (string, error) { return payload, nil }
+
+func processCPUSeconds() float64 {
+	var usage syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
+		panic(err)
+	}
+	return float64(usage.Utime.Nano()+usage.Stime.Nano()) / float64(time.Second)
+}
+
 func flow(ctx workflow.Context, payload string) (string, error) {
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{ScheduleToStartTimeout: time.Minute, StartToCloseTimeout: time.Minute})
 	var result string
@@ -175,6 +186,8 @@ func main() {
 	shape := flag.String("shape", "echo", "workload shape: echo|activities|signal-timer|child|history")
 	sticky := flag.Bool("sticky", false, "enable worker sticky execution")
 	output := flag.String("output", "benchmark.json", "JSON result path")
+	backlogFile := flag.String("backlog-file", "", "seeded workflow IDs and task list for a durable backlog")
+	seedBacklog := flag.Bool("seed-backlog", false, "submit workflows without starting an SDK worker")
 	measurementStartFile := flag.String("measurement-start-file", "", "write when warmup is complete and the collector may start its baseline")
 	measurementEndFile := flag.String("measurement-end-file", "", "write after the last measured workflow (also written on failure)")
 	collectorReadyFile := flag.String("collector-ready-file", "", "wait for the collector to create this after taking its baseline")
@@ -225,18 +238,6 @@ func main() {
 	}
 	defer d.Stop()
 	rpc := workflowserviceclient.New(d.ClientConfig("cadence-frontend"))
-	tl := "benchmark-" + uuid.NewString()
-	w := worker.New(rpc, *domain, tl, worker.Options{DisableStickyExecution: !*sticky})
-	w.RegisterWorkflow(flow)
-	w.RegisterWorkflow(actFlow)
-	w.RegisterWorkflow(signalTimerFlow)
-	w.RegisterWorkflow(childFlow)
-	w.RegisterWorkflow(bigFlow)
-	w.RegisterActivity(echo)
-	if err = w.Start(); err != nil {
-		panic(err)
-	}
-	defer w.Stop()
 	c := client.NewClient(rpc, *domain, nil)
 	wfFns := map[string]interface{}{"echo": flow, "activities": actFlow, "signal-timer": signalTimerFlow, "child": childFlow, "history": bigFlow}
 	wfFn, okShape := wfFns[*shape]
@@ -248,6 +249,44 @@ func main() {
 		execTimeout = 10 * time.Minute // 400 activities per workflow cannot finish in 1m at benchmark worker settings
 	}
 	payload := strings.Repeat("x", *bytes)
+	var backlog *durableBacklog
+	if *seedBacklog {
+		if *backlogFile == "" || *warmup != 0 || (*shape != "echo" && *shape != "activities") {
+			panic("backlog seeding requires a file, zero warmup and echo or activities")
+		}
+		if err := seedDurableBacklog(c, *backlogFile, *n, *shape, payload); err != nil {
+			panic(err)
+		}
+		return
+	}
+	tl := "benchmark-" + uuid.NewString()
+	if *backlogFile != "" {
+		if *warmup != 0 || *targetRate != 0 || (*shape != "echo" && *shape != "activities") {
+			panic("backlog drain requires zero warmup and no pacing with echo or activities")
+		}
+		backlog, err = loadDurableBacklog(*backlogFile, *n)
+		if err != nil {
+			panic(err)
+		}
+		tl = backlog.TaskList
+	}
+	w := worker.New(rpc, *domain, tl, worker.Options{DisableStickyExecution: !*sticky})
+	w.RegisterWorkflow(flow)
+	w.RegisterWorkflow(actFlow)
+	w.RegisterWorkflow(signalTimerFlow)
+	w.RegisterWorkflow(childFlow)
+	w.RegisterWorkflow(bigFlow)
+	if backlog == nil {
+		w.RegisterActivity(echo)
+		if err = w.Start(); err != nil {
+			panic(err)
+		}
+	} else {
+		w.RegisterWorkflow(backlogEchoFlow)
+		w.RegisterWorkflow(backlogActivitiesFlow)
+		w.RegisterActivityWithOptions(backlog.echo, activity.RegisterOptions{Name: echoActivityName})
+	}
+	defer w.Stop()
 	run := func(count int) ([]float64, []string, float64, []sample) {
 		var mu sync.Mutex
 		var wg sync.WaitGroup
@@ -260,11 +299,20 @@ func main() {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				for range jobs {
+				for job := range jobs {
 					begin := time.Now()
 					ctx, cancel := context.WithTimeout(context.Background(), execTimeout*2)
-					wfID, runID := uuid.NewString(), ""
-					r, e := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: wfID, TaskList: tl, ExecutionStartToCloseTimeout: execTimeout, DecisionTaskStartToCloseTimeout: 10 * time.Second}, wfFn, payload)
+					wfID, runID, expected := uuid.NewString(), "", payload
+					var r client.WorkflowRun
+					var e error
+					if backlog == nil {
+						r, e = c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: wfID, TaskList: tl, ExecutionStartToCloseTimeout: execTimeout, DecisionTaskStartToCloseTimeout: 10 * time.Second}, wfFn, payload)
+					} else {
+						wf := backlog.Workflows[job]
+						wfID, runID, expected = wf.ID, wf.RunID, wf.Payload
+						r = c.GetWorkflow(ctx, wfID, runID)
+						begin = start
+					}
 					var value string
 					if e == nil {
 						runID = r.GetRunID()
@@ -289,7 +337,7 @@ func main() {
 						}
 						e = qe
 					}
-					if e == nil && value != payload {
+					if e == nil && value != expected {
 						e = fmt.Errorf("activity output differs from input")
 					}
 					cancel()
@@ -346,7 +394,14 @@ func main() {
 		}
 	}
 	measuredStartUTC = time.Now().UTC().Format(time.RFC3339Nano)
+	cpuStart := processCPUSeconds()
+	if backlog != nil {
+		if err = w.Start(); err != nil {
+			panic(err)
+		}
+	}
 	latencies, failures, seconds, samples := run(*n)
+	cpuSeconds := processCPUSeconds() - cpuStart
 	measuredEndUTC = time.Now().UTC().Format(time.RFC3339Nano)
 	if *measurementEndFile != "" {
 		if err = writeMarker(*measurementEndFile); err != nil {
@@ -393,6 +448,15 @@ func main() {
 		return latencies[int(float64(len(latencies)-1)*p)]
 	}
 	result := map[string]interface{}{"label": *label, "shape": *shape, "target_rate": *targetRate, "endpoint": *peer, "requests": *n, "warmup": *warmup, "concurrency": *concurrency, "payload_bytes": *bytes, "successful": len(latencies), "failed": len(failures), "elapsed_seconds": seconds, "measured_start_utc": measuredStartUTC, "measured_end_utc": measuredEndUTC, "successful_workflows_per_second": float64(len(latencies)) / seconds, "latency_ms": map[string]interface{}{"p50": percentile(.50), "p95": percentile(.95), "p99": percentile(.99)}, "errors": failures, "successful_latency_samples_ms": latencies, "transport": "tchannel", "sticky_execution": *sticky}
+	result["sdk_cpu_seconds"] = cpuSeconds
+	if backlog != nil {
+		verification := backlog.verify(*shape)
+		result["backlog_activity_verification"] = verification
+		if verification.Missing != 0 || verification.Duplicates != 0 || verification.Unexpected != 0 {
+			failures = append(failures, "durable backlog activity verification failed")
+			result["failed"], result["errors"] = len(failures), failures
+		}
+	}
 	f, err := os.Create(*output)
 	if err != nil {
 		panic(err)

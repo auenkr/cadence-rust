@@ -88,9 +88,9 @@ on:
         type: boolean
         default: false
       database:
-        description: Persistence for the paired benchmark (mysql = unchanged default)
+        description: Persistence for paired runs (matching-sqlite-split uses the hosted fixture suite)
         type: choice
-        options: [mysql, postgres, cassandra]
+        options: [mysql, postgres, cassandra, matching-sqlite-split]
         default: mysql
       trace_decision:
         description: 'Diagnostic - true enables decision tracing, sql-digest-on enables MySQL statement capture (off by default, it inflates A/A noise; see memory/evidence/mysql-sqltrace-overhead-20261203.md)'
@@ -309,8 +309,8 @@ jobs:
       - name: Build CLI and SDK benchmark driver
         working-directory: evals/e2e/frontend-gate
         run: |
-          gofmt -w benchmark/main.go
-          git diff -- benchmark/main.go > "$GITHUB_WORKSPACE"/out/benchmark-format.diff
+          gofmt -w benchmark/main.go benchmark/backlog.go
+          git diff -- benchmark/main.go benchmark/backlog.go > "$GITHUB_WORKSPACE"/out/benchmark-format.diff
           go vet ./benchmark
           go build -trimpath -o "$GITHUB_WORKSPACE"/out/cadence-benchmark ./benchmark
           (cd "$GITHUB_WORKSPACE/go" && go build -p 2 -ldflags='-s -w' -o "$GITHUB_WORKSPACE/out/cadence-cli" ./cmd/tools/cli)
@@ -324,7 +324,32 @@ jobs:
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > out/perf-install.log 2>&1 || sudo apt-get install -y -q linux-tools-generic >> out/perf-install.log 2>&1
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           git clone -q --depth 1 https://github.com/brendangregg/FlameGraph /tmp/FlameGraph
+      - name: Install SQLite lock observer and verify the disk-backed fixture
+        if: inputs.database == 'matching-sqlite-split'
+        run: |
+          findmnt -n -T /tmp -o TARGET,SOURCE,FSTYPE | tee out/sqlite-filesystem.txt
+          test "$(findmnt -n -T /tmp -o FSTYPE)" = ext4
+          sudo apt-get update -qq
+          sudo apt-get install -y -q bpftrace
+          sed 's/__TARGETS__/pid == 1/g' evals/benchmark/matching-sqlite-split/kernel.bt > "$RUNNER_TEMP/sqlite-kernel-check.bt"
+          sudo bpftrace --dry-run "$RUNNER_TEMP/sqlite-kernel-check.bt" > out/sqlite-kernel-compile.log 2>&1 || {
+            cat out/sqlite-kernel-compile.log
+            exit 1
+          }
+      - name: Compare combined and separate Matching SQLite files
+        if: inputs.database == 'matching-sqlite-split'
+        env:
+          BENCH_SHAPE: ${{ inputs.shape }}
+        run: |
+          status=0
+          test "$GITHUB_REPOSITORY" = auenkr/cadence-rust
+          args=()
+          if [[ "$BENCH_SHAPE" == echo ]]; then args+=(--smoke); fi
+          python3 -u evals/benchmark/matching-sqlite-split/run.py "${args[@]}" > >(tee out/matching-sqlite-split.log) 2>&1 || status=$?
+          echo "$status" > out/matching-sqlite-split.exit
+          exit "$status"
       - name: Run paired Go and Rust workload
+        if: inputs.database != 'matching-sqlite-split'
         env:
           PROFILE: ${{ inputs.profile == '2' && '2' || (inputs.profile != '0' && '1') || '0' }}
           PROFILE_SERVICES: ${{ inputs.profile == '1' && 'history' || inputs.profile }}
