@@ -89,10 +89,19 @@ COPY go/idls go/idls
 COPY go/proto go/proto
 COPY rust rust
 WORKDIR /src/rust
+# Size experiments (defaults reproduce the shipped build): COMPACT_STRIP=none keeps symbols for
+# attribution only; COMPACT_RUSTFLAGS adds linker flags (e.g. lld ICF); COMPACT_APK adds packages;
+# COMPACT_SQLITE_FLAGS is appended to the bundled SQLite compile flags.
+ARG COMPACT_STRIP=symbols
+ARG COMPACT_RUSTFLAGS=""
+ARG COMPACT_APK=""
+ARG COMPACT_SQLITE_FLAGS=""
+RUN if [ -n "$COMPACT_APK" ]; then apk add --no-cache $COMPACT_APK; fi
 ENV CARGO_BUILD_JOBS=2 OPENSSL_STATIC=1 OPENSSL_DIR=/usr je_cv_lg_vaddr=48 \
     CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat \
-    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols \
-    RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup"
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=${COMPACT_STRIP} \
+    LIBSQLITE3_FLAGS=${COMPACT_SQLITE_FLAGS} \
+    RUSTFLAGS="--remap-path-prefix=/src=/build --remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/usr/local/rustup=/rustup ${COMPACT_RUSTFLAGS}"
 RUN cargo build --locked --release -p cadence-server --features compact-roles
 
 # Go image: source of the Go tool binaries and schema/config files only.

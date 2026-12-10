@@ -1,0 +1,112 @@
+name: Compact size attribution
+
+on:
+  push:
+    branches: [t3/compact-binary-size-attribution]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compact-size-attribution-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  variant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: attr-symbols
+            strip: none
+            apk: ""
+            rustflags: ""
+            sqlite: ""
+            smoke: false
+          - name: control
+            strip: symbols
+            apk: ""
+            rustflags: ""
+            sqlite: ""
+            smoke: false
+          - name: icf
+            strip: symbols
+            apk: lld
+            rustflags: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe"
+            sqlite: ""
+            smoke: true
+          - name: icf-sqlite
+            strip: symbols
+            apk: lld
+            rustflags: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe"
+            sqlite: "-DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_DEFAULT_MEMSTATUS=0"
+            smoke: true
+    env:
+      TOOLS_IMAGE: docker.io/auenkr/server@sha256:106103bd60f616e23cdd865155dc95ca07e31b98ad0563e228439b8a31daf6a5
+      OUT: out/${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - run: scripts/go-overlay.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build
+        run: |
+          mkdir -p "$OUT"
+          git rev-parse HEAD > "$OUT/source.txt"
+          sha256sum rust/Cargo.lock >> "$OUT/source.txt"
+          docker build --target compact --platform linux/amd64 -f rust/Dockerfile \
+            --build-arg "GO_IMAGE=$TOOLS_IMAGE" --build-arg STRIP_PACKAGED_TOOLS=1 \
+            --build-arg "COMPACT_STRIP=${{ matrix.strip }}" \
+            --build-arg "COMPACT_APK=${{ matrix.apk }}" \
+            --build-arg "COMPACT_RUSTFLAGS=${{ matrix.rustflags }}" \
+            --build-arg "COMPACT_SQLITE_FLAGS=${{ matrix.sqlite }}" \
+            -t cadence-compact-base:ci . 2>&1 | tail -n 400 > "$OUT/build.log"
+          docker build --build-arg RUST_IMAGE=cadence-compact-base:ci \
+            -f rust/docker/Dockerfile.auto-setup -t cadence-compact:ci .
+      - name: Measure
+        run: |
+          id=$(docker create cadence-compact:ci)
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          mkdir "$RUNNER_TEMP/m"
+          docker cp "$id:/usr/local/bin/cadence-server-real" "$RUNNER_TEMP/m/"
+          cd "$RUNNER_TEMP/m"
+          cp cadence-server-real "$GITHUB_WORKSPACE/$OUT/elf-unstripped-or-as-built"
+          raw=$(stat -c %s cadence-server-real)
+          ln cadence-server-real cadence-history; ln cadence-server-real cadence-worker
+          tar --mtime=@0 --owner=0 --group=0 -cf - cadence-server-real cadence-history cadence-worker | xz -T1 -6 > t.tar.xz
+          {
+            echo "variant: ${{ matrix.name }}"
+            echo "as-built ELF bytes: $raw ($(awk -v b=$raw 'BEGIN{printf "%.2f MiB", b/1048576}'))"
+            echo "tool-free tar.xz bytes (3 hardlinked roles): $(stat -c %s t.tar.xz)"
+            echo "sha256: $(sha256sum cadence-server-real | cut -d' ' -f1)"
+          } | tee "$GITHUB_WORKSPACE/$OUT/sizes.txt" "$GITHUB_STEP_SUMMARY"
+          if [ "${{ matrix.name }}" = attr-symbols ]; then
+            size -A -d cadence-server-real | tee "$GITHUB_WORKSPACE/$OUT/sections-asbuilt.txt" >/dev/null
+            python3 -I "$GITHUB_WORKSPACE/scripts/ci/size-attribution.py" cadence-server-real "$GITHUB_WORKSPACE/$OUT" | head -70 >> "$GITHUB_STEP_SUMMARY"
+            strip --strip-all -o stripped cadence-server-real
+            echo "same-code strip --strip-all bytes: $(stat -c %s stripped)" | tee -a "$GITHUB_WORKSPACE/$OUT/sizes.txt" "$GITHUB_STEP_SUMMARY"
+            rm "$GITHUB_WORKSPACE/$OUT/elf-unstripped-or-as-built"
+          else
+            size -A -d cadence-server-real > "$GITHUB_WORKSPACE/$OUT/sections.txt"
+            rm "$GITHUB_WORKSPACE/$OUT/elf-unstripped-or-as-built"
+          fi
+      - name: Packaged MySQL SDK smoke
+        if: matrix.smoke
+        run: bash evals/e2e/gates/run-release-image-smoke.sh cadence-compact:ci --mysql-only 2>&1 | tail -n 200 | tee "$OUT/smoke.log"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: size-${{ matrix.name }}
+          path: out/${{ matrix.name }}
+          retention-days: 3
