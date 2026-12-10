@@ -38,6 +38,7 @@ def report(archive):
         for left, right in (("initial-databases", "recovered-databases"), ("before-kill-history", "after-kill-history")):
             if read_json(archive, f"{cell}/{left}.json") != read_json(archive, f"{cell}/{right}.json"):
                 raise ValueError(f"{cell} changed {left} during recovery")
+        row["stack_system_cpu_ms"] = sum(role["system"] for role in row["cpu_ms"].values())
 
     pairs = []
     for shape in ("echo", "activities"):
@@ -46,16 +47,27 @@ def report(archive):
             base, candidate = sorted(pair, key=lambda row: row["arm"] != "stock")
             if base["requests"] != candidate["requests"]:
                 raise ValueError(f"{shape} pair {index} used different population sizes")
-            metrics = ("wp_s", "middle_half_wp_s", "stack_cpu_ms", "peak_stack_bytes")
+            metrics = ("wp_s", "middle_half_wp_s", "stack_cpu_ms", "stack_system_cpu_ms", "peak_stack_bytes")
             deltas = {metric: (candidate[metric] / base[metric] - 1) * 100 for metric in metrics}
             deltas.update({
                 key: (candidate["latency_ms"][key] / base["latency_ms"][key] - 1) * 100
                 for key in ("p95", "p99")
             })
-            pairs.append({"shape": shape, "pair": index, "change_percent": deltas})
+            role_cpu = {
+                role: {
+                    key: candidate["cpu_ms"][role][key] - value
+                    for key, value in base["cpu_ms"][role].items()
+                }
+                for role in base["cpu_ms"]
+            }
+            pairs.append({
+                "shape": shape, "pair": index, "change_percent": deltas,
+                "change_role_cpu_ms": role_cpu,
+            })
 
     return {
         "head": archive.read("harness-head.txt").decode().strip(),
+        "runner_cpu": archive.read("lscpu.txt").decode().strip(),
         "runtime_sha256": identities,
         "conditions": read_json(archive, "conditions.json"),
         "completed_workflows": sum(row["requests"] for row in cells),
