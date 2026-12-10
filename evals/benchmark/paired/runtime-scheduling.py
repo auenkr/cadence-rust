@@ -179,6 +179,11 @@ def collect(container, server_mask, driver_mask, sdk_pid, cell):
         "memory_limit_bytes": memory_limit,
         "memory_peak_sample_bytes": max(memory_peak, after["memory_bytes"]),
         "stack_cpu": delta,
+        "measurement_markers_ns": {
+            "warmup_finished": start.stat().st_mtime_ns,
+            "sampler_ready": (cell / "measurement.ready").stat().st_mtime_ns,
+            "load_finished": end.stat().st_mtime_ns,
+        },
         "processes": {role: process.report() for role, process in samples.items()},
     }
     if perf is not None:
@@ -189,6 +194,7 @@ def collect(container, server_mask, driver_mask, sdk_pid, cell):
 def report(out):
     print("| Cell | Full/s | Middle half/s | p95 ms | p99 ms | Stack CPU ms/success | Switches/success‡ | Migrations/success‡ | Mean runnable | Peak Tokio threads† | Peak MiB |")
     print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    rows = {}
     for cell in sorted(out.glob("[1-6]-*")):
         def read(filename):
             return json.loads((cell / filename).read_text())
@@ -214,9 +220,27 @@ def report(out):
         tokio = sum(p["tokio_threads"] for p in processes)
         memory = resources["memory_peak_sample_bytes"] / 2**20
         latencies = sdk["latency_ms"]
+        rows[cell.name] = {
+            "successful": sdk["successful"],
+            "errors": sdk["failed"],
+            "full_workflows_per_second": sdk["successful_workflows_per_second"],
+            "middle_half_workflows_per_second": middle,
+            "middle_half_completed": hi - lo,
+            "middle_half_elapsed_ns": completions[hi] - completions[lo],
+            "p95_ms": latencies["p95"],
+            "p99_ms": latencies["p99"],
+            "stack_cpu_ms_per_success": cpu,
+            "context_switches_per_success": switches,
+            "migrations_per_success": migrations,
+            "perf_cgroup_counts": "stack_perf" in resources,
+            "runnable_average": runnable,
+            "peak_tokio_threads": tokio,
+            "peak_memory_mib": memory,
+        }
         print(f"| {cell.name} | {sdk['successful_workflows_per_second']:.2f} | {middle:.2f} | "
               f"{latencies['p95']:.1f} | {latencies['p99']:.1f} | {cpu:.3f} | {switches:.3f} | "
               f"{migrations:.3f} | {runnable:.2f} | {tokio} | {memory:.2f} |")
+    (out / "report.json").write_text(json.dumps(rows, indent=2, sort_keys=True) + "\n")
     print("\n‡ Counts use cgroup perf when available. Sampled thread counters are lower bounds when threads exit between samples. "
           "Runnable counts are sample averages. † Sum of per-process peaks includes Tokio blocking threads.")
 

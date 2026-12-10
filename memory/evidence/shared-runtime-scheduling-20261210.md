@@ -13,6 +13,26 @@ Each benchmark job alternates split, isolated, shared, shared, isolated, split. 
 | [48639231016](https://github.com/auenkr/cadence-rust/actions/runs/48639231016) | `a3fbfa3ac` | Initial release checkpoint | Cancelled after finding a stale launcher name reference in the source |
 | [48639288879](https://github.com/auenkr/cadence-rust/actions/runs/48639288879) | `694646f73` | Immutable release binary inputs | In progress |
 
+| [48639997676](https://github.com/auenkr/cadence-rust/actions/runs/48639997676) | `0c69642e3` | Hosted formatting | Passed, patch applied at `00e8758a1` |
+| [48640072582](https://github.com/auenkr/cadence-rust/actions/runs/48640072582) | `f1f173259` | Runner preflight and feature-enabled Clippy | In progress |
+| [48640102996](https://github.com/auenkr/cadence-rust/actions/runs/48640102996) | `f1f173259`, Rust `694646f73` | Normal mixed MySQL SDK gate with pinned Go History and Worker and two History hosts | In progress |
+
+Reproduction after the immutable release artifact is uploaded:
+
+```sh
+branch=t3/shared-runtime-scheduling
+source=694646f73
+source=$(git rev-parse "$source")
+for shape in all mixed tune-echo tune-activities; do
+  gh workflow run local-history-benchmark.yml --ref "$branch" \
+    -f "shape=$shape" -f artifact_run_id=48639288879 -f "binary_source=$source"
+done
+```
+
+The tuning replay pairs the same shared process and executable with one or two asynchronous Tokio workers. Both arms retain both CPUs, the same blocking-pool limits and the separate two-worker runtime in the Worker process. It tests whether one asynchronous worker leaves more CPU for the blocking work identified by the prior History scheduler instrumentation.
+
+The echo recovery fixture queues a signal while the SDK worker is stopped and proves that its workflow remains on the original run while a new decision completes after the service processes reopen the original SQLite files. Split, isolated and shared receive SIGKILL. A separate shared replay verifies a successful orderly stop and the same recovery. The startup failure fixture deliberately occupies Matching's configured gRPC port and checks that the startup error is returned and History finishes shutdown. The mixed run adds a pinned original Go History peer to the shared runtime, exercises SDK echo traffic across both owners, waits for full Rust ownership after a Go SIGKILL, and verifies complete ownership after the same Go executable rejoins.
+
 ## Source audit
 
 History keeps its TChannel identity as the sole bootstrap seed and signals readiness after its Ringpop feed and initial shard acquisition. The supervisor starts Matching and Frontend through their normal per-role launchers. On planned shutdown it requests Frontend drain, then Matching drain and membership withdrawal, then History shutdown. An unexpected launcher/task exit returns an error after requesting shutdown from the remaining roles. Storage and shard recovery live below these launcher changes. The probe excludes OpenFeature because its process-global registration cannot be initialized once per role. The same YAML supplies identical static forwarding rules. This experiment does not qualify configurations with competing globals.
