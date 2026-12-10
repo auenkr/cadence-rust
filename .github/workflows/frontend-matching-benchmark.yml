@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       service:
-        description: Isolated service to replace in SDK benchmark
+        description: Isolated service to replace in SDK benchmark or in SQLite candidate pairs
         type: choice
         options: [matching, frontend, history, all]
         default: matching
@@ -359,6 +359,7 @@ jobs:
           BENCH_SQL_SLOW_MS: ''  # input removed: GitHub caps workflow_dispatch at 25 inputs
           BENCH_TRACE_DECISION: ${{ inputs.trace_decision == 'true' }}
           BENCH_HISTORY_WIRE: ${{ inputs.trace_decision == 'history-wire' }}
+          BENCH_SQLITE_CANDIDATE_SERVICE: ${{ inputs.service }}
           BENCH_AA_ARM: ${{ endsWith(inputs.control_ref, '+aa') }}
           BENCH_DYNAMIC_CONFIG_EXTRA: ${{ inputs.dynamic_config_extra }}
           TARGET_RATE: ${{ inputs.target_rate }}

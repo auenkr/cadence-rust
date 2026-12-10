@@ -183,8 +183,11 @@ def check_sqlite(out, identities, tag, data, cpus, run, before=False):
         if before:
             identity = f"runtime-{tag}-{role}"
             run(["docker", "exec", state["Id"], "sh", "-ec",
-                 'grep -aq DEFAULT_WAL_SYNCHRONOUS=2 "$1"; sha256sum "$1"', "check",
-                 binary], identity)
+                 '''grep -aq DEFAULT_WAL_SYNCHRONOUS=2 "$1"
+                 for proc in /proc/[0-9]*/exe; do
+                     if [ "$(readlink "$proc")" = "$1" ]; then sha256sum "$proc"; exit 0; fi
+                 done
+                 exit 1''', "check", binary], identity)
             if (out / f"{identity}.log").read_text().split()[0] != expected_hash:
                 raise RuntimeError(f"{tag} {role} wrong Rust binary")
     (out / f"cgroups-{tag}.json").write_text(json.dumps(cgroups, indent=2) + "\n")

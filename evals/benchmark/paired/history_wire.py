@@ -31,7 +31,7 @@ class HistoryWire:
         peers = f"(host {ips['frontend']} or host {ips['matching']})"
         command = [
             "sudo", "-n", "nsenter", "-t", pid, "-n", *cpu_prefix, "tcpdump", "-i", "eth0",
-            "-Z", os.environ["USER"], "-p", "-B", "8192", "-U", "-w", str(self.capture),
+            "-Z", os.environ["USER"], "-p", "-B", "8192", "-w", str(self.capture),
             f"tcp port 7834 and host {ips['history']} and {peers}",
         ]
         with self.log.open("w") as log:
@@ -70,18 +70,22 @@ class HistoryWire:
             ends_at = datetime.fromisoformat(Path(end).read_text()).timestamp()
             finished = json.loads(result.read_text())["successful"]
             measurements.append((starts_at, ends_at, finished, defaultdict(Counter), defaultdict(set)))
-        fields = ["frame.time_epoch", "ip.src", "tcp.stream", "tcp.flags.syn",
+        fields = ["frame.time_epoch", "ip.src", "ip.dst", "tcp.stream", "tcp.flags.syn",
                   "tcp.dstport", "tcp.len", "http2.headers.path"]
         command = [*self.cpu_prefix, "tshark", "-r", str(self.capture), "-d", "tcp.port==7834,http2",
                    "-T", "fields", *(flag for field in fields for flag in ("-e", field))]
         with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as rows:
             for row in rows.stdout:
-                epoch, src, stream, syn, port, size, methods = row.rstrip("\n").split("\t")
+                epoch, src, dst, stream, syn, port, size, methods = row.rstrip("\n").split("\t")
+                timestamp = float(epoch)
                 for start, end, _, counts, connections in measurements:
-                    if not start <= float(epoch) <= end:
+                    if not start <= timestamp <= end:
                         continue
                     role = self.callers.get(src)
                     if role is None:
+                        role = self.callers[dst]
+                        counts[role]["server_tcp_segments"] += 1
+                        counts[role]["server_tcp_payload_bytes"] += int(size)
                         continue
                     counts[role]["client_tcp_segments"] += 1
                     counts[role]["client_tcp_payload_bytes"] += int(size)
@@ -96,6 +100,9 @@ class HistoryWire:
             tail = result.name.removeprefix("result-")
             for role in self.callers.values():
                 counts[role]["tcp_connections_opened"] = len(connections[role])
-            report = {"successful": finished, "observations": counts}
+            report = {"successful": finished, "observations": counts, "per_completion": {
+                role: {name: count / finished for name, count in values.items()}
+                for role, values in counts.items()
+            } if finished else {}}
             (result.parent / f"history-wire-{tail}").write_text(json.dumps(report, indent=2) + "\n")
         self.capture.unlink()

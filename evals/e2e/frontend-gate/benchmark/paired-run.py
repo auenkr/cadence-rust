@@ -258,8 +258,11 @@ def main():
         for arm, image in images.items()
     }
     if sqlite_frontend and three:
+        candidate_service = os.environ.get("BENCH_SQLITE_CANDIDATE_SERVICE", "frontend")
+        if candidate_service not in sql_backend_pair.SERVICES:
+            parser.error("SQLite candidate pairs require one Rust service to replace")
         service_images["candidate"].update({
-            role: args.control_image for role in sql_backend_pair.SERVICES if role != "frontend"
+            role: args.control_image for role in sql_backend_pair.SERVICES if role != candidate_service
         })
     (OUT / "host.json").write_text(json.dumps({
         "runner_os": os.environ.get("RUNNER_OS"),
@@ -292,6 +295,7 @@ def main():
     cleanup_env = base_env
     volumes = set()
     sqlite_root = TemporaryDirectory(prefix="cadence-bench-sqlite-") if sqlite_pair else None
+    wire_root = TemporaryDirectory(prefix="cadence-history-wire-", dir="/dev/shm") if history_wire else None
     wire = None
     try:
         for rep in range(args.repetitions):
@@ -370,7 +374,7 @@ def main():
                     containers.append(db_info["Name"].lstrip("/"))
                 wire_windows = []
                 if history_wire:
-                    wire = HistoryWire(identities, sqlite_data / "history-wire", driver_prefix)
+                    wire = HistoryWire(identities, Path(wire_root.name) / "history-wire", driver_prefix)
                 cli = [str(ROOT / "out/cadence-cli"), "--address", "127.0.0.1:7833", "--transport", "grpc", "--domain", "benchmark", "domain"]
                 for attempt in range(30):
                     if run(cli + ["register", "--rd", "1"], f"domain-{rep:02d}-{arm}-{attempt}", env=arm_env, timeout=30, check=False) == 0:
@@ -465,6 +469,7 @@ def main():
                         persist_events()
                 if wire is not None:
                     wire.summarize(wire_windows)
+                    (OUT / f"history-wire-{rep:02d}-{arm}.log").write_text(wire.log.read_text())
                     wire = None
                 if os.environ.get("BENCH_HEAP_PROFILE") == "1" and arm in ("rust", "control"):
                     hd = OUT / f"heap-{rep:02d}-{arm}"
@@ -494,6 +499,8 @@ def main():
         persist_events()
         if sqlite_root:
             sqlite_root.cleanup()
+        if wire_root:
+            wire_root.cleanup()
         if cleanup_status:
             raise RuntimeError("benchmark container cleanup failed")
 
